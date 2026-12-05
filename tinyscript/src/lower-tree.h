@@ -31,6 +31,7 @@ typedef struct {
     uint32_t bindings[TA_MAX_LOCALS];
     uint32_t count;
     bool asked; /* A case asked for a widening the last lowering did not have. */
+    bool result; /* An annotated result returns a tagged value: it is lowered as dynamic (ta_tree_widen_result). */
 } ta_tree_widening;
 
 /* What the walk does after a node's enter: its children, one field's child, or none. */
@@ -148,6 +149,9 @@ uint32_t ta_tree_truth(ta_tree_lowering *lowering, uint32_t value, uint32_t site
 bool ta_tree_widen(ta_tree_lowering *lowering, uint32_t binding);
 /* The same for the local a name ta_tree_resolve found: a value of another type is written to it. */
 bool ta_tree_widen_name(ta_tree_lowering *lowering, const ta_tree_name *name);
+/* The same for the function's annotated result, when a return gives a tagged value: the function is
+ * lowered again with a dynamic result, so the value comes back as JavaScript gives it. */
+bool ta_tree_widen_result(ta_tree_lowering *lowering);
 /* Refuses with an early error (a SyntaxError, ECMA-262's early errors) at node: returns false, and
  * the compilation fails with message there instead of "not lowered yet". message is static text. */
 bool ta_tree_early_error(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message);

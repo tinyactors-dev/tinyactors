@@ -115,8 +115,7 @@ static void ta_tree_settle(ta_ir *ir, uint32_t label)
 
 /* ---- Automatic semicolon insertion: the grammar's semi matches nothing where a semicolon is
  * missing, so a statement without one is taken only where ECMA-262 12.10 inserts it: before a
- * line break, a closing brace or the end of the source. Elsewhere it is a SyntaxError, refused here
- * (the frame has no early error yet: the refusal reads "not lowered yet"). */
+ * line break, a closing brace or the end of the source. Elsewhere it is an early error (a SyntaxError). */
 
 /* Whether the source between two bytes breaks the line. */
 static bool ta_tree_break_between(const ta_tree_lowering *lowering, uint32_t start, uint32_t end)
@@ -142,34 +141,42 @@ static bool ta_tree_terminated(const ta_tree_lowering *lowering, const tinyparse
             if ((symbol == TA_GRAMMAR_semi || symbol == TA_GRAMMAR_TOKEN_SEMICOLON) &&
                 tinyparse_tree_cursor_end_byte(cursor) > tinyparse_tree_cursor_start_byte(cursor)) return true;
         } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
-    uint32_t end = tinyparse_tree_cursor_end_byte((const tinyparse_tree_cursor *)node);
+    /* Where no semicolon was written, the tree's nodes reach over the whitespace to the next token,
+     * so the statement's text ends with the last token before that one. */
     const ta_tokens *tokens = lowering->reader->source;
-    uint32_t next = ta_tree_token(lowering, end);
+    uint32_t next = ta_tree_token(lowering, tinyparse_tree_cursor_end_byte((const tinyparse_tree_cursor *)node));
     if (next >= tokens->count || ta_is(tokens->tokens[next], "}")) return true;
-    return ta_tree_break_between(lowering, end, tokens->tokens[next].offset);
+    if (next == 0) return false;
+    ta_token last = tokens->tokens[next - 1];
+    return ta_tree_break_between(lowering, last.offset + (uint32_t)last.text.length, tokens->tokens[next].offset);
 }
 
-/* A statement that ends with a semi: refused where no semicolon would be inserted. */
+/* A statement that ends with a semi: an early error where no semicolon would be inserted. */
 static bool ta_tree_semicolon(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    return ta_tree_terminated(lowering, &frame->node);
+    if (ta_tree_terminated(lowering, &frame->node)) return true;
+    return ta_tree_early_error(lowering, &frame->node, "missing semicolon");
 }
 
 /* A restricted production (ECMA-262 12.10.1): no line break between the keyword and what follows
  * it in the same statement (return's value, throw's value, break's and continue's label). */
 static bool ta_tree_restricted(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    tinyparse_tree_cursor_storage child = frame->node;
-    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
-    if (!ta_tree_terminated(lowering, &frame->node) || !tinyparse_tree_cursor_goto_first_child(cursor)) return false;
-    uint32_t keyword = tinyparse_tree_cursor_end_byte(cursor);
-    while (tinyparse_tree_cursor_goto_next_sibling(cursor)) {
-        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
-        if (symbol == TA_GRAMMAR_semi || symbol == TA_GRAMMAR_line_comment || symbol == TA_GRAMMAR_block_comment) continue;
-        if (tinyparse_tree_cursor_end_byte(cursor) == tinyparse_tree_cursor_start_byte(cursor)) continue;
-        return !ta_tree_break_between(lowering, keyword, tinyparse_tree_cursor_start_byte(cursor));
-    }
-    return true;
+    if (!ta_tree_terminated(lowering, &frame->node)) return ta_tree_early_error(lowering, &frame->node, "missing semicolon");
+    /* The token after the keyword, when it is still the statement's (it starts before the node's end,
+     * which reaches over the whitespace to the next statement's first token), must be on the
+     * keyword's line. A tree that holds `return\n1` as one statement, where ECMA-262 inserts a
+     * semicolon, is refused; under a grammar that splits it, the check passes. */
+    const tinyparse_tree_cursor *node = (const tinyparse_tree_cursor *)&frame->node;
+    const ta_tokens *tokens = lowering->reader->source;
+    uint32_t word = ta_tree_token(lowering, tinyparse_tree_cursor_start_byte(node));
+    if (word + 1 >= tokens->count) return true;
+    ta_token keyword = tokens->tokens[word], next = tokens->tokens[word + 1];
+    if (next.offset >= tinyparse_tree_cursor_end_byte(node) || ta_is(next, ";")) return true;
+    if (!ta_tree_break_between(lowering, keyword.offset + (uint32_t)keyword.text.length, next.offset)) return true;
+    /* throw takes its value on its own line (ECMA-262 14.14); return and break do not, and their
+     * value or label is a statement of its own, which the tree did not make: refused. */
+    return frame->symbol == TA_GRAMMAR_throw_statement ? ta_tree_early_error(lowering, &frame->node, "line break after throw") : false;
 }
 
 /* ---- The frames a branch looks for. */
@@ -296,8 +303,9 @@ static bool ta_tree_branch(ta_tree_lowering *lowering, ta_tree_frame *frame)
             break;
         }
     }
-    /* No such label or loop is an early error (ECMA-262 14.15.1, 14.16.1), refused here. */
-    if (target == UINT32_MAX) return false;
+    /* No such label or loop is an early error (ECMA-262 14.15.1, 14.16.1). */
+    if (target == UINT32_MAX)
+        return ta_tree_early_error(lowering, &frame->node, name.length ? (continues ? "continue to a label that names no loop" : "undefined label") : continues ? "continue outside a loop" : "break outside a loop or switch");
     uint32_t label = lowering->frames[target].state[continues ? 1 : 0];
     /* A for-of's own break closes its iterator: it leaves through the for-of's cleanup too. */
     uint32_t floor = !continues && ta_tree_cleanup(lowering, target) ? target - 1 : target;
@@ -308,7 +316,7 @@ static bool ta_tree_branch(ta_tree_lowering *lowering, ta_tree_frame *frame)
 /* ---- Blocks, declarations and simple statements. */
 
 /* Whether a block between a var's declaration and its function's scope declares its name lexically,
- * an early error (ECMA-262 14.2.1), refused here. */
+ * an early error (ECMA-262 14.2.1). */
 static bool ta_tree_var_conflicts(const ta_resolved_source *resolved, uint32_t binding)
 {
     const ta_resolved_binding *var = &resolved->bindings[binding];
@@ -330,7 +338,8 @@ static bool ta_tree_hoist(ta_tree_lowering *lowering)
     uint32_t scope = resolved->functions[lowering->function].scope;
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
         if (resolved->bindings[binding].kind != TA_BIND_VAR) continue;
-        if (ta_tree_var_conflicts(resolved, binding)) return false;
+        if (ta_tree_var_conflicts(resolved, binding))
+            return ta_tree_early_error(lowering, &lowering->frames[0].node, "a var redeclares a lexical name of an enclosing block");
         uint32_t slot = ta_tree_declare_binding(lowering, binding, TA_DYNAMIC);
         if (slot == UINT32_MAX || !ta_tree_push(lowering, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC, .value = ta_tree_undefined(ir)}))) return false;
     }
@@ -354,7 +363,7 @@ static bool ta_tree_block(ta_tree_lowering *lowering, ta_tree_frame *frame)
 /* A statement that does nothing: an empty one, debugger with no debugger attached. */
 static bool ta_tree_empty(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    if (frame->symbol == TA_GRAMMAR_debugger_statement && !ta_tree_terminated(lowering, &frame->node)) return false;
+    if (frame->symbol == TA_GRAMMAR_debugger_statement && !ta_tree_terminated(lowering, &frame->node)) return ta_tree_early_error(lowering, &frame->node, "missing semicolon");
     frame->visit = TA_TREE_NONE;
     return ta_tree_push(lowering, ta_tree_nothing(&lowering->ir));
 }
@@ -386,6 +395,11 @@ static bool ta_tree_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
     uint8_t type = ir->nodes[value].type;
     if (type == TA_VOID || type == TA_IR_NEVER) return false;
     const ta_function *function = lowering->body->function;
+    /* A tagged value under an annotated result widens the result: TypeScript's annotation cannot
+     * constrain what JavaScript returns (a property read, a replaced method), so the function is
+     * lowered again with a dynamic result and the value comes back unchanged. */
+    if (!function->infer_result && type == TA_DYNAMIC && function->result_type != TA_VOID && function->result_type != TA_DYNAMIC)
+        return ta_tree_widen_result(lowering);
     bool crosses = ta_tree_crosses(lowering, UINT32_MAX);
     uint32_t keep = UINT32_MAX;
     if (crosses) {
@@ -443,9 +457,9 @@ static bool ta_tree_declarator_leave(ta_tree_lowering *lowering, ta_tree_frame *
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_kind, &kind)) return false;
     ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&kind);
     /* A var without an initializer does nothing here: its local was declared at the function's
-     * start (ta_tree_hoist). const without one is an early error (ECMA-262 14.3.1.1), refused here. */
+     * start (ta_tree_hoist). const without one is an early error (ECMA-262 14.3.1.1). */
     if (values.count == 0 && symbol == TA_GRAMMAR_kw_var) return ta_tree_push(lowering, ta_tree_nothing(&lowering->ir));
-    if (values.count == 0 && symbol != TA_GRAMMAR_kw_let) return false;
+    if (values.count == 0 && symbol != TA_GRAMMAR_kw_let) return ta_tree_early_error(lowering, &frame->node, "missing initializer in const declaration");
     ta_tree_bind_request request = {.value = values.count ? values.nodes[0] : 0,
         .kind = symbol == TA_GRAMMAR_kw_let ? TA_TREE_BIND_LET : symbol == TA_GRAMMAR_kw_var ? TA_TREE_BIND_VAR : TA_TREE_BIND_CONST};
     request.target = frame->node;
@@ -813,12 +827,10 @@ static bool ta_tree_catch_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     uint32_t caught = ta_tree_temporary(lowering, TA_DYNAMIC);
     if (caught == UINT32_MAX) return false;
     owner->state[1] = caught + 1;
-    tinyparse_tree_cursor_storage parameter = frame->node;
-    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_parameter, &parameter)) return true;
-    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&parameter) ||
-        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&parameter) != TA_GRAMMAR_identifier) return false;
-    uint32_t slot = ta_tree_declare(lowering, &parameter, TA_DYNAMIC);
-    return slot != UINT32_MAX && ta_tree_push(lowering, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC, .value = ta_tree_get(ir, caught, TA_DYNAMIC)}));
+    /* The parameter, a name or a pattern, through the patterns' ta_tree_bind; a type is erased. */
+    ta_tree_bind_request request = {.target = frame->node, .value = ta_tree_get(ir, caught, TA_DYNAMIC), .kind = TA_TREE_BIND_CATCH};
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_parameter, &request.target)) return true;
+    return ta_tree_bind(lowering, &request);
 }
 
 /* The body in a try_table whose catch leaves a block with the thrown value; where the body

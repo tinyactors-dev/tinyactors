@@ -162,6 +162,14 @@ bool ta_tree_widen(ta_tree_lowering *lowering, uint32_t binding)
     return false;
 }
 
+bool ta_tree_widen_result(ta_tree_lowering *lowering)
+{
+    if (lowering->widening->result) return false;
+    lowering->widening->result = true;
+    lowering->widening->asked = true;
+    return false;
+}
+
 uint32_t ta_tree_declared(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     return ta_tree_binding(lowering, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), true);
@@ -510,7 +518,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body
             reader->position = ta_token_at_byte(reader, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&lowering.refused));
             return lowering.early_status == TA_TINYSCRIPT_INVALID ? ta_early_error(reader, lowering.early) : ta_error(reader, lowering.early);
         }
-        function->result_type = result;
+        function->result_type = widening.result ? TA_DYNAMIC : result;
         function->local_count = 0;
         compilation->status = TA_TINYSCRIPT_OK;
         *compilation->diagnostic = (ta_tinyscript_diagnostic){0};

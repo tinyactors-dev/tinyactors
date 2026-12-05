@@ -65,6 +65,25 @@ test "$("$binary" run tests/tree-assignment.js)" = 0
 test "$("$binary" run tests/tree-templates.js)" = 0
 test "$("$binary" run tests/tree-calls.js)" = 0
 test "$("$binary" run tests/tree-switch.js)" = 0
+test "$("$binary" run tests/tree-asi.js)" = 0
+test "$("$binary" run tests/tree-catch.js)" = 0
+test "$("$binary" run tests/tree-exits.js)" = 0
+test "$("$binary" run tests/tree-exits-of.js)" = 0
+test "$("$binary" run tests/tree-return-widen.ts)" = 0
+# Early errors of statements: each a syntax error with its message.
+early_error() {
+    printf '%s\n' "$1" > "$scratch/early.js"
+    if "$binary" compile --out "$scratch/build/" "$scratch/early.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q "syntax error: $2" "$scratch/error"
+}
+early_error 'export function main() { let a = 1 let b = 2; return a + b; }' 'missing semicolon'
+early_error 'export function main() { L: { break M; } return 0; }' 'undefined label'
+early_error 'export function main() { break; }' 'break outside a loop or switch'
+early_error 'export function main() { L: { for (;;) { continue L; } } return 0; }' 'continue to a label that names no loop'
+early_error 'export function main() { const a; return 0; }' 'missing initializer in const declaration'
+early_error 'export function main() { { let x = 1; { var x = 2; } } return 0; }' 'a var redeclares a lexical name'
+early_error 'export function main() { throw
+1 }' 'line break after throw'
 test "$("$binary" run tests/tree-classes.js)" = 0
 test "$("$binary" run tests/tree-derived-classes.js)" = 0
 test "$("$binary" run tests/generators.js)" = 0
