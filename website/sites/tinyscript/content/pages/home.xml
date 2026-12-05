@@ -9,7 +9,7 @@
     <lede>tinyscript compiles your JavaScript, and TypeScript as compiler hints, to bytecode and runs it inside a buffer your application owns. It burns fuel as it runs, so even an endless loop never freezes your application.</lede>
     <stats>
       <stat href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/bench/RESULTS.md"><value>17 of 18</value><label>Workloads with fewer instructions than QuickJS</label></stat>
-      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/bench/RESULTS.md"><value>66.7% fewer</value><label>Instructions to clamp a retry deadline</label></stat>
+      <stat href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/bench/RESULTS.md"><value><metric src="../../data/instructions.xml" row="deadline" as="delta"/></value><label>Instructions to clamp a retry deadline</label></stat>
     </stats>
     <progress src="../../data/test262.xml" rows="all language built-ins">
       <caption>test262, the ECMAScript conformance suite, in strict mode at tinyscript's pinned commit: the tests that pass, by <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/test262/expected-failures.txt">tinyscript's own run</link>.</caption>

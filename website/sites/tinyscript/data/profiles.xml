@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run workloads from tinyscript's bench/report.xml: do not edit. -->
 <comparison xmlns="https://www.tinyactors.dev/ns/bars" better="lower" measure="time">
-  <about>Median whole run of each execution profile in milliseconds, its load included, measured by mise run bench:report on 2026-12-05 at tinyscript commit ca7ac055 on Intel(R) Xeon(R) Processor @ 2.60GHz (4 cores), on the engines that ran every profile: QuickJS-ng 0.17.0, quickjs-wasi 3.7.1; bench/report.xml at e0af6be68f233fbd647c7ff4dca83323ee784c77</about>
+  <about>Median whole run of each execution profile in milliseconds, its load included, measured by mise run bench:report on 2026-12-05 at tinyscript commit ca7ac055 on Intel(R) Xeon(R) Processor @ 2.60GHz (4 cores), on the engines that ran every profile: QuickJS-ng 0.17.0, quickjs-wasi 3.7.1; bench/report.xml at 7a43801653d9b2f4369563b31300eca9d29eeb84</about>
   <competitor>QuickJS-ng</competitor>
   <competitor>quickjs-wasi</competitor>
   <row id="once" label="Load and execute once">

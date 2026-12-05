@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A metric other than as="wins" names a row of its data file. expect: cvc-assertion -->
+<page xmlns="https://www.tinyactors.dev/ns/site" id="t" path="/t/">
+  <title>T</title>
+  <description>T.</description>
+  <purpose kind="reference" for="a"/>
+  <hero>
+    <headline>T</headline>
+    <lede>Passes <metric src="../../data/test262.xml"/> of test262.</lede>
+  </hero>
+</page>

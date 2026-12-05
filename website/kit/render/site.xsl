@@ -857,7 +857,7 @@
     <dl class="stats">
       <xsl:for-each select="s:stat">
         <div class="stats__item">
-          <dt class="stats__value">{normalize-space(s:value)}</dt>
+          <dt class="stats__value"><xsl:apply-templates select="s:value/node()"/></dt>
           <dd class="stats__label"><a href="{f:href(.)}">{normalize-space(s:label)}</a></dd>
         </div>
       </xsl:for-each>
@@ -901,6 +901,101 @@
     <xsl:param name="ratio" as="xs:double"/>
     <xsl:sequence select="format-number(100 * $ratio, '0.0') || '%'"/>
   </xsl:function>
+
+  <!-- How the first competitor of a comparison row compares with the second,
+       shared between <comparison> and inline <metric as="delta">. -->
+  <xsl:function name="f:comparison-verdict" as="xs:string">
+    <xsl:param name="data" as="element(b:comparison)"/>
+    <xsl:param name="row" as="element(b:row)"/>
+    <xsl:variable name="values" select="$row/b:value ! xs:double(.)"/>
+    <xsl:variable name="lower" select="$data/@better = 'lower'"/>
+    <xsl:variable name="change" select="1 - $values[1] div $values[2]"/>
+    <xsl:variable name="times" select="$values[2] div $values[1]"/>
+    <xsl:sequence select="if ($data/@measure = 'time')
+                          then (if ($times ge 1) then format-number($times, '0.0') || '× faster'
+                                else format-number(1 div $times, '0.0') || '× slower')
+                          else if ($lower) then f:percent(abs($change)) || (if ($change ge 0) then ' fewer' else ' more')
+                          else f:percent(abs($change)) || (if ($change le 0) then ' higher' else ' lower')"/>
+  </xsl:function>
+
+  <!-- Resolve an inline <metric> against its bars.xsd data file: returns
+       { text, raw, about } so HTML renders <data class="metric" value title>
+       and Markdown renders the exact same resolved string. -->
+  <xsl:function name="f:metric-resolved" as="map(xs:string, xs:string)">
+    <xsl:param name="metric" as="element(s:metric)"/>
+    <xsl:variable name="data" select="f:bar-data($metric)"/>
+    <xsl:variable name="about" select="normalize-space($data/b:about)"/>
+    <xsl:variable name="kind" select="local-name($data)"/>
+    <xsl:variable name="as" select="if ($metric/@as) then string($metric/@as)
+                                    else if ($kind = 'progress') then 'percent'
+                                    else 'delta'"/>
+    <xsl:choose>
+      <xsl:when test="$kind = 'progress'">
+        <xsl:if test="not($as = ('percent', 'done', 'of', 'fraction'))">
+          <xsl:message terminate="yes">site: {f:where($metric)}: &lt;metric as="{$as}"&gt; is not valid for a progress file ({$metric/@src})</xsl:message>
+        </xsl:if>
+        <xsl:variable name="row" select="$data/b:row[@id = $metric/@row][1]"/>
+        <xsl:if test="empty($row)">
+          <xsl:message terminate="yes">site: {f:where($metric)}: no row "{$metric/@row}" in {$metric/@src}</xsl:message>
+        </xsl:if>
+        <xsl:variable name="done" select="xs:integer($row/@done)"/>
+        <xsl:variable name="of" select="xs:integer($row/@of)"/>
+        <xsl:variable name="share" select="f:share($row)"/>
+        <xsl:sequence select="map {
+          'about': $about,
+          'raw': if ($as = 'done') then string($done)
+                 else if ($as = 'of') then string($of)
+                 else format-number($share, '0.######'),
+          'text': if ($as = 'percent') then f:percent($share)
+                  else if ($as = 'done') then format-number($done, '#,##0')
+                  else if ($as = 'of') then format-number($of, '#,##0')
+                  else format-number($done, '#,##0') || ' of ' || format-number($of, '#,##0')
+        }"/>
+      </xsl:when>
+      <xsl:when test="$kind = 'comparison'">
+        <xsl:if test="not($as = ('delta', 'wins'))">
+          <xsl:message terminate="yes">site: {f:where($metric)}: &lt;metric as="{$as}"&gt; is not valid for a comparison file ({$metric/@src})</xsl:message>
+        </xsl:if>
+        <xsl:choose>
+          <xsl:when test="$as = 'wins'">
+            <xsl:variable name="lower" select="$data/@better = 'lower'"/>
+            <xsl:variable name="total" select="count($data/b:row)"/>
+            <xsl:variable name="won" select="count($data/b:row[let $v := b:value ! xs:double(.) return if ($lower) then $v[1] le $v[2] else $v[1] ge $v[2]])"/>
+            <xsl:sequence select="map {
+              'about': $about,
+              'raw': string($won),
+              'text': format-number($won, '#,##0') || ' of ' || format-number($total, '#,##0')
+            }"/>
+          </xsl:when>
+          <xsl:otherwise>
+            <xsl:variable name="row" select="$data/b:row[@id = $metric/@row][1]"/>
+            <xsl:if test="empty($row)">
+              <xsl:message terminate="yes">site: {f:where($metric)}: no row "{$metric/@row}" in {$metric/@src}</xsl:message>
+            </xsl:if>
+            <xsl:variable name="values" select="$row/b:value ! xs:double(.)"/>
+            <xsl:sequence select="map {
+              'about': $about,
+              'raw': format-number($values[1] div $values[2], '0.######'),
+              'text': f:comparison-verdict($data, $row)
+            }"/>
+          </xsl:otherwise>
+        </xsl:choose>
+      </xsl:when>
+      <xsl:otherwise>
+        <xsl:message terminate="yes">site: {f:where($metric)}: {$metric/@src} is &lt;{$kind}&gt;, not a bars.xsd progress or comparison</xsl:message>
+      </xsl:otherwise>
+    </xsl:choose>
+  </xsl:function>
+
+  <xsl:function name="f:metric" as="xs:string">
+    <xsl:param name="metric" as="element(s:metric)"/>
+    <xsl:sequence select="f:metric-resolved($metric)?text"/>
+  </xsl:function>
+
+  <xsl:template match="s:metric">
+    <xsl:variable name="m" select="f:metric-resolved(.)"/>
+    <data class="metric" value="{$m?raw}" title="{$m?about}">{$m?text}</data>
+  </xsl:template>
 
   <!-- Progress: the first row large, the rest below it, each a bar on a
        ruled track and its percentage, with the counts it is made of. -->

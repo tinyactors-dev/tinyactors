@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run anatomy from tinyscript's src/emit.c: do not edit. -->
 <layout xmlns="https://www.tinyactors.dev/ns/layout">
-  <about>The regions of a tinyscript image, in the order src/emit.c writes them at tinyscript commit e0af6be6, read from its C with tree-sitter</about>
+  <about>The regions of a tinyscript image, in the order src/emit.c writes them at tinyscript commit 7a438016, read from its C with tree-sitter</about>
   <kind id="always" tone="hot">In every image</kind>
   <kind id="when-used" tone="warm">When the program uses it</kind>
   <kind id="debug" tone="cold">In debug images only</kind>
@@ -29,6 +29,6 @@
   <region kind="when-used" name="data" detail="section 11" when="image->data.length != 0">The program’s literals, copied into memory when the image is prepared.</region>
   <region kind="when-used" name="tinyscript.positions" detail="custom section" when="image->positions.length">Where each instruction came from in the source, for error stacks.</region>
   <region kind="when-used" name="tinyscript.layouts" detail="custom section" when="image->layouts">The shapes of the program’s records, which property reads try first.</region>
-  <region kind="debug" name="tinyscript.sources" detail="custom section" when="image->debug">The source text of the program’s functions, for Function.prototype.toString and debugging.</region>
+  <region kind="always" name="tinyscript.sources" detail="custom section">The source text of the program’s functions, for Function.prototype.toString and debugging.</region>
   <region kind="debug" name="name" detail="custom section" when="image->debug">The standard name section: each function’s name, for tools that read WebAssembly.</region>
 </layout>

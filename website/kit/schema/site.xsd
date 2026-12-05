@@ -865,7 +865,7 @@
         <xs:element name="stat" minOccurs="2" maxOccurs="4">
           <xs:complexType>
             <xs:sequence>
-              <xs:element name="value" type="plain"/>
+              <xs:element name="value" type="stat-value"/>
               <xs:element name="label" type="plain"/>
             </xs:sequence>
             <xs:attribute name="to" type="xs:NCName"/>
@@ -1339,6 +1339,7 @@
       <xs:element name="strong" type="emphasis"/>
       <xs:element name="code" type="nonempty"/>
       <xs:element name="link" type="link"/>
+      <xs:element name="metric" type="metric"/>
     </xs:choice>
   </xs:complexType>
 
@@ -1747,18 +1748,58 @@
 
   <!-- ===================================================== inline -->
 
+  <xs:complexType name="metric">
+    <xs:annotation><xs:documentation>
+      A number cited inline from a data file of kit/schema/bars.xsd
+      (a `progress` or `comparison` document, `src` relative to this
+      document, as `&lt;progress&gt;` and `&lt;comparison&gt;` read them),
+      resolved at build time so a page never repeats a measured number by
+      hand. `row` names a `&lt;row id="..."/&gt;` of `src` (required for
+      every `as` except `wins`). `as` chooses the format: `percent`
+      (default for a `progress` row, "66.7%"), `done` ("33,218"), `of`
+      ("49,767"), `fraction` ("33,218 of 49,767"), `delta` (default for a
+      `comparison` row, "66.7% fewer" or "2.1× faster"), or `wins` (a
+      whole `comparison`, no `row`, "16 of 17").
+    </xs:documentation></xs:annotation>
+    <xs:attribute name="src" type="path" use="required"/>
+    <xs:attribute name="row" type="xs:NMTOKEN"/>
+    <xs:attribute name="as">
+      <xs:simpleType>
+        <xs:restriction base="xs:token">
+          <xs:enumeration value="percent"/>
+          <xs:enumeration value="done"/>
+          <xs:enumeration value="of"/>
+          <xs:enumeration value="fraction"/>
+          <xs:enumeration value="delta"/>
+          <xs:enumeration value="wins"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:assert test="(: data file is XML :) ends-with(@src, '.xml')"/>
+    <xs:assert test="(: wins counts the whole comparison; every other format names a row :) if (@as = 'wins') then not(@row) else exists(@row)"/>
+  </xs:complexType>
+
+  <xs:complexType name="stat-value" mixed="true">
+    <xs:annotation><xs:documentation>A hero stat's short figure: plain text or an inline `&lt;metric&gt;`.</xs:documentation></xs:annotation>
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="metric" type="metric"/>
+    </xs:choice>
+    <xs:assert test="normalize-space(.) != '' or exists(metric)"/>
+  </xs:complexType>
+
   <xs:complexType name="inline" mixed="true">
     <xs:annotation><xs:documentation>
-      Running text: emphasis, a strong word, code, a link. No line breaks,
-      no styling.
+      Running text: emphasis, a strong word, code, a link, or an inline
+      metric. No line breaks, no styling.
     </xs:documentation></xs:annotation>
     <xs:choice minOccurs="0" maxOccurs="unbounded">
       <xs:element name="em" type="emphasis"/>
       <xs:element name="strong" type="emphasis"/>
       <xs:element name="code" type="nonempty"/>
       <xs:element name="link" type="link"/>
+      <xs:element name="metric" type="metric"/>
     </xs:choice>
-    <xs:assert test="normalize-space(.) != ''"/>
+    <xs:assert test="normalize-space(.) != '' or exists(.//metric)"/>
   </xs:complexType>
 
   <xs:complexType name="paragraph" mixed="true">
@@ -1851,12 +1892,13 @@
   </xs:complexType>
 
   <xs:complexType name="emphasis" mixed="true">
-    <xs:annotation><xs:documentation>A heading's or a statement's text: words, one of them emphasised, or code.</xs:documentation></xs:annotation>
+    <xs:annotation><xs:documentation>A heading's or a statement's text: words, one of them emphasised, code, or an inline metric.</xs:documentation></xs:annotation>
     <xs:choice minOccurs="0" maxOccurs="unbounded">
       <xs:element name="em" type="plain"/>
       <xs:element name="code" type="nonempty"/>
+      <xs:element name="metric" type="metric"/>
     </xs:choice>
-    <xs:assert test="normalize-space(.) != ''"/>
+    <xs:assert test="normalize-space(.) != '' or exists(metric)"/>
   </xs:complexType>
 
   <xs:complexType name="link" mixed="true">

@@ -126,6 +126,7 @@ img, picture { display: block; }
 
 h1, h2 { font-weight: var(--fw-regular); letter-spacing: var(--tracking-display); color: var(--fg-1); }
 h1 em, h2 em, .claim__statement em { font-style: italic; }
+data.metric { font-variant-numeric: tabular-nums; }
 code { font: var(--type-code); font-size: 0.9em; }
 p code, li code, h1 code, h2 code, h3 code, figcaption code {
   background: var(--surface-code); border: 1px solid var(--code-border); border-radius: var(--radius-1);

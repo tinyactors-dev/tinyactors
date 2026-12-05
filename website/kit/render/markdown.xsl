@@ -218,7 +218,7 @@
 
   <!-- The hero's numbers: each value, what it measured, and where. -->
   <xsl:template match="s:stats" mode="md" as="xs:string">
-    <xsl:sequence select="string-join(s:stat ! ('- **' || normalize-space(s:value) || '** ' || normalize-space(s:label) || ' ([source](' || f:md-href(.) || '))'), $nl)"/>
+    <xsl:sequence select="string-join(s:stat ! ('- **' || f:md-inline(s:value) || '** ' || normalize-space(s:label) || ' ([source](' || f:md-href(.) || '))'), $nl)"/>
   </xsl:template>
 
   <!-- Cards: each name linking to its proof, then its text. -->
@@ -569,6 +569,10 @@
 
   <xsl:template match="s:link" mode="md-inline" as="xs:string">
     <xsl:sequence select="'[' || f:link-text(.) || '](' || f:md-href(.) || ')'"/>
+  </xsl:template>
+
+  <xsl:template match="s:metric" mode="md-inline" as="xs:string">
+    <xsl:sequence select="f:metric(.)"/>
   </xsl:template>
 
   <xsl:template match="*" mode="md-inline">

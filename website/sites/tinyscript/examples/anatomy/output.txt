@@ -24,7 +24,7 @@ checkout.wasm: 6606 bytes, 20 regions
   tinyscript.functions: 6 | lines | generator | 1 | "lines"
   tinyscript.functions: 10 | function 50 | class | 3 | "Line"
   tinyscript.functions: 11 | function 51 | function or method | 0 | "total"
-bigint.wasm: 5170 bytes, 18 regions
+bigint.wasm: 5162 bytes, 18 regions
   header                           8 bytes, 2 fields
   tinyscript.abi                  19 bytes, 5 fields
   tinyscript.dispatch             27 bytes, 8 fields
@@ -38,26 +38,27 @@ bigint.wasm: 5170 bytes, 18 regions
   tag                              5 bytes, 5 fields
   export                          42 bytes, 12 fields
   element                         15 bytes, 11 fields
-  code                          2734 bytes, 19 fields
+  code                          2726 bytes, 19 fields
   data                           457 bytes, 7 fields
   tinyscript.positions           181 bytes, 152 fields
   tinyscript.sources             482 bytes, 9 fields
   name                            56 bytes, 38 fields
   tinyscript.functions: 6 | total | constructor function | 2 | "total"
-deadline.wasm: 5666 bytes, 15 regions
+deadline.wasm: 18938 bytes, 16 regions
   header                           8 bytes, 2 fields
   tinyscript.abi                  22 bytes, 8 fields
   tinyscript.array-visitor        29 bytes, 5 fields
   tinyscript.dispatch             27 bytes, 8 fields
-  tinyscript.coercion             32 bytes, 13 fields
-  type                           257 bytes, 256 fields
-  import                        1000 bytes, 143 fields
-  function                        16 bytes, 16 fields
+  tinyscript.coercion             38 bytes, 19 fields
+  type                           739 bytes, 738 fields
+  import                        1266 bytes, 183 fields
+  function                        79 bytes, 79 fields
   memory                           5 bytes, 5 fields
   tag                              5 bytes, 5 fields
   export                          42 bytes, 12 fields
-  code                          3625 bytes, 16 fields
-  data                           480 bytes, 7 fields
-  tinyscript.positions            63 bytes, 32 fields
-  name                            55 bytes, 32 fields
+  code                         13786 bytes, 79 fields
+  data                          1690 bytes, 7 fields
+  tinyscript.positions           132 bytes, 32 fields
+  tinyscript.layouts              32 bytes, 10 fields
+  name                          1038 bytes, 158 fields
   tinyscript.abi: main | () → i64 | () → any value
