@@ -809,10 +809,13 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
         return !section->failed;
     }
     if (ta_equal(name, ta_text("tinyscript.intrinsics"))) {
-        /* Version 1: the families its program can reach, as bits (d-intrinsic-families); an image
-         * without the section builds every family. A family this runtime does not know refuses it. */
-        if (module->families_known || ta_byte(section) != 1) return false;
+        /* The families its program can reach, as bits (d-intrinsic-families); an image without the
+         * section builds every family. Version 1 knew typed and proxy, so it builds the collections;
+         * version 2 adds them. A family this runtime does not know refuses the image. */
+        uint8_t version = ta_byte(section);
+        if (module->families_known || (version != 1 && version != 2)) return false;
         uint32_t families = ta_unsigned(section);
+        if (version == 1) families = families <= (TA_FAMILY_TYPED | TA_FAMILY_PROXY) ? families | TA_FAMILY_COLLECTIONS : UINT32_MAX;
         if (section->failed || families & ~(uint32_t)TA_FAMILY_ALL || section->position != section->bytes.length) return false;
         module->families_known = true;
         module->unbuilt_families = (uint8_t)(TA_FAMILY_ALL & ~families);

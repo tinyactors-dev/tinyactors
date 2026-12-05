@@ -383,6 +383,9 @@ static void ta_note_families(const ta_leaf_list *list, uint32_t j, ta_source_fac
     for (size_t i = 0; i < sizeof typed / sizeof typed[0]; ++i)
         if (ta_text_is(text, typed[i])) facts->families |= TA_FAMILY_TYPED;
     if (ta_text_is(text, "Proxy")) facts->families |= TA_FAMILY_PROXY;
+    static const char *const collections[] = {"Map", "Set", "WeakMap", "WeakSet", "WeakRef"};
+    for (size_t i = 0; i < sizeof collections / sizeof collections[0]; ++i)
+        if (ta_text_is(text, collections[i])) facts->families |= TA_FAMILY_COLLECTIONS;
     if (ta_text_is(text, "this") && !member) facts->this_value = true;
     bool method = ta_leaf_is(list, j + 1, "(") && !(j && (ta_leaf_is(list, j - 1, ".") || ta_leaf_is(list, j - 1, "?.")));
     if (ta_text_is(text, "eval") || ta_text_is(text, "Function") || ta_text_is(text, "tinyscript:compiler") ||

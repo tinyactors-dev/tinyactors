@@ -403,6 +403,8 @@ echo 'var bytes = new this["Float" + "64Array"](2); bytes[1] = 2.5; console.log(
 test "$("$binary" run --script "$scratch/families-script.js")" = "2.5 function"
 echo 'export function main() { const make = (() => 0).constructor; return make("return new Int8Array([300])[0]")(); }' > "$scratch/families-compiled.js"
 test "$("$binary" run "$scratch/families-compiled.js")" = 44
+echo 'var cache = new this["Weak" + "Map"](); var key = {}; cache.set(key, new Map([[1, new Set([2])]])); console.log(cache.get(key).get(1).size);' > "$scratch/families-collections.js"
+test "$("$binary" run --script "$scratch/families-collections.js")" = 1
 # A replacer function in a program whose own calls are narrower than the replace bodies' calls.
 echo 'console.log("ab".replace("a", (c) => c + 1), "ab".replace(/b/, (c) => c + 2), "abab".replaceAll("a", () => "x"));' > "$scratch/replacer.js"
 test "$("$binary" run "$scratch/replacer.js")" = "a1b ab2 xbxb"

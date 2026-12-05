@@ -2547,21 +2547,14 @@ built-ins/JSON/stringify/value-bigint-cross-realm.js
 built-ins/JSON/stringify/value-object-proxy-revoked.js
 built-ins/JSON/stringify/value-object-proxy.js
 
-# built-ins/Map: 15 failing (runtime-error 15); most often execution trapped or output failed
+# built-ins/Map: 8 failing (timeout 2, runtime-error 6); most often uncaught exception: Error: Expected a Test262Error to be thrown but no exception was thrown at all
 built-ins/Map/get-set-method-failure.js
 built-ins/Map/iterable-calls-set.js
 built-ins/Map/iterator-close-after-set-failure.js
 built-ins/Map/iterator-close-failure-after-set-failure.js
-built-ins/Map/iterator-is-undefined-throws.js
-built-ins/Map/iterator-item-first-entry-returns-abrupt.js
-built-ins/Map/iterator-item-second-entry-returns-abrupt.js
-built-ins/Map/iterator-items-are-not-object-close-iterator.js
 built-ins/Map/iterator-items-are-not-object.js
-built-ins/Map/iterator-next-failure.js
-built-ins/Map/iterator-value-failure.js
 built-ins/Map/map-iterable-throws-when-set-is-not-callable.js
 built-ins/Map/proto-from-ctor-realm.js
-built-ins/Map/prototype/getOrInsertComputed/different-types-function-callbackfn-does-not-throw.js
 built-ins/Map/valid-keys.js
 
 # built-ins/Math: 1 failing (unsupported 1); most often prelude: parser workspace exhausted
@@ -3741,14 +3734,12 @@ built-ins/RegExpStringIteratorPrototype/next/next-iteration.js
 built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
 built-ins/RegExpStringIteratorPrototype/next/regexp-tolength-lastindex-throws.js
 
-# built-ins/Set: 17 failing (unsupported 9, runtime-error 8); most often test: outside the supported profile: expected a scalar expression
+# built-ins/Set: 13 failing (timeout 1, unsupported 7, runtime-error 5); most often test: outside the supported profile: not lowered yet: spread_element
 built-ins/Set/proto-from-ctor-realm.js
 built-ins/Set/prototype/difference/subclass-receiver-methods.js
 built-ins/Set/prototype/intersection/subclass-receiver-methods.js
-built-ins/Set/prototype/isDisjointFrom/set-like-iter-return.js
 built-ins/Set/prototype/isDisjointFrom/subclass-receiver-methods.js
 built-ins/Set/prototype/isSubsetOf/subclass-receiver-methods.js
-built-ins/Set/prototype/isSupersetOf/set-like-iter-return.js
 built-ins/Set/prototype/isSupersetOf/subclass-receiver-methods.js
 built-ins/Set/prototype/symmetricDifference/subclass-receiver-methods.js
 built-ins/Set/prototype/union/subclass-receiver-methods.js
@@ -3756,8 +3747,6 @@ built-ins/Set/set-get-add-method-failure.js
 built-ins/Set/set-iterable-calls-add.js
 built-ins/Set/set-iterable-throws-when-add-is-not-callable.js
 built-ins/Set/set-iterator-close-after-add-failure.js
-built-ins/Set/set-iterator-next-failure.js
-built-ins/Set/set-iterator-value-failure.js
 built-ins/Set/valid-values.js
 
 # built-ins/ShadowRealm: 64 failing (runtime-error 64); most often uncaught exception: ReferenceError: Identifier is not defined
@@ -10447,18 +10436,11 @@ built-ins/Uint8Array/prototype/toHex/nonconstructor.js
 built-ins/Uint8Array/prototype/toHex/receiver-not-uint8array.js
 built-ins/Uint8Array/prototype/toHex/results.js
 
-# built-ins/WeakMap: 37 failing (runtime-error 37); most often uncaught exception: TypeError: Value is not callable
+# built-ins/WeakMap: 30 failing (runtime-error 30); most often uncaught exception: TypeError: Value is not callable
 built-ins/WeakMap/get-set-method-failure.js
-built-ins/WeakMap/iterable-failure.js
 built-ins/WeakMap/iterable-with-object-keys.js
 built-ins/WeakMap/iterable-with-symbol-keys.js
 built-ins/WeakMap/iterator-close-after-set-failure.js
-built-ins/WeakMap/iterator-item-first-entry-returns-abrupt.js
-built-ins/WeakMap/iterator-item-second-entry-returns-abrupt.js
-built-ins/WeakMap/iterator-items-are-not-object-close-iterator.js
-built-ins/WeakMap/iterator-items-keys-cannot-be-held-weakly.js
-built-ins/WeakMap/iterator-next-failure.js
-built-ins/WeakMap/iterator-value-failure.js
 built-ins/WeakMap/proto-from-ctor-realm.js
 built-ins/WeakMap/prototype/getOrInsert/adds-object-element.js
 built-ins/WeakMap/prototype/getOrInsert/adds-symbol-element.js
@@ -10486,21 +10468,17 @@ built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-
 built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-symbol-key.js
 built-ins/WeakMap/set-not-callable-throws.js
 
-# built-ins/WeakRef: 4 failing (2 run now: runtime-error 2; 2 not run); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
+# built-ins/WeakRef: 3 failing (runtime-error 3); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
 built-ins/WeakRef/proto-from-ctor-realm.js
 built-ins/WeakRef/prototype-from-newtarget-abrupt.js
 built-ins/WeakRef/prototype-from-newtarget-custom.js
-built-ins/WeakRef/prototype/deref/this-does-not-have-internal-target-throws.js
 
-# built-ins/WeakSet: 9 failing (runtime-error 9); most often execution trapped or output failed
+# built-ins/WeakSet: 6 failing (runtime-error 6); most often uncaught exception: Error: Expected a Test262Error but got a TypeError
 built-ins/WeakSet/add-not-callable-throws.js
 built-ins/WeakSet/get-add-method-failure.js
-built-ins/WeakSet/iterable-failure.js
 built-ins/WeakSet/iterable-with-object-values.js
 built-ins/WeakSet/iterable-with-symbol-values.js
 built-ins/WeakSet/iterator-close-after-add-failure.js
-built-ins/WeakSet/iterator-next-failure.js
-built-ins/WeakSet/iterator-value-failure.js
 built-ins/WeakSet/proto-from-ctor-realm.js
 
 # built-ins/decodeURI: 2 failing (unsupported 1, runtime-error 1); most often test: outside the supported profile: unexpected conditional separator
