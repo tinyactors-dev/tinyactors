@@ -144,6 +144,26 @@ JS
 test "$("$binary" run --raw "$scratch/caught.js")" = expninundefined
 early_error 'export function main() { throw
 1 }' 'line break after throw'
+# An arrow whose body calls a function that returns nothing runs it and gives undefined, async too.
+cat > "$scratch/void-arrow.js" <<'SOURCE'
+function record(order) { order.lines += 1; }
+const add = (order) => record(order);
+const later = async (order) => record(order);
+const order = { lines: 1 };
+const orders = [{ lines: 1 }, { lines: 5 }];
+orders.forEach((each) => record(each));
+console.log(add(order), order.lines, orders.map((each) => each.lines).join());
+later(order).then((value) => console.log(value, order.lines));
+SOURCE
+test "$("$binary" run "$scratch/void-arrow.js")" = 'undefined 2 2,6
+undefined 3'
+# In TypeScript, `a >= b` after `a < b` is a comparison, not an instantiation a<b, a> assigned `= b`.
+printf '%s\n' 'function compare(a: bigint, b: bigint) { return [a < b, a >= b]; }' 'console.log(compare(1n, 2n).join(), compare(3n, 3n).join());' > "$scratch/compare.ts"
+test "$("$binary" run "$scratch/compare.ts")" = 'true,false false,true'
+# A syntax error with no reason of its own names what the parser expected there, keywords as written.
+printf '%s\n' 'class Order { total( }' > "$scratch/expected.js"
+if "$binary" compile --out "$scratch/build/" "$scratch/expected.js" 2> "$scratch/expected.err"; then exit 1; fi
+grep -q 'expected.js:1:22: syntax error: expected .*`)` here' "$scratch/expected.err"
 # Deep nesting: 400 parenthesized levels and 1000 nested arrows compile and run, 200 called arrows
 # compile (past the generated parser's native depth, the VM parses them); deeper nesting is a limit
 # at its position, never a syntax error.
@@ -342,7 +362,7 @@ test "$("$binary" run tests/patched-builtins.js)" = 0
 test "$("$binary" run tests/web.js)" = 0
 test "$("$binary" run tests/encoding.js)" = 0
 # console with any number of arguments: one message each (WHATWG Console, Logger and Formatter).
-test "$("$binary" run tests/console.js)" = '1 a 2 true null undefined
+test "$("$binary" run --raw tests/console.js)" = '1 a 2 true null undefined
 Ann is 42 years, 3.5%%, 7 extra 8
 warn [object Object] 1,2
 error 1,2,3
@@ -576,6 +596,9 @@ test "$("$binary" run tests/using.js)" = 0
 test "$("$binary" run --raw tests/using-for-of.js)" = "b1d1b-b2d2|dyd3dyd4|d0d1t11|trued5d6|56"
 test "$("$binary" run tests/await-using.js)" = "bs3s2a1|trueaebody|ta5tts6|true"
 test "$("$binary" run --raw tests/using-module.js)" = topdca
+# A comment between a chain's tails (pi-schema's idn-hostname.js: .replace(...) // c, then .normalize()).
+printf 'export function main() {\n    return "ab"\n        .replace("a", "x") // first\n        .replace("b", "y") /* second */ .toUpperCase();\n}\n' > "$scratch/chain-comment.js"
+test "$("$binary" run --raw "$scratch/chain-comment.js")" = XY
 printf 'using c = null;\n' > "$scratch/script-using.js"
 if "$binary" run --script "$scratch/script-using.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q "syntax error: a using declaration at a script's top level" "$scratch/error"
@@ -673,6 +696,12 @@ if "$binary" disassemble "$scratch/build/await-names.wasm" | grep -q promise_ope
 "$binary" compile --out "$scratch/build/" tests/module-bindings/index.js
 test "$("$binary" run "$scratch/build/index.wasm")" = 0
 test "$("$binary" run tests/collection-dispatch.js)" = 0
+# Collections from any iterable: the iterator protocol, closed when an add throws (tests/collection-iterables.expected is Node's output).
+"$binary" run tests/collection-iterables.js > "$scratch/collection-iterables.out"
+cmp "$scratch/collection-iterables.out" tests/collection-iterables.expected
+# performance.now() and timeOrigin, as Node gives them (tests/performance.expected).
+"$binary" run tests/performance.js > "$scratch/performance.out"
+cmp "$scratch/performance.out" tests/performance.expected
 test "$("$binary" run tests/string-filling.js)" = 0
 test "$("$binary" run tests/string-patterns.js)" = 0
 test "$("$binary" run tests/string-case.js)" = 0
@@ -1906,3 +1935,28 @@ function run() {
 console.log(run());
 SOURCE
 test "$("$binary" run --script "$scratch/const-logical.js")" = 'or=1 and:TypeError nullish:TypeError set=1 zero=0 2'
+# A TypeScript default import (import name from) binds the name, read in a function and at the top.
+mkdir -p "$scratch/default-import"
+printf 'export default true;\n' > "$scratch/default-import/flag.ts"
+printf "import isDevelopment from './flag.ts';\nconsole.log(isDevelopment);\nexport function main() { return isDevelopment ? 1 : 2; }\n" > "$scratch/default-import/index.ts"
+test "$("$binary" run "$scratch/default-import/index.ts")" = 'true
+1'
+# return; in a function annotated void returns nothing, through finally too; a value still returns.
+cat > "$scratch/void-return.ts" <<'SOURCE'
+function log(m: string): void { console.log(m); }
+function a(x: number): void { if (x) { return; } console.log("a", x); }
+function b(x: number): void { try { if (x) return; console.log("b-try"); } finally { console.log("b-finally"); } }
+function c(x: number): void { return log("c" + x); }
+function d(x: number): void { return (x as any); }
+export function main() { a(1); a(0); b(1); b(0); c(2); console.log(a(1), d(7)); return 0; }
+SOURCE
+test "$("$binary" run "$scratch/void-return.ts")" = 'a 0
+b-finally
+b-try
+b-finally
+c2
+undefined 7
+0'
+# class A implements I: the implements clause is erased, and A is no derived class.
+printf 'interface Priced { price(): number }\nclass Order implements Priced { price() { return 1; } }\nclass Base {}\nclass Rush extends Base implements Priced { price() { return 2; } }\nconsole.log(new Order().price(), Object.getPrototypeOf(Order.prototype) === Object.prototype, new Rush() instanceof Base);\n' > "$scratch/implements.ts"
+test "$("$binary" run --script "$scratch/implements.ts")" = '1 true true'
