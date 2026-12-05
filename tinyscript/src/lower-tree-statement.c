@@ -51,10 +51,6 @@ static bool ta_tree_declaration(ta_tree_lowering *lowering, ta_tree_frame *frame
  * one. The name is the pattern family's binding target; only a single name is lowered here. */
 static bool ta_tree_declarator_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    tinyparse_tree_cursor_storage name = frame->node;
-    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name) ||
-        !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&name) ||
-        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name) != TA_GRAMMAR_identifier) return false;
     tinyparse_tree_cursor_storage type = frame->node;
     if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_type, &type)) return false;
     frame->visit = TA_TREE_FIELD;
@@ -64,26 +60,17 @@ static bool ta_tree_declarator_enter(ta_tree_lowering *lowering, ta_tree_frame *
 
 static bool ta_tree_declarator_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    ta_ir *ir = &lowering->ir;
     ta_ir_children values = ta_tree_values(lowering, frame);
     if (values.count > 1) return false;
-    if (values.count == 0) {
-        /* const without an initializer is an early error, which the token compiler reports. */
-        tinyparse_tree_cursor_storage kind = lowering->frames[lowering->frame_count - 2].node;
-        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_kind, &kind) ||
-            ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&kind) != TA_GRAMMAR_kw_let) return false;
-    }
-    uint32_t value = values.count ? values.nodes[0] :
-        ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
-    if (value == 0) return false;
-    uint8_t type = ir->nodes[value].type;
-    if (type == TA_VOID || type == TA_IR_NEVER || type == TA_NULL) return false;
-    tinyparse_tree_cursor_storage name = frame->node;
-    ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name);
-    tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&name);
-    uint32_t slot = ta_tree_declare(lowering, &name, type);
-    if (slot == UINT32_MAX) return false;
-    return ta_tree_push(lowering, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = type, .value = value}));
+    tinyparse_tree_cursor_storage kind = lowering->frames[lowering->frame_count - 2].node;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_kind, &kind)) return false;
+    ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&kind);
+    if (values.count == 0 && symbol != TA_GRAMMAR_kw_let) return false;
+    ta_tree_bind_request request = {.value = values.count ? values.nodes[0] : 0,
+        .kind = symbol == TA_GRAMMAR_kw_let ? TA_TREE_BIND_LET : TA_TREE_BIND_CONST};
+    request.target = frame->node;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &request.target)) return false;
+    return ta_tree_bind(lowering, &request);
 }
 
 static const ta_tree_case ta_tree_statement_rows[] = {
