@@ -11,7 +11,7 @@
       <stat href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/bench/RESULTS.md"><value>17 of 18</value><label>Workloads with fewer instructions than QuickJS</label></stat>
       <stat href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/bench/RESULTS.md"><value>66.7% fewer</value><label>Instructions to clamp a retry deadline</label></stat>
     </stats>
-    <progress src="../../data/test262.json" rows="all language built-ins">
+    <progress src="../../data/test262.xml" rows="all language built-ins">
       <caption>test262, the ECMAScript conformance suite, in strict mode at tinyscript's pinned commit: the tests that pass, by <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/test262/expected-failures.txt">tinyscript's own run</link>.</caption>
     </progress>
     <actions>
@@ -62,7 +62,7 @@
     <heading>Less work than QuickJS, 17 times in 18</heading>
     <p>Callgrind counts the instructions each engine retires on the same JavaScript, with identical output required. Shorter is better, and tinyscript is shorter on 17 of the 18 workloads.</p>
     <p>It loses one, by a hair: folding byte counts across telemetry batches.</p>
-    <comparison src="../../data/instructions.json" rows="deadline calls callbacks reconnect deduplicate reduction">
+    <comparison src="../../data/instructions.xml" rows="deadline calls callbacks reconnect deduplicate reduction">
       <caption>Instructions retired, counted by Callgrind 3.24.0 on an AMD EPYC 9V74 against QuickJS's 2026-06-04 release and QuickJS-ng 0.17.0: six of the 18 workloads, from <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/bench/RESULTS.md">the published results</link>, which say how to rerun them.</caption>
     </comparison>
     <actions>
@@ -87,7 +87,7 @@
     <heading>Runs real software: zod, xstate and Pi</heading>
     <p>A sandbox is only useful if your code runs in it. tinyscript compiles the libraries agents already use from their published JavaScript, unmodified, and runs their own tests.</p>
     <p>Every result must match what QuickJS-ng prints. Here is how far each library has come.</p>
-    <progress src="../../data/real-code.json">
+    <progress src="../../data/real-code.xml">
       <caption>The real-code gate's last run, as <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/spec/tinyscript.xml">tinyscript's specification</link> records it; the libraries and their tests are listed in <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/corpus/real-code.xml"><code>corpus/real-code.xml</code></link>.</caption>
     </progress>
   </section>

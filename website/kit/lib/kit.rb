@@ -154,7 +154,9 @@ module Kit
     # makes (the dates, the captures) are validated by the stylesheet as it
     # reads them (kit/schema/build.xsd).
     def sources
+      data = root.glob('data/*.xml').sort
       { schema => documents, ROOT.join('schema/tokens.xsd') => [TOKENS] }
+        .merge(data.empty? ? {} : { ROOT.join('schema/bars.xsd') => data })
     end
 
     # Validates every source document against its schema (mise run

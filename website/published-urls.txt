@@ -104,3 +104,4 @@
 /news/feed.xml
 /blog/feed.xml
 /news/toward-a-standard-environment/
+/ns/bars

@@ -41,9 +41,9 @@ puts "tinyscript: the reference lists #{rows} of #{features} features"
 
 current = "#{JSON.pretty_generate(site.workloads)}\n"
 failures << 'examples/playground/workloads.json is stale: mise run workloads' unless site.workloads_file.read == current
-failures << 'data/instructions.json is stale: mise run workloads' unless site.instructions_file.read == "#{JSON.pretty_generate(site.instructions)}\n"
-{ site.test262_file => site.test262, site.real_code_file => site.real_code }.each do |file, data|
-  failures << "#{file.relative_path_from(site.root)} is stale: mise run progress" unless file.file? && file.read == "#{JSON.pretty_generate(data)}\n"
+{ site.instructions_file => [site.instructions_xml, 'workloads'], site.test262_file => [site.test262_xml, 'progress'],
+  site.real_code_file => [site.real_code_xml, 'progress'] }.each do |file, (xml, task)|
+  failures << "#{file.relative_path_from(site.root)} is stale: mise run #{task}" unless file.file? && file.read == xml
 end
 puts 'tinyscript: the progress and comparison data are those of the pinned commit'
 playground = site.examples.join('playground')

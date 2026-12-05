@@ -44,7 +44,7 @@
       <row><cell>Saving a run</cell><cell>Whole-VM snapshots between calls</cell><cell>Sessions saved as their values</cell></row>
       <row><cell>Boundary</cell><cell>One WebAssembly instance per VM</cell><cell>A message interface in your process</cell></row>
     </table>
-    <comparison src="../../data/instructions.json" rows="deadline calls reconnect reduction">
+    <comparison src="../../data/instructions.xml" rows="deadline calls reconnect reduction">
       <caption>Instructions retired, counted by Callgrind on native builds: shorter is better. quickjs-wasi runs QuickJS-ng inside a WebAssembly engine, which these counts do not include. From <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/bench/RESULTS.md">tinyscript's published results</link>.</caption>
     </comparison>
   </section>

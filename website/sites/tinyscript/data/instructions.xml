@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Written by mise run workloads from tinyscript's sources: do not edit. -->
+<comparison xmlns="https://www.tinyactors.dev/ns/bars" better="lower">
+  <about>Instructions Callgrind counted for each workload at tinyscript commit 18ad163d, from bench/RESULTS.md at ef90baf70d8974072e9007c482190ec61043ce7c</about>
+  <competitor>tinyscript</competitor>
+  <competitor>QuickJS</competitor>
+  <competitor>QuickJS-ng</competitor>
+  <row id="scalar" label="Numeric loop"><value>72903466</value><value>83279226</value><value>155584112</value></row>
+  <row id="checksum" label="Rolling 32-bit checksum with Math.imul"><value>5115953</value><value>6721892</value><value>11917449</value></row>
+  <row id="calls" label="Numeric loop with a helper"><value>72903486</value><value>156179616</value><value>236884502</value></row>
+  <row id="reconnect" label="Branching reconnect policy"><value>221553748</value><value>328454104</value><value>576553938</value></row>
+  <row id="deadline" label="Clamp a retry deadline with Math.min/max"><value>31802378</value><value>95503891</value><value>155639727</value></row>
+  <row id="fragments" label="Append status lines and branch from a saved header"><value>2101759</value><value>2601207</value><value>3445453</value></row>
+  <row id="deduplicate" label="Deduplicate message IDs within each batch"><value>31287525</value><value>35740038</value><value>93969313</value></row>
+  <row id="offsets" label="Track the last offset for each of 64 partitions"><value>11287264</value><value>13125404</value><value>39035133</value></row>
+  <row id="recent" label="Maintain a rolling total in a 16-sample latency buffer"><value>6706295</value><value>8699925</value><value>15294250</value></row>
+  <row id="backlog" label="Sum pending counts across live partition records"><value>6013928</value><value>8454660</value><value>11364454</value></row>
+  <row id="policy" label="Read inherited and overridden session retry delays"><value>7040945</value><value>7929299</value><value>13001222</value></row>
+  <row id="callbacks" label="Select a delivery policy for each event"><value>4991776</value><value>9702991</value><value>14758176</value></row>
+  <row id="closures" label="Advance a captured high-water mark per delivered offset"><value>7274196</value><value>10630073</value><value>15740653</value></row>
+  <row id="reduction" label="Fold delivered byte counts across telemetry batches"><value>4079393</value><value>4074794</value><value>4068815</value></row>
+  <row id="requests" label="Keep the latest cyclic request receipt per partition"><value>27701751</value><value>31491346</value><value>44157837</value></row>
+  <row id="telemetry" label="Decode telemetry frames and recover from invalid JSON"><value>1280985</value><value>2447149</value><value>2153778</value></row>
+  <row id="dispatch" label="Dispatch decoded telemetry event tags"><value>44218969</value><value>105763163</value><value>196323913</value></row>
+</comparison>

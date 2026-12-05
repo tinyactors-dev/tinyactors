@@ -83,14 +83,41 @@ module Tinyscript
     end
 
     # The pages' comparison of the instructions each engine retired
-    # (data/instructions.json, the kit's <comparison>): the workloads'
-    # counts, the fewer the better.
-    def instructions_file = root.join('data/instructions.json')
+    # (data/instructions.xml, a `comparison` of the kit's bars.xsd): the
+    # workloads' counts, the fewer the better.
+    def instructions_file = root.join('data/instructions.xml')
 
-    def instructions(data = workloads)
-      { better: 'lower', names: ['tinyscript', 'QuickJS', 'QuickJS-ng'],
-        rows: data[:workloads].map { |w| { id: w[:id], label: w[:name], values: [w[:tinyscript], w[:quickjs], w[:quickjs_ng]] } } }
+    def instructions_xml(data = workloads)
+      rows = data[:workloads].map do |w|
+        values = [w[:tinyscript], w[:quickjs], w[:quickjs_ng]].map { |v| "<value>#{v}</value>" }.join
+        "  <row id=#{w[:id].encode(xml: :attr)} label=#{w[:name].encode(xml: :attr)}>#{values}</row>\n"
+      end
+      bars_xml('comparison', ' better="lower"', "Instructions Callgrind counted for each workload at tinyscript commit #{data[:measured]}, from bench/RESULTS.md at #{data[:commit]}",
+               %w[tinyscript QuickJS QuickJS-ng].map { |name| "  <competitor>#{name}</competitor>\n" }.join + rows.join, 'workloads')
     end
+
+    # A data file of the kit's bars.xsd: what it is, then its rows, with
+    # the task that writes it.
+    def bars_xml(element, attributes, about, body, task)
+      <<~XML
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!-- Written by mise run #{task} from tinyscript's sources: do not edit. -->
+        <#{element} xmlns="https://www.tinyactors.dev/ns/bars"#{attributes}>
+          <about>#{about.encode(xml: :text)}</about>
+        #{body.chomp}
+        </#{element}>
+      XML
+    end
+
+    def progress_xml(data, about)
+      rows = data[:rows].map do |r|
+        "  <row id=#{r[:id].encode(xml: :attr)} label=#{r[:label].encode(xml: :attr)} done=\"#{r[:done]}\" of=\"#{r[:of]}\"/>\n"
+      end
+      bars_xml('progress', '', about, rows.join, 'progress')
+    end
+
+    def test262_xml(data = test262) = progress_xml(data, "test262 at #{data[:test262]} in strict mode, less tinyscript's expected failures at #{data[:tinyscript]}")
+    def real_code_xml(data = real_code) = progress_xml(data, "mise run real-code at #{data[:measured]}, as tinyscript's specification at #{data[:tinyscript]} records it")
 
     def workloads!
       workloads_file.dirname.mkpath
@@ -98,18 +125,18 @@ module Tinyscript
       workloads_file.write("#{JSON.pretty_generate(data)}\n")
       puts "tinyscript: #{data[:workloads].size} workloads in #{workloads_file.relative_path_from(root)}"
       instructions_file.dirname.mkpath
-      instructions_file.write("#{JSON.pretty_generate(instructions(data))}\n")
+      instructions_file.write(instructions_xml(data))
       puts "tinyscript: their counts in #{instructions_file.relative_path_from(root)}"
     end
 
-    # How much of test262 tinyscript passes (data/test262.json, the kit's
+    # How much of test262 tinyscript passes (data/test262.xml, the kit's
     # <progress>), as tinyscript's own run counts it (test262/run.sh): every
     # test of annexB, built-ins, harness, intl402 and language at the commit
     # test262/pin.txt names, but those flagged noStrict, raw or
     # CanBlockIsTrue, run in strict mode; a test passes unless
     # test262/expected-failures.txt lists it. The checkout is fetched into
     # build/test262.
-    def test262_file = root.join('data/test262.json')
+    def test262_file = root.join('data/test262.xml')
     TEST262_AREAS = [['all', 'All of test262, in strict mode', nil], ['language', 'Language syntax and semantics', 'language'],
                      ['built-ins', 'Built-in objects', 'built-ins'], ['annexB', 'Annex B, web compatibility', 'annexB'],
                      ['intl402', 'Internationalization (ECMA-402)', 'intl402']].freeze
@@ -142,10 +169,10 @@ module Tinyscript
       { test262: pin['commit'], tinyscript: commit, rows: rows }
     end
 
-    # How much of the real-code gate passes (data/real-code.json): each
+    # How much of the real-code gate passes (data/real-code.xml): each
     # library's selected tests and the corpus, as the specification's
     # finding "real-code" records mise run real-code's last numbers.
-    def real_code_file = root.join('data/real-code.json')
+    def real_code_file = root.join('data/real-code.xml')
     REAL_CODE = [['zod', 'zod', /zod [0-9.]+, .*?(\d+) of (\d+) selected tests/],
                  ['xstate', 'xstate', /xstate [0-9a-z.-]+, .*?(\d+) of (\d+) tests/],
                  ['xstate-store', '@xstate/store', %r{@xstate/store [0-9a-z.-]+, .*?(\d+) of (\d+) test\b}],
@@ -166,9 +193,9 @@ module Tinyscript
 
     # Both progress files (mise run progress).
     def progress!
-      { test262_file => test262, real_code_file => real_code }.each do |file, data|
+      { test262_file => [test262, method(:test262_xml)], real_code_file => [real_code, method(:real_code_xml)] }.each do |file, (data, xml)|
         file.dirname.mkpath
-        file.write("#{JSON.pretty_generate(data)}\n")
+        file.write(xml.call(data))
         lead = data[:rows].first
         puts "tinyscript: #{lead[:label]}: #{lead[:done]} of #{lead[:of]}, in #{file.relative_path_from(root)}"
       end

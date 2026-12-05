@@ -18,7 +18,7 @@
     <problem>Writing a JavaScript interpreter is easy; writing one that is faster than QuickJS is not.</problem>
     <passage>QuickJS, especially as quickjs-ng and quickjs-wasi, is small, complete and quick to start. Point a coding agent at building an interpreter with naive instructions and you find out fast: QuickJS is really hard to beat on speed.</passage>
     <passage>So tinyscript is measured against QuickJS on every change. Callgrind counts the instructions both engines retire on the same programs, with the same output required.</passage>
-    <comparison src="../../data/instructions.json" rows="deadline calls reconnect checksum reduction">
+    <comparison src="../../data/instructions.xml" rows="deadline calls reconnect checksum reduction">
       <caption>Instructions retired on five of the 18 workloads, counted by Callgrind on an AMD EPYC 9V74: shorter is better. All 18, with how to rerun them, are in <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/bench/RESULTS.md">the published results</link>.</caption>
     </comparison>
   </section>
@@ -95,7 +95,7 @@
     <problem>Depending on an engine means knowing exactly what runs today.</problem>
     <passage>tinyscript is an early alpha: APIs will change, and its internals are not a contract. It runs every source as strict code, so with is always an error.</passage>
     <passage>Here is the honest number: the share of test262, the ECMAScript conformance suite, that passes today. It goes up with almost every commit.</passage>
-    <progress src="../../data/test262.json">
+    <progress src="../../data/test262.xml">
       <caption>test262 in strict mode at tinyscript's pinned commit, by <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/test262/expected-failures.txt">its own run</link>.</caption>
     </progress>
     <actions>

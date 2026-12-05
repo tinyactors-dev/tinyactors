@@ -47,7 +47,7 @@
       <row><cell>Boundary</cell><cell>One WebAssembly instance per sandbox</cell><cell>A message interface in your process</cell></row>
     </table>
     <passage>Speed is open: both are interpreters, and nobody has run them on the same workloads yet. tinyscript's answer is to emit one WebAssembly module of your whole program, which a host's JIT then compiles.</passage>
-    <progress src="../../data/test262.json" rows="all language built-ins">
+    <progress src="../../data/test262.xml" rows="all language built-ins">
       <caption>How far tinyscript has come on test262 in strict mode, by <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/test262/expected-failures.txt">its own run</link>.</caption>
     </progress>
   </section>

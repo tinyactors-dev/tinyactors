@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-#MISE description="Write the playground's workloads (examples/playground/workloads.json) and the pages' comparison (data/instructions.json): tinyscript's benchmark programs and their Callgrind counts, at the commit site.xml's <spec> pins. The test fails while the file is stale"
+#MISE description="Write the playground's workloads (examples/playground/workloads.xml) and the pages' comparison (data/instructions.xml): tinyscript's benchmark programs and their Callgrind counts, at the commit site.xml's <spec> pins. The test fails while the file is stale"
 # vim:ft=ruby
 
 require_relative '../site'

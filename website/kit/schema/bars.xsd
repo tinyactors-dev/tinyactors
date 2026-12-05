@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The data a page's <progress> and <comparison> draw (website/kit/schema/site.xsd):
+  a site's data/*.xml, which its tasks write from their sources, so no
+  number on a page is typed by hand. mise run validate checks every
+  data/*.xml of a site against this schema.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns="https://www.tinyactors.dev/ns/bars"
+           targetNamespace="https://www.tinyactors.dev/ns/bars"
+           elementFormDefault="qualified"
+           xpathDefaultNamespace="##targetNamespace"
+           version="1.1">
+
+  <xs:element name="progress">
+    <xs:annotation><xs:documentation>
+      How far parts of a whole have come: each `row` a part (`label`) and
+      how many of its `of` items are `done`. `about` says what was counted,
+      where and at which version.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="about" type="text"/>
+        <xs:element name="row" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:attribute name="id" type="xs:NMTOKEN" use="required"/>
+            <xs:attribute name="label" type="text" use="required"/>
+            <xs:attribute name="done" type="xs:nonNegativeInteger" use="required"/>
+            <xs:attribute name="of" type="xs:positiveInteger" use="required"/>
+            <xs:assert test="(: no more done than there are :) @done le @of"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:assert test="(: ids are unique :) count(row) = count(distinct-values(row/@id))"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="comparison">
+    <xs:annotation><xs:documentation>
+      Competitors measured on the same tasks: the `competitor`s in order,
+      the first the subject; each `row` a task (`label`) with one `value`
+      per competitor, in the same order. `better` says which way wins.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="about" type="text"/>
+        <xs:element name="competitor" type="text" minOccurs="2" maxOccurs="unbounded"/>
+        <xs:element name="row" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="value" maxOccurs="unbounded">
+                <xs:simpleType>
+                  <xs:restriction base="xs:double"><xs:minExclusive value="0"/></xs:restriction>
+                </xs:simpleType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="id" type="xs:NMTOKEN" use="required"/>
+            <xs:attribute name="label" type="text" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="better" use="required">
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="lower"/>
+            <xs:enumeration value="higher"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:assert test="(: one value per competitor :) every $r in row satisfies count($r/value) = count(competitor)"/>
+      <xs:assert test="(: ids are unique :) count(row) = count(distinct-values(row/@id))"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:simpleType name="text">
+    <xs:restriction base="xs:string"><xs:pattern value="\S(.*\S)?"/></xs:restriction>
+  </xs:simpleType>
+</xs:schema>

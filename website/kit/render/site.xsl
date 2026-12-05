@@ -22,9 +22,10 @@
                 xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
                 xmlns:xs="http://www.w3.org/2001/XMLSchema"
                 xmlns:s="https://www.tinyactors.dev/ns/site"
+                xmlns:b="https://www.tinyactors.dev/ns/bars"
                 xmlns:f="https://www.tinyactors.dev/ns/site/functions"
                 xmlns:map="http://www.w3.org/2005/xpath-functions/map"
-                exclude-result-prefixes="xs s f map"
+                exclude-result-prefixes="xs s f map b"
                 expand-text="yes">
 
   <xsl:include href="markdown.xsl"/>
@@ -733,37 +734,42 @@
     </ul>
   </xsl:template>
 
-  <!-- The rows of a <progress> or <comparison>: its JSON file's, those
-       `rows` names in that order, else all of them. -->
-  <xsl:function name="f:bar-rows" as="map(*)*">
+  <!-- A <progress> or <comparison>'s data: its XML file (data/*.xml,
+       valid against kit/schema/bars.xsd), and the rows `rows` names, in
+       that order, else all of them. -->
+  <xsl:function name="f:bar-data" as="element()">
     <xsl:param name="bars" as="element()"/>
-    <xsl:variable name="all" select="f:bar-data($bars)?rows?*"/>
+    <xsl:sequence select="doc(resolve-uri($bars/@src, base-uri($bars)))/*"/>
+  </xsl:function>
+  <xsl:function name="f:bar-rows" as="element(b:row)*">
+    <xsl:param name="bars" as="element()"/>
+    <xsl:variable name="all" select="f:bar-data($bars)/b:row"/>
     <xsl:variable name="ids" select="tokenize($bars/@rows)"/>
-    <xsl:for-each select="$ids[not(. = $all?id)]">
+    <xsl:for-each select="$ids[not(. = $all/@id)]">
       <xsl:message terminate="yes">site: {f:where($bars)}: no row "{.}" in {$bars/@src}</xsl:message>
     </xsl:for-each>
-    <xsl:sequence select="if (exists($ids)) then $ids ! (let $id := . return $all[?id = $id]) else $all"/>
+    <xsl:sequence select="if (exists($ids)) then $ids ! (let $id := . return $all[@id = $id]) else $all"/>
   </xsl:function>
-  <xsl:function name="f:bar-data" as="map(*)">
-    <xsl:param name="bars" as="element()"/>
-    <xsl:sequence select="json-doc(resolve-uri($bars/@src, base-uri($bars)))"/>
+  <xsl:function name="f:share" as="xs:double">
+    <xsl:param name="row" as="element(b:row)"/>
+    <xsl:sequence select="xs:double($row/@done) div xs:double($row/@of)"/>
   </xsl:function>
   <xsl:function name="f:percent" as="xs:string">
     <xsl:param name="ratio" as="xs:double"/>
     <xsl:sequence select="format-number(100 * $ratio, '0.0') || '%'"/>
   </xsl:function>
 
-  <!-- Progress: the first row large, the rest below it, each a bar and
-       its percentage, with the counts it is made of. -->
+  <!-- Progress: the first row large, the rest below it, each a bar on a
+       ruled track and its percentage, with the counts it is made of. -->
   <xsl:template match="s:progress">
     <figure class="progress">
       <xsl:for-each select="f:bar-rows(.)">
-        <xsl:variable name="share" select="if (?of gt 0) then ?done div ?of else 0"/>
+        <xsl:variable name="share" select="f:share(.)"/>
         <div class="progress__row{if (position() = 1) then ' progress__row--lead' else ''}">
-          <span class="progress__label">{?label}</span>
+          <span class="progress__label">{@label}</span>
           <span class="progress__value">{f:percent($share)}</span>
-          <span class="progress__track" role="img" aria-label="{?label}: {f:percent($share)}"><span class="progress__fill" style="width: {format-number(100 * $share, '0.##')}%"/></span>
-          <span class="progress__count">{format-number(?done, '#,##0')} of {format-number(?of, '#,##0')}</span>
+          <span class="progress__track" role="img" aria-label="{@label}: {f:percent($share)}"><span class="progress__fill" style="width: {format-number(100 * $share, '0.##')}%"/></span>
+          <span class="progress__count">{format-number(xs:integer(@done), '#,##0')} of {format-number(xs:integer(@of), '#,##0')}</span>
         </div>
       </xsl:for-each>
       <figcaption class="progress__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
@@ -774,8 +780,8 @@
        task's largest value, and how the subject compares with the second. -->
   <xsl:template match="s:comparison">
     <xsl:variable name="data" select="f:bar-data(.)"/>
-    <xsl:variable name="names" select="$data?names?*"/>
-    <xsl:variable name="lower" select="$data?better = 'lower'"/>
+    <xsl:variable name="names" select="$data/b:competitor ! string()"/>
+    <xsl:variable name="lower" select="$data/@better = 'lower'"/>
     <figure class="comparison">
       <ul class="comparison__legend" role="list">
         <xsl:for-each select="$names">
@@ -784,14 +790,15 @@
       </ul>
       <ul class="comparison__rows" role="list">
         <xsl:for-each select="f:bar-rows(.)">
-          <xsl:variable name="values" select="?values?*"/>
+          <xsl:variable name="values" select="b:value ! xs:double(.)"/>
           <xsl:variable name="max" select="max($values)"/>
           <xsl:variable name="change" select="1 - $values[1] div $values[2]"/>
           <xsl:variable name="wins" select="if ($lower) then $values[1] le $values[2] else $values[1] ge $values[2]"/>
-          <xsl:variable name="verdict" select="f:percent(abs($change)) || (if ($change ge 0) then ' fewer' else ' more')"/>
+          <xsl:variable name="verdict" select="if ($lower) then f:percent(abs($change)) || (if ($change ge 0) then ' fewer' else ' more')
+                                               else f:percent(abs($change)) || (if ($change le 0) then ' higher' else ' lower')"/>
           <li class="comparison__row{if ($wins) then '' else ' comparison__row--lost'}">
-            <span class="comparison__label">{?label}</span>
-            <span class="comparison__verdict">{if ($lower) then $verdict else f:percent(abs($change)) || (if ($change le 0) then ' higher' else ' lower')} than {$names[2]}</span>
+            <span class="comparison__label">{@label}</span>
+            <span class="comparison__verdict">{$verdict} than {$names[2]}</span>
             <span class="comparison__bars">
               <xsl:for-each select="$values">
                 <xsl:variable name="i" select="position()"/>
