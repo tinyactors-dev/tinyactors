@@ -891,22 +891,28 @@ static int effect_value(ta_bytes method, double *number)
     return 1;
 }
 
-static int service_effect(ta_tinyscript_invocation *invocation, ta_bytes message)
+/* Host protocol version 2: a console.write notification is written out; a clock.now or random.next
+ * request is answered with [2, id, value]. */
+static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
 {
-    ta_wire_request request;
-    if (!ta_wire_read_request(message, &request)) return 0;
-    ta_wire_reply reply = {.id = request.id};
-    if (ta_equal(request.method, text("console.write"))) {
-        if (request.argument_count != 1 || !output_effect(request.argument)) return 0;
-        reply.value.kind = TA_WIRE_NULL;
-    } else {
-        if (request.argument_count != 0 || !effect_value(request.method, &reply.value.number)) return 0;
-        reply.value.kind = TA_WIRE_NUMBER;
+    ta_wire_frame frame;
+    uint64_t count;
+    if (!ta_wire_read_frame(message, &frame)) return 0;
+    ta_bytes arguments = frame.arguments;
+    if (!ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &count)) return 0;
+    if (frame.kind == TA_WIRE_NOTIFICATION) {
+        ta_wire_value argument;
+        return ta_equal(frame.method, text("console.write")) && count == 1 &&
+            ta_wire_value_read(&arguments, &argument) && output_effect(argument);
     }
+    ta_wire_value value = {.kind = TA_WIRE_NUMBER};
+    if (frame.kind != TA_WIRE_REQUEST || count != 0 || !effect_value(frame.method, &value.number)) return 0;
     uint8_t bytes[TA_WIRE_REPLY_BYTES];
     ta_buffer output = {bytes, sizeof bytes, 0};
-    return ta_wire_write_reply(&output, &reply) &&
-        ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK;
+    ta_writer writer = {&output, false};
+    ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
+    ta_wire_value_write(&writer, &value, NULL);
+    return !writer.failed && ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK;
 }
 
 /* Writes UTF-16LE units to stderr as UTF-8. */
@@ -994,6 +1000,7 @@ static int run_program(const command *options, const program_run *run)
         .name = text("main"), .workspace = {workspace, bytes, 0},
         .cli_arguments = arguments, .cli_argument_count = count,
         .input = count == 0 ? (ta_bytes){0} : arguments[0], .executor = run->executor,
+        .host_protocol = 2,
     };
     ta_tinyscript_invocation *invocation = NULL;
     ta_tinyscript_status status = ta_tinyscript_start_program(module, &request, &invocation);
@@ -1028,7 +1035,8 @@ static int run_program(const command *options, const program_run *run)
             if (!printed) status = TA_TINYSCRIPT_TRAP;
             break;
         }
-        if (status != TA_TINYSCRIPT_EFFECT || !service_effect(invocation, outcome.message)) break;
+        if ((status != TA_TINYSCRIPT_EFFECT && status != TA_TINYSCRIPT_NOTIFY) ||
+            !service_frame(invocation, outcome.message)) break;
     }
     if (status == TA_TINYSCRIPT_THROWN) {
         int code = uncaught(invocation);

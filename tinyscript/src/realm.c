@@ -676,9 +676,11 @@ static ta_tinyscript_status ta_invoke(ta_invocation_call arguments, ta_tinyscrip
         ta_bytes argument = request->cli_arguments[index];
         if (argument.length != 0 && argument.data == NULL) return TA_TINYSCRIPT_INVALID;
     }
+    if (request->host_protocol > TA_HOST_PROTOCOL_NEWEST) return TA_TINYSCRIPT_INVALID;
     ta_tinyscript_invocation *session;
     ta_tinyscript_status init = ta_open_state(
-        &(ta_tinyscript_realm_request){.module = module, .workspace = request->workspace},
+        &(ta_tinyscript_realm_request){.module = module, .workspace = request->workspace,
+            .host_protocol = request->host_protocol},
         (ta_session_setup){.executor = request->executor, .input = request->input,
             .record = {request->workspace.data, request->workspace.capacity, 0, NULL}}, &session);
     if (init != TA_TINYSCRIPT_OK) return init;

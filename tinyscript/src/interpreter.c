@@ -568,6 +568,10 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
         if (intrinsic == TA_INTRINSIC_STATIC_ORIGINAL) return ta_static_original(invocation);
         if (intrinsic >= TA_INTRINSIC_JSON_PARSE_TWO) return ta_json_call(invocation, (uint8_t)intrinsic);
         return intrinsic == TA_INTRINSIC_JSON_PARSE_LIBRARY ? ta_parse_json(invocation) : ta_stringify_json(invocation);
+    } else if (intrinsic == TA_INTRINSIC_HOST_REQUEST_ASYNC || intrinsic == TA_INTRINSIC_HOST_NOTIFY) {
+        /* Version 2's async requests and notifications, past every yield's path; they take their ids. */
+        --invocation->next_request;
+        return ta_host_send(invocation, intrinsic);
     }
     /* Version 2 sends console.write as a notification, which takes no request id and no reply, and
      * clock.now and random.next as requests. */
@@ -1609,8 +1613,6 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                     return ta_push(invocation, value);
                 }
                 if (intrinsic == TA_INTRINSIC_HOST_REQUEST) return ta_host_request(invocation);
-                if (intrinsic == TA_INTRINSIC_HOST_REQUEST_ASYNC || intrinsic == TA_INTRINSIC_HOST_NOTIFY)
-                    return ta_host_send(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_SESSION_READ || intrinsic == TA_INTRINSIC_SESSION_WRITE)
                     return ta_session_variable(invocation, intrinsic);
                 if (intrinsic == TA_INTRINSIC_PRIVATE_NAME) return ta_private_name(invocation); /* Once per name per class evaluation. */

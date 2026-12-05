@@ -185,6 +185,8 @@ typedef struct {
      * allocator and compile cache; close it as a realm before the executor. NULL: an executor in
      * the workspace, which compiles nothing at run time. */
     ta_tinyscript_executor *executor;
+    /* The host protocol version, as ta_tinyscript_realm_request.host_protocol says. */
+    uint32_t host_protocol;
 } ta_tinyscript_invoke_request;
 
 typedef struct {
