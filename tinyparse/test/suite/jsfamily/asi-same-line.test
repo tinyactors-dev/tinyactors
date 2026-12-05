@@ -1,0 +1,7 @@
+# two expressions on one line, with no line terminator between them, need a `;`.
+<<<grammar
+std.javascript
+<<<input
+a /* c */ b
+<<<assert
+exit 1

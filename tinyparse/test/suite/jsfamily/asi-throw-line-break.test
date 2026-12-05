@@ -1,0 +1,8 @@
+# a line break after `throw` is an error (12.10).
+<<<grammar
+std.javascript
+<<<input
+throw
+  new Error()
+<<<assert
+exit 1

@@ -125,8 +125,12 @@ silently, with a wrong tree and exit status 0.
   where an expression starts; the goal `div` reads it as the `Div` operator
   ([Lexical goals](grammar.md#lexical-goals)).
 - **Semicolons:** each statement that JavaScript ends with `;` ends in a `semi`
-  node holding an optional `;`.
-  Where the source omits it, `semi` is an empty node with a zero-width range:
+  node holding an optional `;`. Where the source omits it and automatic
+  semicolon insertion puts one, before a line break, a `}` or the end of the
+  input, `semi` is an empty node with a zero-width range. Elsewhere a missing
+  `;` is a syntax error: `a b` is refused. A line comment, or a block comment
+  that holds a line break, counts as a line break. Neither statement here ends
+  in `;`:
 
   ```sh
   printf 'let a = 1\nlet b = 2' > input.js
@@ -152,6 +156,12 @@ silently, with a wrong tree and exit status 0.
       semi [19-19] [1,9]-[1,9]
   ```
 
+- **Line breaks:** a line break after `return`, `throw`, `break`, `continue`,
+  `yield`, `async`, `await` before `using`, or `using`, and before a postfix
+  `++` or `--` or a `=>`, ends what came before, as ECMAScript requires.
+  `return`, a line break, `x` is a `return` with no value followed by `x`;
+  `x`, a line break, `++y` is `x` followed by `++y`; `throw` and `=>` after a
+  line break are refused.
 - **`using` declarations:** `using x = f()` and `await using x = f()` are
   `lexical_declaration` nodes. `using` carries the field `kind:`; `await using`
   is a `kw_await` and a `kw_using` leaf with no field, as in a `for` head. Each
@@ -161,11 +171,6 @@ silently, with a wrong tree and exit status 0.
   `expressions`, `literals`, `semicolon_insertion`, `statements` and
   `injectables`, in `test/suite/jsfamily/`. Every case is an accept test except
   `destructuring__5`, a malformed input that must be rejected.
-
-| Input | Result |
-|-------|--------|
-| `return`, a line break, `x` | Read as `return x`, exit status 0. JavaScript ends the `return` at the line break. |
-| `x`, a line break, `++y` | Read as `x++` followed by `y`, exit status 0. JavaScript reads `x; ++y`. |
 
 ## std.typescript
 

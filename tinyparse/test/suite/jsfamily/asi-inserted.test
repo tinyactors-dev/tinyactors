@@ -1,0 +1,20 @@
+# Automatic semicolon insertion (12.10): before `}`, at the end of the input,
+# after a do-while, and at a line break, which a line comment or a block comment
+# holding a line terminator also makes. `async` before a line break is an
+# identifier, not the start of an async function.
+<<<grammar
+std.javascript
+<<<input
+{ a }
+do x; while (0) y
+p /*
+*/ q
+r // c
+s
+async
+function h() {}
+<<<assert
+exit 0
+out-absent ERROR
+out-count 8 expression_statement
+out-count 1 function_declaration

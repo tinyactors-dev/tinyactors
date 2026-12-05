@@ -33,6 +33,6 @@
       (choice
         (seq (field operator: (choice "++" "--")) (field argument: unary_expression) (repeat assertion_suffix))
         (seq (field argument: postfix_expression)
-             (optional (field operator: (choice "++" "--")))
-             (repeat non_null_bang)
+             (optional (not line_break_next (field operator: postfix_operator)))
+             (repeat (not line_break_next non_null_bang))
              (repeat assertion_suffix)))))))

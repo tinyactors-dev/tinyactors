@@ -287,19 +287,32 @@
   (rule program
     (seq (optional hash_bang) (repeat statement) EOF))
 
-  ; A statement terminator. Optional `;` is how automatic semicolon insertion is
-  ; expressed: where the source omits it the rule simply matches nothing.
+  ; A statement terminator: `;`, or nothing where automatic semicolon insertion
+  ; (12.10) puts one. Every use is written `(not same_line_next semi)`, so it
+  ; matches nothing only when the next token is on a later line, is `}`, or the
+  ; input ends.
   (rule semi (optional ";"))
 
-  ; A guard for `not`, never matched as a terminal: a line terminator comes
-  ; before the next token, the [no LineTerminator here] of the grammar. A `not`
-  ; whose operand names a rule or token tries its guard before the extras are
-  ; consumed, so the guard sees the bytes right after the previous token: spaces
-  ; and block comments that hold no line terminator, then the next token. A line
-  ; comment, or a block comment that holds a line terminator, counts as a line
-  ; break (12.3).
-  (token line_break_next (seq (repeat (choice (regex "[ \x09\x0B\x0C]") (regex "\xC2\xA0") (regex "\xE1\x9A\x80") (regex "\xE2\x80[\x80-\x8A\xAF]") (regex "\xE2\x81\x9F") (regex "\xE3\x80\x80") (regex "\xEF\xBB\xBF") (seq "/*" (repeat (not (choice "*/" "\n" "\r" (regex "\xE2\x80[\xA8\xA9]")) any)) "*/"))) (choice "\n" "\r" (regex "\xE2\x80[\xA8\xA9]") "//" "/*" "<!--")))
+  ; Guards for `not`, never matched as terminals. A `not` whose operand names a
+  ; rule or token tries its guard before the extras are consumed, so the guards
+  ; see the bytes right after the previous token: spaces and block comments that
+  ; hold no line terminator, then the next token. A line comment, or a block
+  ; comment that holds a line terminator, counts as a line break (12.3).
+  ;   same_line_next: the next token is on this line and is not `;` or `}`, so
+  ;     no semicolon can be inserted before it.
+  ;   line_break_next: a line terminator comes before the next token, the
+  ;     [no LineTerminator here] of `return`, `throw`, `break`, `continue`,
+  ;     `yield`, `async`, `await using`, `using`, postfix `++` and `--`, and
+  ;     `=>`.
+  ;   update_operator_next: the next token is `++` or `--`, which the `+` and
+  ;     `-` of an additive expression must not take half of (`x`, line break,
+  ;     `++y` is `x; ++y`).
+  (token same_line_next (seq (repeat (choice (regex "[ \\x09\\x0B\\x0C]") (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF") (seq "/*" (repeat (not (choice "*/" "\n" "\r" (regex "\\xE2\\x80[\\xA8\\xA9]")) any)) "*/"))) (not (choice "\n" "\r" (regex "\\xE2\\x80[\\xA8\\xA9]") "//" "/*" "<!--" ";" "}"))))
+  (token line_break_next (seq (repeat (choice (regex "[ \\x09\\x0B\\x0C]") (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF") (seq "/*" (repeat (not (choice "*/" "\n" "\r" (regex "\\xE2\\x80[\\xA8\\xA9]")) any)) "*/"))) (choice "\n" "\r" (regex "\\xE2\\x80[\\xA8\\xA9]") "//" "/*" "<!--")))
+  (token update_operator_next (seq (repeat (choice (regex "[ \\x09-\\x0D]") (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF") (seq "//" (repeat (not (choice (regex "[\\r\\n]") (regex "\\xE2\\x80[\\xA8\\xA9]")) any))) (seq "/*" (repeat (choice (not "*" any) (seq "*" (not "/" any)))) "*/"))) (choice "++" "--")))
 
+  ; A postfix operator: a rule, so that a `not` guards it.
+  (hidden (rule postfix_operator (choice "++" "--")))
 
   ; =============================================================== statements
   (hidden
@@ -363,22 +376,22 @@
            (not line_break_next
                 (seq (alias variable_declarator: using_declarator)
                      (repeat (seq "," (alias variable_declarator: using_declarator)))))
-           semi)
+           (not same_line_next semi))
       (seq (field kind: kw_using)
            (not line_break_next
                 (seq (alias variable_declarator: using_declarator)
                      (repeat (seq "," (alias variable_declarator: using_declarator)))))
-           semi)
+           (not same_line_next semi))
       (seq (field kind: (choice kw_let kw_const))
            variable_declarator
            (repeat (seq "," variable_declarator))
-           semi)))
+           (not same_line_next semi))))
 
   (rule variable_declaration
     (seq (field kind: kw_var)
          variable_declarator
          (repeat (seq "," variable_declarator))
-         semi))
+         (not same_line_next semi)))
 
   (rule variable_declarator
     (seq (field name: binding_target)
@@ -408,7 +421,7 @@
   (rule rest_pattern (seq "..." binding_target))
 
   (rule expression_statement
-    (seq expression_sequence semi))
+    (seq expression_sequence (not same_line_next semi)))
 
   (rule if_statement
     (seq kw_if (field condition: parenthesized_expression)
@@ -503,6 +516,7 @@
   (rule while_statement
     (seq kw_while (field condition: parenthesized_expression) (field body: statement)))
 
+  ; After a do-while a `;` is inserted on the same line too (12.10.1).
   (rule do_statement
     (seq kw_do (field body: statement) kw_while
          (field condition: parenthesized_expression) semi))
@@ -522,11 +536,11 @@
   (rule with_statement
     (seq kw_with (field object: parenthesized_expression) (field body: statement)))
 
-  (rule break_statement    (seq kw_break    (optional (field label: identifier)) semi))
-  (rule continue_statement (seq kw_continue (optional (field label: identifier)) semi))
-  (rule return_statement   (seq kw_return   (optional expression_sequence) semi))
-  (rule throw_statement    (seq kw_throw    expression_sequence semi))
-  (rule debugger_statement (seq kw_debugger semi))
+  (rule break_statement    (seq kw_break    (optional (not line_break_next (field label: identifier))) (not same_line_next semi)))
+  (rule continue_statement (seq kw_continue (optional (not line_break_next (field label: identifier))) (not same_line_next semi)))
+  (rule return_statement   (seq kw_return   (optional (not line_break_next expression_sequence)) (not same_line_next semi)))
+  (rule throw_statement    (seq kw_throw    (not line_break_next expression_sequence) (not same_line_next semi)))
+  (rule debugger_statement (seq kw_debugger (not same_line_next semi)))
 
   ; A labeled statement: NAME : statement. Ordered after the keyword statements
   ; in `statement`, but it must not swallow them, so the label is a plain
@@ -543,7 +557,7 @@
            (seq import_clause kw_from (field source: string))
            (field source: string))
          (optional import_attributes)
-         semi))
+         (not same_line_next semi)))
 
   (rule import_attributes
     (seq (choice kw_with kw_assert)
@@ -575,9 +589,9 @@
     (seq (repeat decorator)
       kw_export
       (choice
-        (seq "*" (optional (seq kw_as import_name)) kw_from (field source: string) semi)
-        (seq export_clause (optional (seq kw_from (field source: string))) semi)
-        (seq kw_default (choice declaration (seq expression semi)))
+        (seq "*" (optional (seq kw_as import_name)) kw_from (field source: string) (not same_line_next semi))
+        (seq export_clause (optional (seq kw_from (field source: string))) (not same_line_next semi))
+        (seq kw_default (choice declaration (seq expression (not same_line_next semi))))
         declaration)))
 
   (rule export_clause
@@ -588,12 +602,12 @@
 
   ; =============================================================== functions
   (rule function_declaration
-    (seq (optional kw_async) kw_function (optional "*")
+    (seq (choice (seq kw_async (not line_break_next kw_function)) kw_function) (optional "*")
          (field name: identifier) (field parameters: formal_parameters)
          (field body: statement_block)))
 
   (rule function_expression
-    (seq (optional kw_async) kw_function (optional "*")
+    (seq (choice (seq kw_async (not line_break_next kw_function)) kw_function) (optional "*")
          (optional (field name: identifier))
          (field parameters: formal_parameters)
          (field body: statement_block)))
@@ -624,8 +638,8 @@
   ; as the keyword, and the choice falls through to the non-async branch.
   (rule arrow_function
     (choice
-      (seq kw_async (field parameters: (choice formal_parameters identifier)) "=>" arrow_body)
-      (seq (field parameters: (choice formal_parameters identifier)) "=>" arrow_body)))
+      (seq kw_async (not line_break_next (field parameters: (choice formal_parameters identifier))) (not line_break_next (seq "=>" arrow_body)))
+      (seq (field parameters: (choice formal_parameters identifier)) (not line_break_next (seq "=>" arrow_body)))))
 
   (rule arrow_body (field body: (choice statement_block assignment_expression)))
 
@@ -669,7 +683,7 @@
   ; name alternative -- the same behaviour as before.
   (rule method_head
     (choice
-      (seq kw_async (optional "*") (field name: property_key))
+      (seq kw_async (not line_break_next (seq (optional "*") (field name: property_key))))
       (seq kw_get (field name: property_key))
       (seq kw_set (field name: property_key))
       (seq "*" (field name: property_key))
@@ -680,7 +694,7 @@
          (choice (seq kw_static (field property: property_key))
                  (field property: property_key))
          (optional (seq "=" (field value: assignment_expression)))
-         semi))
+         (not same_line_next semi)))
 
   ; A decorator: `@` then a name, member path, or call (`@x`, `@x.y`, `@x()`).
   ; `member_or_call` already covers all three, so the decorator reuses the
@@ -723,7 +737,7 @@
   )
 
   (rule yield_expression
-    (seq kw_yield (optional "*") (optional assignment_expression)))
+    (seq kw_yield (optional (not line_break_next (choice (seq "*" assignment_expression) assignment_expression)))))
 
   ; A left-hand side for assignment: member/subscript/identifier/pattern.
   (hidden
@@ -808,8 +822,9 @@
   (hidden
     (rule additive_expression
       (seq (field left: multiplicative_expression)
-           (repeat (seq (field operator: (choice "+" "-"))
-                        (field right: multiplicative_expression)))))
+           (repeat (not update_operator_next
+                        (seq (field operator: (choice "+" "-"))
+                             (field right: multiplicative_expression))))))
   )
 
   ; Multiplicative: `*`, `%`, and division. Division reads its `/` in the `div`
@@ -841,7 +856,7 @@
     (rule update_expression
       (choice
         (seq (field operator: (choice "++" "--")) (field argument: unary_expression))
-        (seq (field argument: postfix_expression) (optional (field operator: (choice "++" "--"))))))
+        (seq (field argument: postfix_expression) (optional (not line_break_next (field operator: postfix_operator))))))
   )
 
   (hidden
@@ -851,10 +866,14 @@
   ; Member / call / subscript chain over a primary. Left-associative tail: each
   ; `.prop`, `[index]`, `(args)`, `?.x`, or template-tag binds tighter than the
   ; binary operators above.
+  ; The chain stops where `chain_stop`, a guard that never matches here, matches:
+  ; std.typescript overrides it to stop before a non-null `!` on a later line.
+  (token chain_stop (not any))
+
   (hidden
     (rule member_or_call
       (seq (field head: call_head)
-           (repeat call_tail)))
+           (repeat (not chain_stop call_tail))))
   )
 
   (hidden
@@ -890,7 +909,7 @@
 
   (rule call_expression
     (seq (field function: primary_expression)
-         (repeat call_tail) (field arguments: arguments)))
+         (repeat (not chain_stop call_tail)) (field arguments: arguments)))
 
   (rule new_expression
     (seq kw_new (field constructor: call_head) (optional (field arguments: arguments))))

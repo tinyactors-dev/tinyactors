@@ -1,0 +1,8 @@
+# a line break before `=>` is an error (15.3).
+<<<grammar
+std.javascript
+<<<input
+let f = (a)
+  => a
+<<<assert
+exit 1

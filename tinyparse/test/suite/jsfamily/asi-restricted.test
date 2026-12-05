@@ -1,0 +1,27 @@
+# [no LineTerminator here] (12.10): after `return`, `yield`, `break` and
+# `continue` a line break ends the statement, and `++` or `--` after a line
+# break is a prefix of the next statement, never half of an additive operator.
+<<<grammar
+std.javascript
+<<<input
+function f() {
+  return
+  x
+}
+function* g() {
+  yield
+  y
+}
+L: for (;;) { break
+  L }
+a
+++b
+c
+--d
+<<<assert
+exit 0
+out-absent ERROR
+out-count 1 label:
+out-absent additive_expression
+out-count 2 update_expression
+out-count 8 expression_statement

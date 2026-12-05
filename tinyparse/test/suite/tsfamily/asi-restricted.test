@@ -1,0 +1,20 @@
+# TypeScript's overrides keep the [no LineTerminator here] rules: `++` after a
+# line break starts the next statement, `async` before a line break is an
+# identifier, and a `!` after a line break is not a non-null assertion.
+<<<grammar
+std.typescript
+<<<input
+a
+++b
+async
+function f(): void {}
+c
+!d;
+let g = async (x: number): number => x;
+<<<assert
+exit 0
+out-absent ERROR
+out-count 1 update_expression
+out-count 5 expression_statement
+out-absent non_null_bang
+out-count 1 arrow_function

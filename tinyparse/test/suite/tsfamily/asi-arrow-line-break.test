@@ -1,0 +1,8 @@
+# A line break before `=>` is an error, in TypeScript's arrow forms too.
+<<<grammar
+std.typescript
+<<<input
+let f = (a: number)
+  => a;
+<<<assert
+exit 1

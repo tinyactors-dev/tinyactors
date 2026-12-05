@@ -129,8 +129,16 @@
           identifier))))
   )
 
-  ; A postfix `!` is a non-null assertion, unless it begins `!=` or `!==`.
+  ; A postfix `!` is a non-null assertion, unless it begins `!=` or `!==`. A
+  ; line break before it ends the chain instead: `x`, a line break, `!y` is two
+  ; statements. A chain link is a rule, which consumes the extras at its entry, so
+  ; the line break is seen where the chain repeats, by std.javascript's guard
+  ; `chain_stop`: spaces and comments that hold a line break, then a `!` that
+  ; does not begin `!=`.
   (token non_null_bang (not "!=" "!"))
+  (override (token chain_stop
+    (seq (repeat (choice (regex "[ \\x09\\x0B\\x0C]") (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF") (seq "/*" (repeat (not (choice "*/" "\n" "\r" (regex "\\xE2\\x80[\\xA8\\xA9]")) any)) "*/"))) (choice "\n" "\r" (regex "\\xE2\\x80[\\xA8\\xA9]") "//" "/*" "<!--")
+         (repeat (choice (regex "[ \\x09-\\x0D]") (regex "\\xC2\\xA0") (regex "\\xE1\\x9A\\x80") (regex "\\xE2\\x80[\\x80-\\x8A\\xA8\\xA9\\xAF]") (regex "\\xE2\\x81\\x9F") (regex "\\xE3\\x80\\x80") (regex "\\xEF\\xBB\\xBF") (seq "//" (repeat (not (choice (regex "[\r\n]") (regex "\\xE2\\x80[\\xA8\\xA9]")) any))) (seq "/*" (repeat (choice (not "*" any) (seq "*" (not "/" any)))) "*/"))) (not "!=" "!"))))
 
   ; A non-null assertion `expr!` and a `<T>(...)` instantiation/call ride on the
   ; member/call chain. Extend the JS call_tail with the TS links: a postfix `!`,
@@ -156,8 +164,8 @@
       (choice
         (seq (field operator: (choice "++" "--")) (field argument: unary_expression))
         (seq (field argument: postfix_expression)
-             (optional (field operator: (choice "++" "--")))
-             (repeat non_null_bang)))))
+             (optional (not line_break_next (field operator: postfix_operator)))
+             (repeat (not line_break_next non_null_bang))))))
   )
 
   ; A standalone `<T>` after a value, with nothing following — an instantiation
@@ -260,7 +268,7 @@
   (rule type_alias_declaration
     (seq kw_type (field name: identifier)
          (optional (field type_parameters: type_parameters))
-         "=" (field value: type) semi))
+         "=" (field value: type) (not same_line_next semi)))
 
   ; [const] enum Name { ... }
   (rule enum_declaration
@@ -305,7 +313,7 @@
   ; import X = require("...")   and   import X = A.B
   (rule import_alias
     (seq kw_import (field name: identifier) "="
-         (choice import_require nested_identifier identifier) semi))
+         (choice import_require nested_identifier identifier) (not same_line_next semi)))
 
   (rule import_require
     (seq kw_require "(" (field source: string) ")"))
@@ -315,19 +323,19 @@
     (seq kw_declare
          (choice
            (seq kw_global (field body: statement_block))
-           (seq kw_module "." (field property: identifier_name) ":" (field type: type) semi)
+           (seq kw_module "." (field property: identifier_name) ":" (field type: type) (not same_line_next semi))
            declaration)))
 
   ; A function signature (no body), e.g. an overload or an ambient function.
   (rule function_signature
-    (seq (optional kw_async) kw_function (field name: identifier)
-         call_signature semi))
+    (seq (choice (seq kw_async (not line_break_next kw_function)) kw_function) (field name: identifier)
+         call_signature (not same_line_next semi)))
 
   ; ============================================================ functions
   ; Function/arrow/method heads gain type parameters, parameter type annotations,
   ; and a return-type annotation. The JS forms are overridden to add them.
   (override (rule function_declaration
-    (seq (optional kw_async) kw_function (optional "*")
+    (seq (choice (seq kw_async (not line_break_next kw_function)) kw_function) (optional "*")
          (field name: identifier)
          (optional (field type_parameters: type_parameters))
          (field parameters: formal_parameters)
@@ -335,7 +343,7 @@
          (field body: statement_block))))
 
   (override (rule function_expression
-    (seq (optional kw_async) kw_function (optional "*")
+    (seq (choice (seq kw_async (not line_break_next kw_function)) kw_function) (optional "*")
          (optional (field name: identifier))
          (optional (field type_parameters: type_parameters))
          (field parameters: formal_parameters)
@@ -376,19 +384,19 @@
   (override (rule arrow_function
     (choice
       (seq kw_async
-           (choice
+           (not line_break_next (choice
              (seq (optional (field type_parameters: type_parameters))
                   (field parameters: formal_parameters)
                   (optional (field return_type: return_type_annotation)))
-             (field parameters: identifier))
-           "=>" arrow_body)
+             (field parameters: identifier)))
+           (not line_break_next (seq "=>" arrow_body)))
       (seq
            (choice
              (seq (optional (field type_parameters: type_parameters))
                   (field parameters: formal_parameters)
                   (optional (field return_type: return_type_annotation)))
              (field parameters: identifier))
-           "=>" arrow_body))))
+           (not line_break_next (seq "=>" arrow_body))))))
 
   ; catch (e: T) { ... }
   (override (rule catch_clause
@@ -502,13 +510,13 @@
     (seq (repeat decorator)
       kw_export
       (choice
-        (seq "*" (optional (seq kw_as import_name)) kw_from (field source: string) semi)
-        (seq kw_type export_clause (optional (seq kw_from (field source: string))) semi)
-        (seq kw_type "*" (optional (seq kw_as import_name)) kw_from (field source: string) semi)
-        (seq export_clause (optional (seq kw_from (field source: string))) semi)
-        (seq "=" expression semi)
-        (seq kw_as kw_namespace identifier semi)
-        (seq kw_default (choice declaration (seq expression semi)))
+        (seq "*" (optional (seq kw_as import_name)) kw_from (field source: string) (not same_line_next semi))
+        (seq kw_type export_clause (optional (seq kw_from (field source: string))) (not same_line_next semi))
+        (seq kw_type "*" (optional (seq kw_as import_name)) kw_from (field source: string) (not same_line_next semi))
+        (seq export_clause (optional (seq kw_from (field source: string))) (not same_line_next semi))
+        (seq "=" expression (not same_line_next semi))
+        (seq kw_as kw_namespace identifier (not same_line_next semi))
+        (seq kw_default (choice declaration (seq expression (not same_line_next semi))))
         declaration))))
 
   ; import [type] ... ; an import specifier may carry a `type` modifier.
@@ -534,7 +542,7 @@
            (seq (choice kw_typeof kw_type) import_clause kw_from (field source: string))
            (field source: string))
          (optional import_attributes)
-         semi)))
+         (not same_line_next semi))))
 
   ; import_clause: a namespace import, named imports, or a default import that may
   ; be followed by `, { … }` / `, * as ns`. The default name may be `type`.
