@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 2ba75d6a of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit a5e9ad93 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -810,7 +810,7 @@
       <field label="Decisions">d-for-in-lowering</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/159bb009">159bb009</link>
     </card>
-    <card id="p2-modules" status="todo">
+    <card id="p2-modules" status="doing">
       <title>Modules as published packages write them</title>
       <field label="Now">The compiler accepts only "./x" specifiers (imports.c, ta_import_source): "../core/index.js", bare package names and .mjs files are refused, so no published library compiles unmodified; an exported async generator is refused in any module ("an exported async generator has no host form").</field>
       <field label="Then">A module graph of published packages compiles as written: relative specifiers up and down, bare specifiers resolved by the embedder's import map or package resolution, .mjs and .js alike; an async generator exported by a module that is not the entry is an ordinary export.</field>
