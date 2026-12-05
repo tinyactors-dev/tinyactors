@@ -486,6 +486,8 @@ struct ta_arena_spill { /* Its blocks are its session's executor's allocator's. 
     uint32_t main_bytes, total, ceiling;
     uint32_t pinned_used;
     bool pinned_main;
+    bool oversized;       /* The last collection kept a main block whose gap was above its keep band. */
+    bool pressed;         /* The last collection was a running heap's whose gap was spent (d-heap-gap). */
 };
 
 /* What a session at rest keeps of the executor's state between events: no frames or values, no

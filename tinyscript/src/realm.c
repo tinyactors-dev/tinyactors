@@ -1976,6 +1976,7 @@ static bool ta_collect_young(ta_tinyscript_executor *state, ta_heap_trace *trace
         state->workspace_end = block + bytes;
     }
     spill->total = (uint32_t)(spill->total - freed + bytes);
+    spill->oversized = false;
     state->overflow = (ta_heap_overflow){.blocks = spill->tail};
     state->packed = true;
     state->collect_below = 0;
@@ -2017,18 +2018,24 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     for (ta_overflow *block = state->overflow.blocks; block; block = block->next) room += block->bytes;
     size_t total = spill->main_bytes;
     /* A running heap whose gap is spent grows to twice its live bytes and uses all of its next gap
-     * (d-heap-gap); every other collection keeps d-heap-sizing-small's band of live / 2. A heap
-     * found above its band shrinks at that collection. */
+     * (d-heap-gap); every other collection keeps d-heap-sizing-small's band of live / 2. */
     size_t half = live / 2 > TA_HEAP_MINIMUM_FREE ? live / 2 : TA_HEAP_MINIMUM_FREE;
     size_t spare = state->pressure && live > half ? live : half;
     bool oversized = !state->overflow.blocks && total >= live + least && total - live > spare + TA_HEAP_ROUND;
-    bool resize = state->overflow.blocks || total < live + least || oversized;
+    /* At rest or parked, an oversized block waits for a second collection that finds it so, since a
+     * session alternating between two sizes would otherwise move its block at every collection
+     * (d-heap-sizing-small); after a run that grew it under pressure it shrinks at once (d-heap-gap). */
+    bool resize = state->overflow.blocks || total < live + least || (oversized && (spill->oversized || spill->pressed));
+    spill->oversized = oversized && !resize;
+    spill->pressed = state->pressure;
     if (resize) {
         total = live > SIZE_MAX / 2 ? SIZE_MAX : live + spare;
         if (total <= SIZE_MAX - TA_HEAP_ROUND) total = (total + TA_HEAP_ROUND - 1) / TA_HEAP_ROUND * TA_HEAP_ROUND;
     }
-    if (state->packing) /* Live bytes and one handle, no gap. */
+    if (state->packing) { /* Live bytes and one handle, no gap. */
         total = (live + sizeof(ta_object) + 7) & ~(size_t)7;
+        spill->oversized = false;
+    }
     state->packed = state->packing;
     if (state->packing && trace->live_bytes <= UINT32_MAX) {
         spill->pinned_used = (uint32_t)trace->live_bytes;
