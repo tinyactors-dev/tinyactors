@@ -1,5 +1,5 @@
 // Destructuring patterns lowered from the tree through the IR (src/lower-tree-pattern.c): object and
-// array patterns, defaults, elisions, rests, nesting and computed keys in let and const
+// array patterns, defaults, elisions, rests, nesting and computed keys in var, let and const
 // declarations. The parameters are annotated: a parameter the token scanner infers as a number
 // sends a caller with an object to the token compiler's dynamic copy instead.
 function thrower() { throw 3; }
@@ -11,6 +11,7 @@ function rest(xs: any) { const [h, ...t] = xs; return t; }
 function nested(o: any) { const {p: [q, {r = 5}], ...others} = o; return q + r; }
 function others(o: any) { const {p, ...more} = o; return more; }
 function computed(o: any, k: any) { const {[k]: v = "none"} = o; return v; }
+function vars(o: any) { var {a, b: [c, d = 4]} = o; return a + c + d; }
 function strkey(o: any) { const {"x y": v, 0: w} = o; return v + w; }
 export function main() {
     if (sum2({a: 1, b: 2}) !== 3) return 1;
@@ -33,5 +34,6 @@ export function main() {
     let opened = 0;
     const broken = { [Symbol.iterator]() { return { get next() { throw 4; }, return() { opened++; return {}; } }; } };
     try { first(broken); return 13; } catch (e) { if (e !== 4 || opened !== 0) return 14; }
+    if (vars({a: 1, b: [2]}) !== 7) return 15;
     return 0;
 }
