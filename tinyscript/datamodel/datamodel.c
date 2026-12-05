@@ -1530,7 +1530,36 @@ typedef struct {
     uint32_t slot;
 } ta_adapter_stored;
 
-static ta_status ta_adapter_output_variable(ta_tinyscript_datamodel *datamodel, ta_adapter_session *instance, ta_adapter_stored variable) {
+/* Whether a slot's value holds an XML document or one of its nodes, in a realm that made a DOM:
+ * the value table would write a node as a plain object and the wake would give back one without
+ * its document (d-session-xml-refused), so such a session is refused. Its side table, as
+ * packDocuments writes it for a capture, is one byte (the empty array) when it holds none. A value
+ * packDocuments refuses (a cycle) is left to the value table, which refuses it too. */
+static bool ta_adapter_holds_document(ta_adapter_session *instance, uint32_t slot) {
+    if (!instance->has_dom) return false;
+    const uint32_t args[] = {DOM, slot}, pair = DOM_WIRE;
+    if (!ta_adapter_run(instance, &(ta_adapter_call){"packDocuments", args, 2}) ||
+        ta_tinyscript_save_result(instance->realm, pair) != TA_TINYSCRIPT_OK ||
+        !ta_adapter_run(instance, &(ta_adapter_call){"secondPart", &pair, 1}) ||
+        ta_tinyscript_save_result(instance->realm, DOM_METADATA) != TA_TINYSCRIPT_OK)
+        return false;
+    uint8_t empty[1];
+    ta_tinyscript_buffer side = {empty, sizeof empty, 0};
+    return ta_tinyscript_read_cbor_slot(instance->realm,
+               &(ta_tinyscript_cbor_read){.slot = DOM_METADATA, .scratch = ta_adapter_scratch(instance)}, &side) ==
+           TA_TINYSCRIPT_LIMIT;
+}
+
+static ta_status ta_adapter_output_variable(
+ta_tinyscript_datamodel *datamodel, ta_adapter_session *instance, ta_adapter_stored variable) {
+    if (ta_adapter_holds_document(instance, variable.slot)) {
+        ta_adapter_output *error = &datamodel->error;
+        error->length = 0;
+        ta_adapter_put(error, "variable '");
+        ta_adapter_view(error, variable.name);
+        ta_adapter_put(error, "' cannot be stored: it holds an XML document, which a hibernated session does not carry");
+        return TA_ERROR_UNSUPPORTED;
+    }
     ta_tinyscript_status status = ta_adapter_output_slot(&datamodel->output, instance, variable.slot);
     if (datamodel->output.failed) return TA_ERROR_NO_MEMORY;
     if (status == TA_TINYSCRIPT_OK) return TA_OK;
