@@ -920,12 +920,13 @@ static uint32_t ta_tree_delete(ta_tree_lowering *lowering, const tinyparse_tree_
         while (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&inner) == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS)
             if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&inner)) return 0;
         ta_grammar_symbol within = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&inner);
-        if (within != TA_GRAMMAR_identifier && within != TA_GRAMMAR_member_or_call && within != TA_GRAMMAR_parenthesized_expression) break;
+        if (within != TA_GRAMMAR_identifier && within != TA_GRAMMAR_kw_undefined && within != TA_GRAMMAR_member_or_call &&
+            within != TA_GRAMMAR_parenthesized_expression) break;
         *argument = inner;
         symbol = within;
     }
     /* Early errors (13.5.1.1): a name, and a private member, in strict code. */
-    if (symbol == TA_GRAMMAR_identifier)
+    if (symbol == TA_GRAMMAR_identifier || symbol == TA_GRAMMAR_kw_undefined) /* undefined: a keyword to the grammar. */
         return (void)ta_tree_early_error(lowering, argument, "delete of an unqualified name in strict code"), 0;
     if (symbol == TA_GRAMMAR_member_or_call && ta_tree_private_tail(lowering, argument))
         return (void)ta_tree_early_error(lowering, argument, "a private member cannot be deleted"), 0;
