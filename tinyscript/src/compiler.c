@@ -463,6 +463,31 @@ static bool ta_collect_positions(const ta_compilation *compilation, ta_program *
     return true;
 }
 
+/* Where a refusal inside library code the compilation linked is reported: the library is no source of the
+ * program's, so the program's token that caused the link takes the library's message, as outside the
+ * supported profile. visitors: the token that first asked for the visitors, which start at visitor_source. */
+typedef struct {
+    ta_tinyscript_diagnostic visitors;
+    uint32_t visitor_source;
+} ta_library_causes;
+
+static ta_tinyscript_status ta_library_refusal(ta_compilation *compilation, const ta_program *program, const ta_library_causes *causes)
+{
+    if (compilation->status == TA_TINYSCRIPT_OK) return TA_TINYSCRIPT_LIMIT;
+    ta_tinyscript_diagnostic *diagnostic = compilation->diagnostic;
+    const ta_tinyscript_diagnostic *cause = NULL;
+    if (program->uses_promise && (diagnostic->source + 1 == program->promise_source ||
+                                  diagnostic->source + 1 == program->async_generator_source))
+        cause = &program->promise_cause;
+    else if (diagnostic->source >= causes->visitor_source && causes->visitors.source != UINT32_MAX)
+        cause = &causes->visitors;
+    if (!cause) return compilation->status;
+    diagnostic->source = cause->source;
+    diagnostic->offset = cause->offset;
+    compilation->status = TA_TINYSCRIPT_UNSUPPORTED;
+    return compilation->status;
+}
+
 static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
 {
     ta_tinyscript_compiler *compiler = compile->compiler;
@@ -531,7 +556,8 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     for (uint32_t i = 0; i < compilation.source_count; ++i) {
         const ta_tokens *source = program->sources[i];
         for (uint32_t j = 0; j + 2 < source->count; ++j) {
-            if (program->dynamic_visitors && asked.source == UINT32_MAX && j)
+            if (program->dynamic_visitors && asked.source == UINT32_MAX && j && i + 1 != program->promise_source &&
+                i + 1 != program->async_generator_source)
                 asked = (ta_tinyscript_diagnostic){.source = i, .offset =
                     source->tokens[j - 1 - (j >= 2 && ta_is(source->tokens[j - 1], "."))].offset};
             if (!program->arity && ta_is(source->tokens[j], "instanceof")) program->arity = 1;
@@ -593,19 +619,20 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     bool lowered = ta_inventory_closures(&compilation, program) && ta_mark_arguments(program) && ta_size_definitions(program) &&
         ta_compile_functions(&compilation, program, &unit) && ta_compile_initializers(&compilation, program, &unit) &&
         ta_build_dispatch(&compilation, &unit, program);
-    if (!lowered ||
-        (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) || !ta_reserve_sources(&compilation, program, compilation.source_count + 1)) {
+    ta_library_causes causes = {asked, UINT32_MAX};
+    if (!lowered) {
+        ta_tree_release(&held);
+        return ta_library_refusal(&compilation, program, &causes);
+    }
+    if ((program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) ||
+        !ta_reserve_sources(&compilation, program, compilation.source_count + 1)) {
         ta_tree_release(&held);
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
     }
-    uint32_t library = compilation.source_count;
+    causes.visitor_source = compilation.source_count;
     if (!ta_build_visitors(&unit, program) || (program->dispatch && !ta_build_coercion_driver(&compilation, program))) {
         ta_tree_release(&held);
-        if (compilation.status != TA_TINYSCRIPT_OK && compilation.diagnostic->source >= library && asked.source != UINT32_MAX) {
-            compilation.diagnostic->source = asked.source;
-            compilation.diagnostic->offset = asked.offset;
-        }
-        return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
+        return ta_library_refusal(&compilation, program, &causes);
     }
     ta_tree_release(&held);
     /* A call names its target in a two-byte LEB operand, intrinsics first:

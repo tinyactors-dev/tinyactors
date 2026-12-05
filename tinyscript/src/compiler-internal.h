@@ -164,6 +164,7 @@ typedef struct {
     bool uses_promise; /* The program names Promise: it links the promise driver. */
     uint32_t promise_source; /* One-based: the promise driver's module, a source of the compilation's own. */
     uint32_t async_generator_source; /* One-based: the async generator driver's module, when the program has an async generator. */
+    ta_tinyscript_diagnostic promise_cause; /* The program's token that linked the promise driver (Promise, async; else the entry), where a refusal inside a driver is reported. */
     uint32_t wide_lowered[TA_LOWERED_COUNT]; /* Lowered members the wider visitor calls by name. */
     uint64_t wide_named; /* Bit k: the program names ta_wide_visitor_names[k]; it links the lowered bodies they reach. */
     bool names_string; /* The program names the String global. */

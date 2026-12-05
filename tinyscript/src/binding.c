@@ -224,12 +224,15 @@ static bool ta_async_generator_source(const ta_tokens *source)
 static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta_tinyscript_compiler *scanner)
 {
     bool generators = false;
+    program->promise_cause = (ta_tinyscript_diagnostic){.source = compilation->request->entry_source};
     for (uint32_t index = 0; index < compilation->source_count; ++index) {
         if (!program->wanted[index]) continue;
         const ta_tokens *source = program->sources[index];
         for (uint32_t j = 0; j < source->count && !program->uses_promise; ++j)
-            if ((source->tokens[j].identifier && ta_is(source->tokens[j], "Promise")) || ta_is(source->tokens[j], "async"))
+            if ((source->tokens[j].identifier && ta_is(source->tokens[j], "Promise")) || ta_is(source->tokens[j], "async")) {
                 program->uses_promise = true;
+                program->promise_cause = (ta_tinyscript_diagnostic){.source = index, .offset = source->tokens[j].offset};
+            }
         generators = generators || (program->uses_promise && ta_async_generator_source(source));
     }
     if (!program->uses_promise) return true;
