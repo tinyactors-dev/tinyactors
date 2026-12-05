@@ -1093,6 +1093,19 @@ for target in 'this' 'eval' 'arguments' 'total()' 'cart?.total' '(new.target)'; 
     echo "function f() { $target++; }" > "$scratch/update-invalid.js"
     if "$binary" run --script "$scratch/update-invalid.js" 2> /dev/null; then exit 1; fi
 done
+# delete super.name and delete super[key] throw a ReferenceError after evaluating the key, which
+# is not converted (p1-lower-expressions).
+cat > "$scratch/delete-super.js" <<'SOURCE'
+class Ledger { total() { return 1; } }
+let evaluated = 0;
+class Invoice extends Ledger {
+    total() { try { delete super.total; } catch (error) { return error.constructor.name; } }
+    void(key) { try { delete super[(evaluated++, key)]; } catch (error) { return error.constructor.name; } }
+}
+const invoice = new Invoice();
+console.log(invoice.total(), invoice.void({ toString() { throw new Error("converted"); } }), evaluated);
+SOURCE
+test "$("$binary" run --script "$scratch/delete-super.js")" = 'ReferenceError ReferenceError 1'
 # `accessor x` is an auto-accessor field, refused until it is lowered; `accessor` alone is a field's
 # name, and a block comment ends at a `*/` after other stars (p1-grammar-census).
 printf 'class Order { accessor total = 1; }\n' > "$scratch/auto-accessor.js"

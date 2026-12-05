@@ -736,6 +736,48 @@ static uint32_t ta_tree_typeof_global(ta_tree_lowering *lowering, const tinypars
         .site = site, .arguments = {(uint32_t[]){value}, 1}});
 }
 
+static bool ta_tree_tail_first(const ta_tree_lowering *lowering, tinyparse_tree_cursor *cursor);
+
+/* delete super.name and delete super[key] (13.5.1.2): this read, which throws in a derived
+ * constructor before super() (GetThisBinding), the key evaluated but not converted, then a
+ * ReferenceError: a super reference cannot be deleted. 0 for any other chain on super. */
+static uint32_t ta_tree_delete_super(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain)
+{
+    ta_ir *ir = &lowering->ir;
+    tinyparse_tree_cursor_storage tail = *chain, only = {0}, key;
+    uint32_t tails = 0, site = ta_tree_site(lowering, chain), message;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&tail)) return 0;
+    do {
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail) continue;
+        only = tail;
+        ++tails;
+    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail));
+    const ta_lexical *lexical = lowering->body->lexical;
+    if (tails != 1 || lexical == NULL || !lexical->home) return 0;
+    tinyparse_tree_cursor_storage first = only;
+    if (!ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first)) return 0;
+    ta_grammar_symbol opening = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first);
+    if (opening != TA_GRAMMAR_TOKEN_DOT && opening != TA_GRAMMAR_TOKEN_LEFT_BRACKET) return 0;
+    uint32_t this_value = ta_tree_class_this(lowering), statements[3], count = 0;
+    if (this_value == 0) return 0;
+    statements[count++] = ta_ir_drop(ir, (ta_ir_drop_fields){.value = this_value});
+    key = only;
+    if (opening == TA_GRAMMAR_TOKEN_LEFT_BRACKET) {
+        uint32_t height = lowering->value_count;
+        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_index, &key) || !ta_tree_lower(lowering, &key) ||
+            lowering->value_count != height + 1) return 0;
+        uint32_t value = lowering->values[--lowering->value_count];
+        if (value == 0 || !ta_tree_operand(ir->nodes[value].type)) return 0;
+        statements[count++] = ir->nodes[value].type == TA_VOID ? value : ta_ir_drop(ir, (ta_ir_drop_fields){.value = value});
+    }
+    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD,
+        .text = ta_text("Unsupported reference to 'super'")}}, &message)) return 0;
+    lowering->program->exception_tag = true;
+    statements[count++] = ta_ir_throw_error(ir, (ta_ir_throw_error_parameters){.kind = TA_ERROR_REFERENCEERROR,
+        .message = (int32_t)message, .site = site});
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {statements, count}});
+}
+
 /* delete (13.5.1.2): of a member, its object and key evaluated and the property deleted
  * (property_delete, strict: a property that cannot be deleted throws); of any other expression but a
  * name, the expression evaluated and true. delete of a name is refused: a SyntaxError in strict code. */
@@ -757,6 +799,10 @@ static uint32_t ta_tree_delete(ta_tree_lowering *lowering, const tinyparse_tree_
         symbol = within;
     }
     if (symbol == TA_GRAMMAR_identifier) return 0;
+    tinyparse_tree_cursor_storage head = *argument;
+    if (symbol == TA_GRAMMAR_member_or_call && ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) &&
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) == TA_GRAMMAR_kw_super)
+        return ta_tree_delete_super(lowering, argument);
     ta_tree_reference member;
     if (symbol == TA_GRAMMAR_member_or_call && ta_tree_member_reference(lowering, argument, &member)) {
         uint32_t sides[3] = {member.object, member.key, ta_tree_word(ir, 1)};
@@ -1168,7 +1214,6 @@ static bool ta_tree_member_update(ta_tree_lowering *lowering, const tinyparse_tr
 /* An update's target (13.4.1): the parentheses and TypeScript's assertions around it looked through.
  * A name but eval and arguments, or a member access, is one; anything else (this, new.target, a call,
  * an optional chain, a literal) is an early error, reported. */
-static bool ta_tree_tail_first(const ta_tree_lowering *lowering, tinyparse_tree_cursor *cursor);
 static bool ta_tree_update_target(ta_tree_lowering *lowering, tinyparse_tree_cursor_storage *argument)
 {
     for (;;) {
