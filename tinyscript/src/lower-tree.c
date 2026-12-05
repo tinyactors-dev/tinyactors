@@ -169,26 +169,26 @@ bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
     struct ta_tree_facts *facts = ta_allocate(&request->compilation->arena, sizeof *facts, _Alignof(struct ta_tree_facts));
     source->tree_facts = facts;
     if (facts == NULL) {
-        ta_fail(request->compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0});
+        ta_fail(request->compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0, {0}});
         return false;
     }
     if (!ta_resolve(request, &facts->resolved) || !ta_tree_enum_scan(request, facts)) return false;
     const char *message;
     uint32_t start = ta_resolve_redeclared(&facts->resolved, &message);
     if (start != TA_RESOLVE_NONE) {
-        ta_fail(request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){message, request->source, start});
+        ta_fail(request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){message, request->source, start, {0}});
         return false;
     }
     start = ta_tree_class_arguments(&facts->resolved, request->compilation->sources[request->source].text);
     if (start != TA_RESOLVE_NONE) {
         ta_fail(request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
-            "arguments in a class field initializer or static block", request->source, start});
+            "arguments in a class field initializer or static block", request->source, start, {0}});
         return false;
     }
     start = ta_tree_lone_declaration(request->syntax);
     if (start != TA_RESOLVE_NONE) {
         ta_fail(request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
-            "a declaration as the body of a loop, an if or a label", request->source, start});
+            "a declaration as the body of a loop, an if or a label", request->source, start, {0}});
         return false;
     }
     ta_tree_switch_zones(request->syntax, &facts->resolved);
@@ -540,7 +540,7 @@ static bool ta_tree_open(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     if (lowering->frame_count == lowering->frame_capacity) {
         ta_fail(lowering->compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
             "nesting deeper than the compiler's 4096 syntax nodes", lowering->place->source_index,
-            tinyparse_tree_cursor_start_byte(cursor)});
+            tinyparse_tree_cursor_start_byte(cursor), {0}});
         return false;
     }
     if (entry == NULL) return ta_tree_refuse(lowering, node);

@@ -3,7 +3,7 @@
 
 static bool ta_report(const ta_place *place, ta_tinyscript_status status, const char *message)
 {
-    ta_fail(place->compilation, status, (ta_tinyscript_diagnostic){message, place->source_index, place->offset});
+    ta_fail(place->compilation, status, (ta_tinyscript_diagnostic){message, place->source_index, place->offset, {0}});
     return false;
 }
 

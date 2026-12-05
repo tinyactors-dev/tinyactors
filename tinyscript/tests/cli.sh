@@ -1459,6 +1459,62 @@ test "$("$binary" run "$scratch/package/src/checkout/total.js")" = 'false 0.2'
 printf '%s\n' 'import vendor from "#vendor";' > "$scratch/package/src/checkout/vendor.js"
 if "$binary" run "$scratch/package/src/checkout/vendor.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: src/checkout/vendor.js:1:20: outside the supported profile: ' "$scratch/error"
+# Bare specifiers as Node's ES module resolution reads them (d-bare-specifiers): node_modules in the
+# importer's folder or above it; exports with conditions (import, then default) and * patterns, else main;
+# a package imports itself by its own name; node: and Node's built-in modules are refused.
+mkdir -p "$scratch/store/src/orders" "$scratch/store/node_modules/@payments/card/dist/methods" \
+    "$scratch/store/node_modules/ledger/lib"
+printf '%s\n' '{"name": "store", "type": "module", "exports": {".": "./src/index.js"}}' > "$scratch/store/package.json"
+printf '%s\n' 'export const storeName = "store";' > "$scratch/store/src/index.js"
+cat > "$scratch/store/node_modules/@payments/card/package.json" <<'JSON'
+{"name": "@payments/card", "exports": {".": {"types": "./dist/index.d.ts", "require": "./dist/index.cjs",
+ "import": "./dist/index.js"}, "./methods/*": {"default": "./dist/methods/*.js"}, "./package.json": "./package.json"}}
+JSON
+printf '%s\n' 'import { post } from "ledger";' 'export const charge = (amount) => post(amount);' \
+    > "$scratch/store/node_modules/@payments/card/dist/index.js"
+printf '%s\n' 'export const name = "visa";' > "$scratch/store/node_modules/@payments/card/dist/methods/visa.js"
+printf '%s\n' 'export const hidden = 1;' > "$scratch/store/node_modules/@payments/card/dist/hidden.js"
+printf '%s\n' '{"name": "ledger", "main": "lib/main.js"}' > "$scratch/store/node_modules/ledger/package.json"
+printf '%s\n' 'export const post = (amount) => "posted " + amount;' > "$scratch/store/node_modules/ledger/lib/main.js"
+printf '%s\n' 'export const balance = 0;' > "$scratch/store/node_modules/ledger/lib/balance.js"
+cat > "$scratch/store/src/orders/checkout.js" <<'JS'
+import { charge } from "@payments/card";
+import { name } from "@payments/card/methods/visa";
+import { balance } from "ledger/lib/balance.js";
+import { storeName } from "store";
+console.log(charge(12), name, balance, storeName);
+import("@payments/card/hidden").then(() => "fulfilled", (error) => error.name).then((outcome) => console.log(outcome));
+JS
+test "$("$binary" run "$scratch/store/src/orders/checkout.js")" = 'posted 12 visa 0 store
+TypeError'
+printf '%s\n' 'import { hidden } from "@payments/card/hidden";' > "$scratch/store/src/orders/hidden.js"
+if "$binary" run "$scratch/store/src/orders/hidden.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q "^tinyscript: src/orders/hidden.js:1:24: outside the supported profile: the package's exports field maps no target" "$scratch/error"
+printf '%s\n' 'import { readFile } from "node:fs";' > "$scratch/store/src/orders/node.js"
+if "$binary" run "$scratch/store/src/orders/node.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^tinyscript: src/orders/node.js:1:26: outside the supported profile: a node: or URL specifier' "$scratch/error"
+printf '%s\n' 'import { join } from "path";' > "$scratch/store/src/orders/builtin.js"
+if "$binary" run "$scratch/store/src/orders/builtin.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^tinyscript: src/orders/builtin.js:1:22: outside the supported profile: a Node built-in module' "$scratch/error"
+printf '%s\n' 'import("node:crypto").then(() => "node", (error) => error.name).then((outcome) => console.log(outcome));' > "$scratch/store/src/orders/crypto.js"
+test "$("$binary" run "$scratch/store/src/orders/crypto.js")" = TypeError
+printf '%s\n' 'import { refund } from "refunds";' > "$scratch/store/src/orders/missing.js"
+if "$binary" run "$scratch/store/src/orders/missing.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^tinyscript: src/orders/missing.js:1:24: outside the supported profile: no package of this name' "$scratch/error"
+# A TypeScript importer's relative specifiers as tsc's moduleResolution "bundler" reads them
+# (d-typescript-specifiers): .ts, .js, /index.ts, /index.js for an extensionless one, and .ts for a
+# missing .js; a JavaScript importer's stay exact.
+mkdir -p "$scratch/bundler/billing"
+printf '%s\n' 'export const fee = 2;' > "$scratch/bundler/fees.ts"
+printf '%s\n' 'export const tax = 3;' > "$scratch/bundler/billing/index.ts"
+printf '%s\n' 'export const late = 4;' > "$scratch/bundler/late.ts"
+printf '%s\n' 'export const legacy = 5;' > "$scratch/bundler/legacy.js"
+printf '%s\n' 'import { fee } from "./fees";' 'import { tax } from "./billing";' 'import { late } from "./late.js";' \
+    'import { legacy } from "./legacy";' 'console.log(fee + tax + late + legacy);' > "$scratch/bundler/invoice.ts"
+test "$("$binary" run "$scratch/bundler/invoice.ts")" = 14
+printf '%s\n' 'import { fee } from "./fees";' > "$scratch/bundler/exact.js"
+if "$binary" run "$scratch/bundler/exact.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^tinyscript: exact.js:1:21: could not read imported source fees$' "$scratch/error"
 # An early error in a module only an import() reaches rejects that import() with a SyntaxError; a
 # static import of the same module is the program's SyntaxError.
 printf '%s\n' 'var refund; function refund() {}' > "$scratch/dynamic/refund-early.js"

@@ -291,7 +291,7 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_
         view = (ta_lexical_view){.invalid = SIZE_MAX};
         if (source->text.length && status == TINYPARSE_OK) status = ta_push_source(parser, source->text, &view);
         if (view.invalid != SIZE_MAX) {
-            *diagnostic = (ta_tinyscript_diagnostic){"invalid UTF-8 in source", 0, (uint32_t)view.invalid};
+            *diagnostic = (ta_tinyscript_diagnostic){"invalid UTF-8 in source", 0, (uint32_t)view.invalid, {0}};
             tinyparse_parser_free(parser);
             return TA_TINYSCRIPT_INVALID;
         }
@@ -310,7 +310,7 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_
         if (view.names) {
             uint32_t invalid = ta_invalid_name(&(ta_syntax){tinyparse_parser_tree(parser), tables}, source->text, expression);
             if (invalid != UINT32_MAX) {
-                *diagnostic = (ta_tinyscript_diagnostic){"invalid identifier", 0, invalid};
+                *diagnostic = (ta_tinyscript_diagnostic){"invalid identifier", 0, invalid, {0}};
                 tinyparse_parser_free(parser);
                 return TA_TINYSCRIPT_INVALID;
             }
@@ -327,7 +327,7 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_
     if (limit && deep != UINT32_MAX) {
         offset = expression && deep ? deep - 1 : deep;
         if (offset > source->text.length) offset = (uint32_t)source->text.length;
-        *diagnostic = (ta_tinyscript_diagnostic){"nesting deeper than the parser workspace allows", 0, offset};
+        *diagnostic = (ta_tinyscript_diagnostic){"nesting deeper than the parser workspace allows", 0, offset, {0}};
         if (parser) tinyparse_parser_free(parser);
         return TA_TINYSCRIPT_LIMIT;
     }
@@ -338,7 +338,7 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_
     static const char generic[] = "unsupported token or invalid source";
     if (syntax && d != NULL && d->help.length > 0 && ta_equal(ta_text(reason), ta_text(generic)) &&
         ta_expected_message(scanner, (ta_bytes){d->help.pointer, d->help.length})) reason = scanner->message;
-    *diagnostic = (ta_tinyscript_diagnostic){limit ? "parser workspace exhausted" : reason, 0, offset};
+    *diagnostic = (ta_tinyscript_diagnostic){limit ? "parser workspace exhausted" : reason, 0, offset, {0}};
     if (parser) tinyparse_parser_free(parser);
     return limit ? TA_TINYSCRIPT_LIMIT : syntax ? TA_TINYSCRIPT_INVALID : TA_TINYSCRIPT_UNSUPPORTED;
 }
@@ -392,7 +392,7 @@ ta_tinyscript_status ta_tinyscript_check_syntax(ta_tinyscript_compiler *compiler
         const ta_grammar_table *tables = ta_typescript_source(source) ? &ta_typescript_grammar : &ta_javascript_grammar;
         uint32_t misplaced = ta_misplaced_return(&(ta_syntax){tinyparse_parser_tree(parser), tables});
         if (misplaced != UINT32_MAX) {
-            *diagnostic = (ta_tinyscript_diagnostic){"return outside a function", 0, misplaced};
+            *diagnostic = (ta_tinyscript_diagnostic){"return outside a function", 0, misplaced, {0}};
             status = TA_TINYSCRIPT_INVALID;
         }
     }
@@ -451,7 +451,7 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
         tinyparse_parser_free(parser);
         status = TA_TINYSCRIPT_INVALID;
         diagnostic = (ta_tinyscript_diagnostic){"the parameters or the body of a function compiled at run time are not valid alone",
-            0, compilation->wrapped.parameters_open};
+            0, compilation->wrapped.parameters_open, {0}};
     }
     if (status != TA_TINYSCRIPT_OK) {
         diagnostic.source = index;

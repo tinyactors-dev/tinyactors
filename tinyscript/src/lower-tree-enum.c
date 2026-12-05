@@ -532,7 +532,7 @@ bool ta_tree_enum_scan(const ta_resolve_request *request, struct ta_tree_facts *
     if (imports) {
         facts->enums.escaping = ta_allocate(&compilation->arena, (size_t)facts->resolved.binding_count + 1, 1);
         if (facts->enums.escaping == NULL) {
-            ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"enum tables exceed workspace", request->source, 0});
+            ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"enum tables exceed workspace", request->source, 0, {0}});
             return false;
         }
         for (uint32_t binding = 0; binding < facts->resolved.binding_count; ++binding) facts->enums.escaping[binding] = 0;
@@ -544,7 +544,7 @@ bool ta_tree_enum_scan(const ta_resolve_request *request, struct ta_tree_facts *
     facts->enums.enums = ta_allocate(&compilation->arena, (size_t)counts.declarations * sizeof *facts->enums.enums, 8);
     facts->enums.members = ta_allocate(&compilation->arena, (size_t)counts.members * sizeof *facts->enums.members + 1, 8);
     if (facts->enums.enums == NULL || facts->enums.members == NULL) {
-        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"enum tables exceed workspace", request->source, 0});
+        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"enum tables exceed workspace", request->source, 0, {0}});
         return false;
     }
     if (ta_enum_walk(&scan, NULL)) {
@@ -552,13 +552,13 @@ bool ta_tree_enum_scan(const ta_resolve_request *request, struct ta_tree_facts *
         for (uint32_t index = 0; index < facts->enums.count; ++index) {
             const ta_tree_enum *declaration = &facts->enums.enums[index];
             if (declaration->refused == NULL || !declaration->early) continue;
-            ta_fail(compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){declaration->refused, request->source, declaration->refused_at});
+            ta_fail(compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){declaration->refused, request->source, declaration->refused_at, {0}});
             return false;
         }
         ta_enum_stability(&scan);
         return true;
     }
-    ta_fail(compilation, TA_TINYSCRIPT_UNSUPPORTED, (ta_tinyscript_diagnostic){"not lowered yet: an enum declaration", request->source, 0});
+    ta_fail(compilation, TA_TINYSCRIPT_UNSUPPORTED, (ta_tinyscript_diagnostic){"not lowered yet: an enum declaration", request->source, 0, {0}});
     return false;
 }
 

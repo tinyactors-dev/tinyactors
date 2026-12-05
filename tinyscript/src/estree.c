@@ -1058,8 +1058,8 @@ ta_tinyscript_status ta_estree_write(ta_tinyscript_compiler *compiler, const ta_
     ta_estree_run(&estree, root);
     tinyparse_parser_free(parsed.parser);
     if (estree.status == TA_TINYSCRIPT_UNSUPPORTED)
-        *diagnostic = (ta_tinyscript_diagnostic){"no ESTree form for this node", 0, estree.offset};
+        *diagnostic = (ta_tinyscript_diagnostic){"no ESTree form for this node", 0, estree.offset, {0}};
     else if (estree.status == TA_TINYSCRIPT_LIMIT)
-        *diagnostic = (ta_tinyscript_diagnostic){"ESTree workspace or output exhausted", 0, 0};
+        *diagnostic = (ta_tinyscript_diagnostic){"ESTree workspace or output exhausted", 0, 0, {0}};
     return estree.status;
 }

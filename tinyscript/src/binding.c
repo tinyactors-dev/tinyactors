@@ -1150,7 +1150,7 @@ static bool ta_link_library(ta_compilation *compilation, ta_program *program, co
     size_t length = header.length + generated.length - line;
     uint8_t *text = ta_allocate(&compilation->arena, length, 1);
     if (!text) {
-        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"compilation workspace exhausted", 0, 0});
+        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"compilation workspace exhausted", 0, 0, {0}});
         return false;
     }
     ta_copy(text, header.data, header.length);

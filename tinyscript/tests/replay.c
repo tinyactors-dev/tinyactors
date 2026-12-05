@@ -40,13 +40,19 @@ static ta_tinyscript_bytes engine_bytes(replay_bytes bytes)
 
 static void diagnose(const driver *state, ta_tinyscript_diagnostic diagnostic, const char *stage)
 {
-    if (diagnostic.message == NULL || diagnostic.source >= state->replay->source_count) {
+    /* The source by its name: the index also counts sources the compiler added itself. */
+    const replay_source *source = NULL;
+    for (uint32_t index = 0; diagnostic.message != NULL && diagnostic.name.data != NULL && index < state->replay->source_count; ++index)
+        if (state->replay->sources[index].name.length == diagnostic.name.length &&
+            memcmp(state->replay->sources[index].name.data, diagnostic.name.data, diagnostic.name.length) == 0)
+            source = &state->replay->sources[index];
+    if (source == NULL) {
         /* Whatever the diagnostic holds, so a failure without a place still says what failed. */
-        fprintf(stderr, "%s failed: %s (source %u, byte %u)\n", stage, diagnostic.message ? diagnostic.message : "no message",
-                diagnostic.source, diagnostic.offset);
+        fprintf(stderr, "%s failed: %s (source %u %.*s, byte %u)\n", stage, diagnostic.message ? diagnostic.message : "no message",
+                diagnostic.source, (int)diagnostic.name.length, diagnostic.name.data ? (const char *)diagnostic.name.data : "",
+                diagnostic.offset);
         return;
     }
-    const replay_source *source = &state->replay->sources[diagnostic.source];
     size_t line = 1, column = 1;
     for (size_t index = 0; index < diagnostic.offset && index < source->text.length; ++index) {
         if (source->text.data[index] == '\n') { ++line; column = 1; }

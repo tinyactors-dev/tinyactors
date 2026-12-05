@@ -15,8 +15,8 @@
 #include <stdbool.h>
 
 enum {
-    SOURCE_LIMIT = 256,
-    COMPILE_BYTES = 16 * 1024 * 1024,
+    /* As the replay driver's: the parser takes half, about a hundred bytes per byte of the largest source. */
+    COMPILE_BYTES = 80 * 1024 * 1024,
     ARTIFACT_BYTES = 2 * 1024 * 1024,
     INVOCATION_BYTES = 512 * 1024,
     EXECUTOR_BYTES = 384 * 1024,
@@ -24,9 +24,9 @@ enum {
 static const size_t COMPILE_CACHE_BYTES = (size_t)32 << 20;
 
 typedef struct {
-    ta_tinyscript_source sources[SOURCE_LIMIT];
+    ta_tinyscript_source *sources; /* Grown as the compiler asks for more. */
     char *root;
-    uint32_t count;
+    uint32_t count, capacity;
     char *unreadable; /* An import the resolver could not read, for its own diagnostic. */
 } source_set;
 
@@ -108,7 +108,13 @@ static ta_tinyscript_status load_source(void *context, ta_tinyscript_bytes name,
                                         ta_tinyscript_bytes *source)
 {
     source_set *set = context;
-    if (set->count == SOURCE_LIMIT) return TA_TINYSCRIPT_LIMIT;
+    if (set->count == set->capacity) {
+        uint32_t capacity = set->capacity ? set->capacity * 2 : 64;
+        ta_tinyscript_source *grown = capacity > set->capacity ? realloc(set->sources, capacity * sizeof *grown) : NULL;
+        if (grown == NULL) return TA_TINYSCRIPT_LIMIT;
+        set->sources = grown;
+        set->capacity = capacity;
+    }
     char *copy = strndup((const char *)name.data, name.length);
     if (copy == NULL) return TA_TINYSCRIPT_LIMIT;
     if (!suffix(copy, ".js") && !suffix(copy, ".ts") && !suffix(copy, ".json")) {
@@ -156,6 +162,7 @@ static void free_sources(source_set *set)
     }
     free(set->unreadable);
     free(set->root);
+    free(set->sources);
 }
 
 /* The sources' root for an entry file: the folder of the nearest package.json at or above the entry's
@@ -284,8 +291,14 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
     void *output = result.image.data;
     if (status != TA_TINYSCRIPT_OK) {
         const ta_tinyscript_diagnostic diagnostic = result.diagnostic;
-        if (diagnostic.source < set.count && diagnostic.message != NULL) {
-            ta_tinyscript_source source = set.sources[diagnostic.source];
+        /* The source by its name: the index also counts sources the compiler added itself. */
+        const ta_tinyscript_source *found = NULL;
+        for (uint32_t index = 0; diagnostic.message != NULL && diagnostic.name.data != NULL && index < set.count; ++index)
+            if (set.sources[index].name.length == diagnostic.name.length &&
+                memcmp(set.sources[index].name.data, diagnostic.name.data, diagnostic.name.length) == 0)
+                found = &set.sources[index];
+        if (found != NULL) {
+            ta_tinyscript_source source = *found;
             size_t line = 1;
             size_t column = 1;
             for (size_t index = 0; index < diagnostic.offset && index < source.text.length; ++index) {
@@ -307,7 +320,8 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
             /* A source the compiler linked itself (a library body): no file to point into. */
             const char *kind = status == TA_TINYSCRIPT_INVALID ? "syntax error: " :
                 status == TA_TINYSCRIPT_UNSUPPORTED ? "outside the supported profile: " : "";
-            fprintf(stderr, "tinyscript: library source %u, offset %u: %s%s\n", (unsigned)diagnostic.source,
+            fprintf(stderr, "tinyscript: %.*s (source %u), offset %u: %s%s\n", (int)diagnostic.name.length,
+                    diagnostic.name.data ? (const char *)diagnostic.name.data : "library", (unsigned)diagnostic.source,
                     (unsigned)diagnostic.offset, kind, diagnostic.message);
         } else message("could not compile within the supported profile and workspace");
         if (status == TA_TINYSCRIPT_LIMIT && (result.diagnostic.message == NULL || strstr(result.diagnostic.message, "workspace") != NULL ||

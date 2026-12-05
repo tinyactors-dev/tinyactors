@@ -632,7 +632,7 @@ static ta_tinyscript_status ta_compile_program(const ta_compile_call *compile, t
      * the image format's limit. */
     if (program->function_count + program->intrinsic_count >= (1u << 14)) {
         ta_fail(&compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
-            "functions and intrinsics exceed the image's 16384 call targets", request->entry_source, 0});
+            "functions and intrinsics exceed the image's 16384 call targets", request->entry_source, 0, {0}});
         return TA_TINYSCRIPT_LIMIT;
     }
     for (ta_call_site *call = program->calls; call != NULL; call = call->previous) {
@@ -690,7 +690,7 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
     if (status == TA_TINYSCRIPT_LIMIT && diagnostic->message == NULL) {
         bool image = program != NULL && program->code.data != NULL && program->code.capacity == compile->result->image.capacity;
         *diagnostic = (ta_tinyscript_diagnostic){image ? "the image exceeds its output buffer" : "compilation workspace exhausted",
-            compile->request->entry_source, 0};
+            compile->request->entry_source, 0, {0}};
     }
     if (status == TA_TINYSCRIPT_INVALID && program && program->dynamic_imports && diagnostic->source < program->source_capacity &&
         !ta_statically_reached(program, compile->request->entry_source, diagnostic->source)) {

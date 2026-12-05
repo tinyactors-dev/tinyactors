@@ -40,7 +40,7 @@ static uint32_t ta_resolve_source(const ta_module_reader *reader, ta_source_path
         path = ta_allocate(&compilation->arena, folder.length + relative.length, 1);
     if (path == NULL) {
         ta_fail(compilation, TA_TINYSCRIPT_LIMIT,
-                (ta_tinyscript_diagnostic){"module workspace exhausted", reader->tree->source, source.offset});
+                (ta_tinyscript_diagnostic){"module workspace exhausted", reader->tree->source, source.offset, {0}});
         return UINT32_MAX;
     }
     ta_copy(path, folder.data, folder.length);
@@ -51,12 +51,58 @@ static uint32_t ta_resolve_source(const ta_module_reader *reader, ta_source_path
     if (status == TA_TINYSCRIPT_INVALID && source.dynamic) return TA_SOURCE_MISSING;
     if (status != TA_TINYSCRIPT_OK || (text.length != 0 && text.data == NULL) || text.length > UINT32_MAX) {
         ta_fail(compilation, status == TA_TINYSCRIPT_OK ? TA_TINYSCRIPT_INVALID : status,
-                (ta_tinyscript_diagnostic){"could not resolve imported source", reader->tree->source, source.offset});
+                (ta_tinyscript_diagnostic){"could not resolve imported source", reader->tree->source, source.offset, {0}});
         return UINT32_MAX;
     }
     uint32_t index = compilation->source_count++;
     compilation->sources[index] = (ta_tinyscript_source){name, text};
     return index;
+}
+
+/* The source at folder + relative: one already read, else the request's. */
+static uint32_t ta_read_source(const ta_module_reader *reader, ta_source_path path)
+{
+    const ta_compilation *compilation = reader->compilation;
+    ta_bytes base = path.folder, relative = path.relative;
+    for (uint32_t index = 0; index < compilation->source_count; ++index) {
+        ta_bytes name = compilation->sources[index].name;
+        if (name.length == base.length + relative.length && ta_equal((ta_bytes){name.data, base.length}, base) &&
+            ta_equal((ta_bytes){name.data + base.length, relative.length}, relative)) return index;
+    }
+    return ta_resolve_source(reader, path);
+}
+
+/* A relative specifier from a TypeScript source, as tsc's moduleResolution "bundler" reads it
+ * (d-typescript-specifiers): without an extension it tries .ts, .js, /index.ts and /index.js; a .js
+ * whose file is missing tries the same name with .ts; any other is exact. */
+static uint32_t ta_typescript_specifier(const ta_module_reader *reader, ta_source_path wanted)
+{
+    ta_bytes relative = wanted.relative;
+    size_t last = relative.length;
+    while (last != 0 && relative.data[last - 1] != '/') --last;
+    bool dotted = false;
+    for (size_t i = last + 1; i < relative.length; ++i) dotted = dotted || relative.data[i] == '.';
+    bool javascript = relative.length > 3 && ta_equal((ta_bytes){relative.data + relative.length - 3, 3}, ta_text(".js"));
+    if (dotted && !javascript) return ta_read_source(reader, wanted);
+    static const char *const extensionless[] = {".ts", ".js", "/index.ts", "/index.js"};
+    static const char *const scripted[] = {"", ".ts"};
+    const char *const *suffixes = javascript ? scripted : extensionless;
+    size_t count = javascript ? 2 : 4, stem = javascript && relative.length > 3 ? relative.length - 3 : relative.length;
+    for (size_t k = 0; k < count; ++k) {
+        ta_bytes suffix = javascript && k == 0 ? ta_text(".js") : ta_text(suffixes[k]);
+        uint8_t *name = ta_allocate(&reader->compilation->arena, stem + suffix.length, 1);
+        if (!name) {
+            ta_place place = ta_reader_place(reader, wanted.offset);
+            return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+        }
+        ta_copy(name, relative.data, stem);
+        ta_copy(name + stem, suffix.data, suffix.length);
+        /* Every probe but the last is quiet: a missing file is the next probe's turn. */
+        ta_source_path probe = {wanted.folder, {name, stem + suffix.length}, wanted.offset, k + 1 == count ? wanted.dynamic : true};
+        uint32_t source = ta_read_source(reader, probe);
+        if (source != TA_SOURCE_MISSING || k + 1 == count) return source;
+    }
+    return UINT32_MAX;
 }
 
 /* These sources have unique addresses. Only their wrappers can emit the host and compiler
@@ -69,6 +115,8 @@ const uint8_t ta_compiler_source[] =
 /* The source a module specifier (a string node) names: a builtin, a source already read, or one
  * the request resolves; UINT32_MAX for none. */
 static uint32_t ta_subpath_import(const ta_module_reader *reader, const ta_syntax_node *specifier, bool dynamic);
+typedef struct { ta_bytes specifier, folder; uint32_t offset; bool dynamic; } ta_bare_request;
+static uint32_t ta_bare_import(const ta_module_reader *reader, const ta_bare_request *bare);
 
 static uint32_t ta_import_source(const ta_module_reader *reader, const ta_syntax_node *specifier, bool dynamic)
 {
@@ -95,6 +143,8 @@ static uint32_t ta_import_source(const ta_module_reader *reader, const ta_syntax
     size_t parent = caller.length;
     while (parent != 0 && caller.data[parent - 1] != '/')
         --parent;
+    if (relative.length != 0 && relative.data[0] != '.' && relative.data[0] != '/')
+        return ta_bare_import(reader, &(ta_bare_request){relative, {caller.data, parent}, ta_node_start(specifier), dynamic});
     if (relative.length < 3 || relative.data[0] != '.') return UINT32_MAX;
     for (;;) {
         if (relative.length >= 2 && ta_equal((ta_bytes){relative.data, 2}, ta_text("./"))) {
@@ -107,12 +157,9 @@ static uint32_t ta_import_source(const ta_module_reader *reader, const ta_syntax
         } else break;
     }
     if (relative.length == 0 || relative.data == path.data + 1) return UINT32_MAX;
-    for (uint32_t index = 0; index < compilation->source_count; ++index) {
-        ta_bytes name = compilation->sources[index].name;
-        if (name.length >= parent && ta_equal((ta_bytes){name.data, parent}, (ta_bytes){caller.data, parent}) &&
-            ta_equal((ta_bytes){name.data + parent, name.length - parent}, relative)) return index;
-    }
-    return ta_resolve_source(reader, (ta_source_path){{caller.data, parent}, relative, ta_node_start(specifier), dynamic});
+    ta_source_path wanted = {{caller.data, parent}, relative, ta_node_start(specifier), dynamic};
+    bool typescript = caller.length >= 3 && ta_equal((ta_bytes){caller.data + caller.length - 3, 3}, ta_text(".ts"));
+    return typescript ? ta_typescript_specifier(reader, wanted) : ta_read_source(reader, wanted);
 }
 
 void ta_include_module(ta_program *program, uint32_t source)
@@ -339,10 +386,7 @@ static uint32_t ta_json_module(const ta_module_reader *reader, uint32_t source, 
     return module;
 }
 
-/* ---- # specifiers: the package's subpath imports (package.json's "imports", as Node resolves them,
- * d-subpath-imports). The nearest package.json at or above the importer's folder is asked of the
- * resolver; its imports field maps the specifier, by its exact key or a pattern with one *, to a target
- * in the package, its conditions matched as "import" then "default". */
+/* ---- Reading package.json: a member, a target through its conditions, a subpath map's entry. */
 
 /* A JSON value at *at skipped (the text is valid JSON: ta_json_text checked it). */
 static void ta_json_skip(ta_bytes text, size_t *at)
@@ -444,70 +488,258 @@ static bool ta_subpath_entry(ta_bytes text, size_t imports, ta_subpath_match *ma
     return ta_subpath_target(text, best_value, &match->target);
 }
 
-/* The source a # specifier names, or UINT32_MAX (a refusal reported) or, for an import(), TA_SOURCE_MISSING. */
-static uint32_t ta_subpath_import(const ta_module_reader *reader, const ta_syntax_node *specifier, bool dynamic)
+/* ---- Packages: # specifiers through package.json's "imports" (d-subpath-imports), and bare
+ * specifiers through node_modules and package.json's "exports" (d-bare-specifiers), as Node's ES
+ * module resolution reads them. Every package.json is asked of the resolver; conditions match as
+ * "import", then "default". */
+
+/* A package.json's top-level member's value, or SIZE_MAX. */
+static size_t ta_json_field(ta_bytes text, const char *key)
+{
+    size_t cursor = 0, found = SIZE_MAX;
+    ta_json_member member;
+    ta_json_space(text, &cursor);
+    if (ta_json_is(text, cursor, '{'))
+        while (found == SIZE_MAX && ta_json_next_member(text, &cursor, &member))
+            if (ta_equal(member.key, ta_text(key))) found = member.value;
+    return found;
+}
+
+/* A string value's raw contents, or {0}. */
+static ta_bytes ta_json_string_at(ta_bytes text, size_t at)
+{
+    size_t end = at;
+    if (at == SIZE_MAX || !ta_json_is(text, at, '"') || !ta_json_string(text, &end)) return (ta_bytes){0};
+    return (ta_bytes){text.data + at + 1, end - at - 2};
+}
+
+/* folder + below + "package.json", asked of the resolver: a package.json that is JSON, or {0}. */
+typedef struct { ta_bytes folder, below; } ta_package_path;
+
+static ta_bytes ta_package_json(const ta_module_reader *reader, ta_package_path path)
 {
     ta_compilation *compilation = reader->compilation;
     const ta_tinyscript_compile_request *request = compilation->request;
-    ta_bytes quoted = ta_node_text(reader->tree, specifier);
-    ta_subpath_match match = {.specifier = {quoted.data + 1, quoted.length - 2}};
-    ta_place place = ta_reader_place(reader, ta_node_start(specifier));
-    for (size_t i = 0; i < match.specifier.length; ++i)
-        if (match.specifier.data[i] == '\\') return ta_error(&place, "an escaped # specifier is not supported"), UINT32_MAX;
-    ta_bytes caller = compilation->sources[reader->tree->source].name;
-    size_t folder = caller.length;
-    while (folder != 0 && caller.data[folder - 1] != '/') --folder;
-    if (request->resolve == NULL) return ta_error(&place, "a # specifier needs the request's resolver"), UINT32_MAX;
-    /* The nearest package.json: the importer's folder, then each one above it up to the root. */
-    ta_bytes package = {0};
-    for (;;) {
-        uint8_t *name = ta_allocate(&compilation->arena, folder + sizeof "package.json" - 1, 1);
-        if (!name) return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
-        ta_copy(name, caller.data, folder);
-        ta_copy(name + folder, "package.json", sizeof "package.json" - 1);
-        if (request->resolve(request->resolve_context, (ta_bytes){name, folder + sizeof "package.json" - 1}, &package) ==
-            TA_TINYSCRIPT_OK && package.data) break;
-        package = (ta_bytes){0};
-        if (folder == 0) break;
-        --folder;
-        while (folder != 0 && caller.data[folder - 1] != '/') --folder;
+    size_t length = path.folder.length + path.below.length + sizeof "package.json" - 1;
+    uint8_t *name = ta_allocate(&compilation->arena, length, 1);
+    ta_bytes text = {0};
+    if (!name) {
+        ta_place place = ta_reader_place(reader, reader->offset);
+        return ta_error(&place, "module workspace exhausted"), text;
     }
-    if (!package.data) return ta_error(&place, "a # specifier with no package.json at or above its module"), UINT32_MAX;
-    if (ta_json_text(package) != TA_TINYSCRIPT_OK) return ta_error(&place, "the package.json a # specifier reads is not JSON"), UINT32_MAX;
-    size_t cursor = 0, imports = SIZE_MAX;
-    ta_json_member member;
-    ta_json_space(package, &cursor);
-    if (ta_json_is(package, cursor, '{'))
-        while (ta_json_next_member(package, &cursor, &member))
-            if (ta_equal(member.key, ta_text("imports")) && ta_json_is(package, member.value, '{')) imports = member.value;
-    if (imports == SIZE_MAX || !ta_subpath_entry(package, imports, &match)) {
-        if (dynamic) return TA_SOURCE_MISSING;
-        return ta_error(&place, "the package's imports field maps no target for this # specifier"), UINT32_MAX;
+    ta_copy(name, path.folder.data, path.folder.length);
+    ta_copy(name + path.folder.length, path.below.data, path.below.length);
+    ta_copy(name + path.folder.length + path.below.length, "package.json", sizeof "package.json" - 1);
+    if (request->resolve(request->resolve_context, (ta_bytes){name, length}, &text) != TA_TINYSCRIPT_OK || !text.data)
+        return (ta_bytes){0};
+    if (ta_json_text(text) != TA_TINYSCRIPT_OK) {
+        ta_place place = ta_reader_place(reader, reader->offset);
+        return ta_error(&place, "a package.json that is not JSON"), (ta_bytes){0};
     }
-    /* A target in the package: ./ and a path that stays in it (a bare package name is not resolved). */
-    ta_bytes target = match.target;
+    return text;
+}
+
+/* The folder above a folder (a source name's prefix ending in /, or empty); false at the root. */
+static bool ta_folder_up(ta_bytes *folder)
+{
+    if (folder->length == 0) return false;
+    size_t at = folder->length - 1;
+    while (at != 0 && folder->data[at - 1] != '/') --at;
+    folder->length = at;
+    return true;
+}
+
+/* The nearest package.json at or above a folder: its text and its folder; {0} when there is none. */
+typedef struct { ta_bytes text, folder; } ta_package;
+
+static ta_package ta_nearest_package(const ta_module_reader *reader, ta_bytes folder)
+{
+    do {
+        ta_bytes text = ta_package_json(reader, (ta_package_path){folder, {0}});
+        if (text.data) return (ta_package){text, folder};
+    } while (ta_folder_up(&folder));
+    return (ta_package){0};
+}
+
+/* A resolved target in a package: its folder, the target ("./path", a pattern's * filled from match),
+ * and where the specifier is. */
+typedef struct { ta_bytes folder; const ta_subpath_match *match; uint32_t offset; bool dynamic; } ta_package_target;
+
+static uint32_t ta_package_source(const ta_module_reader *reader, const ta_package_target *request)
+{
+    ta_compilation *compilation = reader->compilation;
+    const ta_subpath_match *match = request->match;
+    ta_place place = ta_reader_place(reader, request->offset);
+    ta_bytes target = match->target;
     if (target.length < 3 || target.data[0] != '.' || target.data[1] != '/')
-        return ta_error(&place, "a # specifier whose target is not ./ in its package is not supported"), UINT32_MAX;
+        return ta_error(&place, "a package target that is not ./ in its package is not supported"), UINT32_MAX;
     size_t star = target.length;
-    if (match.patterned) for (star = 0; star < target.length && target.data[star] != '*'; ++star) {}
-    size_t length = target.length - 2 + (star < target.length ? match.star.length - 1 : 0);
+    if (match->patterned) for (star = 0; star < target.length && target.data[star] != '*'; ++star) {}
+    size_t length = target.length - 2 + (star < target.length ? match->star.length - 1 : 0);
     uint8_t *relative = ta_allocate(&compilation->arena, length + 1, 1);
     if (!relative) return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
     size_t written = 0;
     for (size_t i = 2; i < target.length; ++i) {
-        if (i == star) { ta_copy(relative + written, match.star.data, match.star.length); written += match.star.length; }
+        if (i == star) { ta_copy(relative + written, match->star.data, match->star.length); written += match->star.length; }
         else relative[written++] = target.data[i];
     }
-    ta_bytes path = {relative, written};
-    ta_bytes base = {caller.data, folder};
-    for (uint32_t index = 0; index < compilation->source_count; ++index) {
-        ta_bytes name = compilation->sources[index].name;
-        if (name.length == base.length + path.length && ta_equal((ta_bytes){name.data, base.length}, base) &&
-            ta_equal((ta_bytes){name.data + base.length, path.length}, path)) return index;
-    }
+    ta_bytes path = {relative, written}, base = request->folder;
     /* ta_relative_path refuses a target that leaves the package (a .. part). */
-    if (!ta_relative_path(path)) return ta_error(&place, "a # specifier's target leaves its package"), UINT32_MAX;
-    return ta_resolve_source(reader, (ta_source_path){base, path, ta_node_start(specifier), dynamic});
+    if (!ta_relative_path(path)) return ta_error(&place, "a package target leaves its package"), UINT32_MAX;
+    return ta_read_source(reader, (ta_source_path){base, path, request->offset, request->dynamic});
+}
+
+/* A package's exports (or, without them, its main) for a subpath ("." or "./name"): match->target. */
+static bool ta_package_exports(ta_bytes package, ta_subpath_match *match)
+{
+    size_t exports = ta_json_field(package, "exports");
+    if (exports == SIZE_MAX) {
+        /* No exports: the package's files are its subpaths, and "." is its main, else index.js. */
+        if (match->specifier.length > 1) { match->target = match->specifier; return true; }
+        ta_bytes main = ta_json_string_at(package, ta_json_field(package, "main"));
+        match->target = main.length ? main : ta_text("./index.js");
+        return true;
+    }
+    /* A subpath map's keys start with "."; anything else is the "." entry's value itself. */
+    size_t cursor = exports;
+    ta_json_member member;
+    if (ta_json_is(package, exports, '{') && ta_json_next_member(package, &cursor, &member) &&
+        member.key.length != 0 && member.key.data[0] == '.') return ta_subpath_entry(package, exports, match);
+    return ta_equal(match->specifier, ta_text(".")) && ta_subpath_target(package, exports, &match->target);
+}
+
+/* Node's built-in modules, which win over node_modules there; a program here cannot have them. */
+static bool ta_node_builtin(ta_bytes name)
+{
+    static const char *const builtins[] = {
+        "assert", "async_hooks", "buffer", "child_process", "cluster", "console", "constants", "crypto",
+        "dgram", "diagnostics_channel", "dns", "domain", "events", "fs", "http", "http2", "https",
+        "inspector", "module", "net", "os", "path", "perf_hooks", "process", "punycode", "querystring",
+        "readline", "repl", "stream", "string_decoder", "sys", "timers", "tls", "trace_events", "tty",
+        "url", "util", "v8", "vm", "wasi", "worker_threads", "zlib",
+    };
+    for (size_t k = 0; k < sizeof builtins / sizeof builtins[0]; ++k)
+        if (ta_equal(name, ta_text(builtins[k]))) return true;
+    return false;
+}
+
+/* A bare specifier (a package's name, then a subpath) from a module in folder. */
+
+static uint32_t ta_bare_import(const ta_module_reader *reader, const ta_bare_request *bare)
+{
+    ta_compilation *compilation = reader->compilation;
+    ta_place place = ta_reader_place(reader, bare->offset);
+    ta_bytes specifier = bare->specifier;
+    if (compilation->request->resolve == NULL) return ta_error(&place, "a package import needs the request's resolver"), UINT32_MAX;
+    for (size_t i = 0; i < specifier.length; ++i) {
+        /* An import() of one rejects when it runs, as in a host without Node's modules; code that tries
+         * node:crypto and falls back keeps working. */
+        if (specifier.data[i] == ':') return bare->dynamic ? TA_SOURCE_MISSING :
+            (ta_error(&place, "a node: or URL specifier is not supported"), UINT32_MAX);
+        if (specifier.data[i] == '\\' || specifier.data[i] == '%')
+            return ta_error(&place, "a package specifier with \\ or % is not supported"), UINT32_MAX;
+    }
+    /* The package's name: its first part, or a scope's two. */
+    bool scoped = specifier.length != 0 && specifier.data[0] == '@';
+    size_t end = 0;
+    while (end < specifier.length && specifier.data[end] != '/') ++end;
+    size_t scope = end;
+    if (scoped && end < specifier.length) for (++end; end < specifier.length && specifier.data[end] != '/';) ++end;
+    ta_bytes name = {specifier.data, end};
+    if (name.length == 0 || name.data[0] == '.' || (scoped && (scope < 2 || end <= scope + 1)))
+        return ta_error(&place, "an invalid package name"), UINT32_MAX;
+    if (ta_node_builtin(name)) return bare->dynamic ? TA_SOURCE_MISSING :
+        (ta_error(&place, "a Node built-in module is not supported"), UINT32_MAX);
+    /* The subpath: "." and the rest of the specifier. */
+    uint8_t *subpath = ta_allocate(&compilation->arena, specifier.length - end + 1, 1);
+    if (!subpath) return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+    subpath[0] = '.';
+    ta_copy(subpath + 1, specifier.data + end, specifier.length - end);
+    ta_subpath_match match = {.specifier = {subpath, specifier.length - end + 1}};
+    if (match.specifier.length > 1 && match.specifier.data[match.specifier.length - 1] == '/')
+        return ta_error(&place, "a package subpath ending in / is not supported"), UINT32_MAX;
+    /* The package itself, by the name in its own package.json, when that has exports. */
+    ta_package package = ta_nearest_package(reader, bare->folder);
+    if (compilation->status != TA_TINYSCRIPT_OK) return UINT32_MAX;
+    if (!package.text.data || ta_json_field(package.text, "exports") == SIZE_MAX ||
+        !ta_equal(ta_json_string_at(package.text, ta_json_field(package.text, "name")), name)) {
+        /* node_modules/<name>/ in the importer's folder, then in each folder above it. */
+        uint8_t *below = ta_allocate(&compilation->arena, sizeof "node_modules/" + name.length, 1);
+        if (!below) return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+        ta_copy(below, "node_modules/", sizeof "node_modules/" - 1);
+        ta_copy(below + sizeof "node_modules/" - 1, name.data, name.length);
+        below[sizeof "node_modules/" - 1 + name.length] = '/';
+        ta_package_path path = {bare->folder, {below, sizeof "node_modules/" + name.length}};
+        package = (ta_package){0};
+        do {
+            /* As Node: a folder named node_modules has no node_modules of its own to look in. */
+            ta_bytes walked = path.folder;
+            if (walked.length >= sizeof "node_modules/" - 1 &&
+                ta_equal((ta_bytes){walked.data + walked.length - (sizeof "node_modules/" - 1), sizeof "node_modules/" - 1},
+                         ta_text("node_modules/")) &&
+                (walked.length == sizeof "node_modules/" - 1 || walked.data[walked.length - sizeof "node_modules/"] == '/'))
+                continue;
+            ta_bytes text = ta_package_json(reader, path);
+            if (compilation->status != TA_TINYSCRIPT_OK) return UINT32_MAX;
+            if (text.data) {
+                /* The package's folder: a source name's prefix, so its own imports resolve below it. */
+                uint8_t *folder = ta_allocate(&compilation->arena, path.folder.length + path.below.length, 1);
+                if (!folder) return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+                ta_copy(folder, path.folder.data, path.folder.length);
+                ta_copy(folder + path.folder.length, path.below.data, path.below.length);
+                package = (ta_package){text, {folder, path.folder.length + path.below.length}};
+            }
+        } while (!package.text.data && ta_folder_up(&path.folder));
+        if (!package.text.data) {
+            if (bare->dynamic) return TA_SOURCE_MISSING;
+            return ta_error(&place, "no package of this name in a node_modules at or above the module"), UINT32_MAX;
+        }
+    }
+    if (!ta_package_exports(package.text, &match)) {
+        if (bare->dynamic) return TA_SOURCE_MISSING;
+        return ta_error(&place, "the package's exports field maps no target for this subpath"), UINT32_MAX;
+    }
+    /* A main named without ./ is still in the package. */
+    if (match.target.length >= 1 && match.target.data[0] != '.' && match.target.data[0] != '/' &&
+        ta_json_field(package.text, "exports") == SIZE_MAX) {
+        uint8_t *dotted = ta_allocate(&compilation->arena, match.target.length + 2, 1);
+        if (!dotted) return ta_error(&place, "module workspace exhausted"), UINT32_MAX;
+        ta_copy(dotted, "./", 2);
+        ta_copy(dotted + 2, match.target.data, match.target.length);
+        match.target = (ta_bytes){dotted, match.target.length + 2};
+    }
+    return ta_package_source(reader, &(ta_package_target){package.folder, &match, bare->offset, bare->dynamic});
+}
+
+/* The source a # specifier names, or UINT32_MAX (a refusal reported) or, for an import(), TA_SOURCE_MISSING. */
+static uint32_t ta_subpath_import(const ta_module_reader *reader, const ta_syntax_node *specifier, bool dynamic)
+{
+    ta_compilation *compilation = reader->compilation;
+    ta_bytes quoted = ta_node_text(reader->tree, specifier);
+    ta_subpath_match match = {.specifier = {quoted.data + 1, quoted.length - 2}};
+    uint32_t offset = ta_node_start(specifier);
+    ta_place place = ta_reader_place(reader, offset);
+    for (size_t i = 0; i < match.specifier.length; ++i)
+        if (match.specifier.data[i] == '\\') return ta_error(&place, "an escaped # specifier is not supported"), UINT32_MAX;
+    if (compilation->request->resolve == NULL) return ta_error(&place, "a # specifier needs the request's resolver"), UINT32_MAX;
+    ta_bytes caller = compilation->sources[reader->tree->source].name;
+    size_t folder = caller.length;
+    while (folder != 0 && caller.data[folder - 1] != '/') --folder;
+    ta_package package = ta_nearest_package(reader, (ta_bytes){caller.data, folder});
+    if (compilation->status != TA_TINYSCRIPT_OK) return UINT32_MAX;
+    if (!package.text.data) return ta_error(&place, "a # specifier with no package.json at or above its module"), UINT32_MAX;
+    size_t imports = ta_json_field(package.text, "imports");
+    if (imports == SIZE_MAX || !ta_json_is(package.text, imports, '{') || !ta_subpath_entry(package.text, imports, &match)) {
+        if (dynamic) return TA_SOURCE_MISSING;
+        return ta_error(&place, "the package's imports field maps no target for this # specifier"), UINT32_MAX;
+    }
+    /* A bare target names a package, resolved from this package's folder (Node's PACKAGE_RESOLVE). */
+    ta_bytes target = match.target;
+    if (target.length != 0 && target.data[0] != '.' && target.data[0] != '/') {
+        if (match.patterned) return ta_error(&place, "a # pattern whose target is a package is not supported"), UINT32_MAX;
+        return ta_bare_import(reader, &(ta_bare_request){target, package.folder, offset, dynamic});
+    }
+    return ta_package_source(reader, &(ta_package_target){package.folder, &match, offset, dynamic});
 }
 
 /* Whether a source's name ends in .json. */

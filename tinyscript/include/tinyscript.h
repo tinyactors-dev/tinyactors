@@ -24,6 +24,9 @@ typedef struct {
     const char *message;
     uint32_t source;
     uint32_t offset;
+    /* The source's name, which source cannot be mapped back to: it also counts sources the compiler
+     * adds itself. Borrowed until the workspace is reused; empty when there is no source. */
+    ta_tinyscript_bytes name;
 } ta_tinyscript_diagnostic;
 
 typedef struct { ta_tinyscript_bytes name; ta_tinyscript_bytes text; } ta_tinyscript_source;

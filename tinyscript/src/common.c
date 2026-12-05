@@ -173,6 +173,8 @@ void ta_fail(ta_compilation *compilation, ta_tinyscript_status status,
 {
     if (compilation->status == TA_TINYSCRIPT_OK) {
         compilation->status = status;
+        if (diagnostic.message != NULL && diagnostic.source < compilation->source_count && diagnostic.name.data == NULL)
+            diagnostic.name = compilation->sources[diagnostic.source].name;
         *compilation->diagnostic = diagnostic;
     }
 }

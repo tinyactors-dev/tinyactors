@@ -1039,7 +1039,7 @@ static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
         if (declared != TA_CONTEXT_NONE &&
             (ta_resolve_same_name(text, ta_text("eval")) || ta_resolve_same_name(text, ta_text("arguments")))) {
             ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
-                "Unexpected eval or arguments in strict mode", walk->request->source, view->start});
+                "Unexpected eval or arguments in strict mode", walk->request->source, view->start, {0}});
             return;
         }
         if (declared != TA_CONTEXT_NONE) ta_add_binding(walk, view, (ta_declared){(uint8_t)(declared - 1), scope});
@@ -1147,7 +1147,7 @@ static bool ta_module_await(ta_resolve_walk *walk, const ta_node_view *view)
     if (!ta_resolve_same_name(ta_node_text(walk, view), ta_text("await"))) return false;
     if (!walk->module && !ta_await_reserved_here(walk)) return false;
     ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID,
-        (ta_tinyscript_diagnostic){walk->module ? "await is a reserved word in module code" : "await is reserved in async functions and class static blocks", walk->request->source, view->start});
+        (ta_tinyscript_diagnostic){walk->module ? "await is a reserved word in module code" : "await is reserved in async functions and class static blocks", walk->request->source, view->start, {0}});
     return true;
 }
 
@@ -1164,7 +1164,7 @@ static bool ta_rest_comma(ta_resolve_walk *walk, const ta_node_view *view)
         ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
         if (symbol == TA_GRAMMAR_TOKEN_COMMA && rest) {
             ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
-                "a rest parameter must be last, with no comma after it", walk->request->source, tinyparse_tree_cursor_start_byte(cursor)});
+                "a rest parameter must be last, with no comma after it", walk->request->source, tinyparse_tree_cursor_start_byte(cursor), {0}});
             return true;
         }
         if (symbol == TA_GRAMMAR_rest_parameter) rest = true;
@@ -1206,7 +1206,7 @@ static bool ta_super_property(ta_resolve_walk *walk, const ta_node_view *view)
         if (symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression) break;
     }
     ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
-        "'super' keyword unexpected here", walk->request->source, view->start});
+        "'super' keyword unexpected here", walk->request->source, view->start, {0}});
     return true;
 }
 
@@ -1231,7 +1231,7 @@ static bool ta_parameter_suspension(ta_resolve_walk *walk, const ta_node_view *v
         ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
         if (symbol == TA_GRAMMAR_formal_parameters) {
             ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
-                await ? "await in a function's parameters" : "yield in a function's parameters", walk->request->source, view->start});
+                await ? "await in a function's parameters" : "yield in a function's parameters", walk->request->source, view->start, {0}});
             return true;
         }
         if (symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression ||
@@ -1363,7 +1363,7 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
     walk.frames = ta_table(compilation, walk.frame_capacity, sizeof *walk.frames);
     if (!walk.frames || !out->scopes || !out->functions || !out->classes || !out->elements || !out->bindings ||
         !out->references || !out->calls || !out->shapes || !out->members || !walk.types) {
-        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0});
+        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"resolve tables exceed workspace", request->source, 0, {0}});
         return false;
     }
     walk.phase = TA_WALK_DECLARE;

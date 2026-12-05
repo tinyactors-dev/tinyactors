@@ -1111,18 +1111,18 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         if (!module->refused_section.data &&
             arena.capacity - arena.used < (module->decoding_length + 1) * sizeof(ta_instruction)) {
             result->diagnostic = (ta_tinyscript_diagnostic){
-                "the prepare workspace is too small for this image", 0, (uint32_t)image.position};
+                "the prepare workspace is too small for this image", 0, (uint32_t)image.position, {0}};
             return TA_TINYSCRIPT_LIMIT;
         }
-        result->diagnostic = (ta_tinyscript_diagnostic){ta_refusal(module, &arena), 0, (uint32_t)image.position};
+        result->diagnostic = (ta_tinyscript_diagnostic){ta_refusal(module, &arena), 0, (uint32_t)image.position, {0}};
         return TA_TINYSCRIPT_INVALID;
     }
     if (!ta_index_regexps(module, &arena)) {
-        result->diagnostic = (ta_tinyscript_diagnostic){"invalid regular expression program in the image", 0, 0};
+        result->diagnostic = (ta_tinyscript_diagnostic){"invalid regular expression program in the image", 0, 0, {0}};
         return TA_TINYSCRIPT_INVALID;
     }
     if (!ta_index_namespaces(module, &arena)) {
-        result->diagnostic = (ta_tinyscript_diagnostic){"invalid module namespace descriptor in the image", 0, 0};
+        result->diagnostic = (ta_tinyscript_diagnostic){"invalid module namespace descriptor in the image", 0, 0, {0}};
         return TA_TINYSCRIPT_INVALID;
     }
     for (uint32_t i = module->import_count; i < module->function_count; ++i)
@@ -1144,7 +1144,7 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         ta_prepare_regions(fn, &arena);
     }
     if (!call->linked && !ta_build_image(module, &arena)) {
-        result->diagnostic = (ta_tinyscript_diagnostic){"the prepare workspace is too small for this image", 0, 0};
+        result->diagnostic = (ta_tinyscript_diagnostic){"the prepare workspace is too small for this image", 0, 0, {0}};
         return TA_TINYSCRIPT_LIMIT;
     }
     module->slot_functions = module->functions;
