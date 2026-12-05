@@ -282,6 +282,7 @@ static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cu
     ta_ir *ir = &lowering->ir;
     ta_tree_name name = ta_tree_resolve(lowering, node);
     if (name.kind == TA_TREE_NAME_LOCAL || name.kind == TA_TREE_NAME_CELL) return ta_tree_name_read(lowering, &name);
+    if (name.kind == TA_TREE_NAME_FUNCTION) return ta_tree_function_value(lowering, node);
     if (name.kind != TA_TREE_NAME_NONE) return 0;
     const ta_resolved_source *resolved = lowering->resolved;
     uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
@@ -1083,6 +1084,8 @@ static bool ta_tree_reflect_construct(const ta_tree_lowering *lowering, const ti
 
 static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
+    uint32_t logged = ta_tree_arguments_log(lowering, &frame->node);
+    if (logged != 0) { frame->visit = TA_TREE_NONE; frame->state[0] = 0; frame->state[1] = 0; return ta_tree_push(lowering, logged); }
     tinyparse_tree_cursor_storage first = frame->node; /* super's chains are the classes' (lower-tree-class.c). */
     if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &first) && ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_kw_super)
         return ta_tree_super_chain(lowering, frame);

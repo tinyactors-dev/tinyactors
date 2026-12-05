@@ -163,6 +163,9 @@ bool ta_signature(ta_reader *reader, ta_function *function)
         for (uint32_t previous = 0; previous < index && function->parameters[index].length; ++previous)
             if (ta_equal(function->parameters[previous], function->parameters[index]))
                 return ta_early_error(reader, "duplicate parameter");
+        /* TypeScript's optional parameter (b?: T): a parameter whose argument may be missing, so
+         * undefined is among its values; the ? and the annotation erase. */
+        bool optional = ta_take(reader, "?");
         bool arguments = false;
         if (index == 0 && !ta_is(ta_peek(reader), ":") &&
             ta_equal(function->parameters[index], ta_text("args"))) plain_arguments = true;
@@ -177,7 +180,7 @@ bool ta_signature(ta_reader *reader, ta_function *function)
         }
         if (type == TA_VOID) return ta_error(reader, "void is not a parameter type");
         if (!ta_parameter_initializer(reader, function, index)) return false;
-        if (function->rest_parameter == index + 1 || (function->parameter_forms &&
+        if (optional || function->rest_parameter == index + 1 || (function->parameter_forms &&
             (function->parameter_forms[index].pattern || function->parameter_forms[index].initializer))) {
             /* Such a parameter reads undefined, an array or any value: it is dynamic. */
             type = TA_DYNAMIC;

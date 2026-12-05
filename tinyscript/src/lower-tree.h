@@ -164,6 +164,10 @@ bool ta_tree_unsupported(ta_tree_lowering *lowering, const tinyparse_tree_cursor
 bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *body, uint32_t *prologue);
 /* Whether the parameter at index has a default or a pattern, or is the rest: the prologue binds it. */
 bool ta_tree_parameter_form(const ta_function *source, uint32_t index);
+/* A top-level function declaration's name read as a value: its function; 0 for none. */
+uint32_t ta_tree_function_value(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* console.log(args.join(separator)) in a main called with the command line: log_arguments; 0 otherwise. */
+uint32_t ta_tree_arguments_log(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
 /* lower-tree-function.c, names held in cells. A name ta_tree_resolve found (a local or a cell): its
  * value, an IR node; and name = value as a statement. 0 refuses. */

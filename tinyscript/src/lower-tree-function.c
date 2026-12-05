@@ -1,20 +1,18 @@
 /* The functions the lowering from the tree covers (lower-tree.h).
  *
- * A function lowered from its tree is a top-level function declaration with plain parameters, whose
- * summary (parameters, their types, the result) the token compiler's scan made; ta_tree_build lowers
- * its body. Type annotations are the summary's, so the walk does not enter them.
- *
- * A function nested in it (a function expression, an arrow, a generator or async function) is a
- * unit of its own: its body is compiled as a definition of the program (ta_build_dispatch's generic
- * entry), so the parent only makes its closure, and coverage does not enter the nested body. A
- * function holding a nested one thus moves to the tree as soon as its own symbols are covered,
- * whatever the nested body holds, and each nested body moves on its own.
+ * Every function is lowered from its tree: a top-level declaration as a definition of the
+ * program, whose summary (parameters, their types, the result) the scan made, and a nested one (a
+ * function expression, an arrow, or a declaration inside a function) as a unit of its own, whose
+ * body ta_build_dispatch's generic entry lowers. The parent only makes the nested function's
+ * closure, so coverage does not enter the nested body. Type annotations are the summary's, so the
+ * walk does not enter them. A top-level function read as a value is its definition's table slot.
  *
  * A binding a nested function refers to (the resolve pass's captured) lives in a cell, which the
  * closure captures: its frame local holds the cell, and every read and write goes through it. The
  * function's own captured bindings get their cells before its body runs (the prologue: a parameter
  * holding its argument, a var undefined, a let, const or class uninitialized until its declaration
- * runs); a block's get theirs where they are declared. */
+ * runs); a block's get theirs where they are declared. The prologue also binds the parameters that
+ * have a default, a pattern or a rest, and makes the hoisted function declarations. */
 #include "lower-tree.h"
 
 /* A new frame local for the binding, a tagged value or a cell's handle. UINT32_MAX when the frame
@@ -479,3 +477,68 @@ static const ta_tree_case ta_tree_function_rows[] = {
     {TA_GRAMMAR_TOKEN_EQUALS_GREATER, TA_TREE_WALKED, NULL, NULL},
 };
 const ta_tree_cases ta_tree_function_cases = {ta_tree_function_rows, sizeof ta_tree_function_rows / sizeof ta_tree_function_rows[0]};
+
+/* A function declared at a module's top level read as a value (passed, stored, compared): its
+ * definition's table slot, a function object of its own once the image is linked. 0 for a name
+ * that is not such a definition, or one only the embedder calls. */
+uint32_t ta_tree_function_value(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    ta_program *program = lowering->program;
+    uint32_t definition = ta_callable(program, lowering->reader->source_index, ta_tree_text(lowering, node));
+    if (definition == UINT32_MAX || program->functions[definition].arguments_main || !ta_address_definition(program, definition))
+        return 0;
+    ta_ir *ir = &lowering->ir;
+    int32_t slot = (int32_t)(TA_FIRST_GUEST_SLOT + definition);
+    if (!program->linked) return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_FUNCTION});
+    uint32_t arguments[2] = {ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_BOOLEAN}), ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN})};
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_NEW, .type = TA_FUNCTION,
+        .site = ta_tree_site(lowering, node), .arguments = {arguments, 2}});
+}
+
+/* The text at *at, after spaces, is word: it is passed. */
+static bool ta_tree_take(ta_bytes text, size_t *at, ta_bytes word)
+{
+    while (*at < text.length && (text.data[*at] == ' ' || text.data[*at] == '\t' || text.data[*at] == '\n' || text.data[*at] == '\r')) ++*at;
+    if (text.length - *at < word.length || !ta_equal((ta_bytes){text.data + *at, word.length}, word)) return false;
+    *at += word.length;
+    return true;
+}
+
+/* console.log(args.join(separator)) in the main the embedder calls with its command line (main(args:
+ * string[])): args is no value of the program but the host's arguments, which log_arguments
+ * writes joined by the separator, a string literal kept in the image's data. 0 for another call. */
+uint32_t ta_tree_arguments_log(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    const ta_body *body = lowering->body;
+    if (!body->function->arguments_main || body->generic_source) return 0;
+    ta_bytes text = ta_tree_text(lowering, node), name = body->function->parameters[0];
+    size_t at = 0;
+    if (!ta_tree_take(text, &at, ta_text("console")) || !ta_tree_take(text, &at, ta_text(".")) ||
+        !ta_tree_take(text, &at, ta_text("log")) || !ta_tree_take(text, &at, ta_text("(")) || !ta_tree_take(text, &at, name) ||
+        !ta_tree_take(text, &at, ta_text(".")) || !ta_tree_take(text, &at, ta_text("join")) || !ta_tree_take(text, &at, ta_text("(")))
+        return 0;
+    while (at < text.length && text.data[at] == ' ') ++at;
+    if (at == text.length || (text.data[at] != '"' && text.data[at] != '\'')) return 0;
+    size_t start = at++;
+    while (at < text.length && text.data[at] != text.data[start]) at += text.data[at] == '\\' ? 2 : 1;
+    if (at >= text.length) return 0;
+    ta_bytes literal = {text.data + start, ++at - start};
+    if (!ta_tree_take(text, &at, ta_text(")")) || !ta_tree_take(text, &at, ta_text(")"))) return 0;
+    while (at < text.length && text.data[at] == ' ') ++at;
+    if (at != text.length) return 0;
+    /* The separator's UTF-8 in the data (the scratch arena holds its UTF-16 units meanwhile). */
+    ta_program *program = lowering->program;
+    ta_arena *scratch = program->scratch;
+    size_t used = scratch->used, offset = program->data.length;
+    ta_buffer units = {ta_allocate(scratch, literal.length * 2, 1), literal.length * 2, 0};
+    bool stored = units.data != NULL && ta_string_decode(literal, &units) &&
+        ta_string_utf8((ta_bytes){units.data, units.length}, &program->data);
+    scratch->used = used;
+    if (!stored) return 0;
+    program->export_memory = true;
+    ta_ir *ir = &lowering->ir;
+    uint32_t arguments[2] = {ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_BOOLEAN}),
+                             ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)(program->data.length - offset), .type = TA_BOOLEAN})};
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_LOG_ARGUMENTS, .type = TA_VOID,
+        .site = ta_tree_site(lowering, node), .arguments = {arguments, 2}});
+}

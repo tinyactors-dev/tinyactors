@@ -362,6 +362,9 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
         /* A name a pattern, a default or a rest binds is the prologue's (lower-tree-function.c); a
          * captured one is made a cell there. */
         if (entry->pattern) continue;
+        /* A main the embedder calls with its command line binds no value: args is the host's
+         * arguments, read only as log_arguments reads them (ta_tree_arguments_log). */
+        if (source->arguments_main) continue;
         uint32_t index = 0;
         while (index < source->parameter_count && !ta_equal(source->parameters[index], entry->name)) ++index;
         if (index == source->parameter_count) return 0;
