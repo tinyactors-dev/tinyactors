@@ -27,4 +27,23 @@ let log = "";
 const accessed = { get v() { log += "g"; return 1; }, set v(value) { log += "s" + value; } };
 if (accessed.v++ !== 1 || log !== "gs2") failures += 512;
 try { Object.freeze(o).x++; failures += 1024; } catch (error) { if (!(error instanceof TypeError)) failures += 1024; }
+// Assignment as a value: chained, in arguments, logical, in an arrow, tsc namespaces.
+let chainA, chainB;
+chainA = chainB = 3;
+let held;
+const map = new Map().set(1, held = 4);
+let unset;
+const settled = unset ??= 5;
+let later;
+const fill = () => later ??= "x";
+var Space;
+(function (Space) { Space.k = 1; })(Space || (Space = {}));
+let total = 1;
+total += total *= 2;
+if (chainA + chainB !== 6 || map.get(1) !== 4 || held !== 4 || settled !== 5 || unset !== 5 ||
+    fill() !== "x" || later !== "x" || Space.k !== 1 || total !== 3) failures += 2048;
+let kept = 0;
+if ((kept || (kept = 7)) !== 7 || (kept && (kept = 0)) !== 0 || (true ? kept = 1 : 2) !== 1) failures += 4096;
+const fixed = 1;
+try { const never = (fixed = 2); failures += 8192; } catch (error) { if (!(error instanceof TypeError)) failures += 8192; }
 console.log(failures);

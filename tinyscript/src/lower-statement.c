@@ -80,7 +80,8 @@ static bool ta_log(ta_reader *reader, ta_body *body)
     return ta_end_statement(reader);
 }
 
-typedef struct { ta_binding *binding; uint8_t opcode; } ta_assignment_operation;
+/* value: the assignment is an expression's operand, and leaves the value it assigned. */
+typedef struct { ta_binding *binding; uint8_t opcode; bool value; } ta_assignment_operation;
 
 bool ta_assignment_opcode(ta_token token, uint8_t *opcode)
 {
@@ -109,6 +110,54 @@ bool ta_assignment_opcode(ta_token token, uint8_t *opcode)
         return true;
     }
     return false;
+}
+
+/* The assigned value, of the type the binding holds, is on the stack: set it,
+ * and for an expression leave it there too (13.15.2 step 1.f). */
+static bool ta_assigned(ta_reader *reader, ta_body *body, ta_assignment_operation operation)
+{
+    uint32_t saved = 0;
+    uint8_t type = operation.binding->cell ? TA_DYNAMIC : operation.binding->type;
+    if (operation.value) {
+        saved = ta_scratch_slot(body, type);
+        if (saved == UINT32_MAX) return ta_error(reader, "assignment exceeds local limit");
+        ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, saved);
+    }
+    ta_set_binding(body, operation.binding);
+    if (!operation.value) return ta_end_statement(reader);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, saved);
+    return true;
+}
+
+/* name = value where name resolves to no binding: a property of the global
+ * object, which must exist in strict code. It is resolved before the RHS,
+ * which may add the property or throw; PutValue uses that reference. */
+static bool ta_unresolved_global(ta_reader *reader, const ta_body *body)
+{
+    ta_token head = ta_peek(reader);
+    return ta_callable(body->program, reader->source_index, head.text) == UINT32_MAX &&
+        (ta_global_type(head) < 0 || ta_is(head, "globalThis") || ta_is(head, "NaN") ||
+         ta_is(head, "undefined") || ta_is(head, "Infinity"));
+}
+
+static bool ta_global_assignment(ta_reader *reader, ta_body *body, bool value)
+{
+    ta_token head = ta_peek(reader);
+    uint32_t offset, slot = ta_scratch_slot(body, TA_DYNAMIC);
+    if (slot == UINT32_MAX) return ta_error(reader, "global assignment exceeds local workspace");
+    if (!ta_intern_string(reader, body, head, &offset, NULL)) return false;
+    ta_global_has(body, offset);
+    reader->position += 2;
+    uint8_t rhs = ta_compile_expression(reader, body);
+    if (!rhs) return false;
+    ta_box_value(body, rhs);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
+    if (!ta_require_reference(reader, body, head)) return false;
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
+    ta_integer(&body->writer, offset);
+    ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_PUT);
+    if (value) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
+    return true;
 }
 
 static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operation operation)
@@ -155,14 +204,16 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
                 } else ta_check_initialized(body, binding->flag);
             }
             if (!ta_throw_error(reader, body, TA_ERROR_TYPEERROR, ta_text("Assignment to a read-only binding"))) return false;
-        } else ta_set_binding(body, binding);
-        return ta_end_statement(reader);
+            if (!operation.value) return ta_end_statement(reader);
+            ta_box_value(body, TA_VOID); /* Not reached: the operand the expression expects. */
+            return true;
+        }
+        return ta_assigned(reader, body, operation);
     }
     if (ta_bitwise_operator(opcode)) {
         if (ta_emit_bits(body, opcode, binding->type, type, right_start) != binding->type)
             return ta_widen_binding(reader, body, binding, "bitwise assignment type mismatch");
-        ta_set_binding(body, binding);
-        return ta_end_statement(reader);
+        return ta_assigned(reader, body, operation);
     }
     if (type != binding->type || (opcode != 0 && type != TA_NUMBER && type != TA_BIGINT &&
         !(type == TA_STRING && opcode == TA_OP_F64_ADD)))
@@ -179,8 +230,7 @@ static bool ta_assignment(ta_reader *reader, ta_body *body, ta_assignment_operat
     } else if (opcode != 0) {
         ta_write_byte(&body->writer, opcode);
     }
-    ta_set_binding(body, binding);
-    return ta_end_statement(reader);
+    return ta_assigned(reader, body, operation);
 }
 
 /* A generator's body completes with the value on the stack (27.5.3.2): generator_return gives the
@@ -223,6 +273,50 @@ bool ta_ordinary_return(ta_reader *reader, ta_body *body, uint8_t type)
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, cleanup->kind);
     ta_index_instruction(&body->writer, TA_OP_BR, body->labels - cleanup->label);
     return true;
+}
+
+/* An assignment to a name as the operand of an expression (13.15.2): a = b = 3,
+ * f(c = 4), U || (U = {}), d ??= x. The reader is at the name, before its
+ * assignment operator. Returns the type of the value it leaves, or 0. */
+uint8_t ta_assignment_value(ta_reader *reader, ta_body *body)
+{
+    ta_token head = ta_peek(reader);
+    uint8_t opcode = 0;
+    if (reader->position + 1 >= reader->source->count ||
+        !ta_assignment_opcode(reader->source->tokens[reader->position + 1], &opcode)) return 0;
+    if (ta_is(head, "eval") || ta_is(head, "arguments")) {
+        ta_early_error(reader, "eval and arguments cannot be assigned in strict code");
+        return 0;
+    }
+    ta_binding location;
+    ta_binding *binding = ta_resolve_value(reader, body, head.text, &location);
+    if (!binding && !opcode && ta_unresolved_global(reader, body))
+        return ta_global_assignment(reader, body, true) ? TA_DYNAMIC : 0;
+    if (!binding) {
+        if (!opcode) { ta_error(reader, "unsupported assignment target"); return 0; }
+        if (!ta_global_update_target(reader, body, head, &location)) return 0;
+        binding = &location;
+    }
+    uint8_t type = binding->cell || binding->type == TA_DYNAMIC || !binding->writable ? TA_DYNAMIC : binding->type;
+    if (!ta_logical_opcode(opcode))
+        return ta_assignment(reader, body, (ta_assignment_operation){binding, opcode, true}) ? type : 0;
+    /* The value is the binding's when the test keeps it, else the one assigned. */
+    uint32_t old = ta_frame_local(body->function, TA_DYNAMIC);
+    if (old == UINT32_MAX) { ta_error(reader, "logical assignment exceeds local limit"); return 0; }
+    ta_get_binding(body, binding);
+    ta_box_value(body, binding->type);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, old);
+    if (!ta_logical_test(reader, body, opcode)) return 0;
+    ta_write_byte(&body->writer, TA_OP_IF);
+    ta_write_byte(&body->writer, TA_I64);
+    ++body->labels;
+    if (!ta_assignment(reader, body, (ta_assignment_operation){binding, 0, true})) return 0;
+    ta_box_value(body, type);
+    ta_write_byte(&body->writer, TA_OP_ELSE);
+    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, old);
+    ta_write_byte(&body->writer, TA_OP_END);
+    --body->labels;
+    return TA_DYNAMIC;
 }
 
 /* Returns the value of the type on the stack: the result type it infers, or widens. */
@@ -301,25 +395,8 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
     if (!binding && head.identifier && reader->position + 1 < reader->source->count &&
         ta_is(reader->source->tokens[reader->position + 1], "=") &&
         !ta_is(head, "eval") && /* Planned, so no global type: still an early error below. */
-        ta_callable(body->program, reader->source_index, head.text) == UINT32_MAX &&
-        (ta_global_type(head) < 0 || ta_is(head, "globalThis") || ta_is(head, "NaN") ||
-         ta_is(head, "undefined") || ta_is(head, "Infinity"))) {
-        /* Resolve before the RHS. It may add the missing property or throw;
-         * PutValue must still use the original reference. */
-        uint32_t offset, slot = ta_scratch_slot(body, TA_DYNAMIC);
-        if (slot == UINT32_MAX) return ta_error(reader, "global assignment exceeds local workspace");
-        if (!ta_intern_string(reader, body, head, &offset, NULL)) return false;
-        ta_global_has(body, offset);
-        reader->position += 2;
-        uint8_t rhs = ta_compile_expression(reader, body);
-        if (!rhs) return false;
-        ta_box_value(body, rhs);
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
-        if (!ta_require_reference(reader, body, head)) return false;
-        ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
-        ta_integer(&body->writer, offset);
-        ta_call_intrinsic(body, TA_INTRINSIC_GLOBAL_PUT);
-        return ta_end_statement(reader);
+        ta_unresolved_global(reader, body)) {
+        return ta_global_assignment(reader, body, false) && ta_end_statement(reader);
     }
     if (head.identifier && reader->position + 1 < reader->source->count) {
         uint8_t opcode;
@@ -339,12 +416,12 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
                 if (!ta_logical_test(reader, body, opcode)) return false;
                 ta_empty_block(&body->writer, TA_OP_IF);
                 ++body->labels;
-                if (!ta_assignment(reader, body, (ta_assignment_operation){binding, 0})) return false;
+                if (!ta_assignment(reader, body, (ta_assignment_operation){binding, 0, false})) return false;
                 ta_write_byte(&body->writer, TA_OP_END);
                 --body->labels;
                 return true;
             }
-            return ta_assignment(reader, body, (ta_assignment_operation){binding, opcode});
+            return ta_assignment(reader, body, (ta_assignment_operation){binding, opcode, false});
         }
     }
     if (reader->position + 1 < reader->source->count) {

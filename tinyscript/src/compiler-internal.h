@@ -563,6 +563,7 @@ const ta_namespace_plan *ta_namespace_plan_of(const ta_program *program, uint32_
 bool ta_emit_string(ta_reader *reader, ta_body *body, ta_token literal);
 bool ta_duplicate_receiver(ta_reader *reader, ta_body *body);
 bool ta_read_for_write(ta_reader *reader, ta_body *body);
+uint8_t ta_assignment_value(ta_reader *reader, ta_body *body);
 bool ta_member_update(ta_reader *reader, ta_body *body, ta_member_update_operation operation);
 bool ta_update_operation(ta_reader *reader, ta_expression *expr, ta_member_update_operation *out);
 bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr);

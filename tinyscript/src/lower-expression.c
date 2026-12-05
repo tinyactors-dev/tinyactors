@@ -350,6 +350,17 @@ static bool ta_await_operand(ta_reader *reader, const ta_expression *expression)
     return true;
 }
 
+/* Whether an operand here may be an AssignmentExpression: at the start, in
+ * a group, an argument, an element, a key, a conditional's arm, after yield
+ * or another assignment, but not as an operator's operand (x + y = 1). */
+static bool ta_assignment_target(const ta_expression *expression)
+{
+    if (!expression->count) return expression->depth == 0;
+    uint8_t kind = expression->operators[expression->count - 1].kind;
+    if (kind == TA_NEW_TARGET || kind == TA_CLASS_HERITAGE || kind == TA_OPTIONAL_CHAIN) return false;
+    return kind < TA_UNARY || kind == TA_ALTERNATE || kind == TA_YIELD_EXPRESSION || kind == TA_ARRAY_WRITE;
+}
+
 static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expression)
 {
     ta_token token = ta_peek(reader);
@@ -364,6 +375,16 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
         expression->operators[expression->count++] = (ta_operator){.kind = TA_DELETE_EXPRESSION, .precedence = 11,
             .base = expression->depth, .opcode = 1};
         return true;
+    }
+    if (token.identifier && reader->position + 1 < reader->source->count && ta_assignment_target(expression)) {
+        uint8_t opcode;
+        if (ta_assignment_opcode(reader->source->tokens[reader->position + 1], &opcode)) {
+            uint8_t type = ta_assignment_value(reader, body);
+            if (!type) return false;
+            expression->types[expression->depth++] = type;
+            expression->wants_operand = false;
+            return true;
+        }
     }
     if (ta_private_identifier(token)) { /* #x in o: the name's private symbol, which `in` asks of o. */
         const ta_binding *name = ta_local(body, token.text);
@@ -859,6 +880,13 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
     }
     ++reader->position;
     return true;
+}
+
+static bool ta_pending_consequent(const ta_expression *expression)
+{
+    for (uint32_t index = 0; index < expression->count; ++index)
+        if (expression->operators[index].kind == TA_CONSEQUENT) return true;
+    return false;
 }
 
 static bool ta_has_group(const ta_expression *expression)
@@ -1678,6 +1706,7 @@ uint8_t ta_compile_expression(ta_reader *reader, ta_body *body)
             ta_write_byte(&body->writer, TA_OP_F64_CONVERT_I32_S);
             expression.types[expression.depth - 1] = TA_NUMBER;
         } else if (ta_is(token, "?") || ta_is(token, ":")) {
+            if (ta_is(token, ":") && !ta_pending_consequent(&expression)) break; /* c ? x = 1 : y */
             if (!ta_conditional(reader, body, &expression)) return 0;
         } else if (ta_is(token, ",") && has_group) {
             if (!ta_flush(reader, body, &expression)) return 0;
