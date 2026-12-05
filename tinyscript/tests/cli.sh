@@ -115,10 +115,10 @@ echo 'export function main() { const Collection = Map; const entries = { [Symbol
 if "$binary" run "$scratch/collection.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
 grep -qx 'tinyscript: unsupported runtime operation: a collection built from an iterable other than an array, a collection of its kind or a string' "$scratch/error"
 # A library call that must convert an object through guest code, in a program that links no wide
-# visitor, is refused, never answered without its valueOf (p1-runtime-compiler; p2-library's repro).
+# visitor, runs in the library image the CLI's compile cache holds (p1-runtime-compiler; p2-library's
+# repro); an executor without one refuses it (tests/embedding.c, library_image).
 echo "export function main(){ const u=(n)=>({valueOf(){return 64+n;}}); return String.fromCharCode(u(1))==='A'?0:1; }" > "$scratch/unlinked.js"
-if "$binary" run "$scratch/unlinked.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
-grep -qx 'tinyscript: unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it' "$scratch/error"
+test "$("$binary" run "$scratch/unlinked.js")" = '0'
 # With the wide visitor linked (a flatMap names it), the same call converts through valueOf.
 echo "export function main(){ const u=(n)=>({valueOf(){return 64+n;}}); const k = [1].flatMap((x)=>[x]).length; return String.fromCharCode(u(k))==='A'?0:1; }" > "$scratch/linked.js"
 test "$("$binary" run "$scratch/linked.js")" = '0'
@@ -482,7 +482,7 @@ for js in 'String(Object.create(null))' 'String({toString:0})' 'String({[Symbol.
     echo "export function main() { $js; return 0; }" > "$scratch/invalid-primitive.js"
     "$binary" compile --out "$scratch/build/" "$scratch/invalid-primitive.js"
     if "$binary" run "$scratch/build/invalid-primitive.wasm" > "$scratch/primitive-error" 2>&1; then exit 1; fi
-    grep -q trap "$scratch/primitive-error"
+    grep -q 'uncaught exception: TypeError' "$scratch/primitive-error"
 done
 echo 'export function main() { /x/.test(Symbol()); return 0; }' > "$scratch/invalid-primitive.js"
 if "$binary" run "$scratch/invalid-primitive.js" > "$scratch/primitive-error" 2>&1; then exit 1; fi
