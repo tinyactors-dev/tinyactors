@@ -28,6 +28,7 @@ declare variable $img:holds := map {
   'tinyscript.dispatch': 'The drivers of a call whose target is not known until run time: definition, own value and iterable.',
   'tinyscript.coercion': 'For each built-in import that converts its arguments, the adapter that runs ToPrimitive in the guest.',
   'tinyscript.functions': 'Each guest function in the table: its slot, what kind of callable it is, its arity and its name.',
+  'tinyscript.intrinsics': 'The bitmask of intrinsic families the program can reach, so images omit families it never uses.',
   'tinyscript.regexp': 'The regular expressions, compiled ahead of time to programs for the matcher.',
   'tinyscript.session-variables': 'The session variables and their slots, which code compiled at run time binds.',
   'tinyscript.namespace': 'The module namespace objects: each module’s exports, in code-unit order.',

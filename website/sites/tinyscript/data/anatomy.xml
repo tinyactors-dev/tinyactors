@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run anatomy from tinyscript's src/emit.c: do not edit. -->
 <layout xmlns="https://www.tinyactors.dev/ns/layout">
-  <about>The regions of a tinyscript image, in the order src/emit.c writes them at tinyscript commit 7a438016, read from its C with tree-sitter</about>
+  <about>The regions of a tinyscript image, in the order src/emit.c writes them at tinyscript commit 544f0936, read from its C with tree-sitter</about>
   <kind id="always" tone="hot">In every image</kind>
   <kind id="when-used" tone="warm">When the program uses it</kind>
   <kind id="debug" tone="cold">In debug images only</kind>
@@ -12,6 +12,7 @@
   <region kind="when-used" name="tinyscript.dispatch" detail="custom section" when="image->dispatch">The drivers of a call whose target is not known until run time: definition, own value and iterable.</region>
   <region kind="when-used" name="tinyscript.coercion" detail="custom section" when="adapters">For each built-in import that converts its arguments, the adapter that runs ToPrimitive in the guest.</region>
   <region kind="when-used" name="tinyscript.functions" detail="custom section" when="image->table_count > TA_FIRST_GUEST_SLOT">Each guest function in the table: its slot, what kind of callable it is, its arity and its name.</region>
+  <region kind="when-used" name="tinyscript.intrinsics" detail="custom section" when="image->families != TA_FAMILY_ALL">The bitmask of intrinsic families the program can reach, so images omit families it never uses.</region>
   <region kind="when-used" name="tinyscript.regexp" detail="custom section" when="image->regexps.length">The regular expressions, compiled ahead of time to programs for the matcher.</region>
   <region kind="when-used" name="tinyscript.session-variables" detail="custom section" when="image->session_variable_count">The session variables and their slots, which code compiled at run time binds.</region>
   <region kind="when-used" name="tinyscript.namespace" detail="custom section" when="image->namespaces.length">The module namespace objects: each module’s exports, in code-unit order.</region>

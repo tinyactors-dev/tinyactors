@@ -404,6 +404,11 @@ const DECODERS = {
     }
     return { columns: ['slot', 'function', 'kind', 'length', 'name'], rows };
   },
+  'tinyscript.intrinsics'(r) {
+    const version = r.byte('version');
+    const families = r.u('families', (v) => `0x${v.toString(16)}`);
+    return { columns: ['version', 'families'], rows: [[version, `0x${families.toString(16)}`]] };
+  },
   'tinyscript.regexp'(r) {
     r.byte('version');
     const rows = [];

@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
   <name>tinyscript</name>
   <tagline>QuickJS, but faster and deterministic: JavaScript and TypeScript compiled to bytecode and run in a buffer your application owns, with fuel so it never freezes.</tagline>
@@ -262,7 +261,5 @@
 
   <!-- The specification the reference is made from, at a commit of main,
        where tinyscript is developed. -->
-  <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="main"
-        commit="7a43801653d9b2f4369563b31300eca9d29eeb84"
-        src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
+  <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="main" commit="544f093687d2184ac7343800642202fddf9d6c44" src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
 </site>
