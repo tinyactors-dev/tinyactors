@@ -572,6 +572,12 @@ const square = new Square("3");
 console.log(square.describe(), square.scale(2).area(), Object.getOwnPropertyNames(Square.prototype).join());
 SOURCE
 test "$("$binary" run "$scratch/method-signatures.ts")" = 'area 9 36 constructor,area,scale'
+# A parameter property is refused by name (outside erasable TypeScript); a parameter named readonly is a name.
+echo 'class Order { constructor(private readonly total: number) {} }' > "$scratch/parameter-property.ts"
+if "$binary" run "$scratch/parameter-property.ts" 2> "$scratch/parameter-property.err"; then exit 1; fi
+grep -q 'parameter properties are outside erasable TypeScript' "$scratch/parameter-property.err"
+echo 'function total(readonly: number) { return readonly + 1; } console.log(total(2));' > "$scratch/readonly-name.ts"
+test "$("$binary" run "$scratch/readonly-name.ts")" = 3
 test "$("$binary" run tests/define-property.js)" = 0
 # using and await using at a module's top parse and are refused by name; `using` is still a name.
 echo 'await using session = null;' > "$scratch/await-using.js"

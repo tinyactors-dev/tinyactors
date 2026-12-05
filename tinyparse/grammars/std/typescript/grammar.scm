@@ -353,11 +353,14 @@
   (override (rule formal_parameter
     (choice
       rest_parameter
+      ; A parameter property's modifiers lead the name; when they leave no name,
+      ; the word is the parameter's own name (`function f(readonly: number)`).
       (seq (repeat decorator)
-           (optional accessibility_modifier)
-           (optional kw_override)
-           (optional kw_readonly)
-           (field pattern: (choice binding_target kw_this))
+           (choice (seq (optional accessibility_modifier)
+                        (optional kw_override)
+                        (optional kw_readonly)
+                        (field pattern: (choice binding_target kw_this)))
+                   (field pattern: (choice binding_target kw_this)))
            (optional "?")
            (optional (field type: type_annotation))
            (optional (seq "=" (field value: assignment_expression)))))))

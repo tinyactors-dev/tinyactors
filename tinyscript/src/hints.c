@@ -270,6 +270,14 @@ static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_nod
     ta_place place = ta_tree_place(compilation, request->tree, ta_node_start(parameter));
     if (index >= TA_SOURCE_PARAMETERS) return ta_error(&place, "too many parameters");
     if (function->rest_parameter) return ta_early_error(&place, "a rest parameter must be last");
+    /* A TypeScript parameter property (constructor(public total: number)) assigns a field: code
+     * generation outside erasable TypeScript, which the profile excludes. */
+    ta_syntax_node modifier = *parameter;
+    for (bool more = ta_node_first(&modifier); more; more = ta_node_next(&modifier)) {
+        ta_grammar_symbol symbol = ta_node_symbol(&modifier);
+        if (symbol == TA_GRAMMAR_accessibility_modifier || symbol == TA_GRAMMAR_kw_readonly || symbol == TA_GRAMMAR_kw_override)
+            return ta_error(&place, "parameter properties are outside erasable TypeScript");
+    }
     ta_formal formal;
     ta_read_formal(request->tree, parameter, &formal);
     if (formal.target.syntax == NULL) return ta_error(&place, "unsupported parameter");

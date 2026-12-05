@@ -1,0 +1,15 @@
+# A parameter property's modifiers lead its name; a modifier word with no name
+# after it is the parameter's own name (`function f(readonly: number)`).
+<<<grammar
+std.typescript
+<<<input
+function total(readonly: number, override = 1) { return readonly + override; }
+class Order {
+  constructor(readonly total: number, private readonly id = 2, override?: string) {}
+}
+<<<assert
+exit 0
+out-absent ERROR
+out-count 2 kw_readonly
+out-count 1 accessibility_modifier
+out-absent kw_override
