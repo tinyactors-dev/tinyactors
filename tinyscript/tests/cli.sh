@@ -282,7 +282,8 @@ printf '%s\n' 'export function main(){const ctor=Array<number>;return ctor(1,2).
 "$binary" compile --out "$scratch/build/" "$scratch/erased.ts"
 printf '%s\n' 'export function main(){const ctor=Array;return ctor(1,2).length;}' > "$scratch/plain.ts"
 "$binary" compile --out "$scratch/build/" "$scratch/plain.ts"
-same_code "$scratch/build/erased.wasm" "$scratch/build/plain.wasm"
+same_functions "$scratch/build/erased.wasm" "$scratch/build/plain.wasm"
+test "$("$binary" run "$scratch/build/erased.wasm")" = "$("$binary" run "$scratch/build/plain.wasm")"
 test "$("$binary" run tests/array-iterator-dispatch.js)" = 0
 test "$("$binary" run tests/set-prefix.js)" = 0
 test "$("$binary" run tests/record-layouts.js)" = 0
