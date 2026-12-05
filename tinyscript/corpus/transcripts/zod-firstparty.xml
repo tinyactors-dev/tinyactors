@@ -1,0 +1,14 @@
+<transcript xmlns="urn:tinyscript:transcript" name="zod-firstparty">
+  <description>c-zod: packages/zod/src/v4/classic/tests/firstparty.test.ts</description>
+  <program root="../upstream/c-zod/packages/zod/src/v4/classic/tests/" entry="firstparty.test.ts" runner="vitest">
+    <import specifier="zod/v4" to="../vendor/zod@4.6.7/v4/index.js"/>
+  </program>
+  <stdout>✓ first party switch
+✓ $ZodSchemaTypes
+
+Tests  2 passed (2)
+</stdout>
+  <result>
+    <number>2</number>
+  </result>
+</transcript>

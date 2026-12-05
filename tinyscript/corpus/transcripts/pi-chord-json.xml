@@ -1,0 +1,17 @@
+<transcript xmlns="urn:tinyscript:transcript" name="pi-chord-json">
+  <description>c-pi: packages/chord/test/json.test.ts</description>
+  <program root="../upstream/c-pi/packages/chord/test/" entry="json.test.ts" runner="vitest">
+    <import specifier="../upstream/c-pi/packages/chord/src/json.ts" to="../vendor/@earendil-works/chord@1.8.0/dist/json.js"/>
+  </program>
+  <stdout>✓ isJsonValue &gt; checks strict JSON without normalizing it
+✓ copyJson &gt; copies strict JSON without retaining aliases
+✓ copyJson &gt; optionally omits undefined object properties without normalizing arrays
+✓ copyJson &gt; preserves null prototypes and own __proto__ data properties
+✓ copyJson &gt; rejects cycles and non-strict container properties
+
+Tests  5 passed (5)
+</stdout>
+  <result>
+    <number>5</number>
+  </result>
+</transcript>

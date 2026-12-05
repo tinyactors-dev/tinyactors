@@ -1,0 +1,13 @@
+<transcript xmlns="urn:tinyscript:transcript" name="pi-ai-lax-message-content">
+  <description>c-pi: packages/ai/test/lax-message-content.test.ts</description>
+  <program root="../upstream/c-pi/packages/ai/test/" entry="lax-message-content.test.ts" runner="vitest">
+    <import specifier="../upstream/c-pi/packages/ai/src/api/transform-messages.ts" to="../vendor/@earendil-works/pi-ai@1.8.0/dist/api/transform-messages.js"/>
+  </program>
+  <stdout>✓ lax message content handling &gt; normalizes null/missing content to an empty array instead of crashing
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>

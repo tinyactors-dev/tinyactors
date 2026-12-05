@@ -1,0 +1,12 @@
+<transcript xmlns="urn:tinyscript:transcript" name="pi-ai-message-types">
+  <description>c-pi: packages/ai/test/message-types.test.ts</description>
+  <program root="../upstream/c-pi/packages/ai/test/" entry="message-types.test.ts" runner="vitest"/>
+  <stdout>✓ message JSON types &gt; preserves JSON-compatible detail types without requiring index signatures
+✓ message JSON types &gt; rejects non-JSON detail types
+
+Tests  2 passed (2)
+</stdout>
+  <result>
+    <number>2</number>
+  </result>
+</transcript>

@@ -1,0 +1,13 @@
+<transcript xmlns="urn:tinyscript:transcript" name="pi-chord-history">
+  <description>c-pi: packages/chord/test/contracts/history.test.ts</description>
+  <program root="../upstream/c-pi/packages/chord/test/contracts/" entry="history.test.ts" runner="vitest"/>
+  <stdout>✓ type-level history &gt; increments decimal versions
+✓ type-level history &gt; finds the current step, older versions and steps by version
+✓ type-level history &gt; collects every change after a version
+
+Tests  3 passed (3)
+</stdout>
+  <result>
+    <number>3</number>
+  </result>
+</transcript>

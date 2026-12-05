@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="pi-chord-interner">
+  <description>c-pi: packages/chord/test/store/interner.test.ts</description>
+  <program root="../upstream/c-pi/packages/chord/test/store/" entry="interner.test.ts" runner="vitest">
+    <import specifier="../upstream/c-pi/packages/chord/src/store/interner.ts" to="../vendor/@earendil-works/chord@1.8.0/dist/store/interner.js"/>
+  </program>
+  <stdout>✓ interning &gt; gives every holder of a value the first string it was given
+✓ interning &gt; numbers values in order and never gives a released number again
+✓ interning &gt; releases a value with its last holder
+
+Tests  3 passed (3)
+</stdout>
+  <result>
+    <number>3</number>
+  </result>
+</transcript>

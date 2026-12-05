@@ -1,0 +1,21 @@
+<transcript xmlns="urn:tinyscript:transcript" name="pi-schema-builders">
+  <description>c-pi: packages/schema/test/builders.test.ts</description>
+  <program root="../upstream/c-pi/packages/schema/test/" entry="builders.test.ts" runner="vitest">
+    <import specifier="../upstream/c-pi/packages/schema/src/index.ts" to="../vendor/@earendil-works/pi-schema@1.8.0/dist/index.js"/>
+  </program>
+  <stdout>✓ builders &gt; produce plain JSON Schema
+✓ builders &gt; produce every leaf
+✓ builders &gt; carry the static type of valid values
+✓ builders &gt; narrow values through a compiled check
+✓ builders &gt; build a bigint with bounds, typed bigint
+✓ builders &gt; type a schema as given with unsafe
+✓ builders &gt; build a recursive schema that checks every level
+✓ builders &gt; nest recursive schemas with distinct ids inside other schemas
+✓ builders &gt; compile into checks with the declared semantics
+
+Tests  9 passed (9)
+</stdout>
+  <result>
+    <number>9</number>
+  </result>
+</transcript>

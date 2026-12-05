@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="pi-chord-bindings">
+  <description>c-pi: packages/chord/test/remote/bindings.test.ts</description>
+  <program root="../upstream/c-pi/packages/chord/test/remote/" entry="bindings.test.ts" runner="vitest">
+    <import specifier="../upstream/c-pi/packages/chord/src/remote/bindings.ts" to="../vendor/@earendil-works/chord@1.8.0/dist/remote/bindings.js"/>
+  </program>
+  <stdout>✓ bindings &gt; keep a set's membership and order under random adds, deletes and clears
+✓ bindings &gt; hand out a copy: changing them after leaves a list taken before as it was
+✓ bindings &gt; with one member keep no set; a second member makes one
+
+Tests  3 passed (3)
+</stdout>
+  <result>
+    <number>3</number>
+  </result>
+</transcript>

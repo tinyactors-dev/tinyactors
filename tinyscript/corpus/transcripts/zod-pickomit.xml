@@ -1,0 +1,28 @@
+<transcript xmlns="urn:tinyscript:transcript" name="zod-pickomit">
+  <description>c-zod: packages/zod/src/v4/classic/tests/pickomit.test.ts</description>
+  <program root="../upstream/c-zod/packages/zod/src/v4/classic/tests/" entry="pickomit.test.ts" runner="vitest">
+    <import specifier="zod/v4" to="../vendor/zod@4.6.7/v4/index.js"/>
+  </program>
+  <stdout>✓ pick type inference
+✓ pick parse - success
+✓ pick parse - fail
+✓ pick - remove optional
+✓ omit type inference
+✓ omit parse - success
+✓ omit parse - fail
+✓ omit - remove optional
+✓ nonstrict inference
+✓ nonstrict parsing - pass
+✓ nonstrict parsing - fail
+✓ pick/omit/required/partial - do not allow unknown keys
+✓ pick - throws error on schema with refinements
+✓ omit - throws error on schema with refinements
+✓ pick - throws error on schema with refine
+✓ omit - throws error on schema with refine
+
+Tests  16 passed (16)
+</stdout>
+  <result>
+    <number>16</number>
+  </result>
+</transcript>

@@ -1,0 +1,30 @@
+<transcript xmlns="urn:tinyscript:transcript" name="zod-recursive-types">
+  <description>c-zod: packages/zod/src/v4/classic/tests/recursive-types.test.ts</description>
+  <program root="../upstream/c-zod/packages/zod/src/v4/classic/tests/" entry="recursive-types.test.ts" runner="vitest">
+    <import specifier="zod/v4" to="../vendor/zod@4.6.7/v4/index.js"/>
+  </program>
+  <stdout>✓ recursive object schema type aliases
+✓ recursive object aliases preserve distinct input and output
+✓ indexed object inference preserves string keys
+✓ recursion with z.lazy
+✓ recursion involving union type
+✓ mutual recursion - native
+✓ pick and omit with getter
+✓ shape stays writeable through extend/safeExtend/partial/required
+✓ deferred self-recursion
+✓ deferred mutual recursion
+✓ mutual recursion with meta
+✓ intersection with recursive types
+✓ object utilities with recursive types
+✓ tuple with recursive types
+✓ recursion compatibility
+✓ recursive object with .check()
+✓ recursive type with `id` meta
+✓ mutual recursion through discriminatedUnion getter
+
+Tests  18 passed (18)
+</stdout>
+  <result>
+    <number>18</number>
+  </result>
+</transcript>

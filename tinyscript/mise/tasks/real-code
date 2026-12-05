@@ -1,0 +1,213 @@
+#!/usr/bin/env ruby
+#MISE description="g-real-code: each library's published entries compiled unmodified, its selected tests on Tinyscript and QuickJS-ng, and its share of lines in files that compile alone"
+#USAGE long_about """
+#USAGE The gate g-real-code (d-real-code; packet p0-corpus-real) as a table. corpus/real-code.xml names
+#USAGE the libraries (zod, xstate, @xstate/store, Pi's packages), the vendored packages each is
+#USAGE (corpus/selection.xml: their published files, unmodified) and its selected tests (corpus
+#USAGE programs whose transcripts QuickJS-ng recorded). For each library it
+#USAGE
+#USAGE   - compiles every entry (a bare specifier of its vendor records) from the published file with
+#USAGE     the CLI, unmodified: a refusal is the result;
+#USAGE   - runs every entry and every selected test on QuickJS-ng and on Tinyscript with the replay
+#USAGE     drivers (replay-quickjs, replay), each checking the program's output byte for byte against
+#USAGE     its transcript (an entry prints nothing; corpus/tools/entry.xq writes its transcript);
+#USAGE   - compiles every .js file of its packages alone, its imports stubbed (corpus/tools/isolate.xq),
+#USAGE     and counts the share of lines in files that compile.
+#USAGE
+#USAGE It prints a table per library (entry or test, the CLI's compile, QuickJS-ng, Tinyscript, the
+#USAGE first blocker) and the share, with the commonest blockers of the per-file pass. The CLI and the
+#USAGE drivers keep their own workspace sizes: a program past them is LIMIT. Tinyscript's failures do
+#USAGE not fail the task; QuickJS-ng's do (the inputs are wrong). --json FILE writes the numbers.
+#USAGE
+#USAGE   mise run real-code
+#USAGE   mise run real-code --json build/real-code.json
+#USAGE """
+#USAGE flag "--json <file>" help="write the numbers to FILE as JSON"
+#USAGE flag "--build <dir>" help="the build directory (default build)"
+# vim:ft=ruby
+
+require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/workspace'
+require 'fileutils'
+require 'json'
+require 'open3'
+
+# One command's run: its status and its output, killed past `limit` seconds.
+Run = Struct.new(:ok, :output) do
+  def first_line = output.lines.map(&:strip).reject(&:empty?).first.to_s
+end
+
+def run(command, chdir: Tinyscript::ROOT.to_s, limit: 300)
+  Open3.popen2e(*command, chdir: chdir) do |input, output, waiter|
+    input.close
+    reader = Thread.new { output.read }
+    unless waiter.join(limit)
+      Process.kill('KILL', waiter.pid)
+      waiter.join
+      return Run.new(false, "timed out after #{limit} s")
+    end
+    Run.new(waiter.value.success?, reader.value.to_s)
+  end
+end
+
+# A run's status: ok, LIMIT (a workspace or the engine's limit), UNSUPPORTED (the engine stopped),
+# refused (the compiler's diagnostic), differs (output not the transcript's), or failed.
+def status(result)
+  return 'ok' if result.ok
+
+  text = result.output
+  case text
+  when /workspace exhausted|exceeds [a-z ]*workspace|exhausted code workspace|stopped with LIMIT|LIMIT/ then 'LIMIT'
+  when /UNSUPPORTED/ then 'UNSUPPORTED'
+  when /stdout differs|differs from the transcript|the transcript expects/ then 'differs'
+  when /outside the supported profile|compile[ :]|did not compile|refus/ then 'refused'
+  when /timed out/ then 'timeout'
+  else 'failed'
+  end
+end
+
+# The first line that says why, without the tool's prefix.
+def blocker(result)
+  return '' if result.ok
+
+  lines = result.output.lines.map(&:strip).reject(&:empty?)
+  line = lines.find { |l| l !~ /^\S+: the program did not compile$/ && l != 'compile failed' } || lines.first.to_s
+  line = "#{lines.first} (no diagnostic)" if line == 'compile failed'
+  # A run whose output differs names its first line of output after it (an uncaught exception).
+  if line =~ /the transcript expects/ && (index = lines.index(line)) && lines[index + 1]
+    line = "#{line}: #{lines[index + 1]}"
+  end
+  line.sub(/^tinyscript: /, '').sub(/^compile: /, '')
+end
+
+# Many commands at once, Tinyscript.jobs at a time, in order.
+def parallel(items)
+  queue = Queue.new
+  items.each_with_index { |item, index| queue << [item, index] }
+  results = Array.new(items.size)
+  Array.new([Tinyscript.jobs, 1].max) do
+    Thread.new do
+      loop do
+        item, index = queue.pop(true)
+        results[index] = yield(item)
+      rescue ThreadError
+        break
+      end
+    end
+  end.each(&:join)
+  results
+end
+
+json = (index = ARGV.index('--json')) && ARGV.slice!(index, 2).last
+build = Tinyscript.build_directory
+workspace = Tinyscript::Workspace.find(Tinyscript::CHECKOUT)
+sxml = Tinyscript.sxml(workspace)
+Tinyscript.make("#{build}/tinyscript", "#{build}/replay", "#{build}/replay-quickjs", build: build)
+
+root = Tinyscript::ROOT
+cli = root.join(build, 'tinyscript').to_s
+replay = root.join(build, 'replay').to_s
+quickjs = root.join(build, 'replay-quickjs').to_s
+work = root.join(build, 'real-code')
+FileUtils.rm_rf(work)
+FileUtils.mkdir_p(work)
+
+plan = run([sxml, 'xquery', '--method=text', '--context-item=corpus/real-code.xml', 'corpus/tools/real-code.xq'])
+abort "real-code: corpus/tools/real-code.xq: #{plan.output}" unless plan.ok
+libraries = {}
+plan.output.each_line(chomp: true) do |line|
+  kind, library, *rest = line.split("\t")
+  next unless kind
+
+  entry = libraries[library] ||= { entries: [], tests: [], directories: [] }
+  case kind
+  when 'entry' then entry[:entries] << { specifier: rest[0], file: "corpus/#{rest[1]}" }
+  when 'files' then entry[:directories] << "corpus/#{rest[0]}"
+  when 'test' then entry[:tests] << { name: rest[0] }
+  end
+end
+
+# A program on both drivers, from a transcript: compiled to replay data, then replayed.
+def replay_both(transcript, data, drivers:, sxml:)
+  compiled = run([sxml, 'xquery', '--allow-file-access', "--param=transcript=#{transcript}", "--param=output=#{data}",
+                  'tests/transcripts/compile.xq'])
+  return [compiled, compiled] unless compiled.ok
+
+  drivers.map { |driver| run([driver, data]) }
+end
+
+quickjs_failures = 0
+report = {}
+libraries.each do |library, inputs|
+  entries = parallel(inputs[:entries]) do |entry|
+    name = "entry-#{library}-#{entry[:specifier]}".gsub(/[^A-Za-z0-9.-]+/, '-')
+    compile = run([cli, 'compile', '--out', File::NULL, entry[:file]])
+    transcript = work.join("#{name}.xml").to_s
+    made = run([sxml, 'xquery', '--allow-file-access', "--param=specifier=#{entry[:specifier]}", "--param=name=#{name}",
+                "--param=output=#{transcript}", 'corpus/tools/entry.xq'])
+    runs = made.ok ? replay_both(transcript, work.join("#{name}.cbor").to_s, drivers: [quickjs, replay], sxml: sxml) : [made, made]
+    { name: entry[:specifier], kind: 'entry', compile: status(compile), compile_blocker: blocker(compile),
+      quickjs: status(runs[0]), quickjs_blocker: blocker(runs[0]), tinyscript: status(runs[1]), tinyscript_blocker: blocker(runs[1]) }
+  end
+  tests = parallel(inputs[:tests]) do |test|
+    runs = replay_both("corpus/transcripts/#{test[:name]}.xml", work.join("#{test[:name]}.cbor").to_s,
+                       drivers: [quickjs, replay], sxml: sxml)
+    { name: test[:name], kind: 'test', compile: '-', compile_blocker: '',
+      quickjs: status(runs[0]), quickjs_blocker: blocker(runs[0]), tinyscript: status(runs[1]), tinyscript_blocker: blocker(runs[1]) }
+  end
+  rows = entries + tests
+  quickjs_failures += rows.count { |row| row[:quickjs] != 'ok' && row[:kind] == 'test' }
+
+  # The share of lines in files that compile alone.
+  files = inputs[:directories].flat_map { |directory| Dir.glob("#{directory}/**/*.js", base: root.to_s).sort }
+  isolated = work.join("isolated-#{library.gsub(/[^A-Za-z0-9.-]+/, '-')}")
+  files.each_slice(200).with_index do |slice, batch|
+    out = isolated.join(batch.to_s)
+    made = run([sxml, 'xquery', '--allow-file-access', "--param=files=#{slice.map { |f| root.join(f).to_s }.join("\n")}",
+                "--param=out=#{out}", 'corpus/tools/isolate.xq'], limit: 1800)
+    abort "real-code: corpus/tools/isolate.xq: #{made.output}" unless made.ok
+  end
+  per_file = parallel(files.each_with_index.to_a) do |file, position|
+    directory = isolated.join((position / 200).to_s, (position % 200).to_s)
+    result = run([cli, 'compile', '--out', File::NULL, 'm0.js'], chdir: directory.to_s)
+    lines = File.foreach(root.join(file)).count
+    { file: file, lines: lines, status: status(result), blocker: blocker(result) }
+  end
+  lines = per_file.sum { |f| f[:lines] }
+  compiled = per_file.select { |f| f[:status] == 'ok' }
+  blockers = per_file.reject { |f| f[:status] == 'ok' }
+                     .group_by { |f| f[:blocker].sub(/^[^:]*:\d+:\d+: /, '') }
+                     .map { |cause, group| [cause, group.size, group.sum { |f| f[:lines] }] }
+                     .sort_by { |_, count, weight| [-weight, -count] }
+  share = lines.zero? ? 0.0 : 100.0 * compiled.sum { |f| f[:lines] } / lines
+
+  puts library
+  table = [%w[entry/test compile QuickJS-ng Tinyscript first\ blocker]] + rows.map do |row|
+    first = [row[:compile_blocker], row[:tinyscript_blocker], row[:quickjs_blocker]].find { |b| !b.empty? }.to_s
+    [row[:name], row[:compile], row[:quickjs], row[:tinyscript], first[0, 110]]
+  end
+  widths = table.transpose.map { |column| column[0..-1].map(&:length).max }
+  table.each { |cells| puts '  ' + cells.each_with_index.map { |c, i| i == cells.size - 1 ? c : c.ljust(widths[i]) }.join('  ') }
+  count = ->(key, kind) { rows.count { |row| row[:kind] == kind && row[key] == 'ok' } }
+  puts format('  entries: %d of %d compile, %d of %d run on Tinyscript (QuickJS-ng %d); tests: %d of %d pass on Tinyscript (QuickJS-ng %d)',
+              count.(:compile, 'entry'), entries.size, count.(:tinyscript, 'entry'), entries.size, count.(:quickjs, 'entry'),
+              count.(:tinyscript, 'test'), tests.size, count.(:quickjs, 'test'))
+  puts format('  files that compile alone: %d of %d, %d of %d lines (%.1f %%)',
+              compiled.size, files.size, compiled.sum { |f| f[:lines] }, lines, share)
+  blockers.first(5).each { |cause, files_count, weight| puts format('    %6d lines, %3d files: %s', weight, files_count, cause[0, 110]) }
+  puts
+  report[library] = { entries: entries, tests: tests,
+                      share: { files: files.size, files_compiled: compiled.size, lines: lines,
+                               lines_compiled: compiled.sum { |f| f[:lines] }, percent: share.round(1) },
+                      blockers: blockers.map { |cause, files_count, weight| { cause: cause, files: files_count, lines: weight } },
+                      files: per_file }
+end
+
+if json
+  File.write(json, JSON.pretty_generate({ gate: 'g-real-code', libraries: report }) + "\n")
+  puts "real-code: #{json}"
+end
+if quickjs_failures.positive?
+  warn "real-code: #{quickjs_failures} selected test(s) do not pass on QuickJS-ng: their transcripts or the corpus are wrong"
+  exit 1
+end

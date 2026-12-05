@@ -1,0 +1,14 @@
+<transcript xmlns="urn:tinyscript:transcript" name="zod-jitless-allows-eval">
+  <description>c-zod: packages/zod/src/v4/classic/tests/jitless-allows-eval.test.ts</description>
+  <program root="../upstream/c-zod/packages/zod/src/v4/classic/tests/" entry="jitless-allows-eval.test.ts" runner="vitest">
+    <import specifier="zod/v4" to="../vendor/zod@4.6.7/v4/index.js"/>
+    <import specifier="zod/v4/core" to="../vendor/zod@4.6.7/v4/core/index.js"/>
+  </program>
+  <stdout>✓ globalConfig.jitless=true short-circuits the allowsEval probe
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>

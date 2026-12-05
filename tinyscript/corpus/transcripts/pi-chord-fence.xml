@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="pi-chord-fence">
+  <description>c-pi: packages/chord/test/documents/fence.test.ts</description>
+  <program root="../upstream/c-pi/packages/chord/test/documents/" entry="fence.test.ts" runner="vitest">
+    <import specifier="@earendil-works/pi-schema" to="../vendor/@earendil-works/pi-schema@1.8.0/dist/index.js"/>
+    <import specifier="@earendil-works/pi-telemetry" to="../vendor/@earendil-works/pi-telemetry@1.8.0/dist/index.js"/>
+    <import specifier="../upstream/c-pi/packages/chord/src/documents/internal.ts" to="../vendor/@earendil-works/chord@1.8.0/dist/documents/internal.js"/>
+  </program>
+  <stdout>✓ seal tokens &gt; start open and stay sealed once sealed
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>

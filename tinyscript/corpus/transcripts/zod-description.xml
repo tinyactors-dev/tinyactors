@@ -1,0 +1,14 @@
+<transcript xmlns="urn:tinyscript:transcript" name="zod-description">
+  <description>c-zod: packages/zod/src/v4/classic/tests/description.test.ts</description>
+  <program root="../upstream/c-zod/packages/zod/src/v4/classic/tests/" entry="description.test.ts" runner="vitest">
+    <import specifier="zod/v4" to="../vendor/zod@4.6.7/v4/index.js"/>
+  </program>
+  <stdout>✓ .describe
+✓ adding description with z.globalRegistry
+
+Tests  2 passed (2)
+</stdout>
+  <result>
+    <number>2</number>
+  </result>
+</transcript>
