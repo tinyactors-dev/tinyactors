@@ -517,7 +517,8 @@ bool ta_read_for_write(ta_reader *reader, ta_body *body)
 bool ta_array_delimiter(ta_reader *reader, ta_body *body, ta_expression *expr)
 {
     ta_operator marker = expr->operators[expr->count - 1];
-    bool close = ta_is(ta_peek(reader), "]");
+    /* A private member o.#x is an index whose key is the name's binding, closed at the name. */
+    bool close = ta_is(ta_peek(reader), "]") || (marker.kind == TA_ARRAY_INDEX && marker.opcode);
     if (marker.kind == TA_ARRAY_INDEX) {
         if (!close || expr->wants_operand || expr->depth != marker.base + 1)
             return ta_error(reader, "expected property key");

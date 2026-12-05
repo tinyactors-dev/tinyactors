@@ -18,6 +18,53 @@ bool ta_class_runtime_name(ta_reader *r, ta_body *body, uint32_t start)
     return true;
 }
 
+/* A class evaluation's private names (PrivateEnvironment): a new private symbol per name,
+ * in a cell its closures capture by the name's own spelling. A method's or an accessor's
+ * name carries its placement's brand, entry 0 of that placement's field table. A getter
+ * and a setter share one name. The class scope's bindings start at first. */
+typedef struct { const ta_token *head; uint32_t first; } ta_class_scope;
+
+static bool ta_class_private_names(ta_reader *r, ta_body *body, ta_class_scope scope)
+{
+    const ta_token *head = scope.head;
+    uint32_t first = scope.first;
+    const ta_token *tokens = r->source->tokens;
+    uint32_t end = ta_token_at_byte(r, head->class_end);
+    for (uint32_t i = ta_token_at_byte(r, head->class_body) + 1; i + 1 < end;) {
+        if (ta_is(tokens[i], ";")) { ++i; continue; }
+        uint32_t after = ta_token_at_byte(r, tokens[i].class_element_end);
+        ta_private_declaration declared;
+        bool known = false;
+        if (ta_private_element(r, i, &declared)) {
+            ta_bytes name = tokens[declared.key].text;
+            for (uint32_t b = first; b < body->binding_count && !known; ++b) known = ta_equal(body->bindings[b].name, name);
+        } else known = true;
+        i = after;
+        if (known) continue;
+        if (body->binding_count >= TA_MAX_LOCALS) return ta_error(r, "private names exceed binding limit");
+        uint32_t offset;
+        if (!ta_intern_string(r, body, tokens[declared.key], &offset, NULL)) return false;
+        ta_integer(&body->writer, offset);
+        ta_box_value(body, TA_STRING);
+        if (declared.kind == TA_PRIVATE_FIELD) ta_box_value(body, TA_VOID);
+        else {
+            const ta_binding *table = ta_local(body, declared.is_static ? ta_text("class.statics") : ta_text("class.fields"));
+            if (!table) return ta_error(r, "missing class brand");
+            ta_get_binding(body, table);
+            ta_write_byte(&body->writer, TA_OP_I32_WRAP_I64);
+            ta_number_constant(&body->writer, 0);
+            ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_READ);
+        }
+        ta_integer(&body->writer, declared.kind);
+        ta_call_intrinsic(body, TA_INTRINSIC_PRIVATE_NAME);
+        ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
+        ta_binding *binding = &body->bindings[body->binding_count++];
+        *binding = (ta_binding){.name = tokens[declared.key].text};
+        if (!ta_store_cell_local(r, body, binding)) return false;
+    }
+    return true;
+}
+
 /* Keep the class identity on the WASM operand stack until every key has
  * executed. Its immutable lexical self-name remains in TDZ through that
  * evaluation. Methods close over the cell initialized at the closing brace. */
@@ -48,10 +95,20 @@ bool ta_class_start(ta_reader *r, ta_body *body, ta_expression *expr)
         ta_binding *fields = &body->bindings[body->binding_count++];
         *fields = (ta_binding){.name = is_static ? ta_text("class.statics") : ta_text("class.fields")};
         ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
+        if (f->brand) { /* Entry 0: this evaluation's brand, defined with no initializer. */
+            ta_box_value(body, TA_VOID);
+            ta_box_value(body, TA_VOID);
+            ta_integer(&body->writer, TA_PRIVATE_BRAND);
+            ta_call_intrinsic(body, TA_INTRINSIC_PRIVATE_NAME);
+            ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+            ta_box_value(body, TA_VOID);
+            ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+        }
         ta_box_value(body, TA_ARRAY);
         ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
         if (!ta_store_cell_local(r, body, fields)) return false;
     }
+    if (!ta_class_private_names(r, body, (ta_class_scope){.head = &head, .first = first})) return false;
     bool derived = ta_take(r, "extends");
     if (!derived && !ta_expect(r, "{")) return false;
     uint32_t id = head.default_constructor;
@@ -312,7 +369,6 @@ bool ta_class_element(ta_reader *r, ta_body *body, ta_expression *expr)
                 !ta_take(r, "protected") && !ta_take(r, "readonly") && !ta_take(r, "override"))
                 return ta_error(r, "unsupported class field modifier");
         }
-        if (ta_peek(r).text.length && ta_peek(r).text.data[0] == '#') return ta_error(r, "private class field requires a private brand");
     } else if (marker->has_object) ++r->position;
     if (marker->field && ta_class_named_key(ta_peek(r), marker->has_object ? "prototype" : "constructor"))
         return ta_early_error(r, "reserved class field name");
@@ -323,13 +379,15 @@ bool ta_class_element(ta_reader *r, ta_body *body, ta_expression *expr)
             return ta_early_error(r, "class field needs a semicolon before a generator method");
     }
     marker->accessor = ta_accessor_prefix(r);
-    if (generator && ta_peek(r).text.length && ta_peek(r).text.data[0] == '#')
-        return ta_error(r, "private generator method requires a private brand");
     if ((marker->accessor || generator) && ta_class_named_key(ta_peek(r), marker->has_object ? "prototype" : "constructor"))
         return ta_early_error(r, "reserved class accessor name");
     if (ta_take(r, "[")) { marker->opcode = TA_COMPUTED_NAME; return true; }
     ta_token key = ta_peek(r);
-    if (key.kind == TA_WORD || key.kind == TA_LITERAL_STRING) {
+    if (ta_private_identifier(key)) {
+        const ta_binding *name = ta_local(body, key.text);
+        if (!name) return ta_error(r, "missing private name");
+        ta_get_binding(body, name);
+    } else if (key.kind == TA_WORD || key.kind == TA_LITERAL_STRING) {
         uint32_t offset;
         if (!ta_intern_string(r, body, key, &offset, NULL)) return false;
         ta_integer(&body->writer, offset);

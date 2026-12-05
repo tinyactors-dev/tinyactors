@@ -155,6 +155,8 @@ typedef struct {
 } ta_token;
 
 enum { TA_FIELD_INSTANCE = 1, TA_FIELD_STATIC, TA_FIELD_BLOCK };
+/* What a private name names (a private name is a ta_symbol at run time, builtin.h). */
+enum { TA_PRIVATE_NONE, TA_PRIVATE_FIELD, TA_PRIVATE_METHOD, TA_PRIVATE_ACCESSOR, TA_PRIVATE_BRAND };
 
 enum { TA_HAS_CATCH = 1, TA_HAS_FINALLY = 2 };
 

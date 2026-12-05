@@ -416,6 +416,34 @@ bool ta_class_named_key(ta_token token, const char *name)
     return ta_equals_ascii((ta_bytes){bytes, units.length}, ta_text(name));
 }
 
+bool ta_private_element(const ta_reader *reader, uint32_t element, ta_private_declaration *out)
+{
+    const ta_token *tokens = reader->source->tokens;
+    ta_token head = tokens[element];
+    uint32_t after = ta_token_at_byte(reader, head.class_element_end);
+    *out = (ta_private_declaration){0};
+    if (head.class_element_kind == TA_FIELD_BLOCK) return false;
+    if (head.class_element_kind) {
+        out->key = ta_token_at_byte(reader, head.field_property);
+        out->is_static = head.class_element_kind == TA_FIELD_STATIC;
+        out->kind = TA_PRIVATE_FIELD;
+        return out->key < after && ta_private_identifier(tokens[out->key]);
+    }
+    /* A method: static, then get or set, or async and *, before its key; each is the key itself
+     * when the method's parameters follow it. */
+    uint32_t j = element;
+    if (ta_is(tokens[j], "static") && j + 1 < after && !ta_is(tokens[j + 1], "(")) { out->is_static = true; ++j; }
+    if ((ta_is(tokens[j], "get") || ta_is(tokens[j], "set")) && j + 1 < after && !ta_is(tokens[j + 1], "(")) {
+        out->accessor = ta_is(tokens[j], "get") ? TA_METHOD_GET : TA_METHOD_SET;
+        ++j;
+    }
+    if (ta_is(tokens[j], "async") && j + 1 < after && !ta_is(tokens[j + 1], "(")) ++j;
+    if (ta_is(tokens[j], "*")) ++j;
+    out->key = j;
+    out->kind = out->accessor ? TA_PRIVATE_ACCESSOR : TA_PRIVATE_METHOD;
+    return j < after && ta_private_identifier(tokens[j]);
+}
+
 /* Room for one more closure. A token names its closure in 16 bits. */
 static bool ta_reserve_closure(ta_program *program)
 {
@@ -461,6 +489,49 @@ static bool ta_inventory_field(ta_reader *r, ta_program *p, uint32_t owner, ta_t
     p->closures[p->closure_count++] = fn;
     field->initializer = p->closure_count;
     tokens[begin - 1].closure = (uint16_t)p->closure_count;
+    return true;
+}
+
+/* A class's private names (ECMA-262 15.7.1): each declared once, but for one getter and one
+ * setter of the same placement, and none named #constructor. A class with private methods or
+ * accessors has a brand per placement (instance, static): the first entry of that placement's
+ * field table, which each object the class constructs (or the class itself) gets before any
+ * field (InitializeInstanceElements adds methods first). */
+static bool ta_inventory_private(ta_reader *r, ta_program *p, ta_token *head)
+{
+    const ta_token *tokens = r->source->tokens;
+    uint32_t body = ta_token_at_byte(r, head->class_body), end = ta_token_at_byte(r, head->class_end);
+    bool brands[2] = {false, false};
+    for (uint32_t i = body + 1; i + 1 < end;) {
+        if (ta_is(tokens[i], ";")) { ++i; continue; }
+        ta_private_declaration declared;
+        if (ta_private_element(r, i, &declared)) {
+            ta_reader at = *r;
+            at.position = declared.key;
+            ta_bytes name = tokens[declared.key].text;
+            if (ta_equal(name, ta_text("#constructor"))) return ta_early_error(&at, "a private name cannot be #constructor");
+            if (declared.kind != TA_PRIVATE_FIELD) brands[declared.is_static] = true;
+            for (uint32_t k = body + 1; k < i;) {
+                if (ta_is(tokens[k], ";")) { ++k; continue; }
+                ta_private_declaration earlier;
+                if (ta_private_element(r, k, &earlier) && ta_equal(tokens[earlier.key].text, name) &&
+                    !(declared.accessor && earlier.accessor && declared.accessor != earlier.accessor &&
+                      declared.is_static == earlier.is_static))
+                    return ta_early_error(&at, "duplicate private name");
+                k = ta_token_at_byte(r, tokens[k].class_element_end);
+            }
+        }
+        i = ta_token_at_byte(r, tokens[i].class_element_end);
+    }
+    for (unsigned placement = 2; placement-- > 0;) {
+        if (!brands[placement]) continue;
+        for (ta_class_field *f = head->fields; f; f = f->next)
+            if ((f->kind != TA_FIELD_INSTANCE) == (placement == 1)) ++f->index;
+        ta_class_field *brand = ta_allocate(p->scratch, sizeof *brand, _Alignof(ta_class_field));
+        if (!brand) return ta_error(r, "class brand exceeds workspace");
+        *brand = (ta_class_field){.next = head->fields, .kind = placement ? TA_FIELD_STATIC : TA_FIELD_INSTANCE, .brand = true};
+        head->fields = brand;
+    }
     return true;
 }
 
@@ -513,6 +584,7 @@ static bool ta_inventory_class(ta_reader *r, ta_program *p, uint32_t owner)
         }
         i = after;
     }
+    if (!ta_inventory_private(r, p, head)) return false;
     if (head->constructor_token) tokens[head->constructor_token].fields = head->fields;
     else {
         if (!ta_reserve_closure(p)) return ta_error(r, "too many nested functions");
@@ -699,7 +771,7 @@ bool ta_lexical_uses(const ta_program *program, const ta_lexical *fn, ta_bytes n
     uint32_t first = fn->source.parameter_forms ? fn->source.parameter_head : fn->source.body;
     for (uint32_t i = first; i < fn->source.end; ++i)
         if (tokens[i].kind == TA_WORD && ta_equal(tokens[i].text, name) &&
-            (i == first || !ta_is(tokens[i - 1], "."))) return true;
+            (i == first || !ta_is(tokens[i - 1], ".") || name.data[0] == '#')) return true;
     return false;
 }
 

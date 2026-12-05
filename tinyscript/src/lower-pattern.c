@@ -327,8 +327,7 @@ static bool ta_prepare_target(ta_reader *reader, ta_body *body, ta_pattern_walk 
         else if ((ta_is(token, ")") || ta_is(token, "]") || ta_is(token, "}")) && depth) --depth;
     }
     bool dot = split && ta_is(source->tokens[split], ".");
-    if (!split || (dot ? split + 2 != last || source->tokens[split + 1].kind != TA_WORD ||
-                         source->tokens[split + 1].text.data[0] == '#'
+    if (!split || (dot ? split + 2 != last || source->tokens[split + 1].kind != TA_WORD
                        : ta_pattern_close(source, split) != last - 1))
         return ta_error(reader, "invalid assignment target");
     ta_tokens view = *source;
@@ -342,7 +341,12 @@ static bool ta_prepare_target(ta_reader *reader, ta_body *body, ta_pattern_walk 
     ta_box_value(body, type);
     if (!ta_pattern_local(reader, body, &walk->target.object)) return false;
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, walk->target.object);
-    if (dot) {
+    if (dot && ta_private_identifier(source->tokens[split + 1])) { /* o.#x: its private symbol. */
+        const ta_binding *name = ta_local(body, source->tokens[split + 1].text);
+        if (!name) return ta_early_error(reader, "undeclared private name");
+        ta_get_binding(body, name);
+        type = TA_DYNAMIC;
+    } else if (dot) {
         if (!ta_emit_string(reader, body, source->tokens[split + 1])) return false;
         type = TA_STRING;
     } else {

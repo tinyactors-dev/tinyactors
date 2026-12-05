@@ -1135,6 +1135,7 @@ ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_binary64 v
                 uint32_t count = 0;
                 for (uint32_t i = 0; i < frame->slots; ++i) {
                     ta_map_pair p = ta_own_slot(&frame->fields, i);
+                    if (p.key.private_name) return TA_TINYSCRIPT_UNSUPPORTED; /* A class instance's private element. */
                     if (p.key.hidden || !p.key.type) continue;
                     if (p.key.type == TA_SYMBOL) return TA_TINYSCRIPT_UNSUPPORTED;
                     ++count;

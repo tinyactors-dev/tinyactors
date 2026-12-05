@@ -704,7 +704,8 @@ bool ta_name_new_function(ta_tinyscript_executor *state, ta_binary64 function, t
         ta_symbol symbol;
         if (!ta_read_symbol(state, ta_unpack_scalar(key), &symbol)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         name = ta_pack_value(TA_STRING, (double)INT32_MIN);
-        if (ta_tag_kind(symbol.description) != TA_VOID) {
+        if (symbol.private_kind) name.bits = symbol.description; /* A private name's function is named by its spelling. */
+        else if (ta_tag_kind(symbol.description) != TA_VOID) {
             uint32_t first = ta_stack_depth(state);
             if (!ta_push(state, (double)INT32_MIN + 1 + '[') ||
                 !ta_push(state, ta_unpack_scalar((ta_binary64){.bits = symbol.description})) ||
@@ -814,6 +815,11 @@ bool ta_define_public_field(ta_tinyscript_executor *state)
     ta_binary64 value = ta_pop_slot(state), name = ta_pop_slot(state);
     ta_binary64 receiver = ta_pop_slot(state);
     ta_key key;
+    if (ta_private_symbol(state, name)) { /* A private field, or the class's brand. */
+        if (assign_name && !ta_name_new_function(state, value, name, 0)) return false;
+        ta_map_pair element = {.value = value.bits};
+        return ta_private_key(state, name, &element.key) && ta_private_define(state, receiver, &element);
+    }
     if (!ta_property_key(state, name, &key)) return false;
     if (assign_name && !ta_name_new_function(state, value, name, 0)) return false;
     ta_binary64 yes = ta_pack_value(TA_BOOLEAN, true);
@@ -834,6 +840,12 @@ bool ta_define_class_method(ta_tinyscript_executor *state)
     double ref = ta_pop(state);
     ta_binary64 target = ta_pack_value(literal ? TA_RECORD : TA_FUNCTION, ref);
     ta_key key;
+    if (!literal && ta_private_symbol(state, name)) {
+        if (!is_static && !ta_constructor_prototype(state, target, &target)) return false;
+        if (!ta_install_home(state, method, target) || !ta_name_new_function(state, method, name, accessor) ||
+            !ta_private_method(state, &(ta_private_definition){target, name, method, accessor})) return false;
+        return ta_push(state, ref);
+    }
     if (!ta_property_key(state, name, &key)) return false;
     if (is_static) {
         if (key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("prototype")))

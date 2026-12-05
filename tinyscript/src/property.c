@@ -474,6 +474,154 @@ bool ta_readonly_property(const ta_tinyscript_executor *state, ta_binary64 recei
 /* Function identity and callability remain on the tagged function. Ordinary
  * descriptors live on a private record, shared by every alias in this realm. */
 
+/* Private elements (ECMA-262 7.3.31-7.3.34). An object's private elements are own properties under
+ * private keys (ta_private_key), which no reflection lists, no freeze changes and no prototype
+ * walk reaches: each access below reads the receiver's own properties only. */
+bool ta_private_key(ta_tinyscript_executor *state, ta_binary64 name, ta_key *key)
+{
+    if (!ta_property_key(state, name, key)) return false;
+    key->hidden = key->private_name = true;
+    return true;
+}
+
+/* An object's own private element: its record (a function's or an iterator's properties) or its
+ * array. Other built-in objects hold no private elements yet: one is never found on them. */
+typedef struct { ta_binary64 holder; const ta_key *key; uint64_t value; bool present; } ta_private_lookup;
+
+static bool ta_private_own(ta_tinyscript_executor *state, ta_private_lookup *lookup)
+{
+    if (!ta_function_properties(state, &lookup->holder)) return false;
+    uint8_t kind = ta_tag_kind(lookup->holder.bits);
+    double ref = ta_unpack_scalar(lookup->holder);
+    if (kind == TA_RECORD) {
+        const ta_record *record = ta_record_at(state, ref);
+        if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        lookup->present = ta_record_own(record, lookup->key, &lookup->value);
+        return true;
+    }
+    if (kind == TA_ARRAY) {
+        const ta_array *array = ta_array_at(state, ref);
+        if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        lookup->present = ta_map_get(&array->elements, lookup->key, &lookup->value);
+        return true;
+    }
+    lookup->present = false; /* No other built-in object holds private elements (ta_private_store). */
+    return true;
+}
+
+/* Stores an element the holder has (define false) or adds one (define true). */
+typedef struct { ta_binary64 holder; const ta_map_pair *element; bool define; } ta_private_write;
+
+static bool ta_private_store(ta_tinyscript_executor *state, ta_private_write write)
+{
+    ta_binary64 holder = write.holder;
+    const ta_map_pair *element = write.element;
+    bool define = write.define;
+    if (!ta_function_properties(state, &holder)) return false;
+    double ref = ta_unpack_scalar(holder);
+    if (ta_tag_kind(holder.bits) == TA_ARRAY) {
+        const ta_array *array = ta_array_at(state, ref);
+        ta_array *writable = array ? ta_writable_array(state, array, ref) : NULL;
+        if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (define && writable->nonextensible)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a private element to a non-extensible object");
+        return ta_map_put(&writable->elements, element, &state->hot.managed) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    const ta_record *record = ta_tag_kind(holder.bits) == TA_RECORD ? ta_record_at(state, ref) : NULL;
+    if (!record) return ta_unsupported(state, "a private element of a built-in object that is neither ordinary nor an array");
+    if (define && record->nonextensible)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a private element to a non-extensible object");
+    ta_record *writable = ta_writable_record(state, record);
+    if (!writable || !ta_record_store(writable, element, &state->hot.managed, define)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_invalidate_fields(state);
+    return true;
+}
+
+bool ta_private_define(ta_tinyscript_executor *state, ta_binary64 receiver, const ta_map_pair *element)
+{
+    if (!ta_object_type(ta_tag_kind(receiver.bits)))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a private element to a primitive");
+    ta_private_lookup lookup = {.holder = receiver, .key = &element->key};
+    if (!ta_private_own(state, &lookup)) return false;
+    if (lookup.present) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot initialize a private element twice on one object");
+    return ta_private_store(state, (ta_private_write){receiver, element, true});
+}
+
+bool ta_private_method(ta_tinyscript_executor *state, const ta_private_definition *definition)
+{
+    ta_symbol name;
+    const ta_symbol *found = ta_private_symbol(state, definition->name);
+    if (!found || (found->private_kind != TA_PRIVATE_METHOD && found->private_kind != TA_PRIVATE_ACCESSOR))
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    name = *found;
+    ta_object *brand = ta_object_at(state, name.brand, TA_OBJECT_SYMBOL);
+    if (!brand) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    brand->value.symbol.description = definition->home.bits;
+    ta_map_pair element = {.value = definition->method.bits};
+    if (!ta_private_key(state, definition->name, &element.key)) return false;
+    element.key.read_only = element.key.permanent = true;
+    if (definition->accessor) {
+        ta_private_lookup lookup = {.holder = definition->home, .key = &element.key};
+        if (!ta_private_own(state, &lookup)) return false;
+        ta_accessor_descriptor pair = {ta_pack_value(TA_VOID, 0), ta_pack_value(TA_VOID, 0)};
+        if (lookup.present && !ta_accessor_pair(state, lookup.value, &pair)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (definition->accessor == TA_METHOD_GET) pair.get = definition->method;
+        else pair.set = definition->method;
+        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = pair})) return false;
+        element.value = ta_pack_value(TA_ACCESSOR, ta_pop(state)).bits;
+        element.key.read_only = false;
+    }
+    return ta_private_store(state, (ta_private_write){definition->home, &element, true});
+}
+
+bool ta_private_access(ta_tinyscript_executor *state, const ta_private_request *request, ta_accessor_call *call)
+{
+    bool has = request->intrinsic == TA_INTRINSIC_PROPERTY_HAS, write = request->intrinsic == TA_INTRINSIC_PROPERTY_WRITE;
+    const ta_symbol *found = ta_private_symbol(state, request->name);
+    if (!found || found->private_kind == TA_PRIVATE_BRAND) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_symbol name = *found;
+    if (!ta_object_type(ta_tag_kind(request->receiver.bits)))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, has ? "Cannot look for a private name in a primitive" :
+            "Cannot access a private element of a primitive");
+    ta_key key, brand;
+    if (!ta_private_key(state, request->name, &key)) return false;
+    if (name.private_kind != TA_PRIVATE_FIELD && !ta_private_key(state, ta_pack_value(TA_SYMBOL, name.brand), &brand)) return false;
+    ta_private_lookup lookup = {.holder = request->receiver, .key = name.private_kind == TA_PRIVATE_FIELD ? &key : &brand};
+    if (!ta_private_own(state, &lookup)) return false;
+    if (has) return ta_push(state, lookup.present);
+    if (!lookup.present)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot access a private element of an object whose class did not add it");
+    if (name.private_kind == TA_PRIVATE_FIELD) {
+        if (!write) return ta_push_slot(state, (ta_binary64){.bits = lookup.value});
+        ta_map_pair element = {.key = key, .value = request->value.bits};
+        return ta_private_store(state, (ta_private_write){request->receiver, &element, false}) && ta_push_slot(state, request->value);
+    }
+    const ta_object *home = ta_object_at(state, name.brand, TA_OBJECT_SYMBOL);
+    if (!home) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    lookup = (ta_private_lookup){.holder = {.bits = home->value.symbol.description}, .key = &key};
+    if (!ta_private_own(state, &lookup)) return false;
+    if (!lookup.present) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (name.private_kind == TA_PRIVATE_METHOD) {
+        if (write) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign to a private method");
+        return ta_push_slot(state, (ta_binary64){.bits = lookup.value});
+    }
+    ta_accessor_descriptor pair;
+    if (!ta_accessor_pair(state, lookup.value, &pair)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (write) {
+        if (!ta_callable(pair.set)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign to a private accessor without a setter");
+        return ta_set_plan(state, call, request->receiver, pair.set, request->value, request->value);
+    }
+    if (!ta_callable(pair.get)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot read a private accessor without a getter");
+    return ta_push_slot(state, (ta_binary64){.bits = lookup.value});
+}
+
+/* A private name in a reference o.#x or #x in o. */
+static inline bool ta_private_reference(const ta_tinyscript_executor *state, uint32_t intrinsic, ta_binary64 name)
+{
+    return ta_private_symbol(state, name) && (intrinsic == TA_INTRINSIC_PROPERTY_HAS ||
+        intrinsic == TA_INTRINSIC_PROPERTY_WRITE || intrinsic == TA_INTRINSIC_PROPERTY_READ);
+}
+
 static bool ta_property_access_raw(ta_tinyscript_executor *state, uint32_t intrinsic, const ta_binary64 *actual, ta_accessor_call *call)
 {
     bool has = intrinsic == TA_INTRINSIC_PROPERTY_HAS;
@@ -489,6 +637,11 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, uint32_t intri
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid property receiver");
     const ta_array *array = ta_tag_kind(receiver.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(receiver)) : NULL;
     const ta_record *record = ta_tag_kind(receiver.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : NULL;
+    /* A private name is looked up last, on records and arrays, off the common paths; another
+     * receiver holds no private element. */
+    bool other = owner != TA_RECORD && owner != TA_ARRAY;
+    if (other && ta_tag_kind(name.bits) == TA_SYMBOL && ta_private_reference(state, intrinsic, name))
+        return ta_private_access(state, &(ta_private_request){intrinsic, original, name, value}, call);
     if (!has && ta_tag_kind(receiver.bits) == TA_STRING)
         return ta_string_property(state, receiver, name, write);
     if (!has && (owner == TA_SYMBOL || owner == TA_BOOLEAN || owner == TA_NUMBER || owner == TA_BIGINT)) {
@@ -544,6 +697,8 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, uint32_t intri
     }
     ta_map_pair pair = {.value = value.bits};
     if (!ta_property_key(state, name, &pair.key)) return false;
+    if (pair.key.type == TA_SYMBOL && ta_private_reference(state, intrinsic, name))
+        return ta_private_access(state, &(ta_private_request){intrinsic, original, name, value}, call);
     if (write) {
         if (state->hot.has_guest_accessors) {
             uint64_t raw;

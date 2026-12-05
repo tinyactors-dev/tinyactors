@@ -73,7 +73,12 @@ typedef struct ta_class_field {
     uint32_t index, after, initializer;
     uint8_t kind;
     bool name_value;
+    bool brand; /* The class's private brand: its table's first entry, added before its fields. */
 } ta_class_field;
+
+/* A class element's private name (ECMA-262 15.7.3, PrivateBoundIdentifiers): its key token,
+ * whether it is static, what it declares (TA_PRIVATE_*) and, for an accessor, TA_METHOD_GET or _SET. */
+typedef struct { uint32_t key; bool is_static; uint8_t kind, accessor; } ta_private_declaration;
 
 typedef struct {
     ta_function source;
@@ -448,6 +453,12 @@ bool ta_hoist_module_vars(ta_reader *r, ta_program *p, uint32_t first);
 bool ta_inventory(ta_compilation *compilation, ta_program *program,
                          ta_tinyscript_compiler *scanner);
 bool ta_class_named_key(ta_token token, const char *name);
+/* The private name the class element starting at token element declares: false for none. */
+bool ta_private_element(const ta_reader *reader, uint32_t element, ta_private_declaration *out);
+static inline bool ta_private_identifier(ta_token token)
+{
+    return token.kind == TA_WORD && token.text.length > 1 && token.text.data[0] == '#';
+}
 bool ta_inventory_closures(ta_compilation *compilation, ta_program *program);
 uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name);
 ta_binding *ta_local(ta_body *body, ta_bytes name);
