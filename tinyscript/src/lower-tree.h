@@ -1,21 +1,22 @@
-/* Lowering from the syntax tree through the IR (d-tree-input, d-typed-ir, d-old-compiler-oracle): the
- * frame the lowering families share. A function whose every grammar symbol has a case is lowered from
- * its tree, any other by the token compiler; both share the calling convention, the frame and the
- * summaries, so each calls the other.
+/* Lowering from the syntax tree through the IR (d-tree-input, d-typed-ir): the frame the lowering
+ * families share. A function whose every grammar symbol has a case is lowered from its tree; any
+ * other is the compile error "not lowered yet: SYMBOL", at the first node without a case.
  *
  * A case is a grammar symbol and what to do on entering and on leaving its node. Each family keeps
  * its cases in an array of its own file (lower-tree-expression.c, -statement.c, -pattern.c,
  * -function.c); the frame puts the four together into a table by symbol, so a family adds a symbol
  * by adding a row to its array and nobody edits a shared switch. The same rows are the coverage: a
- * function moves to the new lowering only when every node of its subtree has a case.
+ * function compiles only when every node of its subtree has a case.
  *
  * The walk (ta_tree_lower) goes over a subtree with an explicit stack of frames, no recursion. Each
  * node's lowering leaves its values on a stack of results: an expression leaves one IR node, a
  * statement one or none, a token none. A node whose case has no leave passes its children's values
  * up as they are (a parenthesized expression, an expression statement, a declaration's list); a
  * node with a leave reads its children's values, ta_tree_values, and pushes its own, ta_tree_push.
- * A case may refuse what it cannot lower (return false): the function then goes to the token
- * compiler, so a refusal is never an error of the program. */
+ * A case may refuse what it cannot lower (return false): the function is then the compile error
+ * "not lowered yet: <construct>", naming the node whose case refused. A case that refuses only
+ * because a binding needs a wider type asks for it with ta_tree_widen, and the function is lowered
+ * again with the binding dynamic. */
 #ifndef TA_TINYSCRIPT_LOWER_TREE_H
 #define TA_TINYSCRIPT_LOWER_TREE_H
 
@@ -24,6 +25,13 @@
 
 typedef struct ta_tree_lowering ta_tree_lowering;
 typedef struct ta_tree_frame ta_tree_frame;
+
+/* The bindings a function lowers as dynamic (ta_tree_widen): at most one per frame local. */
+typedef struct {
+    uint32_t bindings[TA_MAX_LOCALS];
+    uint32_t count;
+    bool asked; /* A case asked for a widening the last lowering did not have. */
+} ta_tree_widening;
 
 /* What the walk does after a node's enter: its children, one field's child, or none. */
 typedef enum { TA_TREE_CHILDREN, TA_TREE_FIELD, TA_TREE_NONE } ta_tree_visit;
@@ -102,6 +110,9 @@ struct ta_tree_lowering {
     ta_tree_local locals[TA_MAX_LOCALS];
     uint32_t local_count;
     uint8_t returns; /* The type the returns give so far, 0 before the first. */
+    ta_tree_widening *widening; /* The bindings this function lowers as dynamic, kept across its lowerings. */
+    tinyparse_tree_cursor_storage refused; /* The first node whose case refused, for the error. */
+    bool has_refused;
 };
 
 /* Moves node to its child under field; false when it has none (node is then undefined). */
@@ -123,9 +134,11 @@ ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cu
 uint32_t ta_tree_declare(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint8_t type);
 /* The same for a binding of the resolve pass (a var hoisted to the function's start). */
 uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, uint8_t type);
-/* ToBoolean of a value (lower-tree-statement.c): a TA_BOOLEAN node, as the token compiler's ta_truth
- * chooses it by the value's type; 0 when the type has no truth here. */
+/* ToBoolean of a value (lower-tree-statement.c): a TA_BOOLEAN node, chosen by the value's type; 0 when the type has no truth here. */
 uint32_t ta_tree_truth(ta_tree_lowering *lowering, uint32_t value, uint32_t site);
+/* Refuses for a binding that needs a type wider than the one it was given: returns false, and the
+ * function is lowered again with the binding dynamic (a local ta_tree_declare makes, a parameter). */
+bool ta_tree_widen(ta_tree_lowering *lowering, uint32_t binding);
 
 /* lower-tree-function.c: what runs before the function's body (its statement_block at body), its
  * hoisted function declarations, as one statement in *prologue (0 for none); false refuses. */
@@ -159,7 +172,7 @@ typedef struct {
 } ta_tree_bind_request;
 
 /* Binds the value to the target, destructuring it: leaves one statement (ta_tree_push); false
- * refuses, and the function goes to the token compiler. A single name that a let or const declares
+ * refuses ("not lowered yet"). A single name that a let or const declares
  * gets a local of the value's type; every other name a dynamic one. A var's name is written to the
  * local its binding has when one was declared before (the function's entry declares them). */
 bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *binding);
@@ -185,22 +198,21 @@ bool ta_tree_member_reference(ta_tree_lowering *lowering, const tinyparse_tree_c
 /* Lowers the subtree at node; its values are left on the stack. */
 bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
-/* Coverage: whether every node of the subtree at node has a case (cases by symbol). */
-bool ta_tree_covered(const ta_syntax *syntax, const ta_tree_case *const *cases,
-                     const tinyparse_tree_cursor_storage *node);
+/* Coverage: whether every node of the subtree at node has a case (cases by symbol); on false node is
+ * moved to the first node that has none. */
+bool ta_tree_covered(const ta_syntax *syntax, const ta_tree_case *const *cases, tinyparse_tree_cursor_storage *node);
 /* Fills cases (TA_GRAMMAR_SYMBOL_COUNT entries) from the families' rows. */
 void ta_tree_case_table(const ta_tree_case **cases);
 
-/* At the scan (source.c, while the tree is alive): marks the first token of each top-level function
- * declaration that coverage accepts (ta_token.tree_covered) and, when there is one, runs the resolve
- * pass over the source into tokens->tree_facts. The tables are made then, before any function is
- * compiled: while the token compiler compiles, its code grows at the arena's bottom. */
+/* At the scan (source.c, while the tree is alive): runs the resolve pass over the source into
+ * tokens->tree_facts; false when it fails (its status set). The tables are made then, before any
+ * function is compiled, at the arena's bottom, and live for the compilation. */
 struct ta_tree_facts {
     ta_resolved_source resolved;
 };
-void ta_tree_scan(const ta_resolve_request *request, ta_tokens *tokens);
+bool ta_tree_scan(const ta_resolve_request *request, ta_tokens *tokens);
 
-/* The tree a source's functions lower from, parsed again when a covered function of it is compiled
+/* The tree a source's functions lower from, parsed again when a function of it is compiled
  * and kept until a function of another source needs its own: one tree at a time. */
 typedef struct ta_tree_source {
     tinyparse_parser *parser;
@@ -208,13 +220,13 @@ typedef struct ta_tree_source {
     uint32_t source;
 } ta_tree_source;
 
-/* source.c: parses a source again for lowering; NULL when it cannot (the token compiler then
- * compiles it, and reports what is wrong). */
+/* source.c: parses a source again for lowering; NULL when it cannot. */
 tinyparse_parser *ta_tree_parse(ta_tinyscript_compiler *scanner, const ta_tinyscript_source *source,
                                 const ta_grammar_table **grammar);
 
-/* Compiles the function from its tree, if the survey covered it: true when its code is written. On
- * false nothing it wrote is left and the token compiler compiles it. held keeps the source's tree. */
+/* Compiles the function from its tree: true when its code is written. On false the compilation has
+ * failed: "not lowered yet: <construct>" at the construct, or the status a step set. held keeps the
+ * source's tree. */
 typedef struct ta_tree_unit {
     ta_compilation *compilation;
     ta_tinyscript_compiler *scanner;

@@ -1,6 +1,6 @@
 /* The expressions the lowering from the tree covers (lower-tree.h): literals, names, the binary
  * operators, assignment and update of the function's locals, and direct calls of top-level functions.
- * What a case does not know how to lower it refuses, and the function goes to the token compiler. */
+ * What a case does not know how to lower it refuses, and the function is a compile error. */
 #include "lower-tree.h"
 #include "number.h"
 

@@ -305,25 +305,6 @@ bool ta_build_own_value_driver(ta_program *program)
     return true;
 }
 
-/* Invoke the already-read protocol method with its original receiver. */
-void ta_dispatch_no_arguments(ta_body *body, uint32_t receiver, uint32_t method)
-{
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, receiver);
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, method);
-    for (unsigned i = 0; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
-    ta_integer(&body->writer, 0);
-    ta_call_definition(body, TA_CALL_DISPATCH);
-}
-
-/* key is a tagged constant: a fixed field's string or a well-known symbol. */
-void ta_read_protocol_property(ta_body *body, uint32_t receiver, uint64_t key)
-{
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, receiver);
-    ta_write_byte(&body->writer, TA_OP_I64_CONST);
-    ta_write_signed64(&body->writer, key);
-    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
-}
-
 /* IteratorToList(source) fills a fresh caller-owned array. GetMethod,
  * IteratorNext and the two result property reads execute as ordinary guest
  * calls. The loop backedge is fuel-metered even for a native iterator. */
@@ -499,7 +480,7 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
             ta_reader reader = {compilation, program->sources[source->source], source->source, source->body};
             if (!ta_describe_callable(&reader, &body, source, fn)) return false;
             size_t start = program->code.length;
-            if (!ta_tree_function(unit, &reader, &body) && !ta_compile_body(&reader, &body)) return false;
+            if (!ta_tree_function(unit, &reader, &body)) return false;
             fn->code = (ta_bytes){program->code.data + start, program->code.length - start};
             extended = true;
         }
@@ -565,13 +546,11 @@ static bool ta_compile_visitor(ta_compilation *compilation, ta_program *p,
     ta_reader reader = {compilation, tokens, source, 0};
     fn->source = source;
     if (!ta_expect(&reader, "function") || !ta_signature(&reader, fn)) return false;
-    reader.position = fn->body;
-    ta_body body = {.function = fn, .program = p, .owner = UINT32_MAX, .library = true, .reducer = reducer,
-        .private_disabled = true, .writer = {&p->code, false}};
-    size_t start = p->code.length;
-    if (!ta_compile_body(&reader, &body) || fn->result_type != result_type) return false;
-    fn->code = (ta_bytes){p->code.data + start, p->code.length - start};
-    return true;
+    /* The library's visitors are TypeScript the token compiler lowered; they do not lower from the
+     * tree yet. */
+    (void)result_type;
+    (void)reducer;
+    return ta_error(&reader, "not lowered yet: an array method's visitor");
 }
 
 /* Whether name starts with member. */

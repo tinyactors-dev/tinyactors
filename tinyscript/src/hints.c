@@ -2,28 +2,6 @@
  * function signatures. */
 #include "compiler-internal.h"
 
-/* These utilities preserve property names. Optionality and readonly only
- * change static typing, so all three retain the same checked prediction. */
-const ta_tinyscript_record_layout *ta_host_layout(const ta_reader *reader, ta_bytes function_name, ta_bytes binding)
-{
-    const ta_tinyscript_compile_request *request = reader->compilation->request;
-    for (uint32_t i = 0; i < request->layout_count; ++i) {
-        const ta_tinyscript_record_layout *layout = &request->layouts[i];
-        if (layout->source == reader->source_index && ta_equal(layout->binding, binding) &&
-            ta_equal(layout->function_name, function_name)) return layout;
-    }
-    return NULL;
-}
-
-int32_t ta_host_slot(const ta_tinyscript_record_layout *layout, ta_bytes field)
-{
-    if (layout) {
-        for (uint32_t i = 0; i < layout->field_count; ++i)
-            if (ta_equal(field, layout->fields[i])) return (int32_t)i;
-    }
-    return -1;
-}
-
 static bool ta_shape_utility(ta_token token)
 {
     return ta_is(token, "Partial") || ta_is(token, "Required") || ta_is(token, "Readonly");
@@ -40,124 +18,6 @@ static const ta_token *ta_annotation_shape(const ta_reader *reader, const ta_tok
     if (decl) return !ambiguous && decl->target ? type : NULL;
     return (ta_is(*type, "Record") || ta_shape_utility(*type)) && type + 1 < reader->source->tokens + reader->source->count &&
            type[1].type_fact == TA_TS_ARGUMENTS ? type : NULL;
-}
-
-/* A nested hint belongs to the field's declared or literal value. Each
- * member access checks its receiver independently, including after a miss
- * that obtained the nested object from the prototype. */
-const ta_token *ta_nested_shape(const ta_reader *reader, const ta_token *field)
-{
-    const ta_token *at = field + 1;
-    if (at->offset < field->type_end && ta_is(*at, "?")) ++at;
-    if (at->offset >= field->type_end || !ta_is(*at, ":")) return NULL;
-    ++at;
-    if (at->offset >= field->type_end) return NULL;
-    if (field->type_fact == TA_LITERAL_MEMBER)
-        return at->type_fact == TA_LITERAL_LAYOUT && at->type_end == field->type_end ? at : NULL;
-    if (ta_after_record_type(reader->source, at)[-1].source_end != field->type_end) return NULL;
-    return ta_annotation_shape(reader, at);
-}
-
-typedef struct {
-    ta_bytes names[TA_LITERAL_FIELDS];
-    unsigned count;
-    ta_bytes wanted;
-    int32_t slot;
-    const ta_token *member;
-} ta_slot_hints;
-
-static ta_bytes ta_hint_key(const ta_token *name)
-{
-    ta_bytes key = name->text;
-    if (name->kind == TA_LITERAL_STRING && key.length >= 2) return (ta_bytes){key.data + 1, key.length - 2};
-    return key;
-}
-
-static void ta_suggest_field(ta_slot_hints *hints, const ta_token *name, const ta_token *member)
-{
-    ta_bytes key = ta_hint_key(name);
-    unsigned slot = 0;
-    while (slot < hints->count && !ta_equal(hints->names[slot], key)) ++slot;
-    if (slot == TA_LITERAL_FIELDS) return;
-    if (slot == hints->count) hints->names[hints->count++] = key;
-    if (ta_equal(key, hints->wanted)) {
-        hints->slot = (int32_t)slot;
-        hints->member = member; /* A derived declaration may refine the nested type. */
-    }
-}
-
-static bool ta_object_field_hints(ta_slot_hints *hints, const ta_token *shape)
-{
-    for (const ta_token *at = shape + 1; at->offset < shape->type_end;) {
-        if (at->type_fact != TA_TS_FIELD && at->type_fact != TA_TS_OTHER_MEMBER && at->type_fact != TA_LITERAL_MEMBER) {
-            if (at->source_end == shape->type_end) break;
-            ++at;
-            continue;
-        }
-        if (at->type_fact == TA_LITERAL_MEMBER &&
-            ((at->kind != TA_WORD && at->kind != TA_LITERAL_STRING) || ta_equal(ta_hint_key(at), ta_text("__proto__"))))
-            return false; /* Spread/computed names can contribute any number of actual slots. */
-        if (at->type_fact != TA_TS_OTHER_MEMBER && (at->kind == TA_WORD || at->kind == TA_LITERAL_STRING))
-            ta_suggest_field(hints, at, at);
-        uint32_t end = at->type_end;
-        do { ++at; } while (at->offset < end);
-    }
-    return true;
-}
-
-static bool ta_finite_record_hints(ta_slot_hints *hints, const ta_token *arguments)
-{
-    for (const ta_token *at = arguments + 1; at->offset < arguments->type_end; at += 2) {
-        if (at->kind != TA_LITERAL_STRING) return false;
-        ta_suggest_field(hints, at, NULL);
-        if (ta_is(at[1], ",")) return true;
-        if (!ta_is(at[1], "|")) return false;
-    }
-    return false;
-}
-
-/* Follow type aliases, intersections and heritage in declaration order.
- * An explicit worklist bounds compile work on cyclic or diamond-shaped
- * declaration graphs. Every emitted ordinal still needs a runtime guard. */
-int32_t ta_shape_slot(const ta_tokens *source, const ta_token *shape, ta_token field, const ta_token **member)
-{
-    typedef struct { const ta_token *first, *next, *end; } ta_type_walk;
-    ta_type_walk stack[TA_LITERAL_FIELDS];
-    unsigned depth = 1;
-    uint32_t budget = source->count;
-    ta_slot_hints hints = {.wanted = field.text, .slot = -1};
-    stack[0] = (ta_type_walk){shape, shape, ta_after_record_type(source, shape)};
-    while (depth) {
-        ta_type_walk *frame = &stack[depth - 1];
-        if (frame->next == frame->end) { --depth; continue; }
-        if (!budget--) return -1;
-        const ta_token *at = frame->next;
-        frame->next = ta_after_type_atom(source, at);
-        if (frame->next < frame->end && (ta_is(*frame->next, "&") || ta_is(*frame->next, ","))) ++frame->next;
-        if (at->type_fact == TA_TS_OBJECT || at->type_fact == TA_LITERAL_LAYOUT) {
-            if (!ta_object_field_hints(&hints, at)) break; /* Only the known prefix contributes. */
-            continue;
-        }
-        bool ambiguous = false;
-        const ta_ts_declaration *decl = ta_type_name_lookup(source, at, &ambiguous);
-        if (!decl && ta_is(*at, "Record") && at + 1 < source->tokens + source->count && at[1].type_fact == TA_TS_ARGUMENTS) {
-            if (!ta_finite_record_hints(&hints, at + 1)) return -1;
-            continue;
-        }
-        const ta_token *target = decl ? decl->target : NULL;
-        if (!decl && ta_shape_utility(*at) && at + 2 < source->tokens + source->count &&
-            at[1].type_fact == TA_TS_ARGUMENTS) {
-            const ta_token *end = ta_after_record_type(source, at + 2);
-            if (end < source->tokens + source->count && ta_is(*end, ">") && end->source_end == at[1].type_end)
-                target = at + 2;
-        }
-        if (!target || ambiguous || depth == TA_LITERAL_FIELDS) return -1;
-        for (unsigned i = 0; i < depth; ++i) if (stack[i].first == target) return -1;
-        const ta_token *first = target + (target->type_fact == TA_TS_HERITAGE);
-        stack[depth++] = (ta_type_walk){target, first, ta_after_record_type(source, target)};
-    }
-    *member = hints.member;
-    return hints.slot;
 }
 
 static uint8_t ta_annotation_atom(ta_reader *reader)
@@ -281,13 +141,6 @@ bool ta_line_break(const ta_reader *reader)
     size_t end = ta_peek(reader).offset;
     ta_bytes bytes = reader->compilation->sources[reader->source_index].text;
     return ta_has_line_break(bytes, start, end);
-}
-
-bool ta_same_line_after(const ta_reader *reader)
-{
-    ta_reader after = *reader;
-    ++after.position;
-    return !ta_line_break(&after);
 }
 
 bool ta_end_statement(ta_reader *reader)

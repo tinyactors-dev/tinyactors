@@ -41,12 +41,8 @@ bool ta_reserve_functions(ta_program *program, uint32_t count)
     uint32_t used = program->function_capacity, capacity = ta_doubled(used, count);
     ta_arena *arena = program->scratch;
     ta_function *functions = ta_grow_entries(arena, (ta_table_growth){program->functions, sizeof *functions, used, capacity});
-    uint8_t *assumed = ta_grow_entries(arena, (ta_table_growth){program->assumed_results, 1, used, capacity});
-    ta_private_worker **workers = ta_grow_entries(arena, (ta_table_growth){program->workers, sizeof *workers, used, capacity});
-    if (!functions || !assumed || !workers) return false;
+    if (!functions) return false;
     program->functions = functions;
-    program->assumed_results = assumed;
-    program->workers = workers;
     program->function_capacity = capacity;
     return true;
 }
@@ -101,36 +97,6 @@ bool ta_reserve_sources(ta_compilation *compilation, ta_program *program, uint32
     program->namespace_target = namespace_target;
     program->source_capacity = capacity;
     return true;
-}
-
-static bool ta_log_emission(ta_program *program, ta_emission_undo entry)
-{
-    if (program->undo_count == program->undo_capacity) {
-        uint32_t capacity = ta_doubled(program->undo_capacity, program->undo_count + 1);
-        ta_emission_undo *undo = ta_grow_entries(program->scratch,
-            (ta_table_growth){program->undo, sizeof *undo, program->undo_capacity, capacity});
-        if (!undo) return false;
-        program->undo = undo;
-        program->undo_capacity = capacity;
-    }
-    program->undo[program->undo_count++] = entry;
-    return true;
-}
-
-bool ta_address_definition(ta_program *program, uint32_t definition)
-{
-    /* Functions the compiler links after the source's (library bodies) have no address. */
-    if (definition > program->definitions + program->closure_count) return false;
-    if (program->addressed[definition]) return true;
-    program->addressed[definition] = true;
-    return ta_log_emission(program, (ta_emission_undo){definition, false});
-}
-
-bool ta_assume_result(ta_program *program, uint32_t function, uint8_t type)
-{
-    if (program->assumed_results[function]) return true;
-    program->assumed_results[function] = type;
-    return ta_log_emission(program, (ta_emission_undo){function, true});
 }
 
 /* Once the closures are known: a mark per definition and closure for
@@ -214,60 +180,9 @@ static bool ta_compile_functions(ta_compilation *compilation, ta_program *progra
                 function->result_type = TA_DYNAMIC;
                 function->infer_result = false;
             }
-            if (ta_tree_function(unit, &reader, &body)) {
-                function->code = (ta_bytes){program->code.data + start, program->code.length - start};
-                ta_prepare_worker(compilation, program, entry->index);
-                active[entry->index] = false;
-                --depth;
-                continue;
-            }
-            ta_emission_mark start_body = ta_mark_emission(&body);
-            bool private_disabled = false;
-        compile_body:
-            while (!ta_compile_body(&reader, &body)) {
-                if (body.retry_private && !private_disabled) private_disabled = true;
-                else if (body.widen_result) {
-                    function->result_type = TA_DYNAMIC;
-                    function->infer_result = false;
-                } else if (function->inferred_parameters && !function->generator &&
-                           compilation->status == TA_TINYSCRIPT_UNSUPPORTED) {
-                    /* A JS callback may receive a record or array, even if its
-                     * numeric entry was attempted first. Retry the unannotated
-                     * formals with exact tagged values. An already emitted
-                     * recursive caller has committed to the earlier signature. */
-                    for (ta_call_site *site = start_body.calls; site; site = site->previous)
-                        if (site->function == entry->index) return false;
-                    for (uint32_t j = 0; j < function->parameter_count; ++j)
-                        if (function->inferred_parameters & (1u << j)) function->parameter_types[j] = TA_DYNAMIC;
-                    function->inferred_parameters = 0;
-                } else return false;
-                compilation->status = TA_TINYSCRIPT_OK;
-                *compilation->diagnostic = (ta_tinyscript_diagnostic){0};
-                ta_restore_emission(&body, &start_body);
-                reader.position = function->body;
-                body = (ta_body){.function = function, .owner = entry->index, .program = program,
-                    .private_disabled = private_disabled, .writer = {&program->code, false}};
-            }
-            uint8_t assumed = program->assumed_results[entry->index];
-            if (assumed != 0 && assumed != function->result_type) {
-                /* A recursive call took the result's representation before a
-                 * return settled it. Compile the body again returning tagged
-                 * values, which every return can give. An assumption that
-                 * outlives the restore was made by a body already emitted
-                 * (mutual recursion), which cannot change. */
-                ta_restore_emission(&body, &start_body);
-                if (program->assumed_results[entry->index] != 0 || !function->infer_result)
-                    return ta_error(&reader, "recursive returns require a consistent representation");
-                function->result_type = TA_DYNAMIC;
-                function->infer_result = false;
-                reader.position = function->body;
-                body = (ta_body){.function = function, .owner = entry->index, .program = program,
-                    .private_disabled = private_disabled, .writer = {&program->code, false}};
-                goto compile_body;
-            }
-            ta_version_intrinsic_kernel(&reader, &body, start);
+            /* Every function lowers from its tree; one it cannot lower fails the compilation. */
+            if (!ta_tree_function(unit, &reader, &body)) return false;
             function->code = (ta_bytes){program->code.data + start, program->code.length - start};
-            ta_prepare_worker(compilation, program, entry->index);
             active[entry->index] = false;
             --depth;
         }
@@ -329,20 +244,11 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p)
             span.count = step->end;
             ta_reader r = {compilation, &span, top->source, step->begin};
             const ta_module_binding *b = step->binding;
-            if (!b) {
-                if (step->pattern) {
-                    if (!ta_declare_pattern(&r, &body, TA_PATTERN_MODULE) || r.position != span.count)
-                        return ta_error(&r, "unsupported module pattern");
-                    continue;
-                }
-                if (!ta_module_statement(&r, &body) || r.position != span.count)
-                    return ta_error(&r, "unsupported module statement");
-                continue;
-            }
-            uint8_t type = b->end ? ta_compile_expression(&r, &body) : TA_VOID;
-            if (!type || r.position != span.count) return ta_error(&r, "unsupported module initializer expression");
-            if (b->type == TA_DYNAMIC) ta_box_value(&body, type);
-            else if (b->type != type) return ta_error(&r, "module initializer type mismatch");
+            /* A module's statements and initializers do not lower from the tree yet. */
+            if (!b) return ta_error(&r, step->pattern ? "not lowered yet: module pattern" : "not lowered yet: module statement");
+            if (b->end) return ta_error(&r, "not lowered yet: module initializer");
+            if (b->type == TA_DYNAMIC) ta_box_value(&body, TA_VOID);
+            else if (b->type != TA_VOID) return ta_error(&r, "module initializer type mismatch");
             ta_index_instruction(&body.writer, TA_OP_GLOBAL_SET, b->index);
             if (b->flag) {
                 ta_integer(&body.writer, 1);
@@ -766,4 +672,12 @@ ta_tinyscript_status ta_tinyscript_compile_with(ta_tinyscript_compiler *compiler
 {
     if (compiler == NULL) return TA_TINYSCRIPT_INVALID;
     return ta_compile_module(&(ta_compile_call){.compiler = compiler, .request = request, .result = result});
+}
+
+bool ta_address_definition(ta_program *program, uint32_t definition)
+{
+    /* Functions the compiler links after the source's (library bodies) have no address. */
+    if (definition > program->definitions + program->closure_count) return false;
+    program->addressed[definition] = true;
+    return true;
 }
