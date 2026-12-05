@@ -1427,7 +1427,7 @@ built-ins/Atomics/xor/not-a-constructor.js
 built-ins/Atomics/xor/validate-arraytype-before-index-coercion.js
 built-ins/Atomics/xor/validate-arraytype-before-value-coercion.js
 
-# built-ins/BigInt: 26 failing (runtime-error 26); most often execution trapped or output failed
+# built-ins/BigInt: 25 failing (runtime-error 25); most often execution trapped or output failed
 built-ins/BigInt/asIntN/bigint-tobigint-errors.js
 built-ins/BigInt/asIntN/bigint-tobigint-toprimitive.js
 built-ins/BigInt/asIntN/bigint-tobigint-wrapped-values.js
@@ -1445,7 +1445,6 @@ built-ins/BigInt/asUintN/order-of-steps.js
 built-ins/BigInt/call-value-of-when-to-string-present.js
 built-ins/BigInt/constructor-coercion.js
 built-ins/BigInt/infinity-throws-rangeerror.js
-built-ins/BigInt/is-a-constructor.js
 built-ins/BigInt/nan-throws-rangeerror.js
 built-ins/BigInt/negative-infinity-throws.rangeerror.js
 built-ins/BigInt/prototype/toString/length.js
@@ -4871,7 +4870,7 @@ built-ins/SuppressedError/newtarget-proto-fallback.js
 built-ins/SuppressedError/order-of-args-evaluation.js
 built-ins/SuppressedError/proto-from-ctor-realm.js
 
-# built-ins/Symbol: 23 failing (runtime-error 23); most often uncaught exception: ReferenceError: Identifier is not defined
+# built-ins/Symbol: 22 failing (runtime-error 22); most often uncaught exception: ReferenceError: Identifier is not defined
 built-ins/Symbol/asyncDispose/cross-realm.js
 built-ins/Symbol/asyncIterator/cross-realm.js
 built-ins/Symbol/desc-to-string.js
@@ -4880,7 +4879,6 @@ built-ins/Symbol/for/cross-realm.js
 built-ins/Symbol/for/description.js
 built-ins/Symbol/for/to-string-err.js
 built-ins/Symbol/hasInstance/cross-realm.js
-built-ins/Symbol/is-constructor.js
 built-ins/Symbol/isConcatSpreadable/cross-realm.js
 built-ins/Symbol/iterator/cross-realm.js
 built-ins/Symbol/keyFor/cross-realm.js
@@ -18684,7 +18682,7 @@ language/statementList/eval-fn-regexp-literal-flags.js
 language/statementList/eval-fn-regexp-literal.js
 language/statementList/fn-block-with-labels.js
 
-# language/statements: 1418 failing (wrong-output 5, compile-error 31, unsupported 968, runtime-error 414); most often test: outside the supported profile: unsupported expression
+# language/statements: 1416 failing (wrong-output 5, compile-error 31, unsupported 968, runtime-error 412); most often test: outside the supported profile: unsupported expression
 language/statements/async-function/cptn-decl.js
 language/statements/async-function/dflt-params-abrupt.js
 language/statements/async-function/early-errors-declaration-arguments-in-formal-parameters.js
@@ -19459,8 +19457,6 @@ language/statements/class/subclass/builtin-objects/GeneratorFunction/instance-pr
 language/statements/class/subclass/builtin-objects/GeneratorFunction/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/GeneratorFunction/super-must-be-called.js
 language/statements/class/subclass/builtin-objects/Proxy/no-prototype-throws.js
-language/statements/class/subclass/builtin-objects/Symbol/new-symbol-with-super-throws.js
-language/statements/class/subclass/builtin-objects/Symbol/symbol-valid-as-extends-value.js
 language/statements/class/subclass/builtin-objects/TypedArray/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/TypedArray/super-must-be-called.js
 language/statements/class/subclass/class-definition-null-proto-contains-return-override.js

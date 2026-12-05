@@ -641,6 +641,11 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, ta_binary64 new
     bool alternate = method.bits != new_target.bits;
     ta_binary64 first = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
     uint32_t id = (uint32_t)method.bits;
+    /* Symbol and BigInt are constructors (a class may extend them) that throw when constructed:
+     * new Symbol(), new BigInt(), and a subclass's super(). */
+    if (id == TA_NATIVE_GLOBAL_SYMBOL || id == TA_NATIVE_GLOBAL_BIGINT)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, id == TA_NATIVE_GLOBAL_SYMBOL ?
+            "Symbol is not a constructor" : "BigInt is not a constructor");
     ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
     if (id == TA_NATIVE_GLOBAL_ARRAY) {
         if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;

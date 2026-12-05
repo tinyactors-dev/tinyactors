@@ -181,14 +181,18 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             ta_mark_word(trace, object->value.symbol.description);
             ta_mark_id(trace, object->value.symbol.brand);
             break;
-        case TA_OBJECT_LAYOUT:
-            if (object->value.shape->parent <= INT32_MAX) ta_mark_id(trace, object->value.shape->parent);
+        case TA_OBJECT_LAYOUT: {
+            const ta_record_shape *shape = object->value.shape;
+            if (shape->parent <= INT32_MAX) ta_mark_id(trace, shape->parent);
+            /* Its parent holds the keys before its last; a private name is its last key's symbol. */
+            if (shape->keys[shape->count - 1].type == TA_SYMBOL) ta_mark_typed(trace, TA_SYMBOL, shape->keys[shape->count - 1].value);
             /* Its keys borrow their text: one from code compiled at run time keeps that code. */
             if (trace->heap.literal_count)
-                for (uint32_t i = 0; i < object->value.shape->count; ++i)
-                    if (object->value.shape->keys[i].type == TA_STRING && object->value.shape->keys[i].value >= (double)TA_LINKED_BASE)
-                        ta_mark_literal(trace, object->value.shape->keys[i].value);
+                for (uint32_t i = 0; i < shape->count; ++i)
+                    if (shape->keys[i].type == TA_STRING && shape->keys[i].value >= (double)TA_LINKED_BASE)
+                        ta_mark_literal(trace, shape->keys[i].value);
             break;
+        }
         case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: case TA_OBJECT_BIGINT: case TA_OBJECT_STRING: case TA_OBJECT_NAMESPACE: break;
     }
 }
