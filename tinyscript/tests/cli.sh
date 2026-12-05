@@ -575,7 +575,7 @@ test "$("$binary" run "$scratch/method-signatures.ts")" = 'area 9 36 constructor
 # A parameter property is refused by name (outside erasable TypeScript); a parameter named readonly is a name.
 echo 'class Order { constructor(private readonly total: number) {} }' > "$scratch/parameter-property.ts"
 if "$binary" run "$scratch/parameter-property.ts" 2> "$scratch/parameter-property.err"; then exit 1; fi
-grep -q 'parameter properties are outside erasable TypeScript' "$scratch/parameter-property.err"
+grep -q 'parameter properties are not supported: assign the field in the constructor' "$scratch/parameter-property.err"
 echo 'function total(readonly: number) { return readonly + 1; } console.log(total(2));' > "$scratch/readonly-name.ts"
 test "$("$binary" run "$scratch/readonly-name.ts")" = 3
 # An anonymous function or class exported by default is named "default", inside parentheses too;

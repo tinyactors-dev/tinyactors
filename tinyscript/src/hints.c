@@ -276,7 +276,7 @@ static bool ta_read_parameter(ta_parameter_reading *reading, const ta_syntax_nod
     for (bool more = ta_node_first(&modifier); more; more = ta_node_next(&modifier)) {
         ta_grammar_symbol symbol = ta_node_symbol(&modifier);
         if (symbol == TA_GRAMMAR_accessibility_modifier || symbol == TA_GRAMMAR_kw_readonly || symbol == TA_GRAMMAR_kw_override)
-            return ta_error(&place, "parameter properties are outside erasable TypeScript");
+            return ta_error(&place, "parameter properties are not supported: assign the field in the constructor");
     }
     ta_formal formal;
     ta_read_formal(request->tree, parameter, &formal);
