@@ -887,6 +887,27 @@ static uint32_t ta_tree_delete_super(ta_tree_lowering *lowering, const tinyparse
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {statements, count}});
 }
 
+/* Whether a chain's last tail is a member, .name or [key] (after ?. too), not a call. */
+static bool ta_tree_member_last(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain)
+{
+    tinyparse_tree_cursor_storage tail = *chain;
+    bool member = false;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&tail)) return false;
+    do {
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail) continue;
+        tinyparse_tree_cursor_storage first = tail;
+        if (!ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first)) return false;
+        ta_grammar_symbol opening = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first);
+        if (opening == TA_GRAMMAR_TOKEN_QUESTION_DOT) {
+            if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&first)) return false;
+            opening = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first);
+            if (opening == TA_GRAMMAR_identifier_name || opening == TA_GRAMMAR_private_property_identifier) opening = TA_GRAMMAR_TOKEN_DOT;
+        }
+        member = opening == TA_GRAMMAR_TOKEN_DOT || opening == TA_GRAMMAR_TOKEN_LEFT_BRACKET;
+    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail));
+    return member;
+}
+
 /* delete a?.b and delete a?.b.c (13.5.1.2 with 13.3.9.1): the chain lowered as a target, deleted
  * inside its block (ta_tree_chain_leave); a short circuit leaves undefined, which deletes nothing
  * and is true. 0 for a chain with no optional tail, or one whose last tail is a call. */
@@ -980,7 +1001,9 @@ static uint32_t ta_tree_delete(ta_tree_lowering *lowering, const tinyparse_tree_
         return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_DELETE, .type = TA_BOOLEAN,
             .site = site, .arguments = {sides, 3}});
     }
-    if (symbol == TA_GRAMMAR_member_or_call) return ta_tree_delete_optional(lowering, argument);
+    /* delete a?.b deletes; delete f() and delete a?.f() evaluate the call and are true (13.5.1.2 step 2). */
+    if (symbol == TA_GRAMMAR_member_or_call && ta_tree_member_last(lowering, argument))
+        return ta_tree_delete_optional(lowering, argument);
     uint32_t height = lowering->value_count;
     if (!ta_tree_lower(lowering, argument) || lowering->value_count != height + 1) return 0;
     uint32_t value = lowering->values[--lowering->value_count];

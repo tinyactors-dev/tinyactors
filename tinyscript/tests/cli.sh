@@ -1841,3 +1841,14 @@ out.push(value());
 console.log(out.join(" "));
 SOURCE
 test "$("$binary" run --script "$scratch/const-writes.js")" = 'set:TypeError 1/1 add:TypeError 1 post:TypeError pre:TypeError 1 TypeError5 ReferenceError TypeError'
+# delete f() evaluates the call and is true; a call that throws throws (13.5.1.2).
+cat > "$scratch/delete-call.js" <<'SOURCE'
+let calls = 0;
+function foo() { calls++; return 1; }
+function boom() { throw new RangeError("x"); }
+const o = { f: foo, p: 1 };
+let thrown = "none";
+try { delete boom(); } catch (e) { thrown = e.name; }
+console.log(delete foo(), delete o.f(), delete o?.f(), delete o.p, "p" in o, calls, thrown, delete null?.f());
+SOURCE
+test "$("$binary" run --script "$scratch/delete-call.js")" = 'true true true true false 3 RangeError true'
