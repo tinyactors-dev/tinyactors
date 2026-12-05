@@ -1,14 +1,14 @@
 /* Optional integration test. TinyActors executes the chart, while every expression and assignment
- * runs in one Tinyscript realm per SCXML session (the adapter, scxml-datamodel.c). */
+ * runs in one Tinyscript realm per SCXML session (the datamodel library, datamodel/datamodel.c). */
 #include <tinyactors/system.h>
 #include <tinyactors/basic_http.h>
 #include <tinyactors/cbor.h>
 #include <stdbool.h>
 #include "compile_util.h"
-#include "scxml-datamodel.h"
+#include "datamodel.h"
 #include "compile/compile_support.h"
 
-typedef ta_scxml_observation observation;
+typedef ta_tinyscript_datamodel_observation observation;
 
 static int same(ta_string_view s, const char *name) {
     return s.length == strlen(name) && !memcmp(s.pointer, name, s.length);
@@ -59,7 +59,17 @@ static ta_compile_result *compile_fixture(const char *entry, const char *body, c
 
 /* Exercise the BasicHTTP wire format on loopback. Outgoing form fields and
  * the incoming event are separated by an actual encode/parse round trip. */
-static bool http_form(ta_bytes data, ta_http_post *post, ta_http_field *fields, ta_buffer room) {
+/* A payload read as a BasicHTTP form: its post, the fields' array, and room for values that are not text. */
+typedef struct {
+    ta_http_post *post;
+    ta_http_field *fields;
+    ta_buffer room;
+} http_form_out;
+
+static bool http_form(ta_bytes data, http_form_out *form) {
+    ta_http_post *post = form->post;
+    ta_http_field *fields = form->fields;
+    ta_buffer room = form->room;
     if (!data.pointer) return true;
     ta_cbor_reader reader;
     ta_cbor_item item;
@@ -91,8 +101,8 @@ static bool http_form(ta_bytes data, ta_http_post *post, ta_http_field *fields, 
     return ta_cbor_read(&reader, &item) == 0;
 }
 
-static bool http_loopback(ta_system *system, const ta_effect *effect, ta_scxml_datamodel *datamodel) {
-    const ta_datamodel_vtable *vtable = ta_scxml_datamodel_binding(datamodel).vtable;
+static bool http_loopback(ta_system *system, const ta_effect *effect, ta_tinyscript_datamodel *datamodel) {
+    const ta_datamodel_vtable *vtable = ta_tinyscript_datamodel_binding(datamodel).vtable;
     ta_event_in event = {.size = sizeof event, .target = effect->actor};
     if (!same(effect->target, HTTP_LOCATION)) {
         event.flags = TA_EVENT_IN_ERROR_COMMUNICATION;
@@ -104,8 +114,8 @@ static bool http_loopback(ta_system *system, const ta_effect *effect, ta_scxml_d
     ta_http_post post = {.url = effect->target, .event = effect->event};
     ta_buffer bytes = {wire, sizeof wire, 0}, scratch = {decoded, sizeof decoded, 0};
     ta_http_request incoming;
-    if (!http_form(ta_scxml_payload_bytes(datamodel, effect->payload), &post, fields,
-                   (ta_buffer){values, sizeof values, 0}) ||
+    if (!http_form(ta_tinyscript_datamodel_payload_bytes(datamodel, effect->payload),
+                   &(http_form_out){.post = &post, .fields = fields, .room = {values, sizeof values, 0}}) ||
         ta_http_encode_post(&post, &bytes) != TA_OK ||
         ta_http_parse_request((ta_bytes){wire, bytes.length}, &scratch, &incoming) != TA_OK) return false;
 
@@ -120,7 +130,7 @@ static bool http_loopback(ta_system *system, const ta_effect *effect, ta_scxml_d
     ta_bytes data;
     ta_payload payload = 0;
     bool written = ta_cbor_writer_bytes(&writer, &data) == TA_OK &&
-                   vtable->from_wire(ta_scxml_datamodel_binding(datamodel).datamodel, data, &payload) == TA_OK;
+                   vtable->from_wire(ta_tinyscript_datamodel_binding(datamodel).datamodel, data, &payload) == TA_OK;
     ta_cbor_writer_free(&writer);
     if (!written) return false;
     event.name = incoming.event;
@@ -147,15 +157,17 @@ static int inspect(const char *path, const test_file *files) {
     ta_image image;
     ta_system *system = NULL;
     void *memory = NULL;
-    ta_scxml_datamodel *datamodel = ta_scxml_datamodel_new();
-    observation none = {0}, *stats = datamodel ? ta_scxml_datamodel_observation(datamodel) : &none;
+    ta_allocator allocator = ta_compile_default_allocator();
+    ta_tinyscript_datamodel *datamodel = NULL;
+    ta_tinyscript_datamodel_new(&(ta_tinyscript_datamodel_config){.size = sizeof(ta_tinyscript_datamodel_config), .allocator = allocator}, &datamodel);
+    observation none = {0}, *stats = datamodel ? ta_tinyscript_datamodel_observe(datamodel) : &none;
     int passed = 0;
     if (!compiled || !datamodel) goto done;
     ta_string_view bytes = ta_compile_image(compiled);
     if (ta_image_open((ta_bytes){bytes.pointer, bytes.length}, &image) != TA_OK) goto done;
     ta_io_processor_entry http = {ta_string(TA_BASIC_HTTP_TYPE), ta_string(HTTP_LOCATION)};
     ta_system_config config = {.size = sizeof config, .ticks_per_second = 1000, .io_processor_count = 1, .io_processors = &http};
-    ta_datamodel_binding binding = ta_scxml_datamodel_binding(datamodel);
+    ta_datamodel_binding binding = ta_tinyscript_datamodel_binding(datamodel);
     size_t need;
     if (ta_system_layout(&image, &config, &need) != TA_OK || !(memory = malloc(need))) goto done;
     ta_system_setup setup = {{memory, need}, &image, &config, &binding, 1, 0};
@@ -204,7 +216,9 @@ done:
     ta_compile_free(compiled);
     printf("%s %s (%u Tinyscript evaluations, %u guest exceptions, %u adapter errors)\n", passed ? "PASS" : "FAIL", path,
            stats->evaluations, stats->exceptions, stats->errors);
-    ta_scxml_datamodel_free(datamodel);
+    ta_string_view why = datamodel ? ta_tinyscript_datamodel_error(datamodel) : (ta_string_view){0};
+    if (!passed && why.length) fprintf(stderr, "%s: %.*s\n", path, (int)why.length, why.pointer);
+    ta_tinyscript_datamodel_free(datamodel);
     return passed;
 }
 

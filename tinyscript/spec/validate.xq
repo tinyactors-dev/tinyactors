@@ -29,7 +29,12 @@ let $native-names := (
   $root/member-coverage/member[@setter-name]/@path ! ('SET_' || upper-case(translate(., '.@', '_'))),
   $root/native-methods/iterator/@source ! (upper-case(.) || '_ITERATOR_NEXT'),
   $root/native-methods/intrinsic-object/@name ! string(.))
-let $api := $root/api/function/@name ! string(.)
+let $api := $root/api/function[not(@header)]/@name ! string(.)
+let $datamodel-api := $root/api/function[@header = 'datamodel/datamodel.h']/@name ! string(.)
+(: Every function datamodel.h declares, whatever its return type and wherever its name falls: the
+   header without its comments holds no call, so each name followed by a parenthesis is one. :)
+let $datamodel-functions := analyze-string(replace(unparsed-text('datamodel/datamodel.h'), '/\*.*?\*/', '', 's'),
+  '(ta_tinyscript_datamodel_[a-z0-9_]+)\s*\(')/*:match/*:group ! string(.)
 let $header := unparsed-text('include/tinyscript.h')
 let $prototypes := analyze-string($header, 'ta_tinyscript_[a-z_]+\s+\**(ta_tinyscript_[a-z0-9_]+)\s*\(([^()]*)\)\s*;')/*:match
 let $wide-functions := $prototypes[count(tokenize(string(*:group[@nr=2]), ',')) gt 3] ! string(*:group[@nr=1])
@@ -140,6 +145,7 @@ return
            satisfies analyze-string(unparsed-text(string($module/@path)), '#include\s+"([^"]+)"')/*:match/*:group = ('runtime.h', 'heap.h'))
     then error((), 'A built-in includes builtin.h, not the run loop''s or the heap''s own header')
   else if (not(deep-equal(sort($api), sort($public-functions)))) then error((), 'The C API inventory must match the public header')
+  else if (not(deep-equal(sort($datamodel-api), sort($datamodel-functions)))) then error((), 'The datamodel API inventory must match datamodel/datamodel.h')
   else if (not(deep-equal(sort($native-abi/@name ! string(.)), sort($native-names))) or
     (: Ascending and unique from 1; a gap is an id a packet's block (d-native-blocks) has not used yet. :)
     xs:integer($native-abi[1]/@id) lt 1 or
