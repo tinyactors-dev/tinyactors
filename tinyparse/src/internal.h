@@ -1442,6 +1442,10 @@ typedef struct tp_vm_state {
     ** comment. Allocated from parser->arena; reset by tp_vm_state_init. */
     tp_held_extra       *held;
     uint32_t             held_base;  /* The first span not yet flushed. */
+    /* The farthest position a terminal, a byte op or the end of input failed to
+    ** match at: where a syntax error is reported (tp_vm_error_position), not where
+    ** the outermost repeat stopped, which is the start of the statement that failed. */
+    uint32_t             farthest;
     uint32_t             held_count;
     uint32_t             held_capacity;
     /* The byte offset just past the last MATERIALIZED content -- a real token leaf, a
@@ -1515,6 +1519,21 @@ static inline void tp_vm_held_reset(tp_vm_state *state, uint64_t mark)
 {
     state->held_base  = (uint32_t)(mark >> 32);
     state->held_count = (uint32_t)mark;
+}
+
+/* ** Records a failed match at the cursor (see tp_vm_state.farthest). */
+static inline void tp_vm_note_failure(tp_vm_state *state)
+{
+    if (state->position > state->farthest)
+        state->farthest = state->position;
+}
+
+/* ** Where a failed parse reports its error: the farthest failed match, or where the
+** parse stopped when that is further. */
+static inline uint32_t tp_vm_error_position(const tp_vm_state *state)
+{
+    uint32_t at = state->farthest > state->position ? state->farthest : state->position;
+    return at < state->length ? at : state->length;
 }
 
 /* ** How many held spans wait for the next flush. */

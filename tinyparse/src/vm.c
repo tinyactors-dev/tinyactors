@@ -864,8 +864,10 @@ static int tp_vm_terminal(tp_vm_state *state, const tp_ir *pattern, uint32_t kin
     ** not re-matched unboundedly even without its own memo. */
     if (!tp_token_match_memo(state->parser->engine, (tp_ir *)pattern, state->input,
                              state->length, state->position, state->active_goal,
-                             0, &end))
+                             0, &end)) {
+        tp_vm_note_failure(state);
         return 0;
+    }
     /* A leading comment this terminal's own extras consume held lies between the
     ** previous sibling and this token: it precedes the token, so it lands first (else
     ** it would wait for the next boundary and follow the token, as in `for <comment> (`). */
@@ -931,8 +933,10 @@ int tp_vm_terminal_baked(tp_vm_state *state, tp_ir *pattern, uint32_t kind,
     }
     (void)pattern;
     if (!matchfn(state->parser->engine, state->input, state->length,
-                 state->position, &end))
+                 state->position, &end)) {
+        tp_vm_note_failure(state);
         return 0;
+    }
     /* As tp_vm_terminal: a leading comment held by this consume precedes the token. */
     if (tp_vm_held_pending(state) != 0 && !tp_vm_flush_held(state, sink))
         return -1;
@@ -1007,8 +1011,10 @@ int tp_vm_do_byte_pattern(tp_vm_state *state, tp_ir *pattern, tp_vm_sink *sink)
     ** byte-for-byte. The rule memo still bounds pathological backtracking. */
     if (!tp_token_match_memo(state->parser->engine, pattern, state->input,
                              state->length, state->position, state->active_goal,
-                             0, &end))
+                             0, &end)) {
+        tp_vm_note_failure(state);
         return 0;
+    }
     state->position = end;
     state->content_end = end; /* matched bytes are content, though no node is emitted */
     return 1;
@@ -1062,7 +1068,10 @@ int tp_vm_do_eof(tp_vm_state *state, tp_vm_sink *sink)
         return TP_VM_OOM;
     if (!tp_vm_flush_held(state, sink))
         return TP_VM_OOM;
-    return state->position >= state->length ? TP_VM_MATCH_OK : TP_VM_FAIL;
+    if (state->position >= state->length)
+        return TP_VM_MATCH_OK;
+    tp_vm_note_failure(state);
+    return TP_VM_FAIL;
 }
 
 /* ** Run the INJECT op (W62), with the region body supplied as a callback. Consume
@@ -2339,6 +2348,7 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     ** parser->arena the first time a LEADING comment is scanned. */
     state->held          = 0;
     state->held_base     = 0;
+    state->farthest      = 0;
     state->held_count    = 0;
     state->held_capacity = 0;
     state->content_end   = 0;
@@ -2498,9 +2508,9 @@ tinyparse_result tp_execute_vm(tinyparse_parser *parser)
 
     if (sig != TP_VM_MATCH_OK) {
         tp_diag_error(&parser->diagnostics, "parse.syntax",
-                      "error: unexpected input", state.position,
-                      state.position < parser->input_length
-                          ? state.position + 1 : state.position,
+                      "error: unexpected input", tp_vm_error_position(&state),
+                      tp_vm_error_position(&state) < parser->input_length
+                          ? tp_vm_error_position(&state) + 1 : tp_vm_error_position(&state),
                       "parse failed here");
         tp_vm_link_children(&parser->builder, root, &children);
         tp_vm_freeze_tree(parser, root);
@@ -2648,9 +2658,9 @@ tinyparse_result tp_parser_chunk_loop(
     /* Input is complete: finalise exactly as the whole-input driver does. */
     if (reps < min) {
         tp_diag_error(&parser->diagnostics, "parse.syntax",
-                      "error: unexpected input", state->position,
-                      state->position < parser->input_length
-                          ? state->position + 1 : state->position,
+                      "error: unexpected input", tp_vm_error_position(state),
+                      tp_vm_error_position(state) < parser->input_length
+                          ? tp_vm_error_position(state) + 1 : tp_vm_error_position(state),
                       "parse failed here");
         tp_vm_link_children(&parser->builder, parser->bf_root, children);
         tp_vm_freeze_tree(parser, parser->bf_root);
@@ -2667,9 +2677,9 @@ tinyparse_result tp_parser_chunk_loop(
             return TINYPARSE_OUT_OF_MEMORY;
         if (sig != TP_VM_MATCH_OK) {
             tp_diag_error(&parser->diagnostics, "parse.syntax",
-                          "error: unexpected input", state->position,
-                          state->position < parser->input_length
-                              ? state->position + 1 : state->position,
+                          "error: unexpected input", tp_vm_error_position(state),
+                          tp_vm_error_position(state) < parser->input_length
+                              ? tp_vm_error_position(state) + 1 : tp_vm_error_position(state),
                           "parse failed here");
             tp_vm_link_children(&parser->builder, parser->bf_root, children);
             tp_vm_freeze_tree(parser, parser->bf_root);

@@ -1,0 +1,11 @@
+# A syntax error is reported where the parse failed farthest (the second `let`,
+# byte 28), not where the statement list stopped (byte 0, the start of the
+# function the error is in). The CLI prints the span.
+<<<grammar
+std.javascript
+<<<input
+function main() { let a = 1 let b = 2; return a + b; }
+<<<assert
+exit 1
+err-contains error: unexpected input [parse.syntax]
+err-contains --> bytes 28-29

@@ -708,6 +708,10 @@ static void render_diagnostic(const tinyparse_diagnostic *diag)
         fprintf(stderr, " [%.*s]", (int)diag->code.length,
                 (const char *)diag->code.pointer);
     fputc('\n', stderr);
+    /* Where: the first label's byte span (the farthest place a syntax error failed). */
+    if (diag->label_count > 0)
+        fprintf(stderr, "  --> bytes %u-%u\n", (unsigned)diag->labels[0].start_byte,
+                (unsigned)diag->labels[0].end_byte);
     if (diag->help.length > 0)
         fprintf(stderr, "  help: %.*s\n", (int)diag->help.length,
                 (const char *)diag->help.pointer);

@@ -202,6 +202,43 @@ typedef struct { const ta_tinyscript_source *source; bool expression; } ta_parse
 /* Where a parse goes: the parser that holds the tree, and the diagnostic of a source that does not parse. */
 typedef struct { tinyparse_parser **parser; ta_tinyscript_diagnostic *diagnostic; } ta_parse_output;
 
+/* Whether byte is part of a name or a literal that ends an expression. */
+static bool ta_word_byte(uint8_t byte)
+{
+    return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') ||
+        byte == '_' || byte == '$' || byte >= 0x80;
+}
+
+/* The reason of a syntax error at offset, the farthest place the parse failed: a line break after
+ * throw (14.14), two statements on one line with no semicolon between them (12.10), or neither. */
+static const char *ta_syntax_reason(ta_bytes text, uint32_t offset)
+{
+    static const char throw_word[] = "throw";
+    uint32_t at = offset;
+    if (at + 5 <= text.length && (at == 0 || !ta_word_byte(text.data[at - 1])) &&
+        ta_equal((ta_bytes){text.data + at, 5}, (ta_bytes){(const uint8_t *)throw_word, 5})) {
+        uint32_t after = at + 5;
+        while (after < text.length && (text.data[after] == ' ' || text.data[after] == '\t')) ++after;
+        if (after < text.length && (text.data[after] == '\n' || text.data[after] == '\r')) return "line break after throw";
+    }
+    if (at >= text.length) return "unsupported token or invalid source";
+    uint8_t next = text.data[at];
+    uint32_t before = at;
+    while (before > 0 && (text.data[before - 1] == ' ' || text.data[before - 1] == '\t')) --before;
+    if (before == at || before == 0) return "unsupported token or invalid source";
+    uint8_t last = text.data[before - 1];
+    bool ends = ta_word_byte(last) || last == ')' || last == ']' || last == '"' || last == '\'' || last == '`';
+    bool starts = ta_word_byte(next) || next == '"' || next == '\'' || next == '`';
+    /* Inside parentheses or brackets opened on this line (f(a b), [a b]) a semicolon is not what is missing. */
+    int32_t open = 0;
+    for (uint32_t i = before; i > 0 && text.data[i - 1] != '\n' && text.data[i - 1] != '\r'; --i) {
+        uint8_t byte = text.data[i - 1];
+        if (byte == ')' || byte == ']') --open;
+        else if ((byte == '(' || byte == '[') && ++open > 0) return "unsupported token or invalid source";
+    }
+    return ends && starts ? "missing semicolon" : "unsupported token or invalid source";
+}
+
 static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_parse_request request, ta_parse_output output)
 {
     const ta_tinyscript_source *source = request.source;
@@ -244,7 +281,7 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_
     bool limit = status == TINYPARSE_OUT_OF_MEMORY;
     bool syntax = status == TINYPARSE_OK || status == TINYPARSE_SYNTAX_ERROR;
     *diagnostic = (ta_tinyscript_diagnostic){limit ? "parser workspace exhausted" :
-        syntax ? "unsupported token or invalid source" : "generated parser failed", 0, offset};
+        syntax ? ta_syntax_reason(source->text, offset) : "generated parser failed", 0, offset};
     if (parser) tinyparse_parser_free(parser);
     return limit ? TA_TINYSCRIPT_LIMIT : syntax ? TA_TINYSCRIPT_INVALID : TA_TINYSCRIPT_UNSUPPORTED;
 }
