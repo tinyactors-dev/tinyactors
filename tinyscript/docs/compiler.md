@@ -497,6 +497,31 @@ the old way. An *oracle mode* compiles every test source both ways and
 compares the results, so each step is checked against the compiler it
 replaces as well as against QuickJS-ng.
 
+### Checking that the images stay the same
+
+A step that moves code onto the IR or into generated tables, such as
+`p1-emitter-proof`, `p1-drivers` and `p1-tables`, must not change a byte
+of what the compiler writes. `mise run images [REF]` checks this. It
+compiles the same inputs with the compiler of REF (by default the commit
+the workspace started from) and with the workspace's, and compares every
+image byte for byte:
+
+- `tests/*.js`, `tests/*.ts`, `bench/*.js` and each directory under
+  `tests/` with an `index.js` or `index.ts`, through the command-line tool
+  (`compile -g`);
+- every transcript, the corpus's included, through the replay driver,
+  which compiles a transcript's sources as the transcript runs them;
+- the SCXML fixtures and every chart of the W3C suite, through the SCXML
+  datamodel, which adds session variables and scripts.
+
+Each side builds its own library and drivers. The drivers' calls of
+`ta_tinyscript_compile` and `ta_tinyscript_compile_with` go through
+`tests/image-dump.c`, which writes each image, or each refusal with its
+diagnostic, under `build/images/out/` (`ref/` and `workspace/`), so that
+a difference can be read with `tinyscript disassemble`. The task lists
+each difference and fails when there is one. Code compiled at run time,
+by `new Function`, is not compared.
+
 ## Why this design
 
 **A tree, because the parser already builds one.** Reading tokens again

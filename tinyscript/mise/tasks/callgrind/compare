@@ -30,19 +30,7 @@ begin
   index = ARGV.index('--build')
   build = index ? ARGV.slice!(index, 2).last : 'build/callgrind'
   reference = ARGV.first || 'base'
-  git = workspace.git
-  Tinyscript::Workspace.fetch(git) if reference == 'origin/tinyscript'
-  commit = case reference
-           when 'base' then workspace.base
-           when 'origin/tinyscript' then git.commit(Tinyscript::Workspace::REMOTE_REF)
-           else git.commit(reference)
-           end
-
-  cache = workspace.repository.parent.join("cg-#{commit}")
-  unless cache.join('tinyscript/Makefile').file?
-    FileUtils.mkdir_p(cache)
-    Tinyscript::Workspace.export(git, commit, cache, Tinyscript::Checks::PROJECTS)
-  end
+  commit, cache = workspace.reference_export(reference)
   puts "callgrind:compare: #{reference} is #{commit[0, 12]} (#{cache})"
   before = Tinyscript::Callgrind.new(cache, build: 'build/cg', workspace: workspace).counts(cache: cache.join('callgrind.tsv'))
   after = Tinyscript::Callgrind.new(workspace.directory, build: build, workspace: workspace).counts
