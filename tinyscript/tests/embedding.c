@@ -757,6 +757,37 @@ static int session_variables(regions memory)
     return check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID, "session variable names are identifiers");
 }
 
+/* A session variable never changes the library's code: one named TypeError is the program's, while a
+ * library body (Object.groupBy's, from the guest library) throws the realm's TypeError with its own
+ * message. */
+static int library_ignores_session_variables(regions memory)
+{
+    ta_tinyscript_source sources[] = {
+        {ta_text("entry.js"), ta_text("export function main(){ try { Object.groupBy(undefined, (x) => x); return 0; } "
+            "catch (e) { return e.message === 'groupBy requires an iterable' && e.name === 'TypeError' && "
+            "typeof TypeError === 'undefined' ? 1 : 2; } }")},
+    };
+    ta_tinyscript_session_variable variables[] = {{ta_text("TypeError"), 0, 0}};
+    ta_tinyscript_compile_request request = {
+        .sources = sources, .source_count = 1,
+        .workspace = {memory.compilation, COMPILE_BYTES, 0}, .session_variables = variables, .session_variable_count = 1,
+    };
+    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_OK, "compile with a session variable named TypeError"))
+        return 0;
+    ta_tinyscript_prepare_request prepare = {{memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_prepare_result module;
+    ta_tinyscript_invocation *realm;
+    ta_tinyscript_outcome out;
+    bool good = ta_tinyscript_prepare(&prepare, &module) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor(),
+            .module = module.module, .workspace = (ta_buffer){memory.frames, RUN_BYTES, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK;
+    if (!check(good && run_export(realm, (export_call){.name = "main"}, &out) == TA_TINYSCRIPT_DONE && out.number == 1,
+               "a library body throws the realm's TypeError whatever a session variable of that name holds")) return 0;
+    ta_tinyscript_close_realm(realm);
+    return 1;
+}
+
 /* A native function's [[Extensible]] is the session's: closing one in a realm leaves it open in
  * another realm of the same module, and a collection keeps it closed. */
 static int native_extensible(regions memory)
@@ -3405,7 +3436,7 @@ static int run_all(void)
     if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start second")) return 1;
     if (!(host_protocol == 2 ? clock_sequence_v2(first, second) : clock_sequence_v1(first, second))) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !unzeroed_executor(memory) || !growing_heap(memory) || !growing_invocation(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !lowering_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !call_depth(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !request_files(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_arguments(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !unzeroed_executor(memory) || !growing_heap(memory) || !growing_invocation(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !lowering_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !call_depth(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !library_ignores_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !request_files(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_arguments(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

@@ -1628,7 +1628,13 @@ uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name)
  * scope and the global environment. */
 ta_binding *ta_session_binding(const ta_place *place, ta_bytes name, ta_binding *location)
 {
-    const ta_tinyscript_compile_request *request = place->compilation->request;
+    const ta_compilation *compilation = place->compilation;
+    const ta_tinyscript_compile_request *request = compilation->request;
+    /* The library's own code (the visitors, in the slot past the sources, and the tinyscript: drivers)
+     * reads the realm's globals: an embedder's session variable never changes a built-in. */
+    if (place->source_index >= compilation->source_count) return NULL;
+    ta_bytes source = compilation->sources[place->source_index].name;
+    if (source.length >= 11 && ta_equal((ta_bytes){source.data, 11}, ta_text("tinyscript:"))) return NULL;
     for (uint32_t i = 0; i < request->session_variable_count; ++i) {
         const ta_tinyscript_session_variable *variable = &request->session_variables[i];
         if (!ta_equal(variable->name, name)) continue;
