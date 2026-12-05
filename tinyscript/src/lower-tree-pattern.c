@@ -324,6 +324,8 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
         /* A const already initialized in this function (its local exists, as a read's does): the
          * value is computed, then the write throws (13.15.5.3, SetMutableBinding). */
         if (kind == TA_BIND_CONST && local != NULL) return ta_pattern_const_write(walk, bind->value);
+        /* An import is an immutable binding, always initialized (16.2.1.6.3, CreateImportBinding). */
+        if (kind == TA_BIND_IMPORT) return ta_pattern_const_write(walk, bind->value);
         if (kind == TA_BIND_CONST || kind == TA_BIND_IMPORT || kind == TA_BIND_SELF || kind == TA_BIND_FUNCTION) return 0;
         if (local != NULL && local->cell)
             return ta_tree_name_write(walk->lowering, &(ta_tree_name){TA_TREE_NAME_CELL, TA_DYNAMIC, local->slot, 0}, bind->value);

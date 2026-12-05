@@ -1112,6 +1112,18 @@ enum { TA_TREE_TARGET_LOCAL = 0, TA_TREE_TARGET_MEMBER = 1, TA_TREE_TARGET_PATTE
 
 /* An assignment: the target settled on entering (its row of ta_assignment_operators in state[0],
  * its kind in state[1]), the right side walked, the write made on leaving. */
+/* Whether the identifier at node names an import: an immutable binding, whose assignment the binder
+ * turns into its TypeError (ta_pattern_bind_name). */
+static bool ta_tree_import_target(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_identifier) return false;
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
+        sizeof *resolved->references}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node));
+    return reference != TA_RESOLVE_NONE && resolved->references[reference].binding != TA_RESOLVE_NONE &&
+        resolved->bindings[resolved->references[reference].binding].kind == TA_BIND_IMPORT;
+}
+
 static bool ta_tree_assignment_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     tinyparse_tree_cursor_storage left = frame->node, operator = frame->node;
@@ -1134,6 +1146,9 @@ static bool ta_tree_assignment_enter(ta_tree_lowering *lowering, ta_tree_frame *
         kind = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&left) == TA_GRAMMAR_member_or_call ?
             TA_TREE_TARGET_MEMBER : TA_TREE_TARGET_LOCAL;
     } else if (ta_assignment_operators[row].opcode != 0) return ta_tree_early_error(lowering, &left, "invalid assignment target");
+    /* x = v of an import x: the binder evaluates v, then throws. */
+    if (kind == TA_TREE_TARGET_LOCAL && ta_assignment_operators[row].opcode == 0 && ta_tree_import_target(lowering, &left))
+        kind = TA_TREE_TARGET_PATTERN;
     if (kind == TA_TREE_TARGET_LOCAL && !ta_tree_writable(lowering, &left, &name)) return false;
     frame->state[0] = (uint32_t)row;
     frame->state[1] = kind;

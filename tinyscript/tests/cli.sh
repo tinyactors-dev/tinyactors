@@ -1219,6 +1219,23 @@ Promise.all([rejected(3), rejected({ with: 1 }), rejected({ with: { region: 1 } 
   .then((results) => console.log(results.join()));
 JS
 test "$("$binary" run "$scratch/dynamic/options.js")" = 'TypeError,TypeError,TypeError,TypeError,EUR'
+# An assignment to an import evaluates its value, then throws a TypeError; new.target and super at a
+# module's top level are early errors.
+cat > "$scratch/dynamic/assign.js" <<'JS'
+import { entries } from "./ledger.js";
+import * as ledger from "./ledger.js";
+const log = [];
+try { entries = (log.push("value"), 5); } catch (error) { log.push(error.name); }
+try { ledger = null; } catch (error) { log.push(error.name); }
+console.log(log.join(), entries);
+JS
+test "$("$binary" run "$scratch/dynamic/assign.js")" = 'ledger
+value,TypeError,TypeError 0'
+for source in 'new.target;' 'const f = () => super.total;'; do
+    printf '%s\n' "$source" > "$scratch/dynamic/misplaced.js"
+    if "$binary" run "$scratch/dynamic/misplaced.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q '^tinyscript: misplaced.js:1:[0-9]*: syntax error: ' "$scratch/error"
+done
 printf '%s\n' 'import();' > "$scratch/dynamic/empty.js"
 if "$binary" run "$scratch/dynamic/empty.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: empty.js:1:1: syntax error: ' "$scratch/error"

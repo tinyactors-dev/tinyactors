@@ -421,11 +421,41 @@ static const char *ta_module_misplaced(const ta_module_walk *walk, const tinypar
     return walk->script ? "import.meta outside a module" : NULL;
 }
 
+/* The first new.target, super or yield of the statement that no function or class around it allows
+ * (ta_module_misplaced), found node by node: functions and classes are not entered, an arrow is, since
+ * it allows none of them. The node goes to *found; NULL for none. */
+static const char *ta_module_misplaced_within(const ta_module_walk *walk, tinyparse_tree_cursor_storage *found)
+{
+    const ta_syntax *syntax = walk->lowering->syntax;
+    tinyparse_tree_cursor_storage storage = *found;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    uint32_t depth = 0;
+    for (;;) {
+        ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        if (symbol == TA_GRAMMAR_meta_property || symbol == TA_GRAMMAR_kw_super || symbol == TA_GRAMMAR_yield_expression) {
+            const char *message = ta_module_misplaced(walk, &storage);
+            if (message) { *found = storage; return message; }
+        }
+        bool closed = symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression ||
+            symbol == TA_GRAMMAR_method_definition || symbol == TA_GRAMMAR_class_declaration ||
+            symbol == TA_GRAMMAR_class_expression || symbol == TA_GRAMMAR_abstract_class_declaration;
+        if (!closed && tinyparse_tree_cursor_goto_first_child(cursor)) { ++depth; continue; }
+        for (;;) {
+            if (depth == 0) return NULL;
+            if (tinyparse_tree_cursor_goto_next_sibling(cursor)) break;
+            tinyparse_tree_cursor_goto_parent(cursor);
+            --depth;
+        }
+    }
+}
 
 /* Lowers the node and adds the statement it leaves to the steps. */
 static bool ta_module_statement(ta_module_walk *walk, const tinyparse_tree_cursor_storage *node)
 {
     ta_tree_lowering *lowering = walk->lowering;
+    tinyparse_tree_cursor_storage misplaced_at = *node;
+    const char *early = ta_module_misplaced_within(walk, &misplaced_at);
+    if (early) return ta_tree_early_error(lowering, &misplaced_at, early);
     tinyparse_tree_cursor_storage uncovered = *node;
     if (!ta_tree_covered(lowering->syntax, lowering->cases, &uncovered)) {
         const char *misplaced = ta_module_misplaced(walk, &uncovered);
