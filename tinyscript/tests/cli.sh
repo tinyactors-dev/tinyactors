@@ -764,6 +764,10 @@ cmp "$scratch/collection-iterables.out" tests/collection-iterables.expected
 { echo 'function* g(n) { for (let i = 0; i < n; i++) yield i; }'; echo 'function many() {'; i=1; while [ $i -le 120 ]; do echo "  const s$i = new Set(g($((i % 3 + 1))));"; i=$((i + 1)); done
   echo '  return s1.size + s120.size; }'; echo 'console.log(many(), new Map(new Map((function* () { yield [1, new Set(g(2))]; })()).entries()).get(1).size);'; } > "$scratch/collection-sites.js"
 test "$("$binary" run "$scratch/collection-sites.js")" = '3 2'
+# Spreads of iterables share the iterator protocol's frame slots too: 120 of them in one function.
+{ echo 'function many(t, s) {'; i=1; while [ $i -le 120 ]; do echo "  const a$i = [...t, ...s];"; i=$((i + 1)); done
+  echo '  return a1.length + a120.length; }'; echo 'console.log(many("ab", new Set([1, 2])), [...[...new Set("abca")].map((c) => [...c + c]).flat()].join(""));'; } > "$scratch/spread-sites.js"
+test "$("$binary" run "$scratch/spread-sites.js")" = '8 aabbcc'
 # performance.now() and timeOrigin, as Node gives them (tests/performance.expected).
 "$binary" run tests/performance.js > "$scratch/performance.out"
 cmp "$scratch/performance.out" tests/performance.expected

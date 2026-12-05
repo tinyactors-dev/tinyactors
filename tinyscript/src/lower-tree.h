@@ -167,8 +167,9 @@ struct ta_tree_lowering {
     uint32_t parameter_zone; /* Where the parameters' dead zone begins (ta_tree_prologue); UINT32_MAX for none. */
     ta_tree_frame *top_using; /* A module's top level with using declarations: the frame holding its resources, or NULL. */
     uint32_t spare[TA_TREE_SPARE]; /* Frame slots no pattern or statement uses any more (ta_tree_take_temporary). */
-    /* The frame slots every new Map(x) and its kin of the function share for the iterator protocol
-     * (ta_tree_collection_from): that code runs no expression of the frame, so two never overlap. */
+    /* The frame slots every new Map(x) and its kin, and every spread of an iterable, of the function
+     * share for the iterator protocol (ta_tree_collection_from, ta_tree_spread): that code runs no
+     * expression of the frame, so two never overlap. */
     uint32_t collection_slots[TA_TREE_COLLECTION_SLOTS];
     uint32_t collection_slot_count;
     /* Their source, set once the argument is evaluated, which may build another: local + 1, or 0. */
