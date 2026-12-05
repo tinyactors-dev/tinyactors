@@ -18,7 +18,12 @@ module Tinyscript
       @build = build
       @workspace = workspace
       @out = out
+      @skipped = {}
     end
+
+    # { workload => why } for the workloads that did not run (one that does not compile, or fails):
+    # counts gives them nil, and they are not counted.
+    attr_reader :skipped
 
     # The Makefile's workloads: bench/<name>.js.
     def workloads
@@ -26,7 +31,8 @@ module Tinyscript
       text[/^BENCHMARKS :=(.*)$/, 1].to_s.split.map { |path| File.basename(path, '.js') }
     end
 
-    # { workload => instructions }, built and counted, or read from `cache` (a TSV file) when it holds them.
+    # { workload => instructions, or nil for one skipped }, built and counted, or read from `cache` (a
+    # TSV file, "-" and the reason for one skipped) when it holds them.
     def counts(cache: nil)
       return read(cache) if cache&.file?
 
@@ -46,13 +52,21 @@ module Tinyscript
         end
       end.each(&:join)
       results = results.sort.to_h
-      cache&.write(results.map { |name, instructions| "#{name}\t#{instructions}\n" }.join)
+      cache&.write(results.map { |name, instructions| "#{[name, instructions || '-', @skipped[name]].compact.join("\t")}\n" }.join)
       results
     end
 
     private
 
-    def read(cache) = cache.readlines(chomp: true).to_h { |line| line.split("\t").then { |name, value| [name, Integer(value)] } }
+    def read(cache)
+      cache.readlines(chomp: true).to_h do |line|
+        name, value, reason = line.split("\t", 3)
+        next [name, Integer(value)] unless value == '-'
+
+        @skipped[name] = reason.to_s
+        [name, nil]
+      end
+    end
 
     def build
       directory = @tree.join('tinyscript')
@@ -72,10 +86,17 @@ module Tinyscript
       command = [ENV.fetch('VALGRIND', 'valgrind'), '--tool=callgrind', '--collect-atstart=no', '--toggle-collect=run_tinyscript',
                  "--callgrind-out-file=#{output}", "--log-file=#{directory.join("#{name}.log")}",
                  engines.to_s, "bench/#{name}.js", 'tinyscript']
-      _, status = Open3.capture2e(*command, chdir: @tree.join('tinyscript').to_s)
-      raise Workspace::Failed, "callgrind failed on #{name}; see #{directory.join("#{name}.log")}" unless status.success?
+      text, status = Open3.capture2e(*command, chdir: @tree.join('tinyscript').to_s)
+      # A workload that does not compile (or fails) on this side is skipped, with the engine's last line.
+      return skip(name, text.lines.map(&:strip).reject(&:empty?).last || "exit #{status.exitstatus}, see #{directory.join("#{name}.log")}") unless status.success?
 
-      Integer(output.read[/^summary:\s*(\d+)/, 1] || raise(Workspace::Failed, "no summary in #{output}"))
+      summary = output.file? && output.read[/^summary:\s*(\d+)/, 1]
+      summary ? Integer(summary) : skip(name, "no summary in #{output}")
+    end
+
+    def skip(name, why)
+      @skipped[name] = why.tr("\t\n", '  ')
+      nil
     end
   end
 end
