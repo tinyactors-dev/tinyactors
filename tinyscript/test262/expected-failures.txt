@@ -556,7 +556,7 @@ built-ins/Array/prototype/with/length-decreased-while-iterating.js
 built-ins/Array/prototype/with/length-tolength.js
 built-ins/Array/prototype/with/this-value-boolean.js
 
-# built-ins/ArrayBuffer: 73 failing (runtime-error 73); most often unsupported runtime operation: a resizable ArrayBuffer (maxByteLength)
+# built-ins/ArrayBuffer: 67 failing (3 run now: runtime-error 3; 64 not run); most often unsupported runtime operation: a resizable ArrayBuffer (maxByteLength)
 built-ins/ArrayBuffer/data-allocation-after-object-creation.js
 built-ins/ArrayBuffer/isView/arg-is-typedarray-buffer.js
 built-ins/ArrayBuffer/isView/arg-is-typedarray-subclass-instance.js
@@ -572,10 +572,7 @@ built-ins/ArrayBuffer/options-maxbytelength-object.js
 built-ins/ArrayBuffer/options-maxbytelength-poisoned.js
 built-ins/ArrayBuffer/proto-from-ctor-realm.js
 built-ins/ArrayBuffer/prototype-from-newtarget.js
-built-ins/ArrayBuffer/prototype/byteLength/detached-buffer.js
 built-ins/ArrayBuffer/prototype/detached/detached-buffer-resizable.js
-built-ins/ArrayBuffer/prototype/detached/detached-buffer.js
-built-ins/ArrayBuffer/prototype/maxByteLength/detached-buffer.js
 built-ins/ArrayBuffer/prototype/maxByteLength/return-maxbytelength-resizable.js
 built-ins/ArrayBuffer/prototype/resizable/detached-buffer.js
 built-ins/ArrayBuffer/prototype/resizable/return-resizable.js
@@ -590,7 +587,6 @@ built-ins/ArrayBuffer/prototype/resize/resize-same-size.js
 built-ins/ArrayBuffer/prototype/resize/resize-shrink-zero-explicit.js
 built-ins/ArrayBuffer/prototype/resize/resize-shrink-zero-implicit.js
 built-ins/ArrayBuffer/prototype/resize/resize-shrink.js
-built-ins/ArrayBuffer/prototype/resize/this-is-detached.js
 built-ins/ArrayBuffer/prototype/slice/number-conversion.js
 built-ins/ArrayBuffer/prototype/slice/species-is-not-constructor.js
 built-ins/ArrayBuffer/prototype/slice/species-returns-larger-arraybuffer.js
@@ -612,7 +608,6 @@ built-ins/ArrayBuffer/prototype/transfer/from-resizable-to-smaller.js
 built-ins/ArrayBuffer/prototype/transfer/from-resizable-to-zero.js
 built-ins/ArrayBuffer/prototype/transfer/new-length-excessive.js
 built-ins/ArrayBuffer/prototype/transfer/new-length-non-number.js
-built-ins/ArrayBuffer/prototype/transfer/this-is-detached.js
 built-ins/ArrayBuffer/prototype/transferToFixedLength/from-fixed-to-larger-no-resizable.js
 built-ins/ArrayBuffer/prototype/transferToFixedLength/from-fixed-to-larger.js
 built-ins/ArrayBuffer/prototype/transferToFixedLength/from-fixed-to-same-no-resizable.js
@@ -627,11 +622,10 @@ built-ins/ArrayBuffer/prototype/transferToFixedLength/from-resizable-to-smaller.
 built-ins/ArrayBuffer/prototype/transferToFixedLength/from-resizable-to-zero.js
 built-ins/ArrayBuffer/prototype/transferToFixedLength/new-length-excessive.js
 built-ins/ArrayBuffer/prototype/transferToFixedLength/new-length-non-number.js
-built-ins/ArrayBuffer/prototype/transferToFixedLength/this-is-detached.js
 built-ins/ArrayBuffer/return-abrupt-from-length.js
 built-ins/ArrayBuffer/toindex-length.js
 
-# built-ins/ArrayIteratorPrototype: 3 failing (runtime-error 3); most often unsupported runtime operation
+# built-ins/ArrayIteratorPrototype: 3 failing (1 run now: runtime-error 1; 2 not run); most often unsupported runtime operation: a typed array made from an iterable other than an Array or a typed array
 built-ins/ArrayIteratorPrototype/next/detach-typedarray-in-progress.js
 built-ins/ArrayIteratorPrototype/next/next-reads-index-before-length.js
 built-ins/ArrayIteratorPrototype/next/non-own-slots.js
@@ -798,7 +792,7 @@ built-ins/BigInt/wrapper-object-ordinary-toprimitive.js
 # built-ins/Boolean: 1 failing (runtime-error 1); most often uncaught exception: ReferenceError: Identifier is not defined
 built-ins/Boolean/proto-from-ctor-realm.js
 
-# built-ins/DataView: 205 failing (runtime-error 205); most often uncaught exception: ReferenceError: Identifier is not defined
+# built-ins/DataView: 148 failing (21 run now: runtime-error 21; 127 not run); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/DataView/custom-proto-access-detaches-buffer.js
 built-ins/DataView/custom-proto-access-resizes-buffer-invalid-by-length.js
 built-ins/DataView/custom-proto-access-resizes-buffer-invalid-by-offset.js
@@ -807,11 +801,8 @@ built-ins/DataView/custom-proto-access-resizes-buffer-valid-by-offset.js
 built-ins/DataView/custom-proto-access-throws.js
 built-ins/DataView/detached-buffer.js
 built-ins/DataView/proto-from-ctor-realm.js
-built-ins/DataView/prototype/buffer/detached-buffer.js
-built-ins/DataView/prototype/byteLength/detached-buffer.js
 built-ins/DataView/prototype/byteLength/resizable-array-buffer-auto.js
 built-ins/DataView/prototype/byteLength/resizable-array-buffer-fixed.js
-built-ins/DataView/prototype/byteOffset/detached-buffer.js
 built-ins/DataView/prototype/byteOffset/resizable-array-buffer-auto.js
 built-ins/DataView/prototype/byteOffset/resizable-array-buffer-fixed.js
 built-ins/DataView/prototype/getBigInt64/detached-buffer-after-toindex-byteoffset.js
@@ -846,57 +837,30 @@ built-ins/DataView/prototype/getBigUint64/toindex-byteoffset-errors.js
 built-ins/DataView/prototype/getBigUint64/toindex-byteoffset-toprimitive.js
 built-ins/DataView/prototype/getBigUint64/toindex-byteoffset-wrapped-values.js
 built-ins/DataView/prototype/getBigUint64/toindex-byteoffset.js
-built-ins/DataView/prototype/getFloat16/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/getFloat16/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/getFloat16/detached-buffer.js
 built-ins/DataView/prototype/getFloat16/resizable-buffer.js
 built-ins/DataView/prototype/getFloat16/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/getFloat16/toindex-byteoffset.js
-built-ins/DataView/prototype/getFloat32/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/getFloat32/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/getFloat32/detached-buffer.js
 built-ins/DataView/prototype/getFloat32/resizable-buffer.js
 built-ins/DataView/prototype/getFloat32/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/getFloat32/toindex-byteoffset.js
-built-ins/DataView/prototype/getFloat64/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/getFloat64/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/getFloat64/detached-buffer.js
 built-ins/DataView/prototype/getFloat64/resizable-buffer.js
 built-ins/DataView/prototype/getFloat64/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/getFloat64/toindex-byteoffset.js
-built-ins/DataView/prototype/getInt16/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/getInt16/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/getInt16/detached-buffer.js
 built-ins/DataView/prototype/getInt16/resizable-buffer.js
 built-ins/DataView/prototype/getInt16/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/getInt16/toindex-byteoffset.js
-built-ins/DataView/prototype/getInt32/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/getInt32/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/getInt32/detached-buffer.js
 built-ins/DataView/prototype/getInt32/resizable-buffer.js
 built-ins/DataView/prototype/getInt32/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/getInt32/toindex-byteoffset.js
-built-ins/DataView/prototype/getInt8/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/getInt8/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/getInt8/detached-buffer.js
 built-ins/DataView/prototype/getInt8/resizable-buffer.js
 built-ins/DataView/prototype/getInt8/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/getInt8/toindex-byteoffset.js
-built-ins/DataView/prototype/getUint16/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/getUint16/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/getUint16/detached-buffer.js
 built-ins/DataView/prototype/getUint16/resizable-buffer.js
 built-ins/DataView/prototype/getUint16/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/getUint16/toindex-byteoffset.js
-built-ins/DataView/prototype/getUint32/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/getUint32/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/getUint32/detached-buffer.js
 built-ins/DataView/prototype/getUint32/resizable-buffer.js
 built-ins/DataView/prototype/getUint32/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/getUint32/toindex-byteoffset.js
-built-ins/DataView/prototype/getUint8/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/getUint8/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/getUint8/detached-buffer.js
 built-ins/DataView/prototype/getUint8/resizable-buffer.js
 built-ins/DataView/prototype/getUint8/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/getUint8/toindex-byteoffset.js
@@ -920,81 +884,54 @@ built-ins/DataView/prototype/setBigInt64/to-boolean-littleendian.js
 built-ins/DataView/prototype/setBigInt64/toindex-byteoffset.js
 built-ins/DataView/prototype/setBigUint64/resizable-buffer.js
 built-ins/DataView/prototype/setFloat16/detached-buffer-after-number-value.js
-built-ins/DataView/prototype/setFloat16/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/setFloat16/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/setFloat16/detached-buffer.js
 built-ins/DataView/prototype/setFloat16/range-check-after-value-conversion.js
 built-ins/DataView/prototype/setFloat16/resizable-buffer.js
 built-ins/DataView/prototype/setFloat16/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/setFloat16/return-abrupt-from-tonumber-value.js
 built-ins/DataView/prototype/setFloat16/toindex-byteoffset.js
 built-ins/DataView/prototype/setFloat32/detached-buffer-after-number-value.js
-built-ins/DataView/prototype/setFloat32/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/setFloat32/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/setFloat32/detached-buffer.js
 built-ins/DataView/prototype/setFloat32/range-check-after-value-conversion.js
 built-ins/DataView/prototype/setFloat32/resizable-buffer.js
 built-ins/DataView/prototype/setFloat32/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/setFloat32/return-abrupt-from-tonumber-value.js
 built-ins/DataView/prototype/setFloat32/toindex-byteoffset.js
 built-ins/DataView/prototype/setFloat64/detached-buffer-after-number-value.js
-built-ins/DataView/prototype/setFloat64/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/setFloat64/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/setFloat64/detached-buffer.js
 built-ins/DataView/prototype/setFloat64/range-check-after-value-conversion.js
 built-ins/DataView/prototype/setFloat64/resizable-buffer.js
 built-ins/DataView/prototype/setFloat64/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/setFloat64/return-abrupt-from-tonumber-value.js
 built-ins/DataView/prototype/setFloat64/toindex-byteoffset.js
 built-ins/DataView/prototype/setInt16/detached-buffer-after-number-value.js
-built-ins/DataView/prototype/setInt16/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/setInt16/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/setInt16/detached-buffer.js
 built-ins/DataView/prototype/setInt16/range-check-after-value-conversion.js
 built-ins/DataView/prototype/setInt16/resizable-buffer.js
 built-ins/DataView/prototype/setInt16/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/setInt16/return-abrupt-from-tonumber-value.js
 built-ins/DataView/prototype/setInt16/toindex-byteoffset.js
 built-ins/DataView/prototype/setInt32/detached-buffer-after-number-value.js
-built-ins/DataView/prototype/setInt32/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/setInt32/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/setInt32/detached-buffer.js
 built-ins/DataView/prototype/setInt32/range-check-after-value-conversion.js
 built-ins/DataView/prototype/setInt32/resizable-buffer.js
 built-ins/DataView/prototype/setInt32/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/setInt32/return-abrupt-from-tonumber-value.js
 built-ins/DataView/prototype/setInt32/toindex-byteoffset.js
 built-ins/DataView/prototype/setInt8/detached-buffer-after-number-value.js
-built-ins/DataView/prototype/setInt8/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/setInt8/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/setInt8/detached-buffer.js
 built-ins/DataView/prototype/setInt8/range-check-after-value-conversion.js
 built-ins/DataView/prototype/setInt8/resizable-buffer.js
 built-ins/DataView/prototype/setInt8/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/setInt8/return-abrupt-from-tonumber-value.js
 built-ins/DataView/prototype/setInt8/toindex-byteoffset.js
 built-ins/DataView/prototype/setUint16/detached-buffer-after-number-value.js
-built-ins/DataView/prototype/setUint16/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/setUint16/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/setUint16/detached-buffer.js
 built-ins/DataView/prototype/setUint16/range-check-after-value-conversion.js
 built-ins/DataView/prototype/setUint16/resizable-buffer.js
 built-ins/DataView/prototype/setUint16/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/setUint16/return-abrupt-from-tonumber-value.js
 built-ins/DataView/prototype/setUint16/toindex-byteoffset.js
 built-ins/DataView/prototype/setUint32/detached-buffer-after-number-value.js
-built-ins/DataView/prototype/setUint32/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/setUint32/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/setUint32/detached-buffer.js
 built-ins/DataView/prototype/setUint32/range-check-after-value-conversion.js
 built-ins/DataView/prototype/setUint32/resizable-buffer.js
 built-ins/DataView/prototype/setUint32/return-abrupt-from-tonumber-byteoffset.js
 built-ins/DataView/prototype/setUint32/return-abrupt-from-tonumber-value.js
 built-ins/DataView/prototype/setUint32/toindex-byteoffset.js
 built-ins/DataView/prototype/setUint8/detached-buffer-after-number-value.js
-built-ins/DataView/prototype/setUint8/detached-buffer-after-toindex-byteoffset.js
-built-ins/DataView/prototype/setUint8/detached-buffer-before-outofrange-byteoffset.js
-built-ins/DataView/prototype/setUint8/detached-buffer.js
 built-ins/DataView/prototype/setUint8/range-check-after-value-conversion.js
 built-ins/DataView/prototype/setUint8/resizable-buffer.js
 built-ins/DataView/prototype/setUint8/return-abrupt-from-tonumber-byteoffset.js
@@ -3071,7 +3008,7 @@ built-ins/ThrowTypeError/length.js
 built-ins/ThrowTypeError/name.js
 built-ins/ThrowTypeError/unique-per-realm-function-proto.js
 
-# built-ins/TypedArray: 1181 failing (runtime-error 1181); most often unsupported runtime operation: BigInt64Array
+# built-ins/TypedArray: 1180 failing (132 run now: runtime-error 132; 1048 not run); most often unsupported runtime operation: BigInt64Array
 built-ins/TypedArray/from/arylk-get-length-error.js
 built-ins/TypedArray/from/arylk-to-length-error.js
 built-ins/TypedArray/from/from-array-mapper-detaches-result.js
@@ -3846,7 +3783,6 @@ built-ins/TypedArray/prototype/reduceRight/callbackfn-return-does-not-change-ins
 built-ins/TypedArray/prototype/reduceRight/callbackfn-returns-abrupt.js
 built-ins/TypedArray/prototype/reduceRight/callbackfn-set-value-during-iteration.js
 built-ins/TypedArray/prototype/reduceRight/callbackfn-this.js
-built-ins/TypedArray/prototype/reduceRight/detached-buffer.js
 built-ins/TypedArray/prototype/reduceRight/empty-instance-return-initialvalue.js
 built-ins/TypedArray/prototype/reduceRight/empty-instance-with-no-initialvalue-throws.js
 built-ins/TypedArray/prototype/reduceRight/get-length-uses-internal-arraylength.js
@@ -4254,7 +4190,7 @@ built-ins/TypedArray/prototype/with/value-throw-completion.js
 built-ins/TypedArray/resizable-buffer-length-tracking-1.js
 built-ins/TypedArray/resizable-buffer-length-tracking-2.js
 
-# built-ins/TypedArrayConstructors: 465 failing (runtime-error 465); most often unsupported runtime operation: BigInt64Array
+# built-ins/TypedArrayConstructors: 446 failing (43 run now: runtime-error 43; 403 not run); most often unsupported runtime operation: BigInt64Array
 built-ins/TypedArrayConstructors/BigInt64Array/BYTES_PER_ELEMENT.js
 built-ins/TypedArrayConstructors/BigInt64Array/constructor.js
 built-ins/TypedArrayConstructors/BigInt64Array/is-a-constructor.js
@@ -4370,7 +4306,6 @@ built-ins/TypedArrayConstructors/ctors-bigint/typedarray-arg/undefined-newtarget
 built-ins/TypedArrayConstructors/ctors/buffer-arg/byteoffset-to-number-detachbuffer.js
 built-ins/TypedArrayConstructors/ctors/buffer-arg/byteoffset-to-number-throws.js
 built-ins/TypedArrayConstructors/ctors/buffer-arg/custom-proto-access-throws.js
-built-ins/TypedArrayConstructors/ctors/buffer-arg/detachedbuffer.js
 built-ins/TypedArrayConstructors/ctors/buffer-arg/excessive-offset-throws-resizable-ab.js
 built-ins/TypedArrayConstructors/ctors/buffer-arg/length-access-throws.js
 built-ins/TypedArrayConstructors/ctors/buffer-arg/length-to-number-detachbuffer.js
@@ -4511,7 +4446,6 @@ built-ins/TypedArrayConstructors/internals/DefineOwnProperty/set-value.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/this-is-not-extensible.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/tonumber-value-detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/detached-buffer-key-is-not-numeric-index.js
-built-ins/TypedArrayConstructors/internals/Delete/BigInt/detached-buffer-key-is-symbol.js
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/detached-buffer-realm.js
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/indexed-value-ab-strict.js
@@ -4522,12 +4456,8 @@ built-ins/TypedArrayConstructors/internals/Delete/BigInt/key-is-not-numeric-inde
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/key-is-not-numeric-index-strict.js
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/key-is-out-of-bounds-strict.js
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/key-is-symbol.js
-built-ins/TypedArrayConstructors/internals/Delete/detached-buffer-key-is-not-numeric-index.js
-built-ins/TypedArrayConstructors/internals/Delete/detached-buffer-key-is-symbol.js
 built-ins/TypedArrayConstructors/internals/Delete/detached-buffer-realm.js
-built-ins/TypedArrayConstructors/internals/Delete/detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Delete/indexed-value-ab-strict.js
-built-ins/TypedArrayConstructors/internals/Delete/infinity-detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Delete/key-is-not-integer.js
 built-ins/TypedArrayConstructors/internals/Delete/key-is-not-minus-zero-strict.js
 built-ins/TypedArrayConstructors/internals/Delete/key-is-not-numeric-index-get-throws.js
@@ -4547,12 +4477,8 @@ built-ins/TypedArrayConstructors/internals/Get/BigInt/key-is-not-numeric-index-g
 built-ins/TypedArrayConstructors/internals/Get/BigInt/key-is-not-numeric-index.js
 built-ins/TypedArrayConstructors/internals/Get/BigInt/key-is-out-of-bounds.js
 built-ins/TypedArrayConstructors/internals/Get/BigInt/key-is-symbol.js
-built-ins/TypedArrayConstructors/internals/Get/detached-buffer-key-is-not-numeric-index.js
-built-ins/TypedArrayConstructors/internals/Get/detached-buffer-key-is-symbol.js
 built-ins/TypedArrayConstructors/internals/Get/detached-buffer-realm.js
-built-ins/TypedArrayConstructors/internals/Get/detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Get/indexed-value.js
-built-ins/TypedArrayConstructors/internals/Get/infinity-detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Get/key-is-not-integer.js
 built-ins/TypedArrayConstructors/internals/Get/key-is-not-minus-zero.js
 built-ins/TypedArrayConstructors/internals/Get/key-is-not-numeric-index-get-throws.js
@@ -4571,11 +4497,7 @@ built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/key-is-not-inte
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/key-is-not-numeric-index.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/key-is-out-of-bounds.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/BigInt/key-is-symbol.js
-built-ins/TypedArrayConstructors/internals/GetOwnProperty/detached-buffer-key-is-not-number.js
-built-ins/TypedArrayConstructors/internals/GetOwnProperty/detached-buffer-key-is-symbol.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/detached-buffer-realm.js
-built-ins/TypedArrayConstructors/internals/GetOwnProperty/detached-buffer.js
-built-ins/TypedArrayConstructors/internals/GetOwnProperty/enumerate-detached-buffer.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/index-prop-desc.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/key-is-minus-zero.js
 built-ins/TypedArrayConstructors/internals/GetOwnProperty/key-is-not-canonical-index.js
@@ -4598,10 +4520,7 @@ built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/key-is-not-integer
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/key-is-not-numeric-index.js
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/key-is-symbol.js
 built-ins/TypedArrayConstructors/internals/HasProperty/abrupt-from-ordinary-has-parent-hasproperty.js
-built-ins/TypedArrayConstructors/internals/HasProperty/detached-buffer-key-is-not-number.js
-built-ins/TypedArrayConstructors/internals/HasProperty/detached-buffer-key-is-symbol.js
 built-ins/TypedArrayConstructors/internals/HasProperty/detached-buffer-realm.js
-built-ins/TypedArrayConstructors/internals/HasProperty/detached-buffer.js
 built-ins/TypedArrayConstructors/internals/HasProperty/indexed-value.js
 built-ins/TypedArrayConstructors/internals/HasProperty/inherited-property.js
 built-ins/TypedArrayConstructors/internals/HasProperty/key-is-greater-than-last-index.js
@@ -4651,8 +4570,6 @@ built-ins/TypedArrayConstructors/internals/Set/BigInt/tonumber-value-throws.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/undefined-tobigint.js
 built-ins/TypedArrayConstructors/internals/Set/bigint-tonumber.js
 built-ins/TypedArrayConstructors/internals/Set/conversion-operation-consistent-nan.js
-built-ins/TypedArrayConstructors/internals/Set/detached-buffer-key-is-not-numeric-index.js
-built-ins/TypedArrayConstructors/internals/Set/detached-buffer-key-is-symbol.js
 built-ins/TypedArrayConstructors/internals/Set/detached-buffer-realm.js
 built-ins/TypedArrayConstructors/internals/Set/detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Set/indexed-value.js
@@ -4721,7 +4638,7 @@ built-ins/TypedArrayConstructors/prototype/toLocaleString/bigint-inherited.js
 built-ins/TypedArrayConstructors/prototype/toString/bigint-inherited.js
 built-ins/TypedArrayConstructors/prototype/values/bigint-inherited.js
 
-# built-ins/Uint8Array: 63 failing (runtime-error 63); most often uncaught exception: TypeError: Value is not callable
+# built-ins/Uint8Array: 61 failing (2 run now: runtime-error 2; 59 not run); most often uncaught exception: Error: Expected SameValue(«0», «1») to be true
 built-ins/Uint8Array/fromBase64/alphabet.js
 built-ins/Uint8Array/fromBase64/descriptor.js
 built-ins/Uint8Array/fromBase64/ignores-receiver.js
@@ -4759,7 +4676,6 @@ built-ins/Uint8Array/prototype/setFromBase64/trailing-garbage.js
 built-ins/Uint8Array/prototype/setFromBase64/whitespace.js
 built-ins/Uint8Array/prototype/setFromBase64/writes-up-to-error.js
 built-ins/Uint8Array/prototype/setFromHex/descriptor.js
-built-ins/Uint8Array/prototype/setFromHex/detached-buffer.js
 built-ins/Uint8Array/prototype/setFromHex/illegal-characters.js
 built-ins/Uint8Array/prototype/setFromHex/length.js
 built-ins/Uint8Array/prototype/setFromHex/name.js
@@ -4779,7 +4695,6 @@ built-ins/Uint8Array/prototype/toBase64/omit-padding.js
 built-ins/Uint8Array/prototype/toBase64/option-coercion.js
 built-ins/Uint8Array/prototype/toBase64/results.js
 built-ins/Uint8Array/prototype/toHex/descriptor.js
-built-ins/Uint8Array/prototype/toHex/detached-buffer.js
 built-ins/Uint8Array/prototype/toHex/length.js
 built-ins/Uint8Array/prototype/toHex/name.js
 built-ins/Uint8Array/prototype/toHex/nonconstructor.js
@@ -4871,7 +4786,7 @@ built-ins/parseFloat/S15.1.2.3_A1_T7.js
 built-ins/parseInt/S15.1.2.2_A1_T7.js
 built-ins/parseInt/S15.1.2.2_A3.1_T7.js
 
-# harness: 6 failing (wrong-output 1, runtime-error 5); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# harness: 6 failing (0 run now: none; 6 not run)
 harness/assert-throws-same-realm.js
 harness/asyncHelpers-throwsAsync-same-realm.js
 harness/deepEqual-deep.js

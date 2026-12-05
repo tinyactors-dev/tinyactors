@@ -58,13 +58,13 @@ export function main() {
   const moved = source.buffer.transfer();
   if (moved.byteLength !== 4 || moved.detached || new Uint8Array(moved).join() !== "1,2,3,4") return 17;
   if (!source.buffer.detached || source.buffer.byteLength !== 0 || source.length !== 0 || source.byteLength !== 0 ||
-      source.byteOffset !== 0 || part.length !== 0 || source[0] !== undefined) return 18;
+      source.byteOffset !== 0 || part.length !== 0 || source[0] !== undefined || data.byteLength !== 0 || data.byteOffset !== 0) return 18;
   source[0] = 5;
   if (source[0] !== undefined || new Uint8Array(moved)[0] !== 1) return 19;
   thrown = "";
   try { source.fill(0); } catch (error) { thrown += error.name; }
   try { data.getUint8(0); } catch (error) { thrown += error.name; }
-  try { data.byteLength; } catch (error) { thrown += error.name; }
+  try { for (const key of source.keys()) thrown += key; } catch (error) { thrown += error.name; }
   try { source.buffer.slice(0); } catch (error) { thrown += error.name; }
   try { source.buffer.transfer(); } catch (error) { thrown += error.name; }
   try { new Uint8Array(source.buffer); } catch (error) { thrown += error.name; }

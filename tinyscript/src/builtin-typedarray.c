@@ -43,9 +43,15 @@ ta_byte_box *ta_byte_array_at(const ta_tinyscript_executor *state, ta_binary64 v
 }
 
 /* The TypeError of a detached ArrayBuffer's bytes, read or written (IsDetachedBuffer, 25.1.3.4). */
-static bool ta_detached_error(ta_tinyscript_executor *state)
+bool ta_detached_error(ta_tinyscript_executor *state)
 {
     return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform this operation on a detached ArrayBuffer");
+}
+
+bool ta_detached_view(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    const ta_byte_box *box = ta_byte_array_at(state, value);
+    return box && box->detached;
 }
 
 /* ValidateTypedArray (23.2.4.4): the receiver as a typed array, or a TypeError, also when its
@@ -1132,8 +1138,8 @@ bool ta_dataview_method(ta_tinyscript_executor *state, const ta_typedarray_call 
     if (!view) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a DataView");
     switch (call->id) {
         case TA_NATIVE_GET_DATAVIEW_BUFFER: return ta_push_slot(state, ta_pack_value(TA_RECORD, view->buffer));
-        case TA_NATIVE_GET_DATAVIEW_BYTELENGTH: case TA_NATIVE_GET_DATAVIEW_BYTEOFFSET:
-            if (ta_view_detached(state, view)) return ta_detached_error(state);
+        case TA_NATIVE_GET_DATAVIEW_BYTELENGTH: case TA_NATIVE_GET_DATAVIEW_BYTEOFFSET: /* 0 when detached (IsViewOutOfBounds). */
+            if (ta_view_detached(state, view)) return ta_push_slot(state, ta_pack_value(TA_NUMBER, 0));
             return ta_push_slot(state, ta_pack_value(TA_NUMBER, call->id == TA_NATIVE_GET_DATAVIEW_BYTELENGTH ? view->length : view->offset));
         default: return ta_view_value(state, call);
     }

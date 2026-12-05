@@ -981,6 +981,10 @@ bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_cal
 bool ta_typedarray_store(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair);
 /* The Uint8Array a value is, or NULL. */
 ta_byte_box *ta_byte_array_at(const ta_tinyscript_executor *state, ta_binary64 value);
+/* Whether a value is a typed array whose ArrayBuffer is detached, and the TypeError reading or
+ * writing its elements gives (IsTypedArrayOutOfBounds, IsDetachedBuffer). */
+bool ta_detached_view(const ta_tinyscript_executor *state, ta_binary64 value);
+bool ta_detached_error(ta_tinyscript_executor *state);
 /* A new Uint8Array of length zero bytes with the prototype (Uint8Array.prototype when it is not an
  * object), pushed; its record, or NULL when it failed (a RangeError for a length out of range). */
 ta_byte_box *ta_new_byte_array(ta_tinyscript_executor *state, double length, ta_binary64 prototype);

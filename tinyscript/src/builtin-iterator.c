@@ -80,6 +80,8 @@ bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it)
         if (__builtin_expect(it->source == TA_REGEXPSTRING, 0)) return ta_regexp_string_next(state, it);
         uint64_t length;
         if (!ta_array_like_length(state, ta_pack_value(it->source, it->receiver), &length)) return false;
+        /* A typed array whose buffer was detached reads as empty, and its iterator throws (23.1.5.1). */
+        if (!length && ta_detached_view(state, ta_pack_value(it->source, it->receiver))) return ta_detached_error(state);
         if (it->index >= length) it->done = true;
         else {
             key = ta_index_key((double)it->index).bits;
