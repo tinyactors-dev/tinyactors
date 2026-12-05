@@ -700,6 +700,12 @@ static bool ta_tree_for_head(ta_tree_lowering *lowering, ta_tree_frame *frame)
 /* A labeled statement: a block a break to its label leaves. */
 static bool ta_tree_labeled_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
+    /* A label inside a statement of the same label is an early error (14.13.1, ContainsDuplicateLabels). */
+    ta_bytes name = ta_tree_label(lowering, &frame->node);
+    for (uint32_t at = 0; at + 1 < lowering->frame_count; ++at)
+        if (lowering->frames[at].symbol == TA_GRAMMAR_labeled_statement &&
+            ta_equal(ta_tree_label(lowering, &lowering->frames[at].node), name))
+            return ta_tree_early_error(lowering, &frame->node, "a label inside a statement of the same label");
     frame->state[0] = ta_ir_block(&lowering->ir, (ta_ir_block_fields){.type = TA_VOID});
     frame->visit = TA_TREE_FIELD;
     frame->field = TA_GRAMMAR_FIELD_body;

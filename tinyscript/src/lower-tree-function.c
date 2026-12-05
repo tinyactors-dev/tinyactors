@@ -854,6 +854,12 @@ static bool ta_tree_yield_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     tinyparse_tree_cursor_storage child = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     frame->state[0] = 0;
+    /* Only a generator's own code yields (15.5.1): not an arrow, a field or a static block in one. */
+    const ta_function *source = lowering->body->generic_source ? lowering->body->generic_source : lowering->body->function;
+    const ta_lexical *lexical = lowering->body->lexical;
+    if (!source->generator || (source->async && !source->async_generator) ||
+        (lexical != NULL && (lexical->arrow || lexical->initializer || lexical->static_block)))
+        return ta_tree_early_error(lowering, &frame->node, "yield outside a generator");
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     do if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_TOKEN_ASTERISK) frame->state[0] = 1;
     while (tinyparse_tree_cursor_goto_next_sibling(cursor));

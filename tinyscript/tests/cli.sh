@@ -1318,3 +1318,9 @@ let charge = /* p */ (a /* q */ = /* r */ 1, /* s */ { b /* t */ = 2 } = {}) /* 
 console.log(new Ledger().total, Ledger.kind(), order.id, order.amount, order.line(), charge(), charge.name);
 SOURCE
 test "$("$binary" run --script "$scratch/comments.js")" = '3 ledger 7 2 1 3 charge'
+# A duplicate label and yield outside a generator (a static block's, an arrow's) are early errors.
+for source in 'a: a: ;' 'a: { b: { a: ; } }' 'class C { static { yield; } }'; do
+    printf '%s\n' "$source" > "$scratch/early.js"
+    if "$binary" run --script "$scratch/early.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q '^tinyscript: early.js:[0-9]*:[0-9]*: syntax error: ' "$scratch/error"
+done

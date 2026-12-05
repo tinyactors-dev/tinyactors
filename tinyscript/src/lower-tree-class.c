@@ -525,6 +525,12 @@ static uint32_t ta_class_super_property(ta_tree_lowering *lowering, const ta_cla
     }
     if (name == 0) return 0;
     if (ir->nodes[name].type != TA_DYNAMIC) name = ta_ir_box(ir, name, site);
+    /* The key is evaluated before the home's prototype is read (13.3.7.1: GetSuperBase follows the
+     * expression), so super[f()] sees a prototype f changes. */
+    uint32_t key_local = ta_class_temporary(lowering, TA_DYNAMIC);
+    if (key_local == UINT32_MAX) return 0;
+    uint32_t key_kept = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = key_local, .variable = TA_DYNAMIC, .value = name});
+    name = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = key_local, .type = TA_DYNAMIC});
     uint32_t handle = ta_tree_home_cell(lowering);
     if (handle == 0) return 0;
     uint32_t home = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
@@ -541,8 +547,8 @@ static uint32_t ta_class_super_property(ta_tree_lowering *lowering, const ta_cla
     arguments[2 + arity] = ta_class_word(ir, 3);
     uint32_t read = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
         .site = site, .arguments = {arguments, arity + 3}});
-    uint32_t statements[2] = {kept, read};
-    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {statements, 2}});
+    uint32_t statements[3] = {kept, key_kept, read};
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {statements, 3}});
 }
 
 /* A Reflect method called through the dispatch driver with count arguments; 0 when the image's
