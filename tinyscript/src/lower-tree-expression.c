@@ -561,7 +561,10 @@ static bool ta_tree_assignment_enter(ta_tree_lowering *lowering, ta_tree_frame *
 {
     tinyparse_tree_cursor_storage left = frame->node, operator = frame->node;
     ta_tree_name name;
-    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) || !ta_tree_writable(lowering, &left, &name) ||
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left)) return false;
+    /* A member target (o.p, o[k], o.a.b) is written on leaving (ta_tree_member_assignment). */
+    frame->state[1] = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&left) == TA_GRAMMAR_member_or_call;
+    if ((!frame->state[1] && !ta_tree_writable(lowering, &left, &name)) ||
         !ta_tree_child(lowering, TA_GRAMMAR_FIELD_operator, &operator)) return false;
     ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&operator);
     size_t row = 0, rows = sizeof ta_assignment_operators / sizeof ta_assignment_operators[0];
@@ -599,10 +602,43 @@ static bool ta_tree_logical_assignment(ta_tree_lowering *lowering, const ta_tree
     return ta_tree_push(lowering, choice);
 }
 
+/* o.p = v and o.p op= v (13.15.2): the object and the key are evaluated before the value, and
+ * PROPERTY_WRITE gives the value written. A compound one keeps both in temporaries for its read.
+ * A logical assignment to a member is not lowered yet. */
+static bool ta_tree_member_assignment(ta_tree_lowering *lowering, const ta_tree_frame *frame, const tinyparse_tree_cursor_storage *left)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_ir_children values = ta_tree_values(lowering, frame);
+    uint8_t opcode = ta_assignment_operators[frame->state[0]].opcode;
+    if (values.count != 1 || ta_logical_opcode(opcode) || !ta_tree_operand(ir->nodes[values.nodes[0]].type)) return false;
+    uint32_t site = ta_tree_site(lowering, &frame->node), value = values.nodes[0];
+    ta_tree_reference member;
+    if (!ta_tree_member_reference(lowering, left, &member) || !ta_tree_operand(ir->nodes[member.object].type) ||
+        !ta_tree_operand(ir->nodes[member.key].type)) return false;
+    uint32_t object = ta_ir_box(ir, member.object, site), key = ta_ir_box(ir, member.key, site);
+    if (opcode != 0) {
+        uint32_t kept_object = ta_tree_temporary(lowering, TA_DYNAMIC), kept_key = ta_tree_temporary(lowering, TA_DYNAMIC);
+        if (kept_object == UINT32_MAX || kept_key == UINT32_MAX) return false;
+        object = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = kept_object, .variable = TA_DYNAMIC, .value = object});
+        key = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = kept_key, .variable = TA_DYNAMIC, .value = key});
+        uint32_t read = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ,
+            .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){
+                ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept_object, .type = TA_DYNAMIC}),
+                ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept_key, .type = TA_DYNAMIC})}, 2}});
+        value = ta_tree_operation(lowering, &(ta_tree_operation_input){opcode, read, value, site});
+        if (value == 0 || !ta_tree_operand(ir->nodes[value].type)) return false;
+    }
+    uint32_t written = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_WRITE,
+        .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){object, key, ta_ir_box(ir, value, site)}, 3}});
+    if (ta_tree_discarded(lowering)) written = ta_ir_drop(ir, (ta_ir_drop_fields){.value = written});
+    return ta_tree_push(lowering, written);
+}
+
 static bool ta_tree_assignment_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    ta_ir_children values = ta_tree_values(lowering, frame);
     tinyparse_tree_cursor_storage left = frame->node;
+    if (frame->state[1]) return ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) && ta_tree_member_assignment(lowering, frame, &left);
+    ta_ir_children values = ta_tree_values(lowering, frame);
     ta_tree_name name;
     if (values.count != 1 || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) || !ta_tree_writable(lowering, &left, &name))
         return false;
