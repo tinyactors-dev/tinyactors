@@ -813,6 +813,17 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
         ta_throw_position probe = {.function = UINT32_MAX};
         return !section->failed && ta_find_position(module->position_records, &probe);
     }
+    if (ta_equal(name, ta_text("tinyscript.session-variables"))) {
+        if (module->session_variable_records.data || ta_byte(section) != 1) return false;
+        module->session_variable_records = ta_slice(section, section->bytes.length - section->position);
+        ta_input records = {module->session_variable_records, 0, false};
+        for (uint32_t count = ta_unsigned(&records); count && !records.failed; --count) {
+            ta_bytes variable = ta_slice(&records, ta_unsigned(&records));
+            ta_unsigned(&records);
+            if (!variable.length || ta_byte(&records) > 1) return false;
+        }
+        return !section->failed && !records.failed && records.position == records.bytes.length;
+    }
     if (ta_equal(name, ta_text("tinyscript.namespace"))) {
         if (module->namespace_records.data || ta_byte(section) != 1) return false;
         module->namespace_records = ta_slice(section, section->bytes.length - section->position);

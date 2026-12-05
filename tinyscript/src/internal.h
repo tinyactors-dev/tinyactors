@@ -312,6 +312,8 @@ typedef struct {
     ta_bytes regexps; /* tinyscript.regexp's body after its version: the count, then each program. */
     ta_bytes namespaces; /* tinyscript.namespace's body after its version: the descriptors. */
     ta_bytes positions; /* tinyscript.positions's body after its version: source names, then entries. */
+    const ta_tinyscript_session_variable *session_variables; /* The request's, for tinyscript.session-variables. */
+    uint32_t session_variable_count;
     uint32_t literal_base; /* A linked image's: its literal references start here, its data at 0. */
 } ta_image;
 

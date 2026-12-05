@@ -1089,6 +1089,87 @@ static int paced_compile(ta_tinyscript_invocation *realm, const heap_count *coun
     return passed;
 }
 
+/* Code compiled at run time binds the program's session variables as the program's own code does
+ * (d-eval-session-variables): it reads and writes them, a read-only one refuses a write, and the
+ * same text in a program whose variables lie in other slots is compiled for that program. */
+static const ta_tinyscript_module *prepare_with_variables(uint8_t *image, uint8_t *module_storage,
+                                                          const ta_tinyscript_compile_request *request)
+{
+    ta_tinyscript_compile_result compiled = {.image = {image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(request, &compiled) == TA_TINYSCRIPT_OK, "compile a program with session variables"))
+        return NULL;
+    ta_tinyscript_prepare_request prepare = {{image, compiled.image.length}, {module_storage, MODULE_BYTES, 0}};
+    ta_tinyscript_prepare_result prepared;
+    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare a program with session variables"))
+        return NULL;
+    return prepared.module;
+}
+
+/* An export called with no arguments, run until it ends. */
+static ta_tinyscript_status run_whole(ta_tinyscript_invocation *realm, const char *name, ta_tinyscript_outcome *out)
+{
+    ta_tinyscript_status status = ta_tinyscript_call(realm, &(ta_tinyscript_call_request){ta_text(name), NULL, 0});
+    if (status != TA_TINYSCRIPT_OK) return status;
+    do status = ta_tinyscript_run(realm, 1000000, out);
+    while (status == TA_TINYSCRIPT_YIELD);
+    return status;
+}
+
+static int compiled_session_variables(regions memory)
+{
+    static const char ledger[] =
+        "import {compile} from \"tinyscript:compiler\";\n"
+        "export function reads(){return compile(\"n\",\"return count + n;\")(5);}\n"
+        "export function writes(){compile(\"\",\"count = count * 2;\")();return count;}\n"
+        "export function frozenWrite(){try{compile(\"\",\"frozen = 1;\")();return 0;}"
+        "catch(e){return e.name==='TypeError'?1:0;}}\n"
+        "export function scoped(){return compile(\"\",\"return (typeof globalThis.count === 'undefined' ? 1 : 0) + "
+        "(frozen === 3 ? 10 : 0);\")();}\n";
+    ta_tinyscript_source source = {ta_text("ledger.ts"), ta_text(ledger)};
+    ta_tinyscript_session_variable first[] = {{ta_text("count"), 1, 0}, {ta_text("frozen"), 0, 1}};
+    ta_tinyscript_session_variable second[] = {{ta_text("count"), 0, 0}};
+    uint8_t *storage = malloc(2 * (IMAGE_BYTES + MODULE_BYTES) + RUN_BYTES);
+    if (!storage) return 0;
+    const ta_tinyscript_module *programs[2] = {
+        prepare_with_variables(storage, storage + IMAGE_BYTES, &(ta_tinyscript_compile_request){
+            .sources = &source, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+            .session_variables = first, .session_variable_count = 2}),
+        prepare_with_variables(storage + IMAGE_BYTES + MODULE_BYTES, storage + 2 * IMAGE_BYTES + MODULE_BYTES,
+            &(ta_tinyscript_compile_request){.sources = &source, .source_count = 1,
+            .workspace = {memory.compilation, COMPILE_BYTES, 0}, .session_variables = second, .session_variable_count = 1}),
+    };
+    int ok = programs[0] && programs[1];
+    heap_count count = {0};
+    ta_tinyscript_executor *executor = NULL;
+    ok = ok && ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+        .allocator = {&count, counted_allocate, counted_release}, .compile_cache_bytes = 8u << 20}, &executor) == TA_TINYSCRIPT_OK;
+    ta_tinyscript_invocation *realms[2] = {NULL, NULL};
+    for (int i = 0; i < 2 && ok; ++i)
+        ok = ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = programs[i],
+            .workspace = {i ? storage + 2 * (IMAGE_BYTES + MODULE_BYTES) : (uint8_t *)memory.frames, RUN_BYTES, 0},
+            .slot_count = 2 - (uint32_t)i}, &realms[i]) == TA_TINYSCRIPT_OK;
+    const ta_tinyscript_value three = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 3};
+    const ta_tinyscript_value ten = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 10};
+    const ta_tinyscript_value hundred = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 100};
+    ta_tinyscript_outcome out;
+    ok = ok && ta_tinyscript_write_slot(realms[0], 0, &three) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_write_slot(realms[0], 1, &ten) == TA_TINYSCRIPT_OK &&
+        ta_tinyscript_write_slot(realms[1], 0, &hundred) == TA_TINYSCRIPT_OK;
+    ok = check(ok && run_whole(realms[0], "reads", &out) == TA_TINYSCRIPT_DONE && out.number == 15 &&
+        run_whole(realms[0], "writes", &out) == TA_TINYSCRIPT_DONE && out.number == 20 &&
+        run_whole(realms[0], "reads", &out) == TA_TINYSCRIPT_DONE && out.number == 25,
+        "compiled code reads and writes a session variable") && ok;
+    ok = check(ok && run_whole(realms[0], "frozenWrite", &out) == TA_TINYSCRIPT_DONE && out.number == 1 &&
+        run_whole(realms[0], "scoped", &out) == TA_TINYSCRIPT_DONE && out.number == 11,
+        "compiled code refuses a write to a read-only session variable, which is not on globalThis") && ok;
+    ok = check(ok && run_whole(realms[1], "reads", &out) == TA_TINYSCRIPT_DONE && out.number == 105 &&
+        run_whole(realms[0], "reads", &out) == TA_TINYSCRIPT_DONE && out.number == 25,
+        "the same text in a program with other slots is that program's") && ok;
+    for (int i = 0; i < 2; ++i) if (realms[i]) ta_tinyscript_close_realm(realms[i]);
+    free(storage);
+    return ok;
+}
+
 /* A function compiled at run time (tinyscript:compiler) is called, held while the session can reach
  * it, collected after its last reference, and compiled again from the executor's cache: a hit takes
  * no compile workspace from the allocator. With a ceiling below one entry, the collection that
@@ -2494,16 +2575,6 @@ static int wasm_globals(regions memory)
 /* A module namespace object (d-namespace-object) kept in a module binding reads its exports live
  * across a collection and a park that packs its session's heap; prepare refuses a namespace
  * descriptor of another version, or one whose counts do not match its section. */
-/* An export called with no arguments, run until it ends. */
-static ta_tinyscript_status run_whole(ta_tinyscript_invocation *realm, const char *name, ta_tinyscript_outcome *out)
-{
-    ta_tinyscript_status status = ta_tinyscript_call(realm, &(ta_tinyscript_call_request){ta_text(name), NULL, 0});
-    if (status != TA_TINYSCRIPT_OK) return status;
-    do status = ta_tinyscript_run(realm, 1000000, out);
-    while (status == TA_TINYSCRIPT_YIELD);
-    return status;
-}
-
 static int module_namespace(regions memory)
 {
     const ta_tinyscript_source inputs[] = {
@@ -2958,7 +3029,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

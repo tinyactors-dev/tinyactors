@@ -453,7 +453,8 @@ parse throws a `SyntaxError`. A compile costs fuel, about 900,000 steps and
 1,300 a byte of text (a cache hit half a step a byte), charged before it
 starts: a run with less fuel left ends where the call is, and the next run
 compiles it, ending spent when it costs more than that run's fuel. Text above
-256 KiB ends the run with `TA_TINYSCRIPT_UNSUPPORTED`.
+256 KiB ends the run with `TA_TINYSCRIPT_UNSUPPORTED`. Compiled code binds the session
+variables of the program that compiles it, as the program's own code does.
 
 ## Plan
 
