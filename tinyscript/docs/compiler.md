@@ -184,6 +184,34 @@ The resolve pass also records:
 Its results go into side tables keyed by tree node. The tree itself is
 not changed.
 
+The pass is `ta_resolve` (`src/resolve.c`, its tables in `src/resolve.h`).
+It walks the tree three times, each walk a loop over a cursor with a stack
+of frames, never recursion. The first counts identifiers, nodes that may
+open a scope, and the tree's depth, so that every table is allocated once,
+at its largest. The second declares: scopes, bindings, functions, classes
+and class elements. The third resolves: each identifier that is not a
+declaration, a label or a type finds its binding from the innermost scope
+outward, a binding used from another function is captured, and a name
+called is a call. A node has no id of its own in tinyparse's tree, so a
+table entry starts with its node's start byte, and every table is in
+document order: `ta_resolve_find` finds an entry by binary search.
+TypeScript's types and declarations that are erased hold no reference and
+are not walked.
+
+The tables live in the compilation's arena. Until the new lowering reads
+them, the pass runs only in the differential check: a build with
+`TA_RESOLVE_CHECK` runs it on each source right after the scanner, reports
+the differences, and releases the tables, so the arena is as it was.
+`mise run resolve-check` runs that build on every source the gates
+compile, test262 included. A difference is a finding, not a failure: each
+kind is either the pass's, fixed, or the scanner's, recorded in
+`mise/lib/tinyscript/resolve_check.rb` with why. The scanner's are its
+known gaps: a word before `(` that is a key counts as a call, `f?.()`,
+`` f`…` `` and `(f)()` do not, a local shadowing a module function
+calls the function, a nested function's own `let` or a key still
+captures an outer binding, and a `for (const x of …)` head is marked
+lexical by the token compiler, not the scanner.
+
 ### Object shapes
 
 A *shape* is the order of an object's fields, as far as the compiler can
@@ -219,9 +247,10 @@ these lists from three places:
 
 Constructors are not a source yet. A class whose constructor assigns
 `this.id` and then `this.total` has an obvious shape, and `new Order()`
-could carry it. This is a new prediction, and so a new image, which waits
-for `p1-baseline` (decision `d-shapes-timing`). The table of shape
-sources keeps a place for it.
+could carry it. The new compiler keeps the old one's behavior, not its
+bytes (decision `d-behavior-not-bytes`), so this new prediction can come
+with the new lowering (`p1-lower-expressions`), measured. The table of
+shape sources keeps a place for it.
 
 A shape attaches to:
 
@@ -276,15 +305,16 @@ The alternative was a node kind per access, `field_read` and
 the check and the fallback live in the intrinsic, and the interpreter
 already recognizes these intrinsics and caches their lookups. New node
 kinds earn their place only when a shape is trusted without the check
-and a field read becomes a plain load from the object. That changes the
-image, so it is decided at `p1-baseline`, with the measurements that
-justify it.
+and a field read becomes a plain load from the object. That is decided
+at `p1-baseline`, with the measurements that justify it.
 
-While the token compiler still writes the images, these facts must agree
-with it. The resolve pass's differential check compares the ordinal it
-predicts for each member expression with the slot the token compiler
-writes there (`ta_shape_slot` in src/hints.c, called from
-src/lower-expression.c).
+The pass does not fill the shapes and members tables yet; they come with
+the new lowering of member expressions (`p1-lower-expressions`). Its
+differential check will then compare the ordinal it predicts for each
+member expression with the slot the token compiler writes there
+(`ta_shape_slot` in src/hints.c, called from src/lower-expression.c), and
+classify every difference: a bug of the pass, fixed, or a prediction the
+new lowering wants differently, recorded.
 
 ## The intermediate representation
 

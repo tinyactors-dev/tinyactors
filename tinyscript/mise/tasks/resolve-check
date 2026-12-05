@@ -1,0 +1,109 @@
+#!/usr/bin/env ruby
+#MISE description="The resolve pass's facts against the scanner's, on every source the gates compile"
+#USAGE long_about """
+#USAGE Builds the library with TA_RESOLVE_CHECK (--build, default build/resolve-check): each source the
+#USAGE scanner tokenizes is resolved by the pass too, and each difference between their facts (lexical
+#USAGE kinds, functions' forms, spans and inferred names, classes and their elements, callees, captured
+#USAGE bindings) is reported. The sources are mise run images's inputs (the CLI's files, every
+#USAGE transcript, the SCXML fixtures and the W3C charts) and, unless --no-test262, all of test262
+#USAGE through test262/run.sh with the check's CLI.
+#USAGE
+#USAGE Each category of difference is either the scanner's, recorded in
+#USAGE mise/lib/tinyscript/resolve_check.rb with why, or the pass's: the task prints each, with up to
+#USAGE five examples, and fails when a category is not the scanner's. Every difference is written to
+#USAGE BUILD/report.txt.
+#USAGE
+#USAGE   mise run resolve-check
+#USAGE   mise run resolve-check --no-test262 --only tests/
+#USAGE """
+#USAGE flag "--build <dir>" help="the build directory (default build/resolve-check)"
+#USAGE flag "--only <prefix>" var=#true help="only the inputs of mise run images whose name starts with it"
+#USAGE flag "--no-test262" help="leave test262 out"
+#USAGE flag "--test262 <paths>" help="test262 paths to run, separated by spaces (default: all)"
+# vim:ft=ruby
+
+require 'fileutils'
+require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/workspace'
+require_relative '../lib/tinyscript/resolve_check'
+
+$stdout.sync = true
+
+begin
+  workspace = Tinyscript::Workspace.current
+  abort 'resolve-check: not in a workspace (make one with mise run workspace NAME)' unless workspace
+
+  index = ARGV.index('--build')
+  build = index ? ARGV.slice!(index, 2).last : 'build/resolve-check'
+  prefixes = []
+  while (index = ARGV.index('--only'))
+    prefixes << (ARGV.slice!(index, 2).last || abort('resolve-check: --only needs a prefix'))
+  end
+  test262 = !ARGV.delete('--no-test262')
+  index = ARGV.index('--test262')
+  test262_paths = index ? ARGV.slice!(index, 2).last.split : []
+  root = workspace.directory.join('tinyscript')
+  out = root.join(build, 'out')
+  started = Time.now
+
+  data = out.join('replay-data')
+  FileUtils.mkdir_p(data)
+  inputs = Tinyscript::Images.inputs(workspace, data: data)
+  inputs = inputs.select { |input| prefixes.any? { |prefix| input.key.start_with?(prefix) } } unless prefixes.empty?
+  sxml = Tinyscript.sxml(workspace)
+  inputs.select { |input| input.kind == :replay }.each do |input|
+    next if system(sxml, 'xquery', '--allow-file-access', "--param=transcript=#{input.source}",
+                   "--param=output=#{input.arguments.first}", 'tests/transcripts/compile.xq',
+                   chdir: root.to_s, out: File::NULL, err: File::NULL)
+
+    puts "resolve-check: #{input.key} does not compile to replay data; left out"
+  end
+
+  puts 'resolve-check: building the library with the check'
+  check = Tinyscript::ResolveCheck.new(workspace, build: build).build
+  reports = []
+  work = Queue.new
+  inputs.each { |input| work << input }
+  Array.new(Tinyscript.jobs) do
+    Thread.new do
+      while (input = begin
+        work.pop(true)
+      rescue ThreadError
+        nil
+      end)
+        report = out.join('reports', "#{input.key}.txt")
+        check.check(input, report)
+        reports << report.to_s
+      end
+    end
+  end.each(&:join)
+  puts "resolve-check: #{inputs.size} inputs (#{(Time.now - started).round} s)"
+  if test262
+    checkout = workspace.repository.join('tinyscript/build/test262')
+    report = out.join('reports', 'test262.txt')
+    puts 'resolve-check: test262'
+    FileUtils.mkdir_p(report.dirname)
+    check.test262(checkout, report, jobs: Tinyscript.jobs, paths: test262_paths)
+    reports << report.to_s
+  end
+
+  found, sources, references = Tinyscript::ResolveCheck.collect(reports)
+  scanner, pass = found.partition { |category, _| Tinyscript::ResolveCheck::SCANNER.key?(category) }
+  File.open(root.join(build, 'report.txt'), 'w') do |file|
+    found.sort.each { |category, lines| lines.each { |line| file.puts("#{category}  #{line}") } }
+  end
+  puts "resolve-check: #{sources} sources resolved, #{references} references"
+  scanner.sort.each do |category, lines|
+    puts "  #{category}: #{lines.size}, the scanner's (#{Tinyscript::ResolveCheck::SCANNER[category]})"
+    lines.first(2).each { |line| puts "      #{line}" }
+  end
+  pass.sort.each do |category, lines|
+    puts "  #{category}: #{lines.size}, NOT CLASSIFIED"
+    lines.first(5).each { |line| puts "      #{line}" }
+  end
+  puts "resolve-check: #{found.values.sum(&:size)} difference(s), #{pass.size} unclassified categor#{pass.size == 1 ? 'y' : 'ies'} " \
+       "(#{(Time.now - started).round} s); every one in #{build}/report.txt"
+  exit(pass.empty? ? 0 : 1)
+rescue Tinyscript::Workspace::Failed => e
+  abort "resolve-check: #{e.message}"
+end

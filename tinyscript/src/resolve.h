@@ -1,0 +1,194 @@
+/* The resolve pass (docs/compiler.md, "Resolving names" and "Object shapes"): one walk over a
+ * source's syntax tree that finds its scopes, bindings, references, functions, classes, calls and
+ * shapes, and keeps them in side tables in the compilation's arena. The tree is not changed.
+ *
+ * A side table is keyed by node: each entry holds its node's start byte and symbol, and a table is
+ * in document order (by start byte, an enclosing node before the nodes it contains), so a node
+ * found with a cursor is found in its table by a binary search on its start (ta_resolve_find).
+ * Within one table two entries rarely share a start (a source that begins with a block: the module's
+ * scope and the block's); ta_resolve_find then finds the enclosing one, the first. */
+#ifndef TA_TINYSCRIPT_RESOLVE_H
+#define TA_TINYSCRIPT_RESOLVE_H
+
+#include "internal.h"
+#include "tinyparse.h"
+#include "grammar-symbols.h"
+
+/* A tree and the tables of the grammar that parsed it. A node's kind and field are the grammar's
+ * ids; the tables (tools/grammar-symbols.xq) give them as ta_grammar_symbol and ta_grammar_field,
+ * the same constant for a name both grammars have. */
+typedef struct {
+    const tinyparse_tree *tree;
+    const ta_grammar_table *grammar;
+} ta_syntax;
+
+static inline ta_grammar_symbol ta_symbol(const ta_syntax *syntax, const tinyparse_tree_cursor *cursor)
+{
+    uint32_t id = tinyparse_tree_cursor_kind(cursor).id;
+    return id < syntax->grammar->count ? (ta_grammar_symbol)syntax->grammar->symbols[id] : TA_GRAMMAR_NO_SYMBOL;
+}
+
+/* The field the node under the cursor holds in its parent. */
+static inline ta_grammar_field ta_field(const ta_syntax *syntax, const tinyparse_tree_cursor *cursor)
+{
+    uint32_t id = tinyparse_tree_cursor_field(cursor).id;
+    return id < syntax->grammar->count ? (ta_grammar_field)syntax->grammar->fields[id] : TA_GRAMMAR_NO_FIELD;
+}
+
+/* Move to the node's first child under a field; false, unmoved, when it has none. */
+static inline bool ta_goto_field(const ta_syntax *syntax, tinyparse_tree_cursor *cursor, ta_grammar_field field)
+{
+    uint32_t id = syntax->grammar->field_ids[field];
+    return id != UINT32_MAX && tinyparse_tree_cursor_goto_first_child_by_field_id(cursor, (tinyparse_symbol){id});
+}
+
+static const uint32_t TA_RESOLVE_NONE = UINT32_MAX;
+
+/* What a scope belongs to. A function's parameters and its body's top level are one scope. */
+typedef enum {
+    TA_SCOPE_MODULE, TA_SCOPE_FUNCTION, TA_SCOPE_BLOCK, TA_SCOPE_CLASS, TA_SCOPE_CATCH
+} ta_scope_kind;
+
+typedef struct {
+    uint32_t start, end;
+    uint16_t symbol;
+    uint8_t kind; /* ta_scope_kind */
+    uint32_t parent; /* TA_RESOLVE_NONE for the module's. */
+    uint32_t function; /* The function whose frame holds the scope's bindings; TA_RESOLVE_NONE at the top level. */
+    uint32_t first_binding; /* The scope's bindings are a list through ta_resolved_binding.next. */
+} ta_resolved_scope;
+
+/* How a name is declared. VAR, FUNCTION and the parameters belong to the function's scope (or the
+ * module's); the others to the block that declares them. SELF is a function or class expression's
+ * own name, visible only inside it. */
+typedef enum {
+    TA_BIND_VAR, TA_BIND_LET, TA_BIND_CONST, TA_BIND_CLASS, TA_BIND_FUNCTION, TA_BIND_PARAMETER,
+    TA_BIND_CATCH, TA_BIND_IMPORT, TA_BIND_SELF
+} ta_binding_kind;
+
+typedef struct {
+    uint32_t start; /* The declaring identifier's start byte. */
+    ta_bytes name;
+    uint32_t scope, next;
+    uint32_t shape; /* One-based entry of shapes, or 0. */
+    uint8_t kind; /* ta_binding_kind */
+    bool pattern; /* Declared inside a destructuring pattern. */
+    bool for_head; /* Declared by a for-in or for-of head. */
+    bool captured; /* A function other than its own refers to it. */
+} ta_resolved_binding;
+
+/* An identifier that reads or writes a name: the binding it finds, or TA_RESOLVE_NONE for a name the
+ * source does not declare (a session variable, a global, or an error the run time reports). */
+typedef struct {
+    uint32_t start;
+    uint32_t binding;
+    uint32_t function; /* The function it is in; TA_RESOLVE_NONE at the top level. */
+} ta_resolved_reference;
+
+/* A function's form, as the token scanner names them (TA_FORM_*), and those the tree adds. */
+typedef struct {
+    uint32_t start, end;
+    uint16_t symbol;
+    uint8_t form; /* TA_FORM_FUNCTION, _ARROW, _DECLARATION, _METHOD; TA_FORM_NONE for a class field or static block. */
+    uint32_t parameters; /* Start byte of the formal parameters, 0 for none. */
+    uint32_t inferred_name; /* Start byte of the name it gets from where it is assigned (named evaluation), */
+    bool computed_name;     /* or a key evaluated at run time; neither: no inferred name. */
+    bool has_inferred_name;
+    uint32_t parent; /* The enclosing function; TA_RESOLVE_NONE at the top level. */
+    uint32_t scope;
+} ta_resolved_function;
+
+typedef struct {
+    uint32_t start, end, body;
+    uint32_t inferred_name;
+    bool computed_name, has_inferred_name, declaration;
+} ta_resolved_class;
+
+/* A class element: its kind (TA_FIELD_INSTANCE, _STATIC, _BLOCK, or 0 for a method) and, for a field,
+ * the start of its key and of its initializer (0 for none); a static block's value is its body. */
+typedef struct {
+    uint32_t start, end, property, value;
+    uint8_t kind;
+} ta_resolved_element;
+
+/* A call or construction whose callee is a name: the caller, and the name's reference. */
+typedef struct {
+    uint32_t start; /* The callee identifier's start. */
+    uint32_t function; /* The caller; TA_RESOLVE_NONE at the top level. */
+    uint32_t reference;
+    bool construct, optional, tagged;
+} ta_resolved_call;
+
+/* Shape sources (d-shape-facts). */
+typedef enum { TA_SHAPE_TYPE, TA_SHAPE_LITERAL, TA_SHAPE_HOST, TA_SHAPE_CONSTRUCTOR } ta_shape_kind;
+
+typedef struct {
+    uint32_t start; /* The type's or the literal's node. */
+    uint16_t symbol;
+    uint8_t kind;
+    const ta_tinyscript_record_layout *host;
+} ta_resolved_shape;
+
+/* A member read or write by name whose receiver has a shape: the property's start, its ordinal
+ * in the shape, and the shape of the field's value for the next member of the chain. */
+typedef struct {
+    uint32_t start;
+    uint32_t ordinal;
+    uint32_t nested; /* One-based entry of shapes, or 0. */
+} ta_resolved_member;
+
+/* Each table is an array and its count, in the compilation's arena. */
+typedef struct {
+    uint32_t source;
+    ta_resolved_scope *scopes;
+    ta_resolved_binding *bindings;
+    ta_resolved_reference *references;
+    ta_resolved_function *functions;
+    ta_resolved_class *classes;
+    ta_resolved_element *elements;
+    ta_resolved_call *calls;
+    ta_resolved_shape *shapes;
+    ta_resolved_member *members;
+    uint32_t scope_count, binding_count, reference_count, function_count, class_count, element_count,
+        call_count, shape_count, member_count;
+} ta_resolved_source;
+
+typedef struct {
+    ta_compilation *compilation;
+    const ta_syntax *syntax;
+    uint32_t source;
+} ta_resolve_request;
+
+/* Resolves one source's tree into tables in the compilation's arena; false when the arena runs out
+ * (the compilation's status says so). */
+bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out);
+
+/* A table to search: its entries (each beginning with its uint32_t start), their count and size. */
+typedef struct {
+    const void *entries;
+    uint32_t count;
+    size_t size;
+} ta_resolve_table;
+
+/* The entry of a table whose start is start: an index, or TA_RESOLVE_NONE. Entries are sorted by
+ * start; the first entry at start is found. */
+uint32_t ta_resolve_find(ta_resolve_table table, uint32_t start);
+
+#ifdef TA_RESOLVE_CHECK
+/* The differential check (src/resolve-check.c), in a build with TA_RESOLVE_CHECK only: a difference
+ * between the pass's facts and the scanner's, at a byte of a source, with each side's value. */
+typedef struct {
+    const char *category;
+    const ta_tinyscript_source *source;
+    uint32_t at, scanner, pass;
+} ta_resolve_difference;
+
+/* Defined by the check's drivers (tests/resolve-report.c), not by the library. */
+void ta_resolve_report(const ta_resolve_difference *difference);
+
+/* Runs the pass on a source the scanner has just tokenized, reports each difference, and releases
+ * the tables; false when the arena runs out. */
+bool ta_resolve_check(const ta_resolve_request *request, const ta_tokens *tokens);
+#endif
+
+#endif

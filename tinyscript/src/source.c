@@ -1,4 +1,4 @@
-#include "internal.h"
+#include "resolve.h"
 #include "number.h"
 #include "unicode.inc"
 #include "tinyparse.h"
@@ -9,40 +9,11 @@ tinyparse_result javascript_run(tinyparse_parser *parser);
 tinyparse_result typescript_load(tinyparse_engine *engine, tinyparse_grammar **grammar);
 tinyparse_result typescript_run(tinyparse_parser *parser);
 
-/* A tree and the tables of the grammar that parsed it. A node's kind and
- * field are the grammar's ids; the tables (tools/grammar-symbols.xq) give
- * them as ta_grammar_symbol and ta_grammar_field, the same constant for a
- * name both grammars have. tinyparse_tree_symbol_name is for diagnostics. */
-typedef struct {
-    const tinyparse_tree *tree;
-    const ta_grammar_table *grammar;
-} ta_syntax;
-
 /* A node of a tree: a cursor's storage, copied freely, and its tree's tables. */
 typedef struct {
     const ta_syntax *syntax;
     tinyparse_tree_cursor_storage storage;
 } ta_syntax_node;
-
-static ta_grammar_symbol ta_symbol(const ta_syntax *syntax, const tinyparse_tree_cursor *cursor)
-{
-    uint32_t id = tinyparse_tree_cursor_kind(cursor).id;
-    return id < syntax->grammar->count ? (ta_grammar_symbol)syntax->grammar->symbols[id] : TA_GRAMMAR_NO_SYMBOL;
-}
-
-/* The field the node under the cursor holds in its parent. */
-static ta_grammar_field ta_field(const ta_syntax *syntax, const tinyparse_tree_cursor *cursor)
-{
-    uint32_t id = tinyparse_tree_cursor_field(cursor).id;
-    return id < syntax->grammar->count ? (ta_grammar_field)syntax->grammar->fields[id] : TA_GRAMMAR_NO_FIELD;
-}
-
-/* Move to the node's first child under a field; false, unmoved, when it has none. */
-static bool ta_goto_field(const ta_syntax *syntax, tinyparse_tree_cursor *cursor, ta_grammar_field field)
-{
-    uint32_t id = syntax->grammar->field_ids[field];
-    return id != UINT32_MAX && tinyparse_tree_cursor_goto_first_child_by_field_id(cursor, (tinyparse_symbol){id});
-}
 
 enum { TA_ID_START = 0x80, TA_ID_CONTINUE = 0x81, TA_OTHER = 0x82, TA_SPACE = 0x83 };
 
@@ -842,6 +813,11 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
         return false;
     }
     bool good = ta_scan_one((ta_scan_operation){compilation, request.output, index, parser});
+#ifdef TA_RESOLVE_CHECK
+    const ta_syntax syntax = {tinyparse_parser_tree(parser),
+        ta_typescript_source(&compilation->sources[index]) ? &ta_typescript_grammar : &ta_javascript_grammar};
+    good = good && ta_resolve_check(&(ta_resolve_request){compilation, &syntax, index}, request.output);
+#endif
     tinyparse_parser_free(parser);
     return good;
 }
