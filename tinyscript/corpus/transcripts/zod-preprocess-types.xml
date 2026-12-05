@@ -1,0 +1,17 @@
+<transcript xmlns="urn:tinyscript:transcript" name="zod-preprocess-types">
+  <description>c-zod: packages/zod/src/v4/classic/tests/preprocess-types.test.ts</description>
+  <program root="../upstream/c-zod/packages/zod/src/v4/classic/tests/" entry="preprocess-types.test.ts" runner="vitest">
+    <import specifier="zod/v4" to="../vendor/zod@4.6.7/v4/index.js"/>
+  </program>
+  <stdout>✓ ZodPreprocess&lt;B&gt; assignable to ZodPipe&lt;$ZodTransform, B&gt;
+✓ ZodPreprocess optin/optout defer to B
+✓ ZodPreprocess input/output inference
+✓ ZodPreprocess narrows input from an annotated preprocessor arg
+✓ narrowed ZodPreprocess still assignable to the bare type
+
+Tests  5 passed (5)
+</stdout>
+  <result>
+    <number>5</number>
+  </result>
+</transcript>

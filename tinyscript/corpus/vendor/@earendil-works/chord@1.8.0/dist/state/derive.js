@@ -1,0 +1,243 @@
+// Derives (§12): values computed from watchables, pulled when read and marked dirty by commits; and `mapShared`, which
+// keeps unchanged elements identical so a derive's diff stays cheap.
+import { diffRevisions } from "../delta/index.js";
+import { NativeSource } from "./native-source.js";
+import { handedOut, Source } from "./watchable.js";
+const DIRTY = { kind: "dirty" };
+const NO_OPS = [];
+/** No sources: before a derive is attached and once it is detached. */
+const NO_SOURCES = [];
+/** What its watches had: no value, so its next value frame replaces the value whole and a failure is told. */
+const NO_VALUE = Symbol("no value");
+/** What its watches had: a failure they were told, so its next value replaces the value whole and a failure is not. */
+const TOLD = Symbol("told");
+/**
+ * A derive: `compute` over its sources' values, recomputed on read when dirty, so each compute runs at most once per
+ * batch and after its sources. A commit only marks it; the batch recomputes it only when something watched depends on
+ * it.
+ */
+export class Derive extends Source {
+    #compute;
+    /** The sources as declared, until `attach` resolves them. */
+    #declared;
+    #sources = NO_SOURCES;
+    #state = DIRTY;
+    /**
+     * The value this derive's watches have, kept from its first marking in a batch to that batch's frame; `undefined`:
+     * not listed in the batch.
+     */
+    #framed;
+    /** Whether a source's document was retired in the current batch while this derive is watched (rule 21). */
+    #retired = false;
+    /** Reports a failure of its compute to its owner (`attach`); once per failure episode, which a value ends. */
+    #report;
+    #failing = false;
+    /** Its last good value, which a watch opened while it is failed starts at (`NO_VALUE` before the first). */
+    #good = NO_VALUE;
+    constructor(sources, compute, batch) {
+        super(batch);
+        this.#declared = sources;
+        this.#compute = compute;
+    }
+    get value() {
+        const state = this.#state;
+        if (state.kind === "value")
+            return state.value;
+        if (state.kind === "dirty")
+            return this.#recompute();
+        throw state.error;
+    }
+    /**
+     * Its value; while failed its failure and last good value; `none` while a source has none; detached, its object's
+     * error with nothing to start at.
+     */
+    start() {
+        try {
+            void this.value;
+        }
+        catch (error) {
+            const state = this.#state;
+            if (state.kind === "none")
+                return state;
+            const last = state.kind === "failed" && this.#good !== NO_VALUE ? this.#good : undefined;
+            return { kind: "failed", error, last };
+        }
+        // Computed now: its state is its value, which is a start as it is (no object per start).
+        return this.#state;
+    }
+    /**
+     * Starts reading its sources, as `resolve` maps the declared ones (at activation); the first read computes.
+     * `report` gets a throw of its compute, once per failure episode (a value ends it); a failing source's error is its
+     * source's to report.
+     */
+    attach(resolve, report) {
+        this.#report = report;
+        this.#sources = this.#declared.map(resolve);
+        this.#declared = undefined;
+        for (const source of this.#sources) {
+            if (source instanceof Source || source instanceof NativeSource)
+                source.dependents.add(this);
+        }
+        if (this.followers > 0)
+            this.followed();
+    }
+    /** The sources it reads, once attached (the list rule walks them, ERNDL-1242). */
+    get sources() {
+        return this.#sources;
+    }
+    /** Its object ended: no source keeps it, its watches end `ended`, reads throw `error` (the object's). */
+    detach(error) {
+        if (this.followers > 0)
+            this.unfollowed();
+        for (const source of this.#sources) {
+            if (source instanceof Source || source instanceof NativeSource)
+                source.dependents.delete(this);
+        }
+        this.#sources = NO_SOURCES;
+        this.#declared = undefined;
+        this.#state = { kind: "detached", error };
+        this.#framed = undefined;
+        this.endWatches();
+    }
+    /** Followed (ERNDL-1242): it follows each JSON source it reads, so a paused reader behind it runs. */
+    followed() {
+        const sources = this.#sources;
+        // Indexed: an admission's decision is followed for every object, most of it over plain members.
+        for (let at = 0; at < sources.length; at++) {
+            const source = sources[at];
+            if (source instanceof Source)
+                source.follow();
+        }
+    }
+    /**
+     * Nothing follows it: it lets go of its sources (a reader behind it may pause, and marks it when its value goes)
+     * and of the last good value a watch opened while failed would start at.
+     */
+    unfollowed() {
+        const sources = this.#sources;
+        for (let at = 0; at < sources.length; at++) {
+            const source = sources[at];
+            if (source instanceof Source)
+                source.unfollow();
+        }
+        this.#good = NO_VALUE;
+    }
+    /**
+     * A source changed: mark this derive and its dependents dirty, flags only; a failed one too, which recomputes on its
+     * next read and heals when its sources give a value it can compute. An already dirty derive has dirty dependents
+     * (every read recomputes its sources first), so marking stops there. A watched derive is listed for the batch's
+     * frame by its first marking in the batch only, which keeps what its watches have: one read between two changes
+     * of a batch (clean again, then marked again) is not listed twice (two frames of one member in one commit, which
+     * a link refuses) and its frame still diffs from the value before the batch.
+     */
+    invalidate() {
+        const state = this.#state;
+        if (state.kind === "dirty" || state.kind === "detached")
+            return;
+        if (this.watched && this.#framed === undefined) {
+            this.#framed = state.kind === "value" ? state.value : state.kind === "failed" ? TOLD : NO_VALUE;
+            this.batch.changed(this);
+        }
+        this.#state = DIRTY;
+        this.dependents.invalidate();
+    }
+    /**
+     * A source's document was retired in this batch (`Source.retiredInBatch`): a watched derive's frame carries the
+     * flag, and the derives reading this one are told too.
+     */
+    sourceRetired(visited) {
+        // Once per derive per retirement: a diamond of derives is walked in its size, not once per path.
+        if (visited.has(this))
+            return;
+        visited.add(this);
+        if (this.watched)
+            this.#retired = true;
+        this.dependents.sourceRetired(visited);
+    }
+    /**
+     * Delivers the batch's one frame: the diff from the value its watches had before the batch, a retirement even
+     * without ops (rule 21). A compute that
+     * throws gives one failure call when the watches had a value (one per failure episode), the watches stay open; a
+     * retirement waits for the next value.
+     */
+    deliver(context) {
+        const before = this.#framed;
+        const retired = this.#retired;
+        this.#framed = undefined;
+        let after;
+        try {
+            after = this.value;
+        }
+        catch (error) {
+            // A failure its watches were not told yet, also a first one of a derive that never had a value (its
+            // subscribers wait for its first outcome); none: nothing to tell.
+            if (before !== TOLD && this.#state.kind === "failed")
+                this.failWatches(error, context);
+            return;
+        }
+        this.#retired = false;
+        let ops = NO_OPS;
+        if (after !== before) {
+            this.batch.count("chord.derive.diffs");
+            ops = before === NO_VALUE || before === TOLD ? [["r", after]] : diffRevisions(before, after);
+        }
+        if (ops.length > 0 || retired)
+            this.publish(after, ops, retired, context);
+    }
+    #recompute() {
+        return this.batch.compute(() => {
+            this.batch.count("chord.derive.computes");
+            let values;
+            try {
+                // A failing source throws its own error here, so a derive over a failed derive fails with the same error.
+                values = this.#sources.map((source) => source.value);
+            }
+            catch (error) {
+                // A source with no value (nothing follows it yet, ERNDL-1242) leaves this derive without one: no failure.
+                this.#state = this.#sourceless() ? { kind: "none", error } : { kind: "failed", error };
+                throw error;
+            }
+            let value;
+            try {
+                value = this.#compute(values);
+            }
+            catch (error) {
+                if (!this.#failing)
+                    this.#report?.(handedOut(error));
+                this.#failing = true;
+                this.#state = { kind: "failed", error };
+                throw error;
+            }
+            this.#failing = false;
+            this.#state = { kind: "value", value };
+            this.#good = value;
+            return value;
+        });
+    }
+    /** Whether a JSON source it reads has no value (its start is `none`); asked only when a source threw. */
+    #sourceless() {
+        for (const source of this.#sources)
+            if (source instanceof Source && source.start().kind === "none")
+                return true;
+        return false;
+    }
+}
+/**
+ * Maps an array calling `f` only for object elements not seen before (by identity), returning the previous result for
+ * the others; primitive elements are mapped every time. The cache is weak: dropped elements take their results along.
+ */
+export function mapShared(f) {
+    const results = new WeakMap();
+    return (elements) => elements.map((element) => {
+        // The decided rule: identity caching for objects only.
+        if (typeof element !== "object" || element === null)
+            return f(element);
+        let result = results.get(element);
+        if (result === undefined) {
+            result = f(element);
+            results.set(element, result);
+        }
+        return result;
+    });
+}
+//# sourceMappingURL=derive.js.map

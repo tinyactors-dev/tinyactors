@@ -1,6 +1,10 @@
 <transcript xmlns="urn:tinyscript:transcript" name="xstate-store-reset">
   <description>c-xstate: packages/xstate-store/test/reset.test.ts</description>
-  <program root="../programs/" entry="xstate-store-reset.js" runner="vitest"/>
+  <program root="../programs/" entry="xstate-store-reset.js" runner="vitest">
+    <import specifier="../upstream/c-xstate/packages/xstate-store/src/index.ts" to="../vendor/@xstate/store@5.0.0-alpha.8/dist/xstate-store.js"/>
+    <import specifier="../upstream/c-xstate/packages/xstate-store/src/reset.ts" to="../vendor/@xstate/store@5.0.0-alpha.8/dist/xstate-store-reset.js"/>
+    <import specifier="../upstream/c-xstate/packages/xstate-store/src/undo.ts" to="../vendor/@xstate/store@5.0.0-alpha.8/dist/xstate-store-undo.js"/>
+  </program>
   <stdout>✓ reset extension &gt; should reset to initial context
 ✓ reset extension &gt; should reset multiple fields to initial context
 ✓ reset extension &gt; should support partial reset via `to` option

@@ -1,0 +1,18 @@
+<transcript xmlns="urn:tinyscript:transcript" name="zod-bigint">
+  <description>c-zod: packages/zod/src/v4/classic/tests/bigint.test.ts</description>
+  <program root="../upstream/c-zod/packages/zod/src/v4/classic/tests/" entry="bigint.test.ts" runner="vitest">
+    <import specifier="zod/v4" to="../vendor/zod@4.6.7/v4/index.js"/>
+  </program>
+  <stdout>✓ passing validations
+✓ failing validations
+✓ min max getters
+✓ a format check applied after min/max does not widen minValue/maxValue back out
+✓ bigint formats are distinct at the type level
+✓ multipleOf(0n) does not throw from safeParse
+
+Tests  6 passed (6)
+</stdout>
+  <result>
+    <number>6</number>
+  </result>
+</transcript>

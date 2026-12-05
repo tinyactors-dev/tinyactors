@@ -1,0 +1,14 @@
+<transcript xmlns="urn:tinyscript:transcript" name="pi-durable-harness-json">
+  <description>c-pi: packages/durable/test/harness-json.test.ts</description>
+  <program root="../upstream/c-pi/packages/durable/test/" entry="harness-json.test.ts" runner="vitest">
+    <import specifier="@earendil-works/chord/delta" to="../vendor/@earendil-works/chord@1.8.0/dist/delta/index.js"/>
+    <import specifier="../upstream/c-pi/packages/durable/src/harness/json.ts" to="../vendor/@earendil-works/pi-durable@1.8.0/dist/harness/json.js"/>
+  </program>
+  <stdout>✓ assignJson &gt; does not merge a new __proto__ member into Object.prototype
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>

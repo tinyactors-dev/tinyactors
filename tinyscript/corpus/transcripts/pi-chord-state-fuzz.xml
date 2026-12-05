@@ -1,0 +1,13 @@
+<transcript xmlns="urn:tinyscript:transcript" name="pi-chord-state-fuzz">
+  <description>c-pi: packages/chord/test/state-fuzz.test.ts</description>
+  <program root="../upstream/c-pi/packages/chord/test/" entry="state-fuzz.test.ts" runner="vitest">
+    <import specifier="../upstream/c-pi/packages/chord/src/delta/index.ts" to="../vendor/@earendil-works/chord@1.8.0/dist/delta/index.js"/>
+  </program>
+  <stdout>✓ converges across randomized prepared revisions
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>

@@ -1,0 +1,25 @@
+<transcript xmlns="urn:tinyscript:transcript" name="zod-lazy">
+  <description>c-zod: packages/zod/src/v4/classic/tests/lazy.test.ts</description>
+  <program root="../upstream/c-zod/packages/zod/src/v4/classic/tests/" entry="lazy.test.ts" runner="vitest">
+    <import specifier="zod/v4" to="../vendor/zod@4.6.7/v4/index.js"/>
+  </program>
+  <stdout>✓ opt passthrough
+✓ schema getter
+✓ lazy proxy
+✓ recursion with z.lazy
+✓ recursive union wit z.lazy
+✓ mutual recursion with lazy
+✓ mutual recursion with cyclical data
+✓ complicated self-recursion
+✓ lazy initialization
+✓ derived internals resolve on self-referential lazy
+✓ a cycle-broken internal is not memoized
+✓ an internal computed without a cycle break is memoized
+✓ a throwing lazy internal throws on every read
+
+Tests  13 passed (13)
+</stdout>
+  <result>
+    <number>13</number>
+  </result>
+</transcript>

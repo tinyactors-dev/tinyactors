@@ -1,0 +1,101 @@
+<transcript xmlns="urn:tinyscript:transcript" name="zod-to-json-schema-methods">
+  <description>c-zod: packages/zod/src/v4/classic/tests/to-json-schema-methods.test.ts</description>
+  <program root="../upstream/c-zod/packages/zod/src/v4/classic/tests/" entry="to-json-schema-methods.test.ts" runner="vitest">
+    <import specifier="zod/v4" to="../vendor/zod@4.6.7/v4/index.js"/>
+  </program>
+  <stdout>✓ toJSONSchema method &gt; primitive types &gt; string
+✓ toJSONSchema method &gt; primitive types &gt; number
+✓ toJSONSchema method &gt; primitive types &gt; boolean
+✓ toJSONSchema method &gt; primitive types &gt; bigint
+✓ toJSONSchema method &gt; primitive types &gt; symbol
+✓ toJSONSchema method &gt; primitive types &gt; null
+✓ toJSONSchema method &gt; primitive types &gt; undefined
+✓ toJSONSchema method &gt; primitive types &gt; void
+✓ toJSONSchema method &gt; primitive types &gt; never
+✓ toJSONSchema method &gt; primitive types &gt; any
+✓ toJSONSchema method &gt; primitive types &gt; unknown
+✓ toJSONSchema method &gt; primitive types &gt; date
+✓ toJSONSchema method &gt; primitive types &gt; nan
+✓ toJSONSchema method &gt; string formats &gt; email
+✓ toJSONSchema method &gt; string formats &gt; url
+✓ toJSONSchema method &gt; string formats &gt; uuid
+✓ toJSONSchema method &gt; string formats &gt; datetime
+✓ toJSONSchema method &gt; string formats &gt; date
+✓ toJSONSchema method &gt; string formats &gt; guid
+✓ toJSONSchema method &gt; string formats &gt; cuid
+✓ toJSONSchema method &gt; string formats &gt; cuid2
+✓ toJSONSchema method &gt; string formats &gt; ulid
+✓ toJSONSchema method &gt; string formats &gt; base64
+✓ toJSONSchema method &gt; string formats &gt; ipv4
+✓ toJSONSchema method &gt; string formats &gt; ipv6
+✓ toJSONSchema method &gt; string validations &gt; min length
+✓ toJSONSchema method &gt; string validations &gt; max length
+✓ toJSONSchema method &gt; string validations &gt; length
+✓ toJSONSchema method &gt; string validations &gt; regex
+✓ toJSONSchema method &gt; string validations &gt; multiple patterns
+✓ toJSONSchema method &gt; string validations &gt; startsWith
+✓ toJSONSchema method &gt; string validations &gt; endsWith
+✓ toJSONSchema method &gt; string validations &gt; includes
+✓ toJSONSchema method &gt; number validations &gt; min
+✓ toJSONSchema method &gt; number validations &gt; max
+✓ toJSONSchema method &gt; number validations &gt; int
+✓ toJSONSchema method &gt; number validations &gt; positive
+✓ toJSONSchema method &gt; number validations &gt; negative
+✓ toJSONSchema method &gt; number validations &gt; multipleOf
+✓ toJSONSchema method &gt; number validations &gt; gte
+✓ toJSONSchema method &gt; number validations &gt; lte
+✓ toJSONSchema method &gt; number validations &gt; gt
+✓ toJSONSchema method &gt; number validations &gt; lt
+✓ toJSONSchema method &gt; literals and enums &gt; literal string
+✓ toJSONSchema method &gt; literals and enums &gt; literal number
+✓ toJSONSchema method &gt; literals and enums &gt; literal boolean
+✓ toJSONSchema method &gt; literals and enums &gt; literal null
+✓ toJSONSchema method &gt; literals and enums &gt; multiple literals
+✓ toJSONSchema method &gt; literals and enums &gt; enum
+✓ toJSONSchema method &gt; literals and enums &gt; nativeEnum
+✓ toJSONSchema method &gt; composite types &gt; array
+✓ toJSONSchema method &gt; composite types &gt; array with min
+✓ toJSONSchema method &gt; composite types &gt; array with max
+✓ toJSONSchema method &gt; composite types &gt; object
+✓ toJSONSchema method &gt; composite types &gt; object with optional
+✓ toJSONSchema method &gt; composite types &gt; strict object
+✓ toJSONSchema method &gt; composite types &gt; loose object
+✓ toJSONSchema method &gt; composite types &gt; object with catchall
+✓ toJSONSchema method &gt; composite types &gt; tuple
+✓ toJSONSchema method &gt; composite types &gt; tuple with rest
+✓ toJSONSchema method &gt; composite types &gt; record
+✓ toJSONSchema method &gt; composite types &gt; union
+✓ toJSONSchema method &gt; composite types &gt; discriminated union
+✓ toJSONSchema method &gt; composite types &gt; intersection
+✓ toJSONSchema method &gt; wrapper types &gt; optional
+✓ toJSONSchema method &gt; wrapper types &gt; nullable
+✓ toJSONSchema method &gt; wrapper types &gt; nullish
+✓ toJSONSchema method &gt; wrapper types &gt; default
+✓ toJSONSchema method &gt; wrapper types &gt; default function
+✓ toJSONSchema method &gt; wrapper types &gt; prefault
+✓ toJSONSchema method &gt; wrapper types &gt; prefault function
+✓ toJSONSchema method &gt; wrapper types &gt; catch
+✓ toJSONSchema method &gt; wrapper types &gt; readonly
+✓ toJSONSchema method &gt; wrapper types &gt; nonoptional
+✓ toJSONSchema method &gt; special types &gt; lazy
+✓ toJSONSchema method &gt; special types &gt; promise
+✓ toJSONSchema method &gt; special types &gt; pipe
+✓ toJSONSchema method &gt; special types &gt; transform
+✓ toJSONSchema method &gt; special types &gt; file
+✓ toJSONSchema method &gt; special types &gt; file with mime
+✓ toJSONSchema method &gt; parameters &gt; target draft-7
+✓ toJSONSchema method &gt; parameters &gt; target draft-4
+✓ toJSONSchema method &gt; parameters &gt; target openapi-3.0
+✓ toJSONSchema method &gt; parameters &gt; io input
+✓ toJSONSchema method &gt; parameters &gt; cycles throw
+✓ toJSONSchema method &gt; parameters &gt; reused ref
+✓ toJSONSchema method &gt; edge cases with metadata &gt; schema with id metadata
+✓ toJSONSchema method &gt; edge cases with metadata &gt; schema with id then additional metadata
+✓ toJSONSchema method &gt; edge cases with metadata &gt; nested schema with id
+
+Tests  89 passed (89)
+</stdout>
+  <result>
+    <number>89</number>
+  </result>
+</transcript>

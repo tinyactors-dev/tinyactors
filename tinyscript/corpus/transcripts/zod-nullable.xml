@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="zod-nullable">
+  <description>c-zod: packages/zod/src/v4/classic/tests/nullable.test.ts</description>
+  <program root="../upstream/c-zod/packages/zod/src/v4/classic/tests/" entry="nullable.test.ts" runner="vitest">
+    <import specifier="zod/v4" to="../vendor/zod@4.6.7/v4/index.js"/>
+  </program>
+  <stdout>✓ .nullable()
+✓ .nullable unwrap
+✓ z.null
+
+Tests  3 passed (3)
+</stdout>
+  <result>
+    <number>3</number>
+  </result>
+</transcript>

@@ -1,0 +1,15 @@
+<transcript xmlns="urn:tinyscript:transcript" name="pi-chord-entries">
+  <description>c-pi: packages/chord/test/registries/entries.test.ts</description>
+  <program root="../upstream/c-pi/packages/chord/test/registries/" entry="entries.test.ts" runner="vitest">
+    <import specifier="../upstream/c-pi/packages/chord/src/registries/index.ts" to="../vendor/@earendil-works/chord@1.8.0/dist/registries/index.js"/>
+  </program>
+  <stdout>✓ keyedEntries &gt; maps every entry's keys with their plugin; a duplicate is reported and the first by plugin name keeps it
+✓ orderedEntries &gt; lists every entry's items in table order, with their plugin and type
+✓ orderedEntries &gt; sorts by `orderOf`, table order kept among equals
+
+Tests  3 passed (3)
+</stdout>
+  <result>
+    <number>3</number>
+  </result>
+</transcript>

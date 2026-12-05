@@ -1,0 +1,21 @@
+<transcript xmlns="urn:tinyscript:transcript" name="pi-chord-delta-apply-immutable">
+  <description>c-pi: packages/chord/test/delta-apply-immutable.test.ts</description>
+  <program root="../upstream/c-pi/packages/chord/test/" entry="delta-apply-immutable.test.ts" runner="vitest">
+    <import specifier="../upstream/c-pi/packages/chord/src/delta/index.ts" to="../vendor/@earendil-works/chord@1.8.0/dist/delta/index.js"/>
+  </program>
+  <stdout>✓ checked immutable operation application &gt; copies each touched container once while preserving input and payload ownership
+✓ checked immutable operation application &gt; protects root replacement payloads before later object and array edits
+✓ checked immutable operation application &gt; shares one private copy-on-write scope across batch partitions
+✓ checked immutable operation application &gt; handles tracker-produced batches across arbitrary revision boundaries
+✓ checked immutable operation application &gt; does not expose partial application when validation or iteration fails
+✓ checked immutable operation application &gt; allows one immutable batch to fan out without mutating shared payloads
+✓ immutable container copies &gt; keep an own __proto__ member as data and the prototype of the copied object
+✓ immutable application complexity &gt; appends to an array not yet copied in one copy, sharing everything else
+✓ immutable application complexity &gt; copies a wide object once rather than once per repeated write
+
+Tests  9 passed (9)
+</stdout>
+  <result>
+    <number>9</number>
+  </result>
+</transcript>

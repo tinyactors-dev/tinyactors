@@ -1,0 +1,18 @@
+<transcript xmlns="urn:tinyscript:transcript" name="zod-coerce">
+  <description>c-zod: packages/zod/src/v4/classic/tests/coerce.test.ts</description>
+  <program root="../upstream/c-zod/packages/zod/src/v4/classic/tests/" entry="coerce.test.ts" runner="vitest">
+    <import specifier="zod/v4" to="../vendor/zod@4.6.7/v4/index.js"/>
+  </program>
+  <stdout>✓ string coercion
+✓ number coercion
+✓ boolean coercion
+✓ bigint coercion
+✓ date coercion
+✓ override input type
+
+Tests  6 passed (6)
+</stdout>
+  <result>
+    <number>6</number>
+  </result>
+</transcript>

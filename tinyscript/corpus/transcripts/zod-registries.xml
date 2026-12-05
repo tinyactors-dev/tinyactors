@@ -1,0 +1,32 @@
+<transcript xmlns="urn:tinyscript:transcript" name="zod-registries">
+  <description>c-zod: packages/zod/src/v4/classic/tests/registries.test.ts</description>
+  <program root="../upstream/c-zod/packages/zod/src/v4/classic/tests/" entry="registries.test.ts" runner="vitest">
+    <import specifier="zod/v4" to="../vendor/zod@4.6.7/v4/index.js"/>
+  </program>
+  <stdout>✓ globalRegistry
+✓ globalRegistry is singleton and attached to globalThis
+✓ z.registry
+✓ z.registry no metadata
+✓ z.registry with schema constraints
+✓ output type in registry meta
+✓ output type in registry meta - objects and arrays
+✓ input type in registry meta
+✓ input type in registry meta - objects and arrays
+✓ .meta method
+✓ .meta metadata does not bubble up
+✓ .describe
+✓ inherit across clone
+✓ loose examples
+✓ function meta without replacement
+✓ function meta with replacement
+✓ test .clear()
+✓ re-registering same id silently overwrites
+✓ toJSONSchema throws on duplicate id across different schemas
+✓ toJSONSchema allows same schema with same id
+
+Tests  20 passed (20)
+</stdout>
+  <result>
+    <number>20</number>
+  </result>
+</transcript>

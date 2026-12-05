@@ -1,0 +1,11 @@
+<transcript xmlns="urn:tinyscript:transcript" name="zod-coalesce">
+  <description>c-zod: packages/zod/src/v4/classic/tests/coalesce.test.ts</description>
+  <program root="../upstream/c-zod/packages/zod/src/v4/classic/tests/" entry="coalesce.test.ts" runner="vitest"/>
+  <stdout>✓ coalesce
+
+Tests  1 passed (1)
+</stdout>
+  <result>
+    <number>1</number>
+  </result>
+</transcript>
