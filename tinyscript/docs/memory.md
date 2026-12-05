@@ -867,6 +867,30 @@ Before, at the start of p3-datamodel and the same at 6ae110e3 to within
 one event, at both populations; counter's margin idle is 13 B (10,000)
 and 19 B (100,000).
 
+## 2026-12-05: frames point into segments of locals
+
+Measured at a102f78a5 against its parent 4c304d567 with `sizeof` of the
+executor and the frame, and the CLI's allocator counting the chunks a
+recursion takes (x86_64 Linux, Intel Xeon @ 2.30GHz, 4 CPUs). A frame
+held 256 slots inline (2,072 B) and the executor 128 of them (265 KB of
+its 333 KB). Now a frame points to its function's `frame_width` slots in
+the executor's locals, an inline segment of 2,048 slots and then
+segments of 4,096 from its allocator, and frames past the 128 inline
+ones come in chunks of 128 from the allocator too (a9c12fdd0).
+
+| | Before (4c304d567) | After (a102f78a5) |
+|---|---|---|
+| `ta_frame` | 2,072 B | 40 B |
+| executor | 333,496 B | 89,816 B |
+| a deep guest call (two frames, a one-argument function) | 4,144 B | about 290 B (210 B of locals, 80 B of frames) |
+| session record / parked rest | 176 B / 336 B | 176 B / 336 B |
+
+An idle session is unchanged: it holds no frames. The executor
+workspaces of the CLI (`tools/main.c`, 384 KiB), the SCXML datamodel
+(`datamodel/datamodel.c`, 384 KiB) and the protocol adapter
+(`protocol/engine-adapter.c`, 512 KiB) were sized for the old executor
+and are unchanged.
+
 ## Rerunning
 
 From `tinyscript/`, on an otherwise idle machine:
