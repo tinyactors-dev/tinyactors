@@ -598,13 +598,17 @@
   ; branch on what follows, instead of each alternative re-matching `export` after
   ; the previous one failed. The distinguishing second token (`*`, `{`/specifier,
   ; `default`, or a declaration lead) selects the branch.
+  ; `export default` before `function`, `async function` or `class` exports a
+  ; declaration, named or not, which ends at its closing brace: no semicolon
+  ; follows it (`export default class {} if (x) ...`). An anonymous one keeps
+  ; the expression's node. A re-export may carry import attributes (`with {}`).
   (rule export_statement
     (seq (repeat decorator)
       kw_export
       (choice
-        (seq "*" (optional (seq kw_as import_name)) kw_from (field source: string) (not same_line_next semi))
-        (seq export_clause (optional (seq kw_from (field source: string))) (not same_line_next semi))
-        (seq kw_default (choice declaration (seq expression (not same_line_next semi))))
+        (seq "*" (optional (seq kw_as import_name)) kw_from (field source: string) (optional import_attributes) (not same_line_next semi))
+        (seq export_clause (optional (seq kw_from (field source: string) (optional import_attributes))) (not same_line_next semi))
+        (seq kw_default (choice declaration function_expression class_expression (seq expression (not same_line_next semi))))
         declaration)))
 
   (rule export_clause

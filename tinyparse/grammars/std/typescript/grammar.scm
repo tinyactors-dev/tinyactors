@@ -506,13 +506,13 @@
     (seq (repeat decorator)
       kw_export
       (choice
-        (seq "*" (optional (seq kw_as import_name)) kw_from (field source: string) (not same_line_next semi))
-        (seq kw_type export_clause (optional (seq kw_from (field source: string))) (not same_line_next semi))
-        (seq kw_type "*" (optional (seq kw_as import_name)) kw_from (field source: string) (not same_line_next semi))
-        (seq export_clause (optional (seq kw_from (field source: string))) (not same_line_next semi))
+        (seq "*" (optional (seq kw_as import_name)) kw_from (field source: string) (optional import_attributes) (not same_line_next semi))
+        (seq kw_type export_clause (optional (seq kw_from (field source: string) (optional import_attributes))) (not same_line_next semi))
+        (seq kw_type "*" (optional (seq kw_as import_name)) kw_from (field source: string) (optional import_attributes) (not same_line_next semi))
+        (seq export_clause (optional (seq kw_from (field source: string) (optional import_attributes))) (not same_line_next semi))
         (seq "=" expression (not same_line_next semi))
         (seq kw_as kw_namespace identifier (not same_line_next semi))
-        (seq kw_default (choice declaration (seq expression (not same_line_next semi))))
+        (seq kw_default (choice declaration function_expression class_expression (seq expression (not same_line_next semi))))
         declaration))))
 
   ; import [type] ... ; an import specifier may carry a `type` modifier.

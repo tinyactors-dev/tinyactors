@@ -1,0 +1,6 @@
+# An anonymous function exported by default is a declaration: it cannot be
+# called by a following parenthesis (test262 module-code/parse-err-invoke-anon-fun-decl.js).
+<<<cmd
+"$TP" run std.javascript --input test/suite/jsfamily/inputs/export-default-invoke.js
+<<<assert
+exit 1

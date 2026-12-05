@@ -17526,12 +17526,9 @@ language/module-code/early-export-global.js
 language/module-code/early-export-ill-formed-string.js
 language/module-code/early-export-unresolvable.js
 language/module-code/early-strict-mode.js
-language/module-code/eval-export-dflt-cls-anon-semi.js
 language/module-code/eval-export-dflt-expr-cls-anon.js
 language/module-code/eval-export-dflt-expr-fn-anon.js
 language/module-code/eval-export-dflt-expr-gen-anon.js
-language/module-code/eval-export-dflt-fun-anon-semi.js
-language/module-code/eval-export-dflt-gen-anon-semi.js
 language/module-code/eval-gtbndng-indirect-update-as.js
 language/module-code/eval-gtbndng-indirect-update-dflt.js
 language/module-code/eval-gtbndng-indirect-update.js
@@ -17598,8 +17595,6 @@ language/module-code/parse-err-export-dflt-let.js
 language/module-code/parse-err-export-dflt-var.js
 language/module-code/parse-err-hoist-lex-fun.js
 language/module-code/parse-err-hoist-lex-gen.js
-language/module-code/parse-err-invoke-anon-fun-decl.js
-language/module-code/parse-err-invoke-anon-gen-decl.js
 language/module-code/parse-err-syntax-2.js
 language/module-code/source-phase-import/import-source.js
 language/module-code/source-phase-import/reexport-source-binding-named-import.js

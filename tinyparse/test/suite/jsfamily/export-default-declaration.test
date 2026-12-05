@@ -1,0 +1,16 @@
+# `export default` before an anonymous function, generator or class exports a
+# declaration that ends at its brace (test262 module-code/eval-export-dflt-*-anon-semi.js,
+# parse-err-invoke-anon-fun-decl.js); a re-export may carry import attributes
+# (module-code/import-attributes/import-attribute-empty.js).
+<<<grammar
+std.javascript
+<<<input
+export default class {} if (true) { count += 1; }
+export * from "./orders.js" with {};
+export { total } from "./orders.js" with { type: "json" };
+<<<assert
+exit 0
+out-absent ERROR
+out-count 1 class_expression
+out-count 1 if_statement
+out-count 2 import_attributes
