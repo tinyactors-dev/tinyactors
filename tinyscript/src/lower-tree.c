@@ -914,7 +914,12 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
         if (!ends && type != TA_VOID) type = TA_DYNAMIC;
         if (type == TA_NULL) type = TA_DYNAMIC;
         function->result_type = type;
-    } else if (!ends && function->result_type != TA_VOID && function->result_type != TA_DYNAMIC) return 0;
+    } else if (!ends && function->result_type != TA_VOID && function->result_type != TA_DYNAMIC) {
+        /* A body typed to give a number, a string or a boolean that can end without a return would give
+         * undefined, which its type cannot hold (tsc refuses it too: a missing ending return). */
+        ta_tree_unsupported(lowering, &body, "a function typed to return a scalar must return a value on all normal paths");
+        return 0;
+    }
     ir->result = function->result_type;
     uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER});
     ta_ir_attach(ir, root, prologue);

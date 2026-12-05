@@ -264,7 +264,7 @@ console.log(String(f));
     <file name="invalid.js">export function main() { const n = 1; n = 2; return n; }</file>
     <command args="run invalid.js"><exit>failure</exit><contains stream="output">uncaught exception</contains></command>
   </case>
-  <case id="typed-return-all-paths" fails="refused instead: outside the supported profile: not lowered yet: function_declaration (typed-return.ts:1:8)">
+  <case id="typed-return-all-paths">
     <description>A function typed number must return on all normal paths.</description>
     <file name="typed-return.ts">export function main(): number { if (false) { return 12; } }</file>
     <command args="run typed-return.ts"><exit>failure</exit><contains stream="output">all normal paths</contains></command>
