@@ -119,6 +119,9 @@ static uint8_t ta_ir_expected(const ta_ir *ir, ta_ir_edge edge)
             if (node->index >= TA_ALL_INTRINSICS) return 0;
             const uint8_t signature = ta_intrinsics[node->index].type;
             uint32_t count = ta_signatures[signature].count;
+            /* A frame signature borrows an operand window between its fixed lanes and its count:
+             * from its last fixed argument on, a child is taken as it is. */
+            if (ta_signatures[signature].frame && count > 0 && edge.ordinal >= count - 1u) return TA_IR_EXPECT_ANY;
             if (count == 0 || (edge.ordinal >= count && !ta_signatures[signature].repeat_last)) return 0;
             uint8_t argument = ta_signatures[signature].arguments[edge.ordinal < count ? edge.ordinal : count - 1u];
             return argument == TA_I64 ? TA_DYNAMIC : argument;
