@@ -401,6 +401,56 @@ static bool ta_tree_parameters(ta_tree_lowering *lowering, const tinyparse_tree_
     return index == source->parameter_count;
 }
 
+/* A frame local of the given type, after the locals so far; UINT32_MAX when the frame is full. */
+static uint32_t ta_tree_frame_slot(ta_tree_lowering *lowering, uint8_t type)
+{
+    ta_function *function = lowering->body->function;
+    if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return UINT32_MAX;
+    uint32_t slot = function->parameter_count + function->local_count;
+    function->local_types[function->local_count++] = type;
+    return slot;
+}
+
+static uint32_t ta_tree_intrinsic(ta_tree_lowering *lowering, const ta_ir_call_intrinsic_fields *call)
+{
+    return ta_ir_call_intrinsic(&lowering->ir, *call);
+}
+
+/* A guest's call of a generator (its generic entry) returns the generator object at
+ * generator_start (27.5.3.1), after its parameters are bound; next resumes the body after it. The
+ * frame keeps three locals in a row: the generator's handle, a value and a resume kind
+ * (body->generator is the handle's slot, one-based). */
+static bool ta_tree_generator_start(ta_tree_lowering *lowering, uint32_t *prologue)
+{
+    ta_body *body = lowering->body;
+    const ta_function *source = body->generic_source ? body->generic_source : body->function;
+    body->generator = 0;
+    if (!source->generator || !body->generic_source) return true;
+    if (source->async) return false;
+    uint32_t self = ta_tree_frame_slot(lowering, TA_BOOLEAN);
+    if (self == UINT32_MAX || ta_tree_frame_slot(lowering, TA_DYNAMIC) != self + 1 ||
+        ta_tree_frame_slot(lowering, TA_BOOLEAN) != self + 2) return false;
+    body->generator = self + 1;
+    ta_ir *ir = &lowering->ir;
+    uint32_t callee = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = body->program->arity + 1, .type = TA_DYNAMIC});
+    uint32_t start = ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GENERATOR_START,
+        .type = TA_BOOLEAN, .arguments = {&callee, 1}});
+    ta_tree_prologue_add(lowering, prologue, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = self, .variable = TA_BOOLEAN,
+        .value = start}));
+    return !ir->failed;
+}
+
+uint32_t ta_tree_generator_result(ta_tree_lowering *lowering, uint32_t value)
+{
+    uint32_t generator = lowering->body->generator;
+    if (generator == 0 || value == 0) return value;
+    ta_ir *ir = &lowering->ir;
+    uint32_t arguments[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = generator - 1, .type = TA_BOOLEAN}),
+                             ta_ir_box(ir, value, 0)};
+    return ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GENERATOR_RETURN,
+        .type = TA_DYNAMIC, .arguments = {arguments, 2}});
+}
+
 bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *body, uint32_t *prologue)
 {
     ta_ir *ir = &lowering->ir;
@@ -446,6 +496,7 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
         *local = (ta_tree_local){local->binding, slot, TA_DYNAMIC, true};
     }
     if (!ta_tree_parameters(lowering, body, prologue)) return false;
+    if (!ta_tree_generator_start(lowering, prologue)) return false;
     /* The function scope's other captured bindings: a cell each before anything can capture it. */
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
         const ta_resolved_binding *entry = &resolved->bindings[binding];
@@ -473,6 +524,100 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
     return !ir->failed;
 }
 
+/* A yield of a host generator inside a try block or a catch clause: the host may resume it with a
+ * return or a throw, which runs the finally blocks and catch clauses around it. */
+static bool ta_tree_guarded(const ta_tree_lowering *lowering)
+{
+    for (uint32_t frame = 0; frame + 1 < lowering->frame_count; ++frame)
+        if (lowering->frames[frame].symbol == TA_GRAMMAR_try_statement &&
+            lowering->frames[frame + 1].symbol != TA_GRAMMAR_finally_clause) return true;
+    return false;
+}
+
+static uint32_t ta_tree_resume_kind(ta_tree_lowering *lowering)
+{
+    return ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_RESUME_KIND, .type = TA_BOOLEAN});
+}
+
+/* What a resume other than next does where the yield is (27.5.3.7): a throw throws its value; a
+ * return returns it, through the finally blocks around (ta_tree_returning). value reads the
+ * value each time. */
+static uint32_t ta_tree_resumed(ta_tree_lowering *lowering, const ta_ir_local_get_fields *value, uint32_t site)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t thrown = ta_ir_box(ir, ta_ir_local_get(ir, *value), site);
+    lowering->program->exception_tag = true;
+    uint32_t is_throw = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_EQ, .type = TA_BOOLEAN,
+        .left = ta_tree_resume_kind(lowering), .right = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_TINYSCRIPT_THROW, .type = TA_BOOLEAN})});
+    uint32_t throw = ta_ir_throw(ir, (ta_ir_throw_fields){.tag = 0, .site = site, .values = {&thrown, 1}});
+    uint32_t returned = ta_tree_returning(lowering, ta_ir_local_get(ir, *value), site);
+    if (returned == 0) return 0;
+    uint32_t inner = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = is_throw,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&throw, 1}})});
+    uint32_t arm[2] = {inner, returned};
+    return ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = ta_tree_resume_kind(lowering),
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {arm, 2}})});
+}
+
+/* yield* delegates (15.5.5); not lowered yet. */
+static bool ta_tree_yield_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    tinyparse_tree_cursor_storage child = frame->node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    do if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_TOKEN_ASTERISK) return false;
+    while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return true;
+}
+
+/* yield value. In a generator's generic entry (a guest's generator object), generator_yield
+ * suspends the frame and gives next's caller the value; it resumes with what next, return or
+ * throw sent (27.5.3.7). In the body the embedder calls (a host generator), the yield parks the
+ * invocation, and the host resumes it with a number; its return or throw ends the invocation,
+ * unless the yield is guarded by a try: then they act where the yield is. */
+static bool ta_tree_yield(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_body *body = lowering->body;
+    ta_ir_children values = ta_tree_values(lowering, frame);
+    if (values.count > 1) return false;
+    uint32_t site = ta_tree_site(lowering, &frame->node);
+    uint32_t operand = values.count ? values.nodes[0] :
+        ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+    if (operand == 0) return false;
+    if (body->generator) {
+        uint32_t self = body->generator - 1;
+        ta_ir_local_get_fields value = {.local = self + 1, .type = TA_DYNAMIC};
+        uint32_t arguments[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = self, .type = TA_BOOLEAN}), ta_ir_box(ir, operand, site)};
+        uint32_t yielded = ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GENERATOR_YIELD,
+            .type = TA_DYNAMIC, .site = site, .arguments = {arguments, 2}});
+        uint32_t resumed = ta_tree_resumed(lowering, &value, site);
+        if (resumed == 0) return false;
+        uint32_t steps[3] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = value.local, .variable = TA_DYNAMIC, .value = yielded}),
+                             resumed, ta_ir_local_get(ir, value)};
+        return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {steps, 3}}));
+    }
+    const ta_function *source = body->generic_source ? body->generic_source : body->function;
+    if (!source->generator || source->async || body->generic_source) return false;
+    bool tagged = ir->nodes[operand].type != TA_NUMBER;
+    if (tagged) operand = ta_ir_box(ir, operand, site);
+    if (!ta_tree_guarded(lowering))
+        return ta_tree_push(lowering, ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){
+            .intrinsic = tagged ? TA_INTRINSIC_YIELD_VALUE : TA_INTRINSIC_YIELD_NUMBER, .type = TA_NUMBER, .site = site,
+            .arguments = {&operand, 1}}));
+    uint32_t slot = ta_tree_frame_slot(lowering, TA_NUMBER);
+    if (slot == UINT32_MAX) return false;
+    ta_ir_local_get_fields value = {.local = slot, .type = TA_NUMBER};
+    uint32_t yielded = ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){
+        .intrinsic = tagged ? TA_INTRINSIC_YIELD_GUARDED_VALUE : TA_INTRINSIC_YIELD_GUARDED, .type = TA_NUMBER, .site = site,
+        .arguments = {&operand, 1}});
+    uint32_t resumed = ta_tree_resumed(lowering, &value, site);
+    if (resumed == 0) return false;
+    uint32_t steps[3] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_NUMBER, .value = yielded}),
+                         resumed, ta_ir_local_get(ir, value)};
+    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_NUMBER, .body = {steps, 3}}));
+}
+
 static const ta_tree_case ta_tree_function_rows[] = {
     {TA_GRAMMAR_function_declaration, TA_TREE_OPAQUE, ta_tree_nested_declaration, NULL},
     {TA_GRAMMAR_formal_parameters, TA_TREE_WALKED, NULL, NULL},
@@ -484,6 +629,8 @@ static const ta_tree_case ta_tree_function_rows[] = {
     {TA_GRAMMAR_arrow_function, TA_TREE_OPAQUE, ta_tree_closure, NULL},
     {TA_GRAMMAR_arrow_body, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_TOKEN_EQUALS_GREATER, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_yield_expression, TA_TREE_WALKED, ta_tree_yield_enter, ta_tree_yield},
+    {TA_GRAMMAR_kw_yield, TA_TREE_WALKED, NULL, NULL},
 };
 const ta_tree_cases ta_tree_function_cases = {ta_tree_function_rows, sizeof ta_tree_function_rows / sizeof ta_tree_function_rows[0]};
 

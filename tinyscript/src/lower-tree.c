@@ -355,6 +355,14 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
      * a generic entry's (ta_build_dispatch) after its receiver, each a tagged value. */
     const ta_function *source = lowering->body->generic_source ? lowering->body->generic_source : function;
     uint32_t base = lowering->body->generic_source ? 1 : 0;
+    if (source->generator && !base && !function->exported) {
+        /* Only the embedder calls a generator's body by its own name, and only an exported one;
+         * every guest call takes the generic entry (lower-tree-function.c). */
+        ta_ir *ir = &lowering->ir;
+        ir->result = function->result_type;
+        uint32_t never = ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0});
+        return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {&never, 1}});
+    }
     uint32_t scope = resolved->functions[lowering->function].scope;
     /* A field's initializer (not a static block's) returns its value. Its value node may be a
      * function of its own (an arrow, a function expression), which resolve records at the same
@@ -427,7 +435,7 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     }
     if (!ends) {
         uint32_t undefined = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
-        ta_ir_attach(ir, root, ta_ir_return(ir, (ta_ir_return_fields){.value = undefined}));
+        ta_ir_attach(ir, root, ta_ir_return(ir, (ta_ir_return_fields){.value = ta_tree_generator_result(lowering, undefined)}));
     }
     /* After a body's last return, as every body ends: the call inliner reads it. */
     ta_ir_attach(ir, root, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}));
@@ -494,7 +502,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body
     tinyparse_tree_cursor_storage declaration;
     uint8_t member = ta_tree_class_member(&(ta_tree_class_unit){&held->syntax, reader, lexical}, &declaration);
     if (!member && !ta_tree_find(&held->syntax, source->text_start, &declaration)) return ta_tree_unlowered_at(&error, &declaration);
-    error.what = source->generator ? "generator function" : source->async ? "async function" :
+    error.what = source->async_generator ? "async generator function" : source->async ? "async function" :
         source->script ? "script function" : source->names_arguments ? "function naming arguments" :
         function->local_count != 0 ? "function with locals before its body" :
         lexical && !member && (lexical->method || lexical->home) ? "method" :

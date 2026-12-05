@@ -169,6 +169,12 @@ bool ta_tree_parameter_form(const ta_function *source, uint32_t index);
 uint32_t ta_tree_function_value(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 /* console.log(args.join(separator)) in a main called with the command line: log_arguments; 0 otherwise. */
 uint32_t ta_tree_arguments_log(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* A generator's completion with value (27.5.3.2): generator_return, in a generator's generic
+ * entry; value itself anywhere else. */
+uint32_t ta_tree_generator_result(ta_tree_lowering *lowering, uint32_t value);
+/* A return of value from where the lowering is, through the finally blocks it crosses
+ * (lower-tree-statement.c); 0 when it cannot be made. */
+uint32_t ta_tree_returning(ta_tree_lowering *lowering, uint32_t value, uint32_t site);
 
 /* lower-tree-function.c, names held in cells. A name ta_tree_resolve found (a local or a cell): its
  * value, an IR node; and name = value as a statement. 0 refuses. */

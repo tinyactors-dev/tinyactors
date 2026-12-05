@@ -248,7 +248,7 @@ static uint32_t ta_tree_jump(ta_tree_lowering *lowering, const ta_tree_exit *exi
         uint32_t then = 0;
         if (cleanup == UINT32_MAX) {
             node = exit->label ? ta_ir_br(ir, (ta_ir_br_fields){.label = exit->label}) :
-                ta_ir_return(ir, (ta_ir_return_fields){.site = exit->site, .value = exit->value});
+                ta_ir_return(ir, (ta_ir_return_fields){.site = exit->site, .value = ta_tree_generator_result(lowering, exit->value)});
         } else {
             uint32_t entry = ta_tree_cleanup_entry(lowering, cleanup);
             uint32_t dispatch = entry + 1, code = TA_TREE_FIRST_EXIT;
@@ -268,6 +268,19 @@ static uint32_t ta_tree_jump(ta_tree_lowering *lowering, const ta_tree_exit *exi
         arm = then;
         level = cleanup;
     }
+}
+
+uint32_t ta_tree_returning(ta_tree_lowering *lowering, uint32_t value, uint32_t site)
+{
+    ta_ir *ir = &lowering->ir;
+    if (!ta_tree_crosses(lowering, UINT32_MAX))
+        return ta_ir_return(ir, (ta_ir_return_fields){.site = site, .value = ta_tree_generator_result(lowering, value)});
+    uint8_t kept = lowering->body->function->result_type;
+    uint32_t keep = kept == TA_VOID ? UINT32_MAX : ta_tree_temporary(lowering, kept);
+    if (keep == UINT32_MAX) return 0;
+    uint32_t set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = keep, .variable = kept, .value = value});
+    uint32_t jump = ta_tree_jump(lowering, &(ta_tree_exit){.floor = UINT32_MAX, .value = ta_tree_get(ir, keep, kept), .site = site});
+    return jump == 0 ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){set, jump}, 2}});
 }
 
 /* The label text of a statement's label field, or empty. */
@@ -416,7 +429,8 @@ static bool ta_tree_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
         lowering->returns = TA_DYNAMIC;
     }
     uint32_t site = ta_tree_site(lowering, &frame->node);
-    if (!crosses) return ta_tree_push(lowering, ta_ir_return(ir, (ta_ir_return_fields){.site = site, .value = value}));
+    if (!crosses) return ta_tree_push(lowering, ta_ir_return(ir, (ta_ir_return_fields){.site = site,
+        .value = ta_tree_generator_result(lowering, value)}));
     uint32_t jump = ta_tree_jump(lowering, &(ta_tree_exit){.floor = UINT32_MAX, .value = ta_tree_get(ir, keep, type), .site = site});
     return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){value, jump}, 2}}));
 }

@@ -946,7 +946,8 @@ static uint32_t ta_tree_dispatch(ta_tree_lowering *lowering, const ta_tree_frame
  * whose result is still inferred, as in mutual recursion, has neither). */
 static bool ta_tree_direct(const ta_tree_lowering *lowering, const ta_function *callee, ta_ir_children values)
 {
-    if (values.count != callee->parameter_count || !ta_plain_parameters(callee) ||
+    /* A generator's or an async function's call makes its object or promise in its general entry. */
+    if (values.count != callee->parameter_count || !ta_plain_parameters(callee) || callee->generator || callee->async ||
         (callee->infer_result && callee->code.data == NULL)) return false;
     for (uint32_t index = 0; index < values.count; ++index) {
         uint8_t type = lowering->ir.nodes[values.nodes[index]].type, want = callee->parameter_types[index];
