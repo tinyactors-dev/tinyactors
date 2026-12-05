@@ -1243,8 +1243,12 @@ static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
     switch (ta_symbol(lowering->syntax, cursor)) {
     case TA_GRAMMAR_TOKEN_DOT: {
         tinyparse_tree_cursor_storage property = frame->node;
-        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property) ||
-            ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&property) != TA_GRAMMAR_identifier_name) return false;
+        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property)) return false;
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&property) == TA_GRAMMAR_private_property_identifier) {
+            frame->visit = TA_TREE_NONE; /* o.#x: its private name's symbol (lower-tree-class.c). */
+            return ta_tree_member(lowering, frame, (ta_tree_member_key){ta_tree_private_name(lowering, &property), -1});
+        }
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&property) != TA_GRAMMAR_identifier_name) return false;
         ta_bytes name = ta_tree_text(lowering, &property);
         for (size_t at = 0; at < name.length; ++at) if (name.data[at] == '\\') return false;
         uint32_t offset;

@@ -25,16 +25,18 @@ static uint32_t ta_tree_reference_value(ta_tree_lowering *lowering, const tinypa
     return lowering->values[--lowering->value_count];
 }
 
-/* A tail's key: a dot's name as a string constant, or an index's value; 0 for a call, an optional
- * tail or a private name. */
+/* A tail's key: a dot's name as a string constant, a private name's symbol, or an index's value; 0
+ * for a call or an optional tail. */
 static uint32_t ta_tree_tail_key(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *tail)
 {
     tinyparse_tree_cursor_storage first = *tail, field = *tail;
     if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first)) return 0;
     ta_grammar_symbol opening = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first);
     if (opening == TA_GRAMMAR_TOKEN_DOT) {
-        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &field) ||
-            ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&field) != TA_GRAMMAR_identifier_name) return 0;
+        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &field)) return 0;
+        ta_grammar_symbol property = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&field);
+        if (property == TA_GRAMMAR_private_property_identifier) return ta_tree_private_name(lowering, &field); /* lower-tree-class.c */
+        if (property != TA_GRAMMAR_identifier_name) return 0;
         return ta_tree_name_string(lowering, &field);
     }
     if (opening != TA_GRAMMAR_TOKEN_LEFT_BRACKET || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_index, &field)) return 0;

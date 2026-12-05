@@ -916,11 +916,52 @@ static void ta_note_call(ta_resolve_walk *walk, const ta_node_view *view, uint32
 
 static bool ta_identifier_node(ta_grammar_symbol symbol)
 {
-    return symbol == TA_GRAMMAR_identifier || symbol == TA_GRAMMAR_identifier_name;
+    return symbol == TA_GRAMMAR_identifier || symbol == TA_GRAMMAR_identifier_name ||
+           symbol == TA_GRAMMAR_private_property_identifier;
+}
+
+/* A private name (15.7.1, PrivateEnvironment): declared by the key of a field, a method or an
+ * accessor of a class body, in the class's scope, once for a getter and a setter of one name; any
+ * other #x (the pair's second key too) is a reference, found in the classes around it. A binding like any other, so the
+ * methods capture the names they use. */
+static void ta_visit_private(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    ta_resolved_source *out = walk->out;
+    ta_bytes name = ta_node_text(walk, view);
+    /* A key: the property_key of a method's head or of a field. */
+    bool key = false;
+    tinyparse_tree_cursor_storage holder = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&holder;
+    if (view->parent == TA_GRAMMAR_property_key && tinyparse_tree_cursor_goto_parent(cursor) &&
+        tinyparse_tree_cursor_goto_parent(cursor)) {
+        ta_grammar_symbol symbol = ta_symbol(walk->request->syntax, cursor);
+        key = symbol == TA_GRAMMAR_method_head || symbol == TA_GRAMMAR_field_definition;
+    }
+    if (walk->phase == TA_WALK_DECLARE) {
+        if (!key) return;
+        uint32_t scope = walk->scope;
+        while (scope != TA_RESOLVE_NONE && out->scopes[scope].kind != TA_SCOPE_CLASS) scope = out->scopes[scope].parent;
+        if (scope == TA_RESOLVE_NONE) return;
+        for (uint32_t b = out->scopes[scope].first_binding; b != TA_RESOLVE_NONE; b = out->bindings[b].next)
+            if (ta_equal(out->bindings[b].name, name)) return;
+        ta_add_binding(walk, view, (ta_declared){TA_BIND_CONST, scope});
+        return;
+    }
+    /* The declaring key; a second accessor's key refers to the name its pair declared. */
+    uint32_t binding = ta_lookup(walk, name);
+    if (key && binding != TA_RESOLVE_NONE && out->bindings[binding].start == view->start) return;
+    uint32_t index = out->reference_count++;
+    out->references[index] = (ta_resolved_reference){.start = view->start, .binding = binding, .function = walk->function};
+    if (binding != TA_RESOLVE_NONE && out->scopes[out->bindings[binding].scope].function != walk->function)
+        out->bindings[binding].captured = true;
 }
 
 static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
 {
+    if (view->symbol == TA_GRAMMAR_private_property_identifier) {
+        ta_visit_private(walk, view);
+        return;
+    }
     ta_resolved_source *out = walk->out;
     uint32_t scope;
     uint8_t declared = TA_CONTEXT_NONE;

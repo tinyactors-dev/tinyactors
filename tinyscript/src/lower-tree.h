@@ -247,6 +247,9 @@ typedef struct {
     uint32_t left, right, site;
 } ta_tree_operands;
 uint32_t ta_tree_instanceof(ta_tree_lowering *lowering, const ta_tree_operands *operands);
+/* #x where it is read (o.#x, #x in o): its private name's symbol, tagged; 0 refuses (an undeclared
+ * name is an early error). */
+uint32_t ta_tree_private_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
 /* What a binding does with the names of its target (lower-tree-pattern.c): declares them, as var,
  * let, const, a parameter or a catch parameter, or assigns to targets that exist, as an assignment
