@@ -478,6 +478,7 @@ the plan, so update both in one commit):
 | p0-test262 | done (af41fc2b) | test262 in strict mode, per feature |
 | p0-bench | todo | One instruction gate over every workload |
 | p0-memory | done (8b6964b0) | Bytes per session beside QuickJS |
+| p0-corpus-real | todo | The real-code gate's inputs in the corpus |
 | p0-split-builtins | todo | Each built-in in files of its own |
 | p1-sessions-spike | done (9f3bdc94) | What a session needs, measured before the heap is frozen |
 | p1-split | done (6f740f40) | The compiler and interpreter in reviewable modules |
@@ -490,9 +491,12 @@ the plan, so update both in one commit):
 | p1-errors | done (fca4af4a) | An uncaught exception says what and where |
 | p1-runtime-compiler | done (0eca52c4) | The compiler callable inside an invocation |
 | p2-scripts | done (159bb009) | Scripts: statements at top level, and for...in |
+| p2-modules | todo | Modules as published packages write them |
+| p2-compiler-scale | todo | The compiler takes real files |
 | p2-globals | done (b25af893) | Every built-in global is a first-class value |
 | p2-native-coercion | done (5ac29f97) | Library calls coerce through guest code |
 | p2-type-imports | done (7363b1db) | Type-only imports and declarations erased |
+| p2-typescript | todo | Erasable TypeScript as libraries write it |
 | p2-bindings | done (c0cb5756) | Destructuring, spread, rest and default values |
 | p2-generators | done (907a65c4) | Generators complete |
 | p2-async | done (e689a796) | Promises, async functions and the job queue |
