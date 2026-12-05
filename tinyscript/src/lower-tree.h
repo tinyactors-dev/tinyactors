@@ -164,6 +164,9 @@ struct ta_tree_lowering {
     /* While an enum member's initializer lowers at run time (lower-tree-enum.c): the enum's object's
      * local + 1 and its first declaration, whose members its initializers name; enum_object 0 otherwise. */
     uint32_t enum_object, enum_group, enum_member; /* enum_member: the member whose initializer it is. */
+    /* A const enum's member read at the head of a longer chain (P.L.toFixed()), its constant the
+     * chain's first value: the head's and the first link's starts + 1, which lower to nothing; 0 otherwise. */
+    uint32_t enum_skip_head, enum_skip_link;
     /* A kernel's Math (d-patched-builtins): its body is lowered twice, once calling the methods by
      * their operations and once reading them as properties, the first taken when every method it
      * calls is still the original. generic is the second body's widening (NULL: no kernel here). */
@@ -466,6 +469,7 @@ typedef struct {
     bool exported, stable;
     const char *refused; /* Why its object is not built yet, at refused_at; NULL when it is. */
     uint32_t refused_at;
+    bool early; /* The refusal is tsc's own error, an early error. */
 } ta_tree_enum;
 typedef struct {
     ta_tree_enum *enums;

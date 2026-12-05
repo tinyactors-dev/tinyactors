@@ -470,6 +470,11 @@ static uint32_t ta_tree_unbound_value(ta_tree_lowering *lowering, const ta_tree_
 /* A name read. The callee of a call is its call's (ta_tree_call). */
 static bool ta_tree_identifier(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
+    /* A const enum's read the chain folded (lower-tree-enum.c): its value is the chain's already. */
+    if (lowering->enum_skip_head == tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node) + 1) {
+        lowering->enum_skip_head = 0;
+        return true;
+    }
     if (ta_tree_settled_call(lowering) || ta_tree_math_chain(lowering)) return true;
     uint32_t library = ta_tree_library_value(lowering, &frame->node);
     return ta_tree_push(lowering, library != 0 ? library : ta_tree_read(lowering, &frame->node));
@@ -2339,6 +2344,12 @@ static uint32_t ta_tree_collection_call(ta_tree_lowering *lowering, ta_tree_fram
 
 static bool ta_tree_tail_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
+    if (lowering->enum_skip_link == tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node) + 1) {
+        lowering->enum_skip_link = 0; /* The folded const enum member's link (lower-tree-enum.c). */
+        frame->visit = TA_TREE_NONE;
+        frame->state[0] = 0;
+        return true;
+    }
     if (ta_tree_settled_call(lowering)) return ta_tree_call_tail(lowering, frame);
     if (ta_tree_math_chain(lowering)) return ta_tree_math_tail(lowering, frame);
     if (ta_tree_chain(lowering) == NULL) return false;
@@ -2709,6 +2720,10 @@ static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
         frame->visit = TA_TREE_NONE;
         frame->state[0] = 0;
         frame->state[1] = 0;
+        if (folded != 0 && lowering->enum_skip_link != 0) { /* A longer chain: on from the constant. */
+            frame->visit = TA_TREE_CHILDREN;
+            frame->state[1] = TA_TREE_CHAIN_VALUE;
+        }
         return folded != 0 && ta_tree_push(lowering, folded);
     }
     frame->state[0] = 0;

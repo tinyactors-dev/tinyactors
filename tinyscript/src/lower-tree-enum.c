@@ -72,6 +72,10 @@ static bool ta_enum_next(const ta_enum_scan *scan, tinyparse_tree_cursor_storage
 static bool ta_enum_name_is(ta_literal name, ta_bytes text)
 {
     if (name.kind == TA_WORD) return ta_equal(name.text, text);
+    if (name.kind == TA_TEMPLATE_CHUNK) {
+        for (size_t i = 0; i < name.text.length; ++i) if (name.text.data[i] == '\\') return false;
+        return ta_equal(name.text, text);
+    }
     if (name.text.length < 2) return false;
     ta_bytes inner = {name.text.data + 1, name.text.length - 2};
     for (size_t i = 0; i < inner.length; ++i) if (inner.data[i] == '\\') return false;
@@ -280,26 +284,42 @@ static bool ta_enum_evaluate(ta_enum_scan *scan, const tinyparse_tree_cursor_sto
     return good;
 }
 
-/* A member's name: an identifier, a string, or a computed name that is a string. */
-static bool ta_enum_member_name(const ta_enum_scan *scan, const tinyparse_tree_cursor_storage *member, ta_literal *name)
+/* A member's name: an identifier, a string, or a computed name that is a string or a template
+ * without substitutions. NULL, or tsc's error for any other name. */
+static const char *ta_enum_member_name(const ta_enum_scan *scan, const tinyparse_tree_cursor_storage *member, ta_literal *name)
 {
     tinyparse_tree_cursor_storage key = *member;
     if (!ta_goto_field(scan->request->syntax, (tinyparse_tree_cursor *)&key, TA_GRAMMAR_FIELD_name) || !ta_enum_first(scan, &key))
-        return false;
+        return "an enum member must have a name";
     ta_grammar_symbol symbol = ta_enum_symbol(scan, &key);
     if (symbol == TA_GRAMMAR_identifier_name || symbol == TA_GRAMMAR_identifier) {
         *name = (ta_literal){ta_enum_text(scan, &key), TA_WORD};
-        return true;
+        return NULL;
     }
-    if (symbol == TA_GRAMMAR_computed_property_name) {
+    bool computed = symbol == TA_GRAMMAR_computed_property_name;
+    if (computed) {
         tinyparse_tree_cursor_storage inner = key;
-        if (!ta_goto_field(scan->request->syntax, (tinyparse_tree_cursor *)&inner, TA_GRAMMAR_FIELD_expression)) return false;
+        if (!ta_goto_field(scan->request->syntax, (tinyparse_tree_cursor *)&inner, TA_GRAMMAR_FIELD_expression))
+            return "computed property names are not allowed in enums";
         key = inner;
         symbol = ta_enum_symbol(scan, &key);
     }
-    if (symbol != TA_GRAMMAR_string) return false;
-    *name = (ta_literal){ta_enum_text(scan, &key), TA_LITERAL_STRING};
-    return true;
+    if (symbol == TA_GRAMMAR_string) {
+        *name = (ta_literal){ta_enum_text(scan, &key), TA_LITERAL_STRING};
+        return NULL;
+    }
+    if (symbol == TA_GRAMMAR_number) return "an enum member cannot have a numeric name";
+    if (computed && symbol == TA_GRAMMAR_template_string) {
+        /* `name`: its text between the backticks, without a substitution. */
+        tinyparse_tree_cursor_storage part = key;
+        for (bool more = ta_enum_first(scan, &part); more; more = ta_enum_next(scan, &part))
+            if (ta_enum_symbol(scan, &part) == TA_GRAMMAR_template_substitution) return "computed property names are not allowed in enums";
+        ta_bytes text = ta_enum_text(scan, &key);
+        if (text.length < 2) return "computed property names are not allowed in enums";
+        *name = (ta_literal){{text.data + 1, text.length - 2}, TA_TEMPLATE_CHUNK};
+        return NULL;
+    }
+    return computed ? "computed property names are not allowed in enums" : "an enum member must have a name";
 }
 
 static void ta_enum_refuse(ta_tree_enum *declaration, const char *reason, uint32_t at)
@@ -316,8 +336,10 @@ static bool ta_enum_member(ta_enum_scan *scan, const tinyparse_tree_cursor_stora
     ta_tree_enum *declaration = &table->enums[scan->current];
     uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
     ta_tree_enum_member member = {.start = start, .kind = TA_ENUM_RUNTIME};
-    if (!ta_enum_member_name(scan, node, &member.name)) {
-        ta_enum_refuse(declaration, "an enum member whose name is not an identifier or a string", start);
+    const char *invalid = ta_enum_member_name(scan, node, &member.name);
+    if (invalid != NULL) {
+        ta_enum_refuse(declaration, invalid, start);
+        declaration->early = true;
         member.name = (ta_literal){{0}, TA_WORD};
     }
     tinyparse_tree_cursor_storage value = *node;
@@ -526,6 +548,13 @@ bool ta_tree_enum_scan(const ta_resolve_request *request, struct ta_tree_facts *
         return false;
     }
     if (ta_enum_walk(&scan, NULL)) {
+        /* tsc's errors in a declaration (a numeric or computed member name) are early errors of the source. */
+        for (uint32_t index = 0; index < facts->enums.count; ++index) {
+            const ta_tree_enum *declaration = &facts->enums.enums[index];
+            if (declaration->refused == NULL || !declaration->early) continue;
+            ta_fail(compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){declaration->refused, request->source, declaration->refused_at});
+            return false;
+        }
         ta_enum_stability(&scan);
         return true;
     }
@@ -599,6 +628,7 @@ static bool ta_tree_enum_declaration(ta_tree_lowering *lowering, ta_tree_frame *
     ta_ir *ir = &lowering->ir;
     const ta_tree_enum *declaration = ta_tree_enum_at(lowering, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node));
     if (declaration == NULL) return false;
+    if (declaration->refused != NULL && declaration->early) return ta_tree_early_error(lowering, &frame->node, declaration->refused);
     if (declaration->constant) {
         const ta_tree_enums *members = &lowering->place->source->tree_facts->enums;
         for (uint32_t m = declaration->first; m < declaration->first + declaration->count; ++m)
@@ -912,8 +942,13 @@ bool ta_tree_enum_fold(ta_tree_lowering *lowering, const tinyparse_tree_cursor_s
     bool more = false;
     while (found && tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&after))
         if (!ta_trivia_symbol(ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&after))) { more = true; break; }
-    if (!found || more || ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_call_tail)
+    if (!found || ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_call_tail)
         return (void)ta_tree_unsupported(lowering, chain, "a const enum read other than Enum.Member"), true;
+    /* A longer chain goes on from the constant: its head and this link lower to nothing. */
+    if (more) {
+        lowering->enum_skip_head = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&head) + 1;
+        lowering->enum_skip_link = tinyparse_tree_cursor_start_byte(cursor) + 1;
+    }
     ta_bytes key = {0};
     tinyparse_tree_cursor_storage part = tail;
     if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &part)) key = ta_tree_text(lowering, &part);

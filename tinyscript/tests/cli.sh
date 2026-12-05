@@ -505,6 +505,15 @@ test "$(grep -c 'call\|global.get' "$scratch/high.code")" = 0
 printf '%s\n' 'enum Fee { Late = Later, Later = 4 }' 'console.log(Fee.Late);' > "$scratch/enum-forward.ts"
 if "$binary" run "$scratch/enum-forward.ts" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'syntax error: an enum member initializer cannot name a member declared after it' "$scratch/error"
+# A const enum's member at the head of a longer chain; a template member name; tsc's name errors.
+printf '%s\n' 'const enum Fee { Rate = 1.5, Label = "label" }' 'enum Tier { [`gold`] = 2 }' 'console.log(Fee.Rate.toFixed(2), Fee.Label.length, Tier.gold, Tier[2]);' > "$scratch/enum-chain.ts"
+test "$("$binary" run "$scratch/enum-chain.ts")" = '1.50 5 2 gold'
+printf '%s\n' 'const enum Fee { 1 = 4 }' > "$scratch/enum-name.ts"
+if "$binary" run "$scratch/enum-name.ts" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'syntax error: an enum member cannot have a numeric name' "$scratch/error"
+printf '%s\n' 'const key = "x";' 'enum Fee { [key] = 4 }' > "$scratch/enum-name.ts"
+if "$binary" run "$scratch/enum-name.ts" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'syntax error: computed property names are not allowed in enums' "$scratch/error"
 early_error 'export function main() { let total; ({ total = yield } = {}); return total; }' 'yield is a reserved word outside a generator'
 early_error 'export function* lines() { const each = () => yield; return each; }' 'yield is a reserved word outside a generator'
 early_error 'export function main() { for (const [sku] = [1] of []) {} return 0; }' 'a for-in or for-of head may not have an initializer'
