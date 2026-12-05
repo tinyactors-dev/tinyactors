@@ -1295,10 +1295,11 @@ import * as ledger from "./ledger.js";
 const log = [];
 try { entries = (log.push("value"), 5); } catch (error) { log.push(error.name); }
 try { ledger = null; } catch (error) { log.push(error.name); }
+try { entries += { valueOf() { log.push("valueOf"); return 1; } }; } catch (error) { log.push(error.name); }
 console.log(log.join(), entries);
 JS
 test "$("$binary" run "$scratch/dynamic/assign.js")" = 'ledger
-value,TypeError,TypeError 0'
+value,TypeError,TypeError,valueOf,TypeError 0'
 for source in 'new.target;' 'const f = () => super.total;'; do
     printf '%s\n' "$source" > "$scratch/dynamic/misplaced.js"
     if "$binary" run "$scratch/dynamic/misplaced.js" > "$scratch/error" 2>&1; then exit 1; fi

@@ -1135,7 +1135,7 @@ static bool ta_tree_simple_target(ta_tree_lowering *lowering, tinyparse_tree_cur
  * precedes (x = /\* c *\/ 1 has right: assignment_expression of the comment and left: 1); its value is
  * the expression's. */
 enum { TA_TREE_TARGET_LOCAL = 0, TA_TREE_TARGET_MEMBER = 1, TA_TREE_TARGET_PATTERN = 2, TA_TREE_TARGET_NONE = 3,
-    TA_TREE_TARGET_SELF = 4 };
+    TA_TREE_TARGET_SELF = 4, TA_TREE_TARGET_IMPORT = 5 };
 
 /* Whether the name at node is a function expression's own name (its SELF binding), which strict code
  * never assigns: the assignment throws a TypeError (15.2.5 CreateImmutableBinding, 9.1.1.1.5). */
@@ -1187,6 +1187,11 @@ static bool ta_tree_assignment_enter(ta_tree_lowering *lowering, ta_tree_frame *
     /* x = v of an import x: the binder evaluates v, then throws. */
     if (kind == TA_TREE_TARGET_LOCAL && ta_assignment_operators[row].opcode == 0 && ta_tree_import_target(lowering, &left))
         kind = TA_TREE_TARGET_PATTERN;
+    /* x op= v of an import x (op not a logical one, which may not write): x is read and the operation
+     * done, then the write throws, as SetMutableBinding of an immutable binding does. */
+    else if (kind == TA_TREE_TARGET_LOCAL && !ta_logical_opcode(ta_assignment_operators[row].opcode) &&
+             ta_tree_import_target(lowering, &left))
+        kind = TA_TREE_TARGET_IMPORT;
     if (kind == TA_TREE_TARGET_LOCAL && !ta_tree_writable(lowering, &left, &name)) {
         if (ta_assignment_operators[row].opcode != 0 || !ta_tree_self_name(lowering, &left)) return false;
         kind = TA_TREE_TARGET_SELF;
@@ -1452,16 +1457,23 @@ static bool ta_tree_assignment_leave(ta_tree_lowering *lowering, ta_tree_frame *
     if (frame->state[1] == TA_TREE_TARGET_MEMBER)
         return ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) && ta_tree_unwrap_target(lowering, &left) &&
             ta_tree_member_assignment(lowering, frame, &left);
-    if (frame->state[1] == TA_TREE_TARGET_SELF) {
+    if (frame->state[1] == TA_TREE_TARGET_SELF || frame->state[1] == TA_TREE_TARGET_IMPORT) {
         /* The value is evaluated, then the write throws. */
         ta_ir_children assigned = ta_tree_values(lowering, frame);
         ta_ir *ir = &lowering->ir;
-        uint32_t offset;
-        if (assigned.count != 1 || ir->nodes[assigned.nodes[0]].type == TA_VOID ||
+        uint32_t offset, value = assigned.count == 1 ? assigned.nodes[0] : 0;
+        if (value != 0 && frame->state[1] == TA_TREE_TARGET_IMPORT) {
+            uint8_t opcode = ta_assignment_operators[frame->state[0]].opcode;
+            uint32_t read = ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) && ta_tree_unwrap_target(lowering, &left) ?
+                ta_tree_read(lowering, &left) : 0;
+            if (read == 0) return false;
+            value = ta_tree_operation(lowering, &(ta_tree_operation_input){opcode, read, value, ta_tree_site(lowering, &frame->node)});
+        }
+        if (value == 0 || ir->nodes[value].type == TA_VOID ||
             !ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){
                 .kind = TA_WORD, .text = ta_text("Assignment to constant variable.")}}, &offset)) return false;
         lowering->program->exception_tag = true;
-        uint32_t statements[] = {ta_ir_drop(ir, (ta_ir_drop_fields){.value = assigned.nodes[0]}),
+        uint32_t statements[] = {ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}),
             ta_ir_throw_error(ir, (ta_ir_throw_error_parameters){.kind = TA_ERROR_TYPEERROR, .message = (int32_t)offset,
                 .site = ta_tree_site(lowering, &frame->node)})};
         return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {statements, 2}}));
