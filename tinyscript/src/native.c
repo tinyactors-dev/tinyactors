@@ -793,6 +793,20 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             state->hot.value_count = base;
             return ta_push_slot(state, target) && ta_push_slot(state, key) && ta_vm_property_on(state, TA_INTRINSIC_PROPERTY_READ, NULL);
         }
+        bool prototype = id == TA_NATIVE_STATIC_OBJECT_GETPROTOTYPEOF || id == TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF;
+        if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && ((prototype && count && ta_proxy_object(state, args.values[0])) ||
+            (id == TA_NATIVE_TOSTRING && ta_proxy_object(state, frame[0])))) {
+            /* A getPrototypeOf trap, or the get trap reading @@toStringTag, runs on a guest frame, which
+             * answers no truth test; with no trap, the native answers for the target. */
+            if (truth_result) return ta_unsupported(state, "a Proxy's getPrototypeOf or toString tested for truth");
+            ta_binary64 object = prototype ? args.values[0] : frame[0];
+            bool started;
+            state->hot.value_count = base;
+            if (!(prototype ? ta_proxy_prototype : ta_proxy_tag)(state, (ta_proxy_answer){&object, &started})) return false;
+            if (started) return true;
+            ta_binary64 rest[1] = {object}; /* Only getPrototypeOf answers without a trap's frame. */
+            return ta_invoke_native(state, &(ta_native_invocation){frame[0], frame[1], {rest, 1}});
+        }
         int kind = construct || !count || ta_tag_kind(frame[1].bits) != TA_NATIVE ? -1 : ta_listing_kind(id);
         if (kind >= 0 && ta_proxy_object(state, args.values[0])) {
             bool started;

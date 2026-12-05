@@ -155,5 +155,20 @@ export function main() {
   const noted = new Proxy({ [marker]: 7 }, { get: (t, k, r) => k === "x" ? 2 : Reflect.get(t, k, r) });
   if (checks.join() !== "ok,TypeError,TypeError,ok,TypeError,TypeError,TypeError" || Reflect.get(noted, marker) !== 7 ||
       Reflect.get(noted, "x") !== 2) return 24;
+  // getPrototypeOf runs its trap, checked against a target that is not extensible; Object.prototype.toString
+  // reads @@toStringTag through the get trap (chord's tracker proxies are compared this way).
+  class Payment { }
+  const shown = [];
+  const show = (f) => { try { shown.push(String(f())); } catch (error) { shown.push(error.name); } };
+  const watched = new Proxy({}, { getPrototypeOf: () => Payment.prototype, get: (t, k) => k === Symbol.toStringTag ? "Tracked" : t[k] });
+  show(() => Object.getPrototypeOf(watched) === Payment.prototype);
+  show(() => Reflect.getPrototypeOf(new Proxy(new Payment(), {})) === Payment.prototype);
+  show(() => Object.getPrototypeOf(new Proxy({}, { getPrototypeOf: () => 1 })));
+  show(() => Object.getPrototypeOf(new Proxy(Object.preventExtensions({}), { getPrototypeOf: () => Payment.prototype })));
+  show(() => Object.prototype.toString.call(watched));
+  show(() => Object.prototype.toString.call(new Proxy([], {})));
+  show(() => Object.prototype.toString.call(new Proxy(new Date(0), {})));
+  show(() => Object.prototype.toString.call(new Proxy({ [Symbol.toStringTag]: "Order" }, {})));
+  if (shown.join() !== "true,true,TypeError,TypeError,[object Tracked],[object Array],[object Object],[object Order]") return 25;
   return 0;
 }

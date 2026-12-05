@@ -452,6 +452,15 @@ static bool ta_number_string(ta_tinyscript_executor *state, double number)
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, 2 * length}});
 }
 
+/* ToPrimitive of a proxy reads @@toPrimitive, toString and valueOf through its traps, which run as
+ * guest code that no conversion here can call: refused, where its tag would otherwise answer. */
+static bool ta_proxy_converted(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    uint8_t kind = ta_tag_kind(value.bits);
+    return (kind == TA_PROXY || kind == TA_FUNCTION) && ta_proxy_object(state, value) &&
+        !ta_unsupported(state, "converting a Proxy to a primitive (its methods are read through its traps)");
+}
+
 /* Write UTF-16 once into the free arena. Array traversal frames grow
  * towards the output from the opposite end and disappear on return. */
 static __attribute__((noinline)) bool ta_value_text(ta_tinyscript_executor *state, ta_binary64 value)
@@ -469,6 +478,7 @@ again:;
     ta_join_frame *frame = NULL;
     value = original;
     for (;;) {
+        if (ta_proxy_converted(state, value)) return false;
         uint8_t kind = ta_tag_kind(value.bits);
         if (kind == TA_RECORD) {
             if (!ta_record_primitive(state, &value, TA_HINT_STRING))
@@ -561,6 +571,7 @@ bool ta_numeric_type_error(ta_tinyscript_executor *state, ta_binary64 value, con
 bool ta_value_convert(ta_tinyscript_executor *state, uint32_t intrinsic)
 {
     ta_binary64 value = state->hot.values[--state->hot.value_count];
+    if (ta_proxy_converted(state, value)) return false;
     uint8_t kind = ta_tag_kind(value.bits);
     double scalar = ta_unpack_scalar(value);
     if (kind == TA_RECORD) {
@@ -626,6 +637,7 @@ bool ta_same_value(ta_tinyscript_executor *state, ta_binary64 left, ta_binary64 
 bool ta_binary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint)
 {
     if (!ta_object_type(ta_tag_kind(value->bits))) return true;
+    if (ta_proxy_converted(state, *value)) return false;
     if (ta_tag_kind(value->bits) == TA_RECORD) {
         if (!ta_record_primitive(state, value, hint)) return ta_primitive_refused(state);
         if (ta_tag_kind(value->bits) != TA_OBJECT_TAG_TEXT && ta_tag_kind(value->bits) != TA_ERROR_TEXT &&

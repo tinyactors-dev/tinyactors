@@ -194,7 +194,7 @@ bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
     if (!state->module->dispatch) return ta_unsupported(state, "a Proxy trap in an image without a dispatch function");
     const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
     unsigned trap = call->trap & ~(unsigned)TA_TRAP_CHECKED;
-    unsigned width = fn->type->count - 3u, count = trap == TA_TRAP_SET ? 4 : trap == TA_TRAP_GET ? 3 : 2;
+    unsigned width = fn->type->count - 3u, count = trap == TA_TRAP_SET ? 4 : trap == TA_TRAP_GET ? 3 : trap == TA_RETURN_PROTOTYPE ? 1 : 2;
     ta_binary64 arguments[4];
     state->hot.value_count -= count;
     for (unsigned i = 0; i < count; ++i) arguments[i] = state->hot.values[state->hot.value_count + i];
@@ -208,6 +208,16 @@ bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
     if (!ta_push(state, count) || !ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_frame *frame = ta_frame_top(state);
     frame->return_mode = call->trap == TA_TRAP_GET ? TA_RETURN_PLAIN : call->trap; /* A set's mode returns the saved value. */
+    return true;
+}
+
+/* Whether a target (an ordinary object, an array or a function: never a proxy) may gain properties. */
+static bool ta_target_extensible(ta_tinyscript_executor *state, ta_binary64 object, bool *extensible)
+{
+    if (ta_callable(object) && !ta_function_properties(state, &object)) return false;
+    bool array = ta_tag_kind(object.bits) == TA_ARRAY;
+    const ta_object *held = ta_object_at(state, ta_unpack_scalar(object), array ? TA_OBJECT_ARRAY : TA_OBJECT_RECORD);
+    *extensible = !held || !(held->nonextensible || (array ? held->value.array->nonextensible : held->value.ordinary.record->nonextensible));
     return true;
 }
 
@@ -275,13 +285,7 @@ static bool ta_checked_trap_return(ta_tinyscript_executor *state, unsigned trap,
     /* has answering false, and deleteProperty answering true, may not hide a property the target keeps. */
     if ((trap == TA_TRAP_HAS && !truth) || trap == TA_TRAP_DELETE) {
         bool extensible = true;
-        if (present) {
-            ta_binary64 object = target;
-            if (ta_callable(object) && !ta_function_properties(state, &object)) return false;
-            bool array = ta_tag_kind(object.bits) == TA_ARRAY;
-            const ta_object *held = ta_object_at(state, ta_unpack_scalar(object), array ? TA_OBJECT_ARRAY : TA_OBJECT_RECORD);
-            extensible = !held || !(held->nonextensible || (array ? held->value.array->nonextensible : held->value.ordinary.record->nonextensible));
-        }
+        if (present && !ta_target_extensible(state, target, &extensible)) return false;
         if (fixed || (present && !extensible))
             return ta_language_error(state, TA_ERROR_TYPEERROR, trap == TA_TRAP_HAS ?
                 "'has' on proxy: the trap hid a property of the target that is not configurable, or of a target that is not extensible" :
@@ -290,8 +294,83 @@ static bool ta_checked_trap_return(ta_tinyscript_executor *state, unsigned trap,
     return trap == TA_TRAP_HAS ? ta_push(state, truth) : ta_push(state, 1);
 }
 
+bool ta_proxy_prototype(ta_tinyscript_executor *state, ta_proxy_answer answer)
+{
+    ta_binary64 parts[2], trap;
+    *answer.started = false;
+    if (!ta_proxy_parts(state, *answer.object, parts) || !ta_trap_of(state, (ta_trap_name){parts[1], "getPrototypeOf"}, &trap)) return false;
+    *answer.object = parts[0];
+    if (ta_tag_kind(trap.bits) == TA_VOID) return true;
+    *answer.started = true;
+    /* The target twice: saved below the frame for the check, and the trap's argument. */
+    return ta_push_slot(state, parts[0]) && ta_push_slot(state, parts[0]) &&
+        ta_enter_trap(state, &(ta_accessor_call){.receiver = parts[1], .target = trap, .trap = TA_RETURN_PROTOTYPE});
+}
+
+/* A getPrototypeOf trap's result: an object or null, and the target's own prototype when the target
+ * is not extensible (10.5.1, steps 7 to 13). */
+static bool ta_prototype_return(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    ta_binary64 target = ta_pop_slot(state), parent;
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind != TA_NULL && !ta_object_type(kind))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "'getPrototypeOf' on proxy: trap returned neither object nor null");
+    bool extensible;
+    if (!ta_target_extensible(state, target, &extensible)) return false;
+    if (extensible) return ta_push_slot(state, value);
+    if (!ta_parent_of(state, target, &parent)) return false;
+    if (parent.bits != value.bits)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "'getPrototypeOf' on proxy: the trap's answer differs from the prototype of a target that is not extensible");
+    return ta_push_slot(state, value);
+}
+
+/* The text "[object " + tag + "]": @@toStringTag's value when it is a string, else the builtin tag
+ * saved below the frame. */
+static bool ta_tag_return(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    ta_binary64 builtin = ta_pop_slot(state);
+    uint32_t first = ta_stack_depth(state);
+    if (!ta_ascii_value(state, ta_text("[object "))) return false;
+    if (!ta_push(state, ta_unpack_scalar(ta_pop_slot(state))) ||
+        !ta_push(state, ta_unpack_scalar(ta_tag_kind(value.bits) == TA_STRING ? value : builtin)) ||
+        !ta_ascii_value(state, ta_text("]")) || !ta_push(state, ta_unpack_scalar(ta_pop_slot(state)))) return false;
+    return ta_join_text_parts(state, first);
+}
+
+/* Object.prototype.toString with a proxy as this (20.1.3.6): Array when its target is an array,
+ * Function when it is callable, else Object, unless @@toStringTag read through the proxy is a string.
+ * Its get trap reads the tag on a guest frame that returns through TA_RETURN_TAG, with the builtin
+ * tag saved below it; with no trap the target answers, as its own [[Get]] would. */
+bool ta_proxy_tag(ta_tinyscript_executor *state, ta_proxy_answer answer)
+{
+    ta_binary64 parts[2], trap, proxy = *answer.object;
+    *answer.started = false;
+    if (!ta_proxy_parts(state, proxy, parts) || !ta_trap_of(state, (ta_trap_name){parts[1], "get"}, &trap)) return false;
+    ta_binary64 target = parts[0], key = ta_pack_value(TA_SYMBOL, TA_WELL_KNOWN_TOSTRINGTAG);
+    ta_key property = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    /* The builtin tag never names the target's brand (a Date's, an Error's): a proxy has none. */
+    const char *name = ta_tag_kind(target.bits) == TA_ARRAY ? "Array" : ta_callable(target) ? "Function" : "Object";
+    *answer.started = true;
+    if (!ta_ascii_value(state, ta_text(name))) return false;
+    if (ta_tag_kind(trap.bits) == TA_VOID) { /* The target's [[Get]] with the proxy as receiver: the same value but for an accessor. */
+        if (!ta_forward_allowed(state, target, &property)) return false;
+        uint64_t custom = ta_tag_prefix(TA_VOID);
+        ta_chain_lookup(state, (ta_key_query){target, &property}, &custom);
+        return ta_tag_return(state, (ta_binary64){.bits = custom});
+    }
+    bool fixed;
+    if (!ta_trap_fixed(state, (ta_key_query){target, &property}, &fixed)) return false;
+    if (fixed) return ta_unsupported(state, "Object.prototype.toString over a Proxy whose target fixes @@toStringTag (its trap's answer is not checked)");
+    if (!ta_push_slot(state, target) || !ta_push_slot(state, key) || !ta_push_slot(state, proxy) ||
+        !ta_enter_trap(state, &(ta_accessor_call){.receiver = parts[1], .target = trap, .trap = TA_TRAP_GET})) return false;
+    ta_frame_top(state)->return_mode = TA_RETURN_TAG;
+    return true;
+}
+
 __attribute__((noinline, cold)) bool ta_trap_return(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 value)
 {
+    if (mode == TA_RETURN_PROTOTYPE) return ta_prototype_return(state, value);
+    if (mode == TA_RETURN_TAG) return ta_tag_return(state, value);
     if (mode & TA_TRAP_CHECKED) return ta_checked_trap_return(state, mode & ~(unsigned)TA_TRAP_CHECKED, value);
     if (mode >= TA_RETURN_ITERATION && mode <= TA_RETURN_ENTRY_ITERATION) { /* An index getter an array iterator's step called. */
         if (mode != TA_RETURN_ITERATION) {
