@@ -2,22 +2,22 @@
   <case id="bigint-source">
     <description>examples/bigint prints its values exactly, from source.</description>
     <command args="run examples/bigint"><stdout exact="true">
--18014398509613055
-9007199254806528
-0
--1
-340282366920938463463374607431768211455
+-18014398509613055n
+9007199254806528n
+0n
+-1n
+340282366920938463463374607431768211455n
     </stdout></command>
   </case>
   <case id="bigint-compiled">
     <description>examples/bigint prints its values exactly, compiled.</description>
     <command args="compile --out build/ examples/bigint"/>
     <command args="run build/index.wasm"><stdout exact="true">
--18014398509613055
-9007199254806528
-0
--1
-340282366920938463463374607431768211455
+-18014398509613055n
+9007199254806528n
+0n
+-1n
+340282366920938463463374607431768211455n
     </stdout></command>
   </case>
   <case id="examples-retry">

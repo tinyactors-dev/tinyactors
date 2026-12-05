@@ -1,0 +1,646 @@
+/* Console text (d-console-inspect): a value formatted as Node's util.inspect formats it with its
+ * defaults (depth 2, breakLength 80, compact 3, maxArrayLength 100), in UTF-16 units. A native
+ * calls no guest code (d-native-reentry): an accessor prints as [Getter], [Setter] or
+ * [Getter/Setter], a Symbol.toStringTag or a custom inspect hook is not consulted, and a
+ * conversion never runs. A Map, a Set, a Date, a RegExp, a boxed primitive, a promise and the
+ * other exotic kinds keep their String() text until the formatter knows them.
+ *
+ * The text is written into one buffer in the heap (ta_json_output). A container's entries are
+ * written first, each one's start kept; its layout (one line, one entry a line, or numbers in
+ * columns) is decided from their lengths, as reduceToSingleString does, and the container's text
+ * composed behind them, then moved over them. */
+#include "builtin.h"
+
+enum {
+    TA_INSPECT_DEPTH = 2,
+    TA_INSPECT_BREAK = 80,
+    TA_INSPECT_COMPACT = 3,
+    TA_INSPECT_ARRAY_MAX = 100,
+    TA_INSPECT_MIN_LINE = 16, /* A string longer than this, and than the line, splits at its newlines. */
+    TA_INSPECT_ANCESTORS = TA_INSPECT_DEPTH + 2,
+    TA_INSPECT_CIRCULAR = 64, /* Objects marked <ref *n>; more is a LIMIT, never a wrong index. */
+    TA_INSPECT_COLUMNS = 15,
+};
+
+typedef struct {
+    ta_tinyscript_executor *state;
+    ta_json_output out;
+    uint32_t indentation; /* util.inspect's indentationLvl. */
+    uint32_t current_depth; /* currentDepth: the depth of the last container entered. */
+    uint64_t ancestors[TA_INSPECT_ANCESTORS];
+    uint32_t ancestor_count;
+    uint64_t circular[TA_INSPECT_CIRCULAR]; /* The objects referred to again, *1 first. */
+    uint32_t circular_count;
+} ta_inspect;
+
+/* A container's entries in the buffer: entry i spans offsets[i] to offsets[i + 1], in bytes. */
+typedef struct {
+    size_t *offsets;
+    uint32_t count, capacity;
+} ta_inspect_entries;
+
+static bool ta_inspect_ascii(ta_inspect *inspect, const char *text)
+{
+    return ta_json_ascii(&inspect->out, ta_text(text)) || ta_runtime_error(inspect->state, TA_TINYSCRIPT_LIMIT);
+}
+
+static bool ta_inspect_units(ta_inspect *inspect, ta_bytes units)
+{
+    return ta_json_units(&inspect->out, units) || ta_runtime_error(inspect->state, TA_TINYSCRIPT_LIMIT);
+}
+
+static bool ta_inspect_unit(ta_inspect *inspect, uint32_t unit)
+{
+    uint8_t bytes[2] = {(uint8_t)unit, (uint8_t)(unit >> 8)};
+    return ta_inspect_units(inspect, (ta_bytes){bytes, 2});
+}
+
+static bool ta_inspect_spaces(ta_inspect *inspect, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; ++i)
+        if (!ta_inspect_unit(inspect, ' ')) return false;
+    return true;
+}
+
+static uint32_t ta_unit(ta_bytes units, size_t at)
+{
+    return units.data[2 * at] | ((uint32_t)units.data[2 * at + 1] << 8);
+}
+
+static bool ta_units_contain(ta_bytes units, uint32_t unit)
+{
+    for (size_t i = 0; i < units.length / 2; ++i)
+        if (ta_unit(units, i) == unit) return true;
+    return false;
+}
+
+static bool ta_inspect_decimal(ta_inspect *inspect, uint32_t value)
+{
+    uint8_t digits[32];
+    size_t n = ta_number_ascii((double)value, digits);
+    return ta_json_ascii(&inspect->out, (ta_bytes){digits, n}) || ta_runtime_error(inspect->state, TA_TINYSCRIPT_LIMIT);
+}
+
+/* strEscape: the string quoted with ' unless it holds one (then ", or ` when it holds " too and
+ * no ` or ${), the quote and \ escaped, control units as \b \t \n \f \r or \xHH, and a lone
+ * surrogate as \uhhhh. */
+static bool ta_inspect_quote(ta_inspect *inspect, ta_bytes units)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    uint32_t quote = '\'';
+    size_t length = units.length / 2;
+    if (ta_units_contain(units, '\'')) {
+        bool template = ta_units_contain(units, '`');
+        for (size_t i = 0; i + 1 < length && !template; ++i)
+            template = ta_unit(units, i) == '$' && ta_unit(units, i + 1) == '{';
+        if (!ta_units_contain(units, '"')) quote = '"';
+        else if (!template) quote = '`';
+    }
+    if (!ta_inspect_unit(inspect, quote)) return false;
+    for (size_t i = 0; i < length; ++i) {
+        uint32_t unit = ta_unit(units, i);
+        bool ok = true;
+        if (unit == quote || unit == '\\') {
+            ok = ta_inspect_unit(inspect, '\\') && ta_inspect_unit(inspect, unit);
+        } else if (unit < 0x20 || (unit >= 0x7f && unit < 0xa0)) {
+            const char *named = unit == 8 ? "\\b" : unit == 9 ? "\\t" : unit == 10 ? "\\n" : unit == 12 ? "\\f" : unit == 13 ? "\\r" : NULL;
+            char escape[5] = {'\\', 'x', hex[unit >> 4], hex[unit & 15], 0};
+            ok = ta_inspect_ascii(inspect, named ? named : escape);
+        } else if (unit >= 0xd800 && unit <= 0xdfff) {
+            uint32_t next = i + 1 < length ? ta_unit(units, i + 1) : 0;
+            if (unit <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+                ok = ta_inspect_unit(inspect, unit) && ta_inspect_unit(inspect, next);
+                ++i;
+            } else {
+                static const char lower[] = "0123456789abcdef";
+                char escape[7] = {'\\', 'u', lower[unit >> 12], lower[(unit >> 8) & 15], lower[(unit >> 4) & 15], lower[unit & 15], 0};
+                ok = ta_inspect_ascii(inspect, escape);
+            }
+        } else ok = ta_inspect_unit(inspect, unit);
+        if (!ok) return false;
+    }
+    return ta_inspect_unit(inspect, quote);
+}
+
+/* A string inside a container: quoted, and, longer than 16 units and than the line, split after
+ * each newline into quoted pieces joined by ` +` and a line indented two more. */
+static bool ta_inspect_string(ta_inspect *inspect, ta_bytes units)
+{
+    size_t length = units.length / 2;
+    if (length <= TA_INSPECT_MIN_LINE || length + inspect->indentation + 4 <= TA_INSPECT_BREAK || !ta_units_contain(units, '\n'))
+        return ta_inspect_quote(inspect, units);
+    size_t start = 0;
+    for (size_t i = 0; i < length; ++i) {
+        if (ta_unit(units, i) != '\n' || i + 1 == length) continue;
+        if (!ta_inspect_quote(inspect, (ta_bytes){units.data + 2 * start, 2 * (i + 1 - start)}) ||
+            !ta_inspect_ascii(inspect, " +\n") || !ta_inspect_spaces(inspect, inspect->indentation + 2)) return false;
+        start = i + 1;
+    }
+    return ta_inspect_quote(inspect, (ta_bytes){units.data + 2 * start, units.length - 2 * start});
+}
+
+/* A string value's units; false when the value is no string. */
+static bool ta_inspect_text(const ta_inspect *inspect, ta_binary64 value, ta_bytes *units)
+{
+    ta_string_view view;
+    if (ta_tag_kind(value.bits) != TA_STRING || !ta_string_view_at(inspect->state, ta_unpack_scalar(value), &view)) return false;
+    *units = view.units;
+    return true;
+}
+
+/* A primitive (quoted: a string inside a container), or String()'s text of a value the formatter
+ * does not know yet. */
+static bool ta_inspect_primitive(ta_inspect *inspect, ta_binary64 value)
+{
+    ta_tinyscript_executor *state = inspect->state;
+    uint8_t kind = ta_tag_kind(value.bits);
+    ta_bytes units;
+    if (kind == TA_STRING && ta_inspect_text(inspect, value, &units)) return ta_inspect_string(inspect, units);
+    if (kind == TA_NUMBER && value.number == 0 && 1 / value.number < 0) return ta_inspect_ascii(inspect, "-0");
+    if (kind == TA_SYMBOL) {
+        ta_symbol symbol;
+        if (!ta_read_symbol(state, ta_unpack_scalar(value), &symbol)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_binary64 description = {.bits = symbol.description};
+        return ta_inspect_ascii(inspect, "Symbol(") &&
+            (!ta_inspect_text(inspect, description, &units) || ta_inspect_units(inspect, units)) && ta_inspect_ascii(inspect, ")");
+    }
+    if (!ta_value_string(state, value)) return false;
+    ta_string_view view;
+    if (!ta_string_view_at(state, ta_pop(state), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return ta_inspect_units(inspect, view.units) && (kind != TA_BIGINT || ta_inspect_ascii(inspect, "n"));
+}
+
+/* A property of an object, by its fixed name. */
+typedef struct {
+    ta_binary64 object;
+    int32_t field;
+} ta_inspect_field;
+
+/* A property's value read without effects: a data value, else false for an accessor. */
+static bool ta_inspect_lookup(const ta_inspect *inspect, ta_inspect_field property, ta_binary64 *value)
+{
+    ta_key key = ta_fixed_key(property.field);
+    if (!ta_chain_lookup(inspect->state, (ta_key_query){property.object, &key}, &value->bits)) return false;
+    ta_accessor_descriptor accessor;
+    return !ta_accessor_pair(inspect->state, value->bits, &accessor);
+}
+
+/* A function's name, own or inherited, as its units; empty when it has none. */
+static ta_bytes ta_inspect_name(const ta_inspect *inspect, ta_binary64 function)
+{
+    ta_binary64 name;
+    ta_bytes units = {0};
+    if (ta_inspect_lookup(inspect, (ta_inspect_field){function, TA_FIELD_NAME}, &name)) ta_inspect_text(inspect, name, &units);
+    return units;
+}
+
+static bool ta_inspect_callable(uint8_t kind)
+{
+    return kind == TA_FUNCTION || kind == TA_NATIVE;
+}
+
+/* A function's text (getFunctionBase and getClassBase): [Function: f], [AsyncFunction: f],
+ * [GeneratorFunction (anonymous)], [class A], [class B extends A]. */
+static bool ta_inspect_function(ta_inspect *inspect, ta_binary64 function)
+{
+    ta_tinyscript_executor *state = inspect->state;
+    uint8_t callable = ta_tag_kind(function.bits) == TA_FUNCTION ? ta_function_info(state, function).callable_kind : 0;
+    ta_bytes name = ta_inspect_name(inspect, function);
+    if (callable == TA_JS_CLASS || callable == TA_JS_DERIVED) {
+        if (!ta_inspect_ascii(inspect, "[class ") ||
+            !(name.length ? ta_inspect_units(inspect, name) : ta_inspect_ascii(inspect, "(anonymous)"))) return false;
+        ta_binary64 parent;
+        if (!ta_parent_of(state, function, &parent)) return false;
+        ta_bytes super_name = ta_inspect_callable(ta_tag_kind(parent.bits)) ? ta_inspect_name(inspect, parent) : (ta_bytes){0};
+        if (super_name.length && (!ta_inspect_ascii(inspect, " extends ") || !ta_inspect_units(inspect, super_name))) return false;
+        return ta_inspect_ascii(inspect, "]");
+    }
+    const char *type = callable == TA_JS_GENERATOR ? "[GeneratorFunction" : callable == TA_JS_ASYNC ? "[AsyncFunction" :
+        callable == TA_JS_ASYNC_GENERATOR ? "[AsyncGeneratorFunction" : "[Function";
+    if (!ta_inspect_ascii(inspect, type)) return false;
+    if (!name.length) return ta_inspect_ascii(inspect, " (anonymous)]");
+    return ta_inspect_ascii(inspect, ": ") && ta_inspect_units(inspect, name) && ta_inspect_ascii(inspect, "]");
+}
+
+/* An error's text without a stack (formatError with Error.prototype.toString's text): [Name:
+ * message], [Name] or [message]. */
+static bool ta_inspect_error(ta_inspect *inspect, ta_binary64 error)
+{
+    ta_binary64 field;
+    ta_bytes name = ta_text("E\0r\0r\0o\0r\0"), message = {0};
+    name.length = 10;
+    if (ta_inspect_lookup(inspect, (ta_inspect_field){error, TA_FIELD_NAME}, &field) && ta_tag_kind(field.bits) != TA_VOID &&
+        !ta_inspect_text(inspect, field, &name)) name = (ta_bytes){0};
+    if (ta_inspect_lookup(inspect, (ta_inspect_field){error, TA_FIELD_MESSAGE}, &field)) ta_inspect_text(inspect, field, &message);
+    return ta_inspect_ascii(inspect, "[") && ta_inspect_units(inspect, name) &&
+        (!name.length || !message.length || ta_inspect_ascii(inspect, ": ")) && ta_inspect_units(inspect, message) &&
+        ta_inspect_ascii(inspect, "]");
+}
+
+static bool ta_inspect_value(ta_inspect *inspect, ta_binary64 value, uint32_t recurse);
+
+/* A property's name (formatProperty): a key that is an identifier as it is, [Symbol(s)],
+ * ['__proto__'], any other quoted. */
+static bool ta_inspect_key(ta_inspect *inspect, const ta_key *key)
+{
+    ta_tinyscript_executor *state = inspect->state;
+    if (key->type == TA_SYMBOL)
+        return ta_inspect_ascii(inspect, "[") && ta_inspect_primitive(inspect, ta_pack_value(TA_SYMBOL, key->value)) &&
+            ta_inspect_ascii(inspect, "]");
+    if (key->type == TA_NUMBER) {
+        uint8_t digits[32];
+        size_t n = ta_number_ascii(key->value, digits);
+        return ta_inspect_ascii(inspect, "'") && (ta_json_ascii(&inspect->out, (ta_bytes){digits, n}) ||
+            ta_runtime_error(state, TA_TINYSCRIPT_LIMIT)) && ta_inspect_ascii(inspect, "'");
+    }
+    ta_string_view view;
+    if (!ta_string_view_at(state, key->value, &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    size_t length = view.units.length / 2;
+    bool identifier = length > 0;
+    for (size_t i = 0; i < length && identifier; ++i) {
+        uint32_t unit = ta_unit(view.units, i);
+        identifier = (unit >= 'a' && unit <= 'z') || (unit >= 'A' && unit <= 'Z') || unit == '_' || (i && unit >= '0' && unit <= '9');
+    }
+    if (identifier && length == 9 && ta_equals_ascii(view.units, ta_text("__proto__"))) return ta_inspect_ascii(inspect, "['__proto__']");
+    return identifier ? ta_inspect_units(inspect, view.units) : ta_inspect_quote(inspect, view.units);
+}
+
+/* A property's value: [Getter], [Setter], [Getter/Setter] for an accessor, else the value, two
+ * more spaces in. */
+static bool ta_inspect_member(ta_inspect *inspect, uint64_t bits, uint32_t recurse)
+{
+    ta_accessor_descriptor accessor;
+    if (ta_accessor_pair(inspect->state, bits, &accessor)) {
+        bool get = ta_tag_kind(accessor.get.bits) != TA_VOID, set = ta_tag_kind(accessor.set.bits) != TA_VOID;
+        return ta_inspect_ascii(inspect, get && set ? "[Getter/Setter]" : get ? "[Getter]" : set ? "[Setter]" : "undefined");
+    }
+    inspect->indentation += 2;
+    bool ok = ta_inspect_value(inspect, (ta_binary64){.bits = bits}, recurse);
+    inspect->indentation -= 2;
+    return ok;
+}
+
+/* Starts an entry: its offset kept. */
+static bool ta_inspect_entry(ta_inspect *inspect, ta_inspect_entries *entries)
+{
+    if (entries->count + 1 >= entries->capacity) return ta_runtime_error(inspect->state, TA_TINYSCRIPT_TRAP);
+    entries->offsets[entries->count++] = inspect->out.text.length;
+    return true;
+}
+
+static size_t ta_entry_units(const ta_inspect_entries *entries, uint32_t i)
+{
+    return (entries->offsets[i + 1] - entries->offsets[i]) / 2;
+}
+
+/* What a container composes around its entries (reduceToSingleString): the text before its
+ * opening brace (a function's or an error's, the <ref *n> mark), the opening and closing brace,
+ * and whether it is an array, whose short entries line up in columns. */
+typedef struct {
+    size_t base, opening, end; /* Byte offsets of the base and the opening brace, written after the entries. */
+    const char *closing;
+    bool array, numbers; /* numbers: every entry a number or a bigint, padded at its start in a column. */
+    uint32_t recurse;
+} ta_inspect_layout;
+
+/* Copies the buffer's units [from, from + bytes) to its end. */
+static bool ta_inspect_copy(ta_inspect *inspect, size_t from, size_t bytes)
+{
+    if (!bytes) return true;
+    ta_json_output *out = &inspect->out;
+    size_t at = out->text.length;
+    for (size_t i = 0; i < bytes; i += 2) if (!ta_inspect_unit(inspect, 0)) return false;
+    for (size_t i = 0; i < bytes; ++i) out->text.data[at + i] = out->text.data[from + i];
+    return true;
+}
+
+/* groupArrayElements: more than six entries, none long, in as many columns as fit a square
+ * (about 2.5 times as high as wide), at most 15, each column as wide as its widest entry, numbers
+ * padded at their start; the rows replace the entries, fewer than they were (the entries stay
+ * one a line otherwise). */
+static bool ta_inspect_group(ta_inspect *inspect, ta_inspect_entries *entries, const ta_inspect_layout *layout)
+{
+    uint32_t count = entries->count, data = count;
+    size_t total = 0, max = 0;
+    /* A last "... more items" is not lined up. */
+    if (count && ta_entry_units(entries, count - 1) >= 4 &&
+        inspect->out.text.data[entries->offsets[count - 1]] == '.' && inspect->out.text.data[entries->offsets[count - 1] + 2] == '.') --data;
+    for (uint32_t i = 0; i < data; ++i) {
+        size_t length = ta_entry_units(entries, i);
+        total += length + 2;
+        if (length > max) max = length;
+    }
+    size_t actual = max + 2;
+    if (!(actual * 3 + inspect->indentation < TA_INSPECT_BREAK && ((double)total / (double)actual > 5 || max <= 6))) return true;
+    double bias = ta_square_root((double)actual - (double)total / (double)count);
+    double biased = (double)actual - 3 - bias;
+    if (biased < 1) biased = 1;
+    double square = ta_square_root(2.5 * biased * (double)data) / biased;
+    uint32_t columns = (uint32_t)ta_round_integral(TA_OP_F64_FLOOR, square + 0.5);
+    uint32_t fit = (uint32_t)((TA_INSPECT_BREAK - inspect->indentation) / actual);
+    if (fit < columns) columns = fit;
+    if (TA_INSPECT_COMPACT * 4 < columns) columns = TA_INSPECT_COMPACT * 4;
+    if (TA_INSPECT_COLUMNS < columns) columns = TA_INSPECT_COLUMNS;
+    if (columns <= 1) return true;
+    size_t widths[TA_INSPECT_COLUMNS]; /* maxLineLength: a column's widest entry and its ", ". */
+    for (uint32_t column = 0; column < columns; ++column) {
+        size_t width = 0;
+        for (uint32_t j = column; j < data; j += columns)
+            if (ta_entry_units(entries, j) > width) width = ta_entry_units(entries, j);
+        widths[column] = width + 2;
+    }
+    /* The rows, written behind the entries, become the entries. */
+    uint32_t rows = (data + columns - 1) / columns + (data < count);
+    size_t *offsets = ta_allocate(ta_heap_arena(inspect->state), (size_t)(rows + 1) * sizeof *offsets, _Alignof(size_t));
+    if (!offsets) return ta_runtime_error(inspect->state, TA_TINYSCRIPT_LIMIT);
+    uint32_t row = 0;
+    for (uint32_t i = 0; i < data; i += columns, ++row) {
+        offsets[row] = inspect->out.text.length;
+        uint32_t last = i + columns < data ? i + columns : data;
+        /* Each entry but the row's last with its ", ", padded to its column's width, at its start
+         * for numbers, else at its end; the last padded at its start for numbers only. */
+        for (uint32_t j = i; j < last; ++j) {
+            bool final = j + 1 == last;
+            size_t length = ta_entry_units(entries, j) + (final ? 0 : 2), width = widths[j - i] - (final ? 2 : 0);
+            uint32_t pad = width > length ? (uint32_t)(width - length) : 0;
+            if (layout->numbers && !ta_inspect_spaces(inspect, pad)) return false;
+            if (!ta_inspect_copy(inspect, entries->offsets[j], 2 * ta_entry_units(entries, j)) ||
+                (!final && !ta_inspect_ascii(inspect, ", "))) return false;
+            if (!layout->numbers && !final && !ta_inspect_spaces(inspect, pad)) return false;
+        }
+    }
+    if (data < count) {
+        offsets[row++] = inspect->out.text.length;
+        if (!ta_inspect_copy(inspect, entries->offsets[data], 2 * ta_entry_units(entries, data))) return false;
+    }
+    offsets[row] = inspect->out.text.length;
+    *entries = (ta_inspect_entries){offsets, row, row + 1};
+    return true;
+}
+
+/* The container's text, composed behind its entries and moved to where they start: on one line
+ * when it is one of the three innermost levels and fits, else one entry (or row) a line. */
+static bool ta_inspect_compose(ta_inspect *inspect, ta_inspect_entries *entries, const ta_inspect_layout *layout)
+{
+    size_t region = entries->count ? entries->offsets[0] : layout->base;
+    size_t base = (layout->opening - layout->base) / 2, opening = (layout->end - layout->opening) / 2;
+    uint32_t count = entries->count;
+    if (layout->array && count > 6 && !ta_inspect_group(inspect, entries, layout)) return false;
+    bool grouped = entries->count != count;
+    bool single = false;
+    if (inspect->current_depth - layout->recurse < TA_INSPECT_COMPACT && !grouped) {
+        size_t total = entries->count + (entries->count + inspect->indentation + opening + base + 10);
+        single = total + entries->count <= TA_INSPECT_BREAK;
+        for (uint32_t i = 0; single && i < entries->count; ++i) {
+            total += ta_entry_units(entries, i);
+            single = total <= TA_INSPECT_BREAK;
+        }
+        for (uint32_t i = 0; single && i < entries->count; ++i)
+            single = !ta_units_contain((ta_bytes){inspect->out.text.data + entries->offsets[i], 2 * ta_entry_units(entries, i)}, '\n');
+    }
+    size_t composed = inspect->out.text.length;
+    if (base && (!ta_inspect_copy(inspect, layout->base, 2 * base) || !ta_inspect_ascii(inspect, " "))) return false;
+    if (!ta_inspect_copy(inspect, layout->opening, 2 * opening)) return false;
+    for (uint32_t i = 0; i < entries->count; ++i) {
+        if (single) {
+            if (!ta_inspect_ascii(inspect, i ? ", " : " ")) return false;
+        } else if (!ta_inspect_ascii(inspect, i ? ",\n" : "\n") || !ta_inspect_spaces(inspect, inspect->indentation + 2)) return false;
+        if (!ta_inspect_copy(inspect, entries->offsets[i], 2 * ta_entry_units(entries, i))) return false;
+    }
+    if (single ? !ta_inspect_ascii(inspect, " ") : (!ta_inspect_ascii(inspect, "\n") || !ta_inspect_spaces(inspect, inspect->indentation)))
+        return false;
+    if (!ta_inspect_ascii(inspect, layout->closing)) return false;
+    size_t bytes = inspect->out.text.length - composed;
+    uint8_t *data = inspect->out.text.data;
+    for (size_t i = 0; i < bytes; ++i) data[region + i] = data[composed + i];
+    inspect->out.text.length = region + bytes;
+    return true;
+}
+
+/* An array's elements (formatArray and formatSpecialArray): the first hundred entries, a run of
+ * holes one entry, then "... n more items" or the holes left. */
+typedef struct {
+    const ta_own_source *own;
+    const ta_property_order *order;
+    double length;
+    uint32_t recurse;
+    bool numbers; /* Left true when every element is a number or a bigint, with no hole. */
+} ta_inspect_array;
+
+static bool ta_inspect_holes(ta_inspect *inspect, ta_inspect_entries *entries, double holes)
+{
+    return ta_inspect_entry(inspect, entries) && ta_inspect_ascii(inspect, "<") && ta_inspect_decimal(inspect, (uint32_t)holes) &&
+        ta_inspect_ascii(inspect, holes > 1 ? " empty items>" : " empty item>");
+}
+
+static bool ta_inspect_elements(ta_inspect *inspect, ta_inspect_entries *entries, ta_inspect_array *array)
+{
+    double index = 0;
+    uint32_t slot = 0;
+    for (; slot < array->order->count && entries->count < TA_INSPECT_ARRAY_MAX; ++slot) {
+        ta_map_pair pair = ta_ordered_own_slot(array->own, array->order, slot);
+        if (ta_own_group(&pair.key, TA_INTRINSIC_REFLECT_KEYS) != TA_INDEX_KEY) break;
+        if (pair.key.value != index) {
+            array->numbers = false;
+            if (!ta_inspect_holes(inspect, entries, pair.key.value - index)) return false;
+            index = pair.key.value;
+            if (entries->count == TA_INSPECT_ARRAY_MAX) break;
+        }
+        uint8_t kind = ta_tag_kind(pair.value);
+        if (kind != TA_NUMBER && kind != TA_BIGINT) array->numbers = false;
+        if (!ta_inspect_entry(inspect, entries) || !ta_inspect_member(inspect, pair.value, array->recurse)) return false;
+        ++index;
+    }
+    double left = array->length - index;
+    if (left <= 0) return true;
+    if (entries->count < TA_INSPECT_ARRAY_MAX) {
+        array->numbers = false;
+        return ta_inspect_holes(inspect, entries, left);
+    }
+    return ta_inspect_entry(inspect, entries) && ta_inspect_ascii(inspect, "... ") && ta_inspect_decimal(inspect, (uint32_t)left) &&
+        ta_inspect_ascii(inspect, left > 1 ? " more items" : " more item");
+}
+
+/* What a value's prototype chain says of it: its constructor's name ("Object" when none names
+ * one), or a null prototype. */
+typedef struct {
+    ta_bytes name;
+    bool null_prototype;
+} ta_inspect_class;
+
+static bool ta_inspect_class_of(ta_inspect *inspect, ta_binary64 value, ta_inspect_class *class)
+{
+    ta_binary64 parent, constructor;
+    *class = (ta_inspect_class){{(const uint8_t *)"O\0b\0j\0e\0c\0t\0", 12}, false};
+    if (!ta_parent_of(inspect->state, value, &parent)) return false;
+    if (ta_tag_kind(parent.bits) == TA_NULL) {
+        class->null_prototype = true;
+        return true;
+    }
+    if (ta_inspect_lookup(inspect, (ta_inspect_field){parent, TA_FIELD_CONSTRUCTOR}, &constructor) && ta_inspect_callable(ta_tag_kind(constructor.bits))) {
+        ta_bytes found = ta_inspect_name(inspect, constructor);
+        if (found.length) class->name = found;
+    }
+    return true;
+}
+
+static bool ta_inspect_is(ta_bytes units, const char *ascii)
+{
+    return ta_equals_ascii(units, ta_text(ascii));
+}
+
+/* The prefix of a container whose constructor is not the plain one (getPrefix): "Order ",
+ * "Array(3) ", "[Object: null prototype] ". */
+typedef struct {
+    const ta_inspect_class *class;
+    const char *fallback; /* The kind a null prototype names: Object, Array. */
+    double size; /* An array's length, -1 for none. */
+} ta_inspect_heading;
+
+static bool ta_inspect_prefix(ta_inspect *inspect, const ta_inspect_heading *heading)
+{
+    const ta_inspect_class *class = heading->class;
+    const char *fallback = heading->fallback;
+    double size = heading->size;
+    if (class->null_prototype) {
+        if (!ta_inspect_ascii(inspect, "[") || !ta_inspect_ascii(inspect, fallback)) return false;
+        if (size >= 0 && (!ta_inspect_ascii(inspect, "(") || !ta_inspect_decimal(inspect, (uint32_t)size) || !ta_inspect_ascii(inspect, ")")))
+            return false;
+        return ta_inspect_ascii(inspect, ": null prototype] ");
+    }
+    if (!ta_inspect_units(inspect, class->name)) return false;
+    if (size >= 0 && (!ta_inspect_ascii(inspect, "(") || !ta_inspect_decimal(inspect, (uint32_t)size) || !ta_inspect_ascii(inspect, ")")))
+        return false;
+    return ta_inspect_ascii(inspect, " ");
+}
+
+/* The kinds of container the formatter knows; any other object keeps its String() text. */
+enum { TA_INSPECT_OTHER, TA_INSPECT_ARRAY, TA_INSPECT_OBJECT, TA_INSPECT_FUNCTION, TA_INSPECT_ERROR };
+
+static unsigned ta_inspect_kind(const ta_inspect *inspect, ta_binary64 value)
+{
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind == TA_ARRAY) return TA_INSPECT_ARRAY;
+    if (ta_inspect_callable(kind)) return TA_INSPECT_FUNCTION;
+    if (kind != TA_RECORD) return TA_INSPECT_OTHER;
+    const ta_object *object = ta_object_at(inspect->state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
+    if (!object) return TA_INSPECT_OTHER;
+    if (object->value.ordinary.error) return TA_INSPECT_ERROR;
+    if (object->value.ordinary.boxed || object->value.ordinary.brand != TA_BRAND_NONE || object->value.ordinary.raw_json ||
+        object->value.ordinary.record->indices) return TA_INSPECT_OTHER;
+    return TA_INSPECT_OBJECT;
+}
+
+/* Whether a key is one the formatter lists: an enumerable own string or symbol key; an array's
+ * indices are its elements. */
+static bool ta_inspect_listed(const ta_key *key, bool array)
+{
+    unsigned group = ta_own_group(key, TA_INTRINSIC_REFLECT_KEYS);
+    return group != TA_SKIP_KEY && !key->hidden && !(array && group == TA_INDEX_KEY);
+}
+
+static uint32_t ta_inspect_mark(ta_inspect *inspect, uint64_t bits)
+{
+    for (uint32_t i = 0; i < inspect->circular_count; ++i)
+        if (inspect->circular[i] == bits) return i + 1;
+    return 0;
+}
+
+/* formatRaw: a container's entries, then the text around them; past depth 2 its name alone. */
+static bool ta_inspect_container(ta_inspect *inspect, ta_binary64 value, uint32_t recurse)
+{
+    ta_tinyscript_executor *state = inspect->state;
+    unsigned kind = ta_inspect_kind(inspect, value);
+    if (kind == TA_INSPECT_OTHER) return ta_inspect_primitive(inspect, value);
+    ta_inspect_class class;
+    if (!ta_inspect_class_of(inspect, value, &class)) return false;
+    ta_own_source own = {0};
+    ta_property_order order;
+    if (!ta_own_source_for(state, value, &own)) return ta_inspect_primitive(inspect, value);
+    if (!ta_order_properties(state, (ta_own_listing){&own, TA_INTRINSIC_REFLECT_KEYS}, &order)) return false;
+    bool array = kind == TA_INSPECT_ARRAY;
+    uint32_t keys = 0;
+    for (uint32_t i = 0; i < order.count; ++i) {
+        ta_map_pair pair = ta_ordered_own_slot(&own, &order, i);
+        if (ta_inspect_listed(&pair.key, array)) ++keys;
+    }
+    double length = array ? ta_array_at(state, ta_unpack_scalar(value))->length : 0;
+    bool plain = class.null_prototype ? false : ta_inspect_is(class.name, array ? "Array" : "Object");
+    /* What is written when there is nothing inside. */
+    if (keys == 0 && length == 0) {
+        if (kind == TA_INSPECT_FUNCTION) return ta_inspect_function(inspect, value);
+        if (kind == TA_INSPECT_ERROR) return ta_inspect_error(inspect, value);
+        if (!plain && !ta_inspect_prefix(inspect, &(ta_inspect_heading){&class, array ? "Array" : "Object", array ? 0 : -1})) return false;
+        return ta_inspect_ascii(inspect, array ? "[]" : "{}");
+    }
+    if (recurse > TA_INSPECT_DEPTH) {
+        if (class.null_prototype) return ta_inspect_ascii(inspect, array ? "[Array: null prototype]" : "[Object: null prototype]");
+        return ta_inspect_ascii(inspect, "[") && ta_inspect_units(inspect, class.name) && ta_inspect_ascii(inspect, "]");
+    }
+    if (inspect->ancestor_count == TA_INSPECT_ANCESTORS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    inspect->ancestors[inspect->ancestor_count++] = value.bits;
+    inspect->current_depth = ++recurse;
+    uint32_t capacity = keys + TA_INSPECT_ARRAY_MAX + 3;
+    ta_inspect_entries entries = {ta_allocate(ta_heap_arena(state), (size_t)capacity * sizeof(size_t), _Alignof(size_t)), 0, capacity};
+    if (!entries.offsets) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_inspect_array elements = {&own, &order, length, recurse, array};
+    if (array && !ta_inspect_elements(inspect, &entries, &elements)) return false;
+    bool numbers = elements.numbers;
+    for (uint32_t i = 0; i < order.count; ++i) {
+        ta_map_pair pair = ta_ordered_own_slot(&own, &order, i);
+        if (!ta_inspect_listed(&pair.key, array)) continue;
+        numbers = false;
+        if (!ta_inspect_entry(inspect, &entries) || !ta_inspect_key(inspect, &pair.key) || !ta_inspect_ascii(inspect, ": ") ||
+            !ta_inspect_member(inspect, pair.value, recurse)) return false;
+    }
+    entries.offsets[entries.count] = inspect->out.text.length;
+    --inspect->ancestor_count;
+    /* The text before the opening brace: the <ref *n> mark of an object referred to inside it,
+     * then a function's or an error's own text. */
+    ta_inspect_layout layout = {.base = inspect->out.text.length, .closing = array ? "]" : "}", .array = array,
+        .numbers = numbers, .recurse = recurse};
+    uint32_t mark = ta_inspect_mark(inspect, value.bits);
+    if (mark && (!ta_inspect_ascii(inspect, "<ref *") || !ta_inspect_decimal(inspect, mark) || !ta_inspect_ascii(inspect, ">"))) return false;
+    if (kind == TA_INSPECT_FUNCTION || kind == TA_INSPECT_ERROR) {
+        if (mark && !ta_inspect_ascii(inspect, " ")) return false;
+        if (!(kind == TA_INSPECT_FUNCTION ? ta_inspect_function(inspect, value) : ta_inspect_error(inspect, value))) return false;
+    }
+    layout.opening = inspect->out.text.length;
+    if (kind != TA_INSPECT_FUNCTION && kind != TA_INSPECT_ERROR && !plain &&
+        !ta_inspect_prefix(inspect, &(ta_inspect_heading){&class, array ? "Array" : "Object", array ? length : -1})) return false;
+    if (!ta_inspect_ascii(inspect, array ? "[" : "{")) return false;
+    layout.end = inspect->out.text.length;
+    return ta_inspect_compose(inspect, &entries, &layout);
+}
+
+/* formatValue: a primitive, a reference to an object being formatted ([Circular *n]), or a
+ * container. */
+static bool ta_inspect_value(ta_inspect *inspect, ta_binary64 value, uint32_t recurse)
+{
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind == TA_STRING || kind == TA_NUMBER || kind == TA_BOOLEAN || kind == TA_VOID || kind == TA_NULL ||
+        kind == TA_SYMBOL || kind == TA_BIGINT) return ta_inspect_primitive(inspect, value);
+    for (uint32_t i = 0; i < inspect->ancestor_count; ++i) {
+        if (inspect->ancestors[i] != value.bits) continue;
+        uint32_t mark = ta_inspect_mark(inspect, value.bits);
+        if (!mark) {
+            if (inspect->circular_count == TA_INSPECT_CIRCULAR) return ta_runtime_error(inspect->state, TA_TINYSCRIPT_LIMIT);
+            inspect->circular[inspect->circular_count++] = value.bits;
+            mark = inspect->circular_count;
+        }
+        return ta_inspect_ascii(inspect, "[Circular *") && ta_inspect_decimal(inspect, mark) && ta_inspect_ascii(inspect, "]");
+    }
+    return ta_inspect_container(inspect, value, recurse);
+}
+
+bool ta_console_inspect(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    ta_inspect inspect = {.state = state, .out = {.arena = ta_heap_arena(state)}};
+    if (!ta_inspect_value(&inspect, value, 0)) return false;
+    ta_buffer *text = &inspect.out.text;
+    if (text->length <= 2) return ta_push(state, INT32_MIN + (text->length ? 1.0 + text->data[0] + ((uint32_t)text->data[1] << 8) : 0));
+    ta_buffer *storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer));
+    if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *storage = *text;
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}});
+}

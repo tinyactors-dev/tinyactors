@@ -268,7 +268,7 @@ tinyscript: uncaught exception: declined
 </stderr></command>
   </case>
   <case id="number-printing">
-    <description>The CLI prints a Number as Number::toString does: console.log's.</description>
+    <description>The CLI prints a Number as console.log does in Node: Number::toString's text, and -0 as -0 (d-console-inspect).</description>
     <file name="numbers.js">
 const zero = 0;
 console.log(zero / zero);
@@ -278,7 +278,7 @@ console.log(0.1);
 </file>
     <command args="run --script numbers.js"><stdout>
 NaN
-0
+-0
 Infinity
 0.1
 </stdout></command>

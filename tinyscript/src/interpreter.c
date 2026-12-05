@@ -514,11 +514,13 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
     if (intrinsic == TA_INTRINSIC_LOG_VALUE) {
         ta_binary64 value = invocation->hot.values[--invocation->hot.value_count];
         uint8_t kind = ta_tag_kind(value.bits);
-        if (kind == TA_NUMBER || kind == TA_BIGINT) {
-            intrinsic = kind == TA_NUMBER ? TA_INTRINSIC_LOG_NUMBER : TA_INTRINSIC_BIGINT_LOG;
+        /* A number but -0 goes as a number; a string as it is; anything else as util.inspect
+         * formats it (d-console-inspect): 1n, -0, [ 1, 2 ], { a: 1 }. */
+        if (kind == TA_NUMBER && !(value.number == 0 && 1 / value.number < 0)) {
+            intrinsic = TA_INTRINSIC_LOG_NUMBER;
             if (!ta_push(invocation, ta_unpack_scalar(value))) return false;
         } else {
-            if (!ta_value_string(invocation, value)) return false;
+            if (!(kind == TA_STRING ? ta_value_string(invocation, value) : ta_console_inspect(invocation, value))) return false;
             intrinsic = TA_INTRINSIC_STRING_LOG;
         }
     }

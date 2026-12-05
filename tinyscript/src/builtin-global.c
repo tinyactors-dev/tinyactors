@@ -306,12 +306,20 @@ static ta_format_specifier ta_first_specifier(ta_bytes units)
     return (ta_format_specifier){0, 0};
 }
 
+/* A value in a console message: a string as it is, anything else as util.inspect formats it
+ * (d-console-inspect). Pushes a string's reference. */
+static bool ta_console_text(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    return ta_tag_kind(value.bits) == TA_STRING ? ta_value_string(state, value) : ta_console_inspect(state, value);
+}
+
 /* One specifier's conversion of current, pushed as a string's reference: %s is String(current),
  * %d and %i parseInt(current, 10), %f parseFloat(current) (NaN for a Symbol), %o and %O the text
  * the rest of the message gives a value, and %c, whose CSS no console.write carries, nothing. */
 static bool ta_format_conversion(ta_tinyscript_executor *state, uint8_t letter, ta_binary64 current)
 {
     if (letter == 'c') return ta_push(state, (double)INT32_MIN);
+    if (letter == 'o' || letter == 'O') return ta_console_inspect(state, current);
     if (letter != 'd' && letter != 'i' && letter != 'f') return ta_value_string(state, current);
     double number = ta_binary64_nan();
     if (ta_tag_kind(current.bits) != TA_SYMBOL) {
@@ -354,8 +362,8 @@ bool ta_console_message(ta_tinyscript_executor *state, ta_native_arguments args)
             ta_drop(state, 2);
             if (!ta_push(state, formatted)) return false;
         }
-    } else if (args.count && !ta_value_string(state, args.values[0])) return false;
+    } else if (args.count && !ta_console_text(state, args.values[0])) return false;
     for (; next < args.count; ++next)
-        if (!ta_push(state, (double)INT32_MIN + 1 + ' ') || !ta_value_string(state, args.values[next])) return false;
+        if (!ta_push(state, (double)INT32_MIN + 1 + ' ') || !ta_console_text(state, args.values[next])) return false;
     return ta_join_text_parts(state, first);
 }

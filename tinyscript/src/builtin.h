@@ -784,6 +784,8 @@ typedef struct { uint32_t count[TA_JOIN_LEVELS]; } ta_join_levels;
 bool ta_join_levels_settle(ta_tinyscript_executor *state, ta_join_levels *levels, uint32_t added);
 /* builtin-global.c: console's message for other than one argument (WHATWG Console, Logger). */
 bool ta_console_message(ta_tinyscript_executor *state, ta_native_arguments args);
+/* A value as console text, as util.inspect formats it (builtin-inspect.c, d-console-inspect): pushes the string. */
+bool ta_console_inspect(ta_tinyscript_executor *state, ta_binary64 value);
 /* IsRegExp (7.2.6): an object's defined Symbol.match by its truth, else whether it is a RegExp. */
 bool ta_is_regexp(ta_tinyscript_executor *state, ta_binary64 value, bool *regexp);
 /* A string written into the room at the heap's end: the main gap, or, when the text outgrows it,

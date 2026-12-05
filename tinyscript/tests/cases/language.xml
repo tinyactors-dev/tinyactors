@@ -367,7 +367,7 @@ try { outcome = pending ?? decline(); } catch (error) { outcome = error.message;
 console.log(null ?? 42, null ?? undefined, null ?? order.id, (null ?? items)[0], 1 &amp;&amp; order.id, (1 &amp;&amp; items)[0],
     typeof (1 &amp;&amp; decline), null &amp;&amp; 1, undefined || "draft", outcome, 0 ?? 1, items ?? 0);
 </file>
-    <command args="run --script logical-kinds.js"><stdout>42 undefined 3 5 3 5 function null draft declined 0 5</stdout></command>
+    <command args="run --script logical-kinds.js"><stdout>42 undefined 3 5 3 5 function null draft declined 0 [ 5 ]</stdout></command>
   </case>
   <case id="parameter-scope">
     <description>The parameters' scope: the body's declarations are not visible from it; a body var of a parameter's name is a second binding starting with its value.</description>
