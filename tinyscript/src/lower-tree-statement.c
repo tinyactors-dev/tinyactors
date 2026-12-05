@@ -1420,7 +1420,6 @@ static const ta_tree_case ta_tree_statement_rows[] = {
     {TA_GRAMMAR_try_statement, TA_TREE_WALKED, ta_tree_try_enter, ta_tree_try},
     {TA_GRAMMAR_catch_clause, TA_TREE_WALKED, ta_tree_catch_enter, ta_tree_block},
     {TA_GRAMMAR_finally_clause, TA_TREE_WALKED, ta_tree_finally_enter, NULL},
-    {TA_GRAMMAR_parenthesized_expression, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_semi, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_return, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_let, TA_TREE_WALKED, NULL, NULL},

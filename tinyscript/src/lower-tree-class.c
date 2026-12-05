@@ -515,6 +515,25 @@ static uint32_t ta_class_super_method(ta_tree_lowering *lowering, const ta_class
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {statements, 2}});
 }
 
+uint32_t ta_tree_super_reference(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, uint32_t *receiver)
+{
+    tinyparse_tree_cursor_storage tail = *chain, only = {0}, arguments;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&tail;
+    uint32_t tails = 0;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return 0;
+    do {
+        if (!ta_class_symbol_is(lowering->syntax, &tail, TA_GRAMMAR_call_tail)) continue;
+        only = tail;
+        ++tails;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    arguments = only;
+    if (tails != 1 || ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments)) return 0;
+    uint32_t this_local = ta_class_temporary(lowering, TA_DYNAMIC);
+    if (this_local == UINT32_MAX) return 0;
+    *receiver = this_local;
+    return ta_class_super_property(lowering, &(ta_class_super_member){&only, this_local, ta_tree_site(lowering, chain)});
+}
+
 bool ta_tree_super_chain(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     frame->visit = TA_TREE_NONE;

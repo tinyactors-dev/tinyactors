@@ -133,6 +133,12 @@ struct ta_tree_lowering {
      * frames[reference_frame] is lowered to its object and key, its last tail not read, while
      * reference_end, its end byte, is not 0 (ta_tree_member_reference). */
     uint32_t reference_end, reference_frame;
+    /* What that target's chain makes where it ends, inside an optional chain's block when it has one
+     * (lower-tree-expression.c): 0, its object and key; TA_TREE_REFERENCE_DELETE, the property deleted
+     * (delete a?.b); TA_TREE_REFERENCE_METHOD, the property read as a method, its receiver kept in
+     * reference_receiver ((a?.b)()). */
+    uint8_t reference_use;
+    uint32_t reference_receiver;
     uint32_t this_cell; /* A derived constructor's or an arrow's this cell: its local + 1, or 0 (lower-tree-class.c). */
     uint32_t new_target_cell; /* An arrow's new.target: its cell's local + 1, or 0 (lower-tree-function.c). */
     uint32_t arguments_cell; /* An arrow's arguments, its function's object: its cell's local + 1, or 0. */
@@ -265,6 +271,9 @@ bool ta_tree_super_chain(ta_tree_lowering *lowering, ta_tree_frame *frame);
 /* this in a function (9.4.4, ResolveThisBinding): a generic entry's receiver, a derived
  * constructor's this cell checked, undefined in a direct definition; 0 in an arrow (refused). */
 uint32_t ta_tree_class_this(ta_tree_lowering *lowering);
+/* super.name or super[key] as a method, (super.m)(): its value read with this, which is kept in
+ * *receiver for the call (lower-tree-class.c). 0 for any other chain on super. */
+uint32_t ta_tree_super_reference(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, uint32_t *receiver);
 /* The cell holding super's home object (13.3.7.1): a method's last closure cell, or the one an
  * arrow captured from it; 0 where there is none. */
 uint32_t ta_tree_home_cell(ta_tree_lowering *lowering);
