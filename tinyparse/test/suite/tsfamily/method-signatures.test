@@ -1,0 +1,23 @@
+# A method with no body (an overload signature, constructors too, or an abstract
+# method) is a class_method_signature; the implementation is a method_definition.
+<<<grammar
+std.typescript
+<<<input
+abstract class Ledger {
+  constructor(total: string);
+  constructor(total: number);
+  constructor(total: any) {}
+  abstract area(): number;
+  protected abstract refund?(id: string): void
+  sum(a: string): string;
+  sum(a: number): number;
+  sum(a: any) { return a; }
+  static of<T>(x: T): Ledger;
+  static of(x: any) { return x; }
+  get total(): number { return 1; }
+}
+<<<assert
+exit 0
+out-absent ERROR
+out-count 7 class_method_signature
+out-count 4 method_definition

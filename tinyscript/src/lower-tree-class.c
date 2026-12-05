@@ -1497,9 +1497,11 @@ static const ta_tree_case ta_tree_class_rows[] = {
     {TA_GRAMMAR_method_head, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_field_definition, TA_TREE_OPAQUE, NULL, NULL},
     /* TypeScript members that define nothing at run time: a declare or abstract field, an index
-     * signature. The class's evaluation passes over them. */
+     * signature, a method with no body (an overload or an abstract method). The class's evaluation
+     * passes over them. */
     {TA_GRAMMAR_ambient_field_definition, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_index_signature_member, TA_TREE_OPAQUE, NULL, NULL},
+    {TA_GRAMMAR_class_method_signature, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_class_static_block, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_kw_static, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_class_heritage, TA_TREE_WALKED, NULL, NULL},

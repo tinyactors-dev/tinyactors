@@ -1,6 +1,6 @@
 # A `declare` or `abstract` field defines nothing at run time: its own node,
 # ambient_field_definition, with any modifiers and no initializer. `declare`
-# before a line break, `: T` or `=` is a field's name; `abstract m()` is a method.
+# before a line break, `: T` or `=` is a field's name; `abstract m()` is a method signature.
 <<<grammar
 std.typescript
 <<<input
@@ -24,4 +24,5 @@ out-absent ERROR
 out-count 6 ambient_field_definition
 # 6 ambient plus 5 plain: the count matches inside "ambient_field_definition" too
 out-count 11 field_definition
-out-count 1 method_definition
+out-count 1 class_method_signature
+out-absent method_definition

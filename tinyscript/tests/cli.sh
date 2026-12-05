@@ -552,6 +552,25 @@ const refund = new Refund();
 console.log(Object.keys(refund).join(), "total" in refund, "region" in Order, refund.count(), new Payment().amount);
 SOURCE
 test "$("$binary" run "$scratch/ambient-fields.ts")" = 'lines,status false false 2 5'
+# Overload signatures and abstract methods define nothing; the implementation is the method.
+cat > "$scratch/method-signatures.ts" <<'SOURCE'
+abstract class Shape {
+  abstract area(): number;
+  describe(): string { return "area " + this.area(); }
+}
+class Square extends Shape {
+  side: number;
+  constructor(side: string);
+  constructor(side: number);
+  constructor(side: any) { super(); this.side = Number(side); }
+  area() { return this.side * this.side; }
+  scale(by: number): Square;
+  scale(by: any) { return new Square(this.side * Number(by)); }
+}
+const square = new Square("3");
+console.log(square.describe(), square.scale(2).area(), Object.getOwnPropertyNames(Square.prototype).join());
+SOURCE
+test "$("$binary" run "$scratch/method-signatures.ts")" = 'area 9 36 constructor,area,scale'
 test "$("$binary" run tests/define-property.js)" = 0
 # using and await using at a module's top parse and are refused by name; `using` is still a name.
 echo 'await using session = null;' > "$scratch/await-using.js"

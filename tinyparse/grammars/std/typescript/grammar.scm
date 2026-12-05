@@ -449,6 +449,7 @@
                    class_static_block
                    index_signature_member
                    method_definition
+                   class_method_signature
                    ambient_field_definition
                    field_definition))
          "}")))
@@ -459,9 +460,8 @@
   ; members can be comma-separated), or nothing at all (ASI at a newline).
   (rule class_member_terminator (optional (choice ";" ",")))
 
-  ; A method definition or signature. The TS form adds modifiers, type params, a
-  ; `?`, parameter and return types, and an optional body (a body-less form is a
-  ; method signature / overload).
+  ; A method definition. The TS form adds modifiers, type params, a `?`, and
+  ; parameter and return types.
   (override (rule method_definition
     (seq (repeat decorator)
          (optional accessibility_modifier)
@@ -474,7 +474,24 @@
          (optional (field type_parameters: type_parameters))
          (field parameters: formal_parameters)
          (optional (field return_type: return_type_annotation))
-         (choice (field body: statement_block) class_member_terminator))))
+         (field body: statement_block))))
+
+  ; A method with no body: an overload signature (`total(): number;` before the
+  ; implementation, constructors too) or an abstract method. It defines nothing
+  ; at run time.
+  (rule class_method_signature
+    (seq (repeat decorator)
+         (optional accessibility_modifier)
+         (optional kw_static)
+         (optional kw_override)
+         (optional kw_readonly)
+         (optional kw_abstract)
+         method_head
+         (optional "?")
+         (optional (field type_parameters: type_parameters))
+         (field parameters: formal_parameters)
+         (optional (field return_type: return_type_annotation))
+         class_member_terminator))
 
   ; A field that defines nothing at run time: `declare x: T` (its value comes from
   ; elsewhere) or `abstract x: T` (a subclass defines it), with any other
