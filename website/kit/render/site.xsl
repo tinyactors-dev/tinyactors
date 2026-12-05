@@ -493,7 +493,7 @@
               <h1 id="title" class="hero__headline"><xsl:apply-templates select="s:headline/node()"/></h1>
               <p class="hero__lede"><xsl:apply-templates select="s:lede/node()"/></p>
               <xsl:variable name="exhibit" select="f:hero-exhibit(.)"/>
-              <xsl:apply-templates select="s:stats, s:author, s:install, s:actions, s:playground">
+              <xsl:apply-templates select="s:stats, s:progress, s:author, s:install, s:actions, s:playground">
                 <xsl:with-param name="exclude" select="$exhibit"/>
               </xsl:apply-templates>
               <xsl:apply-templates select="$exhibit" mode="hero-exhibit"/>
@@ -731,6 +731,79 @@
         </li>
       </xsl:for-each>
     </ul>
+  </xsl:template>
+
+  <!-- The rows of a <progress> or <comparison>: its JSON file's, those
+       `rows` names in that order, else all of them. -->
+  <xsl:function name="f:bar-rows" as="map(*)*">
+    <xsl:param name="bars" as="element()"/>
+    <xsl:variable name="all" select="f:bar-data($bars)?rows?*"/>
+    <xsl:variable name="ids" select="tokenize($bars/@rows)"/>
+    <xsl:for-each select="$ids[not(. = $all?id)]">
+      <xsl:message terminate="yes">site: {f:where($bars)}: no row "{.}" in {$bars/@src}</xsl:message>
+    </xsl:for-each>
+    <xsl:sequence select="if (exists($ids)) then $ids ! (let $id := . return $all[?id = $id]) else $all"/>
+  </xsl:function>
+  <xsl:function name="f:bar-data" as="map(*)">
+    <xsl:param name="bars" as="element()"/>
+    <xsl:sequence select="json-doc(resolve-uri($bars/@src, base-uri($bars)))"/>
+  </xsl:function>
+  <xsl:function name="f:percent" as="xs:string">
+    <xsl:param name="ratio" as="xs:double"/>
+    <xsl:sequence select="format-number(100 * $ratio, '0.0') || '%'"/>
+  </xsl:function>
+
+  <!-- Progress: the first row large, the rest below it, each a bar and
+       its percentage, with the counts it is made of. -->
+  <xsl:template match="s:progress">
+    <figure class="progress">
+      <xsl:for-each select="f:bar-rows(.)">
+        <xsl:variable name="share" select="if (?of gt 0) then ?done div ?of else 0"/>
+        <div class="progress__row{if (position() = 1) then ' progress__row--lead' else ''}">
+          <span class="progress__label">{?label}</span>
+          <span class="progress__value">{f:percent($share)}</span>
+          <span class="progress__track" role="img" aria-label="{?label}: {f:percent($share)}"><span class="progress__fill" style="width: {format-number(100 * $share, '0.##')}%"/></span>
+          <span class="progress__count">{format-number(?done, '#,##0')} of {format-number(?of, '#,##0')}</span>
+        </div>
+      </xsl:for-each>
+      <figcaption class="progress__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
+    </figure>
+  </xsl:template>
+
+  <!-- A comparison: per task, a bar for each competitor scaled to the
+       task's largest value, and how the subject compares with the second. -->
+  <xsl:template match="s:comparison">
+    <xsl:variable name="data" select="f:bar-data(.)"/>
+    <xsl:variable name="names" select="$data?names?*"/>
+    <xsl:variable name="lower" select="$data?better = 'lower'"/>
+    <figure class="comparison">
+      <ul class="comparison__legend" role="list">
+        <xsl:for-each select="$names">
+          <li class="comparison__key comparison__key--{position()}">{.}</li>
+        </xsl:for-each>
+      </ul>
+      <ul class="comparison__rows" role="list">
+        <xsl:for-each select="f:bar-rows(.)">
+          <xsl:variable name="values" select="?values?*"/>
+          <xsl:variable name="max" select="max($values)"/>
+          <xsl:variable name="change" select="1 - $values[1] div $values[2]"/>
+          <xsl:variable name="wins" select="if ($lower) then $values[1] le $values[2] else $values[1] ge $values[2]"/>
+          <xsl:variable name="verdict" select="f:percent(abs($change)) || (if ($change ge 0) then ' fewer' else ' more')"/>
+          <li class="comparison__row{if ($wins) then '' else ' comparison__row--lost'}">
+            <span class="comparison__label">{?label}</span>
+            <span class="comparison__verdict">{if ($lower) then $verdict else f:percent(abs($change)) || (if ($change le 0) then ' higher' else ' lower')} than {$names[2]}</span>
+            <span class="comparison__bars">
+              <xsl:for-each select="$values">
+                <xsl:variable name="i" select="position()"/>
+                <span class="comparison__bar comparison__bar--{$i}" style="width: {format-number(100 * . div $max, '0.##')}%" role="img"
+                      aria-label="{$names[$i]}: {if ($i = 1) then '' else format-number(. div $values[1], '0.0') || '× ' || $names[1] || ', '}{format-number(100 * . div $max, '0')}% of the largest"/>
+              </xsl:for-each>
+            </span>
+          </li>
+        </xsl:for-each>
+      </ul>
+      <figcaption class="comparison__caption"><xsl:apply-templates select="s:caption/node()"/></figcaption>
+    </figure>
   </xsl:template>
 
   <!-- A glossary: each term a definition with an anchor a link names

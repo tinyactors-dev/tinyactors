@@ -761,6 +761,7 @@
         <xs:element name="headline" type="heading"/>
         <xs:element name="lede" type="inline"/>
         <xs:element ref="stats" minOccurs="0"/>
+        <xs:element ref="progress" minOccurs="0"/>
         <xs:element ref="author" minOccurs="0"/>
         <xs:element ref="published" minOccurs="0"/>
         <xs:element ref="install" minOccurs="0"/>
@@ -899,6 +900,55 @@
     </xs:complexType>
   </xs:element>
 
+  <xs:element name="progress">
+    <xs:annotation><xs:documentation>
+      How far something has come, as bars: each row a part (`label`) and
+      how many of its items are done (`done` of `of`), shown as a bar and
+      its percentage, with the counts beside it. The rows are data, not
+      words: `src` names a JSON file, relative to this document, that a
+      site's task writes from its sources ({"rows": [{"id", "label",
+      "done", "of"}]}), so the page never shows a number by hand.
+      `rows` picks some of them, by id, in that order; without it, every
+      row shows. The first row shown is the headline: larger, above the
+      rest. The `caption` says what was counted, where and when, and links
+      the source. In a hero it stands under the stats.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="caption" type="inline"/>
+      </xs:sequence>
+      <xs:attribute name="src" type="path" use="required"/>
+      <xs:attribute name="rows" type="xs:NMTOKENS"/>
+      <xs:assert test="ends-with(@src, '.json')"/>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="comparison">
+    <xs:annotation><xs:documentation>
+      Competitors measured on the same tasks, as bars side by side: each
+      row a task (`label`) and one value per competitor, in the order of
+      `names`; the first competitor is the subject, drawn in the accent,
+      and each row says how it compares with the second ("66.7% fewer").
+      Bars are scaled to the row's largest value, so a reader compares
+      lengths, never raw numbers, which the page does not show. `better`
+      says which way wins ("lower" for instructions or bytes, "higher"
+      for throughput). The values are data: `src` names a JSON file,
+      relative to this document, that a site's task writes from its
+      measurements ({"better", "names": [...], "rows": [{"id", "label",
+      "values": [...]}]}). `rows` picks some, by id, in that order. The
+      `caption` says what was measured, on what and with what, and links
+      the source.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="caption" type="inline"/>
+      </xs:sequence>
+      <xs:attribute name="src" type="path" use="required"/>
+      <xs:attribute name="rows" type="xs:NMTOKENS"/>
+      <xs:assert test="ends-with(@src, '.json')"/>
+    </xs:complexType>
+  </xs:element>
+
   <xs:element name="glossary">
     <xs:annotation><xs:documentation>
       The words a site uses, each a `term`: its `name` as a reader meets it
@@ -1020,6 +1070,8 @@
       <xs:element ref="news"/>
       <xs:element ref="image"/>
       <xs:element ref="features"/>
+      <xs:element ref="progress"/>
+      <xs:element ref="comparison"/>
       <xs:element ref="glossary"/>
       <xs:element ref="commands"/>
       <xs:element ref="api"/>

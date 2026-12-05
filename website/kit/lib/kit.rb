@@ -33,7 +33,7 @@ module Kit
   DESIGN_STYLES = %w[tokens/base.css components/components.css].freeze
   # The kit's own styles (kit/style/), one file per part of a page, in the
   # order they cascade: the responsive rules after the layout they adapt.
-  STYLES = %w[layout hero sections code playground live responsive news outputs api pitch].freeze
+  STYLES = %w[layout hero sections code playground live bars responsive news outputs api pitch].freeze
   # The copywriter (copywriter/, an application of its own).
   COPYWRITER = REPO.join('copywriter')
 

@@ -1,0 +1,47 @@
+/* Bars: progress toward a whole, and competitors compared on the same tasks. (the site kit; kit/README.md, "Styles") */
+
+/* ---------------------------------------------------- progress */
+
+/* Each row: its label and percentage on one line, the bar below, the
+   counts under the bar. The first row leads: a larger percentage and a
+   thicker bar, the rest in a grid under it. */
+.progress { margin: var(--space-8) 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-5) var(--space-8); }
+.progress__row { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: var(--space-1) var(--space-3); min-width: 0; }
+.progress__row--lead { grid-column: 1 / -1; }
+.progress__label { font: var(--type-body-sm); color: var(--fg-2); min-width: 0; }
+.progress__value { font: var(--type-h3); color: var(--fg-1); font-variant-numeric: tabular-nums; line-height: 1; }
+.progress__row--lead .progress__label { font: var(--type-body); color: var(--fg-1); }
+.progress__row--lead .progress__value { font: var(--type-h1); letter-spacing: var(--tracking-display); }
+.progress__track { grid-column: 1 / -1; display: block; height: 8px; background: var(--surface-2); border: 1px solid var(--border-1); border-radius: var(--radius-pill); overflow: hidden; }
+.progress__row--lead .progress__track { height: 14px; }
+.progress__fill { display: block; height: 100%; background: var(--accent); border-radius: var(--radius-pill); }
+.progress__count { grid-column: 1 / -1; font: var(--type-label); letter-spacing: var(--tracking-label); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.progress__caption { grid-column: 1 / -1; font: var(--type-body-sm); color: var(--fg-3); margin: 0; }
+
+/* ---------------------------------------------------- comparison */
+
+/* A legend of the competitors, then per task its name, how the subject
+   compares, and one thin bar per competitor: the subject in the accent,
+   the others in neutral data colors, so length is the only number. */
+.comparison { margin: 0; display: grid; gap: var(--space-5); }
+.comparison__legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0; padding: 0; list-style: none; font: var(--type-body-sm); color: var(--fg-2); }
+.comparison__key { display: inline-flex; align-items: center; gap: var(--space-2); }
+.comparison__key::before { content: ""; width: 14px; height: 8px; border-radius: var(--radius-pill); background: var(--bar-color); }
+.comparison__rows { display: grid; gap: var(--space-5); margin: 0; padding: 0; list-style: none; }
+.comparison__row { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-4); align-items: baseline; }
+.comparison__label { font: var(--type-body-sm); color: var(--fg-1); min-width: 0; }
+.comparison__verdict { font: var(--type-label); letter-spacing: var(--tracking-label); color: var(--state-running); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.comparison__row--lost .comparison__verdict { color: var(--state-error); }
+.comparison__bars { grid-column: 1 / -1; display: grid; gap: 3px; }
+.comparison__bar { display: block; height: 8px; min-width: 2px; border-radius: var(--radius-pill); background: var(--bar-color); }
+.comparison__key--1, .comparison__bar--1 { --bar-color: var(--accent); }
+.comparison__key--2, .comparison__bar--2 { --bar-color: var(--fg-3); }
+.comparison__key--3, .comparison__bar--3 { --bar-color: var(--border-strong); }
+.comparison__key--4, .comparison__bar--4 { --bar-color: var(--data-4); }
+.comparison__caption { font: var(--type-body-sm); color: var(--fg-3); margin: 0; }
+
+@media (min-width: 900px) {
+  .comparison__row { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; }
+  .comparison__bars { grid-column: 2; grid-row: 1; align-self: center; }
+  .comparison__verdict { grid-column: 3; grid-row: 1; }
+}

@@ -219,6 +219,20 @@
     <xsl:sequence select="string-join(s:feature ! ('- **[' || f:md-inline(s:name) || '](' || f:md-href(.) || ')**: ' || f:md-inline(s:text)), $nl)"/>
   </xsl:template>
 
+  <!-- Progress: each row's percentage and counts, then the caption. -->
+  <xsl:template match="s:progress" mode="md" as="xs:string">
+    <xsl:sequence select="string-join((f:bar-rows(.) ! ('- **' || ?label || '**: ' || f:percent(if (?of gt 0) then ?done div ?of else 0) || ' (' || ?done || ' of ' || ?of || ')'), '', f:md-inline(s:caption)), $nl)"/>
+  </xsl:template>
+
+  <!-- A comparison: each task and how the subject compares with the second, then the caption. -->
+  <xsl:template match="s:comparison" mode="md" as="xs:string">
+    <xsl:variable name="data" select="f:bar-data(.)"/>
+    <xsl:variable name="names" select="$data?names?*"/>
+    <xsl:sequence select="string-join((f:bar-rows(.) ! (let $v := ?values?*, $c := 1 - $v[1] div $v[2]
+                            return '- **' || ?label || '**: ' || $names[1] || ', ' || f:percent(abs($c)) || (if ($data?better = 'lower') then (if ($c ge 0) then ' fewer' else ' more') else (if ($c le 0) then ' higher' else ' lower')) || ' than ' || $names[2]), '', f:md-inline(s:caption)), $nl)"
+                 />
+  </xsl:template>
+
   <!-- A glossary: each term's name, bold, then what it is. -->
   <xsl:template match="s:glossary" mode="md" as="xs:string">
     <xsl:sequence select="string-join(s:term ! ('&lt;a id=&quot;' || @id || '&quot;&gt;&lt;/a&gt;**' || normalize-space(s:name) || '**: ' || f:md-inline(s:text)), $blank)"/>
