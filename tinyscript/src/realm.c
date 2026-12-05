@@ -496,7 +496,8 @@ static ta_tinyscript_status ta_open_growing(const ta_tinyscript_realm_request *r
     ta_tinyscript_allocator allocator = executor->allocator;
     const ta_tinyscript_module *module = request->module;
     if (!allocator.allocate) return TA_TINYSCRIPT_INVALID;
-    size_t record = ta_session_bytes(module) + 8 + ((size_t)request->slot_count + module->mutable_globals) * 8;
+    /* The record, its slots aligned after it (the allocator's blocks are 8-aligned), and globals. */
+    size_t record = ((ta_session_bytes(module) + 7) & ~(size_t)7) + ((size_t)request->slot_count + module->mutable_globals) * 8;
     size_t heap = TA_HEAP_INITIAL + (module->memory_writable ? (size_t)module->pages * TA_PAGE_BYTES : 0);
     size_t ceiling = request->workspace.capacity;
     if (record > ceiling || heap > ceiling - record) return TA_TINYSCRIPT_LIMIT;
