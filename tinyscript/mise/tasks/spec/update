@@ -1,0 +1,68 @@
+#!/usr/bin/env ruby
+#MISE description="Apply an XQuery Update file to the workspace's spec/tinyscript.xml and keep it for mise run land"
+#USAGE long_about """
+#USAGE Applies FILE.xq, an XQuery Update query, to the workspace's spec/tinyscript.xml with sxml,
+#USAGE writes README.md's Plan table from the result, validates the document against
+#USAGE spec/tinyscript.xsd and runs spec/validate.xq. When all pass, FILE.xq is kept, numbered,
+#USAGE in the workspace's .spec-updates/, which mise run land applies, in order, to the current
+#USAGE origin's specification (never a copy of the whole file); when one fails, nothing changes.
+#USAGE The specification changes only this way: land refuses a copy edited by hand.
+#USAGE
+#USAGE In XQuery, a brace in element content opens an enclosed expression: write a literal
+#USAGE brace doubled. The text {x} in an element is written {{x}}. Examples:
+#USAGE
+#USAGE   insert node <decision id='d-example' date='2026-12-05'>An object literal {{a: 1}} is a record.</decision>
+#USAGE     after /tinyscript/plan/decision[last()]
+#USAGE
+#USAGE   replace value of node /tinyscript/plan//packet[@id = 'p2-classes']/@status with 'done'
+#USAGE
+#USAGE   mise run spec:update /path/to/my-change.xq
+#USAGE   mise run spec:update --list
+#USAGE """
+#USAGE arg "[file]" help="the XQuery Update file"
+#USAGE flag "--list" help="list the updates the workspace keeps"
+#USAGE flag "--workspace <dir>" help="the workspace (default: the one mise was run from)"
+# vim:ft=ruby
+
+require 'fileutils'
+require 'open3'
+require_relative '../../lib/tinyscript'
+require_relative '../../lib/tinyscript/workspace'
+
+Spec = Tinyscript::Spec
+
+begin
+  workspace = Tinyscript::Workspace.current
+  abort 'spec:update: not in a workspace (make one with mise run workspace NAME)' unless workspace
+  if ARGV.delete('--list')
+    workspace.updates.each { |update| puts update }
+    exit
+  end
+  abort 'spec:update: name an XQuery Update file (mise run spec:update --help)' unless ARGV.size == 1
+
+  update = File.expand_path(ARGV.first, ENV.fetch('MISE_ORIGINAL_CWD', Dir.pwd))
+  abort "spec:update: no file #{update}" unless File.file?(update)
+
+  sxml = Tinyscript.sxml(workspace)
+  workspace.check_specification
+  document = workspace.directory.join(Spec::DOCUMENT)
+  readme = workspace.directory.join(Spec::README)
+  saved = [document.binread, readme.binread]
+  text = Spec.apply(saved.first, [update], sxml: sxml)
+  Spec.validate(text, workspace.directory.join(Spec::SCHEMA).to_s, sxml: sxml)
+  begin
+    document.binwrite(text)
+    readme.binwrite(Spec.with_table(saved.last, Spec.table(text, sxml: sxml)))
+    output, errors, status = Open3.capture3(sxml, 'xquery', '--context-item=spec/tinyscript.xml', 'spec/validate.xq',
+                                            chdir: workspace.directory.join('tinyscript').to_s)
+    raise Spec::Failed, "spec/validate.xq: #{errors.empty? ? output : errors}".strip unless status.success?
+  rescue StandardError
+    document.binwrite(saved.first)
+    readme.binwrite(saved.last)
+    raise
+  end
+  kept = workspace.record_update(update)
+  puts "spec:update: applied and kept as #{kept.relative_path_from(workspace.directory)}; #{output.strip}"
+rescue Tinyscript::Workspace::Failed, Spec::Failed, Tinyscript::Git::Failed => e
+  abort "spec:update: #{e.message}"
+end
