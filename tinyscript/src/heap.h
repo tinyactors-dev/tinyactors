@@ -9,6 +9,11 @@
  * allocation did not fit its gap (realm.c). */
 typedef struct { uint8_t *data; size_t bytes; } ta_heap_block;
 
+/* The literal references of an entry of code compiled at run time (linked.c): ranges ascending by
+ * base and disjoint. The trace sets seen on each range a traced string names, so a session keeps
+ * the code whose literals its values hold (d-linked-images). */
+typedef struct { uint32_t base, length; bool seen; } ta_heap_literal_range;
+
 /* Handles count down from end, starting at one. Only the occupied payload
  * prefix moves. No collector operation calls guest code. */
 typedef struct {
@@ -20,6 +25,8 @@ typedef struct {
     const ta_heap_block *overflow; /* Payloads may also lie in these blocks. */
     uint32_t overflow_count;
     ta_heap_block pinned; /* Payloads a young collection leaves in place (ta_heap_keep_pinned). */
+    ta_heap_literal_range *literals; /* The executor's code compiled at run time, if any. */
+    uint32_t literal_count;
 } ta_heap;
 
 /* Each entry describes an actual allocation, never a borrowed slice. Shared

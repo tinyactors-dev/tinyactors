@@ -11,9 +11,24 @@ static void ta_mark_id(ta_heap_trace *trace, double candidate)
     trace->live[trace->count++] = id;
 }
 
+/* A reference past the program's literals names a literal of code compiled at run time. */
+static __attribute__((noinline, cold)) void ta_mark_literal(ta_heap_trace *trace, double reference)
+{
+    ta_heap_literal_range *ranges = trace->heap.literals;
+    uint32_t low = 0, high = trace->heap.literal_count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (ranges[middle].base <= reference) low = middle + 1;
+        else high = middle;
+    }
+    if (low && reference - ranges[low - 1].base < ranges[low - 1].length) ranges[low - 1].seen = true;
+}
+
 static void ta_mark_typed(ta_heap_trace *trace, uint8_t kind, double scalar)
 {
-    if (kind == TA_STRING || kind == TA_FUNCTION) ta_mark_id(trace, -scalar);
+    if (kind == TA_STRING && scalar >= (double)TA_LINKED_BASE) {
+        if (trace->heap.literal_count) ta_mark_literal(trace, scalar);
+    } else if (kind == TA_STRING || kind == TA_FUNCTION) ta_mark_id(trace, -scalar);
     else if (kind == TA_BIGINT || kind == TA_SYMBOL || kind == TA_OBJECT_TAG_TEXT || kind == TA_BOXED_PRIMITIVE_TEXT || kind == TA_ACCESSOR ||
              (ta_object_type(kind) && kind != TA_NATIVE)) ta_mark_id(trace, scalar);
 }
@@ -29,7 +44,9 @@ static void ta_mark_word(ta_heap_trace *trace, uint64_t bits)
 }
 
 /* The VM carries both unboxed i32 references and tagged JS values. A raw
- * integer in a live frame lane may conservatively retain a matching slot. */
+ * integer in a live frame lane may conservatively retain a matching slot, and a raw i32 lane the
+ * code compiled at run time whose literal it may be (a string lane holds its reference unboxed);
+ * a number, whose bits are never that small, retains no code. */
 void ta_heap_root(ta_heap_trace *trace, ta_binary64 word)
 {
     if (ta_tag_kind(word.bits) == TA_NUMBER) {
@@ -39,6 +56,7 @@ void ta_heap_root(ta_heap_trace *trace, ta_binary64 word)
         if (word.bits <= UINT32_MAX) {
             uint32_t payload = (uint32_t)word.bits;
             ta_mark_id(trace, payload <= INT32_MAX ? payload : 0u - payload);
+            if (trace->heap.literal_count && payload >= TA_LINKED_BASE) ta_mark_literal(trace, payload);
         }
     } else ta_mark_word(trace, word.bits);
 }
@@ -159,6 +177,11 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             break;
         case TA_OBJECT_LAYOUT:
             if (object->value.shape->parent <= INT32_MAX) ta_mark_id(trace, object->value.shape->parent);
+            /* Its keys borrow their text: one from code compiled at run time keeps that code. */
+            if (trace->heap.literal_count)
+                for (uint32_t i = 0; i < object->value.shape->count; ++i)
+                    if (object->value.shape->keys[i].type == TA_STRING && object->value.shape->keys[i].value >= (double)TA_LINKED_BASE)
+                        ta_mark_literal(trace, object->value.shape->keys[i].value);
             break;
         case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: case TA_OBJECT_BIGINT: case TA_OBJECT_STRING: case TA_OBJECT_NAMESPACE: break;
     }

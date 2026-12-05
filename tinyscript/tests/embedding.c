@@ -1073,7 +1073,11 @@ static int runtime_compiler(regions memory)
             count.blocks == entry, "a collection keeps the code a session still reaches");
         passed = passed && check(run_to_end(realm, "drop", 0, &out) == TA_TINYSCRIPT_DONE &&
             ta_tinyscript_collect(realm, (ta_buffer){memory.compilation, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK &&
-            count.blocks < entry, "a collection after the last reference lets the code go");
+            count.blocks < entry, "a collection after the last reference lets the code go: a number retains none");
+        passed = passed && check(run_to_end(realm, "keepText", 0, &out) == TA_TINYSCRIPT_DONE &&
+            ta_tinyscript_collect(realm, (ta_buffer){memory.compilation, RUN_BYTES, 0}, &gc) == TA_TINYSCRIPT_OK &&
+            run_to_end(realm, "readText", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 4,
+            "a collection keeps the code whose literal strings and keys a session holds");
         size_t released = count.blocks;
         before = count.taken;
         passed = passed && check(run_to_end(realm, "make", 0, &out) == TA_TINYSCRIPT_DONE && out.number == 42 &&

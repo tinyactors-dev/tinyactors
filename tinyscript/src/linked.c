@@ -94,14 +94,20 @@ static void ta_linked_release(ta_tinyscript_executor *state, void *block, size_t
 }
 
 /* The instance a linked closure runs in: its last two cells hold the pointer. */
+static ta_linked_instance *ta_linked_closure_instance(const ta_closure *closure)
+{
+    if (!(closure->function & TA_LINKED_FLAG) || closure->capacity < 2) return NULL;
+    uint64_t bits = closure->cells[closure->capacity - 2] | (uint64_t)closure->cells[closure->capacity - 1] << 32;
+    return (ta_linked_instance *)(uintptr_t)bits;
+}
+
 static ta_linked_instance *ta_linked_closure(const ta_tinyscript_executor *state, ta_binary64 value, uint32_t *slot)
 {
     if (ta_tag_kind(value.bits) != TA_FUNCTION) return NULL;
     const ta_closure *closure = ta_closure_at(state, ta_unpack_scalar(value));
-    if (!closure || !(closure->function & TA_LINKED_FLAG) || closure->capacity < 2) return NULL;
-    if (slot) *slot = closure->function & ~TA_LINKED_FLAG;
-    uint64_t bits = closure->cells[closure->capacity - 2] | (uint64_t)closure->cells[closure->capacity - 1] << 32;
-    return (ta_linked_instance *)(uintptr_t)bits;
+    ta_linked_instance *instance = closure ? ta_linked_closure_instance(closure) : NULL;
+    if (instance && slot) *slot = closure->function & ~TA_LINKED_FLAG;
+    return instance;
 }
 
 /* A bridge frame under the frame a call is about to start: it keeps the module to go back to. */
@@ -310,6 +316,45 @@ static void ta_link_imports(ta_tinyscript_module *module)
     }
 }
 
+/* Room for one more entry's literal range. */
+static bool ta_linked_reserve_range(ta_tinyscript_executor *state)
+{
+    ta_linked_cache *cache = state->linked;
+    if (cache->range_count < cache->range_capacity) return true;
+    uint32_t capacity = cache->range_capacity ? 2 * cache->range_capacity : TA_LINKED_FIRST_LINKS;
+    ta_heap_literal_range *ranges = ta_linked_allocate(state, capacity * sizeof *ranges);
+    if (!ranges) return false;
+    if (cache->range_count) ta_copy(ranges, cache->ranges, cache->range_count * sizeof *ranges);
+    if (cache->ranges) ta_linked_release(state, cache->ranges, cache->range_capacity * sizeof *ranges);
+    cache->ranges = ranges;
+    cache->range_capacity = capacity;
+    return true;
+}
+
+/* The range of an entry's literals, by its base (the ranges ascend): NULL for none. */
+static ta_heap_literal_range *ta_linked_range(const ta_linked_cache *cache, uint32_t base)
+{
+    uint32_t low = 0, high = cache->range_count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (cache->ranges[middle].base < base) low = middle + 1;
+        else high = middle;
+    }
+    return low < cache->range_count && cache->ranges[low].base == base ? &cache->ranges[low] : NULL;
+}
+
+static void ta_linked_evict(ta_tinyscript_executor *state, ta_linked_entry *entry)
+{
+    ta_linked_cache *cache = state->linked;
+    ta_heap_literal_range *range = ta_linked_range(cache, entry->literal_base);
+    if (range) {
+        uint32_t index = (uint32_t)(range - cache->ranges);
+        for (uint32_t i = index; i + 1 < cache->range_count; ++i) cache->ranges[i] = cache->ranges[i + 1];
+        --cache->range_count;
+    }
+    ta_linked_release(state, entry, entry->bytes);
+}
+
 /* Unreferenced entries go, least recently used first, until room for more fits the ceiling. */
 static void ta_linked_trim(ta_tinyscript_executor *state, size_t more)
 {
@@ -323,7 +368,7 @@ static void ta_linked_trim(ta_tinyscript_executor *state, size_t more)
         *victim = entry->next;
         if (cache->library == entry) cache->library = NULL;
         cache->bytes -= entry->bytes;
-        ta_linked_release(state, entry, entry->bytes);
+        ta_linked_evict(state, entry);
     }
 }
 
@@ -429,7 +474,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         size_t total = header + ((source->key.length + 7u) & ~(size_t)7u) + ((compiled.image.length + 7u) & ~(size_t)7u) +
             trial.used + ta_linked_decoding_room((ta_bytes){compiled.image.data, compiled.image.length}) + TA_LINKED_PREPARE_SLACK;
         ta_linked_trim(state, total);
-        ta_linked_entry *entry = ta_linked_allocate(state, total);
+        ta_linked_entry *entry = ta_linked_reserve_range(state) ? ta_linked_allocate(state, total) : NULL;
         if (!entry) {
             ta_linked_release(state, scratch, bytes);
             ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -455,6 +500,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             .main = ta_find_export(prepared, ta_text("main")), .literal_base = cache->next_base};
         cache->next_base += (prepared->data.length + 7u) & ~7u;
         if (cache->next_base == entry->literal_base) cache->next_base += 8;
+        cache->ranges[cache->range_count++] = (ta_heap_literal_range){entry->literal_base, (uint32_t)prepared->data.length, false};
         cache->entries = entry;
         cache->bytes += total;
         return entry;
@@ -728,51 +774,43 @@ static void ta_linked_drop(ta_tinyscript_executor *state, uint32_t index)
     ta_linked_release(state, instance, sizeof *instance);
 }
 
-static void ta_linked_mark(const ta_linked_cache *cache, const ta_tinyscript_invocation *session, uint64_t word)
+void ta_linked_collecting(const ta_tinyscript_executor *state, ta_heap *heap)
 {
-    for (uint32_t i = 0; i < cache->link_count; ++i) {
-        if (cache->links[i].session != session) continue;
-        ta_linked_instance *instance = cache->links[i].instance;
-        const ta_linked_entry *entry = instance->entry;
-        uintptr_t data = (uintptr_t)entry->module->data.data;
-        uint32_t low = (uint32_t)word;
-        if (word == (uint64_t)(uintptr_t)instance || word - data < entry->module->data.length ||
-            (low >= entry->literal_base && low - entry->literal_base < entry->module->data.length))
-            instance->seen = true;
-    }
+    ta_linked_cache *cache = state->linked;
+    for (uint32_t i = 0; i < cache->range_count; ++i) cache->ranges[i].seen = false;
+    heap->literals = cache->ranges;
+    heap->literal_count = cache->range_count;
 }
 
-/* Every 32-bit word of a region, alone (a literal reference) and with the next (a pointer). */
-static void ta_linked_scan(const ta_linked_cache *cache, const ta_tinyscript_invocation *session, ta_bytes region)
+static void ta_linked_mark_module(const ta_tinyscript_module *module)
 {
-    uintptr_t start = ((uintptr_t)region.data + 3u) & ~(uintptr_t)3u;
-    uintptr_t end = (uintptr_t)region.data + region.length;
-    for (uintptr_t at = start; at + 4 <= end; at += 4) {
-        uint64_t word = *(const uint32_t *)at;
-        if (at + 8 <= end) word |= (uint64_t)*(const uint32_t *)(at + 4) << 32;
-        ta_linked_mark(cache, session, word);
-        ta_linked_mark(cache, session, word & 0xFFFFFFFFu);
-    }
+    if (module && module->linked) ((ta_linked_instance *)(uintptr_t)module)->seen = true;
 }
 
+/* After a collection that traced the session's values (ta_linked_collecting): the session keeps an
+ * instance a live closure runs in, one a frame runs or a bridge returns to, and one whose entry's
+ * literals a value holds. Nothing else pins it: a number never does. */
 void ta_linked_collected(ta_tinyscript_executor *state)
 {
     ta_linked_cache *cache = state->linked;
     const ta_tinyscript_invocation *session = state->current;
+    const ta_tinyscript_module *program = ta_linked_program(state->module);
     for (uint32_t i = 0; i < cache->link_count; ++i) cache->links[i].instance->seen = false;
-    ta_linked_mark(cache, session, (uint64_t)(uintptr_t)state->module);
-    ta_linked_mark(cache, session, state->result_bits);
-    ta_linked_scan(cache, session, (ta_bytes){state->hot.managed.data, state->hot.managed.used});
-    ta_linked_scan(cache, session, (ta_bytes){(const uint8_t *)(state->hot.objects - state->hot.object_count),
-        state->hot.object_count * sizeof(ta_object)});
-    for (const ta_overflow *block = state->overflow.blocks; block; block = block->next)
-        ta_linked_scan(cache, session, (ta_bytes){block->start, block->bytes});
-    ta_linked_scan(cache, session, (ta_bytes){(const uint8_t *)state->hot.values, state->hot.value_count * sizeof(ta_binary64)});
-    ta_linked_scan(cache, session, (ta_bytes){(const uint8_t *)state->slots, state->slot_count * sizeof(ta_binary64)});
-    ta_linked_scan(cache, session, (ta_bytes){(const uint8_t *)state->globals, state->module->global_count * sizeof(ta_binary64)});
+    ta_linked_mark_module(state->module);
     for (uint32_t i = 0; i < state->frame_count; ++i)
-        ta_linked_scan(cache, session, (ta_bytes){(const uint8_t *)state->frames[i].locals,
-            state->frames[i].function->local_count * sizeof(ta_binary64)});
+        if (state->frames[i].function == &cache->bridge)
+            ta_linked_mark_module((const ta_tinyscript_module *)(uintptr_t)state->frames[i].locals[0].bits);
+    for (uint32_t id = 1; id <= state->hot.object_count; ++id) {
+        const ta_object *object = &state->hot.objects[-(ptrdiff_t)id];
+        ta_linked_instance *instance = object->kind == TA_OBJECT_CLOSURE ? ta_linked_closure_instance(object->value.closure) : NULL;
+        if (instance) instance->seen = true;
+    }
+    for (ta_linked_entry *entry = cache->entries; entry; entry = entry->next) {
+        const ta_heap_literal_range *range = ta_linked_range(cache, entry->literal_base);
+        if (!range || !range->seen) continue;
+        for (ta_linked_instance *instance = entry->instances; instance; instance = instance->next)
+            if (instance->program == program) instance->seen = true;
+    }
     for (uint32_t i = cache->link_count; i; --i)
         if (cache->links[i - 1].session == session && !cache->links[i - 1].instance->seen) ta_linked_drop(state, i - 1);
     ta_linked_trim(state, 0);
@@ -789,6 +827,7 @@ void ta_linked_close(ta_tinyscript_executor *executor)
     ta_linked_cache *cache = executor->linked;
     while (cache->link_count) ta_linked_drop(executor, cache->link_count - 1);
     if (cache->links) ta_linked_release(executor, cache->links, cache->link_capacity * sizeof *cache->links);
+    if (cache->ranges) ta_linked_release(executor, cache->ranges, cache->range_capacity * sizeof *cache->ranges);
     while (cache->entries) {
         ta_linked_entry *entry = cache->entries;
         cache->entries = entry->next;
