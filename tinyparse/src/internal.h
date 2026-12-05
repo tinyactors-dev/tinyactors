@@ -1418,16 +1418,20 @@ typedef struct tp_vm_state {
     **
     ** SOUNDNESS. The buffer is mutable state that must survive PEG backtracking and the
     ** rule memo. Two facts make the discipline simple and provably correct:
-    **   1. Records are plain spans, never destroyed -- only `held_count' moves. So a
-    **      combinator that saves `held_count' before a speculative child and restores
-    **      it on the child's failure brings the held spans BACK, because the span data
-    **      past the restored count still sits untouched in `held'. A flush that
-    **      drained the buffer into a sink which then rolls back is undone by the SAME
-    **      restore: builder.count/sink->count erase the materialised nodes, and the
-    **      restored `held_count' re-exposes the spans for the retry to re-flush. This
-    **      is option (c) of the design note -- snapshot the count, which (because spans
-    **      are immutable until overwritten by a genuinely new forward scan) restores
-    **      the contents. No re-derivation and no deferred materialisation needed.
+    **   1. Records are plain spans, never destroyed. The held spans are
+    **      [held_base, held_count): a hold appends at held_count, a flush materialises
+    **      [held_base, held_count) and moves held_base up to held_count -- it never
+    **      lowers held_count, so no slot a save point can still restore is reused. A
+    **      combinator saves BOTH (tp_vm_held_mark) before a speculative child and
+    **      restores both (tp_vm_held_reset) on the child's failure, which brings the
+    **      held spans BACK: the span data below the saved count still sits untouched.
+    **      A flush that drained the buffer into a sink which then rolls back is undone
+    **      by the SAME restore: builder.count/sink->count erase the materialised nodes,
+    **      and the restored held_base re-exposes the spans for the retry to re-flush.
+    **      (Resetting the count to 0 on a flush was wrong: a later hold in the same
+    **      failed attempt overwrote slot 0, and the restored count then re-exposed
+    **      that new span in place of the saved one, duplicating one comment and
+    **      losing another.)
     **   2. The cursor rewinds with the sink, so a span that was rolled back is re-held
     **      from the same bytes if the retry walks them again; it is never both held and
     **      re-scanned (held wins, the retry flushes it). Hence no duplication.
@@ -1437,6 +1441,7 @@ typedef struct tp_vm_state {
     ** boundary (see tp_vm_call_enter), so a memoed replay can never duplicate a flushed
     ** comment. Allocated from parser->arena; reset by tp_vm_state_init. */
     tp_held_extra       *held;
+    uint32_t             held_base;  /* The first span not yet flushed. */
     uint32_t             held_count;
     uint32_t             held_capacity;
     /* The byte offset just past the last MATERIALIZED content -- a real token leaf, a
@@ -1499,6 +1504,25 @@ typedef struct tp_vm_state {
                         uint32_t *out_extra, uint32_t *out_end);
 } tp_vm_state;
 
+/* ** The held buffer's marks (see tp_vm_state.held): a save point keeps both and
+** restores both, so a flush inside a failed attempt is undone with it. */
+static inline uint64_t tp_vm_held_mark(const tp_vm_state *state)
+{
+    return ((uint64_t)state->held_base << 32) | state->held_count;
+}
+
+static inline void tp_vm_held_reset(tp_vm_state *state, uint64_t mark)
+{
+    state->held_base  = (uint32_t)(mark >> 32);
+    state->held_count = (uint32_t)mark;
+}
+
+/* ** How many held spans wait for the next flush. */
+static inline uint32_t tp_vm_held_pending(const tp_vm_state *state)
+{
+    return state->held_count - state->held_base;
+}
+
 /* ** Claim a deferred-slot declaration (TP_OP_DEFERRED_SLOT) in the innermost active
 ** scope (this rule invocation's own). Idempotent for a name already claimed; 0 only
 ** when the scope has no free slot (a slot_count under-count -- an invariant break).
@@ -1547,7 +1571,7 @@ typedef struct tp_vm_frame {
     uint32_t      saved_count;    /* builder/pos/sink marks for restore   */
     uint32_t      saved_pos;
     uint32_t      saved_sink;
-    uint32_t      saved_held;     /* held-trivia high-water mark for restore */
+    uint64_t      saved_held;     /* held-trivia marks for restore (tp_vm_held_mark) */
     uint32_t      saved_content;  /* content_end mark for restore         */
     uint32_t      i;              /* SEQ/CHOICE child index               */
     uint32_t      reps;           /* REPEAT iteration count               */
@@ -1810,7 +1834,7 @@ static inline int tp_vm_enter(tp_vm_state *state, tp_vm_frame *fr,
     ** below (which may flush the buffer / advance content_end). On a failed body the
     ** exit restores both, re-exposing any spans a flush drained so the retry re-flushes
     ** them and recomputing the extent -- see tp_vm_state.held / content_end. */
-    fr->saved_held    = state->held_count;
+    fr->saved_held    = tp_vm_held_mark(state);
     fr->saved_content = state->content_end;
     fr->memoable    = 0;
     /* W17-FLAT / W17-RECLAIM: read both rule marks with ONE inline index probe.
@@ -1871,7 +1895,7 @@ static inline int tp_vm_exit(tp_vm_state *state, tp_vm_frame *fr, tp_vm_sink *si
         state->position = fr->saved_pos;
         if (sink)
             sink->count = fr->saved_sink;
-        state->held_count = fr->saved_held;
+        tp_vm_held_reset(state, fr->saved_held);
         state->content_end = fr->saved_content;
         return TP_VM_FAIL;
     }

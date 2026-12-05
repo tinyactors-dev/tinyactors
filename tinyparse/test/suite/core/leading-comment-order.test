@@ -1,0 +1,14 @@
+# A leading comment lands before the token it precedes, between two terminals of
+# one rule too (`for <comment> (`, `async <comment> function`), and a held comment
+# survives a failed speculative attempt that flushed and held another one: each
+# comment appears once, in source order.
+<<<grammar
+std.javascript
+<<<input
+let f = /* b */async /* a */ function F() {}
+for /* c */ (;;) {}
+<<<assert
+exit 0
+out-absent ERROR
+out-count 3 block_comment
+out-order block_comment [8-15] ~ function_expression [15-44] ~ kw_async [15-20] ~ block_comment [21-28] ~ kw_function [29-37] ~ kw_for [45-48] ~ block_comment [49-56] ~ ( [57-58]

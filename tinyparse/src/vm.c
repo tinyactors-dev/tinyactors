@@ -584,9 +584,9 @@ static int tp_vm_hold_extra(tp_vm_state *state, uint32_t symbol,
 int tp_vm_flush_held(tp_vm_state *state, tp_vm_sink *sink)
 {
     uint32_t i;
-    if (state->held_count == 0)
+    if (tp_vm_held_pending(state) == 0)
         return 1;
-    for (i = 0; i < state->held_count; i++) {
+    for (i = state->held_base; i < state->held_count; i++) {
         uint32_t node = tp_tree_builder_push(
             &state->parser->builder, state->held[i].symbol, TP_NO_SYMBOL,
             state->held[i].start, state->held[i].end, TP_NO_INDEX);
@@ -600,7 +600,7 @@ int tp_vm_flush_held(tp_vm_state *state, tp_vm_sink *sink)
         if (state->held[i].end > state->content_end)
             state->content_end = state->held[i].end;
     }
-    state->held_count = 0;
+    state->held_base = state->held_count;
     return 1;
 }
 
@@ -621,7 +621,7 @@ int tp_vm_consume_extras(tp_vm_state *state, tp_vm_sink *sink)
     ** closed lands here, ahead of the node about to fill this sink. Done before every
     ** other early return so the buffer drains at the boundary even when the cursor byte
     ** begins no further extra. */
-    if (state->held_count != 0 && !tp_vm_flush_held(state, sink))
+    if (tp_vm_held_pending(state) != 0 && !tp_vm_flush_held(state, sink))
         return 0;
     if (state->no_extras)
         return 1;
@@ -684,7 +684,7 @@ int tp_vm_consume_extras(tp_vm_state *state, tp_vm_sink *sink)
                 break;
             if (grammar->extras[e].policy == TP_EXTRA_TRIVIA &&
                 (grammar->extras[e].attach == TP_EXTRA_ATTACH_LEADING ||
-                 state->held_count != 0)) {
+                 tp_vm_held_pending(state) != 0)) {
                 /* Hold this span when it is `attach: leading' OR when a leading comment
                 ** is already held: everything after a held comment belongs to the NEXT
                 ** sibling, so attaching it here would extend the closing node across the
@@ -745,7 +745,7 @@ int tp_vm_consume_extras(tp_vm_state *state, tp_vm_sink *sink)
                 continue;
             if (grammar->extras[e].policy == TP_EXTRA_TRIVIA &&
                 (grammar->extras[e].attach == TP_EXTRA_ATTACH_LEADING ||
-                 state->held_count != 0)) {
+                 tp_vm_held_pending(state) != 0)) {
                 /* `attach: leading', or any trivia after a held comment: hold it (see
                 ** the baked branch above); content_end does NOT advance across it. */
                 if (!tp_vm_hold_extra(state, token->symbol, state->position, end))
@@ -866,6 +866,11 @@ static int tp_vm_terminal(tp_vm_state *state, const tp_ir *pattern, uint32_t kin
                              state->length, state->position, state->active_goal,
                              0, &end))
         return 0;
+    /* A leading comment this terminal's own extras consume held lies between the
+    ** previous sibling and this token: it precedes the token, so it lands first (else
+    ** it would wait for the next boundary and follow the token, as in `for <comment> (`). */
+    if (tp_vm_held_pending(state) != 0 && !tp_vm_flush_held(state, sink))
+        return -1;
     node = tp_tree_builder_push(&state->parser->builder, emit_kind, field,
                                 state->position, end, TP_NO_INDEX);
     if (node == TP_NO_INDEX)
@@ -928,6 +933,9 @@ int tp_vm_terminal_baked(tp_vm_state *state, tp_ir *pattern, uint32_t kind,
     if (!matchfn(state->parser->engine, state->input, state->length,
                  state->position, &end))
         return 0;
+    /* As tp_vm_terminal: a leading comment held by this consume precedes the token. */
+    if (tp_vm_held_pending(state) != 0 && !tp_vm_flush_held(state, sink))
+        return -1;
     node = tp_tree_builder_push(&state->parser->builder, emit_kind, field,
                                 state->position, end, TP_NO_INDEX);
     if (node == TP_NO_INDEX)
@@ -1315,7 +1323,7 @@ int tp_vm_call_enter(tp_vm_state *state, tp_vm_frame *fr,
     /* Held-trivia high-water mark and content-end mark, captured before any
     ** leading-extras consume (which may flush / advance content_end); the failure path
     ** in tp_vm_call_exit restores both. See tp_vm_state.held / content_end. */
-    fr->saved_held    = state->held_count;
+    fr->saved_held    = tp_vm_held_mark(state);
     fr->saved_content = state->content_end;
     /* W17-FLAT / W17-RECLAIM: read both rule marks with one inline index probe.
     ** Bit 0 (TP_RULE_HIDDEN) makes a no-alias call a collapse candidate (see
@@ -1357,7 +1365,7 @@ int tp_vm_call_enter(tp_vm_state *state, tp_vm_frame *fr,
     ** doc-comment boundary, and the rule memo only wakes on a super-linear blowup
     ** (never on the generated parser at all), so this costs nothing on the hot path. */
     fr->memoable = (state->memo_active && state->recover == 0 &&
-                    state->no_extras == 0 && state->held_count == 0 &&
+                    state->no_extras == 0 && tp_vm_held_pending(state) == 0 &&
                     state->rule_memo.capacity != 0);
     if (fr->memoable) {
         tp_rule_slot *hit = tp_rule_memo_probe(&state->rule_memo, target,
@@ -1386,7 +1394,7 @@ int tp_vm_call_enter(tp_vm_state *state, tp_vm_frame *fr,
     ** non-memoable so the transparent fast-path runs and no success is stored -- the
     ** exit-time store is already gated on held_count, but demoting here also restores
     ** the byte-identical collapse the forced-memo path would otherwise lose. */
-    if (state->held_count != 0)
+    if (tp_vm_held_pending(state) != 0)
         fr->memoable = 0;
     /* W17-RECLAIM: a TRANSPARENT_ALWAYS rule always collapses to its single child,
     ** so off the memo path skip the wrapper node entirely -- run the body straight
@@ -1457,7 +1465,7 @@ int tp_vm_call_exit(tp_vm_state *state, tp_vm_frame *fr, tp_vm_sink *sink,
         ** materialised spans into a sink that just rolled back, so re-expose them for
         ** the retry to re-flush (see tp_vm_state.held). The content-end mark rolls back
         ** with the cursor so the retry recomputes the node extent from scratch. */
-        state->held_count   = fr->saved_held;
+        tp_vm_held_reset(state, fr->saved_held);
         state->content_end  = fr->saved_content;
         /* Cache the failure only if the body left no diagnostic behind (a memo hit
         ** short-circuits before re-running the body, so it must reproduce no side
@@ -1515,7 +1523,7 @@ int tp_vm_call_exit(tp_vm_state *state, tp_vm_frame *fr, tp_vm_sink *sink,
     ** froze the subtree without that still-held comment, so a replay -- which advances
     ** the cursor without re-running the body -- could not reproduce it. (Soundness; see
     ** the memoable gate in tp_vm_call_enter.) */
-    if (fr->memoable && state->held_count == 0 &&
+    if (fr->memoable && tp_vm_held_pending(state) == 0 &&
         state->parser->diagnostics.count == fr->diag_before &&
         state->parser->builder.count - fr->node >= TP_RULE_MEMO_MIN_SUBTREE) {
         tp_rule_slot *slot = tp_rule_memo_probe(&state->rule_memo, fr->target,
@@ -1860,7 +1868,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                 fr->saved_count   = state->parser->builder.count;
                 fr->saved_pos     = state->position;
                 fr->saved_sink    = fr->sink ? fr->sink->count : 0;
-                fr->saved_held    = state->held_count;
+                fr->saved_held    = tp_vm_held_mark(state);
                 fr->saved_content = state->content_end;
                 fr->outer_recover = state->recover;
                 state->recover = 0;
@@ -1880,7 +1888,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                 state->parser->builder.count = fr->saved_count;
                 state->position = fr->saved_pos;
                 if (fr->sink) fr->sink->count = fr->saved_sink;
-                state->held_count = fr->saved_held;
+                tp_vm_held_reset(state, fr->saved_held);
                 state->content_end = fr->saved_content;
                 fr->i++;
             }
@@ -1925,7 +1933,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                     state->parser->builder.count = fr->saved_count;
                     state->position = fr->saved_pos;
                     if (fr->sink) fr->sink->count = fr->saved_sink;
-                    state->held_count = fr->saved_held;
+                    tp_vm_held_reset(state, fr->saved_held);
                     state->content_end = fr->saved_content;
                     state->recover = fr->outer_recover;
                     signal = (fr->reps >= in->min ? TP_VM_MATCH_OK : TP_VM_FAIL);
@@ -1948,7 +1956,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
             fr->saved_count = state->parser->builder.count;
             fr->saved_pos   = state->position;
             fr->saved_sink  = fr->sink ? fr->sink->count : 0;
-            fr->saved_held  = state->held_count;
+            fr->saved_held  = tp_vm_held_mark(state);
             fr->saved_content = state->content_end;
             if (!tp_slot_save_push(state)) {
                 state->recover = fr->outer_recover; return TP_VM_OOM;
@@ -1967,7 +1975,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                 fr->saved_count   = state->parser->builder.count;
                 fr->saved_pos     = state->position;
                 fr->saved_sink    = fr->sink ? fr->sink->count : 0;
-                fr->saved_held    = state->held_count;
+                fr->saved_held    = tp_vm_held_mark(state);
                 fr->saved_content = state->content_end;
                 fr->outer_recover = state->recover;
                 state->recover = 0;
@@ -1989,7 +1997,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                     state->parser->builder.count = fr->saved_count;
                     state->position = fr->saved_pos;
                     if (fr->sink) fr->sink->count = fr->saved_sink;
-                    state->held_count = fr->saved_held;
+                    tp_vm_held_reset(state, fr->saved_held);
                     state->content_end = fr->saved_content;
                 } else {
                     tp_slot_save_commit_pop(state);
@@ -2071,7 +2079,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                 fr->saved_count   = state->parser->builder.count;
                 fr->saved_pos     = state->position;
                 fr->saved_sink    = fr->sink ? fr->sink->count : 0;
-                fr->saved_held    = state->held_count;
+                fr->saved_held    = tp_vm_held_mark(state);
                 fr->saved_content = state->content_end;
                 fr->outer_recover = state->recover;
                 fr->outer_fired   = state->recover_fired;
@@ -2092,7 +2100,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                 state->parser->builder.count = fr->saved_count;
                 state->position = fr->saved_pos;
                 if (fr->sink) fr->sink->count = fr->saved_sink;
-                state->held_count = fr->saved_held;
+                tp_vm_held_reset(state, fr->saved_held);
                 state->content_end = fr->saved_content;
                 state->recover       = in->pattern;
                 state->recover_fired = 0;
@@ -2330,6 +2338,7 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     /* The held `attach: leading' trivia buffer starts empty; it grows lazily from
     ** parser->arena the first time a LEADING comment is scanned. */
     state->held          = 0;
+    state->held_base     = 0;
     state->held_count    = 0;
     state->held_capacity = 0;
     state->content_end   = 0;
@@ -2581,7 +2590,7 @@ tinyparse_result tp_parser_chunk_loop(
         uint32_t mark_count = parser->builder.count;
         uint32_t mark_pos   = state->position;
         uint32_t mark_sink  = children->count;
-        uint32_t mark_held  = state->held_count;
+        uint64_t mark_held  = tp_vm_held_mark(state);
         uint32_t mark_content = state->content_end;
         int      sig;
 
@@ -2604,7 +2613,7 @@ tinyparse_result tp_parser_chunk_loop(
             parser->builder.count = mark_count;
             state->position       = mark_pos;
             children->count       = mark_sink;
-            state->held_count     = mark_held;
+            tp_vm_held_reset(state, mark_held);
             state->content_end    = mark_content;
             break;
         }
@@ -2617,7 +2626,7 @@ tinyparse_result tp_parser_chunk_loop(
             parser->builder.count = mark_count;
             state->position       = mark_pos;
             children->count       = mark_sink;
-            state->held_count     = mark_held;
+            tp_vm_held_reset(state, mark_held);
             state->content_end    = mark_content;
             parser->bf_position   = mark_pos;
             return TINYPARSE_MORE;

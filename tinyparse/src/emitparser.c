@@ -738,8 +738,8 @@ static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
         ** flush an abandoned alternative drained is re-exposed for the next (mirrors
         ** the VM's TP_VM_CHOICE save/restore). */
         tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t ch_held_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->held_count;\n");
+        tp_parser_text(c, "    uint64_t ch_held_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = tp_vm_held_mark(state);\n");
         /* Content-end high-water mark: like held_count it is speculative state the
         ** abandoned alternative's restore must roll back, or a node closing after the
         ** retry would over-extend (the cc-diff divergence; see content_end). */
@@ -823,8 +823,8 @@ static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
             tp_parser_text(c, ")->count = ch_sink_"); tp_parser_u32(c, my);
             tp_parser_text(c, ";\n");
             tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "        state->held_count = ch_held_");
-            tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+            tp_parser_text(c, "        tp_vm_held_reset(state, ch_held_");
+            tp_parser_u32(c, my); tp_parser_text(c, ");\n");
             tp_parser_indent(ctx, indent);
             tp_parser_text(c, "        state->content_end = ch_content_");
             tp_parser_u32(c, my); tp_parser_text(c, ";\n");
@@ -866,8 +866,10 @@ static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
         tp_parser_text(c, "    uint32_t rp_count_"); tp_parser_u32(c, my);
         tp_parser_text(c, ", rp_pos_"); tp_parser_u32(c, my);
         tp_parser_text(c, ", rp_sink_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ", rp_held_"); tp_parser_u32(c, my);
         tp_parser_text(c, ", rp_content_"); tp_parser_u32(c, my);
+        tp_parser_text(c, ";\n");
+        tp_parser_indent(ctx, indent);
+        tp_parser_text(c, "    uint64_t rp_held_"); tp_parser_u32(c, my);
         tp_parser_text(c, ";\n");
         tp_parser_indent(ctx, indent);
         tp_parser_text(c, "    const tp_ir *rp_rec_"); tp_parser_u32(c, my);
@@ -899,7 +901,7 @@ static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
         tp_parser_text(c, ";\n");
         tp_parser_indent(ctx, indent);
         tp_parser_text(c, "        rp_held_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->held_count;\n");
+        tp_parser_text(c, " = tp_vm_held_mark(state);\n");
         tp_parser_indent(ctx, indent);
         tp_parser_text(c, "        rp_content_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = state->content_end;\n");
@@ -947,8 +949,8 @@ static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
         tp_parser_text(c, ")->count = rp_sink_"); tp_parser_u32(c, my);
         tp_parser_text(c, ";\n");
         tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            state->held_count = rp_held_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "            tp_vm_held_reset(state, rp_held_");
+        tp_parser_u32(c, my); tp_parser_text(c, ");\n");
         tp_parser_indent(ctx, indent);
         tp_parser_text(c, "            state->content_end = rp_content_");
         tp_parser_u32(c, my); tp_parser_text(c, ";\n");
@@ -1002,8 +1004,8 @@ static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
         tp_parser_sink_count(c, sink);
         tp_parser_text(c, ";\n");
         tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t op_held_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->held_count;\n");
+        tp_parser_text(c, "    uint64_t op_held_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = tp_vm_held_mark(state);\n");
         tp_parser_indent(ctx, indent);
         tp_parser_text(c, "    uint32_t op_content_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = state->content_end;\n");
@@ -1053,8 +1055,8 @@ static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
         tp_parser_text(c, ")->count = op_sink_"); tp_parser_u32(c, my);
         tp_parser_text(c, ";\n");
         tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        state->held_count = op_held_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "        tp_vm_held_reset(state, op_held_");
+        tp_parser_u32(c, my); tp_parser_text(c, ");\n");
         tp_parser_indent(ctx, indent);
         tp_parser_text(c, "        state->content_end = op_content_");
         tp_parser_u32(c, my); tp_parser_text(c, ";\n");
@@ -1215,8 +1217,8 @@ static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
         tp_parser_sink_count(c, sink);
         tp_parser_text(c, ";\n");
         tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t rc_held_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->held_count;\n");
+        tp_parser_text(c, "    uint64_t rc_held_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = tp_vm_held_mark(state);\n");
         tp_parser_indent(ctx, indent);
         tp_parser_text(c, "    uint32_t rc_content_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = state->content_end;\n");
@@ -1255,8 +1257,8 @@ static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
         tp_parser_text(c, ")->count = rc_sink_"); tp_parser_u32(c, my);
         tp_parser_text(c, ";\n");
         tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->held_count = rc_held_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "    tp_vm_held_reset(state, rc_held_");
+        tp_parser_u32(c, my); tp_parser_text(c, ");\n");
         tp_parser_indent(ctx, indent);
         tp_parser_text(c, "    state->content_end = rc_content_");
         tp_parser_u32(c, my); tp_parser_text(c, ";\n");
