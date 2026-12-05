@@ -504,18 +504,20 @@ static int weak_collection(regions memory)
                  "trace a reverse-ordered chain of ephemerons through a suspended key");
 }
 
-/* An export to call: its name and the realm's slots it takes as arguments. */
+/* An export to call: its name, the realm's slots it takes as arguments, and the fuel of its run
+ * (0: the default 100000). */
 typedef struct {
     const char *name;
     const uint32_t *slots;
     uint32_t count;
+    uint64_t fuel;
 } export_call;
 
 static ta_tinyscript_status run_export(ta_tinyscript_invocation *realm, export_call export, ta_tinyscript_outcome *out)
 {
     ta_tinyscript_call_request call = {ta_text(export.name), export.slots, export.count};
     ta_tinyscript_status status = ta_tinyscript_call(realm, &call);
-    return status == TA_TINYSCRIPT_OK ? ta_tinyscript_run(realm, 100000, out) : status;
+    return status == TA_TINYSCRIPT_OK ? ta_tinyscript_run(realm, export.fuel ? export.fuel : 100000, out) : status;
 }
 
 /* Date.now and console.log read as values are effect natives (d-effect-natives): a call through
@@ -1969,12 +1971,6 @@ static int paused_matches(regions memory)
  * tests/job-loop.js's 200 reactions on a small fuel, collected between runs and each parked, its job
  * loop's driver frame on its stack, while the other runs; the jobs a drain leaves queued run before
  * the next call's own. Each reaches the outcome a run with fuel to spare reaches. */
-static ta_tinyscript_status call_export(ta_tinyscript_invocation *realm, const char *name, uint64_t fuel, ta_tinyscript_outcome *out)
-{
-    ta_tinyscript_status status = ta_tinyscript_call(realm, &(ta_tinyscript_call_request){ta_text(name), NULL, 0});
-    return status == TA_TINYSCRIPT_OK ? ta_tinyscript_run(realm, fuel, out) : status;
-}
-
 static int paced_jobs(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/job-loop.js");
@@ -1991,8 +1987,8 @@ static int paced_jobs(regions memory)
     ta_tinyscript_collection gc;
     ta_tinyscript_outcome out;
     const uint64_t spare = UINT64_C(1) << 40, small = 300;
-    int ok = call_export(realms[0], "check", spare, &out) == TA_TINYSCRIPT_DONE &&
-        call_export(realms[0], "summary", spare, &out) == TA_TINYSCRIPT_DONE;
+    int ok = run_export(realms[0], (export_call){.name = "check", .fuel = spare}, &out) == TA_TINYSCRIPT_DONE &&
+        run_export(realms[0], (export_call){.name = "summary", .fuel = spare}, &out) == TA_TINYSCRIPT_DONE;
     double expected = out.number;
     /* Each session: check, then the jobs its drains left, until none is queued; a run of either is
      * small, and the sessions take turns, each collected after a run its fuel stopped. */
@@ -2003,7 +1999,7 @@ static int paced_jobs(regions memory)
         for (int i = 0; i < 2 && ok; ++i) {
             if (finished[i]) continue;
             if (!started[i]) {
-                status[i] = call_export(realms[i], "check", small, &out);
+                status[i] = run_export(realms[i], (export_call){.name = "check", .fuel = small}, &out);
                 started[i] = true;
             } else if (status[i] == TA_TINYSCRIPT_YIELD) {
                 status[i] = ta_tinyscript_run(realms[i], small, &out);
@@ -2022,7 +2018,7 @@ static int paced_jobs(regions memory)
         }
     }
     for (int i = 0; i < 2 && ok; ++i)
-        ok = call_export(realms[i], "summary", spare, &out) == TA_TINYSCRIPT_DONE && out.number == expected;
+        ok = run_export(realms[i], (export_call){.name = "summary", .fuel = spare}, &out) == TA_TINYSCRIPT_DONE && out.number == expected;
     ok = ok && expected > 20000000 && runs[0] > 20 && runs[1] > 20;
     for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
     return check(ok && count.blocks == 0, "the native job loop pauses between jobs, parks and collects, and reaches the same outcome");
