@@ -302,6 +302,7 @@
   </competitor>
   <competitor id="psychoscript" href="https://psychoscript.com" kind="interpreter">
     <name>Psychoscript</name>
+    <logo file="logos/psychoscript.svg" href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/website/site/art/favicon.svg" alt="Psychoscript logo">Official Psychoscript emblem from website/site/art/favicon.svg in anomalyco/psychoscript.</logo>
     <maker>Anomaly, the makers of opencode</maker>
     <licence>MIT</licence>
     <maturity>v0.13.0 on 2026-12-05 (npm) and v0.2.1 on crates.io, about a release a day; repository created 2026-11-13; breaking changes in its changelog.</maturity>
