@@ -216,6 +216,11 @@ for program in tests/function-text.js "$scratch/build/function-text.wasm"; do
     test "$("$binary" run "$program")" = 'function settle(order) { return order.total; } (order) => -order.total record(entry) { return entry; } open() { return new Ledger(); }
 get size() { return 0; } function () { [native code] }'
 done
+test "$("$binary" run tests/async-arrows.js)" = 'value 5
+param 42
+caught no
+total 6
+awaited 6'
 test "$("$binary" run tests/function-tags.js)" = '[object AsyncFunction] [object GeneratorFunction] [object AsyncGeneratorFunction] [object Function] [object AsyncFunction] [object Function]'
 test "$("$binary" run tests/async-generator-methods.js)" = 'inbox closed
 a,b,0,2,4,msg-3,msg-2,{"value":0,"done":false},{"value":9,"done":true},{"done":true}'

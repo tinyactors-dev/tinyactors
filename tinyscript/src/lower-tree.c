@@ -556,7 +556,9 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     if (expression) {
         uint8_t type = ir->nodes[statements].type;
         if (type == TA_VOID || type == TA_IR_NEVER || function->infer_result) return 0;
-        uint32_t value = ta_ir_return(ir, (ta_ir_return_fields){.site = ta_tree_site(lowering, &body), .value = statements});
+        /* An async arrow's value completes its generator (its promise), as a return's does. */
+        uint32_t value = ta_ir_return(ir, (ta_ir_return_fields){.site = ta_tree_site(lowering, &body),
+            .value = ta_tree_generator_result(lowering, statements)});
         statements = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&value, 1}});
     }
     /* The result: an annotation's, or what the returns gave (d-summaries: a callee compiled before
