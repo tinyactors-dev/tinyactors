@@ -662,10 +662,12 @@ static bool ta_tree_parameters(ta_tree_lowering *lowering, const tinyparse_tree_
             if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name) == TA_GRAMMAR_binding_target &&
                 !ta_tree_first_token_child(lowering->syntax, (tinyparse_tree_cursor *)&name)) return false;
             const ta_tree_local *local = ta_tree_local_of(lowering, ta_tree_declared(lowering, &name));
+            /* The parameter's slot holds its own type (a generic entry's, tagged values): boxed for the cell. */
+            uint8_t type = base ? TA_DYNAMIC : body_of->function->parameter_types[index];
             if (local != NULL && local->cell)
                 ta_tree_prologue_add(lowering, prologue, ta_tree_cell_store(lowering, &(ta_tree_store){local->slot,
-                    ta_ir_local_get(&lowering->ir, (ta_ir_local_get_fields){.local = index + base, .type = TA_DYNAMIC}),
-                    TA_INTRINSIC_CELL_INIT}));
+                    ta_ir_box(&lowering->ir, ta_ir_local_get(&lowering->ir, (ta_ir_local_get_fields){.local = index + base,
+                        .type = type}), 0), TA_INTRINSIC_CELL_INIT}));
         }
         ++index;
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
