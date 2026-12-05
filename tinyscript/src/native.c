@@ -739,6 +739,30 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         ta_frame_top(state)->truth_result = truth_result;
         return true;
     }
+    if (!construct && __builtin_expect(ta_has_guest_accessors(state), 0) && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        id < TA_NATIVE_COUNT && ta_native_methods[id].owner == TA_ITERATOR) {
+        /* An array iterator's next() meeting an index getter calls it on a guest frame, whose return
+         * makes the iteration result (d-native-reentry). */
+        ta_binary64 iterator = frame[0];
+        uint64_t accessor = 0;
+        const ta_object *object = ta_tag_kind(iterator.bits) == TA_ITERATOR ? ta_iterator_object(state, ta_unpack_scalar(iterator)) : NULL;
+        bool own = object && ta_iterator_next_id(object->value.iterator) == id;
+        if (own && !ta_iterator_next_getter(state, iterator, &accessor)) return false;
+        if (accessor) {
+            const ta_iterator *it = object->value.iterator;
+            state->hot.value_count = base;
+            uint32_t frames = state->frame_count;
+            ta_accessor_call call = {0};
+            if (!ta_push_slot(state, (ta_binary64){.bits = accessor}) ||
+                !ta_get_plan(state, ta_pack_value(it->source, it->receiver), &call) || !ta_complete_access(state, &call)) return false;
+            if (state->frame_count > frames) {
+                ta_frame_top(state)->return_mode = TA_RETURN_ITERATION;
+                return true;
+            }
+            /* An accessor without a getter reads undefined. */
+            return ta_iteration_result(state, ta_pop_slot(state), false) && ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+        }
+    }
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_native_methods[id].owner >= TA_GENERATOR &&
         ta_native_methods[id].owner <= TA_ASYNCITERATOR) {
         /* A promise native starts the promise driver, and resuming a generator switches frames: the run

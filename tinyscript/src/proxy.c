@@ -204,6 +204,8 @@ bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
 
 __attribute__((noinline, cold)) bool ta_trap_return(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 value)
 {
+    if (mode == TA_RETURN_ITERATION) /* An index getter that an array iterator's next() called. */
+        return ta_iteration_result(state, value, false) && ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
     if (mode == TA_RETURN_HANDLE) /* A guest body answering a listing intrinsic, whose result is the array's handle. */
         return ta_tag_kind(value.bits) == TA_ARRAY ? ta_push(state, ta_unpack_scalar(value)) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (mode == TA_TRAP_CONSTRUCT)

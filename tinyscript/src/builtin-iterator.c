@@ -86,6 +86,24 @@ bool ta_iterator_getter(const ta_iterator *it)
     return !it->done && it->mode != TA_ITER_KEYS && ta_tag_kind(it->current) == TA_ACCESSOR;
 }
 
+bool ta_iterator_next_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *accessor)
+{
+    *accessor = 0;
+    const ta_object *object = ta_tag_kind(receiver.bits) == TA_ITERATOR ? ta_iterator_object(state, ta_unpack_scalar(receiver)) : NULL;
+    ta_iterator *it = object ? object->value.iterator : NULL;
+    if (!it || it->done || it->mode != TA_ITER_VALUES || it->source == TA_REGEXPSTRING || (!it->array_like && it->source != TA_ARRAY))
+        return true;
+    ta_binary64 source = ta_pack_value(it->source, it->receiver);
+    uint64_t length, value;
+    if (!ta_array_like_length(state, source, &length)) return false;
+    if (it->index >= length) return true;
+    if (!ta_array_like_index(state, (ta_index_read){.receiver = source, .index = it->index, .getter = true}, &value)) return false;
+    if (ta_tag_kind(value) != TA_ACCESSOR) return true;
+    ++it->index;
+    *accessor = value;
+    return true;
+}
+
 bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it)
 {
     if (it->done) return true;

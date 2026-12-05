@@ -870,14 +870,17 @@ o3 ReferenceError attempt 1,attempt 2,attempt 3 13 card via acquirer manual
   <case id="tree-for-iteration">
   <description>tests/tree-for-iteration.js runs and prints what it should.</description>
   <command args="run tests/tree-for-iteration.js"><stdout>0</stdout></command>
-  </case><case id="index-getter-iteration"><description>An array element that is a getter is called with the array as this wherever the language iterates it: for-of, an array pattern with a rest, spread; a getter that throws ends the loop with its exception. indexOf and lastIndexOf search in guest code then, as Node gives them.</description><file name="order-lines.js">const lines = [10, 20];
+  </case><case id="index-getter-iteration"><description>An array element that is a getter is called with the array as this wherever the language iterates it: for-of, an array pattern with a rest, spread, an iterator's next() and Array.from; a getter that throws ends the loop with its exception. indexOf and lastIndexOf search in guest code then, as Node gives them.</description><file name="order-lines.js">const lines = [10, 20];
 Object.defineProperty(lines, "0", { get() { return this === lines ? 15 : -1; }, configurable: true });
 const seen = [];
 for (const amount of lines) seen.push(amount);
 const [first, ...rest] = lines;
 console.log(seen.join(), first, rest.join(), [...lines].join(), lines.indexOf(15), lines.lastIndexOf(15));
+const cursor = lines.values();
+console.log(JSON.stringify([cursor.next(), cursor.next(), cursor.next()]), Array.from(lines).join());
 Object.defineProperty(lines, "1", { get() { throw new Error("line 2 is missing its price"); } });
 try { for (const amount of lines) console.log(amount); } catch (error) { console.log(error.message); }</file><command args="run order-lines.js"><stdout>15,20 15 20 15,20 0 0
+[{"value":15,"done":false},{"value":20,"done":false},{"done":true}] 15,20
 15
 line 2 is missing its price</stdout></command></case>
   <case id="tree-redeclare">
