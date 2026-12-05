@@ -503,20 +503,32 @@ static bool ta_host_yield(ta_reader *reader, ta_body *body, ta_expression *expre
     return true;
 }
 
-/* An async generator's yield (27.6.3.8) gives its driver [value], told apart from an await's result
- * object: the driver awaits the value, settles next's promise with it and resumes the body with the
- * next request's kind and value (a return's value awaited first). */
-static bool ta_yield(ta_reader *reader, ta_body *body, ta_expression *expression, bool await)
+/* What a yield gives its caller: the value (a generator's yield, an async body's await), or, in an
+ * async generator, the value in an array its driver tells apart from an await's result object: [value]
+ * for a yield (27.6.3.8), which the driver awaits, settles next's promise with and resumes the body
+ * with the next request's kind and value (a return's value awaited first); [iterable, true] for a
+ * yield* (15.5.5), whose iterator the driver runs the requests on until it is done. */
+typedef enum { TA_YIELD_VALUE, TA_YIELD_AWAIT, TA_YIELD_DELEGATE } ta_yield_kind;
+typedef struct { ta_expression *expression; ta_yield_kind kind; } ta_yield_site;
+
+static bool ta_yield(ta_reader *reader, ta_body *body, const ta_yield_site *site)
 {
     ta_writer *w = &body->writer;
+    ta_expression *expression = site->expression;
     ta_box_value(body, expression->types[--expression->depth]);
     uint32_t self = body->generator - 1, value = self + 1, kind = self + 2;
     ta_index_instruction(w, TA_OP_LOCAL_SET, value);
     ta_index_instruction(w, TA_OP_LOCAL_GET, self);
-    if (!await && ta_async_generator_body(body)) {
+    if (site->kind != TA_YIELD_AWAIT && ta_async_generator_body(body)) {
         ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
         ta_index_instruction(w, TA_OP_LOCAL_GET, value);
         ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+        if (site->kind == TA_YIELD_DELEGATE) {
+            ta_write_byte(w, TA_OP_I32_CONST);
+            ta_write_signed(w, 1);
+            ta_box_value(body, TA_BOOLEAN);
+            ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_APPEND);
+        }
         ta_box_value(body, TA_ARRAY);
         ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_DELEGATE);
     } else {
@@ -986,8 +998,10 @@ bool ta_reduce(ta_reader *reader, ta_body *body, ta_expression *expression)
         return true;
     }
     if (operator.kind == TA_YIELD_EXPRESSION)
-        return body->generator ? (operator.has_object ? ta_yield_star(reader, body, expression) :
-            ta_yield(reader, body, expression, operator.function == 1)) : ta_host_yield(reader, body, expression, operator.opcode);
+        return !body->generator ? ta_host_yield(reader, body, expression, operator.opcode) :
+            operator.has_object && !ta_async_generator_body(body) ? ta_yield_star(reader, body, expression) :
+            ta_yield(reader, body, &(ta_yield_site){expression, operator.has_object ? TA_YIELD_DELEGATE :
+                operator.function == 1 ? TA_YIELD_AWAIT : TA_YIELD_VALUE});
     for (uint32_t index = 0; index < operands; ++index)
         if (expression->types[--expression->depth] != input)
             return ta_error(reader, "operand types are outside the scalar profile");
