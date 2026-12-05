@@ -114,6 +114,8 @@ typedef struct {
      * evaluator function and the global that marks it evaluated; 0 for a module the start evaluates. */
     uint32_t evaluator, evaluated;
     const char *link_error; /* A module only an import() reaches that does not link: why (ta_link_error). */
+    ta_tinyscript_diagnostic early; /* An early error found reading the module, kept until its reach is known. */
+    bool has_early;
 } ta_module_plan;
 
 /* An import() of a module (ECMA-262 13.3.10): where it is, and the namespace module of what it loads. */

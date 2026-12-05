@@ -1357,6 +1357,16 @@ test "$("$binary" run "$scratch/package/src/checkout/total.js")" = 'false 0.2'
 printf '%s\n' 'import vendor from "#vendor";' > "$scratch/package/src/checkout/vendor.js"
 if "$binary" run "$scratch/package/src/checkout/vendor.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: src/checkout/vendor.js:1:20: outside the supported profile: ' "$scratch/error"
+# An early error in a module only an import() reaches rejects that import() with a SyntaxError; a
+# static import of the same module is the program's SyntaxError.
+printf '%s\n' 'var refund; function refund() {}' > "$scratch/dynamic/refund-early.js"
+cat > "$scratch/dynamic/early.js" <<'JS'
+import("./refund-early.js").then(() => "fulfilled", (error) => error.name).then((outcome) => console.log(outcome));
+JS
+test "$("$binary" run "$scratch/dynamic/early.js")" = 'SyntaxError'
+printf '%s\n' 'import "./refund-early.js";' > "$scratch/dynamic/early-static.js"
+if "$binary" run "$scratch/dynamic/early-static.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^tinyscript: refund-early.js:1:[0-9]*: syntax error: duplicate declaration$' "$scratch/error"
 printf '%s\n' 'import();' > "$scratch/dynamic/empty.js"
 if "$binary" run "$scratch/dynamic/empty.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: empty.js:1:1: syntax error: ' "$scratch/error"

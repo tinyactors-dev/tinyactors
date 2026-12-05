@@ -1116,10 +1116,14 @@ static bool ta_await_reserved_here(const ta_resolve_walk *walk)
     tinyparse_tree_cursor_storage storage = walk->storage;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
     bool arrow_body = false;
+    /* A function declaration's own name is bound around it: it is checked from outside the function. */
+    bool declared_name = ta_field(syntax, cursor) == TA_GRAMMAR_FIELD_name;
     for (ta_grammar_symbol from = ta_symbol(syntax, cursor); tinyparse_tree_cursor_goto_parent(cursor);) {
         ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
         arrow_body = arrow_body || (symbol == TA_GRAMMAR_arrow_function && from == TA_GRAMMAR_arrow_body);
         from = symbol;
+        if (declared_name && symbol == TA_GRAMMAR_function_declaration) { declared_name = false; continue; }
+        declared_name = false;
         if (symbol == TA_GRAMMAR_class_static_block) return !arrow_body;
         bool function = symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression ||
             symbol == TA_GRAMMAR_method_definition || symbol == TA_GRAMMAR_arrow_function;

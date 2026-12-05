@@ -68,9 +68,10 @@ static bool ta_module_function(const ta_module_reader *reader, const ta_syntax_n
     if (!ta_signature(&(ta_signature_request){reader->compilation, reader->tree, node}, function)) return false;
     function->text_end = ta_node_end(node);
     uint32_t source = reader->tree->source;
-    if (ta_equal(function->name, ta_text("console")) || ta_own_binding(program, source, function->name) ||
-        ta_find_function(program, source, function->name) != UINT32_MAX)
-        return ta_error(&place, "duplicate function");
+    if (ta_equal(function->name, ta_text("console"))) return ta_error(&place, "a module function named console is not supported");
+    /* A module's function declarations are lexical (16.2.1.1): one name declared twice is an early error. */
+    if (ta_own_binding(program, source, function->name) || ta_find_function(program, source, function->name) != UINT32_MAX)
+        return ta_early_error(&place, "duplicate declaration");
     if (kind.default_export && !ta_add_export(reader, (ta_export_entry){.target = UINT32_MAX,
             .name = ta_text("default"), .local = function->name})) return false;
     ++program->function_count;
@@ -1146,12 +1147,43 @@ static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta
 
 /* The modules from the base's index on (index is a position in program->modules): each read, then
  * the namespace modules' texts written, once every other module is read, and those read. */
+/* A module read, or, when it has an early error, the error kept on its plan (early) and the reading
+ * gone on: once every module is read, it is the program's SyntaxError if the start links the module,
+ * else the rejection of the import()s that reach it (ta_settle_early_errors). */
+static bool ta_inventory_kept(const ta_module_inventory *module)
+{
+    if (ta_inventory_module(module)) return true;
+    ta_compilation *compilation = module->compilation;
+    if (compilation->status != TA_TINYSCRIPT_INVALID || !module->program->dynamic_imports) return false;
+    ta_module_plan *plan = &module->program->plans[module->index];
+    plan->early = *compilation->diagnostic;
+    plan->has_early = true;
+    compilation->status = TA_TINYSCRIPT_OK;
+    *compilation->diagnostic = (ta_tinyscript_diagnostic){0};
+    return true;
+}
+
+static bool ta_settle_early_errors(ta_compilation *compilation, ta_program *program)
+{
+    for (uint32_t offset = 0; offset < program->module_count; ++offset) {
+        uint32_t index = program->modules[offset];
+        ta_module_plan *plan = &program->plans[index];
+        if (!plan->has_early) continue;
+        if (ta_statically_reached(program, compilation->request->entry_source, index)) {
+            ta_fail(compilation, TA_TINYSCRIPT_INVALID, plan->early);
+            return false;
+        }
+        if (!plan->link_error) plan->link_error = plan->early.message;
+    }
+    return true;
+}
+
 static bool ta_inventory_modules(const ta_module_inventory *base)
 {
     ta_program *program = base->program;
     for (uint32_t offset = base->index; offset < program->module_count; ++offset) {
         uint32_t index = program->modules[offset];
-        if (!program->namespace_target[index] && !ta_inventory_module(&(ta_module_inventory){base->compilation, program, base->scanner, index}))
+        if (!program->namespace_target[index] && !ta_inventory_kept(&(ta_module_inventory){base->compilation, program, base->scanner, index}))
             return false;
     }
     for (uint32_t offset = base->index; offset < program->module_count; ++offset) {
@@ -1160,7 +1192,7 @@ static bool ta_inventory_modules(const ta_module_inventory *base)
     }
     for (uint32_t offset = base->index; offset < program->module_count; ++offset) {
         uint32_t index = program->modules[offset];
-        if (program->namespace_target[index] && !ta_inventory_module(&(ta_module_inventory){base->compilation, program, base->scanner, index}))
+        if (program->namespace_target[index] && !ta_inventory_kept(&(ta_module_inventory){base->compilation, program, base->scanner, index}))
             return false;
     }
     return true;
@@ -1262,6 +1294,7 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program, ta_tinyscrip
     }
     /* The modules a script's import() names, read after the scripts. */
     if (!ta_inventory_modules(&(ta_module_inventory){compilation, program, scanner, scripts_from})) return false;
+    if (!ta_settle_early_errors(compilation, program)) return false;
     ta_place linking = {compilation, program->sources[request->entry_source], request->entry_source, 0};
     if (!ta_link_exports(&linking, program)) return false;
     for (uint32_t index = 0; index < program->import_count; ++index) {
