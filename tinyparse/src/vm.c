@@ -865,7 +865,7 @@ static int tp_vm_terminal(tp_vm_state *state, const tp_ir *pattern, uint32_t kin
     if (!tp_token_match_memo(state->parser->engine, (tp_ir *)pattern, state->input,
                              state->length, state->position, state->active_goal,
                              0, &end)) {
-        tp_vm_note_failure(state);
+        tp_vm_note_failure(state, kind);
         return 0;
     }
     /* A leading comment this terminal's own extras consume held lies between the
@@ -934,7 +934,7 @@ int tp_vm_terminal_baked(tp_vm_state *state, tp_ir *pattern, uint32_t kind,
     (void)pattern;
     if (!matchfn(state->parser->engine, state->input, state->length,
                  state->position, &end)) {
-        tp_vm_note_failure(state);
+        tp_vm_note_failure(state, kind);
         return 0;
     }
     /* As tp_vm_terminal: a leading comment held by this consume precedes the token. */
@@ -1012,7 +1012,7 @@ int tp_vm_do_byte_pattern(tp_vm_state *state, tp_ir *pattern, tp_vm_sink *sink)
     if (!tp_token_match_memo(state->parser->engine, pattern, state->input,
                              state->length, state->position, state->active_goal,
                              0, &end)) {
-        tp_vm_note_failure(state);
+        tp_vm_note_failure(state, TP_NO_SYMBOL);
         return 0;
     }
     state->position = end;
@@ -1070,7 +1070,7 @@ int tp_vm_do_eof(tp_vm_state *state, tp_vm_sink *sink)
         return TP_VM_OOM;
     if (state->position >= state->length)
         return TP_VM_MATCH_OK;
-    tp_vm_note_failure(state);
+    tp_vm_note_failure(state, TP_VM_EXPECTED_END);
     return TP_VM_FAIL;
 }
 
@@ -2356,6 +2356,7 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     state->held          = 0;
     state->held_base     = 0;
     state->farthest      = 0;
+    state->expected_count = 0;
     state->held_count    = 0;
     state->held_capacity = 0;
     state->content_end   = 0;
@@ -2521,6 +2522,8 @@ tinyparse_result tp_execute_vm(tinyparse_parser *parser)
                       tp_vm_error_position(&state) < parser->input_length
                           ? tp_vm_error_position(&state) + 1 : tp_vm_error_position(&state),
                       "parse failed here");
+        if (!tp_vm_expected_help(&state))
+            return TINYPARSE_OUT_OF_MEMORY;
         tp_vm_link_children(&parser->builder, root, &children);
         tp_vm_freeze_tree(parser, root);
         TP_GUARD_NO_INTERN();
@@ -2567,6 +2570,63 @@ tinyparse_result tp_execute_vm(tinyparse_parser *parser)
 ** differently. With input_complete set on the final chunk the loop runs the exact
 ** same finalisation (trailing extras, link, EOF/trailing check, freeze) as the
 ** whole-input driver, over the same items in the same order. */
+/* ** Appends `text' to the help being built at out[*length] (out NULL: counts only). */
+static void tp_vm_help_append(char *out, uint32_t *length, tinyparse_string text)
+{
+    uint32_t i;
+    for (i = 0; i < text.length; i++) {
+        if (out)
+            out[*length] = (char)text.pointer[i];
+        ++*length;
+    }
+}
+
+/* ** Whether a kind's name reads as a word (identifier, kw_return) rather than the text of a
+** literal token (`)`), which the help quotes. */
+static int tp_vm_word_name(tinyparse_string name)
+{
+    uint8_t first = name.length ? name.pointer[0] : 0;
+    return (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z') || first == '_';
+}
+
+/* ** Writes the help (measuring with out NULL): "expected A, B or C". */
+static uint32_t tp_vm_help_text(const tp_vm_state *state, char *out)
+{
+    uint32_t length = 0, i;
+    tp_vm_help_append(out, &length, tp_text("expected "));
+    for (i = 0; i < state->expected_count; i++) {
+        uint32_t         kind = state->expected[i];
+        tinyparse_string name = kind == TP_VM_EXPECTED_END ? tp_text("end of input")
+                              : tp_intern_name(&state->grammar->interner, kind);
+        int              quoted = kind != TP_VM_EXPECTED_END && !tp_vm_word_name(name);
+        if (i > 0)
+            tp_vm_help_append(out, &length, tp_text(i + 1 == state->expected_count ? " or " : ", "));
+        if (quoted)
+            tp_vm_help_append(out, &length, tp_text("`"));
+        tp_vm_help_append(out, &length, name);
+        if (quoted)
+            tp_vm_help_append(out, &length, tp_text("`"));
+    }
+    return length;
+}
+
+int tp_vm_expected_help(tp_vm_state *state)
+{
+    tp_diag_list *list = &state->parser->diagnostics;
+    uint32_t      length;
+    char         *text;
+    if (state->expected_count == 0 || list->count == 0)
+        return 1;
+    length = tp_vm_help_text(state, 0);
+    text   = (char *)tp_alloc_raw(list->arena, length);
+    if (text == 0)
+        return 0;
+    tp_vm_help_text(state, text);
+    list->items[list->count - 1].help.pointer = (const uint8_t *)text;
+    list->items[list->count - 1].help.length  = length;
+    return 1;
+}
+
 int tp_vm_depth_exceeded(tp_vm_state *state)
 {
     uint32_t at = state->depth_position;
@@ -2687,6 +2747,8 @@ tinyparse_result tp_parser_chunk_loop(
                       tp_vm_error_position(state) < parser->input_length
                           ? tp_vm_error_position(state) + 1 : tp_vm_error_position(state),
                       "parse failed here");
+        if (!tp_vm_expected_help(state))
+            return TINYPARSE_OUT_OF_MEMORY;
         tp_vm_link_children(&parser->builder, parser->bf_root, children);
         tp_vm_freeze_tree(parser, parser->bf_root);
         return TINYPARSE_SYNTAX_ERROR;
@@ -2706,6 +2768,8 @@ tinyparse_result tp_parser_chunk_loop(
                           tp_vm_error_position(state) < parser->input_length
                               ? tp_vm_error_position(state) + 1 : tp_vm_error_position(state),
                           "parse failed here");
+            if (!tp_vm_expected_help(state))
+                return TINYPARSE_OUT_OF_MEMORY;
             tp_vm_link_children(&parser->builder, parser->bf_root, children);
             tp_vm_freeze_tree(parser, parser->bf_root);
             return TINYPARSE_SYNTAX_ERROR;

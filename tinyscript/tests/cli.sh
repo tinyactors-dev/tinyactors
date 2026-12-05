@@ -130,6 +130,10 @@ JS
 test "$("$binary" run --raw "$scratch/caught.js")" = expninundefined
 early_error 'export function main() { throw
 1 }' 'line break after throw'
+# A syntax error with no reason of its own names what the parser expected there, keywords as written.
+printf '%s\n' 'class Order { total( }' > "$scratch/expected.js"
+if "$binary" compile --out "$scratch/build/" "$scratch/expected.js" 2> "$scratch/expected.err"; then exit 1; fi
+grep -q 'expected.js:1:22: syntax error: expected .*`)` here' "$scratch/expected.err"
 # Deep nesting: 400 parenthesized levels and 1000 nested arrows compile and run, 200 called arrows
 # compile (past the generated parser's native depth, the VM parses them); deeper nesting is a limit
 # at its position, never a syntax error.

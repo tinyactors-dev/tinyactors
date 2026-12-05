@@ -173,6 +173,9 @@ static uint32_t ta_invalid_name(const ta_syntax *syntax, ta_bytes source, bool e
 struct ta_tinyscript_compiler {
     tinyparse_engine *engine;
     tinyparse_configuration configuration; /* Its grant, which ta_scanner_reset opens the engine over again. */
+    /* The last syntax error's message when it names what the parser expected ("expected `)` here"),
+     * valid until the next parse; one that does not fit keeps the generic message, never cut. */
+    char message[256];
 };
 
 
@@ -239,6 +242,33 @@ static const char *ta_syntax_reason(ta_bytes text, uint32_t offset)
     return ends && starts ? "missing semicolon" : "unsupported token or invalid source";
 }
 
+/* The scanner's message from tinyparse's help, "expected `)`, kw_new or identifier", with each
+ * keyword token written as its text ("expected `)`, `new` or identifier here"); false when it does
+ * not fit. */
+static bool ta_expected_message(ta_tinyscript_compiler *scanner, ta_bytes help)
+{
+    static const char where[] = " here";
+    size_t length = 0, capacity = sizeof scanner->message - sizeof where;
+    for (size_t i = 0; i < help.length; ++i) {
+        bool word_start = i == 0 || !ta_word_byte(help.data[i - 1]);
+        if (word_start && i + 3 < help.length && help.data[i] == 'k' && help.data[i + 1] == 'w' && help.data[i + 2] == '_') {
+            size_t end = i + 3;
+            while (end < help.length && ta_word_byte(help.data[end])) ++end;
+            if (length + (end - i - 3) + 2 > capacity) return false;
+            scanner->message[length++] = '`';
+            ta_copy(scanner->message + length, help.data + i + 3, end - i - 3);
+            length += end - i - 3;
+            scanner->message[length++] = '`';
+            i = end - 1;
+            continue;
+        }
+        if (length + 1 > capacity) return false;
+        scanner->message[length++] = (char)help.data[i];
+    }
+    ta_copy(scanner->message + length, where, sizeof where);
+    return true;
+}
+
 static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_parse_request request, ta_parse_output output)
 {
     const ta_tinyscript_source *source = request.source;
@@ -302,8 +332,13 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_
         return TA_TINYSCRIPT_LIMIT;
     }
     bool syntax = status == TINYPARSE_OK || status == TINYPARSE_SYNTAX_ERROR;
-    *diagnostic = (ta_tinyscript_diagnostic){limit ? "parser workspace exhausted" :
-        syntax ? ta_syntax_reason(source->text, offset) : "generated parser failed", 0, offset};
+    const char *reason = syntax ? ta_syntax_reason(source->text, offset) : "generated parser failed";
+    /* What the parser expected at the farthest failure, from tinyparse's help, where the text names
+     * no reason of its own. */
+    static const char generic[] = "unsupported token or invalid source";
+    if (syntax && d != NULL && d->help.length > 0 && ta_equal(ta_text(reason), ta_text(generic)) &&
+        ta_expected_message(scanner, (ta_bytes){d->help.pointer, d->help.length})) reason = scanner->message;
+    *diagnostic = (ta_tinyscript_diagnostic){limit ? "parser workspace exhausted" : reason, 0, offset};
     if (parser) tinyparse_parser_free(parser);
     return limit ? TA_TINYSCRIPT_LIMIT : syntax ? TA_TINYSCRIPT_INVALID : TA_TINYSCRIPT_UNSUPPORTED;
 }
@@ -444,7 +479,7 @@ ta_tinyscript_compiler *ta_scanner_open(ta_arena *arena, size_t grant_size)
     tinyparse_configuration configuration = {
         .memory = { .base = grant, .size = grant_size },
     };
-    *scanner = (ta_tinyscript_compiler){tinyparse_open(configuration), configuration};
+    *scanner = (ta_tinyscript_compiler){.engine = tinyparse_open(configuration), .configuration = configuration};
     if (scanner->engine == NULL) return NULL;
     return scanner;
 }

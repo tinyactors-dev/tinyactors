@@ -1447,6 +1447,13 @@ typedef struct tp_vm_state {
     ** match at: where a syntax error is reported (tp_vm_error_position), not where
     ** the outermost repeat stopped, which is the start of the statement that failed. */
     uint32_t             farthest;
+    /* The token kinds that failed to match AT farthest, in the order the parse tried them: the
+    ** LAST TP_VM_EXPECTED distinct ones, an older one dropped for a newer. The innermost rules try
+    ** first (an operator that could continue an operand), and the construct around them last (the
+    ** `)` or `,` it waits for), so the last ones are what the error is about. A failed end of input
+    ** is TP_VM_EXPECTED_END. A syntax error's help names them (tp_vm_expected_help). */
+    uint32_t             expected[4];
+    uint32_t             expected_count;
     uint32_t             held_count;
     uint32_t             held_capacity;
     /* The byte offset just past the last MATERIALIZED content -- a real token leaf, a
@@ -1528,11 +1535,32 @@ static inline void tp_vm_held_reset(tp_vm_state *state, uint64_t mark)
     state->held_count = (uint32_t)mark;
 }
 
-/* ** Records a failed match at the cursor (see tp_vm_state.farthest). */
-static inline void tp_vm_note_failure(tp_vm_state *state)
+/* ** How many expected kinds a syntax error keeps, and the kind that stands for the end of input. */
+enum { TP_VM_EXPECTED = 4 };
+static const uint32_t TP_VM_EXPECTED_END = 0xFFFFFFFEu;
+
+/* ** Records a failed match of token `kind' at the cursor (see tp_vm_state.farthest and
+** .expected); TP_NO_SYMBOL records the position alone (a byte op names no kind). */
+static inline void tp_vm_note_failure(tp_vm_state *state, uint32_t kind)
 {
-    if (state->position > state->farthest)
-        state->farthest = state->position;
+    uint32_t i;
+    if (state->position < state->farthest)
+        return;
+    if (state->position > state->farthest) {
+        state->farthest       = state->position;
+        state->expected_count = 0;
+    }
+    if (kind == TP_NO_SYMBOL)
+        return;
+    for (i = 0; i < state->expected_count; i++)
+        if (state->expected[i] == kind)
+            return;
+    if (state->expected_count == TP_VM_EXPECTED) {
+        for (i = 1; i < TP_VM_EXPECTED; i++)
+            state->expected[i - 1] = state->expected[i];
+        state->expected_count--;
+    }
+    state->expected[state->expected_count++] = kind;
 }
 
 /* ** Where a failed parse reports its error: the farthest failed match, or where the
@@ -2102,6 +2130,10 @@ tinyparse_result tp_vm_freeze_tree(tinyparse_parser *parser, uint32_t root);
 /* ** When the generated parser's depth guard refused a rule (tp_vm_state.depth_exceeded):
 ** adds the parse.depth error and returns 1; else 0. */
 int tp_vm_depth_exceeded(tp_vm_state *state);
+
+/* ** Sets the last diagnostic's help to the expected kinds at the farthest failure ("expected
+** `)` or identifier"); 0 only on allocation failure. */
+int tp_vm_expected_help(tp_vm_state *state);
 
 tinyparse_result tp_parser_chunk_loop(
     tp_vm_state *state,

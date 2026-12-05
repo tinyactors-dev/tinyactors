@@ -2667,6 +2667,7 @@ static void tp_parser_emit_driver(tp_parser_emit *ctx, uint32_t start_symbol)
         "                      tp_vm_error_position(state) < parser->input_length\n"
         "                          ? tp_vm_error_position(state) + 1 : tp_vm_error_position(state),\n"
         "                      \"parse failed here\");\n"
+        "        if (!tp_vm_expected_help(state)) return TINYPARSE_OUT_OF_MEMORY;\n"
         "        tp_vm_link_children(&parser->builder, root, &children);\n"
         "        tp_vm_freeze_tree(parser, root);\n"
         "        return TINYPARSE_SYNTAX_ERROR;\n"

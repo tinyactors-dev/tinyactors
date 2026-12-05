@@ -1,0 +1,11 @@
+# A syntax error's help names the token kinds that failed at the farthest
+# position: the last four distinct ones the parse tried there (the innermost
+# rules try first, the construct waiting around them last).
+<<<grammar
+std.javascript
+<<<input
+f(a b);
+<<<assert
+exit 1
+err-contains --> bytes 4-5
+err-contains help: expected `??`, `?`, `,` or `)`
