@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The test262 tests Tinyscript does not run, and why (test262/skips.xml).
+
+  Each <skip> selects tests by exactly one of:
+    feature   a name from the test's frontmatter features list
+    flag      a name from its flags list (noStrict, raw, CanBlockIsTrue)
+    include   a harness file it includes
+    path      a prefix of its path under test/ (a directory or a file)
+  and gives the reason:
+    out-of-scope  Tinyscript will not support it; the text says why
+    planned       a packet of the plan will; packet names it
+    stage-3       a TC39 proposal not yet in ECMA-262; the feature
+                  attribute names it, as test262's features.txt does
+  The element's text is the explanation run-one.sh reports with the skip.
+  A test that several entries select is reported with the first.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+  <xs:element name="skips">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="skip" type="skip" maxOccurs="unbounded"/>
+      </xs:sequence>
+    </xs:complexType>
+    <xs:unique name="one-entry-per-selector">
+      <xs:selector xpath="skip"/>
+      <xs:field xpath="@feature"/>
+      <xs:field xpath="@flag"/>
+      <xs:field xpath="@include"/>
+      <xs:field xpath="@path"/>
+    </xs:unique>
+  </xs:element>
+  <xs:simpleType name="name">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Za-z0-9_.$/-]+"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="reason">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="out-of-scope"/>
+      <xs:enumeration value="planned"/>
+      <xs:enumeration value="stage-3"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:complexType name="skip">
+    <xs:simpleContent>
+      <xs:extension base="xs:string">
+        <xs:attribute name="feature" type="name"/>
+        <xs:attribute name="flag" type="name"/>
+        <xs:attribute name="include" type="name"/>
+        <xs:attribute name="path" type="name"/>
+        <xs:attribute name="reason" type="reason" use="required"/>
+        <xs:attribute name="packet" type="name"/>
+        <xs:assert test="count((@feature, @flag, @include, @path)) eq 1"/>
+        <xs:assert test="(@reason eq 'planned') eq exists(@packet)"/>
+        <xs:assert test="@reason ne 'stage-3' or exists(@feature)"/>
+        <xs:assert test="normalize-space(.) ne ''"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+</xs:schema>

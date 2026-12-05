@@ -4,11 +4,12 @@
 #USAGE Builds Tinyscript (--build, default build/t262), runs the test262 paths given (relative
 #USAGE to test262's test/ directory, globs allowed) with test262/run.sh, and compares the
 #USAGE outcome with the expected-failure list restricted to those tests: the new failures (not
-#USAGE on the list), the listed tests that pass (to remove from it), and the counts. Exits
-#USAGE nonzero when either list is not empty.
+#USAGE on the list), the listed tests that pass or are skipped (to remove from it), and the
+#USAGE counts: pass, fail, expected failure, and skipped by reason (test262/skips.xml). Exits
+#USAGE nonzero when any of those lists is not empty.
 #USAGE
-#USAGE --update rewrites the list for the slice (the slice's entries become its failures; the
-#USAGE rest are kept), but refuses when the slice has a new failure, unless --allow-new: the
+#USAGE --update rewrites the list for the slice (the slice's entries become its failures, so
+#USAGE its skipped tests leave it; the rest are kept), but refuses when the slice has a new failure, unless --allow-new: the
 #USAGE list only shrinks, and a failure is added only with its reason.
 #USAGE
 #USAGE The test262 checkout is the shared checkout's (tinyscript/build/test262), fetched there
@@ -53,22 +54,29 @@ Tinyscript.make('all', build: options[:build])
 saved = list.binread
 arguments = ['--build', options[:build], '--jobs', options[:jobs].to_s]
 arguments << '--update' if options[:update]
-system({ 'TEST262' => checkout.to_s }, root.join('test262/run.sh').to_s, *arguments, '--', *paths, chdir: root.to_s, err: File::NULL)
+system({ 'TEST262' => checkout.to_s, 'SXML' => Tinyscript.sxml(workspace) }, root.join('test262/run.sh').to_s, *arguments, '--', *paths, chdir: root.to_s, err: File::NULL)
 
 read = ->(name) { output.join(name).file? ? output.join(name).readlines(chomp: true) : abort("t262: run.sh wrote no #{name}; run it alone to see why") }
 results = read.call('results.tsv').map { |line| line.split("\t") }
 failures = read.call('unexpected-failures.txt')
 passes = read.call('unexpected-passes.txt')
 tests = read.call('tests.txt')
+skipped = read.call('listed-skips.txt')
 listed = read.call('expected.txt') & tests
-outcome = results.group_by { |row| row[1] }.transform_values(&:size)
+listed_set = listed.to_h { |path| [path, true] }
+outcome = results.group_by { |row| row[1] == 'fail' && listed_set[row[0]] ? 'expected' : row[1] }.transform_values(&:size)
+reasons = results.select { |row| row[1] == 'skip' }.group_by { |row| row[2] }.transform_values(&:size)
 
-puts "t262: #{tests.size} tests: #{outcome.fetch('pass', 0)} pass, #{outcome.fetch('fail', 0)} fail, #{outcome.fetch('skip', 0)} skip; " \
+puts "t262: #{tests.size} tests: #{outcome.fetch('pass', 0)} pass, #{outcome.fetch('fail', 0)} fail, " \
+     "#{outcome.fetch('expected', 0)} expected failure, #{outcome.fetch('skip', 0)} skipped; " \
      "#{listed.size} on the expected-failure list"
+reasons.sort.each { |reason, count| puts "t262: skipped #{reason}: #{count}" }
 puts "t262: #{failures.size} new failure(s), not on the list:"
 failures.each { |path| puts "  fails:  #{path}" }
 puts "t262: #{passes.size} listed test(s) pass, to remove from the list:"
 passes.each { |path| puts "  passes: #{path}" }
+puts "t262: #{skipped.size} listed test(s) skipped (test262/skips.xml), to remove from the list:"
+skipped.each { |path| puts "  skipped: #{path}" }
 puts "t262: results in #{output.join('results.tsv')}"
 
 if options[:update]
@@ -76,7 +84,7 @@ if options[:update]
     list.binwrite(saved)
     abort "t262: --update refused: #{failures.size} new failure(s) would join the list (the list only shrinks; --allow-new adds them)"
   end
-  puts "t262: #{list.relative_path_from(root)} rewritten for the slice (#{passes.size} removed, #{failures.size} added)"
-elsif !failures.empty? || !passes.empty?
+  puts "t262: #{list.relative_path_from(root)} rewritten for the slice (#{passes.size + skipped.size} removed, #{failures.size} added)"
+elsif !failures.empty? || !passes.empty? || !skipped.empty?
   exit 1
 end

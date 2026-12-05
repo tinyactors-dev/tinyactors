@@ -12,13 +12,18 @@
 #   --jobs N       parallel processes (default 2)
 #   --timeout S    seconds per test (default 10)
 #   --update       rewrite expected-failures.txt with this run's failures
-#                  (for the tests this run covers; other entries are kept)
+#                  (for the tests this run covers; other entries are kept, and
+#                  the tests skips.xml skips leave it)
 #
 # TEST262 names the test262 checkout (default build/test262), fetched there at
-# the pinned commit when it is not.
+# the pinned commit when it is not. The tests skips.xml selects are not run: each
+# is reported with its reason (out-of-scope:<name>, planned:<packet>,
+# stage-3:<feature>),
+# read with sxml ($SXML, default sxml).
 #
-# Exits nonzero when a test fails that the list does not name, or a test the
-# list names passes: the list only shrinks, and changes with the fix.
+# Exits nonzero when a test fails that the list does not name, a test the list
+# names passes, or a test the list names is skipped: the list only shrinks, and
+# changes with the fix.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$here")
@@ -48,7 +53,14 @@ mkdir -p "$output"
 TEST262_SCRATCH=$output/scratch
 rm -rf "$TEST262_SCRATCH"
 TEST262_TIMEOUT=$timeout
-export TINYSCRIPT TEST262 TEST262_SCRATCH TEST262_TIMEOUT
+# The skip table, validated and read once for every worker.
+SXML=${SXML:-sxml}
+"$SXML" validate --schema="$here/skips.xsd" "$here/skips.xml" > /dev/null ||
+    { echo "run.sh: $here/skips.xml is not valid against skips.xsd" >&2; exit 2; }
+TEST262_SKIPS=$output/skips.tsv
+"$SXML" xquery --context-item="$here/skips.xml" "$here/skips.xq" > "$TEST262_SKIPS" ||
+    { echo "run.sh: could not read $here/skips.xml" >&2; exit 2; }
+export TINYSCRIPT TEST262 TEST262_SCRATCH TEST262_TIMEOUT TEST262_SKIPS SXML
 
 # The tests to run, relative to test/, sorted.
 (
@@ -140,6 +152,8 @@ awk -F '\t' '$2 == "fail" { print $1 }' "$output/results.tsv" | LC_ALL=C sort > 
 awk -F '\t' '$2 == "pass" { print $1 }' "$output/results.tsv" | LC_ALL=C sort > "$output/passed.txt"
 LC_ALL=C comm -23 "$output/failed.txt" "$output/expected.txt" > "$output/unexpected-failures.txt"
 LC_ALL=C comm -12 "$output/passed.txt" "$output/expected.txt" > "$output/unexpected-passes.txt"
+awk -F '\t' '$2 == "skip" { print $1 }' "$output/results.tsv" | LC_ALL=C sort > "$output/skipped.txt"
+LC_ALL=C comm -12 "$output/skipped.txt" "$output/expected.txt" > "$output/listed-skips.txt"
 
 if test "$update" = yes; then
     # Keep the entries this run did not cover, replace the rest with its failures.
@@ -193,22 +207,31 @@ if test "$update" = yes; then
     rm -f "$output/expected.new" "$output/expected.grouped"
 fi
 
-awk -F '\t' '{ count[$2]++ } END {
-    run = count["pass"] + count["fail"]
-    printf "test262: %d run, %d pass, %d fail, %d skip (%.1f%% of run pass)\n",
-        run, count["pass"], count["fail"], count["skip"], run ? 100 * count["pass"] / run : 0
-}' "$output/results.tsv" >&2
+# The counts: a failure the list names is an expected failure; skips by reason.
+awk -F '\t' '
+    FILENAME == ARGV[1] { listed[$1] = 1; next }
+    $2 == "fail" && ($1 in listed) { count["expected"]++; next }
+    { count[$2]++ }
+    $2 == "skip" { reasons[$3]++ }
+    END {
+        run = count["pass"] + count["fail"] + count["expected"]
+        printf "test262: %d run, %d pass, %d fail, %d expected failure, %d skipped (%.1f%% of run pass)\n",
+            run, count["pass"], count["fail"], count["expected"], count["skip"], run ? 100 * count["pass"] / run : 0
+        for (r in reasons) printf "test262: skipped %s %d\n", r, reasons[r] | "LC_ALL=C sort"
+    }' "$output/expected.txt" "$output/results.tsv" >&2
 echo "test262: results in $output/results.tsv, summaries in $output/summary-*.tsv" >&2
 unexpected=$(wc -l < "$output/unexpected-failures.txt")
 passes=$(wc -l < "$output/unexpected-passes.txt")
+skipped=$(wc -l < "$output/listed-skips.txt")
 if test "$update" = yes; then
     echo "test262: rewrote $list" >&2
     exit 0
 fi
-if test "$unexpected" -gt 0 || test "$passes" -gt 0; then
-    echo "test262: $unexpected failures not in expected-failures.txt, $passes listed tests pass:" >&2
+if test "$unexpected" -gt 0 || test "$passes" -gt 0 || test "$skipped" -gt 0; then
+    echo "test262: $unexpected failures not in expected-failures.txt, $passes listed tests pass, $skipped listed tests are skipped:" >&2
     sed 's/^/  fails: /' "$output/unexpected-failures.txt" | head -50 >&2
     sed 's/^/  passes: /' "$output/unexpected-passes.txt" | head -50 >&2
+    sed 's/^/  skipped: /' "$output/listed-skips.txt" | head -50 >&2
     echo "test262: see $output/unexpected-*.txt; run.sh --update rewrites the list" >&2
     exit 1
 fi

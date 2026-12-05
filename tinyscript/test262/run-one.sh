@@ -4,7 +4,9 @@
 #   path <TAB> outcome <TAB> reason <TAB> features <TAB> detail
 # outcome is pass, fail or skip; reason is empty for a pass, else one of
 # compile-error, unsupported, unreadable-import, runtime-error, timeout, wrong-output (a
-# failure) or the skip's cause. A test with the module flag runs as a module, any other as
+# failure), or for a skip the reason of the skip table's entry that selects it
+# (test262/skips.xml: out-of-scope:<name>, planned:<packet> or stage-3:<feature>), with the
+# entry's explanation as the detail. A test with the module flag runs as a module, any other as
 # a Script (d-test262-scripts). Paths are relative to test262's test/ directory.
 #
 # run.sh calls it with the environment below; it is not meant to be run alone.
@@ -12,6 +14,8 @@
 #   TEST262         the test262 checkout
 #   TEST262_SCRATCH a directory where each call makes a directory of its own
 #   TEST262_TIMEOUT seconds per test (compile and run together)
+#   TEST262_SKIPS   the skip table as skips.xq writes it; without it, each call
+#                   reads skips.xml with sxml ($SXML, default sxml)
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 harness=$TEST262/harness
@@ -19,6 +23,13 @@ timeout=${TEST262_TIMEOUT:-10}
 mkdir -p "$TEST262_SCRATCH"
 work=$(mktemp -d "$TEST262_SCRATCH/worker.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT HUP INT TERM
+tab=$(printf '\t')
+skips=${TEST262_SKIPS:-}
+if test -z "$skips"; then
+    skips=$work/skips.tsv
+    "${SXML:-sxml}" xquery --context-item="$here/skips.xml" "$here/skips.xq" > "$skips" ||
+        { echo "run-one.sh: could not read $here/skips.xml" >&2; exit 2; }
+fi
 # Keep a runaway test from taking the machine's memory (kilobytes).
 ulimit -v 4194304 2>/dev/null || true
 
@@ -34,22 +45,22 @@ for test in "$@"; do
     source=$TEST262/test/$test
     eval "$(awk -f "$here/frontmatter.awk" "$source" < /dev/null)"
     featurelist=$(printf '%s' "$features" | tr ' ' ',')
-    skip=
-    for flag in $flags; do
-        case $flag in
-            noStrict) skip=noStrict ;;
-            raw) skip=raw ;;
-            CanBlockIsTrue) skip=CanBlockIsTrue ;;
+    # The first entry of the skip table that selects the test (skips.xml).
+    skip=; why=
+    while IFS=$tab read -r kind name cause text; do
+        case $kind in
+            path)
+                case $test in "$name"|"$name"/*) skip=$cause; why=$text; break ;; esac
+                continue ;;
+            flag) names=" $flags " ;;
+            feature) names=" $features " ;;
+            include) names=" $includes " ;;
+            *) continue ;;
         esac
-    done
-    for feature in $features; do
-        case $feature in
-            # A host hook (document.all) Tinyscript does not provide (d-intrinsic-families).
-            IsHTMLDDA) skip=IsHTMLDDA ;;
-        esac
-    done
+        case $names in *" $name "*) skip=$cause; why=$text; break ;; esac
+    done < "$skips"
     if test -n "$skip"; then
-        printf '%s\tskip\t%s\t%s\t\n' "$test" "$skip" "$featurelist"
+        printf '%s\tskip\t%s\t%s\t%s\n' "$test" "$skip" "$featurelist" "$why"
         continue
     fi
     module=no; async=no

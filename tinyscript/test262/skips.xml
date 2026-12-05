@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The test262 tests Tinyscript does not run (d-test262-scope): the schema is
+  skips.xsd; run-one.sh reports each skipped test with the reason of the
+  first entry that selects it, and expected-failures.txt lists none of them.
+  A stage-3 feature leaves the table when it reaches stage 4 and is built;
+  one whose tests pass is not listed (nonextensible-applies-to-private).
+-->
+<skips xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="skips.xsd">
+  <skip flag="noStrict" reason="out-of-scope">Strict mode only: a sloppy behaviour exists only as an SCXML exception.</skip>
+  <skip flag="raw" reason="out-of-scope">A raw test runs without the "use strict" directive and the harness; Tinyscript runs strict code only.</skip>
+  <skip flag="CanBlockIsTrue" reason="out-of-scope">Blocks the main agent (Atomics.wait); one thread per session by design.</skip>
+  <skip feature="IsHTMLDDA" reason="out-of-scope">document.all's [[IsHTMLDDA]] is a browser host hook Tinyscript does not provide.</skip>
+  <skip include="atomicsHelper.js" reason="out-of-scope">$262.agent: workers sharing memory; one thread per session by design.</skip>
+  <skip feature="SharedArrayBuffer" reason="out-of-scope">Shared memory between agents; one thread per session by design.</skip>
+  <skip feature="Atomics" reason="out-of-scope">Operations on shared memory between agents; one thread per session by design.</skip>
+  <skip path="built-ins/SharedArrayBuffer" reason="out-of-scope">Shared memory between agents; one thread per session by design.</skip>
+  <skip path="built-ins/Atomics" reason="out-of-scope">Operations on shared memory between agents; one thread per session by design.</skip>
+  <skip feature="Temporal" reason="planned" packet="p4-temporal">Temporal, on the clock effect and host-supplied time-zone data.</skip>
+  <skip path="built-ins/Temporal" reason="planned" packet="p4-temporal">Temporal, on the clock effect and host-supplied time-zone data.</skip>
+  <skip path="intl402" reason="planned" packet="p4-intl">ECMA-402 Intl, an intrinsic family with host-supplied locale data.</skip>
+  <skip feature="Intl.Era-monthcode" reason="stage-3">Intl era and monthCode for Temporal calendars.</skip>
+  <skip feature="Intl.Locale-info" reason="stage-3">Intl.Locale info getters.</skip>
+  <skip feature="Intl.NumberFormat-v3" reason="stage-3">Intl.NumberFormat v3.</skip>
+  <skip feature="legacy-regexp" reason="stage-3">Legacy RegExp static accessors (RegExp.$1, lastMatch, ...).</skip>
+  <skip feature="ShadowRealm" reason="stage-3">ShadowRealm.</skip>
+  <skip feature="decorators" reason="stage-3">Decorators and auto-accessors.</skip>
+  <skip feature="source-phase-imports" reason="stage-3">import source and import.source().</skip>
+  <skip feature="source-phase-imports-module-source" reason="stage-3">test262's module-source specifier for source phase imports.</skip>
+  <skip feature="import-defer" reason="stage-3">import defer and import.defer().</skip>
+  <skip feature="export-defer" reason="stage-3">Deferred re-exports.</skip>
+  <skip feature="import-text" reason="stage-3">Importing a file as text.</skip>
+  <skip feature="immutable-arraybuffer" reason="stage-3">Immutable ArrayBuffer.</skip>
+  <skip feature="import-bytes" reason="stage-3">Importing a file as bytes.</skip>
+  <skip feature="await-dictionary" reason="stage-3">Promise.allKeyed and Promise.allSettledKeyed.</skip>
+  <skip feature="error-stack-accessor" reason="stage-3">Error.prototype.stack as an accessor.</skip>
+  <skip feature="Iterator.prototype.join" reason="stage-3">Iterator.prototype.join.</skip>
+</skips>
