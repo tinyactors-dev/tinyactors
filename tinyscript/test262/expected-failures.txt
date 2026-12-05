@@ -2393,7 +2393,7 @@ built-ins/Reflect/preventExtensions/return-boolean-from-proxy-object.js
 built-ins/Reflect/set/return-abrupt-from-property-key.js
 built-ins/Reflect/setPrototypeOf/return-abrupt-from-result.js
 
-# built-ins/RegExp: 595 failing (runtime-error 595); most often execution resource limit exceeded
+# built-ins/RegExp: 593 failing (0 run now: none; 593 not run)
 built-ins/RegExp/CharacterClassEscapes/character-class-digit-class-escape-negative-cases.js
 built-ins/RegExp/CharacterClassEscapes/character-class-non-digit-class-escape-positive-cases.js
 built-ins/RegExp/CharacterClassEscapes/character-class-non-whitespace-class-escape-positive-cases.js
@@ -2876,8 +2876,6 @@ built-ins/RegExp/property-escapes/generated/Variation_Selector.js
 built-ins/RegExp/property-escapes/generated/White_Space.js
 built-ins/RegExp/property-escapes/generated/XID_Continue.js
 built-ins/RegExp/property-escapes/generated/XID_Start.js
-built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji.js
-built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_ZWJ_Sequence.js
 built-ins/RegExp/proto-from-ctor-realm.js
 built-ins/RegExp/prototype/Symbol.match/builtin-success-g-set-lastindex.js
 built-ins/RegExp/prototype/Symbol.match/builtin-y-coerce-lastindex-err.js
