@@ -26,5 +26,9 @@ export function main() {
     if (s !== "2") return 8;
     const fixed = 1;
     try { for (fixed of [1]) ; return 9; } catch (e) { if (!(e instanceof TypeError)) return 10; }
+    // The head's names are in their dead zone while its expression runs.
+    const outer = [1];
+    try { for (const outer of [outer]) ; return 11; } catch (e) { if (!(e instanceof ReferenceError)) return 12; }
+    try { for (let k in k) ; return 13; } catch (e) { if (!(e instanceof ReferenceError)) return 14; }
     return 0;
 }

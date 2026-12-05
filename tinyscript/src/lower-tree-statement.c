@@ -1369,6 +1369,35 @@ static bool ta_tree_head_bind(ta_tree_lowering *lowering, const tinyparse_tree_c
     return ta_tree_bind(lowering, &(ta_tree_bind_request){.target = left, .value = value, .kind = binds});
 }
 
+/* The reads, in a for-in's or for-of's expression, of the names its let, const or using head
+ * declares: in their dead zone (14.7.5.6, TDZnames), each a ReferenceError when it runs. A closure
+ * there that reads one is refused. */
+static bool ta_tree_head_dead_zone(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *head)
+{
+    tinyparse_tree_cursor_storage left = *head, right = *head;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left) || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_right, &right)) return true;
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t from = tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&left), to = tinyparse_tree_cursor_end_byte((tinyparse_tree_cursor *)&left);
+    uint32_t start = tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&right), end = tinyparse_tree_cursor_end_byte((tinyparse_tree_cursor *)&right);
+    uint32_t low = 0, high = resolved->reference_count;
+    while (low < high) {
+        uint32_t mid = low + (high - low) / 2;
+        if (resolved->references[mid].start < start) low = mid + 1;
+        else high = mid;
+    }
+    for (uint32_t i = low; i < resolved->reference_count && resolved->references[i].start < end; ++i) {
+        uint32_t binding = resolved->references[i].binding;
+        if (binding == TA_RESOLVE_NONE) continue;
+        const ta_resolved_binding *entry = &resolved->bindings[binding];
+        if (!entry->for_head || entry->kind == TA_BIND_VAR || entry->start < from || entry->start >= to) continue;
+        if (resolved->references[i].function != lowering->function)
+            return ta_tree_unsupported(lowering, &right, "a closure in a for-in or for-of head's expression that reads the head's binding");
+        if (lowering->dead_read_count == TA_TREE_DEAD_READS) return ta_tree_unsupported(lowering, &right, "too many reads in a dead zone");
+        lowering->dead_reads[lowering->dead_read_count++] = resolved->references[i].start;
+    }
+    return true;
+}
+
 /* for_in_of: the right-hand side, once, then the loop's start and its step, which ends with the
  * binding. The walk enters nothing else of the head. */
 static bool ta_tree_in_of(ta_tree_lowering *lowering, ta_tree_frame *frame)
@@ -1383,6 +1412,7 @@ static bool ta_tree_in_of(ta_tree_lowering *lowering, ta_tree_frame *frame)
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&right) == TA_GRAMMAR_expression_sequence)
         return ta_tree_early_error(lowering, &right, "a comma expression after of");
     right = frame->node;
+    if (!ta_tree_head_dead_zone(lowering, &frame->node)) return false;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_right, &right) || !ta_tree_lower(lowering, &right) ||
         lowering->value_count != mark + 1) return false;
     uint32_t value = lowering->values[--lowering->value_count];
