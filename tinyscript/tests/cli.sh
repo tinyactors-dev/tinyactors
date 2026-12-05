@@ -2032,3 +2032,6 @@ undefined 7
 # class A implements I: the implements clause is erased, and A is no derived class.
 printf 'interface Priced { price(): number }\nclass Order implements Priced { price() { return 1; } }\nclass Base {}\nclass Rush extends Base implements Priced { price() { return 2; } }\nconsole.log(new Order().price(), Object.getPrototypeOf(Order.prototype) === Object.prototype, new Rush() instanceof Base);\n' > "$scratch/implements.ts"
 test "$("$binary" run --script "$scratch/implements.ts")" = '1 true true'
+# A class expression with an implements clause and no name (TypeScript): no name, no parent.
+printf 'interface Priced { price(): number }\nconst Order = class implements Priced { price() { return 4; } };\nconst Rush = class Named implements Priced { price() { return 5; } };\nconsole.log(new Order().price(), new Rush().price(), Object.getPrototypeOf(Order.prototype) === Object.prototype);\n' > "$scratch/class-expression-implements.ts"
+test "$("$binary" run --script "$scratch/class-expression-implements.ts")" = '4 5 true'

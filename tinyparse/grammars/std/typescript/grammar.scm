@@ -416,10 +416,15 @@
          (optional (field type_parameters: type_parameters))
          (optional class_heritage) (field body: class_body))))
 
+  ; A class expression's name is optional, and `class implements I {}` has none: `implements` there
+  ; opens the clause, tried first, since an optional name that took the word would not give it back.
   (override (rule class_expression
-    (seq (repeat decorator) kw_class (optional (field name: identifier))
-         (optional (field type_parameters: type_parameters))
-         (optional class_heritage) (field body: class_body))))
+    (seq (repeat decorator) kw_class
+         (choice
+           (seq implements_clause (field body: class_body))
+           (seq (optional (field name: identifier))
+                (optional (field type_parameters: type_parameters))
+                (optional class_heritage) (field body: class_body))))))
 
   (rule abstract_class_declaration
     (seq (repeat decorator) kw_abstract kw_class (field name: identifier)

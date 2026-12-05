@@ -1,0 +1,12 @@
+# A class expression with no name and an implements clause: implements opens the clause, it is not
+# the class's name; a named class expression keeps its heritage.
+<<<grammar
+std.typescript
+<<<input
+x = class implements I { m() {} };
+y = class Named implements I, J {};
+<<<assert
+exit 0
+out-absent ERROR
+out-count 2 implements_clause
+out-count 1 class_heritage
