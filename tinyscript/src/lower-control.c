@@ -6,7 +6,7 @@ typedef struct {
     uint32_t body_bindings;
     uint32_t update_start;
     uint32_t update_end;
-    ta_scope_kind kind;
+    ta_token_scope_kind kind;
     ta_cleanup cleanup;
     ta_loop loop;
     bool returns;
@@ -766,7 +766,7 @@ static bool ta_switch_start(ta_reader *reader, ta_body *body, ta_scope *scope)
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slot);
     }
     if (!ta_scope_bindings(reader, body, true)) return false;
-    scope->kind = TA_SCOPE_SWITCH;
+    scope->kind = TA_TOKEN_SCOPE_SWITCH;
     ta_open_label(body, TA_OP_BLOCK);
     scope->loop = (ta_loop){.parent = body->loop, .stop = body->labels, .next = body->loop ? body->loop->next : 0};
     for (uint32_t i = 0; i < cases; ++i) ta_open_label(body, TA_OP_BLOCK);
@@ -806,7 +806,7 @@ static bool ta_block_start(ta_reader *reader, ta_body *body, ta_scope *scope)
         ++reader->position;
         if (!ta_expect(reader, "{")) return false;
         body->program->exception_tag = true;
-        scope->kind = TA_SCOPE_NATIVE_TRY;
+        scope->kind = TA_TOKEN_SCOPE_NATIVE_TRY;
         if (!scope->try_clauses) return ta_early_error(reader, "try requires catch or finally");
         if (scope->try_clauses & TA_HAS_FINALLY) {
             ta_function *fn = body->function;
@@ -826,15 +826,15 @@ static bool ta_block_start(ta_reader *reader, ta_body *body, ta_scope *scope)
         }
         return true;
     } else if (ta_take(reader, "{")) {
-        scope->kind = TA_SCOPE_BLOCK;
+        scope->kind = TA_TOKEN_SCOPE_BLOCK;
         ta_open_label(body, TA_OP_BLOCK);
     } else if (ta_take(reader, "if")) {
         if (!ta_condition(reader, body)) return false;
-        scope->kind = TA_SCOPE_IF;
+        scope->kind = TA_TOKEN_SCOPE_IF;
         scope->single = !ta_take(reader, "{");
         ta_open_label(body, TA_OP_IF);
     } else if (ta_take(reader, "while")) {
-        scope->kind = TA_SCOPE_WHILE;
+        scope->kind = TA_TOKEN_SCOPE_WHILE;
         ta_open_label(body, TA_OP_BLOCK);
         ta_open_label(body, TA_OP_LOOP);
         if (!ta_condition(reader, body)) return false;
@@ -842,13 +842,13 @@ static bool ta_block_start(ta_reader *reader, ta_body *body, ta_scope *scope)
         ta_index_instruction(&body->writer, TA_OP_BR_IF, 1);
         scope->single = !ta_take(reader, "{");
     } else if (ta_take(reader, "do")) {
-        scope->kind = TA_SCOPE_DO;
+        scope->kind = TA_TOKEN_SCOPE_DO;
         ta_open_label(body, TA_OP_BLOCK);
         ta_open_label(body, TA_OP_LOOP);
         ta_open_label(body, TA_OP_BLOCK);
         scope->single = !ta_take(reader, "{");
     } else if (ta_take(reader, "for")) {
-        scope->kind = TA_SCOPE_FOR;
+        scope->kind = TA_TOKEN_SCOPE_FOR;
         if (!ta_for_start(reader, body, scope)) return false;
         scope->single = !ta_take(reader, "{");
     }
@@ -1010,23 +1010,23 @@ static bool ta_close_protocol(ta_reader *reader, ta_body *body, ta_scope *scope)
 static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
 {
     body->binding_count = scope->binding_count;
-    if (scope->kind == TA_SCOPE_NATIVE_TRY && (scope->try_clauses & TA_HAS_CATCH)) {
+    if (scope->kind == TA_TOKEN_SCOPE_NATIVE_TRY && (scope->try_clauses & TA_HAS_CATCH)) {
         --body->catches;
         ta_enter_handler(body);
         if (!ta_expect(reader, "catch") || !ta_catch_parameter(reader, body, TA_DYNAMIC) ||
             !ta_expect(reader, "{")) return false;
-        scope->kind = TA_SCOPE_NATIVE_CATCH;
+        scope->kind = TA_TOKEN_SCOPE_NATIVE_CATCH;
         scope->first_returns = scope->returns;
         scope->returns = false;
         return ta_scope_cells(reader, body);
     }
-    if (scope->kind == TA_SCOPE_NATIVE_TRY || scope->kind == TA_SCOPE_NATIVE_CATCH) {
-        if (scope->kind == TA_SCOPE_NATIVE_CATCH) {
+    if (scope->kind == TA_TOKEN_SCOPE_NATIVE_TRY || scope->kind == TA_TOKEN_SCOPE_NATIVE_CATCH) {
+        if (scope->kind == TA_TOKEN_SCOPE_NATIVE_CATCH) {
             ta_close_label(body);
             scope->returns = scope->returns && scope->first_returns;
         }
         if (!(scope->try_clauses & TA_HAS_FINALLY)) {
-            scope->kind = TA_SCOPE_FUNCTION;
+            scope->kind = TA_TOKEN_SCOPE_FUNCTION;
             return true;
         }
         ta_enter_handler(body);
@@ -1035,41 +1035,41 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, scope->cleanup.kind);
         ta_close_label(body);
         body->cleanup = scope->cleanup.parent;
-        scope->kind = TA_SCOPE_NATIVE_FINALLY;
+        scope->kind = TA_TOKEN_SCOPE_NATIVE_FINALLY;
         scope->first_returns = scope->returns;
         scope->returns = false;
         return ta_expect(reader, "finally") && ta_expect(reader, "{") && ta_scope_cells(reader, body);
     }
-    if (scope->kind == TA_SCOPE_NATIVE_FINALLY) {
+    if (scope->kind == TA_TOKEN_SCOPE_NATIVE_FINALLY) {
         if (!ta_finish_native_cleanup(reader, body, &scope->cleanup)) return false;
         scope->returns = scope->returns || scope->first_returns;
-        scope->kind = TA_SCOPE_FUNCTION;
+        scope->kind = TA_TOKEN_SCOPE_FUNCTION;
         return true;
     }
-    if (scope->kind == TA_SCOPE_SWITCH) {
+    if (scope->kind == TA_TOKEN_SCOPE_SWITCH) {
         ta_close_label(body);
         body->loop = scope->loop.parent;
         scope->returns = scope->first_returns && scope->returns && !scope->loop.breaks;
-        scope->kind = TA_SCOPE_FUNCTION;
+        scope->kind = TA_TOKEN_SCOPE_FUNCTION;
         return true;
     }
-    if (scope->kind == TA_SCOPE_IF && ta_take(reader, "else")) {
+    if (scope->kind == TA_TOKEN_SCOPE_IF && ta_take(reader, "else")) {
         scope->single = !ta_take(reader, "{");
         ta_write_byte(&body->writer, TA_OP_ELSE);
-        scope->kind = TA_SCOPE_ELSE;
+        scope->kind = TA_TOKEN_SCOPE_ELSE;
         scope->first_returns = scope->returns;
         scope->returns = false;
         return scope->single || ta_scope_cells(reader, body);
     }
-    if (scope->kind == TA_SCOPE_FOR) {
+    if (scope->kind == TA_TOKEN_SCOPE_FOR) {
         ta_close_label(body);
         body->binding_count = scope->body_bindings;
         if (scope->update_start) ta_next_iteration(body, scope);
         if (!ta_for_update(reader, body, scope)) return false;
         body->binding_count = scope->binding_count;
     }
-    if (scope->kind == TA_SCOPE_WHILE || scope->kind == TA_SCOPE_DO || scope->kind == TA_SCOPE_FOR) {
-        if (scope->kind == TA_SCOPE_DO) {
+    if (scope->kind == TA_TOKEN_SCOPE_WHILE || scope->kind == TA_TOKEN_SCOPE_DO || scope->kind == TA_TOKEN_SCOPE_FOR) {
+        if (scope->kind == TA_TOKEN_SCOPE_DO) {
             ta_close_label(body); /* continue reaches the condition */
             if (!ta_expect(reader, "while") || !ta_condition(reader, body)) return false;
             ta_take(reader, ";");
@@ -1078,12 +1078,12 @@ static bool ta_block_end(ta_reader *reader, ta_body *body, ta_scope *scope)
         ta_close_label(body);
         body->loop = scope->loop.parent;
     }
-    if (scope->kind == TA_SCOPE_BLOCK && scope->loop.label_only) body->loop = scope->loop.parent;
+    if (scope->kind == TA_TOKEN_SCOPE_BLOCK && scope->loop.label_only) body->loop = scope->loop.parent;
     ta_close_label(body);
     if (scope->closes && !ta_close_protocol(reader, body, scope)) return false;
-    scope->returns = scope->returns && (scope->kind == TA_SCOPE_BLOCK ||
-                                       (scope->kind == TA_SCOPE_ELSE && scope->first_returns));
-    scope->kind = TA_SCOPE_FUNCTION;
+    scope->returns = scope->returns && (scope->kind == TA_TOKEN_SCOPE_BLOCK ||
+                                       (scope->kind == TA_TOKEN_SCOPE_ELSE && scope->first_returns));
+    scope->kind = TA_TOKEN_SCOPE_FUNCTION;
     return true;
 }
 
@@ -1151,7 +1151,7 @@ static bool ta_statements(ta_reader *reader, ta_body *body, ta_statement_span sp
     while (reader->position < span.end || (scopes[depth - 1].single && complete)) {
         if (scopes[depth - 1].single ? complete : ta_take(reader, "}")) {
             if (depth < 2 || !ta_block_end(reader, body, &scopes[depth - 1])) return false;
-            complete = scopes[depth - 1].kind == TA_SCOPE_FUNCTION;
+            complete = scopes[depth - 1].kind == TA_TOKEN_SCOPE_FUNCTION;
             if (complete) {
                 ta_release_temporaries(body, scopes[depth - 1].live_temporaries);
                 bool returns = scopes[--depth].returns;
@@ -1159,7 +1159,7 @@ static bool ta_statements(ta_reader *reader, ta_body *body, ta_statement_span sp
             }
             continue;
         }
-        if (scopes[depth - 1].kind == TA_SCOPE_SWITCH && ta_peek(reader).case_colon) {
+        if (scopes[depth - 1].kind == TA_TOKEN_SCOPE_SWITCH && ta_peek(reader).case_colon) {
             reader->position = ta_token_at_byte(reader, ta_peek(reader).case_colon) + 1;
             ta_close_label(body);
             scopes[depth - 1].returns = false;
@@ -1183,10 +1183,10 @@ static bool ta_statements(ta_reader *reader, ta_body *body, ta_statement_span sp
             if (!ta_is(labelled, "{") && !ta_is(labelled, "for") && !ta_is(labelled, "while") && !ta_is(labelled, "do"))
                 return ta_error(reader, "a label on this kind of statement");
         }
-        ta_scope scope = {.kind = TA_SCOPE_FUNCTION, .live_temporaries = body->live_temporary_count};
+        ta_scope scope = {.kind = TA_TOKEN_SCOPE_FUNCTION, .live_temporaries = body->live_temporary_count};
         if (!ta_block_start(reader, body, &scope)) return false;
-        if (scope.kind != TA_SCOPE_FUNCTION && scope.kind != TA_SCOPE_SWITCH && !scope.single && !ta_scope_cells(reader, body)) return false;
-        if (scope.kind == TA_SCOPE_FUNCTION) {
+        if (scope.kind != TA_TOKEN_SCOPE_FUNCTION && scope.kind != TA_TOKEN_SCOPE_SWITCH && !scope.single && !ta_scope_cells(reader, body)) return false;
+        if (scope.kind == TA_TOKEN_SCOPE_FUNCTION) {
             bool returns = ta_is(ta_peek(reader), "return") || ta_is(ta_peek(reader), "throw");
             if (!ta_simple_statement(reader, body)) return false;
             ta_release_temporaries(body, scope.live_temporaries);
@@ -1195,12 +1195,12 @@ static bool ta_statements(ta_reader *reader, ta_body *body, ta_statement_span sp
             if (depth == TA_MAX_LOCALS) return ta_error(reader, "too many nested blocks");
             complete = false;
             scopes[depth] = scope;
-            if ((scope.kind == TA_SCOPE_NATIVE_TRY && (scope.try_clauses & TA_HAS_FINALLY)) ||
+            if ((scope.kind == TA_TOKEN_SCOPE_NATIVE_TRY && (scope.try_clauses & TA_HAS_FINALLY)) ||
                 (scope.closes && scope.guards))
                 body->cleanup = &scopes[depth].cleanup;
-            if (scope.kind == TA_SCOPE_SWITCH) body->loop = &scopes[depth].loop;
-            if (scope.kind == TA_SCOPE_WHILE || scope.kind == TA_SCOPE_DO || scope.kind == TA_SCOPE_FOR) {
-                uint32_t width = scope.kind == TA_SCOPE_WHILE ? 2u : 3u;
+            if (scope.kind == TA_TOKEN_SCOPE_SWITCH) body->loop = &scopes[depth].loop;
+            if (scope.kind == TA_TOKEN_SCOPE_WHILE || scope.kind == TA_TOKEN_SCOPE_DO || scope.kind == TA_TOKEN_SCOPE_FOR) {
+                uint32_t width = scope.kind == TA_TOKEN_SCOPE_WHILE ? 2u : 3u;
     scopes[depth].loop = (ta_loop){.parent = body->loop, .stop = body->labels - width + 1, .next = body->labels,
         .iterates = true, .closes = scope.closes, .label_first = labels.label_first, .label_count = labels.label_count};
     body->loop = &scopes[depth].loop;
@@ -1409,7 +1409,7 @@ bool ta_compile_body(ta_reader *reader, ta_body *body)
     ta_emission_mark mark = ta_mark_emission(body);
     uint8_t result_type = body->function->result_type;
     for (;;) {
-        ta_scope scopes[TA_MAX_LOCALS] = {{.kind = TA_SCOPE_FUNCTION}};
+        ta_scope scopes[TA_MAX_LOCALS] = {{.kind = TA_TOKEN_SCOPE_FUNCTION}};
         body->reader = reader;
         bool ok = ta_compile_scopes(reader, body, scopes);
         body->reader = entry.reader;
@@ -1439,7 +1439,7 @@ bool ta_module_statement(ta_reader *reader, ta_body *body)
     ta_emission_mark mark = ta_mark_emission(body);
     bool ok;
     for (;;) {
-        ta_scope scopes[TA_MAX_LOCALS] = {{.kind = TA_SCOPE_FUNCTION}};
+        ta_scope scopes[TA_MAX_LOCALS] = {{.kind = TA_TOKEN_SCOPE_FUNCTION}};
         body->reader = reader;
         ok = ta_statements(reader, body, (ta_statement_span){scopes, reader->source->count});
         body->reader = entry.reader;

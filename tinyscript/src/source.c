@@ -1,4 +1,5 @@
 #include "resolve.h"
+#include "lower-tree.h"
 #include "number.h"
 #include "unicode.inc"
 #include "tinyparse.h"
@@ -736,6 +737,16 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, con
     return limit ? TA_TINYSCRIPT_LIMIT : syntax ? TA_TINYSCRIPT_INVALID : TA_TINYSCRIPT_UNSUPPORTED;
 }
 
+tinyparse_parser *ta_tree_parse(ta_tinyscript_compiler *scanner, const ta_tinyscript_source *source,
+                                const ta_grammar_table **grammar)
+{
+    tinyparse_parser *parser = NULL;
+    ta_tinyscript_diagnostic diagnostic;
+    if (ta_parse_source(scanner, source, false, &parser, &diagnostic) != TA_TINYSCRIPT_OK) return NULL;
+    *grammar = ta_typescript_source(source) ? &ta_typescript_grammar : &ta_javascript_grammar;
+    return parser;
+}
+
 ta_tinyscript_status ta_tinyscript_check_syntax(ta_tinyscript_compiler *compiler,
                                                 const ta_tinyscript_syntax_request *request,
                                                 ta_tinyscript_diagnostic *diagnostic)
@@ -809,6 +820,9 @@ bool ta_scan(ta_tinyscript_compiler *scanner, ta_scan_request request)
         return false;
     }
     bool good = ta_scan_one((ta_scan_operation){compilation, request.output, index, parser});
+    /* The functions the lowering from the tree covers, marked while the tree is alive (lower-tree.c). */
+    if (good) ta_tree_scan(&(ta_resolve_request){compilation, &(ta_syntax){tinyparse_parser_tree(parser),
+        ta_typescript_source(&compilation->sources[index]) ? &ta_typescript_grammar : &ta_javascript_grammar}, index}, request.output);
 #ifdef TA_RESOLVE_CHECK
     const ta_syntax syntax = {tinyparse_parser_tree(parser),
         ta_typescript_source(&compilation->sources[index]) ? &ta_typescript_grammar : &ta_javascript_grammar};

@@ -1,4 +1,5 @@
 #include "compiler-internal.h"
+#include "lower-tree.h"
 
 /* The block comes from the arena's top, below every earlier one: restoring
  * an emission lowers the arena's used bytes, never its top, so a table
@@ -151,7 +152,7 @@ typedef struct { uint32_t index; uint32_t position; } ta_pending_body;
 /* Infer unannotated results before compiling callers. The work list keeps
  * module traversal off the C stack. A call back into an active body retains
  * its assumed representation and is checked when that body finishes. */
-static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
+static bool ta_compile_functions(ta_compilation *compilation, ta_program *program, const ta_tree_unit *unit)
 {
     uint32_t count = program->function_count;
     ta_pending_body *pending = ta_allocate(&compilation->arena, (size_t)count * sizeof *pending + 1, _Alignof(ta_pending_body));
@@ -213,6 +214,13 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
                 function->result_type = TA_DYNAMIC;
                 function->infer_result = false;
             }
+            if (ta_tree_function(unit, &reader, &body)) {
+                function->code = (ta_bytes){program->code.data + start, program->code.length - start};
+                ta_prepare_worker(compilation, program, entry->index);
+                active[entry->index] = false;
+                --depth;
+                continue;
+            }
             ta_emission_mark start_body = ta_mark_emission(&body);
             bool private_disabled = false;
         compile_body:
@@ -265,6 +273,15 @@ static bool ta_compile_program(ta_compilation *compilation, ta_program *program)
         }
     }
     return true;
+}
+
+static bool ta_compile_program(ta_compilation *compilation, ta_program *program, ta_tinyscript_compiler *scanner)
+{
+    /* The tree of the source whose functions lower from it (lower-tree.h), one source at a time. */
+    ta_tree_source held = {0};
+    bool compiled = ta_compile_functions(compilation, program, &(ta_tree_unit){compilation, scanner, &held});
+    ta_tree_release(&held);
+    return compiled;
 }
 
 /* promise_operation's codes the start uses (promise.c): the body's settlement, the driver's run mode. */
@@ -678,7 +695,7 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
         b->bits |= offset;
     }
     if (!ta_inventory_closures(&compilation, program) || !ta_mark_arguments(program) || !ta_size_definitions(program) ||
-        !ta_compile_program(&compilation, program) ||
+        !ta_compile_program(&compilation, program, compiler) ||
         !ta_compile_initializers(&compilation, program) || !ta_build_dispatch(&compilation, program) ||
         (program->dispatch && (!ta_build_descriptor_driver(program) || !ta_build_own_value_driver(program) || !ta_build_iterable_driver(program))) || !ta_reserve_sources(&compilation, program, compilation.source_count + 1) ||
         !ta_build_visitors(&compilation, program, compiler, compilation.source_count) ||

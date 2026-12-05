@@ -1,0 +1,164 @@
+/* Lowering from the syntax tree through the IR (d-tree-input, d-typed-ir, d-old-compiler-oracle): the
+ * frame the lowering families share. A function whose every grammar symbol has a case is lowered from
+ * its tree, any other by the token compiler; both share the calling convention, the frame and the
+ * summaries, so each calls the other.
+ *
+ * A case is a grammar symbol and what to do on entering and on leaving its node. Each family keeps
+ * its cases in an array of its own file (lower-tree-expression.c, -statement.c, -pattern.c,
+ * -function.c); the frame puts the four together into a table by symbol, so a family adds a symbol
+ * by adding a row to its array and nobody edits a shared switch. The same rows are the coverage: a
+ * function moves to the new lowering only when every node of its subtree has a case.
+ *
+ * The walk (ta_tree_lower) goes over a subtree with an explicit stack of frames, no recursion. Each
+ * node's lowering leaves its values on a stack of results: an expression leaves one IR node, a
+ * statement one or none, a token none. A node whose case has no leave passes its children's values
+ * up as they are (a parenthesized expression, an expression statement, a declaration's list); a
+ * node with a leave reads its children's values, ta_tree_values, and pushes its own, ta_tree_push.
+ * A case may refuse what it cannot lower (return false): the function then goes to the token
+ * compiler, so a refusal is never an error of the program. */
+#ifndef TA_TINYSCRIPT_LOWER_TREE_H
+#define TA_TINYSCRIPT_LOWER_TREE_H
+
+#include "ir.h"
+#include "resolve.h"
+
+typedef struct ta_tree_lowering ta_tree_lowering;
+typedef struct ta_tree_frame ta_tree_frame;
+
+/* What the walk does after a node's enter: its children, one field's child, or none. */
+typedef enum { TA_TREE_CHILDREN, TA_TREE_FIELD, TA_TREE_NONE } ta_tree_visit;
+
+/* A node being lowered: where it is, where its children's values start, and the case's own state. */
+struct ta_tree_frame {
+    tinyparse_tree_cursor_storage node;
+    uint32_t values; /* The height of the value stack when the node was entered. */
+    uint32_t state[3]; /* The case's: a definition, a local, an IR node. */
+    uint16_t symbol;
+    uint8_t visit; /* ta_tree_visit; enter may change it. */
+    uint8_t field; /* With TA_TREE_FIELD: the field whose child alone is walked. */
+    bool leaving; /* Its children are done. */
+};
+
+typedef bool (*ta_tree_step)(ta_tree_lowering *lowering, ta_tree_frame *frame);
+
+/* How coverage reads a symbol's subtree: checked node by node, or the case's own (types, comments),
+ * which the walk does not enter either. */
+typedef enum { TA_TREE_WALKED, TA_TREE_OPAQUE } ta_tree_coverage;
+
+typedef struct {
+    uint16_t symbol; /* ta_grammar_symbol */
+    uint8_t coverage; /* ta_tree_coverage */
+    ta_tree_step enter, leave; /* Either may be NULL. */
+} ta_tree_case;
+
+typedef struct {
+    const ta_tree_case *cases;
+    uint32_t count;
+} ta_tree_cases;
+
+/* Each family's rows (one file each), and the frame's own: punctuation and comments. */
+extern const ta_tree_cases ta_tree_expression_cases;
+extern const ta_tree_cases ta_tree_statement_cases;
+extern const ta_tree_cases ta_tree_pattern_cases;
+extern const ta_tree_cases ta_tree_function_cases;
+extern const ta_tree_cases ta_tree_frame_cases;
+
+/* What a name means where it is read (ta_tree_resolve), from the resolve pass's references: a local
+ * of the function being lowered, or a top-level function it calls directly. */
+typedef enum { TA_TREE_NAME_NONE, TA_TREE_NAME_LOCAL, TA_TREE_NAME_FUNCTION } ta_tree_name_kind;
+
+typedef struct {
+    uint8_t kind; /* ta_tree_name_kind */
+    uint8_t type; /* A local's type code. */
+    uint32_t index; /* A local's slot, or a function's definition. */
+} ta_tree_name;
+
+/* A binding of the function held in a frame local: the resolve pass's binding, the slot and its
+ * type. A binding that has none yet is not bound yet (a lexical one in its temporal dead zone). */
+typedef struct {
+    uint32_t binding;
+    uint32_t slot;
+    uint8_t type;
+} ta_tree_local;
+
+struct ta_tree_lowering {
+    ta_compilation *compilation;
+    ta_program *program;
+    ta_body *body;
+    ta_reader *reader; /* The source's tokens: throw sites and literals, until the tree carries them. */
+    const ta_syntax *syntax;
+    const ta_resolved_source *resolved;
+    uint32_t function; /* The resolve pass's entry of the function being lowered. */
+    ta_bytes text; /* The source's text. */
+    const ta_tree_case *const *cases; /* By symbol. */
+    ta_ir ir;
+    ta_tree_frame *frames;
+    uint32_t frame_count, frame_capacity;
+    uint32_t *values;
+    uint32_t value_count, value_capacity;
+    ta_tree_local locals[TA_MAX_LOCALS];
+    uint32_t local_count;
+    uint8_t returns; /* The type the returns give so far, 0 before the first. */
+};
+
+/* Moves node to its child under field; false when it has none (node is then undefined). */
+bool ta_tree_child(const ta_tree_lowering *lowering, ta_grammar_field field, tinyparse_tree_cursor_storage *node);
+/* The node's source text. */
+ta_bytes ta_tree_text(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* The node's throw site: its first token, one-based (ta_mark_token). */
+uint32_t ta_tree_site(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+
+/* The values the frame's children left, in order. */
+ta_ir_children ta_tree_values(const ta_tree_lowering *lowering, const ta_tree_frame *frame);
+/* Leaves a value for the parent; false when there is no room or the node is 0 (the IR ran out). */
+bool ta_tree_push(ta_tree_lowering *lowering, uint32_t node);
+
+/* What the identifier at node means at this point of the function. */
+ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* Binds the binding declared by the identifier at node to a new frame local of type; the local's
+ * slot, or UINT32_MAX when the frame is full or the identifier declares nothing of this function. */
+uint32_t ta_tree_declare(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint8_t type);
+
+/* Lowers the subtree at node; its values are left on the stack. */
+bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+
+/* Coverage: whether every node of the subtree at node has a case (cases by symbol). */
+bool ta_tree_covered(const ta_syntax *syntax, const ta_tree_case *const *cases,
+                     const tinyparse_tree_cursor_storage *node);
+/* Fills cases (TA_GRAMMAR_SYMBOL_COUNT entries) from the families' rows. */
+void ta_tree_case_table(const ta_tree_case **cases);
+
+/* At the scan (source.c, while the tree is alive): marks the first token of each top-level function
+ * declaration that coverage accepts (ta_token.tree_covered) and, when there is one, runs the resolve
+ * pass over the source into tokens->tree_facts. The tables are made then, before any function is
+ * compiled: while the token compiler compiles, its code grows at the arena's bottom. */
+struct ta_tree_facts {
+    ta_resolved_source resolved;
+};
+void ta_tree_scan(const ta_resolve_request *request, ta_tokens *tokens);
+
+/* The tree a source's functions lower from, parsed again when a covered function of it is compiled
+ * and kept until a function of another source needs its own: one tree at a time. */
+typedef struct ta_tree_source {
+    tinyparse_parser *parser;
+    ta_syntax syntax;
+    uint32_t source;
+} ta_tree_source;
+
+/* source.c: parses a source again for lowering; NULL when it cannot (the token compiler then
+ * compiles it, and reports what is wrong). */
+tinyparse_parser *ta_tree_parse(ta_tinyscript_compiler *scanner, const ta_tinyscript_source *source,
+                                const ta_grammar_table **grammar);
+
+/* Compiles the function from its tree, if the survey covered it: true when its code is written. On
+ * false nothing it wrote is left and the token compiler compiles it. held keeps the source's tree. */
+typedef struct {
+    ta_compilation *compilation;
+    ta_tinyscript_compiler *scanner;
+    ta_tree_source *held;
+} ta_tree_unit;
+bool ta_tree_function(const ta_tree_unit *unit, ta_reader *reader, ta_body *body);
+/* Frees the held tree. */
+void ta_tree_release(ta_tree_source *held);
+
+#endif
