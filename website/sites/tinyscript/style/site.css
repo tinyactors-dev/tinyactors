@@ -166,16 +166,23 @@
 
 /* The playground (examples/playground/page.mjs): controls in a row, the
    program in an editor, each engine's result in the kit's table, and the
-   Callgrind counts as three figures. */
-.bench { display: grid; gap: var(--space-4); }
-.bench__controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+   live and native benchmark comparisons below. */
+.bench { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; }
+.bench__controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-width: 0; }
 .bench__picker, .bench__runs { font: var(--type-body-sm); color: var(--fg-1); background: var(--surface-1); border: 1px solid var(--border-1); border-radius: var(--radius-2); padding: var(--space-2) var(--space-3); }
-.bench__picker { flex: 1 1 280px; min-width: 0; }
+.bench__picker { flex: 1 1 240px; min-width: 0; max-width: 100%; }
 .bench__runs { width: 5em; }
 .bench__runs-label { font: var(--type-body-sm); color: var(--fg-2); display: inline-flex; align-items: center; gap: var(--space-2); }
-.bench__editor { width: 100%; box-sizing: border-box; font-family: var(--font-mono); font-size: var(--fs-13); line-height: 1.55; color: var(--code-fg); background: var(--surface-code); border: 1px solid var(--border-1); border-radius: var(--radius-2); padding: var(--space-4); resize: vertical; tab-size: 4; }
+.bench__editor { width: 100%; min-width: 0; box-sizing: border-box; font-family: var(--font-mono); font-size: var(--fs-13); line-height: 1.55; color: var(--code-fg); background: var(--surface-code); border: 1px solid var(--border-1); border-radius: var(--radius-2); padding: var(--space-4); resize: vertical; tab-size: 4; }
 .bench__status { margin: 0; font: var(--type-body-sm); color: var(--fg-2); min-height: 1.5em; }
 .bench__results:has(tbody:empty) { display: none; }
-.bench__counted { font: var(--type-body-sm); color: var(--fg-2); border-top: 1px solid var(--border-1); padding-top: var(--space-4); }
-.bench__counted { display: grid; gap: var(--space-3); }
-.bench__counted p { margin: 0; }
+.bench__results th[scope="row"], .bench__results td { white-space: nowrap; }
+.bench__live:empty { display: none; }
+.bench__live, .bench__counted { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; font: var(--type-body-sm); color: var(--fg-2); border-top: 1px solid var(--border-1); padding-top: var(--space-4); }
+.bench__live p, .bench__counted p { margin: 0; }
+
+@media (max-width: 720px) {
+  .bench__picker { flex: 1 1 100%; width: 100%; }
+  .bench__editor { padding: var(--space-3); }
+  .bench__results th, .bench__results td { padding: var(--space-2); font-size: var(--fs-12); }
+}

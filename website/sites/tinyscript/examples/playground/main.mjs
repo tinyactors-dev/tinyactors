@@ -12,7 +12,9 @@ import { engines } from './engines.mjs';
 
 const { workloads } = JSON.parse(await readFile(new URL('./workloads.json', import.meta.url), 'utf8'));
 const wasi = await readFile(new URL(import.meta.resolve('quickjs-wasi/quickjs.wasm')));
-const made = await Promise.all(engines.map((engine) => engine.make({ wasi })));
+const tinyscriptPath = process.env.TINYSCRIPT_WASM || new URL('../../build/site/examples/playground/tinyscript.wasm', import.meta.url);
+const tinyscript = await readFile(tinyscriptPath);
+const made = await Promise.all(engines.map((engine) => engine.make({ wasi, tinyscript })));
 
 let disagreed = 0;
 for (const workload of workloads) {

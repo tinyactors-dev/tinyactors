@@ -26,7 +26,7 @@
 .section__anchor::after { content: "#"; margin-left: 0.3em; color: var(--fg-4); opacity: 0; transition: opacity var(--dur-fast); }
 .section__anchor:hover::after, .section__anchor:focus-visible::after { opacity: 1; }
 .section__anchor:hover { color: inherit; }
-.section__body { display: grid; gap: var(--space-6); }
+.section__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
 .section__body > .prose, .section__body > .items { max-width: var(--prose-max); }
 /* A problem: the situation a section solves, set apart by a pine rule and a tint. */
 .section__body > .problem {

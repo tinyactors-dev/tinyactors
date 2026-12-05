@@ -185,6 +185,8 @@ module Tinyscript
     # the compiler built from them with clang (Tinyscript.make, the host
     # target): build/pin/<commit>/, made once per commit.
     def pin_dir = build.join('pin', spec['commit'])
+    def playground_wasm_source = examples.join('playground/wasm.c')
+    def playground_wasm_file = pin_dir.join('tinyscript.wasm')
 
     def compiler!
       compiler = pin_dir.join('tinyscript/build/tinyscript')
@@ -211,6 +213,69 @@ module Tinyscript
       make = 'require "tinyscript"; Tinyscript.make("build/tinyscript", build: "build")'
       run('ruby', '-I', pin_dir.join('tinyscript/mise/lib').to_s, '-I', pin_dir.join('mise/lib').to_s, '-e', make, chdir: Kit::REPO)
       compiler
+    end
+
+    # The freestanding WebAssembly build of tinyscript at the pinned commit
+    # (build/pin/<commit>/tinyscript.wasm), linked with examples/playground/wasm.c
+    # and verified to import nothing: served at /examples/playground/tinyscript.wasm.
+    def playground_wasm!
+      compiler!
+      if playground_wasm_file.file? && playground_wasm_file.mtime >= playground_wasm_source.mtime
+        return playground_wasm_file
+      end
+
+      $LOAD_PATH.unshift(Kit::REPO.join('mise/lib').to_s) unless $LOAD_PATH.include?(Kit::REPO.join('mise/lib').to_s)
+      require 'toolchain'
+      require 'c_release'
+
+      ts = pin_dir.join('tinyscript')
+      tp = pin_dir.join('tinyparse')
+      gen = ts.join('build')
+      work = pin_dir.join('wasm-build')
+      FileUtils.mkdir_p(work)
+
+      # tinyparse's generated parsers include unused <stdio.h>/<stdlib.h>; strip them
+      # for wasm32-freestanding without touching the checked-in parser generator.
+      parsers = %w[javascript-parser.c typescript-parser.c].map do |name|
+        target_file = work.join(name)
+        text = gen.join(name).read.gsub(/^#include <std(?:io|lib)\.h>\n/, '')
+        target_file.write(text) unless target_file.file? && target_file.read == text
+        target_file.to_s
+      end
+
+      target = Toolchain::Target.release('wasm32-freestanding')
+      own = [ts.join('include'), ts.join('src'), gen, tp.join('include')]
+      parse = [tp.join('src'), *own]
+      flags = %w[-std=c11 -g0 -ffreestanding -fno-builtin -mbulk-memory -ffunction-sections -fdata-sections]
+      sources = [
+        *Dir[ts.join('src/*.c').to_s].sort.map { |file| [file, own, 'ts'] },
+        *Dir[tp.join('src/*.c').to_s].sort.reject { |file| File.basename(file) == 'cli.c' }.map { |file| [file, parse, 'tp'] },
+        *parsers.map { |file| [file, parse, 'gen'] },
+        [playground_wasm_source.to_s, [ts.join('include')], 'entry']
+      ]
+      objects = sources.map do |source, includes, kind|
+        object = work.join("#{kind}-#{File.basename(source, '.c')}.o")
+        unless object.file? && object.mtime >= File.mtime(source)
+          target.compile(source, into: object, includes: includes, flags: flags)
+        end
+        object
+      end
+      exports = %w[wasm_alloc wasm_free tinyscript_compile tinyscript_start tinyscript_step
+                   tinyscript_reply tinyscript_close tinyscript_output_data tinyscript_output_length
+                   tinyscript_output_kind]
+      target.wasm_module(objects, into: playground_wasm_file, exports: exports,
+                                  flags: %w[-Wl,--gc-sections -Wl,--strip-all])
+      imports, = CRelease.wasm_interface(playground_wasm_file)
+      fail!("tinyscript.wasm imports #{imports.map { |i| i.first(2).join('.') }.join(', ')}") unless imports.empty?
+      puts "tinyscript: built #{playground_wasm_file.relative_path_from(root)} (#{(playground_wasm_file.size / 1024.0).round(1)} KiB, zero imports)"
+      playground_wasm_file
+    end
+
+    def live!
+      super
+      target = out.join('examples/playground/tinyscript.wasm')
+      FileUtils.mkdir_p(target.dirname)
+      FileUtils.cp(playground_wasm!, target)
     end
 
     # Each image's bytes, compiled now.

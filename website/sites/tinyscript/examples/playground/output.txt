@@ -15,6 +15,7 @@ reduction: 356943
 requests: 31876120 (psychoscript: "TypeError: Object assignment result contains a circular value.")
 telemetry: 47168
 dispatch: 2061506
+endless loop in tinyscript: stopped
 endless loop in quickjs-ng: stopped
 endless loop in quickjs-wasi: stopped
 endless loop in djs: stopped

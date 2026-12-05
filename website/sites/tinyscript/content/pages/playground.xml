@@ -1,12 +1,11 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="playground" path="/playground/">
   <title>Playground · tinyscript</title>
-  <description>Run tinyscript's benchmark workloads in quickjs-ng and quickjs-wasi in your browser, add djs or Psychoscript, and compare them with tinyscript's measured times.</description>
+  <description>Run tinyscript, quickjs-ng and quickjs-wasi in WebAssembly right in your browser, add djs or Psychoscript, and compare with native timings.</description>
   <purpose kind="pitch" for="embedder script-author" answers="embedder.evaluate"/>
 
   <hero>
     <headline>Measure the workloads yourself</headline>
-    <lede>Run the programs tinyscript is benchmarked with in quickjs-ng and quickjs-wasi, the engines most JavaScript sandboxes run on, right in this page. Add djs or Psychoscript from the menu, and compare with tinyscript's own times.</lede>
+    <lede>Run the benchmark workloads in tinyscript, quickjs-ng and quickjs-wasi right in this page, all in WebAssembly. Add djs or Psychoscript from the menu, and compare with native C timings.</lede>
     <actions>
       <action to="playground" section="run">Run a workload</action>
       <action to="playground" section="native">See tinyscript's times</action>
@@ -17,13 +16,13 @@
     <heading>Run a workload in your browser</heading>
     <p>Pick a workload or edit it, then run it. Each engine stops a run after five seconds with its own bound: an interrupt, a deadline or fuel.</p>
     <playground src="../../examples/playground/page.mjs">
-      <description>A workload picker, a menu that adds djs or Psychoscript, an editor with the program's source, a button that runs it in quickjs-ng, quickjs-wasi and the added engine, a table of each engine's result and median time, and the times tinyscript's benchmark report measured natively.</description>
+      <description>A workload picker, a menu that adds djs or Psychoscript, an editor with the program's source, a button that runs it in tinyscript, quickjs-ng, quickjs-wasi and the added engine, a table and live bars of each engine's median time, and the native benchmark report.</description>
     </playground>
   </section>
 
   <section id="native" answers="embedder.instructions">
     <heading>Native times, from the benchmark report</heading>
-    <p>tinyscript runs in this page once its WebAssembly build ships; until then, its times come from the benchmark report, which runs every workload on all three engines on one machine.</p>
+    <p>The playground above runs tinyscript in WebAssembly inside your browser. For native C numbers on one machine, the benchmark report runs every workload on tinyscript, QuickJS-ng and quickjs-wasi.</p>
     <comparison src="../../data/speed.xml">
       <caption>Median warm call per workload, native tinyscript and QuickJS-ng 0.17.0 built with clang 22 at -O2, and quickjs-wasi 3.7.1 on Node.js 22, on a 4-core Xeon, from <link href="https://github.com/tinyactors-dev/tinyactors/blob/e0af6be68f233fbd647c7ff4dca83323ee784c77/tinyscript/bench/report.xml">tinyscript's benchmark report</link>.</caption>
     </comparison>
