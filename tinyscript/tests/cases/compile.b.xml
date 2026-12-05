@@ -1,0 +1,284 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="compile">
+  <case id="b-compiled-property-keys">
+    <description>tests/property-keys.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/property-keys.ts"/>
+    <command args="run build/property-keys.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-ordinary-objects">
+    <description>tests/ordinary-objects.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/ordinary-objects.ts"/>
+    <command args="run build/ordinary-objects.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-object-literals">
+    <description>tests/object-literals.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/object-literals.ts"/>
+    <command args="run build/object-literals.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-object-methods">
+    <description>tests/object-methods.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/object-methods.ts"/>
+    <command args="run build/object-methods.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-own-keys">
+    <description>tests/own-keys.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/own-keys.ts"/>
+    <command args="run build/own-keys.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-callbacks">
+    <description>tests/callbacks.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/callbacks.ts"/>
+    <command args="run build/callbacks.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-closures">
+    <description>tests/closures.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/closures.ts"/>
+    <command args="run build/closures.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-array-visitors">
+    <description>tests/array-visitors.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/array-visitors.ts"/>
+    <command args="run build/array-visitors.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-reflect-apply">
+    <description>tests/reflect-apply.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/reflect-apply.ts"/>
+    <command args="run build/reflect-apply.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-weak-collections">
+    <description>tests/weak-collections.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/weak-collections.ts"/>
+    <command args="run build/weak-collections.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-weak-refs">
+    <description>tests/weak-refs.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/weak-refs.ts"/>
+    <command args="run build/weak-refs.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-regex">
+    <description>tests/regex.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/regex.ts"/>
+    <command args="run build/regex.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-bigint-width">
+    <description>tests/bigint-width.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/bigint-width.ts"/>
+    <command args="run build/bigint-width.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-loose-equality">
+    <description>tests/loose-equality.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/loose-equality.ts"/>
+    <command args="run build/loose-equality.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-json">
+    <description>tests/json.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/json.ts"/>
+    <command args="run build/json.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-update-expressions">
+    <description>tests/update-expressions.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/update-expressions.ts"/>
+    <command args="run build/update-expressions.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-templates">
+    <description>tests/templates.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/templates.ts"/>
+    <command args="run build/templates.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-math-order">
+    <description>tests/math-order.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/math-order.ts"/>
+    <command args="run build/math-order.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-string-methods">
+    <description>tests/string-methods.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/string-methods.ts"/>
+    <command args="run build/string-methods.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-exceptions">
+    <description>tests/exceptions.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/exceptions.ts"/>
+    <command args="run build/exceptions.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-finally">
+    <description>tests/finally.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/finally.ts"/>
+    <command args="run build/finally.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-errors">
+    <description>tests/errors.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/errors.ts"/>
+    <command args="run build/errors.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-language-errors">
+    <description>tests/language-errors.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/language-errors.ts"/>
+    <command args="run build/language-errors.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-reference-errors">
+    <description>tests/reference-errors.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/reference-errors.ts"/>
+    <command args="run build/reference-errors.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-concat">
+    <description>tests/concat.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/concat.ts"/>
+    <command args="run build/concat.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-string-dispatch">
+    <description>tests/string-dispatch.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/string-dispatch.ts"/>
+    <command args="run build/string-dispatch.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-concise-methods">
+    <description>tests/concise-methods.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/concise-methods.ts"/>
+    <command args="run build/concise-methods.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-object-spread">
+    <description>tests/object-spread.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/object-spread.ts"/>
+    <command args="run build/object-spread.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-iterators">
+    <description>tests/iterators.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/iterators.ts"/>
+    <command args="run build/iterators.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-sets">
+    <description>tests/sets.js compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/sets.js"/>
+    <command args="run build/sets.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="b-compiled-math">
+    <description>Covers signed zero, NaN, empty folds and source-order evaluation of extra arguments.</description>
+    <command args="compile --out build/ tests/math.js"/>
+    <command args="run build/math.wasm"><stdout exact="true">
+0
+-Infinity
+-Infinity
+Infinity
+-Infinity
+Infinity
+-Infinity
+1
+-12
+4503599627370495
+-3
+8
+3
+4
+1
+7
+1
+7
+    </stdout></command>
+  </case>
+  <case id="b-compiled-math-exact">
+    <description>tests/math-exact.js compiled prints exact results.</description>
+    <command args="compile --out build/ tests/math-exact.js"/>
+    <command args="run build/math-exact.wasm"><stdout exact="true">
+41
+42
+43
+44
+0
+    </stdout></command>
+  </case>
+  <case id="b-string-escapes">
+    <description>String escapes: astral characters, lone surrogates (printed as U+FFFD), identity escapes and control characters.</description>
+    <file name="strings.js">
+export function main() {
+    console.log("🪲\uD83E\uDEB2\u{1FAB2}");
+    console.log("\uD800x\uDC00");
+    console.log("\x41\u{000000000042}\q");
+    console.log("a\0b\b\v\f");
+}
+    </file>
+    <file name="expected-strings" encoding="hex">f09faab2f09faab2f09faab20aefbfbd78efbfbd0a4142710a610062080b0c0a</file>
+    <command args="compile --out build/ strings.js"/>
+    <command args="run build/strings.wasm"><stdout file="expected-strings" exact="true"/></command>
+  </case>
+  <case id="b-compiled-strings">
+    <description>tests/strings.ts compiled prints its string results exactly.</description>
+    <command args="compile --out build/ tests/strings.ts"/>
+    <command args="run build/strings.wasm"><stdout exact="true">
+🪲
+2
+1
+1
+1
+0
+1
+2
+first
+�
+0
+ABC
+ABD
+AB
+ABCABC
+6
+1
+ABD
+🪲
+1
+55358
+57010
+55358
+NaN
+0
+1
+9
+B
+empty
+    </stdout></command>
+  </case>
+  <case id="b-compiled-conditionals">
+    <description>Every printed probe is an observable effect from a selected operand.</description>
+    <command args="compile --out build/ tests/conditionals.js"/>
+    <command args="run build/conditionals.wasm"><stdout exact="true">
+2
+2
+2
+3
+3
+-Infinity
+-6
+-1
+5
+1
+16
+41
+6
+2
+6
+7
+13
+8
+8
+9
+10
+10
+0
+0
+NaN
+0
+3
+0
+5
+-Infinity
+    </stdout></command>
+  </case>
+  <case id="b-mixed-conditional">
+    <description>A conditional of a number and a boolean.</description>
+    <file name="mixed.js">export function main() { return true ? 1 : false; }</file>
+    <command args="compile --out build/ mixed.js"/>
+    <command args="run build/mixed.wasm"><stdout>1</stdout></command>
+  </case>
+  <case id="b-compiled-tagged">
+    <description>tests/tagged.ts compiled to an image runs and returns 0.</description>
+    <command args="compile --out build/ tests/tagged.ts"/>
+    <command args="run build/tagged.wasm"><stdout>0</stdout></command>
+  </case>
+</cases>

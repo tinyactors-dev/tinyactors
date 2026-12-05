@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="language">
+  <case id="b-templates-as-js">
+    <description>tests/templates.ts runs as JavaScript.</description>
+    <file name="templates.js" from="tests/templates.ts"/>
+    <command args="run templates.js"><stdout>0</stdout></command>
+  </case>
+  <case id="b-vars-as-ts">
+    <description>tests/var.js runs as TypeScript.</description>
+    <file name="vars.ts" from="tests/var.js"/>
+    <command args="run vars.ts"><stdout>0</stdout></command>
+  </case>
+</cases>
