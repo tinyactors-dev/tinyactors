@@ -1702,3 +1702,8 @@ export function main() {
 }
 SOURCE
 test "$("$binary" run "$scratch/logical-names.js")" = 'run1 run1 1 declined 2'
+# A spread in an optional call: the arguments spread only when the call takes place.
+printf '%s\n' 'let built = 0; const args = () => { ++built; return [1, 2]; };' \
+    'const order = { lines: [3, 4], total(a, b) { return a + b; } };' \
+    'console.log(order.total?.(...order.lines), order.refund?.(...args()), built, order?.total(...args()), built);' > "$scratch/optional-spread.js"
+test "$("$binary" run --script "$scratch/optional-spread.js")" = '7 undefined 0 3 1'

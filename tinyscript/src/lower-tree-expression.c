@@ -3236,7 +3236,7 @@ static bool ta_tree_spread_enter(ta_tree_lowering *lowering, ta_tree_frame *fram
     if (owner->symbol == TA_GRAMMAR_new_expression) return owner->state[0] == 0;
     if (owner->symbol != TA_GRAMMAR_call_tail || lowering->frame_count < 4) return false;
     const ta_tree_frame *chain = &lowering->frames[lowering->frame_count - 4];
-    return chain->symbol == TA_GRAMMAR_member_or_call && chain->state[2] == 0 &&
+    return chain->symbol == TA_GRAMMAR_member_or_call &&
         (chain->state[1] == TA_TREE_CHAIN_VALUE || chain->state[1] == TA_TREE_CHAIN_DIRECT);
 }
 
