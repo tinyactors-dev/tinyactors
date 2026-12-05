@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="results">
+  <case id="result-bytes">
+    <description>main's result as JSON: a byte string (a Uint8Array) prints as its base64 text, a JSON string.</description>
+    <file name="bytes.js">export function main() { return new Uint8Array([1, 2, 250]); }</file>
+    <command args="run bytes.js"><stdout>"AQL6"</stdout></command>
+  </case>
+</cases>
