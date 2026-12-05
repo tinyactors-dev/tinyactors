@@ -219,22 +219,25 @@ static size_t machine_memory(void)
     return (size_t)pages * (size_t)size;
 }
 
-/* A compile's two buffers: the workspace and the image's. */
+/* A compile's two buffers: the workspace and the image's; held is the workspace of the last
+ * compile, kept until its diagnostic is reported (a message may be written in it). */
 typedef struct {
     size_t workspace, image;
+    void *held;
 } compile_sizes;
 
-/* One compile with the buffers sizes gives; the status, the image in output (its owner the caller). */
-static ta_tinyscript_status compile_once(const ta_tinyscript_compile_request *base, compile_sizes sizes,
+/* One compile with the buffers sizes gives; the status, the image in output (its owner the caller).
+ * The previous compile's workspace is given back first. */
+static ta_tinyscript_status compile_once(const ta_tinyscript_compile_request *base, compile_sizes *sizes,
                                          ta_tinyscript_compile_result *result)
 {
     ta_tinyscript_compile_request request = *base;
-    void *workspace = malloc(sizes.workspace);
-    void *output = malloc(sizes.image);
-    request.workspace = (ta_tinyscript_buffer){workspace, sizes.workspace, 0};
-    *result = (ta_tinyscript_compile_result){.image = {output, sizes.image, 0}};
+    free(sizes->held);
+    void *workspace = sizes->held = malloc(sizes->workspace);
+    void *output = malloc(sizes->image);
+    request.workspace = (ta_tinyscript_buffer){workspace, sizes->workspace, 0};
+    *result = (ta_tinyscript_compile_result){.image = {output, sizes->image, 0}};
     ta_tinyscript_status status = workspace == NULL || output == NULL ? TA_TINYSCRIPT_LIMIT : ta_tinyscript_compile(&request, result);
-    free(workspace);
     if (status != TA_TINYSCRIPT_OK) {
         free(output);
         result->image.data = NULL;
@@ -260,11 +263,11 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
     /* A limit compiles again with the buffer that ran out doubled, until both together would pass
      * the cap: the machine's memory, or --max-memory (d-no-arbitrary-limits). */
     size_t cap = options->max_memory ? options->max_memory : machine_memory();
-    compile_sizes sizes = {COMPILE_BYTES, ARTIFACT_BYTES};
+    compile_sizes sizes = {COMPILE_BYTES, ARTIFACT_BYTES, NULL};
     ta_tinyscript_compile_result result;
     ta_tinyscript_status status;
     for (;;) {
-        status = compile_once(&request, sizes, &result);
+        status = compile_once(&request, &sizes, &result);
         /* Only a buffer that ran out is grown; a limit of the image format or of a function's frame
          * (a LIMIT that names something else) stands. */
         const char *named = result.diagnostic.message;
@@ -275,7 +278,8 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
         else next.workspace *= 2;
         if (next.workspace + next.image > cap || next.workspace < sizes.workspace || next.image < sizes.image) break;
         free_reads(&set, request.source_count);
-        sizes = next;
+        sizes.workspace = next.workspace;
+        sizes.image = next.image;
     }
     void *output = result.image.data;
     if (status != TA_TINYSCRIPT_OK) {
@@ -312,6 +316,7 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
                     "(--max-memory raises the cap)\n", cap >> 20, sizes.workspace >> 20, sizes.image >> 20);
         output = NULL;
     }
+    free(sizes.held);
     free_sources(&set);
     return (ta_tinyscript_bytes){output, result.image.length};
 }
