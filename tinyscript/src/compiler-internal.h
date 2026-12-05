@@ -621,6 +621,8 @@ bool ta_class_element(ta_reader *r, ta_body *body, ta_expression *expr);
 
 /* lower-declaration.c */
 bool ta_store_cell_local(ta_reader *reader, ta_body *body, ta_binding *binding);
+/* Moves a binding a closure captures into a new cell holding its value; nothing for any other. */
+bool ta_cell_if_captured(ta_reader *reader, ta_body *body, ta_binding *binding);
 bool ta_prepare_script(ta_reader *r, ta_body *body);
 bool ta_hoist_vars(ta_reader *reader, ta_body *body, uint32_t parameter_base);
 bool ta_var_statement(ta_reader *reader, ta_body *body);

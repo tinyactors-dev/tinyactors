@@ -356,4 +356,27 @@ function closingLabels() {
   return out + " " + closed + " " + f;
 }
 if (closingLabels() !== "1357 cccccccccc i0o0i1o1") failures += 262144;
+// Function expressions and arrows in parameter initializers, closing over earlier parameters, this and arguments.
+function initializers() {
+  let out = "";
+  function f(a = function () { return 1; }) { return a(); }
+  const g = (h = () => 2) => h();
+  function k(x, y = (z) => x + z) { return y(3); }
+  async function m(cb = async () => 4) { return await cb(); }
+  function q(a = () => typeof v) { var v = 1; return a(); }
+  out += q();
+  function r(a = () => typeof h) { function h() { return 1; } return a(); }
+  out += r();
+  function s(a = () => typeof w) { let w = 1; return a(); }
+  out += s();
+  for (const n of [1].map(n => n + 1)) out += n;
+  function t(x, f = () => x) { x = 5; return f(); }
+  out += t(1);
+  function w2(f = () => arguments.length) { return f(); }
+  out += w2(undefined, 1, 2);
+  const o = { m(f = () => this.k) { return f(); }, k: "K" };
+  out += o.m();
+  return out + f() + g() + k(10);
+}
+if (initializers() !== "undefinedundefinedundefined253K1213") failures += 524288;
 console.log(failures);

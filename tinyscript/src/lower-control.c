@@ -1353,15 +1353,12 @@ static bool ta_compile_scopes(ta_reader *reader, ta_body *body, ta_scope *scopes
     /* An async function's parameters are bound in its body: an abrupt initializer rejects (27.7.5.2). */
     if (ta_async_body(body) && body->generic_source && !ta_generator_start(reader, body)) return false;
     if (ta_async_body(body) && !body->generic_source) return ta_async_export(reader, body);
+    /* this and new.target first: a closure in a parameter's initializer may capture them. */
+    for (uint32_t i = first; i < parameter_base; ++i)
+        if (!ta_cell_if_captured(reader, body, &body->bindings[i])) return false;
     if (!ta_parameter_prologue(reader, body, source)) return false;
-    for (uint32_t i = first; i < body->binding_count; ++i) {
-        ta_binding *b = &body->bindings[i];
-        if (b->cell || !ta_captured(body, b->name)) continue;
-        if (b->type != TA_VOID) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, b->slot);
-        ta_box_value(body, b->type);
-        ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
-        if (!ta_store_cell_local(reader, body, b)) return false;
-    }
+    for (uint32_t i = parameter_base; i < body->binding_count; ++i)
+        if (!ta_cell_if_captured(reader, body, &body->bindings[i])) return false;
     if (ta_generator_body(body) && body->generic_source && !ta_async_body(body) && !ta_generator_start(reader, body)) return false;
     if (ta_generator_body(body) && !body->generic_source && !function->exported) {
         /* Only the embedder calls a generator's body by its own name, and only an exported one;
