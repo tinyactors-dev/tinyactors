@@ -425,6 +425,24 @@ The call resumes at the same expression with that value. A malformed reply
 leaves the request available for retry. The CLI supplies the clock, random
 and console operations. Application-specific methods belong to the embedder.
 
+A program can compile a function from text at run time, as `new Function`
+would, through a second built-in module.
+
+```js
+import {compile} from "tinyscript:compiler";
+
+export function scorer(formula) {
+    return compile("order", "return " + formula + ";");
+}
+```
+
+The executor keeps what it compiles in a cache from its allocator, keyed by
+the text, up to the executor request's `compile_cache_bytes`; with none, or
+without an allocator, `compile` ends the run with `TA_TINYSCRIPT_UNSUPPORTED`.
+Every session of the executor that compiles the same text shares the code,
+and a collection lets it go once no session reaches it. Text that does not
+parse throws a `SyntaxError`.
+
 ## Plan
 
 The work toward a complete engine is part of the specification: the

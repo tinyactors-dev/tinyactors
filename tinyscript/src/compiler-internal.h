@@ -208,6 +208,8 @@ typedef struct {
     uint16_t coercions[TA_ALL_INTRINSICS];
     ta_arena *scratch;
     uint32_t literal_offsets[256]; /* One-based offsets of interned UTF-16 records. */
+    uint32_t literal_base; /* Added to every literal reference: nonzero in a linked compilation. */
+    bool linked; /* Code compiled at run time (ta_compile_call). */
     const ta_image_layout *layouts, *layout_buckets[64];
     ta_buffer data;
     ta_buffer code;
@@ -373,6 +375,7 @@ typedef enum {
     TA_SCOPE_FUNCTION, TA_SCOPE_SWITCH, TA_SCOPE_BLOCK, TA_SCOPE_IF, TA_SCOPE_ELSE, TA_SCOPE_WHILE, TA_SCOPE_DO, TA_SCOPE_FOR, TA_SCOPE_NATIVE_TRY, TA_SCOPE_NATIVE_CATCH, TA_SCOPE_NATIVE_FINALLY,
 } ta_scope_kind;
 extern const uint8_t ta_host_source[];
+extern const uint8_t ta_compiler_source[];
 
 
 /* reader.c */

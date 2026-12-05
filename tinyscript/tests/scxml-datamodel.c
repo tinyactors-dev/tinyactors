@@ -136,7 +136,7 @@ static thread_runtime *runtime(void) {
         if (!shared.memory.data) shared.memory = region(EXECUTOR_SPACE);
         if (!shared.scratch.data) shared.scratch = region(REALM_SPACE);
         if (!shared.memory.data || !shared.scratch.data ||
-            ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){shared.memory, heaps()},
+            ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = shared.memory, .allocator = heaps()},
                                         &shared.executor) != TA_TINYSCRIPT_OK)
             return NULL;
     }

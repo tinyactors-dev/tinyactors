@@ -360,6 +360,7 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->thrown.owner = NULL; /* no throw recorded yet: ta_unwind compares it */
         executor->thrown.bits = 0;
         executor->allocator = (ta_tinyscript_allocator){0};
+        executor->linked = NULL;
         executor->native.journal.pausable = executor->native.journal.replaying = false;
     }
     return executor;
@@ -376,6 +377,7 @@ ta_tinyscript_status ta_tinyscript_open_executor(const ta_tinyscript_executor_re
     *executor = ta_executor_in(&arena);
     if (!*executor) return TA_TINYSCRIPT_LIMIT;
     (*executor)->allocator = request->allocator;
+    (*executor)->compile_cache_bytes = request->allocator.allocate ? request->compile_cache_bytes : 0;
     return TA_TINYSCRIPT_OK;
 }
 
@@ -522,6 +524,7 @@ ta_tinyscript_status ta_tinyscript_close_realm(ta_tinyscript_invocation *realm)
 {
     if (!realm) return TA_TINYSCRIPT_INVALID;
     ta_tinyscript_executor *executor = realm->executor;
+    if (executor->linked) ta_linked_forget(executor, realm);
     ta_heap_overflow overflow = {0};
     /* Where its overflow blocks are listed: the executor's while it is current, its parked copy,
      * or, at rest, its tail. Tested once: closing a current realm clears executor->current. */
@@ -1554,7 +1557,9 @@ static ta_tinyscript_status ta_executor_read_exception(const ta_tinyscript_invoc
     }
     const ta_tinyscript_module *module = state->module;
     if (state->thrown.owner != invocation || state->thrown.bits != state->result_bits ||
-        state->thrown.function == NULL || module->position_records.length == 0) return TA_TINYSCRIPT_OK;
+        state->thrown.function == NULL || module->position_records.length == 0 ||
+        state->thrown.function < module->functions || state->thrown.function >= module->functions + module->function_count)
+        return TA_TINYSCRIPT_OK;
     ta_throw_position position = {.function = (uint32_t)(state->thrown.function - module->functions),
                                   .instruction = state->thrown.instruction};
     if (!ta_find_position(module->position_records, &position) || position.line == 0) return TA_TINYSCRIPT_OK;
@@ -1800,6 +1805,7 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
     state->hot.root = trace.heap.root;
     state->symbols = trace.heap.symbols;
     ta_invalidate_fields(state);
+    if (__builtin_expect(state->linked != NULL, 0)) ta_linked_collected(state);
     *result = (ta_tinyscript_collection){
         .before_bytes = heap.payload.used + heap.count * sizeof(ta_object),
         .after_bytes = state->hot.managed.used + state->hot.object_count * sizeof(ta_object),

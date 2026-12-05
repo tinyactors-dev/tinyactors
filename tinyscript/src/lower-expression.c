@@ -435,6 +435,13 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
             .opcode = 2, .function = TA_INTRINSIC_HOST_REQUEST, .value_type = TA_DYNAMIC};
         return true;
     }
+    if (ta_is(token, "compileSource") && reader->compilation->sources[reader->source_index].text.data == ta_compiler_source) {
+        ++reader->position;
+        if (!ta_expect(reader, "(")) return false;
+        expression->operators[expression->count++] = (ta_operator){.kind = TA_OBJECT_CALL, .base = expression->depth,
+            .opcode = 2, .function = TA_INTRINSIC_COMPILE_SOURCE, .value_type = TA_DYNAMIC};
+        return true;
+    }
     if (body->library && body->reducer && (ta_is(token, "numericReducer") || ta_is(token, "numberSpan"))) {
         bool numeric = ta_is(token, "numericReducer");
         ++reader->position;
@@ -792,6 +799,11 @@ static bool ta_operand(ta_reader *reader, ta_body *body, ta_expression *expressi
                 ta_spread_arguments(&(ta_reader){reader->compilation, reader->source, reader->source_index, reader->position + 1})) {
                 if (!ta_address_definition(body->program, function)) body->writer.failed = true;
                 ta_integer(&body->writer, TA_FIRST_GUEST_SLOT + function);
+                if (body->program->linked) {
+                    /* A linked image's functions are always heap objects (d-linked-images). */
+                    ta_integer(&body->writer, 0);
+                    ta_call_intrinsic(body, TA_INTRINSIC_CLOSURE_NEW);
+                }
                 expression->types[expression->depth++] = TA_FUNCTION;
                 expression->wants_operand = false;
                 return true;

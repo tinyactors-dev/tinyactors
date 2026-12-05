@@ -419,6 +419,8 @@ uint32_t ta_integer_count(uint8_t opcode, uint32_t bits);
 /* object.c */
 bool ta_managed_store(ta_tinyscript_executor *invocation, const ta_bigint *value);
 bool ta_string_view_at(const ta_tinyscript_executor *invocation, double reference, ta_string_view *view);
+/* A literal of code compiled at run time, by its reference (d-linked-images). */
+bool ta_linked_literal(const ta_tinyscript_executor *state, uint32_t reference, ta_bytes *units);
 uint32_t ta_shape_find(const ta_record_shape *shape, const ta_key *key);
 uint32_t ta_layout_bucket(uint32_t parent, uint32_t name);
 const ta_record_shape *ta_extend_shape(ta_tinyscript_executor *state, const ta_record_shape *parent,
@@ -811,6 +813,10 @@ bool ta_module_namespace_keys(ta_tinyscript_executor *state, ta_binary64 receive
  * every session of the image reads) from TA_IMAGE_BASE + 1. An image handle the session has
  * changed names the session's copy instead (ta_writable_record). */
 enum { TA_IMAGE_BASE = 1u << 30 };
+/* Literal references of code compiled at run time (linked.c, d-linked-images) start here: above
+ * every image handle (an image heap stays below TA_LINKED_BASE - TA_IMAGE_BASE objects), so the
+ * program's literals, its image heap and its linked images' literals never meet. */
+enum { TA_LINKED_BASE = 0x60000000 };
 
 /* An image handle (the session's copy, once it made one), or an id that names no object. */
 __attribute__((cold)) ta_object *ta_image_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind);

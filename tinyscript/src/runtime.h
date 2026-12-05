@@ -190,7 +190,30 @@ struct ta_tinyscript_module {
     bool memory_exported;
     bool memory_declared;
     ta_image_heap image;
+    /* What a function table slot names: functions, but a linked instance's program's (ta_module_function). */
+    const ta_prepared_function *slot_functions;
+    bool linked; /* The first member of a ta_linked_instance (d-linked-images). */
 };
+
+/* Code compiled at run time (linked.c, d-linked-images). An entry is one compiled source, prepared
+ * once per executor; an instance is its module beside one program, for that program's sessions;
+ * a link is a session's hold on an instance, kept while the session can still reach its code. */
+typedef struct ta_linked_entry ta_linked_entry;
+typedef struct ta_linked_instance ta_linked_instance;
+typedef struct { ta_tinyscript_invocation *session; ta_linked_instance *instance; } ta_linked_link;
+typedef struct {
+    ta_linked_entry *entries; /* Most recently used first. */
+    ta_linked_link *links;
+    uint32_t link_count, link_capacity;
+    size_t bytes; /* The entries' blocks, at most the executor's compile_cache_bytes. */
+    uint32_t next_base; /* Where the next entry's literal references start; never reused. */
+    /* The bridge frame's function: it restores the module in its local 0 on return (instruction
+     * 2) or rethrows there (3, its catch-all's target). */
+    ta_prepared_function bridge;
+    ta_instruction bridge_code[4];
+    ta_handler bridge_handler;
+    ta_type bridge_type;
+} ta_linked_cache;
 
 typedef struct {
     const ta_prepared_function *function;
@@ -277,6 +300,10 @@ struct ta_tinyscript_executor {
         uint32_t instruction;
     } thrown;
     ta_tinyscript_allocator allocator; /* The heaps of realms opened without a workspace. */
+    /* Code compiled at run time: its cache, from the allocator at the first compile (NULL before),
+     * and the executor request's compile_cache_bytes (zero without an allocator). */
+    ta_linked_cache *linked;
+    size_t compile_cache_bytes;
     /* The workspace after this header is initialized by live range or cache sentinel. */
     ta_frame frames[TA_FRAME_DEPTH];
     /* A regular expression match's captures, registers and backtrack stack (ta_regexp_workspace),
@@ -388,6 +415,30 @@ uint8_t ta_byte(ta_input *input);
 uint32_t ta_unsigned(ta_input *input);
 ta_bytes ta_slice(ta_input *input, size_t count);
 ta_bytes ta_read_name(ta_input *input);
+
+/* wasm.c: a prepare; a linked one builds no image heap, and reports the workspace it used. */
+typedef struct {
+    const ta_tinyscript_prepare_request *request;
+    ta_tinyscript_prepare_result *result;
+    bool linked;
+    size_t used;
+} ta_prepare_call;
+ta_tinyscript_status ta_prepare_module(ta_prepare_call *call);
+
+/* linked.c (d-linked-images) */
+/* A call of a function object no program slot names, from ta_call_native: its window lies at
+ * frame, under its count's arguments, its receiver (or new.target) below it at base. */
+typedef struct { uint32_t base, frame, count; bool construct, truth_result; } ta_linked_site;
+bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site);
+/* compile_source, linked_function and linked_call_frame, from the run loop. */
+bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
+/* An unreachable instruction: the bridge's markers, else a trap. */
+bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op);
+/* function_slot and dispatch_slot of a value no program slot names. */
+bool ta_linked_slot(ta_tinyscript_executor *state, uint32_t intrinsic, ta_binary64 value);
+/* After a collection of the running session: its links to code it can no longer reach go. */
+void ta_linked_collected(ta_tinyscript_executor *state);
+void ta_linked_forget(ta_tinyscript_executor *executor, const ta_tinyscript_invocation *session);
 
 /* interpreter.c */
 bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_function *function);

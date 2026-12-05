@@ -221,7 +221,7 @@ bool ta_intern_string(ta_reader *reader, ta_body *body, ta_token literal, uint32
         *slot = (uint32_t)start + 1;
     }
     if (decoded_units) *decoded_units = (ta_bytes){data->data + start + 4, entry.length - 4};
-    *offset = (uint32_t)start;
+    *offset = (uint32_t)start + body->program->literal_base;
     return true;
 }
 
@@ -652,6 +652,7 @@ bool ta_check_accessor(ta_reader *r, const ta_body *body, uint8_t accessor)
  * ordinary expression path. Return zero to use incremental definitions. */
 unsigned ta_literal_layout(ta_reader *reader, ta_body *body, uint32_t *descriptor)
 {
+    if (body->program->linked) return 0; /* A linked image has no literal layouts (d-linked-images). */
     const ta_tokens *source = reader->source;
     uint32_t at = reader->position;
     const ta_token *fields[TA_LITERAL_FIELDS];

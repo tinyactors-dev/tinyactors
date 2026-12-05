@@ -48,24 +48,30 @@ static uint32_t ta_resolve_source(ta_reader *reader, ta_source_path source)
     return index;
 }
 
-/* This source has a unique address. Only its wrapper can emit the host
- * intrinsic. A user module may freely bind the same spellings. */
+/* These sources have unique addresses. Only their wrappers can emit the host and compiler
+ * intrinsics. A user module may freely bind the same spellings. */
 const uint8_t ta_host_source[] =
     "export function request(method:unknown,args:unknown):unknown{return exchange(method,args);}";
+const uint8_t ta_compiler_source[] =
+    "export function compile(parameters:unknown,body:unknown):unknown{return compileSource(parameters,body);}";
 
 static uint32_t ta_import_source(ta_reader *reader, ta_program *program)
 {
     ta_token path = ta_peek(reader);
-    if (path.kind == TA_LITERAL_STRING && path.text.length >= 2 &&
-        ta_equal((ta_bytes){path.text.data + 1, path.text.length - 2}, ta_text("tinyscript:host"))) {
+    static const struct { const char *specifier, *name; const uint8_t *text; size_t length; } builtins[] = {
+        {"tinyscript:host", "tinyscript:host.ts", ta_host_source, sizeof ta_host_source - 1},
+        {"tinyscript:compiler", "tinyscript:compiler.ts", ta_compiler_source, sizeof ta_compiler_source - 1},
+    };
+    for (unsigned k = 0; k < sizeof builtins / sizeof builtins[0]; ++k) {
+        if (path.kind != TA_LITERAL_STRING || path.text.length < 2 ||
+            !ta_equal((ta_bytes){path.text.data + 1, path.text.length - 2}, ta_text(builtins[k].specifier))) continue;
         ta_compilation *comp = reader->compilation;
         ++reader->position;
         for (uint32_t i = 0; i < comp->source_count; ++i)
-            if (comp->sources[i].text.data == ta_host_source) return i;
+            if (comp->sources[i].text.data == builtins[k].text) return i;
         if (!ta_reserve_sources(comp, program, comp->source_count + 1)) return UINT32_MAX;
         uint32_t source = comp->source_count++;
-        comp->sources[source] = (ta_tinyscript_source){ta_text("tinyscript:host.ts"),
-            {ta_host_source, sizeof ta_host_source - 1}};
+        comp->sources[source] = (ta_tinyscript_source){ta_text(builtins[k].name), {builtins[k].text, builtins[k].length}};
         return source;
     }
     if (path.kind != TA_LITERAL_STRING || path.text.length < 5 ||
@@ -940,8 +946,10 @@ bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_
     size_t base = path.length;
     while (base && path.data[base - 1] != '/') --base;
     uint8_t relative[256];
-    ta_bytes specifier = ta_text("tinyscript:host");
-    if (compilation->sources[target].text.data != ta_host_source) {
+    ta_bytes specifier = ta_text(compilation->sources[target].text.data == ta_compiler_source ?
+        "tinyscript:compiler" : "tinyscript:host");
+    if (compilation->sources[target].text.data != ta_host_source &&
+        compilation->sources[target].text.data != ta_compiler_source) {
         if (path.length - base > sizeof relative - 2) return ta_error(&at, "module name too long for its namespace");
         relative[0] = '.';
         relative[1] = '/';

@@ -399,9 +399,10 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
         return intrinsic == TA_INTRINSIC_GENERATOR_START ? ta_generator_start(invocation) :
             intrinsic == TA_INTRINSIC_GENERATOR_YIELD ? ta_generator_yield(invocation) :
             intrinsic == TA_INTRINSIC_GENERATOR_RETURN ? ta_generator_return(invocation) : ta_generator_delegate(invocation);
-    } else if (intrinsic - TA_INTRINSIC_PROMISE_OPERATION <= TA_INTRINSIC_ASYNC_START - TA_INTRINSIC_PROMISE_OPERATION) {
+    } else if (intrinsic - TA_INTRINSIC_PROMISE_OPERATION <= TA_INTRINSIC_LINKED_CALL_FRAME - TA_INTRINSIC_PROMISE_OPERATION) {
         --invocation->next_request;
-        return intrinsic == TA_INTRINSIC_PROMISE_OPERATION ? ta_promise_operation(invocation) : ta_async_start(invocation);
+        return intrinsic == TA_INTRINSIC_PROMISE_OPERATION ? ta_promise_operation(invocation) :
+            intrinsic == TA_INTRINSIC_ASYNC_START ? ta_async_start(invocation) : ta_linked_intrinsic(invocation, intrinsic);
     }
     /* The message is written in the heap's gap; past it, in a block from the overflow path, which a
      * packed session's heap always needs (d-heap-sizing-small). */
@@ -1057,6 +1058,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
             if (frame->position == frame->function->count) return ta_leave_frame(invocation);
             break;
         case TA_OP_RETURN: return ta_leave_frame(invocation);
+        case TA_OP_UNREACHABLE: return ta_unreachable(invocation, operation);
         case TA_OP_CALL: case TA_OP_CALL_INDIRECT: {
             uint32_t callee = operation->argument;
             if (operation->opcode == TA_OP_CALL_INDIRECT) {
@@ -1165,7 +1167,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                     }
                     if (kind != TA_NATIVE && kind != TA_FUNCTION)
                         return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Value is not callable");
-                    return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+                    return ta_linked_slot(invocation, intrinsic, value);
                 }
                 if (intrinsic == TA_INTRINSIC_ARRAY_DEFINE_ELEMENT) return ta_define_array_result(invocation);
                 if (intrinsic == TA_INTRINSIC_ARGUMENTS_FROM_ARRAY) return ta_arguments_from_array(invocation);

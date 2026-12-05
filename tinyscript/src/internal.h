@@ -295,7 +295,20 @@ typedef struct {
     ta_bytes regexps; /* tinyscript.regexp's body after its version: the count, then each program. */
     ta_bytes namespaces; /* tinyscript.namespace's body after its version: the descriptors. */
     ta_bytes positions; /* tinyscript.positions's body after its version: source names, then entries. */
+    uint32_t literal_base; /* A linked image's: its literal references start here, its data at 0. */
 } ta_image;
+
+/* A compilation (compiler.c). A linked one is code compiled at run time (d-linked-images): its
+ * literal references start at literal_base, it has no literal layouts, its calls of an unknown
+ * callee take the frame imports, and it always declares the exception tag. */
+typedef struct {
+    ta_tinyscript_compiler *compiler;
+    const ta_tinyscript_compile_request *request;
+    ta_tinyscript_compile_result *result;
+    uint32_t literal_base;
+    bool linked;
+} ta_compile_call;
+ta_tinyscript_status ta_compile_linked(const ta_compile_call *call);
 
 void *ta_allocate(ta_arena *arena, size_t count, size_t alignment);
 void *ta_spill_allocate(ta_arena *arena, size_t count, size_t alignment);
