@@ -1095,7 +1095,8 @@ static bool ta_module_await(ta_resolve_walk *walk, const ta_node_view *view)
     if (walk->phase != TA_WALK_DECLARE) return false;
     if (view->symbol != TA_GRAMMAR_identifier && !(view->symbol == TA_GRAMMAR_identifier_name && ta_import_name(walk, view)))
         return false;
-    if (!ta_equal(ta_node_text(walk, view), ta_text("await"))) return false;
+    /* By its code points: \u0061wait is await too (12.7.1), reserved where await is. */
+    if (!ta_resolve_same_name(ta_node_text(walk, view), ta_text("await"))) return false;
     if (!walk->module && !ta_await_reserved_here(walk)) return false;
     ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID,
         (ta_tinyscript_diagnostic){walk->module ? "await is a reserved word in module code" : "await is reserved in async functions and class static blocks", walk->request->source, view->start});

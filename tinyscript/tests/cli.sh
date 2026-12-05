@@ -1121,6 +1121,10 @@ printf '%s\n' 'function a() {} a.f = function () { return 7; };' \
     'function h() { return a === globalThis.a ? a.f() : 0; }' 'console.log(h());' > "$scratch/script-identity.js"
 test "$("$binary" run --script "$scratch/script-identity.js")" = 7
 # An AwaitExpression's early errors are syntax errors, not profile gaps.
+# An escaped await (\u0061wait) is await: reserved in async code as await is.
+printf '%s\n' 'async function *drain() { var \u0061wait; }' > "$scratch/escaped-await.js"
+if "$binary" run --script "$scratch/escaped-await.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^tinyscript: escaped-await.js:1:[0-9]*: syntax error: ' "$scratch/error"
 # A rest parameter ends its list: a comma after it is an early error, in every kind of function.
 for source in 'function f(...a,) {}' 'var g = async function*(...a,) {};' '(...a,) => 1;' 'class C { m(...a,) {} }'; do
     printf '%s\n' "$source" > "$scratch/rest-comma.js"
