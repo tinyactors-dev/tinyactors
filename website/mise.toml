@@ -6,7 +6,7 @@
 [tools]
 # sxml validates the content against its XSD 1.1 schema and runs the XSLT
 # 4.0 stylesheet that writes the pages (https://sxml.tinyactors.dev).
-"github:tinyactors-dev/sxml" = "0.2.0"
+"github:tinyactors-dev/sxml" = "0.5.0"
 # The tinyactors command whose help and examples make the CLI section
 # (/cli/, mise/cli.rb): the latest release, from its archive, as the
 # examples use the published packages. TINYACTORS_CLI names another

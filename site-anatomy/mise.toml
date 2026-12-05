@@ -3,4 +3,4 @@
 ruby = "4"
 # sxml validates the documents against schema/anatomy.xsd and runs the
 # checks and the report (check.xsl, report.xsl).
-"github:tinyactors-dev/sxml" = "0.2.0"
+"github:tinyactors-dev/sxml" = "0.5.0"
