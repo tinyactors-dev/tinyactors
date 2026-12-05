@@ -579,8 +579,13 @@ static bool ta_import_helper(const ta_module_reader *reader)
 }
 
 /* A pair's value whose key is name (an identifier or a string without escapes), in an object node. */
-static bool ta_literal_pair(const ta_module_reader *reader, const ta_syntax_node *object, const char *name, ta_syntax_node *value)
+/* Which pair a search wants: the reader of its tree, and the key. */
+typedef struct { const ta_module_reader *reader; const char *name; } ta_pair_query;
+
+static bool ta_literal_pair(const ta_pair_query *query, const ta_syntax_node *object, ta_syntax_node *value)
 {
+    const ta_module_reader *reader = query->reader;
+    const char *name = query->name;
     ta_syntax_node pair = *object;
     for (bool more = ta_node_first(&pair); more; more = ta_node_next(&pair)) {
         ta_syntax_node member = pair;
@@ -605,8 +610,8 @@ static void ta_literal_import_type(const ta_module_reader *reader, const ta_synt
             symbol == TA_GRAMMAR_TOKEN_COMMA || ta_trivia_symbol(symbol)) continue;
         if (++seen == 2) break;
     }
-    if (seen != 2 || ta_node_symbol(&options) != TA_GRAMMAR_object || !ta_literal_pair(reader, &options, "with", &with) ||
-        ta_node_symbol(&with) != TA_GRAMMAR_object || !ta_literal_pair(reader, &with, "type", &type) ||
+    if (seen != 2 || ta_node_symbol(&options) != TA_GRAMMAR_object || !ta_literal_pair(&(ta_pair_query){reader, "with"}, &options, &with) ||
+        ta_node_symbol(&with) != TA_GRAMMAR_object || !ta_literal_pair(&(ta_pair_query){reader, "type"}, &with, &type) ||
         ta_node_symbol(&type) != TA_GRAMMAR_string) return;
     ta_bytes text = ta_node_text(reader->tree, &type);
     for (size_t i = 1; i + 1 < text.length; ++i) if (text.data[i] == '\\') return;
