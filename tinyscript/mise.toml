@@ -10,6 +10,7 @@
 #   mise run callgrind    the same, counted by Callgrind
 #   mise run plan         where the plan stands (status, next, show <packet>)
 #   mise run workspace    an agent's private workspace: an export of origin/tinyscript
+#   mise run spec:update  an XQuery Update file applied to the workspace's specification
 #   mise run land         a workspace's change merged, checked on a clean export, pushed
 #
 # Each task takes --build DIR (default build), so builds of one checkout run

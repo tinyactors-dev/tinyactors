@@ -2,6 +2,6 @@
 #MISE description="Check the specification and render build/reference.md"
 # vim:ft=ruby
 
-require_relative '../lib/tinyscript'
+require_relative '../../lib/tinyscript'
 
 Tinyscript.make('spec')
