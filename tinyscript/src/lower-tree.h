@@ -161,6 +161,9 @@ struct ta_tree_lowering {
     uint32_t spare_count;
     uint32_t instance_fields_cell; /* An arrow's super(): its constructor's class.fields cell, local + 1, or 0. */
     uint32_t fields_cell; /* While a class evaluates: its instance fields' list's cell local + 1, or 0. */
+    /* While an enum member's initializer lowers at run time (lower-tree-enum.c): the enum's object's
+     * local + 1 and its first declaration, whose members its initializers name; enum_object 0 otherwise. */
+    uint32_t enum_object, enum_group, enum_member; /* enum_member: the member whose initializer it is. */
     /* A kernel's Math (d-patched-builtins): its body is lowered twice, once calling the methods by
      * their operations and once reading them as properties, the first taken when every method it
      * calls is still the original. generic is the second body's widening (NULL: no kernel here). */
@@ -448,7 +451,7 @@ typedef struct {
     uint8_t kind; /* ta_enum_value */
 } ta_tree_enum_member;
 typedef struct {
-    uint32_t start, name_start, scope;
+    uint32_t start, end, name_start, scope;
     ta_bytes name;
     uint32_t first, count; /* Its members, in the table's members. */
     uint32_t merged; /* The first declaration of the same enum in its scope: its index, its own when it is the first. */
@@ -476,6 +479,9 @@ bool ta_tree_enum_fold(ta_tree_lowering *lowering, const tinyparse_tree_cursor_s
 /* Whether the identifier at node names a const enum, which binds nothing: read on its
  * own it is an early error. */
 bool ta_tree_enum_bare(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* Inside an enum member's initializer (lowering->enum_object), a name that is a member of the enum,
+ * which the initializer reads from the enum's object as tsc's emit does (E.Name); 0 for any other. */
+uint32_t ta_tree_enum_member_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *facts);
 
 /* The tree a source's functions lower from, parsed again when a function of it is compiled

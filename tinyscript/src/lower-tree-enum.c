@@ -8,7 +8,9 @@
  * it by name, and a numeric member's value mapped back to its name (E[E.A] === "A"); the name is
  * bound to the object as tsc's var (a let inside a block). A const enum and a declare enum bind
  * nothing; a const enum's member reads are its constants, a declare enum's are read as tsc emits them.
- * A declaration whose object cannot be built yet (a member that is not a constant) is
+ * A member whose initializer is not a constant runs it when the declaration does, the enum's
+ * members it names read from the object (E.Name), its value mapped back to its name too. A
+ * declaration whose object cannot be built (a name that is not an identifier or a string) is
  * refused with its reason. */
 #include "lower-tree.h"
 #include "number.h"
@@ -327,8 +329,6 @@ static bool ta_enum_member(ta_enum_scan *scan, const tinyparse_tree_cursor_stora
         member.kind = result.kind;
         member.number = result.number;
         member.text = result.text;
-        if (result.kind == TA_ENUM_RUNTIME)
-            ta_enum_refuse(declaration, "an enum member initializer that is not a constant", start);
     } else if (declaration->count == 0) {
         /* The first member: 0, unless an earlier declaration of the enum has members (tsc refuses
          * a later declaration whose first member has no initializer). */
@@ -352,7 +352,8 @@ static bool ta_enum_declaration(ta_enum_scan *scan, const tinyparse_tree_cursor_
     const tinyparse_tree_cursor *at = (const tinyparse_tree_cursor *)node;
     uint32_t index = table->count++;
     ta_tree_enum *declaration = &table->enums[index];
-    *declaration = (ta_tree_enum){.start = tinyparse_tree_cursor_start_byte(at), .first = table->member_count, .merged = index};
+    *declaration = (ta_tree_enum){.start = tinyparse_tree_cursor_start_byte(at), .end = tinyparse_tree_cursor_end_byte(at),
+        .first = table->member_count, .merged = index};
     tinyparse_tree_cursor_storage part = *node;
     if (ta_enum_first(scan, &part) && ta_enum_symbol(scan, &part) == TA_GRAMMAR_kw_const) declaration->constant = true;
     tinyparse_tree_cursor_storage parent = *node;
@@ -452,6 +453,33 @@ static uint32_t ta_tree_enum_set(ta_tree_lowering *lowering, ta_tree_enum_write 
         .intrinsic = TA_INTRINSIC_PROPERTY_WRITE, .type = TA_DYNAMIC, .arguments = {(uint32_t[]){object, write.key, write.value}, 3}})});
 }
 
+/* A member whose initializer is not a constant: the initializer, lowered with the enum's members in
+ * scope (ta_tree_enum_member_read), its value boxed; 0 refuses. */
+typedef struct {
+    const tinyparse_tree_cursor_storage *member;
+    uint32_t object, group, index; /* index: the member's, in the table's members. */
+} ta_tree_enum_initializer;
+
+static uint32_t ta_tree_enum_runtime(ta_tree_lowering *lowering, const ta_tree_enum_initializer *initializer)
+{
+    tinyparse_tree_cursor_storage value = *initializer->member;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_value, &value)) return 0;
+    uint32_t saved_object = lowering->enum_object, saved_group = lowering->enum_group, saved_member = lowering->enum_member;
+    uint32_t height = lowering->value_count;
+    lowering->enum_object = initializer->object + 1;
+    lowering->enum_group = initializer->group;
+    lowering->enum_member = initializer->index;
+    bool lowered = ta_tree_lower(lowering, &value) && lowering->value_count == height + 1;
+    lowering->enum_object = saved_object;
+    lowering->enum_group = saved_group;
+    lowering->enum_member = saved_member;
+    if (!lowered) return 0;
+    uint32_t made = lowering->values[--lowering->value_count];
+    uint8_t type = lowering->ir.nodes[made].type;
+    if (type == TA_VOID || type == TA_IR_NEVER) return 0;
+    return type == TA_DYNAMIC ? made : ta_ir_box(&lowering->ir, made, 0);
+}
+
 /* An enum declaration: nothing for a const or declare enum; else its object, made or (merged) read,
  * each member set on it in order, and, for the first declaration, its name bound to it. */
 static bool ta_tree_enum_declaration(ta_tree_lowering *lowering, ta_tree_frame *frame)
@@ -459,6 +487,12 @@ static bool ta_tree_enum_declaration(ta_tree_lowering *lowering, ta_tree_frame *
     ta_ir *ir = &lowering->ir;
     const ta_tree_enum *declaration = ta_tree_enum_at(lowering, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node));
     if (declaration == NULL) return false;
+    if (declaration->constant) {
+        const ta_tree_enums *members = &lowering->place->source->tree_facts->enums;
+        for (uint32_t m = declaration->first; m < declaration->first + declaration->count; ++m)
+            if (members->members[m].kind == TA_ENUM_RUNTIME)
+                return ta_tree_early_error(lowering, &frame->node, "a const enum member initializer must be a constant expression");
+    }
     if (declaration->constant || declaration->ambient) return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID}));
     if (declaration->refused != NULL) return ta_tree_unsupported(lowering, &frame->node, declaration->refused);
     const ta_tree_enums *table = &lowering->place->source->tree_facts->enums;
@@ -467,7 +501,9 @@ static bool ta_tree_enum_declaration(ta_tree_lowering *lowering, ta_tree_frame *
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name)) return false;
     ta_function *function = lowering->body->function;
     if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return false;
-    uint32_t object = function->parameter_count + function->local_count;
+    if (function->parameter_count + function->local_count + 1 >= TA_MAX_LOCALS) return false;
+    uint32_t object = function->parameter_count + function->local_count; /* and object + 1: a run-time member's value */
+    function->local_types[function->local_count++] = TA_DYNAMIC;
     function->local_types[function->local_count++] = TA_DYNAMIC;
     uint32_t made;
     if (first) {
@@ -483,21 +519,7 @@ static bool ta_tree_enum_declaration(ta_tree_lowering *lowering, ta_tree_frame *
     }
     uint32_t list = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
     ta_ir_attach(ir, list, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = object, .variable = TA_DYNAMIC, .value = made}));
-    for (uint32_t m = declaration->first; m < declaration->first + declaration->count; ++m) {
-        const ta_tree_enum_member *member = &table->members[m];
-        uint32_t value = member->kind == TA_ENUM_STRING ? ta_tree_enum_string(lowering, member->text) :
-            ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = member->number}), 0);
-        uint32_t set = ta_tree_enum_set(lowering, (ta_tree_enum_write){object, ta_tree_enum_string(lowering, member->name), value});
-        if (set == 0) return false;
-        ta_ir_attach(ir, list, set);
-        if (member->kind != TA_ENUM_NUMBER) continue;
-        /* The reverse map: the value, as a key, names the member. */
-        uint32_t back = ta_tree_enum_set(lowering, (ta_tree_enum_write){object,
-            ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = member->number}), 0),
-            ta_tree_enum_string(lowering, member->name)});
-        if (back == 0) return false;
-        ta_ir_attach(ir, list, back);
-    }
+    /* The name is bound before the members, as tsc's E || (E = {}): an initializer reads it. */
     if (first) {
         uint8_t kind = TA_TREE_BIND_VAR;
         const ta_resolved_source *resolved = lowering->resolved;
@@ -508,6 +530,32 @@ static bool ta_tree_enum_declaration(ta_tree_lowering *lowering, ta_tree_frame *
                 .value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = object, .type = TA_DYNAMIC}), .kind = kind}))
             return false;
         ta_ir_attach(ir, list, lowering->values[--lowering->value_count]);
+    }
+    tinyparse_tree_cursor_storage node = frame->node;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_body, &node) || !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&node)) return false;
+    for (uint32_t m = declaration->first; m < declaration->first + declaration->count; ++m) {
+        const ta_tree_enum_member *member = &table->members[m];
+        while (tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&node) != member->start ||
+               ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)&node) != TA_GRAMMAR_enum_member)
+            if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&node)) return false;
+        uint32_t value;
+        if (member->kind == TA_ENUM_RUNTIME) {
+            value = ta_tree_enum_runtime(lowering, &(ta_tree_enum_initializer){&node, object, declaration->merged, m});
+            if (value == 0) return false;
+            ta_ir_attach(ir, list, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = object + 1, .variable = TA_DYNAMIC, .value = value}));
+            value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = object + 1, .type = TA_DYNAMIC});
+        } else value = member->kind == TA_ENUM_STRING ? ta_tree_enum_string(lowering, member->text) :
+            ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = member->number}), 0);
+        uint32_t set = ta_tree_enum_set(lowering, (ta_tree_enum_write){object, ta_tree_enum_string(lowering, member->name), value});
+        if (set == 0) return false;
+        ta_ir_attach(ir, list, set);
+        /* The reverse map: the value, as a key, names the member; a string constant has none. */
+        if (member->kind == TA_ENUM_STRING) continue;
+        uint32_t key = member->kind == TA_ENUM_RUNTIME ? ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = object + 1, .type = TA_DYNAMIC}) :
+            ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = member->number}), 0);
+        uint32_t back = ta_tree_enum_set(lowering, (ta_tree_enum_write){object, key, ta_tree_enum_string(lowering, member->name)});
+        if (back == 0) return false;
+        ta_ir_attach(ir, list, back);
     }
     return !ir->failed && ta_tree_push(lowering, list);
 }
@@ -596,6 +644,35 @@ bool ta_tree_enum_fold(ta_tree_lowering *lowering, const tinyparse_tree_cursor_s
     if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = member->text}, &offset)) return true;
     *value = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING});
     return true;
+}
+
+uint32_t ta_tree_enum_member_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    const ta_tree_enums *table = &lowering->place->source->tree_facts->enums;
+    if (lowering->enum_object == 0 || lowering->enum_group >= table->count) return 0;
+    ta_bytes text = ta_tree_text(lowering, node);
+    const ta_tree_enum_member *named = ta_tree_enum_member_of(table, lowering->enum_group, text);
+    if (named == NULL) return 0;
+    /* A name the initializer itself declares (an arrow's parameter) is that name, not the member. */
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
+    uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
+                                                            sizeof *resolved->references}, start);
+    uint32_t binding = reference == TA_RESOLVE_NONE ? TA_RESOLVE_NONE : resolved->references[reference].binding;
+    for (uint32_t index = 0; binding != TA_RESOLVE_NONE && index < table->count; ++index) {
+        const ta_tree_enum *declaration = &table->enums[index];
+        uint32_t declared = resolved->bindings[binding].start;
+        if (declaration->merged == lowering->enum_group && declared > declaration->name_start && declared < declaration->end) return 0;
+    }
+    /* tsc's TS2651: an initializer names no member declared after it. */
+    if ((uint32_t)(named - table->members) >= lowering->enum_member)
+        return (void)ta_tree_early_error(lowering, node, "an enum member initializer cannot name a member declared after it"), 0;
+    ta_ir *ir = &lowering->ir;
+    uint32_t key = ta_tree_enum_string(lowering, (ta_literal){text, TA_WORD});
+    if (key == 0) return 0;
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ, .type = TA_DYNAMIC,
+        .site = ta_tree_site(lowering, node), .arguments = {(uint32_t[]){
+        ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->enum_object - 1, .type = TA_DYNAMIC}), key}, 2}});
 }
 
 static const ta_tree_case ta_tree_enum_rows[] = {

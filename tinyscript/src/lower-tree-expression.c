@@ -385,6 +385,9 @@ static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cu
     uint32_t at = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
     for (uint32_t i = 0; i < lowering->dead_read_count; ++i)
         if (lowering->dead_reads[i] == at) return ta_tree_dead_zone_throw(lowering, node);
+    /* An enum member an initializer names, read from the enum's object (lower-tree-enum.c). */
+    uint32_t member = lowering->enum_object != 0 ? ta_tree_enum_member_read(lowering, node) : 0;
+    if (member != 0 || lowering->early != NULL) return member;
     ta_tree_name name = ta_tree_resolve(lowering, node);
     if (name.kind == TA_TREE_NAME_LOCAL || name.kind == TA_TREE_NAME_CELL) return ta_tree_name_read(lowering, &name);
     if (name.kind == TA_TREE_NAME_FUNCTION) return ta_tree_function_value(lowering, node);
