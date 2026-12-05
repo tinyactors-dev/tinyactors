@@ -540,6 +540,9 @@ bool ta_tree_script(const ta_tree_unit *unit, ta_place *place, ta_body *body);
 bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body);
 /* this (the frame's row of kw_this): a script's global object or a module's undefined at the top level, ta_tree_class_this in a function. */
 bool ta_tree_this(ta_tree_lowering *lowering, ta_tree_frame *frame);
+/* The value this has where the lowering is: a function's (ta_tree_class_this), or at the top level a
+ * script's global object or a module's undefined. */
+uint32_t ta_tree_this_value(ta_tree_lowering *lowering, uint32_t site);
 /* A module binding the identifier at node refers to (not one it declares), as a name ta_tree_name_read
  * and ta_tree_name_write take (TA_TREE_NAME_MODULE); kind TA_TREE_NAME_NONE when it is none. */
 ta_tree_name ta_tree_module_name(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);

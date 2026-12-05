@@ -281,17 +281,19 @@ uint32_t ta_tree_global_write(ta_tree_lowering *lowering, const ta_tree_global_p
 /* this at the top level: a script's is the global object (ECMA-262 9.1.1.4.11, GetThisBinding of
  * the global environment), a module's undefined (9.1.1.5.4). In a function it is the function's,
  * which is not lowered yet. */
-bool ta_tree_this(ta_tree_lowering *lowering, ta_tree_frame *frame)
+uint32_t ta_tree_this_value(ta_tree_lowering *lowering, uint32_t site)
 {
-    if (lowering->function != TA_RESOLVE_NONE) { /* A function's (lower-tree-class.c). */
-        uint32_t value = ta_tree_class_this(lowering);
-        return value != 0 && ta_tree_push(lowering, value);
-    }
+    if (lowering->function != TA_RESOLVE_NONE) return ta_tree_class_this(lowering); /* A function's (lower-tree-class.c). */
     ta_ir *ir = &lowering->ir;
     if (!ta_tree_script_source(lowering))
-        return ta_tree_push(lowering, ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}));
-    return ta_tree_push(lowering, ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GLOBAL_OBJECT,
-        .type = TA_RECORD, .site = ta_tree_site(lowering, &frame->node)}));
+        return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GLOBAL_OBJECT, .type = TA_RECORD, .site = site});
+}
+
+bool ta_tree_this(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    uint32_t value = ta_tree_this_value(lowering, ta_tree_site(lowering, &frame->node));
+    return value != 0 && ta_tree_push(lowering, value);
 }
 
 /* What a top-level node is to the module steps. */
@@ -376,11 +378,7 @@ static bool ta_tree_script_declarations(ta_module_walk *walk, const tinyparse_tr
             }
         }
     /* The function declarations' closures, in the order they are declared (16.1.7 step 17); a
-     * declare entry declares them only, the realm getting their values back. */
-    if (lowering->body->function->declarations_only) {
-        ta_ir_attach(ir, walk->root, list);
-        return !ir->failed;
-    }
+     * declare entry makes them too (tinyscript.h: its functions made), its statements left out. */
     tinyparse_tree_cursor_storage child = *program;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     if (tinyparse_tree_cursor_goto_first_child(cursor)) do {

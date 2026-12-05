@@ -15234,8 +15234,6 @@ language/expressions/addition/S11.6.1_A1.js
 language/expressions/addition/S11.6.1_A2.2_T3.js
 language/expressions/arrow-function/ArrowFunction_restricted-properties.js
 language/expressions/arrow-function/arrow/capturing-closure-variables-1.js
-language/expressions/arrow-function/dflt-params-ref-later.js
-language/expressions/arrow-function/dflt-params-ref-self.js
 language/expressions/arrow-function/syntax/early-errors/arrowparameters-bindingidentifier-identifier-strict-futurereservedword.js
 language/expressions/arrow-function/syntax/early-errors/arrowparameters-bindingidentifier-no-arguments.js
 language/expressions/arrow-function/syntax/early-errors/arrowparameters-bindingidentifier-no-eval.js

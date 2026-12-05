@@ -248,7 +248,7 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
             cell = ta_tree_cell_new(lowering, ta_ir_local_get(ir, (ta_ir_local_get_fields){
                 .local = lowering->program->arity + 1, .type = TA_DYNAMIC}));
         } else {
-            uint32_t value = which == 0 ? ta_tree_class_this(lowering) : which == 1 ? ta_tree_new_target(lowering) :
+            uint32_t value = which == 0 ? ta_tree_this_value(lowering, ta_tree_site(lowering, site->node)) : which == 1 ? ta_tree_new_target(lowering) :
                 lowering->arguments ? ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->arguments - 1, .type = TA_DYNAMIC}) : 0;
             if (value == 0) return 0;
             cell = ta_tree_cell_new(lowering, value);
