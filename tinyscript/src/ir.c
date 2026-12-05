@@ -116,7 +116,13 @@ static uint8_t ta_ir_expected(const ta_ir *ir, ta_ir_edge edge)
             return target->kind == TA_IR_LOOP ? TA_VOID : target->type;
         }
         case TA_IR_EXPECT_SIGNATURE: {
-            if (node->index >= TA_ALL_INTRINSICS) return 0;
+            /* A shape literal's import (TA_ALL_INTRINSICS + fields - 1, literal-fields): the layout's
+             * ordinal, then one tagged value per field. */
+            if (node->index >= TA_ALL_INTRINSICS) {
+                if (node->index >= TA_ALL_INTRINSICS + TA_LITERAL_FIELDS) return 0;
+                if (edge.ordinal == 0) return TA_BOOLEAN;
+                return edge.ordinal <= node->index - TA_ALL_INTRINSICS + 1u ? TA_DYNAMIC : 0;
+            }
             const uint8_t signature = ta_intrinsics[node->index].type;
             uint32_t count = ta_signatures[signature].count;
             /* A frame signature borrows an operand window between its fixed lanes and its count:
@@ -329,6 +335,8 @@ static void ta_ir_print_operands(const ta_ir *ir, uint32_t at, ta_writer *writer
             ta_write_text(writer, name ? name : "?");
         } else if (operand == TA_IR_OPERAND_INTRINSIC && node->index < TA_ALL_INTRINSICS) {
             ta_write_text(writer, ta_intrinsics[node->index].name);
+        } else if (operand == TA_IR_OPERAND_INTRINSIC && node->index < TA_ALL_INTRINSICS + TA_LITERAL_FIELDS) {
+            ta_write_text(writer, ta_intrinsics[TA_INTRINSIC_SHAPE_LITERAL].name);
         } else if (operand == TA_IR_OPERAND_VARIABLE) {
             ta_ir_print_type(writer, node->variable);
         } else if (operand == TA_IR_OPERAND_I32) {
