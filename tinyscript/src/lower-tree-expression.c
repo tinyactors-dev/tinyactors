@@ -354,11 +354,37 @@ static uint32_t ta_tree_global_read(ta_tree_lowering *lowering, ta_bytes name, u
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){missing, read}, 2}});
 }
 
+/* A read in a binding's dead zone: a ReferenceError naming it, as a value no one reads. */
+static uint32_t ta_tree_dead_zone_throw(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_bytes name = ta_tree_text(lowering, node);
+    static const char prefix[] = "Cannot access ", suffix[] = " before initialization";
+    uint8_t text[128];
+    if (name.length + sizeof prefix + sizeof suffix - 2 > sizeof text) return 0;
+    ta_copy(text, prefix, sizeof prefix - 1);
+    ta_copy(text + sizeof prefix - 1, name.data, name.length);
+    ta_copy(text + sizeof prefix - 1 + name.length, suffix, sizeof suffix - 1);
+    uint32_t message;
+    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD,
+        .text = {text, name.length + sizeof prefix + sizeof suffix - 2}}}, &message)) return 0;
+    lowering->program->exception_tag = true;
+    uint32_t site = ta_tree_site(lowering, node);
+    uint32_t thrown = ta_ir_throw_error(ir, (ta_ir_throw_error_parameters){.kind = TA_ERROR_REFERENCEERROR,
+        .message = (int32_t)message, .site = site});
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){thrown, ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})}, 2}});
+}
+
 /* What the identifier at node reads: a local, a module's binding or a global; 0 for what the token
  * compiler reads (a function as a value, a captured binding, a name in its temporal dead zone). */
 static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     ta_ir *ir = &lowering->ir;
+    /* A parameter its own or an earlier parameter's default reads: in its dead zone, a ReferenceError
+     * (9.1.1.1.6 GetBindingValue of an uninitialized binding). */
+    uint32_t at = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
+    for (uint32_t i = 0; i < lowering->dead_read_count; ++i)
+        if (lowering->dead_reads[i] == at) return ta_tree_dead_zone_throw(lowering, node);
     ta_tree_name name = ta_tree_resolve(lowering, node);
     if (name.kind == TA_TREE_NAME_LOCAL || name.kind == TA_TREE_NAME_CELL) return ta_tree_name_read(lowering, &name);
     if (name.kind == TA_TREE_NAME_FUNCTION) return ta_tree_function_value(lowering, node);
@@ -2775,6 +2801,9 @@ static bool ta_tree_object_method(ta_tree_lowering *lowering, ta_tree_frame *obj
         } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&head));
     } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&part));
     if (!keyed || !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&key)) return false;
+    /* A private name keys a class's element only (15.4.1, PrivateBoundIdentifiers of an object literal). */
+    if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&key) == TA_GRAMMAR_private_property_identifier)
+        return ta_tree_early_error(lowering, &key, "A private name keys only a class's element"), false;
     /* A getter takes no parameters and a setter exactly one, not a rest (15.4.1). */
     if (flags & (TA_METHOD_GET | TA_METHOD_SET)) {
         uint32_t count = 0;

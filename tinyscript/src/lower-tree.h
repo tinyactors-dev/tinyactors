@@ -105,6 +105,9 @@ typedef struct {
     bool cell;
 } ta_tree_local;
 
+/* The direct reads of parameters in their dead zone one function's defaults may hold. */
+enum { TA_TREE_DEAD_READS = 8 };
+
 struct ta_tree_lowering {
     ta_compilation *compilation;
     ta_program *program;
@@ -144,6 +147,10 @@ struct ta_tree_lowering {
     uint32_t arguments_cell; /* An arrow's arguments, its function's object: its cell's local + 1, or 0. */
     uint32_t home_cell; /* An arrow's super: its method's home object cell, the local holding it + 1, or 0. */
     uint32_t callee_cell; /* An arrow's super(): its constructor's function object's cell, local + 1, or 0. */
+    /* The identifiers (their start bytes) a parameter's default reads in that parameter's dead zone
+     * directly, (a = b, b): each throws a ReferenceError when its default runs (ta_tree_parameters). */
+    uint32_t dead_reads[TA_TREE_DEAD_READS];
+    uint32_t dead_read_count;
     uint32_t instance_fields_cell; /* An arrow's super(): its constructor's class.fields cell, local + 1, or 0. */
     uint32_t fields_cell; /* While a class evaluates: its instance fields' list's cell local + 1, or 0. */
     /* A kernel's Math (d-patched-builtins): its body is lowered twice, once calling the methods by

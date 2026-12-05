@@ -489,8 +489,20 @@ static bool ta_tree_strict_body(ta_tree_lowering *lowering, const tinyparse_tree
     return false;
 }
 
-/* Whether no default in the formal parameter (under the cursor) reads a name its own element
- * declares, (a = a), ({a = a}), ([[a] = a]): that name is in its dead zone while the default runs. */
+/* A parameter read in its dead zone (10.2.11 step 26, IteratorBindingInitialization in order): read
+ * directly by a default, it throws when that default runs (lower-tree-expression.c, ta_tree_read);
+ * read by a closure the default makes, it may be called later, so it is refused. False refuses. */
+static bool ta_tree_dead_read(ta_tree_lowering *lowering, uint32_t reference)
+{
+    const ta_resolved_reference *entry = &lowering->resolved->references[reference];
+    if (entry->function != lowering->function || lowering->dead_read_count == TA_TREE_DEAD_READS) return false;
+    lowering->dead_reads[lowering->dead_read_count++] = entry->start;
+    return true;
+}
+
+/* Whether no closure in a default of the formal parameter (under the cursor) reads a name its own
+ * element declares, (a = () => a), ({a = a}), ([[a] = a]): that name is in its dead zone while the
+ * default runs; a direct read is noted to throw (ta_tree_dead_read). */
 static bool ta_tree_own_default(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *parameter)
 {
     const ta_resolved_source *resolved = lowering->resolved;
@@ -509,7 +521,7 @@ static bool ta_tree_own_default(ta_tree_lowering *lowering, const tinyparse_tree
                 for (uint32_t i = ta_tree_first_reference(resolved, start); i < resolved->reference_count && resolved->references[i].start < end; ++i) {
                     uint32_t binding = resolved->references[i].binding;
                     if (binding != TA_RESOLVE_NONE && resolved->bindings[binding].start >= target &&
-                        resolved->bindings[binding].start < start) return false;
+                        resolved->bindings[binding].start < start && !ta_tree_dead_read(lowering, i)) return false;
                 }
             }
         }
@@ -553,11 +565,11 @@ static bool ta_tree_parameter_scope(ta_tree_lowering *lowering, const tinyparse_
             if (binding == TA_RESOLVE_NONE || resolved->bindings[binding].scope != scope) continue;
             if (resolved->bindings[binding].kind != TA_BIND_PARAMETER)
                 return ta_tree_unsupported(lowering, list, "a parameter expression naming a body's declaration is not lowered yet");
-            if (resolved->bindings[binding].start > resolved->references[i].start)
-                return ta_tree_unsupported(lowering, list, "a parameter read in its dead zone is not lowered yet");
+            if (resolved->bindings[binding].start > resolved->references[i].start && !ta_tree_dead_read(lowering, i))
+                return ta_tree_unsupported(lowering, list, "a closure reading a later parameter is not lowered yet");
         }
         if (!ta_tree_own_default(lowering, &parameter))
-            return ta_tree_unsupported(lowering, list, "a parameter read in its dead zone is not lowered yet");
+            return ta_tree_unsupported(lowering, list, "a closure reading a later parameter is not lowered yet");
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
     return true;
 }

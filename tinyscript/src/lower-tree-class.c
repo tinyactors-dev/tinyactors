@@ -454,6 +454,11 @@ static bool ta_class_arguments(ta_tree_lowering *lowering, const tinyparse_tree_
  * ReferenceError when it was already); its value is this. */
 static uint32_t ta_class_super_call(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *arguments, uint32_t site)
 {
+    /* An early error outside a derived class's constructor and its arrows (15.7.1, 15.4.1, 15.2.1). */
+    const ta_lexical *constructor = ta_tree_this_function(lowering);
+    if (constructor == NULL || constructor->initializer || constructor->static_block ||
+        constructor->source.callable_kind != TA_JS_DERIVED)
+        return (void)ta_tree_early_error(lowering, arguments, "super() is only valid in a derived class constructor"), 0;
     if (lowering->this_cell == 0) return 0;
     ta_ir *ir = &lowering->ir;
     uint32_t values[TA_MAX_LOCALS];

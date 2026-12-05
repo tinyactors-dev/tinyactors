@@ -1234,3 +1234,20 @@ SOURCE
 test "$("$binary" run --script "$scratch/field-functions.js")" = '3 6 object object'
 # An arrow's super() is its constructor's.
 test "$("$binary" run tests/arrow-super-call.js)" = 0
+# super() outside a derived constructor and a private key in an object literal are early errors; a
+# parameter its default reads in its dead zone throws when the default runs.
+for source in 'const o = { m() { super(); } };' 'class A { constructor() { super(); } }' \
+    'class A extends Object { x = super(); }' 'class C { f = { *#m() {} }; }'; do
+    printf '%s\n' "$source" > "$scratch/early.js"
+    if "$binary" run --script "$scratch/early.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q '^tinyscript: early.js:[0-9]*:[0-9]*: syntax error: ' "$scratch/error"
+done
+cat > "$scratch/dead-parameters.js" <<'SOURCE'
+function charge(amount = fee, fee) { return amount; }
+function refund({ total = total }) { return total; }
+const kinds = [];
+try { charge(undefined, 1); } catch (error) { kinds.push(error.constructor.name); }
+try { refund({}); } catch (error) { kinds.push(error.constructor.name); }
+console.log(kinds.join(), charge(5, 1), refund({ total: 2 }));
+SOURCE
+test "$("$binary" run --script "$scratch/dead-parameters.js")" = 'ReferenceError,ReferenceError 5 2'
