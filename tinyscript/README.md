@@ -555,7 +555,7 @@ the plan, so update both in one commit):
 | p4-compiler-refactor | todo | Ruthless compiler refactor for optimization and typehint-driven speed |
 | p4-release | later | Release artifacts and a release repository |
 | p4-debug | later | Debug info as WebAssembly DWARF, and images that carry their sources |
-| p4-resumable-compile | later | The compiler resolves imports through the host protocol, resumably |
+| p4-resumable-compile | todo | The compiler resolves imports through the host protocol, resumably |
 
 `mise run census` fetches the pinned corpus, runs the census over it and
 writes `spec/tiers.xml`: each feature's and member's share of files, the
