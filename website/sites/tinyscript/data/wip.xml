@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 0224cd43 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 01bf6eba of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -1110,6 +1110,21 @@
       <ref label="After" card="p2-async"/>
       <ref label="After" card="p1-baseline"/>
       <field label="Gates">g-memory, g-instructions</field>
+    </card>
+    <card id="p2-record-size" status="doing">
+      <title>A smaller ordinary object record</title>
+      <field label="Now">sizeof(ta_record) is 112 B; a promise record is 128 B plus a 24 B handle, so a pending promise holds 203 B against QuickJS's 193 B, and an unstarted async generator 485 B against 326 B (p2-async-memory's probe at e94efe5fe). No change to the drivers can bring them under QuickJS while the ordinary record is this size.</field>
+      <field label="Then">The ordinary record is smaller (fields that most objects leave empty moved out of line or packed), so every object, a promise and a generator included, costs less per instance, measured with bench/memory on every chart and on the probe of 10,000 values.</field>
+      <list label="Work">
+        <item>Inventory ta_record's fields, how many objects use each (bench/memory's charts, the corpus), and design the smaller layout; refuted before it is built.</item>
+        <item>Change the record and every reader; the memory and test suites, Callgrind within 0.1 % or its cause named.</item>
+        <item>An async generator's frame and saved locals: measure what remains above QuickJS after the record shrinks.</item>
+      </list>
+      <list label="Done when">
+        <item>measure: A pending promise and an unstarted async generator each hold no more bytes than QuickJS's figures in p2-async-memory, and no chart of bench/memory holds more per session than before.</item>
+      </list>
+      <ref label="After" card="p2-async-memory"/>
+      <field label="Decisions">d-speed-plan</field>
     </card>
     <card id="p2-library-ahead" status="doing">
       <title>A compile parses each source once, and fast</title>
