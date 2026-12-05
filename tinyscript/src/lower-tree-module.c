@@ -537,8 +537,10 @@ static bool ta_module_export(ta_module_walk *walk, const tinyparse_tree_cursor_s
     do {
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
         if (symbol == TA_GRAMMAR_kw_default) deflt = true;
-        /* export default name: the name is the default's value, not a skipped name of an export clause. */
-        ta_module_role role = deflt && symbol == TA_GRAMMAR_identifier ? TA_MODULE_LOWER : ta_module_role_of(symbol);
+        /* export default name and export default "text": the name or the string is the default's value,
+         * not a skipped name of an export clause or a module specifier. */
+        ta_module_role role = deflt && (symbol == TA_GRAMMAR_identifier || symbol == TA_GRAMMAR_string) ? TA_MODULE_LOWER :
+            ta_module_role_of(symbol);
         if (role == TA_MODULE_SKIP) continue;
         if (role != TA_MODULE_LOWER) return ta_tree_unsupported(lowering, &child, "export = is CommonJS's, not a module's");
         if (!(deflt ? ta_module_default(walk, &child) : ta_module_statement(walk, &child))) return false;

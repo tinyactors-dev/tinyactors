@@ -1726,7 +1726,7 @@ static bool ta_tree_member_update(ta_tree_lowering *lowering, const tinyparse_tr
         ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = saved, .type = TA_DYNAMIC})}, 3}}));
 }
 
-/* c++ and --c of a const: c read and made numeric (ToNumeric may run guest code), then the write
+/* c++ and --c of a const or an import: c read and made numeric (ToNumeric may run guest code), then the write
  * throws a TypeError. */
 static bool ta_tree_const_update(ta_tree_lowering *lowering, ta_tree_frame *frame, const tinyparse_tree_cursor_storage *argument)
 {
@@ -1768,7 +1768,9 @@ static bool ta_tree_update(ta_tree_lowering *lowering, ta_tree_frame *frame)
         return ta_tree_member_update(lowering, &argument, (ta_tree_update_form){before,
             ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_TOKEN_PLUS_PLUS, ta_tree_site(lowering, &frame->node)});
     }
-    if (ta_tree_const_target(lowering, &argument)) return ta_tree_const_update(lowering, frame, &argument);
+    /* An import binding is immutable as a const is (ECMA-262 9.1.1.5.5's CreateImportBinding). */
+    if (ta_tree_const_target(lowering, &argument) || ta_tree_import_target(lowering, &argument))
+        return ta_tree_const_update(lowering, frame, &argument);
     if (!ta_tree_writable(lowering, &argument, &name)) return false;
     if (name.kind == TA_TREE_NAME_CELL) name.type = TA_DYNAMIC; /* A captured binding's cell holds it tagged. */
     /* A local of another kind (a boolean, a string) is lowered again as dynamic: ++ makes it numeric. */

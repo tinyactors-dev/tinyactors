@@ -166,27 +166,32 @@ static void free_sources(source_set *set)
 }
 
 /* The sources' root for an entry file: the folder of the nearest package.json at or above the entry's
- * folder, whose imports field the compiler reads for # specifiers (d-subpath-imports), else the entry's
- * folder. *entry becomes the entry's name below the root. */
+ * folder, whose imports field the compiler reads for # specifiers (d-subpath-imports), or the nearest
+ * folder holding a node_modules when that is higher, else the entry's folder. *entry becomes the entry's name below the root. */
 static char *source_root(const char *path, const char **entry)
 {
     char *full = realpath(path, NULL);
     if (full == NULL) return NULL;
     char *slash = strrchr(full, '/');
     size_t folder = slash != NULL ? (size_t)(slash - full) : 0;
-    for (size_t at = folder;;) {
+    /* The nearest package.json's folder, or, when it is higher, the nearest folder that holds a
+     * node_modules: Node looks for packages above a package's own folder too (d-bare-specifiers). */
+    size_t package = SIZE_MAX, modules = SIZE_MAX;
+    for (size_t at = folder; package == SIZE_MAX || modules == SIZE_MAX;) {
         char *candidate = malloc(at + sizeof "/package.json");
         if (candidate == NULL) break;
+        struct stat status;
         memcpy(candidate, full, at);
         memcpy(candidate + at, "/package.json", sizeof "/package.json");
-        struct stat status;
-        int found = stat(candidate, &status) == 0 && S_ISREG(status.st_mode);
+        if (package == SIZE_MAX && stat(candidate, &status) == 0 && S_ISREG(status.st_mode)) package = at;
+        memcpy(candidate + at, "/node_modules", sizeof "/node_modules");
+        if (modules == SIZE_MAX && stat(candidate, &status) == 0 && S_ISDIR(status.st_mode)) modules = at;
         free(candidate);
-        if (found) { folder = at; break; }
         if (at == 0) break;
         while (at != 0 && full[at - 1] != '/') --at;
         if (at != 0) --at;
     }
+    if (package != SIZE_MAX || modules != SIZE_MAX) folder = package < modules ? package : modules;
     /* The entry's name below the root (the CLI keeps it until it exits). */
     char *root = folder == 0 ? strdup("/") : strndup(full, folder);
     char *name = root != NULL ? strdup(full + folder + 1) : NULL;

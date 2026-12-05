@@ -1481,6 +1481,12 @@ import("./refund-link.js").then(() => "fulfilled", (error) => error.name)
   .then((outcome) => import("./settings.json", { with: { type: "json" } }).then((s) => console.log(outcome, s.default.currency)));
 JS
 test "$("$binary" run "$scratch/dynamic/link.js")" = 'SyntaxError EUR'
+# A JSON module nested deeper than any fixed stack (300 arrays) is read whole (d-no-arbitrary-limits).
+awk 'BEGIN { for (i = 0; i < 300; i++) printf "["; printf "1"; for (i = 0; i < 300; i++) printf "]"; print "" }' \
+    > "$scratch/dynamic/nested.json"
+printf '%s\n' 'import nested from "./nested.json" with { type: "json" };' 'let depth = 0, value = nested;' \
+    'while (Array.isArray(value)) { value = value[0]; depth++; }' 'console.log(depth, value);' > "$scratch/dynamic/nested.js"
+test "$("$binary" run "$scratch/dynamic/nested.js")" = '300 1'
 # # specifiers through package.json's imports field (its conditions matched as import, then default;
 # a pattern's *); the CLI's root is the nearest package.json's folder, so a module below it sees it.
 mkdir -p "$scratch/package/src/checkout" "$scratch/package/src/taxes"
@@ -1552,6 +1558,15 @@ test "$("$binary" run "$scratch/bundler/invoice.ts")" = 14
 printf '%s\n' 'import { fee } from "./fees";' > "$scratch/bundler/exact.js"
 if "$binary" run "$scratch/bundler/exact.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: exact.js:1:21: could not read imported source fees$' "$scratch/error"
+# A TypeScript module's import of a name a JavaScript module lacks is a type's, as tsc elides it; into a
+# TypeScript module, whose types are known, it must name an export.
+printf '%s\n' 'export const total = 3;' > "$scratch/bundler/ledger.js"
+printf '%s\n' 'import { Ledger, total } from "./ledger.js";' 'const entry: Ledger = { total };' 'console.log(entry.total);' \
+    > "$scratch/bundler/typed.ts"
+test "$("$binary" run "$scratch/bundler/typed.ts")" = 3
+printf '%s\n' 'import { Missing } from "./fees";' > "$scratch/bundler/missing.ts"
+if "$binary" run "$scratch/bundler/missing.ts" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^tinyscript: missing.ts:1:10: syntax error: import does not name an exported binding$' "$scratch/error"
 # CommonJS modules as Node interoperates with them (d-commonjs-interop): a .cjs, or a .js under a
 # package whose type is not module that has no ES module syntax and uses a CommonJS name, runs once
 # in Node's function wrapper. require of a literal resolves as Node's require (X, X.js, X/index.js,

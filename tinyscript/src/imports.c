@@ -367,10 +367,20 @@ static bool ta_json_key(ta_bytes text, size_t *at)
 }
 
 /* Whether text is one JSON text (ECMA-404): what JSON.parse accepts, its nesting kept on a stack
- * of open containers. A nesting deeper than the stack is TA_TINYSCRIPT_LIMIT. */
-static ta_tinyscript_status ta_json_text(ta_bytes text)
+ * of open containers in the arena, at most one per byte of the text, given back after. */
+static ta_tinyscript_status ta_json_nesting(ta_bytes text, uint8_t *open);
+
+static ta_tinyscript_status ta_json_text(ta_arena *arena, ta_bytes text)
 {
-    uint8_t open[256];
+    uint8_t *open = ta_allocate(arena, text.length + 1, 1);
+    if (open == NULL) return TA_TINYSCRIPT_LIMIT;
+    ta_tinyscript_status status = ta_json_nesting(text, open);
+    ta_arena_trim(arena, open + text.length + 1, text.length + 1);
+    return status;
+}
+
+static ta_tinyscript_status ta_json_nesting(ta_bytes text, uint8_t *open)
+{
     size_t depth = 0, at = 0;
     for (;;) {
         /* A value. */
@@ -378,7 +388,6 @@ static ta_tinyscript_status ta_json_text(ta_bytes text)
         if (at >= text.length) return TA_TINYSCRIPT_INVALID;
         uint8_t byte = text.data[at];
         if (byte == '{' || byte == '[') {
-            if (depth == sizeof open) return TA_TINYSCRIPT_LIMIT;
             open[depth++] = byte;
             ++at;
             ta_json_space(text, &at);
@@ -435,7 +444,7 @@ static uint32_t ta_json_module(const ta_module_reader *reader, uint32_t source, 
         if (other.length == name.length + sizeof suffix - 1 && ta_equal((ta_bytes){other.data, name.length}, name) &&
             ta_equal((ta_bytes){other.data + name.length, sizeof suffix - 1}, ta_text(suffix))) return i;
     }
-    ta_tinyscript_status valid = ta_json_text(json);
+    ta_tinyscript_status valid = ta_json_text(&reader->compilation->arena, json);
     if (valid == TA_TINYSCRIPT_LIMIT) return ta_error(&place, "a JSON module nests deeper than 256"), UINT32_MAX;
     if (valid != TA_TINYSCRIPT_OK) return ta_early_error(&place, "a JSON module's source is not JSON text"), UINT32_MAX;
     ta_buffer text = {0};
@@ -600,7 +609,7 @@ static ta_bytes ta_package_json(const ta_module_reader *reader, ta_package_path 
     ta_copy(name + path.folder.length + path.below.length, "package.json", sizeof "package.json" - 1);
     if (request->resolve(request->resolve_context, (ta_bytes){name, length}, &text) != TA_TINYSCRIPT_OK || !text.data)
         return (ta_bytes){0};
-    if (ta_json_text(text) != TA_TINYSCRIPT_OK) {
+    if (ta_json_text(&compilation->arena, text) != TA_TINYSCRIPT_OK) {
         ta_place place = ta_reader_place(reader, reader->offset);
         return ta_error(&place, "a package.json that is not JSON"), (ta_bytes){0};
     }
@@ -1799,6 +1808,11 @@ static bool ta_link_error(ta_program *program, const ta_place *at, const char *m
     return true;
 }
 
+static bool ta_typescript_name(ta_bytes name)
+{
+    return name.length >= 3 && ta_equal((ta_bytes){name.data + name.length - 3, 3}, ta_text(".ts"));
+}
+
 bool ta_link_exports(ta_place *reader, ta_program *program)
 {
     for (const ta_export_entry *e = program->exports; e; e = e->next) {
@@ -1815,6 +1829,12 @@ bool ta_link_exports(ta_place *reader, ta_program *program)
         ta_import *item = &program->imports[index];
         ta_place at = {reader->compilation, program->sources[item->source], item->source, item->offset};
         item->resolved = ta_resolve_export(program, item->target, item->original);
+        /* A TypeScript module's import of a name a JavaScript module does not export is a type's, as
+         * tsc elides an import used only as a type (xstate's tests import its types from its build);
+         * a use of it as a value is still refused. */
+        if (item->resolved.kind == TA_RESOLVED_NONE && ta_typescript_name(reader->compilation->sources[item->source].name) &&
+            !ta_typescript_name(reader->compilation->sources[item->target].name))
+            item->resolved.kind = TA_RESOLVED_TYPE;
         if (item->resolved.kind == TA_RESOLVED_AMBIGUOUS) { if (!ta_link_error(program, &at, "import names an ambiguous export")) return false; continue; }
         if (item->resolved.kind == TA_RESOLVED_NONE) { if (!ta_link_error(program, &at, "import does not name an exported binding")) return false; continue; }
     }
