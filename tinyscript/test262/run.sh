@@ -199,7 +199,8 @@ if test "$update" = yes; then
     ' "$list" "$output/results.tsv" "$output/tests.txt" "$output/expected.new" > "$output/expected.grouped"
     {
         echo "# test262 tests Tinyscript fails in strict mode, at the commit pin.txt names."
-        echo "# run.sh fails when a test not listed here fails or a listed test passes;"
+        echo "# run.sh fails when a test not listed here fails, or a listed test passes or is"
+        echo "# skipped (skips.xml);"
         echo "# rewrite it with run.sh --update in the commit that changes the outcome."
         echo
         cat "$output/expected.grouped"
