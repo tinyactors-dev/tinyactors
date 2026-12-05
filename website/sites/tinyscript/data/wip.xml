@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 492a6232 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 2ba75d6a of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -1006,6 +1006,22 @@
       <field label="Gates">g-corpus</field>
       <field label="Decisions">d-cli-cases</field>
     </card>
+    <card id="p2-test262-scope" status="todo">
+      <title>test262 skips what is out of scope or not yet planned by feature, and reports skips apart from failures</title>
+      <field label="Now">test262/run-one.sh skips noStrict, raw, CanBlockIsTrue and IsHTMLDDA; every other test that fails, Temporal's 5,196 and Intl's 1,079 included, is a line of the 15,612 in expected-failures.txt.</field>
+      <field label="Then">A skip table (feature or path, reason: out of scope, planned in a named packet, stage 3) drives the runner; the summary counts pass, fail, expected failure and skipped by reason; expected-failures.txt holds only tests that run.</field>
+      <list label="Work">
+        <item>The skip table as data (test262/skips.xml, a schema beside it, read with sxml): SharedArrayBuffer, Atomics and $262.agent out of scope; Temporal planned (p4-temporal); intl402 and Intl planned (p4-intl); each stage-3 feature by name.</item>
+        <item>run-one.sh and run.sh read the table, report each skip with its reason, and the summary prints the counts by reason; mise run t262 --update drops skipped tests from expected-failures.txt.</item>
+        <item>$262.detachArrayBuffer, $262.evalScript and $262.createRealm in the runner's host (routed to p2-dynamic-code's session for createRealm and evalScript).</item>
+      </list>
+      <list label="Done when">
+        <item>suite: A full test262 run prints its skips by reason, expected-failures.txt contains no skipped test, and no test skipped as out of scope or planned is counted as a failure.</item>
+      </list>
+      <ref label="After" card="p0-land"/>
+      <field label="Gates">g-test262</field>
+      <field label="Decisions">d-test262-scope</field>
+    </card>
     <card id="p2-bindings" status="done">
       <title>Destructuring, spread, rest and default values</title>
       <field label="Now">Destructuring is refused, rest parameters and array spread are refused, spread of objects works.</field>
@@ -1368,6 +1384,26 @@
       <field label="Gates">g-memory, g-w3c</field>
       <field label="Decisions">d-memory-gate</field>
     </card>
+    <card id="p3-conformance-page" status="todo">
+      <title>A conformance section on the website: every test262 test browsable, run live in four engines, compared and timed</title>
+      <field label="Now">The website has comparison pages per engine (content/pages/compare-*.xml, research/competitors.xml) and a playground that runs Tinyscript's wasm32-freestanding build (e942747c); test262 results exist only as expected-failures.txt and run logs.</field>
+      <field label="Then">A Conformance section (the maintainer, 2026-12-05): every test262 test browsable by API and topic; selecting one runs it in the browser in Tinyscript's WASM build, djs, quickjs-wasi and Psychoscript's wasm build, showing pass or fail per engine and timings over 10 repeated runs, with animated bars and numbers.</field>
+      <list label="Work">
+        <item>The index, made ahead of time by a mise task with sxml from the pinned test262 checkout: the tree by directory (built-ins/API/method, language/topic), each test's metadata (description, features, flags, includes, negative phase and type), its skip reason from the skip table, and Tinyscript's expected result from expected-failures.txt; written as static shards per directory, loaded lazily, with the pinned commit named on the page.</item>
+        <item>The test files and harness includes served from the site as static assets of the pinned commit (no fetch to GitHub at run time), so the page works offline once loaded and the bytes run are the bytes indexed.</item>
+        <item>One runner per engine, each in its own Web Worker and terminated after a timeout: Tinyscript (the playground's wasm build, compiling at run time), djs (its npm wasm package), quickjs-wasi (its browser host API), Psychoscript (its wasm32 build; if none is published for browsers, its TypeScript VM, labelled so on the page). Each runs the test as test262's harness says: strict mode, the includes prepended, async tests through doneprintHandle's $DONE, negative tests expecting their error at their phase. An engine that refuses the program (unsupported feature, profile) is shown as refused, apart from a failure. Versions of every engine are pinned and shown.</item>
+        <item>Measurement: after a warm-up, 10 runs per engine in the same worker; show pass or fail, and time per run as median with min and max, compile and run apart where the engine separates them; a "run all in this folder" action that runs a directory's tests in every engine and shows pass rates per engine, cancellable.</item>
+        <item>The views, with the tinyactors-design skill and the dataviz skill: a tree browser with search by path, feature and status; the test's source with its metadata; per-engine result cards whose bars grow and numbers count up as runs land, a distribution strip of the 10 runs; reduced motion respected (prefers-reduced-motion: no animation, final values at once); keyboard navigable and passing the site's axe checks.</item>
+        <item>Each page states the method: same harness for all engines, the same browser, timings are wall clock in a worker and vary by machine, what each engine does not support and how that shows; it links the skip table's reasons (Temporal and Intl planned, SharedArrayBuffer and Atomics out of scope).</item>
+        <item>Tests: a Playwright test that loads the section, opens one passing and one failing test, runs both in all four engines and checks the cards; the index task checked for staleness against the pinned commit.</item>
+      </list>
+      <list label="Done when">
+        <item>command: The conformance section is built with the site, any test262 test can be found by path or feature and run in all four engines from the page with 10 timed runs each, results and timings animate (and do not with reduced motion), and its Playwright test passes in Chromium.</item>
+      </list>
+      <ref label="After" card="p2-test262-scope"/>
+      <field label="Gates">g-test262</field>
+      <field label="Decisions">d-test262-scope</field>
+    </card>
   </group>
   <group id="p4" title="Release">
     <card id="p4-compiler-refactor" status="doing">
@@ -1443,6 +1479,41 @@
         <item>command: The CLI and an embedding test compile a program whose imports are answered after the compile stops, and an import() with a computed specifier loads its module.</item>
       </list>
       <field label="Decisions">d-imports-through-protocol</field>
+    </card>
+    <card id="p4-temporal" status="todo">
+      <title>Temporal, on the clock effect and host-supplied time-zone data</title>
+      <field label="Now">Temporal does not exist; its 5,196 test262 tests are listed as failures (skipped by feature once p2-test262-scope lands).</field>
+      <field label="Then">The Temporal namespace as ECMA-262's Temporal proposal at stage 4 (or test262's current), an intrinsic family built only when a program names Temporal; Now reads the clock effect; time zones come from the host's injected table (d-date-policy), UTC alone without one; calendars iso8601 first.</field>
+      <list label="Work">
+        <item>Design note: the types (Instant, ZonedDateTime, PlainDate, PlainTime, PlainDateTime, PlainYearMonth, PlainMonthDay, Duration), their records in the heap, what the library image holds versus natives, the time-zone table's interface shared with Date; refuted by a fresh agent before code.</item>
+        <item>Duration and the Plain types (no time zone), with their arithmetic and rounding.</item>
+        <item>Instant and ZonedDateTime over the injected time-zone table; Temporal.Now over the clock effect.</item>
+        <item>Calendars beyond iso8601 only where the host supplies data, else a RangeError as the proposal allows.</item>
+        <item>Unskip Temporal in the skip table.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: test262 built-ins/Temporal runs with no skips and every failure listed; g-memory holds for a program not naming Temporal (the family is not built).</item>
+      </list>
+      <ref label="After" card="p2-complete"/>
+      <field label="Gates">g-test262, g-memory</field>
+      <field label="Decisions">d-test262-scope, d-date-policy, d-intrinsic-families</field>
+    </card>
+    <card id="p4-intl" status="todo">
+      <title>Intl, built only when used, with host-supplied locale data, "en" without it</title>
+      <field label="Now">Intl does not exist; intl402 (1,079 failing tests) is skipped by feature once p2-test262-scope lands; toLocaleString methods behave as without Intl.</field>
+      <field label="Then">An Intl family linked only when a program names Intl or a toLocale* method that takes locales; locale data from the host (a capability like the time-zone table), and without it every service behaves as a single-locale implementation in "en", as ECMA-402 allows.</field>
+      <list label="Work">
+        <item>Design note: the locale data interface (what the host supplies, in what format, CLDR-derived), the "en" fallback data compiled into the library image, which services come first (NumberFormat, DateTimeFormat, Collator, PluralRules, then the rest), the cost per instance; refuted by a fresh agent before code.</item>
+        <item>Intl.getCanonicalLocales, Locale, supportedLocalesOf and the locale negotiation over the host's data.</item>
+        <item>NumberFormat and PluralRules; then DateTimeFormat with Temporal's and Date's time zones; Collator; then ListFormat, RelativeTimeFormat, Segmenter, DisplayNames, DurationFormat.</item>
+        <item>Unskip intl402 in the skip table, with tests needing locales the host does not supply skipped by reason.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: test262 intl402 runs with "en" data and a host-supplied set; every failure listed; a program naming no Intl pays nothing (g-memory, prepare instructions).</item>
+      </list>
+      <ref label="After" card="p4-temporal"/>
+      <field label="Gates">g-test262, g-memory</field>
+      <field label="Decisions">d-test262-scope, d-intrinsic-families</field>
     </card>
   </group>
 </board>
