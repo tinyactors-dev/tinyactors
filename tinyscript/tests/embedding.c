@@ -1412,6 +1412,67 @@ static int packed_at_park(regions memory)
     return check(ok && count.blocks == 0, "a session parked with a gap gives it back, and runs on");
 }
 
+/* Calls on the session that is current, twice in a row, leave it as it is: a swap to the current
+ * session would park it, and the park's collection would move its heap under the executor's
+ * caches. Session 0 leaves a gap in its heap (a park would pack it) and keeps an order; each entry
+ * point is then called on it twice, and the order and a new run still read right, under the
+ * sanitizers, before and after session 1 runs. */
+static int current_session_calls(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/growing-heap.ts");
+    if (!module) return 0;
+    heap_count count = {0};
+    ta_tinyscript_executor *executor;
+    if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {memory.other_frames, RUN_BYTES, 0},
+        .allocator = {&count, counted_allocate, counted_release}}, &executor) != TA_TINYSCRIPT_OK) return 0;
+    ta_tinyscript_invocation *realms[2] = {NULL, NULL};
+    for (int i = 0; i < 2; ++i)
+        if (ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.executor = executor, .module = module,
+                .workspace = {NULL, 16u << 20, 0}, .slot_count = 2}, &realms[i]) != TA_TINYSCRIPT_OK) return 0;
+    const ta_tinyscript_value rows = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 300};
+    const ta_tinyscript_value id = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 7};
+    /* A response larger than the heap's gap: written into a block of its own, which a park's
+     * collection would move. */
+    enum { CHOICES = 3000, CHOICE_BYTES = 32 };
+    static char text[32 + CHOICES * CHOICE_BYTES];
+    static uint8_t units[2 * sizeof text];
+    size_t length = (size_t)snprintf(text, sizeof text, "{\"choices\":[");
+    for (uint32_t i = 0; i < CHOICES; ++i)
+        length += (size_t)snprintf(text + length, sizeof text - length, "%s{\"index\":%u}", i ? "," : "", i);
+    length += (size_t)snprintf(text + length, sizeof text - length, "]}");
+    for (size_t i = 0; i < length; ++i) { units[2 * i] = (uint8_t)text[i]; units[2 * i + 1] = 0; }
+    const ta_tinyscript_value response = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {units, length * 2}};
+    const double parsed = (double)CHOICES * (CHOICES - 1) / 2 + (double)CHOICES;
+    ta_tinyscript_outcome out;
+    int ok = 1;
+    for (int round = 0; round < 2 && ok; ++round) {
+        ok = ta_tinyscript_write_slot(realms[0], 0, &rows) == TA_TINYSCRIPT_OK &&
+            run_to_end(realms[0], "keep", 0, &out) == TA_TINYSCRIPT_DONE &&
+            ta_tinyscript_write_slot(realms[0], 0, &id) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_write_slot(realms[0], 0, &id) == TA_TINYSCRIPT_OK &&
+            run_to_end(realms[0], "makeOrder", 0, &out) == TA_TINYSCRIPT_DONE &&
+            ta_tinyscript_save_result(realms[0], 1) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_save_result(realms[0], 1) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_run_jobs(realms[0]) == TA_TINYSCRIPT_DONE &&
+            ta_tinyscript_run_jobs(realms[0]) == TA_TINYSCRIPT_DONE &&
+            run_to_end(realms[0], "orderTotal", 1, &out) == TA_TINYSCRIPT_DONE && out.number == 7 * 3 + 3 &&
+            run_to_end(realms[0], "orderTotal", 1, &out) == TA_TINYSCRIPT_DONE && out.number == 7 * 3 + 3 &&
+            ta_tinyscript_write_slot(realms[0], 0, &response) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_run_jobs(realms[0]) == TA_TINYSCRIPT_DONE &&
+            ta_tinyscript_run_jobs(realms[0]) == TA_TINYSCRIPT_DONE &&
+            run_to_end(realms[0], "parse", 0, &out) == TA_TINYSCRIPT_DONE && out.number == parsed &&
+            ta_tinyscript_run_jobs(realms[0]) == TA_TINYSCRIPT_DONE &&
+            run_to_end(realms[0], "parse", 0, &out) == TA_TINYSCRIPT_DONE && out.number == parsed;
+        /* Session 1 runs, so session 0 is parked and swapped in again for the next round. */
+        ok = ok && ta_tinyscript_write_slot(realms[1], 0, &id) == TA_TINYSCRIPT_OK &&
+            run_to_end(realms[1], "makeOrder", 0, &out) == TA_TINYSCRIPT_DONE &&
+            ta_tinyscript_run_jobs(realms[1]) == TA_TINYSCRIPT_DONE &&
+            ta_tinyscript_run_jobs(realms[1]) == TA_TINYSCRIPT_DONE;
+    }
+    for (int i = 0; i < 2; ++i) ta_tinyscript_close_realm(realms[i]);
+    return check(ok && count.blocks == 0, "calls on the current session, twice in a row, leave it as it is");
+}
+
 /* A session closed while it is current, after it ran on from a packed park: the blocks it took
  * since are listed by the executor, beside its tail, and closing it gives them back. Session 0 is
  * packed when session 1 runs, a string written into it moves its heap past the pinned block (its
@@ -2897,7 +2958,7 @@ int main(void)
     if (!check(ta_tinyscript_run(first, 1000, &outcome) == TA_TINYSCRIPT_DONE &&
                outcome.has_result && outcome.number == 123.5, "finish first invocation")) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !growing_heap(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

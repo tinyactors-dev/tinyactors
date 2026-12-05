@@ -329,6 +329,8 @@ static void ta_clear_caches(ta_tinyscript_executor *executor)
 ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session)
 {
     ta_tinyscript_executor *executor = session->executor;
+    /* The current session stays as it is: parking it would collect its heap under the caches. */
+    if (executor->current == session) return executor;
     if (executor->current && !ta_park(executor)) return NULL;
     if (session->parked) {
         const uint8_t *parked = session->parked_at;
