@@ -218,6 +218,21 @@ bool ta_direct_eval(ta_tinyscript_executor *state, const ta_direct_call *call)
     return ta_compile_source(state, false);
 }
 
+const ta_tinyscript_module *ta_linked_closure_module(const ta_tinyscript_executor *state, ta_binary64 closure)
+{
+    const ta_linked_instance *instance = ta_linked_closure(state, closure, NULL);
+    return instance ? &instance->module : NULL;
+}
+
+bool ta_linked_bridge(ta_tinyscript_executor *state, bool truth_result)
+{
+    if (!state->linked) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_frame *bridge = ta_push_bridge(state, state->hot.value_count, ta_pack_value(TA_VOID, 0));
+    if (!bridge) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    bridge->truth_result = truth_result;
+    return true;
+}
+
 bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
 {
     const ta_linked_cache *cache = state->linked;
@@ -380,8 +395,10 @@ static bool ta_linked_call_out(ta_tinyscript_executor *state)
 /* The image a compilation makes, refused when it needs what a linked image cannot have. */
 static bool ta_linked_supported(const ta_tinyscript_module *module)
 {
+    /* A generator runs on its frame, which a resume brings back with its image's module; an async
+     * function or generator needs the promise drivers, which an image has not yet. */
     if (module->global_count || module->regexp_count || module->namespace_count || module->layout_count ||
-        module->start_function || module->promise_driver) return false;
+        module->start_function || module->promise_driver || module->async_generator_driver) return false;
     for (uint32_t i = 0; i < module->import_count; ++i) {
         unsigned intrinsic = module->imports[i];
         if (intrinsic == TA_INTRINSIC_YIELD_NUMBER || intrinsic == TA_INTRINSIC_YIELD_GUARDED ||
@@ -390,7 +407,7 @@ static bool ta_linked_supported(const ta_tinyscript_module *module)
             intrinsic == TA_INTRINSIC_SHAPE_LITERAL || intrinsic == TA_INTRINSIC_HOST_REQUEST ||
             intrinsic == TA_INTRINSIC_HOST_REQUEST_ASYNC || intrinsic == TA_INTRINSIC_HOST_NOTIFY ||
             intrinsic == TA_INTRINSIC_GENERATOR_COMPLETE || intrinsic == TA_INTRINSIC_COMPILE_SOURCE ||
-            (intrinsic >= TA_INTRINSIC_GENERATOR_START && intrinsic <= TA_INTRINSIC_ASYNC_START)) return false;
+            intrinsic == TA_INTRINSIC_ASYNC_START) return false;
     }
     return true;
 }
@@ -642,7 +659,8 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             cache->next_base >= TA_LINKED_RANGE_END || module->data.length > TA_LINKED_RANGE_END - cache->next_base) {
             ta_linked_release(state, scratch, bytes);
             if (status == TA_TINYSCRIPT_LIMIT) continue;
-            ta_unsupported(state, other_kind ? "an async or generator function compiled at run time (linked images hold no generator yet)" :
+            bool async_kind = source->kind == TA_LINKED_KIND_ASYNC || source->kind == TA_LINKED_KIND_ASYNC_GENERATOR;
+            ta_unsupported(state, async_kind ? "an async function or async generator compiled at run time (linked images hold no promise driver yet)" :
                 "the source uses what compiling at run time does not support");
             return NULL;
         }

@@ -70,8 +70,8 @@ export function invalid(seed: number): number {
 }
 
 // A body that needs what a linked image cannot have ends the run with UNSUPPORTED.
-export function generator(seed: number): number {
-    compile("", "function* steps() { yield 1; } return steps;");
+export function asynchronous(seed: number): number {
+    compile("", "async function steps() { await 1; } return steps;");
     return seed;
 }
 

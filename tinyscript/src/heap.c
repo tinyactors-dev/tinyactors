@@ -132,6 +132,7 @@ static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const
     const ta_generator_record *generator = (const ta_generator_record *)object->value.ordinary.record;
     if (generator->requests) ta_mark_id(trace, generator->requests);
     const ta_generator_frame *frame = generator->frame;
+    if (frame && frame->linked) ta_mark_word(trace, frame->linked);
     if (frame) for (uint32_t i = 0; i < frame->local_count + frame->value_count; ++i) ta_heap_root(trace, frame->slots[i]);
 }
 

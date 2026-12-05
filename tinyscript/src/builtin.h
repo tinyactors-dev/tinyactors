@@ -146,6 +146,9 @@ typedef struct { ta_record ordinary; ta_binary64 primitive; } ta_boxed_record;
  * collector reads them as it reads a frame (ta_heap_root). */
 typedef struct {
     uint32_t function, position, local_count, value_count, capacity;
+    /* A generator function compiled at run time (linked.c): its closure, whose image holds the
+     * function and is kept by it; 0 for the program's. */
+    uint64_t linked;
     ta_binary64 slots[];
 } ta_generator_frame;
 

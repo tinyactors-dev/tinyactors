@@ -236,10 +236,12 @@ static bool ta_generator_save(ta_tinyscript_executor *state, double handle)
     ta_generator_record *generator = ta_generator_at(state, handle);
     ta_generator_frame *saved = generator->frame;
     if (!saved || saved->capacity < locals + values) {
+        uint64_t linked = saved ? saved->linked : 0;
         saved = ta_allocate(&state->hot.managed, sizeof *saved + (locals + values) * sizeof *saved->slots,
                             _Alignof(ta_generator_frame));
         if (!saved) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         saved->capacity = locals + values;
+        saved->linked = linked;
         generator->frame = saved;
     }
     saved->function = (uint32_t)(fn - state->module->functions);
@@ -270,7 +272,10 @@ static bool ta_generator_start(ta_tinyscript_executor *state)
         if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
         ta_generator_at(state, handle)->requests = (uint32_t)(int32_t)ta_pop(state);
     }
-    return ta_generator_save(state, handle) && ta_generator_leave(state, ta_pack_value(TA_RECORD, handle));
+    if (!ta_generator_save(state, handle)) return false;
+    /* Compiled at run time: the frame's function is its image's, which the closure keeps. */
+    if (state->module->linked) ta_generator_at(state, handle)->frame->linked = callee.bits;
+    return ta_generator_leave(state, ta_pack_value(TA_RECORD, handle));
 }
 
 /* async_start(callee): an async function's call (27.7.5.1). Its frame becomes a generator's, the
@@ -357,15 +362,23 @@ bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call 
         return !call->truth_result || ta_boolean_result(state);
     }
     const ta_generator_frame *saved = generator->frame;
-    const ta_prepared_function *fn = &state->module->functions[saved->function];
+    /* Its function's module: the program's, or the image its closure holds; run behind a bridge, which
+     * gives the caller's module back, when it is not the running one. */
+    const ta_tinyscript_module *module = saved->linked ? ta_linked_closure_module(state, (ta_binary64){.bits = saved->linked}) :
+        state->module->linked ? ta_linked_program(state->module) : state->module;
+    if (module == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    bool bridged = module != state->module;
+    if (bridged && !ta_linked_bridge(state, call->truth_result)) return false;
+    const ta_prepared_function *fn = &module->functions[saved->function];
     if (saved->value_count + 1u > TA_VALUE_DEPTH - state->hot.value_count)
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_frame *frame = ta_push_frame(state, fn->frame_width);
     if (frame == NULL) return false;
+    state->module = module;
     frame->function = fn;
     frame->position = saved->position;
     frame->value_base = state->hot.value_count;
-    frame->truth_result = call->truth_result;
+    frame->truth_result = call->truth_result && !bridged;
     frame->return_mode = TA_RETURN_PLAIN;
     frame->generator = (uint32_t)(int32_t)handle;
     ta_copy(frame->locals, saved->slots, saved->local_count * sizeof *saved->slots);

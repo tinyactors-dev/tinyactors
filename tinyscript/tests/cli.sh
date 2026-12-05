@@ -297,6 +297,7 @@ test "$("$binary" run --raw tests/function-constructors.js)" = 'function AsyncFu
 function GeneratorFunction 1 true true true false false false false false true true true undefined
 function AsyncGeneratorFunction 1 true true true false false false false false true true true undefined'
 test "$("$binary" run --script tests/indirect-eval.js)" = "$(cat tests/indirect-eval.expected)"
+test "$("$binary" run --script tests/linked-generators.js)" = "$(cat tests/linked-generators.expected)"
 test "$("$binary" run --script tests/direct-eval.js)" = "$(cat tests/direct-eval.expected)"
 # A direct eval reaches its function's bindings and those it captures: an enclosing function's
 # binding it does not capture is refused where the eval code reads it, never read wrong.
@@ -310,10 +311,10 @@ printf '%s\n' 'export function main() { return 1; }' 'eval("2");' > "$scratch/di
 if "$binary" run "$scratch/direct-eval.js" 2> "$scratch/direct-eval.err"; then exit 1; fi
 grep -q "direct eval at a module's top level" "$scratch/direct-eval.err"
 test "$("$binary" run --script tests/function-constructor.js)" = "$(cat tests/function-constructor.expected)"
-# An async or generator function compiled at run time waits for linked images to hold generators: refused, never wrong.
+# An async function compiled at run time waits for linked images to hold the promise driver: refused, never wrong.
 printf '%s\n' 'const A = Object.getPrototypeOf(async function () {}).constructor;' 'try { new A("return 1"); } catch (e) {}' > "$scratch/source-constructor.js"
 if "$binary" run --script "$scratch/source-constructor.js" 2> "$scratch/source-constructor.err"; then exit 1; fi
-grep -q "an async or generator function compiled at run time" "$scratch/source-constructor.err"
+grep -q "an async function or async generator compiled at run time" "$scratch/source-constructor.err"
 test "$("$binary" run tests/escaped-names.js)" = 'ReferenceError async is not defined
 undefined function Infinity
 3 3'

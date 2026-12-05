@@ -1,0 +1,12 @@
+{"value":5,"done":false} {"value":6,"done":false} {"value":20,"done":true} {"done":true}
+1,2,3 function* anonymous(a
+) {
+yield a; const b = yield a + 1; return b * 2;
+} true
+0,1,4,9
+xy
+3,4 4
+{"value":1,"done":false} {"value":"cleanup","done":false} {"value":9,"done":true} {"done":true}
+{"value":"caught boom","done":false}
+3
+1,2

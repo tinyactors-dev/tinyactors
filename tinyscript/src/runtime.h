@@ -564,6 +564,11 @@ bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site);
  * the call runs in the library image's wider visitor, compiled at the executor's first such call. */
 typedef struct { ta_binary64 list, callback, option; uint32_t mode, base; bool truth_result, resumed; } ta_library_call;
 bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *call);
+/* A generator compiled at run time: the module of its closure's image, NULL for no linked closure;
+ * and the bridge frame a resume pushes when that module is not the running one (it gives the running
+ * module back when the generator leaves, with its truth result). */
+const ta_tinyscript_module *ta_linked_closure_module(const ta_tinyscript_executor *state, ta_binary64 closure);
+bool ta_linked_bridge(ta_tinyscript_executor *state, bool truth_result);
 /* new Function(...) and its kin: the call's arguments, where its result goes, the kind
  * (ta_dynamic_kind of the native), and whether a truth result is wanted. */
 typedef struct { ta_native_arguments args; uint32_t base, kind; bool truth_result; } ta_dynamic_call;
