@@ -402,6 +402,12 @@ static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cu
         return (void)ta_tree_early_error(lowering, node, "a const enum can only be read through its members"), 0;
     if (binding != TA_RESOLVE_NONE) {
         const ta_resolved_binding *entry = &resolved->bindings[binding];
+        /* A let, const or class of this function read directly before it has a local: before its
+         * declaration has run (const x = x), in its dead zone. A captured one is a cell. */
+        if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE && !entry->captured &&
+            resolved->references[reference].function == lowering->function && lowering->function != TA_RESOLVE_NONE &&
+            (entry->kind == TA_BIND_LET || entry->kind == TA_BIND_CONST || entry->kind == TA_BIND_CLASS))
+            return ta_tree_dead_zone_throw(lowering, node);
         if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) return 0;
         /* A script's var of a session variable's name is the session variable. */
         if (ta_tree_session_var(lowering, binding)) return ta_tree_global_read(lowering, entry->name, site);
@@ -956,6 +962,19 @@ static bool ta_tree_unary_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
         frame->visit = TA_TREE_NONE;
         uint32_t deleted = ta_tree_delete(lowering, &argument);
         return deleted != 0 && ta_tree_push(lowering, deleted);
+    }
+    /* typeof (x) is typeof x: parentheses keep the reference (13.2.9.1). */
+    while (frame->state[0] == TA_GRAMMAR_kw_typeof &&
+           ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&argument) == TA_GRAMMAR_parenthesized_expression) {
+        tinyparse_tree_cursor_storage inner = argument;
+        tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&inner;
+        if (!tinyparse_tree_cursor_goto_first_child(cursor)) break;
+        while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_identifier &&
+               ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_parenthesized_expression)
+            if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS || !tinyparse_tree_cursor_goto_next_sibling(cursor)) break;
+        ta_grammar_symbol within = ta_symbol(lowering->syntax, cursor);
+        if (within != TA_GRAMMAR_identifier && within != TA_GRAMMAR_parenthesized_expression) break;
+        argument = inner;
     }
     if (frame->state[0] == TA_GRAMMAR_kw_typeof &&
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&argument) == TA_GRAMMAR_identifier) {
