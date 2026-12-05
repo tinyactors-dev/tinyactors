@@ -536,7 +536,8 @@ static ta_tinyscript_status ta_library_refusal(ta_compilation *compilation, cons
     if (!cause) return compilation->status;
     diagnostic->source = cause->source;
     diagnostic->offset = cause->offset;
-    compilation->status = TA_TINYSCRIPT_UNSUPPORTED;
+    /* A limit stays one: a larger workspace meets it, where a refusal is outside the profile. */
+    if (compilation->status != TA_TINYSCRIPT_LIMIT) compilation->status = TA_TINYSCRIPT_UNSUPPORTED;
     return compilation->status;
 }
 

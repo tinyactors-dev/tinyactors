@@ -1078,6 +1078,7 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
     if (!written) body->function->inline_nodes = NULL;
     body->place = saved;
+    lowering->image_full = body->writer.failed;
     ta_ir_end(&lowering->ir);
     /* The stacks went first at the top; given back when nothing took the top since. */
     if (arena->capacity == bottom) arena->capacity = top;
@@ -1138,6 +1139,10 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
         ta_restore_emission(body, &mark);
         if (lowering.ir.exhausted) return ta_tree_exhausted(reader, &lowering, &declaration);
+        if (lowering.image_full) { /* The image's buffer ran out: a LIMIT too, which compiler.c names. */
+            compilation->status = TA_TINYSCRIPT_LIMIT;
+            return false;
+        }
         if (lowering.early) { /* An early error, or a refusal with its reason, stands whatever the types. */
             compilation->status = TA_TINYSCRIPT_OK;
             reader->offset = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&lowering.refused);

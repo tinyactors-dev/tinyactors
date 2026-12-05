@@ -166,6 +166,7 @@ struct ta_tree_lowering {
     uint32_t dead_read_count;
     uint32_t parameter_zone; /* Where the parameters' dead zone begins (ta_tree_prologue); UINT32_MAX for none. */
     ta_tree_frame *top_using; /* A module's top level with using declarations: the frame holding its resources, or NULL. */
+    bool image_full; /* The last attempt's code found its writer full: a LIMIT (ta_tree_function). */
     uint32_t spare[TA_TREE_SPARE]; /* Frame slots no pattern or statement uses any more (ta_tree_take_temporary). */
     /* The frame slots every new Map(x) and its kin, and every spread of an iterable, of the function
      * share for the iterator protocol (ta_tree_collection_from, ta_tree_spread): that code runs no
