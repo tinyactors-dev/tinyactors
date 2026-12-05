@@ -1,7 +1,7 @@
 // The optional SCXML embedder owns this XML vocabulary. Each session gets its
 // own node identities. The wire representation carries source, preorder rows
 // and node offsets, so receiving realms can reconstruct the same tree.
-export function createDom() {
+export function createDOM() {
     const nodes = new WeakMap();
     function select(name: any) {
         const node = nodes.get(this);

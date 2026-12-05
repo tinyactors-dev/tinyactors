@@ -211,3 +211,8 @@ activeStateIds experiments/corpo-oauth/lab-browser-test.mjs                  # @
 # registration `registerDomEvent`.
 requestUrl        tinyactors-support/obsidian/**/*                         # Obsidian plugin API function
 registerDomEvent  tinyactors-support/obsidian/**/*                         # Obsidian plugin API method
+
+# Callgrind names its instruction count `Ir`; Tinyscript's bench reports quote it.
+Ir             tinyscript/bench/**                                       # Callgrind's event name
+# Linux's /proc/<pid>/status field; Tinyscript's memory bench reads it.
+RssAnon        tinyscript/{bench/memory/sessions.c,docs/memory.md}       # /proc status field

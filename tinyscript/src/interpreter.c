@@ -86,7 +86,7 @@ void ta_linear_copy(ta_tinyscript_executor *state, uint64_t address, ta_bytes da
 }
 
 /* The largest valid branch table is shorter than UINT32_MAX. A negative
- * offset wraps past its end, just like Wasm's unsigned table selector. */
+ * offset wraps past its end, just like WebAssembly's unsigned table selector. */
 static double ta_number_case_index(double value, double lower)
 {
     if (!(value >= INT32_MIN && value <= INT32_MAX) || (int32_t)value != value) return -1;

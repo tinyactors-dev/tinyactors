@@ -29,6 +29,7 @@ module AcronymCase
   # says why.
   EXCLUDED = [
     %r{(\A|/)vendor/},                     # third-party sources we copy in
+    %r{\Atinyscript/corpus/(upstream|programs)/}, # libraries and their tests as published (vendor/ is above)
     %r{(\A|/)third_party/},                # the same, where tinyactors-core keeps them
     %r{(\A|/)node_modules/},               # installed packages
     %r{(\A|/)build/},                      # build output

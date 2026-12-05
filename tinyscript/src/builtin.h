@@ -20,7 +20,7 @@
  *
  * - Allocation: ta_store_object gives a payload a handle and pushes its reference; payload memory
  *   comes from ta_heap_arena. Out of memory is TA_TINYSCRIPT_LIMIT (ta_runtime_error) and the
- *   operation fails; the guest sees no partial object. Ids below ta_handle_bound index side
+ *   operation fails; the guest sees no partial object. IDs below ta_handle_bound index side
  *   tables (a visited bitmap).
  *
  * - The value stack belongs to the executor that runs the invocation: ta_push, ta_push_slot,

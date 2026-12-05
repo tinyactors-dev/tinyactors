@@ -3,10 +3,11 @@
 require 'fileutils'
 require 'open3'
 require_relative 'workspace'
+require_relative '../../../../mise/lib/acronym_case'
 
 module Tinyscript
   # The checks a commit passes before it lands, on a clean export of its
-  # tree: make test (the lint, spec.valid, the CLI and embedding tests),
+  # tree: the acronym rule, make test (the lint, spec.valid, the CLI and embedding tests),
   # the transcripts, spec.valid, and the W3C SCXML suite; with sanitizers,
   # the embedding and regexp tests and the W3C suite under ASan and UBSan.
   # Quick (a retry after origin moved without touching the change's files):
@@ -33,7 +34,8 @@ module Tinyscript
       FileUtils.rm_rf(@directory)
       FileUtils.mkdir_p(@directory)
       Workspace.export(@workspace.git, @tree, @directory, PROJECTS)
-      passed = check('test', 'test') &&
+      passed = acronyms &&
+               check('test', 'test') &&
                (@quick || check('transcripts', 'transcripts')) &&
                check('spec.valid', 'build/v/spec.valid') &&
                check('w3c', 'scxml-test', summary: true) &&
@@ -43,6 +45,20 @@ module Tinyscript
     end
 
     private
+
+    # The root's acronym rule (AGENTS.md, "Acronyms") over Tinyscript's
+    # files in the export: none may be spelled in mixed case. Third-party
+    # code (corpus/vendor, corpus/upstream, corpus/programs) is excluded by
+    # the rule itself, and names we do not own are in acronyms-allow.txt.
+    def acronyms
+      started = Time.now
+      root = @directory.to_s
+      paths = Dir.glob('tinyscript/**/*', File::FNM_DOTMATCH, base: root).select { |path| File.file?(File.join(root, path)) }
+      findings = AcronymCase.check(paths, root: root)
+      log = @directory.join('acronyms.log')
+      File.write(log, findings.map { |finding| "#{finding}\n" }.join)
+      report('acronyms', findings.empty?, log, started, findings.empty? ? nil : "#{findings.size} mixed-case acronym(s)")
+    end
 
     def make(log, *targets, build: 'build/v', flags: [])
       variables = Tinyscript.make_variables(build: build, workspace: @workspace) + flags
