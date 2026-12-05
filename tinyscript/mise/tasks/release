@@ -85,7 +85,7 @@ stage_sources = lambda do |dir|
   FileUtils.mkdir_p(dir.join('generated'))
   FileUtils.cp_r(ROOT.join('include'), dir)
   FileUtils.mkdir_p(dir.join('src'))
-  Dir[ROOT.join('src/*.{c,h}').to_s].each { |file| FileUtils.cp(file, dir.join('src')) }
+  Dir[ROOT.join('src/*.{c,h,inc}').to_s].each { |file| FileUtils.cp(file, dir.join('src')) }
   FileUtils.mkdir_p(dir.join('tools'))
   FileUtils.cp(ROOT.join('tools/main.c'), dir.join('tools'))
   %w[instructions.inc array-visitors.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc estree.inc
