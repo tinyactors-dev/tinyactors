@@ -120,6 +120,7 @@ typedef struct ta_dynamic_import {
     struct ta_dynamic_import *next;
     uint32_t source, offset;
     uint32_t namespace; /* The generated namespace module of the imported module. */
+    bool json; /* Its options name type "json" (an object literal's): the namespace is the JSON module's. */
 } ta_dynamic_import;
 
 /* A call site's target before linking: a function's index, UINT32_MAX for

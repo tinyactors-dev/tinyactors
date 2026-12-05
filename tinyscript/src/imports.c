@@ -524,7 +524,30 @@ static bool ta_named_import(const ta_module_reader *reader, const ta_syntax_node
  * module it shares may be left half evaluated. */
 static const char ta_import_helper_name[] = "tinyscript:import.ts";
 static const char ta_import_helper_text[] =
-    "export function dynamicImport(evaluate: any, refuse: any): any {\n"
+    "export function dynamicImport(evaluate: any, refuse: any, options: any, expected: any): any {\n"
+    "  if (options !== undefined) {\n"
+    "    let type: any = undefined;\n"
+    "    try {\n"
+    "      if ((typeof options !== \"object\" && typeof options !== \"function\") || options === null)\n"
+    "        throw new TypeError(\"import() options are not an object\");\n"
+    "      const attributes = options.with;\n"
+    "      if (attributes !== undefined) {\n"
+    "        if ((typeof attributes !== \"object\" && typeof attributes !== \"function\") || attributes === null)\n"
+    "          throw new TypeError(\"import() options' with is not an object\");\n"
+    "        const keys = [];\n"
+    "        for (const [key, value] of Object.entries(attributes)) {\n"
+    "          if (typeof value !== \"string\") throw new TypeError(\"an import attribute's value is not a string\");\n"
+    "          keys.push(key);\n"
+    "          if (key === \"type\") type = value;\n"
+    "        }\n"
+    "        for (const key of keys)\n"
+    "          if (key !== \"type\") throw new TypeError(\"the import attribute \" + key + \" is not supported\");\n"
+    "      }\n"
+    "    } catch (error) {\n"
+    "      return Promise.reject(error);\n"
+    "    }\n"
+    "    if ((type === undefined ? 0 : type === \"json\" ? 1 : -1) !== expected) refuse();\n"
+    "  } else if (expected !== 0) refuse();\n"
     "  return Promise.resolve().then(() => {\n"
     "    if (evaluate.failed) throw evaluate.error;\n"
     "    if (dynamicImport.failed) refuse();\n"
@@ -555,6 +578,42 @@ static bool ta_import_helper(const ta_module_reader *reader)
     return true;
 }
 
+/* A pair's value whose key is name (an identifier or a string without escapes), in an object node. */
+static bool ta_literal_pair(const ta_module_reader *reader, const ta_syntax_node *object, const char *name, ta_syntax_node *value)
+{
+    ta_syntax_node pair = *object;
+    for (bool more = ta_node_first(&pair); more; more = ta_node_next(&pair)) {
+        ta_syntax_node member = pair;
+        if (ta_node_symbol(&member) == TA_GRAMMAR_object_member && !ta_node_first(&member)) continue;
+        if (ta_node_symbol(&member) != TA_GRAMMAR_pair) continue;
+        ta_bytes key;
+        if (!ta_key_text(reader, &member, &key) || !ta_equal(key, ta_text(name))) continue;
+        *value = member;
+        return ta_node_field(value, TA_GRAMMAR_FIELD_value);
+    }
+    return false;
+}
+
+/* import(specifier, { with: { type: "..." } }): the type a literal names; nothing for other options. */
+static void ta_literal_import_type(const ta_module_reader *reader, const ta_syntax_node *arguments, ta_module_request *request)
+{
+    ta_syntax_node options = *arguments, with, type;
+    uint32_t seen = 0;
+    for (bool more = ta_node_first(&options); more; more = ta_node_next(&options)) {
+        ta_grammar_symbol symbol = ta_node_symbol(&options);
+        if (symbol == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS || symbol == TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS ||
+            symbol == TA_GRAMMAR_TOKEN_COMMA || ta_trivia_symbol(symbol)) continue;
+        if (++seen == 2) break;
+    }
+    if (seen != 2 || ta_node_symbol(&options) != TA_GRAMMAR_object || !ta_literal_pair(reader, &options, "with", &with) ||
+        ta_node_symbol(&with) != TA_GRAMMAR_object || !ta_literal_pair(reader, &with, "type", &type) ||
+        ta_node_symbol(&type) != TA_GRAMMAR_string) return;
+    ta_bytes text = ta_node_text(reader->tree, &type);
+    for (size_t i = 1; i + 1 < text.length; ++i) if (text.data[i] == '\\') return;
+    request->type = (ta_bytes){text.data + 1, text.length - 2};
+    request->typed = true;
+}
+
 bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node *node)
 {
     ta_program *program = reader->program;
@@ -578,7 +637,6 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
         return ta_early_error(&place, phased ? "import.defer() and import.source() take one argument" :
             "import() takes a specifier and an optional options argument");
     if (phased) return ta_error(&place, "import.defer() and import.source() are not supported");
-    if (count > 1) return ta_error(&place, "import() options are not supported");
     if (ta_node_symbol(&specifier) != TA_GRAMMAR_string) {
         place.offset = ta_node_start(&specifier);
         return ta_error(&place, "import() of a specifier other than a string literal is not supported");
@@ -586,7 +644,11 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
     uint32_t source = ta_import_source(reader, &specifier);
     place.offset = ta_node_start(&specifier);
     if (source == UINT32_MAX) return ta_error(&place, "import() must name a supplied relative JS or TS file");
+    /* The type the options name, when they are an object literal whose with is one with a string
+     * type: the module the compilation reads; the helper checks the options at run time and refuses
+     * a type that differs. */
     ta_module_request request = {.offset = place.offset};
+    if (count > 1) ta_literal_import_type(reader, &arguments, &request);
     source = ta_requested_module(reader, source, &request);
     if (source == UINT32_MAX || !ta_import_helper(reader)) return false;
     uint32_t namespace = ta_namespace_module(reader, source);
@@ -594,7 +656,8 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
     if (namespace == UINT32_MAX || !entry) return namespace != UINT32_MAX ? ta_error(&place, "imports exceed compilation workspace") : false;
     ta_include_module(program, source);
     ta_include_module(program, namespace);
-    *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), namespace};
+    *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), namespace,
+        request.typed && ta_equal(request.type, ta_text("json"))};
     program->dynamic_imports = entry;
     program->evaluate_modules = true;
     return true;

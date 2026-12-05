@@ -1143,6 +1143,16 @@ refund
 refund declined
 again refund declined'
 test "$("$binary" run --script "$scratch/dynamic/index.js")" = "$("$binary" run "$scratch/dynamic/index.js")"
+# import()'s options: { with: { type: "json" } } loads a JSON module; options that are no object, a
+# with that is none, a value that is no string or an unsupported key reject with a TypeError.
+printf '%s\n' '{"currency": "EUR"}' > "$scratch/dynamic/settings.json"
+cat > "$scratch/dynamic/options.js" <<'JS'
+const rejected = (options) => import("./ledger.js", options).then(() => "fulfilled", (error) => error.name);
+Promise.all([rejected(3), rejected({ with: 1 }), rejected({ with: { region: 1 } }), rejected({ with: { region: "eu" } }),
+  import("./settings.json", { with: { type: "json" } }).then((settings) => settings.default.currency)])
+  .then((results) => console.log(results.join()));
+JS
+test "$("$binary" run "$scratch/dynamic/options.js")" = 'TypeError,TypeError,TypeError,TypeError,EUR'
 printf '%s\n' 'import();' > "$scratch/dynamic/empty.js"
 if "$binary" run "$scratch/dynamic/empty.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^tinyscript: empty.js:1:1: syntax error: ' "$scratch/error"

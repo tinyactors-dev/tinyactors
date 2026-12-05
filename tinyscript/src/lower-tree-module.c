@@ -661,29 +661,54 @@ static uint32_t ta_tree_definition_value(ta_tree_lowering *lowering, uint32_t de
     return ta_ir_box(ir, value, site);
 }
 
-/* import(specifier): dynamicImport(the namespace module's evaluator, the refusal), a promise of the
- * module's namespace object (the helper's text, imports.c). */
+/* The import() a node is, as the inventory recorded it; NULL for none. */
+static const ta_dynamic_import *ta_tree_dynamic_import(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    const ta_program *program = lowering->program;
+    uint32_t source = lowering->place->source_index;
+    uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
+    const ta_dynamic_import *entry = program->dynamic_imports;
+    while (entry && (entry->source != source || entry->offset != start)) entry = entry->next;
+    return entry && program->import_helper && program->plans[entry->namespace].evaluator && program->import_refusal ? entry : NULL;
+}
+
+/* import(specifier, options): its arguments evaluated in order, as ImportCall's are. */
+static bool ta_tree_import_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    if (!ta_tree_dynamic_import(lowering, &frame->node))
+        return ta_tree_unsupported(lowering, &frame->node, "import() outside the inventory");
+    frame->visit = TA_TREE_FIELD;
+    frame->field = TA_GRAMMAR_FIELD_arguments;
+    return true;
+}
+
+/* Then dynamicImport(the namespace module's evaluator, the refusal, the options, the type the
+ * compilation resolved: 1 for json, 0 for none), a promise of the module's namespace object (the
+ * helper's text, imports.c). */
 static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_program *program = lowering->program;
-    uint32_t source = lowering->place->source_index;
-    uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
-    const ta_dynamic_import *entry = program->dynamic_imports;
-    while (entry && (entry->source != source || entry->offset != start)) entry = entry->next;
-    uint32_t helper = program->import_helper ? ta_find_function(program, program->import_helper - 1, ta_text("dynamicImport")) : UINT32_MAX;
-    if (entry == NULL || helper == UINT32_MAX || !program->plans[entry->namespace].evaluator || !program->import_refusal)
-        return ta_tree_unsupported(lowering, &frame->node, "import() outside the inventory");
+    const ta_dynamic_import *entry = ta_tree_dynamic_import(lowering, &frame->node);
+    uint32_t helper = entry ? ta_find_function(program, program->import_helper - 1, ta_text("dynamicImport")) : UINT32_MAX;
+    ta_ir_children values = ta_tree_values(lowering, frame);
+    if (helper == UINT32_MAX || values.count < 1 || values.count > 2) return false;
+    ta_ir *ir = &lowering->ir;
     uint32_t site = ta_tree_site(lowering, &frame->node);
-    uint32_t arguments[2] = {
+    uint32_t options = values.count == 2 ? values.nodes[1] :
+        ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+    if (ir->nodes[options].type != TA_DYNAMIC) options = ta_ir_box(ir, options, site);
+    uint32_t arguments[4] = {
         ta_tree_definition_value(lowering, program->plans[entry->namespace].evaluator - 1, site),
-        ta_tree_definition_value(lowering, program->import_refusal - 1, site)};
+        ta_tree_definition_value(lowering, program->import_refusal - 1, site),
+        options,
+        ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = entry->json ? 1 : 0}), site)};
     if (!arguments[0] || !arguments[1]) return false;
-    frame->visit = TA_TREE_NONE;
-    return ta_tree_push(lowering, ta_ir_call_definition(&lowering->ir, (ta_ir_call_definition_fields){.definition = helper,
-        .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 2}}));
+    return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper,
+        .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 4}}));
 }
 
 static const ta_tree_case ta_tree_module_rows[] = {
-    {TA_GRAMMAR_import_expression, TA_TREE_OPAQUE, ta_tree_import_call, NULL},
+    {TA_GRAMMAR_import_expression, TA_TREE_WALKED, ta_tree_import_enter, ta_tree_import_call},
+    {TA_GRAMMAR_kw_import, TA_TREE_WALKED, NULL, NULL},
 };
 const ta_tree_cases ta_tree_module_cases = {ta_tree_module_rows, sizeof ta_tree_module_rows / sizeof ta_tree_module_rows[0]};
