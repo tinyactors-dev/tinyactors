@@ -164,6 +164,24 @@ typedef struct {
  * local its binding has when one was declared before (the function's entry declares them). */
 bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *binding);
 
+/* Names and member references, for whatever writes to them (lower-tree-reference.c). Whether the
+ * name at node (an identifier or identifier_name), its escapes decoded, is name. */
+bool ta_tree_name_is(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, ta_bytes name);
+/* The name at node, its escapes decoded, as an interned string's constant (i32, typed string); 0
+ * when it cannot be interned. */
+uint32_t ta_tree_name_string(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+
+/* A member target's object and key, each an IR node, evaluated object first. */
+typedef struct {
+    uint32_t object, key;
+} ta_tree_reference;
+/* The member target at node (member_or_call: o.name, o[key], o any chain of property reads): its
+ * object with every tail but the last read, and the last tail's key, not read. A dot's key is its
+ * name's constant (ta_tree_name_string), an index's key its value as it is. false when node is not
+ * such a member: a call, an optional or a private name in it. */
+bool ta_tree_member_reference(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node,
+                              ta_tree_reference *reference);
+
 /* Lowers the subtree at node; its values are left on the stack. */
 bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 
