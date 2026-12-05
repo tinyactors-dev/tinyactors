@@ -1,0 +1,460 @@
+# How the Tinyscript compiler works
+
+Tinyscript runs JavaScript and TypeScript inside an application, for example
+the expressions and scripts of a statechart. Its compiler turns source text
+into a WebAssembly module, which this document calls an *image*, and
+Tinyscript's interpreter runs that image. The compiler is part of the
+library: an application calls it before it runs anything, and a program
+reaches it again at run time when it builds code with `new Function`.
+
+This document explains how the compiler works, from the source text to the
+image the interpreter runs. It assumes you know JavaScript and have a rough
+idea of what a compiler does. It does not assume you know WebAssembly or
+Tinyscript's code.
+
+The compiler is being rebuilt in December 2026. The [last section](#status)
+says which parts already work as described and which parts are still being
+built. Code names such as `ta_compile_module` refer to functions in
+`tinyscript/src/`.
+
+## The whole path in one picture
+
+```
+ source text (.js, .ts)
+      │  tinyparse, with parsers generated from grammar/*.scm
+      ▼
+ syntax tree ── one per source file
+      │  resolve pass: scopes, bindings, captured variables, the call graph
+      ▼
+ side tables, keyed by tree node
+      │  for each function, callees first:
+      │    build the IR → place conversions → write bytes
+      ▼
+ function bodies in WebAssembly, with a summary for each function
+      │  link direct calls, add the generated drivers, write the sections
+      ▼
+ image (a WebAssembly module with Tinyscript's custom sections)
+      │  prepare: validate, decode, build register blocks
+      ▼
+ prepared image ── run by the interpreter, one realm per session
+```
+
+Every stage has one job, and each hands the next stage a data structure,
+never text to read again. The stage after the tree reads the tree. The stage
+after the IR reads the IR. Only the last step writes bytes.
+
+## What goes in and what comes out
+
+An application compiles with `ta_tinyscript_compile` (declared in
+`include/tinyscript.h`). The request holds:
+
+- **sources**: name and text pairs, and which one is the entry;
+- **a resolver**: a function the compiler calls for an import it does not
+  have yet, with a canonical relative path;
+- **scripts**: classic, non-module scripts to compile as entries;
+- **layouts**, also called hints: the field order the application expects
+  for a record, such as an SCXML event. The compiler uses it to predict
+  where a field lives, and the runtime checks each prediction;
+- **session variables**: names the host keeps in each session, such as an
+  SCXML chart's `<data>` elements, each with a slot and a read-only flag;
+- **a workspace**: one block of memory the compiler works in and gives
+  back when it returns.
+
+The result is an image or a diagnostic: a message, the source, and the byte
+offset. The status is one of these:
+
+- `INVALID`: the program is not valid JavaScript;
+- `UNSUPPORTED`: Tinyscript cannot run this construct yet, and says so
+  instead of guessing;
+- `LIMIT`: a workspace or a table was too small.
+
+The command-line tool (`tools/main.c`) wraps the same call: `tinyscript
+compile`, `run` and `disassemble`.
+
+An image is an ordinary WebAssembly module, which keeps it inspectable with
+standard tools. These sections carry what Tinyscript needs beyond standard
+WebAssembly:
+
+| Section | What it carries |
+|---|---|
+| `tinyscript.abi` | how each exported function takes and returns values |
+| `tinyscript.positions` | the source line and column of every call and throw, for error messages |
+| `tinyscript.dispatch`, `tinyscript.coercion`, `tinyscript.functions` | where the generated drivers are, and the kind, arity and name of each callable |
+| `tinyscript.session-variables` | the session variables the program reads, so code compiled at run time sees them too |
+| `tinyscript.layouts`, `tinyscript.regexp`, `tinyscript.namespace`, `tinyscript.promise` | layout predictions, compiled regular expressions, module namespaces, promise support |
+| `tinyscript.sources` (debug builds) | the source text |
+
+## Parsing: one tree per source
+
+The parsers are not written by hand. The grammar of JavaScript is
+`grammar/javascript.scm`, and TypeScript's adds `typescript-base.scm` and
+`typescript.scm`. At build time, `tools/generate-parser.c` runs the
+tinyparse parser generator over them and writes C parsers. The compiler
+picks a parser by file extension and parses each source into a syntax
+tree: every node has a grammar symbol, such as `binary_expression`, and
+named fields, such as `left`, `operator` and `right`.
+
+TypeScript's types are read for the facts they give, such as an
+annotation, a record's fields or a literal type. They are then erased:
+they never reach the image.
+
+Imports are found as each module is read. A specifier such as `./util.js`
+is matched against the sources the compiler already has, and otherwise
+the resolver is asked for it. The built-in modules `tinyscript:host` and
+`tinyscript:compiler` are part of the library. Each module's top level
+runs after its dependencies' top levels, depth first from the entry.
+
+## Values and their representations
+
+JavaScript has one kind of value, and any variable can hold any of them.
+An interpreter that treats every value as "anything" pays for that on
+every operation. Tinyscript instead works out, where it can, that a value
+is always a number or always a boolean, and keeps such a value in a
+WebAssembly local of that type. Each value has one of these
+*representations*:
+
+| Representation | WebAssembly type | Used for |
+|---|---|---|
+| number | `f64` | a value that is always a number |
+| boolean | `i32` | a value that is always `true` or `false` |
+| handle | `i32` | a value that is always a string, an object, an array, a function, and so on: an index into the session's heap |
+| dynamic | `i64` | a value of more than one type: a *tagged* word |
+| void | none | an expression whose value is not used |
+
+A tagged word stores a number as its own 64 bits. Any other value is
+stored in the space of negative quiet NaNs, which a number never uses
+once the compiler has made every NaN the same. That space has room for a
+type and a 32-bit payload, which covers a handle, a boolean, `null` and
+`undefined`. Moving a value from a typed representation to the tagged one
+is *boxing*. Moving it back is *unboxing*.
+
+The compiler decides a representation for each variable, each parameter
+and each function's result:
+
+- TypeScript annotations give it directly.
+- A function with no annotations has its parameters and result inferred:
+  a function whose returns are all numbers returns `f64`.
+- When inference cannot prove one type, the value is dynamic.
+
+The run time must work whichever choice the compiler made: a wrong guess
+costs speed, never a wrong answer.
+
+## Resolving names
+
+Before a function is lowered, the compiler has to know what every name in
+it means. This is the job of the *resolve pass*, which walks the tree
+once. A name is looked up in this order:
+
+1. **a local** of the function, including its parameters;
+2. **a module binding**: a top-level `let`, `const`, `var`, `function` or
+   `class`, or an import;
+3. **a session variable**, which the host keeps per session;
+4. **a global**: a built-in such as `Math`, or a property of `globalThis`.
+
+A local that a nested function also uses is *captured*. A captured local
+lives in a *cell*, a small heap object that the outer function and every
+closure share, so that a write in one is seen in the other. A local that
+nothing captures stays a plain WebAssembly local, which costs nothing.
+
+The resolve pass also records:
+
+- which declarations are lexical (`let`, `const`, `class`), and so have a
+  temporal dead zone;
+- the names a destructuring pattern binds;
+- the name a function or class gets from where it is assigned (its
+  *inferred name*);
+- a class's members;
+- **the call graph**: which functions call which, by name.
+
+Its results go into side tables keyed by tree node. The tree itself is
+not changed.
+
+## The intermediate representation
+
+The compiler does not write WebAssembly while it reads the tree. It first
+builds an *intermediate representation* (IR) of each function: a small
+tree whose shape follows WebAssembly. For example:
+
+```js
+function clamp(x: number, limit: number) {
+  if (x > limit) return limit;
+  return x;
+}
+```
+
+becomes, written out by the IR's printer:
+
+```
+function clamp (x: number, limit: number) -> number
+  if
+    f64.gt (local x) (local limit)
+    then
+      return (local limit)
+  return (local x)
+```
+
+In this IR:
+
+- **Each node carries its representation**: number, boolean, handle,
+  dynamic or void.
+- **Control flow is structured**, as in WebAssembly: `block`, `loop`,
+  `if` and `try_table`. A branch names the block it leaves by reference.
+  The emitter counts how deep the block is when it writes the bytes, so
+  moving code into another block cannot break a branch.
+- **A call names its target**: one of the library's intrinsics, such as
+  `PROPERTY_GET` or `CELL_NEW`, or another function of the program, by
+  its definition.
+- **A node remembers its source position**, so a throw or a failing call
+  can report its line and column.
+
+The nodes sit in one flat array in the compilation's workspace and refer
+to each other by index, never by pointer. The array lives only while its
+function is being compiled.
+
+Three steps turn a function's tree into bytes:
+
+1. **Build** the IR from the function's part of the syntax tree. Each
+   JavaScript construct becomes the nodes that do what it means.
+   - `a ?? b` becomes "keep `a` unless it is `null` or `undefined`, then
+     use `b`".
+   - `for (const x of items)` becomes a loop that asks `items` for its
+     iterator, calls `next`, and closes the iterator when the loop is
+     left early.
+2. **Place conversions.** The representation pass compares each node's
+   representation with what the node that uses it expects, and inserts
+   boxing or unboxing where they differ. When an inference turns out
+   wrong, for example a function that returned only numbers returns a
+   string on one path, the compiler widens the representation and runs
+   this pass again on the same IR.
+3. **Write the bytes** in one walk. The emitter resolves labels to branch
+   depths, gives an intrinsic its import slot the first time it is used,
+   and leaves room for each direct call's target.
+
+## Compiling functions one at a time
+
+Each function is compiled on its own. It needs only one thing from the
+functions it calls: their *summary*, the representation of each parameter
+and of the result. So the compiler works through the call graph callees
+first. When it reaches a function, every function that function calls
+already has a summary.
+
+Functions that call each other in a cycle, such as a recursive function
+or two mutually recursive ones, cannot all go first. They take dynamic
+parameters and results, which is always correct. A cycle whose
+annotations say otherwise keeps its annotations.
+
+Modules work the same way, one level up. They compile in dependency
+order. Each keeps the summaries of its exports and drops its tree.
+
+At any moment the compiler holds:
+
+- one source's tree;
+- one function's IR;
+- the table of summaries.
+
+This matters because the compiler also runs inside a running program,
+for `new Function`, and its memory there is the program's memory.
+
+This follows the compiler in chapter 5 of *Structure and Interpretation
+of Computer Programs*: each procedure is compiled on its own into an
+instruction sequence that carries a small summary, sequences are combined
+through their summaries, and labels are resolved only when the code is
+assembled.
+
+## Linking and the image
+
+After the last function, the compiler:
+
+- **links direct calls.** A direct call was written with two placeholder
+  bytes, because a function's final index depends on how many intrinsics
+  the whole program imports. Now every call gets its target. An image
+  holds at most 16384 functions and intrinsics.
+- **adds the drivers.** A driver is a function the compiler adds that no
+  source contains. Each one implements part of the language that has to
+  call back into the program: calling a value whose kind is known only at
+  run time, reading a property through a getter, iterating with a
+  program's own iterator, or converting an object to a primitive.
+  Because a driver is ordinary WebAssembly, the program can pause inside
+  it as inside its own code. The drivers do not depend on the source, so
+  they are declared once in the specification and generated.
+- **writes the module's initialization.** Each module's top-level code
+  runs in dependency order, and an `await` at top level makes the whole
+  initialization asynchronous.
+- **writes the sections**, the custom sections included.
+
+## What is generated, and from what
+
+A guiding rule of the project: what can be generated from compact data is
+generated, because generated code is correct everywhere once its
+generator is correct. The specification, `spec/tinyscript.xml`, declares
+the tables. The build generates C from it with sxml, an XML toolchain,
+and `spec/validate.xq` checks each declaration first.
+
+| Generated | From | By |
+|---|---|---|
+| the instruction set, intrinsics, native methods and error names (`build/instructions.inc`) | the specification | `spec/instructions.xsl` |
+| the library's array methods (`build/array-visitors.inc`) | the specification | `spec/array-visitors.xsl` |
+| Unicode identifier tables (`build/unicode.inc`) | `grammar/unicode.xml` | `spec/unicode.xsl` |
+| the JavaScript and TypeScript parsers | `grammar/*.scm` | `tools/generate-parser.c` |
+| the grammar's symbol and field enums | the grammar | being built (`p1-tree`) |
+| the IR's node kinds, builders, printer and emitter | the specification | being built (`p1-ir`) |
+| the drivers, and short fixed instruction sequences (*fragments*) | the specification, as IR written in XML | being built (`p1-drivers`, `p1-ir`) |
+| operator-to-instruction tables | the specification | being built (`p1-tables`) |
+| the ESTree form of a tree, which `tinyscript:compiler` returns | a mapping in the specification | being built (`p1-estree`) |
+
+Code whose choices depend on the source program stays C. A template that
+could express those choices would be C written in XML.
+
+## After the compiler: preparation and the interpreter
+
+The compiler's job ends with the image. Two steps run it:
+
+1. **Preparation** (`ta_tinyscript_prepare`) runs once per image.
+   - It validates the module and decodes its instructions into a compact
+     form.
+   - It finds stretches of numeric code and turns them into *register
+     blocks*, which the interpreter runs faster than the stack machine
+     the image describes.
+   - It builds the shared heap of built-in objects.
+   - A prepared image can be kept and shared by every session that runs
+     the same program.
+2. **The interpreter** (`interpreter.c`) runs prepared code for a session,
+   in that session's *realm*: its globals and heap.
+   - It handles frames, exceptions, generators and promises.
+   - It counts *fuel*, so that an application can bound how long a call
+     may run.
+   - It reports *effects*, such as a clock read or a message sent, for the
+     host to perform.
+
+Code compiled at run time, through `new Function` or the
+`tinyscript:compiler` module, goes through the same compiler. Its result
+is a *linked image*: it is prepared beside the program that made it, sees
+that program's session variables, and is cached in the executor by its
+text, so the same code is compiled once.
+
+## Memory while compiling
+
+The compiler allocates nothing of its own. Everything comes from the
+workspace in the request:
+
+- the parser's tree;
+- the program's tables;
+- the code and data being written;
+- the scratch space each function's IR uses.
+
+When the workspace runs out, the result is `LIMIT` with a message that
+names what ran out. The command-line tool gives the compiler 16 MiB.
+Compiling at run time starts with 16 MiB and retries once with 64 MiB.
+
+A function may have at most 256 locals, which covers its parameters, its
+variables and the compiler's own temporaries. Temporaries go back to a
+free list when the statement that used them ends.
+
+## Status
+
+The design above is where the compiler is going. In December 2026 the
+compiler does not yet work this way:
+
+- **It does not lower from the tree.** `ta_scan_one` (src/source.c) walks
+  each tree into an array of tokens, keeping some of its structure as
+  flags on the tokens. The lowering code (src/lower-*.c) then re-reads the
+  tokens with `ta_reader`, matching their text. It has an operator
+  precedence table of its own (`ta_binary`), though the grammar already
+  decided precedence. It has done this since the first version.
+- **It has no IR.** Lowering writes WebAssembly bytes directly:
+  - Branch depths are written by hand.
+  - Boxing is inserted by moving bytes already written
+    (`ta_insert_conversion`, `ta_box_prior_arm`).
+  - When a guess about a representation fails, the function is compiled
+    again from its tokens, and an undo log (`ta_emission_undo`) discards
+    what the failed attempt wrote.
+- **It finds callees by scanning tokens** for a name followed by `(`.
+
+Because each construct is read from text one form at a time, some
+constructs worked in some forms and not in others.
+
+The rebuild replaces this in steps, each in a packet of the plan (phase
+`p1c` in `spec/tinyscript.xml`, shown in the README's Plan table):
+
+| Packet | What it does |
+|---|---|
+| `p1-ir` | declares the IR's node kinds in the specification and generates its builders, printer and emitter, with the representation pass and fragments |
+| `p1-emitter-proof` | moves one lowering file onto the IR and checks that every image stays the same, byte for byte |
+| `p1-tree` | generates the grammar's symbol and field enums, and measures what a kept tree costs in memory and time |
+| `p1-drivers`, `p1-tables` | generate the drivers and the operator tables, with byte-identical images |
+| `p1-resolve` | adds the resolve pass, checked against the token scanner's facts for every test source |
+| `p1-lower-expressions` to `p1-lower-modules` | lower from the tree through the IR, one family of constructs after another |
+| `p1-summaries` | compiles callees first against summaries, replacing recompilation |
+| `p1-retire` | deletes the token compiler |
+| `p1-estree` | generates the ESTree projection |
+| `p1-baseline` | measures instructions and memory against QuickJS-ng, which every workload must beat |
+
+During the migration both compilers are in the build. A function whose
+constructs the new lowering covers is compiled the new way, and any other
+the old way. An *oracle mode* compiles every test source both ways and
+compares the results, so each step is checked against the compiler it
+replaces as well as against QuickJS-ng.
+
+## Why this design
+
+**A tree, because the parser already builds one.** Reading tokens again
+re-derives what the grammar settled. Every construct needs its own
+reading code, and each reading code covers only the forms its author
+thought of.
+
+**An IR, because some decisions come after the code that depends on
+them.** Whether a value must be boxed depends on who uses it, and the
+depth of a branch depends on the blocks around it. Making those decisions
+on a tree is simple. Making them on bytes already written means moving
+those bytes.
+
+**One cheap IR, not a pipeline of passes.** The compiler runs at run time
+too, so compile time and memory are paid by running programs. Compilers
+such as Go's lower a typed tree and then go into SSA form for
+optimization. SSA does not fit here: the target is WebAssembly's
+structured stack machine, turning SSA back into it needs a stackifier,
+and preparation already builds register blocks.
+
+**Summaries, because representation inference crosses functions.** A
+function's best representation depends on its callees. Compiling callees
+first against summaries reaches the same answers without compiling any
+body twice.
+
+**Not a one-pass compiler.** Tinyscript's sibling project staticjs chose
+a streaming one-pass compiler with no tree. It infers nothing across
+functions, so it needs no tree. Tinyscript infers across calls, already
+compiled bodies twice to do it, has the parser's tree for free, and must
+run fewer instructions than QuickJS-ng. The IR is also where constant
+folding, removing dead branches and inlining will go.
+
+The decisions behind each choice are recorded in `spec/tinyscript.xml`:
+
+- `d-generate-first`;
+- `d-compiler-first`;
+- `d-tree-input`;
+- `d-typed-ir`;
+- `d-summaries`;
+- `d-ir-generated`;
+- `d-old-compiler-oracle`;
+- `d-staticjs-precedent`.
+
+## Words used here
+
+- **image**: a compiled program, a WebAssembly module with Tinyscript's
+  custom sections.
+- **representation**: how a value is stored: number, boolean, handle,
+  dynamic or void.
+- **boxing**: converting a typed value to a tagged dynamic word.
+  **Unboxing** is the reverse.
+- **intrinsic**: a function of the Tinyscript library that compiled code
+  imports and calls, such as reading a property.
+- **driver**: a function the compiler adds to every image that needs it,
+  implementing a protocol that calls back into the program.
+- **fragment**: a short, fixed instruction sequence declared once and
+  generated.
+- **summary**: what a function's callers need from it: its parameters'
+  and result's representations.
+- **cell**: a heap object holding a variable that a closure captures.
+- **realm**: a session's globals and heap.
+- **register block**: a stretch of numeric code that preparation turns
+  into a faster form.
