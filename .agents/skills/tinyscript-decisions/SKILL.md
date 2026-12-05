@@ -158,3 +158,47 @@ The plan holds the full text; these lines say what each settled.
 | d-wide-ids | one-byte ids widen in the first packet that needs more; sharing a value across domains is allowed |
 | d-image-sections | every tinyscript.* section is required knowledge, versioned; others are ignored |
 | d-web-platform | pure web APIs are built-ins; effectful ones are host capabilities |
+| d-domexception | a web API's error is the right type (DOMException with its name), not a refusal or a plain Error |
+| d-parity-check | a packet whose last check waits on another packet's wiring is done; the check moves to that packet, cited |
+| d-datamodel-library | a shipped library follows the library's C rules and is listed in the spec; core internals are a request, never an include |
+| d-private-workspaces | agents work in private workspaces and land with `mise run land`; the shared checkout is only a landing target |
+
+### Recurring questions, answered
+
+Most escalations take one of these shapes. Answer them this way unless
+the case has new evidence; cite the precedent in the reply.
+
+- **"May I add X to a hand-written list in validate.xq (a regex of
+  owners, layers, kinds)?"** Derive the list from the spec's own data
+  instead, and keep the cases that do not fit as named exceptions with a
+  one-line reason. A hand list is a merge point every parallel packet
+  edits (p2-web-platform's prototype-member owners, 2026-12-05).
+- **"May I add a test hook to reach a path no input reaches?"** No API
+  for tests only. Test it through the public API, or state in the rule's
+  text that the path is code only and why (p2-linked-parity's trapping
+  test, 2026-12-05).
+- **"Should this new public interface be listed in the spec?"** Yes: the
+  spec describes every interface that ships, and its inventory check is
+  extended to the new header with an attribute, not a second element
+  (d-datamodel-library).
+- **"The code needs a core internal / a change to core."** A request to
+  core in the ROADMAP with its evidence; never a `src/` include of core,
+  never a patch.
+- **"These parts of my brief are left over."** Route each to the open
+  packet that owns it, as a step with its smallest repro; never drop it
+  (principle 9). The coordinator writes the routing; the agent edits
+  none of those steps.
+- **"My packet's last check needs another packet."** Mark the packet
+  done when its own work has landed, move the check to that packet if its
+  checks do not already cover it, and record why (d-parity-check).
+- **"I need ids."** From the agent's block in `<id-blocks>`; dense
+  intrinsic ids in landing order; widen a one-byte field in the commit
+  that needs it (d-wide-ids). A block runs out: the coordinator assigns
+  the next free one.
+- **"Callgrind shows more than 0.1 %."** Record it with its cause in the
+  commit body. Accept it when it buys correctness the packet must have
+  and no cheaper form exists; otherwise find and remove it. g-instructions
+  against QuickJS-ng always holds.
+- **"Which of two options?" with a recommendation.** Take the
+  recommendation when it follows the principles; when it does not, say
+  which principle decides and answer with the other option, or a third.
