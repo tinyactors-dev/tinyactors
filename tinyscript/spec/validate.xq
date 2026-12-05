@@ -20,7 +20,7 @@ let $keys := $features ! concat(@area, ':', @name)
 let $native-abi := $root/native-abi/entry
 let $native-names := (
   $root/object-prototype/method/@name ! upper-case(.), 'ERROR_TOSTRING', 'PROTO_FUNCTION_PROTOTYPE',
-  'CONSOLE_LOG', (: console is a Web API, not in mdn-surface.xml (d-effect-natives) :)
+  'CONSOLE_LOG', 'CONSOLE_WARN', 'CONSOLE_ERROR', (: console is a Web API, not in mdn-surface.xml (d-effect-natives) :)
   ($intrinsics[@function-length], $root/native-methods/method)/@name ! upper-case(.),
   $root/features/feature[@native-length]/@name ! ('GLOBAL_' || upper-case(.)),
   $root/member-coverage/member[@static-length]/@path ! ('STATIC_' || upper-case(translate(., '.@', '_'))),

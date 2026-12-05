@@ -49,9 +49,10 @@ static bool ta_namespace_object(ta_tinyscript_executor *state, ta_record *global
         if (!ta_hidden_field(state, space, ta_native_key(id), ta_pack_value(TA_NATIVE, id))) return false;
     }
     /* console's members have no catalog entry, so no static function stands for them. */
-    if (field == TA_FIELD_CONSOLE &&
-        !ta_hidden_field(state, space, ta_native_key(TA_NATIVE_CONSOLE_LOG), ta_pack_value(TA_NATIVE, TA_NATIVE_CONSOLE_LOG)))
-        return false;
+    static const uint32_t console_members[] = {TA_NATIVE_CONSOLE_LOG, TA_NATIVE_CONSOLE_WARN, TA_NATIVE_CONSOLE_ERROR};
+    for (size_t i = 0; field == TA_FIELD_CONSOLE && i < sizeof console_members / sizeof console_members[0]; ++i)
+        if (!ta_hidden_field(state, space, ta_native_key(console_members[i]), ta_pack_value(TA_NATIVE, console_members[i])))
+            return false;
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
     return ta_hidden_field(state, space, tag, ta_pack_value(TA_STRING, field)) &&
@@ -233,4 +234,73 @@ bool ta_global_binding(ta_tinyscript_executor *state, uint32_t intrinsic)
         !ta_push_slot(state, value) || !ta_property_access(state, TA_INTRINSIC_PROPERTY_WRITE)) return false;
     ta_drop(state, 1);
     return true;
+}
+
+/* The first format specifier of a console message (WHATWG Console, Formatter): its unit offset, and
+ * its letter, or 0 when there is none. %% is not one; the standard lists only these seven. */
+typedef struct { size_t at; uint8_t letter; } ta_format_specifier;
+
+static ta_format_specifier ta_first_specifier(ta_bytes units)
+{
+    for (size_t at = 0; at + 3 < units.length; at += 2) {
+        if (units.data[at] != '%' || units.data[at + 1] || units.data[at + 3]) continue;
+        uint8_t letter = units.data[at + 2];
+        if (letter == 's' || letter == 'd' || letter == 'i' || letter == 'f' || letter == 'o' || letter == 'O' || letter == 'c')
+            return (ta_format_specifier){at, letter};
+    }
+    return (ta_format_specifier){0, 0};
+}
+
+/* One specifier's conversion of current, pushed as a string's reference: %s is String(current),
+ * %d and %i parseInt(current, 10), %f parseFloat(current) (NaN for a Symbol), %o and %O the text
+ * the rest of the message gives a value, and %c, whose CSS no console.write carries, nothing. */
+static bool ta_format_conversion(ta_tinyscript_executor *state, uint8_t letter, ta_binary64 current)
+{
+    if (letter == 'c') return ta_push(state, (double)INT32_MIN);
+    if (letter != 'd' && letter != 'i' && letter != 'f') return ta_value_string(state, current);
+    double number = ta_binary64_nan();
+    if (ta_tag_kind(current.bits) != TA_SYMBOL) {
+        uint32_t id = letter == 'f' ? TA_NATIVE_GLOBAL_PARSEFLOAT : TA_NATIVE_GLOBAL_PARSEINT;
+        if (!ta_numeric_global(state, id, current, ta_pack_value(TA_NUMBER, 10))) return false;
+        number = ta_unpack_scalar(ta_pop_slot(state));
+    }
+    return ta_value_string(state, ta_pack_value(TA_NUMBER, number));
+}
+
+/* The message of console.log, warn or error called with other than one argument (WHATWG Console,
+ * Logger): a first string's specifiers replaced, from the left, each by the next argument's
+ * conversion, the search starting again from the left after each; then the text of every value
+ * left, joined by single spaces. Pushes the message as a string value. */
+bool ta_console_message(ta_tinyscript_executor *state, ta_native_arguments args)
+{
+    uint32_t first = ta_stack_depth(state);
+    uint32_t next = 1;
+    if (args.count && ta_tag_kind(args.values[0].bits) == TA_STRING) {
+        if (!ta_push(state, ta_unpack_scalar(args.values[0]))) return false;
+        while (next < args.count) {
+            ta_string_view target;
+            if (!ta_string_view_at(state, ta_stack_at(state, first)->number, &target)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            ta_format_specifier specifier = ta_first_specifier(target.units);
+            if (!specifier.letter) break;
+            if (!ta_format_conversion(state, specifier.letter, args.values[next++])) return false;
+            ta_text_builder builder;
+            if (!ta_begin_text(state, &builder)) return false;
+            do {
+                ta_string_view converted;
+                if (!ta_string_view_at(state, ta_stack_at(state, first)->number, &target) ||
+                    !ta_string_view_at(state, ta_stack_at(state, first + 1)->number, &converted))
+                    return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                ta_write(&builder.writer, (ta_bytes){target.units.data, specifier.at});
+                ta_write(&builder.writer, converted.units);
+                ta_write(&builder.writer, (ta_bytes){target.units.data + specifier.at + 4, target.units.length - specifier.at - 4});
+            } while (ta_text_again(state, &builder));
+            if (!ta_end_text(state, &builder)) return false;
+            double formatted = ta_pop(state);
+            ta_drop(state, 2);
+            if (!ta_push(state, formatted)) return false;
+        }
+    } else if (args.count && !ta_value_string(state, args.values[0])) return false;
+    for (; next < args.count; ++next)
+        if (!ta_push(state, (double)INT32_MIN + 1 + ' ') || !ta_value_string(state, args.values[next])) return false;
+    return ta_join_text_parts(state, first);
 }

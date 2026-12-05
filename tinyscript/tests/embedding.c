@@ -420,15 +420,16 @@ static ta_tinyscript_status run_export(ta_tinyscript_invocation *realm, const ch
 }
 
 /* Date.now and console.log read as values are effect natives (d-effect-natives): a call through
- * the value raises the effect the direct call raises, byte for byte, and its session suspends with
- * no native below it, so it parks while another session runs and resumes on the reply. */
+ * the value raises the effect the direct call raises, byte for byte (several arguments formatted into
+ * the one message), and its session suspends with no native below it, so it parks while another
+ * session runs and resumes on the reply. */
 static int effect_natives(regions memory)
 {
     const ta_tinyscript_module *module = prepare_source(memory, (ta_tinyscript_source){ta_text("effects.js"), ta_text(
         "export function clockDirect(){return Date.now()+1;}"
         "export function clockValue(){const now=Date.now;return now()+1;}"
         "export function logDirect(){console.log('order 7');return 3;}"
-        "export function logValue(){const log=console.log;return log('order 7','ignored')===undefined?3:0;}")});
+        "export function logValue(){const log=console.log;return log('%s %d','order',7)===undefined?3:0;}")});
     if (!module) return 0;
     static const char *const pairs[2][2] = {{"clockDirect", "clockValue"}, {"logDirect", "logValue"}};
     for (unsigned pair = 0; pair < 2; ++pair) {

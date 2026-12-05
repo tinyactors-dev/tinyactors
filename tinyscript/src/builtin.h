@@ -555,6 +555,8 @@ bool ta_array_mutate(ta_tinyscript_executor *state, uint32_t id, ta_binary64 rec
 
 /* builtin-string.c */
 bool ta_join_text_parts(ta_tinyscript_executor *state, uint32_t first);
+/* builtin-global.c: console's message for other than one argument (WHATWG Console, Logger). */
+bool ta_console_message(ta_tinyscript_executor *state, ta_native_arguments args);
 /* IsRegExp (7.2.6): an object's defined Symbol.match by its truth, else whether it is a RegExp. */
 bool ta_is_regexp(ta_tinyscript_executor *state, ta_binary64 value, bool *regexp);
 /* A string written into the room at the heap's end: the main gap, or, when the text outgrows it,
