@@ -494,6 +494,11 @@ bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site);
  * the call runs in the library image's wider visitor, compiled at the executor's first such call. */
 typedef struct { ta_binary64 list, callback, option; uint32_t mode, base; bool truth_result, resumed; } ta_library_call;
 bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *call);
+/* new Function(...) and its kin: the call's arguments, where its result goes, the kind
+ * (ta_dynamic_kind of the native), and whether a truth result is wanted. */
+typedef struct { ta_native_arguments args; uint32_t base, kind; bool truth_result; } ta_dynamic_call;
+bool ta_dynamic_function(ta_tinyscript_executor *state, const ta_dynamic_call *call);
+uint32_t ta_dynamic_kind(uint32_t native);
 /* compile_source, linked_function and linked_call_frame, from the run loop. */
 bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* The compile that paused for fuel (TA_ERROR_PAUSED with no resume object), its operands still on

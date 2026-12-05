@@ -749,7 +749,7 @@ static int unsupported_reason(regions memory)
 {
     static const char source[] =
         "export function planned() { return Atomics.load(null, 0); } "
-        "export function bare() { return Function('return 1')(); }";
+        "export function bare() { return Array.from.call(function () {}, [1]); }";
     static const char *const names[] = {"planned", "bare"};
     static const char *const reasons[] = {"Atomics", ""};
     const ta_tinyscript_module *module = prepare_source(memory,

@@ -289,10 +289,11 @@ grep -q "an exported async generator has no host form" "$scratch/entry-async-gen
 test "$("$binary" run --raw tests/function-constructors.js)" = 'function AsyncFunction 1 true true true false false false false false true true true undefined
 function GeneratorFunction 1 true true true false false false false false true true true undefined
 function AsyncGeneratorFunction 1 true true true false false false false false true true true undefined'
-# Compiling source text through one of them waits for the Function constructor: refused, never wrong.
+test "$("$binary" run --script tests/function-constructor.js)" = "$(cat tests/function-constructor.expected)"
+# An async or generator function compiled at run time waits for linked images to hold generators: refused, never wrong.
 printf '%s\n' 'const A = Object.getPrototypeOf(async function () {}).constructor;' 'try { new A("return 1"); } catch (e) {}' > "$scratch/source-constructor.js"
 if "$binary" run --script "$scratch/source-constructor.js" 2> "$scratch/source-constructor.err"; then exit 1; fi
-grep -q "waits for the Function constructor" "$scratch/source-constructor.err"
+grep -q "an async or generator function compiled at run time" "$scratch/source-constructor.err"
 test "$("$binary" run tests/escaped-names.js)" = 'ReferenceError async is not defined
 undefined function Infinity
 3 3'

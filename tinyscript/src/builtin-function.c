@@ -302,7 +302,8 @@ static bool ta_async_generator_function_prototype(ta_tinyscript_executor *state,
 }
 
 /* Whether a value is %AsyncFunction%, %GeneratorFunction% or %AsyncGeneratorFunction%: constructors
- * that compile source text, which no call or construct reaches yet (ta_refuse_source_constructor). */
+ * that compile source text: a call or construct reaches ta_dynamic_function (native.c); any other way
+ * to run one refuses (ta_refuse_source_constructor). */
 bool ta_source_constructor(ta_binary64 value)
 {
     uint32_t id = (uint32_t)value.bits;
@@ -311,8 +312,8 @@ bool ta_source_constructor(ta_binary64 value)
 
 bool ta_refuse_source_constructor(ta_tinyscript_executor *state)
 {
-    return ta_unsupported(state, "compiling source text through AsyncFunction, GeneratorFunction or AsyncGeneratorFunction, "
-                                 "which waits for the Function constructor");
+    return ta_unsupported(state, "compiling source text through AsyncFunction, GeneratorFunction or AsyncGeneratorFunction "
+                                 "other than by a call");
 }
 
 /* The prototype one of those three constructors holds. */

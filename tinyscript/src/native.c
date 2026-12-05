@@ -657,6 +657,11 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         ta_frame_top(state)->truth_result = truth_result;
         return true;
     }
+    if (ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_dynamic_kind(id)) {
+        /* A subclass's new target would give the function its own prototype: not built yet. */
+        if (construct && frame[0].bits != frame[1].bits) return ta_unsupported(state, "constructing a subclass of Function");
+        return ta_dynamic_function(state, &(ta_dynamic_call){args, base, ta_dynamic_kind(id), truth_result});
+    }
     if (construct && id == TA_NATIVE_GLOBAL_PROMISE)
         return ta_promise_native(state, &(ta_promise_native_call){id, frame[0], args, base, truth_result});
     bool ok = !construct && (id == TA_NATIVE_STATIC_REFLECT_GET || id == TA_NATIVE_STATIC_REFLECT_SET) ?

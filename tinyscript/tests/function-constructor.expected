@@ -1,0 +1,24 @@
+5 anonymous 2 function anonymous(a,b
+) {
+return a + b
+}
+7 function anonymous(
+) {
+return 7
+} true
+SyntaxError
+inject SyntaxError
+inject2 SyntaxError
+1 object true function anonymous(
+) {
+
+}
+6 function anonymous(x
+) {
+2
+}
+3 5
+3 9 1
+8
+ReferenceError
+10,20,30
