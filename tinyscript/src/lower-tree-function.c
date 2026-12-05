@@ -852,19 +852,16 @@ uint32_t ta_tree_await(ta_tree_lowering *lowering, uint32_t operand, uint32_t si
 static bool ta_tree_yield_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     /* yield is a YieldExpression only in a generator's own body; anywhere else in strict code it
-     * is a reserved word (13.1.1): a function that is not a generator, an arrow, the top level. */
+     * is a reserved word (13.1.1): a function that is not a generator, an arrow, a field or a static
+     * block in one, the top level. */
     const ta_function *source = lowering->body->generic_source ? lowering->body->generic_source : lowering->body->function;
-    if (lowering->function == TA_RESOLVE_NONE || !source->generator || (source->async && !source->async_generator))
+    const ta_lexical *lexical = lowering->body->lexical;
+    if (lowering->function == TA_RESOLVE_NONE || !source->generator || (source->async && !source->async_generator) ||
+        (lexical != NULL && (lexical->arrow || lexical->initializer || lexical->static_block)))
         return ta_tree_early_error(lowering, &frame->node, "yield is a reserved word outside a generator");
     tinyparse_tree_cursor_storage child = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     frame->state[0] = 0;
-    /* Only a generator's own code yields (15.5.1): not an arrow, a field or a static block in one. */
-    const ta_function *source = lowering->body->generic_source ? lowering->body->generic_source : lowering->body->function;
-    const ta_lexical *lexical = lowering->body->lexical;
-    if (!source->generator || (source->async && !source->async_generator) ||
-        (lexical != NULL && (lexical->arrow || lexical->initializer || lexical->static_block)))
-        return ta_tree_early_error(lowering, &frame->node, "yield outside a generator");
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     do if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_TOKEN_ASTERISK) frame->state[0] = 1;
     while (tinyparse_tree_cursor_goto_next_sibling(cursor));
