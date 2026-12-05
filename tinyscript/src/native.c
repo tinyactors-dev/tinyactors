@@ -384,7 +384,8 @@ bool ta_call_native(ta_tinyscript_executor *state, uint32_t width, bool counted,
                 ta_visitor_call call = {.id = id, .frame = frame, .count = count};
                 if (!ta_visitor_route(state, &call)) return false;
                 if (call.route)
-                    return ta_linked_library(state, &call, &(ta_linked_site){.base = base, .truth_result = truth_result});
+                    return ta_linked_library(state, &(ta_library_call){call.list, call.callback, call.option,
+                        ta_visitor_modes[id] & ~TA_WIDE_VISITOR, base, truth_result});
             }
         } else {
             ta_visitor_call call = {.id = id, .frame = frame, .count = count};
