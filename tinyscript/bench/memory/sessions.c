@@ -460,7 +460,7 @@ int main(int argc, char **argv) {
     uint32_t *actors = calloc(options.count, sizeof *actors);
     void *memory = malloc(need);
     if (!measured.instances || !actors || !memory) return 1;
-    ta_system_setup setup = {{memory, need}, &image, &config, &binding, 1, 0};
+    ta_system_setup setup = {{memory, need}, &image, &config, &binding, 1, 0, NULL};
     if (ta_system_init(&setup, &host.system) != TA_OK) return 1;
 
     uint32_t warm;

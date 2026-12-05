@@ -92,7 +92,7 @@ static bool fixture_open(fixture *f, const char *chart) {
         ta_system_layout(&f->image, &config, &need) != TA_OK || !(f->memory = malloc(need)))
         return false;
     ta_datamodel_binding binding = ta_tinyscript_datamodel_binding(f->datamodel);
-    ta_system_setup setup = {{f->memory, need}, &f->image, &config, &binding, 1, 0};
+    ta_system_setup setup = {{f->memory, need}, &f->image, &config, &binding, 1, 0, NULL};
     uint32_t cursor = 0;
     return ta_system_init(&setup, &f->system) == TA_OK && ta_system_boot(f->system) == TA_OK &&
            ta_system_actors(f->system, &cursor, (ta_uint32_array){&f->actor, 1}) == 1;

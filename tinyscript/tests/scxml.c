@@ -170,7 +170,7 @@ static int inspect(const char *path, const test_file *files) {
     ta_datamodel_binding binding = ta_tinyscript_datamodel_binding(datamodel);
     size_t need;
     if (ta_system_layout(&image, &config, &need) != TA_OK || !(memory = malloc(need))) goto done;
-    ta_system_setup setup = {{memory, need}, &image, &config, &binding, 1, 0};
+    ta_system_setup setup = {{memory, need}, &image, &config, &binding, 1, 0, NULL};
     if (ta_system_init(&setup, &system) != TA_OK || ta_system_boot(system) != TA_OK) goto done;
     uint32_t root = 0, cursor = 0;
     if (ta_system_actors(system, &cursor, (ta_uint32_array){&root, 1}) != 1) goto done;
