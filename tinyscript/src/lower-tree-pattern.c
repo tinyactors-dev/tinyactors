@@ -32,6 +32,8 @@ typedef struct {
     ta_pattern_frame frames[TA_PATTERN_DEPTH];
     uint32_t keys[TA_PATTERN_KEYS];
     uint32_t depth, key_count;
+    uint32_t taken[TA_TREE_SPARE]; /* The temporaries it took, given back when it is done. */
+    uint32_t taken_count;
 } ta_pattern_walk;
 
 /* An element: its target, where the value goes, and its initializer when it has one. */
@@ -60,13 +62,35 @@ static bool ta_pattern_first_child(const ta_pattern_walk *walk, tinyparse_tree_c
 }
 
 /* A new frame local of the type: its slot, or UINT32_MAX when the frame is full. */
+/* A temporary of the walk: one an earlier pattern gave back when its type fits, else a new local.
+ * A pattern's temporaries live only while its statements run, which ends before the next
+ * pattern's begin, so the next one may take them. */
 static uint32_t ta_pattern_local(ta_pattern_walk *walk, uint8_t type)
 {
-    ta_function *function = walk->lowering->body->function;
-    if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return UINT32_MAX;
-    uint32_t slot = function->parameter_count + function->local_count;
-    function->local_types[function->local_count++] = type;
+    ta_tree_lowering *lowering = walk->lowering;
+    ta_function *function = lowering->body->function;
+    uint32_t slot = UINT32_MAX;
+    for (uint32_t i = 0; i < lowering->spare_count && slot == UINT32_MAX; ++i)
+        if (function->local_types[lowering->spare[i] - function->parameter_count] == type) {
+            slot = lowering->spare[i];
+            lowering->spare[i] = lowering->spare[--lowering->spare_count];
+        }
+    if (slot == UINT32_MAX) {
+        if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return UINT32_MAX;
+        slot = function->parameter_count + function->local_count;
+        function->local_types[function->local_count++] = type;
+    }
+    if (walk->taken_count < TA_TREE_SPARE) walk->taken[walk->taken_count++] = slot;
     return slot;
+}
+
+/* The walk's temporaries given back, once its statements are built. */
+static bool ta_pattern_done(ta_pattern_walk *walk, bool built)
+{
+    ta_tree_lowering *lowering = walk->lowering;
+    for (uint32_t i = 0; built && i < walk->taken_count && lowering->spare_count < TA_TREE_SPARE; ++i)
+        lowering->spare[lowering->spare_count++] = walk->taken[i];
+    return built;
 }
 
 static uint32_t ta_pattern_get(ta_pattern_walk *walk, uint32_t slot, uint8_t type)
@@ -969,12 +993,12 @@ bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *bindin
                 .value = ta_pattern_get(&walk, slot, TA_DYNAMIC), .present = reference.present});
         if (statement == 0) return false;
         ta_ir_attach(ir, root, statement);
-        return ta_tree_push(lowering, root);
+        return ta_pattern_done(&walk, ta_tree_push(lowering, root));
     }
     if (!ta_pattern_push(&walk, &element.target, slot)) return false;
     while (walk.depth > 1)
         if (!ta_pattern_advance(&walk) || ir->failed) return false;
-    return ta_tree_push(lowering, root);
+    return ta_pattern_done(&walk, ta_tree_push(lowering, root));
 }
 
 /* Coverage: the walk does not enter a pattern (its caller binds it with ta_tree_bind), but every

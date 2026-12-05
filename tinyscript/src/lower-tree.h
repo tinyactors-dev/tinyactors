@@ -109,6 +109,9 @@ typedef struct {
 /* The direct reads of parameters in their dead zone one function's defaults may hold. */
 enum { TA_TREE_DEAD_READS = 8 };
 
+/* The pattern temporaries a finished destructuring gave back, for the next one to take. */
+enum { TA_TREE_SPARE = 64 };
+
 struct ta_tree_lowering {
     ta_compilation *compilation;
     ta_program *program;
@@ -153,6 +156,8 @@ struct ta_tree_lowering {
     uint32_t dead_reads[TA_TREE_DEAD_READS];
     uint32_t dead_read_count;
     uint32_t parameter_zone; /* Where the parameters' dead zone begins (ta_tree_prologue); UINT32_MAX for none. */
+    uint32_t spare[TA_TREE_SPARE]; /* Frame slots no pattern uses any more (lower-tree-pattern.c). */
+    uint32_t spare_count;
     uint32_t instance_fields_cell; /* An arrow's super(): its constructor's class.fields cell, local + 1, or 0. */
     uint32_t fields_cell; /* While a class evaluates: its instance fields' list's cell local + 1, or 0. */
     /* A kernel's Math (d-patched-builtins): its body is lowered twice, once calling the methods by
