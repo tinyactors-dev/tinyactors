@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 9ecc1aab of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 18d89967 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -704,6 +704,8 @@
         <item>The compilation workspace: zod's v4/locales (nl.js, nn.js: "functions exceed compilation workspace"; no.js: "resolve tables exceed workspace", binding.c ta_reserve_closure and the resolve tables) stop about 80 modules into zod. The workspace grows with the program instead (d-compile-memory), and the xstate and zod transcripts go past it (found by functions-classes, 2026-12-05).</item>
         <item>A function past TA_MAX_LOCALS is refused as "not lowered yet: &lt;node&gt;" instead of a LIMIT naming the locals (zod v4/classic/from-json-schema.js:354, convertBaseSchema; repro: one function with 400 blocks each declaring a const). Give the right message first, then lift the limit with the frame format (d-no-arbitrary-limits).</item>
         <item>The value stack (TA_VALUE_DEPTH, 4096 slots inline in the hot state) grows as the frames do since a9c12fdd: a plain recursion stops at about 3,800 calls and a constructor chain at about 1,300, each with the catchable RangeError, short of max_call_depth's 10,000 default. Growing it puts a pointer in place of hot.values[] on the run loop's path: measure it with Callgrind first, and take it when real code needs the depth (found by functions-classes, 2026-12-05).</item>
+        <item>A block-scoped binding's local slot (let, const, class, a catch parameter) is reused after its block ends when no closure captures it, as temporaries already are (e6327b75), so a function's locals follow its deepest nesting, not its length; zod's convertBaseSchema (v4/classic/from-json-schema.js:354) stops at 256 locals today (6c07dea5).</item>
+        <item>Locals leave ta_frame (locals[256] inline, 2072 B a frame) for a growable stack the frame points into, so a deep call costs tens of bytes plus its own locals, and the executor's 128 inline frames (265 KB of its 333 KB) shrink: a memory change, measured in executor bytes, bytes per deep call and Callgrind on the call path. The 256-local limit and the uint8 register operands stay until a corpus program needs more after slot reuse (functions-classes, 2026-12-05).</item>
       </list>
       <list label="Done when">
         <item>command: No fixed bound in src/lower-tree*.c, resolve.c, binding.c or hints.c that a program can reach without a decision; each remaining limit is LIMIT naming itself, with a test at ten times its old value; no ta_equal against a literal name in the lowering outside generated tables; the skill exists and every lower-tree*.c names its generated sources.</item>
