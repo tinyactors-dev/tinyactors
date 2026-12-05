@@ -456,6 +456,11 @@ typedef struct {
     uint32_t first, count; /* Its members, in the table's members. */
     uint32_t merged; /* The first declaration of the same enum in its scope: its index, its own when it is the first. */
     bool constant, ambient; /* const enum; declare enum: they bind nothing. */
+    /* A regular enum's (on its first declaration): its binding, whether a declaration of it is
+     * exported, and whether its object never escapes or changes: every reference to it is a member
+     * read, not called and not written (lower-tree-enum.c), so a constant member's read folds. */
+    uint32_t binding;
+    bool exported, stable;
     const char *refused; /* Why its object is not built yet, at refused_at; NULL when it is. */
     uint32_t refused_at;
 } ta_tree_enum;

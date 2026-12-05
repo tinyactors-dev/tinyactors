@@ -401,6 +401,100 @@ static bool ta_enum_walk(ta_enum_scan *scan, ta_enum_counts *counts)
     }
 }
 
+/* Whether the reference at the cursor (an identifier) only reads a member of what it names: it is
+ * the head of a chain whose first link is .name or [key], the link after it is not a call, and a
+ * chain of that one link is not written (assigned, updated, deleted, a pattern's or a for head's
+ * target). Anything else lets the enum's object escape or change. */
+static bool ta_enum_member_use(const ta_enum_scan *scan, const tinyparse_tree_cursor_storage *identifier)
+{
+    const ta_syntax *syntax = scan->request->syntax;
+    if (ta_field(syntax, (const tinyparse_tree_cursor *)identifier) != TA_GRAMMAR_FIELD_head) return false;
+    tinyparse_tree_cursor_storage chain = *identifier;
+    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&chain) || ta_enum_symbol(scan, &chain) != TA_GRAMMAR_member_or_call)
+        return false;
+    tinyparse_tree_cursor_storage link = *identifier, first;
+    if (!ta_enum_next(scan, &link) || ta_enum_symbol(scan, &link) != TA_GRAMMAR_call_tail) return false;
+    first = link;
+    if (!ta_enum_first(scan, &first)) return false;
+    ta_grammar_symbol opening = ta_enum_symbol(scan, &first);
+    if (opening != TA_GRAMMAR_TOKEN_DOT && opening != TA_GRAMMAR_TOKEN_LEFT_BRACKET) return false;
+    tinyparse_tree_cursor_storage second = link;
+    if (ta_enum_next(scan, &second)) {
+        tinyparse_tree_cursor_storage part = second;
+        for (bool more = ta_enum_first(scan, &part); more; more = ta_enum_next(scan, &part)) {
+            ta_grammar_symbol symbol = ta_enum_symbol(scan, &part);
+            if (symbol == TA_GRAMMAR_arguments || symbol == TA_GRAMMAR_template_string) return false;
+        }
+        return true;
+    }
+    tinyparse_tree_cursor_storage parent = chain;
+    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent)) return true;
+    ta_grammar_symbol owner = ta_enum_symbol(scan, &parent);
+    if (owner == TA_GRAMMAR_update_expression || owner == TA_GRAMMAR_for_in_of || owner == TA_GRAMMAR_array_element ||
+        owner == TA_GRAMMAR_object_member || owner == TA_GRAMMAR_pair || owner == TA_GRAMMAR_spread_element ||
+        owner == TA_GRAMMAR_parenthesized_expression || owner == TA_GRAMMAR_array || owner == TA_GRAMMAR_object)
+        return false;
+    if (owner == TA_GRAMMAR_assignment_expression && ta_field(syntax, (const tinyparse_tree_cursor *)&chain) == TA_GRAMMAR_FIELD_left)
+        return false;
+    if (owner == TA_GRAMMAR_prefixed_unary_expression) {
+        tinyparse_tree_cursor_storage operator = parent;
+        if (ta_enum_first(scan, &operator) && ta_enum_symbol(scan, &operator) == TA_GRAMMAR_kw_delete) return false;
+    }
+    return true;
+}
+
+/* Each regular enum's binding, whether it is exported, and whether every reference to it in the
+ * source is a member read (ta_enum_member_use). */
+static void ta_enum_stability(ta_enum_scan *scan)
+{
+    ta_tree_enums *table = scan->table;
+    const ta_resolved_source *resolved = scan->resolved;
+    for (uint32_t index = 0; index < table->count; ++index) {
+        ta_tree_enum *declaration = &table->enums[index];
+        ta_tree_enum *group = &table->enums[declaration->merged];
+        if (index == declaration->merged) {
+            uint32_t binding = ta_resolve_find((ta_resolve_table){resolved->bindings, resolved->binding_count, sizeof *resolved->bindings},
+                                               declaration->name_start);
+            declaration->binding = binding != TA_RESOLVE_NONE && resolved->bindings[binding].start == declaration->name_start &&
+                resolved->bindings[binding].enumeration ? binding : TA_RESOLVE_NONE;
+            declaration->stable = !declaration->constant && !declaration->ambient && declaration->binding != TA_RESOLVE_NONE;
+        }
+        if (declaration->refused != NULL) group->stable = false;
+    }
+    /* The declarations' export: an export statement around one. */
+    tinyparse_tree_cursor_storage storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    tinyparse_tree_cursor_init(&storage, scan->request->syntax->tree);
+    for (;;) {
+        ta_grammar_symbol symbol = ta_symbol(scan->request->syntax, cursor);
+        uint32_t start = tinyparse_tree_cursor_start_byte(cursor);
+        if (symbol == TA_GRAMMAR_enum_declaration) {
+            tinyparse_tree_cursor_storage parent = storage;
+            for (uint32_t index = 0; index < table->count; ++index)
+                if (table->enums[index].start == start && tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent) &&
+                    ta_enum_symbol(scan, &parent) == TA_GRAMMAR_export_statement) {
+                    table->enums[table->enums[index].merged].exported = true;
+                    table->enums[table->enums[index].merged].stable = false;
+                }
+        } else if (symbol == TA_GRAMMAR_identifier) {
+            uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
+                                                                    sizeof *resolved->references}, start);
+            uint32_t binding = reference == TA_RESOLVE_NONE || resolved->references[reference].start != start ?
+                TA_RESOLVE_NONE : resolved->references[reference].binding;
+            if (binding != TA_RESOLVE_NONE && resolved->bindings[binding].enumeration) {
+                bool declaring = false;
+                for (uint32_t index = 0; index < table->count; ++index) declaring = declaring || table->enums[index].name_start == start;
+                for (uint32_t index = 0; !declaring && index < table->count; ++index)
+                    if (table->enums[index].merged == index && table->enums[index].binding == binding && !ta_enum_member_use(scan, &storage))
+                        table->enums[index].stable = false;
+            }
+        }
+        if (tinyparse_tree_cursor_goto_first_child(cursor)) continue;
+        while (!tinyparse_tree_cursor_goto_next_sibling(cursor))
+            if (!tinyparse_tree_cursor_goto_parent(cursor)) return;
+    }
+}
+
 bool ta_tree_enum_scan(const ta_resolve_request *request, struct ta_tree_facts *facts)
 {
     ta_compilation *compilation = request->compilation;
@@ -416,7 +510,10 @@ bool ta_tree_enum_scan(const ta_resolve_request *request, struct ta_tree_facts *
         ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"enum tables exceed workspace", request->source, 0});
         return false;
     }
-    if (ta_enum_walk(&scan, NULL)) return true;
+    if (ta_enum_walk(&scan, NULL)) {
+        ta_enum_stability(&scan);
+        return true;
+    }
     ta_fail(compilation, TA_TINYSCRIPT_UNSUPPORTED, (ta_tinyscript_diagnostic){"not lowered yet: an enum declaration", request->source, 0});
     return false;
 }
@@ -600,13 +697,108 @@ static const ta_tree_enum_member *ta_tree_enum_member_of(const ta_tree_enums *ta
     return NULL;
 }
 
+/* The key of a chain's one link, .Name or ["Name"]: empty when the chain is longer, the link
+ * optional, or its key not a name or a plain string. */
+static ta_bytes ta_tree_enum_key(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *head)
+{
+    tinyparse_tree_cursor_storage tail = *head;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&tail;
+    bool found = false;
+    while (tinyparse_tree_cursor_goto_next_sibling(cursor))
+        if (!ta_trivia_symbol(ta_symbol(lowering->syntax, cursor))) { found = true; break; }
+    if (!found || ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_call_tail) return (ta_bytes){0};
+    tinyparse_tree_cursor_storage after = tail;
+    while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&after))
+        if (!ta_trivia_symbol(ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&after))) return (ta_bytes){0};
+    tinyparse_tree_cursor_storage first = tail;
+    if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first) &&
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_TOKEN_QUESTION_DOT) return (ta_bytes){0};
+    tinyparse_tree_cursor_storage part = tail;
+    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &part)) return ta_tree_text(lowering, &part);
+    part = tail;
+    if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_index, &part) && ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&part) == TA_GRAMMAR_string)
+        return ta_enum_plain_string(ta_tree_text(lowering, &part));
+    return (ta_bytes){0};
+}
+
+/* A member's constant as a typed IR node: a number, or an interned string; 0 on failure. */
+static uint32_t ta_tree_enum_constant(ta_tree_lowering *lowering, const ta_tree_enum_member *member)
+{
+    ta_ir *ir = &lowering->ir;
+    if (member->kind == TA_ENUM_NUMBER) return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = member->number});
+    uint32_t offset;
+    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = member->text}, &offset)) return 0;
+    return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING});
+}
+
+/* A constant member's read of a stable enum (ta_enum_stability): its constant. Where the read may
+ * run before the declaration that sets the member (another function, before it, a switch's case),
+ * the enum's binding is read first and undefined throws the TypeError tsc's emit throws. False when
+ * the chain is not such a read: it is lowered as any other. */
+static bool ta_tree_enum_fold_regular(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *head, uint32_t *value)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    const ta_tree_enums *table = &lowering->place->source->tree_facts->enums;
+    uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)head);
+    uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
+                                                            sizeof *resolved->references}, start);
+    if (reference == TA_RESOLVE_NONE || resolved->references[reference].start != start) return false;
+    uint32_t binding = resolved->references[reference].binding, group = UINT32_MAX;
+    for (uint32_t index = 0; binding != TA_RESOLVE_NONE && index < table->count; ++index)
+        if (table->enums[index].merged == index && table->enums[index].binding == binding && table->enums[index].stable) group = index;
+    if (group == UINT32_MAX) return false;
+    ta_bytes key = ta_tree_enum_key(lowering, head);
+    const ta_tree_enum_member *member = key.length ? ta_tree_enum_member_of(table, group, key) : NULL;
+    if (member == NULL || member->kind == TA_ENUM_RUNTIME) return false;
+    const ta_tree_enum *declaration = NULL;
+    for (uint32_t index = 0; index < table->count; ++index)
+        if (table->enums[index].merged == group && member >= table->members + table->enums[index].first &&
+            member < table->members + table->enums[index].first + table->enums[index].count) declaration = &table->enums[index];
+    if (declaration == NULL) return false;
+    const ta_resolved_scope *scope = &resolved->scopes[declaration->scope];
+    bool settled = resolved->references[reference].function == scope->function && start > declaration->end &&
+        scope->symbol != TA_GRAMMAR_switch_body;
+    uint32_t constant = ta_tree_enum_constant(lowering, member);
+    if (constant == 0) return true;
+    if (settled) {
+        *value = constant;
+        return true;
+    }
+    ta_ir *ir = &lowering->ir;
+    uint32_t height = lowering->value_count;
+    if (!ta_tree_lower(lowering, head) || lowering->value_count != height + 1) return true;
+    uint32_t object = lowering->values[--lowering->value_count];
+    if (ir->nodes[object].type != TA_DYNAMIC) {
+        *value = constant; /* A typed binding is never undefined. */
+        return true;
+    }
+    ta_function *function = lowering->body->function;
+    if (function->parameter_count + function->local_count >= TA_MAX_LOCALS) return true;
+    uint32_t slot = function->parameter_count + function->local_count;
+    function->local_types[function->local_count++] = TA_DYNAMIC;
+    uint32_t message;
+    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){
+            ta_text("Cannot read properties of undefined"), TA_WORD}}, &message)) return true;
+    lowering->program->exception_tag = true;
+    uint32_t site = ta_tree_site(lowering, head);
+    uint32_t thrown = ta_ir_throw_error(ir, (ta_ir_throw_error_parameters){.kind = TA_ERROR_TYPEERROR, .message = (int32_t)message, .site = site});
+    uint32_t steps[] = {
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC, .value = object}),
+        ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = ta_ir_nullish_local(ir, (ta_ir_nullish_local_parameters){.slot = slot}),
+            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&thrown, 1}})}),
+        constant,
+    };
+    *value = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[constant].type, .body = {steps, 3}});
+    return true;
+}
+
 bool ta_tree_enum_fold(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain, uint32_t *value)
 {
     *value = 0;
     tinyparse_tree_cursor_storage head = *chain;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head)) return false;
     uint32_t group = ta_tree_enum_constant_named(lowering, &head);
-    if (group == UINT32_MAX) return false;
+    if (group == UINT32_MAX) return ta_tree_enum_fold_regular(lowering, &head, value);
     /* head .Name or head ["Name"], and nothing after it. */
     tinyparse_tree_cursor_storage tail = head;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&tail;

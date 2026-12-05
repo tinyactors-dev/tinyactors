@@ -481,6 +481,14 @@ grep -q 'syntax error: a const enum has no member of that name' "$scratch/error"
 cmp "$scratch/enums.out" tests/enum-initializers.expected
 "$binary" run tests/enum-types.ts > "$scratch/enums.out"
 cmp "$scratch/enums.out" tests/enum-types.expected
+"$binary" run tests/enum-folding.ts > "$scratch/enums.out"
+cmp "$scratch/enums.out" tests/enum-folding.expected
+# A const enum's member read compiles to its constant.
+printf '%s\n' 'const enum Priority { Low = 1, High = Low | 2 }' 'export function high() { return Priority.High; }' > "$scratch/const-enum.ts"
+"$binary" compile -g --out "$scratch/build/" "$scratch/const-enum.ts"
+"$binary" disassemble "$scratch/build/const-enum.wasm" | awk '/^func [0-9]+ high$/{p=1;next} /^func/{p=0} p' > "$scratch/high.code"
+grep -q 'f64.const bits=0x4008000000000000' "$scratch/high.code"
+test "$(grep -c 'call\|global.get' "$scratch/high.code")" = 0
 printf '%s\n' 'enum Fee { Late = Later, Later = 4 }' 'console.log(Fee.Late);' > "$scratch/enum-forward.ts"
 if "$binary" run "$scratch/enum-forward.ts" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'syntax error: an enum member initializer cannot name a member declared after it' "$scratch/error"

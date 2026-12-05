@@ -118,7 +118,7 @@ static bool ta_module_enum(const ta_module_reader *reader, const ta_syntax_node 
         }
         binding = ta_allocate(program->scratch, sizeof *binding, _Alignof(ta_module_binding));
         if (!binding) return ta_error(&place, "enum binding exceeds workspace");
-        *binding = (ta_module_binding){.name = text, .writable = true, .exported = kind.exported, .source = source,
+        *binding = (ta_module_binding){.name = text, .writable = true, .hoisted = true, .exported = kind.exported, .source = source,
             .index = program->binding_count++, .type = TA_DYNAMIC, .begin = ta_node_start(node), .end = ta_node_end(node)};
         ta_append_binding(program, binding);
     } else if (kind.exported) binding->exported = true;
