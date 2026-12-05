@@ -413,6 +413,7 @@
   </competitor>
   <competitor id="quickjs-wasi" href="https://github.com/vercel-labs/quickjs-wasi" kind="wasm-sandboxed-interpreter">
     <name>quickjs-wasi</name>
+    <logo file="logos/quickjs-wasi.jpg" href="https://avatars.githubusercontent.com/u/149480552?v=4" alt="quickjs-ng logo">Official quickjs-ng GitHub organization avatar (quickjs-wasi bundles quickjs-ng and has no standalone logo).</logo>
     <maker>Vercel Labs (mainly Nathan Rajlich)</maker>
     <licence>MIT</licence>
     <maturity>Latest release quickjs-wasi@3.7.1 on 2026-11-30, bundling quickjs-ng v0.18.0.</maturity>
