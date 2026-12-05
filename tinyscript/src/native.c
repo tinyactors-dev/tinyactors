@@ -158,14 +158,22 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, ta_binary64 receiver
         case TA_NATIVE_PROTO_MAP_FOREACH: case TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED: case TA_NATIVE_PROTO_SET_FOREACH:
         case TA_NATIVE_PROTO_SET_UNION: case TA_NATIVE_PROTO_SET_INTERSECTION: case TA_NATIVE_PROTO_SET_DIFFERENCE:
         case TA_NATIVE_PROTO_SET_SYMMETRICDIFFERENCE: case TA_NATIVE_PROTO_SET_ISSUBSETOF: case TA_NATIVE_PROTO_SET_ISSUPERSETOF:
-        case TA_NATIVE_PROTO_SET_ISDISJOINTFROM:
+        case TA_NATIVE_PROTO_SET_ISDISJOINTFROM: case TA_NATIVE_STATIC_MATH_SUMPRECISE:
             return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED); /* Only the wider visitor runs these. */
         case TA_NATIVE_PROTO_MAP_GETORINSERT: return ta_map_get_or_insert(state, receiver, args);
         case TA_NATIVE_GET_MAP_SIZE: case TA_NATIVE_GET_SET_SIZE: return ta_collection_size(state, id, receiver);
         case TA_NATIVE_STATIC_ARRAY_ISARRAY: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(arg.bits) == TA_ARRAY));
         case TA_NATIVE_STATIC_MATH_POW: case TA_NATIVE_STATIC_MATH_IMUL: case TA_NATIVE_STATIC_MATH_CLZ32:
         case TA_NATIVE_STATIC_MATH_ROUND: case TA_NATIVE_STATIC_MATH_SIGN: case TA_NATIVE_STATIC_MATH_F16ROUND:
+        case TA_NATIVE_STATIC_MATH_ACOS: case TA_NATIVE_STATIC_MATH_ACOSH: case TA_NATIVE_STATIC_MATH_ASIN:
+        case TA_NATIVE_STATIC_MATH_ASINH: case TA_NATIVE_STATIC_MATH_ATAN: case TA_NATIVE_STATIC_MATH_ATAN2:
+        case TA_NATIVE_STATIC_MATH_ATANH: case TA_NATIVE_STATIC_MATH_CBRT: case TA_NATIVE_STATIC_MATH_COS:
+        case TA_NATIVE_STATIC_MATH_COSH: case TA_NATIVE_STATIC_MATH_EXP: case TA_NATIVE_STATIC_MATH_EXPM1:
+        case TA_NATIVE_STATIC_MATH_LOG: case TA_NATIVE_STATIC_MATH_LOG10: case TA_NATIVE_STATIC_MATH_LOG1P:
+        case TA_NATIVE_STATIC_MATH_LOG2: case TA_NATIVE_STATIC_MATH_SIN: case TA_NATIVE_STATIC_MATH_SINH:
+        case TA_NATIVE_STATIC_MATH_TAN: case TA_NATIVE_STATIC_MATH_TANH:
             return ta_invoke_math_exact(state, id, arg, second);
+        case TA_NATIVE_STATIC_MATH_HYPOT: return ta_invoke_math_hypot(state, args);
         case TA_NATIVE_GLOBAL_ESCAPE: return ta_invoke_escape(state, TA_LEGACY_ESCAPE, arg);
         case TA_NATIVE_GLOBAL_UNESCAPE: return ta_invoke_escape(state, TA_LEGACY_UNESCAPE, arg);
         case TA_NATIVE_GLOBAL_ENCODEURI: return ta_invoke_escape(state, TA_URI_ENCODE, arg);

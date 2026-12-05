@@ -1,4 +1,4 @@
-Binary64 exponentiation in src/power.c is adapted from V8’s fdlibm.
+Binary64 exponentiation and Math’s transcendental functions in src/math.c are adapted from V8’s fdlibm.
 
 ====================================================
 Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.

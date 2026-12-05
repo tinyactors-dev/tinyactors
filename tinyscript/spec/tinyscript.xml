@@ -412,6 +412,28 @@
     <member path="Math.round" static-length="1" status="partial" evidence="tests/math-exact.js">Rounds half-integers toward positive infinity while preserving negative zero. Object arguments use the shared numeric conversion.</member>
     <member path="Math.sign" static-length="1" status="partial" evidence="tests/math-exact.js">Returns the sign and preserves negative zero and NaN. Object arguments use the shared numeric conversion.</member>
     <member path="Math.f16round" static-length="1" status="partial" evidence="tests/math-exact.js">Rounds a binary64 Number directly to binary16 with ties to even, including subnormals. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.acos" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.acosh" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.asin" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.asinh" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.atan" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.atan2" static-length="2" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.atanh" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.cbrt" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.cos" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.cosh" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.exp" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.expm1" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.hypot" static-length="2" status="partial" evidence="tests/math-functions.js">Converts every argument before using any, then computes as V8 does: Infinity before NaN, and the scaled sum of squares with compensation. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.log" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.log10" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.log1p" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.log2" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.sin" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.sinh" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.sumPrecise" static-length="1" status="implemented" evidence="tests/math-functions.js">Walks the iterable in guest code, refuses a value that is not a Number with TypeError (closing the iterator), and adds the values exactly, rounding once: NaN, an Infinity, or -0 for no finite value but -0.</member>
+    <member path="Math.tan" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
+    <member path="Math.tanh" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
     <member path="Date.now" status="partial" evidence="tests/embedding.c" static-length="0">Reads the embedder clock through CBOR.</member>
     <member path="Error.isError" static-length="1" status="implemented" evidence="tests/errors.ts">Inspect the internal brand, including after a prototype change.</member>
     <member path="Error.cause" status="implemented" evidence="tests/aggregate-error.js">Install a nonenumerable writable, configurable own cause for a supplied own or inherited property. Read its getter with the options receiver and retain the result even when undefined.</member>
@@ -1140,6 +1162,77 @@ while (true) {
     return false;
   }
 }</body></method>
+    <method name="mathSumPrecise" path="Math.sumPrecise" native="STATIC_MATH_SUMPRECISE" result="dynamic" direct="false"><body>const partials = [];
+let count = 0;
+let overflow = 0;
+let state = 0;
+for (const value of list) {
+  if (typeof value !== "number") throw new TypeError("Math.sumPrecise: a value of the iterable is not a Number");
+  if (state === 2) continue;
+  if (value !== value) state = 2;
+  else if (value === Infinity) state = state === 4 ? 2 : 3;
+  else if (value === -Infinity) state = state === 3 ? 2 : 4;
+  else if (state &lt; 2 &amp;&amp; (value !== 0 || 1 / value &gt; 0)) {
+    state = 1;
+    let x = value;
+    let used = 0;
+    for (let i = 0; i &lt; count; i++) {
+      let y = partials[i];
+      if (Math.abs(x) &lt; Math.abs(y)) { const swap = x; x = y; y = swap; }
+      let hi = x + y;
+      let lo = y - (hi - x);
+      if (hi === Infinity || hi === -Infinity) {
+        const sign = hi &gt; 0 ? 1 : -1;
+        overflow += sign;
+        x = (x - sign * 8.98846567431158e+307) - sign * 8.98846567431158e+307;
+        if (Math.abs(x) &lt; Math.abs(y)) { const swap = x; x = y; y = swap; }
+        hi = x + y;
+        lo = y - (hi - x);
+      }
+      if (lo !== 0) { partials[used] = lo; used++; }
+      x = hi;
+    }
+    count = used;
+    if (x !== 0) { partials[count] = x; count++; }
+  }
+}
+if (state === 2) return NaN;
+if (state === 3) return Infinity;
+if (state === 4) return -Infinity;
+if (state === 0) return -0;
+let n = count - 1;
+let hi = 0;
+let lo = 0;
+if (overflow !== 0) {
+  const next = n &gt;= 0 ? partials[n] : 0;
+  n--;
+  if (overflow &gt; 1 || overflow &lt; -1 || (overflow &gt; 0 &amp;&amp; next &gt; 0) || (overflow &lt; 0 &amp;&amp; next &lt; 0))
+    return overflow &gt; 0 ? Infinity : -Infinity;
+  const big = overflow * 8.98846567431158e+307;
+  const half = next / 2;
+  hi = big + half;
+  lo = (half - (hi - big)) * 2;
+  if (hi * 2 === Infinity)
+    return hi === 8.98846567431158e+307 &amp;&amp; lo === -9.9792015476736e+291 &amp;&amp; n &gt;= 0 &amp;&amp; partials[n] &lt; 0 ? 1.7976931348623157e+308 : Infinity;
+  if (hi * 2 === -Infinity)
+    return hi === -8.98846567431158e+307 &amp;&amp; lo === 9.9792015476736e+291 &amp;&amp; n &gt;= 0 &amp;&amp; partials[n] &gt; 0 ? -1.7976931348623157e+308 : -Infinity;
+  if (lo !== 0) { n++; partials[n] = lo; lo = 0; }
+  hi *= 2;
+}
+while (n &gt;= 0) {
+  const x = hi;
+  const y = partials[n];
+  n--;
+  hi = x + y;
+  lo = y - (hi - x);
+  if (lo !== 0) break;
+}
+if (n &gt;= 0 &amp;&amp; ((lo &lt; 0 &amp;&amp; partials[n] &lt; 0) || (lo &gt; 0 &amp;&amp; partials[n] &gt; 0))) {
+  const y = lo * 2;
+  const x = hi + y;
+  if (y === x - hi) hi = x;
+}
+return hi;</body></method>
     <method name="stringCharCodeAt" path="String.charCodeAt" native="STRING_CHAR_CODE_AT" result="dynamic" direct="false"><body>return `${list}`.charCodeAt(+callback);</body></method>
     <method name="stringCharAt" path="String.charAt" native="STRING_CHAR_AT" result="dynamic" direct="false"><body>return `${list}`.charAt(+callback);</body></method>
     <method name="stringAt" path="String.at" native="STRING_AT" result="dynamic" direct="false"><body>return `${list}`.at(+callback);</body></method>
@@ -1627,41 +1720,41 @@ return record[0];
     <constant name="SQRT1_2" value="0x1.6a09e667f3bcdp-1"/>
     <constant name="SQRT2" value="0x1.6a09e667f3bcdp+0"/>
     <method name="abs" implementation="unary" opcode="f64.abs"/>
-    <method name="acos" implementation="planned"/>
-    <method name="acosh" implementation="planned"/>
-    <method name="asin" implementation="planned"/>
-    <method name="asinh" implementation="planned"/>
-    <method name="atan" implementation="planned"/>
-    <method name="atan2" implementation="planned"/>
-    <method name="atanh" implementation="planned"/>
-    <method name="cbrt" implementation="planned"/>
+    <method name="acos" implementation="native"/>
+    <method name="acosh" implementation="native"/>
+    <method name="asin" implementation="native"/>
+    <method name="asinh" implementation="native"/>
+    <method name="atan" implementation="native"/>
+    <method name="atan2" implementation="native"/>
+    <method name="atanh" implementation="native"/>
+    <method name="cbrt" implementation="native"/>
     <method name="ceil" implementation="unary" opcode="f64.ceil"/>
     <method name="clz32" implementation="word" opcode="i32.clz"/>
-    <method name="cos" implementation="planned"/>
-    <method name="cosh" implementation="planned"/>
-    <method name="exp" implementation="planned"/>
-    <method name="expm1" implementation="planned"/>
+    <method name="cos" implementation="native"/>
+    <method name="cosh" implementation="native"/>
+    <method name="exp" implementation="native"/>
+    <method name="expm1" implementation="native"/>
     <method name="f16round" implementation="native"/>
     <method name="floor" implementation="unary" opcode="f64.floor"/>
     <method name="fround" implementation="unary" opcode="f32.demote_f64"/>
-    <method name="hypot" implementation="planned"/>
+    <method name="hypot" implementation="native"/>
     <method name="imul" implementation="word" opcode="i32.mul"/>
-    <method name="log" implementation="planned"/>
-    <method name="log10" implementation="planned"/>
-    <method name="log1p" implementation="planned"/>
-    <method name="log2" implementation="planned"/>
+    <method name="log" implementation="native"/>
+    <method name="log10" implementation="native"/>
+    <method name="log1p" implementation="native"/>
+    <method name="log2" implementation="native"/>
     <method name="max" implementation="fold" opcode="f64.max"/>
     <method name="min" implementation="fold" opcode="f64.min"/>
     <method name="pow" implementation="native"/>
     <method name="random" implementation="host"/>
     <method name="round" implementation="native"/>
     <method name="sign" implementation="native"/>
-    <method name="sin" implementation="planned"/>
-    <method name="sinh" implementation="planned"/>
+    <method name="sin" implementation="native"/>
+    <method name="sinh" implementation="native"/>
     <method name="sqrt" implementation="unary" opcode="f64.sqrt"/>
-    <method name="sumPrecise" implementation="planned"/>
-    <method name="tan" implementation="planned"/>
-    <method name="tanh" implementation="planned"/>
+    <method name="sumPrecise" implementation="native"/>
+    <method name="tan" implementation="native"/>
+    <method name="tanh" implementation="native"/>
     <method name="trunc" implementation="unary" opcode="f64.trunc"/>
   </math-members>
   <modules>
@@ -1685,7 +1778,7 @@ return record[0];
     <module path="build/javascript-parser.c" layer="generated" needs="tools/generate-parser.c grammar/javascript.scm" uses="tinyparse">Native parser for JavaScript, produced at build time.</module>
     <module path="build/typescript-parser.c" layer="generated" needs="tools/generate-parser.c grammar/javascript.scm grammar/typescript-base.scm grammar/typescript.scm" uses="tinyparse">Native parser for TypeScript, produced at build time.</module>
     <module path="build/reference.md" layer="generated" needs="spec/tinyscript.xml spec/reference.xsl" uses="sxml">Human-readable specification.</module>
-    <module path="build/libtinyscript.a" layer="generated" needs="src/common.c src/heap.c src/image.c src/collection.c src/number.c src/power.c src/compiler.c src/emit.c src/regex.c src/string.c src/source.c src/wasm.c src/bigint.c src/wire.c src/interpreter.c src/prepare.c src/realm.c src/object.c src/property.c src/own-property.c src/value.c src/native.c src/builtin-function.c src/builtin-array.c src/builtin-string.c build/javascript-parser.c build/typescript-parser.c src/builtin-number.c src/builtin-bigint.c src/builtin-collection.c src/builtin-iterator.c src/builtin-object.c src/builtin-error.c src/builtin-json.c src/builtin-regexp.c src/builtin-symbol.c src/builtin-global.c src/reader.c src/hints.c src/imports.c src/binding.c src/lower-operator.c src/lower-expression.c src/lower-builtin.c src/lower-call.c src/lower-literal.c src/lower-class.c src/lower-declaration.c src/lower-statement.c src/lower-control.c src/lower-function.c src/lower-protocol.c" uses="tinyparse">The standalone library contains the compiler, parser runtime and execution engine. The static linker pulls in the objects used by the embedder.</module>
+    <module path="build/libtinyscript.a" layer="generated" needs="src/common.c src/heap.c src/image.c src/collection.c src/number.c src/math.c src/compiler.c src/emit.c src/regex.c src/string.c src/source.c src/wasm.c src/bigint.c src/wire.c src/interpreter.c src/prepare.c src/realm.c src/object.c src/property.c src/own-property.c src/value.c src/native.c src/builtin-function.c src/builtin-array.c src/builtin-string.c build/javascript-parser.c build/typescript-parser.c src/builtin-number.c src/builtin-bigint.c src/builtin-collection.c src/builtin-iterator.c src/builtin-object.c src/builtin-error.c src/builtin-json.c src/builtin-regexp.c src/builtin-symbol.c src/builtin-global.c src/reader.c src/hints.c src/imports.c src/binding.c src/lower-operator.c src/lower-expression.c src/lower-builtin.c src/lower-call.c src/lower-literal.c src/lower-class.c src/lower-declaration.c src/lower-statement.c src/lower-control.c src/lower-function.c src/lower-protocol.c" uses="tinyparse">The standalone library contains the compiler, parser runtime and execution engine. The static linker pulls in the objects used by the embedder.</module>
     <module path="build/tinyscript" layer="generated" needs="tools/main.c build/libtinyscript.a">Hosted CLI executable.</module>
     <module path="src/source.c" layer="compiler" needs="src/internal.h src/number.h build/unicode.inc src/common.c build/javascript-parser.c build/typescript-parser.c" uses="tinyparse">Generated-parser selection, tree terminal projection, and original source locations.</module>
     <module path="spec/array-visitors.xsl" layer="tool" needs="spec/tinyscript.xml" uses="sxml">Generate ordinary TypeScript traversal bodies from each array method's iteration policy.</module>
@@ -1719,13 +1812,13 @@ return record[0];
     <module path="src/scalar.c" layer="runtime" needs="src/scalar.h build/instructions.inc">Binary32 lane arithmetic and freestanding floating-point rounding.</module>
     <module path="src/wasm.c" layer="runtime" needs="src/runtime.h src/common.c src/prepare.c src/string.c src/image.c src/regexp.h src/regexp-vm.c">Decoder, structural validation and disassembly of Tinyscript WASM images.</module>
     <module path="src/runtime.h" layer="runtime" needs="src/builtin.h src/heap.h">Private runtime interface: prepared modules, the invocation's layout and frames, and the functions only the run loop and the heap share. Built-ins never include it.</module>
-    <module path="src/interpreter.c" layer="runtime" needs="src/runtime.h src/bigint.c src/builtin-array.c src/builtin-bigint.c src/builtin-collection.c src/builtin-error.c src/builtin-function.c src/builtin-global.c src/builtin-iterator.c src/builtin-json.c src/builtin-number.c src/builtin-object.c src/builtin-regexp.c src/builtin-string.c src/builtin-symbol.c src/collection.c src/common.c src/native.c src/number.c src/object.c src/own-property.c src/power.c src/property.c src/realm.c src/scalar.c src/string.c src/value.c src/wire.c">The run loop: frames and the value stack, instructions and register blocks, calls and returns, exceptions and unwinding, linear memory, integer and floating-point operations, effects and resumption.</module>
+    <module path="src/interpreter.c" layer="runtime" needs="src/runtime.h src/bigint.c src/builtin-array.c src/builtin-bigint.c src/builtin-collection.c src/builtin-error.c src/builtin-function.c src/builtin-global.c src/builtin-iterator.c src/builtin-json.c src/builtin-number.c src/builtin-object.c src/builtin-regexp.c src/builtin-string.c src/builtin-symbol.c src/collection.c src/common.c src/native.c src/number.c src/object.c src/own-property.c src/math.c src/property.c src/realm.c src/scalar.c src/string.c src/value.c src/wire.c">The run loop: frames and the value stack, instructions and register blocks, calls and returns, exceptions and unwinding, linear memory, integer and floating-point operations, effects and resumption.</module>
     <module path="src/prepare.c" layer="runtime" needs="src/runtime.h src/common.c src/object.c src/wasm.c">Image preparation: register blocks over numeric regions, constant-return tables, ABI and callable records, literal layouts.</module>
     <module path="src/realm.c" layer="runtime" needs="src/runtime.h src/bigint.c src/builtin-array.c src/builtin-collection.c src/builtin-global.c src/collection.c src/common.c src/heap.c src/interpreter.c src/number.c src/object.c src/own-property.c src/scalar.c src/string.c src/value.c src/wire.c">Realms and the host API: opening realms and invocations, slots and calls, values crossing the host boundary, CBOR exchange, results, host replies and collection.</module>
     <module path="src/object.c" layer="runtime" needs="src/runtime.h src/builtin-function.c src/builtin-iterator.c src/builtin-symbol.c src/collection.c src/common.c src/property.c src/string.c">The heap's object model: object references, records, shapes and layouts, property tables, keys, strings as objects, array storage and object literals.</module>
     <module path="src/property.c" layer="runtime" needs="src/runtime.h src/builtin-array.c src/builtin-function.c src/builtin-iterator.c src/builtin-number.c src/builtin-regexp.c src/collection.c src/common.c src/interpreter.c src/number.c src/object.c src/string.c src/value.c">Property access: keys from values, the prototype chain, accessors, the field caches and primitive prototypes.</module>
     <module path="src/own-property.c" layer="runtime" needs="src/runtime.h src/builtin-array.c src/builtin-collection.c src/builtin-function.c src/builtin-iterator.c src/builtin-symbol.c src/collection.c src/common.c src/interpreter.c src/object.c src/string.c src/value.c">Own properties: enumeration order, spread and concatenation, own-key visits, attributes and deletion.</module>
-    <module path="src/value.c" layer="runtime" needs="src/runtime.h src/bigint.c src/builtin-bigint.c src/builtin-collection.c src/builtin-function.c src/builtin-iterator.c src/builtin-string.c src/builtin-symbol.c src/common.c src/interpreter.c src/number.c src/object.c src/power.c src/string.c">Value semantics: type tests, string and numeric conversion, equality, relational, arithmetic and bitwise operators on dynamic values.</module>
+    <module path="src/value.c" layer="runtime" needs="src/runtime.h src/bigint.c src/builtin-bigint.c src/builtin-collection.c src/builtin-function.c src/builtin-iterator.c src/builtin-string.c src/builtin-symbol.c src/common.c src/interpreter.c src/number.c src/object.c src/math.c src/string.c">Value semantics: type tests, string and numeric conversion, equality, relational, arithmetic and bitwise operators on dynamic values.</module>
     <module path="src/native.c" layer="runtime" needs="src/runtime.h src/builtin-array.c src/builtin-bigint.c src/builtin-collection.c src/builtin-error.c src/builtin-function.c src/builtin-global.c src/builtin-iterator.c src/builtin-number.c src/builtin-object.c src/builtin-string.c src/builtin-symbol.c src/interpreter.c src/own-property.c src/property.c src/value.c">Native calls: argument counts and the dispatch of built-in functions and methods.</module>
     <module path="src/promise.c" layer="runtime" needs="src/runtime.h src/builtin-array.c src/builtin-function.c src/interpreter.c src/object.c">Promises: promise records and their internal slots, the job queue, the promise natives that start the promise driver, and the drain that runs the queued jobs when an export ends.</module>
     <module path="src/builtin-function.c" layer="runtime" needs="src/builtin.h src/builtin-array.c src/builtin-error.c src/builtin-iterator.c src/builtin-number.c src/builtin-object.c src/builtin-string.c src/builtin-symbol.c src/common.c src/object.c src/prepare.c src/property.c src/scalar.c src/string.c src/value.c">Built-in functions and classes: closures and cells, bound functions, function objects' properties, constructors and receivers, class linking, fields and methods.</module>
@@ -1734,7 +1827,7 @@ return record[0];
     <module path="src/regexp.h" layer="runtime" needs="src/internal.h">The regular expression engine's interface: flags, the bytecode, the compiler and the backtracking VM.</module>
     <module path="src/regexp-compile.c" layer="runtime" needs="src/regexp.h build/unicode.inc src/builtin-string.c src/source.c src/common.c">Compile a regular expression pattern with its flags to bytecode for the backtracking VM.</module>
     <module path="src/regexp-vm.c" layer="runtime" needs="src/regexp.h src/regexp-compile.c">Run regular expression bytecode with an explicit backtrack stack, metered by fuel and resumable.</module>
-    <module path="src/builtin-number.c" layer="runtime" needs="src/builtin.h src/builtin-global.c src/builtin-string.c src/common.c src/interpreter.c src/number.c src/object.c src/power.c src/scalar.c src/value.c">Built-in Number and Math: predicates, radix conversion, Number methods, numeric globals, the Math object and its methods.</module>
+    <module path="src/builtin-number.c" layer="runtime" needs="src/builtin.h src/builtin-global.c src/builtin-string.c src/common.c src/interpreter.c src/number.c src/object.c src/math.c src/scalar.c src/value.c">Built-in Number and Math: predicates, radix conversion, Number methods, numeric globals, the Math object and its methods.</module>
     <module path="src/builtin-bigint.c" layer="runtime" needs="src/builtin.h src/bigint.c src/builtin-number.c src/common.c src/object.c src/prepare.c src/value.c">Built-in BigInt: constants and limb instructions, conversions, methods and width operations.</module>
     <module path="src/builtin-collection.c" layer="runtime" needs="src/builtin.h src/builtin-function.c src/builtin-symbol.c src/collection.c src/common.c src/object.c src/realm.c">Built-in Map, Set, WeakMap, WeakSet and WeakRef: construction from iterables, weak-key checks and their instructions.</module>
     <module path="src/builtin-iterator.c" layer="runtime" needs="src/builtin.h src/builtin-array.c src/builtin-number.c src/collection.c src/common.c src/object.c src/value.c">Built-in iterators: iterator records, advancing array, string, map and set iterators, iterator prototypes.</module>
@@ -1748,7 +1841,7 @@ return record[0];
     <module path="src/json.h" layer="runtime" needs="src/internal.h">JSON tokens over a UTF-16 source and their decoded string sizes.</module>
     <module path="src/json.c" layer="runtime" needs="src/json.h src/common.c">Scan the JSON grammar and unescape strings into caller storage.</module>
     <module path="src/number.h" layer="runtime" needs="src/internal.h">Numeric source and UTF-16 conversion interface.</module>
-    <module path="src/power.c" layer="runtime" needs="src/number.h src/scalar.h src/scalar.c">Freestanding binary64 exponentiation shared by the operator and Math.pow, adapted from the V8 fdlibm kernel.</module>
+    <module path="src/math.c" layer="runtime" needs="src/number.h src/scalar.h src/scalar.c build/instructions.inc">Freestanding binary64 functions from V8's fdlibm: exponentiation, shared by the operator and Math.pow, and Math's transcendental functions, with Math.hypot's accumulator.</module>
     <module path="src/number.c" layer="runtime" needs="src/number.h build/unicode.inc">Freestanding, correctly rounded binary64 conversion with bounded integer workspace.</module>
     <module path="src/bigint.c" layer="runtime" needs="build/instructions.inc src/bigint.h src/number.h src/number.c src/common.c">BigInt literal conversion, limb arithmetic, wire magnitude and decimal formatting.</module>
     <module path="src/bigint.h" layer="runtime" needs="src/internal.h">Private immutable BigInt contracts shared by the compiler and interpreter.</module>
@@ -2147,6 +2240,28 @@ return record[0];
     <entry id="685" name="GET_SET_SIZE"/>
     <entry id="686" name="GET_MAP_SPECIES"/>
     <entry id="687" name="GET_SET_SPECIES"/>
+    <entry id="688" name="STATIC_MATH_ACOS"/>
+    <entry id="689" name="STATIC_MATH_ACOSH"/>
+    <entry id="690" name="STATIC_MATH_ASIN"/>
+    <entry id="691" name="STATIC_MATH_ASINH"/>
+    <entry id="692" name="STATIC_MATH_ATAN"/>
+    <entry id="693" name="STATIC_MATH_ATAN2"/>
+    <entry id="694" name="STATIC_MATH_ATANH"/>
+    <entry id="695" name="STATIC_MATH_CBRT"/>
+    <entry id="696" name="STATIC_MATH_COS"/>
+    <entry id="697" name="STATIC_MATH_COSH"/>
+    <entry id="698" name="STATIC_MATH_EXP"/>
+    <entry id="699" name="STATIC_MATH_EXPM1"/>
+    <entry id="700" name="STATIC_MATH_HYPOT"/>
+    <entry id="701" name="STATIC_MATH_LOG"/>
+    <entry id="702" name="STATIC_MATH_LOG10"/>
+    <entry id="703" name="STATIC_MATH_LOG1P"/>
+    <entry id="704" name="STATIC_MATH_LOG2"/>
+    <entry id="705" name="STATIC_MATH_SIN"/>
+    <entry id="706" name="STATIC_MATH_SINH"/>
+    <entry id="707" name="STATIC_MATH_SUMPRECISE"/>
+    <entry id="708" name="STATIC_MATH_TAN"/>
+    <entry id="709" name="STATIC_MATH_TANH"/>
   </native-abi>
   <well-known-symbols>
     <symbol id="1" name="asyncIterator"/>

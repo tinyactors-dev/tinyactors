@@ -4,6 +4,39 @@
 #include "internal.h"
 
 double ta_number_power(double base, double exponent);
+/* Math's functions of one or two Numbers, from fdlibm (math.c). */
+double ta_math_acos(double x);
+double ta_math_acosh(double x);
+double ta_math_asin(double x);
+double ta_math_asinh(double x);
+double ta_math_atan(double x);
+double ta_math_atan2(double y, double x);
+double ta_math_atanh(double x);
+double ta_math_cbrt(double x);
+double ta_math_cos(double x);
+double ta_math_cosh(double x);
+double ta_math_exp(double x);
+double ta_math_expm1(double x);
+double ta_math_log(double x);
+double ta_math_log10(double x);
+double ta_math_log1p(double x);
+double ta_math_log2(double x);
+double ta_math_sin(double x);
+double ta_math_sinh(double x);
+double ta_math_tan(double x);
+double ta_math_tanh(double x);
+/* Math.hypot: from a zeroed ta_hypot, see every argument; if that settles
+ * the result, it is that; otherwise add every argument, and end. */
+typedef struct {
+    double largest;
+    double sum;
+    double compensation;
+    bool nan;
+} ta_hypot;
+void ta_hypot_see(ta_hypot *hypot, double x);
+bool ta_hypot_settled(const ta_hypot *hypot, double *out);
+void ta_hypot_add(ta_hypot *hypot, double x);
+double ta_hypot_end(const ta_hypot *hypot);
 
 typedef enum { TA_NUMBER_SOURCE, TA_NUMBER_STRING, TA_NUMBER_DECIMAL_PREFIX } ta_number_syntax;
 
