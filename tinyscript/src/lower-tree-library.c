@@ -18,6 +18,8 @@ typedef enum {
     TA_LIBRARY_NUMBER_SPAN, /* numberSpan(list, index, reverse): how many numbers follow index. */
     TA_LIBRARY_HOST_EXCHANGE, /* exchange(method, args): tinyscript:host's request, a host effect. */
     TA_LIBRARY_COMPILE_SOURCE, /* compileSource(parameters, body): tinyscript:compiler's compile. */
+    TA_LIBRARY_JSON_PARSE, /* JSON.parse(text, ...): the native's parse, never the live member (d-patched-builtins). */
+    TA_LIBRARY_JSON_STRINGIFY, /* JSON.stringify(value, ...): the native's, never the live member. */
     TA_LIBRARY_LOWERED, /* A lowered member the wider visitor links by its name. */
     TA_LIBRARY_KINDS
 } ta_library_kind;
@@ -39,6 +41,8 @@ static const struct {
     {"numberSpan", TA_LIBRARY_NUMBER_SPAN, 3},
     {"exchange", TA_LIBRARY_HOST_EXCHANGE, 2},
     {"compileSource", TA_LIBRARY_COMPILE_SOURCE, 2},
+    {"JSON.parse", TA_LIBRARY_JSON_PARSE, UINT8_MAX}, /* Found by ta_library_json, never by a name. */
+    {"JSON.stringify", TA_LIBRARY_JSON_STRINGIFY, UINT8_MAX},
 };
 enum { TA_LIBRARY_CALLS = sizeof ta_library_calls / sizeof ta_library_calls[0] };
 
@@ -96,11 +100,39 @@ static bool ta_library_find(const ta_tree_lowering *lowering, ta_bytes name, uin
     return false;
 }
 
+/* JSON.parse(...) and JSON.stringify(...) in a library body, its first two tails after head: the row
+ * of the call that never reads the live member, so a spy that calls the original does not recurse
+ * (d-patched-builtins). */
+static bool ta_library_json(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *head, uint32_t *found)
+{
+    tinyparse_tree_cursor_storage tail = *head, property, arguments;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&tail;
+    do if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+    while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_call_tail);
+    property = tail;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&property) != TA_GRAMMAR_identifier_name) return false;
+    tinyparse_tree_cursor_storage dot = tail;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&dot) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&dot) != TA_GRAMMAR_TOKEN_DOT) return false;
+    ta_bytes member = ta_tree_text(lowering, &property);
+    const char *wanted = ta_equal(member, ta_text("parse")) ? "JSON.parse" : ta_equal(member, ta_text("stringify")) ? "JSON.stringify" : NULL;
+    if (wanted == NULL) return false;
+    do if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+    while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_call_tail);
+    arguments = tail;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments)) return false;
+    for (uint32_t row = 0; row < TA_LIBRARY_CALLS; ++row)
+        if (ta_equal(ta_text(ta_library_calls[row].name), ta_text(wanted))) return *found = row, true;
+    return false;
+}
+
 bool ta_tree_library_callee(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     tinyparse_tree_cursor_storage head = frame->node;
     ta_bytes name;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) || !ta_library_name(lowering, &head, &name)) return false;
+    if (ta_equal(name, ta_text("JSON"))) return ta_library_json(lowering, &head, &frame->state[0]);
     /* The first tail after the name is its call. */
     tinyparse_tree_cursor_storage tail = head;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&tail;
@@ -232,6 +264,16 @@ bool ta_tree_library_call(ta_tree_lowering *lowering, const ta_tree_frame *frame
         call = ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROMISE_OPERATION,
             .type = TA_DYNAMIC, .site = site, .arguments = arguments});
         break;
+    case TA_LIBRARY_JSON_PARSE:
+    case TA_LIBRARY_JSON_STRINGIFY: { /* The native's arguments, as written, padded with undefined. */
+        uint32_t count = kind == TA_LIBRARY_JSON_PARSE ? 2u : 3u;
+        if (values.count > count) return false;
+        for (uint32_t index = values.count; index < count; ++index) tagged[index] = ta_library_undefined(ir);
+        call = ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = kind == TA_LIBRARY_JSON_PARSE ?
+            TA_INTRINSIC_JSON_PARSE_LIBRARY : TA_INTRINSIC_JSON_STRINGIFY_LIBRARY, .type = TA_DYNAMIC, .site = site,
+            .arguments = {tagged, count}});
+        break;
+    }
     case TA_LIBRARY_HOST_EXCHANGE:
     case TA_LIBRARY_COMPILE_SOURCE:
         call = ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){

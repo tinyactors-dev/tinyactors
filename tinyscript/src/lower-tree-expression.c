@@ -2499,6 +2499,9 @@ static bool ta_tree_tail_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
         /* A direct call's tail: the call, made here; the chain reads its value from now on. */
         ta_tree_frame *direct = &lowering->frames[lowering->frame_count - 2];
         if (direct->state[1] == TA_TREE_CHAIN_LIBRARY) {
+            /* A library call's member tail (JSON.parse's .parse): its call is the next tail. */
+            tinyparse_tree_cursor_storage arguments = frame->node;
+            if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments)) return values.count == 0;
             if (!ta_tree_library_call(lowering, frame, direct->state[0])) return false;
         } else if (direct->state[1] != TA_TREE_CHAIN_DIRECT || !ta_tree_call_leave(lowering, frame, direct->state[0])) return false;
         direct->state[0] = 0;
