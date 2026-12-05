@@ -41,7 +41,7 @@ puts "tinyscript: the reference lists #{rows} of #{features} features"
 
 current = "#{JSON.pretty_generate(site.workloads)}\n"
 failures << 'examples/playground/workloads.json is stale: mise run workloads' unless site.workloads_file.read == current
-{ site.instructions_file => [site.instructions_xml, 'workloads'], site.test262_file => [site.test262_xml, 'progress'],
+{ site.instructions_file => [site.instructions_xml, 'workloads'], site.speed_file => [site.speed_xml, 'workloads'], site.anatomy_file => [site.anatomy_xml, 'anatomy'], site.test262_file => [site.test262_xml, 'progress'],
   site.real_code_file => [site.real_code_xml, 'progress'] }.each do |file, (xml, task)|
   failures << "#{file.relative_path_from(site.root)} is stale: mise run #{task}" unless file.file? && file.read == xml
 end
@@ -51,7 +51,7 @@ site.run('npm', 'ci', '--no-audit', '--no-fund', chdir: playground) unless playg
 out, ok = site.capture('node', 'main.mjs', chdir: playground)
 failures << "examples/playground/main.mjs failed:\n#{out}" unless ok
 failures << "examples/playground/main.mjs printed what output.txt does not hold:\n#{out}" unless out == playground.join('output.txt').read
-puts "tinyscript: the playground's #{out.lines.size - 1} workloads agree in QuickJS and V8, and an endless loop stops" if ok
+puts "tinyscript: the playground's default engines agree with V8 on every workload, and every engine stops an endless loop" if ok
 
 abort("tinyscript: #{failures.size} failures:\n#{failures.join("\n")}") unless failures.empty?
 puts 'tinyscript: test passed'

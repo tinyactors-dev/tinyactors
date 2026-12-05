@@ -1,5 +1,5 @@
 {
-  "commit": "ef90baf70d8974072e9007c482190ec61043ce7c",
+  "commit": "fb6c854cd344f2fcae2f3aeacbccc12df45ccae0",
   "measured": "18ad163d",
   "workloads": [
     {
@@ -8,7 +8,12 @@
       "source": "export function main() {\n  let total = 0;\n  let index = 0;\n  while (index < 300000) {\n    total += index * index;\n    index += 1;\n  }\n  return total;\n}\n",
       "tinyscript": 72903466,
       "quickjs": 83279226,
-      "quickjs_ng": 155584112
+      "quickjs_ng": 155584112,
+      "times": {
+        "tinyscript": 4.23,
+        "quickjs-ng": 7.94,
+        "quickjs-wasi": 17.560287
+      }
     },
     {
       "id": "checksum",
@@ -16,7 +21,12 @@
       "source": "export function main() {\n  let hash = 0;\n  let index = 0;\n  while (index < 12000) {\n    hash = Math.imul(hash + index, 16777619);\n    index += 1;\n  }\n  return hash;\n}\n",
       "tinyscript": 5115953,
       "quickjs": 6721892,
-      "quickjs_ng": 11917449
+      "quickjs_ng": 11917449,
+      "times": {
+        "tinyscript": 3.593,
+        "quickjs-ng": 0.525,
+        "quickjs-wasi": 1.971472
+      }
     },
     {
       "id": "calls",
@@ -24,7 +34,12 @@
       "source": "function square(value) {\n  return value * value;\n}\n\nexport function main() {\n  let total = 0;\n  let index = 0;\n  while (index < 300000) {\n    total += square(index);\n    index += 1;\n  }\n  return total;\n}\n",
       "tinyscript": 72903486,
       "quickjs": 156179616,
-      "quickjs_ng": 236884502
+      "quickjs_ng": 236884502,
+      "times": {
+        "tinyscript": 15.534,
+        "quickjs-ng": 11.713,
+        "quickjs-wasi": 27.952004
+      }
     },
     {
       "id": "reconnect",
@@ -32,7 +47,12 @@
       "source": "function nextRetry(elapsed, attempt) {\n    let delay = 1;\n    if (attempt === 1) {\n        delay = 2;\n    }\n    if (attempt === 2) {\n        delay = 4;\n    }\n    if (attempt > 2) {\n        delay = 8;\n    }\n    if (elapsed + delay >= 30) {\n        return 30;\n    }\n    return elapsed + delay;\n}\n\nexport function main() {\n    let total = 0;\n    let elapsed = 0;\n    let attempt = 0;\n    for (let event = 0; event < 300000; event++) {\n        elapsed = nextRetry(elapsed, attempt);\n        attempt++;\n        if (elapsed === 30) {\n            elapsed = 0;\n            attempt = 0;\n        }\n        total += elapsed;\n    }\n    return total;\n}\n",
       "tinyscript": 221553748,
       "quickjs": 328454104,
-      "quickjs_ng": 576553938
+      "quickjs_ng": 576553938,
+      "times": {
+        "tinyscript": 42.904,
+        "quickjs-ng": 35.017,
+        "quickjs-wasi": 66.77985
+      }
     },
     {
       "id": "deadline",
@@ -40,7 +60,12 @@
       "source": "export function main() {\n  let total = 0;\n  for (let elapsed = 0; elapsed < 100000; elapsed++) {\n    const remaining = Math.max(0, 30000 - elapsed);\n    total += Math.min(1000, remaining);\n  }\n  return total;\n}\n",
       "tinyscript": 31802378,
       "quickjs": 95503891,
-      "quickjs_ng": 155639727
+      "quickjs_ng": 155639727,
+      "times": {
+        "tinyscript": 61.608,
+        "quickjs-ng": 7.332,
+        "quickjs-wasi": 17.224714
+      }
     },
     {
       "id": "fragments",
@@ -48,7 +73,12 @@
       "source": "export function main() {\n    let report = \"\";\n    let header = \"\";\n    for (let i = 0; i < 2048; i++) {\n        report += \"ready\\n\";\n        if (i === 31) { header = report; }\n    }\n    const summary = header + \"end\";\n    return report.length + header.length + summary.length;\n}\n",
       "tinyscript": 2101759,
       "quickjs": 2601207,
-      "quickjs_ng": 3445453
+      "quickjs_ng": 3445453,
+      "times": {
+        "tinyscript": 0.261,
+        "quickjs-ng": 0.247,
+        "quickjs-wasi": 0.736052
+      }
     },
     {
       "id": "deduplicate",
@@ -56,7 +86,12 @@
       "source": "export function main() {\n    const seen = new Set();\n    let delivered = 0;\n    for (let batch = 0; batch < 200; batch++) {\n        seen.clear();\n        for (let message = 0; message < 128; message++) {\n            const id = Math.floor(message / 2);\n            if (!seen.has(id)) {\n                seen.add(id);\n                delivered++;\n            }\n        }\n    }\n    return delivered;\n}\n",
       "tinyscript": 31287525,
       "quickjs": 35740038,
-      "quickjs_ng": 93969313
+      "quickjs_ng": 93969313,
+      "times": {
+        "tinyscript": 15.207,
+        "quickjs-ng": 6.253,
+        "quickjs-wasi": 14.099152
+      }
     },
     {
       "id": "offsets",
@@ -64,7 +99,12 @@
       "source": "export function main() {\n    const offsets = new Map();\n    let accepted = 0;\n    for (let delivery = 0; delivery < 200; delivery++) {\n        const offset = Math.floor(delivery / 2);\n        for (let partition = 0; partition < 64; partition++) {\n            if (offsets.get(partition) !== offset) {\n                offsets.set(partition, offset);\n                accepted++;\n            }\n        }\n    }\n    return accepted;\n}\n",
       "tinyscript": 11287264,
       "quickjs": 13125404,
-      "quickjs_ng": 39035133
+      "quickjs_ng": 39035133,
+      "times": {
+        "tinyscript": 4.163,
+        "quickjs-ng": 2.781,
+        "quickjs-wasi": 5.159835
+      }
     },
     {
       "id": "recent",
@@ -72,7 +112,12 @@
       "source": "/* Maintain a sixteen-sample rolling total for a connection's latency. */\nexport function main() {\n    const samples = [];\n    let cursor = 0;\n    let total = 0;\n    for (let time = 0; time < 8000; time++) {\n        const sample = time % 51;\n        const previous = samples[cursor];\n        total -= Number(previous ?? 0);\n        samples[cursor] = sample;\n        total += sample;\n        cursor++;\n        if (cursor === 16) cursor = 0;\n    }\n    return total;\n}\n",
       "tinyscript": 6706295,
       "quickjs": 8699925,
-      "quickjs_ng": 15294250
+      "quickjs_ng": 15294250,
+      "times": {
+        "tinyscript": 2.895,
+        "quickjs-ng": 0.804,
+        "quickjs-wasi": 3.434156
+      }
     },
     {
       "id": "backlog",
@@ -80,7 +125,12 @@
       "source": "/* Each partition contributes its unacknowledged count to a live dashboard. */\nexport function main() {\n    const pending = new Map();\n    for (let partition = 0; partition < 64; partition++) pending.set(partition, partition);\n    let sampled = 0;\n    for (let refresh = 0; refresh < 200; refresh++) {\n        pending.set(refresh % 64, refresh);\n        for (const count of pending.values()) sampled += Number(count);\n    }\n    return sampled;\n}\n",
       "tinyscript": 6013928,
       "quickjs": 8454660,
-      "quickjs_ng": 11364454
+      "quickjs_ng": 11364454,
+      "times": {
+        "tinyscript": 1.938,
+        "quickjs-ng": 0.666,
+        "quickjs-wasi": 2.183707
+      }
     },
     {
       "id": "policy",
@@ -88,7 +138,12 @@
       "source": "/* Sessions inherit the service retry delay, unless they supply an override. */\nexport function main() {\n    const defaults = Object.create(null);\n    defaults.delay = 30;\n    const healthy = Object.create(defaults);\n    const congested = Object.create(defaults);\n    congested.delay = 90;\n    let due = 0;\n    for (let tick = 0; tick < 10000; tick++) {\n        const session = tick % 4 === 0 ? congested : healthy;\n        due += tick + Number(session.delay);\n    }\n    return due;\n}\n",
       "tinyscript": 7040945,
       "quickjs": 7929299,
-      "quickjs_ng": 13001222
+      "quickjs_ng": 13001222,
+      "times": {
+        "tinyscript": 2.675,
+        "quickjs-ng": 0.683,
+        "quickjs-wasi": 2.542381
+      }
     },
     {
       "id": "callbacks",
@@ -96,7 +151,12 @@
       "source": "/* Each event selects the policy that computes its next delivery time. */\nfunction normal(now) { return now + 30; }\nfunction backedOff(now) { return now + 90; }\n\nexport function main() {\n    let deadlines = 0;\n    for (let tick = 0; tick < 10000; tick++) {\n        const policy = tick % 4 === 0 ? backedOff : normal;\n        deadlines += Number(policy(tick));\n    }\n    return deadlines;\n}\n",
       "tinyscript": 4991776,
       "quickjs": 9702991,
-      "quickjs_ng": 14758176
+      "quickjs_ng": 14758176,
+      "times": {
+        "tinyscript": 4.704,
+        "quickjs-ng": 0.908,
+        "quickjs-wasi": 3.080142
+      }
     },
     {
       "id": "closures",
@@ -104,7 +164,12 @@
       "source": "/* A stream keeps its highest acknowledged offset between deliveries. */\nfunction makeAcknowledger(first) {\n    let high = first;\n    return offset => {\n        if (offset > high) high = offset;\n        return high;\n    };\n}\n\nexport function main() {\n    const acknowledge = makeAcknowledger(0);\n    let sum = 0;\n    for (let i = 0; i < 10000; i++) {\n        const offset = i % 4 === 3 ? i - 2 : i;\n        sum += Number(acknowledge(offset));\n    }\n    return sum;\n}\n",
       "tinyscript": 7274196,
       "quickjs": 10630073,
-      "quickjs_ng": 15740653
+      "quickjs_ng": 15740653,
+      "times": {
+        "tinyscript": 5.696,
+        "quickjs-ng": 0.927,
+        "quickjs-wasi": 3.617258
+      }
     },
     {
       "id": "reduction",
@@ -112,7 +177,12 @@
       "source": "/* Each telemetry batch reports the total bytes delivered across its frames. */\nfunction addBytes(total, bytes) { return total + bytes; }\n\nexport function main() {\n    const frames = [];\n    for (let i = 0; i < 128; i++) frames.push(32 + i % 11);\n    let bytes = 0;\n    for (let batch = 0; batch < 64; batch++) {\n        frames[batch] = batch * 3;\n        bytes += Number(frames.reduce(addBytes, 0));\n    }\n    return bytes;\n}\n",
       "tinyscript": 4079393,
       "quickjs": 4074794,
-      "quickjs_ng": 4068815
+      "quickjs_ng": 4068815,
+      "times": {
+        "tinyscript": 4.467,
+        "quickjs-ng": 0.349,
+        "quickjs-wasi": 0.790309
+      }
     },
     {
       "id": "requests",
@@ -120,7 +190,11 @@
       "source": "/* Each request and its delivery receipt refer to each other. Keep the last\n * receipt in each partition so a later request can read the prior offset. */\nexport function main() {\n    const latest = [];\n    let prior = 0;\n    for (let offset=0; offset<8000; offset++) {\n        const partition = offset % 16;\n        const request = {offset};\n        const receipt = {request};\n        request.receipt = receipt;\n        const previous = latest[partition];\n        if (previous !== undefined) prior += Number(previous.request.offset);\n        latest[partition] = receipt;\n    }\n    return prior + Number(latest[0].request.receipt.request.offset);\n}\n",
       "tinyscript": 27701751,
       "quickjs": 31491346,
-      "quickjs_ng": 44157837
+      "quickjs_ng": 44157837,
+      "times": {
+        "quickjs-ng": 2.925,
+        "quickjs-wasi": 7.43098
+      }
     },
     {
       "id": "telemetry",
@@ -128,7 +202,12 @@
       "source": "// A subscriber counts delivered bytes and rejected frames in a telemetry feed.\nexport function main() {\n    const frames = ['{\"bytes\":128}', '{\"bytes\":64}', '{\"bytes\":512}', '{\"bytes\":32}', '{\"bytes\":'];\n    let bytes = 0;\n    let rejected = 0;\n    for (let batch = 0; batch < 64; batch++) {\n        for (const frame of frames) {\n            try {\n                const packet = JSON.parse(frame);\n                bytes += Number(packet.bytes);\n            } catch (error) {\n                if (error.name !== \"SyntaxError\") throw error;\n                rejected++;\n            }\n        }\n    }\n    return bytes + rejected;\n}\n",
       "tinyscript": 1280985,
       "quickjs": 2447149,
-      "quickjs_ng": 2153778
+      "quickjs_ng": 2153778,
+      "times": {
+        "tinyscript": 0.246,
+        "quickjs-ng": 0.152,
+        "quickjs-wasi": 0.66527
+      }
     },
     {
       "id": "dispatch",
@@ -136,7 +215,12 @@
       "source": "// Dispatch decoded telemetry event tags and accumulate their delivery costs.\nfunction cost(tag) {\n    switch (tag) {\n        case 0: return 18;\n        case 1: return 31;\n        case 2: return 9;\n        case 3: return 14;\n        case 4: return 28;\n        case 5: return 12;\n        case 6: return 33;\n        case 7: return 46;\n        case 8: return 8;\n        case 9: return 21;\n        case 10: return 11;\n        case 11: return 35;\n        default: return 2;\n    }\n}\n\nexport function main() {\n    let total = 0;\n    let tag = 0;\n    for (let i = 0; i < 100000; ++i) {\n        total += cost(tag);\n        tag += 5;\n        if (tag >= 13) tag -= 13;\n    }\n    return total;\n}\n",
       "tinyscript": 44218969,
       "quickjs": 105763163,
-      "quickjs_ng": 196323913
+      "quickjs_ng": 196323913,
+      "times": {
+        "tinyscript": 3.317,
+        "quickjs-ng": 12.08,
+        "quickjs-wasi": 24.593548
+      }
     }
   ]
 }

@@ -24,3 +24,5 @@
 /compare/scriptc/
 /compare/duktape/
 /compare/assemblyscript/
+/docs/embedding/
+/docs/anatomy/

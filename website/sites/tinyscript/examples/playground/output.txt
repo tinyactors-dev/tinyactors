@@ -12,7 +12,10 @@ policy: 50445000
 callbacks: 50445000
 closures: 49992500
 reduction: 356943
-requests: 31876120
+requests: 31876120 (psychoscript: "TypeError: Object assignment result contains a circular value.")
 telemetry: 47168
 dispatch: 2061506
-endless loop: stopped (InternalError: interrupted)
+endless loop in quickjs-ng: stopped
+endless loop in quickjs-wasi: stopped
+endless loop in djs: stopped
+endless loop in psychoscript: stopped

@@ -2,13 +2,14 @@
   "name": "tinyscript-playground",
   "private": true,
   "type": "module",
-  "description": "The playground's engines: QuickJS compiled to WebAssembly, its browser build vendored into the site (site.xml, <vendor from=\"live\">) and its Node.js build for main.mjs",
+  "description": "The playground's engines, vendored into the site (site.xml, <vendor from=\"live\">) and run in Node.js by main.mjs: quickjs-ng and quickjs-wasi, and the extra engines djs and Psychoscript",
   "dependencies": {
     "quickjs-emscripten-core": "0.32.0",
     "@jitl/quickjs-ffi-types": "0.32.0",
-    "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0"
-  },
-  "devDependencies": {
-    "@jitl/quickjs-singlefile-mjs-release-sync": "0.32.0"
+    "@jitl/quickjs-ng-wasmfile-release-sync": "0.32.0",
+    "quickjs-wasi": "3.7.1",
+    "@earendil-works/djs": "0.3.1",
+    "psychoscript": "0.12.0",
+    "acorn": "8.16.0"
   }
 }

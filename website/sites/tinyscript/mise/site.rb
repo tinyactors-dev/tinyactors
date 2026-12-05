@@ -79,6 +79,8 @@ module Tinyscript
           tinyscript: Integer(tinyscript.delete(',')), quickjs: Integer(quickjs.delete(',')),
           quickjs_ng: Integer(quickjs_ng.delete(',')) }
       end
+      times = report_times
+      list.each { |w| w[:times] = times.fetch(w[:id], {}) }
       { commit: commit, measured: measured, workloads: list }
     end
 
@@ -94,6 +96,71 @@ module Tinyscript
       end
       bars_xml('comparison', ' better="lower"', "Instructions Callgrind counted for each workload at tinyscript commit #{data[:measured]}, from bench/RESULTS.md at #{data[:commit]}",
                %w[tinyscript QuickJS QuickJS-ng].map { |name| "  <competitor>#{name}</competitor>\n" }.join + rows.join, 'workloads')
+    end
+
+    # tinyscript's benchmark report (bench/report.xml) at the pinned
+    # commit, checked against its schema there, in build/: what the
+    # playground and the pages' speed bars are made from.
+    def report_file = build.join('bench-report.xml')
+
+    def report!
+      commit = spec['commit']
+      files = { 'tinyscript/bench/report.xml' => report_file, 'tinyscript/bench/report.xsd' => build.join('bench-report.xsd') }
+      FileUtils.mkdir_p(build)
+      files.each do |path, file|
+        text, ok = capture('git', 'show', "#{commit}:#{path}", chdir: Kit::REPO)
+        fail!("#{path} is not in #{commit}:\n#{text}") unless ok
+        file.write(text) unless file.file? && file.read == text
+      end
+      out, ok = capture('sxml', 'validate', "--schema=#{build.join('bench-report.xsd')}", report_file.to_s)
+      fail!("bench/report.xml at #{commit} is not valid against its schema:\n#{out}") unless ok
+      report_file
+    end
+
+    # Each workload's median warm call per engine, from the report:
+    # { id => { engine id => milliseconds } }.
+    REPORT_QUERY = <<~XQUERY
+      declare namespace r = "https://www.tinyactors.dev/ns/tinyscript/bench";
+      map:merge(/r:report/r:workload ! map { string(@id): map:merge(r:time ! map { string(@engine): number(@milliseconds) }) })
+    XQUERY
+
+    def report_times
+      out, ok = capture('sxml', 'xquery', "--context-item=#{report!}", '--method=json', "--expression=#{REPORT_QUERY}")
+      fail!("reading bench/report.xml failed:\n#{out}") unless ok
+      JSON.parse(out)
+    end
+
+    # The pages' speed comparison (data/speed.xml): the report through
+    # render/speed.xsl.
+    def speed_file = root.join('data/speed.xml')
+
+    def speed_xml
+      out, ok = capture('sxml', 'transform', "--param=pin=#{spec['commit']}", 'render/speed.xsl', report!.to_s)
+      fail!("render/speed.xsl failed:\n#{out}") unless ok
+      out
+    end
+
+    # The anatomy of an image (data/anatomy.xml, a <layout> of the kit's
+    # layout.xsd): render/anatomy.xq over tinyscript's src/emit.c at the
+    # pinned commit, which it reads with sxml's tree-sitter.
+    def anatomy_file = root.join('data/anatomy.xml')
+
+    def anatomy_xml
+      commit = spec['commit']
+      text, ok = capture('git', 'show', "#{commit}:tinyscript/src/emit.c", chdir: Kit::REPO)
+      fail!("src/emit.c is not in #{commit}:\n#{text}") unless ok
+      FileUtils.mkdir_p(build)
+      source = build.join('emit.c')
+      source.write(text)
+      out, ok = capture('sxml', 'xquery', '--allow-file-access', "--param=source=#{source.expand_path}", "--param=pin=#{commit}", 'render/anatomy.xq')
+      fail!("render/anatomy.xq failed:\n#{out}") unless ok
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Written by mise run anatomy from tinyscript's src/emit.c: do not edit. -->\n#{out.sub(/\A<\?xml[^>]*>\s*/, '').chomp}\n"
+    end
+
+    def anatomy!
+      anatomy_file.dirname.mkpath
+      anatomy_file.write(anatomy_xml)
+      puts "tinyscript: the image's regions in #{anatomy_file.relative_path_from(root)}"
     end
 
     # A data file of the kit's bars.xsd: what it is, then its rows, with
@@ -127,6 +194,8 @@ module Tinyscript
       instructions_file.dirname.mkpath
       instructions_file.write(instructions_xml(data))
       puts "tinyscript: their counts in #{instructions_file.relative_path_from(root)}"
+      speed_file.write(speed_xml)
+      puts "tinyscript: their times in #{speed_file.relative_path_from(root)}"
     end
 
     # How much of test262 tinyscript passes (data/test262.xml, the kit's

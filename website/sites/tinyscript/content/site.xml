@@ -149,7 +149,11 @@
   <nav>
     <link to="why">Why tinyscript</link>
     <link to="architecture">Architecture</link>
-    <link to="reference">Reference</link>
+    <group label="Docs">
+      <link to="docs-embedding">Embedding</link>
+      <link to="docs-anatomy">Anatomy of an image</link>
+      <link to="reference">Reference</link>
+    </group>
     <link to="glossary">Glossary</link>
     <link to="playground">Playground</link>
     <group label="Compare">
@@ -176,6 +180,8 @@
     <page src="pages/compare-duktape.xml"/>
     <page src="pages/compare-assemblyscript.xml"/>
     <page src="pages/architecture.xml"/>
+    <page src="pages/docs-embedding.xml"/>
+    <page src="pages/docs-anatomy.xml"/>
     <page src="pages/glossary.xml"/>
     <page src="pages/playground.xml"/>
     <page src="pages/news.xml"/>
@@ -203,16 +209,33 @@
       <file name="logo-mark-dark.svg" src="brand/logo-mark.svg" from="site"/>
     </brand>
     <vendor>
-      <!-- QuickJS compiled to WebAssembly, for the playground, at the
-           version its lockfile pins (examples/playground). -->
+      <!-- The playground's engines, compiled to WebAssembly or written in
+           JavaScript, at the versions its lockfile pins (examples/playground):
+           quickjs-ng and quickjs-wasi, and the extra engines djs and
+           Psychoscript (with acorn, its parser). -->
       <package id="quickjs-emscripten-core" name="quickjs-emscripten-core" from="live" files="LICENSE dist/*.mjs">
         <import name="quickjs-emscripten-core" path="dist/index.mjs"/>
       </package>
-      <package id="quickjs-singlefile-browser-release-sync" name="@jitl/quickjs-singlefile-browser-release-sync" from="live" files="LICENSE dist/*.mjs">
-        <import name="@jitl/quickjs-singlefile-browser-release-sync" path="dist/index.mjs"/>
-      </package>
       <package id="quickjs-ffi-types" name="@jitl/quickjs-ffi-types" from="live" files="LICENSE dist/*.mjs">
         <import name="@jitl/quickjs-ffi-types" path="dist/index.mjs"/>
+      </package>
+      <package id="quickjs-ng" name="@jitl/quickjs-ng-wasmfile-release-sync" from="live" files="LICENSE dist/*.mjs dist/*.wasm">
+        <import name="@jitl/quickjs-ng-wasmfile-release-sync" path="dist/index.mjs"/>
+        <import name="@jitl/quickjs-ng-wasmfile-release-sync/emscripten-module" path="dist/emscripten-module.browser.mjs"/>
+      </package>
+      <package id="quickjs-wasi" name="quickjs-wasi" from="live" files="LICENSE dist/*.js quickjs.wasm">
+        <import name="quickjs-wasi" path="dist/index.js"/>
+        <import name="quickjs-wasi/quickjs.wasm" path="quickjs.wasm"/>
+      </package>
+      <package id="djs" name="@earendil-works/djs" from="live" files="LICENSE-MIT LICENSE-APACHE dist/*.js">
+        <import name="@earendil-works/djs" path="dist/index.js"/>
+        <import name="#module" path="dist/module-embedded.js"/>
+      </package>
+      <package id="psychoscript" name="psychoscript" from="live" files="LICENSE package.json dist/**/*.js dist/**/*.json">
+        <import name="psychoscript" path="dist/index.js"/>
+      </package>
+      <package id="acorn" name="acorn" from="live" files="LICENSE dist/acorn.mjs">
+        <import name="acorn" path="dist/acorn.mjs"/>
       </package>
       <package id="highlight.js" name="@highlightjs/cdn-assets" files="LICENSE es/core.min.js es/languages/{xml,javascript,typescript,python,c,bash,yaml,ini,json,markdown}.min.js"/>
       <!-- The icons the stylesheet inlines (f:lucide): only their licence. -->
@@ -224,6 +247,6 @@
   <!-- The specification the reference is made from, at a commit of main,
        where tinyscript is developed. -->
   <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="main"
-        commit="ef90baf70d8974072e9007c482190ec61043ce7c"
+        commit="fb6c854cd344f2fcae2f3aeacbccc12df45ccae0"
         src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
 </site>

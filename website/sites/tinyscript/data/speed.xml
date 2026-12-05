@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Written by mise run workloads from tinyscript's bench/report.xml: do not edit. -->
+<comparison xmlns="https://www.tinyactors.dev/ns/bars" better="lower" measure="time">
+  <about>Median warm call of each workload in milliseconds, measured by mise run bench:report on 2026-12-05 at tinyscript commit d1169c6c on Intel(R) Xeon(R) Processor @ 2.60GHz (4 cores): tinyscript d1169c6c native, QuickJS-ng 0.17.0 native, quickjs-wasi 3.7.1 on Node.js v22.23.5; bench/report.xml at fb6c854cd344f2fcae2f3aeacbccc12df45ccae0</about>
+  <competitor>tinyscript</competitor>
+  <competitor>QuickJS-ng</competitor>
+  <competitor>quickjs-wasi</competitor>
+  <row id="scalar" label="Numeric loop">
+    <value>4.23</value>
+    <value>7.94</value>
+    <value>17.560287</value>
+  </row>
+  <row id="checksum" label="Rolling 32-bit checksum with Math.imul">
+    <value>3.593</value>
+    <value>0.525</value>
+    <value>1.971472</value>
+  </row>
+  <row id="calls" label="Numeric loop with a helper">
+    <value>15.534</value>
+    <value>11.713</value>
+    <value>27.952004</value>
+  </row>
+  <row id="reconnect" label="Branching reconnect policy">
+    <value>42.904</value>
+    <value>35.017</value>
+    <value>66.77985</value>
+  </row>
+  <row id="deadline" label="Clamp a retry deadline with Math.min/max">
+    <value>61.608</value>
+    <value>7.332</value>
+    <value>17.224714</value>
+  </row>
+  <row id="fragments" label="Append status lines and branch from a saved header">
+    <value>0.261</value>
+    <value>0.247</value>
+    <value>0.736052</value>
+  </row>
+  <row id="deduplicate" label="Deduplicate message IDs within each batch">
+    <value>15.207</value>
+    <value>6.253</value>
+    <value>14.099152</value>
+  </row>
+  <row id="offsets" label="Track the last offset for each of 64 partitions">
+    <value>4.163</value>
+    <value>2.781</value>
+    <value>5.159835</value>
+  </row>
+  <row id="recent" label="Maintain a rolling total in a 16-sample latency buffer">
+    <value>2.895</value>
+    <value>0.804</value>
+    <value>3.434156</value>
+  </row>
+  <row id="backlog" label="Sum pending counts across live partition records">
+    <value>1.938</value>
+    <value>0.666</value>
+    <value>2.183707</value>
+  </row>
+  <row id="policy" label="Read inherited and overridden session retry delays">
+    <value>2.675</value>
+    <value>0.683</value>
+    <value>2.542381</value>
+  </row>
+  <row id="callbacks" label="Select a delivery policy for each event">
+    <value>4.704</value>
+    <value>0.908</value>
+    <value>3.080142</value>
+  </row>
+  <row id="closures" label="Advance a captured high-water mark per delivered offset">
+    <value>5.696</value>
+    <value>0.927</value>
+    <value>3.617258</value>
+  </row>
+  <row id="reduction" label="Fold delivered byte counts across telemetry batches">
+    <value>4.467</value>
+    <value>0.349</value>
+    <value>0.790309</value>
+  </row>
+  <row id="telemetry" label="Decode telemetry frames and recover from invalid JSON">
+    <value>0.246</value>
+    <value>0.152</value>
+    <value>0.66527</value>
+  </row>
+  <row id="dispatch" label="Dispatch decoded telemetry event tags">
+    <value>3.317</value>
+    <value>12.08</value>
+    <value>24.593548</value>
+  </row>
+</comparison>

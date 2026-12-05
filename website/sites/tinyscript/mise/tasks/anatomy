@@ -1,0 +1,7 @@
+#!/usr/bin/env ruby
+#MISE description="Write the anatomy of a tinyscript image (data/anatomy.xml): the regions src/emit.c writes, in order, with when each is present, read from its C with sxml's tree-sitter at the commit site.xml's <spec> pins. The test fails while the file is stale"
+# vim:ft=ruby
+
+require_relative '../site'
+
+Tinyscript.site.anatomy!

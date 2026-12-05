@@ -1,35 +1,38 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="playground" path="/playground/">
   <title>Playground · tinyscript</title>
-  <description>Run tinyscript's benchmark workloads in QuickJS and in your browser's engine, beside the instructions Callgrind counted for tinyscript and QuickJS.</description>
+  <description>Run tinyscript's benchmark workloads in quickjs-ng and quickjs-wasi in your browser, add djs or Psychoscript, and compare them with tinyscript's measured times.</description>
   <purpose kind="pitch" for="embedder script-author" answers="embedder.evaluate"/>
 
   <hero>
     <headline>Measure the workloads yourself</headline>
-    <lede>Run the 17 programs tinyscript is benchmarked with in QuickJS, compiled to WebAssembly, and in your browser's own engine. Each shows the instructions Callgrind counted for tinyscript and QuickJS on it.</lede>
+    <lede>Run the programs tinyscript is benchmarked with in quickjs-ng and quickjs-wasi, the engines most JavaScript sandboxes run on, right in this page. Add djs or Psychoscript from the menu, and compare with tinyscript's own times.</lede>
     <actions>
       <action to="playground" section="run">Run a workload</action>
-      <action to="architecture" section="prepare">See where the speed comes from</action>
+      <action to="playground" section="native">See tinyscript's times</action>
     </actions>
   </hero>
 
   <section id="run">
-    <heading>Run a workload in two engines</heading>
-    <p>Pick a workload or edit it, then run it. QuickJS stops a run after five seconds, and so does your browser's engine, in a worker.</p>
+    <heading>Run a workload in your browser</heading>
+    <p>Pick a workload or edit it, then run it. Each engine stops a run after five seconds with its own bound: an interrupt, a deadline or fuel.</p>
     <playground src="../../examples/playground/page.mjs">
-      <description>A workload picker, an editor with the program's source, a button that runs it in QuickJS and in this browser's engine, a table of each engine's result and median time, and the Callgrind counts for tinyscript and QuickJS.</description>
+      <description>A workload picker, a menu that adds djs or Psychoscript, an editor with the program's source, a button that runs it in quickjs-ng, quickjs-wasi and the added engine, a table of each engine's result and median time, and the times tinyscript's benchmark report measured natively.</description>
     </playground>
   </section>
 
-  <section id="counts" answers="embedder.instructions">
-    <heading>Instructions, not milliseconds</heading>
-    <p>Times in a page depend on your machine and its other tabs. Callgrind counts the instructions each engine retires, so the counts above repeat on any run of the same build.</p>
-    <p>tinyscript runs in this page once its WebAssembly build is released; until then, its column is the native count.</p>
+  <section id="native" answers="embedder.instructions">
+    <heading>Native times, from the benchmark report</heading>
+    <p>tinyscript runs in this page once its WebAssembly build ships; until then, its times come from the benchmark report, which runs every workload on all three engines on one machine.</p>
+    <p>Today's build is slower than native quickjs-ng on most workloads. The instruction counts below come from an earlier commit, which the report will catch up with.</p>
+    <comparison src="../../data/speed.xml">
+      <caption>Median warm call per workload, native tinyscript and QuickJS-ng 0.17.0 built with clang 22 at -O2, and quickjs-wasi 3.7.1 on Node.js 22, on a 4-core Xeon, from <link href="https://github.com/tinyactors-dev/tinyactors/blob/fb6c854cd344f2fcae2f3aeacbccc12df45ccae0/tinyscript/bench/report.xml">tinyscript's benchmark report</link>.</caption>
+    </comparison>
     <claims>
       <claim>
         <statement>Fewer instructions on 17 of 18</statement>
-        <p>At commit <code>18ad163d</code>, tinyscript used fewer instructions than upstream QuickJS on 17 of 18 workloads; the generator workload needs its C harness and is not in this page.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/0c5984ec45040151fa4d9133cc0011950fbb90a0/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code></source>
+        <p>At commit <code>18ad163d</code>, tinyscript retired fewer instructions than upstream QuickJS on 17 of 18 workloads, counted by Callgrind.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/fb6c854cd344f2fcae2f3aeacbccc12df45ccae0/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code></source>
       </claim>
     </claims>
   </section>

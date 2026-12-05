@@ -1,13 +1,11 @@
 // The playground on /playground/: pick one of tinyscript's benchmark
-// workloads or edit it, run its main() in QuickJS (WebAssembly) and in the
-// browser's own engine, and see what Callgrind counted for tinyscript and
-// QuickJS on the same program. Its measuring code is bench.mjs and
-// quickjs.mjs, which main.mjs runs in Node.js.
+// workloads or edit it, run its main() in quickjs-ng and quickjs-wasi, and
+// in djs or Psychoscript if the reader adds one, and see what
+// mise run bench:report measured for tinyscript on the same program. The
+// engines are engines.mjs, which main.mjs runs in Node.js.
 
-import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core';
-import variant from '@jitl/quickjs-singlefile-browser-release-sync';
+import { engines } from './engines.mjs';
 import { median } from './bench.mjs';
-import { inQuickJS } from './quickjs.mjs';
 
 const DEADLINE = 5000;
 const milliseconds = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
@@ -19,114 +17,125 @@ function element(tag, attributes = {}, ...children) {
   return node;
 }
 
-// The browser's engine in a worker, stopped at the deadline.
-function inBrowser(source, runs) {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./engine-worker.mjs', import.meta.url), { type: 'module' });
-    const timer = setTimeout(() => { worker.terminate(); reject(new Error(`stopped after ${DEADLINE / 1000} s`)); }, DEADLINE * runs);
-    worker.onmessage = ({ data }) => {
-      clearTimeout(timer);
-      worker.terminate();
-      data.error ? reject(new Error(data.error)) : resolve(data);
-    };
-    worker.onerror = (event) => { clearTimeout(timer); worker.terminate(); reject(new Error(event.message)); };
-    worker.postMessage({ source, runs });
-  });
-}
-
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 
+// The kit's comparison bars (style/bars.css): lengths and a ratio, the
+// first bar the subject.
+function bars(names, values, label) {
+  const largest = Math.max(...values);
+  const times = values[1] / values[0];
+  return element('div', { class: `comparison__row${times >= 1 ? '' : ' comparison__row--lost'}` },
+    element('span', { class: 'comparison__label' }, label),
+    element('span', { class: 'comparison__verdict' }, `${(times >= 1 ? times : 1 / times).toFixed(1)}× ${times >= 1 ? 'faster' : 'slower'} than ${names[1]}`),
+    element('span', { class: 'comparison__bars' },
+      ...values.map((value, i) => element('span', {
+        class: `comparison__bar comparison__bar--${i + 1}`, style: `width: ${(100 * value / largest).toFixed(2)}%`,
+        role: 'img', 'aria-label': `${names[i]}: ${Math.round(100 * value / largest)}% of the longest`,
+      }))));
+}
+
+function legend(names) {
+  return element('ul', { class: 'comparison__legend', role: 'list' },
+    ...names.map((name, i) => element('li', { class: `comparison__key comparison__key--${i + 1}` }, name)));
+}
+
 export async function mount(root) {
-  const { workloads, measured } = await (await fetch(new URL('./workloads.json', import.meta.url))).json();
-  const QuickJS = newQuickJSWASMModuleFromVariant(variant);
+  const { workloads } = await (await fetch(new URL('./workloads.json', import.meta.url))).json();
+  const wasi = fetch(import.meta.resolve('quickjs-wasi/quickjs.wasm')).then((response) => response.arrayBuffer());
+  const made = new Map();
+  const engine = (spec) => {
+    if (!made.has(spec.id)) made.set(spec.id, wasi.then((bytes) => spec.make({ wasi: bytes })));
+    return made.get(spec.id);
+  };
 
   const picker = element('select', { class: 'bench__picker', 'aria-label': 'Workload' },
     ...workloads.map((workload) => element('option', { value: workload.id }, workload.name)));
+  const extras = engines.filter((spec) => spec.extra);
+  const extra = element('select', { class: 'bench__picker', 'aria-label': 'Also run in' },
+    element('option', { value: '' }, 'No other engine'),
+    ...extras.map((spec) => element('option', { value: spec.id }, `Also ${spec.name}`)));
   const editor = element('textarea', { class: 'bench__editor', spellcheck: 'false', 'aria-label': 'Program', rows: '18' });
   const runs = element('input', { class: 'bench__runs', type: 'number', min: '1', max: '20', value: '5', 'aria-label': 'Runs' });
-  const run = element('button', { class: 'ta-btn ta-btn--primary', type: 'button' }, 'Run both engines');
+  const run = element('button', { class: 'ta-btn ta-btn--primary', type: 'button' }, 'Run the engines');
   const reset = element('button', { class: 'ta-btn', type: 'button' }, 'Reset program');
   const results = element('tbody');
   const status = element('p', { class: 'bench__status', role: 'status' });
-  const counted = element('div', { class: 'bench__counted' });
+  const measured = element('div', { class: 'bench__counted' });
 
   const current = () => workloads.find((workload) => workload.id === picker.value);
   const edited = () => editor.value !== current().source;
 
-  function showCounts() {
-    const workload = current();
-    counted.replaceChildren();
+  // What the report measured natively for this workload.
+  function showMeasured() {
+    const { times, name } = current();
+    measured.replaceChildren();
     if (edited()) {
-      counted.append(element('p', {}, 'Edited program: Callgrind counts exist only for the workloads as tinyscript measured them.'));
+      measured.append(element('p', {}, 'Edited program: the native measurements are of the workloads as tinyscript ships them.'));
       return;
     }
-    // The kit's comparison bars (style/bars.css): lengths, never raw counts.
-    const engines = [['tinyscript', workload.tinyscript], ['QuickJS', workload.quickjs], ['QuickJS-ng', workload.quickjs_ng]];
-    const largest = Math.max(...engines.map(([, value]) => value));
-    const fewer = 1 - workload.tinyscript / workload.quickjs;
-    counted.append(
-      element('p', { class: 'bench__counted-head' }, `Instructions Callgrind counted for this workload, natively, at tinyscript commit ${measured}: shorter is better.`),
-      element('ul', { class: 'comparison__legend', role: 'list' },
-        ...engines.map(([name], i) => element('li', { class: `comparison__key comparison__key--${i + 1}` }, name))),
-      element('div', { class: `comparison__row${fewer >= 0 ? '' : ' comparison__row--lost'}` },
-        element('span', { class: 'comparison__label' }, workload.name),
-        element('span', { class: 'comparison__bars' },
-          ...engines.map(([name, value], i) => element('span', { class: `comparison__bar comparison__bar--${i + 1}`, style: `width: ${(100 * value / largest).toFixed(2)}%`, role: 'img', 'aria-label': `${name}: ${Math.round(100 * value / largest)}% of the largest` }))),
-        element('span', { class: 'comparison__verdict' }, `${(Math.abs(fewer) * 100).toFixed(1)}% ${fewer >= 0 ? 'fewer' : 'more'} than QuickJS`)));
+    if (!times.tinyscript) {
+      measured.append(element('p', {}, 'tinyscript has no time for this workload yet: its compiler refuses the program today. The report says why.'));
+      return;
+    }
+    const names = ['tinyscript', 'QuickJS-ng', 'quickjs-wasi'];
+    const values = [times.tinyscript, times['quickjs-ng'], times['quickjs-wasi']];
+    if (values.some((value) => !value)) return;
+    measured.append(
+      element('p', { class: 'bench__counted-head' }, 'Measured natively for this workload by the benchmark report: median warm call, shorter is better.'),
+      legend(names),
+      bars(names, values, name));
   }
 
-  function row(engine, outcome) {
+  function row(spec, outcome) {
     const cells = outcome.error
       ? [element('td', { colspan: '3' }, outcome.error)]
       : [element('td', {}, JSON.stringify(outcome.result)), element('td', {}, `${milliseconds.format(median(outcome.times))} ms`), element('td', {}, String(outcome.times.length))];
-    return element('tr', {}, element('th', { scope: 'row' }, engine), ...cells);
+    return element('tr', {}, element('th', { scope: 'row', title: spec.about }, spec.name), ...cells);
   }
 
   function choose() {
     editor.value = current().source;
     results.replaceChildren();
     status.textContent = '';
-    showCounts();
+    showMeasured();
   }
 
   picker.addEventListener('change', choose);
   reset.addEventListener('click', choose);
-  editor.addEventListener('input', showCounts);
+  editor.addEventListener('input', showMeasured);
   run.addEventListener('click', async () => {
     const source = editor.value;
     const times = Math.min(20, Math.max(1, Number(runs.value) || 5));
+    const chosen = engines.filter((spec) => !spec.extra || spec.id === extra.value);
     run.disabled = true;
     results.replaceChildren();
-    status.textContent = 'Running in QuickJS…';
-    await nextFrame();
-    let quickjs;
-    try {
-      quickjs = inQuickJS(await QuickJS, source, { runs: times, deadline: DEADLINE });
-    } catch (error) {
-      quickjs = { error: error.message };
+    const outcomes = [];
+    for (const spec of chosen) {
+      status.textContent = `Running in ${spec.name}…`;
+      await nextFrame();
+      let outcome;
+      try {
+        outcome = await (await engine(spec)).run(source, { runs: times, deadline: DEADLINE });
+      } catch (error) {
+        outcome = { error: error.message };
+      }
+      outcomes.push(outcome);
+      results.append(row(spec, outcome));
     }
-    results.append(row('QuickJS, compiled to WebAssembly', quickjs));
-    status.textContent = 'Running in this browser’s engine…';
-    let browser;
-    try {
-      browser = await inBrowser(source, times);
-    } catch (error) {
-      browser = { error: error.message };
-    }
-    results.append(row('This browser’s engine', browser));
-    const agree = !quickjs.error && !browser.error && JSON.stringify(quickjs.result) === JSON.stringify(browser.result);
-    status.textContent = quickjs.error || browser.error ? 'One engine failed: its row says why.'
-      : agree ? `Both engines returned the same result. QuickJS took ${(median(quickjs.times) / median(browser.times)).toFixed(1)}× the time of this browser’s engine (medians).`
+    const done = outcomes.filter((outcome) => !outcome.error);
+    const agree = done.every((outcome) => JSON.stringify(outcome.result) === JSON.stringify(done[0].result));
+    status.textContent = done.length < outcomes.length ? 'An engine failed: its row says why.'
+      : agree ? `Every engine returned the same result. quickjs-wasi took ${(median(outcomes[1].times) / median(outcomes[0].times)).toFixed(1)}× the time of quickjs-ng (medians).`
         : 'The engines returned different results.';
     run.disabled = false;
   });
 
   root.append(element('div', { class: 'bench' },
-    element('div', { class: 'bench__controls' }, picker, element('label', { class: 'bench__runs-label' }, 'Runs ', runs), run, reset),
+    element('div', { class: 'bench__controls' }, picker, extra, element('label', { class: 'bench__runs-label' }, 'Runs ', runs), run, reset),
     editor,
     status,
     element('div', { class: 'table bench__results' }, element('div', { class: 'table__scroll' },
       element('table', {}, element('thead', {}, element('tr', {}, ...['Engine', 'Result', 'Median per run', 'Runs'].map((name) => element('th', { scope: 'col' }, name)))), results))),
-    counted));
+    measured));
   choose();
 }
