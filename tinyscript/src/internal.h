@@ -310,6 +310,10 @@ typedef struct {
     bool linked;
 } ta_compile_call;
 ta_tinyscript_status ta_compile_linked(const ta_compile_call *call);
+/* The library image's body (d-linked-images), in UTF-16 code units of its one parameter x: it names
+ * every member of the wider visitor, so its compilation links the visitor with each lowered body.
+ * With no room (capacity 0) it only counts the bytes into length. */
+void ta_library_source(ta_buffer *units);
 
 void *ta_allocate(ta_arena *arena, size_t count, size_t alignment);
 void *ta_spill_allocate(ta_arena *arena, size_t count, size_t alignment);

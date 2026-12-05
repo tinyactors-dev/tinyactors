@@ -961,6 +961,31 @@ static bool ta_lowered_named(const ta_program *p, const char *member)
     return false;
 }
 
+static void ta_library_text(ta_buffer *units, const char *text)
+{
+    for (; *text; ++text, units->length += 2)
+        if (units->length + 2 <= units->capacity) {
+            units->data[units->length] = (uint8_t)*text;
+            units->data[units->length + 1] = 0;
+        }
+}
+
+void ta_library_source(ta_buffer *units)
+{
+    ta_library_text(units, "return [");
+    for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k) {
+        /* String and Number are named by their calls below; search's body makes a regexp, which a
+         * linked image cannot hold, so it keeps its stub; a @@ name is reached by its method's. */
+        const char *name = ta_wide_visitor_names[k];
+        if (name[0] == '@' || ta_equal(ta_text(name), ta_text("search")) || ta_equal(ta_text(name), ta_text("String")) ||
+            ta_equal(ta_text(name), ta_text("Number"))) continue;
+        ta_library_text(units, "x.");
+        ta_library_text(units, name);
+        ta_library_text(units, ",");
+    }
+    ta_library_text(units, "String(x), Number(x)];");
+}
+
 bool ta_build_visitors(ta_compilation *compilation, ta_program *p,
                               ta_tinyscript_compiler *scanner, uint32_t source)
 {
