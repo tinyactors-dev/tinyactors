@@ -687,9 +687,13 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     if (!ta_tree_prologue(lowering, &body, &prologue) || !ta_tree_lower(lowering, &body) || lowering->value_count != 1) return 0;
     uint32_t statements = lowering->values[0];
     ta_ir *ir = &lowering->ir;
+    uint8_t body_type = expression ? ir->nodes[statements].type : TA_VOID;
+    /* An arrow whose body is a call of a function that returns nothing, (r) => record(r), runs it
+     * for its effects and gives undefined (15.3.5): its body is a statement, and the return of
+     * undefined below ends it, as a block that runs off its end does. */
+    if (expression && (body_type == TA_VOID || body_type == TA_IR_NEVER)) expression = false;
     if (expression) {
-        uint8_t type = ir->nodes[statements].type;
-        if (type == TA_VOID || type == TA_IR_NEVER || function->infer_result) return 0;
+        if (function->infer_result) return 0;
         /* An async arrow's value completes its generator (its promise), as a return's does. */
         uint32_t value = ta_ir_return(ir, (ta_ir_return_fields){.site = ta_tree_site(lowering, &body),
             .value = ta_tree_generator_result(lowering, statements)});

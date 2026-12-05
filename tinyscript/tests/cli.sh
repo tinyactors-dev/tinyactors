@@ -135,6 +135,19 @@ JS
 test "$("$binary" run --raw "$scratch/caught.js")" = expninundefined
 early_error 'export function main() { throw
 1 }' 'line break after throw'
+# An arrow whose body calls a function that returns nothing runs it and gives undefined, async too.
+cat > "$scratch/void-arrow.js" <<'SOURCE'
+function record(order) { order.lines += 1; }
+const add = (order) => record(order);
+const later = async (order) => record(order);
+const order = { lines: 1 };
+const orders = [{ lines: 1 }, { lines: 5 }];
+orders.forEach((each) => record(each));
+console.log(add(order), order.lines, orders.map((each) => each.lines).join());
+later(order).then((value) => console.log(value, order.lines));
+SOURCE
+test "$("$binary" run "$scratch/void-arrow.js")" = 'undefined 2 2,6
+undefined 3'
 # In TypeScript, `a >= b` after `a < b` is a comparison, not an instantiation a<b, a> assigned `= b`.
 printf '%s\n' 'function compare(a: bigint, b: bigint) { return [a < b, a >= b]; }' 'console.log(compare(1n, 2n).join(), compare(3n, 3n).join());' > "$scratch/compare.ts"
 test "$("$binary" run "$scratch/compare.ts")" = 'true,false false,true'
