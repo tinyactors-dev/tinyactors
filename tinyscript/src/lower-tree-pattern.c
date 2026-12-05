@@ -221,7 +221,9 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
     if (!bind->typed) type = TA_DYNAMIC;
     uint32_t slot = ta_tree_declare(walk->lowering, &bind->name, type);
     if (slot == UINT32_MAX) return 0;
-    return ta_pattern_set(walk, (ta_pattern_store){slot, type, bind->value});
+    /* A widened binding is declared dynamic (ta_tree_widen): the value is stored as one. */
+    uint8_t variable = walk->lowering->locals[walk->lowering->local_count - 1].type;
+    return ta_pattern_set(walk, (ta_pattern_store){slot, variable, bind->value});
 }
 
 /* An assignment target that is a member (ta_tree_member_reference): its object and key into

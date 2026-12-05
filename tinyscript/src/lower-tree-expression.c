@@ -34,10 +34,11 @@ static bool ta_tree_string(ta_tree_lowering *lowering, ta_tree_frame *frame)
     return ta_tree_push(lowering, ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING}));
 }
 
-/* The value types a call's argument takes as they are, boxed where the callee wants a dynamic one. */
+/* The value types a call's argument takes as they are, boxed where the callee wants a dynamic one:
+ * a number, undefined, and every i32 word (a boolean, null, a handle of its kind; box_handle). */
 static bool ta_tree_operand(uint8_t type)
 {
-    return type == TA_NUMBER || type == TA_STRING || type == TA_BOOLEAN || type == TA_DYNAMIC;
+    return type != TA_F32 && type != TA_I64;
 }
 
 /* A call of an intrinsic of a known result type; its arguments are converted by the representation
@@ -312,7 +313,8 @@ static bool ta_tree_write(ta_tree_lowering *lowering, const ta_tree_name *name, 
     ta_ir *ir = &lowering->ir;
     if (value == 0) return false;
     uint8_t type = ir->nodes[value].type;
-    if (type != name->type && !(name->type == TA_DYNAMIC && ta_tree_scalar(type))) return false;
+    /* A value the local cannot hold: lowered again with the local dynamic. */
+    if (type != name->type && !(name->type == TA_DYNAMIC && ta_tree_scalar(type))) return ta_tree_widen_name(lowering, name);
     if (ta_tree_discarded(lowering))
         return ta_tree_push(lowering, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = name->index, .variable = name->type, .value = value}));
     return ta_tree_push(lowering, ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = name->index, .variable = name->type, .value = value}));
@@ -757,7 +759,10 @@ static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, uin
     ta_tree_frame *chain = ta_tree_chain(lowering);
     if (chain == NULL || key == 0 || chain->state[0] != 0) return false;
     uint32_t receiver = lowering->values[chain->values];
-    if (lowering->ir.nodes[receiver].type != TA_DYNAMIC) return false;
+    /* A receiver of a known type (a string's length, a closure's name) is read as a tagged one. */
+    if (!ta_tree_operand(lowering->ir.nodes[receiver].type)) return false;
+    receiver = ta_ir_box(&lowering->ir, receiver, ta_tree_site(lowering, &frame->node));
+    lowering->values[chain->values] = receiver;
     chain->state[0] = key;
     if (ta_tree_called(lowering, &frame->node)) return true;
     lowering->values[chain->values] = ta_tree_member_read(lowering, chain, ta_tree_site(lowering, &frame->node));
@@ -865,14 +870,16 @@ static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     }
     frame->state[0] = 0;
     frame->state[1] = TA_TREE_CHAIN_VALUE;
-    /* A global's members (Math.max, Reflect.construct, console.log) are the token compiler's: it
-     * knows the built-ins' own lowerings and refusals. */
     tinyparse_tree_cursor_storage head = frame->node;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head)) return false;
     if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier) return true;
-    if (ta_tree_resolve(lowering, &head).kind != TA_TREE_NAME_LOCAL) return false;
-    /* A local with a type annotation or a host layout predicts its fields' slots: the token compiler
-     * reads them with shape_read until the resolve pass's shapes and members tables carry it. */
+    /* A global or a module binding (Math.max, console.log, Number(x)) is read as ta_tree_read reads
+     * it, and its members and calls are the generic ones. A top-level function as a value is not. */
+    ta_tree_name name = ta_tree_resolve(lowering, &head);
+    if (name.kind == TA_TREE_NAME_NONE) return true;
+    if (name.kind == TA_TREE_NAME_FUNCTION) return false;
+    /* A local with a type annotation or a host layout predicts its fields' slots, with shape_read once
+     * the resolve pass's shapes and members tables carry them: not lowered yet. */
     if (lowering->compilation->request->layout_count != 0) return false;
     const ta_resolved_source *resolved = lowering->resolved;
     uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,

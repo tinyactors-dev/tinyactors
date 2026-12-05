@@ -140,6 +140,8 @@ uint32_t ta_tree_truth(ta_tree_lowering *lowering, uint32_t value, uint32_t site
 /* Refuses for a binding that needs a type wider than the one it was given: returns false, and the
  * function is lowered again with the binding dynamic (a local ta_tree_declare makes, a parameter). */
 bool ta_tree_widen(ta_tree_lowering *lowering, uint32_t binding);
+/* The same for the local a name ta_tree_resolve found: a value of another type is written to it. */
+bool ta_tree_widen_name(ta_tree_lowering *lowering, const ta_tree_name *name);
 /* Refuses with an early error (a SyntaxError, ECMA-262's early errors) at node: returns false, and
  * the compilation fails with message there instead of "not lowered yet". message is static text. */
 bool ta_tree_early_error(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, const char *message);
