@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 18d89967 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit cac2f3f4 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -1181,6 +1181,7 @@
       <field label="Now">Host protocol v1 overloads frame slot 0 between protocol version (1) and TA_WIRE_THROWN (2), has no C API version query, forces a pointless [1, id, null] reply round-trip on every console.write, supports only 1 in-flight synchronous blocking request (blocking concurrent fetch, Promise.all, Promise.race, AbortController cancellation and timers), rejects Uint8Array/CBOR major-2 bytes in structured values, cannot reconstruct branded DOMException from thrown replies, leaves outcome.request = 0 on built-in effects, leaves a dangling effect.message after ta_tinyscript_collect, and disqualifies any realm with host buffers from ta_at_rest compact parking.</field>
       <field label="Then">The engine implements the normative protocol defined in spec/host-protocol-v2.xml (validated by protocol/harness.mjs against both engine and host adapters) before fetch lands, then reversions the spec and TA_HOST_PROTOCOL_VERSION back to version 1 as the sole public host protocol across all five release targets.</field>
       <list label="Work">
+        <item>Generate from spec/host-protocol-v2.xml with sxml (XSLT or XQuery in spec/, a mise task, checked-in outputs and a staleness test): the wire enums, the table-driven frame validators, the state-transition table, the method table and the positive and mutated negative vectors; then implement the remaining hand-written parts against them (d-protocol-v2-now). Keep v1 working beside v2 through version negotiation until every host speaks v2.</item>
         <item>Public API and framing (include/tinyscript.h, src/wire.h, src/wire.c): add TA_TINYSCRIPT_NOTIFY to ta_tinyscript_status and uint32_t ta_tinyscript_host_protocol_version(void); replace overloaded slot 0 with pure frame-kind enum TA_WIRE_REQUEST = 0, TA_WIRE_ASYNC_REQUEST = 1, TA_WIRE_REPLY = 2, TA_WIRE_THROWN = 3, TA_WIRE_NOTIFICATION = 4; update wire readers/writers to validate kind and id before touching the heap and reject legacy [1, id, result] replies.</item>
         <item>One-way notifications (src/interpreter.c, src/native.c, src/realm.c): emit console.write and tinyscript:host notify(method, args) as [4, method, args] with status TA_TINYSCRIPT_NOTIFY and outcome.request = 0 without consuming next_request; push undefined (and truth_result when needed) directly on TA_TINYSCRIPT_NOTIFY in ta_call_native and delete unused effect_undefined_result; resume TA_TINYSCRIPT_NOTIFY directly in ta_executor_run and refuse ta_tinyscript_reply while status is TA_TINYSCRIPT_NOTIFY.</item>
         <item>Pipelined async requests (src/interpreter.c, src/realm.c, src/promise.c, src/runtime.h): add tinyscript:host requestAsync(method, args) returning a pending Promise rooted in a lazy pending_requests handle on ta_tinyscript_executor (0 bytes in ta_session_kept, traced in ta_collect_paused, refused at hibernation like promise_jobs); emit [1, id, method, args] with TA_TINYSCRIPT_NOTIFY and outcome.request = id; extend ta_executor_reply to accept out-of-order [2, id, result] and [3, id, error] replies for in-flight async ids between calls (and while parked), settling the matching Promise and queuing reaction jobs for ta_tinyscript_run_jobs.</item>
@@ -1195,7 +1196,7 @@
       <ref label="After" card="p1-heap-api"/>
       <ref label="After" card="p1-baseline"/>
       <field label="Gates">g-memory, g-corpus</field>
-      <field label="Decisions">d-host-protocol-v2, d-thrown-reply, d-effect-message-lifetime, d-domexception, d-distribution</field>
+      <field label="Decisions">d-host-protocol-v2, d-thrown-reply, d-effect-message-lifetime, d-domexception, d-distribution, d-protocol-v2-now</field>
     </card>
     <card id="p2-web-platform" status="doing">
       <title>The pure web-platform APIs as built-ins</title>
