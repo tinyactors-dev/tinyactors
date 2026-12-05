@@ -734,6 +734,7 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
             if (!ta_property_key(state, name, &key)) return false;
             if (ta_inherited_method(state, (ta_property_reference){owner, &key}, &value)) return has ? ta_push(state, 1) : ta_push_slot(state, value);
         }
+        if (write && owner == TA_WEAK_REF) return ta_unsupported(state, "an own property of a WeakRef");
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     ta_map_pair pair = {.value = value.bits};
