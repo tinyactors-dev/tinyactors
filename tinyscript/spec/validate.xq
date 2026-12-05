@@ -305,7 +305,14 @@ let $datamodel-functions := analyze-string(replace(unparsed-text('datamodel/data
 let $header := unparsed-text('include/tinyscript.h')
 let $prototypes := analyze-string($header, 'ta_tinyscript_[a-z_]+\s+\**(ta_tinyscript_[a-z0-9_]+)\s*\(([^()]*)\)\s*;')/*:match
 let $wide-functions := $prototypes[count(tokenize(string(*:group[@nr=2]), ',')) gt 3] ! string(*:group[@nr=1])
-let $public-functions := analyze-string($header, 'ta_tinyscript_status\s+(ta_tinyscript_[a-z0-9_]+)\s*\(')/*:match/*:group ! string(.)
+(: Every function the header declares, whatever it returns; one that returns no status has its
+   return type in its api entry's returns. :)
+let $declared := analyze-string($header, '\n([a-z0-9_]+)\s+(ta_tinyscript_[a-z0-9_]+)\s*\(')/*:match[*:group[@nr=1] != 'typedef']
+let $public-functions := for $match in $declared
+  let $name := string($match/*:group[@nr=2]), $returns := string($match/*:group[@nr=1])
+  (: A return type the entry does not name keeps the function out of the inventory's match. :)
+  return if ($returns = 'ta_tinyscript_status' or $returns = $root/api/function[@name = $name]/@returns) then $name
+         else $name || ' returning ' || $returns
 let $plan := $root/plan
 let $packets := $plan//packet
 let $packet-ids := $packets/@id ! string(.)
