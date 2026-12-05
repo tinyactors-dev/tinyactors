@@ -1014,3 +1014,18 @@ const items = new Set([1]);
 console.log(order.\u{6F}, order.o, order.\u{74}otal(), order.break, order?.\u{6F}, items.has(1), Math.max(1, 2));
 SOURCE
 test "$("$binary" run --script "$scratch/escaped-members.js")" = '1 1 2 5 1 true 2'
+# ??, && and || over operands of every kind: known null, undefined, objects, arrays, functions,
+# a right that throws; ?? beside && unparenthesized is a SyntaxError (p1-lower-expressions).
+cat > "$scratch/logical-kinds.js" <<'SOURCE'
+function decline() { throw new Error("declined"); }
+let pending;
+const order = { id: 3 }, items = [5];
+let outcome;
+try { outcome = pending ?? decline(); } catch (error) { outcome = error.message; }
+console.log(null ?? 42, null ?? undefined, null ?? order.id, (null ?? items)[0], 1 && order.id, (1 && items)[0],
+    typeof (1 && decline), null && 1, undefined || "draft", outcome, 0 ?? 1, items ?? 0);
+SOURCE
+test "$("$binary" run --script "$scratch/logical-kinds.js")" = '42 undefined 3 5 3 5 function null draft declined 0 5'
+echo 'console.log(0 && 0 ?? true);' > "$scratch/mixed-nullish.js"
+if "$binary" run --script "$scratch/mixed-nullish.js" 2> "$scratch/mixed-nullish.err"; then exit 1; fi
+grep -q 'needs parentheses' "$scratch/mixed-nullish.err"

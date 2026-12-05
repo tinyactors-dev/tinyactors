@@ -610,7 +610,14 @@ static uint32_t ta_tree_logical(ta_tree_lowering *lowering, const ta_tree_logica
     uint32_t left = input->left, right = input->right;
     if (left == 0 || right == 0) return 0;
     uint8_t type = ir->nodes[left].type;
-    if (!ta_tree_scalar(type) || type == TA_NULL) return 0;
+    if (type == TA_IR_NEVER) return left; /* A left that never completes: the right is never evaluated. */
+    if (!ta_tree_operand(type)) return 0;
+    /* Any other kind (null, undefined, an object, a function, an array, a symbol, a bigint) is
+     * tested as the tagged value it boxes to. */
+    if (type != TA_NUMBER && type != TA_STRING && type != TA_BOOLEAN && type != TA_DYNAMIC) {
+        if ((left = ta_ir_box(ir, left, input->site)) == 0) return 0;
+        type = TA_DYNAMIC;
+    }
     ta_tree_kept kept;
     if (input->symbol == TA_GRAMMAR_TOKEN_QUESTION_QUESTION) {
         /* A number, a string or a boolean is never nullish. */
@@ -637,12 +644,12 @@ static bool ta_tree_logical_chain(ta_tree_lowering *lowering, ta_tree_frame *fra
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     uint32_t result = values.nodes[0], next = 1;
     do {
-        /* ?? next to && or || unparenthesized is an early error (ECMA-262, 13.13): the token
-         * compiler reports it. */
+        /* ?? next to && or || unparenthesized is an early error (ECMA-262, 13.13). */
         ta_grammar_symbol operand = ta_symbol(lowering->syntax, cursor);
         if ((frame->symbol == TA_GRAMMAR_nullish_expression) ?
             (operand == TA_GRAMMAR_logical_and_expression || operand == TA_GRAMMAR_logical_or_expression) :
-            operand == TA_GRAMMAR_nullish_expression) return false;
+            operand == TA_GRAMMAR_nullish_expression)
+            return ta_tree_early_error(lowering, &child, "?? mixed with && or || needs parentheses");
         if (ta_field(lowering->syntax, cursor) != TA_GRAMMAR_FIELD_operator) continue;
         if (next == values.count) return false;
         result = ta_tree_logical(lowering, &(ta_tree_logical_input){ta_symbol(lowering->syntax, cursor), result,
