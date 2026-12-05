@@ -216,6 +216,30 @@ declare function local:ir-errors($root) as xs:string* {
    operand; every operator names a declared opcode, intrinsic or comparison, each text once in its
    table, each opcode once among the operators (the BigInt table is keyed by it); a static call's
    result is a declared type. :)
+(: What is wrong with the ESTree projection: a type spelled twice, a variant whose type is not
+   declared, a property its type does not have, a type no variant writes, a symbol or a rule
+   mapped twice, or a rule referred to that no map names. The symbols and fields themselves are
+   checked against the grammars by spec/estree.xq. :)
+declare function local:estree-errors($root) as xs:string* {
+  let $estree := $root/estree
+  let $types := $estree/type/@name ! string(.)
+  let $rules := $estree/map/@rule ! string(.)
+  let $written := $estree/map/(node | fold | template | follow)/@type ! string(.)
+  return (
+    $types[index-of($types, .)[2]] ! ('ESTree type declared twice: ' || .),
+    $written[not(. = $types)] ! ('ESTree type not declared: ' || .),
+    $types[not(. = ($written, 'MemberExpression', 'CallExpression', 'NewExpression', 'TaggedTemplateExpression',
+                    'ChainExpression', 'TemplateElement'))] ! ('ESTree type no map writes: ' || .),
+    for $property in $estree/map/node/*
+    where not($property/@property = tokenize($estree/type[@name = $property/../@type]/@properties))
+    return 'ESTree property ' || $property/@property || ' is not one of ' || $property/../@type || "'s",
+    for $map in $estree/map
+    let $name := string(($map/@symbol, $map/@rule)[1])
+    where count($estree/map[string((@symbol, @rule)[1]) = $name]) gt 1 or ($map/@symbol and $map/@rule)
+    return 'ESTree map named twice, or with both a symbol and a rule: ' || $name,
+    $estree/map//@rule[not(parent::map)][not(. = $rules)] ! ('ESTree rule not mapped: ' || .))
+};
+
 declare function local:operator-errors($root) as xs:string* {
   let $instructions := $root/instructions/instruction
   let $pseudo := $root/instructions/pseudo-instruction
@@ -462,4 +486,5 @@ return
     then error((), 'An id block names an unknown packet: ' || string-join($blocks[not(@packet = ($packet-ids, 'shared'))]/@packet, ', '))
   else if (exists(local:ir-errors($root))) then error((), local:ir-errors($root)[1])
   else if (exists(local:operator-errors($root))) then error((), local:operator-errors($root)[1])
+  else if (exists(local:estree-errors($root))) then error((), local:estree-errors($root)[1])
   else 'Tinyscript specification valid'

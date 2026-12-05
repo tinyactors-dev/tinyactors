@@ -182,6 +182,28 @@
             <xs:any processContents="skip" maxOccurs="unbounded"/>
           </xs:sequence><xs:attribute name="name" use="required"/><xs:attribute name="parameters" use="required"/><xs:attribute name="result" use="required"/><xs:attribute name="replaces"/></xs:complexType></xs:element>
         </xs:sequence></xs:complexType></xs:element>
+        <xs:element name="estree"><xs:annotation><xs:documentation>The ESTree projection (d-estree, d-ir-generated): the ESTree types with their properties, and for each grammar symbol or named rule a map of variants, each writing its node as an object of a type with properties drawn from the tree. spec/estree.xq generates build/estree.inc from it and checks its symbols and fields against the grammars; validate.xq checks its types, properties and rules.</xs:documentation></xs:annotation><xs:complexType><xs:sequence>
+          <xs:element name="about" type="xs:string"/>
+          <xs:element name="type" maxOccurs="unbounded"><xs:complexType><xs:attribute name="name" use="required"/><xs:attribute name="properties" use="required"/></xs:complexType></xs:element>
+          <xs:element name="skip"><xs:complexType><xs:attribute name="symbols" use="required"/></xs:complexType></xs:element><xs:element name="scopes"><xs:annotation><xs:documentation>The functions: the nodes when-scope-lacks looks for, the nearest enclosing one; a node under the key field (a method's name) is in the scope around its function, and the head symbol is the child that holds a method's modifiers.</xs:documentation></xs:annotation><xs:complexType><xs:attribute name="symbols" use="required"/><xs:attribute name="key" use="required"/><xs:attribute name="head" use="required"/></xs:complexType></xs:element>
+          <xs:element name="map" maxOccurs="unbounded"><xs:complexType><xs:choice maxOccurs="unbounded">
+            <xs:element name="node"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded">
+              <xs:element name="child" type="estree-property"/><xs:element name="children" type="estree-property"/>
+              <xs:element name="elements" type="estree-property"/><xs:element name="slot" type="estree-property"/>
+              <xs:element name="text" type="estree-property"/><xs:element name="name" type="estree-property"/><xs:element name="has" type="estree-property"/>
+              <xs:element name="string" type="estree-property"/><xs:element name="word" type="estree-property"/>
+              <xs:element name="same" type="estree-property"/><xs:element name="goal" type="estree-property"/>
+              <xs:element name="directive" type="estree-property"/><xs:element name="regex" type="estree-property"/>
+            </xs:choice><xs:attribute name="type" use="required"/><xs:attributeGroup ref="estree-condition"/></xs:complexType></xs:element>
+            <xs:element name="pass"><xs:complexType><xs:attribute name="field"/><xs:attributeGroup ref="estree-condition"/></xs:complexType></xs:element>
+            <xs:element name="fold"><xs:complexType><xs:attribute name="type" use="required"/><xs:attributeGroup ref="estree-condition"/></xs:complexType></xs:element>
+            <xs:element name="template"><xs:complexType><xs:attribute name="type" use="required"/><xs:attributeGroup ref="estree-condition"/></xs:complexType></xs:element>
+            <xs:element name="chain"><xs:complexType><xs:attributeGroup ref="estree-condition"/></xs:complexType></xs:element>
+            <xs:element name="self"><xs:complexType><xs:attributeGroup ref="estree-condition"/></xs:complexType></xs:element>
+            <xs:element name="splice"><xs:complexType><xs:attributeGroup ref="estree-condition"/></xs:complexType></xs:element>
+            <xs:element name="follow"><xs:complexType><xs:attribute name="type" use="required"/><xs:attributeGroup ref="estree-condition"/></xs:complexType></xs:element>
+          </xs:choice><xs:attribute name="symbol"/><xs:attribute name="rule"/></xs:complexType></xs:element>
+        </xs:sequence></xs:complexType></xs:element>
         <!-- The plan: the decisions taken, the gates every packet is measured against, the
              corpus the order of work is derived from, and the packets in phases. validate.xq
              checks every reference: a packet's after, gates and decisions, the features and
@@ -259,5 +281,19 @@
   <xs:simpleType name="coverage-state"><xs:restriction base="xs:string">
     <xs:enumeration value="implemented"/><xs:enumeration value="partial"/><xs:enumeration value="planned"/>
   </xs:restriction></xs:simpleType>
+  <!-- When an ESTree variant or property applies (spec/estree.xq, src/estree.c). -->
+  <xs:attributeGroup name="estree-condition">
+    <xs:attribute name="when-mode"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="expression"/><xs:enumeration value="pattern"/></xs:restriction></xs:simpleType></xs:attribute>
+    <xs:attribute name="when-symbol"/><xs:attribute name="when-parent"/><xs:attribute name="when-lacks"/><xs:attribute name="when-last"/><xs:attribute name="when-without"/><xs:attribute name="when-scope-lacks"/><xs:attribute name="when-in"/>
+    <xs:attribute name="when-first"/><xs:attribute name="when-field"/><xs:attribute name="when-is"/><xs:attribute name="when-has"/><xs:attribute name="when-text"/>
+  </xs:attributeGroup>
+  <xs:complexType name="estree-property">
+    <xs:attribute name="property" use="required"/>
+    <xs:attribute name="mode"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="pattern"/><xs:enumeration value="inherit"/></xs:restriction></xs:simpleType></xs:attribute>
+    <xs:attribute name="in"/><xs:attribute name="field"/><xs:attribute name="symbol"/><xs:attribute name="rule"/><xs:attribute name="separator"/>
+    <xs:attribute name="index" type="xs:unsignedByte"/><xs:attribute name="from" type="xs:unsignedByte"/><xs:attribute name="to" type="xs:unsignedByte"/>
+    <xs:attribute name="value"/><xs:attribute name="array" type="xs:boolean"/>
+    <xs:attributeGroup ref="estree-condition"/>
+  </xs:complexType>
   <xs:complexType name="named-text"><xs:simpleContent><xs:extension base="xs:string"><xs:attribute name="name" use="required"/></xs:extension></xs:simpleContent></xs:complexType>
 </xs:schema>
