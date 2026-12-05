@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="language">
+  <case id="a-words">
+    <description>Keywords end at identifier boundaries in both generated parsers.</description>
+    <file name="words.js">
+export function main() {
+    const letters = new Set("abc");
+    const constant = new Set(letters);
+    let returning = constant.size;
+    returning++;
+    return returning;
+}
+    </file>
+    <file name="words.ts">
+export function main() {
+    const letters = new Set("abc");
+    const constant = new Set(letters);
+    let returning = constant.size;
+    returning++;
+    return returning;
+}
+    </file>
+    <command args="run words.js"><stdout>4</stdout></command>
+    <command args="run words.ts"><stdout>4</stdout></command>
+  </case>
+  <case id="a-sibling-block-slots">
+    <description>A block's let, const, class and catch slots are reused after the block: 400 sibling blocks fit one frame.</description>
+    <file name="blocks.js">
+function pick(t) { let a = 0;
+<repeat count="400">if (t === <i/>) { const x<i/> = { k: t }; a += x<i/>.k; }
+</repeat>return a; }
+console.log(pick(7), pick(399));
+    </file>
+    <command args="run blocks.js"><stdout>7 399</stdout></command>
+  </case>
+  <case id="a-private-name-slots">
+    <description>A class's private names take their cells' slots back when the class ends: 60 classes of five private fields in one module fit the start function's frame.</description>
+    <file name="private-names.js">
+<repeat count="60">export class Order<i/> { #a = 1; #b = 2; #c = 3; #d = 4; #e = <i/>; total() { return this.#a + this.#b + this.#c + this.#d + this.#e; } }
+</repeat>export function main() { return new Order0().total() + new Order59().total(); }
+    </file>
+    <command args="run private-names.js"><stdout>79</stdout></command>
+  </case>
+  <case id="a-module-slots">
+    <description>A module's slots are the next module's once it ran: two modules of 30 classes of five private fields each fit the start function's frame.</description>
+    <file name="module-slots/orders.js">
+<repeat count="30">export class Order<i/> { #a = 1; #b = 2; #c = 3; #d = 4; #e = <i/>; total() { return this.#a + this.#b + this.#c + this.#d + this.#e; } }
+</repeat>
+    </file>
+    <file name="module-slots/payments.js">
+<repeat count="30">export class Payment<i/> { #a = 1; #b = 2; #c = 3; #d = 4; #e = <i/>; total() { return this.#a + this.#b + this.#c + this.#d + this.#e; } }
+</repeat>
+    </file>
+    <file name="module-slots/index.js">
+import { Order29 } from './orders.js';
+import { Payment29 } from './payments.js';
+export function main() { return new Order29().total() + new Payment29().total(); }
+    </file>
+    <command args="run module-slots/index.js"><stdout>78</stdout></command>
+  </case>
+  <case id="a-many-sources">
+    <description>A program of more than 256 sources compiles: the CLI's source list grows as the compiler asks.</description>
+    <files name="many-sources/m{i}.js" count="300" from="1">export const v<i/> = <i/>;</files>
+    <file name="many-sources/main.js">
+<repeat count="300" from="1">import { v<i/> } from './m<i/>.js';
+</repeat>console.log(v1 + v150 + v300);
+    </file>
+    <command args="run many-sources/main.js"><stdout>451</stdout></command>
+  </case>
+  <case id="a-temporaries">
+    <description>Temporaries come back after each statement: 100 blocks of a const new Set([...]) in one function, and a module of 120 statements and declarations each making a Set, fit in 256 locals.</description>
+    <file name="temporaries.js">
+function many() { let n = 0;
+<repeat count="100" from="1">{ const s = new Set([<i/>, 0]); n += s.size; }
+</repeat>return n; }
+<repeat count="60" from="1">console.log(new Set([<i/>, 0]).size);
+const s<i/> = new Set([<i/>, <i/>]).size;
+</repeat>console.log(many(), s60);
+    </file>
+    <command args="run temporaries.js"><matches pattern="^200 1\n*\z"/><matches pattern="^2$" count="60"/></command>
+  </case>
+  <case id="a-catch-parameter-var">
+    <description>A var a catch parameter of its name shadows writes the parameter (Annex B.3.4).</description>
+    <file name="caught.js">
+export function main() {
+    let r = "";
+    try { throw "ex"; } catch (e) { r += e; for (var e in { pn: 1 }) r += e; var e = "in"; r += e; }
+    return r + String(e);
+}
+    </file>
+    <command args="run --raw caught.js"><stdout>expninundefined</stdout></command>
+  </case>
+  <case id="a-void-arrow">
+    <description>An arrow whose body calls a function that returns nothing runs it and gives undefined, async too.</description>
+    <file name="void-arrow.js">
+function record(order) { order.lines += 1; }
+const add = (order) => record(order);
+const later = async (order) => record(order);
+const order = { lines: 1 };
+const orders = [{ lines: 1 }, { lines: 5 }];
+orders.forEach((each) => record(each));
+console.log(add(order), order.lines, orders.map((each) => each.lines).join());
+later(order).then((value) => console.log(value, order.lines));
+    </file>
+    <command args="run void-arrow.js"><stdout>
+undefined 2 2,6
+undefined 3
+</stdout></command>
+  </case>
+  <case id="a-deep-parens">
+    <description>Deep nesting: 400 parenthesized levels compile and run.</description>
+    <file name="deep-parens.js">export function main() { return <repeat count="400">(</repeat>1<repeat count="400">)</repeat>; }</file>
+    <command args="run deep-parens.js"><stdout>1</stdout></command>
+  </case>
+  <case id="a-deep-arrows">
+    <description>Deep nesting: 1000 nested arrows compile and run.</description>
+    <file name="deep-arrows.js">export function main() { const total = <repeat count="1000">() => </repeat>1; return (typeof total).length; }</file>
+    <command args="run deep-arrows.js"><stdout>8</stdout></command>
+  </case>
+  <case id="a-deep-calls">
+    <description>200 called arrows compile, past the generated parser's native depth: the VM parses them.</description>
+    <file name="deep-calls.js">export function main() { return <repeat count="200">(() => </repeat>1<repeat count="200">)()</repeat>; }</file>
+    <command args="compile --out build/ deep-calls.js"/>
+  </case>
+  <case id="a-direct-eval-dead-top">
+    <description>A direct eval at a module's top level that never runs is no refusal; one in a function runs.</description>
+    <file name="direct-eval.js">
+export function main() { return eval("1 + 1"); }
+if (false) eval("2");
+    </file>
+    <command args="run direct-eval.js"><stdout>2</stdout></command>
+  </case>
+  <case id="a-escaped-names">
+    <description>tests/escaped-names.js prints what it should.</description>
+    <command args="run tests/escaped-names.js"><stdout>
+ReferenceError async is not defined
+undefined function Infinity
+3 3
+</stdout></command>
+  </case>
+  <case id="a-function-tags">
+    <description>tests/function-tags.js prints each function kind's tag.</description>
+    <command args="run tests/function-tags.js"><stdout>[object AsyncFunction] [object GeneratorFunction] [object AsyncGeneratorFunction] [object Function] [object AsyncFunction] [object Function]</stdout></command>
+  </case>
+  <case id="a-async-generator-ticks">
+    <description>tests/async-generator-ticks.js prints its ticks in order.</description>
+    <command args="run tests/async-generator-ticks.js"><stdout>tick 1,drained true,closed true,tick 2,refunded refund,settled settled,tick 3</stdout></command>
+  </case>
+  <case id="a-async-generator-methods">
+    <description>tests/async-generator-methods.js prints what it should.</description>
+    <command args="run tests/async-generator-methods.js"><stdout>
+inbox closed
+a,b,0,2,4,msg-3,msg-2,{"value":0,"done":false},{"value":9,"done":true},{"done":true}
+</stdout></command>
+  </case>
+  <case id="a-async-yield-star">
+    <description>tests/async-yield-star.js prints what it should.</description>
+    <command args="run tests/async-yield-star.js"><stdout>north got note 1,closed north,north done,north-1 north-2 manual-1 manual-2,closed south,south failed: offline,feed done,closed north,{"value":"cancelled","done":true},1+2,TypeError</stdout></command>
+  </case>
+  <case id="a-return-void-call">
+    <description>return f() of a call with no value gives undefined.</description>
+    <file name="return-void.js">
+let hits = 0;
+function bump() { hits++; }
+function relay(x) { if (x) return bump(); return 2; }
+export function main() { return relay(true) === undefined &amp;&amp; relay(false) === 2 &amp;&amp; hits === 1 ? 0 : 1; }
+    </file>
+    <command args="run return-void.js"><stdout>0</stdout></command>
+  </case>
+  <case id="a-asi-line-separators">
+    <description>U+2028 and U+2029 separate a keyword from the next statement.</description>
+    <file name="asi-debugger.js">export function main(){ debugger&#x2028;debugger&#x2029;return 5; }</file>
+    <command args="run asi-debugger.js"><stdout>5</stdout></command>
+  </case>
+  <case id="a-cover-pattern">
+    <description>{ a = 1 } as a destructuring pattern is a default.</description>
+    <file name="cover-pattern.js">
+let a, b;
+({a = 1} = {});
+[{b = 2}] = [{}];
+const f = ({c = 3}) => c;
+const {d = 5} = {};
+console.log(a, b, f({}), d);
+    </file>
+    <command args="run --script cover-pattern.js"><stdout>1 2 3 5</stdout></command>
+  </case>
+  <case id="a-proto-escape">
+    <description>A string key __proto__ sets the prototype by its value, its escapes decoded; a near miss or a computed key is a field.</description>
+    <file name="proto-escape.js">
+const p = {k: 1};
+const a = {'\x5f_proto__': p}, b = {"__proto\u{5f}_": p}, c = {"__proto__x": p}, d = {'\x5f_proto_': p}, e = {["__proto__"]: p};
+console.log([a, b, c, d, e].map(o => Object.getPrototypeOf(o) === p).join(), Object.keys(e).join());
+    </file>
+    <command args="run --script proto-escape.js"><stdout>true,true,false,false,false __proto__</stdout></command>
+  </case>
+  <case id="a-static-await-body">
+    <description>In a class static block, an arrow's body may bind await (ConciseBody is ~Await).</description>
+    <file name="static-await.js">
+class Ledger { static { (() => { var [await] = [1]; }); } }
+console.log("ok");
+    </file>
+    <command args="run --script static-await.js"><stdout>ok</stdout></command>
+  </case>
+  <case id="a-chain-comment">
+    <description>A comment between a chain's tails (pi-schema's idn-hostname.js: .replace(...) // c, then .normalize()).</description>
+    <file name="chain-comment.js">
+export function main() {
+    return "ab"
+        .replace("a", "x") // first
+        .replace("b", "y") /* second */ .toUpperCase();
+}
+    </file>
+    <command args="run --raw chain-comment.js"><stdout>XY</stdout></command>
+  </case>
+  <case id="a-case-clause-dead-zone">
+    <description>A case clause's let read from a later clause the switch entered directly is in its dead zone.</description>
+    <file name="case-zone.js">
+function read(k) { switch (k) { case 0: let c = "set"; case 1: return c; } }
+export function main() {
+    let r = read(0);
+    try { read(1); r += " no"; } catch (e) { r += " " + e.name; }
+    return r;
+}
+    </file>
+    <command args="run --raw case-zone.js"><stdout>set ReferenceError</stdout></command>
+  </case>
+  <case id="a-early-reads">
+    <description>A let, const or using read before its declaration, or in its own initializer, is in its dead zone.</description>
+    <file name="early-reads.js">
+export function main() {
+    let r = "";
+    try { { x; using x = null; } } catch (e) { r += e.name[0]; }
+    try { y; let y = 1; } catch (e) { r += e.name[0]; }
+    try { const z = z; } catch (e) { r += e.name[0]; }
+    return r + typeof (undeclared);
+}
+    </file>
+    <command args="run --raw early-reads.js"><stdout>RRRundefined</stdout></command>
+  </case>
+  <case id="a-async-comments">
+    <description>A function after a comment, with another between async and function (the parser attaches the second before the function among its parent's children).</description>
+    <file name="async-comments.js">
+let f = /* b */async /* a */ function F() { };
+console.log(String(f));
+    </file>
+    <command args="run async-comments.js"><stdout>async /* a */ function F() { }</stdout></command>
+  </case>
+</cases>

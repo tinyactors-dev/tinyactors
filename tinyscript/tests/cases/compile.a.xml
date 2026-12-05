@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="compile">
+  <case id="a-example-cli">
+    <description>The example CLI program prints its arguments.</description>
+    <command args="run examples/cli -- hello world"><stdout>hello world</stdout></command>
+  </case>
+  <case id="a-example-cli-image">
+    <description>The example CLI compiled with -g and an entry point runs the same, and its image names its functions and calls the first.</description>
+    <command args="compile -g --entrypoint index.ts --out build/ examples/cli"/>
+    <command args="run build/index.wasm -- hello world"><stdout>hello world</stdout></command>
+    <command args="disassemble build/index.wasm">
+      <contains>func 0 log_arguments</contains>
+      <contains>func 1 main</contains>
+      <contains>call 0</contains>
+    </command>
+  </case>
+  <case id="a-forward-imports">
+    <description>Later functions can introduce imports after an earlier forward call: 128 fillers cross the one-byte LEB boundary and exercise both branches of the linker.</description>
+    <file name="forward.js">
+export function main() { return last(6); }
+<repeat count="128">function filler<i/>() { return <i/>; }
+</repeat>function last(n) { console.log("linked"); return n + 4; }
+    </file>
+    <command args="compile -g --out build/ forward.js"/>
+    <command args="run build/forward.wasm"><stdout>
+linked
+10
+</stdout></command>
+  </case>
+  <case id="a-pure-scalar">
+    <description>A program of pure scalar code imports nothing: its image has main and no other function.</description>
+    <command args="compile --out build/ bench/scalar.js"/>
+    <command args="disassemble build/scalar.wasm">
+      <matches pattern="^func " count="1"/>
+      <contains line="true">func 0 main</contains>
+    </command>
+  </case>
+  <case id="a-max-memory">
+    <description>A compile that runs out of its workspace or image buffer compiles again with it doubled, up to --max-memory (bytes, or K, M or G) or the machine's memory.</description>
+    <command args="run --max-memory 64M tests/conversions.js"><stdout>0</stdout></command>
+  </case>
+  <case id="a-function-text">
+    <description>Function.prototype.toString gives each function's source text, from source.</description>
+    <command args="run tests/function-text.js"><stdout>
+function settle(order) { return order.total; } (order) => -order.total record(entry) { return entry; } open() { return new Ledger(); }
+get size() { return 0; } function () { [native code] }
+</stdout></command>
+  </case>
+  <case id="a-function-text-image">
+    <description>Function.prototype.toString gives each function's source text from a compiled image too.</description>
+    <command args="compile --out build/ tests/function-text.js"/>
+    <command args="run build/function-text.wasm"><stdout>
+function settle(order) { return order.total; } (order) => -order.total record(entry) { return entry; } open() { return new Ledger(); }
+get size() { return 0; } function () { [native code] }
+</stdout></command>
+  </case>
+  <case id="a-families-none">
+    <description>Intrinsic families (d-intrinsic-families): a program that names no typed array and no Proxy says so in its image.</description>
+    <file name="families-none.js">export function main() { return [1, 2].join(); }</file>
+    <command args="compile --out families-none.wasm families-none.js"><contains file="families-none.wasm">tinyscript.intrinsics</contains></command>
+  </case>
+  <case id="a-families-typed">
+    <description>A program that names typed arrays builds every family: its image has no tinyscript.intrinsics section.</description>
+    <command args="compile --out families-typed.wasm tests/typedarrays.js"><contains file="families-typed.wasm" absent="true">tinyscript.intrinsics</contains></command>
+  </case>
+  <case id="a-json-parse-intrinsic">
+    <description>JSON.parse(text) lowers to its intrinsic; a patched member is called, and an argument that runs code keeps the generic call.</description>
+    <command args="compile --out build/ tests/patched-builtins.js"/>
+    <command args="disassemble build/patched-builtins.wasm"><contains>json_parse</contains></command>
+  </case>
+  <case id="a-json-values-image">
+    <description>JSON.parse and JSON.stringify read as values are functions, by name or by key, in a compiled image too.</description>
+    <file name="json-value.js">
+export function main() { const p = JSON.parse, s = JSON["stringify"];
+  return p("[2]", (k, v) => k === "0" ? v + 1 : v)[0] + s([1], (k, v) => v).length; }
+    </file>
+    <command args="compile --out build/ json-value.js"/>
+    <command args="run build/json-value.wasm"><stdout>6</stdout></command>
+  </case>
+  <case id="a-division-image">
+    <description>tests/division.ts compiled to an image runs.</description>
+    <command args="compile --out build/ tests/division.ts"/>
+    <command args="run build/division.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="a-constant-number">
+    <description>Number of a constant string folds to its value, beside the constructor's original.</description>
+    <file name="constant-number.js">export function main() { return Number("1.25e2"); }</file>
+    <command args="compile --out build/ constant-number.js"/>
+    <command args="disassemble build/constant-number.wasm">
+      <contains>constructor_original</contains>
+      <contains>f64.const bits=0x405f400000000000</contains>
+    </command>
+    <command args="run build/constant-number.wasm"><stdout>125</stdout></command>
+  </case>
+  <case id="a-maps-image">
+    <description>tests/maps.ts compiled to an image runs.</description>
+    <command args="compile --out build/ tests/maps.ts"/>
+    <command args="run build/maps.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="a-arrays-image">
+    <description>tests/arrays.ts compiled to an image runs.</description>
+    <command args="compile --out build/ tests/arrays.ts"/>
+    <command args="run build/arrays.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="a-array-methods-image">
+    <description>tests/array-methods.ts compiled to an image runs.</description>
+    <command args="compile --out build/ tests/array-methods.ts"/>
+    <command args="run build/array-methods.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="a-block-shadowing-cells">
+    <description>Shadowing block bindings that no closure captures need no cells.</description>
+    <command args="compile --out build/ tests/block-shadowing.ts"/>
+    <command args="disassemble build/block-shadowing.wasm"><contains absent="true">cell_new</contains></command>
+  </case>
+  <case id="a-function-source-image">
+    <description>Source text in every image (d-tostring-sources), from an image compiled with -g.</description>
+    <command args="compile -g --out build/ tests/function-source.js"/>
+    <command args="run build/function-source.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="a-array-mutator-dispatch-image">
+    <description>tests/array-mutator-dispatch.js compiled to an image runs.</description>
+    <command args="compile --out build/ tests/array-mutator-dispatch.js"/>
+    <command args="run build/array-mutator-dispatch.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="a-array-search-image">
+    <description>tests/array-search.js compiled to an image runs.</description>
+    <command args="compile --out build/ tests/array-search.js"/>
+    <command args="run build/array-search.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="a-symbols-image">
+    <description>tests/symbols.ts compiled to an image runs.</description>
+    <command args="compile --out build/ tests/symbols.ts"/>
+    <command args="run build/symbols.wasm"><stdout>0</stdout></command>
+  </case>
+</cases>

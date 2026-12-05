@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="linked">
+  <case id="a-function-constructor">
+    <description>tests/function-constructor.js prints tests/function-constructor.expected.</description>
+    <command args="run --script tests/function-constructor.js"><stdout file="tests/function-constructor.expected"/></command>
+  </case>
+  <case id="a-linked-async">
+    <description>tests/linked-async.js prints tests/linked-async.expected.</description>
+    <command args="run --script tests/linked-async.js"><stdout file="tests/linked-async.expected"/></command>
+  </case>
+  <case id="a-linked-async-driver">
+    <description>tests/linked-async-driver.js prints tests/linked-async-driver.expected.</description>
+    <command args="run --script tests/linked-async-driver.js"><stdout file="tests/linked-async-driver.expected"/></command>
+  </case>
+  <case id="a-linked-parity-debug-image">
+    <description>A function compiled at run time reads, calls, constructs, compares and prints as the same function compiled ahead of time; its source text is kept beside a debug image, as the program's is.</description>
+    <command args="compile -g --out build/ tests/linked-parity.js"/>
+    <command args="run build/linked-parity.wasm"><stdout>0</stdout></command>
+  </case>
+</cases>

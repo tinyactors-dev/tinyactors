@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="builtins">
+  <case id="a-library-conversion-unlinked">
+    <description>A library call that must convert an object through guest code, in a program that links no wide visitor, runs in the library image the CLI's compile cache holds (p1-runtime-compiler; p2-library's repro).</description>
+    <file name="unlinked.js">export function main(){ const u=(n)=>({valueOf(){return 64+n;}}); return String.fromCharCode(u(1))==='A'?0:1; }</file>
+    <command args="run unlinked.js"><stdout>0</stdout></command>
+  </case>
+  <case id="a-library-conversion-linked">
+    <description>With the wide visitor linked (a flatMap names it), the same call converts through valueOf.</description>
+    <file name="linked.js">export function main(){ const u=(n)=>({valueOf(){return 64+n;}}); const k = [1].flatMap((x)=>[x]).length; return String.fromCharCode(u(k))==='A'?0:1; }</file>
+    <command args="run linked.js"><stdout>0</stdout></command>
+  </case>
+  <case id="a-stringify-library-throw">
+    <description>JSON.stringify's library body throws a TypeError, a construction the program itself need not make: its image prepares, and the call answers.</description>
+    <file name="stringify.js">export function main() { return JSON.stringify({total: 4}) === "{\"total\":4}" ? 0 : 1; }</file>
+    <command args="run stringify.js"><stdout>0</stdout></command>
+  </case>
+  <case id="a-generic-nested-arrays">
+    <description>Array.prototype's generic visitors on values the library image converts: String of nested arrays prints its answer, or is refused at run time; it never traps.</description>
+    <file name="generic.js">export function main() { console.log(String([1,[2,[3]]])); return 0; }</file>
+    <command args="run generic.js"><one-of>
+      <expect><exit>success</exit><stdout>
+1,2,3
+0
+</stdout></expect>
+      <expect><exit>failure</exit><matches stream="stderr" pattern="unsupported runtime operation|supported profile"/></expect>
+    </one-of></command>
+  </case>
+  <case id="a-generic-numbers">
+    <description>String of an array of numbers prints its answer, or is refused at run time; it never traps.</description>
+    <file name="generic.js">export function main() { console.log(String([1.5,-0,1e300])); return 0; }</file>
+    <command args="run generic.js"><one-of>
+      <expect><exit>success</exit><stdout>
+1.5,0,1e+300
+0
+</stdout></expect>
+      <expect><exit>failure</exit><matches stream="stderr" pattern="unsupported runtime operation|supported profile"/></expect>
+    </one-of></command>
+  </case>
+  <case id="a-generic-array">
+    <description>String of a flat array prints its answer, or is refused at run time; it never traps.</description>
+    <file name="generic.js">export function main() { console.log(String([1,2])); return 0; }</file>
+    <command args="run generic.js"><one-of>
+      <expect><exit>success</exit><stdout>
+1,2
+0
+</stdout></expect>
+      <expect><exit>failure</exit><matches stream="stderr" pattern="unsupported runtime operation|supported profile"/></expect>
+    </one-of></command>
+  </case>
+  <case id="a-generic-index-of">
+    <description>indexOf called on an array-like prints its answer, or is refused at run time; it never traps.</description>
+    <file name="generic.js">export function main() { console.log(Array.prototype.indexOf.call(((o) => { o.length = 3; o[0] = "x"; o[2] = "y"; return o; })(new Object()), "y")); return 0; }</file>
+    <command args="run generic.js"><one-of>
+      <expect><exit>success</exit><stdout>
+2
+0
+</stdout></expect>
+      <expect><exit>failure</exit><matches stream="stderr" pattern="unsupported runtime operation|supported profile"/></expect>
+    </one-of></command>
+  </case>
+  <case id="a-generic-sort">
+    <description>sort then join prints its answer, or is refused at run time; it never traps.</description>
+    <file name="generic.js">export function main() { console.log(((a) => { a.sort(); return a.join(","); })([3,1,2])); return 0; }</file>
+    <command args="run generic.js"><one-of>
+      <expect><exit>success</exit><stdout>
+1,2,3
+0
+</stdout></expect>
+      <expect><exit>failure</exit><matches stream="stderr" pattern="unsupported runtime operation|supported profile"/></expect>
+    </one-of></command>
+  </case>
+  <case id="a-families-computed">
+    <description>Intrinsic families (d-intrinsic-families): a program that can reach a global by a name made at run time builds every family.</description>
+    <file name="families-computed.js">export function main() { const name = ["Uint8", "Array"].join(""); return new globalThis[name]([7, 8])[1]; }</file>
+    <command args="run families-computed.js"><stdout>8</stdout></command>
+  </case>
+  <case id="a-families-script">
+    <description>A script that reaches typed arrays and Proxy through this by computed names builds their families.</description>
+    <file name="families-script.js">var bytes = new this["Float" + "64Array"](2); bytes[1] = 2.5; console.log(bytes[1], typeof this["Pro" + "xy"]);</file>
+    <command args="run --script families-script.js"><stdout>2.5 function</stdout></command>
+  </case>
+  <case id="a-families-compiled">
+    <description>Code compiled at run time can reach a family the program does not name.</description>
+    <file name="families-compiled.js">export function main() { const make = (() => 0).constructor; return make("return new Int8Array([300])[0]")(); }</file>
+    <command args="run families-compiled.js"><stdout>44</stdout></command>
+  </case>
+  <case id="a-families-collections">
+    <description>Collections reached by a computed name build their family.</description>
+    <file name="families-collections.js">var cache = new this["Weak" + "Map"](); var key = {}; cache.set(key, new Map([[1, new Set([2])]])); console.log(cache.get(key).get(1).size);</file>
+    <command args="run --script families-collections.js"><stdout>1</stdout></command>
+  </case>
+  <case id="a-families-date">
+    <description>Date reached by a computed name builds its family.</description>
+    <file name="families-date.js">var made = new this["Da" + "te"](86400000); console.log(made.toISOString(), JSON.stringify([made]));</file>
+    <command args="run --script families-date.js"><stdout>1970-01-02T00:00:00.000Z ["1970-01-02T00:00:00.000Z"]</stdout></command>
+  </case>
+  <case id="a-families-web">
+    <description>atob's DOMException is an Error with its name and code.</description>
+    <file name="families-web.js">try { atob("*"); } catch (error) { console.log(error.name, error.code, error instanceof Error); }</file>
+    <command args="run --script families-web.js"><stdout>InvalidCharacterError 5 true</stdout></command>
+  </case>
+  <case id="a-replacer-wide">
+    <description>A replacer function in a program whose own calls are narrower than the replace bodies' calls.</description>
+    <file name="replacer.js">console.log("ab".replace("a", (c) => c + 1), "ab".replace(/b/, (c) => c + 2), "abab".replaceAll("a", () => "x"));</file>
+    <command args="run replacer.js"><stdout>a1b ab2 xbxb</stdout></command>
+  </case>
+  <case id="a-effect-natives">
+    <description>console.log and Date.now read as values finish their call with the direct call's effect; map's call logs every argument it passes.</description>
+    <file name="effect-natives.js">
+export function main() { const log = console.log, now = Date.now;
+  log("order 7"); console.log("order 7"); log(7); log(1n); [8].map(log);
+  return typeof now() === "number" &amp;&amp; log(0) === undefined ? 0 : 1; }
+    </file>
+    <command args="run effect-natives.js"><stdout>
+order 7
+order 7
+7
+1
+8 0 8
+0
+0
+</stdout></command>
+  </case>
+  <case id="a-concat-sparse">
+    <description>tests/concat-sparse.js prints each sparse concatenation.</description>
+    <command args="run tests/concat-sparse.js"><stdout>
+33:0=0,4=a,18=b,31=c,32=9 12:5=p,7=c 6:2=own,4=up 2000000003:w,y,false 3000000000:r,s,false
+0
+</stdout></command>
+  </case>
+</cases>
