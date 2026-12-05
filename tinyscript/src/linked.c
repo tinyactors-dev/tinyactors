@@ -294,7 +294,6 @@ static bool ta_linked_supported(const ta_tinyscript_module *module)
             intrinsic == TA_INTRINSIC_YIELD_VALUE || intrinsic == TA_INTRINSIC_YIELD_GUARDED_VALUE ||
             intrinsic == TA_INTRINSIC_BIGINT_LITERAL || intrinsic == TA_INTRINSIC_REGEXP_NEW ||
             intrinsic == TA_INTRINSIC_SHAPE_LITERAL || intrinsic == TA_INTRINSIC_HOST_REQUEST ||
-            intrinsic == TA_INTRINSIC_SESSION_READ || intrinsic == TA_INTRINSIC_SESSION_WRITE ||
             intrinsic == TA_INTRINSIC_GENERATOR_COMPLETE || intrinsic == TA_INTRINSIC_COMPILE_SOURCE ||
             (intrinsic >= TA_INTRINSIC_GENERATOR_START && intrinsic <= TA_INTRINSIC_ASYNC_START)) return false;
     }
@@ -374,6 +373,7 @@ static void ta_linked_trim(ta_tinyscript_executor *state, size_t more)
 
 typedef struct {
     ta_bytes key, parameters, body;
+    ta_bytes variables; /* The program's session-variable records (d-eval-session-variables), or empty. */
     uint32_t arity; /* The program's frame width: a call of the program's fits the function's. */
     bool debug; /* Keep the source text, as the program does (Function.prototype.toString). */
 } ta_linked_source;
@@ -438,12 +438,23 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         size_t rest = bytes - (size_t)(at - scratch);
         ta_buffer image = {at, rest / 32, 0};
         ta_carve(&at, rest / 32);
+        /* The program's session variables, bound as its own code binds them; names stay in its image. */
+        ta_input records = {source->variables, 0, false};
+        uint32_t variable_count = source->variables.length ? ta_unsigned(&records) : 0;
+        ta_tinyscript_session_variable *variables = (ta_tinyscript_session_variable *)(void *)at;
+        ta_carve(&at, (size_t)variable_count * sizeof *variables);
+        for (uint32_t i = 0; i < variable_count; ++i) {
+            ta_bytes name = ta_slice(&records, ta_unsigned(&records));
+            uint32_t slot = ta_unsigned(&records);
+            variables[i] = (ta_tinyscript_session_variable){{name.data, name.length}, slot, ta_byte(&records)};
+        }
         ta_bytes workspace = {at, bytes - (size_t)(at - scratch)};
         const ta_tinyscript_source unit = {ta_text("anonymous"), {text.data, text.length}};
         ta_tinyscript_compile_result compiled = {.image = image};
         ta_tinyscript_status status = !encoded ? TA_TINYSCRIPT_INVALID : ta_compile_linked(&(ta_compile_call){
             .request = &(ta_tinyscript_compile_request){.sources = &unit, .source_count = 1, .debug = source->debug,
-                .workspace = {(uint8_t *)workspace.data, workspace.length, 0}},
+                .workspace = {(uint8_t *)workspace.data, workspace.length, 0},
+                .session_variables = variables, .session_variable_count = variable_count},
             .result = &compiled, .literal_base = cache->next_base, .arity = source->arity, .linked = true, .wrapped = wrapped});
         if (status == TA_TINYSCRIPT_LIMIT) {
             ta_linked_release(state, scratch, bytes);
@@ -598,7 +609,10 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "compile takes the parameters and the body as strings");
     }
     ta_bytes params = first.units, text = second.units;
-    size_t key_length = TA_LINKED_KEY_HEADER + params.length + text.length;
+    /* The key ends with the program's session-variable records: one text binds other slots in another
+     * program (d-eval-session-variables). */
+    ta_bytes variables = ta_linked_program(state->module)->session_variable_records;
+    size_t key_length = TA_LINKED_KEY_HEADER + params.length + text.length + variables.length;
     if (params.length > TA_LINKED_SOURCE_LIMIT || text.length > TA_LINKED_SOURCE_LIMIT || key_length > TA_LINKED_SOURCE_LIMIT) {
         state->hot.value_count -= 2;
         return ta_unsupported(state, "compiling at run time a source above 256 KiB");
@@ -621,7 +635,8 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
         ta_bytes key = (*at)->key;
         if (key.length == key_length && ta_equal((ta_bytes){key.data, sizeof header}, (ta_bytes){header, sizeof header}) &&
             ta_equal((ta_bytes){key.data + sizeof header, params.length}, params) &&
-            ta_equal((ta_bytes){key.data + sizeof header + params.length, text.length}, text)) break;
+            ta_equal((ta_bytes){key.data + sizeof header + params.length, text.length}, text) &&
+            ta_equal((ta_bytes){key.data + sizeof header + params.length + text.length, variables.length}, variables)) break;
     }
     ta_linked_entry *entry = *at;
     uint64_t cost = entry ? key_length / 2 : TA_LINKED_FUEL_BASE + TA_LINKED_FUEL_PER_BYTE * (uint64_t)key_length;
@@ -645,14 +660,16 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
             ta_copy(spare, header, sizeof header);
             ta_copy(spare + sizeof header, params.data, params.length);
             ta_copy(spare + sizeof header + params.length, text.data, text.length);
-            entry = ta_linked_build(state, &(ta_linked_source){{spare, key_length}, params, text, arity, debug});
+            ta_copy(spare + sizeof header + params.length + text.length, variables.data, variables.length);
+            entry = ta_linked_build(state, &(ta_linked_source){{spare, key_length}, params, text, variables, arity, debug});
             ta_linked_release(state, spare, key_length);
         } else {
             uint8_t *key = heap->data + heap->used;
             ta_copy(key, header, sizeof header);
             ta_copy(key + sizeof header, params.data, params.length);
             ta_copy(key + sizeof header + params.length, text.data, text.length);
-            entry = ta_linked_build(state, &(ta_linked_source){{key, key_length}, params, text, arity, debug});
+            ta_copy(key + sizeof header + params.length + text.length, variables.data, variables.length);
+            entry = ta_linked_build(state, &(ta_linked_source){{key, key_length}, params, text, variables, arity, debug});
         }
         if (!entry) return false;
     }
@@ -703,7 +720,7 @@ static ta_linked_entry *ta_linked_library_entry(ta_tinyscript_executor *state, c
     ta_library_source(&text);
     *fuel = cost > *fuel ? 0 : *fuel - cost;
     ta_linked_entry *entry = ta_linked_build(state, &(ta_linked_source){{key, key_length}, {key + sizeof header, 2},
-        {key + sizeof header + 2, key_length - sizeof header - 2}, 0, false});
+        {key + sizeof header + 2, key_length - sizeof header - 2}, {NULL, 0}, 0, false});
     ta_linked_release(state, key, key_length);
     cache->library = entry;
     return entry;

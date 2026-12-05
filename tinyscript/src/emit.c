@@ -305,6 +305,18 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_write(&body, image->regexps);
         ta_section(&module, 0, &body);
     }
+    if (image->session_variable_count) { /* d-eval-session-variables: what code compiled at run time binds. */
+        ta_name(&body, ta_text("tinyscript.session-variables"));
+        ta_write_byte(&body, 1);
+        ta_write_unsigned(&body, image->session_variable_count);
+        for (uint32_t i = 0; i < image->session_variable_count; ++i) {
+            const ta_tinyscript_session_variable *variable = &image->session_variables[i];
+            ta_name(&body, (ta_bytes){variable->name.data, variable->name.length});
+            ta_write_unsigned(&body, variable->slot);
+            ta_write_byte(&body, variable->read_only ? 1 : 0);
+        }
+        ta_section(&module, 0, &body);
+    }
     if (image->namespaces.length) {
         ta_name(&body, ta_text("tinyscript.namespace"));
         ta_write_byte(&body, 1);

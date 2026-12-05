@@ -171,6 +171,9 @@ struct ta_tinyscript_module {
     const uint32_t *regexp_offsets; /* Each program's offset in regexp_records and its length. */
     uint32_t regexp_count;
     ta_bytes namespace_records; /* tinyscript.namespace after its version, checked at prepare. */
+    /* tinyscript.session-variables after its version (d-eval-session-variables): the count, then each
+     * variable's name, slot and read-only byte, checked at prepare; empty for an image without it. */
+    ta_bytes session_variable_records;
     const ta_namespace_descriptor *namespaces;
     uint32_t namespace_count;
     ta_bytes position_records; /* tinyscript.positions after its version, checked at prepare. */

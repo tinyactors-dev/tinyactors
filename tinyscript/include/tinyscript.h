@@ -62,7 +62,8 @@ typedef struct {
  * script entry, reads and writes a free identifier of this name in realm slot `slot`, before the
  * global environment, so it costs the slot alone. A script's var of the name declares nothing; any
  * other declaration of it is a compile error. A write to a read-only one throws TypeError. It is
- * not a property of globalThis. Realms of the image need slot_count above every slot named. */
+ * not a property of globalThis. Realms of the image need slot_count above every slot named. The image
+ * records them, so code the session compiles at run time binds them too. */
 typedef struct {
     ta_tinyscript_bytes name; /* UTF-8, borrowed for compile. */
     uint32_t slot;

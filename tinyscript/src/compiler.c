@@ -723,6 +723,7 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
         .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,
         .regexps = program->regexps, .namespaces = program->namespace_section,
         .positions = program->position_section, .literal_base = program->literal_base,
+        .session_variables = request->session_variables, .session_variable_count = request->session_variable_count,
     };
     if (image.input_memory && image.data.length > TA_INPUT_ADDRESS) return TA_TINYSCRIPT_LIMIT;
     if (!ta_emit(&image, &result->image, &compilation.arena)) {
