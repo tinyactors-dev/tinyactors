@@ -709,6 +709,8 @@ static uint32_t ta_tree_typeof_global(ta_tree_lowering *lowering, const tinypars
     ta_bytes name = ta_tree_text(lowering, node);
     ta_binding session;
     for (size_t i = 0; i < name.length; ++i) if (name.data[i] == '\\') return 0;
+    /* A function's arguments object, or an arrow's, is no global (ta_tree_resolve reads it). */
+    if ((lowering->arguments || lowering->arguments_cell) && ta_equal(name, ta_text("arguments"))) return 0;
     if (ta_session_binding(lowering->place, name, &session) ||
         ta_callable(lowering->program, lowering->place->source_index, name) != UINT32_MAX ||
         ta_module_name(lowering->program, lowering->place->source_index, name)) return 0;
@@ -786,6 +788,21 @@ static uint32_t ta_tree_delete_super(ta_tree_lowering *lowering, const tinyparse
 /* delete (13.5.1.2): of a member, its object and key evaluated and the property deleted
  * (property_delete, strict: a property that cannot be deleted throws); of any other expression but a
  * name, the expression evaluated and true. delete of a name is refused: a SyntaxError in strict code. */
+/* Whether a chain's last tail reads a private name, o.#x or o?.#x. */
+static bool ta_tree_private_tail(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *chain)
+{
+    tinyparse_tree_cursor_storage tail = *chain, last = {0};
+    bool found = false;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&tail)) return false;
+    do {
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&tail) != TA_GRAMMAR_call_tail) continue;
+        last = tail;
+        found = true;
+    } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&tail));
+    return found && ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &last) &&
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&last) == TA_GRAMMAR_private_property_identifier;
+}
+
 static uint32_t ta_tree_delete(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *operand)
 {
     ta_ir *ir = &lowering->ir;
@@ -803,7 +820,11 @@ static uint32_t ta_tree_delete(ta_tree_lowering *lowering, const tinyparse_tree_
         *argument = inner;
         symbol = within;
     }
-    if (symbol == TA_GRAMMAR_identifier) return 0;
+    /* Early errors (13.5.1.1): a name, and a private member, in strict code. */
+    if (symbol == TA_GRAMMAR_identifier)
+        return (void)ta_tree_early_error(lowering, argument, "delete of an unqualified name in strict code"), 0;
+    if (symbol == TA_GRAMMAR_member_or_call && ta_tree_private_tail(lowering, argument))
+        return (void)ta_tree_early_error(lowering, argument, "a private member cannot be deleted"), 0;
     tinyparse_tree_cursor_storage head = *argument;
     if (symbol == TA_GRAMMAR_member_or_call && ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) &&
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) == TA_GRAMMAR_kw_super)

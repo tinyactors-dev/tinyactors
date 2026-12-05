@@ -458,6 +458,8 @@ static uint32_t ta_class_super_property(ta_tree_lowering *lowering, const ta_cla
     tinyparse_tree_cursor_storage key = *member->tail;
     uint32_t name = 0;
     if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &key)) {
+        if (ta_class_symbol_is(lowering->syntax, &key, TA_GRAMMAR_private_property_identifier))
+            return (void)ta_tree_early_error(lowering, &key, "super has no private names, super.#x"), 0;
         if (!ta_class_symbol_is(lowering->syntax, &key, TA_GRAMMAR_identifier_name)) return 0;
         name = ta_tree_name_string(lowering, &key);
     } else if ((key = *member->tail, ta_tree_child(lowering, TA_GRAMMAR_FIELD_index, &key))) {
@@ -632,6 +634,12 @@ uint32_t ta_tree_private_name(ta_tree_lowering *lowering, const tinyparse_tree_c
     uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
         sizeof *resolved->references}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node));
     if (reference == TA_RESOLVE_NONE || resolved->references[reference].binding == TA_RESOLVE_NONE)
+        return ta_tree_early_error(lowering, node, "A private name must be declared by a class around it"), 0;
+    /* A class's own private names are in scope in its body, not its heritage (15.7.14 steps 6 to 8). */
+    const ta_resolved_scope *scope = &resolved->scopes[resolved->bindings[resolved->references[reference].binding].scope];
+    uint32_t owner = scope->kind == TA_SCOPE_CLASS ? ta_resolve_find((ta_resolve_table){resolved->classes, resolved->class_count,
+        sizeof *resolved->classes}, scope->start) : TA_RESOLVE_NONE;
+    if (owner != TA_RESOLVE_NONE && resolved->references[reference].start < resolved->classes[owner].body)
         return ta_tree_early_error(lowering, node, "A private name must be declared by a class around it"), 0;
     ta_tree_name name = ta_tree_resolve(lowering, node);
     if (name.kind != TA_TREE_NAME_LOCAL && name.kind != TA_TREE_NAME_CELL) return 0;
@@ -883,8 +891,10 @@ static bool ta_class_holds(ta_tree_lowering *lowering, const tinyparse_tree_curs
     uint32_t depth = 0;
     for (;;) {
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        /* A label (a labeled statement's, a break's or a continue's) is no IdentifierReference. */
         if (symbol == forbidden->symbol &&
-            (symbol != TA_GRAMMAR_identifier || ta_tree_name_is(lowering, &walk, ta_text("arguments"))))
+            (symbol != TA_GRAMMAR_identifier || (ta_tree_name_is(lowering, &walk, ta_text("arguments")) &&
+                                                  ta_field(lowering->syntax, cursor) != TA_GRAMMAR_FIELD_label)))
             return ta_tree_early_error(lowering, &walk, forbidden->message), true;
         bool function = symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression ||
             symbol == TA_GRAMMAR_method_definition || (symbol == TA_GRAMMAR_arrow_function && !forbidden->into_arrows);
@@ -1086,6 +1096,25 @@ static bool ta_class_heritage_value(const ta_tree_lowering *lowering, tinyparse_
     return true;
 }
 
+/* Whether the heritage's expression is a LeftHandSideExpression (15.7.1, ClassHeritage): not an
+ * arrow, an assignment, a yield, or an expression with an operator. */
+static bool ta_class_left_hand_side(const ta_syntax *syntax, const tinyparse_tree_cursor_storage *value)
+{
+    static const ta_grammar_symbol operators[] = {
+        TA_GRAMMAR_arrow_function, TA_GRAMMAR_assignment_expression, TA_GRAMMAR_yield_expression,
+        TA_GRAMMAR_ternary_expression, TA_GRAMMAR_nullish_expression, TA_GRAMMAR_logical_or_expression,
+        TA_GRAMMAR_logical_and_expression, TA_GRAMMAR_bitwise_or_expression, TA_GRAMMAR_bitwise_xor_expression,
+        TA_GRAMMAR_bitwise_and_expression, TA_GRAMMAR_equality_expression, TA_GRAMMAR_relational_expression,
+        TA_GRAMMAR_shift_expression, TA_GRAMMAR_additive_expression, TA_GRAMMAR_multiplicative_expression,
+        TA_GRAMMAR_exponent_expression, TA_GRAMMAR_unary_expression, TA_GRAMMAR_prefixed_unary_expression,
+        TA_GRAMMAR_update_expression, TA_GRAMMAR_postfix_expression,
+    };
+    ta_grammar_symbol symbol = ta_symbol(syntax, (const tinyparse_tree_cursor *)value);
+    for (size_t i = 0; i < sizeof operators / sizeof operators[0]; ++i)
+        if (symbol == operators[i]) return false;
+    return true;
+}
+
 static bool ta_class_value(ta_tree_lowering *lowering, ta_class_site *site)
 {
     ta_ir *ir = &lowering->ir;
@@ -1122,6 +1151,8 @@ static bool ta_class_value(ta_tree_lowering *lowering, ta_class_site *site)
     uint32_t parent = 0;
     if (ta_class_symbol_is(lowering->syntax, &heritage, TA_GRAMMAR_class_heritage)) {
         if (!ta_class_heritage_value(lowering, &heritage)) return ta_class_refuse(lowering, &heritage);
+        if (!ta_class_left_hand_side(lowering->syntax, &heritage))
+            return ta_tree_early_error(lowering, &heritage, "a class heritage is a left-hand-side expression");
         uint32_t height = lowering->value_count;
         if (!ta_tree_lower(lowering, &heritage) || lowering->value_count != height + 1) return false;
         parent = lowering->values[--lowering->value_count];

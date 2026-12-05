@@ -195,8 +195,11 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
         /* The function's own bindings, and those of the functions around it, which it captured
          * itself (the prologue gave them cells); a module's and the nested function's own are not. */
         const ta_resolved_scope *scope = &resolved->scopes[resolved->bindings[binding].scope];
-        if (scope->kind == TA_SCOPE_MODULE || (scope->function != lowering->function &&
-            scope->start >= tinyparse_tree_cursor_start_byte(cursor) && scope->start < end)) continue;
+        /* A scope inside the node is the nested function's own, or a function's within it; a
+         * field's value that is a function shares its function entry with the initializer. */
+        if (scope->kind == TA_SCOPE_MODULE || (scope->start >= tinyparse_tree_cursor_start_byte(cursor) && scope->start < end &&
+            (scope->function != lowering->function || (scope->function != TA_RESOLVE_NONE &&
+             resolved->functions[scope->function].start >= tinyparse_tree_cursor_start_byte(cursor))))) continue;
         const ta_resolved_binding *entry = &resolved->bindings[binding];
         bool seen = false;
         for (uint32_t i = 0; i < count && !seen; ++i) seen = ta_equal(fn->captures[i].name, entry->name);

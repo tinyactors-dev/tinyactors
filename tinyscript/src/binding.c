@@ -685,6 +685,10 @@ static bool ta_open_class(ta_closure_walk *walk, const ta_syntax_node *node)
             place.offset = ta_node_start(&element);
             if (head.is_static && head.plain && ta_class_named_key(key, "prototype"))
                 return ta_early_error(&place, "static class method cannot be named prototype");
+            /* A special method named constructor (15.7.1): a generator or an async method; an accessor
+             * is reported where it is lowered. */
+            if (!head.is_static && !head.plain && !head.accessor && ta_class_named_key(key, "constructor"))
+                return ta_early_error(&place, "a class constructor cannot be a generator or async");
             if (!head.is_static && head.plain && ta_class_named_key(key, "constructor")) {
                 if (constructor) return ta_early_error(&place, "duplicate class constructor");
                 constructor = true;
@@ -917,7 +921,8 @@ static bool ta_visit(ta_closure_walk *walk, const ta_syntax_node *node, uint32_t
         ta_frame_use(walk, start, use);
     } else if (symbol == TA_GRAMMAR_kw_this) {
         ta_names_this(walk, start);
-    } else if (symbol == TA_GRAMMAR_identifier && ta_text_is(ta_node_text(walk->tree, node), "arguments")) {
+    } else if (symbol == TA_GRAMMAR_identifier && ta_text_is(ta_node_text(walk->tree, node), "arguments") &&
+               ta_field(node->syntax, (const tinyparse_tree_cursor *)&node->storage) != TA_GRAMMAR_FIELD_label) {
         ta_names_arguments(walk, start);
     }
     if (!walk->first) return true;

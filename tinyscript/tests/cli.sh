@@ -1166,3 +1166,22 @@ if "$binary" run "$scratch/phases/main.js" 2> "$scratch/phases.err"; then exit 1
 grep -q 'import defer and import source are not supported' "$scratch/phases.err"
 echo 'import defer from "./orders.js"; console.log(defer);' > "$scratch/phases/main.js"
 test "$("$binary" run "$scratch/phases/main.js")" = 7
+# Early errors of classes, strict names and delete (p1-lower-functions).
+for source in 'class static {}' 'class let {}' 'class yield {}' 'let static = 1;' 'function f(implements) {}' \
+    'class C { *constructor() {} }' 'class C { async constructor() {} }' 'class C extends () => {} {}' \
+    'class C extends (o => o.#x) { #x; }' 'class C { #m() {} n() { super.#m; } }' 'class C { m() { delete this.#x; } #x; }' \
+    'let q = 1; delete q;'; do
+    printf '%s\n' "$source" > "$scratch/early.js"
+    if "$binary" run --script "$scratch/early.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q '^tinyscript: early.js:[0-9]*:[0-9]*: syntax error: ' "$scratch/error"
+done
+# An arguments label is no reference; a field's function value has locals of its own; typeof arguments.
+cat > "$scratch/field-functions.js" <<'SOURCE'
+class Ledger {
+    total = (amount) => { const fee = 1; arguments: for (;;) break arguments; return amount + fee; };
+    static rate = function (base) { let scaled = base * 2; return scaled; };
+}
+function kind() { return typeof arguments; }
+console.log(new Ledger().total(2), Ledger.rate(3), kind(), (function () { return (() => typeof arguments)(); })());
+SOURCE
+test "$("$binary" run --script "$scratch/field-functions.js")" = '3 6 object object'
