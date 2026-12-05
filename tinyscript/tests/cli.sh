@@ -1431,7 +1431,7 @@ SOURCE
 test "$("$binary" run "$scratch/build/host.wasm")" = "queue ready
 number"
 # An async main's promise (ta_tinyscript_read_settled): a fulfilled primitive is printed, a
-# rejection is an uncaught exception, one that never settles fails; an object is said.
+# rejection is an uncaught exception, one that never settles fails; a fulfilled object prints as JSON.
 printf 'export async function main() { console.log("charged"); return 0; }\n' > "$scratch/async-main.js"
 test "$("$binary" run "$scratch/async-main.js")" = "charged
 0"
@@ -1441,9 +1441,13 @@ grep -qx "tinyscript: uncaught exception in main's promise: RangeError: declined
 printf 'export function main() { return new Promise(() => {}); }\n' > "$scratch/async-pending.js"
 if "$binary" run "$scratch/async-pending.js" 2> "$scratch/error"; then exit 1; fi
 grep -qx "tinyscript: main's promise did not settle" "$scratch/error"
-printf 'export async function main() { return {total: 3}; }\n' > "$scratch/async-object.js"
-test -z "$("$binary" run "$scratch/async-object.js" 2> "$scratch/error")"
-grep -q "main's promise fulfilled with an object" "$scratch/error"
+printf 'export async function main() { await null; return {total: 3, lines: ["a"]}; }\n' > "$scratch/async-object.js"
+test "$("$binary" run "$scratch/async-object.js")" = '{"total":3,"lines":["a"]}'
+test "$("$binary" run --flat "$scratch/async-object.js")" = 'total = 3
+lines.0 = "a"'
+printf 'export async function main() { return {charge() {}}; }\n' > "$scratch/async-function.js"
+if "$binary" run "$scratch/async-function.js" 2> "$scratch/error"; then exit 1; fi
+grep -q "main's promise fulfilled with a value that is not data" "$scratch/error"
 # main's result as JSON (JSON.stringify's text where it has one), --raw and --flat (d-cli-results).
 cat > "$scratch/result-order.js" <<'SOURCE'
 export function main() {

@@ -343,8 +343,10 @@ ta_tinyscript_status ta_tinyscript_read_result(const ta_tinyscript_invocation *i
                                               ta_tinyscript_value *value);
 /* A DONE call's result as the value table's CBOR, written to output as ta_tinyscript_read_cbor_slot
  * writes a slot's value: records with text keys and dense arrays, through scratch; NaN, the
- * infinities and -0 as floats, BigInts as tags 2 and 3, undefined as simple value 23. UNSUPPORTED:
- * a value outside the table (a function, a symbol, a promise, a cycle) or a raw i64 result.
+ * infinities and -0 as floats, BigInts as tags 2 and 3, undefined as simple value 23. A promise
+ * result that is fulfilled (an async function's, once its jobs ran) gives its value. UNSUPPORTED:
+ * a value outside the table (a function, a symbol, a pending or rejected promise, a cycle) or a raw
+ * i64 result.
  * INVALID: no DONE result. LIMIT: output or scratch is short; retry with more without rerunning. */
 ta_tinyscript_status ta_tinyscript_read_result_cbor(ta_tinyscript_invocation *invocation, ta_tinyscript_buffer scratch,
                                                    ta_tinyscript_buffer *output);

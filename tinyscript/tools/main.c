@@ -712,9 +712,12 @@ static int print_promise(const command *options, ta_tinyscript_invocation *invoc
         fputs("tinyscript: main's result is not data: it holds a function, a symbol, a class instance's private "
               "element or a cycle\n", stderr);
         outcome = RESULT_FAILED;
-    } else if (status == TA_TINYSCRIPT_UNSUPPORTED && settled.state == TA_TINYSCRIPT_PROMISE_FULFILLED)
-        outcome = fputs("tinyscript: main's promise fulfilled with an object; the CLI prints a promise's primitive "
-                        "values only\n", stderr) != EOF;
+    } else if (status == TA_TINYSCRIPT_UNSUPPORTED && settled.state == TA_TINYSCRIPT_PROMISE_FULFILLED) {
+        /* A fulfilled value is printed through ta_tinyscript_read_result_cbor; one it refuses is not data. */
+        fputs("tinyscript: main's promise fulfilled with a value that is not data: a function, a symbol, a class "
+              "instance's private element or a cycle\n", stderr);
+        outcome = RESULT_FAILED;
+    }
     else if (settled.state == TA_TINYSCRIPT_PROMISE_PENDING && status == TA_TINYSCRIPT_OK) {
         fputs("tinyscript: main's promise did not settle\n", stderr);
         outcome = RESULT_FAILED;

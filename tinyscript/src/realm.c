@@ -2324,8 +2324,13 @@ static ta_tinyscript_status ta_executor_read_result_cbor(ta_tinyscript_executor 
     if (realm->hot.status != TA_TINYSCRIPT_DONE || !output || (output->capacity && !output->data) ||
         (scratch.capacity && !scratch.data)) return TA_TINYSCRIPT_INVALID;
     if (realm->result_type == TA_I64) return TA_TINYSCRIPT_UNSUPPORTED;
+    ta_binary64 value = ta_terminal_value(realm);
+    ta_promise_settlement settlement;
+    /* A fulfilled promise's value (read_settled's); any other promise is refused as not data. */
+    if (ta_promise_settled_state(realm, value, &settlement) && settlement.state == TA_TINYSCRIPT_PROMISE_FULFILLED)
+        value = settlement.result;
     ta_buffer packet = {output->data, output->capacity, 0};
-    ta_tinyscript_status status = ta_export_cbor(realm, (ta_cbor_export){ta_terminal_value(realm), scratch}, &packet);
+    ta_tinyscript_status status = ta_export_cbor(realm, (ta_cbor_export){value, scratch}, &packet);
     if (status == TA_TINYSCRIPT_OK) output->length = packet.length;
     return status;
 }
