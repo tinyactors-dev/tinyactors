@@ -306,6 +306,7 @@ struct ta_tinyscript_executor {
      * and the executor request's compile_cache_bytes (zero without an allocator). */
     ta_linked_cache *linked;
     size_t compile_cache_bytes;
+    uint32_t realms; /* Realms open on the executor: it closes only when none is. */
     /* The workspace after this header is initialized by live range or cache sentinel. */
     ta_frame frames[TA_FRAME_DEPTH];
     /* A regular expression match's captures, registers and backtrack stack (ta_regexp_workspace),
