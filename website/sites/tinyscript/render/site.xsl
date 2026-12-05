@@ -521,8 +521,30 @@ node protocol/harness.mjs --side=engine \
       'excluded': 'outside the profile tinyscript compiles.'}($status)"/>
   </xsl:function>
 
-  <!-- Cloudflare Web Analytics on every page, when site.xml names its token. -->
+  <!-- Menus include Home and every page's document table of contents. -->
+  <xsl:function name="f:menu-toc" as="xs:boolean">
+    <xsl:sequence select="true()"/>
+  </xsl:function>
+
+  <!-- Floating navigation button (matching tinyactors.dev's bottom-right
+       menu, with tinyscript's mark and every level down to the document TOC)
+       and Cloudflare Web Analytics when site.xml names its token. -->
   <xsl:template match="s:page" mode="body-end">
+    <div class="float-nav">
+      <button class="float-nav__button" type="button" popovertarget="float-nav-menu" aria-label="Navigation">
+        <img src="/assets/brand/logo-mark.svg" alt="" width="30" height="30"/>
+      </button>
+      <div class="float-nav__menu" id="float-nav-menu" popover="">
+        <nav class="float-nav__links" aria-label="Site">
+          <xsl:call-template name="nav-links">
+            <xsl:with-param name="current" select="."/>
+            <xsl:with-param name="menu" select="true()"/>
+            <xsl:with-param name="toc" select="true()"/>
+          </xsl:call-template>
+        </nav>
+      </div>
+    </div>
+    <script type="module" src="/assets/components/float-nav.mjs?v={$version}"></script>
     <xsl:for-each select="$site/s:analytics">
       <script defer="" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon="{{&quot;token&quot;: &quot;{@token}&quot;}}"></script>
     </xsl:for-each>

@@ -621,27 +621,31 @@
 
   <xs:complexType name="navigation">
     <xs:annotation><xs:documentation>
-      The site's navigation, in order: links, and groups of links. The
-      header's row shows each link and each group's `label`; the site's
-      menu shows a group as its label, which opens to the group's links in
-      place.
+      The site's navigation, in order: links, and groups of links (which
+      may nest further groups). The header's row shows each link and each
+      top-level group's `label`; a menu shows each group as its label,
+      which opens to its links and nested groups in place.
     </xs:documentation></xs:annotation>
     <xs:choice maxOccurs="unbounded">
       <xs:element name="link" type="link"/>
-      <xs:element name="group">
-        <xs:annotation><xs:documentation>
-          Pages that belong together, such as the guides: the first link
-          is the group's own page (the index), which the header's row links
-          the label to; the rest are the pages under it.
-        </xs:documentation></xs:annotation>
-        <xs:complexType>
-          <xs:sequence>
-            <xs:element name="link" type="link" minOccurs="2" maxOccurs="unbounded"/>
-          </xs:sequence>
-          <xs:attribute name="label" type="plain-attribute" use="required"/>
-        </xs:complexType>
-      </xs:element>
+      <xs:element name="group" type="nav-group"/>
     </xs:choice>
+  </xs:complexType>
+
+  <xs:complexType name="nav-group">
+    <xs:annotation><xs:documentation>
+      Pages that belong together, such as the guides or reference areas:
+      the first link is the group's own page (the index), which its label
+      links to; the rest are links or nested groups under it.
+    </xs:documentation></xs:annotation>
+    <xs:sequence>
+      <xs:element name="link" type="link"/>
+      <xs:choice minOccurs="1" maxOccurs="unbounded">
+        <xs:element name="link" type="link"/>
+        <xs:element name="group" type="nav-group"/>
+      </xs:choice>
+    </xs:sequence>
+    <xs:attribute name="label" type="plain-attribute" use="required"/>
   </xs:complexType>
 
   <xs:complexType name="links">

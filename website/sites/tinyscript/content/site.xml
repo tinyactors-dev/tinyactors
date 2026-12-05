@@ -153,14 +153,26 @@
       <link to="docs-embedding">Embedding</link>
       <link to="docs-protocol">Host protocol</link>
       <link to="docs-anatomy">Anatomy of an image</link>
-      <link to="reference">Reference</link>
+      <group label="Reference">
+        <link to="reference">All areas</link>
+        <link to="reference-language">Language</link>
+        <link to="reference-statements">Statements and declarations</link>
+        <link to="reference-expressions">Expressions</link>
+        <link to="reference-operators">Operators</link>
+        <link to="reference-built-in">Built-in objects</link>
+        <link to="reference-web-platform">Web platform APIs</link>
+        <link to="reference-typescript">TypeScript</link>
+      </group>
     </group>
     <link to="glossary">Glossary</link>
     <link to="playground">Playground</link>
     <group label="Compare">
       <link to="compare">All engines</link>
       <link to="compare-djs">djs</link>
-      <link to="compare-psychoscript">Psychoscript</link>
+      <group label="Psychoscript">
+        <link to="compare-psychoscript">Overview</link>
+        <link to="compare-psychoscript-support">Support map</link>
+      </group>
       <link to="compare-quickjs-wasi">quickjs-wasi</link>
       <link to="compare-isolates">V8 isolates</link>
       <link to="compare-scriptc">scriptc</link>

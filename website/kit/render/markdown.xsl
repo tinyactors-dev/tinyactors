@@ -97,13 +97,13 @@
     <xsl:sequence select="string-join($parts[. != ''], $blank) || $nl"/>
   </xsl:function>
 
-  <!-- The pages of a navigation group: its links', and with the page
-       that lists the command's commands, each command's page. -->
+  <!-- The pages of a navigation group: its links' (including nested groups),
+       and with the page that lists the command's commands, each command's page. -->
   <xsl:function name="f:group-ids" as="xs:string*">
     <xsl:param name="group" as="element(s:group)"/>
     <xsl:variable name="commands-page" select="$commands/ancestor::s:page/@id"/>
-    <xsl:sequence select="$group/s:link/@to ! string(.),
-                          if ($group/s:link/@to = $commands-page) then $cli-doc/command/@name ! ($commands-page || '-' || .) else ()"/>
+    <xsl:sequence select="$group//s:link/@to ! string(.),
+                          if ($group//s:link/@to = $commands-page) then $cli-doc/command/@name ! ($commands-page || '-' || .) else ()"/>
   </xsl:function>
 
   <xsl:function name="f:llms-section" as="xs:string">
@@ -120,8 +120,12 @@
   <xsl:function name="f:llms-entry" as="xs:string">
     <xsl:param name="page" as="element(s:page)"/>
     <xsl:param name="by-nav" as="xs:boolean"/>
-    <xsl:variable name="link" select="$site/s:nav/s:group/s:link[@to = $page/@id][normalize-space(.) != ''][1]"/>
-    <xsl:variable name="name" select="if ($by-nav and $link) then f:md-inline($link) else normalize-space($page/s:title)"/>
+    <xsl:variable name="link" select="$site/s:nav/s:group//s:link[@to = $page/@id][normalize-space(.) != ''][1]"/>
+    <xsl:variable name="name" select="if ($by-nav and $link)
+                                      then (if ($link/parent::s:group/parent::s:group)
+                                            then normalize-space($link/parent::s:group/@label) || ': ' || f:md-inline($link)
+                                            else f:md-inline($link))
+                                      else normalize-space($page/s:title)"/>
     <xsl:sequence select="'- [' || $name || '](' || $origin || f:md-path($page/@path) || '): ' || normalize-space($page/s:description)"/>
   </xsl:function>
 

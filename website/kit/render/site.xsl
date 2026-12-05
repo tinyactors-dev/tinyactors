@@ -377,6 +377,12 @@
     <xsl:sequence select="()"/>
   </xsl:function>
 
+  <!-- Whether the site's menus include Home and each page's document table
+       of contents; a site's own stylesheet overrides this to true(). -->
+  <xsl:function name="f:menu-toc" as="xs:boolean">
+    <xsl:sequence select="false()"/>
+  </xsl:function>
+
   <xsl:template name="header">
     <xsl:param name="current" as="element(s:page)"/>
     <header class="site-header">
@@ -392,13 +398,14 @@
           </xsl:call-template>
         </nav>
         <!-- On a phone the links do not fit beside the wordmark: they open
-             from a menu, so the sticky header stays one row. The ant button
-             (presence) opens the same links, but floats where a reader may
+             from a menu, so the sticky header stays one row. The floating
+             button opens the same links, but floats where a reader may
              not look for them. -->
         <button class="site-menu" type="button" popovertarget="site-menu">Menu</button>
         <nav class="site-menu__links" id="site-menu" popover="" aria-label="Site">
           <xsl:call-template name="nav-links">
             <xsl:with-param name="current" select="$current"/>
+            <xsl:with-param name="toc" select="f:menu-toc()"/>
           </xsl:call-template>
         </nav>
       </div>
@@ -406,17 +413,44 @@
   </xsl:template>
 
   <!-- The navigation. The header's row (menu false) shows a group as one
-       link, its label to its first page; the menu shows it as a
-       disclosure that opens to the group's links in place, open already
-       on one of its pages. -->
+       link, its label to its first page; a menu shows groups recursively as
+       disclosures open on the active branch, and when toc is true also
+       includes Home and each page's document table of contents. -->
   <xsl:template name="nav-links">
     <xsl:param name="current" as="element(s:page)"/>
     <xsl:param name="menu" as="xs:boolean" select="true()"/>
-    <xsl:for-each select="$site/s:nav/*">
+    <xsl:param name="toc" as="xs:boolean" select="false()"/>
+    <xsl:if test="$menu and $toc">
+      <xsl:variable name="home" select="$pages[@path = '/'][1]"/>
+      <xsl:if test="exists($home)">
+        <xsl:call-template name="nav-page-entry">
+          <xsl:with-param name="page" select="$home"/>
+          <xsl:with-param name="href" select="'/'"/>
+          <xsl:with-param name="label" select="'Home'"/>
+          <xsl:with-param name="current" select="$current"/>
+          <xsl:with-param name="toc" select="true()"/>
+        </xsl:call-template>
+      </xsl:if>
+    </xsl:if>
+    <xsl:call-template name="nav-items">
+      <xsl:with-param name="items" select="$site/s:nav/*"/>
+      <xsl:with-param name="current" select="$current"/>
+      <xsl:with-param name="menu" select="$menu"/>
+      <xsl:with-param name="toc" select="$toc"/>
+    </xsl:call-template>
+  </xsl:template>
+
+  <xsl:template name="nav-items">
+    <xsl:param name="items" as="element()*"/>
+    <xsl:param name="current" as="element(s:page)"/>
+    <xsl:param name="menu" as="xs:boolean" select="true()"/>
+    <xsl:param name="toc" as="xs:boolean" select="false()"/>
+    <xsl:for-each select="$items">
       <xsl:choose>
         <xsl:when test="self::s:link">
           <xsl:call-template name="nav-link">
             <xsl:with-param name="current" select="$current"/>
+            <xsl:with-param name="toc" select="$menu and $toc"/>
           </xsl:call-template>
         </xsl:when>
         <xsl:when test="not($menu)">
@@ -435,11 +469,12 @@
             <summary><a class="nav-group__label" href="{f:href(s:link[1])}">
               <xsl:if test="f:in-group(., $current)"><xsl:attribute name="aria-current" select="'page'"/></xsl:if>{normalize-space(@label)}</a></summary>
             <div class="nav-group__links">
-              <xsl:for-each select="s:link">
-                <xsl:call-template name="nav-link">
-                  <xsl:with-param name="current" select="$current"/>
-                </xsl:call-template>
-              </xsl:for-each>
+              <xsl:call-template name="nav-items">
+                <xsl:with-param name="items" select="*"/>
+                <xsl:with-param name="current" select="$current"/>
+                <xsl:with-param name="menu" select="true()"/>
+                <xsl:with-param name="toc" select="$toc"/>
+              </xsl:call-template>
             </div>
           </details>
         </xsl:otherwise>
@@ -447,24 +482,127 @@
     </xsl:for-each>
   </xsl:template>
 
-  <!-- A page is in a group of the navigation when the group links to it, or
-       when its path is under the group's first page's (a command's page
-       under /cli/, a guide under /guides/). -->
+  <!-- A page is in a group of the navigation when the group (or any nested
+       group inside it) links to it, or when its path is under a group's
+       first page's path (a command's page under /cli/, a guide under /guides/). -->
   <xsl:function name="f:in-group" as="xs:boolean">
     <xsl:param name="group" as="element(s:group)"/>
     <xsl:param name="current" as="element(s:page)"/>
-    <xsl:variable name="index" select="string(f:href($group/s:link[1]))"/>
-    <xsl:sequence select="$group/s:link/@to = $current/@id or ($index != '/' and starts-with(string($current/@path), $index))"/>
+    <xsl:variable name="indices" select="($group, $group//s:group) ! string(f:href(s:link[1]))"/>
+    <xsl:sequence select="$group//s:link/@to = $current/@id
+                          or (some $index in $indices satisfies $index != '/' and starts-with(string($current/@path), $index))"/>
+  </xsl:function>
+
+  <!-- Document table of contents for a page: each section heading (with
+       board phase sub-headings when the section holds a board) or glossary
+       terms on a glossary reference page. -->
+  <xsl:function name="f:page-toc" as="map(*)*">
+    <xsl:param name="page" as="element(s:page)"/>
+    <xsl:for-each select="$page/s:section[@id][s:heading]">
+      <xsl:variable name="board-groups" as="map(*)*">
+        <xsl:for-each select="s:board">
+          <xsl:for-each select="f:bar-data(.)/bd:group">
+            <xsl:sequence select="map { 'id': 'board-' || string(@id), 'label': string(@id) || ' ' || normalize-space(@title), 'children': () }"/>
+          </xsl:for-each>
+        </xsl:for-each>
+      </xsl:variable>
+      <xsl:sequence select="map { 'id': string(@id), 'label': normalize-space(s:heading), 'children': $board-groups }"/>
+    </xsl:for-each>
+    <xsl:for-each select="$page/s:reference/s:glossary/s:term[@id]">
+      <xsl:sequence select="map { 'id': string(@id), 'label': normalize-space(s:name), 'children': () }"/>
+    </xsl:for-each>
   </xsl:function>
 
   <xsl:template name="nav-link">
     <xsl:param name="current" as="element(s:page)"/>
-    <a href="{f:href(.)}">
-      <xsl:if test="@to = $current/@id">
-        <xsl:attribute name="aria-current">page</xsl:attribute>
-      </xsl:if>
-      <xsl:apply-templates select="." mode="text"/>
-    </a>
+    <xsl:param name="toc" as="xs:boolean" select="false()"/>
+    <xsl:variable name="target" select="if (@to) then $pages[@id = current()/@to][1] else ()"/>
+    <xsl:variable name="posts" select="if ($toc and exists($target) and exists($target//s:news)) then f:posts() else ()"/>
+    <xsl:choose>
+      <xsl:when test="exists($posts)">
+        <details class="nav-group">
+          <xsl:if test="$target/@id = $current/@id or $posts/@id = $current/@id">
+            <xsl:attribute name="open" select="'open'"/>
+          </xsl:if>
+          <summary><a class="nav-group__label" href="{f:href(.)}">
+            <xsl:if test="$target/@id = $current/@id or $posts/@id = $current/@id"><xsl:attribute name="aria-current" select="'page'"/></xsl:if>
+            <xsl:apply-templates select="." mode="text"/>
+          </a></summary>
+          <div class="nav-group__links">
+            <xsl:for-each select="$posts">
+              <xsl:call-template name="nav-page-entry">
+                <xsl:with-param name="page" select="."/>
+                <xsl:with-param name="href" select="string(@path)"/>
+                <xsl:with-param name="label" select="normalize-space(s:hero/s:headline)"/>
+                <xsl:with-param name="current" select="$current"/>
+                <xsl:with-param name="toc" select="true()"/>
+              </xsl:call-template>
+            </xsl:for-each>
+          </div>
+        </details>
+      </xsl:when>
+      <xsl:when test="$toc and exists($target)">
+        <xsl:variable name="label"><xsl:apply-templates select="." mode="text"/></xsl:variable>
+        <xsl:call-template name="nav-page-entry">
+          <xsl:with-param name="page" select="$target"/>
+          <xsl:with-param name="href" select="f:href(.)"/>
+          <xsl:with-param name="label" select="normalize-space(string($label))"/>
+          <xsl:with-param name="current" select="$current"/>
+          <xsl:with-param name="toc" select="true()"/>
+        </xsl:call-template>
+      </xsl:when>
+      <xsl:otherwise>
+        <a href="{f:href(.)}">
+          <xsl:if test="@to = $current/@id">
+            <xsl:attribute name="aria-current">page</xsl:attribute>
+          </xsl:if>
+          <xsl:apply-templates select="." mode="text"/>
+        </a>
+      </xsl:otherwise>
+    </xsl:choose>
+  </xsl:template>
+
+  <xsl:template name="nav-page-entry">
+    <xsl:param name="page" as="element(s:page)"/>
+    <xsl:param name="href" as="xs:string"/>
+    <xsl:param name="label" as="xs:string"/>
+    <xsl:param name="current" as="element(s:page)"/>
+    <xsl:param name="toc" as="xs:boolean" select="true()"/>
+    <xsl:variable name="entries" select="if ($toc) then f:page-toc($page) else ()"/>
+    <xsl:variable name="is-current" select="$page/@id = $current/@id"/>
+    <xsl:choose>
+      <xsl:when test="exists($entries)">
+        <details class="nav-group nav-group--page">
+          <xsl:if test="$is-current">
+            <xsl:attribute name="open" select="'open'"/>
+          </xsl:if>
+          <summary><a class="nav-group__label" href="{$href}">
+            <xsl:if test="$is-current"><xsl:attribute name="aria-current" select="'page'"/></xsl:if>{$label}</a></summary>
+          <div class="nav-toc">
+            <xsl:variable name="prefix" select="if ($is-current) then '#' else $page/@path || '#'"/>
+            <xsl:for-each select="$entries">
+              <xsl:variable name="children" select="?children"/>
+              <a class="nav-toc__link" href="{$prefix}{?id}">{?label}</a>
+              <xsl:if test="exists($children)">
+                <div class="nav-toc__children">
+                  <xsl:for-each select="$children">
+                    <a class="nav-toc__link nav-toc__link--sub" href="{$prefix}{?id}">{?label}</a>
+                  </xsl:for-each>
+                </div>
+              </xsl:if>
+            </xsl:for-each>
+          </div>
+        </details>
+      </xsl:when>
+      <xsl:otherwise>
+        <a href="{$href}">
+          <xsl:if test="$is-current">
+            <xsl:attribute name="aria-current">page</xsl:attribute>
+          </xsl:if>
+          {$label}
+        </a>
+      </xsl:otherwise>
+    </xsl:choose>
   </xsl:template>
 
   <xsl:template name="footer">
