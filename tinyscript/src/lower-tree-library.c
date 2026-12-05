@@ -90,6 +90,11 @@ static bool ta_library_find(const ta_tree_lowering *lowering, ta_bytes name, uin
         const uint8_t *text = ta_library_text(lowering);
         bool wrapper = text == ta_host_source || text == ta_compiler_source;
         bool host = kind == TA_LIBRARY_HOST_EXCHANGE || kind == TA_LIBRARY_HOST_EXCHANGE_ASYNC || kind == TA_LIBRARY_HOST_NOTIFY;
+        /* tinyscript:host's requestAsync makes its promise through the promise driver. */
+        if (kind == TA_LIBRARY_PROMISE_OPERATION && text == ta_host_source) {
+            *found = row;
+            return true;
+        }
         if (host ? text != ta_host_source :
             kind == TA_LIBRARY_COMPILE_SOURCE ? text != ta_compiler_source : wrapper) return false;
         /* A numeric visitor's own names: only in the visitor that specializes a reducer. */

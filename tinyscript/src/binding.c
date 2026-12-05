@@ -430,6 +430,8 @@ static void ta_note_async(const ta_leaf_list *list, ta_source_facts *facts)
         bool async = ta_leaf_is(list, j, "async");
         if (!facts->promise && (async || (list->leaves[j].symbol == TA_GRAMMAR_identifier && ta_leaf_is(list, j, "Promise"))))
             facts->promise = list->leaves[j].start + 1;
+        if (!facts->request_async && list->leaves[j].symbol == TA_GRAMMAR_identifier && ta_leaf_is(list, j, "requestAsync"))
+            facts->request_async = list->leaves[j].start + 1;
         if (async && (ta_leaf_is(list, j + 1, "*") || (ta_leaf_is(list, j + 1, "function") && ta_leaf_is(list, j + 2, "*"))))
             facts->async_generator = true;
     }
@@ -1250,9 +1252,12 @@ static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta
     for (uint32_t index = 0; index < compilation->source_count; ++index) {
         if (!program->wanted[index]) continue;
         const ta_source_facts *source = program->sources[index];
-        if (!program->uses_promise && source->promise) {
+        /* A program that names tinyscript:host's requestAsync settles a promise of the host's. */
+        uint32_t cause = source->promise ? source->promise :
+            compilation->sources[index].text.data != ta_host_source ? source->request_async : 0;
+        if (!program->uses_promise && cause) {
             program->uses_promise = true;
-            program->promise_cause = (ta_tinyscript_diagnostic){.source = index, .offset = source->promise - 1};
+            program->promise_cause = (ta_tinyscript_diagnostic){.source = index, .offset = cause - 1};
         }
         generators = generators || (program->uses_promise && source->async_generator);
     }

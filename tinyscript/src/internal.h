@@ -221,6 +221,9 @@ typedef struct {
     bool this_value; /* It uses this other than as this.name: in a Script, the global object as a value. */
     uint8_t families; /* The intrinsic families its text can reach (TA_FAMILY_*). */
     bool async_generator; /* It has an async generator: async function* or an async * method. */
+    /* One past where it first names requestAsync (tinyscript:host's, whose promise needs the promise
+     * driver); 0 for none. The host wrapper's own naming does not count (ta_link_promise). */
+    uint32_t request_async;
     uint32_t promise; /* One past where it first names Promise or async; 0 for none. */
     uint32_t asked; /* One past where it first asks for the wider visitor; 0 for none. */
     uint32_t closure_first, closure_last; /* The program's closures its scan made. */

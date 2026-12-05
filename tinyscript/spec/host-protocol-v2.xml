@@ -759,6 +759,23 @@ export function main(): string {
         </step>
         <expect-outcome status="DONE" result="F"/>
       </vector>
+      <vector id="v2-pipelining-intrinsic-promise" category="pipelining">
+        <description>requestAsync returns a promise of the realm's intrinsic %Promise%, as an async function does, even after the guest replaced globalThis.Promise.</description>
+        <script>import { requestAsync, notify } from "tinyscript:host";
+export function main(): void {
+  const Original = Promise;
+  (globalThis as any).Promise = function () { throw new Error("replaced"); };
+  const p = requestAsync("load", [1]);
+  notify("intrinsic", [p instanceof Original, Object.getPrototypeOf(p) === Original.prototype]);
+}</script>
+        <step>
+          <run expect="NOTIFY" hex="840101646c6f61648101" request-id="1"/>
+        </step>
+        <step>
+          <run expect="NOTIFY" hex="830469696e7472696e73696382f5f5" request-id="0"/>
+        </step>
+        <expect-outcome status="DONE"/>
+      </vector>
     </engine>
 
     <buffer-checks>

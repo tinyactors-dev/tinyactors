@@ -170,9 +170,11 @@ static uint32_t ta_commonjs_specifier(const ta_module_reader *reader, ta_source_
  * intrinsics. A user module may freely bind the same spellings. */
 const uint8_t ta_host_source[] =
     "export function request(method:unknown,args:unknown):unknown{return exchange(method,args);}"
+    /* A promise of the realm's intrinsic %Promise% (the driver's withResolvers mode, 16 + 7, with the
+     * intrinsic, 5), whatever globalThis.Promise holds, as an async function's is. */
     "export function requestAsync(method:unknown,args:unknown):unknown{"
-    "let settle:unknown=undefined;const promise=new Promise((resolve,reject)=>{settle=[resolve,reject];});"
-    "exchangeAsync(method,args,settle);return promise;}"
+    "const r:any=promiseOperation(23,promiseOperation(5,undefined,undefined),undefined);"
+    "exchangeAsync(method,args,[r.resolve,r.reject]);return r.promise;}"
     "export function notify(method:unknown,args:unknown):unknown{return notifyHost(method,args);}";
 const uint8_t ta_compiler_source[] =
     "export function compile(parameters:unknown,body:unknown):unknown{return compileSource(parameters,body);}";
