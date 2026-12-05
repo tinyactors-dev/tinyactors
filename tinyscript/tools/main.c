@@ -24,6 +24,7 @@ typedef struct {
     ta_tinyscript_source sources[SOURCE_LIMIT];
     char *root;
     uint32_t count;
+    char *unreadable; /* An import the resolver could not read, for its own diagnostic. */
 } source_set;
 
 typedef struct {
@@ -118,7 +119,8 @@ static ta_tinyscript_status load_source(void *context, ta_tinyscript_bytes name,
         read_file(path) : (ta_tinyscript_bytes){0};
     free(path);
     if (source->data == NULL) {
-        free(copy);
+        if (set->unreadable == NULL) set->unreadable = copy;
+        else free(copy);
         return TA_TINYSCRIPT_INVALID;
     }
     set->sources[set->count++] = (ta_tinyscript_source){text(copy), *source};
@@ -131,6 +133,7 @@ static void free_sources(source_set *set)
         free((void *)set->sources[index].name.data);
         free((void *)set->sources[index].text.data);
     }
+    free(set->unreadable);
     free(set->root);
 }
 
@@ -197,11 +200,16 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
                 else ++column;
             }
             /* An early error ECMA-262 defines, or a construct outside the profile (d-list-honest);
-             * a limit's message names the workspace it exceeded. */
+             * a limit's message names the workspace it exceeded. An import the CLI could not read
+             * is neither: it says which file. */
             const char *kind = status == TA_TINYSCRIPT_INVALID ? "syntax error: " :
                 status == TA_TINYSCRIPT_UNSUPPORTED ? "outside the supported profile: " : "";
-            fprintf(stderr, "tinyscript: %s:%zu:%zu: %s%s\n",
-                    (const char *)source.name.data, line, column, kind, diagnostic.message);
+            if (set.unreadable != NULL)
+                fprintf(stderr, "tinyscript: %s:%zu:%zu: could not read imported source %s\n",
+                        (const char *)source.name.data, line, column, set.unreadable);
+            else
+                fprintf(stderr, "tinyscript: %s:%zu:%zu: %s%s\n",
+                        (const char *)source.name.data, line, column, kind, diagnostic.message);
         } else message("could not compile within the supported profile and workspace");
         free(output);
         output = NULL;

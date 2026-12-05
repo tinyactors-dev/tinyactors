@@ -3,8 +3,9 @@
 # print one result line per test:
 #   path <TAB> outcome <TAB> reason <TAB> features <TAB> detail
 # outcome is pass, fail or skip; reason is empty for a pass, else one of
-# compile-error, unsupported, runtime-error, timeout, wrong-output (a failure) or the skip's
-# cause. Paths are relative to test262's test/ directory.
+# compile-error, unsupported, unreadable-import, runtime-error, timeout, wrong-output (a
+# failure) or the skip's cause. A test with the module flag runs as a module, any other as
+# a Script (d-test262-scripts). Paths are relative to test262's test/ directory.
 #
 # run.sh calls it with the environment below; it is not meant to be run alone.
 #   TINYSCRIPT      the tinyscript binary
@@ -81,20 +82,25 @@ for test in "$@"; do
     done
     append "$source" test
 
-    (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run "$name" \
+    mode=--script
+    test "$module" = yes && mode=
+    (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run $mode "$name" \
         > "$work/stdout" 2> "$work/stderr")
     status=$?
 
     # Classify. The CLI reports a compile error as "name:line:column: kind: message": an
     # early error ECMA-262 defines is a "syntax error", a construct outside the profile
     # "outside the supported profile" (unsupported), and only the first is the compile
-    # error a negative test expects (d-list-honest).
+    # error a negative test expects (d-list-honest). An import the CLI could not read is
+    # neither.
     kind=
     if test "$status" -eq 124 || test "$status" -eq 137; then
         kind=timeout
     elif test "$status" -ne 0; then
         if grep -q -E "^tinyscript: ([^ ]*:[0-9]+:[0-9]+: syntax error: |could not read source)" "$work/stderr"; then
             kind=compile-error
+        elif grep -q -E "^tinyscript: [^ ]*:[0-9]+:[0-9]+: could not read imported source " "$work/stderr"; then
+            kind=unreadable-import
         elif grep -q -E "^tinyscript: ([^ ]*:[0-9]+:[0-9]+: |could not compile)" "$work/stderr"; then
             kind=unsupported
         elif grep -q 'instruction budget exhausted' "$work/stderr"; then

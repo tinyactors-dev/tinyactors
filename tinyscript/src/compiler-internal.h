@@ -440,6 +440,7 @@ const ta_module_binding *ta_module_name(const ta_program *p, uint32_t source, ta
 bool ta_add_module_step(ta_reader *r, ta_program *p, const ta_module_binding *binding,
                                uint32_t begin, uint32_t end);
 bool ta_module_declaration(ta_reader *r, ta_program *p, bool writable, bool exported, bool hoisted);
+bool ta_private_names_valid(const ta_reader *r, uint32_t first);
 bool ta_hoist_module_vars(ta_reader *r, ta_program *p, uint32_t first);
 
 /* binding.c */

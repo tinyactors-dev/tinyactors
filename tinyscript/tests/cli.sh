@@ -808,9 +808,9 @@ test "$("$binary" run "$scratch/graph")" = 12
 test "$("$binary" run "$scratch/graph/index.js")" = 12
 mv "$scratch/graph/policy/base.ts" "$scratch/graph/policy/unused.ts"
 if "$binary" run "$scratch/graph" > "$scratch/error" 2>&1; then exit 1; fi
-grep -q 'policy/retry.ts:1:22: syntax error: could not resolve imported source' "$scratch/error"
-# A Script (--script) is not a module: its declarations are the global object's, and this is
-# the global object (d-test262-scripts).
+grep -q '^tinyscript: policy/retry.ts:1:22: could not read imported source policy/base.ts$' "$scratch/error"
+# A Script (--script) is not a module: its declarations are the global object's, this is the
+# global object, and it holds no export declaration (d-test262-scripts).
 printf '%s\n' 'var shared = 3; function twice() { return this === undefined ? shared * 2 : 0; }' \
     'console.log(this === globalThis && globalThis.shared === 3 ? twice() : 0);' > "$scratch/script.js"
 test "$("$binary" run --script "$scratch/script.js")" = 6
@@ -819,6 +819,16 @@ test "$("$binary" run "$scratch/script.js")" = 0
 printf '%s\n' 'function a() {} a.f = function () { return 7; };' \
     'function h() { return a === globalThis.a ? a.f() : 0; }' 'console.log(h());' > "$scratch/script-identity.js"
 test "$("$binary" run --script "$scratch/script-identity.js")" = 7
+# An AwaitExpression's early errors are syntax errors, not profile gaps.
+for source in 'await;' 'new await 1;' '(await 1) = 1;' 'async function f() { (await 1) += 1; }' \
+    'aw\\u0061it 1;'; do
+    printf "$source"'\n' > "$scratch/await.js"
+    if "$binary" run "$scratch/await.js" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q '^tinyscript: await.js:[0-9]*:[0-9]*: syntax error: ' "$scratch/error"
+done
+printf '%s\n' 'export default null;' > "$scratch/script-export.js"
+if "$binary" run --script "$scratch/script-export.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q 'script-export.js:1:1: syntax error: ' "$scratch/error"
 printf '%s\n' 'export function main() { if (false) { return 12; } }' > "$scratch/bad-return.js"
 test -z "$("$binary" run "$scratch/bad-return.js")"
 printf '%s\n' 'export function main(): number { if (false) { return 12; } }' > "$scratch/typed-return.ts"

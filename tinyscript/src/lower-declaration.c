@@ -94,9 +94,21 @@ bool ta_prepare_script(ta_reader *r, ta_body *body)
 {
     uint32_t first = body->binding_count, depth = 0, pattern_close = 0;
     uint8_t modes[TA_MAX_LOCALS];
+    ta_reader end = *r;
+    end.position = body->function->end;
+    if (!ta_private_names_valid(&end, r->position)) return false;
     for (uint32_t i = r->position; i < body->function->end; ++i) {
         ta_token name = r->source->tokens[i];
         uint32_t mode = 0;
+        /* A Script's StatementList holds no ImportDeclaration or ExportDeclaration (16.1). */
+        bool member = i > r->position && (ta_is(r->source->tokens[i - 1], ".") || ta_is(r->source->tokens[i - 1], "?."));
+        ta_token next = i + 1 < body->function->end ? r->source->tokens[i + 1] : (ta_token){0};
+        if (!depth && !member && (ta_is(name, "export") ||
+            (ta_is(name, "import") && !ta_is(next, "(") && !ta_is(next, ".")))) {
+            ta_reader at = *r;
+            at.position = i;
+            return ta_early_error(&at, "import and export declarations belong to modules");
+        }
         if (!depth && name.lexical && ta_pattern_head(name)) pattern_close = ta_pattern_close(r->source, i);
         if (name.closure) {
             ta_lexical *fn = body->program->closures[name.closure - 1];
@@ -111,6 +123,13 @@ bool ta_prepare_script(ta_reader *r, ta_body *body)
         else if (ta_is(name, "(") || ta_is(name, "[") || ta_is(name, "{")) ++depth;
         else if (ta_is(name, ")") || ta_is(name, "]") || ta_is(name, "}")) --depth;
         if (!mode) continue;
+        /* Strict code binds neither eval nor arguments, nor a reserved word (13.1.1). */
+        ta_reader at = *r;
+        at.position = i;
+        ta_bytes checked;
+        if (mode != TA_ENV_CHECK_FUNCTION && !ta_identifier(&at, &checked)) return false;
+        if (ta_equal(name.text, ta_text("eval")) || ta_equal(name.text, ta_text("arguments")))
+            return ta_early_error(&at, "eval and arguments cannot be bound in strict code");
         /* These built-ins currently compile directly to instructions. Until
          * they have realm objects, a different script cannot observe a
          * replacement for the same name through normal lookup. */

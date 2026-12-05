@@ -571,6 +571,27 @@ static int script_units(regions memory)
     sources[2].text = ta_text("function f() { return () => { delete unqualified; }; }");
     if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID,
                "a Script's functions are strict too")) return 0;
+    sources[2].text = ta_text("function f(o) { with (o) {} }");
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID,
+               "a with statement is strict code's early error, not outside the profile")) return 0;
+    sources[2].text = ta_text("var yield = 1;");
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID,
+               "yield is reserved in a Script")) return 0;
+    sources[2].text = ta_text("export var shared = 1;");
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID,
+               "a Script holds no export declaration")) return 0;
+    sources[2].text = ta_text("import 'begin.js';");
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID,
+               "a Script holds no import declaration")) return 0;
+    sources[2].text = ta_text("for (var arguments = 1 in {}) {}");
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID,
+               "a Script binds no arguments")) return 0;
+    sources[2].text = ta_text("class let {}");
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID,
+               "a Script binds no reserved word")) return 0;
+    sources[2].text = ta_text("{ (() => this)().#hidden }");
+    if (!check(ta_tinyscript_compile(&request, &compiled) == TA_TINYSCRIPT_INVALID,
+               "a Script names no private name outside a class")) return 0;
     sources[2].text = ta_text("let hidden=3; var hidden;");
     return check(ta_tinyscript_compile(&request, &compiled) != TA_TINYSCRIPT_OK,
                  "reject conflicting declarations in a single script");
