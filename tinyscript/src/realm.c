@@ -604,7 +604,7 @@ static ta_tinyscript_status ta_invoke(ta_invocation_call arguments, ta_tinyscrip
     ta_tinyscript_invocation *session;
     ta_tinyscript_status init = ta_open_state(
         &(ta_tinyscript_realm_request){.module = module, .workspace = request->workspace},
-        (ta_session_setup){.input = request->input,
+        (ta_session_setup){.executor = request->executor, .input = request->input,
             .record = {request->workspace.data, request->workspace.capacity, 0, NULL}}, &session);
     if (init != TA_TINYSCRIPT_OK) return init;
     ta_tinyscript_executor *state = session->executor;

@@ -16,7 +16,9 @@ enum {
     COMPILE_BYTES = 16 * 1024 * 1024,
     ARTIFACT_BYTES = 2 * 1024 * 1024,
     INVOCATION_BYTES = 512 * 1024,
+    EXECUTOR_BYTES = 256 * 1024,
 };
+static const size_t COMPILE_CACHE_BYTES = (size_t)32 << 20;
 
 typedef struct {
     ta_tinyscript_source sources[SOURCE_LIMIT];
@@ -404,8 +406,16 @@ static int uncaught(ta_tinyscript_invocation *invocation)
     return 1;
 }
 
-static int execute(const command *options, const ta_tinyscript_module *module, size_t image_length)
+typedef struct {
+    const ta_tinyscript_module *module;
+    size_t image_length;
+    ta_tinyscript_executor *executor;
+} program_run;
+
+static int run_program(const command *options, const program_run *run)
 {
+    const ta_tinyscript_module *module = run->module;
+    size_t image_length = run->image_length;
     uint32_t count = (uint32_t)(options->argument_count - options->first_argument);
     ta_bytes *arguments = count == 0 ? NULL : calloc(count, sizeof *arguments);
     if (count != 0 && arguments == NULL) return message("could not allocate invocation arguments");
@@ -422,7 +432,7 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
     ta_tinyscript_invoke_request request = {
         .name = text("main"), .workspace = {workspace, bytes, 0},
         .cli_arguments = arguments, .cli_argument_count = count,
-        .input = count == 0 ? (ta_bytes){0} : arguments[0],
+        .input = count == 0 ? (ta_bytes){0} : arguments[0], .executor = run->executor,
     };
     ta_tinyscript_invocation *invocation = NULL;
     ta_tinyscript_status status = ta_tinyscript_start_program(module, &request, &invocation);
@@ -436,6 +446,7 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
     static uint8_t packet[64 * 1024], traversal[64 * 1024];
     if (ta_tinyscript_set_host_buffers(invocation, (ta_buffer){packet, sizeof packet, 0},
         (ta_buffer){traversal, sizeof traversal, 0}) != TA_TINYSCRIPT_OK) {
+        ta_tinyscript_close_realm(invocation);
         free(workspace);
         free(arguments);
         return message("could not initialize host transport");
@@ -453,6 +464,7 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
     }
     if (status == TA_TINYSCRIPT_THROWN) {
         int code = uncaught(invocation);
+        ta_tinyscript_close_realm(invocation);
         free(workspace);
         free(arguments);
         return code;
@@ -461,10 +473,12 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
         /* The reason is borrowed from the invocation, which the workspace holds. */
         fprintf(stderr, "tinyscript: unsupported runtime operation: %.*s\n", (int)outcome.message.length,
                 (const char *)outcome.message.data);
+        ta_tinyscript_close_realm(invocation);
         free(workspace);
         free(arguments);
         return 1;
     }
+    ta_tinyscript_close_realm(invocation);
     free(workspace);
     free(arguments);
     if (status == TA_TINYSCRIPT_DONE) return 0;
@@ -472,6 +486,38 @@ static int execute(const command *options, const ta_tinyscript_module *module, s
     if (status == TA_TINYSCRIPT_LIMIT) return message("execution resource limit exceeded");
     if (status == TA_TINYSCRIPT_UNSUPPORTED) return message("unsupported runtime operation");
     return message("execution trapped or output failed");
+}
+
+/* The CLI's executor compiles at run time (the tinyscript:compiler import, the library image) into a
+ * cache from malloc, bounded by COMPILE_CACHE_BYTES. */
+static void *cli_allocate(void *context, size_t size, size_t align)
+{
+    (void)context;
+    (void)align; /* At most 8, which malloc gives. */
+    return malloc(size);
+}
+
+static void cli_release(void *context, void *pointer, size_t size)
+{
+    (void)context;
+    (void)size;
+    free(pointer);
+}
+
+static int execute(const command *options, const ta_tinyscript_module *module, size_t image_length)
+{
+    void *storage = malloc(EXECUTOR_BYTES);
+    ta_tinyscript_executor *executor = NULL;
+    if (!storage || ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){
+            .workspace = {storage, EXECUTOR_BYTES, 0}, .allocator = {NULL, cli_allocate, cli_release},
+            .compile_cache_bytes = COMPILE_CACHE_BYTES}, &executor) != TA_TINYSCRIPT_OK) {
+        free(storage);
+        return message("could not open the executor");
+    }
+    int code = run_program(options, &(program_run){module, image_length, executor});
+    ta_tinyscript_close_executor(executor);
+    free(storage);
+    return code;
 }
 
 static int process_image(const command *options, ta_tinyscript_bytes image, int disassemble)

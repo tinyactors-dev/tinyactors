@@ -166,6 +166,10 @@ typedef struct {
     const ta_tinyscript_bytes *cli_arguments; /* Borrowed array and bytes, until completion. */
     uint32_t cli_argument_count;
     const ta_tinyscript_value *values; /* invoke_values only: argument_count values. */
+    /* Optional: an executor from ta_tinyscript_open_executor the invocation runs on, with its
+     * allocator and compile cache; close it as a realm before the executor. NULL: an executor in
+     * the workspace, which compiles nothing at run time. */
+    ta_tinyscript_executor *executor;
 } ta_tinyscript_invoke_request;
 
 typedef struct {
