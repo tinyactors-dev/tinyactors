@@ -167,6 +167,7 @@ struct ta_tree_lowering {
     bool math_generic; /* This body reads Math's methods as properties. */
     uint32_t math_names[TA_TREE_MATH_NAMES]; /* The methods the first body calls: their interned names. */
     uint32_t math_name_count;
+    bool math_number; /* The first body converts with Number(x) by its operation: Number is guarded too. */
 };
 
 /* Moves node to its child under field; false when it has none (node is then undefined). */

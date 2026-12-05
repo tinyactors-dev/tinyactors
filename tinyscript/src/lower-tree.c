@@ -647,6 +647,7 @@ static uint32_t ta_tree_math_guard(ta_tree_lowering *lowering, ta_tree_math_bodi
         return 0;
     }
     uint32_t names[TA_TREE_MATH_NAMES], count = lowering->math_name_count;
+    bool number = lowering->math_number;
     for (uint32_t index = 0; index < count; ++index) names[index] = lowering->math_names[index];
     ta_ir kept = *ir;
     *lowering = *bodies.start;
@@ -667,6 +668,20 @@ static uint32_t ta_tree_math_guard(ta_tree_lowering *lowering, ta_tree_math_bodi
         uint32_t name = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)names[index], .type = TA_STRING});
         uint32_t original = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_MATH_ORIGINAL,
             .type = TA_BOOLEAN, .arguments = {&name, 1}});
+        guard = guard == 0 ? original :
+            ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_AND, .type = TA_BOOLEAN, .left = guard, .right = original});
+    }
+    if (number) { /* The global Number is still the realm's own (d-patched-builtins). */
+        uint32_t key;
+        if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal =
+            (ta_literal){.kind = TA_WORD, .text = ta_text("Number")}}, &key)) return 0;
+        uint32_t read = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_READ_FIELD,
+            .type = TA_DYNAMIC, .arguments = {(uint32_t[]){ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+            .intrinsic = TA_INTRINSIC_GLOBAL_OBJECT, .type = TA_RECORD}),
+            ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)key, .type = TA_BOOLEAN})}, 2}});
+        uint32_t original = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN, .left = read,
+            .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | TA_NATIVE_GLOBAL_NUMBER,
+            .type = TA_DYNAMIC})});
         guard = guard == 0 ? original :
             ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_AND, .type = TA_BOOLEAN, .left = guard, .right = original});
     }
@@ -691,7 +706,7 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     lowering->math_generic = lowering->generic == NULL || lowering->widening->generic_math;
     const ta_tree_lowering start = *lowering;
     uint32_t root = ta_tree_build(lowering, declaration);
-    if (root != 0 && lowering->math_name_count != 0)
+    if (root != 0 && (lowering->math_name_count != 0 || lowering->math_number))
         root = ta_tree_math_guard(lowering, (ta_tree_math_bodies){&start, declaration, root});
     if (root != 0) ta_tree_inline_keep(lowering, root);
     bool written = root != 0 && ta_ir_represent(&lowering->ir) && ta_ir_emit(&lowering->ir, body, root);

@@ -1476,3 +1476,14 @@ try { early(undefined, 1); } catch (error) { caught = error.constructor.name; }
 console.log(quote(), quote(undefined, 5), caught, rest(undefined, "a", "b"));
 SOURCE
 test "$("$binary" run --script "$scratch/later-parameters.js")" = '2 5 ReferenceError 2'
+# A binding named undefined shadows the global's (a parameter, a let, a capture); Number(x) after
+# the global Number is replaced calls the replacement.
+cat > "$scratch/shadowed-globals.js" <<'SOURCE'
+function quote(Infinity, NaN, undefined) { return [Infinity, NaN, undefined].join(); }
+function counter() { let undefined = 4; undefined++; undefined += 2; return undefined; }
+function later(undefined) { return () => undefined; }
+function swap(value) { globalThis.Number = (amount) => "replaced " + amount; return value; }
+const before = Number(swap("4"));
+console.log(quote(1, 3, 13), counter(), later(8)(), typeof undefined, before, Number(4));
+SOURCE
+test "$("$binary" run --script "$scratch/shadowed-globals.js")" = '1,3,13 7 8 undefined 4 replaced 4'

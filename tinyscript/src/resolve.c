@@ -966,6 +966,18 @@ static void ta_visit_private(ta_resolve_walk *walk, const ta_node_view *view)
         out->bindings[binding].captured = true;
 }
 
+/* undefined, which the grammar keeps as a keyword, refers to a binding of that name when one is in
+ * scope (function f(undefined), let undefined): a reference like an identifier's. Otherwise it is
+ * the global's constant and no reference. */
+static void ta_visit_undefined(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    ta_resolved_source *out = walk->out;
+    uint32_t binding = ta_lookup(walk, ta_text("undefined"));
+    if (binding == TA_RESOLVE_NONE) return;
+    out->references[out->reference_count++] = (ta_resolved_reference){.start = view->start, .binding = binding, .function = walk->function};
+    if (out->scopes[out->bindings[binding].scope].function != walk->function) out->bindings[binding].captured = true;
+}
+
 static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
 {
     if (view->symbol == TA_GRAMMAR_private_property_identifier) {
@@ -1081,6 +1093,7 @@ static bool ta_enter(ta_resolve_walk *walk)
     ta_enter_context(walk, &view);
     if (!ta_open(walk, &view)) return false;
     if (ta_identifier_node(view.symbol)) ta_visit_identifier(walk, &view);
+    else if (view.symbol == TA_GRAMMAR_kw_undefined && walk->phase != TA_WALK_DECLARE) ta_visit_undefined(walk, &view);
     else if (walk->phase == TA_WALK_DECLARE &&
              (view.symbol == TA_GRAMMAR_type_alias_declaration || view.symbol == TA_GRAMMAR_interface_declaration))
         ta_declare_type(walk, &view);

@@ -485,11 +485,21 @@ static bool ta_tree_binary(ta_tree_lowering *lowering, ta_tree_frame *frame)
     return next == values.count && ta_tree_push(lowering, result);
 }
 
+/* Whether undefined at node names a binding (resolve.c records a reference for it only then). */
+static bool ta_tree_bound_undefined(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
+        sizeof *resolved->references}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node));
+    return reference != TA_RESOLVE_NONE && resolved->references[reference].binding != TA_RESOLVE_NONE;
+}
+
 /* A local an assignment or an update writes: the name at node, a writable binding of the function
  * held in a frame local (a const, a name in its temporal dead zone, a cell or a global is refused). */
 static bool ta_tree_writable(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, ta_tree_name *name)
 {
-    if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) == TA_GRAMMAR_kw_undefined) {
+    if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) == TA_GRAMMAR_kw_undefined &&
+        !ta_tree_bound_undefined(lowering, node)) {
         /* undefined = v: the global's, which is not writable: its write throws a TypeError. */
         uint32_t key;
         if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal =
@@ -497,7 +507,8 @@ static bool ta_tree_writable(ta_tree_lowering *lowering, const tinyparse_tree_cu
         *name = (ta_tree_name){TA_TREE_NAME_GLOBAL, TA_DYNAMIC, key, ta_tree_site(lowering, node)};
         return true;
     }
-    if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_identifier) return false;
+    if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_identifier &&
+        ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_kw_undefined) return false;
     *name = ta_tree_resolve(lowering, node);
     if (name->kind == TA_TREE_NAME_NONE) *name = ta_tree_module_name(lowering, node);
     if (name->kind == TA_TREE_NAME_NONE) {
@@ -1926,7 +1937,7 @@ static bool ta_tree_type_assertion(ta_tree_lowering *lowering, ta_tree_frame *fr
  * operation on the operands' numbers; and Number(value) (21.1.1.1): its value as a number. The
  * callee is settled on entering, and Math, m and Number are never read. A Math method so called is
  * the first body's of a kernel, which runs only while every method it calls is the original
- * (ta_tree_math_guard, d-patched-builtins); Number is not guarded, as the token compiler did not. */
+ * (ta_tree_math_guard, d-patched-builtins), Number(value) likewise while the global Number is the original. */
 enum { TA_TREE_MATH_NUMBER = 0xffff };
 static bool ta_tree_math_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
@@ -1942,8 +1953,10 @@ static bool ta_tree_math_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
         if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
     tinyparse_tree_cursor_storage property = tail, first = tail;
     if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first)) return false;
-    if (number) { /* Number(value): its first tail is the call. */
-        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_arguments) return false;
+    if (number) { /* Number(value): its first tail is the call; a kernel's, guarded as Math's methods are. */
+        if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_arguments ||
+            lowering->math_generic || lowering->generic == NULL) return false;
+        lowering->math_number = true;
         frame->state[0] = TA_TREE_MATH_NUMBER;
         return true;
     }
@@ -3156,9 +3169,11 @@ static bool ta_tree_substitution(ta_tree_lowering *lowering, ta_tree_frame *fram
 }
 
 /* The undefined keyword: the tagged undefined. */
+/* undefined: the constant, or a binding named undefined where one is in scope (resolve.c). */
 static bool ta_tree_undefined_keyword(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    (void)frame;
+    if (ta_tree_bound_undefined(lowering, &frame->node))
+        return ta_tree_identifier(lowering, frame);
     return ta_tree_push(lowering, ta_tree_undefined(&lowering->ir));
 }
 
