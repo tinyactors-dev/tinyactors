@@ -1,0 +1,13 @@
+<transcript xmlns="urn:tinyscript:transcript" name="checkout"><description>Asynchronous tests under tinyscript:test: async tests and hooks, it.each and
+    describe.each, describe with options, expect.any, .resolves and .rejects, assert and expectTypeOf.</description><program root="checkout" entry="checkout.test.ts" runner="vitest"/><stdout>✓ Checkout &gt; charges the total of the reserved lines
+✓ Checkout &gt; rejects a line out of stock before charging
+✓ Checkout &gt; runs each test between its hooks, in order
+✓ Checkout &gt; reserves tea-500 × 3: true
+✓ Checkout &gt; reserves tea-500 × 4: false
+✓ Checkout &gt; reserves kettle × 1: false
+✓ in EUR &gt; the gateway resolves the amount
+✓ in USD &gt; the gateway resolves the amount
+↓ refunds &gt; are not built yet [skipped]
+
+Tests  8 passed | 1 skipped (9)
+</stdout><result><number>8</number></result></transcript>

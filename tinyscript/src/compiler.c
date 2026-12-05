@@ -307,6 +307,17 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p)
         }
         --depth;
     }
+    if (p->uses_promise) {
+        /* The module's evaluation ends with the jobs it queued run (9.5, HostEnqueuePromiseJob: the
+         * queue empties once no code runs), before the export the host called: the driver's run mode. */
+        ta_write_byte(&body.writer, TA_OP_F64_CONST);
+        ta_write_double(&body.writer, 16);
+        ta_box_value(&body, TA_NUMBER);
+        ta_dynamic_constant(&body.writer, TA_VOID);
+        ta_dynamic_constant(&body.writer, TA_VOID);
+        ta_call_intrinsic(&body, TA_INTRINSIC_PROMISE_OPERATION);
+        ta_write_byte(&body.writer, TA_OP_DROP);
+    }
     ta_write_byte(&body.writer, TA_OP_END);
     fn->code = (ta_bytes){p->code.data + start, p->code.length - start};
     return !body.writer.failed;
