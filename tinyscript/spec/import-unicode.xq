@@ -12,6 +12,8 @@ declare variable $scripts external;
 declare variable $extensions external;
 declare variable $names external;
 declare variable $values external;
+declare variable $sequences external;
+declare variable $zwj external;
 
 (: The fields of a UCD file's data lines, trimmed, its comments dropped. :)
 declare function local:records($file as xs:string) as array(xs:string)* {
@@ -158,6 +160,24 @@ declare function local:properties() as element(properties) {
   }</properties>
 };
 
+(: ECMAScript's properties of strings (ECMA-262, table "Binary Unicode properties of strings") but
+   RGI_Emoji, the union of the others: each with its single code points as bounds and its sequences
+   of code points, sorted by their code points, from emoji-sequences.txt and emoji-zwj-sequences.txt. :)
+declare function local:string-properties() as element(string-properties) {
+  let $records := (local:records(string($sequences)), local:records(string($zwj)))
+  return <string-properties>{
+    for $name in ('Basic_Emoji', 'Emoji_Keycap_Sequence', 'RGI_Emoji_Modifier_Sequence', 'RGI_Emoji_Flag_Sequence',
+                  'RGI_Emoji_Tag_Sequence', 'RGI_Emoji_ZWJ_Sequence')
+    let $own := $records[?2 = $name]
+    return <strings name="{$name}" bounds="{local:odd-bounds($own[not(contains(?1, ' '))] ! local:range-bounds(?1))}">{
+      for $entry in $own[contains(?1, ' ')]
+      let $points := local:points($entry?1)
+      order by string-join($points ! format-integer(., '0000000'), ' ')
+      return <sequence points="{$points}"/>
+    }</strings>
+  }</string-properties>
+};
+
 let $lines := tokenize(unparsed-text(string($derived)), '\r?\n')
 let $records := tokenize(unparsed-text(string($characters)), '\r?\n')
 let $fields := $records[. != ''] ! array { tokenize(., ';') }
@@ -190,6 +210,8 @@ return <unicode version="17.0.0" license="Unicode-3.0">
   <source file="DerivedNormalizationProps.txt" sha256="71fd6a206a2c0cdd41feb6b7f656aa31091db45e9cedc926985d718397f9e488"/>
   <source file="PropList.txt" sha256="130dcddcaadaf071008bdfce1e7743e04fdfbc910886f017d9f9ac931d8c64dd"/>
   <source file="emoji-data.txt" sha256="2cb2bb9455cda83e8481541ecf5b6dfda66a3bb89efa3fa7c5297eccf607b72b"/>
+  <source file="emoji-sequences.txt" sha256="12cc8267dc33cbd11ed32bcf6fc5dc2ad9c7a77bae1bdfba2f41b1b9b3ead8dd"/>
+  <source file="emoji-zwj-sequences.txt" sha256="5b25441daed2322b068c5e70cda522946a4f0274df864445a1965a92e5fc5cad"/>
   <source file="DerivedBinaryProperties.txt" sha256="13dd09d35a9377e33eb388a01e6581d4bfec6b2685316078c341982fa444071a"/>
   <source file="DerivedGeneralCategory.txt" sha256="d62e5bab70ca74f099343f71224fa051cb1fdd61a1ab45c0488c44cfc0b6102e"/>
   <source file="Scripts.txt" sha256="9f5e50d3abaee7d6ce09480f325c706f485ae3240912527e651954d2d6b035bf"/>
@@ -250,6 +272,7 @@ return <unicode version="17.0.0" license="Unicode-3.0">
   <decompositions name="canonical">{local:decomposition-runs($canonical)}</decompositions>
   <decompositions name="compatibility">{local:decomposition-runs($compatible)}</decompositions>
   {local:properties()}
+  {local:string-properties()}
   <compositions>{
     for $point in $points
     let $mapping := $mappings($point)

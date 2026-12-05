@@ -20,7 +20,6 @@ typedef enum {
     TA_REGEXP_MATCHED,
     TA_REGEXP_FAILED,
     TA_REGEXP_PAUSED,      /* The fuel ran out; call again with the same state to go on. */
-    TA_REGEXP_UNSUPPORTED, /* Valid, but uses what is not built yet (property escapes). */
 } ta_regexp_status;
 
 /* Parse flags (UTF-16 units) into a ta_regexp_flag set; false for an unknown or repeated flag. */

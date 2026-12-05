@@ -29,6 +29,26 @@
         else ($delta mod 128 + 128, $delta idiv 128 mod 128 + 128, $delta idiv 16384)"/>
   </xsl:function>
 
+<!-- A value as LEB128 bytes. -->
+<xsl:function name="local:leb-value" as="xs:integer*">
+  <xsl:param name="value" as="xs:integer"/>
+  <xsl:sequence select="if ($value lt 128) then $value
+    else if ($value lt 16384) then ($value mod 128 + 128, $value idiv 128)
+    else ($value mod 128 + 128, $value idiv 128 mod 128 + 128, $value idiv 16384)"/>
+</xsl:function>
+
+<!-- A property of strings' sequences, each as the count of code points it shares with the one
+     before, the count of those that follow, and those code points as LEB128 values. -->
+<xsl:function name="local:sequences" as="xs:integer*">
+  <xsl:param name="strings" as="element(strings)"/>
+  <xsl:variable name="all" select="$strings/sequence ! array { tokenize(@points) ! xs:integer(.) }"/>
+  <xsl:sequence select="for $index in 1 to count($all)
+    let $points := $all[$index]?*, $before := if ($index = 1) then () else $all[$index - 1]?*
+    let $differ := (for $k in 1 to min((count($points), count($before))) return if ($points[$k] ne $before[$k]) then $k else ())[1]
+    let $shared := if (exists($differ)) then $differ - 1 else min((count($points), count($before)))
+    return ($shared, count($points) - $shared, subsequence($points, $shared + 1) ! local:leb-value(.))"/>
+</xsl:function>
+
   <xsl:template match="/unicode">
     <xsl:text>/* Unicode </xsl:text><xsl:value-of select="@version"/>
     <xsl:text> properties. Each pair of bounds is an inclusive start and exclusive end. */&#10;</xsl:text>
@@ -142,6 +162,23 @@
       <xsl:value-of select="'    {&quot;' || string-join(distinct-values($names), '\000') || '\000&quot;, TA_UCD_' || upper-case(local-name()) || ', '
         || $offsets[$index] || ', ' || count(tokenize(string(@bounds))) || ', '
         || $offsets[count($sets) + $index] || ', ' || count(tokenize(string(@extensions))) || '},&#10;'"/>
+    </xsl:for-each>
+    <xsl:text>};&#10;</xsl:text>
+    <xsl:variable name="strings" select="string-properties/strings"/>
+    <xsl:variable name="string-bytes" select="$strings ! array { local:leb(@bounds) }, $strings ! array { local:sequences(.) }"/>
+    <xsl:variable name="string-offsets" select="fold-left($string-bytes, 0, function($offsets, $set) { ($offsets, $offsets[last()] + count($set?*)) })"/>
+    <xsl:text>/* The properties of strings: each one's single code points as bounds, as LEB128 differences, then
+ * its sequences, each as the count of code points it shares with the one before, the count that
+ * follow and those as LEB128 values (ta_ucd_string_property). */&#10;static const uint8_t ta_ucd_string_bytes[] = {&#10;</xsl:text>
+    <xsl:for-each-group select="$string-bytes ! ?*" group-adjacent="(position() - 1) idiv 20">
+      <xsl:value-of select="'    ' || string-join(current-group() ! string(.), ', ') || ',&#10;'"/>
+    </xsl:for-each-group>
+    <xsl:value-of select="'};&#10;/* The most code points of a sequence. */&#10;enum { TA_UCD_SEQUENCE_MAX = ' || max($strings/sequence ! count(tokenize(@points))) || ' };&#10;'"/>
+    <xsl:text>static const ta_ucd_string_property ta_ucd_string_properties[] = {&#10;</xsl:text>
+    <xsl:for-each select="$strings">
+      <xsl:variable name="index" select="position()"/>
+      <xsl:value-of select="'    {&quot;' || @name || '&quot;, ' || $string-offsets[$index] || ', ' || count(tokenize(string(@bounds))) || ', '
+        || $string-offsets[count($strings) + $index] || ', ' || count(sequence) || '},&#10;'"/>
     </xsl:for-each>
     <xsl:text>};&#10;</xsl:text>
     <xsl:text>#else&#10;</xsl:text>

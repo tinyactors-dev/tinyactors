@@ -255,9 +255,7 @@ static bool ta_regexp_build(ta_tinyscript_executor *state, const ta_regexp_sourc
         }
         if (status != TA_REGEXP_SHORT) {
             ta_heap_arena(state)->used = builder.before;
-            if (status == TA_REGEXP_SYNTAX)
-                return ta_language_error(state, TA_ERROR_SYNTAXERROR, output.error ? output.error : "Invalid regular expression");
-            return ta_unsupported(state, "a Unicode property of strings in a RegExp");
+            return ta_language_error(state, TA_ERROR_SYNTAXERROR, output.error ? output.error : "Invalid regular expression");
         }
         builder.writer.failed = true;
         if (!ta_text_again(state, &builder)) return ta_end_text(state, &builder);
@@ -714,7 +712,6 @@ static bool ta_regexp_journaled(ta_tinyscript_executor *state, ta_regexp_executi
     }
     if (!journal->overflowed) journal->fuel = fuel;
     if (status == TA_REGEXP_PAUSED && !journal->overflowed) return ta_regexp_pause(state, run, slot_count);
-    if (status == TA_REGEXP_UNSUPPORTED) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     if (status != TA_REGEXP_MATCHED && status != TA_REGEXP_FAILED) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *matched = status == TA_REGEXP_MATCHED;
     if ((size_t)slot_count + journal->words + width > words / 2) journal->overflowed = true;
@@ -741,7 +738,6 @@ static bool ta_regexp_try(ta_tinyscript_executor *state, const ta_regexp_attempt
     if (ta_native_journal_of(state)->pausable) return ta_regexp_journaled(state, (ta_regexp_execution){&match, &match_state}, matched);
     uint64_t fuel = ta_regexp_steps;
     ta_regexp_status status = ta_regexp_run(&match, &match_state, &fuel);
-    if (status == TA_REGEXP_UNSUPPORTED) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     if (status != TA_REGEXP_MATCHED && status != TA_REGEXP_FAILED) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *matched = status == TA_REGEXP_MATCHED;
     return true;
