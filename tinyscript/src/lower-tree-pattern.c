@@ -419,6 +419,22 @@ static bool ta_pattern_prepare(ta_pattern_walk *walk, const tinyparse_tree_curso
 
 /* A target's node with what wraps it taken off: a binding target's name or pattern, and in an
  * assignment the parentheses around a name or a member. */
+/* A TypeScript assertion, x as T or x satisfies T (an expression whose last child past trivia is its
+ * assertion_suffix): node moves to x, and true. */
+static bool ta_pattern_asserted_expression(const ta_pattern_walk *walk, tinyparse_tree_cursor_storage *node)
+{
+    tinyparse_tree_cursor_storage last = *node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&last;
+    if (!tinyparse_tree_cursor_goto_last_child(cursor)) return false;
+    while (ta_trivia_symbol(ta_pattern_symbol(walk, &last)))
+        if (!tinyparse_tree_cursor_goto_previous_sibling(cursor)) return false;
+    if (ta_pattern_symbol(walk, &last) != TA_GRAMMAR_assertion_suffix) return false;
+    tinyparse_tree_cursor_storage first = *node;
+    if (!ta_pattern_first_child(walk, &first)) return false;
+    *node = first;
+    return true;
+}
+
 static void ta_pattern_unwrap(const ta_pattern_walk *walk, tinyparse_tree_cursor_storage *target)
 {
     for (;;) {
@@ -434,6 +450,8 @@ static void ta_pattern_unwrap(const ta_pattern_walk *walk, tinyparse_tree_cursor
         if (!ta_pattern_first_child(walk, &inner)) return;
         while (ta_pattern_symbol(walk, &inner) == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS)
             if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&inner)) return;
+        /* TypeScript's (x as T) and (x satisfies T) erase to x. */
+        while (ta_pattern_asserted_expression(walk, &inner)) {}
         ta_grammar_symbol within = ta_pattern_symbol(walk, &inner);
         /* ([a]) = v is not a pattern: only a name or a member may be parenthesized. */
         if (within != TA_GRAMMAR_identifier && within != TA_GRAMMAR_member_or_call && within != TA_GRAMMAR_parenthesized_expression) return;

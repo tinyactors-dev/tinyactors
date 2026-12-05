@@ -414,5 +414,11 @@ x!.y = 1; x![k] = 2; o.k!.s = 5; x!.y += 2; x!.y++; n! = 4; n! += 1; --n!; [n!] 
 for (o.k!.s of [7]);
 console.log(JSON.stringify(x), JSON.stringify(o), n);</file>
     <command args="run --script targets.ts"><stdout>{"y":4} {"k":{"s":7}} 5</stdout></command>
-  </case>
+  </case><case id="asserted-targets"><description>A parenthesized assignment target asserted with as or satisfies is the target it asserts, as tsc takes it.</description><file name="asserted.ts">let a: any;
+const o: any = {};
+[(a as any)] = [2];
+[(o.x as number)] = [4];
+({k: ((o.y satisfies unknown))} = {k: 5});
+console.log(a, o.x, o.y);</file><command args="run asserted.ts"><stdout>2 4 5</stdout></command></case><case id="asserted-pattern-target"><description>An asserted pattern is no assignment target: an early error, as tsc gives one.</description><file name="pattern.ts">let a: any;
+[([a] as any)] = [[1]];</file><command args="compile --out build/ pattern.ts"><exit>failure</exit><contains stream="output">syntax error: Invalid destructuring assignment target</contains></command></case>
 </cases>

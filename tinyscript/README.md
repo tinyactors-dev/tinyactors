@@ -397,7 +397,10 @@ The host can supply all source bytes in the request or provide a resolver
 for missing imports. A resolver returns immutable bytes that remain valid
 until compilation returns. The compiler asks once per reachable module.
 Each invocation has its own execution workspace and can share a prepared
-module. Fuel counts decoded WASM operations.
+module. An invoke request may instead give a workspace with no data and a
+ceiling when its executor has an allocator: the invocation's heap then grows
+from the allocator up to the ceiling, as a realm's does. Fuel counts decoded
+WASM operations.
 
 For an export such as `append(s: string): string`, call
 `ta_tinyscript_invoke_values` with the request's `values` pointing to a `TA_TINYSCRIPT_STRING_VALUE` containing
