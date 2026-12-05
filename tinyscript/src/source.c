@@ -628,7 +628,7 @@ static bool ta_scan_one(ta_scan_operation operation)
             if (token == NULL) return false;
             *token = (ta_token){.text = bytes, .offset = start, .source_end = end,
                 .kind = assertion ? TA_ASSERTION : overload ? TA_OVERLOAD : ta_name_terminal(name) ? TA_WORD : ta_token_kind(name, bytes),
-                .escaped_identifier = ta_name_terminal(name) && ta_contains_escape(bytes),
+                .escaped_identifier = ta_name_terminal(name) && ta_contains_escape(bytes), .property_name = ta_name_terminal(name) && !ta_equal(name, ta_text("identifier")),
                 .identifier = ta_equal(name, ta_text("identifier")),
                 .class_end = class_end, .class_declaration = class_declaration,
                 .statement_end = class_element_end ? class_element_end : statement_end, .case_colon = class_element_kind ? field_value : case_colon, .class_element_kind = class_element_kind, .field_property = field_property, .declarator_end = class_end ? class_body : declarator_end, .function_start = function_start, .function_end = function_end, .inferred_name = inferred_name, .form = form, .lexical = lexical, .function_var = function_var, .try_clauses = try_clauses};
