@@ -1,13 +1,12 @@
-; Tinyscript's extension of std.typescript: where a type assertion stands in
-; the tree. std.typescript reads `x as T` and `x satisfies T` only around a
-; whole expression and `<T>x` only before one. Tinyscript discards the types
-; but must see every assertion's operand, also in initializers and call
-; arguments, whose grammar uses assignment_expression directly. So an
-; assertion is recorded at the operand: `as` and `satisfies` as suffixes of an
-; update expression, `<T>x` as a prefix of a unary one. The compiler then
-; applies TypeScript's relational precedence to each recorded boundary
-; (`a + b as T` asserts `a + b`), which a parse at the operand cannot give, so
-; this tree is the compiler's, not the language's.
+; Tinyscript's extension of std.typescript: how a type assertion stands in
+; the tree. TypeScript reads `x as T` and `x satisfies T` at the relational
+; operators' precedence, and an operator that binds tighter after one takes the
+; assertion as its left operand: `1 + 2 as T * 3` is `(1 + 2) * 3`, as tsc
+; emits it. So an assertion is a suffix in a relational expression, followed by
+; the tighter operators in precedence order (`**`, then `*`, `+` and `<<`, each
+; with its own right operand); folded left to right, they group as TypeScript
+; does. The suffix carries no value: the compiler erases it. `<T>x` is a prefix
+; of a unary expression. This tree is the compiler's, not the language's.
 
 (tinyparse version: "0.1")
 (module tinyscript.typescript)
@@ -31,8 +30,24 @@
   (hidden
     (override (rule update_expression
       (choice
-        (seq (field operator: (choice "++" "--")) (field argument: unary_expression) (repeat assertion_suffix))
+        (seq (field operator: (choice "++" "--")) (field argument: unary_expression))
         (seq (field argument: postfix_expression)
              (optional (not line_break_next (field operator: postfix_operator)))
-             (repeat (not line_break_next non_null_bang))
-             (repeat assertion_suffix)))))))
+             (repeat (not line_break_next non_null_bang)))))))
+
+  (hidden
+    (override (rule relational_expression
+      (seq (field left: shift_expression)
+           (repeat (choice
+                     (seq (field operator: (choice "<=" ">=" "<" ">" kw_instanceof kw_in))
+                          (field right: shift_expression))
+                     (seq assertion_suffix
+                          (optional (seq (field operator: "**") (field right: exponent_expression)))
+                          (repeat (seq (field operator: (choice "*" "%" (goal div slash)))
+                                       (field right: exponent_expression)))
+                          (repeat (not update_operator_next
+                                       (seq (field operator: (choice "+" "-"))
+                                            (field right: multiplicative_expression))))
+                          (repeat (seq (field operator: (choice "<<" ">>>" ">>"))
+                                       (field right: additive_expression))))))))))
+)

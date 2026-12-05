@@ -88,14 +88,16 @@ test "$("$binary" run "$scratch/module-slots/index.js")" = 78
 # An overload signature inside a function is erased, as one at a module's top is.
 printf 'export function main() {\n    function local(p: unknown): any;\n    function local(p: any) { return p; }\n    return local(3) - 3;\n}\n' > "$scratch/local-overload.ts"
 test "$("$binary" run "$scratch/local-overload.ts")" = 0
-# x as T erases where its grouping is the operand's (as tsc emits it); where an operator after it would group
-# its left operands differently (1 + 2 as T * 3 is (1 + 2) * 3), it is refused, never computed.
-printf 'const x = 2, a = 1, b = 2, c = 3;\nconsole.log(x as number * 3, a * b as number + c, a - b as number - c, a ** b as number * c, a < b as boolean, (a + b as number) * c, 1 === 3 as number - 2);\n' > "$scratch/assertion-grouping.ts"
-test "$("$binary" run --script "$scratch/assertion-grouping.ts")" = '6 5 -4 3 true 9 true'
-for grouping in '1 + 2 as number * 3' 'a ** b as number ** c' 'a << b as number + c' 'a + b satisfies number * c'; do
-    printf 'const a = 1, b = 2, c = 3;\nconsole.log(%s);\n' "$grouping" > "$scratch/assertion-regroup.ts"
-    if "$binary" run --script "$scratch/assertion-regroup.ts" > "$scratch/error" 2>&1; then exit 1; fi
-    grep -q 'groups its left operands differently' "$scratch/error"
+# x as T binds as a relational operator, and a tighter operator after it takes the assertion as its left
+# operand: 1 + 2 as T * 3 is (1 + 2) * 3, each grouping as tsc emits it.
+printf 'const x = 2, a = 1, b = 2, c = 3;\nconsole.log(x as number * 3, a * b as number + c, a - b as number - c, a ** b as number * c, a < b as boolean, (a + b as number) * c, 1 === 3 as number - 2, 1 + 2 as number * 3, a ** b as number ** c, a << b as number + c, a + b satisfies number * c, a as number & b, a && b as any);\n' > "$scratch/assertion-grouping.ts"
+test "$("$binary" run --script "$scratch/assertion-grouping.ts")" = '6 5 -4 3 true 9 true 9 1 7 9 1 2'
+# What TypeScript's type parser takes for the type and then rejects is a syntax error, not an operator:
+# & or | the type cannot use, and < or << after a type's name (its type arguments).
+for invalid in 'a as number & -b' 'a satisfies number | -b' 'a as Foo << 2' 'a as Foo < b'; do
+    printf 'type Foo = any;\nconst a = 1, b = 2;\nconsole.log(%s);\n' "$invalid" > "$scratch/assertion-invalid.ts"
+    if "$binary" run --script "$scratch/assertion-invalid.ts" > "$scratch/error" 2>&1; then exit 1; fi
+    grep -q 'syntax error: \(a type expected\|type arguments expected\)' "$scratch/error"
 done
 # Temporaries come back after each statement: 100 blocks of a const new Set([...]) in one function,
 # and a module of 120 statements and declarations each making a Set, fit in 256 locals.
