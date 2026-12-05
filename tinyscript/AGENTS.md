@@ -7,10 +7,10 @@ rules and how its plan is executed.
 
 ## Where the work is
 
-- **Branch.** Tinyscript lives on the `tinyscript` branch. Commit and push
-  there (`git push origin HEAD:tinyscript`), small and often: the
-  maintainer follows progress in this README's Plan table. Merging onto
-  `main` is the maintainer's decision, later.
+- **Branch.** Tinyscript lives on the `tinyscript` branch. Land on it
+  with `mise run land`, small and often: the maintainer follows progress
+  in this README's Plan table. Merging onto `main` is the maintainer's
+  decision, later.
 - **The plan is the specification's `<plan>`** in `spec/tinyscript.xml`:
   goals, decisions, gates, corpus, and packets. `mise run plan` prints
   where it stands, `mise run plan next` the packets that can start,
@@ -33,64 +33,84 @@ rules and how its plan is executed.
   escalation is decided and recorded. The coordinator loads it for every
   question an agent escalates; an agent reads it before proposing options.
 
-## Executing the plan in one checkout
+## Executing the plan
 
 The design section "Executing the plan" of the specification is the summary;
-these are the rules an agent follows.
+these are the rules an agent follows (d-private-workspaces).
 
-- **One checkout, no worktrees.** Agents share it, so each owns the files
-  its brief names and touches nothing else.
-- **Build into your own directory:** `mise run test --build build/<name>`
-  (or `make BUILD=build/<name> ...`). Never build into another agent's.
-- **Commit only your hunks, from a private index.** Files are shared, so
-  neither `git commit -- <paths>` (it takes the working copy, with other
-  agents' edits) nor the shared index (it holds their staged hunks) is
-  safe. Make a private index from HEAD (`GIT_INDEX_FILE=<tmp> git
-  read-tree HEAD`), stage your hunks into it (`git apply --cached`, or
-  `git add` for a file only you edited), check that `git diff --cached
-  --name-only` lists only your paths, build that tree on a clean export
-  (`git archive HEAD` with the staged files over it), and commit with
-  `git commit-tree` and `git update-ref HEAD <new> <old>`: HEAD moves
-  while you verify, and an index read from an older HEAD reverts what
-  landed since, so the guarded update refuses when HEAD is no longer the
-  one you built on; then read the index again from the new HEAD. Never
-  `git add -A`, and never reset the shared index.
-- **Commit and push every working increment yourself** (d-push-often):
-  as soon as `make test` and the transcripts pass on a clean export of
-  the commit's tree, commit it and push it at once with `git push origin
-  <commit>:refs/heads/tinyscript` (retry a network error with backoff).
-  A container can be reclaimed at any time, and work that is only in the
-  shared tree or a local commit is lost with it, so prefer several small
-  commits to one large one. The coordinator's heavier checks (sanitizers,
-  W3C, the full test262 run, Callgrind) run after the push; what they find
-  is fixed forward by a commit on top. Never force-push.
-- **The coordinator owns** `spec/tinyscript.xml`, `spec/tinyscript.xsd`,
-  `spec/validate.xq`, `README.md`, `Makefile` and `mise/`. An agent
-  whose code needs a change of the specification to validate (a
-  module's `needs`, an API or intrinsic entry, a feature's text, the
-  README's commands) makes it in the same commit, `spec/tinyscript.xml`
-  through an sxml XQuery Update applied to HEAD's copy, and lists it in its
-  report. A new decision, id block, gate or packet, and any change to
-  `validate.xq`, the schema, the `Makefile` or `mise/`, is asked of the
-  coordinator first, exactly (old → new).
+- **Each agent works in a private workspace,** never in the shared
+  checkout: `mise run workspace <name>` exports origin/tinyscript beside
+  the shared checkout into `<name>/` and records the commit it came from
+  (its base) in `.workspace.json`. Edit, build and test there
+  (`mise run test --build build/<name>`); nobody else writes in it, so
+  there are no hunks to separate. `mise run workspace --refresh` moves
+  the workspace's change onto the current origin, a three-way merge per
+  file, leaving conflicts marked and listed; `mise run workspace` shows
+  its base and its specification updates. The shared checkout is moved
+  only by `mise run land`: never edit, build or commit in it.
+- **Land with `mise run land -m <subject> [-m <body>] [path...]`**
+  (`-F <file>` for the message, `--patch <file>` for a patch against the
+  base, `--san` to add the sanitizers, `--no-push` to stop after the
+  checks). It takes the workspace's change, the paths named or all of
+  it, against its base; refuses editor and merge leftovers and build
+  outputs, and files outside `tinyscript/` that are not named; applies
+  the workspace's specification updates to origin's specification and
+  regenerates the README's Plan table; runs `make test`, the transcripts,
+  `spec.valid` and the W3C suite on a clean export of the resulting tree,
+  printing one line per check; commits it on top of origin with the
+  session's attribution lines appended, and pushes. When origin has
+  moved, it applies the change again with three-way merges and checks
+  again; a conflict stops it, for a `--refresh`. A push refused as not a
+  fast-forward lands again; a network error is retried with backoff; it
+  never forces. Then it moves the shared checkout and the workspace's
+  base to the pushed commit. Land every working increment at once
+  (d-push-often): a container can be reclaimed at any time, and work only
+  in a workspace is lost with it. The coordinator's heavier checks (the
+  full test262 run, Callgrind) run after the push; what they find is fixed
+  forward.
+- **The specification changes only through `mise run spec:update
+  <file.xq>`**, an XQuery Update applied with sxml to the workspace's
+  `spec/tinyscript.xml`, validated against the schema and by
+  `validate.xq`, the README's table regenerated, and the file kept in
+  the workspace's `.spec-updates/`. Land applies those files, in order,
+  to origin's specification, so two packets' updates never conflict as
+  text; it refuses a specification edited any other way. In element
+  content a literal brace is written doubled (`{{`); `mise run spec:update
+  --help` shows an insert and a replace.
+- **The coordinator owns** `spec/tinyscript.xml`'s plan,
+  `spec/tinyscript.xsd`, `spec/validate.xq`, `README.md`, `Makefile` and
+  `mise/`. An agent whose code needs a change of the specification to
+  validate (a module's `needs`, an API or intrinsic entry, a feature's
+  text, the README's commands) makes it with `spec:update` in the same
+  landing and lists it in its report. A new decision, id block, gate or
+  packet, and any change to `validate.xq`, the schema, the `Makefile` or
+  `mise/`, is asked of the coordinator first, exactly (old → new).
 - **XML is handled only with sxml** (the maintainer, 2026-12-04): read it
   with XPath or XQuery, change it with XQuery Update or XSLT, validate it
   with `sxml validate`. Never Python, sed, awk or text tools on an XML
   file, and never a parser of another language. The specification is
   kept as sxml serializes it, so an sxml update changes only the lines it
   touches.
-- **Numbered tables** (native-abi ids, opcodes, intrinsic ids) are
-  assigned in the block the brief reserves; an unused id stays a gap.
-- **CPU:** at most three building agents at once on a four-CPU machine;
-  readers run beside them; the memory gate runs alone.
-- **Verification**, cheapest first: `validate.xq` and the test task on
-  every commit; the packet's own checks, rerun by the coordinator; the
-  feature's slice of test262 against `test262/expected-failures.txt`,
-  which only shrinks; outputs against QuickJS-ng on the corpus;
-  Callgrind on every change to the interpreter, the heap or built-ins
-  (an increase above 0.1 % is recorded with its cause, d-executor-cost,
-  and g-instructions against QuickJS-ng always holds);
-  a fresh reviewer given the diff and the spec entries it covers.
+- **Numbered tables** (native-abi ids, intrinsic ids, opcodes) are
+  assigned from the plan's `<id-blocks>` (d-id-blocks): a packet takes
+  ids from its own block, and `mise run plan ids` shows each block's use
+  and next free id; an unused id stays a gap. A new block is the
+  coordinator's.
+- **CPU:** at most three building agents at once on a four-CPU machine,
+  each with at most two jobs; readers run beside them; the memory gate
+  runs alone.
+- **Verification**, cheapest first: what `mise run land` runs, on every
+  landing; the packet's own checks, rerun by the coordinator; the
+  feature's slice of test262 with `mise run t262 <path...>`, which prints
+  the new failures and the listed tests that pass against
+  `test262/expected-failures.txt` (the list only shrinks: `--update`
+  refuses to add a failure without `--allow-new`); outputs against
+  QuickJS-ng on the corpus; `mise run callgrind:compare [ref]` on every
+  change to the interpreter, the heap or built-ins, which flags a
+  workload whose instructions moved more than 0.1 % against origin (such
+  an increase is recorded with its cause, d-executor-cost, and
+  g-instructions against QuickJS-ng always holds); a fresh reviewer given
+  the diff and the spec entries it covers.
 
 ## Building
 
