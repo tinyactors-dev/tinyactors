@@ -1227,4 +1227,14 @@ export function main() { const xs = []; for (let i = 0; i &lt; 20; i++) xs.push(
 onp
 0</stdout></command>
   </case>
+  <case id="comment-in-logical-chain">
+    <description>A comment before an operand of a logical chain (a || // why, a ?? /* @__PURE__ */ b) leaves the chain as it is; ?? beside || or &amp;&amp; unparenthesized is still a syntax error. Output recorded from Node.</description>
+    <file name="chain.js">const s = 500, n = null;
+const r = s != null &amp;&amp;
+  (s === 408 || // request timeout
+   s &gt;= 500); // server error
+console.log(r, 0 || // first
+  0 || 5, n ?? /* @__PURE__ */ 3);</file>
+    <command args="run --script chain.js"><stdout>true 5 3</stdout></command>
+  </case>
 </cases>

@@ -813,10 +813,20 @@ static uint32_t ta_tree_logical(ta_tree_lowering *lowering, const ta_tree_logica
     return ta_tree_choose(ir, &(ta_tree_choice){test, ta_tree_kept_value(ir, &kept), right, input->site});
 }
 
+/* Whether a node has an operator child: a chain node the parser keeps around one operand that a
+ * comment precedes (a || // why\n b keeps one around b) has none. */
+static bool ta_tree_has_operator(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    tinyparse_tree_cursor_storage operator = *node;
+    return ta_tree_child(lowering, TA_GRAMMAR_FIELD_operator, &operator);
+}
+
 /* A logical chain of one operator: the grammar keeps a && b && c flat, as the binary operators. */
 static bool ta_tree_logical_chain(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_ir_children values = ta_tree_values(lowering, frame);
+    /* One operand and no operator (a comment before the operand keeps the node): the operand. */
+    if (values.count == 1 && !ta_tree_has_operator(lowering, &frame->node)) return ta_tree_push(lowering, values.nodes[0]);
     if (values.count < 2) return false;
     tinyparse_tree_cursor_storage child = frame->node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
@@ -827,8 +837,10 @@ static bool ta_tree_logical_chain(ta_tree_lowering *lowering, ta_tree_frame *fra
         ta_grammar_symbol operand = ta_symbol(lowering->syntax, cursor);
         if ((frame->symbol == TA_GRAMMAR_nullish_expression) ?
             (operand == TA_GRAMMAR_logical_and_expression || operand == TA_GRAMMAR_logical_or_expression) :
-            operand == TA_GRAMMAR_nullish_expression)
-            return ta_tree_early_error(lowering, &child, "?? mixed with && or || needs parentheses");
+            operand == TA_GRAMMAR_nullish_expression) {
+            if (ta_tree_has_operator(lowering, &child))
+                return ta_tree_early_error(lowering, &child, "?? mixed with && or || needs parentheses");
+        }
         if (ta_field(lowering->syntax, cursor) != TA_GRAMMAR_FIELD_operator) continue;
         if (next == values.count) return false;
         result = ta_tree_logical(lowering, &(ta_tree_logical_input){ta_symbol(lowering->syntax, cursor), result,
