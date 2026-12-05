@@ -409,7 +409,9 @@ static bool ta_pattern_push(ta_pattern_walk *walk, const tinyparse_tree_cursor_s
         /* A pattern in a loop opens a new iterator each time. */
         ta_pattern_set(walk, (ta_pattern_store){frame->done, TA_BOOLEAN, ta_pattern_boolean(walk, 0)}),
     };
-    ta_ir_attach_all(ir, frame->list, (ta_ir_children){opening, sizeof opening / sizeof opening[0]});
+    /* Opened before the guarded elements, in the enclosing list: an iterator that fails to open is
+     * not closed (8.6.2, IteratorBindingInitialization runs after GetIterator). */
+    ta_ir_attach_all(ir, walk->frames[walk->depth - 2].list, (ta_ir_children){opening, sizeof opening / sizeof opening[0]});
     return true;
 }
 
