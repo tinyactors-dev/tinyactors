@@ -234,21 +234,25 @@ static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta
     return true;
 }
 
-/* Whether a module's top level awaits (16.2.1.5.3): an await outside every nested function. A key, a
- * member or a method spelled await (an IdentifierName) is no AwaitExpression. */
-static bool ta_top_level_await(ta_compilation *compilation, const ta_program *program)
+/* Whether a module's top level awaits (16.2.1.5.3, [[HasTLA]]), kept on its plan, and whether any
+ * module's does: an await outside every nested function. A key, a member or a method spelled await
+ * (an IdentifierName) is no AwaitExpression. */
+static bool ta_top_level_await(ta_compilation *compilation, ta_program *program)
 {
+    bool any = false;
     for (uint32_t i = 0; i < program->module_count; ++i) {
         uint32_t index = program->modules[i];
         ta_reader reader = {compilation, program->sources[index], index, 0};
         const ta_token *tokens = reader.source->tokens;
-        for (const ta_module_step *step = program->plans[index].first; step; step = step->next)
-            for (uint32_t j = step->begin; j < step->end; ++j) {
-                if (!tokens[j].property_name && ta_is(tokens[j], "await")) return true;
-                if (tokens[j].form) j = ta_token_at_byte(&reader, tokens[j].function_end) - 1;
+        ta_module_plan *plan = &program->plans[index];
+        for (const ta_module_step *step = plan->first; step && !plan->awaits; step = step->next)
+            for (uint32_t j = step->begin; j < step->end && !plan->awaits; ++j) {
+                if (!tokens[j].property_name && ta_is(tokens[j], "await")) plan->awaits = true;
+                else if (tokens[j].form) j = ta_token_at_byte(&reader, tokens[j].function_end) - 1;
             }
+        any = any || plan->awaits;
     }
-    return false;
+    return any;
 }
 
 bool ta_inventory(ta_compilation *compilation, ta_program *program,
