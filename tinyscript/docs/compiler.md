@@ -616,6 +616,12 @@ it nothing, and what it touches is the parse and the compiler's own work.
   for a change that should not alter output, such as moving code into
   generated tables; a change to lowering alters images and is judged by
   what programs do. Code compiled at run time is not compared.
+- `mise run refusals` is the census of what the compiler refuses: it
+  compiles every program of the suites (test262, run and also probed with
+  each test's code and each harness file compiled apart, the transcripts,
+  the CLI's tests and benchmarks, the SCXML charts) and groups them by
+  their first refusal or run-time failure, most frequent first, with the
+  programs each refusal blocks alone and examples with positions.
 - `mise run resolve-check` checks the resolve pass ("Resolving names").
 - `mise run estree` compares the ESTree form of every test262 test with
   acorn's; `tests/estree-known.txt` lists the known differences, each a

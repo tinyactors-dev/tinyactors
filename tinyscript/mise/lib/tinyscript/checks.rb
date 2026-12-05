@@ -3,6 +3,7 @@
 require 'fileutils'
 require 'open3'
 require_relative 'workspace'
+require_relative 'test262'
 require_relative '../../../../mise/lib/acronym_case'
 
 module Tinyscript
@@ -10,13 +11,14 @@ module Tinyscript
 # tree. Gates must pass: the acronym rule, make test-gates (the lint, the
 # build, the IR, regexp and operator tests) and spec.valid. Counted suites
 # are a ratchet (d-delete-token-compiler): the CLI test, the embedding test,
-# the datamodel test, the SCXML fixtures, the W3C suite and the transcripts
-# are counted, and Land refuses a commit that makes a count worse than
+# the datamodel test, the SCXML fixtures, the W3C suite, the transcripts
+# and a sample of test262 (every Test262::SAMPLE-th test, run as mise run
+# t262 runs it) are counted, and Land refuses a commit that makes a count worse than
 # tests/counts.txt on origin, and writes the file into the commit when a
 # count changes. With sanitizers, the embedding and regexp tests, the
 # datamodel test, the fixtures and the W3C suite under ASan and UBSan: the
 # build must pass and nothing may make a sanitizer report. Quick (a retry after origin moved without
-# touching the change's files): the transcripts are not counted again.
+# touching the change's files): the transcripts and test262 are not counted again.
 class Checks
   # The counts origin holds; a name ending in .failures may not rise, any
   # other may not fall.
@@ -113,6 +115,13 @@ def counted
     log.read.scan(%r{^(\d+)/\d+ fixtures passed}).last&.first.to_i
   end
   unless @quick
+    count('t262.passed') do |log|
+      checkout = Test262.checkout(@workspace.repository, root: tinyscript, sxml: Tinyscript.sxml(@workspace))
+      tests = Test262.tests(checkout, every: Test262::SAMPLE)
+      rows = Test262.run(tests, root: tinyscript, checkout: checkout, tinyscript: tinyscript.join('build/v/tinyscript'),
+                                results: log, jobs: Tinyscript.jobs)
+      rows.count { |row| row[1] == 'pass' }
+    end
     count('transcripts.passed') do |log|
       make(log, 'count-transcripts')
       log.read.scan(/^ok   /).size

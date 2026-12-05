@@ -14,8 +14,9 @@
 #USAGE The change and the updates are applied to the current origin/main (a three-way
 #USAGE merge where origin moved since the base); on a clean export the tree passes the gates
 #USAGE (acronyms, make test-gates, spec.valid; --san: the sanitizers too), and the counted
-#USAGE suites (CLI, embedding, datamodel, SCXML fixtures, W3C, transcripts) may not count
-#USAGE worse than tests/counts.txt on origin, which land rewrites when a count changes; the commit
+#USAGE suites (CLI, embedding, datamodel, SCXML fixtures, W3C, transcripts, every 50th test262
+#USAGE test) may not count worse than tests/counts.txt on origin, which land rewrites when a
+#USAGE count changes; the commit
 #USAGE is pushed, never forced. When origin moves meanwhile, it is all done again on the new
 #USAGE origin. Then the shared checkout and the workspace move to the pushed commit.
 #USAGE

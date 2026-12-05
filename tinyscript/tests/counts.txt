@@ -4,5 +4,6 @@ cli.failures 618
 datamodel.passed 28
 embedding.passed 0
 fixtures.passed 0
+t262.passed 38
 transcripts.passed 0
 w3c.passed 1

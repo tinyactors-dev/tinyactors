@@ -1,0 +1,73 @@
+#!/usr/bin/env ruby
+#MISE description="The census of refusals: every program the suites compile, grouped by what stops it, most frequent first"
+#USAGE long_about """
+#USAGE Builds the workspace's compiler (--build, default build/refusals) and compiles every
+#USAGE program of the suites, each program's first refusal (or run-time failure) its blocker:
+#USAGE
+#USAGE   t262         test262 as mise run t262 runs it (a strict Script, the harness prepended),
+#USAGE                compiled and run, every Nth test (--run-sample, default 10);
+#USAGE   probe        every test262 test (every Nth with --sample) compiled only, with the parts
+#USAGE                apart: the test's own code as a function's body in a module, and each
+#USAGE                harness file it includes the same way, so one refusal hides no other;
+#USAGE                negative tests and the ones run.sh skips are left out;
+#USAGE   transcripts  every transcript, replayed;
+#USAGE   cli          tests/*.js, tests/*.ts, bench/*.js, tests/ directories, compiled by the CLI;
+#USAGE   scxml        the SCXML fixtures and W3C charts, through the datamodel.
+#USAGE
+#USAGE The groups (a status and a message, positions taken out: "UNSUPPORTED: not lowered yet:
+#USAGE for_of_statement") print most frequent first: how many programs each blocks, how many
+#USAGE it blocks alone ("only": they pass, or for the probe compile, once it goes, as far as
+#USAGE first refusals show), the count per suite, the family that owns it (expressions,
+#USAGE statements, patterns, functions, frame, classes, shapes, parse) and example programs
+#USAGE with positions. The census is written as JSON to BUILD/refusals.json.
+#USAGE
+#USAGE   mise run refusals
+#USAGE   mise run refusals --sample 10 --top 30
+#USAGE   mise run refusals --suite probe --t262 'language/statements/for-of'
+#USAGE """
+#USAGE flag "--build <dir>" help="the build directory (default build/refusals)"
+#USAGE flag "--jobs <n>" help="parallel processes (default: half the CPUs)"
+#USAGE flag "--suite <name>" var=#true help="t262, probe, transcripts, cli or scxml (default: all five)"
+#USAGE flag "--t262 <path>" var=#true help="test262 paths or globs under test/ (default: every directory t262 runs)"
+#USAGE flag "--sample <n>" help="probe every Nth test262 test (default 1)"
+#USAGE flag "--run-sample <n>" help="run every Nth test262 test (default 10)"
+#USAGE flag "--top <n>" help="groups to print (default 40)"
+#USAGE flag "--workspace <dir>" help="the workspace (default: the one mise was run from)"
+# vim:ft=ruby
+
+require 'optparse'
+require 'time'
+require_relative '../lib/tinyscript'
+require_relative '../lib/tinyscript/refusals'
+
+$stdout.sync = true
+
+begin
+  workspace = Tinyscript::Workspace.current
+  abort 'refusals: not in a workspace (make one with mise run workspace NAME)' unless workspace
+
+  options = { build: 'build/refusals', jobs: Tinyscript.jobs, suites: [], t262: [], sample: 1, run_sample: 10, top: 40 }
+  OptionParser.new do |parser|
+    parser.on('--build DIR') { |directory| options[:build] = directory }
+    parser.on('--jobs N', Integer) { |jobs| options[:jobs] = jobs }
+    parser.on('--suite NAME') { |name| options[:suites] << name }
+    parser.on('--t262 PATH') { |path| options[:t262] << path }
+    parser.on('--sample N', Integer) { |sample| options[:sample] = [sample, 1].max }
+    parser.on('--run-sample N', Integer) { |sample| options[:run_sample] = [sample, 1].max }
+    parser.on('--top N', Integer) { |top| options[:top] = top }
+  end.parse!(ARGV)
+  suites = options[:suites].empty? ? Tinyscript::Refusals::SUITES : options[:suites]
+  unknown = suites - Tinyscript::Refusals::SUITES
+  abort "refusals: no suite #{unknown.join(', ')} (t262, probe, transcripts, cli, scxml)" unless unknown.empty?
+
+  commit = Tinyscript::Git.new(workspace.repository).commit(workspace.base) rescue workspace.base
+  census = Tinyscript::Refusals.new(workspace, build: options[:build], jobs: options[:jobs], suites: suites,
+                                               t262: options[:t262], sample: options[:sample], run_sample: options[:run_sample]).run
+  json = workspace.directory.join('tinyscript', options[:build], 'refusals.json')
+  census.write_json(json, commit: commit)
+  puts "refusals: workspace based on #{commit.to_s[0, 12]}, test262 run every #{options[:run_sample]}, probed every #{options[:sample]}"
+  puts census.report(top: options[:top])
+  puts "refusals: #{json}"
+rescue Tinyscript::Workspace::Failed, Tinyscript::Git::Failed, OptionParser::ParseError => e
+  abort "refusals: #{e.message}"
+end

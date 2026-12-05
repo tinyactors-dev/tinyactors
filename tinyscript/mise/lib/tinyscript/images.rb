@@ -95,6 +95,9 @@ module Tinyscript
       [lines, (before | after).size]
     end
 
+    # The CLI and the two drivers, once built.
+    attr_reader :cli, :replay, :scxml
+
     # Builds the library, the CLI and the two drivers.
     def build
       FileUtils.mkdir_p(@tree.join(@build))
@@ -151,22 +154,27 @@ module Tinyscript
     end
 
     # Runs `command` from the tree, stopped after TIMEOUT seconds: its output.
-    def execute(command, environment = {})
+    def execute(command, environment = {}) = run(command, environment).first
+
+    public
+
+    # Runs `command` from the tree, its input empty, stopped after `timeout` seconds: [output, status].
+    def run(command, environment = {}, timeout: TIMEOUT)
       reader, writer = IO.pipe
-      pid = Process.spawn(environment, *command, chdir: @tree.to_s, out: writer, err: writer, pgroup: true)
+      pid = Process.spawn(environment, *command, chdir: @tree.to_s, out: writer, err: writer, in: File::NULL, pgroup: true)
       writer.close
       reading = Thread.new { reader.read }
       watchdog = Thread.new do
-        sleep TIMEOUT
+        sleep timeout
         Process.kill('KILL', -pid)
       rescue Errno::ESRCH
         nil
       end
-      Process.wait2(pid)
+      _, status = Process.wait2(pid)
       watchdog.kill
       output = reading.value
       reader.close
-      output
+      [output, status]
     end
   end
 end
