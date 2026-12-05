@@ -1100,3 +1100,5 @@ if "$binary" run "$scratch/auto-accessor.js" 2> "$scratch/auto-accessor.err"; th
 grep -q 'accessor class fields are not supported' "$scratch/auto-accessor.err"
 printf '/*\n**/\nclass Order { accessor = 2; static accessor; }\nconsole.log(new Order().accessor, Order.accessor);\n' > "$scratch/accessor-name.js"
 test "$("$binary" run "$scratch/accessor-name.js")" = '2 undefined'
+# An arrow's arguments is its function's object.
+test "$("$binary" run tests/arrow-arguments.js)" = 0

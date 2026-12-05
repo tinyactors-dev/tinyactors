@@ -128,10 +128,14 @@ static uint32_t ta_tree_binding(const ta_tree_lowering *lowering, uint32_t start
 ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     uint32_t binding = ta_tree_binding(lowering, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node), false);
-    if (binding == TA_RESOLVE_NONE)
-        /* A function's own arguments object (10.4.4), unless a binding of that name shadows it. */
-        return lowering->arguments && ta_equal(ta_tree_text(lowering, node), ta_text("arguments")) ?
-            (ta_tree_name){TA_TREE_NAME_LOCAL, TA_DYNAMIC, lowering->arguments - 1, 0} : (ta_tree_name){0};
+    if (binding == TA_RESOLVE_NONE) {
+        /* A function's own arguments object (10.4.4), or an arrow's, its function's through the cell
+         * it captured, unless a binding of that name shadows it. */
+        if (!ta_equal(ta_tree_text(lowering, node), ta_text("arguments"))) return (ta_tree_name){0};
+        if (lowering->arguments) return (ta_tree_name){TA_TREE_NAME_LOCAL, TA_DYNAMIC, lowering->arguments - 1, 0};
+        if (lowering->arguments_cell) return (ta_tree_name){TA_TREE_NAME_CELL, TA_DYNAMIC, lowering->arguments_cell - 1, 0};
+        return (ta_tree_name){0};
+    }
     for (uint32_t i = 0; i < lowering->local_count; ++i)
         if (lowering->locals[i].binding == binding)
             return (ta_tree_name){lowering->locals[i].cell ? TA_TREE_NAME_CELL : TA_TREE_NAME_LOCAL, lowering->locals[i].type,

@@ -208,18 +208,21 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
         closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {arguments, 2}});
     }
-    /* An arrow's this and new.target are its parent's (10.2.1.2 OrdinaryCallBindThis, 9.4.5
-     * GetNewTarget: lexical), shared through cells captured last under those names: the parent's own
-     * when it keeps one (a derived constructor's this, whose dead zone the arrow then sees; an
-     * arrow's), else a new cell holding the parent's value, which nothing rebinds. */
-    static const char *const frame_names[2] = {"this", "new.target"};
-    for (uint32_t which = 0; fn->arrow && which < 2; ++which) {
+    /* An arrow's this, new.target and arguments are its parent's (10.2.1.2 OrdinaryCallBindThis,
+     * 9.4.5 GetNewTarget, 10.2.11 step 15: lexical), shared through cells captured last under those
+     * names: the parent's own when it keeps one (a derived constructor's this, whose dead zone the
+     * arrow then sees; an arrow's), else a new cell holding the parent's value, which nothing
+     * rebinds (strict code cannot assign arguments). */
+    static const char *const frame_names[3] = {"this", "new.target", "arguments"};
+    for (uint32_t which = 0; fn->arrow && which < 3; ++which) {
         if (!ta_lexical_uses(lowering->program, fn, ta_text(frame_names[which]))) continue;
         if (count == capacity || fn->captures == NULL) return 0;
-        uint32_t kept = which == 0 ? lowering->this_cell : lowering->new_target_cell, cell = 0;
+        uint32_t kept = which == 0 ? lowering->this_cell : which == 1 ? lowering->new_target_cell : lowering->arguments_cell;
+        uint32_t cell = 0;
         if (kept != 0) cell = ta_tree_cell_handle(lowering, kept - 1);
         else {
-            uint32_t value = which == 0 ? ta_tree_class_this(lowering) : ta_tree_new_target(lowering);
+            uint32_t value = which == 0 ? ta_tree_class_this(lowering) : which == 1 ? ta_tree_new_target(lowering) :
+                lowering->arguments ? ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->arguments - 1, .type = TA_DYNAMIC}) : 0;
             if (value == 0) return 0;
             cell = ta_tree_cell_new(lowering, value);
         }
@@ -601,14 +604,6 @@ static uint32_t ta_tree_intrinsic(ta_tree_lowering *lowering, const ta_ir_call_i
     return ta_ir_call_intrinsic(&lowering->ir, *call);
 }
 
-/* Whether an arrow's own code names arguments, its arrows included (as ta_names_arguments asks of
- * other functions): the enclosing function's object, which no capture carries yet. */
-static bool ta_tree_arrow_names_arguments(const ta_tree_lowering *lowering)
-{
-    const ta_lexical *lexical = lowering->body->lexical;
-    return lexical != NULL && lexical->arrow && lexical->arrow_arguments;
-}
-
 /* A function that names arguments makes its arguments object in its prologue, before its
  * parameters are bound (10.2.11 step 22; CreateUnmappedArgumentsObject, 10.4.4.6): the lanes the
  * call supplied, in an array the object is made from. Only a generic entry has the lanes. */
@@ -616,8 +611,6 @@ static bool ta_tree_arguments_object(ta_tree_lowering *lowering, const tinyparse
 {
     ta_body *body = lowering->body;
     lowering->arguments = 0;
-    if (ta_tree_arrow_names_arguments(lowering))
-        return ta_tree_unsupported(lowering, code, "an arrow naming its function's arguments is not lowered yet");
     const ta_function *source = body->generic_source ? body->generic_source : body->function;
     if (!source->names_arguments) return true;
     if (!body->generic_source) /* A host generator: the embedder's call has no lanes. */
@@ -688,7 +681,8 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
     for (uint32_t i = 0; lexical && i < lexical->capture_count; ++i) {
         ta_bytes name = lexical->captures[i].name;
         uint32_t *frame_cell = !lexical->arrow ? NULL : ta_equal(name, ta_text("this")) ? &lowering->this_cell :
-            ta_equal(name, ta_text("new.target")) ? &lowering->new_target_cell : NULL;
+            ta_equal(name, ta_text("new.target")) ? &lowering->new_target_cell :
+            ta_equal(name, ta_text("arguments")) ? &lowering->arguments_cell : NULL;
         uint32_t binding = frame_cell ? TA_RESOLVE_NONE : ta_tree_outer_binding(lowering, name);
         if (binding == TA_RESOLVE_NONE && !frame_cell) continue;
         /* An arrow's this or new.target: the cell ta_tree_class_this (lower-tree-class.c) or
