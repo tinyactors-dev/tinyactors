@@ -237,12 +237,14 @@ static void executor_release(void *context, void *pointer, size_t size)
 static int run(driver *state, const ta_tinyscript_module *module)
 {
     const replay *data = state->replay;
-    /* An executor with an allocator, as the CLI runs a program: calls go as deep as its
-     * max_call_depth, not only as deep as its inline frames. */
+    /* An executor with an allocator and a compile cache, as the CLI runs a program: calls go as
+     * deep as its max_call_depth, not only as deep as its inline frames, and source compiled at run
+     * time (new Function, zod's JIT) runs. */
     ta_tinyscript_executor *executor = NULL;
     if (ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){
             .workspace = {replay_allocate(EXECUTOR_BYTES), EXECUTOR_BYTES, 0},
-            .allocator = {NULL, executor_allocate, executor_release}}, &executor) != TA_TINYSCRIPT_OK) {
+            .allocator = {NULL, executor_allocate, executor_release},
+            .compile_cache_bytes = (size_t)32 << 20}, &executor) != TA_TINYSCRIPT_OK) {
         session_fail(&state->session, "could not open the executor");
         return 2;
     }
