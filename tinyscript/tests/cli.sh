@@ -99,6 +99,12 @@ for invalid in 'a as number & -b' 'a satisfies number | -b' 'a as Foo << 2' 'a a
     if "$binary" run --script "$scratch/assertion-invalid.ts" > "$scratch/error" 2>&1; then exit 1; fi
     grep -q 'syntax error: \(a type expected\|type arguments expected\)' "$scratch/error"
 done
+# A program of more than 256 sources compiles: the CLI's source list grows as the compiler asks.
+mkdir -p "$scratch/many-sources"
+i=1; while [ $i -le 300 ]; do echo "export const v$i = $i;" > "$scratch/many-sources/m$i.js"; i=$((i + 1)); done
+{ i=1; while [ $i -le 300 ]; do echo "import { v$i } from './m$i.js';"; i=$((i + 1)); done
+  printf 'console.log(v1 + v150 + v300);\n'; } > "$scratch/many-sources/main.js"
+test "$("$binary" run "$scratch/many-sources/main.js")" = 451
 # Temporaries come back after each statement: 100 blocks of a const new Set([...]) in one function,
 # and a module of 120 statements and declarations each making a Set, fit in 256 locals.
 { echo 'function many() { let n = 0;'; for i in $(seq 100); do echo "{ const s = new Set([$i, 0]); n += s.size; }"; done; echo 'return n; }'
