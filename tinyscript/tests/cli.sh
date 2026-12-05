@@ -500,6 +500,17 @@ export function main() {
 }
 JS
 test "$("$binary" run "$scratch/case-zone.js")" = "set ReferenceError"
+# A let, const or using read before its declaration, or in its own initializer, is in its dead zone.
+cat > "$scratch/early-reads.js" <<'JS'
+export function main() {
+    let r = "";
+    try { { x; using x = null; } } catch (e) { r += e.name[0]; }
+    try { y; let y = 1; } catch (e) { r += e.name[0]; }
+    try { const z = z; } catch (e) { r += e.name[0]; }
+    return r + typeof (undeclared);
+}
+JS
+test "$("$binary" run "$scratch/early-reads.js")" = "RRRundefined"
 test "$("$binary" run tests/iterator-close.js)" = 0
 test "$("$binary" run tests/block-shadowing.ts)" = 0
 "$binary" compile --out "$scratch/build/" tests/block-shadowing.ts

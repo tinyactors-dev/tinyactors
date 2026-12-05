@@ -384,10 +384,33 @@ static bool ta_tree_branch(ta_tree_lowering *lowering, ta_tree_frame *frame)
 
 /* The function's var bindings, declared at its start and set to undefined (a fresh local holds 0
  * bits), so a use before the declaration reads them. */
+/* The function's direct reads of its let, const, class and using bindings that come before their
+ * declarations in the source: in their dead zone whenever they run, since a block's statements run
+ * in order and a loop inside it runs whole before or after the declaration (14.3.1). Each throws a
+ * ReferenceError (the dead-read list); a captured binding's cell checks its own. */
+static bool ta_tree_early_reads(ta_tree_lowering *lowering)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    for (uint32_t i = 0; i < resolved->reference_count; ++i) {
+        const ta_resolved_reference *reference = &resolved->references[i];
+        if (reference->function != lowering->function || reference->binding == TA_RESOLVE_NONE) continue;
+        const ta_resolved_binding *entry = &resolved->bindings[reference->binding];
+        if (entry->captured || reference->start >= entry->start ||
+            (entry->kind != TA_BIND_LET && entry->kind != TA_BIND_CONST && entry->kind != TA_BIND_CLASS)) continue;
+        bool listed = false;
+        for (uint32_t j = 0; j < lowering->dead_read_count; ++j) listed = listed || lowering->dead_reads[j] == reference->start;
+        if (listed) continue;
+        if (lowering->dead_read_count == TA_TREE_DEAD_READS) return ta_tree_unsupported(lowering, &lowering->frames[0].node, "too many reads in a dead zone");
+        lowering->dead_reads[lowering->dead_read_count++] = reference->start;
+    }
+    return true;
+}
+
 static bool ta_tree_hoist(ta_tree_lowering *lowering)
 {
     const ta_resolved_source *resolved = lowering->resolved;
     ta_ir *ir = &lowering->ir;
+    if (!ta_tree_early_reads(lowering)) return false;
     uint32_t scope = resolved->functions[lowering->function].scope;
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
         if (resolved->bindings[binding].kind != TA_BIND_VAR) continue;
