@@ -42,10 +42,10 @@ static void ta_mark_position(ta_body *body)
     if (body->reader != NULL && body->reader->position != 0) ta_mark_token(body, body->reader->position - 1);
 }
 
-void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
+/* The call of an intrinsic, its import slot given at its first use; no throw-site mark. */
+void ta_intrinsic_call(ta_body *body, uint32_t intrinsic)
 {
     ta_program *program = body->program;
-    ta_mark_position(body);
     if (intrinsic < TA_ALL_INTRINSICS && body->original_intrinsics && !ta_intrinsics[intrinsic].preserves_intrinsics) body->effectful = true;
     if (program->intrinsic_slots[intrinsic] == 0) {
         program->intrinsics[program->intrinsic_count++] = (uint16_t)intrinsic;
@@ -54,9 +54,16 @@ void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
     ta_index_instruction(&body->writer, TA_OP_CALL, program->intrinsic_slots[intrinsic] - 1u);
 }
 
+void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
+{
+    ta_mark_position(body);
+    ta_intrinsic_call(body, intrinsic);
+}
+
 /* WASM numbers imports before definitions. Reserve two LEB bytes for a
- * direct call so discovering a later import never moves instruction spans. */
-void ta_call_definition(ta_body *body, uint32_t function)
+ * direct call so discovering a later import never moves instruction spans.
+ * No throw-site mark. */
+void ta_definition_call(ta_body *body, uint32_t function)
 {
     /* The kernel proof checks the surviving call list after inlining. */
     ta_call_site *call = ta_allocate(body->program->scratch, sizeof *call, _Alignof(ta_call_site));
@@ -64,13 +71,18 @@ void ta_call_definition(ta_body *body, uint32_t function)
         body->writer.failed = true;
         return;
     }
-    ta_mark_position(body);
     ta_write_byte(&body->writer, TA_OP_CALL);
     ta_buffer *output = body->writer.output;
     *call = (ta_call_site){body->program->calls, output->data + output->length, function};
     body->program->calls = call;
     ta_write_byte(&body->writer, 128);
     ta_write_byte(&body->writer, 0);
+}
+
+void ta_call_definition(ta_body *body, uint32_t function)
+{
+    ta_mark_position(body);
+    ta_definition_call(body, function);
 }
 
 /* Internal operator marker. WASM has no floating-point remainder instruction. */

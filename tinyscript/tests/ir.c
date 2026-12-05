@@ -1,0 +1,439 @@
+/* The intermediate representation (src/ir.c, build/ir.inc) against the token compiler: each case
+ * writes one construct with the current lowering's functions into one body and builds the same
+ * construct as an IR tree into another, emits it, and compares the bytes, the intrinsics' import
+ * order, the direct call sites and the throw-site marks. Then the representation pass, the
+ * printer, a branch to a label it is not inside, and the arena given back. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "ir.h"
+
+enum { TA_TEST_CODE = 4096, TA_TEST_SCRATCH = 1 << 18, TA_TEST_TOKENS = 16, TA_TEST_SITE = 5, TA_TEST_TEXT = 4096 };
+
+/* One body with what it writes to: code, the program's scratch arena, and a reader over a source of
+ * TA_TEST_TOKENS tokens, positioned so that the token compiler marks token TA_TEST_SITE - 1. */
+typedef struct {
+    ta_program program;
+    ta_body body;
+    ta_buffer code;
+    ta_arena arena;
+    ta_tokens tokens;
+    ta_token token_array[TA_TEST_TOKENS];
+    ta_reader reader;
+    uint8_t code_bytes[TA_TEST_CODE];
+    uint8_t scratch[TA_TEST_SCRATCH];
+} ta_test_side;
+
+typedef struct {
+    ta_test_side hand, tree;
+    ta_ir ir;
+} ta_test_pair;
+
+static void ta_test_reset(ta_test_side *side)
+{
+    memset(side, 0, sizeof *side);
+    side->arena = (ta_arena){side->scratch, sizeof side->scratch, 0, NULL};
+    side->code = (ta_buffer){side->code_bytes, sizeof side->code_bytes, 0};
+    for (uint32_t i = 0; i < TA_TEST_TOKENS; ++i) side->token_array[i].offset = 10 * i;
+    side->tokens = (ta_tokens){side->token_array, TA_TEST_TOKENS, NULL};
+    side->reader = (ta_reader){NULL, &side->tokens, 0, TA_TEST_SITE};
+    side->program.scratch = &side->arena;
+    side->program.arity = 3;
+    side->body.program = &side->program;
+    side->body.reader = &side->reader;
+    side->body.writer = (ta_writer){&side->code, false};
+}
+
+static void ta_test_begin(ta_test_pair *pair)
+{
+    ta_test_reset(&pair->hand);
+    ta_test_reset(&pair->tree);
+    ta_ir_begin(&pair->ir, &pair->tree.arena);
+}
+
+static void ta_test_dump(const char *label, const ta_buffer *code)
+{
+    fprintf(stderr, "  %s:", label);
+    for (size_t i = 0; i < code->length; ++i) fprintf(stderr, " %02x", code->data[i]);
+    fprintf(stderr, "\n");
+}
+
+/* The call sites and marks of a side, as offsets into its code, newest first. */
+static size_t ta_test_calls(const ta_test_side *side, uint64_t *out)
+{
+    size_t count = 0;
+    for (const ta_call_site *call = side->program.calls; call && count < 64; call = call->previous)
+        out[count++] = ((uint64_t)(call->operand - side->code.data) << 32) | call->function;
+    return count;
+}
+
+static size_t ta_test_marks(const ta_test_side *side, uint64_t *out)
+{
+    size_t count = 0;
+    for (const ta_position_site *site = side->program.positions; site && count < 64; site = site->previous)
+        out[count++] = ((uint64_t)(site->at - side->code.data) << 32) | site->offset;
+    return count;
+}
+
+static bool ta_test_lists(const char *name, const ta_test_pair *pair, size_t (*list)(const ta_test_side *, uint64_t *))
+{
+    uint64_t hand[64], tree[64];
+    size_t hand_count = list(&pair->hand, hand), tree_count = list(&pair->tree, tree);
+    if (hand_count == tree_count && memcmp(hand, tree, hand_count * sizeof hand[0]) == 0) return true;
+    fprintf(stderr, "ir-test: %s: %s differ (%zu, %zu)\n", name, list == ta_test_calls ? "call sites" : "marks",
+            hand_count, tree_count);
+    return false;
+}
+
+/* Emits the tree's root, ends the IR, and compares both sides. */
+static bool ta_test_same(const char *name, ta_test_pair *pair, uint32_t root)
+{
+    bool emitted = ta_ir_emit(&pair->ir, &pair->tree.body, root);
+    ta_ir_end(&pair->ir);
+    const ta_buffer *hand = &pair->hand.code, *tree = &pair->tree.code;
+    if (!emitted || pair->hand.body.writer.failed) {
+        fprintf(stderr, "ir-test: %s: %s\n", name, emitted ? "the token compiler failed" : "the emitter failed");
+        return false;
+    }
+    if (hand->length != tree->length || memcmp(hand->data, tree->data, hand->length) != 0) {
+        fprintf(stderr, "ir-test: %s: the bytes differ\n", name);
+        ta_test_dump("token compiler", hand);
+        ta_test_dump("IR", tree);
+        return false;
+    }
+    if (pair->hand.program.intrinsic_count != pair->tree.program.intrinsic_count ||
+        memcmp(pair->hand.program.intrinsics, pair->tree.program.intrinsics,
+               pair->hand.program.intrinsic_count * sizeof pair->hand.program.intrinsics[0]) != 0) {
+        fprintf(stderr, "ir-test: %s: the intrinsics differ\n", name);
+        return false;
+    }
+    if (pair->tree.arena.capacity != sizeof pair->tree.scratch) {
+        fprintf(stderr, "ir-test: %s: the IR kept %zu bytes of the arena\n", name,
+                sizeof pair->tree.scratch - pair->tree.arena.capacity);
+        return false;
+    }
+    return ta_test_lists(name, pair, ta_test_calls) && ta_test_lists(name, pair, ta_test_marks);
+}
+
+static uint32_t ta_test_local(ta_ir *ir, uint32_t local, uint8_t type)
+{
+    return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = local, .type = type});
+}
+
+/* ta_box_value for each representation a value boxes from. */
+static bool ta_test_box(ta_test_pair *pair)
+{
+    static const uint8_t types[] = {TA_NUMBER, TA_BOOLEAN, TA_STRING, TA_NULL, TA_SYMBOL, TA_RECORD, TA_VOID, TA_DYNAMIC};
+    bool passed = true;
+    for (size_t i = 0; i < sizeof types; ++i) {
+        ta_test_begin(pair);
+        ta_body *body = &pair->hand.body;
+        if (types[i] != TA_VOID) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, 3);
+        ta_box_value(body, types[i]);
+        ta_ir *ir = &pair->ir;
+        uint32_t value = types[i] == TA_VOID ? ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID})
+                                             : ta_test_local(ir, 3, types[i]);
+        char name[32];
+        snprintf(name, sizeof name, "box %s", ta_ir_type_names[types[i]]);
+        passed &= ta_test_same(name, pair, ta_ir_box(ir, value, TA_TEST_SITE));
+    }
+    return passed;
+}
+
+/* ta_truth: a number, a string, a dynamic value and undefined as a condition. */
+static bool ta_test_truth(ta_test_pair *pair)
+{
+    static const uint8_t types[] = {TA_NUMBER, TA_STRING, TA_DYNAMIC, TA_VOID};
+    bool passed = true;
+    for (size_t i = 0; i < sizeof types; ++i) {
+        ta_test_begin(pair);
+        ta_body *body = &pair->hand.body;
+        uint8_t type = types[i];
+        if (type != TA_VOID) ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, 3);
+        ta_truth(&pair->hand.reader, body, type);
+        ta_ir *ir = &pair->ir;
+        uint32_t root;
+        if (type == TA_NUMBER) {
+            root = ta_ir_binary(ir, (ta_ir_binary_fields){
+                .opcode = TA_OP_F64_GT,
+                .left = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_ABS, .operand = ta_test_local(ir, 3, type)}),
+                .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0})});
+        } else if (type == TA_VOID) {
+            root = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0});
+        } else {
+            uint32_t argument = ta_test_local(ir, 3, type);
+            root = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+                .intrinsic = type == TA_STRING ? TA_INTRINSIC_STRING_LENGTH : TA_INTRINSIC_VALUE_TRUTH,
+                .type = TA_BOOLEAN, .site = TA_TEST_SITE, .arguments = {&argument, 1}});
+        }
+        char name[32];
+        snprintf(name, sizeof name, "truth of %s", ta_ir_type_names[type]);
+        passed &= ta_ir_represent(ir) && ta_test_same(name, pair, root);
+    }
+    return passed;
+}
+
+/* The fragments of lower-protocol.c: what the hand-written function writes, the fragment's builder
+ * writes. */
+static bool ta_test_fragments(ta_test_pair *pair)
+{
+    bool passed = true;
+    ta_test_begin(pair);
+    ta_value_is_native(&pair->hand.body, 7);
+    passed &= ta_test_same("value_is_native", pair, ta_ir_value_is_native(&pair->ir, (ta_ir_value_is_native_parameters){.id = 7}));
+
+    ta_test_begin(pair);
+    ta_nullish_local(&pair->hand.body, 4);
+    passed &= ta_test_same("nullish_local", pair, ta_ir_nullish_local(&pair->ir, (ta_ir_nullish_local_parameters){.slot = 4}));
+
+    /* The symbol is an i32 constant; the representation pass boxes it for property_read. */
+    ta_test_begin(pair);
+    pair->hand.reader.position = TA_TEST_SITE;
+    ta_search_method(&pair->hand.body, 2);
+    uint32_t search = ta_ir_search_method(&pair->ir, (ta_ir_search_method_parameters){.pattern = 2, .site = TA_TEST_SITE});
+    passed &= ta_ir_represent(&pair->ir) && ta_test_same("search_method", pair, search);
+
+    static const uint8_t types[] = {TA_STRING, TA_NUMBER, TA_DYNAMIC};
+    for (size_t i = 0; i < sizeof types; ++i) {
+        ta_test_begin(pair);
+        ta_dispatch_one(&pair->hand.body, (ta_protocol_call){0, 1, 2, types[i]});
+        uint32_t dispatch = ta_ir_dispatch_one(&pair->ir, (ta_ir_dispatch_one_parameters){
+            .receiver = 0, .method = 1, .argument = 2, .type = types[i], .padding = pair->hand.program.arity - 1u,
+            .site = TA_TEST_SITE});
+        char name[32];
+        snprintf(name, sizeof name, "dispatch_one of %s", ta_ir_type_names[types[i]]);
+        passed &= ta_ir_represent(&pair->ir) && ta_test_same(name, pair, dispatch);
+    }
+    return passed;
+}
+
+/* A direct call and a throw: their call sites and marks where the token compiler puts them. */
+static bool ta_test_calls_and_throws(ta_test_pair *pair)
+{
+    bool passed = true;
+    ta_test_begin(pair);
+    ta_index_instruction(&pair->hand.body.writer, TA_OP_LOCAL_GET, 0);
+    ta_call_definition(&pair->hand.body, 5);
+    ta_call_intrinsic(&pair->hand.body, TA_INTRINSIC_VALUE_TRUTH);
+    ta_ir *ir = &pair->ir;
+    uint32_t argument = ta_test_local(ir, 0, TA_DYNAMIC);
+    uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+        .definition = 5, .type = TA_DYNAMIC, .site = TA_TEST_SITE, .arguments = {&argument, 1}});
+    uint32_t truth = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+        .intrinsic = TA_INTRINSIC_VALUE_TRUTH, .type = TA_BOOLEAN, .site = TA_TEST_SITE, .arguments = {&call, 1}});
+    passed &= ta_ir_represent(ir) && ta_test_same("call_definition", pair, truth);
+
+    ta_test_begin(pair);
+    ta_writer *writer = &pair->hand.body.writer;
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, 0);
+    ta_mark_token(&pair->hand.body, 8);
+    ta_index_instruction(writer, TA_OP_THROW, 0);
+    uint32_t thrown = ta_test_local(&pair->ir, 0, TA_DYNAMIC);
+    uint32_t root = ta_ir_throw(&pair->ir, (ta_ir_throw_fields){.tag = 0, .site = 9, .values = {&thrown, 1}});
+    passed &= ta_ir_represent(&pair->ir) && ta_test_same("throw", pair, root);
+    return passed;
+}
+
+/* Labels by reference: nested blocks, a loop, an if and a try_table, each branch's depth counted
+ * by the emitter where the token compiler counts body->labels. A label's node is made first and its
+ * children attached after, so the branches inside can name it. */
+static uint32_t ta_test_control_tree(ta_ir *ir)
+{
+    uint32_t outer = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    uint32_t loop = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_VOID});
+    ta_ir_attach(ir, outer, loop);
+    ta_ir_attach(ir, loop, ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = outer, .condition = ta_test_local(ir, 0, TA_BOOLEAN)}));
+    uint32_t branch = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = ta_test_local(ir, 1, TA_BOOLEAN)});
+    uint32_t then = ta_ir_then(ir, (ta_ir_then_fields){.site = 0});
+    uint32_t otherwise = ta_ir_else(ir, (ta_ir_else_fields){.site = 0});
+    ta_ir_attach(ir, branch, then);
+    ta_ir_attach(ir, branch, otherwise);
+    ta_ir_attach(ir, then, ta_ir_br(ir, (ta_ir_br_fields){.label = loop}));
+    ta_ir_attach(ir, otherwise, ta_ir_br(ir, (ta_ir_br_fields){.label = branch}));
+    ta_ir_attach(ir, loop, branch);
+    /* A try_table whose catch leaves to a block of the caught value, inside a block it skips to. */
+    uint32_t done = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    uint32_t caught = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_DYNAMIC});
+    uint32_t region = ta_ir_try_table(ir, (ta_ir_try_table_fields){.tag = 0, .label = caught, .type = TA_VOID});
+    ta_ir_attach(ir, done, caught);
+    ta_ir_attach(ir, caught, region);
+    ta_ir_attach(ir, region, ta_ir_br(ir, (ta_ir_br_fields){.label = done}));
+    ta_ir_attach(ir, caught, ta_ir_br(ir, (ta_ir_br_fields){.label = done}));
+    ta_ir_attach(ir, outer, done);
+    return outer;
+}
+
+static bool ta_test_control(ta_test_pair *pair)
+{
+    ta_test_begin(pair);
+    ta_body *body = &pair->hand.body;
+    ta_writer *writer = &body->writer;
+    ta_open_label(body, TA_OP_BLOCK);
+    ta_open_label(body, TA_OP_LOOP);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, 0);
+    ta_index_instruction(writer, TA_OP_BR_IF, body->labels - 1u);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, 1);
+    ta_open_label(body, TA_OP_IF);
+    ta_index_instruction(writer, TA_OP_BR, 1);
+    ta_write_byte(writer, TA_OP_ELSE);
+    ta_index_instruction(writer, TA_OP_BR, 0);
+    ta_close_label(body);
+    ta_close_label(body);
+    ta_open_label(body, TA_OP_BLOCK);
+    ta_write_byte(writer, TA_OP_BLOCK);
+    ta_write_byte(writer, TA_I64);
+    ta_open_label(body, TA_OP_TRY_TABLE);
+    ta_write_byte(writer, 1);
+    ta_write_byte(writer, 0); /* catch */
+    ta_write_byte(writer, 0); /* the tag */
+    ta_write_byte(writer, 0); /* to the i64 block, counted outside the try_table */
+    ta_index_instruction(writer, TA_OP_BR, 2);
+    ta_close_label(body);
+    ta_index_instruction(writer, TA_OP_BR, 1);
+    ta_write_byte(writer, TA_OP_END);
+    ta_write_byte(writer, TA_OP_DROP);
+    ta_close_label(body);
+    ta_close_label(body);
+    uint32_t root = ta_test_control_tree(&pair->ir);
+    /* The i64 block is a statement of the outer block's body: the pass drops its value. */
+    return ta_ir_represent(&pair->ir) && ta_test_same("labels", pair, root);
+}
+
+static bool ta_test_text(const char *name, const char *text, const char *expected)
+{
+    if (strcmp(text, expected) == 0) return true;
+    fprintf(stderr, "ir-test: %s:\n%s\nexpected:\n%s\n", name, text, expected);
+    return false;
+}
+
+/* The printer: a node a line, its operands, its type; a label as its depth. */
+static bool ta_test_printer(ta_test_pair *pair)
+{
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    uint32_t root = ta_test_control_tree(ir);
+    uint32_t search = ta_ir_search_method(ir, (ta_ir_search_method_parameters){.pattern = 2});
+    bool represented = ta_ir_represent(ir);
+    char text[TA_TEST_TEXT] = {0};
+    ta_buffer buffer = {(uint8_t *)text, sizeof text - 1, 0};
+    ta_writer writer = {&buffer, false};
+    ta_ir_print(ir, root, &writer);
+    ta_ir_print(ir, search, &writer);
+    ta_ir_end(ir);
+    return represented && !writer.failed && ta_test_text("printer", text,
+        "block : void\n"
+        "  loop : void\n"
+        "    br_if 1 : void\n"
+        "      local.get 0 : boolean\n"
+        "    if : void\n"
+        "      local.get 1 : boolean\n"
+        "      then : void\n"
+        "        br 1 : never\n"
+        "      else : void\n"
+        "        br 0 : never\n"
+        "  block : void\n"
+        "    drop : void\n"
+        "      block : dynamic\n"
+        "        try_table 0 0 : void\n"
+        "          br 2 : never\n"
+        "        br 1 : never\n"
+        "call property_read : dynamic\n"
+        "  local.get 2 : dynamic\n"
+        "  binary i64.or : dynamic\n"
+        "    unary i64.extend_i32_u : dynamic\n"
+        "      i32.const -8 : symbol\n"
+        "    i64.const 0xfff9000a00000000 : dynamic\n");
+}
+
+/* The representation pass: unboxing where a number or a word is wanted from a tagged value,
+ * dropping a statement's value, and refusing what no conversion makes. */
+static bool ta_test_representation(ta_test_pair *pair)
+{
+    bool passed = true;
+    ta_test_begin(pair);
+    ta_writer *writer = &pair->hand.body.writer;
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, 0);
+    ta_write_byte(writer, TA_OP_F64_REINTERPRET_I64);
+    ta_write_byte(writer, TA_OP_F64_CONST);
+    ta_write_double(writer, 1);
+    ta_write_byte(writer, TA_OP_F64_ADD);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, 4);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, 0);
+    ta_write_byte(writer, TA_OP_I32_WRAP_I64);
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, 5);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, 4);
+    ta_intrinsic_call(&pair->hand.body, TA_INTRINSIC_VALUE_NUMBER); /* a conversion the pass inserts marks nothing */
+    ta_write_byte(writer, TA_OP_RETURN);
+    ta_ir *ir = &pair->ir;
+    ir->result = TA_DYNAMIC;
+    uint32_t sum = ta_ir_binary(ir, (ta_ir_binary_fields){
+        .opcode = TA_OP_F64_ADD, .left = ta_test_local(ir, 0, TA_DYNAMIC),
+        .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1})});
+    uint32_t statements[] = {
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 4, .variable = TA_NUMBER, .value = sum}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 5, .variable = TA_STRING, .value = ta_test_local(ir, 0, TA_DYNAMIC)}),
+        ta_ir_return(ir, (ta_ir_return_fields){.value = ta_test_local(ir, 4, TA_NUMBER)}),
+    };
+    uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {statements, 3}});
+    passed &= ta_ir_represent(ir) && ta_test_same("unboxing", pair, root);
+
+    /* A number where a branch's condition is wanted: no conversion makes one. */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    uint32_t loop = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_VOID});
+    ta_ir_attach(ir, loop, ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = loop, .condition = ta_test_local(ir, 0, TA_NUMBER)}));
+    if (ta_ir_represent(ir)) {
+        fprintf(stderr, "ir-test: a number as a condition was converted\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
+
+    /* A branch to a block it is not inside: the emitter refuses it. */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    uint32_t elsewhere = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    uint32_t block = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    ta_ir_attach(ir, block, ta_ir_br(ir, (ta_ir_br_fields){.label = elsewhere}));
+    if (ta_ir_emit(ir, &pair->tree.body, block)) {
+        fprintf(stderr, "ir-test: a branch to a block outside it was emitted\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
+    return passed;
+}
+
+/* A tree deeper than any C stack would allow a recursive walk: the walks are loops. */
+static bool ta_test_depth(ta_test_pair *pair)
+{
+    enum { TA_TEST_DEPTH = 1000 };
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    uint32_t value = ta_test_local(ir, 0, TA_BOOLEAN);
+    for (uint32_t i = 0; i < TA_TEST_DEPTH; ++i)
+        value = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = value});
+    bool emitted = ta_ir_represent(ir) && ta_ir_emit(ir, &pair->tree.body, value);
+    ta_ir_end(ir);
+    if (!emitted || pair->tree.code.length != 2 + TA_TEST_DEPTH) {
+        fprintf(stderr, "ir-test: a deep tree was not emitted whole\n");
+        return false;
+    }
+    return true;
+}
+
+int main(void)
+{
+    ta_test_pair *pair = calloc(1, sizeof *pair);
+    if (pair == NULL) return 1;
+    bool passed = ta_test_box(pair);
+    passed &= ta_test_truth(pair);
+    passed &= ta_test_fragments(pair);
+    passed &= ta_test_calls_and_throws(pair);
+    passed &= ta_test_control(pair);
+    passed &= ta_test_printer(pair);
+    passed &= ta_test_representation(pair);
+    passed &= ta_test_depth(pair);
+    free(pair);
+    if (!passed) return 1;
+    printf("ir-test: the IR writes what the token compiler writes\n");
+    return 0;
+}

@@ -19,14 +19,14 @@ PARSERS := $(BUILD)/javascript-parser.o $(BUILD)/typescript-parser.o
 
 # Headers the sources include, made before any object (-MMD records the rest).
 GENERATED := $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/unicode.inc \
-	$(BUILD)/grammar-symbols.h $(BUILD)/grammar-tables.inc
+	$(BUILD)/grammar-symbols.h $(BUILD)/grammar-tables.inc $(BUILD)/ir.inc
 # The grammars' names and node types, from which tools/grammar-symbols.xq writes the symbol and field enums.
 GRAMMAR_FACTS := $(BUILD)/javascript-names.txt $(BUILD)/javascript-node-types.json \
 	$(BUILD)/typescript-names.txt $(BUILD)/typescript-node-types.json
 
 .PHONY: all clean test spec lint
 all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a
-spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc
+spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/ir.inc
 
 $(BUILD)/spec.valid: spec/tinyscript.xml spec/tiers.xml spec/mdn-surface.xml spec/tinyscript.xsd spec/validate.xq README.md include/tinyscript.h $(wildcard src/*.[ch] tools/*.c datamodel/*.[ch]) | $(BUILD)
 	$(SXML) validate --schema=spec/tinyscript.xsd $<
@@ -35,6 +35,9 @@ $(BUILD)/spec.valid: spec/tinyscript.xml spec/tiers.xml spec/mdn-surface.xml spe
 
 $(BUILD)/instructions.inc: spec/tinyscript.xml spec/instructions.xsl | $(BUILD)/spec.valid
 	$(SXML) transform --force --output=$@ spec/instructions.xsl $<
+
+$(BUILD)/ir.inc: spec/tinyscript.xml spec/ir.xsl | $(BUILD)/spec.valid
+	$(SXML) transform --force --output=$@ spec/ir.xsl $<
 
 $(BUILD)/array-visitors.inc: spec/tinyscript.xml spec/array-visitors.xsl | $(BUILD)/spec.valid
 	$(SXML) transform --force --output=$@ spec/array-visitors.xsl $<
@@ -108,15 +111,20 @@ $(BUILD)/embedding-test: tests/embedding.c $(BUILD)/libtinyscript.a
 $(BUILD)/regexp-engine-test: tests/regexp-engine.c $(BUILD)/libtinyscript.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
 
+$(BUILD)/ir-test: tests/ir.c $(BUILD)/libtinyscript.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
+
 # The three-parameter rule over src/, datamodel/, tests/, bench/ and tools/, a ratchet
 # against the offenders that predate it and their parameter counts (tools/lint/).
 lint:
 	$(RUBY) tools/lint/check.rb $(AST_GREP)
 
-test: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test
+test: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test
 	sh tests/cli.sh ./$(BUILD)/tinyscript
 	./$(BUILD)/embedding-test
 	./$(BUILD)/regexp-engine-test tests/regexp-vectors.txt
+	./$(BUILD)/ir-test
+	sh tests/ir-spec.sh $(SXML)
 
 clean:
 	rm -rf $(BUILD)
