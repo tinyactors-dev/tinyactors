@@ -107,6 +107,28 @@
     <xs:complexType>
       <xs:sequence>
         <xs:element name="name" type="text"/>
+        <xs:element name="logo" minOccurs="0">
+          <xs:annotation><xs:documentation>
+            The competitor's official logo stored under `research/logos/`
+            (`file`, relative to `research/`), its upstream `href` and
+            accessible `alt` label, with a short provenance note as text.
+          </xs:documentation></xs:annotation>
+          <xs:complexType>
+            <xs:simpleContent>
+              <xs:extension base="text">
+                <xs:attribute name="file" use="required">
+                  <xs:simpleType>
+                    <xs:restriction base="xs:string">
+                      <xs:pattern value="logos/[a-z0-9-]+\.(svg|png|jpg|webp)"/>
+                    </xs:restriction>
+                  </xs:simpleType>
+                </xs:attribute>
+                <xs:attribute name="href" type="https" use="required"/>
+                <xs:attribute name="alt" type="text" use="required"/>
+              </xs:extension>
+            </xs:simpleContent>
+          </xs:complexType>
+        </xs:element>
         <xs:element name="maker" type="text"/>
         <xs:element name="licence" type="text"/>
         <xs:element name="maturity" type="prose"/>

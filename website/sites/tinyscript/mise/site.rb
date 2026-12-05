@@ -429,6 +429,12 @@ module Tinyscript
       [root.join('render/site.xsl'), research_file, psychoscript_support_file, protocol_file, protocol_v2_file]
     end
 
+    # Competitor logos (research/logos/), served at /assets/logos/.
+    def extra_assets(assets)
+      logos = root.join('research/logos')
+      FileUtils.cp_r(logos, assets.join('logos')) if logos.directory?
+    end
+
     private
 
     def read_spec

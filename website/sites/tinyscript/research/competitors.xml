@@ -179,6 +179,7 @@
   </subject>
   <competitor id="djs" href="https://github.com/earendil-works/djs" kind="wasm-sandboxed-interpreter">
     <name>djs</name>
+    <logo file="logos/djs.svg" href="https://github.com/earendil-works/djs/blob/21eda41a0258f8a9501971e0ecf0936f5e5fecdc/crates/djs-docs/assets/elanor/logos/favicon.svg" alt="djs (Earendil) logo">Official Earendil star emblem from djs-docs (crates/djs-docs/assets/elanor/logos/favicon.svg).</logo>
     <maker>earendil-works, the makers of the pi coding agent</maker>
     <licence>MIT or Apache-2.0</licence>
     <maturity>Calls itself experimental; npm 0.3.1 on 2026-11-30, no GitHub releases, repository created 2026-11-01.</maturity>
