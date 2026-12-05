@@ -1451,11 +1451,29 @@ static uint32_t ta_resolve_var_conflict(const ta_resolved_source *resolved, uint
     return TA_RESOLVE_NONE;
 }
 
+/* Two parameters of one function with the same name, either inside a pattern ((x, [x]) => 1, ({y: x,
+ * x}) => 1): the later one's start, or TA_RESOLVE_NONE. Strict code, arrows and lists that are not
+ * simple refuse them (15.1.1, 15.3.1); the profile is strict. */
+static uint32_t ta_resolve_duplicate_parameter(const ta_resolved_source *resolved, uint32_t scope)
+{
+    if (resolved->scopes[scope].kind != TA_SCOPE_FUNCTION) return TA_RESOLVE_NONE;
+    for (uint32_t one = resolved->scopes[scope].first_binding; one != TA_RESOLVE_NONE; one = resolved->bindings[one].next) {
+        const ta_resolved_binding *first = &resolved->bindings[one];
+        if (first->kind != TA_BIND_PARAMETER) continue;
+        for (uint32_t two = resolved->bindings[one].next; two != TA_RESOLVE_NONE; two = resolved->bindings[two].next)
+            if (resolved->bindings[two].kind == TA_BIND_PARAMETER && ta_resolve_same_name(first->name, resolved->bindings[two].name))
+                return first->start > resolved->bindings[two].start ? first->start : resolved->bindings[two].start;
+    }
+    return TA_RESOLVE_NONE;
+}
+
 uint32_t ta_resolve_redeclared(const ta_resolved_source *resolved, const char **message)
 {
     for (uint32_t scope = 0; scope < resolved->scope_count; ++scope) {
         uint32_t start = ta_resolve_duplicate(resolved, scope);
         if (start != TA_RESOLVE_NONE) return *message = "a lexical name declared again in its scope", start;
+        start = ta_resolve_duplicate_parameter(resolved, scope);
+        if (start != TA_RESOLVE_NONE) return *message = "duplicate parameter", start;
     }
     for (uint32_t var = 0; var < resolved->binding_count; ++var) {
         if (resolved->bindings[var].kind != TA_BIND_VAR) continue;

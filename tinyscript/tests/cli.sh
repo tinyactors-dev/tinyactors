@@ -2225,3 +2225,11 @@ done
 printf 'import.meta;\n' > "$scratch/meta-script.js"
 if "$binary" run --script "$scratch/meta-script.js" 2> "$scratch/meta-script.err"; then exit 1; fi
 grep -q 'syntax error: import.meta outside a module' "$scratch/meta-script.err"
+# Two parameters of one function with the same name, either inside a pattern, are an early error.
+for source in '(x, [x]) => 1;' '({y: x, x}) => 1;' '([x], ...x) => 1;' 'function f(a, {b: [a]}) {}'; do
+    printf '%s\n' "$source" > "$scratch/pattern-parameters.js"
+    if "$binary" run --script "$scratch/pattern-parameters.js" 2> "$scratch/pattern-parameters.err"; then exit 1; fi
+    grep -q 'syntax error: duplicate parameter' "$scratch/pattern-parameters.err"
+done
+printf '%s\n' 'const f = ({a: x}, [y], z = (x) => x) => [x, y, z(3)].join();' 'console.log(f({a: 1}, [2]));' > "$scratch/pattern-parameters.js"
+test "$("$binary" run --script "$scratch/pattern-parameters.js")" = '1,2,3'
