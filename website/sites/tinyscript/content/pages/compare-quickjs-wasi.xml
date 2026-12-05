@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="compare-quickjs-wasi" path="/compare/quickjs-wasi/">
   <title>tinyscript and quickjs-wasi · Compare</title>
-  <description>How tinyscript compares with quickjs-wasi, Vercel's snapshotable QuickJS-ng in WebAssembly: language, sandboxing, snapshots and bounding a call.</description>
+  <description>How tinyscript compares with quickjs-wasi, Vercel's snapshotable QuickJS-ng in WebAssembly: goals, ~1.2 MB linear-memory VMs, speed, interrupts, ES modules and snapshots.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
 
   <hero>
     <headline>tinyscript and quickjs-wasi</headline>
-    <lede>quickjs-wasi puts QuickJS-ng inside a WebAssembly sandbox and lets you snapshot it. It is what most people reach for when they want QuickJS on a server. Here is what that costs, and what tinyscript does instead.</lede>
+    <lede>quickjs-wasi puts QuickJS-ng inside a compact WebAssembly reactor so any JavaScript host can sandbox and snapshot whole VMs today. tinyscript compiles JavaScript and TypeScript to WebAssembly and runs it on a built-in freestanding C11 interpreter, without wrapping the engine in an outer WebAssembly sandbox. The two architectures trade turnkey WASM packaging for density and speed.</lede>
     <actions>
       <action to="compare-quickjs-wasi" section="choose">Skip to the verdict</action>
       <action to="compare">Compare every engine</action>
@@ -15,46 +15,78 @@
 
   <section id="what">
     <heading>What quickjs-wasi does well</heading>
-    <problem>QuickJS on a server needs a sandbox around it, and wiring one up by hand is fiddly work.</problem>
-    <passage>quickjs-wasi, from Vercel Labs, compiles QuickJS-ng to a WASI reactor of about 1.4 MB and drives it from TypeScript in Node.js, Deno, Bun or a browser. Each VM is its own WebAssembly instance, with no shared memory between VMs.</passage>
-    <passage>Because all of the engine's state lives in linear memory, a snapshot is a copy of that memory, and a restore writes it into a fresh instance. That is a neat trick, and it works today.</passage>
+    <problem>Running untrusted modern JavaScript inside Node.js, Bun or a browser demands real isolation, ES modules and clean state capture without building a C toolchain.</problem>
+    <passage>quickjs-wasi, from Vercel Labs, compiles QuickJS-ng v0.18.0 with wasi-sdk and wasm-opt -Oz into a ~620 KB WASI reactor. Every VM runs in its own WebAssembly instance with zero shared memory and no implicit file or network I/O.</passage>
+    <passage>It goes much further than a bare QuickJS wrapper. You get ES modules and dynamic import() through a synchronous loader, memory and stack limits, trap-free host inspection and optional dynamically linked C Web API extensions for URL, Crypto, Headers and TextEncoder.</passage>
+    <passage>Its headline feature is whole-VM snapshotting. Because the entire runtime, heap, closures, loaded modules and pending promises live inside linear memory, saving a VM between calls is one byte slice.</passage>
     <claims>
       <claim>
-        <statement>The whole VM in a snapshot</statement>
-        <p>A snapshot holds the runtime, context, all objects, the heap, atoms and pending promise jobs.</p>
-        <source href="https://github.com/vercel-labs/quickjs-wasi/blob/main/README.md">quickjs-wasi, README</source>
+        <statement>Near-complete modern ECMAScript in 620 KB</statement>
+        <p>quickjs-wasi 3.7.1 bundles QuickJS-ng v0.18.0 (40 entries in test262_errors.txt) with ES modules in a ~620 KB wasm32-wasip1 reactor.</p>
+        <source href="https://github.com/vercel-labs/quickjs-wasi/blob/85ee971ff0847d09cd0434db700b64a97861989f/README.md">quickjs-wasi, README</source>
+        <source href="https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/test262_errors.txt">quickjs-ng v0.18.0, test262_errors.txt</source>
       </claim>
       <claim>
-        <statement>Deterministic when you override WASI</statement>
-        <p>It does no implicit file or network I/O; overriding clock_time_get and random_get fixes Date.now(), Math.random and crypto.</p>
-        <source href="https://github.com/vercel-labs/quickjs-wasi/blob/main/README.md">quickjs-wasi, README</source>
+        <statement>Whole-VM snapshots and native Web API extensions</statement>
+        <p>Snapshots copy full linear memory between calls, including closures, pending promises and dynamically linked C extensions (.so) for URL, Crypto and Headers.</p>
+        <source href="https://github.com/vercel-labs/quickjs-wasi/blob/85ee971ff0847d09cd0434db700b64a97861989f/EXTENSIONS.md">quickjs-wasi, EXTENSIONS</source>
+        <source href="https://github.com/vercel-labs/quickjs-wasi/blob/85ee971ff0847d09cd0434db700b64a97861989f/src/index.ts">quickjs-wasi, src/index.ts</source>
       </claim>
     </claims>
   </section>
 
   <section id="differences">
-    <heading>Where tinyscript differs</heading>
-    <problem>Two engines in a row, a WebAssembly engine running an interpreter, pay twice for every instruction.</problem>
-    <passage>We built tinyscript so the sandbox is the engine itself: it only asks for a buffer and talks through messages, so nothing has to be wrapped around it. On native upstream QuickJS's own workloads, it retires fewer instructions on 17 of 18.</passage>
-    <passage>The trade is coverage. QuickJS-ng runs far more of the language than tinyscript does today, and quickjs-wasi runs anywhere WebAssembly does.</passage>
+    <heading>Where the two bets diverge</heading>
+    <problem>Wrapping a bytecode interpreter inside a WebAssembly instance pays twice — in per-VM memory and on every instruction executed.</problem>
+    <passage>The sharpest gap is session density. Each quickjs-wasi instance reserves a 1 MiB shadow stack plus ~0.2 MB of empty QuickJS heap, so every VM starts at ~1.2 MB of linear memory that never shrinks. One hundred thousand separate VMs would require over 120 GB.</passage>
+    <passage>tinyscript shares one compiled module, one read-only intrinsic heap and one per-thread executor while giving each session its own isolated heap. At 10,000 live sessions after one event, tinyscript holds 811 to 1,740 bytes resident per session (shared-runtime native QuickJS-ng uses 1,015 to 2,468 bytes in the same harness). Hibernated sessions keep zero engine bytes in RAM.</passage>
+    <passage>The second split is execution and isolation. Running QuickJS-ng inside WebAssembly gives each VM hardware-checked linear-memory containment, at the cost of a second VM layer and ~12.9% throughput from -Oz. Native C11 tinyscript drops that outer WebAssembly layer, sharing the host address space with no external audit yet. In bench/report.xml — a native-vs-WASM comparison — tinyscript runs 2 to 7x faster on eight workloads while losing deduplicate, closures and reduction mid-rebuild.</passage>
+    <passage>Bounding and snapshots split the same way. quickjs-wasi polls its interruptHandler every 10,000 branches, calls or loops in QuickJS-ng (not every instruction) and aborts the call with an uncatchable InternalError. tinyscript charges exact fuel and resumes where the call stopped.</passage>
+    <passage>quickjs-wasi's ~1.2 MB raw snapshots capture closures and pending promises between calls, but fail if extensions, ordering or wasi-sdk change. tinyscript hibernates idle sessions as pure CBOR values that survive any engine upgrade, while mid-call generators and async functions suspend with frame saves tied to the current compiled image.</passage>
     <table>
-      <head><cell>Question</cell><cell>quickjs-wasi</cell><cell>tinyscript</cell></head>
-      <row><cell>Language</cell><cell>QuickJS-ng, scripts only</cell><cell>62.9% of test262 in strict mode</cell></row>
-      <row><cell>Bounding a call</cell><cell>An interrupt that throws</cell><cell>Exact fuel; the call continues</cell></row>
-      <row><cell>Saving a run</cell><cell>Whole-VM snapshots between calls</cell><cell>Sessions saved as their values</cell></row>
-      <row><cell>Boundary</cell><cell>One WebAssembly instance per VM</cell><cell>A message interface in your process</cell></row>
+      <head><cell>Dimension</cell><cell>quickjs-wasi</cell><cell>tinyscript</cell></head>
+      <row><cell>Language today</cell><cell>QuickJS-ng v0.18.0, ES modules</cell><cell>62.9% strict test262 (mid-rebuild)</cell></row>
+      <row><cell>TypeScript</cell><cell>Not built in</cell><cell>Erased, used as compiler hints</cell></row>
+      <row><cell>VM / session RAM</cell><cell>~1.2 MB per WASM VM</cell><cell>811 to 1,740 B; 0 B hibernated</cell></row>
+      <row><cell>Bounding</cell><cell>10k-tick interrupt aborts call</cell><cell>Exact fuel; call pauses/resumes</cell></row>
+      <row><cell>Snapshots</cell><cell>~1.2 MB heap image, build-tied</cell><cell>Pure values idle; frame saves</cell></row>
+      <row><cell>Boundary</cell><cell>1 WASM instance per VM, 12 imports</cell><cell>Caller-owned C11 buffers (unaudited)</cell></row>
+      <row><cell>Hosts today</cell><cell>Node, Deno, Bun, browsers (WASM)</cell><cell>C11 today; WASM, Node, Swift next</cell></row>
     </table>
+    <claims>
+      <claim>
+        <statement>1.2 MB baseline per quickjs-wasi VM</statement>
+        <p>The Makefile reserves a 1 MiB shadow stack (-Wl,-z,stack-size=1048576) alongside ~0.2 MB of empty QuickJS heap, and WASM linear memory never shrinks.</p>
+        <source href="https://github.com/vercel-labs/quickjs-wasi/blob/85ee971ff0847d09cd0434db700b64a97861989f/Makefile">quickjs-wasi, Makefile</source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/commit/98e0732fdaff8445df074d1a2d27381fc768128c">tinyscript, session memory commit 98e0732f</source>
+      </claim>
+      <claim>
+        <statement>Interrupts poll every 10,000 ticks and abort</statement>
+        <p>QuickJS-ng v0.18.0 checks interrupts on JS_INTERRUPT_COUNTER_INIT (10,000) and throws an uncatchable InternalError that cannot resume the call.</p>
+        <source href="https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/quickjs.c">quickjs-ng v0.18.0, quickjs.c</source>
+        <source href="https://github.com/vercel-labs/quickjs-wasi/blob/85ee971ff0847d09cd0434db700b64a97861989f/c/interface.c">quickjs-wasi, c/interface.c</source>
+      </claim>
+      <claim>
+        <statement>Native tinyscript vs WASM quickjs-wasi</statement>
+        <p>In bench/report.xml (commit e0af6be6, Node.js 22), native tinyscript runs dispatch in 3.35 vs 22.43 ms and scalar in 5.36 vs 14.28 ms. It loses reduction (3.94 vs 0.75 ms).</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/blob/e0af6be68f233fbd647c7ff4dca83323ee784c77/tinyscript/bench/report.xml">tinyscript, bench/report.xml</source>
+      </claim>
+    </claims>
+    <passage>For an apples-to-apples native engine comparison, the chart below counts Callgrind instructions retired by native tinyscript against native upstream QuickJS and native QuickJS-ng — before quickjs-wasi's WebAssembly layer is even added.</passage>
     <comparison src="../../data/instructions.xml" rows="deadline calls reconnect reduction">
-      <caption>Instructions retired, counted by Callgrind on native builds: shorter is better. quickjs-wasi runs QuickJS-ng inside a WebAssembly engine, which these counts do not include. From <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/bench/RESULTS.md">tinyscript's published results</link>.</caption>
+      <caption>Instructions retired, counted by Callgrind on native builds: shorter is better. quickjs-wasi runs QuickJS-ng inside a WebAssembly engine, which these native counts do not include. From <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/bench/RESULTS.md">tinyscript's published results</link>.</caption>
     </comparison>
+    <progress src="../../data/test262.xml" rows="all language built-ins">
+      <caption>Where tinyscript stands on strict-mode test262 during its compiler rebuild, by <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/test262/expected-failures.txt">its own run</link>.</caption>
+    </progress>
   </section>
 
   <section id="choose">
     <heading>Which one to choose</heading>
-    <problem>Most readers need one answer: which engine to try first.</problem>
+    <problem>Both engines give you deterministic host control with no ambient I/O, so the decision hinges on coverage today vs session density and resumable fuel.</problem>
     <list>
-      <item><term>Use quickjs-wasi when</term><text>you need broad language coverage in a JavaScript or TypeScript host today, and snapshots between calls are enough.</text></item>
-      <item><term>Use tinyscript when</term><text>calls must pause on fuel and continue, the same code runs many times, and you embed from C or want no WebAssembly engine around the interpreter.</text></item>
+      <item><term>Use quickjs-wasi when</term><text>you need near-complete modern ECMAScript and ES modules inside Node.js, Deno, Bun or a browser today, with whole-VM linear-memory snapshots between calls and optional C Web API extensions.</text></item>
+      <item><term>Use tinyscript when</term><text>you host thousands of long-lived sessions in one process (~1 KB resident vs ~1.2 MB per WASM VM), need exact resumable fuel and upgrade-safe hibernation, want TypeScript hints, or embed directly from C without an outer WebAssembly wrapper (once the rebuild reaches your coverage bar).</text></item>
     </list>
     <actions>
       <action href="https://github.com/vercel-labs/quickjs-wasi">Visit quickjs-wasi</action>

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="compare-scriptc" path="/compare/scriptc/">
   <title>tinyscript and scriptc · Compare</title>
-  <description>How tinyscript compares with scriptc, Vercel's ahead-of-time compiler from TypeScript to native binaries and WASI modules.</description>
+  <description>How tinyscript compares with scriptc, Vercel's ahead-of-time LLVM compiler for TypeScript: trusted native programs vs sandboxed multi-session embedding, Node islands, eval and bounds.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
 
   <hero>
     <headline>tinyscript and scriptc</headline>
-    <lede>scriptc, from Vercel Labs, compiles typed TypeScript ahead of time to a small native binary that starts in milliseconds. tinyscript does its work ahead of time too, but for a different job. Here is which job is yours.</lede>
+    <lede>scriptc, from Vercel Labs, compiles trusted TypeScript and npm packages ahead of time through LLVM 22 into standalone native binaries and WASI modules. tinyscript compiles JavaScript and TypeScript to WebAssembly — ahead of time or at run time — and runs it on a built-in freestanding C11 interpreter for untrusted multi-session code. Both bet on TypeScript types, for opposite jobs.</lede>
     <actions>
       <action to="compare-scriptc" section="choose">Skip to the verdict</action>
       <action to="compare">Compare every engine</action>
@@ -15,38 +15,72 @@
 
   <section id="what">
     <heading>What scriptc does well</heading>
-    <problem>Shipping a TypeScript tool usually means shipping Node.js with it, and paying its start-up on every run.</problem>
-    <passage>scriptc type-checks your code with the real TypeScript compiler, uses the types to pick native representations, and writes a native executable or a WASI module through LLVM. Untyped code can fall back to an embedded quickjs-ng.</passage>
-    <passage>The result is a binary of about 320 KB that uses Node.js APIs. It is experimental, and it is a genuinely different way to run TypeScript.</passage>
+    <problem>Shipping a TypeScript CLI, server or native library usually forces you to ship Node.js alongside it and accept V8's memory and startup profile.</problem>
+    <passage>scriptc type-checks your project with the TypeScript 7 checker and maps static types onto concrete C structs. Through LLVM 22, it emits native executables, async-free static libraries (including iOS and Android) or WASI Preview 1 modules. Node.js 24 is its behavioral oracle.</passage>
+    <passage>Its runtime uses reference counting, a cycle collector and compiler-inferred arenas, with profile-guided optimization and erased contracts like Int32, NoThrow and SingleOwner. You write ordinary TypeScript and ship a native binary without Node.js installed.</passage>
+    <passage>Since v0.3.0, scriptc dropped its old quickjs-ng fallback. Untyped code compiles natively to a checked-dynamic tier, and unsupported npm packages can opt into in-process Node islands loaded lazily through libnode.</passage>
     <claims>
       <claim>
-        <statement>Native start-up in milliseconds</statement>
-        <p>A compiled binary starts in about 4 ms, against about 35 ms for Node.js.</p>
-        <source href="https://scriptc.dev/quickstart">scriptc, quickstart</source>
+        <statement>Native LLVM binaries with Node.js APIs</statement>
+        <p>scriptc compiles TypeScript and npm packages via LLVM 22 to macOS, Linux, Windows, WASI and static libraries; its Node v24 matrix lists 2,237 supported and 656 partial APIs.</p>
+        <source href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/README.md">scriptc, README</source>
+        <source href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/src/generated/node-v24-compatibility.json">scriptc, Node v24 compatibility matrix</source>
+      </claim>
+      <claim>
+        <statement>Checked-dynamic tier and lazy Node islands</statement>
+        <p>v0.3.0 removed --dynamic and embedded QuickJS; untyped code compiles to native dynamic slots, and unsupported npm packages load libnode lazily in-process.</p>
+        <source href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/CHANGELOG.md">scriptc, CHANGELOG</source>
+        <source href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/docs/how-it-works.mdx">scriptc, how it works</source>
       </claim>
     </claims>
   </section>
 
   <section id="differences">
-    <heading>A program, not a sandbox</heading>
-    <problem>Ahead-of-time compilation is only safe to run in your process when the code is yours.</problem>
-    <passage>scriptc's output is a program with Node.js APIs for files, processes, the network and C, and its docs don't call it a sandbox. That is the right design for code you wrote.</passage>
-    <passage>tinyscript compiles ahead of time for the opposite case: someone else's code, run many times inside your process, where every effect goes through you. Its images are WebAssembly that only reaches the world by asking.</passage>
+    <heading>Trusted binaries vs an embedded sandbox</heading>
+    <problem>Ahead-of-time compilation serves completely different constraints when you run your own program vs someone else's code inside your process.</problem>
+    <passage>The core split is trust. scriptc builds programs with full OS access — files, sockets, child processes and C FFI — and explicitly warns that even build-time comptime is not a hardened sandbox. You can wrap a scriptc --lib WASI reactor in Wasmtime for sandboxing, yet --lib drops async, promises, timers and dynamic-tier code, and any panic poisons the instance.</passage>
+    <passage>tinyscript is built for untrusted code hosted inside one process: compiled WebAssembly images with zero ambient I/O that talk to your host only through message buffers. Mid-rebuild, tinyscript passes 62.9% of strict-mode test262 and ships as a C11 library and CLI today.</passage>
+    <passage>The second split is runtime code and types. Because a scriptc binary embeds no JavaScript engine, eval, new Function and node:vm throw EvalError by design, and inaccurate .d.ts files trigger runtime TypeErrors. tinyscript runs the same compiler ahead of time or at run time for eval and new Function, treating TypeScript purely as optimization hints.</passage>
+    <passage>The third split is multi-session control. scriptc has no fixed heap ceiling, no per-call fuel and no session snapshots. Loading libnode for a Node island adds 102 to 244 ms on startup and makes callback order vary across runs. tinyscript meters exact resumable fuel and holds 811 to 1,740 bytes resident per session at 10,000 sessions. Idle sessions hibernate as pure CBOR values, while mid-call generators and async functions suspend with frame saves.</passage>
     <table>
-      <head><cell>Question</cell><cell>scriptc</cell><cell>tinyscript</cell></head>
-      <row><cell>Output</cell><cell>A native binary or a WASI module</cell><cell>A WebAssembly image your process runs</cell></row>
-      <row><cell>Ambient I/O</cell><cell>Node.js APIs and C FFI</cell><cell>None: every effect is a message</cell></row>
-      <row><cell>eval and new Function</cell><cell>Throw EvalError</cell><cell>Compiled at run time</cell></row>
-      <row><cell>Bounding a call</cell><cell>The operating system's, on its process</cell><cell>Exact fuel; the call continues</cell></row>
+      <head><cell>Dimension</cell><cell>scriptc</cell><cell>tinyscript</cell></head>
+      <row><cell>Primary job</cell><cell>Standalone trusted TS programs</cell><cell>Embedded multi-session sandbox</cell></row>
+      <row><cell>Language today</cell><cell>2,237 Node v24 APIs; no eval</cell><cell>62.9% strict test262 (mid-rebuild)</cell></row>
+      <row><cell>Output</cell><cell>LLVM binary, .lib.a or WASI</cell><cell>WebAssembly module (in C11)</cell></row>
+      <row><cell>Ambient I/O</cell><cell>Full Node.js APIs and C FFI</cell><cell>None: explicit host messages</cell></row>
+      <row><cell>TypeScript types</cell><cell>Drive layout; checked at runtime</cell><cell>Optimization hints only</cell></row>
+      <row><cell>Bounding</cell><cell>OS process; no heap cap or fuel</cell><cell>Exact fuel; pauses and resumes</cell></row>
+      <row><cell>Snapshots</cell><cell>None (v8 snapshots refused)</cell><cell>Pure values idle; frame saves</cell></row>
     </table>
+    <claims>
+      <claim>
+        <statement>No embedded JS engine and no sandbox</statement>
+        <p>eval and Function throw EvalError, node:vm is refused, and build-time comptime states it is not a hardened sandbox.</p>
+        <source href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/limitations/runtime-code-evaluation.mdx">scriptc, runtime code evaluation</source>
+        <source href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/limitations/build-time-evaluation.mdx">scriptc, build-time evaluation</source>
+      </claim>
+      <claim>
+        <statement>No heap ceiling or deterministic island order</statement>
+        <p>The heap has no fixed ceiling, worker_threads rejects heap limits, v8 snapshot APIs throw SC2020 and native/island callback order can vary between runs.</p>
+        <source href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/limitations/builtin-apis/v8.mdx">scriptc, v8 limitations</source>
+        <source href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/limitations/runtime-differences-from-node-js/event-order-across-native-code-and-islands.mdx">scriptc, event order</source>
+      </claim>
+      <claim>
+        <statement>Node islands vs under two kilobytes per session</statement>
+        <p>Loading the typescript package in a Node island adds 102 to 244 ms on startup; tinyscript holds 811 to 1,740 B resident per session at 10,000 sessions.</p>
+        <source href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/docs/how-it-works.mdx">scriptc, how it works</source>
+        <source href="https://github.com/tinyactors-dev/tinyactors/commit/98e0732fdaff8445df074d1a2d27381fc768128c">tinyscript, session memory commit 98e0732f</source>
+      </claim>
+    </claims>
+    <passage>Neither project publishes a controlled cold-start benchmark table yet (scriptc removed its earlier 4 ms and 320 KB headline claims from scriptc.dev).</passage>
   </section>
 
   <section id="choose">
     <heading>Which one to choose</heading>
-    <problem>Most readers need one answer: which tool fits the code they have.</problem>
+    <problem>The two tools are not direct rivals: they answer whether you are compiling your own application or hosting somebody else's code.</problem>
     <list>
-      <item><term>Use scriptc when</term><text>you write typed TypeScript you trust and want a small native binary or WASI module that starts fast and uses Node.js APIs.</text></item>
-      <item><term>Use tinyscript when</term><text>the code is someone else's and runs inside your process, many times, under your control.</text></item>
+      <item><term>Use scriptc when</term><text>you write typed TypeScript you trust and want a standalone native executable, static library or WASI module compiled through LLVM with Node.js APIs.</text></item>
+      <item><term>Use tinyscript when</term><text>you run untrusted or dynamic JavaScript and TypeScript inside your process across many sessions, with exact resumable fuel, value hibernation and zero ambient I/O (once the rebuild reaches your coverage bar).</text></item>
     </list>
     <actions>
       <action href="https://github.com/vercel-labs/scriptc">Visit scriptc</action>

@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="compare-assemblyscript" path="/compare/assemblyscript/">
   <title>tinyscript and AssemblyScript · Compare</title>
-  <description>How tinyscript compares with AssemblyScript, a TypeScript-like language compiled to WebAssembly: language, speed and when each fits.</description>
+  <description>How tinyscript compares with AssemblyScript, a strict TypeScript variant compiled to WebAssembly: goals, no-interpreter tradeoff, linear-memory GC, language limits and bounds.</description>
   <purpose kind="explanation" for="embedder agent-builder platform" answers="embedder.compare"/>
 
   <hero>
     <headline>tinyscript and AssemblyScript</headline>
-    <lede>AssemblyScript looks like TypeScript and compiles straight to fast WebAssembly. It is a different language, though, and your existing JavaScript won't run in it. Here is when that matters.</lede>
+    <lede>AssemblyScript compiles a strict, TypeScript-like language straight to WebAssembly through Binaryen, with concrete numeric types and no JavaScript interpreter. tinyscript compiles real JavaScript and TypeScript to WebAssembly and runs it on a built-in freestanding C11 interpreter. Both emit standard WebAssembly — for very different code.</lede>
     <actions>
       <action to="compare-assemblyscript" section="choose">Skip to the verdict</action>
       <action to="compare">Compare every engine</action>
@@ -15,31 +15,73 @@
 
   <section id="what">
     <heading>What AssemblyScript does well</heading>
-    <problem>Writing WebAssembly by hand, or in Rust, is a lot to ask of a TypeScript developer.</problem>
-    <passage>AssemblyScript compiles a variant of TypeScript ahead of time to WebAssembly with Binaryen, using WebAssembly's own types such as i32 and f64. There is no interpreter in the way.</passage>
-    <passage>For numeric kernels written for WebAssembly, it gives you small, fast modules in a syntax you already read.</passage>
-  </section>
-
-  <section id="differences">
-    <heading>A stricter language, not JavaScript</heading>
-    <problem>Code that relies on dynamic objects, closures or promises has nowhere to go in a language without them.</problem>
-    <passage>AssemblyScript has no union types but nullable classes, no closures that capture locals, no iterators, no Promises and no dynamic objects, and throwing aborts the program. It says that dynamicness is out by design.</passage>
-    <passage>tinyscript runs JavaScript as written, with its objects, closures, generators and promises, and uses TypeScript only as hints. Both end up as WebAssembly; only one runs the code you already have.</passage>
+    <problem>Writing WebAssembly kernels in Rust or C++ is a steep jump for teams who already read TypeScript every day.</problem>
+    <passage>AssemblyScript is a thin, predictable layer over WebAssembly. It exposes concrete WebAssembly types — i32, i64, f32, f64 and v128 — alongside raw load and store operations, monomorphized generics and @unmanaged C-like structs.</passage>
+    <passage>Because Binaryen compiles your code directly ahead of time, there is zero JavaScript interpreter in the way. You pick the linear-memory runtime that fits your module: a bump allocator (stub), manual two-color mark-and-sweep (minimal), or automatic incremental tri-color mark-and-sweep GC (incremental).</passage>
+    <passage>For compute-heavy numeric, image or SIMD kernels written specifically for WebAssembly, it ships lean standard .wasm modules that any WebAssembly host runs today at full JIT speed.</passage>
     <claims>
       <claim>
-        <statement>Dynamic JavaScript is out by design</statement>
-        <p>Closures that capture locals, iterators, Promises, prototypes and undeclared properties are not supported.</p>
-        <source href="https://www.assemblyscript.org/status.html">AssemblyScript, implementation status</source>
+        <statement>Direct Binaryen AOT with pluggable runtimes</statement>
+        <p>AssemblyScript compiles concrete WebAssembly types directly via Binaryen and offers stub, minimal (manual TCMS) and default incremental (ITCMS) linear-memory runtimes.</p>
+        <source href="https://www.assemblyscript.org/introduction.html">AssemblyScript, introduction</source>
+        <source href="https://github.com/AssemblyScript/assemblyscript/blob/14096d0aff9f941a0fa3f88556afa6c28dd358c6/std/assembly/rt/README.md">AssemblyScript, std/assembly/rt/README.md</source>
+      </claim>
+      <claim>
+        <statement>Import-only WebAssembly sandbox</statement>
+        <p>Modules reach external resources only through explicit host imports (plus env.abort, env.trace and env.seed), and --noUnsafe blocks raw memory operations.</p>
+        <source href="https://www.assemblyscript.org/concepts.html">AssemblyScript, concepts</source>
+        <source href="https://www.assemblyscript.org/compiler.html">AssemblyScript, compiler</source>
       </claim>
     </claims>
   </section>
 
+  <section id="differences">
+    <heading>A WebAssembly language vs a JavaScript engine</heading>
+    <problem>Refusing to embed a JavaScript interpreter keeps binaries tiny, yet rules out nearly every dynamic JavaScript program people already write.</problem>
+    <passage>The core split is an explicit non-goal. AssemblyScript's FAQ states that supporting full TypeScript's dynamic JavaScript semantics would require an interpreter mode, which it rejects by design. It calls itself part a subset, part a superset — a separate language.</passage>
+    <passage>At v0.28.21, AssemblyScript still omits any, undefined, general unions, capturing closures, try/catch (throw calls env.abort), iterators, Promises, async/await, dynamic objects, prototypes, JSON and RegExp. It deliberately waits on future WebAssembly proposals rather than inventing custom ABIs, so existing JavaScript, npm packages and model-written scripts do not compile.</passage>
+    <passage>tinyscript targets strict JavaScript as written — dynamic objects, closures, generators, try/catch and Promises — using TypeScript annotations purely as optimization hints. Mid-rebuild it passes 62.9% of strict-mode test262, and unmodified npm packages are its release gate. Pure numeric modules already instantiate in standard WebAssembly engines today, while general dynamic JavaScript runs on tinyscript's built-in C11 interpreter.</passage>
+    <passage>The runtime tradeoffs split cleanly as well. AssemblyScript's FAQ notes it is not always faster than JavaScript on managed-object-heavy code (paying linear-memory GC and a 32 KiB shadow stack) or frequent JS-to-WASM string copies. It caps linear memory at compile time (--maximumMemory), leaves CPU bounding, multi-instance density and future async stack switching to the host engine, and explicitly objects to WASI.</passage>
+    <passage>tinyscript ships the execution environment inside one freestanding C11 library: exact resumable fuel and 811 to 1,740 bytes resident per session at 10,000 sessions. Idle sessions hibernate as pure values at zero engine bytes, while suspended generators and async functions use image-tied frame saves.</passage>
+    <table>
+      <head><cell>Dimension</cell><cell>AssemblyScript</cell><cell>tinyscript</cell></head>
+      <row><cell>What it is</cell><cell>Typed WASM language</cell><cell>JS/TS compiler + C11 VM</cell></row>
+      <row><cell>Language</cell><cell>No JS/npm compat</cell><cell>62.9% strict test262</cell></row>
+      <row><cell>Closures/async</cell><cell>No closures or Promises</cell><cell>Closures, async, gen.</cell></row>
+      <row><cell>Exceptions</cell><cell>No try/catch (aborts)</cell><cell>try/catch/finally</cell></row>
+      <row><cell>Speed</cell><cell>Direct WASM/SIMD</cell><cell>C11 VM; numeric .wasm</cell></row>
+      <row><cell>Bounding</cell><cell>Memory cap; host CPU</cell><cell>Exact resumable fuel</cell></row>
+      <row><cell>Snapshots</cell><cell>None (needs stacks)</cell><cell>Pure values; frame saves</cell></row>
+      <row><cell>Hosts today</cell><cell>Any WASM (no WASI)</cell><cell>C11; WASM/Node next</cell></row>
+    </table>
+    <claims>
+      <claim>
+        <statement>Interpreter mode is an explicit non-goal</statement>
+        <p>AssemblyScript rejects an interpreter mode and omits capturing closures, try/catch, Promises, iterators and dynamic objects by design or while waiting on WASM proposals.</p>
+        <source href="https://www.assemblyscript.org/status.html">AssemblyScript, implementation status</source>
+        <source href="https://www.assemblyscript.org/frequently-asked-questions.html">AssemblyScript, FAQ</source>
+      </claim>
+      <claim>
+        <statement>Linear-memory GC and host-engine delegation</statement>
+        <p>Managed objects carry a 20-byte header with a 32 KiB incremental shadow stack, --maximumMemory traps on OOM, and WASI is marked harmful in its standards objections.</p>
+        <source href="https://github.com/AssemblyScript/assemblyscript/blob/14096d0aff9f941a0fa3f88556afa6c28dd358c6/std/assembly/rt/common.ts">AssemblyScript, std/assembly/rt/common.ts</source>
+        <source href="https://www.assemblyscript.org/standards-objections.html">AssemblyScript, standards objections</source>
+      </claim>
+      <claim>
+        <statement>Under two kilobytes per tinyscript session</statement>
+        <p>At 10,000 sessions after one event, tinyscript holds 811 to 1,740 B resident per session (QuickJS-ng: 1,015 to 2,468 B) and 0 engine bytes when hibernated.</p>
+        <source href="https://github.com/tinyactors-dev/tinyactors/commit/98e0732fdaff8445df074d1a2d27381fc768128c">tinyscript, session memory commit 98e0732f</source>
+      </claim>
+    </claims>
+    <passage>AssemblyScript wins peak throughput on numeric and SIMD kernels and runs in any WebAssembly host today, while tinyscript ships a C11 library mid-rebuild. Their overlap is smaller than the TypeScript syntax makes it look: one compiles new numeric code for WebAssembly, the other hosts real JavaScript.</passage>
+  </section>
+
   <section id="choose">
     <heading>Which one to choose</heading>
-    <problem>Most readers need one answer: which tool fits the code they have.</problem>
+    <problem>The choice is rarely about tuning: it is whether you are writing new typed WebAssembly kernels or running JavaScript that already exists.</problem>
     <list>
-      <item><term>Use AssemblyScript when</term><text>you are writing new, typed code for WebAssembly and want it fast and small.</text></item>
-      <item><term>Use tinyscript when</term><text>you run JavaScript that already exists, or that users and models write, with its dynamic objects, closures and promises.</text></item>
+      <item><term>Use AssemblyScript when</term><text>you are writing new, strictly typed numeric or low-level compute kernels specifically for WebAssembly and want predictable, interpreter-free modules.</text></item>
+      <item><term>Use tinyscript when</term><text>you run JavaScript or TypeScript that already exists — or that users and models write — with dynamic objects, closures, try/catch, Promises, exact resumable fuel and thousands of sessions in one process (once the rebuild reaches your coverage bar).</text></item>
     </list>
     <actions>
       <action href="https://www.assemblyscript.org">Visit AssemblyScript</action>

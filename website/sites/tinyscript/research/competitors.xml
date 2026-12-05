@@ -303,504 +303,627 @@
     <name>Psychoscript</name>
     <maker>Anomaly, the makers of opencode</maker>
     <licence>MIT</licence>
-    <maturity>v0.12.0 on 2026-12-05, about a release a day; repository created 2026-11-13; breaking changes in its changelog.</maturity>
-    <summary>A confined, resumable JavaScript interpreter: a bytecode VM written in TypeScript that runs a strict-mode subset of JavaScript inside a Node.js, Bun or browser process, with no ambient access. A run can suspend while it waits on a host call, be saved to bytes and resume in another process. The repository also has a Rust implementation.</summary>
+    <maturity>v0.13.0 on 2026-12-05 (npm) and v0.2.1 on crates.io, about a release a day; repository created 2026-11-13; breaking changes in its changelog.</maturity>
+    <summary>A confined, resumable JavaScript interpreter with two implementations in one repository: a TypeScript bytecode VM (using acorn) for Node.js, Bun and browsers with no WebAssembly or native addon, and a pure-Rust bytecode VM (using oxc_parser, incremental mark-sweep GC and optional wasm32 and mobile bindings). Both run a strict-mode subset of JavaScript with no ambient access and serialize waiting runs to UTF-8 JSON bytes for resumption across process restarts.</summary>
     <sources>
-      <source id="readme" href="https://github.com/anomalyco/psychoscript/blob/fe37f2273bc9b520fcfe8eb0f4f68f468e6f48a3/README.md">Psychoscript, README</source>
-      <source id="support" href="https://github.com/anomalyco/psychoscript/blob/fe37f2273bc9b520fcfe8eb0f4f68f468e6f48a3/interpreter-support.md">Psychoscript, interpreter-support.md</source>
-      <source id="rust" href="https://github.com/anomalyco/psychoscript/blob/fe37f2273bc9b520fcfe8eb0f4f68f468e6f48a3/rust/README.md">Psychoscript, rust/README.md</source>
-      <source id="bench" href="https://github.com/anomalyco/psychoscript/blob/fe37f2273bc9b520fcfe8eb0f4f68f468e6f48a3/rust/bench/TYPESCRIPT.md">Psychoscript, rust/bench/TYPESCRIPT.md</source>
+      <source id="readme" href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/README.md">Psychoscript, README</source>
+      <source id="support" href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/interpreter-support.md">Psychoscript, interpreter-support.md</source>
+      <source id="execute" href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/src/runtime/execute.ts">Psychoscript, src/runtime/execute.ts</source>
+      <source id="snapshot" href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/src/snapshot.ts">Psychoscript, src/snapshot.ts</source>
+      <source id="rust" href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/rust/README.md">Psychoscript, rust/README.md</source>
+      <source id="rust-agents" href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/rust/AGENTS.md">Psychoscript, rust/AGENTS.md</source>
+      <source id="results" href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/rust/bench/RESULTS.md">Psychoscript, rust/bench/RESULTS.md</source>
+      <source id="gc" href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/rust/bench/GC.md">Psychoscript, rust/bench/GC.md</source>
+      <source id="mobile" href="https://github.com/anomalyco/psychoscript/blob/5428a8ae365dae9b81a05fb683a963bcdb17ae7d/rust/crates/psychoscript-mobile/README.md">Psychoscript, rust/crates/psychoscript-mobile/README.md</source>
       <source id="site" href="https://psychoscript.com">psychoscript.com</source>
     </sources>
     <goals>
-      <goal id="zero-wasm-npm" source="site">
-        <name>Drop-in confinement in JavaScript hosts without WebAssembly or native addons</name>
-        <text>Run model-written scripts directly inside Node.js, Bun or browser processes from a plain npm package with plain JavaScript host functions.</text>
+      <goal id="confined-host-api" source="readme">
+        <name>Confined scripting against explicit host capabilities</name>
+        <text>Run untrusted scripts from models, users or plugins on a bytecode VM with no filesystem, network, process or timer access, reaching the outside world only through host functions.</text>
       </goal>
       <goal id="durable-waits" source="readme">
-        <name>Durable runs that survive process restarts while waiting on tools</name>
-        <text>Suspend a script whenever it awaits a host tool call, serialize its state to bytes, and resume it later in the same or another process.</text>
+        <name>Durable suspend and resume across process restarts</name>
+        <text>Suspend a running script while it waits on host calls (including idempotent and durable host functions), serialize its state to bytes, and resume it in the same or another process.</text>
       </goal>
-      <goal id="minimal-safe-subset" source="readme">
-        <name>Small, confined strict-mode subset</name>
-        <text>Exclude dynamic code generation, prototype mutation and metaprogramming features to keep the interpreter small and easy to confine.</text>
+      <goal id="zero-wasm-and-native" source="rust">
+        <name>Pure-JS npm embedding plus a zero-JS-engine Rust VM</name>
+        <text>Ship a plain TypeScript npm package for Node.js, Bun and browsers with no WebAssembly or native addon, alongside a pure-Rust VM for native servers, WebAssembly and mobile hosts.</text>
       </goal>
-      <goal id="no-dynamic-or-ts" kind="non-goal" source="support">
-        <name>Dynamic code, metaprogramming and TypeScript syntax</name>
-        <text>eval, new Function, Proxy, Reflect, Object.setPrototypeOf, Symbol(), WeakRef, Intl, module exports and TypeScript syntax are explicitly rejected.</text>
+      <goal id="no-runtime-or-modules" kind="non-goal" source="readme">
+        <name>Full JS runtime, event loop and ES module exports</name>
+        <text>Psychoscript is a language interpreter, not a runtime: no setTimeout, no background event loop, no ambient Web or Node I/O APIs and no module loader or export syntax.</text>
+      </goal>
+      <goal id="no-dynamic-or-ts" kind="non-goal" source="rust-agents">
+        <name>Dynamic code, metaprogramming, cycles and TypeScript syntax</name>
+        <text>eval, new Function, with, sloppy mode, Proxy, Reflect, prototype mutation, private class members, Symbol(), WeakRef, circular object references and TypeScript syntax are excluded by design.</text>
       </goal>
     </goals>
     <tradeoffs>
-      <tradeoff id="ts-bytecode-vm" goals="zero-wasm-npm" axes="hosts speed isolation density" source="site">
-        <name>TypeScript bytecode VM sharing the host JS process</name>
-        <choice>Implement the bytecode interpreter in TypeScript inside the host JavaScript runtime with no WebAssembly module, worker or native addon.</choice>
-        <gains>Trivial npm installation and plain JavaScript host-function interop in Node.js, Bun and browsers.</gains>
-        <gives-up>Shares the host process and heap, delegates regular expressions to the uninterruptible host regex engine, lacks separate memory or step limits in TS, and relies on an optional Rust port for fast CLI startup.</gives-up>
+      <tradeoff id="ts-and-rust-vms" goals="zero-wasm-and-native confined-host-api" axes="hosts speed isolation density" source="rust">
+        <name>Dual TypeScript and pure-Rust bytecode VMs</name>
+        <choice>Maintain a TypeScript stack VM (acorn + host JS engine JIT) for drop-in npm use and a separate pure-Rust VM (oxc_parser + incremental mark-sweep GC + heap/slice limits) for native, wasm32 and mobile embedding.</choice>
+        <gains>Zero-WASM npm install with plain JavaScript host functions in Node/Bun/browsers, and 2.0 to 4.3x faster native execution, 2.0 ms process startup and max_heap_bytes limits in Rust.</gains>
+        <gives-up>TS shares the host heap with no memory or step cap and needs engine-specific JIT warmup; TS and Rust snapshot formats are incompatible; both share an uninterruptible regex backtracking gap (host RegExp in TS, regress in Rust).</gives-up>
       </tradeoff>
-      <tradeoff id="deliberate-subset" goals="minimal-safe-subset no-dynamic-or-ts" axes="language isolation" source="readme">
-        <name>Strict subset omitting dynamic and metaprogramming features</name>
-        <choice>Reject eval, new Function, Proxy, Reflect, prototype mutation, module exports and TypeScript syntax at parse or compile time.</choice>
-        <gains>Smaller attack surface and simpler VM state to serialize across restarts.</gains>
-        <gives-up>Cannot run TypeScript scripts or JavaScript libraries that depend on Proxy, Reflect, Symbol(), ES module exports or dynamic code.</gives-up>
+      <tradeoff id="deliberate-subset" goals="confined-host-api no-runtime-or-modules no-dynamic-or-ts" axes="language isolation" source="support">
+        <name>Strict subset rejecting dynamic code, metaprogramming, cycles and TypeScript</name>
+        <choice>Reject eval, new Function, Proxy, Reflect, prototype mutation, export, circular object references and TypeScript syntax at parse, compile or assignment time.</choice>
+        <gains>Smaller confinement surface and acyclic, serializable VM graphs without dynamic code or prototype-chain traps.</gains>
+        <gives-up>Cannot run TypeScript without external stripping, cannot load ES module packages or libraries using Proxy, Reflect, Symbol() or circular graphs, and cannot yet pass callable guest callbacks to host functions.</gives-up>
       </tradeoff>
-      <tradeoff id="durable-wait-snapshots" goals="durable-waits" axes="snapshots bounding" source="readme">
-        <name>Serializable suspension at host calls with active-time timeouts</name>
-        <choice>Serialize suspended VM state to bytes when waiting on host calls and bound runs by cumulative wall-clock timeoutMs checked between VM steps.</choice>
-        <gains>Long-running tool workflows survive process restarts cleanly on the same engine build.</gains>
-        <gives-up>Snapshots are tied to the same build, active-time timeouts terminate rather than deterministically slice by fuel, and Math.random()/Date remain unseeded by default.</gives-up>
+      <tradeoff id="json-wait-snapshots" goals="durable-waits" axes="snapshots bounding determinism" source="snapshot">
+        <name>Build-coupled UTF-8 JSON snapshots at host waits with timeout termination</name>
+        <choice>Serialize the reachable VM stack and object graph to UTF-8 JSON (recompiling source on restore, verified by buildId and bytecode hash) and bound runs by cumulative active timeoutMs (plus slice_ms/ThreadCpu in Rust).</choice>
+        <gains>Full call stacks, closures, async loops and Host.durableFn waits survive process restarts cleanly on the same engine build.</gains>
+        <gives-up>Snapshots break across engine builds, differ between TS and Rust, must be treated as trusted code, timeouts terminate runs instead of pausing on fuel, and Math.random()/Date remain unseeded by default.</gives-up>
       </tradeoff>
     </tradeoffs>
-    <excels>The simplest way to run model-written code in a JavaScript application today: npm install, no WebAssembly or native addon, host functions as plain JavaScript, and durable runs that survive a restart while they wait.</excels>
+    <excels>Durable agent scripts that survive restarts while waiting on tools: drop-in npm install with plain JavaScript host functions (no WebAssembly or native addon) in Node.js, Bun and browsers, plus a pure-Rust VM with incremental GC, heap caps and mobile/wasm32 targets.</excels>
     <assessment axis="language" verdict="unknown">
-      <fact source="readme">Not supported: eval, new Function, with, sloppy mode, Proxy, Reflect, Object.setPrototypeOf, private members, Symbol(), WeakRef, Intl, and modules with export.</fact>
-      <fact source="support">TypeScript syntax is rejected rather than stripped.</fact>
-      <fact source="readme">Of the 22,469 test262 files it keeps, 19,802 pass and 2,667 are skipped as known gaps.</fact>
-      <text>A deliberate subset, measured against its own selection of test262, so its numbers and tinyscript's 62.9% of strict-mode test262 are not comparable. tinyscript accepts TypeScript and runs Proxy, Reflect and new Function; Psychoscript rejects them by design.</text>
+      <fact source="readme">Excluded by design: eval, new Function, with, sloppy mode, Proxy, Reflect, Object.setPrototypeOf, private class members, Symbol(), WeakRef, FinalizationRegistry, Intl and modules with export. Circular object/array references throw on assignment, and guest callbacks cannot yet be passed to host functions.</fact>
+      <fact source="rust-agents">TypeScript syntax is explicitly a non-goal (type stripping belongs in the host). ArrayBuffer and DataView are supported; Rust also supports all standard TypedArrays.</fact>
+      <fact source="readme">README reports 19,802 passing and 2,667 skipped of 22,469 kept test262 files; after DataView landed, rust/AGENTS.md records 19,984 passing in TS (19,981 in Rust).</fact>
+      <text>A deliberate strict subset measured against its own filtered test262 manifest, so its counts and tinyscript's 62.9% of all strict-mode test262 are not comparable. tinyscript accepts TypeScript hints, ES modules, Proxy, Reflect and new Function; Psychoscript rejects them by design.</text>
     </assessment>
     <assessment axis="speed" verdict="unknown">
-      <fact source="site">A bytecode VM in TypeScript, with no WebAssembly, native addons or workers.</fact>
-      <text>An interpreter written in JavaScript, running on the host's JIT; no common benchmark exists.</text>
+      <fact source="results">On 9 benchmark programs (Apple M5 Max, Bun 1.4.4 vs rustc 1.99.1), Rust takes 0.5 to 11.5 ms vs TypeScript's 1.6 to 43.8 ms (2.0x geomean speedup); across 429 warm programs, median execute is 27 µs in Rust vs 114 µs in TS (4.3x geomean).</fact>
+      <text>Psychoscript benchmarks its Rust and TypeScript VMs against each other, not against QuickJS or tinyscript; no common benchmark exists yet.</text>
     </assessment>
     <assessment axis="isolation" verdict="even">
-      <fact source="readme">No ambient I/O, no dynamic code and no prototype mutation; a single regular-expression match runs on the host engine and cannot be interrupted.</fact>
-      <text>Both have no ambient I/O; Psychoscript shares the host's process and JavaScript heap, and names its regular-expression gap itself.</text>
+      <fact source="readme">No ambient I/O, no dynamic code and no prototype mutation; guest/host values are deep-copied across the boundary. In TS, a single RegExp match runs on the host engine and cannot be interrupted.</fact>
+      <fact source="rust">The Rust VM denies unsafe code (except one OS thread-clock syscall) and isolates each run in its own GC heap, but its regress regex engine shares the same uninterruptible backtracking gap, and forged snapshots may panic on restore.</fact>
+      <text>Both provide capability-only confinement with no ambient I/O. Psychoscript TS shares the host JS heap while Rust uses safe arenas, and both leave regex backtracking uninterruptible; tinyscript runs in caller-owned C11 buffers with fuel-metered regex.</text>
     </assessment>
-    <assessment axis="density" verdict="unknown">
-      <fact source="readme">A runtime keeps at most 8 idle built-in sets, about 0.5 MB each.</fact>
-      <fact source="readme">There is no separate memory or step-count limit in the TypeScript implementation.</fact>
-      <text>No per-run figure to compare.</text>
+    <assessment axis="density" verdict="tinyscript">
+      <fact source="readme">In TypeScript, a Runtime keeps at most 8 idle built-in sets (~0.5 MB each) and enforces no separate heap memory cap.</fact>
+      <fact source="gc">In Rust, incremental GC manages each VM heap (50 live heaps in gc_bench start at 8,822 KiB live, ~176 KiB per heap; fresh-process RSS across 9 benchmarks is 4.3 to 19.8 MiB in Rust vs 83.1 to 119.4 MiB in Bun TS).</fact>
+      <text>Psychoscript allocates per-run built-ins and GC heaps (and saves waiting runs to ~5 KB+ JSON snapshots when idle); tinyscript shares one prepared image and read-only intrinsic heap across sessions at 811 to 1,740 B resident per live session (10,000 sessions) and 0 B hibernated.</text>
     </assessment>
     <assessment axis="startup" verdict="unknown">
-      <fact source="bench">From process start to the result of return 1: 68.2 ms in TypeScript on Bun, 2.0 ms in Rust.</fact>
-      <text>Process start-up, not session start-up; tinyscript has no figure either.</text>
+      <fact source="results">Cold process start to return 1 (Apple M5 Max): 68.2 ms in TypeScript on Bun, 2.0 ms in Rust (34x faster). Warm reducer-event execute: 77.0 µs TS (63.7 µs precompiled), 23.0 µs Rust (18.7 µs precompiled).</fact>
+      <text>Psychoscript publishes process-start and warm-execute figures; tinyscript has no standalone cold-start benchmark to compare against yet.</text>
     </assessment>
     <assessment axis="determinism" verdict="tinyscript">
-      <fact source="readme">Runs are deterministic except for Math.random(), Date.now(), new Date() and crypto's random functions; there is no option to seed them.</fact>
-      <text>A host can shadow those globals; in tinyscript every clock and random source is the host's from the start.</text>
+      <fact source="readme">Deterministic except Math.random(), Date.now(), new Date(), crypto.randomUUID(), crypto.getRandomValues() and console.time; there is no built-in seed option, though hosts can shadow globals.</fact>
+      <text>Hosts can override globals in Psychoscript; in tinyscript every clock, random source and I/O effect comes from the host by construction.</text>
     </assessment>
     <assessment axis="bounding" verdict="tinyscript">
-      <fact source="readme">timeoutMs is the active time a run may take, summed across resumes, checked between VM steps.</fact>
-      <text>A time limit that ends the run, against exact fuel that continues it. That a timed-out run cannot resume is the research's reading.</text>
+      <fact source="execute">timeoutMs tracks cumulative active wall time across resumes and permanently terminates the run with TimeoutExceeded; TS has no separate memory or step/fuel limit.</fact>
+      <fact source="rust">Rust adds max_heap_bytes, slice_ms and OS ThreadCpu clock accounting, but neither implementation exposes deterministic instruction fuel or resumable budget pauses, and regex backtracking bypasses both limits.</fact>
+      <text>Time limits that kill the run (plus heap/slice caps in Rust), against tinyscript's exact fuel metering that pauses and continues — including inside regex matching.</text>
     </assessment>
     <assessment axis="snapshots" verdict="competitor">
-      <fact source="readme">A run can be suspended while it waits, saved to bytes, and resumed later in the same process or another one, on the same build.</fact>
-      <text>Durable runs across processes are Psychoscript's centre; tinyscript keeps a parked call as host data and saves sessions as values.</text>
+      <fact source="snapshot">Waiting runs serialize their call stack, closures, heap graph and durable/idempotent host calls to UTF-8 JSON bytes (5,402 B in the README loop example) and resume in another process on the same build; source is recompiled and bytecode-hash-checked.</fact>
+      <fact source="rust">TS and Rust snapshot formats are incompatible, snapshots must be stored as trusted code, and Rust also offers Session::save between calls.</fact>
+      <text>Cross-process durable suspension with full call stacks and Host.durableFn is Psychoscript's core feature; tinyscript hibernates idle sessions as upgrade-safe pure values (0 engine bytes) and keeps in-flight generator/async frame saves tied to the current image.</text>
     </assessment>
     <assessment axis="hosts" verdict="competitor">
-      <fact source="readme">It runs on Node.js 24 or newer, Bun 1.4 or newer and current browsers.</fact>
-      <text>Any modern JavaScript host, from npm; tinyscript is a C library today.</text>
+      <fact source="readme">TypeScript npm package runs on Node.js 24+, Bun 1.4+ and modern browsers (Promise API plus optional Effect adapter).</fact>
+      <fact source="mobile">Pure-Rust crates run natively on Linux, macOS and Windows, compile to wasm32-unknown-unknown, and ship iOS Swift and Android Kotlin bindings via UniFFI (no C API).</fact>
+      <text>Ships across JS/TS hosts, native Rust, wasm32 and mobile today; tinyscript ships a freestanding C11 library and CLI today with WebAssembly, Node-API, Swift and Android targets planned for p4-release.</text>
     </assessment>
-    <use-when choose="competitor">Use Psychoscript when your agent lives in Node.js, Bun or a browser, its programs fit the subset, and runs must survive restarts while they wait on tools.</use-when>
-    <use-when choose="tinyscript">Use tinyscript when you need TypeScript, Proxy, Reflect or new Function, exact fuel, or an engine embedded from C rather than from JavaScript.</use-when>
-    <guidance>psychoscript.com is written as satire ("NormalScript"); quote the README, never the site's jokes.</guidance>
-    <guidance>Its test262 numbers count its own kept files; never set them beside tinyscript's share as if they measured the same thing.</guidance>
+    <use-when choose="competitor">Use Psychoscript when you run agent scripts in Node.js, Bun, browsers or Rust that fit its strict subset and must suspend mid-call across process restarts while waiting on tools.</use-when>
+    <use-when choose="tinyscript">Use tinyscript when you need TypeScript hints, ES modules, Proxy, Reflect or new Function, exact resumable fuel, thousands of long-lived sessions in one process (~1 KB resident) or a freestanding C11 library (once the rebuild reaches your coverage bar).</use-when>
+    <guidance>psychoscript.com is written as satire ("NormalScript") and lags behind the repository; quote the pinned README, interpreter-support.md and rust/ docs instead.</guidance>
+    <guidance>Do not understate the Rust implementation: it is a published crate with incremental GC, max_heap_bytes, slice_ms, wasm32 and iOS/Android bindings — still without user-facing fuel or interruptible regex.</guidance>
+    <guidance>Its test262 numbers count its own filtered manifest (19,802 in README, 19,984 in rust/AGENTS.md post-DataView); never set them beside tinyscript's strict-mode share as one measure.</guidance>
   </competitor>
   <competitor id="quickjs-wasi" href="https://github.com/vercel-labs/quickjs-wasi" kind="wasm-sandboxed-interpreter">
     <name>quickjs-wasi</name>
     <maker>Vercel Labs (mainly Nathan Rajlich)</maker>
     <licence>MIT</licence>
-    <maturity>Latest release quickjs-wasi@3.7.1 on 2026-11-30.</maturity>
-    <summary>A snapshotable JavaScript runtime via WebAssembly: quickjs-ng compiled with wasi-sdk to a wasm32-wasip1 reactor of about 1.4 MB, driven from a TypeScript host API in Node.js, Deno, Bun or a browser. Each VM is its own WebAssembly instance, and a snapshot copies its linear memory.</summary>
+    <maturity>Latest release quickjs-wasi@3.7.1 on 2026-11-30, bundling quickjs-ng v0.18.0.</maturity>
+    <summary>A snapshotable JavaScript VM via WebAssembly: quickjs-ng v0.18.0 compiled with wasi-sdk and wasm-opt -Oz to a ~620 KB wasm32-wasip1 reactor with optional dynamically linked C Web API extensions (.so), driven from a TypeScript host API in Node.js, Deno, Bun or browsers. Each VM is its own WebAssembly instance, and a snapshot copies its full linear memory.</summary>
     <sources>
-      <source id="readme" href="https://github.com/vercel-labs/quickjs-wasi/blob/main/README.md">quickjs-wasi, README</source>
-      <source id="changelog" href="https://github.com/vercel-labs/quickjs-wasi/blob/main/CHANGELOG.md">quickjs-wasi, CHANGELOG</source>
-      <source id="extensions" href="https://github.com/vercel-labs/quickjs-wasi/blob/main/EXTENSIONS.md">quickjs-wasi, EXTENSIONS</source>
-      <source id="ng" href="https://github.com/quickjs-ng/quickjs">quickjs-ng</source>
+      <source id="readme" href="https://github.com/vercel-labs/quickjs-wasi/blob/85ee971ff0847d09cd0434db700b64a97861989f/README.md">quickjs-wasi, README</source>
+      <source id="changelog" href="https://github.com/vercel-labs/quickjs-wasi/blob/85ee971ff0847d09cd0434db700b64a97861989f/CHANGELOG.md">quickjs-wasi, CHANGELOG</source>
+      <source id="extensions" href="https://github.com/vercel-labs/quickjs-wasi/blob/85ee971ff0847d09cd0434db700b64a97861989f/EXTENSIONS.md">quickjs-wasi, EXTENSIONS</source>
+      <source id="makefile" href="https://github.com/vercel-labs/quickjs-wasi/blob/85ee971ff0847d09cd0434db700b64a97861989f/Makefile">quickjs-wasi, Makefile</source>
+      <source id="interface" href="https://github.com/vercel-labs/quickjs-wasi/blob/85ee971ff0847d09cd0434db700b64a97861989f/c/interface.c">quickjs-wasi, c/interface.c</source>
+      <source id="index" href="https://github.com/vercel-labs/quickjs-wasi/blob/85ee971ff0847d09cd0434db700b64a97861989f/src/index.ts">quickjs-wasi, src/index.ts</source>
+      <source id="ng" href="https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/quickjs.c">quickjs-ng v0.18.0, quickjs.c</source>
+      <source id="ng-t262" href="https://github.com/quickjs-ng/quickjs/blob/d7215b0ad3fc2c562e8317fd9bca058fd4863804/test262_errors.txt">quickjs-ng v0.18.0, test262_errors.txt</source>
     </sources>
     <goals>
       <goal id="turnkey-quickjs-sandbox" source="readme">
         <name>Turnkey QuickJS-ng sandboxing in any JavaScript host</name>
-        <text>Package quickjs-ng as a WASI WebAssembly reactor with a simple TypeScript API so Node.js, Deno, Bun and browser hosts get modern ECMAScript isolation out of the box.</text>
+        <text>Package quickjs-ng as a compact ~620 KB WASI WebAssembly reactor with a TypeScript API, ES modules and zero implicit I/O so Node.js, Deno, Bun and browsers get modern ECMAScript isolation out of the box.</text>
       </goal>
       <goal id="whole-vm-snapshots" source="readme">
-        <name>Whole-VM snapshots via WebAssembly linear memory</name>
-        <text>Capture and restore an entire JavaScript VM — runtime, context, objects, heap, atoms and pending promise jobs — by copying linear memory.</text>
+        <name>Whole-VM linear-memory snapshots between calls</name>
+        <text>Capture and restore an entire JavaScript VM — runtime, context, closures, objects, heap, atoms, loaded modules, pending promises and extension state — by copying flat WebAssembly linear memory.</text>
       </goal>
-      <goal id="narrow-wasi-boundary" source="readme">
-        <name>Deterministic, minimal host surface</name>
-        <text>Expose only seven WASI and host-call imports with no implicit filesystem or network I/O, letting hosts override clock and random imports for determinism.</text>
+      <goal id="native-wasm-extensions" source="extensions">
+        <name>Dynamically linked C/C++ Web API extensions without JS marshaling</name>
+        <text>Load optional .so WebAssembly modules (URL via ada-url, TextEncoder/Decoder, Headers, Crypto via mbedTLS, structuredClone) sharing linear memory and the indirect function table inside the VM.</text>
       </goal>
-      <goal id="no-es-modules" kind="non-goal" source="readme">
-        <name>ES modules</name>
-        <text>Only script-mode evaluation is supported; ES modules are left out.</text>
+      <goal id="trap-free-determinism" source="readme">
+        <name>Deterministic, trap-free host control</name>
+        <text>Isolate each VM in its own WebAssembly instance, let hosts override WASI clock, random and timezone hooks, and inspect guest values natively so hostile prototypes or Proxies cannot intercept serialization.</text>
+      </goal>
+      <goal id="no-async-loader-or-zerocopy" kind="non-goal" source="readme">
+        <name>Async module loaders, zero-copy views and cross-build snapshots</name>
+        <text>Module loading must be synchronous because the WASM stack cannot suspend, binary data is always copied across the boundary, and snapshots require the exact same extensions, order and wasi-sdk build.</text>
       </goal>
     </goals>
     <tradeoffs>
-      <tradeoff id="wasi-reactor-per-vm" goals="turnkey-quickjs-sandbox narrow-wasi-boundary" axes="isolation speed density hosts" source="readme">
-        <name>QuickJS-ng compiled to a WASI reactor with one instance per VM</name>
-        <choice>Compile quickjs-ng with wasi-sdk to a ~1.4 MB wasm32-wasip1 reactor and instantiate a fresh WebAssembly instance for every VM.</choice>
-        <gains>Broad modern ECMAScript coverage from quickjs-ng, strict per-VM memory isolation and portability across every JS/WASM host.</gains>
-        <gives-up>Double-engine execution overhead (a WebAssembly engine interpreting QuickJS bytecode), ~256 KB baseline linear memory plus a WASM instance per VM, and interrupt handlers that abort rather than resume calls.</gives-up>
+      <tradeoff id="wasi-reactor-per-vm" goals="turnkey-quickjs-sandbox trap-free-determinism" axes="isolation speed density hosts" source="makefile">
+        <name>QuickJS-ng compiled with -Oz to a WASI reactor, one instance per VM</name>
+        <choice>Compile quickjs-ng v0.18.0 with wasi-sdk and wasm-opt -Oz (~620 KB) with a 1 MiB linker shadow stack and instantiate a fresh WebAssembly instance for every VM.</choice>
+        <gains>Near-complete modern ECMAScript (including ES modules), strict per-VM linear-memory isolation and portability across Node.js, Deno, Bun and browsers.</gains>
+        <gives-up>Double-engine execution overhead plus ~12.9% geomean throughput cost from -Oz vs -O2, ~1.2 MB baseline linear memory per VM that never shrinks, copied host/guest binary values and no direct C embedding.</gives-up>
       </tradeoff>
-      <tradeoff id="linear-memory-snapshots" goals="whole-vm-snapshots" axes="snapshots" source="extensions">
-        <name>Raw linear-memory snapshots between calls</name>
-        <choice>Snapshot a VM by copying its WebAssembly linear memory between calls and restoring those bytes into a fresh instance.</choice>
-        <gains>Simple, fast whole-VM restore including closures, objects, atoms and pending promise jobs without custom serialization.</gains>
-        <gives-up>Snapshots are large (256 KB+ baseline), work only between calls, and require the exact same extensions, order and toolchain build to restore.</gives-up>
+      <tradeoff id="linear-memory-snapshots" goals="whole-vm-snapshots native-wasm-extensions no-async-loader-or-zerocopy" axes="snapshots density" source="extensions">
+        <name>Raw flat linear-memory snapshots between calls</name>
+        <choice>Snapshot a VM between calls by slicing its entire flat linear memory (1 MiB stack + heap) plus extension table offsets, leaving compression to the caller.</choice>
+        <gains>Simple, fast whole-VM restore including closures, loaded modules, pending promises and native C extension state without custom graph serialization.</gains>
+        <gives-up>~1.2 MB uncompressed baseline per snapshot, between-calls capture only, host callbacks must be re-registered by name, and restores fail across any extension, ordering or toolchain change.</gives-up>
+      </tradeoff>
+      <tradeoff id="polling-interrupt-limits" goals="turnkey-quickjs-sandbox trap-free-determinism" axes="bounding isolation" source="ng">
+        <name>QuickJS interrupt polling and C malloc headroom limits</name>
+        <choice>Poll env.host_interrupt via quickjs-ng's 10,000-tick counter, enforce memoryLimit in a C malloc wrapper with 64 KiB OOM headroom (uncatchable InternalError), and cap recursion via maxStackSize (up to 512 KiB).</choice>
+        <gains>Real memory, stack and runaway-loop protection inside WASM without modifying QuickJS's interpreter loop, leaving the VM usable after aborts.</gains>
+        <gives-up>Interrupts poll every 10,000 branches/calls/loops (not every instruction) and abort the call instead of pausing and resuming, and exported WASM memory has no hard WebAssembly.Memory maximum cap.</gives-up>
       </tradeoff>
     </tradeoffs>
-    <excels>The language of quickjs-ng, which aims at the latest ECMAScript, inside the host's WebAssembly sandbox today, with whole-VM snapshots and a simple TypeScript API.</excels>
+    <excels>Modern ECMAScript from quickjs-ng v0.18.0 (including ES modules and optional native C Web API extensions) inside a ~620 KB WebAssembly sandbox today, with whole-VM snapshots between calls, memory/stack limits and trap-free host inspection.</excels>
     <assessment axis="language" verdict="competitor">
-      <fact source="changelog">quickjs-wasi 3.5.0 updated quickjs-ng from 0.15.1 to 0.16.2.</fact>
-      <fact source="readme">ES modules: only script-mode eval is supported.</fact>
-      <text>quickjs-ng's coverage is far ahead of tinyscript's today, though quickjs-wasi evaluates scripts, not modules.</text>
+      <fact source="changelog">quickjs-wasi 3.7.0 updated quickjs-ng to v0.18.0 (only 40 entries in test262_errors.txt, excluding Intl, Temporal, decorators and ShadowRealm).</fact>
+      <fact source="readme">Supports ES modules and dynamic import() via EvalFlags.TYPE_MODULE with a synchronous moduleLoader, top-level await, selective Intrinsics stripping and bytecode compilation. No native TypeScript stripping.</fact>
+      <text>quickjs-ng v0.18.0 is far ahead of tinyscript's current 62.9% strict-mode test262 coverage, including ES modules (synchronously loaded), though quickjs-wasi does not accept TypeScript directly.</text>
     </assessment>
     <assessment axis="speed" verdict="tinyscript">
-      <fact source="readme">quickjs-ng is compiled to WebAssembly and runs in the host's WebAssembly engine.</fact>
-      <text>tinyscript retires fewer instructions than native upstream QuickJS on 17 of 18 workloads, and QuickJS-ng natively retires more than upstream on all of them; quickjs-wasi adds a WebAssembly engine on top. No common benchmark exists yet.</text>
+      <fact source="makefile">quickjs-ng runs inside a host WebAssembly engine and is compiled with -Oz and wasm-opt -Oz (trading ~12.9% geomean throughput vs -O2 for the ~620 KB binary size).</fact>
+      <text>In tinyscript's own bench/report.xml (commit e0af6be6 against quickjs-wasi@3.7.1 on Node.js 22), native tinyscript runs 2 to 7x faster on 8 workloads including dispatch (3.35 vs 22.43 ms), checksum (0.28 vs 1.95 ms) and scalar (5.36 vs 14.28 ms), while slower on deduplicate, closures and reduction before the compiler rebuild completes.</text>
     </assessment>
     <assessment axis="isolation" verdict="even">
-      <fact source="readme">Seven imports: six WASI functions and env.host_call; one VM per WebAssembly instance gives stronger isolation, with no shared memory between VMs.</fact>
-      <text>Both have a narrow boundary: quickjs-wasi borrows the WebAssembly engine's, tinyscript has its own message boundary.</text>
+      <fact source="interface">One WebAssembly instance per VM with separate linear memory, 12 imports (6 WASI and 6 env.*), no implicit I/O, optional Intrinsics stripping, trap-free host introspection and uncatchable OOM/interrupts.</fact>
+      <text>Both expose a narrow capability boundary: quickjs-wasi relies on one WebAssembly instance per VM (though linear memory is exported without a WASM maximum cap); tinyscript isolates in-process through caller-owned C11 buffers and host message packets with no outer WebAssembly engine.</text>
     </assessment>
-    <assessment axis="density" verdict="unknown">
-      <fact source="readme">A snapshot's baseline is about 256 KB of linear memory, growing with the heap.</fact>
-      <text>About 256 KB plus a WebAssembly instance per VM, against tinyscript's realm; neither has been measured beside the other.</text>
+    <assessment axis="density" verdict="tinyscript">
+      <fact source="makefile">The linker reserves a 1 MiB shadow stack (-Wl,-z,stack-size=1048576) plus ~0.2 MB empty QuickJS heap per VM (~1.2 MB baseline linear memory), and WASM linear memory never shrinks after growth.</fact>
+      <text>Each quickjs-wasi VM carries a WebAssembly instance and ~1.2 MB of baseline linear memory; tinyscript shares one prepared image and read-only intrinsic heap across sessions, measuring 811 to 1,740 B resident per live session at 10,000 sessions (700 to 1,500x smaller) and 0 B hibernated.</text>
     </assessment>
     <assessment axis="startup" verdict="unknown">
-      <text>Neither project publishes a start-up time; restoring a snapshot is quickjs-wasi's fast path.</text>
+      <fact source="readme">Reusing a precompiled WebAssembly.Module avoids recompiling ~620 KB per VM, and QuickJS.restore() copies saved linear memory into a fresh instance; no standalone microsecond startup benchmark is published.</fact>
+      <text>Neither project publishes standalone cold-start microsecond numbers; restoring a linear-memory snapshot is quickjs-wasi's fast path.</text>
     </assessment>
     <assessment axis="determinism" verdict="even">
-      <fact source="readme">It does no implicit filesystem or network I/O; overriding clock_time_get and random_get makes Date.now(), Math.random and crypto deterministic.</fact>
-      <text>Both give the host every effect; quickjs-wasi through overridden WASI calls, tinyscript through its messages.</text>
+      <fact source="readme">No implicit filesystem or network I/O; overriding WASI clock_time_get and random_get plus timezoneOffset makes Date, Math.random and the crypto extension deterministic.</fact>
+      <text>Both put every effect under host control: quickjs-wasi through overridden WASI imports and timezone hooks, tinyscript through its message protocol.</text>
     </assessment>
     <assessment axis="bounding" verdict="tinyscript">
-      <fact source="readme">interruptHandler is called approximately once per bytecode instruction; returning true throws a JSException, and the VM remains usable.</fact>
-      <text>An interrupt aborts the call; tinyscript's fuel returns and the call continues. That the interrupted call cannot resume is our reading of the API.</text>
+      <fact source="ng">interruptHandler is polled via quickjs-ng's JS_INTERRUPT_COUNTER_INIT (10,000 branches/calls/loops, plus regexp checks) and throws an uncatchable InternalError: interrupted that aborts the call while keeping the VM usable.</fact>
+      <fact source="interface">Also provides memoryLimit (enforced in a C malloc wrapper with 64 KiB OOM headroom, uncatchable OOM, O(1) getAllocatedSize) and maxStackSize (up to 512 KiB, catchable RangeError).</fact>
+      <text>quickjs-wasi enforces real memory, stack and interrupt bounds, but its interrupt polls every 10,000 ticks and aborts the call; tinyscript meters exact fuel and resumes where the call stopped.</text>
     </assessment>
     <assessment axis="snapshots" verdict="competitor">
-      <fact source="readme">A snapshot holds the runtime, context, all objects, the heap, atoms and pending promise jobs.</fact>
-      <fact source="extensions">A restore needs the same extensions, in the same order, built by the same toolchain.</fact>
-      <text>quickjs-wasi snapshots a whole VM as bytes between calls, which tinyscript cannot do with its heap; tinyscript saves sessions as values and keeps a parked call as host data.</text>
+      <fact source="index">vm.snapshot() copies the full linear memory (~1.2 MB raw baseline), stack pointer, runtime/context pointers and extension offsets between calls, capturing closures, loaded modules, pending promises and extension state.</fact>
+      <fact source="extensions">Restore requires the exact same extensions, in the same order, built by the same wasi-sdk toolchain, and host callbacks must be re-registered by name.</fact>
+      <text>quickjs-wasi snapshots a whole VM (closures, promises and extensions) between calls today, at ~1.2 MB raw per VM and coupled to the exact build; tinyscript hibernates idle sessions as upgrade-safe pure CBOR values (0 engine bytes) and ties only in-flight generator/async frame saves to the current image.</text>
     </assessment>
     <assessment axis="hosts" verdict="competitor">
-      <text>quickjs-wasi runs anywhere WebAssembly does, from TypeScript; tinyscript's WebAssembly build is not released yet.</text>
+      <fact source="readme">Runs in Node.js, Deno, Bun and browsers through TypeScript and standard WebAssembly APIs today.</fact>
+      <text>quickjs-wasi runs in every JS/TS WebAssembly host today; tinyscript ships a freestanding C11 library and CLI today with WebAssembly and Node-API bindings planned for p4-release.</text>
     </assessment>
-    <use-when choose="competitor">Use quickjs-wasi when you need broad language coverage in a JavaScript or TypeScript host today, and snapshots between calls are enough.</use-when>
-    <use-when choose="tinyscript">Use tinyscript when calls must pause on fuel and continue, the same code runs many times, and you embed from C or want no WebAssembly engine around the interpreter.</use-when>
-    <guidance>It is built on quickjs-ng, not Bellard's QuickJS; the speed comparison against "QuickJS" therefore needs care.</guidance>
+    <use-when choose="competitor">Use quickjs-wasi when you need near-complete modern ECMAScript and ES modules inside a JavaScript or TypeScript host today, with whole-VM linear-memory snapshots between calls and optional C Web API extensions.</use-when>
+    <use-when choose="tinyscript">Use tinyscript when you host thousands of long-lived sessions in one process (~1 KB resident vs ~1.2 MB per VM), need exact resumable fuel and upgrade-safe hibernation, want TypeScript hints, or embed directly from C without a WebAssembly engine around the interpreter (once the rebuild reaches your coverage bar).</use-when>
+    <guidance>Watch stale lines inside quickjs-wasi's own README: its Makefile and source confirm ~620 KB wasm (not 1.4 MB), ~1.2 MB baseline linear memory from the 1 MiB stack (not 256 KB), 12 imports (not 7), ES module support, maxStackSize, and quickjs-ng's 10,000-tick interrupt counter (not every instruction).</guidance>
+    <guidance>It bundles quickjs-ng v0.18.0, not Bellard's QuickJS; cite bench/report.xml (commit e0af6be6) directly when comparing native tinyscript against quickjs-wasi@3.7.1, including the workloads tinyscript loses.</guidance>
   </competitor>
   <competitor id="isolates" href="https://v8.dev" kind="jit-engine">
     <name>V8 isolates</name>
-    <maker>Google (V8); used by Cloudflare Workers, Deno Deploy and isolated-vm</maker>
-    <licence>BSD-style (V8); ISC (isolated-vm)</licence>
-    <maturity>V8 is production software in Chrome and Node.js. isolated-vm says it is in maintenance mode.</maturity>
-    <summary>An isolate is an isolated instance of the V8 engine with completely separate state. An embedder can create many and run them on parallel threads. Cloudflare Workers runs many tenants' isolates in one process; isolated-vm brings the API to Node.js.</summary>
+    <maker>Google (V8); used by Cloudflare Workers (workerd) and isolated-vm</maker>
+    <licence>BSD-3-Clause (V8); Apache-2.0 (workerd); ISC (isolated-vm)</licence>
+    <maturity>V8 is production software in Chrome, Node.js and workerd. isolated-vm (v7.0.2) is explicitly in maintenance mode; Deno Deploy moved from isolate pools to Linux microVMs and sunsets in April 2027.</maturity>
+    <summary>An isolate (v8::Isolate) is an independent instance of Google's four-tier JIT JavaScript and WebAssembly engine with its own heap and state, runnable on parallel threads. Cloudflare Workers packs thousands of tenant isolates into hardened OS-sandboxed workerd processes; isolated-vm exposes isolates to Node.js.</summary>
     <sources>
       <source id="api" href="https://v8.github.io/api/head/classv8_1_1Isolate.html">V8 API, v8::Isolate</source>
       <source id="security" href="https://chromium.googlesource.com/v8/v8/+/HEAD/SECURITY.md">V8, SECURITY.md</source>
-      <source id="spectre" href="https://v8.dev/blog/spectre">V8 blog, "A year with Spectre"</source>
+      <source id="sandbox" href="https://v8.dev/blog/sandbox">V8 blog, "The V8 Sandbox" (2024)</source>
+      <source id="spectre" href="https://v8.dev/blog/spectre">V8 blog, "A year with Spectre" (2019)</source>
+      <source id="maglev" href="https://v8.dev/blog/maglev">V8 blog, "Maglev" (2023)</source>
+      <source id="startup-snapshots" href="https://v8.dev/blog/custom-startup-snapshots">V8 blog, "Custom startup snapshots" (2015)</source>
       <source id="cf-security" href="https://developers.cloudflare.com/workers/reference/security-model/">Cloudflare Workers, security model</source>
       <source id="cf-limits" href="https://developers.cloudflare.com/workers/platform/limits/">Cloudflare Workers, limits</source>
       <source id="cf-2018" href="https://blog.cloudflare.com/cloud-computing-without-containers/">Cloudflare blog, "Cloud Computing without Containers" (2018)</source>
-      <source id="ivm" href="https://github.com/laverdet/isolated-vm">isolated-vm, README</source>
-      <source id="startup-snapshots" href="https://v8.dev/blog/custom-startup-snapshots">V8 blog, custom startup snapshots</source>
+      <source id="cf-sandbox" href="https://blog.cloudflare.com/safe-in-the-sandbox-security-hardening-for-cloudflare-workers/">Cloudflare blog, "Safe in the Sandbox" (2025)</source>
+      <source id="cf-cold" href="https://blog.cloudflare.com/eliminating-cold-starts-2-shard-and-conquer/">Cloudflare blog, "Eliminating Cold Starts 2" (2025)</source>
+      <source id="cf-dynamic" href="https://blog.cloudflare.com/dynamic-workers/">Cloudflare blog, "Dynamic Workers" (2026)</source>
+      <source id="cf-spectre" href="https://blog.cloudflare.com/revisiting-spectre-attacks-on-workers/">Cloudflare blog, "Revisiting Spectre attacks on Workers" (2026)</source>
+      <source id="workerd" href="https://github.com/cloudflare/workerd/blob/cf5c5f4ba246ebc29223c6c838b7f28cb1a08033/README.md">Cloudflare, workerd README</source>
+      <source id="ivm" href="https://github.com/laverdet/isolated-vm/blob/552b6b3e4f3d956b0157b55f036cc6924904f07a/README.md">isolated-vm, README</source>
+      <source id="rusty-v8" href="https://github.com/denoland/rusty_v8/blob/1439ce36854ead1830084975a26ef3dce3a31c13/README.md">rusty_v8, README</source>
     </sources>
     <goals>
-      <goal id="peak-jit-speed" source="api">
+      <goal id="peak-jit-speed" source="maglev">
         <name>Full ECMAScript and WebAssembly at peak JIT speed</name>
-        <text>Execute the complete, current ECMAScript and WebAssembly standards with multi-tier JIT compilation for browsers, Node.js and multi-tenant serverless platforms.</text>
+        <text>Execute the complete, current ECMAScript and WebAssembly standards through a four-tier pipeline (Ignition, Sparkplug, Maglev and TurboFan/Turboshaft) for browsers, Node.js and high-throughput servers.</text>
       </goal>
-      <goal id="multi-tenant-isolates" source="cf-2018">
-        <name>Many independent V8 instances in one host process</name>
-        <text>Allow an embedder to run separate JavaScript heaps in parallel threads within one process with lower overhead than containers.</text>
+      <goal id="in-process-write-containment" source="sandbox">
+        <name>In-process memory-corruption containment via the V8 Sandbox</name>
+        <text>Contain V8 heap corruption inside a pointer-compressed sandbox on 64-bit platforms so an attacker with read/write inside V8 cannot gain arbitrary write access outside it, at under 1% overhead.</text>
+      </goal>
+      <goal id="multi-tenant-isolates" source="cf-security">
+        <name>Many independent V8 instances in one hardened host process</name>
+        <text>Host thousands of tenant isolates on parallel threads inside one OS-sandboxed process with far lower memory and context-switch cost than containers or VMs.</text>
       </goal>
       <goal id="no-standalone-sandbox" kind="non-goal" source="security">
-        <name>Isolate-only security boundary against untrusted code</name>
-        <text>V8 explicitly states that an isolate is not a process-level security boundary and untrusted code must be wrapped in an OS-sandboxed process.</text>
+        <name>Isolate-only security boundary or Spectre read protection</name>
+        <text>V8 states explicitly that an isolate is not a process-level boundary, untrusted code must run inside an OS-sandboxed process, and the V8 Sandbox does not block speculative reads (Spectre).</text>
+      </goal>
+      <goal id="no-untrusted-snapshots" kind="non-goal" source="security">
+        <name>Untrusted startup snapshots or mid-call checkpoints</name>
+        <text>Startup snapshots carry compiled code, are explicitly trusted inputs tied to a single V8 build, and capture only an initialized heap rather than a call in progress.</text>
       </goal>
     </goals>
     <tradeoffs>
-      <tradeoff id="jit-per-isolate" goals="peak-jit-speed multi-tenant-isolates" axes="speed language density startup" source="cf-2018">
-        <name>Multi-tier JIT engine with per-isolate heaps</name>
-        <choice>Give each isolate its own V8 heap and JIT pipeline (optionally accelerated with trusted startup snapshots) while sharing the V8 runtime.</choice>
-        <gains>Unmatched peak throughput on long-running hot code and 100% modern ECMAScript and WebAssembly compatibility.</gains>
-        <gives-up>Megabytes per isolate (~3 MB in Cloudflare's 2018 figures, 8–128 MB in isolated-vm), millisecond-scale startup, and startup snapshots that carry machine code and cannot serialize mid-call state or untrusted inputs.</gives-up>
+      <tradeoff id="four-tier-jit" goals="peak-jit-speed multi-tenant-isolates" axes="speed language density startup isolation" source="maglev">
+        <name>Four-tier JIT compiler with per-isolate generational heaps</name>
+        <choice>Tier up from Ignition bytecode through Sparkplug, Maglev and TurboFan/Turboshaft with a dedicated generational heap per isolate and a ~600k-line C++ codebase.</choice>
+        <gains>Unmatched peak throughput on long-running hot code (TurboFan reaches 4.35x Ignition on JetStream) and 100% modern ECMAScript and WebAssembly coverage.</gains>
+        <gives-up>A few megabytes of RAM per isolate (8 to 128 MB in isolated-vm), millisecond startup, heavy C++ embedding and a large JIT attack surface (roughly half of exploited V8 bugs hit its compilers).</gives-up>
       </tradeoff>
-      <tradeoff id="isolate-not-process" goals="multi-tenant-isolates no-standalone-sandbox" axes="isolation bounding determinism" source="security">
-        <name>In-process isolates with time-based termination</name>
-        <choice>Run isolates in one address space and enforce CPU limits via asynchronous TerminateExecution timeouts rather than deterministic fuel.</choice>
-        <gains>Fast cross-isolate hosting without one OS process per tenant when paired with platform hardening.</gains>
-        <gives-up>Vulnerable to Spectre-class cross-address-space reads without OS sandboxes and frozen timers, and CPU limits forcefully kill execution instead of pausing and resuming deterministically.</gives-up>
+      <tradeoff id="v8-sandbox-and-os-layer" goals="in-process-write-containment multi-tenant-isolates no-standalone-sandbox" axes="isolation density" source="cf-sandbox">
+        <name>Pointer-compressed V8 Sandbox plus external OS and hardware hardening</name>
+        <choice>Confine heap pointers inside a 4 GiB cage (reserving 1 TiB virtual address space by default, or 8 GiB per IsolateGroup with rotating Intel MPK keys in Cloudflare's custom V8) and layer seccomp, namespaces, frozen timers and dynamic process isolation around it.</choice>
+        <gains>Stops arbitrary writes outside V8 at under 1% overhead and lets platforms like Cloudflare run multi-tenant isolates at edge scale.</gains>
+        <gives-up>Still does not eliminate cross-isolate Spectre reads (Cloudflare's 2024–2025 audit leaked 12 bit/s before 2025 hardening), demands massive platform engineering (workerd itself warns it is not a hardened sandbox), and consumes huge virtual address space.</gives-up>
+      </tradeoff>
+      <tradeoff id="terminate-and-startup-snapshots" goals="peak-jit-speed no-untrusted-snapshots" axes="bounding snapshots determinism" source="api">
+        <name>Asynchronous TerminateExecution watchdogs and trusted startup snapshots</name>
+        <choice>Enforce CPU bounds from a watchdog thread via uncatchable TerminateExecution, handle OOM by crashing the isolate or process, and accelerate boot with trusted heap-and-code startup snapshots.</choice>
+        <gains>Zero per-instruction metering overhead on hot JIT loops and sub-2 ms context initialization from startup snapshots.</gains>
+        <gives-up>CPU bounds are non-deterministic and kill rather than pause and resume, OOM can crash the host process, snapshots cannot accept untrusted bytes or hibernate live sessions, and determinism is left to the embedder.</gives-up>
       </tradeoff>
     </tradeoffs>
-    <excels>Speed and completeness: the whole modern language and WebAssembly, JIT-compiled, with years of production use. Nothing tinyscript does will match its peak speed on long-running hot code.</excels>
+    <excels>Peak speed and complete standards coverage: all of modern ECMAScript, Intl and WebAssembly compiled by a four-tier JIT, proven at massive multi-tenant scale inside Cloudflare Workers' hardened stack.</excels>
     <assessment axis="language" verdict="competitor">
-      <text>V8 runs the full, current ECMAScript and WebAssembly. tinyscript passes 62.9% of test262 today.</text>
+      <fact source="maglev">V8 implements full current ECMAScript, Intl (with ICU data) and WebAssembly. TypeScript requires an external transpiler.</fact>
+      <text>V8 runs the full, current language and WebAssembly; tinyscript passes 62.9% of strict-mode test262 today while accepting TypeScript directly as hints.</text>
     </assessment>
     <assessment axis="speed" verdict="competitor">
-      <text>A JIT beats any interpreter on hot code; tinyscript's case rests on short calls and its future whole-program WebAssembly, which a JIT then compiles.</text>
+      <fact source="maglev">Four-tier JS pipeline (Ignition, Sparkplug, Maglev, TurboFan/Turboshaft) plus Liftoff and Turboshaft for WebAssembly; TurboFan runs 4.35x faster than Ignition on JetStream.</fact>
+      <text>A four-tier JIT beats any interpreter on long-running hot code; tinyscript's case rests on short calls, sub-2 KB sessions and whole-program WebAssembly modules a host JIT then compiles.</text>
     </assessment>
     <assessment axis="isolation" verdict="tinyscript">
-      <fact source="security">Embedders executing untrusted code must always isolate V8 inside an OS-sandboxed process; a V8 isolate is not a process-level boundary.</fact>
-      <fact source="spectre">Untrusted code can read a process's entire address space using Spectre.</fact>
-      <fact source="cf-security">Cloudflare adds cordons, a seccomp and namespaces process sandbox, frozen timers and dynamic process isolation.</fact>
-      <text>V8 itself says an isolate is not a security boundary alone; production users add a process sandbox and more. tinyscript has no ambient capability to take away, though it has no audit yet and an interpreter in one process is still subject to Spectre-class reads by a host that exposes timers.</text>
+      <fact source="security">V8's SECURITY.md states: embedders executing untrusted code must always isolate V8 inside an OS-sandboxed process; a V8 isolate is not a process-level boundary.</fact>
+      <fact source="sandbox">On 64-bit platforms the V8 Sandbox contains heap corruption from writing outside the sandbox (~1% overhead), but explicitly assumes attackers can read memory outside it via Spectre; roughly half of exploited V8 bugs hit its compilers.</fact>
+      <fact source="cf-spectre">workerd's README states it is not a hardened sandbox; Cloudflare Workers layers seccomp, namespaces, frozen timers, dynamic process isolation, per-isolate V8 Sandboxes and rotating Intel MPK keys after its own 2024–2025 audit leaked 12 bit/s across isolates.</fact>
+      <text>Running untrusted code safely in V8 isolates requires an OS sandbox and deep platform hardening on top of V8. tinyscript has no ambient capabilities and a small freestanding C11 surface, though it has no external audit yet and any in-process C engine shares the host address space without an outer sandbox.</text>
     </assessment>
-    <assessment axis="density" verdict="unknown">
-      <fact source="cf-2018">Sharing the runtime between isolates drops memory to around 3 MB (2018).</fact>
-      <fact source="ivm">isolated-vm's memoryLimit defaults to 128 MB with an 8 MB minimum.</fact>
-      <text>Megabytes per isolate against tinyscript's kilobytes of heap plus about 166 KB of stacks per realm; but the sources are old, and nobody has measured both on the same workload.</text>
+    <assessment axis="density" verdict="tinyscript">
+      <fact source="cf-dynamic">Cloudflare reported ~3 MB per empty Worker isolate in 2018 and "a few megabytes of memory" per isolate in March 2026 (hard cap 128 MB per Worker isolate); isolated-vm defaults to 128 MB with an 8 MB minimum and notes attackers can overshoot 2 to 3x.</fact>
+      <fact source="cf-sandbox">The V8 Sandbox reserves 1 TiB of virtual address space by default, or 8 GiB per IsolateGroup in Cloudflare's custom V8 build.</fact>
+      <text>Three orders of magnitude apart by design: a few megabytes per V8 isolate vs tinyscript's measured 811 to 1,740 B resident per live session at 10,000 sessions and 0 B hibernated. Multiple v8::Contexts inside one isolate are lighter, but share one heap, GC and termination boundary.</text>
     </assessment>
     <assessment axis="startup" verdict="unknown">
-      <fact source="cf-2018">Isolates start in 5 milliseconds (2018).</fact>
-      <fact source="startup-snapshots">Startup snapshots cut context creation from 40 ms to less than 2 ms on desktop.</fact>
-      <text>tinyscript has no start-up measurement to set beside these.</text>
+      <fact source="startup-snapshots">Custom startup snapshots cut V8 context creation from 40 ms to under 2 ms on desktop (2015).</fact>
+      <fact source="cf-cold">Cloudflare cited 5 ms isolate cold starts in 2018 and "a few milliseconds" for small Dynamic Workers in 2026, while noting cold starts grew longer on larger Workers as script limits reached 64 MiB uncompressed and 1 s startup CPU.</fact>
+      <text>V8 isolates boot in milliseconds (or under 2 ms with startup snapshots); tinyscript has no standalone cold-start microsecond measurement to set beside them yet.</text>
     </assessment>
     <assessment axis="determinism" verdict="even">
-      <fact source="cf-security">In Workers, Date.now() returns the time of the last I/O.</fact>
-      <text>V8 has no ambient I/O either; the embedder supplies every API, and Cloudflare freezes the clock. Determinism is the embedder's work in V8, the engine's default in tinyscript.</text>
+      <fact source="cf-security">V8 itself has no ambient OS I/O; embedders supply host APIs and control clocks (Cloudflare Workers freezes Date.now() to the last I/O and disables SharedArrayBuffer).</fact>
+      <text>Neither engine has ambient OS I/O: determinism is the embedder's responsibility in V8 and the engine's default in tinyscript.</text>
     </assessment>
     <assessment axis="bounding" verdict="tinyscript">
-      <fact source="api">TerminateExecution forcefully terminates the current thread of JavaScript execution with an uncatchable exception.</fact>
-      <fact source="cf-limits">Workers limit CPU time to 10 ms on the free plan and 30 s by default on paid plans.</fact>
-      <text>V8 bounds by time and kills the call; tinyscript bounds by exact fuel and the call can continue.</text>
+      <fact source="api">v8::Isolate::TerminateExecution forcefully terminates execution with an uncatchable exception from a watchdog thread; unrecoverable OOM crashes the process with V8::FatalProcessOutOfMemory.</fact>
+      <fact source="cf-limits">Cloudflare Workers caps CPU at 10 ms (Free) or 30 s default (up to 5 min Paid) and kills over-limit runs with Error 1102; isolated-vm uses a wall-clock timer and warns to abort the process if V8 fails to terminate within 5 s.</fact>
+      <text>V8 bounds by wall or CPU timers and kills the call; tinyscript meters exact deterministic fuel and pauses so the host can continue where the call stopped.</text>
     </assessment>
     <assessment axis="snapshots" verdict="tinyscript">
-      <fact source="startup-snapshots">Startup snapshots capture an initialised heap, not a call in progress.</fact>
-      <fact source="ivm">isolated-vm: you should not use createSnapshot; snapshots contain machine code, so never accept them from users.</fact>
-      <text>V8 snapshots are for start-up, trusted input only; tinyscript saves sessions as values the host can store anywhere.</text>
+      <fact source="security">V8 startup snapshots serialize an initialized heap (and optional compiled code) for boot acceleration, are tied to one V8 build, and are strictly trusted inputs.</fact>
+      <fact source="ivm">isolated-vm warns not to use createSnapshot ("never all that stable") and never to accept snapshots from users because they contain compiled machine code.</fact>
+      <text>V8 snapshots accelerate trusted startup only; tinyscript hibernates idle sessions as upgrade-safe pure CBOR values (0 engine bytes) and suspends generators and async functions via frame saves.</text>
     </assessment>
     <assessment axis="hosts" verdict="competitor">
-      <text>V8 is in Node.js, Deno, Chrome and many C++ embedders; tinyscript ships a C library and a CLI today.</text>
+      <fact source="rusty-v8">V8 ships in Chrome, Node.js, Deno and workerd and embeds in C++, Rust (rusty_v8, noting V8 is over 600,000 lines of C++ taking ~30 minutes to build) and Node.js (maintenance-mode isolated-vm v7.0.2 for Node 22/24/26).</fact>
+      <text>Embedded across major production runtimes today (though heavy to build and embed directly); tinyscript ships a freestanding C11 library and CLI today with WebAssembly, Node-API, Swift and Android targets planned.</text>
     </assessment>
-    <use-when choose="competitor">Use V8 isolates when you need the whole language at full speed, can run each trust level in its own sandboxed process, and a call that runs too long may simply be killed.</use-when>
-    <use-when choose="tinyscript">Use tinyscript when you need hundreds of thousands of sessions in one process, every effect under your control, and calls you can pause and continue.</use-when>
-    <guidance>Quote V8's own SECURITY.md for the boundary claim, never a paraphrase that makes it sound weaker or stronger.</guidance>
-    <guidance>The 3 MB and 5 ms figures are Cloudflare's from 2018; say so.</guidance>
+    <use-when choose="competitor">Use V8 isolates when you need 100% of ECMAScript and WebAssembly at JIT speed, can wrap each trust domain in an OS-sandboxed process (or run on Cloudflare Workers), and killing a runaway call is acceptable.</use-when>
+    <use-when choose="tinyscript">Use tinyscript when you host hundreds of thousands of long-lived sessions in one process (~1 KB resident vs megabytes per isolate), want zero-allocator C11 embedding with no OS/JIT hardening stack, and need exact resumable fuel and value-only hibernation (once the rebuild reaches your coverage bar).</use-when>
+    <guidance>Quote V8's SECURITY.md accurately: credit the V8 Sandbox (write containment on 64-bit at ~1% overhead) alongside its explicit requirement for an OS-sandboxed process and its non-protection against Spectre reads.</guidance>
+    <guidance>Keep Cloudflare's 2018 (~3 MB, 5 ms) and 2025–2026 updates (V8 Sandbox + MPK, 12 bit/s Spectre audit, "a few megabytes" Dynamic Workers) dated clearly, and do not cite Deno Deploy as a live isolate-only cloud (it moved to Linux microVMs and sunsets in April 2027).</guidance>
   </competitor>
   <competitor id="scriptc" href="https://github.com/vercel-labs/scriptc" kind="aot-compiler">
     <name>scriptc</name>
     <maker>Vercel Labs</maker>
     <licence>Apache-2.0</licence>
     <maturity>Experimental; latest release v0.5.0 on 2026-12-03.</maturity>
-    <summary>An ahead-of-time compiler that type-checks TypeScript or JavaScript with the TypeScript compiler, uses the types to choose native representations, and writes a native executable (macOS, Linux, Windows) or a WASI WebAssembly module through LLVM, linked with a runtime for memory, the event loop and Node.js APIs. A --dynamic mode embeds quickjs-ng for untyped code.</summary>
+    <summary>An ahead-of-time compiler that uses the TypeScript 7 type checker to choose native representations and emits standalone executables (macOS, Linux, Windows), WASI Preview 1 WebAssembly modules or async-free static libraries (including iOS and Android) through LLVM 22, linked with a reference-counted C runtime and Node.js APIs. Untyped code compiles natively in a checked-dynamic tier; unsupported npm packages can opt into in-process Node islands via libnode.</summary>
     <sources>
-      <source id="repo" href="https://github.com/vercel-labs/scriptc">scriptc, README</source>
-      <source id="intro" href="https://scriptc.dev/introduction">scriptc, introduction</source>
+      <source id="readme" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/README.md">scriptc, README</source>
+      <source id="changelog" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/CHANGELOG.md">scriptc, CHANGELOG</source>
       <source id="docs" href="https://scriptc.dev/docs">scriptc, docs</source>
+      <source id="how" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/docs/how-it-works.mdx">scriptc, how it works</source>
+      <source id="coverage" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/docs/coverage.mdx">scriptc, coverage</source>
+      <source id="platforms" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/docs/platforms.mdx">scriptc, platforms</source>
+      <source id="wasm" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/docs/wasm.mdx">scriptc, WebAssembly</source>
       <source id="limits" href="https://scriptc.dev/docs/limitations">scriptc, limitations</source>
-      <source id="quickstart" href="https://scriptc.dev/quickstart">scriptc, quickstart</source>
-      <source id="releases" href="https://github.com/vercel-labs/scriptc/releases">scriptc, releases</source>
+      <source id="eval-limit" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/limitations/runtime-code-evaluation.mdx">scriptc, runtime code evaluation</source>
+      <source id="comptime-limit" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/limitations/build-time-evaluation.mdx">scriptc, build-time evaluation</source>
+      <source id="order-limit" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/limitations/runtime-differences-from-node-js/event-order-across-native-code-and-islands.mdx">scriptc, event order across native code and islands</source>
+      <source id="workers-limit" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/limitations/native-worker-threads.mdx">scriptc, native worker threads</source>
+      <source id="v8-limit" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/content/limitations/builtin-apis/v8.mdx">scriptc, v8 limitations</source>
+      <source id="bench-readme" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/benchmarks/runtime/README.md">scriptc, benchmarks/runtime/README.md</source>
+      <source id="compat" href="https://github.com/vercel-labs/scriptc/blob/1be922ae8e2494de6e015bc57a47f2e18514ac0a/docs/src/generated/node-v24-compatibility.json">scriptc, Node v24 compatibility matrix</source>
     </sources>
     <goals>
-      <goal id="native-ts-binaries" source="intro">
-        <name>Small, fast-starting native binaries from typed TypeScript</name>
-        <text>Compile typed TypeScript ahead of time through LLVM into standalone native executables or WASI modules with Node.js APIs and ~4 ms startup.</text>
+      <goal id="native-ts-programs" source="readme">
+        <name>Standalone native binaries and WASI modules from TypeScript without Node.js</name>
+        <text>Compile standard TypeScript, JavaScript and npm packages ahead of time through LLVM 22 into native executables, static libraries or WASI modules that ship without Node.js installed.</text>
       </goal>
-      <goal id="untyped-escape-hatch" source="intro">
-        <name>Optional dynamic fallback for untyped code</name>
-        <text>Allow programs with untyped islands to opt into --dynamic mode by embedding quickjs-ng alongside compiled native code.</text>
+      <goal id="node-oracle" source="how">
+        <name>Develop in Node.js 24, ship compiled with matching behavior</name>
+        <text>Use Node.js 24 as the behavioral oracle (targeting CLIs, HTTP/TLS servers, worker threads and C FFI), falling back to a native checked-dynamic tier or in-process libnode Node islands for unsupported packages.</text>
       </goal>
-      <goal id="no-sandbox-or-eval" kind="non-goal" source="limits">
-        <name>Sandboxing untrusted code and runtime eval</name>
-        <text>Compiled binaries have full Node.js OS/FFI access, comptime evaluation is not a sandbox, and eval/new Function throw EvalError.</text>
+      <goal id="static-type-speed" source="coverage">
+        <name>Native speed from static types, erased contracts and LLVM/PGO</name>
+        <text>Exploit TypeScript types, optional erased contracts (Int32, NoThrow, Immutable, Acyclic, ProgramLifetime) and LLVM PGO to emit unboxed, reference-counted native machine code.</text>
+      </goal>
+      <goal id="no-embedded-js-engine" kind="non-goal" source="eval-limit">
+        <name>Runtime code generation (eval, new Function, node:vm)</name>
+        <text>Compiled programs embed no JavaScript engine (the earlier --dynamic quickjs-ng fallback was removed in v0.3.0), so eval and Function throw EvalError and node:vm is refused by design.</text>
+      </goal>
+      <goal id="no-sandbox-or-snapshots" kind="non-goal" source="comptime-limit">
+        <name>Sandboxing untrusted code, heap ceilings and snapshots</name>
+        <text>Compiled binaries carry full Node.js OS/FFI privileges, build-time comptime is explicitly not a hardened sandbox, the heap has no fixed ceiling and v8 heap snapshot APIs are refused by design.</text>
       </goal>
     </goals>
     <tradeoffs>
-      <tradeoff id="llvm-native-aot" goals="native-ts-binaries no-sandbox-or-eval" axes="speed startup isolation hosts density" source="docs">
-        <name>Static type-driven LLVM compilation to standalone processes</name>
-        <choice>Use the TypeScript type checker to select native representations and emit native machine code or WASI binaries linked with Node.js runtime APIs.</choice>
-        <gains>Native execution speed on typed code, ~4 ms binary startup (vs ~35 ms for Node.js) and direct access to filesystem, networking and C FFI.</gains>
-        <gives-up>One OS process per program (not multi-session embedding), no sandboxing or fuel bounds, no snapshots, and no eval or new Function.</gives-up>
+      <tradeoff id="llvm-native-aot" goals="native-ts-programs static-type-speed no-embedded-js-engine no-sandbox-or-snapshots" axes="speed language isolation density hosts" source="how">
+        <name>Type-driven LLVM 22 AOT compilation with reference counting and Node APIs</name>
+        <choice>Type-check with TypeScript 7, lower into concrete native structs and LLVM machine code linked with a reference-counted + cycle-collected C runtime and Node.js OS/FFI APIs (plus runtime type checks at dynamic boundaries).</choice>
+        <gains>Native machine-code speed with PGO and erased contracts, standalone executables without Node.js, and static library / WASI Preview 1 outputs.</gains>
+        <gives-up>No sandboxing, fuel or snapshots; no eval/new Function; inaccurate .d.ts files trigger runtime TypeErrors; WeakRef never clears and FinalizationRegistry callbacks never run; and --lib static/WASM reactors forbid async, promises and timers.</gives-up>
       </tradeoff>
-      <tradeoff id="dynamic-quickjs-fallback" goals="untyped-escape-hatch native-ts-binaries" axes="language determinism" source="limits">
-        <name>Embedded quickjs-ng fallback beside native code</name>
-        <choice>Run untyped dynamic islands in an embedded quickjs-ng runtime when --dynamic is enabled rather than supporting full dynamic JS natively.</choice>
-        <gains>Preserves native performance on statically typed hot code while letting mixed TypeScript/JavaScript projects run.</gains>
-        <gives-up>Callback ordering across native code and Node/dynamic islands can differ from Node.js and vary between runs, sacrificing determinism.</gives-up>
+      <tradeoff id="dynamic-tier-and-libnode-islands" goals="node-oracle static-type-speed" axes="language startup determinism" source="how">
+        <name>Native checked-dynamic tier plus lazy in-process libnode Node islands</name>
+        <choice>Compile untyped JS natively on checked dynamic values, and run unsupported npm packages in an in-process libnode shared library loaded lazily on first use (replacing the removed quickjs-ng --dynamic mode).</choice>
+        <gains>Real npm packages outside the native subset still run while typed hot code stays native.</gains>
+        <gives-up>Node islands require shipping @scriptc/libnode packs (unavailable on WASI and musl), add ~102 to 244 ms startup when loaded, and leave callback ordering across native code and islands non-deterministic across runs.</gives-up>
       </tradeoff>
     </tradeoffs>
-    <excels>Native speed and tiny, fast-starting binaries from typed TypeScript, with Node.js APIs: a program you ship and run as its own process.</excels>
+    <excels>Compiling trusted TypeScript and npm packages ahead of time through LLVM 22 into standalone native executables, static libraries or WASI reactors with Node.js APIs, PGO and erased performance contracts.</excels>
     <assessment axis="language" verdict="unknown">
-      <fact source="limits">eval, indirect eval, new Function and Function throw EvalError.</fact>
-      <fact source="intro">Code is compiled statically, run in an embedded quickjs-ng with --dynamic, or rejected at compile time.</fact>
-      <text>A typed subset compiles natively, the rest falls back to quickjs-ng; tinyscript compiles eval and new Function at run time. Neither publishes a test262 share for the same mode.</text>
+      <fact source="compat">Type-checked against es2025 and @types/node; its Node.js v24.22.1 compatibility matrix lists 2,237 supported, 656 partial, 11 island-served, 406 by-design and 352 not-implemented rows out of 3,663 API rows. No test262 score is published.</fact>
+      <fact source="eval-limit">eval, indirect eval, new Function and Function throw EvalError, and node:vm is refused. Untyped code compiles to a native checked-dynamic tier, or runs in optional in-process libnode Node islands (--dynamic quickjs-ng was removed in v0.3.0).</fact>
+      <text>Different compilation bets: scriptc uses TypeScript types to emit native machine code and enforces them with runtime type checks (throwing on bad .d.ts files) while disallowing eval/new Function; tinyscript runs strict JavaScript including eval and new Function and treats TypeScript purely as optimization hints.</text>
     </assessment>
     <assessment axis="speed" verdict="competitor">
-      <text>Native code from type information is faster than any interpreter on typed code; tinyscript's whole-program WebAssembly aims at the same, through a JIT.</text>
+      <fact source="coverage">Emits LLVM 22 native machine code with PGO, CPU dispatch, inline reference counting and opt-in erased contracts (Int32, NoThrow, ProgramLifetime, SingleOwner); dynamic-tier functions run slower on runtime-checked values.</fact>
+      <text>Native LLVM machine code from static types beats an interpreter on typed code; tinyscript's whole-program WebAssembly targets a host JIT for typed hot paths without giving up sandboxing or dynamic JavaScript.</text>
     </assessment>
     <assessment axis="isolation" verdict="tinyscript">
-      <fact source="docs">Compiled programs get Node APIs for files, child processes, networking and C FFI.</fact>
-      <fact source="limits">comptime evaluation is not a hardened sandbox: build only code you would run.</fact>
-      <text>scriptc is not a sandbox and does not claim to be; its output is a program with full access.</text>
+      <fact source="docs">Compiled executables run with full OS access through Node.js APIs (files, child processes, sockets, TLS) and static C FFI; WASI modules rely on their WASI host.</fact>
+      <fact source="comptime-limit">Build-time comptime runs in a separate QuickJS process, and its docs explicitly state it is not a hardened sandbox: build only code you would run.</fact>
+      <text>scriptc builds trusted programs, not sandboxes; tinyscript isolates untrusted code inside caller-owned buffers with zero ambient I/O.</text>
     </assessment>
     <assessment axis="density" verdict="tinyscript">
-      <fact source="docs">Each compiled program is its own process.</fact>
-      <text>One process per program; tinyscript holds many sessions in one process. The process model is our reading of the docs.</text>
+      <fact source="workers-limit">Primary output is a standalone OS process with one shared heap across all worker threads; --lib static archives offer per-thread TLS instances freed only at process exit and exclude async, promises and timers.</fact>
+      <text>Built for standalone processes and linkable libraries, not multi-tenant session density; tinyscript holds 811 to 1,740 B resident per live session at 10,000 sessions and 0 B hibernated.</text>
     </assessment>
-    <assessment axis="startup" verdict="competitor">
-      <fact source="quickstart">A binary starts in about 4 ms, against about 35 ms for Node.js.</fact>
-      <text>scriptc publishes a start-up time; tinyscript does not yet.</text>
+    <assessment axis="startup" verdict="unknown">
+      <fact source="bench-readme">scriptc removed its earlier ~4 ms / ~320 KB headline claims from scriptc.dev; its benchmark README notes about 1 ms process startup for a compiled executable vs tens of milliseconds for Node.js.</fact>
+      <fact source="how">When a program loads a Node island (libnode), startup pays Node/V8 init: 102 ms warm with compile cache, 205 ms uncached and 244 ms cold first start for the typescript package.</fact>
+      <text>Neither project publishes a standalone controlled cold-start benchmark table; pure native scriptc executables start quickly as OS processes, while Node islands add ~100 to 244 ms.</text>
     </assessment>
     <assessment axis="determinism" verdict="tinyscript">
-      <fact source="limits">When native code and Node islands both run, callbacks can run in a different order than under Node.js, and the order can vary between runs.</fact>
-      <text>scriptc programs have ambient I/O; tinyscript has none.</text>
+      <fact source="order-limit">Executables have ambient OS I/O, clocks and randomness, and when native code and Node islands both run, callback order is not merged and can vary between runs.</fact>
+      <text>scriptc programs interact directly with the OS and Node islands; tinyscript has no ambient I/O, clock or randomness.</text>
     </assessment>
     <assessment axis="bounding" verdict="tinyscript">
-      <text>scriptc documents no bound but the operating system's on its process.</text>
+      <fact source="v8-limit">The heap has no fixed ceiling, worker_threads refuses heap-size limits (ERR_SCRIPTC_WORKER_HEAP_LIMITS), and there is no runtime fuel or resumable pause (only OS process limits and destructive worker.terminate).</fact>
+      <text>Process-level OS bounds only, against tinyscript's exact per-call fuel with pause and continue.</text>
     </assessment>
     <assessment axis="snapshots" verdict="tinyscript">
-      <text>scriptc documents none.</text>
+      <fact source="v8-limit">No execution or heap snapshots; node:v8 snapshot and serialization APIs throw SC2020, and a Wasm reactor panic permanently poisons the instance.</fact>
+      <text>scriptc has no session snapshots or hibernation; tinyscript hibernates idle sessions as pure CBOR values and suspends generators/async via frame saves.</text>
     </assessment>
     <assessment axis="hosts" verdict="even">
-      <fact source="repo">It writes a native executable or a WASI module.</fact>
-      <text>Different targets: scriptc makes programs, tinyscript is a library you embed.</text>
+      <fact source="platforms">Emits standalone executables for macOS, Linux and Windows, WASI Preview 1 commands and async-free reactors, and async-free static .lib.a archives including iOS arm64 and Android arm64.</fact>
+      <text>Different jobs: scriptc builds standalone applications and sync static/WASI libraries for code you ship; tinyscript is an embeddable C11 library and WebAssembly compiler for code your application hosts.</text>
     </assessment>
-    <use-when choose="competitor">Use scriptc when you write typed TypeScript you trust and want a small native binary or WASI module that starts fast and uses Node.js APIs.</use-when>
-    <use-when choose="tinyscript">Use tinyscript when the code is someone else's and runs inside your process, many times, under your control.</use-when>
-    <guidance>scriptc is not a competitor for sandboxing; present it as the other answer to "do work ahead of time", for trusted code.</guidance>
+    <use-when choose="competitor">Use scriptc when you write typed TypeScript you trust and want a standalone native executable, static library or WASI module compiled through LLVM with Node.js APIs.</use-when>
+    <use-when choose="tinyscript">Use tinyscript when you run untrusted or dynamic JavaScript and TypeScript inside your process across many sessions, with exact resumable fuel, value hibernation and zero ambient I/O (once the rebuild reaches your coverage bar).</use-when>
+    <guidance>scriptc is not a sandbox competitor; frame it as the other half of ahead-of-time TypeScript compilation, built for trusted programs you ship.</guidance>
+    <guidance>Do not repeat removed v0.2 facts: --dynamic quickjs-ng was removed in v0.3.0 (replaced by the native dynamic tier and lazy libnode Node islands), and the ~320 KB / ~4 ms claims were removed from scriptc.dev.</guidance>
   </competitor>
   <competitor id="duktape" href="https://duktape.org" kind="interpreter">
     <name>Duktape</name>
     <maker>Sami Vaarala</maker>
     <licence>MIT</licence>
-    <maturity>Latest release 2.7.0 on 2022-02-19, a maintenance release; master is being changed incompatibly for 3.x.</maturity>
-    <summary>An embeddable JavaScript interpreter in C focused on portability and a small footprint: three files in your build and a stack-based C API, with reference counting and mark-and-sweep collection.</summary>
+    <maturity>Latest release 2.7.0 on 2022-02-19 (a maintenance release); master is undergoing incompatible changes for 3.x.</maturity>
+    <summary>An embeddable ES5/ES5.1 JavaScript interpreter in portable C89 focused on minimal code and RAM footprint: three source files in any C build, a Lua-like stack-based C API, reference counting plus stop-the-world mark-and-sweep GC, and optional ROM-resident built-ins for microcontrollers.</summary>
     <sources>
       <source id="site" href="https://duktape.org/">Duktape, home page</source>
+      <source id="guide" href="https://duktape.org/guide.html">Duktape, programmer's guide</source>
       <source id="api" href="https://duktape.org/api.html">Duktape, API</source>
-      <source id="sandbox" href="https://github.com/svaarala/duktape/blob/master/doc/sandboxing.rst">Duktape, doc/sandboxing.rst</source>
+      <source id="sandbox" href="https://github.com/svaarala/duktape/blob/3afa016bbe6eb13418fba6eaca003c660bc4c241/doc/sandboxing.rst">Duktape, doc/sandboxing.rst</source>
+      <source id="lowmem" href="https://github.com/svaarala/duktape/blob/3afa016bbe6eb13418fba6eaca003c660bc4c241/doc/low-memory.rst">Duktape, doc/low-memory.rst</source>
+      <source id="memmgmt" href="https://github.com/svaarala/duktape/blob/3afa016bbe6eb13418fba6eaca003c660bc4c241/doc/memory-management.rst">Duktape, doc/memory-management.rst</source>
+      <source id="bytecode" href="https://github.com/svaarala/duktape/blob/3afa016bbe6eb13418fba6eaca003c660bc4c241/doc/bytecode.rst">Duktape, doc/bytecode.rst</source>
+      <source id="sizes" href="https://github.com/svaarala/duktape/blob/3afa016bbe6eb13418fba6eaca003c660bc4c241/util/index_page_sizes.sh">Duktape, util/index_page_sizes.sh</source>
       <source id="releases" href="https://github.com/svaarala/duktape/releases">Duktape, releases</source>
     </sources>
     <goals>
-      <goal id="tiny-c-footprint" source="site">
-        <name>Extreme portability and tiny embedded footprint</name>
-        <text>Drop into any C build as three source files and run on constrained devices with as little as 160 kB of flash and 64 kB of RAM (27–78 kB startup RAM).</text>
+      <goal id="tiny-mcu-footprint" source="guide">
+        <name>Minimal code and RAM footprint for microcontrollers, prioritized over speed</name>
+        <text>Target constrained embedded devices with as little as 160 kB flash and 64 kB RAM (down to 128 kB / 32 kB stripped), explicitly prioritizing small footprint over execution speed.</text>
       </goal>
-      <goal id="simple-c-api" source="api">
-        <name>Straightforward stack-based C embedding API</name>
-        <text>Provide a Lua-like stack-based C API with reference counting plus mark-and-sweep GC for host applications scripting trusted logic.</text>
+      <goal id="c89-portability" source="guide">
+        <name>Extreme C89 portability and three-file drop-in integration</name>
+        <text>Drop duktape.c, duktape.h and duk_config.h into almost any C/C++ build, including bare-metal targets with no OS or standard library, with a Lua-like value-stack C API and custom allocators.</text>
       </goal>
-      <goal id="no-modern-es-or-sandbox" kind="non-goal" source="sandbox">
-        <name>Full modern ECMAScript and hostile-code sandboxing</name>
-        <text>Stays near ES5/ES5.1 with partial ES2015+, and its own sandboxing guide states it is not a complete security boundary against malicious scripts or untrusted bytecode.</text>
+      <goal id="es5-embedded-scripting" source="site">
+        <name>ES5/ES5.1 compliance with practical embedded extras</name>
+        <text>Deliver solid ES5/ES5.1 compliance plus selected extras (TypedArray, Buffer, CBOR, Proxy subset, coroutines) for trusted host scripting.</text>
+      </goal>
+      <goal id="no-jit-or-modern-es" kind="non-goal" source="guide">
+        <name>JIT-class speed, full ES2015+ and TypeScript</name>
+        <text>Small footprint and C89 portability rule out a competitive JIT; full ES2015+ compatibility is not a goal of 2.x, and TypeScript requires external transpilation to ES5.</text>
+      </goal>
+      <goal id="no-hostile-sandbox" kind="non-goal" source="sandbox">
+        <name>Complete hostile-code sandboxing and untrusted bytecode</name>
+        <text>Duktape's sandboxing guide calls 2.x sandboxing a work in progress ("not yet a complete solution"), assumes trusted C code and warns that untrusted bytecode is memory-unsafe.</text>
       </goal>
     </goals>
     <tradeoffs>
-      <tradeoff id="tiny-es5-footprint" goals="tiny-c-footprint simple-c-api no-modern-es-or-sandbox" axes="density hosts language speed" source="site">
-        <name>Compact three-file ES5 C interpreter</name>
-        <choice>Optimize code size and RAM usage around an ES5/ES5.1 interpreter with reference counting and mark-and-sweep collection.</choice>
-        <gains>Runs on microcontrollers and any C compiler with 27 to 78 kB of startup RAM and zero external build complexity.</gains>
-        <gives-up>Lacks modern ECMAScript and TypeScript features, optimizes for size over execution speed, and has no heap snapshot support.</gives-up>
+      <tradeoff id="rc-and-lowmem-rom" goals="tiny-mcu-footprint c89-portability no-jit-or-modern-es" axes="density speed language hosts" source="lowmem">
+        <name>Reference counting, mark-and-sweep GC and optional ROM/16-bit-pointer low-memory builds</name>
+        <choice>Combine immediate reference counting with stop-the-world mark-and-sweep GC and optional build-time ROM built-ins and 16-bit compressed pointers (256 kB max pool) via tools/configure.py.</choice>
+        <gains>Runs on 64 kB RAM microcontrollers (78 kB default, 27 kB lowmem, 1.5 kB full lowmem on 32-bit x86/ARM Thumb) and drops into any C89 compiler.</gains>
+        <gives-up>Refcount and pointer-compression overhead hurt speed, full lowmem strips ES6+/TypedArrays/coroutines and makes built-ins non-extensible, normal isolated heaps cost 78 to 118 kB each, and there is no heap hibernation.</gives-up>
       </tradeoff>
-      <tradeoff id="cooperative-timeout" goals="tiny-c-footprint no-modern-es-or-sandbox" axes="isolation bounding" source="sandbox">
-        <name>Coarse timeout checks without hostile-code hardening</name>
-        <choice>Check execution timeouts periodically via DUK_USE_EXEC_TIMEOUT_CHECK rather than exact fuel metering, and assume C extensions and bytecode are trusted.</choice>
-        <gains>Minimal runtime overhead and simple implementation for trusted embedded scripts.</gains>
-        <gives-up>Not reliable against deliberately malicious scripts (checked every few hundred thousand instructions and not inside built-ins), throws instead of resuming, and untrusted bytecode is memory-unsafe.</gives-up>
+      <tradeoff id="value-stack-and-coarse-timeout" goals="c89-portability es5-embedded-scripting no-hostile-sandbox" axes="isolation bounding snapshots" source="sandbox">
+        <name>Lua-like value stack, coarse 256K-opcode timeout and unvalidated bytecode</name>
+        <choice>Run scripts on a single-threaded heap with per-thread 96-slot value stacks, optional compile-time DUK_USE_EXEC_TIMEOUT_CHECK every 262,144 opcodes, and unvalidated duk_dump_function bytecode.</choice>
+        <gains>Simple C embedding, prompt resource finalization and fast recompilation avoidance for trusted scripts.</gains>
+        <gives-up>Timeout checks skip C built-ins, are explicitly unreliable against malicious scripts and abort with RangeError; untrusted bytecode is memory-unsafe; shared-heap threads lose memory isolation; and no heap snapshots exist.</gives-up>
       </tradeoff>
     </tradeoffs>
-    <excels>Footprint and portability: it runs on devices with 160 kB of flash and 64 kB of RAM, and drops into any C build.</excels>
+    <excels>Minimum standalone footprint and extreme C89 portability: three files drop into any C build and run on bare-metal microcontrollers with 160 kB flash and 64 kB RAM (down to 1.5 to 27 kB startup RAM in stripped 32-bit low-memory builds).</excels>
     <assessment axis="language" verdict="tinyscript">
-      <fact source="site">ES5/ES5.1 compliant with some semantics updated from ES2015+, and partial ES2015 and ES2016 support.</fact>
-      <text>Duktape stops near ES5; tinyscript targets modern JavaScript and TypeScript syntax.</text>
+      <fact source="site">ES5/ES5.1 compliant with partial ES2015/ES2016 (TypedArray, Buffer, Proxy subset, Reflect, CBOR); no let, arrow functions, classes, Promises, async/await, ES modules or native TypeScript.</fact>
+      <text>Duktape stops near ES5.1; tinyscript targets modern strict-mode JavaScript, ES modules and TypeScript hints.</text>
     </assessment>
     <assessment axis="speed" verdict="unknown">
-      <text>No common benchmark; Duktape optimises for size, not speed.</text>
+      <fact source="guide">Register bytecode interpreter with reference counting and no JIT; explicitly prioritizes small footprint over speed (global/eval code is ~20x slower than function code).</fact>
+      <text>No common benchmark exists; Duktape optimizes for code and RAM footprint rather than throughput.</text>
     </assessment>
     <assessment axis="isolation" verdict="tinyscript">
-      <fact source="sandbox">The sandboxing guide calls the current status not yet a complete solution; all C code must be trusted.</fact>
-      <fact source="api">Loading bytecode from an untrusted source is memory unsafe and may lead to exploitable vulnerabilities.</fact>
-      <text>Duktape's own guide does not promise a sandbox.</text>
+      <fact source="sandbox">The sandboxing guide calls 2.x sandboxing "not yet a complete solution": all C code must be trusted, built-in prototypes must be sanitized manually, and threads in one heap share a memory pool.</fact>
+      <fact source="bytecode">Loading bytecode from an untrusted source via duk_load_function is memory-unsafe and may lead to exploitable vulnerabilities.</fact>
+      <text>Duktape's own documentation does not promise hostile-code confinement; tinyscript is built around caller-owned buffers and explicit host messages.</text>
     </assessment>
-    <assessment axis="density" verdict="competitor">
-      <fact source="site">Startup RAM for hello world on x86 is 78 kB by default, 27 kB in low-memory builds.</fact>
-      <text>Duktape's whole heap is smaller than tinyscript's invocation stacks per realm today.</text>
+    <assessment axis="density" verdict="tinyscript">
+      <fact source="sizes">For a single 32-bit hello-world heap (x86/ARM Thumb): 78 kB startup RAM by default (~118 kB on 64-bit), 27 kB in lowmem (stripping ES6+, TypedArray, Proxy and coroutines), or 1.5 kB in full lowmem (read-only ROM built-ins and 16-bit compressed pointers capped at a 256 kB pool).</fact>
+      <fact source="sandbox">Isolated multi-tenant sessions require separate heaps (78 to 118 kB each); shared-heap threads lose memory isolation, still retain a 96-slot value stack (768 to 1,536 B) while idle, and Duktape has no heap hibernation.</fact>
+      <text>Two different regimes: Duktape is unbeatable for one standalone engine on a 64 kB microcontroller, while on multi-session server density tinyscript shares one prepared image and read-only intrinsic heap at 811 to 1,740 B resident per 64-bit session (10,000 sessions) and 0 B hibernated.</text>
     </assessment>
     <assessment axis="startup" verdict="unknown">
-      <text>Neither publishes a start-up time.</text>
+      <fact source="bytecode">No startup times are published; duk_dump_function and duk_load_function skip recompilation for trusted scripts.</fact>
+      <text>Neither project publishes standalone startup benchmarks.</text>
     </assessment>
     <assessment axis="determinism" verdict="even">
-      <fact source="sandbox">Replace the global object with a minimal one.</fact>
-      <text>Both have no ambient I/O beyond what the embedder binds.</text>
+      <fact source="guide">No default console, filesystem or network bindings; Date and Math.random() use the OS clock and an internal PRNG by default, replaceable at compile time (DUK_USE_DATE_GET_NOW, DUK_USE_GET_RANDOM_DOUBLE).</fact>
+      <text>Both omit ambient I/O by default; Duktape lets embedders swap clock and RNG hooks at compile time, while tinyscript routes every effect through host messages automatically.</text>
     </assessment>
     <assessment axis="bounding" verdict="tinyscript">
-      <fact source="sandbox">DUK_USE_EXEC_TIMEOUT_CHECK is not a reliable mechanism against deliberately malicious code; it may be checked only every several hundred thousand instructions, and not inside built-ins.</fact>
-      <text>A coarse timeout that throws, against exact fuel that resumes.</text>
+      <fact source="sandbox">Optional compile-time DUK_USE_EXEC_TIMEOUT_CHECK defaults to every 262,144 opcodes, is not checked inside C built-ins, is explicitly unreliable against malicious code and aborts with RangeError.</fact>
+      <text>A coarse opt-in timeout that skips built-ins and throws, against tinyscript's exact fuel metering (including built-ins) that pauses and resumes.</text>
     </assessment>
     <assessment axis="snapshots" verdict="tinyscript">
-      <fact source="api">duk_dump_function dumps a compiled function's bytecode, not heap state.</fact>
-      <text>No whole-heap snapshot is documented.</text>
+      <fact source="bytecode">duk_dump_function serializes version-specific function bytecode only, not heap state; Duktape.Thread coroutines yield only in memory across pure-JS frames.</fact>
+      <text>No heap snapshot or hibernation support; tinyscript hibernates sessions as upgrade-safe pure CBOR values and suspends generators/async via frame saves.</text>
     </assessment>
     <assessment axis="hosts" verdict="competitor">
-      <text>Duktape builds almost anywhere a C compiler does, including microcontrollers.</text>
+      <fact source="guide">Compiles almost anywhere a C89/C99/C++ compiler exists — Linux, macOS, Windows, BSD, RISC-V, ARM Thumb, WebAssembly and bare-metal microcontrollers with no OS or standard library.</fact>
+      <text>Duktape reaches bare-metal microcontrollers and legacy C89 platforms that tinyscript does not target.</text>
     </assessment>
-    <use-when choose="competitor">Use Duktape when your device has kilobytes of RAM, your scripts are ES5 and you trust them.</use-when>
-    <use-when choose="tinyscript">Use tinyscript when you run modern JavaScript or TypeScript from people you don't trust, and need exact bounds.</use-when>
-    <guidance>Its last release is from 2022; say so neutrally, not as a criticism.</guidance>
+    <use-when choose="competitor">Use Duktape when you target a bare-metal microcontroller or constrained C89 device with kilobytes of flash and RAM, your scripts are ES5 and you trust them.</use-when>
+    <use-when choose="tinyscript">Use tinyscript when you run modern JavaScript or TypeScript from untrusted sources, host thousands of isolated sessions in one server process (~1 KB resident, 0 B hibernated), and need exact resumable fuel (once the rebuild reaches your coverage bar).</use-when>
+    <guidance>Its last release (2.7.0) is from 2022; state that neutrally as context, not as criticism.</guidance>
+    <guidance>Separate minimum single-engine MCU footprint (where Duktape wins at 1.5 to 78 kB RAM / 96 to 187 kB flash) from multi-session server density with isolation and hibernation (where tinyscript wins at 811 to 1,740 B resident and 0 B hibernated).</guidance>
   </competitor>
   <competitor id="assemblyscript" href="https://www.assemblyscript.org" kind="language">
     <name>AssemblyScript</name>
     <maker>The AssemblyScript project</maker>
     <licence>Apache-2.0</licence>
     <maturity>Latest release v0.28.21 on 2026-11-29; still 0.x.</maturity>
-    <summary>A variant of TypeScript compiled ahead of time to WebAssembly with Binaryen, with WebAssembly types such as i32 and f64 and its standard library in linear memory. It is a separate, stricter language, not JavaScript.</summary>
+    <summary>A strict TypeScript variant — part subset, part superset — compiled ahead of time directly to WebAssembly with Binaryen, using concrete WebAssembly types (i32, i64, f32, f64, v128), pluggable linear-memory runtimes and no JavaScript interpreter. It is a separate language for WebAssembly, not a JavaScript engine.</summary>
     <sources>
       <source id="intro" href="https://www.assemblyscript.org/introduction.html">AssemblyScript, introduction</source>
       <source id="concepts" href="https://www.assemblyscript.org/concepts.html">AssemblyScript, concepts</source>
       <source id="status" href="https://www.assemblyscript.org/status.html">AssemblyScript, implementation status</source>
       <source id="runtime" href="https://www.assemblyscript.org/runtime.html">AssemblyScript, runtime</source>
+      <source id="compiler" href="https://www.assemblyscript.org/compiler.html">AssemblyScript, compiler</source>
+      <source id="faq" href="https://www.assemblyscript.org/frequently-asked-questions.html">AssemblyScript, FAQ</source>
+      <source id="objections" href="https://www.assemblyscript.org/standards-objections.html">AssemblyScript, standards objections</source>
+      <source id="rt-readme" href="https://github.com/AssemblyScript/assemblyscript/blob/14096d0aff9f941a0fa3f88556afa6c28dd358c6/std/assembly/rt/README.md">AssemblyScript, std/assembly/rt/README.md</source>
+      <source id="rt-common" href="https://github.com/AssemblyScript/assemblyscript/blob/14096d0aff9f941a0fa3f88556afa6c28dd358c6/std/assembly/rt/common.ts">AssemblyScript, std/assembly/rt/common.ts</source>
+      <source id="compiler-src" href="https://github.com/AssemblyScript/assemblyscript/blob/14096d0aff9f941a0fa3f88556afa6c28dd358c6/src/compiler.ts">AssemblyScript, src/compiler.ts</source>
     </sources>
     <goals>
-      <goal id="predictable-wasm-perf" source="intro">
-        <name>Predictable, small WebAssembly from TypeScript-like syntax</name>
-        <text>Compile strictly typed, WebAssembly-native code (i32, f64, linear memory) directly to WebAssembly through Binaryen with no JavaScript interpreter overhead.</text>
+      <goal id="thin-wasm-layer" source="status">
+        <name>Thin, predictable layer over WebAssembly in TypeScript-like syntax</name>
+        <text>Compile strictly typed, WebAssembly-native code (i32, f64, v128, manual load/store, linear memory) directly to lean WebAssembly modules through Binaryen for compute-heavy kernels.</text>
       </goal>
-      <goal id="no-javascript-compat" kind="non-goal" source="status">
-        <name>Running existing JavaScript or full TypeScript</name>
-        <text>AssemblyScript is explicitly a stricter separate language: dynamic objects, prototypes, capturing closures, Promises, iterators and general unions are out of scope.</text>
+      <goal id="wait-for-wasm-proposals" source="status">
+        <name>Align with standard WebAssembly proposals and the Web platform</name>
+        <text>Use UTF-16 strings and Web/ESM bindings, and defer closures, exceptions, async and Wasm GC until standard WebAssembly proposals land rather than inventing custom ABIs.</text>
+      </goal>
+      <goal id="no-interpreter-or-js-compat" kind="non-goal" source="faq">
+        <name>Full TypeScript/JavaScript compatibility or an interpreter mode</name>
+        <text>Supporting dynamic JavaScript features that TypeScript can describe would require an interpreter mode, which AssemblyScript explicitly calls a non-goal; existing JS/TS rarely compiles unchanged.</text>
+      </goal>
+      <goal id="no-wasi-component-model" kind="non-goal" source="objections">
+        <name>Native WASI and Component Model alignment</name>
+        <text>AssemblyScript marks WASI and the Component Model as harmful due to their UTF-8 canonical ABI diverging from JavaScript and the Web; WASI requires an external shim.</text>
       </goal>
     </goals>
     <tradeoffs>
-      <tradeoff id="strict-wasm-subset" goals="predictable-wasm-perf no-javascript-compat" axes="language speed" source="status">
-        <name>WebAssembly-native static type system instead of JS semantics</name>
-        <choice>Restrict the language to concrete WebAssembly numeric types and statically typed classes, omitting dynamic objects, prototypes, capturing closures, iterators and Promises.</choice>
-        <gains>Fast, predictable WebAssembly output that host JITs compile straight to tight machine code with a compact 20-byte managed object header.</gains>
-        <gives-up>Existing JavaScript and ordinary TypeScript programs (and model-written JS) do not compile or run; exceptions abort execution.</gives-up>
+      <tradeoff id="strict-wasm-types" goals="thin-wasm-layer no-interpreter-or-js-compat wait-for-wasm-proposals" axes="language speed" source="status">
+        <name>Static WebAssembly-native type system with no JS runtime semantics</name>
+        <choice>Restrict programs to concrete WASM numeric types and monomorphized static classes, omitting any, undefined, general unions, capturing closures, try/catch, iterators, Promises, dynamic objects, JSON and RegExp.</choice>
+        <gains>Zero interpreter layer, direct Binaryen optimization and SIMD, and predictable native JIT performance on numeric and low-level compute kernels.</gains>
+        <gives-up>Existing JavaScript, ordinary TypeScript, npm packages and model-written JS do not compile or run, throw compiles to env.abort, and waiting on WASM proposals leaves closures, exceptions and async unimplemented.</gives-up>
       </tradeoff>
-      <tradeoff id="direct-wasm-no-vm" goals="predictable-wasm-perf" axes="hosts isolation bounding snapshots density" source="concepts">
-        <name>Direct WebAssembly compilation with no embedded VM runtime</name>
-        <choice>Emit standalone WebAssembly modules that delegate sandboxing, fuel/epoch bounds, instance density and future async stack-switching to the host WebAssembly runtime.</choice>
-        <gains>Runs in any WebAssembly engine with zero interpreter layer and strict import-based isolation.</gains>
-        <gives-up>Provides no built-in fuel resumption, no pause/resume or snapshots, and per-instance memory cost is dictated by the host WASM engine's linear memory.</gives-up>
+      <tradeoff id="pluggable-linear-gc" goals="thin-wasm-layer wait-for-wasm-proposals" axes="density speed startup" source="rt-readme">
+        <name>Pluggable linear-memory runtimes (incremental ITCMS, minimal TCMS, stub)</name>
+        <choice>Bundle a linear-memory TLSF allocator with either Incremental Tri-Color Mark &amp; Sweep GC plus a 32 KiB shadow stack (default), manual Two-Color Mark &amp; Sweep (minimal), or a bump allocator (stub), plus @unmanaged structs.</choice>
+        <gains>Choice between zero-GC bump speed, tiny manual-sweep modules or automatic GC with 20-byte managed headers and no host GC requirement.</gains>
+        <gives-up>Managed-object-heavy code pays linear-memory GC and shadow-stack costs, and JS-to-WASM calls copy strings, arrays and plain objects across linear memory (FAQ notes AssemblyScript is not always faster than JS).</gives-up>
+      </tradeoff>
+      <tradeoff id="direct-wasm-no-vm" goals="thin-wasm-layer no-wasi-component-model" axes="hosts isolation bounding snapshots density" source="concepts">
+        <name>Standalone WebAssembly modules with no embedded VM</name>
+        <choice>Emit raw .wasm modules that delegate sandboxing, instantiation, per-instance memory cost, CPU/fuel bounds and snapshots to whichever host WebAssembly engine runs them.</choice>
+        <gains>Runs in any WebAssembly engine with import-only isolation (and --noUnsafe to block raw memory ops) and zero VM wrapper.</gains>
+        <gives-up>Provides only compile-time --maximumMemory caps (trapping on OOM), with no built-in fuel resumption, no pause/resume or snapshots, and WASI requires external shims.</gives-up>
       </tradeoff>
     </tradeoffs>
-    <excels>Predictable, fast WebAssembly from a TypeScript-like syntax, with no interpreter: ideal for numeric kernels you write for WebAssembly.</excels>
+    <excels>Predictable, lean WebAssembly from TypeScript-like syntax with no interpreter in the way: built for compute-heavy numeric, SIMD and low-level kernels written specifically for WebAssembly.</excels>
     <assessment axis="language" verdict="tinyscript">
-      <fact source="status">No union types but nullable classes, no closures that capture locals, no iterators, no Promises, no dynamic objects or prototypes; throwing aborts the program.</fact>
-      <text>AssemblyScript is a different language: existing JavaScript does not run. tinyscript runs JavaScript as written.</text>
+      <fact source="status">Strict TypeScript variant ("part a subset, part a superset"): no any or undefined, no unions except nullable classes, no capturing closures, no try/catch (throw calls env.abort), no iterators or for..of, no Promises or async/await, no dynamic objects or prototypes, and no built-in JSON or RegExp.</fact>
+      <fact source="compiler-src">At v0.28.21, try and capturing closures still emit compile-time "Not implemented" errors.</fact>
+      <text>AssemblyScript is a different language by design: existing JavaScript, npm libraries and model-written JS do not run. tinyscript runs strict JavaScript as written and uses TypeScript purely as optimization hints.</text>
     </assessment>
     <assessment axis="speed" verdict="competitor">
-      <text>Typed code compiled straight to WebAssembly and run by a JIT beats an interpreter.</text>
+      <fact source="faq">Direct Binaryen AOT WebAssembly with SIMD and zero interpreter layer excels at numeric and low-level compute; AssemblyScript's own FAQ notes it is not always faster than JS on managed-object-heavy code or frequent JS-to-WASM boundary copies.</fact>
+      <text>Typed numeric kernels compiled straight to WebAssembly and JITted by a host beat an interpreter; tinyscript's whole-program WebAssembly output aims at host-JIT speed on typed hot paths while still running full dynamic JavaScript.</text>
     </assessment>
     <assessment axis="isolation" verdict="even">
-      <fact source="concepts">A module cannot access external resources without explicitly importing them.</fact>
-      <text>Both reach the world only through what the host provides; AssemblyScript's boundary is the WebAssembly engine's.</text>
+      <fact source="concepts">A module cannot access external resources without explicitly importing them; --noUnsafe blocks raw load/store/memory builtins in user code.</fact>
+      <text>Both reach the outside world only through explicit host imports or messages; AssemblyScript delegates sandboxing to the host WebAssembly engine, while tinyscript isolates in caller-owned C11 buffers.</text>
     </assessment>
     <assessment axis="density" verdict="unknown">
-      <fact source="runtime">One linear memory per instance; each managed object has a 20-byte header.</fact>
-      <text>Depends on the WebAssembly engine's cost per instance.</text>
+      <fact source="rt-common">One linear memory (64 KiB pages) per instance, 20-byte managed object header on wasm32 (16-byte aligned), 1,572-byte TLSF root and a 32 KiB shadow stack with the default incremental ITCMS runtime (0 with minimal or stub).</fact>
+      <text>Multi-instance memory density depends on the host WebAssembly engine (for example 4 GiB virtual guard reservations in JIT engines vs small interpreter linear memories); neither has been benchmarked side by side.</text>
     </assessment>
     <assessment axis="startup" verdict="unknown">
-      <text>Depends on the host's WebAssembly engine.</text>
+      <fact source="concepts">Tree-shaking compiles only reachable exports and --runtime stub/minimal shrink modules; instantiation speed depends on the host WebAssembly engine.</fact>
+      <text>Startup depends on the host WebAssembly engine, and tinyscript has no standalone cold-start benchmark yet.</text>
     </assessment>
     <assessment axis="determinism" verdict="even">
-      <fact source="concepts">The special imports are env.abort, env.trace and env.seed, which feeds Math.random.</fact>
-      <text>Both have no ambient I/O.</text>
+      <fact source="concepts">No ambient I/O; special compiler imports are env.abort, env.trace and env.seed (or Math.seedRandom), with optional host imports like Date.now only when referenced (relaxed-simd is hardware-dependent).</fact>
+      <text>Both have no ambient I/O and expose every external input through explicit host imports or messages.</text>
     </assessment>
     <assessment axis="bounding" verdict="tinyscript">
-      <text>AssemblyScript leaves bounds to the WebAssembly engine (fuel or epochs in Wasmtime, for example); that is our reading, not its documentation.</text>
+      <fact source="compiler">Compile-time --maximumMemory and --lowMemoryLimit cap linear memory (trapping via unreachable on OOM); execution/CPU bounding is delegated entirely to the host WebAssembly engine.</fact>
+      <text>AssemblyScript caps linear memory at compile time and leaves execution bounds to the host WASM engine; tinyscript meters exact per-call fuel with pause and continue.</text>
     </assessment>
     <assessment axis="snapshots" verdict="tinyscript">
-      <fact source="status">Async needs future stack-switching proposals.</fact>
-      <text>No pause or resume of its own.</text>
+      <fact source="status">No built-in pause, resume or snapshotting; Promises and async wait on future WebAssembly stack-switching proposals.</fact>
+      <text>No session snapshots or hibernation of its own; tinyscript hibernates idle sessions as pure CBOR values (0 engine bytes) and suspends generators and async functions via frame saves.</text>
     </assessment>
     <assessment axis="hosts" verdict="competitor">
-      <text>Any WebAssembly engine runs its output today.</text>
+      <fact source="objections">Standard .wasm runs in any WebAssembly engine today with generated ESM/raw JS bindings; AssemblyScript explicitly objects to WASI and the Component Model, requiring external shims for WASI.</fact>
+      <text>Runs anywhere a WebAssembly engine runs today; tinyscript ships a freestanding C11 library and CLI today with packaged WebAssembly and native bindings planned.</text>
     </assessment>
-    <use-when choose="competitor">Use AssemblyScript when you are writing new, typed code for WebAssembly and want it fast and small.</use-when>
-    <use-when choose="tinyscript">Use tinyscript when you run JavaScript that already exists, or that users and models write, with its dynamic objects, closures and promises.</use-when>
-    <guidance>Do not present it as a JavaScript engine; it is the alternative of writing for WebAssembly directly.</guidance>
+    <use-when choose="competitor">Use AssemblyScript when you are writing new, strictly typed numeric or low-level compute kernels specifically for WebAssembly and want predictable, interpreter-free modules.</use-when>
+    <use-when choose="tinyscript">Use tinyscript when you run JavaScript or TypeScript that already exists — or that users and models write — with dynamic objects, closures, try/catch, Promises, exact resumable fuel and thousands of sessions in one process (once the rebuild reaches your coverage bar).</use-when>
+    <guidance>Do not present AssemblyScript as a broken JavaScript engine; it explicitly rejects an interpreter mode and waits for WebAssembly proposals to stay a thin layer over WebAssembly.</guidance>
+    <guidance>Keep its runtime details accurate: incremental is ITCMS (Incremental Tri-Color Mark &amp; Sweep) with a 32 KiB shadow stack, minimal is manual TCMS, and stub is a bump allocator — not reference counting.</guidance>
   </competitor>
 </research>
