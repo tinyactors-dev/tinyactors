@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 41f6664c of 2026-12-05, read from the plan in spec/tinyscript.xml</about>
+  <about>tinyscript's work packets at commit 3db5bf0e of 2026-12-05, read from the plan in spec/tinyscript.xml</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -496,7 +496,7 @@
       <field label="Decisions">d-grammar-upstream, d-behavior-not-bytes</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/0e255a73ae033088f74b0cedc1750f83426974ee">0e255a73</link>
     </card>
-    <card id="p1-grammar-census" status="todo">
+    <card id="p1-grammar-census" status="doing">
       <title>The grammar gaps census 2 found, closed in tinyparse's standard grammars</title>
       <field label="Now">Census 2 (877211e3) finds programs the standard grammars refuse: INVALID "unsupported token or invalid source" (270 programs, 263 alone), "unexpected token in supported syntax" (16 alone) and "expected identifier" (16 alone).</field>
       <field label="Then">Each gap is a change to tinyparse/grammars/std with a test there, or routed to the compiler's packet when the refusal is the compiler's.</field>
@@ -580,7 +580,7 @@
       <field label="Decisions">d-tree-input, d-summaries, d-shapes-timing, d-shape-facts, d-behavior-not-bytes</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/b1baf935">b1baf935</link>
     </card>
-    <card id="p1-lower-expressions" status="todo">
+    <card id="p1-lower-expressions" status="doing">
       <title>Expressions lowered from the tree</title>
       <field label="Now">Expressions are re-read from tokens by ta_reader, with an operator precedence table of their own (ta_binary) though the grammar settled precedence.</field>
       <field label="Then">A function whose constructs the new lowering covers is lowered from the tree through the IR, and any other function by the old compiler (d-old-compiler-oracle); expressions of every kind are covered: literals, operators, calls, member access, templates, assignments, conditionals, the comma operator, optional chaining.</field>
@@ -599,7 +599,7 @@
       <field label="Gates">g-test262, g-corpus, g-w3c</field>
       <field label="Decisions">d-tree-input, d-typed-ir, d-old-compiler-oracle, d-behavior-not-bytes, d-parallel-lowering</field>
     </card>
-    <card id="p1-lower-statements" status="todo">
+    <card id="p1-lower-statements" status="doing">
       <title>Statements and control flow lowered from the tree</title>
       <field label="Now">Control flow is lowered form by form from tokens, with hand-written branch depths; p2-control's last steps found refusals and per-form gaps (a label on an if, more than four exits through one finally, o.x then a line break then ++c).</field>
       <field label="Then">Every statement lowers from the tree through the IR: blocks, if, switch, loops of every kind with labels, break and continue through finally and iterator loops with any number of exits, try, throw, return; p2-control's refusals are its test cases.</field>
@@ -618,7 +618,7 @@
       <field label="Gates">g-test262, g-corpus, g-w3c</field>
       <field label="Decisions">d-tree-input, d-typed-ir, d-old-compiler-oracle, d-behavior-not-bytes, d-parallel-lowering</field>
     </card>
-    <card id="p1-lower-patterns" status="todo">
+    <card id="p1-lower-patterns" status="doing">
       <title>Patterns lowered from the tree</title>
       <field label="Now">Destructuring is lowered from tokens in lower-pattern.c, each pattern taking a source local.</field>
       <field label="Then">Object and array patterns, defaults, rest and nested patterns in declarations, assignments, parameters, catch clauses and for-of heads lower from the tree through the IR.</field>
@@ -636,7 +636,7 @@
       <field label="Gates">g-test262, g-corpus</field>
       <field label="Decisions">d-tree-input, d-typed-ir, d-old-compiler-oracle, d-behavior-not-bytes, d-parallel-lowering</field>
     </card>
-    <card id="p1-lower-functions" status="todo">
+    <card id="p1-lower-functions" status="doing">
       <title>Functions, closures, generators, async functions and classes lowered from the tree</title>
       <field label="Now">Functions, parameters, captured variables, generators, async functions and classes are lowered from tokens (lower-function.c, lower-class.c, and the parameter-initializer refusals p2-control recorded).</field>
       <field label="Then">Function bodies, parameters with initializers, closures and their cells, generators, async functions and async generators, and classes with fields, accessors, statics and private names lower from the tree through the IR.</field>
@@ -661,7 +661,7 @@
       <field label="Gates">g-test262, g-corpus, g-w3c</field>
       <field label="Decisions">d-tree-input, d-typed-ir, d-old-compiler-oracle, d-behavior-not-bytes, d-parallel-lowering</field>
     </card>
-    <card id="p1-lower-modules" status="todo">
+    <card id="p1-lower-modules" status="doing">
       <title>Modules and the entry's host forms lowered from the tree</title>
       <field label="Now">Imports, exports and the entry's exported host forms are lowered from tokens; an exported async generator is refused in any module.</field>
       <field label="Then">Every function of every module lowers from the tree; the old lowering is reached by no gate source.</field>
@@ -685,7 +685,7 @@
       <field label="Gates">g-test262, g-corpus, g-w3c, g-real-code</field>
       <field label="Decisions">d-tree-input, d-typed-ir, d-old-compiler-oracle, d-behavior-not-bytes</field>
     </card>
-    <card id="p1-code-quality" status="todo">
+    <card id="p1-code-quality" status="doing">
       <title>The lowering stays generated and data-driven, without arbitrary limits, and agents are told how</title>
       <field label="Now">Dispatch is data-driven (ta_tree_case rows per grammar symbol, enums and fragments generated from the spec and the grammars), but eight sessions widening coverage at once wrote the row handlers by hand: about 194 hand-assembled ta_ir_call_intrinsic sequences, repeated message building (the undeclared-global and dead-zone throws), duplicated helpers (two yield checks landed side by side and broke the build; super properties exist in two shapes), and about 40 comparisons of names as strings in the lowering, among them a hand list of globals (Number, BigInt, String, Object) on the global-read path. Fixed limits remain (d-no-arbitrary-limits), and the CLI has its own: 256 sources, a 2 MiB file or image, a 16 MiB workspace.</field>
       <field label="Then">Every limit is the arena's or the format's and says so; repeated IR shapes are fragments generated from the spec; names the lowering treats specially come from the spec's data; one helper does each thing; and a skill and comments in the code tell an agent where each part is generated from and how to add a lowering, so the next wave does not drift.</field>
@@ -723,7 +723,7 @@
       <field label="Gates">g-corpus, g-instructions</field>
       <field label="Decisions">d-summaries, d-behavior-not-bytes</field>
     </card>
-    <card id="p1-retire" status="doing">
+    <card id="p1-retire" status="done">
       <title>The token compiler removed</title>
       <field label="Now">The old lowering, the token array, ta_reader's text matching, ta_binary's precedence, ta_insert_conversion and ta_box_prior_arm stay as the oracle.</field>
       <field label="Then">They are deleted; the compiler reads only the tree.</field>
@@ -735,9 +735,9 @@
       <list label="Done when">
         <item>query: none of those names remains in src/.</item>
       </list>
-      <ref label="After" card="p1-lower-frame"/>
       <field label="Gates">g-test262, g-corpus, g-w3c</field>
       <field label="Decisions">d-tree-input, d-old-compiler-oracle, d-behavior-not-bytes, d-delete-token-compiler</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/37cea3938">37cea393</link>
     </card>
     <card id="p1-estree" status="done">
       <title>The ESTree projection generated from a mapping in the spec</title>
@@ -962,7 +962,7 @@
       <field label="Decisions">d-typescript-parameter-properties, d-corpus-erasable</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/40142b58">40142b58</link>
     </card>
-    <card id="p2-cli-results" status="todo">
+    <card id="p2-cli-results" status="doing">
       <title>The command-line tool prints any result as JSON, raw text or flat lines</title>
       <field label="Now">tinyscript run prints a result only when it is a string, a number, a bigint, null or undefined (tools/main.c, print_result over ta_tinyscript_read_result's primitive kinds); an object or array result is refused with a message (a0af59d1).</field>
       <field label="Then">Any result in the value table prints: as one JSON document by default, with --raw for unescaped strings, with --flat as path = value lines.</field>
@@ -1169,7 +1169,7 @@
       <field label="Decisions">d-regexp-engine, d-native-fuel, d-native-reentry, d-image-sections</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/7a729a08">7a729a08</link>
     </card>
-    <card id="p2-host-protocol" status="todo">
+    <card id="p2-host-protocol" status="doing">
       <title>Redesigned host protocol: API versioning, notifications, async pipelining and binary payloads</title>
       <field label="Now">Host protocol v1 overloads frame slot 0 between protocol version (1) and TA_WIRE_THROWN (2), has no C API version query, forces a pointless [1, id, null] reply round-trip on every console.write, supports only 1 in-flight synchronous blocking request (blocking concurrent fetch, Promise.all, Promise.race, AbortController cancellation and timers), rejects Uint8Array/CBOR major-2 bytes in structured values, cannot reconstruct branded DOMException from thrown replies, leaves outcome.request = 0 on built-in effects, leaves a dangling effect.message after ta_tinyscript_collect, and disqualifies any realm with host buffers from ta_at_rest compact parking.</field>
       <field label="Then">The engine implements the normative protocol defined in spec/host-protocol-v2.xml (validated by protocol/harness.mjs against both engine and host adapters) before fetch lands, then reversions the spec and TA_HOST_PROTOCOL_VERSION back to version 1 as the sole public host protocol across all five release targets.</field>
@@ -1190,7 +1190,7 @@
       <field label="Gates">g-memory, g-corpus</field>
       <field label="Decisions">d-host-protocol-v2, d-thrown-reply, d-effect-message-lifetime, d-domexception, d-distribution</field>
     </card>
-    <card id="p2-web-platform" status="todo">
+    <card id="p2-web-platform" status="doing">
       <title>The pure web-platform APIs as built-ins</title>
       <field label="Now">None of them exists.</field>
       <field label="Then">Uint8Array (which the encoders and the census need before the other typed arrays), URL, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, structuredClone, AbortController, AbortSignal, Headers, and Request and Response as values are built-ins with feature entries of their own. fetch and timers are host capabilities over tinyscript:host.</field>
@@ -1256,7 +1256,7 @@
       <field label="Decisions">d-transparent-compiler, d-linked-images, d-parity-check</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/39330ed4">39330ed4</link>
     </card>
-    <card id="p2-complete" status="todo">
+    <card id="p2-complete" status="doing">
       <title>The complete tier</title>
       <field label="Now">These are partial or planned and rare in the corpus.</field>
       <field label="Then">Each is complete, in the order the census ranks them.</field>
