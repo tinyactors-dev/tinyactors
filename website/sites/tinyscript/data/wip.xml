@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit a5e9ad93 of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 75f9213d of 2026-12-05, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -189,14 +189,14 @@
     </card>
     <card id="p0-split-builtins" status="todo">
       <title>Each built-in in files of its own</title>
-      <field label="Now">Adding a built-in edits shared lists: native.c's dispatch, builtin.h, internal.h, one test262 expected-failures file of 20,141 lines, tests/embedding.c and tests/cli.sh.</field>
+      <field label="Now">Adding a built-in edits shared lists: native.c's dispatch, builtin.h, internal.h, one test262 expected-failures file of 20,141 lines, tests/embedding.c and tests/cases/.</field>
       <field label="Then">A packet that adds or finishes a built-in touches only that built-in's source, header, tests and test262 directory files, and its entries in the plan.</field>
       <list label="Work">
         <item>Starts once p0-process has landed: it uses mise run workspace and mise run land, and the t262 slices.</item>
         <item>Generate native.c's dispatch from the plan's native-abi owners (a generated table of owner handlers, as instructions.inc is generated), so no native id needs a case written by hand; measure Callgrind on every workload.</item>
         <item>One header per built-in (builtin-json.h, builtin-date.h, ...) under a generated builtin.h; internal.h keeps only what the core shares.</item>
         <item>test262's expected failures split into one file per test262 directory, read by mise run t262 and the full run alike.</item>
-        <item>tests/embedding.c and tests/cli.sh split into files per area that the test task finds by name.</item>
+        <item>tests/embedding.c and tests/cases/ split into files per area that the test task finds by name.</item>
         <item>A check that adding a built-in touches only its own files: a fixture built-in added in a scratch workspace changes nothing else.</item>
       </list>
       <list label="Done when">
@@ -699,7 +699,7 @@
         <item>Names: every name the lowering compares as a string comes from the spec (the intrinsic globals, the planned globals, TypeScript's contextual words) through a generated table, or is a grammar symbol; remove the hand lists.</item>
         <item>Helpers: one helper per job across lower-tree*.c (super places, yield and await checks, message interning, cleanup entries); delete the duplicates and move shared ones to lower-tree.c with their declarations in lower-tree.h.</item>
         <item>Guidance: a skill, .agents/skills/tinyscript-lowering, for any agent changing the compiler: how a construct is lowered (resolve pass, row table, handler), which files are generated from which spec element or grammar (the table in docs/compiler.md, kept as its one source), how to add a fragment, an intrinsic or a generated table instead of hand IR, the refusal rules (right or refused, UNSUPPORTED naming the construct, LIMIT naming the bound, INVALID for early errors), the no-limits rule, and the fast gate; AGENTS.md points at it. Each lower-tree*.c opens with a comment naming the generated files it uses, their spec sources and the skill.</item>
-        <item>Check: the coverage tests (tests/cli.sh, the test262 slices touched this wave, W3C 191/191) give the same results before and after, and Callgrind's workloads move by no more than d-executor-cost allows.</item>
+        <item>Check: the coverage tests (tests/cases/, the test262 slices touched this wave, W3C 191/191) give the same results before and after, and Callgrind's workloads move by no more than d-executor-cost allows.</item>
         <item>Guest call depth: TA_FRAME_DEPTH (src/runtime.h:12) keeps 128 frames inline in each invocation and a guest call takes two, so recursion deeper than 63 calls is LIMIT. Frames grow on demand past a small inline set, so an idle session pays nothing more, up to a configured depth; past it the guest gets a catchable RangeError, as engines throw (repro: function f(n){ return n === 0 ? 0 : 1 + f(n-1) } f(64); found by grammar-census, 2026-12-05).</item>
         <item>The compilation workspace: zod's v4/locales (nl.js, nn.js: "functions exceed compilation workspace"; no.js: "resolve tables exceed workspace", binding.c ta_reserve_closure and the resolve tables) stop about 80 modules into zod. The workspace grows with the program instead (d-compile-memory), and the xstate and zod transcripts go past it (found by functions-classes, 2026-12-05).</item>
         <item>A function past TA_MAX_LOCALS is refused as "not lowered yet: &lt;node&gt;" instead of a LIMIT naming the locals (zod v4/classic/from-json-schema.js:354, convertBaseSchema; repro: one function with 400 blocks each declaring a const). Give the right message first, then lift the limit with the frame format (d-no-arbitrary-limits).</item>
@@ -988,7 +988,7 @@
       <field label="Decisions">d-cli-results</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/6c9dca27">6c9dca27</link>
     </card>
-    <card id="p2-cli-cases" status="doing">
+    <card id="p2-cli-cases" status="done">
       <title>The command-line tests are XML cases, run by one data-driven runner</title>
       <field label="Now">tests/cli.sh is 2,250 lines of shell with about 400 checks; every session appends to it, a failure is a line number, and the first failure stops the run.</field>
       <field label="Then">Every check is a case in tests/cases/*.xml, validated by spec/cases.xsd, run by one runner that reports each failing case by id and goes on; tests/cli.sh is gone.</field>
@@ -1005,6 +1005,7 @@
       <ref label="After" card="p0-land"/>
       <field label="Gates">g-corpus</field>
       <field label="Decisions">d-cli-cases</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/fc9fdb2f">fc9fdb2f</link>
     </card>
     <card id="p2-test262-scope" status="todo">
       <title>test262 skips what is out of scope or not yet planned by feature, and reports skips apart from failures</title>
