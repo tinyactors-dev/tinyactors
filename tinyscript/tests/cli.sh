@@ -987,6 +987,17 @@ done
 printf '%s\n' 'function f() {' '  console.log(1);' '  undeclared = 3;' '}' 'f();' > "$scratch/global-write.js"
 if "$binary" run --script "$scratch/global-write.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q '^    at global-write.js:3:3$' "$scratch/error"
+# A module's namespace object (import * as), a module function used as an object, and an
+# import or export below the top level (an early error).
+mkdir -p "$scratch/namespace"
+printf '%s\n' 'export const a = 1;' 'export function b() { return 2; }' > "$scratch/namespace/lib.js"
+printf '%s\n' 'import * as ns from "./lib.js";' 'function f(v) { return f.helper(v); }' \
+    'f.helper = function (v) { return v + ns.a + ns.b(); };' \
+    'console.log(f(1), Object.keys(ns).join(), f.name);' > "$scratch/namespace/index.js"
+test "$("$binary" run "$scratch/namespace/index.js")" = '4 a,b f'
+printf '%s\n' 'export function main() {' '  { export const x = 1; }' '}' > "$scratch/nested-export.js"
+if "$binary" run "$scratch/nested-export.js" > "$scratch/error" 2>&1; then exit 1; fi
+grep -q '^tinyscript: nested-export.js:2:5: syntax error: ' "$scratch/error"
 printf '%s\n' 'export default null;' > "$scratch/script-export.js"
 if "$binary" run --script "$scratch/script-export.js" > "$scratch/error" 2>&1; then exit 1; fi
 grep -q 'script-export.js:1:1: syntax error: ' "$scratch/error"

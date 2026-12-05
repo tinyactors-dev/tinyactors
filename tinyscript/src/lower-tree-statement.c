@@ -1376,7 +1376,16 @@ static bool ta_tree_with(ta_tree_lowering *lowering, ta_tree_frame *frame)
     return ta_tree_early_error(lowering, &frame->node, "Strict mode code may not include a with statement");
 }
 
+/* An import or export declaration below a module's top level (16.2.1, ModuleItem): an early error.
+ * The module walk takes the top level's own (lower-tree-module.c); a case reaches only nested ones. */
+static bool ta_tree_nested_module_item(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    return ta_tree_early_error(lowering, &frame->node, "import and export declarations belong at a module's top level");
+}
+
 static const ta_tree_case ta_tree_statement_rows[] = {
+    {TA_GRAMMAR_import_statement, TA_TREE_OPAQUE, ta_tree_nested_module_item, NULL},
+    {TA_GRAMMAR_export_statement, TA_TREE_OPAQUE, ta_tree_nested_module_item, NULL},
     {TA_GRAMMAR_statement_block, TA_TREE_WALKED, ta_tree_block_enter, ta_tree_block},
     {TA_GRAMMAR_expression_statement, TA_TREE_WALKED, ta_tree_semicolon, ta_tree_expression_statement},
     {TA_GRAMMAR_empty_statement, TA_TREE_WALKED, ta_tree_empty, NULL},

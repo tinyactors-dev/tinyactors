@@ -196,6 +196,9 @@ bool ta_tree_parameter_form(const ta_function *source, uint32_t index);
 uint32_t ta_tree_function_value(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 /* console.log(args.join(separator)) in a main called with the command line: log_arguments; 0 otherwise. */
 uint32_t ta_tree_arguments_log(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* __namespace__() in a module's generated namespace module (imports.c, ta_write_namespace): its
+ * namespace object, made by namespace_new from its plan's index. 0 for any other chain. */
+uint32_t ta_tree_namespace_new(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
 /* A generator's completion with value (27.5.3.2): generator_return, in a generator's generic
  * entry; value itself anywhere else. */
 uint32_t ta_tree_generator_result(ta_tree_lowering *lowering, uint32_t value);

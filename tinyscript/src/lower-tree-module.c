@@ -182,6 +182,27 @@ ta_tree_name ta_tree_global_name(ta_tree_lowering *lowering, const tinyparse_tre
     return (ta_tree_name){TA_TREE_NAME_GLOBAL, TA_DYNAMIC, key, ta_tree_site(lowering, node)};
 }
 
+uint32_t ta_tree_namespace_new(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    ta_program *program = lowering->program;
+    uint32_t source = lowering->place->source_index;
+    if (!program->namespace_target || !program->namespace_target[source] ||
+        !ta_equal(ta_tree_text(lowering, node), ta_text("__namespace__()"))) return 0;
+    const ta_namespace_plan *plan = program->namespaces;
+    while (plan && plan->module != source) plan = plan->next;
+    if (plan == NULL) return 0;
+    /* Its function exports are read from their table slots: their addresses are taken. */
+    for (uint32_t i = 0; i < plan->count; ++i) {
+        ta_resolution resolved = ta_resolve_export(program, plan->target, plan->names[i]);
+        if (resolved.kind == TA_RESOLVED_VALUE && !resolved.binding && !ta_address_definition(program, resolved.function))
+            return 0;
+    }
+    ta_ir *ir = &lowering->ir;
+    uint32_t index = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)plan->index, .type = TA_BOOLEAN});
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NAMESPACE_NEW, .type = TA_DYNAMIC,
+        .site = ta_tree_site(lowering, node), .arguments = {&index, 1}});
+}
+
 /* script_environment(key, mode) of an interned name. */
 static uint32_t ta_tree_global_environment(ta_tree_lowering *lowering, uint32_t key, uint32_t mode)
 {
