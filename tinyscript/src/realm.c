@@ -173,6 +173,7 @@ static bool ta_at_rest(const ta_tinyscript_executor *executor)
         (status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_DONE || status == TA_TINYSCRIPT_THROWN) &&
         !executor->hot.value_count && !executor->frame_count && !executor->hot.pending_error &&
         !executor->hot.importing_data && !executor->effect_truth_result && !executor->effect_undefined_result &&
+        !executor->effect_date_result &&
         executor->resume_kind == TA_TINYSCRIPT_NEXT && !executor->host_packet.data && !executor->host_scratch.data &&
         !executor->cli_arguments.count && !executor->effect.request && !executor->effect.instructions &&
         !executor->effect.message.length && executor->input.data == (const uint8_t *)ta_default_input;
@@ -418,6 +419,7 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_realm_request *req
     session->parked_at = NULL;
     session->kept.parked_block = false;
     session->record_bytes = 0;
+    session->time_zone = request->time_zone;
     session->spill = (ta_arena_spill){0};
     if (slot_count > (arena.capacity - arena.used) / sizeof *state->slots) return TA_TINYSCRIPT_LIMIT;
     ta_zero(state, offsetof(ta_tinyscript_executor, hot.values));
@@ -518,6 +520,12 @@ ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request 
     ta_buffer workspace = request->workspace;
     return ta_open_state(request, (ta_session_setup){.executor = request->executor,
         .record = {workspace.data, workspace.capacity, 0, NULL}}, realm);
+}
+
+ta_tinyscript_time_zone ta_realm_time_zone(const ta_tinyscript_executor *state)
+{
+    const ta_tinyscript_time_zone *zone = state->current ? state->current->time_zone : NULL;
+    return zone ? *zone : (ta_tinyscript_time_zone){0};
 }
 
 ta_tinyscript_status ta_tinyscript_close_realm(ta_tinyscript_invocation *realm)
@@ -1929,6 +1937,11 @@ static ta_tinyscript_status ta_executor_reply(ta_tinyscript_executor *invocation
             return TA_TINYSCRIPT_INVALID;
         }
         if (!ta_push(invocation, number)) return TA_TINYSCRIPT_LIMIT;
+        if (invocation->effect_date_result) {
+            enum ta_date_form form = (enum ta_date_form)invocation->effect_date_result;
+            invocation->effect_date_result = 0;
+            if (!ta_date_from_clock(invocation, form)) return invocation->hot.status;
+        }
     } else if (reply.value.kind != TA_WIRE_NULL) {
         return TA_TINYSCRIPT_INVALID;
     } else if (invocation->effect_undefined_result) {

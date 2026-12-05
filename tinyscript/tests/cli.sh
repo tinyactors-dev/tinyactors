@@ -122,12 +122,11 @@ grep -qx 'tinyscript: unsupported runtime operation: converting an object whose 
 # With the wide visitor linked (a flatMap names it), the same call converts through valueOf.
 echo "export function main(){ const u=(n)=>({valueOf(){return 64+n;}}); const k = [1].flatMap((x)=>[x]).length; return String.fromCharCode(u(k))==='A'?0:1; }" > "$scratch/linked.js"
 test "$("$binary" run "$scratch/linked.js")" = '0'
-# Date is a value whose call and construct are refused, naming it.
-for date in 'new Date(0).getTime()' 'Date()'; do
-    echo "export function main() { return $date; }" > "$scratch/date.js"
-    if "$binary" run "$scratch/date.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
-    grep -qx 'tinyscript: unsupported runtime operation: Date' "$scratch/error"
-done
+# Date (d-date-policy); a subclass constructed with no arguments is refused, naming why.
+test "$("$binary" run tests/date.js)" = 0
+echo 'export function main() { class Day extends Date {} return new Day(5).getTime() === 5 ? new Day().getTime() : 0; }' > "$scratch/date.js"
+if "$binary" run "$scratch/date.js" > "$scratch/output" 2> "$scratch/error"; then exit 1; fi
+grep -qx 'tinyscript: unsupported runtime operation: a Date subclass constructed with no arguments' "$scratch/error"
 # console.log and Date.now read as values finish their call with the direct call's effect.
 printf '%s\n' 'export function main() { const log = console.log, now = Date.now;' \
     '  log("order 7"); console.log("order 7"); log(7); log(1n); [8].map(log);' \

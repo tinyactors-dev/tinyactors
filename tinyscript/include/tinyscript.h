@@ -223,11 +223,23 @@ ta_tinyscript_status ta_tinyscript_invoke_values(const ta_tinyscript_module *mod
  * size changes, never past workspace.capacity bytes in all (TA_TINYSCRIPT_LIMIT beyond). Slots
  * initially hold JavaScript undefined.
  * Saved guest objects retain identity across calls and explicit collection. */
+/* A time zone's rules, made by the host from tzdata: from each transition's instant (milliseconds
+ * since the epoch, UTC) on, the offset (milliseconds local time is ahead of UTC) holds; before the
+ * first, initial_offset. Instants ascend. A local time in a gap or an overlap takes the offset
+ * before the transition. Tinyscript keeps no time-zone database or names. */
+typedef struct { int64_t instant; int32_t offset; } ta_tinyscript_zone_transition;
+typedef struct {
+    const ta_tinyscript_zone_transition *transitions;
+    uint32_t count;
+    int32_t initial_offset;
+} ta_tinyscript_time_zone;
 typedef struct {
     const ta_tinyscript_module *module;
     ta_tinyscript_buffer workspace; /* Exclusive to the realm; or no data and a ceiling. */
     uint32_t slot_count;
     ta_tinyscript_executor *executor; /* Borrowed; outlives the realm. */
+    /* Date's local time, borrowed with its transitions for the realm's life; NULL: UTC. */
+    const ta_tinyscript_time_zone *time_zone;
 } ta_tinyscript_realm_request;
 ta_tinyscript_status ta_tinyscript_open_realm(const ta_tinyscript_realm_request *request,
                                               ta_tinyscript_invocation **realm);

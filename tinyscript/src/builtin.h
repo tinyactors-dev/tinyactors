@@ -161,8 +161,9 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
 
 /* An ordinary object's brand (its builtinTag or its internal slots). */
 /* TA_BRAND_REGEXP marks a RegExp made at run time, whose regexp field names its entry. The brands
- * from TA_BRAND_GENERATOR on hold references the collector traces. */
-enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE };
+ * from TA_BRAND_GENERATOR on hold references the collector traces, but for TA_BRAND_DATE: a Date is a
+ * boxed record whose primitive is its time value, a Number. */
+enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE };
 
 /* A promise: an ordinary record and the handle of the guest array holding its internal slots
  * (state, result, whether a handler was attached, then its pending reactions, three slots each). */
@@ -651,6 +652,26 @@ bool ta_error_from_reply(ta_tinyscript_executor *state, ta_binary64 data);
 bool ta_parse_json(ta_tinyscript_executor *state);
 bool ta_stringify_json(ta_tinyscript_executor *state);
 bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argument);
+
+/* builtin-date.c */
+/* What a clock effect's reply makes of the time it reads (ta_clock_effect): new Date()'s object, or
+ * Date()'s string. */
+enum ta_date_form { TA_DATE_OBJECT = 1, TA_DATE_TEXT };
+bool ta_date_prototype(ta_tinyscript_executor *state);
+bool ta_date_construct(ta_tinyscript_executor *state, ta_binary64 new_target, ta_native_arguments args);
+bool ta_date_method(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver, ta_native_arguments args);
+/* The reply to a clock effect, on top of the stack: replaced by the form's Date or string. */
+bool ta_date_from_clock(ta_tinyscript_executor *state, enum ta_date_form form);
+/* A Date record's primitive by one of Date.prototype's natives (toString, valueOf, @@toPrimitive) for
+ * ToPrimitive; false when the record is not a Date. */
+bool ta_date_primitive(ta_tinyscript_executor *state, const ta_record *record, uint32_t method, ta_binary64 *result);
+/* From the run loop: Date's clock, read as Date.now's effect whose reply ta_date_from_clock turns into
+ * the form, and the time zone of the realm swapped in (UTC without one). */
+bool ta_clock_effect(ta_tinyscript_executor *state, enum ta_date_form form);
+ta_tinyscript_time_zone ta_realm_time_zone(const ta_tinyscript_executor *state);
+/* OrdinaryToPrimitive (7.1.1.1) of an object by its toString and valueOf natives, as ToPrimitive with
+ * a hint finds them; a text result is made a string. */
+bool ta_ordinary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint);
 
 /* builtin-regexp.c */
 /* A RegExp object's regexp field: its image descriptor's offset, or, for one made at run time, this
