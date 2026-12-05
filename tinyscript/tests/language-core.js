@@ -65,4 +65,24 @@ function shadows() {
   return total + inner() + step(0) + later + keys + key;
 }
 if (shadows() !== "113bc39a") failures += 16384;
+// The comma operator in any expression: in parentheses, return, throw, a condition, a for test, a switch.
+function commas() {
+  let a = 0, b = 0, out = "";
+  const x = (a++, b += 2, a + b);
+  for (let i = 0, j = 4; i < j, i < 2; i++, j--) out += i;
+  const tag = (o) => (o.k = 1, o);
+  const pick = () => { return a = 5, b; };
+  while (a++, a < 8) out += a;
+  if ((a, b) !== 2) out += "!";
+  switch (a, "s") { case (b, "s"): out += "s"; }
+  try { throw out += "t", "thrown"; } catch (error) { out += error; }
+  const method = { k: 7, m() { return this === undefined ? "u" : this.k; } };
+  out += (method.m)();
+  out += (0, method.m)();
+  try { (0, [1].indexOf)(1); out += "!"; } catch (error) { out += error instanceof TypeError ? "T" : "?"; }
+  const kept = { x: 1 };
+  out += delete (0, kept.x);
+  return out + x + tag({}).k + pick() + kept.x;
+}
+if (commas() !== "01234567stthrown7uTtrue3121") failures += 32768;
 console.log(failures);

@@ -374,7 +374,7 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
     if (ta_take(reader, "throw")) {
         uint32_t keyword = reader->position - 1;
         if (ta_line_break(reader)) return ta_early_error(reader, "line break after throw");
-        uint8_t type = ta_compile_expression(reader, body);
+        uint8_t type = ta_compile_sequence(reader, body);
         if (!type) return false;
         ta_box_value(body, type);
         body->program->exception_tag = true;
@@ -386,7 +386,7 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
         if (body->function->script || (body->lexical && body->lexical->static_block) ||
             ta_module_start(body)) return ta_early_error(reader, "return outside a function");
         bool empty = ta_line_break(reader) || ta_is(ta_peek(reader), ";") || ta_is(ta_peek(reader), "}");
-        uint8_t type = empty ? TA_VOID : ta_compile_expression(reader, body);
+        uint8_t type = empty ? TA_VOID : ta_compile_sequence(reader, body);
         if (type == 0 || !ta_return_value(reader, body, type)) return false;
         return ta_end_statement(reader);
     }
@@ -440,15 +440,20 @@ bool ta_simple_statement(ta_reader *reader, ta_body *body)
             return ta_update_local(reader, body, target, opcode, TA_DISCARD_UPDATE) && ta_end_statement(reader);
         }
     }
-    uint8_t type = ta_compile_expression(reader, body);
+    uint8_t type = ta_compile_sequence(reader, body);
     if (type == 0) return false;
     if (type != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
-    while (ta_take(reader, ",")) { /* The comma operator: each value but the last is discarded, and so is that. */
-        type = ta_compile_expression(reader, body);
-        if (type == 0) return false;
-        if (type != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
-    }
     return ta_end_statement(reader);
+}
+
+uint8_t ta_compile_sequence(ta_reader *reader, ta_body *body)
+{
+    uint8_t type = ta_compile_expression(reader, body);
+    while (type != 0 && ta_take(reader, ",")) {
+        if (type != TA_VOID) ta_write_byte(&body->writer, TA_OP_DROP);
+        type = ta_compile_expression(reader, body);
+    }
+    return type;
 }
 
 void ta_empty_block(ta_writer *writer, uint8_t opcode)
@@ -497,7 +502,7 @@ void ta_forward_loop_exit(ta_body *body, const ta_cleanup *cleanup, bool stop)
 bool ta_condition(ta_reader *reader, ta_body *body)
 {
     if (!ta_expect(reader, "(")) return false;
-    uint8_t type = ta_compile_expression(reader, body);
+    uint8_t type = ta_compile_sequence(reader, body);
     if (!ta_truth(reader, body, type)) return false;
     return ta_expect(reader, ")");
 }

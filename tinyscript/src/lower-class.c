@@ -175,7 +175,7 @@ ta_operator *ta_delete_subject(const ta_reader *reader, ta_expression *expr, uin
     while (count) {
         uint8_t kind = expr->operators[count - 1].kind;
         if (kind == TA_OPTIONAL_CHAIN) { --count; continue; }
-        if (kind != TA_GROUP) break;
+        if (kind != TA_GROUP || expr->operators[count - 1].commas) break;
         if (after >= reader->source->count || !ta_is(reader->source->tokens[after], ")")) return NULL;
         --count;
         ++after;
@@ -198,7 +198,8 @@ uint32_t ta_delayed_call(const ta_reader *reader, const ta_expression *expr, uin
     while (count) {
         uint8_t kind = expr->operators[count - 1].kind;
         if (kind == TA_OPTIONAL_CHAIN) { --count; continue; }
-        if (kind != TA_GROUP || after >= reader->source->count || !ta_is(reader->source->tokens[after], ")")) break;
+        if (kind != TA_GROUP || expr->operators[count - 1].commas || after >= reader->source->count ||
+            !ta_is(reader->source->tokens[after], ")")) break;
         --count;
         ++after;
         grouped = true;
@@ -232,7 +233,8 @@ bool ta_super_get(ta_reader *r, ta_body *body, ta_expression *expr)
     ta_get_binding(body, self);
     uint32_t after = r->position, groups = 0;
     while (after < r->source->count && ta_is(r->source->tokens[after], ")") &&
-           groups < expr->count && expr->operators[expr->count - 1 - groups].kind == TA_GROUP) {
+           groups < expr->count && expr->operators[expr->count - 1 - groups].kind == TA_GROUP &&
+           !expr->operators[expr->count - 1 - groups].commas) {
         ++after; ++groups;
     }
     uint8_t assignment;
