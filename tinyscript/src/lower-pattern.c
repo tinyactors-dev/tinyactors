@@ -60,7 +60,7 @@ static void ta_is_undefined(ta_body *body, uint32_t slot)
 
 static bool ta_pattern_local(ta_reader *reader, ta_body *body, uint32_t *slot)
 {
-    *slot = ta_frame_local(body->function, TA_DYNAMIC);
+    *slot = ta_temporary_local(body, TA_DYNAMIC);
     return *slot != UINT32_MAX || ta_error(reader, "pattern exceeds local limit");
 }
 
@@ -128,7 +128,7 @@ static void ta_iterator_drain(ta_body *body, const ta_pattern_frame *frame, uint
 static bool ta_iterator_rest(ta_reader *reader, ta_body *body, const ta_pattern_frame *frame, uint32_t value)
 {
     ta_writer *w = &body->writer;
-    uint32_t list = ta_frame_local(body->function, TA_ARRAY);
+    uint32_t list = ta_temporary_local(body, TA_ARRAY);
     if (list == UINT32_MAX) return ta_error(reader, "pattern exceeds local limit");
     ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
     ta_index_instruction(w, TA_OP_LOCAL_SET, list);
@@ -144,7 +144,7 @@ static bool ta_open_array(ta_reader *reader, ta_body *body, ta_pattern_frame *fr
 {
     if (!ta_pattern_local(reader, body, &frame->iterator) || !ta_pattern_local(reader, body, &frame->next) ||
         !ta_pattern_local(reader, body, &frame->step)) return false;
-    frame->done = ta_frame_local(body->function, TA_BOOLEAN);
+    frame->done = ta_temporary_local(body, TA_BOOLEAN);
     if (frame->done == UINT32_MAX) return ta_error(reader, "pattern exceeds local limit");
     ta_writer *w = &body->writer;
     ta_read_protocol_property(body, frame->source, ta_tag_prefix(TA_SYMBOL) | (uint32_t)TA_WELL_KNOWN_ITERATOR);
@@ -164,7 +164,7 @@ static bool ta_open_array(ta_reader *reader, ta_body *body, ta_pattern_frame *fr
 bool ta_spread_elements(ta_reader *reader, ta_body *body)
 {
     ta_pattern_frame frame = {0};
-    uint32_t list = ta_frame_local(body->function, TA_ARRAY);
+    uint32_t list = ta_temporary_local(body, TA_ARRAY);
     if (list == UINT32_MAX || !ta_pattern_local(reader, body, &frame.source)) return ta_error(reader, "spread exceeds local limit");
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, frame.source);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, list);
@@ -468,6 +468,7 @@ static bool ta_bind_name(ta_reader *reader, ta_body *body, ta_pattern_bind bind)
     if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
     ta_binding *b = &body->bindings[body->binding_count++];
     *b = (ta_binding){.name = name, .slot = bind.source, .type = TA_DYNAMIC, .writable = bind.kind != TA_PATTERN_CONST};
+    ta_keep_local(body, bind.source); /* The binding's own slot from here to its scope's end. */
     if (!ta_captured(body, name)) return true;
     ta_index_instruction(w, TA_OP_LOCAL_GET, bind.source);
     ta_call_intrinsic(body, TA_INTRINSIC_CELL_NEW);
@@ -832,7 +833,7 @@ static void ta_append_lanes(ta_body *body, uint32_t list, uint32_t first)
 static bool ta_rest_array(ta_reader *reader, ta_body *body, uint32_t index)
 {
     ta_writer *w = &body->writer;
-    uint32_t list = ta_frame_local(body->function, TA_ARRAY);
+    uint32_t list = ta_temporary_local(body, TA_ARRAY);
     if (list == UINT32_MAX) return ta_error(reader, "rest parameter exceeds local limit");
     ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);
     ta_index_instruction(w, TA_OP_LOCAL_SET, list);
@@ -849,7 +850,7 @@ static bool ta_rest_array(ta_reader *reader, ta_body *body, uint32_t index)
 static bool ta_arguments_object(ta_reader *reader, ta_body *body, const ta_function *source)
 {
     ta_writer *w = &body->writer;
-    uint32_t list = ta_frame_local(body->function, TA_ARRAY), slot = ta_frame_local(body->function, TA_DYNAMIC);
+    uint32_t list = ta_temporary_local(body, TA_ARRAY), slot = ta_temporary_local(body, TA_DYNAMIC);
     if (list == UINT32_MAX || slot == UINT32_MAX) return ta_error(reader, "arguments exceeds local limit");
     if (body->binding_count >= TA_MAX_LOCALS) return ta_error(reader, "too many lexical bindings");
     ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_NEW);

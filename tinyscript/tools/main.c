@@ -16,7 +16,7 @@ enum {
     COMPILE_BYTES = 16 * 1024 * 1024,
     ARTIFACT_BYTES = 2 * 1024 * 1024,
     INVOCATION_BYTES = 512 * 1024,
-    EXECUTOR_BYTES = 256 * 1024,
+    EXECUTOR_BYTES = 384 * 1024,
 };
 static const size_t COMPILE_CACHE_BYTES = (size_t)32 << 20;
 

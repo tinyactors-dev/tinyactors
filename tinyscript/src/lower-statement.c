@@ -301,7 +301,7 @@ uint8_t ta_assignment_value(ta_reader *reader, ta_body *body)
     if (!ta_logical_opcode(opcode))
         return ta_assignment(reader, body, (ta_assignment_operation){binding, opcode, true}) ? type : 0;
     /* The value is the binding's when the test keeps it, else the one assigned. */
-    uint32_t old = ta_frame_local(body->function, TA_DYNAMIC);
+    uint32_t old = ta_temporary_local(body, TA_DYNAMIC);
     if (old == UINT32_MAX) { ta_error(reader, "logical assignment exceeds local limit"); return 0; }
     ta_get_binding(body, binding);
     ta_box_value(body, binding->type);

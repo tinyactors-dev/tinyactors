@@ -92,15 +92,13 @@ static bool ta_guarded_static(const ta_body *body, size_t index)
 static uint32_t ta_static_guard(ta_reader *reader, ta_body *body, size_t index)
 {
     if (!ta_guarded_static(body, index)) return 0;
-    ta_function *fn = body->function;
-    uint32_t guard = fn->parameter_count + fn->local_count;
-    if (guard + 3 > TA_MAX_LOCALS) {
+    /* Temporaries of the statement (d-frame-locals), each written before it is read. */
+    static const uint8_t types[] = {TA_BOOLEAN, TA_DYNAMIC, TA_DYNAMIC};
+    uint32_t guard = ta_temporary_run(body, types, 3);
+    if (guard == UINT32_MAX) {
         ta_error(reader, "a guarded built-in call exceeds the local limit");
         return UINT32_MAX;
     }
-    fn->local_types[fn->local_count++] = TA_BOOLEAN;
-    fn->local_types[fn->local_count++] = TA_DYNAMIC;
-    fn->local_types[fn->local_count++] = TA_DYNAMIC;
     ta_integer(&body->writer, (uint32_t)index);
     ta_call_intrinsic(body, TA_INTRINSIC_STATIC_ORIGINAL);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_TEE, guard);
@@ -571,7 +569,7 @@ bool ta_argument_locals(ta_reader *reader, ta_body *body, uint32_t count)
         uint32_t slot = fn->parameter_count + fn->local_count;
         if (slot >= TA_MAX_LOCALS) return ta_error(reader, "arguments exceed local limit");
         fn->local_types[fn->local_count++] = TA_DYNAMIC;
-        body->argument_slots[body->argument_slot_count++] = (uint8_t)slot;
+        body->argument_slots[body->argument_slot_count++] = (uint16_t)slot;
     }
     return true;
 }
@@ -643,7 +641,7 @@ bool ta_finish_array_call(ta_reader *reader, ta_body *body, ta_expression *expr)
 static bool ta_open_method_dispatch(ta_reader *reader, ta_body *body, uint32_t count)
 {
     if (!ta_argument_locals(reader, body, count)) return false;
-    const uint8_t *slots = body->argument_slots;
+    const uint16_t *slots = body->argument_slots;
     for (uint32_t i = count; i > 0; --i) ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, slots[i - 1]);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[1]);
     ta_write_byte(&body->writer, TA_OP_I64_CONST);
@@ -714,7 +712,7 @@ bool ta_call_json(ta_reader *reader, ta_body *body, ta_operator call)
         return true;
     }
     if (!ta_argument_locals(reader, body, 4)) return false;
-    const uint8_t *slots = body->argument_slots;
+    const uint16_t *slots = body->argument_slots;
     for (uint32_t i = 3; i > 0; --i) ta_index_instruction(writer, TA_OP_LOCAL_SET, slots[i - 1]);
     for (uint32_t i = 0; i < 3; ++i) ta_index_instruction(writer, TA_OP_LOCAL_GET, slots[i]);
     ta_call_intrinsic(body, intrinsic);
@@ -736,7 +734,7 @@ bool ta_call_visitor(ta_reader *reader, ta_body *body, ta_operator call, uint32_
 {
     uint32_t count = 2u + call.opcode;
     if (!ta_open_method_dispatch(reader, body, count)) return false;
-    const uint8_t *slots = body->argument_slots;
+    const uint16_t *slots = body->argument_slots;
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[0]);
     ta_call_intrinsic(body, TA_INTRINSIC_ARRAY_UNPACK);
     ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slots[2]);

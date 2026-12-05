@@ -20,6 +20,7 @@ typedef struct {
     uint32_t source; /* Its value, for GetIterator. */
     bool awaits; /* for await (14.7.5): GetIterator's async form, each result awaited. */
     uint32_t sync; /* i32 local of a for await: its iterator came from @@iterator (CreateAsyncFromSyncIterator). */
+    uint32_t live_temporaries; /* The body's live temporaries when the statement began. */
 } ta_scope;
 
 /* The token of a for head's keyword (in or of) at the top level, before a
@@ -329,7 +330,7 @@ static bool ta_for_of(ta_reader *reader, ta_body *body, ta_scope *scope)
         /* Each iteration binds the pattern's names afresh from the value, or assigns it. */
         uint32_t source = value;
         if (value_type != TA_DYNAMIC) {
-            source = ta_frame_local(fn, TA_DYNAMIC);
+            source = ta_temporary_local(body, TA_DYNAMIC);
             if (source == UINT32_MAX) return ta_error(reader, "for-of exceeds local limit");
             ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, value);
             ta_box_value(body, value_type);
@@ -753,7 +754,7 @@ static bool ta_switch_start(ta_reader *reader, ta_body *body, ta_scope *scope)
     /* Constant selectors cannot change the discriminant. Read an existing
      * local at dispatch instead of allocating a copy in every call frame. */
     if (dense && code->length - start == 2 && code->data[start] == TA_OP_LOCAL_GET &&
-        code->data[start + 1] < TA_MAX_LOCALS) {
+        code->data[start + 1] < 0x80) { /* local.get with a one-byte LEB128 index */
         slot = code->data[start + 1];
         code->length = start;
     } else {
@@ -883,7 +884,7 @@ static bool ta_catch_parameter(ta_reader *reader, ta_body *body, uint8_t type)
     if (parenthesized && ta_pattern_head(ta_peek(reader))) {
         /* catch ({message}): the thrown value binds through the pattern, in the catch's scope. */
         uint32_t close = ta_pattern_close(reader->source, reader->position);
-        uint32_t source = ta_frame_local(body->function, TA_DYNAMIC);
+        uint32_t source = ta_temporary_local(body, TA_DYNAMIC);
         if (type != TA_DYNAMIC) return ta_error(reader, "a numeric catch binding cannot be a pattern");
         if (source == UINT32_MAX) return ta_error(reader, "catch binding exceeds local limit");
         ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, source);
@@ -1162,6 +1163,7 @@ static bool ta_statements(ta_reader *reader, ta_body *body, ta_statement_span sp
             if (depth < 2 || !ta_block_end(reader, body, &scopes[depth - 1])) return false;
             complete = scopes[depth - 1].kind == TA_SCOPE_FUNCTION;
             if (complete) {
+                ta_release_temporaries(body, scopes[depth - 1].live_temporaries);
                 bool returns = scopes[--depth].returns;
                 scopes[depth - 1].returns = scopes[depth - 1].returns || returns;
             }
@@ -1178,25 +1180,26 @@ static bool ta_statements(ta_reader *reader, ta_body *body, ta_statement_span sp
                                          ta_peek(reader).form == TA_FORM_DECLARATION || ta_peek(reader).class_declaration ||
                                          ta_using_declaration(reader)))
             return ta_early_error(reader, "lexical declarations require a block here");
-if (ta_is(ta_peek(reader), "break") || ta_is(ta_peek(reader), "continue")) {
-    bool stop = ta_is(ta_peek(reader), "break");
-    ++reader->position;
-    if (!ta_branch(reader, body, stop)) return false;
-    continue;
-}
-ta_loop labels = {0};
-if (!ta_statement_labels(reader, body, &labels)) return false;
-if (labels.label_count) {
-    ta_token labelled = ta_peek(reader);
-    if (!ta_is(labelled, "{") && !ta_is(labelled, "for") && !ta_is(labelled, "while") && !ta_is(labelled, "do"))
-        return ta_error(reader, "a label on this kind of statement");
-}
-ta_scope scope = {.kind = TA_SCOPE_FUNCTION};
+        if (ta_is(ta_peek(reader), "break") || ta_is(ta_peek(reader), "continue")) {
+            bool stop = ta_is(ta_peek(reader), "break");
+            ++reader->position;
+            if (!ta_branch(reader, body, stop)) return false;
+            continue;
+        }
+        ta_loop labels = {0};
+        if (!ta_statement_labels(reader, body, &labels)) return false;
+        if (labels.label_count) {
+            ta_token labelled = ta_peek(reader);
+            if (!ta_is(labelled, "{") && !ta_is(labelled, "for") && !ta_is(labelled, "while") && !ta_is(labelled, "do"))
+                return ta_error(reader, "a label on this kind of statement");
+        }
+        ta_scope scope = {.kind = TA_SCOPE_FUNCTION, .live_temporaries = body->live_temporary_count};
         if (!ta_block_start(reader, body, &scope)) return false;
         if (scope.kind != TA_SCOPE_FUNCTION && scope.kind != TA_SCOPE_SWITCH && !scope.single && !ta_scope_cells(reader, body)) return false;
         if (scope.kind == TA_SCOPE_FUNCTION) {
             bool returns = ta_is(ta_peek(reader), "return") || ta_is(ta_peek(reader), "throw");
             if (!ta_simple_statement(reader, body)) return false;
+            ta_release_temporaries(body, scope.live_temporaries);
             scopes[depth - 1].returns = scopes[depth - 1].returns || returns;
         } else {
             if (depth == TA_MAX_LOCALS) return ta_error(reader, "too many nested blocks");
