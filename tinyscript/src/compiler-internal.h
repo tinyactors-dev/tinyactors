@@ -359,6 +359,9 @@ typedef struct {
     bool export_memory;
 } ta_emission_mark;
 
+/* A logical assignment to a property while its right-hand side is read (lower-assignment.c). */
+typedef struct ta_logical_write ta_logical_write;
+
 typedef struct {
     uint8_t kind;
     uint8_t opcode;
@@ -371,7 +374,7 @@ typedef struct {
     ta_targets targets;
     size_t code_start;
     size_t branch_end;
-    union { ta_emission_mark *fallback; ta_regex_table *matcher; };
+    union { ta_emission_mark *fallback; ta_regex_table *matcher; ta_logical_write *logical; /* a property target of ??=, ||= or &&= (lower-assignment.c) */ };
     uint8_t accessor;
     bool bare_call;
     ta_class_field *field;
@@ -648,7 +651,7 @@ enum { TA_ASSIGN_NULLISH = 0xf7, TA_ASSIGN_OR = 0xf8, TA_ASSIGN_AND = 0xf9 };
 bool ta_logical_opcode(uint8_t opcode);
 bool ta_logical_test(ta_reader *reader, ta_body *body, uint8_t opcode);
 bool ta_logical_write_start(ta_reader *reader, ta_body *body, ta_operator *write);
-void ta_logical_write_end(ta_body *body, const ta_operator *write);
+void ta_logical_write_end(ta_body *body, const ta_operator *write, uint8_t type);
 
 /* Binding patterns (lower-pattern.c): a declaration's names, bound to the
  * parts of the value in source. */

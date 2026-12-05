@@ -156,6 +156,7 @@
               <xs:element name="mark"><xs:complexType/></xs:element>
               <xs:element name="open"><xs:complexType/></xs:element>
               <xs:element name="close"><xs:complexType/></xs:element>
+              <xs:element name="pause"><xs:complexType/></xs:element>
               <xs:element name="child"><xs:complexType/></xs:element>
               <xs:element name="children"><xs:complexType/></xs:element>
             </xs:choice></xs:complexType></xs:element>
