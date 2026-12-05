@@ -167,7 +167,7 @@ annexB/built-ins/unescape/to-primitive-observe.js
 annexB/built-ins/unescape/to-string-err.js
 annexB/built-ins/unescape/to-string-observe.js
 
-# annexB/language: 41 failing (wrong-output 1, compile-error 2, unsupported 16, runtime-error 22); most often uncaught exception: ReferenceError: Identifier is not defined
+# annexB/language: 41 failing (wrong-output 1, compile-error 2, unsupported 13, runtime-error 25); most often uncaught exception: ReferenceError: Identifier is not defined
 annexB/language/comments/multi-line-html-close.js
 annexB/language/comments/single-line-html-close-asi.js
 annexB/language/comments/single-line-html-close-unicode-separators.js
@@ -15559,7 +15559,7 @@ language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 language/eval-code/indirect/var-env-var-strict.js
 
-# language/expressions: 2360 failing (131 run now: compile-error 18, unsupported 57, runtime-error 56; 2229 not run); most often test: outside the supported profile: expected a scalar expression
+# language/expressions: 2360 failing (9 run now: compile-error 6, unsupported 3; 2351 not run); most often test: syntax error: reserved word in binding
 language/expressions/addition/S11.6.1_A1.js
 language/expressions/addition/S11.6.1_A2.2_T3.js
 language/expressions/addition/S11.6.1_A2.4_T1.js
@@ -17964,7 +17964,7 @@ language/global-code/script-decl-var.js
 language/identifier-resolution/S11.1.2_A1_T1.js
 language/identifier-resolution/static-init-invalid-await.js
 
-# language/identifiers: 60 failing (timeout 1, unsupported 59); most often test: outside the supported profile: private names exceed binding limit
+# language/identifiers: 60 failing (unsupported 60); most often test: outside the supported profile: private names exceed binding limit
 language/identifiers/start-unicode-10.0.0-class-escaped.js
 language/identifiers/start-unicode-10.0.0-class.js
 language/identifiers/start-unicode-10.0.0-escaped.js
@@ -18550,7 +18550,7 @@ language/statementList/eval-fn-regexp-literal-flags.js
 language/statementList/eval-fn-regexp-literal.js
 language/statementList/fn-block-with-labels.js
 
-# language/statements: 1394 failing (109 run now: unsupported 47, runtime-error 62; 1285 not run); most often unsupported runtime operation: eval
+# language/statements: 1350 failing (284 run now: compile-error 1, unsupported 144, runtime-error 139; 1066 not run); most often unsupported runtime operation: eval
 language/statements/async-function/cptn-decl.js
 language/statements/async-function/dflt-params-abrupt.js
 language/statements/async-function/early-errors-declaration-arguments-in-formal-parameters.js
@@ -18688,7 +18688,6 @@ language/statements/await-using/throws-if-initializer-Symbol.dispose-property-no
 language/statements/await-using/throws-if-initializer-missing-both-Symbol.asyncDispose-and-Symbol.dispose.js
 language/statements/await-using/throws-if-initializer-not-object.js
 language/statements/await-using/throws-suppressederror-if-multiple-errors-during-disposal.js
-language/statements/block/labeled-continue.js
 language/statements/block/tco-stmt-list.js
 language/statements/block/tco-stmt.js
 language/statements/break/S12.8_A1_T2.js
@@ -18700,12 +18699,7 @@ language/statements/break/S12.8_A4_T3.js
 language/statements/break/S12.8_A5_T1.js
 language/statements/break/S12.8_A5_T2.js
 language/statements/break/S12.8_A5_T3.js
-language/statements/break/S12.8_A6.js
 language/statements/break/S12.8_A7.js
-language/statements/break/S12.8_A9_T1.js
-language/statements/break/S12.8_A9_T2.js
-language/statements/break/line-terminators.js
-language/statements/break/static-init-without-label.js
 language/statements/class/accessor-name-inst/computed.js
 language/statements/class/accessor-name-static/computed.js
 language/statements/class/arguments/access.js
@@ -19348,21 +19342,8 @@ language/statements/continue/S12.7_A1_T3.js
 language/statements/continue/S12.7_A5_T1.js
 language/statements/continue/S12.7_A5_T2.js
 language/statements/continue/S12.7_A5_T3.js
-language/statements/continue/S12.7_A6.js
 language/statements/continue/S12.7_A7.js
-language/statements/continue/S12.7_A9_T1.js
-language/statements/continue/S12.7_A9_T2.js
-language/statements/continue/labeled-continue.js
-language/statements/continue/line-terminators.js
-language/statements/continue/nested-let-bound-for-loops-labeled-continue.js
-language/statements/continue/simple-and-labeled.js
-language/statements/continue/static-init-with-label.js
-language/statements/continue/static-init-without-label.js
 language/statements/do-while/S12.6.1_A3.js
-language/statements/do-while/S12.6.1_A4_T2.js
-language/statements/do-while/S12.6.1_A4_T3.js
-language/statements/do-while/S12.6.1_A4_T4.js
-language/statements/do-while/S12.6.1_A4_T5.js
 language/statements/do-while/S12.6.1_A5.js
 language/statements/do-while/S12.6.1_A7.js
 language/statements/do-while/S12.6.1_A8.js
@@ -19490,7 +19471,6 @@ language/statements/for-of/cptn-decl-no-itr.js
 language/statements/for-of/cptn-expr-abrupt-empty.js
 language/statements/for-of/cptn-expr-itr.js
 language/statements/for-of/cptn-expr-no-itr.js
-language/statements/for-of/dstr/array-elem-init-fn-name-cover.js
 language/statements/for-of/dstr/array-elem-iter-rtrn-close-err.js
 language/statements/for-of/dstr/array-elem-iter-rtrn-close-null.js
 language/statements/for-of/dstr/array-elem-iter-rtrn-close.js
@@ -19517,21 +19497,13 @@ language/statements/for-of/dstr/array-rest-iter-thrw-close.js
 language/statements/for-of/dstr/array-rest-lref-err.js
 language/statements/for-of/dstr/array-rest-nested-array-invalid.js
 language/statements/for-of/dstr/array-rest-nested-obj-invalid.js
-language/statements/for-of/dstr/const-ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/for-of/dstr/const-ary-ptrn-init-err.js
-language/statements/for-of/dstr/const-obj-ptrn-id-init-fn-name-cover.js
 language/statements/for-of/dstr/const-obj-ptrn-init-err.js
-language/statements/for-of/dstr/let-ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/for-of/dstr/let-ary-ptrn-init-err.js
-language/statements/for-of/dstr/let-obj-ptrn-id-init-fn-name-cover.js
 language/statements/for-of/dstr/let-obj-ptrn-init-err.js
-language/statements/for-of/dstr/obj-id-init-fn-name-cover.js
-language/statements/for-of/dstr/obj-prop-elem-init-fn-name-cover.js
 language/statements/for-of/dstr/obj-prop-nested-array-invalid.js
 language/statements/for-of/dstr/obj-prop-nested-obj-invalid.js
-language/statements/for-of/dstr/var-ary-ptrn-elem-id-init-fn-name-cover.js
 language/statements/for-of/dstr/var-ary-ptrn-init-err.js
-language/statements/for-of/dstr/var-obj-ptrn-id-init-fn-name-cover.js
 language/statements/for-of/dstr/var-obj-ptrn-init-err.js
 language/statements/for-of/float32array-mutate.js
 language/statements/for-of/float32array.js
@@ -19594,14 +19566,6 @@ language/statements/for-of/uint32array-mutate.js
 language/statements/for-of/uint32array.js
 language/statements/for-of/uint8clampedarray-mutate.js
 language/statements/for-of/uint8clampedarray.js
-language/statements/for/S12.6.3_A11.1_T2.js
-language/statements/for/S12.6.3_A11.1_T3.js
-language/statements/for/S12.6.3_A11_T2.js
-language/statements/for/S12.6.3_A11_T3.js
-language/statements/for/S12.6.3_A12.1_T2.js
-language/statements/for/S12.6.3_A12.1_T3.js
-language/statements/for/S12.6.3_A12_T2.js
-language/statements/for/S12.6.3_A12_T3.js
 language/statements/for/S12.6.3_A4_T1.js
 language/statements/for/S12.6.3_A4_T2.js
 language/statements/for/S12.6.3_A5.js
@@ -19742,8 +19706,6 @@ language/statements/if/labelled-fn-stmt-lone.js
 language/statements/if/labelled-fn-stmt-second.js
 language/statements/if/tco-else-body.js
 language/statements/if/tco-if-body.js
-language/statements/labeled/S12.12_A1_T1.js
-language/statements/labeled/continue.js
 language/statements/labeled/cptn-break.js
 language/statements/labeled/cptn-nrml.js
 language/statements/labeled/decl-async-function.js
@@ -19822,8 +19784,6 @@ language/statements/try/cptn-finally-from-catch.js
 language/statements/try/cptn-finally-skip-catch.js
 language/statements/try/cptn-finally-wo-catch.js
 language/statements/try/cptn-try.js
-language/statements/try/dstr/ary-ptrn-elem-id-init-fn-name-cover.js
-language/statements/try/dstr/obj-ptrn-id-init-fn-name-cover.js
 language/statements/try/early-catch-duplicates.js
 language/statements/try/early-catch-function.js
 language/statements/try/early-catch-lex.js
@@ -19931,10 +19891,6 @@ language/statements/variable/dstr/obj-ptrn-id-init-fn-name-cover.js
 language/statements/variable/fn-name-cover.js
 language/statements/variable/static-init-await-binding-valid.js
 language/statements/while/S12.6.2_A3.js
-language/statements/while/S12.6.2_A4_T2.js
-language/statements/while/S12.6.2_A4_T3.js
-language/statements/while/S12.6.2_A4_T4.js
-language/statements/while/S12.6.2_A4_T5.js
 language/statements/while/S12.6.2_A5.js
 language/statements/while/S12.6.2_A7.js
 language/statements/while/S12.6.2_A8.js

@@ -474,10 +474,22 @@ void ta_close_label(ta_body *body)
     --body->labels;
 }
 
-void ta_exit_loop(ta_body *body, bool stop)
+/* The target of a break or continue without a label: the innermost loop or switch (a switch
+ * passes continue on to its loop), never a labelled block. */
+ta_loop *ta_unlabelled_target(ta_body *body, bool stop)
 {
-    if (stop) body->loop->breaks = true;
-    uint32_t label = stop ? body->loop->stop : body->loop->next;
+    ta_loop *loop = body->loop;
+    while (loop && (loop->label_only || (!stop && !loop->iterates && !loop->next))) loop = loop->parent;
+    return loop;
+}
+
+void ta_exit_loop(ta_body *body, const ta_loop *target, bool stop)
+{
+    if (stop) {
+        for (ta_loop *loop = body->loop; loop; loop = loop->parent)
+            if (loop == target) { loop->breaks = true; break; }
+    }
+    uint32_t label = stop ? target->stop : target->next;
     ta_cleanup *cleanup = body->cleanup;
     if (cleanup != NULL && cleanup->label > label) {
         if (stop) cleanup->breaks = true;
@@ -495,7 +507,7 @@ void ta_forward_loop_exit(ta_body *body, const ta_cleanup *cleanup, bool stop)
     ta_integer(&body->writer, stop ? TA_BREAK_LOOP : TA_CONTINUE_LOOP);
     ta_write_byte(&body->writer, TA_OP_I32_EQ);
     ta_open_label(body, TA_OP_IF);
-    ta_exit_loop(body, stop);
+    ta_exit_loop(body, ta_unlabelled_target(body, stop), stop);
     ta_close_label(body);
 }
 

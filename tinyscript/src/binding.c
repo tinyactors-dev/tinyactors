@@ -660,7 +660,7 @@ bool ta_inventory_closures(ta_compilation *compilation, ta_program *program)
 
 /* A script's top-level functions are bindings of the global environment, which any code may
  * replace (ECMA-262 16.1.7): a script reads them there, never as a definition of its own. */
-static bool ta_script_source(const ta_program *program, uint32_t source)
+bool ta_script_source(const ta_program *program, uint32_t source)
 {
     for (uint32_t index = 0; index < program->function_count; ++index)
         if (program->functions[index].script && program->functions[index].source == source) return true;
