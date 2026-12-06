@@ -234,10 +234,29 @@ module Tinyscript
         JUNK.any? { |pattern| parts.last.match?(pattern) } ||
           (parts[0...-1].include?('build') && git.entry(@base, path).nil?)
       end
-      return if junk.empty?
+      unless junk.empty?
+        raise Failed, "refusing files that look like leftovers or build outputs:\n#{junk.map { |path| "  #{path}" }.join("\n")}\n" \
+                      'remove them from the workspace, or leave them out of the paths you land'
+      end
 
-      raise Failed, "refusing files that look like leftovers or build outputs:\n#{junk.map { |path| "  #{path}" }.join("\n")}\n" \
-                    'remove them from the workspace, or leave them out of the paths you land'
+      refuse_conflicts(change)
+    end
+
+    # The markers a three-way merge leaves (`--refresh` writes them with the
+    # labels workspace and origin): a file that holds one was never resolved.
+    CONFLICT = /^(<{7}|>{7})( |$)/
+
+    def refuse_conflicts(change)
+      marked = change.select do |path, entry|
+        next false unless entry
+        before = git.entry(@base, path)
+        text = entry.content.b
+        text.match?(CONFLICT) && !(before && before.content.b.match?(CONFLICT))
+      end.keys
+      return if marked.empty?
+
+      raise Failed, "refusing files with merge conflict markers:\n#{marked.map { |path| "  #{path}" }.join("\n")}\n" \
+                    'resolve the conflicts in the workspace (keep both sides where both changed), and land again'
     end
 
     # The specification as the workspace's updates make it from its base;
