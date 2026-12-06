@@ -1740,6 +1740,12 @@ static uint32_t ta_value_registers(ta_tinyscript_executor *state, ta_binary64 *r
                     return i;
                 registers[op.destination] = ta_pack_value(TA_NUMBER, left + right);
                 continue;
+            case TA_REG_VALUE_LT: case TA_REG_VALUE_GT: case TA_REG_VALUE_LE: case TA_REG_VALUE_GE:
+                if (ta_tag_kind(registers[op.left].bits) != TA_NUMBER || ta_tag_kind(registers[op.right].bits) != TA_NUMBER)
+                    return i;
+                registers[op.destination].number = op.opcode == TA_REG_VALUE_LT ? left < right : op.opcode == TA_REG_VALUE_GT ?
+                    left > right : op.opcode == TA_REG_VALUE_LE ? left <= right : left >= right;
+                continue;
             case TA_REG_VALUE_SUBTRACT: case TA_REG_VALUE_MULTIPLY: case TA_REG_VALUE_DIVIDE:
                 if (ta_tag_kind(registers[op.left].bits) != TA_NUMBER || ta_tag_kind(registers[op.right].bits) != TA_NUMBER)
                     return i;

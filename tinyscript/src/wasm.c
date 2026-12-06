@@ -469,6 +469,7 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
                     case TA_INTRINSIC_CALL_UNARY: instruction->register_opcode = TA_REG_CALL_UNARY; break;
                     case TA_INTRINSIC_VALUE_ADD: instruction->register_opcode = TA_REG_VALUE_ADD; break;
                     case TA_INTRINSIC_VALUE_ARITHMETIC: instruction->register_opcode = TA_REG_VALUE_ARITHMETIC; break;
+                    case TA_INTRINSIC_VALUE_RELATIONAL: instruction->register_opcode = TA_REG_VALUE_RELATIONAL; break;
                     case TA_INTRINSIC_VALUE_NUMBER: instruction->register_opcode = TA_REG_BOX_NUMBER; break;
                     case TA_INTRINSIC_VALUE_DEFAULT: instruction->register_opcode = TA_REG_DEFAULT; break;
                     case TA_INTRINSIC_VALUE_NUMERIC_PLUS: case TA_INTRINSIC_VALUE_TO_NUMBER: instruction->register_opcode = TA_REG_TO_NUMBER; break;

@@ -576,6 +576,25 @@ console.log(first, second, sum(["3", "4"]));
 </file>
     <command args="run --script replaced-number.js"><stdout>3 20 7</stdout></command>
   </case>
+  <case id="dynamic-relational">
+    <description>&lt; &gt; &lt;= &gt;= on values of unknown type in a loop: numbers, NaN, -0, numeric strings, an object with valueOf, null, undefined and strings, each as the generic comparison gives.</description>
+    <file name="dynamic-relational.js">
+function count(items, limit) {
+    let below = 0, above = 0, atMost = 0, atLeast = 0;
+    for (let i = 0; i &lt; items.length; i++) {
+        const value = items[i];
+        if (value &lt; limit) below++;
+        if (value &gt; limit) above++;
+        if (value &lt;= limit) atMost++;
+        if (value &gt;= limit) atLeast++;
+    }
+    return [below, above, atMost, atLeast].join();
+}
+const price = { valueOf() { return 5; } };
+console.log(count([1, 5, 9, NaN, -0, "7", "10", price, null, undefined], 5), count(["a", "b", "c"], "b"), count([1, 2, 3], NaN));
+</file>
+    <command args="run --script dynamic-relational.js"><stdout>3,3,5,5 1,1,2,2 0,0,0,0</stdout></command>
+  </case>
   <case id="captured-patterns">
     <description>A name a function's top-level pattern declares, captured by a closure: a cell the pattern writes.</description>
     <file name="captured-patterns.js">
