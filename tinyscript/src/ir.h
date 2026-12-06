@@ -25,10 +25,11 @@ typedef struct {
     uint32_t count, capacity;
     size_t top, saved; /* The arena's capacity after the array's last growth, and before its first. */
     uint8_t result; /* The function's result type: what a return expects. */
-    /* The tree is its function's whole body: nothing but its local_gets reads its locals, so the
-     * optimizer may drop a store nothing reads (ta_tree_attempt sets it; a module's steps share the
-     * start function with code written around them). */
-    bool private_locals;
+    /* The function whose whole body the tree is, or NULL: nothing but the tree's local_gets reads its
+     * locals, so the optimizer may drop a store nothing reads and append temporaries to it (in the
+     * arena above). ta_tree_attempt sets it; a module's steps share the start function with code
+     * written around them. */
+    ta_function *function;
     bool failed;
     bool exhausted; /* Failed for the arena: the compilation's workspace ran out (LIMIT, not a refusal). */
 } ta_ir;
@@ -125,6 +126,9 @@ bool ta_ir_rewrite(ta_ir *ir, uint32_t *root);
 /* The representation pass: a conversion wherever a child's type differs from what its parent
  * expects (d-ir-conversions); false when one cannot be made. */
 bool ta_ir_represent(ta_ir *ir);
+/* Redundant box elimination after the representation pass (src/ir-opt.c): a number local boxed
+ * again before it is written reads the first box from a temporary. Only for a function's own tree. */
+void ta_ir_share_boxes(ta_ir *ir, uint32_t root);
 /* Writes the tree at root into the body as WebAssembly (Backend B). */
 bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root);
 /* Writes the tree at root into body->function->bc_code as direct register bytecode (Backend A). */

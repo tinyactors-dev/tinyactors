@@ -250,6 +250,11 @@ single `i64_const`, which in turn can trigger `fold-i64-eq-const` and
 3. A second fast bottom-up pass of `ta_ir_rewrite(ir, &root)` immediately
    folds any `box_number(f64_const)` or `box_handle(i32_const)` fragments
    that `ta_ir_represent` itself just inserted!
+4. For a function's own tree, `ta_ir_share_boxes(ir, root)` then boxes a
+   number local once per write: a second `value_number(local_get L)`
+   while the first still holds reads it from a temporary the first one
+   tees (up to 16 temporaries; a loop or `try_table` entry and the end of
+   every block, loop and `if` forget what was boxed).
 
 That guarantees **zero** runtime `value_number` calls or 4-op constant
 tag-packs ever survive to either backend.

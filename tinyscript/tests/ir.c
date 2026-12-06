@@ -30,6 +30,7 @@ typedef struct {
 typedef struct {
     ta_test_side hand, tree;
     ta_ir ir;
+    ta_function function; /* The optimizer's function, for the tests of a whole body. */
 } ta_test_pair;
 
 static void ta_test_reset(ta_test_side *side)
@@ -546,7 +547,7 @@ static bool ta_test_optimize(ta_test_pair *pair)
      * and local 5 = call (never read) keeps its call; local 6 = 2 read by the return stays. */
     ta_test_begin(pair);
     ir = &pair->ir;
-    ir->private_locals = true;
+    ir->function = &pair->function;
     uint32_t zero = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 4, .variable = TA_NUMBER,
         .value = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0.0})});
     uint32_t again = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 4, .variable = TA_NUMBER,
@@ -614,6 +615,32 @@ static bool ta_test_optimize(ta_test_pair *pair)
         }
         ta_ir_end(ir);
     }
+
+    /* Shared boxes: property_read(box(local 0), box(local 0)) boxes once into a new temporary; after
+     * local 0 = 5 the next box is a box again. */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    pair->function = (ta_function){.parameter_count = 1, .local_count = 0};
+    ir->function = &pair->function;
+    uint32_t box1 = ta_ir_box(ir, ta_test_local(ir, 0, TA_NUMBER), 0);
+    uint32_t box2 = ta_ir_box(ir, ta_test_local(ir, 0, TA_NUMBER), 0);
+    uint32_t read = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ,
+        .type = TA_DYNAMIC, .arguments = {(uint32_t[]){box1, box2}, 2}});
+    uint32_t write = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 0, .variable = TA_NUMBER,
+        .value = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 5.0})});
+    uint32_t box3 = ta_ir_box(ir, ta_test_local(ir, 0, TA_NUMBER), 0);
+    uint32_t shared[] = {ta_ir_drop(ir, (ta_ir_drop_fields){.value = read}), write, box3};
+    root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {shared, 3}});
+    ta_ir_share_boxes(ir, root);
+    uint32_t first_argument = ir->nodes[read].first, second_argument = ir->nodes[first_argument].next;
+    if (ir->failed || pair->function.local_count != 1 || ir->nodes[first_argument].kind != TA_IR_LOCAL_TEE ||
+        ir->nodes[first_argument].index != 1 || ir->nodes[first_argument].first != box1 ||
+        ir->nodes[second_argument].kind != TA_IR_LOCAL_GET || ir->nodes[second_argument].index != 1 ||
+        ir->nodes[root].last != box3 || ir->nodes[box3].kind != TA_IR_CALL_INTRINSIC) {
+        fprintf(stderr, "ir-test: shared boxes did not reuse the first box or reused it after a write\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
 
     /* Constant propagation + constant if pruning: local 3 = 1; if (local 3) 7 else 9 -> 7. */
     ta_test_begin(pair);
