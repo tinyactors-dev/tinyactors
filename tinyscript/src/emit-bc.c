@@ -498,11 +498,32 @@ static bool ta_bc_match_dispatch(const ta_ir *ir, uint32_t node_id, ta_bc_pair *
     return true;
 }
 
+/* The comparison a branch's condition jumps on, or 0: the condition itself, or the one an i32.eqz
+ * negates, which jumps the other way (exactly the negation, NaN included, as IR rewrites of f64
+ * orderings cannot be). */
+static uint32_t ta_bc_branch_compare(const ta_ir *ir, uint32_t cond_node, bool *negated)
+{
+    const ta_ir_node *cond = &ir->nodes[cond_node];
+    *negated = false;
+    if (cond->kind == TA_IR_UNARY && cond->opcode == TA_OP_I32_EQZ && cond->first != 0) {
+        *negated = true;
+        cond_node = cond->first;
+        cond = &ir->nodes[cond_node];
+    }
+    if (cond->kind == TA_IR_BINARY && ta_bc_is_branch_cmp(cond->opcode) && cond->first != 0 && ir->nodes[cond->first].next != 0)
+        return cond_node;
+    *negated = false;
+    return 0;
+}
+
 static uint32_t ta_bc_emit_condition_jump(ta_bc_emitter *emitter, uint32_t cond_node, bool jump_if_true)
 {
     const ta_ir *ir = emitter->ir;
-    const ta_ir_node *cond = &ir->nodes[cond_node];
-    if (cond->kind == TA_IR_BINARY && ta_bc_is_branch_cmp(cond->opcode)) {
+    bool negated = false;
+    uint32_t compare = ta_bc_branch_compare(ir, cond_node, &negated);
+    const ta_ir_node *cond = &ir->nodes[compare ? compare : cond_node];
+    if (compare) {
+        jump_if_true = jump_if_true != negated;
         uint16_t right = emitter->eval_registers[--emitter->eval_count];
         uint16_t left = emitter->eval_registers[--emitter->eval_count];
         uint8_t jmp_op = (cond->opcode == TA_OP_I64_EQ || cond->opcode == TA_OP_I64_NE) ? TA_BC_JMP_I64_CMP :
@@ -1083,9 +1104,10 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 if (frame->phase == 0) {
                     if (cond_node == 0 || then_node == 0) { emitter->declined = true; break; }
                     if (depth >= emitter->limit) { emitter->declined = true; break; }
-                    const ta_ir_node *cond = &ir->nodes[cond_node];
-                    if (cond->kind == TA_IR_BINARY && ta_bc_is_branch_cmp(cond->opcode) &&
-                        cond->first != 0 && ir->nodes[cond->first].next != 0) {
+                    bool negated = false;
+                    uint32_t compare = ta_bc_branch_compare(ir, cond_node, &negated);
+                    const ta_ir_node *cond = &ir->nodes[compare ? compare : cond_node];
+                    if (compare) {
                         frame->flags = 1u; /* fused binary cmp */
                         frame->child = ir->nodes[cond->first].next;
                         frame->phase = 10u;
@@ -1228,9 +1250,10 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     if (label_index == UINT32_MAX || cond_node == 0) { emitter->declined = true; break; }
                     frame->label_index = (uint16_t)label_index;
                     if (depth >= emitter->limit) { emitter->declined = true; break; }
-                    const ta_ir_node *cond = &ir->nodes[cond_node];
-                    if (cond->kind == TA_IR_BINARY && ta_bc_is_branch_cmp(cond->opcode) &&
-                        cond->first != 0 && ir->nodes[cond->first].next != 0) {
+                    bool negated = false;
+                    uint32_t compare = ta_bc_branch_compare(ir, cond_node, &negated);
+                    const ta_ir_node *cond = &ir->nodes[compare ? compare : cond_node];
+                    if (compare) {
                         frame->child = ir->nodes[cond->first].next;
                         frame->phase = 10u;
                         ta_bc_push_frame(stack, &depth, (ta_bc_frame){
