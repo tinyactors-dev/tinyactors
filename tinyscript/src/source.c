@@ -297,30 +297,17 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_
     tinyparse_parser *parser = NULL;
     tinyparse_result status = typescript ? typescript_load(scanner->engine, &grammar) : javascript_load(scanner->engine, &grammar);
     ta_lexical_view view = {.invalid = SIZE_MAX};
-    /* The generated parser recurses on the C stack, so it refuses nesting past its depth limit
-     * (tinyparse's parse.depth); the source is then parsed again by tinyparse's VM, whose stack is
-     * in the workspace: the same tree, as deep as the workspace allows. */
-    uint32_t deep = UINT32_MAX; /* Where the generated parser refused, when it did. */
-    for (bool vm = false;; vm = true) {
-        if (status == TINYPARSE_OK) status = tinyparse_parser_new(scanner->engine, grammar, (tinyparse_string){0}, &parser);
-        if (expression && status == TINYPARSE_OK) status = tinyparse_push(parser, (tinyparse_string){(const uint8_t *)"(", 1});
-        view = (ta_lexical_view){.invalid = SIZE_MAX};
-        if (source->text.length && status == TINYPARSE_OK) status = ta_push_source(parser, source->text, &view);
-        if (view.invalid != SIZE_MAX) {
-            *diagnostic = (ta_tinyscript_diagnostic){"invalid UTF-8 in source", 0, (uint32_t)view.invalid, {0}};
-            tinyparse_parser_free(parser);
-            return TA_TINYSCRIPT_INVALID;
-        }
-        if (expression && status == TINYPARSE_OK) status = tinyparse_push(parser, (tinyparse_string){(const uint8_t *)"\n)", 2});
-        if (status == TINYPARSE_OK)
-            status = vm ? tinyparse_finish(parser) : typescript ? typescript_run(parser) : javascript_run(parser);
-        const tinyparse_diagnostic *first = parser ? tinyparse_parser_diagnostic(parser, 0) : NULL;
-        if (vm || first == NULL || !ta_equal((ta_bytes){first->code.pointer, first->code.length}, ta_text("parse.depth"))) break;
-        deep = first->label_count ? first->labels[0].start_byte : 0;
+    if (status == TINYPARSE_OK) status = tinyparse_parser_new(scanner->engine, grammar, (tinyparse_string){0}, &parser);
+    if (expression && status == TINYPARSE_OK) status = tinyparse_push(parser, (tinyparse_string){(const uint8_t *)"(", 1});
+    if (source->text.length && status == TINYPARSE_OK) status = ta_push_source(parser, source->text, &view);
+    if (view.invalid != SIZE_MAX) {
+        *diagnostic = (ta_tinyscript_diagnostic){"invalid UTF-8 in source", 0, (uint32_t)view.invalid, {0}};
         tinyparse_parser_free(parser);
-        parser = NULL;
-        status = TINYPARSE_OK;
+        return TA_TINYSCRIPT_INVALID;
     }
+    if (expression && status == TINYPARSE_OK) status = tinyparse_push(parser, (tinyparse_string){(const uint8_t *)"\n)", 2});
+    if (status == TINYPARSE_OK)
+        status = typescript ? typescript_run(parser) : javascript_run(parser);
     if (status == TINYPARSE_OK && !tinyparse_parser_diagnostic_count(parser) &&
         (!expression || ta_wrapped_expression(&(ta_syntax){tinyparse_parser_tree(parser), tables}, (uint32_t)source->text.length + 3))) {
         if (view.names) {
@@ -339,14 +326,6 @@ static ta_tinyscript_status ta_parse_source(ta_tinyscript_compiler *scanner, ta_
     if (expression && offset) --offset;
     if (offset > source->text.length) offset = (uint32_t)source->text.length;
     bool limit = status == TINYPARSE_OUT_OF_MEMORY;
-    /* The VM's workspace ran out on input the generated parser found too deep: a limit at the nesting. */
-    if (limit && deep != UINT32_MAX) {
-        offset = expression && deep ? deep - 1 : deep;
-        if (offset > source->text.length) offset = (uint32_t)source->text.length;
-        *diagnostic = (ta_tinyscript_diagnostic){"nesting deeper than the parser workspace allows", 0, offset, {0}};
-        if (parser) tinyparse_parser_free(parser);
-        return TA_TINYSCRIPT_LIMIT;
-    }
     bool syntax = status == TINYPARSE_OK || status == TINYPARSE_SYNTAX_ERROR;
     const char *reason = syntax ? ta_syntax_reason(source->text, offset) : "generated parser failed";
     /* What the parser expected at the farthest failure, from tinyparse's help, where the text names
