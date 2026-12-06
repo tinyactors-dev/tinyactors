@@ -336,17 +336,11 @@ static int tp_parser_bytes_equal(const uint8_t *left, const uint8_t *right, uint
     return 1;
 }
 
-/* ** Intern a 256-byte character class table, deduplicated by content. */
-static uint32_t tp_parser_intern_class(tp_parser_emit *context, const tp_class *cls)
+/* ** Intern a 256-byte lookup table, deduplicated by content. */
+static uint32_t tp_parser_intern_byte_table(tp_parser_emit *context,
+                                            const uint8_t expanded[256])
 {
-    uint8_t expanded[256];
     uint32_t i;
-    for (i = 0; i < 256; i++) {
-        int present = ((cls->bits[i >> 3] >> (i & 7)) & 1) ? 1 : 0;
-        if (cls->negated)
-            present = !present;
-        expanded[i] = (uint8_t)present;
-    }
     for (i = 0; i < context->class_count; i++)
         if (tp_parser_bytes_equal(context->class_tables[i].table, expanded, 256))
             return i;
@@ -366,7 +360,84 @@ static uint32_t tp_parser_intern_class(tp_parser_emit *context, const tp_class *
     return context->class_count++;
 }
 
-/* ** Register every TP_OP_CLASS in a token pattern into the deduplicated table. */
+/* ** Intern a 256-byte character class table, deduplicated by content. */
+static uint32_t tp_parser_intern_class(tp_parser_emit *context, const tp_class *cls)
+{
+    uint8_t expanded[256];
+    uint32_t i;
+    for (i = 0; i < 256; i++) {
+        int present = ((cls->bits[i >> 3] >> (i & 7)) & 1) ? 1 : 0;
+        if (cls->negated)
+            present = !present;
+        expanded[i] = (uint8_t)present;
+    }
+    return tp_parser_intern_byte_table(context, expanded);
+}
+
+typedef struct tp_parser_lex_choice {
+    uint32_t lead_count;
+    int      rest_closed;
+    uint8_t  fast_bytes[256];
+    uint8_t  rest_bytes[256];
+} tp_parser_lex_choice;
+
+/* ** Unwrap single-child TP_OP_SEQ wrappers produced by regex lowering. */
+static const tp_ir *tp_parser_unwrap_single_seq(const tp_ir *ir)
+{
+    while (ir != 0 && ir->op == TP_OP_SEQ && ir->child_count == 1u)
+        ir = ir->children[0];
+    return ir;
+}
+
+/* ** Partition a lexer TP_OP_CHOICE into its leading single-byte alternatives
+** (TP_OP_CLASS or 1-byte TP_OP_LITERAL, merged into fast_bytes[256]) and the
+** remaining alternatives (with their union FIRST table in rest_bytes[256] when
+** every remaining alternative has a closed first_byte_set). */
+static void tp_parser_split_lex_choice(const tp_ir *ir, tp_parser_lex_choice *out)
+{
+    uint32_t k, b;
+    out->lead_count  = 0;
+    out->rest_closed = 1;
+    for (b = 0; b < 256u; b++) {
+        out->fast_bytes[b] = 0;
+        out->rest_bytes[b] = 0;
+    }
+    if (ir == 0 || ir->op != TP_OP_CHOICE) {
+        out->rest_closed = 0;
+        return;
+    }
+    for (k = 0; k < ir->child_count; k++) {
+        const tp_ir *alt = tp_parser_unwrap_single_seq(ir->children[k]);
+        if (alt != 0 && alt->op == TP_OP_CLASS) {
+            for (b = 0; b < 256u; b++) {
+                int present = ((alt->cls.bits[b >> 3] >> (b & 7)) & 1) ? 1 : 0;
+                if (alt->cls.negated)
+                    present = !present;
+                if (present)
+                    out->fast_bytes[b] = 1;
+            }
+            out->lead_count++;
+        } else if (alt != 0 && alt->op == TP_OP_LITERAL && alt->text.length == 1u) {
+            out->fast_bytes[alt->text.pointer[0]] = 1;
+            out->lead_count++;
+        } else {
+            break;
+        }
+    }
+    for (k = out->lead_count; k < ir->child_count; k++) {
+        const tp_ir *alt = tp_parser_unwrap_single_seq(ir->children[k]);
+        if (alt == 0 || !alt->first_byte_state || alt->first_byte_any) {
+            out->rest_closed = 0;
+            break;
+        }
+        for (b = 0; b < 256u; b++) {
+            if (((alt->first_byte_set[b >> 3] >> (b & 7)) & 1u) != 0u)
+                out->rest_bytes[b] = 1;
+        }
+    }
+}
+
+/* ** Register every TP_OP_CLASS and merged lexer-choice table in a token pattern. */
 static void tp_parser_collect_classes(tp_parser_emit *context, const tp_ir *ir)
 {
     uint32_t i;
@@ -375,6 +446,18 @@ static void tp_parser_collect_classes(tp_parser_emit *context, const tp_ir *ir)
     if (ir->op == TP_OP_CLASS) {
         tp_parser_intern_class(context, &ir->cls);
         return;
+    }
+    if (ir->op == TP_OP_CHOICE) {
+        tp_parser_lex_choice split;
+        tp_parser_split_lex_choice(ir, &split);
+        if (split.lead_count > 0u) {
+            tp_parser_intern_byte_table(context, split.fast_bytes);
+            if (split.rest_closed && split.lead_count < ir->child_count)
+                tp_parser_intern_byte_table(context, split.rest_bytes);
+            for (i = split.lead_count; i < ir->child_count; i++)
+                tp_parser_collect_classes(context, ir->children[i]);
+            return;
+        }
     }
     for (i = 0; i < ir->child_count; i++)
         tp_parser_collect_classes(context, ir->children[i]);
@@ -2613,6 +2696,135 @@ static void tp_parser_emit_match(tp_parser_lex *lex, const tp_ir *ir,
 
     case TP_OP_REPEAT: {
         uint32_t my = lex->label++;
+        const tp_ir *child = tp_parser_unwrap_single_seq(ir->children[0]);
+        if (ir->max == 0 && child != 0 && child->op == TP_OP_CLASS) {
+            uint32_t id = tp_parser_intern_class(lex->ctx, &child->cls);
+            if (ir->min != 0) {
+                char start_var[40];
+                tp_parser_label(start_var, "rep_s_", my, 0, 0);
+                tp_parser_text(c, "    { uint32_t "); tp_parser_text(c, start_var);
+                tp_parser_text(c, " = "); tp_parser_text(c, cur); tp_parser_text(c, ";\n");
+                tp_parser_text(c, "    while ("); tp_parser_text(c, cur);
+                tp_parser_text(c, " < length && ");
+                tp_parser_name(c, lex->prefix, "tp_parser_class", "class");
+                tp_parser_byte(c, '_'); tp_parser_u32(c, id);
+                tp_parser_text(c, "[input["); tp_parser_text(c, cur);
+                tp_parser_text(c, "]]) "); tp_parser_text(c, cur); tp_parser_text(c, "++;\n");
+                tp_parser_text(c, "    if ("); tp_parser_text(c, cur);
+                tp_parser_text(c, " - "); tp_parser_text(c, start_var);
+                tp_parser_text(c, " < "); tp_parser_u32(c, ir->min);
+                tp_parser_text(c, "u) goto "); tp_parser_text(c, fail); tp_parser_text(c, "; }\n");
+            } else {
+                tp_parser_text(c, "    while ("); tp_parser_text(c, cur);
+                tp_parser_text(c, " < length && ");
+                tp_parser_name(c, lex->prefix, "tp_parser_class", "class");
+                tp_parser_byte(c, '_'); tp_parser_u32(c, id);
+                tp_parser_text(c, "[input["); tp_parser_text(c, cur);
+                tp_parser_text(c, "]]) "); tp_parser_text(c, cur); tp_parser_text(c, "++;\n");
+            }
+            break;
+        }
+        if (ir->max == 0 && child != 0 && child->op == TP_OP_CHOICE) {
+            tp_parser_lex_choice split;
+            tp_parser_split_lex_choice(child, &split);
+            if (split.lead_count > 0u) {
+                uint32_t fast_id = tp_parser_intern_byte_table(lex->ctx, split.fast_bytes);
+                if (split.lead_count == child->child_count) {
+                    if (ir->min != 0) {
+                        char start_var[40];
+                        tp_parser_label(start_var, "rep_s_", my, 0, 0);
+                        tp_parser_text(c, "    { uint32_t "); tp_parser_text(c, start_var);
+                        tp_parser_text(c, " = "); tp_parser_text(c, cur); tp_parser_text(c, ";\n");
+                        tp_parser_text(c, "    while ("); tp_parser_text(c, cur);
+                        tp_parser_text(c, " < length && ");
+                        tp_parser_name(c, lex->prefix, "tp_parser_class", "class");
+                        tp_parser_byte(c, '_'); tp_parser_u32(c, fast_id);
+                        tp_parser_text(c, "[input["); tp_parser_text(c, cur);
+                        tp_parser_text(c, "]]) "); tp_parser_text(c, cur); tp_parser_text(c, "++;\n");
+                        tp_parser_text(c, "    if ("); tp_parser_text(c, cur);
+                        tp_parser_text(c, " - "); tp_parser_text(c, start_var);
+                        tp_parser_text(c, " < "); tp_parser_u32(c, ir->min);
+                        tp_parser_text(c, "u) goto "); tp_parser_text(c, fail); tp_parser_text(c, "; }\n");
+                    } else {
+                        tp_parser_text(c, "    while ("); tp_parser_text(c, cur);
+                        tp_parser_text(c, " < length && ");
+                        tp_parser_name(c, lex->prefix, "tp_parser_class", "class");
+                        tp_parser_byte(c, '_'); tp_parser_u32(c, fast_id);
+                        tp_parser_text(c, "[input["); tp_parser_text(c, cur);
+                        tp_parser_text(c, "]]) "); tp_parser_text(c, cur); tp_parser_text(c, "++;\n");
+                    }
+                    break;
+                }
+                {
+                    uint32_t rest_id = split.rest_closed
+                        ? tp_parser_intern_byte_table(lex->ctx, split.rest_bytes) : 0u;
+                    uint32_t k;
+                    char reps[40], runs[40], save[40], hit[40];
+                    tp_parser_label(reps, "rep_n_",    my, 0, 0);
+                    tp_parser_label(runs, "rep_r_",    my, 0, 0);
+                    tp_parser_label(save, "rep_save_", my, 0, 0);
+                    tp_parser_label(hit,  "rep_hit_",  my, 0, 0);
+                    tp_parser_text(c, "    {\n");
+                    if (ir->min != 0) {
+                        tp_parser_text(c, "    uint32_t "); tp_parser_text(c, reps);
+                        tp_parser_text(c, " = 0, "); tp_parser_text(c, runs); tp_parser_text(c, ";\n");
+                    }
+                    tp_parser_text(c, "    uint32_t "); tp_parser_text(c, save); tp_parser_text(c, ";\n");
+                    tp_parser_text(c, "    for (;;) {\n");
+                    if (ir->min != 0) {
+                        tp_parser_text(c, "        "); tp_parser_text(c, runs);
+                        tp_parser_text(c, " = "); tp_parser_text(c, cur); tp_parser_text(c, ";\n");
+                    }
+                    tp_parser_text(c, "        while ("); tp_parser_text(c, cur);
+                    tp_parser_text(c, " < length && ");
+                    tp_parser_name(c, lex->prefix, "tp_parser_class", "class");
+                    tp_parser_byte(c, '_'); tp_parser_u32(c, fast_id);
+                    tp_parser_text(c, "[input["); tp_parser_text(c, cur);
+                    tp_parser_text(c, "]]) "); tp_parser_text(c, cur); tp_parser_text(c, "++;\n");
+                    if (ir->min != 0) {
+                        tp_parser_text(c, "        "); tp_parser_text(c, reps);
+                        tp_parser_text(c, " += "); tp_parser_text(c, cur);
+                        tp_parser_text(c, " - "); tp_parser_text(c, runs); tp_parser_text(c, ";\n");
+                    }
+                    tp_parser_text(c, "        if ("); tp_parser_text(c, cur);
+                    tp_parser_text(c, " >= length");
+                    if (split.rest_closed) {
+                        tp_parser_text(c, " || !");
+                        tp_parser_name(c, lex->prefix, "tp_parser_class", "class");
+                        tp_parser_byte(c, '_'); tp_parser_u32(c, rest_id);
+                        tp_parser_text(c, "[input["); tp_parser_text(c, cur); tp_parser_text(c, "]]");
+                    }
+                    tp_parser_text(c, ") break;\n");
+                    tp_parser_text(c, "        "); tp_parser_text(c, save);
+                    tp_parser_text(c, " = "); tp_parser_text(c, cur); tp_parser_text(c, ";\n");
+                    for (k = split.lead_count; k < child->child_count; k++) {
+                        char flbl[48];
+                        tp_parser_label(flbl, "rep_alt_", my, 1, k);
+                        tp_parser_emit_match(lex, child->children[k], cur, flbl);
+                        tp_parser_text(c, "        goto "); tp_parser_text(c, hit); tp_parser_text(c, ";\n");
+                        tp_parser_text(c, "        "); tp_parser_text(c, flbl); tp_parser_text(c, ": ");
+                        tp_parser_text(c, cur); tp_parser_text(c, " = "); tp_parser_text(c, save);
+                        tp_parser_text(c, ";\n");
+                    }
+                    tp_parser_text(c, "        break;\n        ");
+                    tp_parser_text(c, hit); tp_parser_text(c, ": if (");
+                    tp_parser_text(c, cur); tp_parser_text(c, " == "); tp_parser_text(c, save);
+                    tp_parser_text(c, ") break;\n");
+                    if (ir->min != 0) {
+                        tp_parser_text(c, "        "); tp_parser_text(c, reps); tp_parser_text(c, "++;\n");
+                    }
+                    tp_parser_text(c, "    }\n");
+                    if (ir->min != 0) {
+                        tp_parser_text(c, "    if ("); tp_parser_text(c, reps);
+                        tp_parser_text(c, " < "); tp_parser_u32(c, ir->min);
+                        tp_parser_text(c, "u) goto "); tp_parser_text(c, fail); tp_parser_text(c, ";\n");
+                    }
+                    tp_parser_text(c, "    }\n");
+                    break;
+                }
+            }
+        }
+        {
         char reps[40], save[40], flbl[40], done[40];
         tp_parser_label(reps, "rep_n_",    my, 0, 0);
         tp_parser_label(save, "rep_save_", my, 0, 0);
@@ -2645,12 +2857,65 @@ static void tp_parser_emit_match(tp_parser_lex *lex, const tp_ir *ir,
             tp_parser_text(c, "u) goto "); tp_parser_text(c, fail); tp_parser_text(c, ";\n");
         }
         tp_parser_text(c, "    }\n");
+        }
         break;
     }
 
     case TP_OP_CHOICE: {
         uint32_t my = lex->label++;
         uint32_t k;
+        tp_parser_lex_choice split;
+        tp_parser_split_lex_choice(ir, &split);
+        if (split.lead_count > 0u) {
+            uint32_t fast_id = tp_parser_intern_byte_table(lex->ctx, split.fast_bytes);
+            if (split.lead_count == ir->child_count) {
+                tp_parser_text(c, "    if ("); tp_parser_text(c, cur);
+                tp_parser_text(c, " >= length || !");
+                tp_parser_name(c, lex->prefix, "tp_parser_class", "class");
+                tp_parser_byte(c, '_'); tp_parser_u32(c, fast_id);
+                tp_parser_text(c, "[input["); tp_parser_text(c, cur);
+                tp_parser_text(c, "]]) goto "); tp_parser_text(c, fail);
+                tp_parser_text(c, ";\n    "); tp_parser_text(c, cur); tp_parser_text(c, "++;\n");
+                break;
+            }
+            {
+                uint32_t rest_id = split.rest_closed
+                    ? tp_parser_intern_byte_table(lex->ctx, split.rest_bytes) : 0u;
+                char save[40], ok[40];
+                tp_parser_label(save, "ch_save_", my, 0, 0);
+                tp_parser_label(ok,   "ch_ok_",   my, 0, 0);
+                tp_parser_text(c, "    if ("); tp_parser_text(c, cur);
+                tp_parser_text(c, " < length && ");
+                tp_parser_name(c, lex->prefix, "tp_parser_class", "class");
+                tp_parser_byte(c, '_'); tp_parser_u32(c, fast_id);
+                tp_parser_text(c, "[input["); tp_parser_text(c, cur);
+                tp_parser_text(c, "]]) { "); tp_parser_text(c, cur);
+                tp_parser_text(c, "++; } else {\n");
+                if (split.rest_closed) {
+                    tp_parser_text(c, "    if ("); tp_parser_text(c, cur);
+                    tp_parser_text(c, " >= length || !");
+                    tp_parser_name(c, lex->prefix, "tp_parser_class", "class");
+                    tp_parser_byte(c, '_'); tp_parser_u32(c, rest_id);
+                    tp_parser_text(c, "[input["); tp_parser_text(c, cur);
+                    tp_parser_text(c, "]]) goto "); tp_parser_text(c, fail); tp_parser_text(c, ";\n");
+                }
+                tp_parser_text(c, "    uint32_t "); tp_parser_text(c, save);
+                tp_parser_text(c, " = "); tp_parser_text(c, cur); tp_parser_text(c, ";\n");
+                for (k = split.lead_count; k < ir->child_count; k++) {
+                    char flbl[48];
+                    tp_parser_label(flbl, "ch_alt_", my, 1, k);
+                    tp_parser_emit_match(lex, ir->children[k], cur, flbl);
+                    tp_parser_text(c, "    goto "); tp_parser_text(c, ok); tp_parser_text(c, ";\n");
+                    tp_parser_text(c, "    "); tp_parser_text(c, flbl); tp_parser_text(c, ": ");
+                    tp_parser_text(c, cur); tp_parser_text(c, " = "); tp_parser_text(c, save);
+                    tp_parser_text(c, ";\n");
+                }
+                tp_parser_text(c, "    goto "); tp_parser_text(c, fail); tp_parser_text(c, ";\n");
+                tp_parser_text(c, "    "); tp_parser_text(c, ok); tp_parser_text(c, ": ; }\n");
+                break;
+            }
+        }
+        {
         char save[40], ok[40];
         tp_parser_label(save, "ch_save_", my, 0, 0);
         tp_parser_label(ok,   "ch_ok_",   my, 0, 0);
@@ -2667,34 +2932,54 @@ static void tp_parser_emit_match(tp_parser_lex *lex, const tp_ir *ir,
         }
         tp_parser_text(c, "    goto "); tp_parser_text(c, fail); tp_parser_text(c, ";\n");
         tp_parser_text(c, "    "); tp_parser_text(c, ok); tp_parser_text(c, ": ; }\n");
+        }
         break;
     }
 
     case TP_OP_NOT_KEYWORD: {
         /* Match the inner pattern (child[0]) advancing the cursor, then fail if the
         ** matched slice [kw_start,pos) equals one of the reserved-word literals
-        ** (children[1..]) exactly -- whole-slice equality, like tp_match_ir. */
+        ** (children[1..]) exactly -- dispatched by slice length via switch. */
         uint32_t my = lex->label++;
-        uint32_t k;
+        uint32_t k, k2;
         char start[40];
         tp_parser_label(start, "nk_start_", my, 0, 0);
         tp_parser_text(c, "    { uint32_t "); tp_parser_text(c, start);
         tp_parser_text(c, " = "); tp_parser_text(c, cur); tp_parser_text(c, ";\n");
         tp_parser_emit_match(lex, ir->children[0], cur, fail);
-        for (k = 1; k < ir->child_count; k++) {
-            const tp_ir *w = ir->children[k];
-            uint32_t j;
-            tp_parser_text(c, "    if ("); tp_parser_text(c, cur);
-            tp_parser_text(c, " - "); tp_parser_text(c, start);
-            tp_parser_text(c, " == "); tp_parser_u32(c, w->text.length);
-            tp_parser_text(c, "u");
-            for (j = 0; j < w->text.length; j++) {
-                tp_parser_text(c, " && input["); tp_parser_text(c, start);
-                if (j > 0) { tp_parser_text(c, " + "); tp_parser_u32(c, j); tp_parser_text(c, "u"); }
-                tp_parser_text(c, "] == "); tp_parser_u32(c, (uint32_t)w->text.pointer[j]);
-                tp_parser_text(c, "u");
+        if (ir->child_count > 1u) {
+            tp_parser_text(c, "    switch ("); tp_parser_text(c, cur);
+            tp_parser_text(c, " - "); tp_parser_text(c, start); tp_parser_text(c, ") {\n");
+            for (k = 1u; k < ir->child_count; k++) {
+                uint32_t wlen = ir->children[k]->text.length;
+                int seen = 0;
+                for (k2 = 1u; k2 < k; k2++)
+                    if (ir->children[k2]->text.length == wlen) { seen = 1; break; }
+                if (seen)
+                    continue;
+                tp_parser_text(c, "    case "); tp_parser_u32(c, wlen); tp_parser_text(c, "u:\n");
+                for (k2 = k; k2 < ir->child_count; k2++) {
+                    const tp_ir *w = ir->children[k2];
+                    uint32_t j;
+                    if (w->text.length != wlen)
+                        continue;
+                    if (wlen == 0u) {
+                        tp_parser_text(c, "        goto "); tp_parser_text(c, fail); tp_parser_text(c, ";\n");
+                    } else {
+                        tp_parser_text(c, "        if (");
+                        for (j = 0; j < wlen; j++) {
+                            if (j > 0) tp_parser_text(c, " && ");
+                            tp_parser_text(c, "input["); tp_parser_text(c, start);
+                            if (j > 0) { tp_parser_text(c, " + "); tp_parser_u32(c, j); tp_parser_text(c, "u"); }
+                            tp_parser_text(c, "] == "); tp_parser_u32(c, (uint32_t)w->text.pointer[j]);
+                            tp_parser_text(c, "u");
+                        }
+                        tp_parser_text(c, ") goto "); tp_parser_text(c, fail); tp_parser_text(c, ";\n");
+                    }
+                }
+                tp_parser_text(c, "        break;\n");
             }
-            tp_parser_text(c, ") goto "); tp_parser_text(c, fail); tp_parser_text(c, ";\n");
+            tp_parser_text(c, "    default: break;\n    }\n");
         }
         tp_parser_text(c, "    }\n");
         break;
