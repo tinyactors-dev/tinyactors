@@ -1177,6 +1177,8 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         ta_prepare_regions(fn, &arena);
     }
     /* After the regions, which read calls as calls: the plain dispatch's calls get their opcode. */
+    uint32_t dispatch_arity = module->plain_dispatch ? module->functions[module->dispatch - 1].type->count - 3u : 0;
+    uint64_t undef_bits = ta_pack_value(TA_VOID, 0).bits;
     for (uint32_t i = module->import_count; module->plain_dispatch && i < module->function_count; ++i) {
         ta_prepared_function *fn = &module->functions[i];
         const ta_type *actual = fn->type, *expected = &module->types[module->plain_dispatch->argument];
@@ -1184,7 +1186,25 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
             ta_equal((ta_bytes){actual->arguments, actual->count}, (ta_bytes){expected->arguments, expected->count}));
         for (uint32_t j = 0; j < fn->count; ++j) {
             ta_instruction *op = &fn->instructions[j];
-            if (op->opcode == TA_OP_CALL && op->argument + 1 == module->dispatch) op->opcode = TA_OP_DISPATCH_CALL;
+            if (op->opcode != TA_OP_CALL || op->argument + 1 != module->dispatch) continue;
+            op->opcode = TA_OP_DISPATCH_CALL;
+            if (j < 2 || fn->instructions[j - 1].opcode != TA_OP_I32_CONST || op->block_entry || fn->instructions[j - 1].block_entry)
+                continue;
+            double count_number = fn->instructions[j - 1].number;
+            if (count_number < 0 || count_number >= (double)dispatch_arity) continue;
+            uint32_t supplied = (uint32_t)count_number;
+            if ((double)supplied != count_number) continue;
+            uint32_t pad = dispatch_arity - supplied;
+            if (pad == 0 || pad > 255 || j < pad + 1) continue;
+            bool fused = true;
+            for (uint32_t k = 0; k < pad; ++k) {
+                const ta_instruction *entry = &fn->instructions[j - 1 - pad + k];
+                if (entry->opcode != TA_OP_I64_CONST || entry->bits != undef_bits || (k > 0 && entry->block_entry)) {
+                    fused = false;
+                    break;
+                }
+            }
+            if (fused) fn->instructions[j - 1 - pad].dispatch_pad = (uint8_t)pad;
         }
     }
     if (!call->linked && !ta_build_image(module, &arena)) {

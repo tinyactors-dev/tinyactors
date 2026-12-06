@@ -56,6 +56,7 @@ typedef struct {
     bool carries_value;
     bool packs_word;
     uint8_t register_opcode; /* A value operation supplied by an image import. */
+    uint8_t dispatch_pad; /* Leading undefined pads fused with i32.const + TA_OP_DISPATCH_CALL. */
 } ta_instruction;
 
 enum {

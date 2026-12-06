@@ -2353,6 +2353,108 @@ static uint64_t ta_try_fast_dispatch(ta_tinyscript_executor *state, uint32_t cal
     return (uint64_t)fast.cost + 1;
 }
 
+typedef struct {
+    ta_binary64 *window;
+    uint32_t supplied;
+    uint32_t arity;
+} ta_padded_frame;
+
+static bool ta_start_frame_padded(ta_tinyscript_executor *invocation, const ta_prepared_function *function,
+                                  ta_padded_frame call)
+{
+    ta_frame *frame = ta_push_frame(invocation, function->frame_width);
+    if (frame == NULL) {
+        invocation->hot.status = TA_TINYSCRIPT_LIMIT;
+        return false;
+    }
+    frame->function = function;
+    frame->position = 0;
+    frame->generator = 0;
+    frame->truth_result = false;
+    frame->return_mode = TA_RETURN_PLAIN;
+    uint32_t base = invocation->hot.value_count -= call.supplied + 2u;
+    frame->value_base = base;
+    ta_binary64 *locals = frame->locals;
+    ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+    locals[0] = call.window[0];
+    for (uint32_t i = 0; i < call.supplied; ++i) locals[1 + i] = call.window[2 + i];
+    for (uint32_t i = call.supplied; i < call.arity; ++i) locals[1 + i] = undef;
+    locals[call.arity + 1] = call.window[1];
+    locals[call.arity + 2] = undef;
+    locals[call.arity + 3].number = (double)call.supplied;
+    uint32_t param_count = call.arity + 4u;
+    for (uint32_t i = param_count; i < function->local_count; ++i) locals[i].bits = 0;
+    if (function->constant_count != 0)
+        ta_copy(locals + function->local_count + TA_REGION_OPERATIONS, function->constants,
+                function->constant_count * sizeof(double));
+    return true;
+}
+
+typedef struct {
+    uint64_t remaining;
+    uint64_t spent;
+    uint32_t pad;
+    uint32_t supplied;
+} ta_padded_dispatch;
+
+/* Executes a fused [I64_CONST(undefined) * pad, I32_CONST(supplied), TA_OP_DISPATCH_CALL] sequence
+ * without pushing or shifting the undefined padding slots on the operand stack. */
+static bool ta_dispatch_padded(ta_tinyscript_executor *state, const ta_instruction *dispatch_op,
+                               ta_padded_dispatch *call)
+{
+    const ta_tinyscript_module *module = state->module;
+    uint32_t callee_index = dispatch_op->argument;
+    uint32_t width = module->functions[callee_index].type->count;
+    uint32_t arity = width - 3u;
+    uint32_t supplied = call->supplied;
+    uint32_t used = supplied + 2u;
+    if (state->hot.value_count >= used && state->hot.value_count - used + arity + 4u <= TA_VALUE_DEPTH) {
+        ta_binary64 *window = state->hot.values + state->hot.value_count - used;
+        ta_binary64 function = window[1];
+        uint8_t kind = ta_tag_kind(function.bits);
+        if (kind == TA_FUNCTION) {
+            const ta_instruction *indirect = module->plain_dispatch;
+            uint32_t slot = ta_function_target(state, ta_unpack_scalar(function));
+            const ta_funcref_table *table = &module->tables[indirect->table_index];
+            if (slot >= TA_FIRST_GUEST_SLOT && slot < table->length && table->slots[slot] != 0) {
+                uint32_t target = table->slots[slot] - 1;
+                if (target >= module->import_count) {
+                    const ta_prepared_function *fn = &module->functions[target];
+                    if (fn->dispatch_match) {
+                        if (fn->fast_entry && call->remaining > 1) {
+                            uint32_t limit = call->remaining - 1 > UINT32_MAX ? UINT32_MAX : (uint32_t)(call->remaining - 1);
+                            ta_cell_undo_log undo = {0};
+                            ta_fast_call fast = {.receiver = window[0], .callee = function, .arguments = window + 2,
+                                                 .count = supplied, .budget = limit, .undo = &undo};
+                            if (ta_run_fast_function(state, fn, &fast)) {
+                                state->hot.value_count -= supplied + 1u;
+                                window[0] = fast.result;
+                                call->spent = (uint64_t)fast.cost;
+                                return true;
+                            }
+                        }
+                        return ta_start_frame_padded(state, fn, (ta_padded_frame){window, supplied, arity});
+                    }
+                }
+            }
+        } else if (kind == TA_NATIVE && module->plain_native_dispatch) {
+            uint32_t id = (uint32_t)function.bits;
+            if (id != 0 && id < TA_NATIVE_COUNT && id != TA_NATIVE_PROTO_FUNCTION_HASINSTANCE) {
+                bool hooked = false;
+                for (uint8_t i = 0; i < module->dispatch_hook_count; ++i)
+                    if (module->dispatch_hook_natives[i] == id) { hooked = true; break; }
+                if (!hooked)
+                    return ta_call_native(state, (ta_native_frame){supplied, false, false, false});
+            }
+        }
+    }
+    ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+    for (uint32_t k = 0; k < call->pad; ++k)
+        if (!ta_push_slot(state, undef)) return false;
+    if (!ta_push(state, (double)supplied)) return false;
+    return ta_step(state, ta_frame_top(state), dispatch_op);
+}
+
 /* The session's status and pending error as one word: a run that starts with a session to go on
  * and no error pending reads it once. */
 static inline uint64_t ta_entry_word(const ta_hot_state *hot)
@@ -2398,35 +2500,189 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
             if (invocation->hot.status != TA_TINYSCRIPT_YIELD) goto finished;
         }
     }
-    for (; spent < fuel;) {
+    if (spent < fuel) {
         ta_frame *frame = ta_frame_top(invocation);
-        if (frame->function->blocks != NULL && frame->function->blocks[frame->position] != NULL &&
-            invocation->hot.value_count < TA_VALUE_DEPTH - TA_REGION_INSTRUCTIONS) {
-            uint32_t before_frames = invocation->frame_count;
-            spent += ta_run_blocks(invocation, frame, fuel - spent);
-            if (spent == fuel) break;
-            if (invocation->frame_count != before_frames) continue;
-        }
-        const ta_instruction *operation = &frame->function->instructions[frame->position++];
-        if (operation->packs_word && fuel - spent >= 4 && invocation->hot.value_count <= TA_VALUE_DEPTH - 2) {
-            double source = operation->opcode == TA_OP_LOCAL_GET ?
-                frame->locals[operation->argument].number : operation->number;
-            invocation->hot.values[invocation->hot.value_count++].bits = ta_integer_bits(source) | operation[2].bits;
-            frame->position += 3;
-            spent += 4;
-            continue;
-        }
-        if (operation->opcode == TA_OP_DISPATCH_CALL) {
-            uint64_t used = ta_try_fast_dispatch(invocation, operation->argument, fuel - spent);
-            if (used) {
-                spent += used;
+        const ta_prepared_function *fn = frame->function;
+        const ta_instruction *instructions = fn->instructions;
+        const ta_numeric_block *const *blocks = fn->blocks;
+        ta_binary64 *locals = frame->locals;
+        uint32_t pc = frame->position;
+        ta_binary64 *values = invocation->hot.values;
+        uint32_t sp = invocation->hot.value_count;
+        uint32_t fn_count = fn->count;
+        for (; spent < fuel;) {
+            if (blocks != NULL && blocks[pc] != NULL && sp < TA_VALUE_DEPTH - TA_REGION_INSTRUCTIONS) {
+                frame->position = pc;
+                invocation->hot.value_count = sp;
+                uint32_t before_frames = invocation->frame_count;
+                spent += ta_run_blocks(invocation, frame, fuel - spent);
+                if (spent == fuel) goto loop_done;
+                if (invocation->frame_count != before_frames) {
+                    if (invocation->hot.status != TA_TINYSCRIPT_YIELD) goto loop_done;
+                    frame = ta_frame_top(invocation);
+                    fn = frame->function;
+                    instructions = fn->instructions;
+                    blocks = fn->blocks;
+                    locals = frame->locals;
+                    fn_count = fn->count;
+                    pc = frame->position;
+                    sp = invocation->hot.value_count;
+                    continue;
+                }
+                pc = frame->position;
+                sp = invocation->hot.value_count;
+            }
+            const ta_instruction *operation = &instructions[pc++];
+            if (operation->dispatch_pad != 0) {
+                uint32_t pad = operation->dispatch_pad;
+                if (fuel - spent >= (uint64_t)pad + 2u) {
+                    uint32_t supplied = (uint32_t)(int32_t)operation[pad].number;
+                    uint64_t base_cost = (uint64_t)pad + 2u;
+                    pc += pad + 1u;
+                    frame->position = pc;
+                    invocation->hot.value_count = sp;
+                    spent += base_cost;
+                    ta_padded_dispatch call = {.remaining = fuel - spent + 1u, .spent = 0, .pad = pad, .supplied = supplied};
+                    bool ok = ta_dispatch_padded(invocation, &operation[pad + 1u], &call);
+                    spent += call.spent;
+                    if (!ok && (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, fuel))) goto loop_done;
+                    if (invocation->hot.status != TA_TINYSCRIPT_YIELD) goto loop_done;
+                    frame = ta_frame_top(invocation);
+                    fn = frame->function;
+                    instructions = fn->instructions;
+                    blocks = fn->blocks;
+                    locals = frame->locals;
+                    fn_count = fn->count;
+                    pc = frame->position;
+                    sp = invocation->hot.value_count;
+                    continue;
+                }
+            }
+            if (operation->packs_word && fuel - spent >= 4 && sp <= TA_VALUE_DEPTH - 2) {
+                double source = operation->opcode == TA_OP_LOCAL_GET ?
+                    locals[operation->argument].number : operation->number;
+                values[sp++].bits = ta_integer_bits(source) | operation[2].bits;
+                pc += 3;
+                spent += 4;
                 continue;
             }
+            switch (operation->opcode) {
+                case TA_OP_LOCAL_GET:
+                    if (__builtin_expect(sp >= TA_VALUE_DEPTH, 0)) break;
+                    values[sp++] = locals[operation->argument];
+                    ++spent;
+                    continue;
+                case TA_OP_I64_CONST:
+                    if (__builtin_expect(sp >= TA_VALUE_DEPTH, 0)) break;
+                    values[sp++].bits = operation->bits;
+                    ++spent;
+                    continue;
+                case TA_OP_I32_CONST:
+                case TA_OP_F64_CONST:
+                    if (__builtin_expect(sp >= TA_VALUE_DEPTH, 0)) break;
+                    values[sp++].number = operation->number;
+                    ++spent;
+                    continue;
+                case TA_OP_LOCAL_TEE:
+                    locals[operation->argument] = values[sp - 1];
+                    ++spent;
+                    continue;
+                case TA_OP_LOCAL_SET:
+                    locals[operation->argument] = values[--sp];
+                    ++spent;
+                    continue;
+                case TA_OP_GLOBAL_GET:
+                    if (__builtin_expect(sp >= TA_VALUE_DEPTH, 0)) break;
+                    values[sp++] = operation->global_slot ? invocation->globals[operation->global_slot - 1]
+                                                          : (ta_binary64){.bits = operation->bits};
+                    ++spent;
+                    continue;
+                case TA_OP_DROP:
+                    --sp;
+                    ++spent;
+                    continue;
+                case TA_OP_I32_EQZ:
+                    values[sp - 1].number = values[sp - 1].number == 0;
+                    ++spent;
+                    continue;
+                case TA_OP_I64_EXTEND_I32_U:
+                    values[sp - 1].bits = ta_integer_bits(values[sp - 1].number);
+                    ++spent;
+                    continue;
+                case TA_OP_I64_OR: {
+                    uint64_t right = values[--sp].bits;
+                    values[sp - 1].bits |= right;
+                    ++spent;
+                    continue;
+                }
+                case TA_OP_I64_EQ: {
+                    uint64_t right = values[--sp].bits;
+                    values[sp - 1].number = values[sp - 1].bits == right;
+                    ++spent;
+                    continue;
+                }
+                case TA_OP_IF:
+                    if (values[--sp].number == 0) pc = operation->target;
+                    ++spent;
+                    continue;
+                case TA_OP_ELSE:
+                    pc = operation->target;
+                    ++spent;
+                    continue;
+                case TA_OP_BLOCK:
+                case TA_OP_LOOP:
+                    ++spent;
+                    continue;
+                case TA_OP_END:
+                    if (pc != fn_count) {
+                        ++spent;
+                        continue;
+                    }
+                    break;
+                case TA_OP_BR:
+                    if (operation->target != TA_NO_TARGET && !operation->trims_stack) {
+                        pc = operation->target;
+                        ++spent;
+                        continue;
+                    }
+                    break;
+                case TA_OP_BR_IF:
+                    if (operation->target != TA_NO_TARGET && !operation->trims_stack) {
+                        if (values[--sp].number != 0) pc = operation->target;
+                        ++spent;
+                        continue;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            frame->position = pc;
+            invocation->hot.value_count = sp;
+            if (operation->opcode == TA_OP_DISPATCH_CALL) {
+                uint64_t used = ta_try_fast_dispatch(invocation, operation->argument, fuel - spent);
+                if (used) {
+                    spent += used;
+                    sp = invocation->hot.value_count;
+                    continue;
+                }
+            }
+            ++spent;
+            if (!ta_step(invocation, frame, operation) &&
+                (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, fuel))) goto loop_done;
+            if (invocation->hot.status != TA_TINYSCRIPT_YIELD) goto loop_done;
+            frame = ta_frame_top(invocation);
+            fn = frame->function;
+            instructions = fn->instructions;
+            blocks = fn->blocks;
+            locals = frame->locals;
+            fn_count = fn->count;
+            pc = frame->position;
+            sp = invocation->hot.value_count;
         }
-        ++spent;
-        if (!ta_step(invocation, frame, operation) &&
-            (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, fuel))) break;
+        frame->position = pc;
+        invocation->hot.value_count = sp;
     }
+loop_done:
 finished:
     *outcome = invocation->effect;
     if (invocation->hot.status == TA_TINYSCRIPT_DONE && ta_wasm_type(invocation->result_type) != invocation->result_type)
