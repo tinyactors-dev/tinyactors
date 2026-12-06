@@ -305,6 +305,15 @@ setter entered
   <description>tests/url.js runs and prints what it should: URL's parser, hosts, getters and setters, and URLSearchParams on its own and as a URL's searchParams.</description>
   <command args="run tests/url.js"><stdout>0</stdout></command>
   </case>
+  <case id="intl-locale">
+  <description>tests/intl-locale.js runs and prints what it should: Intl.getCanonicalLocales and Intl.Locale, with CLDR's aliases and likely subtags compiled in.</description>
+  <command args="run tests/intl-locale.js"><stdout>0</stdout></command>
+  </case>
+  <case id="families-intl">
+    <description>Intl reached by a computed name builds its family (TA_FAMILY_INTL).</description>
+    <file name="families-intl.js">var space = this["In" + "tl"]; console.log(space.getCanonicalLocales("EN-gb")[0], new space.Locale("sh").maximize().toString());</file>
+    <command args="run --script families-intl.js"><stdout>en-GB sr-Latn-RS</stdout></command>
+  </case>
   <case id="console">
   <description>console with any number of arguments: one message each (WHATWG Console, Logger and Formatter).</description>
   <command args="run --raw tests/console.js"><stdout>

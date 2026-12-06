@@ -636,12 +636,13 @@ bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver
     if (!slot) {
         ta_binary64 made = ta_pack_value(TA_VOID, 0);
         if (ta_source_constructor(*receiver) && !ta_function_kind_prototype(state, native, &made)) return false;
+        if (ta_intl_native(native) && !ta_intl_function_record(state, native, &made)) return false;
         ta_record *registry = ta_get_function_registry(state);
         if (!registry || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
         ta_record *r = ta_new_record_at(state, ta_pop(state));
         /* %AsyncFunction%, %GeneratorFunction% and %AsyncGeneratorFunction% inherit from Function
          * itself and hold their prototype, fixed (27.7.2, 27.3.2, 27.4.2). */
-        r->prototype = ta_tag_kind(made.bits) == TA_RECORD ? ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_FUNCTION) : ta_function_proto_ref();
+        r->prototype = ta_source_constructor(*receiver) && ta_tag_kind(made.bits) == TA_RECORD ? ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_FUNCTION) : ta_function_proto_ref();
         ta_binary64 name = ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)native);
         if (!ta_function_header(state, r, (ta_function_label){.length = ta_pack_value(TA_NUMBER, ta_native_method_at(native)->arity), .name = name})) return false;
         ta_key fixed = ta_fixed_key(TA_FIELD_PROTOTYPE);
@@ -680,6 +681,7 @@ bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee)
     while ((proxy = ta_proxy_object(state, callee)) != NULL) callee = proxy->value.proxy.target;
     while ((bound = ta_bound_at(state, callee)) != NULL) callee = bound->target;
     if (ta_source_constructor(callee)) return true;
+    if (ta_tag_kind(callee.bits) == TA_NATIVE && ta_intl_constructor((uint32_t)callee.bits)) return true;
     if (ta_tag_kind(callee.bits) == TA_NATIVE && (uint32_t)callee.bits < TA_NATIVE_COUNT &&
         ta_constructors[ta_constructor_slots[(uint32_t)callee.bits]].constructible) return true;
     if (ta_tag_kind(callee.bits) != TA_FUNCTION)
@@ -809,6 +811,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
     if (id == TA_NATIVE_GLOBAL_SYMBOL || id == TA_NATIVE_GLOBAL_BIGINT)
         return ta_language_error(state, TA_ERROR_TYPEERROR, id == TA_NATIVE_GLOBAL_SYMBOL ?
             "Symbol is not a constructor" : "BigInt is not a constructor");
+    if (ta_intl_native(id)) return ta_intl_construct(state, invocation);
     ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
     if (id == TA_NATIVE_GLOBAL_ARRAY) {
         if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;

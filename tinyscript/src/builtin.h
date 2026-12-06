@@ -212,10 +212,12 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * record is a boxed record whose primitive is the WeakMap of its unregister tokens. A TA_BRAND_URL
  * record is a ta_url_box, a TA_BRAND_URLSEARCHPARAMS record a ta_params_box; each holds two values.
  * A TA_BRAND_ITERATOR_HELPER record is a boxed record whose primitive is the array of its state
- * (ta_iterator_helper_slots), traced as any box's primitive is. */
+ * (ta_iterator_helper_slots), traced as any box's primitive is. A TA_BRAND_INTL record (builtin-intl.c)
+ * is a boxed record whose primitive is the array of its internal slots, traced likewise. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_ITERATOR_HELPER, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
        TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
-       TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION, TA_BRAND_URL, TA_BRAND_URLSEARCHPARAMS };
+       TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION, TA_BRAND_URL, TA_BRAND_URLSEARCHPARAMS,
+       TA_BRAND_INTL };
 
 /* A promise: an ordinary record and its internal slots (ECMA-262 27.2.6): its state (0 pending,
  * 1 fulfilled, 2 rejected), its result, whether a handler was ever attached, and the handle of a
@@ -1120,6 +1122,17 @@ bool ta_encoding_prototype(ta_tinyscript_executor *state, uint32_t native);
 bool ta_encoding_construct(ta_tinyscript_executor *state, const ta_web_call *call);
 /* TextEncoder's and TextDecoder's methods and getters, and a call of either without new. */
 bool ta_encoding_method(ta_tinyscript_executor *state, const ta_web_call *call);
+
+/* builtin-intl.c (TA_FAMILY_INTL): the natives of p4-intl's block, the Intl namespace the intrinsic
+ * global holds when the image builds the family, and an Intl constructor's function record: its
+ * prototype, made (VOID for a native that is no Intl constructor). */
+enum { TA_INTL_NATIVE_FIRST = 1633, TA_INTL_NATIVE_LAST = 1888 };
+static inline bool ta_intl_native(uint32_t id) { return id >= TA_INTL_NATIVE_FIRST && id <= TA_INTL_NATIVE_LAST; }
+bool ta_intl_constructor(uint32_t native);
+bool ta_intl_namespace(ta_tinyscript_executor *state, ta_record *global);
+bool ta_intl_function_record(ta_tinyscript_executor *state, uint32_t native, ta_binary64 *prototype);
+bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 
 /* builtin-url.c */
 /* URL.prototype or URLSearchParams.prototype (native is the constructor), pushed. */
