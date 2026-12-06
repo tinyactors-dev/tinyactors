@@ -167,11 +167,11 @@ console.log(many("ab", new Set([1, 2])), [...[...new Set("abca")].map((c) =&gt; 
     <command args="run backtrack.js"><stdout>true z true</stdout></command>
   </case><case id="long-join"><description>The CLI's program heap grows from its allocator, and a long join copies each unit once per level: strings of hundreds of kilobytes beside each other, and joins of 300,000 parts, as Node gives them.</description><file name="long-join.js">const parts = Array(300000).fill("ab"); console.log("ab".repeat(100000).length, "x".repeat(200000).length, parts.join("").length, parts.join(", ").length, new Float64Array(100000).fill(1.5).join().length);</file><command args="run long-join.js"><stdout>200000 200000 600000 1199998 399999</stdout></command></case>
   <case id="proxy-rest">
-    <description>An object spread or rest of a Proxy is refused, not trapped: its ownKeys and getOwnPropertyDescriptor traps are guest calls.</description>
-    <file name="proxy-rest.js">const p = new Proxy({a: 1}, {}); const {a, ...rest} = p; console.log(a, rest);</file>
+    <description>An object spread and an object rest of a Proxy run its ownKeys, getOwnPropertyDescriptor and get traps in Node's order, and a rest skips the keys its pattern named before reading them: an excluded getter runs once, as in Node.</description>
+    <file name="proxy-rest.js">const log = []; const order = new Proxy({ id: 1, total: 2 }, { ownKeys: (t) =&gt; { log.push("ownKeys"); return Reflect.ownKeys(t); }, getOwnPropertyDescriptor: (t, k) =&gt; { log.push("describe " + k); return Reflect.getOwnPropertyDescriptor(t, k); }, get: (t, k) =&gt; { log.push("get " + String(k)); return t[k]; } }); const { id, ...rest } = order; const copy = { ...order }; const payment = { get status() { log.push("status"); return "paid"; }, amount: 5 }; const { status, ...others } = payment; console.log(id, JSON.stringify(rest), JSON.stringify(copy), status, JSON.stringify(others)); console.log(log.join(", "));</file>
     <command args="run proxy-rest.js">
-      <exit>failure</exit>
-      <contains stream="stderr" line="true">tinyscript: unsupported runtime operation: an object spread or rest of a Proxy (its ownKeys and getOwnPropertyDescriptor traps are guest calls)</contains>
+      <stdout>1 {"total":2} {"id":1,"total":2} paid {"amount":5}
+get id, ownKeys, describe total, get total, ownKeys, describe id, get id, describe total, get total, status</stdout>
     </command>
   </case>
   <case id="proxy-to-primitive">

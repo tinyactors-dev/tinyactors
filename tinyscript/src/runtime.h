@@ -723,6 +723,10 @@ bool ta_concat_item(ta_tinyscript_executor *state);
 /* A visit of source's own properties for op (an intrinsic or TA_VISIT_*), into the array destination. */
 typedef struct { ta_binary64 source; uint32_t op, destination; } ta_own_visit;
 bool ta_start_own_driver(ta_tinyscript_executor *state, ta_own_visit visit, uint32_t keys);
+/* The hidden native OBJECT_REST: an object rest (14.3.3.3) from list, [source, excluded keys...], made
+ * by the pattern; its result replaces the native call's window at base. */
+typedef struct { ta_binary64 list; uint32_t base; bool truth_result; } ta_rest_call;
+bool ta_object_rest(ta_tinyscript_executor *state, const ta_rest_call *call);
 bool ta_visit_source_keys(ta_tinyscript_executor *state, ta_own_visit visit);
 /* Object.values and Object.entries by visits (op), and what the call answers: the array's handle,
  * the array, or true (a call whose result is only tested). */
@@ -748,7 +752,7 @@ bool ta_value_update(ta_tinyscript_executor *state);
 /* driver.c: native drivers (d-native-builtins, docs/native-drivers.md). A driver is a frame of
  * TA_DRIVER_SLOTS locals: local 0 its kind and step, the rest its operands. */
 enum { TA_DRIVER_SLOTS = 8 };
-typedef enum { TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_KINDS } ta_driver_kind;
+typedef enum { TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_KINDS } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
 /* How a driver resumes: its step, and the value its request returned or threw. */
 typedef struct { uint8_t how; uint32_t step; ta_binary64 value; } ta_driver_input;
@@ -775,6 +779,8 @@ bool ta_leave_frame(ta_tinyscript_executor *invocation);
 /* The kinds' steps. */
 bool ta_promise_jobs(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_promise_resolve_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+/* CopyDataProperties (own-property.c): an object spread of a proxy, an object rest that reads guest code. */
+bool ta_copy_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
 /* native.c */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked);

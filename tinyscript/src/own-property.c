@@ -146,10 +146,12 @@ bool ta_object_spread(ta_tinyscript_executor *state)
         return ta_begin_own_visits(state, (ta_own_visit){value, TA_INTRINSIC_OBJECT_SPREAD, target->identity}, (ta_binary64){.number = target->identity});
     }
     if (kind == TA_NAMESPACE) return ta_spread_namespace(state, value, state->hot.values[state->hot.value_count - 1].number);
-    /* A Proxy's own keys come from its ownKeys and getOwnPropertyDescriptor traps, guest calls this
-     * copy cannot make. */
-    if (ta_proxy_object(state, value))
-        return ta_unsupported(state, "an object spread or rest of a Proxy (its ownKeys and getOwnPropertyDescriptor traps are guest calls)");
+    /* A Proxy's own keys and values come from its traps: copied in guest code. */
+    if (ta_proxy_object(state, value)) {
+        /* The target stays below the driver as the spread's result (TA_RETURN_SPREAD). */
+        ta_binary64 operands[] = {value, ta_pack_value(TA_RECORD, target->identity), ta_pack_value(TA_VOID, 0)};
+        return ta_driver_start(state, &(ta_driver_start_spec){TA_DRIVER_COPY, operands, 3, false, TA_RETURN_SPREAD});
+    }
     ta_own_source source = {0};
     if (!ta_own_source_for(state, value, &source)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_record *writable = ta_writable_record(state, target);
@@ -164,6 +166,130 @@ bool ta_object_spread(ta_tinyscript_executor *state)
     ta_invalidate_fields(state);
     return true;
 }
+/* CopyDataProperties (7.3.25) as a native driver (docs/native-drivers.md): an object spread of a
+ * proxy, and an object rest whose source is a proxy, holds a getter or is a module namespace. Its
+ * requests are Reflect.ownKeys, Object.getOwnPropertyDescriptor and Reflect.get on the source, so a
+ * proxy's traps and a getter run as guest calls; it defines each enumerable value it reads on the
+ * target, and skips the excluded keys before reading them. Operands: the source, the target, the
+ * excluded keys (an array of strings and symbols, or undefined), the listed keys, the next index and
+ * the key being copied. */
+enum { TA_COPY_SOURCE = 1, TA_COPY_TARGET, TA_COPY_EXCLUDED, TA_COPY_KEYS, TA_COPY_INDEX, TA_COPY_KEY };
+enum { TA_COPY_LISTED = 1, TA_COPY_DESCRIBED, TA_COPY_READ };
+
+/* Whether the key is one of the excluded keys (operand TA_COPY_EXCLUDED): TA_COPY_FAILED with an
+ * error set when the list cannot be read. */
+typedef enum { TA_COPY_FAILED, TA_COPY_KEPT, TA_COPY_SKIPPED } ta_copy_exclusion;
+
+static ta_copy_exclusion ta_copy_excluded(ta_tinyscript_executor *state, ta_binary64 excluded, ta_binary64 key)
+{
+    if (ta_tag_kind(excluded.bits) != TA_ARRAY) return TA_COPY_KEPT;
+    for (uint32_t i = 0;; ++i) {
+        const ta_array *list = ta_array_at(state, ta_unpack_scalar(excluded));
+        if (!list || !list->elements.dense || list->elements.size < list->length) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP) ? TA_COPY_KEPT : TA_COPY_FAILED;
+        if (i >= list->length) return TA_COPY_KEPT;
+        if (!ta_same_value(state, (ta_binary64){.bits = list->elements.values[i]}, key)) return TA_COPY_FAILED;
+        if (ta_pop_slot(state).bits == ta_pack_value(TA_BOOLEAN, 1).bits) return TA_COPY_SKIPPED;
+    }
+}
+
+/* The next key that is not excluded: its descriptor is requested. Past the last, the target. */
+static bool ta_copy_next(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    for (;;) { /* Bounded by the excluded keys: every other key makes a request. */
+        const ta_array *keys = ta_array_at(state, ta_unpack_scalar(driver->locals[TA_COPY_KEYS]));
+        uint32_t index = (uint32_t)driver->locals[TA_COPY_INDEX].number;
+        if (!keys || !keys->elements.dense || keys->elements.size < keys->length) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (index >= keys->length) return ta_driver_return(state, driver, driver->locals[TA_COPY_TARGET]);
+        ta_binary64 key = {.bits = keys->elements.values[index]};
+        driver->locals[TA_COPY_INDEX] = (ta_binary64){.number = index + 1};
+        ta_copy_exclusion exclusion = ta_copy_excluded(state, driver->locals[TA_COPY_EXCLUDED], key);
+        if (exclusion == TA_COPY_FAILED) return false;
+        if (exclusion == TA_COPY_SKIPPED) continue;
+        driver->locals[TA_COPY_KEY] = key;
+        ta_binary64 arguments[] = {driver->locals[TA_COPY_SOURCE], key};
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR),
+            ta_pack_value(TA_VOID, 0), arguments, 2, TA_COPY_DESCRIBED});
+    }
+}
+
+bool ta_copy_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
+{
+    if (input->how == TA_DRIVER_INPUT_THREW) return ta_driver_throw(state, driver, input->value);
+    ta_binary64 source = driver->locals[TA_COPY_SOURCE], key = driver->locals[TA_COPY_KEY];
+    switch (input->step) {
+        case 0:
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_OWNKEYS),
+                ta_pack_value(TA_VOID, 0), &source, 1, TA_COPY_LISTED});
+        case TA_COPY_LISTED:
+            if (ta_tag_kind(input->value.bits) != TA_ARRAY) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            driver->locals[TA_COPY_KEYS] = input->value;
+            driver->locals[TA_COPY_INDEX] = (ta_binary64){.number = 0};
+            return ta_copy_next(state, driver);
+        case TA_COPY_DESCRIBED: {
+            ta_key field = ta_fixed_key(TA_FIELD_ENUMERABLE);
+            uint64_t enumerable = 0;
+            const ta_record *descriptor = ta_tag_kind(input->value.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(input->value)) : NULL;
+            if (!descriptor || !ta_record_own(descriptor, &field, &enumerable) || enumerable != ta_pack_value(TA_BOOLEAN, 1).bits)
+                return ta_copy_next(state, driver);
+            ta_binary64 arguments[] = {source, key};
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GET),
+                ta_pack_value(TA_VOID, 0), arguments, 2, TA_COPY_READ});
+        }
+        case TA_COPY_READ: { /* CreateDataProperty on the target, an ordinary object this copy made or a literal's. */
+            ta_map_pair property = {.value = input->value.bits};
+            if (!ta_property_key(state, key, &property.key)) return false;
+            const ta_record *existing = ta_record_at(state, ta_unpack_scalar(driver->locals[TA_COPY_TARGET]));
+            ta_record *record = existing ? ta_writable_record(state, existing) : NULL;
+            if (!record || !ta_record_define(record, &property, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            ta_invalidate_fields(state);
+            return ta_copy_next(state, driver);
+        }
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}
+
+bool ta_object_rest(ta_tinyscript_executor *state, const ta_rest_call *call)
+{
+    const ta_array *list = ta_tag_kind(call->list.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(call->list)) : NULL;
+    if (!list || !list->elements.dense || list->length == 0 || list->elements.size < list->length) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 source = {.bits = list->elements.values[0]};
+    uint8_t kind = ta_tag_kind(source.bits);
+    if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot destructure 'undefined' or 'null'");
+    /* The list is the pattern's own: its excluded keys become property keys in place (a number literal's
+     * key its string), and the source's place undefined, which no key equals. */
+    double ref = ta_unpack_scalar(call->list);
+    ta_array *keys = ta_writable_array(state, list, ref);
+    if (!keys) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    keys->elements.values[0] = ta_pack_value(TA_VOID, 0).bits;
+    uint32_t length = keys->length;
+    for (uint32_t i = 1; i < length; ++i) {
+        ta_binary64 excluded = {.bits = ta_array_at(state, ref)->elements.values[i]};
+        uint8_t type = ta_tag_kind(excluded.bits);
+        if (type == TA_STRING || type == TA_SYMBOL) continue;
+        if (type != TA_NUMBER) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_value_string(state, excluded)) return false;
+        double text = ta_pop(state);
+        ta_writable_array(state, ta_array_at(state, ref), ref)->elements.values[i] = ta_pack_value(TA_STRING, text).bits;
+    }
+    if (!ta_ensure_root(state) || !ta_new_record(state, state->hot.root, NULL)) return false;
+    ta_binary64 target = ta_pack_value(TA_RECORD, ta_pop(state));
+    state->hot.value_count = call->base;
+    if (kind == TA_NAMESPACE || ta_proxy_object(state, source) || ta_needs_own_visits(state, source)) {
+        ta_binary64 operands[] = {source, target, call->list};
+        return ta_driver_start(state, &(ta_driver_start_spec){TA_DRIVER_COPY, operands, 3, call->truth_result, TA_RETURN_PLAIN});
+    }
+    /* Reading the source's data properties has no effect, so the copy takes them all and drops the
+     * excluded ones from the target, which nothing else has seen. */
+    if (!ta_push(state, ta_unpack_scalar(target)) || !ta_push_slot(state, source) || !ta_object_spread(state)) return false;
+    ta_pop(state);
+    for (uint32_t i = 1; i < length; ++i) {
+        ta_binary64 excluded = {.bits = ta_array_at(state, ref)->elements.values[i]};
+        if (!ta_delete_property(state, (ta_property_query){target, excluded}, false)) return false;
+        ta_pop(state);
+    }
+    return ta_push_slot(state, call->truth_result ? ta_pack_value(TA_BOOLEAN, 1) : target);
+}
+
 unsigned ta_own_group(const ta_key *key, uint32_t op)
 {
     if (!key->type || key->private_name || (key->hidden && op <= TA_INTRINSIC_OBJECT_ENTRIES)) return TA_SKIP_KEY;

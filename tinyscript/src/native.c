@@ -848,6 +848,8 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         return ta_native_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}, construct);
     }
     ta_accessor_call access = {0};
+    if (!construct && id == TA_NATIVE_OBJECT_REST)
+        return ta_object_rest(state, &(ta_rest_call){count ? args.values[0] : ta_pack_value(TA_VOID, 0), base, truth_result});
     if (!construct && id == TA_NATIVE_STATIC_OBJECT_ASSIGN) {
         if (!count || ta_tag_kind(args.values[0].bits) == TA_VOID || ta_tag_kind(args.values[0].bits) == TA_NULL)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign properties to null or undefined");

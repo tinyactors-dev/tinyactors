@@ -371,6 +371,7 @@ __attribute__((noinline, cold)) bool ta_trap_return(ta_tinyscript_executor *stat
 {
     if (mode == TA_RETURN_PROTOTYPE) return ta_prototype_return(state, value);
     if (mode == TA_RETURN_TAG) return ta_tag_return(state, value);
+    if (mode == TA_RETURN_SPREAD) return ta_tag_kind(value.bits) == TA_RECORD || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (mode & TA_TRAP_CHECKED) return ta_checked_trap_return(state, mode & ~(unsigned)TA_TRAP_CHECKED, value);
     if (mode >= TA_RETURN_ITERATION && mode <= TA_RETURN_ENTRY_ITERATION) { /* An index getter an array iterator's step called. */
         if (mode != TA_RETURN_ITERATION) {

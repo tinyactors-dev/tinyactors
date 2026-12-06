@@ -100,6 +100,18 @@ promise resolved with itself settle in C. Resolving with an object starts the dr
 trap may run), then queues a thenable job when it is callable, fulfils with the object when it is
 not, and rejects with what the read threw.
 
+## CopyDataProperties
+
+The kind `TA_DRIVER_COPY` (`ta_copy_steps` in `src/own-property.c`) copies a source's own
+enumerable properties onto a target. An object spread of a proxy starts it, and so does the
+hidden native `OBJECT_REST` (an object rest pattern) when its source is a proxy, holds a getter or
+is a module namespace. Its requests are `Reflect.ownKeys`, then per key
+`Object.getOwnPropertyDescriptor` and, for an enumerable property, `Reflect.get`, so a proxy's
+traps and a getter run as guest calls in the order ECMA-262 gives. A rest's excluded keys are
+skipped before either request. The operands are the source, the target, the excluded keys, the
+listed keys, the next index and the key being copied. A spread's driver returns with
+`TA_RETURN_SPREAD`, which leaves the target below it as the intrinsic's result.
+
 ## What a new driver needs
 
 1. A kind in `ta_driver_kind` and its steps in `ta_driver_kinds`.

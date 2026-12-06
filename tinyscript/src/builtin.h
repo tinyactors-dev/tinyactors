@@ -513,9 +513,11 @@ enum { TA_TRAP_NONE, TA_TRAP_GET, TA_TRAP_HAS, TA_TRAP_SET, TA_TRAP_DELETE, TA_T
  * [index, value], with the index saved below the frame, and TA_RETURN_ENTRY_ITERATION's (an entries
  * next()) the iteration result of that pair. */
 /* TA_RETURN_PROTOTYPE: a getPrototypeOf trap's frame, whose result is checked (10.5.1); TA_RETURN_TAG:
- * a get trap's frame reading @@toStringTag for Object.prototype.toString, whose result becomes the text. */
+ * a get trap's frame reading @@toStringTag for Object.prototype.toString, whose result becomes the text;
+ * TA_RETURN_SPREAD: an object spread's copy from a proxy, whose target stays below the frame as its result. */
 enum { TA_RETURN_PLAIN = TA_TRAP_NONE, TA_RETURN_SAVED = TA_TRAP_GET, TA_RETURN_HANDLE = TA_TRAP_CONSTRUCT + 1,
-       TA_RETURN_ITERATION, TA_RETURN_ENTRY, TA_RETURN_ENTRY_ITERATION, TA_RETURN_PROTOTYPE, TA_RETURN_TAG };
+       TA_RETURN_ITERATION, TA_RETURN_ENTRY, TA_RETURN_ENTRY_ITERATION, TA_RETURN_PROTOTYPE, TA_RETURN_TAG,
+       TA_RETURN_SPREAD };
 /* A get, has, set or deleteProperty trap over a target property that is not configurable, or a target
  * that is not extensible: its result is checked against the target (ECMA-262 10.5.7 to 10.5.10), which
  * the trap's entry saves below its frame. A flag of the trap and of its frame's return_mode. */

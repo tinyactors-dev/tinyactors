@@ -909,19 +909,21 @@ static uint32_t ta_pattern_key(ta_pattern_walk *walk, ta_pattern_frame *frame, c
 }
 
 /* The object rest: a copy of the source's own enumerable properties without the keys the pattern
- * named before it (14.3.3.3, CopyDataProperties). */
+ * named before it (14.3.3.3, CopyDataProperties), made by the hidden native OBJECT_REST from the list
+ * [source, excluded keys...], which skips those keys before it reads them. */
 static bool ta_pattern_object_rest(ta_pattern_walk *walk, const ta_pattern_frame *frame, uint32_t slot)
 {
     ta_ir *ir = walk->ir;
-    uint32_t copied[] = {ta_pattern_intrinsic(walk, (ta_pattern_call_fields){TA_INTRINSIC_OBJECT_LITERAL, TA_RECORD, (ta_ir_children){0}}),
-                         ta_pattern_get(walk, frame->source, TA_DYNAMIC)};
-    ta_ir_attach(ir, frame->list, ta_pattern_set(walk, (ta_pattern_store){slot, TA_DYNAMIC, ta_pattern_intrinsic(walk, (ta_pattern_call_fields){TA_INTRINSIC_OBJECT_SPREAD, TA_RECORD, (ta_ir_children){copied, 2}})}));
-    for (uint32_t index = 0; index < frame->key_count; ++index) {
-        uint32_t removed[] = {ta_pattern_get(walk, slot, TA_DYNAMIC), ta_pattern_get(walk, walk->keys[frame->first_key + index], TA_DYNAMIC),
-                              ta_pattern_boolean(walk, 1)};
-        ta_ir_attach(ir, frame->list, ta_ir_drop(ir, (ta_ir_drop_fields){.value =
-            ta_pattern_intrinsic(walk, (ta_pattern_call_fields){TA_INTRINSIC_PROPERTY_DELETE, TA_BOOLEAN, (ta_ir_children){removed, 3}})}));
+    uint32_t list = ta_pattern_intrinsic(walk, (ta_pattern_call_fields){TA_INTRINSIC_ARRAY_NEW, TA_ARRAY, (ta_ir_children){0}});
+    for (uint32_t index = 0; index <= frame->key_count; ++index) {
+        uint32_t appended[] = {list, index == 0 ? ta_pattern_get(walk, frame->source, TA_DYNAMIC) :
+            ta_pattern_get(walk, walk->keys[frame->first_key + index - 1], TA_DYNAMIC)};
+        list = ta_pattern_intrinsic(walk, (ta_pattern_call_fields){TA_INTRINSIC_ARRAY_APPEND, TA_ARRAY, (ta_ir_children){appended, 2}});
     }
+    uint32_t boxed = ta_ir_box(ir, list, walk->site);
+    uint32_t made = boxed ? ta_tree_native(walk->lowering, &(ta_tree_native_call){TA_NATIVE_OBJECT_REST, 1, walk->site, &boxed}) : 0;
+    if (made == 0) return false;
+    ta_ir_attach(ir, frame->list, ta_pattern_set(walk, (ta_pattern_store){slot, TA_DYNAMIC, made}));
     return true;
 }
 
