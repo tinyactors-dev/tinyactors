@@ -770,7 +770,6 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             }
         }
     } else if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_visitor_modes[id]) {
-        if (!state->module->array_visitor) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         ta_binary64 list = frame[0], undef = ta_pack_value(TA_VOID, 0);
         if (ta_tag_kind(list.bits) == TA_NULL || ta_tag_kind(list.bits) == TA_VOID)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Array method requires a receiver");
@@ -779,6 +778,12 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             list = state->hot.values[--state->hot.value_count];
         }
         ta_binary64 callback = count ? frame[2] : undef, option = count > 1 ? frame[3] : undef;
+        /* An array's callback method runs as a native driver (visit.c); the guest visitor takes the rest. */
+        bool driven;
+        if (!ta_visit_start(state, &(ta_visit_request){list, callback, option, ta_visitor_modes[id], base, count > 1, truth_result}, &driven))
+            return false;
+        if (driven) return true;
+        if (!state->module->array_visitor) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         const ta_prepared_function *visitor = &state->module->functions[state->module->array_visitor - 1];
         state->hot.value_count = base;
         /* The wide form takes its trailing flag for every mode. */

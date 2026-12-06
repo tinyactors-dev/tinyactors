@@ -139,9 +139,7 @@ built-ins/AggregateError/newtarget-proto-custom.js
 built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 
-# built-ins/Array: 364 failing (wrong-output 88, unsupported 3, runtime-error 273); most often unsupported runtime operation
-built-ins/Array/S15.4.1_A2.2_T1.js
-built-ins/Array/S15.4.2.1_A2.2_T1.js
+# built-ins/Array: 360 failing (wrong-output 88, runtime-error 272); most often unsupported runtime operation
 built-ins/Array/from/Array.from_forwards-length-for-array-likes.js
 built-ins/Array/from/iter-cstm-ctor-err.js
 built-ins/Array/from/iter-cstm-ctor.js
@@ -373,7 +371,6 @@ built-ins/Array/prototype/keys/resizable-buffer-shrink-mid-iteration.js
 built-ins/Array/prototype/keys/resizable-buffer.js
 built-ins/Array/prototype/lastIndexOf/15.4.4.15-1-3.js
 built-ins/Array/prototype/lastIndexOf/15.4.4.15-1-5.js
-built-ins/Array/prototype/lastIndexOf/15.4.4.15-8-6.js
 built-ins/Array/prototype/lastIndexOf/calls-only-has-on-prototype-after-length-zeroed.js
 built-ins/Array/prototype/lastIndexOf/coerced-position-grow.js
 built-ins/Array/prototype/lastIndexOf/coerced-position-shrink.js
@@ -381,7 +378,6 @@ built-ins/Array/prototype/lastIndexOf/resizable-buffer.js
 built-ins/Array/prototype/map/callbackfn-resize-arraybuffer.js
 built-ins/Array/prototype/map/create-proxy.js
 built-ins/Array/prototype/map/create-revoked-proxy.js
-built-ins/Array/prototype/map/create-species-undef-invalid-len.js
 built-ins/Array/prototype/map/resizable-buffer-grow-mid-iteration.js
 built-ins/Array/prototype/map/resizable-buffer-shrink-mid-iteration.js
 built-ins/Array/prototype/map/resizable-buffer.js

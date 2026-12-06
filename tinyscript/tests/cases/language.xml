@@ -915,7 +915,23 @@ try { for (const amount of lines) console.log(amount); } catch (error) { console
 1 20
 {"value":[0,15],"done":false} [[0,15],[1,20]]
 15
-line 2 is missing its price</stdout></command></case>
+line 2 is missing its price</stdout></command></case><case id="array-callback-driver"><description>Array's callback methods over an array run as a native driver, as Node gives them: an index getter is called with the array as this, elements appended during the loop are not visited and removed ones are skipped, the find methods read holes as undefined, a sparse array's thousands of holes are skipped, and a callback's throw leaves the method.</description><file name="orders.js">const totals = [12, 30, 7];
+Object.defineProperty(totals, "0", { get() { return this === totals ? 15 : -1; } });
+console.log(totals.map(t =&gt; t * 2).join(), totals.reduce((sum, t) =&gt; sum + t), totals.reduceRight((all, t) =&gt; all + "," + t));
+const queue = [1, 2, 3];
+console.log(queue.map(id =&gt; { queue.push(id + 10); return id; }).join(), queue.length);
+const pending = [1, 2, 3, 4];
+console.log(pending.filter(id =&gt; { pending.pop(); return true; }).join());
+const slots = [, "paid", , "refunded"];
+console.log(slots.findIndex(s =&gt; s === undefined), slots.findLastIndex(s =&gt; s === undefined), slots.some(s =&gt; s === undefined));
+const ledger = []; ledger[5000] = 1; ledger[2] = 2;
+const visited = []; ledger.forEach((v, i) =&gt; visited.push(i)); console.log(visited.join(), ledger.every(v =&gt; v &gt; 0));
+try { [1, 2].forEach(id =&gt; { if (id === 2) throw new Error("order " + id + " failed"); }); } catch (error) { console.log(error.message); }</file><command args="run orders.js"><stdout>30,60,14 52 7,30,15
+1,2,3 6
+1,2
+0 2 false
+2,5000 true
+order 2 failed</stdout></command></case>
   <case id="tree-redeclare">
   <description>tests/tree-redeclare.js runs and prints what it should.</description>
   <command args="run tests/tree-redeclare.js"><stdout>0</stdout></command>

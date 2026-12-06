@@ -112,6 +112,33 @@ skipped before either request. The operands are the source, the target, the excl
 listed keys, the next index and the key being copied. A spread's driver returns with
 `TA_RETURN_SPREAD`, which leaves the target below it as the intrinsic's result.
 
+## Array's callback methods
+
+The driver kind `TA_DRIVER_VISIT` (`src/visit.c`) runs `forEach`, `map`, `filter`, `some`, `every`,
+`find`, `findLast`, `findIndex`, `findLastIndex`, `reduce` and `reduceRight` over an array receiver.
+`ta_call_native` starts it for a call of one of them when the receiver is an array and, for `map`
+and `filter`, its species is `%Array%`. Every other receiver (an array-like object, a Proxy, an
+array with a species of its own) still runs the guest visitor.
+
+Its operands are the receiver, the callback, `thisArg` (a reduce's accumulator), the length read
+once at the start, the index, the result (a reduce's flag for whether it has an accumulator) and
+the current element's value. The step word holds the method's visitor mode above its phase.
+
+The loop, the element reads and the result's writes are C. Each element is one step:
+
+- A dense element is read directly. A hole reads the prototype chain, and an absent index is
+  skipped, except by the `find` methods, which read every index as undefined. At most 256 absent
+  indices are skipped in one step, so a sparse array's scan is charged fuel too.
+- An element that is an accessor makes a request of its own: its getter's call, with the array as
+  the receiver.
+- The callback's call is a request, with `(value, index, array)` and `thisArg`, or a reduce's
+  `(accumulator, value, index, array)`.
+- Its result is taken at the next step: `map` defines it at the index, `filter` appends the
+  element when it is truthy, `some`, `every` and the `find` methods may return at once, and a
+  reduce keeps it as its accumulator.
+
+A callback that throws throws out of the method.
+
 ## What a new driver needs
 
 1. A kind in `ta_driver_kind` and its steps in `ta_driver_kinds`.

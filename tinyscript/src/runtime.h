@@ -752,7 +752,7 @@ bool ta_value_update(ta_tinyscript_executor *state);
 /* driver.c: native drivers (d-native-builtins, docs/native-drivers.md). A driver is a frame of
  * TA_DRIVER_SLOTS locals: local 0 its kind and step, the rest its operands. */
 enum { TA_DRIVER_SLOTS = 8 };
-typedef enum { TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_KINDS } ta_driver_kind;
+typedef enum { TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_VISIT, TA_DRIVER_KINDS } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
 /* How a driver resumes: its step, and the value its request returned or threw. */
 typedef struct { uint8_t how; uint32_t step; ta_binary64 value; } ta_driver_input;
@@ -770,6 +770,8 @@ bool ta_driver_resume(ta_tinyscript_executor *state, const ta_instruction *op);
 /* A step's end: a request outstanding, whose outcome step takes. ta_driver_await marks it for a
  * request the kind starts itself (a frame, or a pending error the run loop answers on the stack). */
 void ta_driver_await(ta_frame *driver, uint32_t step);
+/* A step's end with no request: the run loop's next step runs step (a bounded scan's next part). */
+void ta_driver_continue(ta_frame *driver, uint32_t step);
 bool ta_driver_call(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_call_spec *call);
 /* A step's end: the driver's value, as a frame's return (ta_leave_frame), or its throw. */
 bool ta_driver_return(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value);
@@ -781,6 +783,15 @@ bool ta_promise_jobs(ta_tinyscript_executor *state, ta_frame *driver, const ta_d
 bool ta_promise_resolve_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* CopyDataProperties (own-property.c): an object spread of a proxy, an object rest that reads guest code. */
 bool ta_copy_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+bool ta_visit_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+
+/* visit.c: Array's callback methods as the driver TA_DRIVER_VISIT. A call of one, its receiver
+ * already an object: the visitor mode (ta_visitor_modes), the callback, thisArg or a reduce's
+ * initial value and whether it was given, the call's base and truth conversion. */
+typedef struct { ta_binary64 list, callback, option; unsigned mode; uint32_t base; bool provided, truth_result; } ta_visit_request;
+/* Starts the driver when it takes the call (an array receiver, and %Array% as a map's or filter's
+ * species): true in *started; else the guest visitor answers. */
+bool ta_visit_start(ta_tinyscript_executor *state, const ta_visit_request *request, bool *started);
 
 /* native.c */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked);

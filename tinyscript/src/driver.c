@@ -39,6 +39,7 @@ static const ta_driver_steps ta_driver_kinds[TA_DRIVER_KINDS] = {
     [TA_DRIVER_JOBS] = ta_promise_jobs,
     [TA_DRIVER_RESOLVE] = ta_promise_resolve_steps,
     [TA_DRIVER_COPY] = ta_copy_steps,
+    [TA_DRIVER_VISIT] = ta_visit_steps,
 };
 
 bool ta_driver_start(ta_tinyscript_executor *state, const ta_driver_start_spec *spec)
@@ -69,6 +70,13 @@ void ta_driver_await(ta_frame *driver, uint32_t step)
     unsigned kind = (unsigned)driver->locals[0].number % TA_DRIVER_STEP;
     driver->locals[0] = (ta_binary64){.number = kind + (double)step * (double)TA_DRIVER_STEP};
     driver->position = TA_DRIVER_RETURNED;
+}
+
+void ta_driver_continue(ta_frame *driver, uint32_t step)
+{
+    unsigned kind = (unsigned)driver->locals[0].number % TA_DRIVER_STEP;
+    driver->locals[0] = (ta_binary64){.number = kind + (double)step * (double)TA_DRIVER_STEP};
+    driver->position = TA_DRIVER_CONTINUE;
 }
 
 bool ta_driver_call(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_call_spec *call)
