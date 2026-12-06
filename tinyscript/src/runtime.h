@@ -929,10 +929,13 @@ bool ta_visit_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_dr
 /* visit.c: Array's callback methods as the driver TA_DRIVER_VISIT. A call of one, its receiver
  * already an object: the visitor mode (ta_visitor_modes), the callback, thisArg or a reduce's
  * initial value and whether it was given, the call's base and truth conversion. */
-typedef struct { ta_binary64 list, callback, option; unsigned mode; uint32_t base; bool provided, truth_result; } ta_visit_request;
+typedef struct { ta_binary64 list, callback, option; unsigned mode; uint32_t base; bool provided, truth_result, typed; } ta_visit_request;
 /* Starts the driver when it takes the call (an array receiver, and %Array% as a map's or filter's
- * species): true in *started; else the guest visitor answers. */
+ * species): true in *started; else the guest visitor answers. A typed request is a call of one of
+ * %TypedArray%.prototype's callback methods, which the driver always takes. */
 bool ta_visit_start(ta_tinyscript_executor *state, const ta_visit_request *request, bool *started);
+/* The visitor mode of one of %TypedArray%.prototype's callback methods, or 0 for another native. */
+unsigned ta_visit_typed_mode(uint32_t id);
 
 /* native.c */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked);

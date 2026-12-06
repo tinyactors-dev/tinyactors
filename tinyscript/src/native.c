@@ -742,6 +742,15 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             return ta_push_slot(state, text) && (!truth_result || ta_boolean_result(state));
         }
     }
+    unsigned typed_mode = !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE ? ta_visit_typed_mode(id) : 0;
+    if (typed_mode) {
+        /* %TypedArray%.prototype's callback methods run on the visit driver (visit.c). */
+        ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+        bool driven;
+        if (!ta_visit_start(state, &(ta_visit_request){frame[0], count ? frame[2] : undef, count > 1 ? frame[3] : undef, typed_mode,
+                base, count > 1, truth_result, true}, &driven)) return false;
+        return driven || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && (ta_visitor_modes[id] & TA_WIDE_VISITOR)) {
         /* A member that needs guest code runs in the wider visitor, which a program links
          * only when it names one; otherwise, or when ta_visitor_route declines, its native answers. */
@@ -781,7 +790,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         ta_binary64 callback = count ? frame[2] : undef, option = count > 1 ? frame[3] : undef;
         /* An array's callback method runs as a native driver (visit.c); the guest visitor takes the rest. */
         bool driven;
-        if (!ta_visit_start(state, &(ta_visit_request){list, callback, option, ta_visitor_modes[id], base, count > 1, truth_result}, &driven))
+        if (!ta_visit_start(state, &(ta_visit_request){list, callback, option, ta_visitor_modes[id], base, count > 1, truth_result, false}, &driven))
             return false;
         if (driven) return true;
         if (!state->module->array_visitor) {

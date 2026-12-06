@@ -1135,6 +1135,24 @@ bool ta_typed_get(ta_tinyscript_executor *state, ta_typed_element element, uint6
 /* A typed array's element at an index below its length, pushed: a Number, or a BigInt for a BigInt
  * type, which allocates. */
 bool ta_push_element(ta_tinyscript_executor *state, const ta_byte_box *box, size_t index);
+/* What %TypedArray%.prototype's callback methods (visit.c) read and write. ta_typed_length: a typed
+ * array's element count (0 once detached), or -1 for a value that is no typed array.
+ * ta_typed_read: Get of an index, undefined out of bounds or detached (a BigInt allocates).
+ * ta_typed_write: TypedArraySetElement of an index (10.4.5.16). ta_typed_constructor: the
+ * exemplar's intrinsic constructor, the default of TypedArraySpeciesCreate (23.2.4.1).
+ * ta_typed_create: a new typed array of the exemplar's type and length elements, pushed.
+ * ta_typed_species_result: a species constructor's result checked (TypedArrayCreateFromConstructor,
+ * 23.2.4.2, and the content type): a TypeError unless it is a typed array, not detached, of at least
+ * length elements and of the exemplar's content type. */
+typedef struct { ta_binary64 made, exemplar; double length; } ta_typed_species;
+/* An element of a typed array: its index, and the value a write stores. */
+typedef struct { ta_binary64 array; double index; ta_binary64 value; } ta_typed_slot;
+double ta_typed_length(const ta_tinyscript_executor *state, ta_binary64 value);
+bool ta_typed_read(ta_tinyscript_executor *state, const ta_typed_slot *slot, ta_binary64 *value);
+bool ta_typed_write(ta_tinyscript_executor *state, const ta_typed_slot *slot);
+ta_binary64 ta_typed_constructor(const ta_tinyscript_executor *state, ta_binary64 exemplar);
+bool ta_typed_create(ta_tinyscript_executor *state, ta_binary64 exemplar, double length);
+bool ta_typed_species_result(ta_tinyscript_executor *state, const ta_typed_species *species);
 /* A BigInt of an element's 64 bits, read as two's complement for BigInt64 (type), pushed. */
 bool ta_push_bigint_bits(ta_tinyscript_executor *state, uint64_t bits, uint8_t type);
 /* The Uint8Array a value is, or NULL. */

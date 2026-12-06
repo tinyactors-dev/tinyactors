@@ -926,6 +926,60 @@ bool ta_typedarray_access(ta_tinyscript_executor *state, const ta_typed_access *
         ta_push_slot(state, access->value);
 }
 
+double ta_typed_length(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    const ta_byte_box *box = ta_byte_array_at(state, value);
+    return box ? (double)ta_count(box) : -1;
+}
+
+bool ta_typed_read(ta_tinyscript_executor *state, const ta_typed_slot *slot, ta_binary64 *value)
+{
+    const ta_byte_box *box = ta_byte_array_at(state, slot->array);
+    double index = slot->index;
+    *value = ta_pack_value(TA_VOID, 0);
+    if (!box || !(index >= 0 && index < (double)ta_count(box))) return true;
+    if (!ta_bigint_type(box->type)) {
+        *value = ta_pack_value(TA_NUMBER, ta_element_number(ta_element_at(box, (size_t)index), box->type));
+        return true;
+    }
+    if (!ta_push_element(state, box, (size_t)index)) return false;
+    *value = ta_pop_slot(state);
+    return true;
+}
+
+bool ta_typed_write(ta_tinyscript_executor *state, const ta_typed_slot *slot)
+{
+    ta_byte_box *box = ta_byte_array_at(state, slot->array);
+    ta_record *record = box ? ta_writable_record(state, &box->ordinary) : NULL;
+    if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return ta_typedarray_store(state, record, &(ta_map_pair){.key = ta_index_key(slot->index), .value = slot->value.bits});
+}
+
+ta_binary64 ta_typed_constructor(const ta_tinyscript_executor *state, ta_binary64 exemplar)
+{
+    const ta_byte_box *box = ta_byte_array_at(state, exemplar);
+    return box ? ta_pack_value(TA_NATIVE, ta_element_constructors[box->type]) : ta_pack_value(TA_VOID, 0);
+}
+
+bool ta_typed_create(ta_tinyscript_executor *state, ta_binary64 exemplar, double length)
+{
+    const ta_byte_box *box = ta_byte_array_at(state, exemplar);
+    if (!box) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return ta_new_typed(state, (ta_array_shape){length, box->type, ta_pack_value(TA_VOID, 0)}) != NULL;
+}
+
+bool ta_typed_species_result(ta_tinyscript_executor *state, const ta_typed_species *species)
+{
+    const ta_byte_box *made = ta_byte_array_at(state, species->made), *exemplar = ta_byte_array_at(state, species->exemplar);
+    if (!made) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a typed array.");
+    if (made->detached) return ta_detached_error(state);
+    if ((double)ta_count(made) < species->length)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "The species constructor made a typed array that is too short");
+    if (exemplar && ta_bigint_type(made->type) != ta_bigint_type(exemplar->type))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot mix BigInt and other types, use explicit conversions");
+    return true;
+}
+
 /* BYTES_PER_ELEMENT (23.2.6.1, 23.2.7.1) of the constructor's type, read-only and permanent. */
 bool ta_bytes_per_element(ta_tinyscript_executor *state, ta_record *record, uint32_t native)
 {
