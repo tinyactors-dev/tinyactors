@@ -345,7 +345,7 @@ static void ta_note_visitors(ta_program *program, const ta_leaf_list *list, ta_s
 {
     for (uint32_t j = 0; j + 2 < list->count; ++j) {
         ta_bytes text = ta_leaf_text(list, j);
-        bool asks = ta_text_is(text, "[") || ta_text_is(text, "Reflect") || ta_text_is(text, "Object");
+        bool asks = (!program->linked && ta_text_is(text, "[")) || ta_text_is(text, "Reflect") || ta_text_is(text, "Object");
         if (ta_text_is(text, "Number") && ta_leaf_is(list, j + 1, "(")) program->calls_number = true;
         /* A using declaration's disposal may construct SuppressedError(error, suppressed). */
         if (ta_text_is(text, "using") && program->scan_arity < 2) program->scan_arity = 2;

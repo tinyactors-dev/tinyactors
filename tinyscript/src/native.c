@@ -580,7 +580,7 @@ static bool ta_proxy_listing_call(ta_tinyscript_executor *state, const ta_listin
         return true;
     }
     if (state->compile_cache_bytes)
-        return ta_linked_library(state, &(ta_library_call){list, key, kind, mode, route->base, route->truth_result, false});
+        return ta_linked_library(state, &(ta_library_call){list, key, kind, mode, route->base, route->truth_result, false, false});
     *started = false;
     return true;
 }
@@ -754,7 +754,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
                 if (!ta_visitor_route(state, &call)) return false;
                 if (call.route)
                     return ta_linked_library(state, &(ta_library_call){call.list, call.callback, call.option,
-                        ta_visitor_modes[id] & ~TA_WIDE_VISITOR, base, truth_result, false});
+                        ta_visitor_modes[id] & ~TA_WIDE_VISITOR, base, truth_result, false, false});
             }
         } else {
             ta_visitor_call call = {.id = id, .frame = frame, .count = count};
@@ -783,7 +783,12 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         if (!ta_visit_start(state, &(ta_visit_request){list, callback, option, ta_visitor_modes[id], base, count > 1, truth_result}, &driven))
             return false;
         if (driven) return true;
-        if (!state->module->array_visitor) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        if (!state->module->array_visitor) {
+            if (state->compile_cache_bytes)
+                return ta_linked_library(state, &(ta_library_call){list, callback, option, ta_visitor_modes[id],
+                    base, truth_result, false, count > 1});
+            return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        }
         const ta_prepared_function *visitor = &state->module->functions[state->module->array_visitor - 1];
         state->hot.value_count = base;
         /* The wide form takes its trailing flag for every mode. */

@@ -786,7 +786,7 @@ typedef struct { uint32_t base, frame, count; bool construct, truth_result; } ta
 bool ta_linked_call(ta_tinyscript_executor *state, const ta_linked_site *site);
 /* A member of the wider visitor called where the running module has none (a computed key, a value):
  * the call runs in the library image's wider visitor, compiled at the executor's first such call. */
-typedef struct { ta_binary64 list, callback, option; uint32_t mode, base; bool truth_result, resumed; } ta_library_call;
+typedef struct { ta_binary64 list, callback, option; uint32_t mode, base; bool truth_result, resumed, has_option; } ta_library_call;
 bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *call);
 /* A generator compiled at run time: the module of its closure's image, NULL for no linked closure;
  * and the bridge frame a resume pushes when that module is not the running one (it gives the running

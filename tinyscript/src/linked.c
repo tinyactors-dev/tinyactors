@@ -1134,7 +1134,7 @@ static ta_linked_entry *ta_library_pause(ta_tinyscript_executor *state, const ta
 {
     state->hot.value_count = call->base;
     if (ta_push_slot(state, call->list) && ta_push_slot(state, call->callback) && ta_push_slot(state, call->option) &&
-        ta_push(state, call->mode + (call->truth_result ? 256 : 0)))
+        ta_push(state, call->mode + (call->truth_result ? 256 : 0) + (call->has_option ? 512 : 0)))
         state->hot.pending_error = TA_ERROR_PAUSED; /* hot.pending stays 0, as compile_source's pause. */
     return NULL;
 }
@@ -1190,7 +1190,7 @@ bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *cal
     if (!bridge) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     bridge->truth_result = call->truth_result;
     if (!ta_push_slot(state, call->list) || !ta_push_slot(state, call->callback) || !ta_push_slot(state, call->option) ||
-        !ta_push(state, 0) || !ta_push(state, call->mode) || !ta_push(state, 1) ||
+        !ta_push(state, call->has_option) || !ta_push(state, call->mode) || !ta_push(state, 1) ||
         !ta_start_frame(state, visitor)) {
         ta_pop_frame(state);
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -1207,7 +1207,7 @@ bool ta_linked_resume(ta_tinyscript_executor *state)
     state->hot.value_count -= 4;
     const ta_binary64 *values = state->hot.values + state->hot.value_count;
     return ta_linked_library(state, &(ta_library_call){values[0], values[1], values[2], word & 255u,
-        state->hot.value_count, (word & 256u) != 0, true});
+        state->hot.value_count, (word & 256u) != 0, true, (word & 512u) != 0});
 }
 
 /* library_visit: a stub of the wider visitor, a member the program links but does not name, runs the
@@ -1218,7 +1218,7 @@ static bool ta_library_visit(ta_tinyscript_executor *state)
     if (!state->compile_cache_bytes)
         return ta_language_error(state, TA_ERROR_TYPEERROR,
             "an object argument of a member reached through a computed key needs a program that names it, or a compile cache");
-    return ta_linked_library(state, &(ta_library_call){list, callback, option, (uint32_t)mode.number, state->hot.value_count, false, false});
+    return ta_linked_library(state, &(ta_library_call){list, callback, option, (uint32_t)mode.number, state->hot.value_count, false, false, false});
 }
 
 bool ta_linked_intrinsic(ta_tinyscript_executor *state, uint32_t intrinsic)
