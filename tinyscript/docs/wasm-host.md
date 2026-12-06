@@ -107,7 +107,7 @@ exports, with the module's globals as roots, is the next step.
 ## What does not run yet
 
 `mise run wasm-host:test --all` runs every `tests/*.js` and `tests/*.ts`:
-240 of the 299 that `tinyscript run` runs give the same output on
+239 of the 300 that `tinyscript run` runs give the same output on
 Node.js. The rest:
 
 - **suspension** (generators, async functions, `for await`, `using` with
@@ -119,3 +119,41 @@ Node.js. The rest:
   machine's memory, so `tools/wasm-runtime/no-typescript.c` refuses it.
 - regular expressions matched by a load table are refused at compile
   time.
+
+## Speed
+
+Median warm milliseconds of one call of `main` (11 runs), on
+2026-12-06, an Intel Xeon at 2.60 GHz (4 CPUs, an Amp orb), Node.js
+26.13.1: `tinyscript run` and QuickJS-ng natively
+(`build/benchmark/engines`), the `--target wasm-host` module with
+`tinyscript-runtime.wasm` on Node.js (`tests/wasm-host/bench.mjs`), and
+quickjs-wasi on Node.js (`bench/quickjs-wasi/run.mjs`).
+
+| Workload | tinyscript (native) | QuickJS-ng (native) | wasm-host (Node.js) | quickjs-wasi (Node.js) |
+|---|---:|---:|---:|---:|
+| scalar | 3.27 | 9.73 | 0.19 | 14.8 |
+| checksum | 0.27 | 0.57 | 0.45 | 2.38 |
+| calls | 3.34 | 14.8 | 0.17 | 24.2 |
+| reconnect | 11.8 | 37.6 | 0.76 | 53.1 |
+| deadline | 2.55 | 7.65 | 0.13 | 11.0 |
+| collector | 0.39 | 1.49 | (a generator) | (differs) |
+| fragments | 0.06 | 0.16 | 0.32 | 0.66 |
+| deduplicate | 1.30 | 6.41 | 1.89 | 11.5 |
+| offsets | 0.38 | 2.56 | 1.08 | 5.33 |
+| recent | 0.31 | 1.08 | 1.86 | 3.09 |
+| backlog | 0.39 | 0.64 | 1.48 | 1.97 |
+| policy | 0.35 | 0.72 | 1.50 | 2.47 |
+| callbacks | 0.41 | 0.85 | 1.60 | 2.37 |
+| closures | 0.75 | 0.96 | 2.35 | 3.39 |
+| reduction | 0.14 | 0.28 | 0.62 | 0.70 |
+| requests | 1.07 | 3.05 | 4.10 | 4.24 |
+| telemetry | 0.06 | 0.14 | 0.45 | 0.79 |
+| dispatch | 5.97 | 11.9 | 1.78 | 14.1 |
+
+Code that stays in the module (numbers, calls, shapes the compiler
+resolved) runs 10 to 140 times faster than quickjs-wasi and faster than
+the native interpreter. Code that calls intrinsics for most of its work
+(collections, strings, callbacks through native drivers) pays a call
+from the engine into the runtime per intrinsic, and a nested run of the
+runtime's interpreter per callback, and lands between the native
+interpreter and quickjs-wasi.

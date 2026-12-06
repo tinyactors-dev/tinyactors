@@ -142,6 +142,12 @@ export class Runtime {
     }
 
     resultType(name) {
+        this.resultTypes ??= new Map();
+        if (!this.resultTypes.has(name)) this.resultTypes.set(name, this.exportResult(name));
+        return this.resultTypes.get(name);
+    }
+
+    exportResult(name) {
         const runtime = this.runtime, bytes = new TextEncoder().encode(name);
         const at = runtime.ta_wasm_host_allocate(bytes.length);
         new Uint8Array(runtime.memory.buffer, at, bytes.length).set(bytes);

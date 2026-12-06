@@ -138,6 +138,7 @@ static struct {
     ta_buffer output; /* The last result's CBOR (ta_wasm_host_result). */
 } ta_host;
 
+enum { TA_HOST_RETURNED = 2, TA_HOST_CAUGHT = 3 }; /* The host frame's positions (ta_host_frame_function). */
 static void ta_host_frame_function(void);
 static _Noreturn void ta_host_trap(uint32_t status);
 
@@ -176,6 +177,10 @@ static void ta_host_enter(ta_tinyscript_executor *state)
 {
     ta_clear_frames(state);
     state->hot.value_count = 0;
+    /* The host frame stays beneath every intrinsic the engine calls, until the next enter. */
+    ta_frame *frame = ta_push_frame(state, ta_host.frame.frame_width);
+    if (frame) *frame = (ta_frame){.function = &ta_host.frame, .position = TA_HOST_RETURNED, .value_base = 0,
+                                   .locals = frame->locals, .segment_end = frame->segment_end};
     state->hot.status = TA_TINYSCRIPT_YIELD;
     state->result_type = TA_DYNAMIC;
     state->result_bits = 0;
@@ -327,7 +332,6 @@ static _Noreturn void ta_host_stopped(ta_tinyscript_executor *state)
 /* The host frame's code, as the linked bridge's (linked.c): a catch-all around instruction 2, where a
  * returning frame goes on; instruction 3 is its catch's target. Each traps, which ends the nested run
  * with the frame on top. */
-enum { TA_HOST_RETURNED = 2, TA_HOST_CAUGHT = 3 };
 
 static void ta_host_frame_function(void)
 {
@@ -402,30 +406,32 @@ static bool ta_host_raise(ta_tinyscript_executor *state)
  * one past it, when a value was thrown. */
 static ta_binary64 ta_host_run(const ta_host_call *call)
 {
-    ta_tinyscript_executor *state = ta_host_state();
+    ta_tinyscript_executor *state = ta_host.executor;
+    state->collect_below = 0;
     uint32_t slot = call->intrinsic == TA_INTRINSIC_SHAPE_LITERAL ?
         (call->width < TA_LITERAL_FIELDS + 2 ? ta_host.literals[call->width] : TA_HOST_NO_SLOT) : ta_host.slots[call->intrinsic];
     if (slot == TA_HOST_NO_SLOT) ta_host_trap(TA_TINYSCRIPT_INVALID);
-    uint32_t base = state->hot.value_count, depth = state->frame_count;
-    ta_frame *frame = ta_push_frame(state, ta_host.frame.frame_width);
-    if (!frame) ta_host_stopped(state);
-    *frame = (ta_frame){.function = &ta_host.frame, .position = TA_HOST_RETURNED, .value_base = base,
-                        .locals = frame->locals, .segment_end = frame->segment_end};
     for (uint32_t i = 0; i < call->count; ++i)
         if (!ta_push_slot(state, call->operands[i])) ta_host_stopped(state);
-    bool ok = ta_step_intrinsic(state, slot), ran = false;
+    bool ok = ta_step_intrinsic(state, slot);
+    ta_frame *home = ta_frame_at(state, 0);
+    if (__builtin_expect(ok && state->frame_count == 1 && home->position == TA_HOST_RETURNED, 1)) {
+        ta_binary64 result = call->returns ? state->hot.values[state->hot.value_count - 1] : (ta_binary64){0};
+        state->hot.value_count = 0;
+        return result;
+    }
     if (!ok && state->hot.pending_error) ok = ta_host_raise(state);
+    bool ran = false;
     uint32_t position;
     for (;;) {
-        if (state->frame_count <= depth) ta_host_trap(200 + state->hot.status);
-        const ta_frame *top = ta_frame_top(state);
-        bool home = state->frame_count == depth + 1 && top->function == &ta_host.frame;
-        if (!ok && home && ran && state->hot.status == TA_TINYSCRIPT_TRAP) {
+        if (state->frame_count == 0) ta_host_trap(200 + state->hot.status);
+        bool at_home = state->frame_count == 1;
+        if (!ok && at_home && ran && state->hot.status == TA_TINYSCRIPT_TRAP) {
             state->hot.status = TA_TINYSCRIPT_YIELD;
             ok = true;
         }
-        if (ok && home) {
-            position = top->position - (ran ? 1u : 0u);
+        if (ok && at_home) {
+            position = home->position - (ran ? 1u : 0u);
             if (position == TA_HOST_RETURNED || position == TA_HOST_CAUGHT) break;
         }
         /* A run ends YIELD when a native paused within its steps: the next run finishes it. */
@@ -440,14 +446,13 @@ static ta_binary64 ta_host_run(const ta_host_call *call)
         ok = false;
     }
     if (ran) ta_host_globals_out(state);
-    ta_pop_frame(state);
+    home->position = TA_HOST_RETURNED;
     if (position == TA_HOST_CAUGHT) {
-        state->hot.value_count = base;
         ta_host_enter(state);
         ta_wasm_throw(state->thrown.bits);
     }
     ta_binary64 result = call->returns ? state->hot.values[state->hot.value_count - 1] : (ta_binary64){0};
-    state->hot.value_count = base;
+    state->hot.value_count = 0;
     return result;
 }
 
