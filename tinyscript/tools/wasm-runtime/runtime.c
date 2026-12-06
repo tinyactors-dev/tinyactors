@@ -560,6 +560,97 @@ static int32_t ta_host_to_i32(ta_binary64 value) { return (int32_t)value.number;
 
 #include "wasm-runtime-exports.inc"
 
+/* -- Direct intrinsics ---------------------------------------------------------------------------- */
+
+/* The hottest intrinsics, each with a fast path that needs no run loop: no operand stack, no
+ * dispatch, no frame. Anything else falls back to the general form (generate.c's ta_direct). */
+
+__attribute__((export_name("number_remainder"))) double ta_direct_number_remainder(double dividend, double divisor)
+{
+    return ta_number_remainder(dividend, divisor);
+}
+
+__attribute__((export_name("value_number"))) int64_t ta_direct_value_number(double number)
+{
+    return (int64_t)ta_pack_value(TA_NUMBER, number).bits;
+}
+
+__attribute__((export_name("value_add"))) int64_t ta_direct_value_add(int64_t left, int64_t right)
+{
+    ta_binary64 a = {.bits = (uint64_t)left}, b = {.bits = (uint64_t)right};
+    if (ta_tag_kind(a.bits) == TA_NUMBER && ta_tag_kind(b.bits) == TA_NUMBER)
+        return (int64_t)ta_pack_value(TA_NUMBER, a.number + b.number).bits;
+    return ta_general_value_add(left, right);
+}
+
+__attribute__((export_name("value_relational"))) int32_t ta_direct_value_relational(int64_t left, int64_t right, int32_t operation)
+{
+    ta_binary64 a = {.bits = (uint64_t)left}, b = {.bits = (uint64_t)right};
+    if (ta_tag_kind(a.bits) != TA_NUMBER || ta_tag_kind(b.bits) != TA_NUMBER) return ta_general_value_relational(left, right, operation);
+    switch (operation) {
+        case TA_OP_F64_LT: return a.number < b.number;
+        case TA_OP_F64_LE: return a.number <= b.number;
+        case TA_OP_F64_GT: return a.number > b.number;
+        case TA_OP_F64_GE: return a.number >= b.number;
+        default: return ta_general_value_relational(left, right, operation);
+    }
+}
+
+/* A cell holding an initialized binding (an uninitialized one throws, in the general form). */
+static ta_object *ta_direct_cell(int32_t cell)
+{
+    ta_object *object = ta_cell_at(ta_host.executor, cell);
+    return object && object->value.cell != ta_tag_prefix(0) ? object : NULL;
+}
+
+__attribute__((export_name("cell_read"))) int64_t ta_direct_cell_read(int32_t cell)
+{
+    const ta_object *object = ta_direct_cell(cell);
+    return object ? (int64_t)object->value.cell : ta_general_cell_read(cell);
+}
+
+__attribute__((export_name("cell_write"))) void ta_direct_cell_write(int32_t cell, int64_t value)
+{
+    ta_object *object = ta_direct_cell(cell);
+    if (object) object->value.cell = (uint64_t)value;
+    else ta_general_cell_write(cell, value);
+}
+
+__attribute__((export_name("closure_cell"))) int32_t ta_direct_closure_cell(int64_t function, int32_t index)
+{
+    ta_binary64 value = {.bits = (uint64_t)function};
+    const ta_closure *closure = ta_tag_kind(value.bits) == TA_FUNCTION ? ta_closure_at(ta_host.executor, ta_unpack_scalar(value)) : NULL;
+    if (closure && index >= 0 && (uint32_t)index < closure->count) return (int32_t)closure->cells[index];
+    return ta_general_closure_cell(function, index);
+}
+
+/* A global's own value while no program has written the global object (the general form reads a
+ * patched one, or traps on an id the image cannot name). */
+__attribute__((export_name("read_intrinsic_binding"))) int64_t ta_direct_read_intrinsic_binding(int32_t id)
+{
+    if (id > 0 && id < TA_NATIVE_COUNT && !ta_hot_view(ta_host.executor)->builtins_patched)
+        return (int64_t)ta_pack_value(TA_NATIVE, id).bits;
+    return ta_general_read_intrinsic_binding(id);
+}
+
+/* Number(x), Boolean(x), String(x) or BigInt(x) of a value of that type is the value. */
+__attribute__((export_name("call_unary"))) int64_t ta_direct_call_unary(int64_t target, int64_t argument)
+{
+    if (ta_identity_conversion((ta_binary64){.bits = (uint64_t)target}, (ta_binary64){.bits = (uint64_t)argument})) return argument;
+    return ta_general_call_unary(target, argument);
+}
+
+/* The table slot of a program's function: what a call through the dispatch then calls. */
+__attribute__((export_name("dispatch_slot"))) int32_t ta_direct_dispatch_slot(int64_t callee)
+{
+    ta_binary64 value = {.bits = (uint64_t)callee};
+    if (ta_tag_kind(value.bits) == TA_FUNCTION) {
+        uint32_t target = ta_function_target(ta_host.executor, ta_unpack_scalar(value));
+        if (target) return (int32_t)target;
+    }
+    return ta_general_dispatch_slot(callee);
+}
+
 /* -- Results -------------------------------------------------------------------------------------- */
 
 /* A value the module returned, as CBOR (the host reads it at ta_wasm_host_result_bytes, for

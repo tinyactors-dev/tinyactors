@@ -26,6 +26,21 @@ static const char *ta_lane_name(uint8_t lane)
     }
 }
 
+/* The intrinsics runtime.c exports itself, each with a fast path that skips the run loop's operand
+ * stack and dispatch (ta_host_run): their general form here is ta_general_<name>, its fallback. */
+static const unsigned ta_direct[] = {
+    TA_INTRINSIC_NUMBER_REMAINDER, TA_INTRINSIC_VALUE_NUMBER, TA_INTRINSIC_VALUE_ADD, TA_INTRINSIC_VALUE_RELATIONAL,
+    TA_INTRINSIC_CELL_READ, TA_INTRINSIC_CELL_WRITE, TA_INTRINSIC_CLOSURE_CELL, TA_INTRINSIC_READ_INTRINSIC_BINDING,
+    TA_INTRINSIC_CALL_UNARY, TA_INTRINSIC_DISPATCH_SLOT,
+};
+
+static int ta_is_direct(unsigned intrinsic)
+{
+    for (unsigned i = 0; i < sizeof ta_direct / sizeof ta_direct[0]; ++i)
+        if (ta_direct[i] == intrinsic) return 1;
+    return 0;
+}
+
 typedef struct {
     unsigned intrinsic, width; /* width 0: the intrinsic's own name. */
     const uint8_t *lanes;
@@ -37,9 +52,13 @@ static int ta_write_export(const ta_export *e)
 {
     const char *result = e->result == TA_VOID ? "void" : ta_c_type(e->result);
     if (!result) return 0;
-    printf("__attribute__((export_name(\"%s", ta_intrinsics[e->intrinsic].name);
-    if (e->width) printf("/%u", e->width);
-    printf("\"))) %s ta_export_%u_%u(", result, e->intrinsic, e->width);
+    if (ta_is_direct(e->intrinsic) && !e->width) {
+        printf("static __attribute__((unused)) %s ta_general_%s(", result, ta_intrinsics[e->intrinsic].name);
+    } else {
+        printf("__attribute__((export_name(\"%s", ta_intrinsics[e->intrinsic].name);
+        if (e->width) printf("/%u", e->width);
+        printf("\"))) %s ta_export_%u_%u(", result, e->intrinsic, e->width);
+    }
     for (unsigned i = 0; i < e->count; ++i) {
         const char *type = ta_c_type(e->lanes[i]);
         if (!type) return 0;
