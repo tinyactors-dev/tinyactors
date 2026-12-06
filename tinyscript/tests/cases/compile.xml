@@ -412,4 +412,23 @@ NaN
     <command args="compile --out build/ tests/tagged.ts"/>
     <command args="run build/tagged.wasm"><stdout>0</stdout></command>
   </case>
+  <case id="wasm-host-image">
+    <description>A program compiled for an external WebAssembly host (--target wasm-host) imports its memory and exception tag and keeps its literals in tinyscript.data; run prepares it as the runtime does (ta_tinyscript_runtime_image) and gives what the default image gives, through objects, closures, a native call with a frame and a caught error.</description>
+    <file name="host.js">
+const scale = 3;
+function point(x, y) { return { x, y }; }
+export function main() {
+  const points = [];
+  for (let i = 0; i &lt; 4; i++) points.push(point(i, i * scale));
+  let total = 0;
+  for (const p of points) total += p.x + p.y;
+  let caught = "";
+  try { null.field; } catch (error) { caught = error.constructor.name; }
+  return `${total} ${points.map((p) =&gt; p.y).join(",")} ${caught} ${10n ** 20n}`;
+}
+    </file>
+    <command args="compile --target wasm-host --out build/ host.js"/>
+    <command args="run build/host.wasm"><stdout>"24 0,3,6,9 TypeError 100000000000000000000"</stdout></command>
+    <command args="run host.js"><stdout>"24 0,3,6,9 TypeError 100000000000000000000"</stdout></command>
+  </case>
 </cases>

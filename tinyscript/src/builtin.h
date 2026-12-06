@@ -70,7 +70,7 @@ typedef struct {
     uint32_t hash; /* Lazy nonzero key hash (0 when uncomputed). */
 } ta_string_prefix;
 
-_Static_assert(sizeof(ta_string_prefix) == 16, "ta_string_prefix stays 16 bytes");
+_Static_assert(sizeof(ta_string_prefix) == 8 + sizeof(void *), "ta_string_prefix stays 16 bytes on a 64-bit target");
 
 typedef struct {
     ta_ordered_table elements;

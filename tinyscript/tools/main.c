@@ -1172,8 +1172,27 @@ static int execute(const command *options, const ta_tinyscript_module *module)
     return code;
 }
 
+/* A module compiled for an external WebAssembly host runs here as the runtime prepares it. Its image
+ * differs from the module by a few sections' heads; NULL for any other image. */
+static uint8_t *runtime_image(ta_tinyscript_bytes *image)
+{
+    size_t size = image->length + 4096;
+    uint8_t *converted = malloc(size), *scratch = malloc(size);
+    ta_tinyscript_buffer output = {converted, size, 0};
+    ta_tinyscript_runtime_image_request request = {*image, {scratch, size, 0}};
+    int ok = converted && scratch && ta_tinyscript_runtime_image(&request, &output) == TA_TINYSCRIPT_OK;
+    free(scratch);
+    if (!ok) {
+        free(converted);
+        return NULL;
+    }
+    *image = (ta_tinyscript_bytes){converted, output.length};
+    return converted;
+}
+
 static int process_image(const command *options, ta_tinyscript_bytes image, int disassemble)
 {
+    uint8_t *converted = runtime_image(&image);
     size_t size = image.length * 32 + 131072 + 98304; /* The image heap: about 80 KB while it is built. */
     void *workspace = malloc(size);
     ta_tinyscript_prepare_request request = {image, {workspace, size, 0}};
@@ -1183,6 +1202,7 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
         if (result.diagnostic.message != NULL)
             fprintf(stderr, "tinyscript: image byte %u: %s\n", result.diagnostic.offset, result.diagnostic.message);
         free(workspace);
+        free(converted);
         return 1;
     }
     int code;
@@ -1196,6 +1216,7 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
         code = execute(options, result.module);
     }
     free(workspace);
+    free(converted);
     return code;
 }
 
@@ -1204,13 +1225,14 @@ static int parse_target(const char *name, uint32_t *out)
     if (strcmp(name, "default") == 0) { *out = TA_TINYSCRIPT_TARGET_DEFAULT; return 1; }
     if (strcmp(name, "bytecode") == 0) { *out = TA_TINYSCRIPT_TARGET_BYTECODE; return 1; }
     if (strcmp(name, "wasm") == 0) { *out = TA_TINYSCRIPT_TARGET_WASM; return 1; }
+    if (strcmp(name, "wasm-host") == 0) { *out = TA_TINYSCRIPT_TARGET_WASM_HOST; return 1; }
     return 0;
 }
 
 static void help(void)
 {
-    puts("Usage: tinyscript run [--script [--global NAME=FILE#EXPORT]] [--target default|bytecode|wasm] [--raw] [--flat] [--max-memory N] <file|directory|image.wasm> [-- args...]\n"
-         "       tinyscript compile [-g] [--script] [--target default|bytecode|wasm] [--max-memory N] [--entrypoint file] [--out path] <file|directory>\n"
+    puts("Usage: tinyscript run [--script [--global NAME=FILE#EXPORT]] [--target default|bytecode|wasm|wasm-host] [--raw] [--flat] [--max-memory N] <file|directory|image.wasm> [-- args...]\n"
+         "       tinyscript compile [-g] [--script] [--target default|bytecode|wasm|wasm-host] [--max-memory N] [--entrypoint file] [--out path] <file|directory>\n"
          "       tinyscript disassemble <image.wasm>\n"
          "       tinyscript help\n"
          "\n"

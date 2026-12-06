@@ -86,18 +86,59 @@ static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *
     }
 }
 
+static bool ta_host_abi(const ta_image *image)
+{
+    return image->target == TA_TINYSCRIPT_TARGET_WASM_HOST;
+}
+
+/* An import whose WASM type follows the image (a frame's lanes follow its call arity, a literal's its
+ * field count) takes, for an external host, its parameter count after a slash: the runtime exports
+ * one function per count, as an engine links an import to an export of exactly its type. */
+static uint32_t ta_import_width(const ta_image *image, unsigned entry)
+{
+    unsigned signature = ta_import_signature(entry);
+    if (signature >= TA_ALL_SIGNATURES) return 2 + signature - TA_ALL_SIGNATURES;
+    if (ta_signatures[signature].frame) return image->call_arity + (ta_signatures[signature].count - 3u);
+    return 0;
+}
+
 static void ta_imports(ta_writer *writer, const ta_image *image, const ta_import_types *types)
 {
     uint32_t count = image->import_count;
-    ta_write_unsigned(writer, count);
+    bool host = ta_host_abi(image);
+    ta_write_unsigned(writer, count + (host ? 1u + image->exception_tag : 0u));
     for (uint32_t index = 0; index < count; ++index) {
         unsigned entry = image->imports[index];
         unsigned intrinsic = entry < TA_ALL_INTRINSICS ? entry : TA_INTRINSIC_SHAPE_LITERAL;
+        ta_bytes name = ta_text(ta_intrinsics[intrinsic].name);
+        uint32_t width = host ? ta_import_width(image, entry) : 0;
         ta_name(writer, ta_text("tinyscript"));
-        ta_name(writer, ta_text(ta_intrinsics[intrinsic].name));
+        if (width == 0) {
+            ta_name(writer, name);
+        } else {
+            uint32_t digits = width < 10 ? 1u : width < 100 ? 2u : 3u;
+            ta_write_unsigned(writer, (uint32_t)name.length + 1u + digits);
+            ta_write(writer, name);
+            ta_write_byte(writer, '/');
+            ta_write_decimal(writer, width);
+        }
         ta_write_byte(writer, 0);
         ta_write_unsigned(writer, types->slots[ta_import_signature(entry)] - 1u + (image->table_count != 0));
     }
+    if (!host) return;
+    /* The runtime's memory, unbounded, and its exception tag, which a guest throw and the runtime's
+     * thrown errors share. */
+    ta_name(writer, ta_text("tinyscript"));
+    ta_name(writer, ta_text("memory"));
+    ta_write_byte(writer, 2);
+    ta_write_byte(writer, 0);
+    ta_write_unsigned(writer, 0);
+    if (!image->exception_tag) return;
+    ta_name(writer, ta_text("tinyscript"));
+    ta_name(writer, ta_text("exception"));
+    ta_write_byte(writer, 4);
+    ta_write_byte(writer, 0);
+    ta_write_unsigned(writer, image->count + types->count + (image->table_count != 0));
 }
 
 static bool ta_visible_export(const ta_image *image, const ta_function *fn)
@@ -111,13 +152,17 @@ static void ta_exports(ta_writer *writer, const ta_image *image)
     for (uint32_t index = 0; index < image->count; ++index)
         if (ta_visible_export(image, &image->functions[index]))
             ++count;
-    ta_write_unsigned(writer, count + image->export_memory + image->exception_tag);
-    if (image->exception_tag) {
+    if (ta_host_abi(image)) {
+        ta_write_unsigned(writer, count);
+    } else {
+        ta_write_unsigned(writer, count + image->export_memory + image->exception_tag);
+    }
+    if (image->exception_tag && !ta_host_abi(image)) {
         ta_name(writer, ta_text("tinyscript.exception"));
         ta_write_byte(writer, 4);
         ta_write_byte(writer, 0);
     }
-    if (image->export_memory) {
+    if (image->export_memory && !ta_host_abi(image)) {
         ta_name(writer, ta_text("memory"));
         ta_write_byte(writer, 2);
         ta_write_byte(writer, 0);
@@ -337,7 +382,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     ta_import_types types = {0};
     ta_types(&body, image, &types);
     ta_section(&module, 1, &body);
-    if (image->import_count != 0) {
+    if (image->import_count != 0 || ta_host_abi(image)) {
         ta_imports(&body, image, &types);
         ta_section(&module, 2, &body);
     }
@@ -352,14 +397,14 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_write_unsigned(&body, image->table_count);
         ta_section(&module, 4, &body);
     }
-    if (image->export_memory || image->data.length != 0) {
+    if ((image->export_memory || image->data.length != 0) && !ta_host_abi(image)) {
         ta_write_byte(&body, 1);
         ta_write_byte(&body, 0);
         ta_write_unsigned(&body, image->input_memory ? 2u :
                           (uint32_t)((image->data.length + TA_PAGE_BYTES - 1) / TA_PAGE_BYTES));
         ta_section(&module, 5, &body);
     }
-    if (image->exception_tag) {
+    if (image->exception_tag && !ta_host_abi(image)) {
         ta_write_byte(&body, 1);
         ta_write_byte(&body, 0);
         ta_write_unsigned(&body, image->count + types.count + (image->table_count != 0));
@@ -414,7 +459,15 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     }
     ta_bodies(&body, image);
     ta_section(&module, 10, &body);
-    if (image->data.length != 0) {
+    if ((image->data.length != 0 || image->export_memory) && ta_host_abi(image)) {
+        /* The literals stay with the image for the runtime, which reads them from its prepared copy;
+         * the shared memory's addresses are the runtime's (ta_wasm_host_image). */
+        ta_name(&body, ta_text("tinyscript.data"));
+        ta_write_byte(&body, 1);
+        ta_write_byte(&body, image->export_memory ? 1 : 0);
+        ta_write(&body, image->data);
+        ta_section(&module, 0, &body);
+    } else if (image->data.length != 0) {
         static const uint8_t data_header[] = {1, 0, 0x41, 0, 0x0b};
         ta_write(&body, (ta_bytes){data_header, sizeof data_header});
         ta_write_unsigned(&body, (uint32_t)image->data.length);
@@ -427,7 +480,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_write(&body, image->positions);
         ta_section(&module, 0, &body);
     }
-    if (image->target != TA_TINYSCRIPT_TARGET_WASM) {
+    if (image->target != TA_TINYSCRIPT_TARGET_WASM && !ta_host_abi(image)) {
         uint32_t bc_entries = 0;
         for (uint32_t i = 0; i < image->count; ++i)
             if (image->functions[i].bc_code.length != 0) ++bc_entries;

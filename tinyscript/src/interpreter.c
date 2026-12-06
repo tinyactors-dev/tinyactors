@@ -1277,7 +1277,7 @@ static bool ta_session_variable(ta_tinyscript_executor *state, unsigned intrinsi
 }
 
 /* Dispatches an imported intrinsic by jump table so step mode hits hot operations in one branch. */
-static bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
+bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
 {
     if (__builtin_expect(invocation->hot.managed.capacity - invocation->hot.managed.used < invocation->collect_below, 0))
         ta_collect_under_pressure(invocation);

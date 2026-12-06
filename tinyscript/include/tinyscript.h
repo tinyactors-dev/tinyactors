@@ -84,6 +84,9 @@ typedef enum {
     TA_TINYSCRIPT_TARGET_DEFAULT = 0,  /* Both backends: direct register bytecode (tinyscript.bc) + WebAssembly. */
     TA_TINYSCRIPT_TARGET_BYTECODE = 1, /* Register bytecode primary for native VM. */
     TA_TINYSCRIPT_TARGET_WASM = 2,     /* Clean WebAssembly only (omits tinyscript.bc). */
+    /* WebAssembly for an external engine linked with tinyscript-runtime.wasm (docs/wasm-host.md): the
+     * module imports its memory, its exception tag and the intrinsics from the runtime's instance. */
+    TA_TINYSCRIPT_TARGET_WASM_HOST = 3,
 } ta_tinyscript_target;
 
 typedef struct {
@@ -105,7 +108,7 @@ typedef struct {
     uint32_t layout_count;
     const ta_tinyscript_session_variable *session_variables; /* Distinct names. */
     uint32_t session_variable_count;
-    uint32_t target; /* ta_tinyscript_target: 0 = default (both), 1 = bytecode, 2 = wasm only. */
+    uint32_t target; /* ta_tinyscript_target: 0 = default (both), 1 = bytecode, 2 = wasm only, 3 = wasm host. */
 } ta_tinyscript_compile_request;
 
 typedef struct {
@@ -272,6 +275,16 @@ ta_tinyscript_status ta_tinyscript_compile_reply(ta_tinyscript_compilation *comp
 void ta_tinyscript_compile_close(ta_tinyscript_compilation *compilation);
 ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *request,
                                           ta_tinyscript_prepare_result *result);
+/* A module compiled with TA_TINYSCRIPT_TARGET_WASM_HOST, as the runtime prepares it: with its own
+ * memory, literals and exception tag in place of the ones it imports (docs/wasm-host.md). The
+ * scratch holds one section at a time; image receives the result. INVALID for bytes that are not
+ * such a module; LIMIT when image or scratch is too small (retry with larger ones). */
+typedef struct {
+    ta_tinyscript_bytes module; /* Borrowed for the call. */
+    ta_tinyscript_buffer scratch;
+} ta_tinyscript_runtime_image_request;
+ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_image_request *request,
+                                                ta_tinyscript_buffer *image);
 /* Evaluate the entry module, then call request.name if it is exported.
  * An empty name evaluates the module alone. The optional export must have
  * zero parameters. Drive effects and fuel with the ordinary run/reply API. */

@@ -19,7 +19,7 @@ typedef struct {
     uint32_t hash; /* Cached nonzero hash of (type, bits, tail); 0 when uncomputed. */
 } ta_key;
 
-_Static_assert(sizeof(ta_key) == 40, "ta_key stays 40 bytes");
+_Static_assert(sizeof(ta_key) == 24 + 2 * sizeof(size_t), "ta_key stays 40 bytes on a 64-bit target");
 
 static inline uint32_t ta_key_hash_scalar(uint8_t type, uint64_t bits)
 {

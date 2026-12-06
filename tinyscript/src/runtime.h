@@ -776,6 +776,9 @@ const ta_prepared_function *ta_find_export(const ta_tinyscript_module *module, t
 bool ta_grow_memory(ta_tinyscript_executor *state, uint32_t delta);
 void ta_linear_copy(ta_tinyscript_executor *state, uint64_t address, ta_bytes data);
 bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic);
+/* Runs the imported intrinsic callee on the value stack as a call of it does: its operands on top,
+ * its result pushed, or a frame started; false with the status set when it stops the run. */
+bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee);
 uint32_t ta_integer_binary(uint8_t opcode, uint32_t left, uint32_t right);
 
 /* prepare.c */
