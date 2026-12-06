@@ -2514,13 +2514,30 @@ typedef struct {
     uint64_t fuel;
 } ta_bc_step;
 
+typedef struct {
+    uint32_t depth;
+    uint16_t stack_map;
+} ta_bc_stack_slice;
+
+static inline void ta_bc_push_below(ta_tinyscript_executor *invocation, const ta_frame *frame, ta_bc_stack_slice slice)
+{
+    if (slice.depth == 0) return;
+    ta_binary64 *dst = invocation->hot.values + frame->value_base;
+    const ta_binary64 *locals = frame->locals;
+    const ta_prepared_function *fn = frame->function;
+    if (slice.stack_map == 0xffffu) {
+        ta_copy(dst, locals + fn->local_count, (size_t)slice.depth * sizeof(ta_binary64));
+        return;
+    }
+    const uint8_t *map = fn->bc_stack_maps + slice.stack_map;
+    for (uint32_t k = 0; k < slice.depth; ++k) dst[k] = locals[map[k]];
+}
+
 static __attribute__((noinline)) void ta_bc_materialize(ta_tinyscript_executor *invocation, ta_frame *frame, uint32_t rpc)
 {
     const ta_prepared_function *fn = frame->function;
     const ta_bc_meta info = fn->bc_meta[rpc];
-    if (info.entry_depth != 0)
-        ta_copy(invocation->hot.values + frame->value_base, frame->locals + fn->local_count,
-                (size_t)info.entry_depth * sizeof(ta_binary64));
+    ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.entry_depth, info.stack_map});
     invocation->hot.value_count = frame->value_base + info.entry_depth;
     frame->position = info.wasm_pc;
 }
@@ -2541,9 +2558,7 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_intrinsic_slow(ta_tinys
         invocation->hot.status = TA_TINYSCRIPT_LIMIT;
         return TA_BC_STEP_EXIT;
     }
-    if (info.base_depth != 0)
-        ta_copy(invocation->hot.values + base, locals + fn->local_count,
-                (size_t)info.base_depth * sizeof(ta_binary64));
+    ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
     ta_binary64 *dst_args = invocation->hot.values + base + info.base_depth;
     if (ip->opcode == TA_BC_SHAPE_WRITE || (ip->opcode == TA_BC_CALL_INTRINSIC && argc > 2u)) {
         const uint8_t *regs = fn->bc_args + ip->a;
@@ -2641,9 +2656,7 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_guest_slow(ta_tinyscrip
         invocation->hot.status = TA_TINYSCRIPT_LIMIT;
         return TA_BC_STEP_EXIT;
     }
-    if (info.base_depth != 0)
-        ta_copy(invocation->hot.values + base, locals + fn->local_count,
-                (size_t)info.base_depth * sizeof(ta_binary64));
+    ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
     ta_binary64 *dst_args = invocation->hot.values + base + info.base_depth;
     if (argc > 2u) {
         const uint8_t *regs = fn->bc_args + ip->a;
@@ -2676,9 +2689,7 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_dispatch_slow(ta_tinysc
         invocation->hot.status = TA_TINYSCRIPT_LIMIT;
         return TA_BC_STEP_EXIT;
     }
-    if (info.base_depth != 0)
-        ta_copy(invocation->hot.values + base, locals + fn->local_count,
-                (size_t)info.base_depth * sizeof(ta_binary64));
+    ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
     ta_binary64 *dst_args = invocation->hot.values + base + info.base_depth;
     const uint8_t *regs = fn->bc_args + ip->c;
     for (uint32_t k = 0; k < used; ++k) dst_args[k] = locals[regs[k]];

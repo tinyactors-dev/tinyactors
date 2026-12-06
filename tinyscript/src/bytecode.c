@@ -29,6 +29,13 @@ typedef struct {
     bool unreachable;
 } ta_bc_control;
 
+typedef enum {
+    TA_BC_FUSE_NONE = 0,
+    TA_BC_FUSE_SET = 1,
+    TA_BC_FUSE_TEE = 2,
+    TA_BC_FUSE_DROP = 3
+} ta_bc_fuse;
+
 typedef struct {
     const ta_tinyscript_module *module;
     const ta_prepared_function *function;
@@ -38,10 +45,13 @@ typedef struct {
     uint16_t *jump_targets;
     uint16_t *wasm_to_bc;
     uint8_t *args;
+    uint8_t *stack_maps;
     uint32_t op_count;
     uint32_t op_capacity;
     uint32_t arg_count;
     uint32_t arg_capacity;
+    uint32_t map_count;
+    uint32_t map_capacity;
     double constants[TA_BC_MAX_REGISTERS];
     uint32_t const_count;
     uint32_t temp_base;
@@ -90,6 +100,54 @@ static bool ta_bc_emit_jump(ta_bc_builder *builder, ta_bc_op op, ta_bc_meta meta
     return true;
 }
 
+static uint16_t ta_bc_stack_map(ta_bc_builder *builder, uint32_t count)
+{
+    if (count == 0 || builder->failed) return TA_BC_NO_INDEX;
+    bool canonical = true;
+    for (uint32_t k = 0; k < count; ++k) {
+        if (builder->stack[k].reg != (uint8_t)(builder->temp_base + k)) {
+            canonical = false;
+            break;
+        }
+    }
+    if (canonical) return TA_BC_NO_INDEX;
+    if (builder->map_count + count > builder->map_capacity || builder->map_count >= TA_BC_NO_INDEX) {
+        builder->failed = true;
+        return TA_BC_NO_INDEX;
+    }
+    uint16_t offset = (uint16_t)builder->map_count;
+    for (uint32_t k = 0; k < count; ++k) builder->stack_maps[builder->map_count++] = builder->stack[k].reg;
+    return offset;
+}
+
+static ta_bc_meta ta_bc_meta_at(ta_bc_builder *builder, uint32_t pc, uint32_t base)
+{
+    uint32_t map_depth = builder->pending_base > base ? builder->pending_base : base;
+    uint16_t map = ta_bc_stack_map(builder, map_depth);
+    return (ta_bc_meta){
+        .wasm_pc = (uint16_t)builder->pending_start,
+        .stack_map = map,
+        .throw_delta = (uint8_t)(pc - builder->pending_start),
+        .entry_depth = (uint8_t)builder->pending_base,
+        .base_depth = (uint8_t)base,
+    };
+}
+
+/* Copies any non-canonical stack slot at index j < limit (already past pending_base) into its
+ * canonical temporary register with zero fuel cost so merge points and branches agree on layout. */
+static void ta_bc_canonicalize(ta_bc_builder *builder, uint32_t limit)
+{
+    uint32_t end = limit < builder->pending_base ? limit : builder->pending_base;
+    for (uint32_t j = 0; j < end && !builder->failed; ++j) {
+        uint8_t target = (uint8_t)(builder->temp_base + j);
+        if (builder->stack[j].reg == target) continue;
+        ta_bc_op move = {.opcode = TA_BC_MOV, .cost = 0, .dst = target, .a = builder->stack[j].reg};
+        ta_bc_meta info = ta_bc_meta_at(builder, builder->pending_start, builder->pending_base);
+        if (!ta_bc_emit(builder, move, info)) return;
+        builder->stack[j] = (ta_sym_slot){.source_pc = (uint16_t)builder->pending_start, .reg = target, .kind = TA_SYM_TEMP};
+    }
+}
+
 /* Materializes every un-emitted symbolic stack item at indices [pending_base .. limit - 1] into
  * its canonical temporary register (temp_base + j), charging each item's exact WASM cost. */
 static void ta_bc_materialize_below(ta_bc_builder *builder, uint32_t limit)
@@ -106,7 +164,7 @@ static void ta_bc_materialize_below(ta_bc_builder *builder, uint32_t limit)
         }
         uint8_t target = (uint8_t)(builder->temp_base + j);
         ta_bc_op move = {.opcode = TA_BC_MOV, .cost = (uint8_t)span, .dst = target, .a = builder->stack[j].reg};
-        ta_bc_meta info = {.wasm_pc = (uint16_t)start, .throw_delta = 0, .entry_depth = (uint8_t)j, .base_depth = (uint8_t)j};
+        ta_bc_meta info = ta_bc_meta_at(builder, start, j);
         if (!ta_bc_emit(builder, move, info)) return;
         builder->stack[j] = (ta_sym_slot){.source_pc = (uint16_t)start, .reg = target, .kind = TA_SYM_TEMP};
         builder->pending_start = end;
@@ -114,12 +172,33 @@ static void ta_bc_materialize_below(ta_bc_builder *builder, uint32_t limit)
     }
 }
 
+/* Snapshots any live TA_SYM_LOCAL slot below `limit` that aliases `reg` before `reg` is written. */
+static void ta_bc_save_alias(ta_bc_builder *builder, uint32_t limit, uint8_t reg)
+{
+    if (builder->failed || limit == 0) return;
+    uint32_t high = 0;
+    for (uint32_t j = 0; j < limit; ++j) {
+        if (builder->stack[j].kind != TA_SYM_LOCAL || builder->stack[j].reg != reg) continue;
+        if (j < builder->pending_base) {
+            uint8_t target = (uint8_t)(builder->temp_base + j);
+            ta_bc_op move = {.opcode = TA_BC_MOV, .cost = 0, .dst = target, .a = reg};
+            ta_bc_meta info = ta_bc_meta_at(builder, builder->pending_start, builder->pending_base);
+            if (!ta_bc_emit(builder, move, info)) return;
+            builder->stack[j] = (ta_sym_slot){.source_pc = (uint16_t)builder->pending_start, .reg = target, .kind = TA_SYM_TEMP};
+        } else {
+            high = j + 1u;
+        }
+    }
+    if (high > builder->pending_base) ta_bc_materialize_below(builder, high);
+}
+
 /* Flushes all un-emitted instructions up to `pc`, including any pending symbolic pushes and any
  * skipped no-op instructions (BLOCK/LOOP/END/TRY_TABLE) between pending_start and pc. */
 static void ta_bc_flush(ta_bc_builder *builder, uint32_t pc)
 {
     if (builder->failed) return;
-    while (builder->pending_base < builder->depth) {
+    ta_bc_canonicalize(builder, builder->pending_base);
+    while (builder->pending_base < builder->depth && !builder->failed) {
         uint32_t j = builder->pending_base;
         uint32_t start = builder->pending_start;
         uint32_t end = (j + 1 < builder->depth) ? builder->stack[j + 1].source_pc : pc;
@@ -129,24 +208,24 @@ static void ta_bc_flush(ta_bc_builder *builder, uint32_t pc)
         }
         uint8_t target = (uint8_t)(builder->temp_base + j);
         ta_bc_op move = {.opcode = TA_BC_MOV, .cost = (uint8_t)(end - start), .dst = target, .a = builder->stack[j].reg};
-        ta_bc_meta info = {.wasm_pc = (uint16_t)start, .throw_delta = 0, .entry_depth = (uint8_t)j, .base_depth = (uint8_t)j};
+        ta_bc_meta info = {.wasm_pc = (uint16_t)start, .stack_map = TA_BC_NO_INDEX, .throw_delta = 0, .entry_depth = (uint8_t)j, .base_depth = (uint8_t)j};
         if (!ta_bc_emit(builder, move, info)) return;
         builder->stack[j] = (ta_sym_slot){.source_pc = (uint16_t)start, .reg = target, .kind = TA_SYM_TEMP};
         builder->pending_start = end;
         builder->pending_base = j + 1u;
     }
-    while (builder->pending_start < pc) {
+    while (builder->pending_start < pc && !builder->failed) {
         uint32_t chunk = pc - builder->pending_start;
         if (chunk > 255u) chunk = 255u;
         ta_bc_op nop = {.opcode = TA_BC_NOP, .cost = (uint8_t)chunk};
-        ta_bc_meta info = {.wasm_pc = (uint16_t)builder->pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder->depth, .base_depth = (uint8_t)builder->depth};
+        ta_bc_meta info = {.wasm_pc = (uint16_t)builder->pending_start, .stack_map = TA_BC_NO_INDEX, .throw_delta = 0, .entry_depth = (uint8_t)builder->depth, .base_depth = (uint8_t)builder->depth};
         if (!ta_bc_emit(builder, nop, info)) return;
         builder->pending_start += chunk;
     }
 }
 
 /* Prepares to emit a single instruction at `pc` that consumes `consume` stack items. Returns the
- * base stack depth after consuming them (also the exact depth at pending_start). */
+ * base stack depth after consuming them. */
 static uint32_t ta_bc_prepare_op(ta_bc_builder *builder, uint32_t pc, uint32_t consume)
 {
     if (builder->depth < consume) {
@@ -154,17 +233,22 @@ static uint32_t ta_bc_prepare_op(ta_bc_builder *builder, uint32_t pc, uint32_t c
         return 0;
     }
     uint32_t after = builder->depth - consume;
-    ta_bc_materialize_below(builder, after);
     if (pc >= builder->pending_start && pc - builder->pending_start > TA_BC_MAX_COST) {
         ta_bc_flush(builder, pc);
     }
     return after;
 }
 
-static bool ta_bc_can_fuse_set(const ta_bc_builder *builder, uint32_t next_pc)
+static ta_bc_fuse ta_bc_check_fuse(const ta_bc_builder *builder, uint32_t next_pc, bool allow_set_tee)
 {
-    return next_pc < builder->function->count && !builder->targets[next_pc] &&
-           builder->function->instructions[next_pc].opcode == TA_OP_LOCAL_SET;
+    if (next_pc >= builder->function->count || builder->targets[next_pc]) return TA_BC_FUSE_NONE;
+    uint8_t op = builder->function->instructions[next_pc].opcode;
+    if (op == TA_OP_DROP) return TA_BC_FUSE_DROP;
+    if (allow_set_tee && op == TA_OP_LOCAL_SET) return TA_BC_FUSE_SET;
+    if (allow_set_tee && op == TA_OP_LOCAL_TEE &&
+        next_pc + 1u < builder->function->count && !builder->targets[next_pc + 1u])
+        return TA_BC_FUSE_TEE;
+    return TA_BC_FUSE_NONE;
 }
 
 static uint8_t ta_bc_push_args(ta_bc_builder *builder, const uint8_t *regs, uint32_t count)
@@ -438,11 +522,15 @@ static uint32_t ta_bc_emit_intrinsic(ta_bc_builder *builder, uint32_t pc, uint32
     if (builder->failed) return pc + 1;
     uint8_t regs[TA_BC_MAX_STACK];
     for (uint32_t i = 0; i < argc; ++i) regs[i] = builder->stack[base + i].reg;
+    bool can_fuse = intrinsic != TA_INTRINSIC_PROPERTY_READ && intrinsic != TA_INTRINSIC_PROPERTY_WRITE &&
+        intrinsic != TA_INTRINSIC_PROPERTY_HAS && intrinsic != TA_INTRINSIC_PROPERTY_DELETE;
     uint32_t next_pc = pc + 1u;
     if (bc_op != 0 && argc <= 3u) {
-        bool fused_set = has_result && can_fuse_set && ta_bc_can_fuse_set(builder, next_pc);
-        uint8_t dst = fused_set ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder->temp_base + base);
-        if (fused_set) ++next_pc;
+        ta_bc_fuse fuse = (has_result && can_fuse) ? ta_bc_check_fuse(builder, next_pc, can_fuse_set) : TA_BC_FUSE_NONE;
+        uint8_t dst = (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE)
+            ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder->temp_base + base);
+        if (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE) ta_bc_save_alias(builder, base, dst);
+        if (fuse != TA_BC_FUSE_NONE) ++next_pc;
         uint32_t cost = next_pc - builder->pending_start;
         ta_bc_op emitted = {
             .opcode = bc_op, .cost = (uint8_t)cost, .dst = dst,
@@ -451,15 +539,14 @@ static uint32_t ta_bc_emit_intrinsic(ta_bc_builder *builder, uint32_t pc, uint32
             .c = argc >= 3 ? regs[2] : 0,
             .aux = (uint16_t)op->argument,
         };
-        ta_bc_meta info = {
-            .wasm_pc = (uint16_t)builder->pending_start,
-            .throw_delta = (uint8_t)(pc - builder->pending_start),
-            .entry_depth = (uint8_t)builder->pending_base, .base_depth = (uint8_t)base,
-        };
+        ta_bc_meta info = ta_bc_meta_at(builder, pc, base);
         ta_bc_emit(builder, emitted, info);
         builder->pending_start = next_pc;
-        if (has_result && !fused_set) {
+        if (has_result && fuse == TA_BC_FUSE_NONE) {
             builder->stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_TEMP};
+            builder->depth = base + 1u;
+        } else if (fuse == TA_BC_FUSE_TEE) {
+            builder->stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_LOCAL};
             builder->depth = base + 1u;
         } else {
             builder->depth = base;
@@ -472,21 +559,22 @@ static uint32_t ta_bc_emit_intrinsic(ta_bc_builder *builder, uint32_t pc, uint32
     /* SHAPE_WRITE takes 4 arguments (object, name, slot, value) and returns the value. */
     if (bc_op == TA_BC_SHAPE_WRITE && argc == 4u) {
         uint8_t offset = ta_bc_push_args(builder, regs, 4u);
-        bool fused_set = ta_bc_can_fuse_set(builder, next_pc);
-        uint8_t dst = fused_set ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder->temp_base + base);
-        if (fused_set) ++next_pc;
+        ta_bc_fuse fuse = ta_bc_check_fuse(builder, next_pc, true);
+        uint8_t dst = (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE)
+            ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder->temp_base + base);
+        if (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE) ta_bc_save_alias(builder, base, dst);
+        if (fuse != TA_BC_FUSE_NONE) ++next_pc;
         ta_bc_op emitted = {
             .opcode = TA_BC_SHAPE_WRITE, .cost = (uint8_t)(next_pc - builder->pending_start),
             .dst = dst, .a = offset, .b = 4u, .c = 1u, .aux = (uint16_t)op->argument,
         };
-        ta_bc_meta info = {
-            .wasm_pc = (uint16_t)builder->pending_start,
-            .throw_delta = (uint8_t)(pc - builder->pending_start),
-            .entry_depth = (uint8_t)builder->pending_base, .base_depth = (uint8_t)base,
-        };
+        ta_bc_meta info = ta_bc_meta_at(builder, pc, base);
         ta_bc_emit(builder, emitted, info);
-        if (!fused_set) {
+        if (fuse == TA_BC_FUSE_NONE) {
             builder->stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_TEMP};
+            builder->depth = base + 1u;
+        } else if (fuse == TA_BC_FUSE_TEE) {
+            builder->stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_LOCAL};
             builder->depth = base + 1u;
         } else {
             builder->depth = base;
@@ -497,29 +585,30 @@ static uint32_t ta_bc_emit_intrinsic(ta_bc_builder *builder, uint32_t pc, uint32
             builder->wasm_to_bc[next_pc] = (uint16_t)builder->op_count;
         return next_pc;
     }
-    /* Generic intrinsic call: fuses trailing LOCAL_SET when safe; if the intrinsic pushes a JS
-     * frame (Proxy/getter/toString) or yields, ta_bc_intrinsic_slow leaves position at pc + 1
-     * so WASM executes the LOCAL_SET on return and re-enters bytecode at next_pc. */
+    /* Generic intrinsic call: fuses trailing LOCAL_SET/LOCAL_TEE/DROP when safe; if the intrinsic
+     * pushes a JS frame (Proxy/getter/toString) or yields, ta_bc_intrinsic_slow leaves position at
+     * pc + 1 so WASM executes the fused op on return and re-enters bytecode at next_pc. */
     uint8_t arg_a = argc >= 1 ? regs[0] : 0;
     uint8_t arg_b = argc >= 2 ? regs[1] : 0;
     uint8_t flags = (uint8_t)(argc | (has_result ? 0x80u : 0u));
     if (argc > 2u) arg_a = ta_bc_push_args(builder, regs, argc);
-    bool fused_set = has_result && ta_bc_can_fuse_set(builder, next_pc);
-    uint8_t dst = fused_set ? (uint8_t)fn->instructions[next_pc].argument :
-                  (has_result ? (uint8_t)(builder->temp_base + base) : 0);
-    if (fused_set) ++next_pc;
+    ta_bc_fuse fuse = (has_result && can_fuse) ? ta_bc_check_fuse(builder, next_pc, true) : TA_BC_FUSE_NONE;
+    uint8_t dst = (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE)
+        ? (uint8_t)fn->instructions[next_pc].argument :
+          (has_result ? (uint8_t)(builder->temp_base + base) : 0);
+    if (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE) ta_bc_save_alias(builder, base, dst);
+    if (fuse != TA_BC_FUSE_NONE) ++next_pc;
     ta_bc_op emitted = {
         .opcode = TA_BC_CALL_INTRINSIC, .cost = (uint8_t)(next_pc - builder->pending_start),
         .dst = dst, .a = arg_a, .b = arg_b, .c = flags, .aux = (uint16_t)op->argument,
     };
-    ta_bc_meta info = {
-        .wasm_pc = (uint16_t)builder->pending_start,
-        .throw_delta = (uint8_t)(pc - builder->pending_start),
-        .entry_depth = (uint8_t)builder->pending_base, .base_depth = (uint8_t)base,
-    };
+    ta_bc_meta info = ta_bc_meta_at(builder, pc, base);
     ta_bc_emit(builder, emitted, info);
-    if (has_result && !fused_set) {
+    if (has_result && fuse == TA_BC_FUSE_NONE) {
         builder->stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_TEMP};
+        builder->depth = base + 1u;
+    } else if (fuse == TA_BC_FUSE_TEE) {
+        builder->stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_LOCAL};
         builder->depth = base + 1u;
     } else {
         builder->depth = base;
@@ -536,7 +625,7 @@ static void ta_bc_emit_fallback(ta_bc_builder *builder, uint32_t pc, ta_wasm_eff
     ta_bc_flush(builder, pc);
     if (builder->failed) return;
     ta_bc_op fb = {.opcode = TA_BC_FALLBACK, .cost = 1u};
-    ta_bc_meta info = {.wasm_pc = (uint16_t)pc, .throw_delta = 0, .entry_depth = (uint8_t)builder->depth, .base_depth = (uint8_t)builder->depth};
+    ta_bc_meta info = {.wasm_pc = (uint16_t)pc, .stack_map = TA_BC_NO_INDEX, .throw_delta = 0, .entry_depth = (uint8_t)builder->depth, .base_depth = (uint8_t)builder->depth};
     ta_bc_emit(builder, fb, info);
     builder->depth = builder->depth - effect.pop + effect.push;
     for (uint32_t j = 0; j < builder->depth; ++j)
@@ -559,12 +648,14 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
     uint32_t max_depth = analysis.max_depth;
     uint32_t op_capacity = fn->count * 2u + 8u;
     uint32_t arg_capacity = 256u;
+    uint32_t map_capacity = fn->count * 2u + 64u;
     ta_bc_op *ops = ta_allocate(arena, op_capacity * sizeof *ops, _Alignof(ta_bc_op));
     ta_bc_meta *meta = ta_allocate(arena, op_capacity * sizeof *meta, _Alignof(ta_bc_meta));
     uint16_t *jump_targets = ta_allocate(arena, op_capacity * sizeof *jump_targets, _Alignof(uint16_t));
     uint16_t *wasm_to_bc = ta_allocate(arena, fn->count * sizeof *wasm_to_bc, _Alignof(uint16_t));
     uint8_t *args = ta_allocate(arena, arg_capacity, 1);
-    if (!ops || !meta || !jump_targets || !wasm_to_bc || !args) {
+    uint8_t *stack_maps = ta_allocate(arena, map_capacity, 1);
+    if (!ops || !meta || !jump_targets || !wasm_to_bc || !args || !stack_maps) {
         arena->used = before;
         return;
     }
@@ -579,8 +670,10 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
         .jump_targets = jump_targets,
         .wasm_to_bc = wasm_to_bc,
         .args = args,
+        .stack_maps = stack_maps,
         .op_capacity = op_capacity,
         .arg_capacity = arg_capacity,
+        .map_capacity = map_capacity,
         .temp_base = fn->local_count,
         .const_base = fn->local_count + max_depth,
     };
@@ -624,12 +717,16 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
             }
             uint32_t base = ta_bc_prepare_op(&builder, pc, 1u);
             if (builder.failed) break;
+            if (base > 0) {
+                ta_bc_canonicalize(&builder, base);
+                ta_bc_materialize_below(&builder, base);
+            }
             uint8_t cond = builder.stack[base].reg;
             ta_bc_op jmp = {
                 .opcode = TA_BC_JMP_FALSE, .cost = (uint8_t)(pc + 1u - builder.pending_start),
                 .a = cond, .aux = (uint16_t)op->target,
             };
-            ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+            ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
             ta_bc_emit_jump(&builder, jmp, info);
             builder.depth = base;
             builder.pending_start = pc + 1u;
@@ -642,12 +739,21 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
         if (op->opcode == TA_OP_ELSE) {
             if (ctrl_count <= 1) { builder.failed = true; break; }
             if (!top->unreachable) {
-                ta_bc_flush(&builder, pc);
-                ta_bc_op jmp = {
-                    .opcode = TA_BC_JMP, .cost = 1u, .aux = (uint16_t)op->target,
-                };
-                ta_bc_meta info = {.wasm_pc = (uint16_t)pc, .throw_delta = 0, .entry_depth = (uint8_t)builder.depth, .base_depth = (uint8_t)builder.depth};
-                ta_bc_emit_jump(&builder, jmp, info);
+                if (builder.depth == builder.pending_base && pc + 1u - builder.pending_start <= 255u) {
+                    ta_bc_canonicalize(&builder, builder.depth);
+                    ta_bc_op jmp = {
+                        .opcode = TA_BC_JMP, .cost = (uint8_t)(pc + 1u - builder.pending_start), .aux = (uint16_t)op->target,
+                    };
+                    ta_bc_meta info = ta_bc_meta_at(&builder, pc, builder.depth);
+                    ta_bc_emit_jump(&builder, jmp, info);
+                } else {
+                    ta_bc_flush(&builder, pc);
+                    ta_bc_op jmp = {
+                        .opcode = TA_BC_JMP, .cost = 1u, .aux = (uint16_t)op->target,
+                    };
+                    ta_bc_meta info = {.wasm_pc = (uint16_t)pc, .stack_map = TA_BC_NO_INDEX, .throw_delta = 0, .entry_depth = (uint8_t)builder.depth, .base_depth = (uint8_t)builder.depth};
+                    ta_bc_emit_jump(&builder, jmp, info);
+                }
             }
             builder.depth = top->base;
             top->unreachable = ctrl[ctrl_count - 2].unreachable;
@@ -671,7 +777,7 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
                         .opcode = TA_BC_RETURN, .cost = (uint8_t)(pc + 1u - builder.pending_start),
                         .dst = ret_reg, .a = has_res ? 1u : 0u,
                     };
-                    ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+                    ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
                     ta_bc_emit(&builder, ret, info);
                 }
                 --ctrl_count;
@@ -716,17 +822,22 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
             uint8_t tag_reg = ta_bc_const(&builder, fn->instructions[pc + 2].bits);
             if (builder.failed) break;
             uint32_t next_pc = pc + 4u;
-            bool fused_set = ta_bc_can_fuse_set(&builder, next_pc);
-            uint8_t dst = fused_set ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder.temp_base + base);
-            if (fused_set) ++next_pc;
+            ta_bc_fuse fuse = ta_bc_check_fuse(&builder, next_pc, true);
+            uint8_t dst = (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE)
+                ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder.temp_base + base);
+            if (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE) ta_bc_save_alias(&builder, base, dst);
+            if (fuse != TA_BC_FUSE_NONE) ++next_pc;
             ta_bc_op pack = {
                 .opcode = TA_BC_PACK_WORD, .cost = (uint8_t)(next_pc - builder.pending_start),
                 .dst = dst, .a = (uint8_t)op->argument, .b = tag_reg,
             };
-            ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+            ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
             ta_bc_emit(&builder, pack, info);
-            if (!fused_set) {
+            if (fuse == TA_BC_FUSE_NONE) {
                 builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_TEMP};
+                builder.depth = base + 1u;
+            } else if (fuse == TA_BC_FUSE_TEE) {
+                builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_LOCAL};
                 builder.depth = base + 1u;
             } else {
                 builder.depth = base;
@@ -760,11 +871,7 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
                     .dst = dst, .a = (uint8_t)supplied, .b = (uint8_t)pad, .c = offset,
                     .aux = (uint16_t)dispatch_op->argument,
                 };
-                ta_bc_meta info = {
-                    .wasm_pc = (uint16_t)builder.pending_start,
-                    .throw_delta = (uint8_t)(pc + pad + 1u - builder.pending_start),
-                    .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base,
-                };
+                ta_bc_meta info = ta_bc_meta_at(&builder, pc + pad + 1u, base);
                 ta_bc_emit(&builder, call, info);
                 builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_TEMP};
                 builder.depth = base + 1u;
@@ -786,21 +893,22 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
             uint32_t base = ta_bc_prepare_op(&builder, pc, 0u);
             if (builder.failed) break;
             uint32_t next_pc = pc + 3u;
-            bool fused_set = ta_bc_can_fuse_set(&builder, next_pc);
-            uint8_t dst = fused_set ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder.temp_base + base);
-            if (fused_set) ++next_pc;
+            ta_bc_fuse fuse = ta_bc_check_fuse(&builder, next_pc, true);
+            uint8_t dst = (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE)
+                ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder.temp_base + base);
+            if (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE) ta_bc_save_alias(&builder, base, dst);
+            if (fuse != TA_BC_FUSE_NONE) ++next_pc;
             ta_bc_op get = {
                 .opcode = TA_BC_GLOBAL_INIT_GET, .cost = (uint8_t)(next_pc - builder.pending_start),
                 .dst = dst, .a = (uint8_t)op->global_slot, .aux = (uint16_t)fn->instructions[pc + 2].global_slot,
             };
-            ta_bc_meta info = {
-                .wasm_pc = (uint16_t)builder.pending_start,
-                .throw_delta = (uint8_t)(pc + 1u - builder.pending_start),
-                .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base,
-            };
+            ta_bc_meta info = ta_bc_meta_at(&builder, pc + 1u, base);
             ta_bc_emit(&builder, get, info);
-            if (!fused_set) {
+            if (fuse == TA_BC_FUSE_NONE) {
                 builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_TEMP};
+                builder.depth = base + 1u;
+            } else if (fuse == TA_BC_FUSE_TEE) {
+                builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_LOCAL};
                 builder.depth = base + 1u;
             } else {
                 builder.depth = base;
@@ -843,11 +951,12 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
             if (builder.failed) break;
             uint8_t src = builder.stack[base].reg;
             uint8_t dst = (uint8_t)op->argument;
+            ta_bc_save_alias(&builder, base, dst);
             ta_bc_op move = {
                 .opcode = src == dst ? TA_BC_NOP : TA_BC_MOV,
                 .cost = (uint8_t)(pc + 1u - builder.pending_start), .dst = dst, .a = src,
             };
-            ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+            ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
             ta_bc_emit(&builder, move, info);
             builder.depth = base;
             builder.pending_start = pc + 1u;
@@ -860,14 +969,14 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
             if (builder.failed) break;
             uint8_t src = builder.stack[base].reg;
             uint8_t dst = (uint8_t)op->argument;
-            uint8_t slot = (uint8_t)(builder.temp_base + base);
+            ta_bc_save_alias(&builder, base, dst);
             ta_bc_op move = {
-                .opcode = TA_BC_MOV, .cost = (uint8_t)(pc + 1u - builder.pending_start),
-                .dst = dst, .a = src, .b = slot, .c = slot != src ? 1u : 0u,
+                .opcode = src == dst ? TA_BC_NOP : TA_BC_MOV,
+                .cost = (uint8_t)(pc + 1u - builder.pending_start), .dst = dst, .a = src,
             };
-            ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+            ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
             ta_bc_emit(&builder, move, info);
-            builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = slot, .kind = TA_SYM_TEMP};
+            builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_LOCAL};
             builder.depth = base + 1u;
             builder.pending_start = pc + 1u;
             builder.pending_base = builder.depth;
@@ -878,7 +987,7 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
             uint32_t base = ta_bc_prepare_op(&builder, pc, 1u);
             if (builder.failed) break;
             ta_bc_op nop = {.opcode = TA_BC_NOP, .cost = (uint8_t)(pc + 1u - builder.pending_start)};
-            ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+            ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
             ta_bc_emit(&builder, nop, info);
             builder.depth = base;
             builder.pending_start = pc + 1u;
@@ -890,17 +999,22 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
             uint32_t base = ta_bc_prepare_op(&builder, pc, 0u);
             if (builder.failed || op->global_slot > UINT16_MAX) { builder.failed = true; break; }
             uint32_t next_pc = pc + 1u;
-            bool fused_set = ta_bc_can_fuse_set(&builder, next_pc);
-            uint8_t dst = fused_set ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder.temp_base + base);
-            if (fused_set) ++next_pc;
+            ta_bc_fuse fuse = ta_bc_check_fuse(&builder, next_pc, true);
+            uint8_t dst = (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE)
+                ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder.temp_base + base);
+            if (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE) ta_bc_save_alias(&builder, base, dst);
+            if (fuse != TA_BC_FUSE_NONE) ++next_pc;
             ta_bc_op get = {
                 .opcode = TA_BC_GLOBAL_GET, .cost = (uint8_t)(next_pc - builder.pending_start),
                 .dst = dst, .aux = (uint16_t)op->global_slot,
             };
-            ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+            ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
             ta_bc_emit(&builder, get, info);
-            if (!fused_set) {
+            if (fuse == TA_BC_FUSE_NONE) {
                 builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_TEMP};
+                builder.depth = base + 1u;
+            } else if (fuse == TA_BC_FUSE_TEE) {
+                builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_LOCAL};
                 builder.depth = base + 1u;
             } else {
                 builder.depth = base;
@@ -917,7 +1031,7 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
                 .opcode = TA_BC_GLOBAL_SET, .cost = (uint8_t)(pc + 1u - builder.pending_start),
                 .a = builder.stack[base].reg, .aux = (uint16_t)op->global_slot,
             };
-            ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+            ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
             ta_bc_emit(&builder, set, info);
             builder.depth = base;
             builder.pending_start = pc + 1u;
@@ -936,13 +1050,17 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
             if (op->opcode == TA_OP_I32_EQZ) {
                 ta_bc_branch_fusion fusion = {0};
                 if (ta_bc_can_fuse_branch(&builder, pc + 1u, &fusion)) {
+                    if (base > 0) {
+                        ta_bc_canonicalize(&builder, base);
+                        ta_bc_materialize_below(&builder, base);
+                    }
                     uint32_t next_pc = pc + 2u;
                     ta_bc_op jmp = {
                         .opcode = fusion.invert ? TA_BC_JMP_TRUE : TA_BC_JMP_FALSE,
                         .cost = (uint8_t)(next_pc - builder.pending_start),
                         .a = src, .aux = fusion.target,
                     };
-                    ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+                    ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
                     ta_bc_emit_jump(&builder, jmp, info);
                     builder.depth = base;
                     builder.pending_start = next_pc;
@@ -962,16 +1080,21 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
                 op->opcode == TA_OP_I32_WRAP_I64 ? TA_BC_I32_WRAP_I64 :
                 op->opcode == TA_OP_F64_CONVERT_I32_S ? TA_BC_F64_CONVERT_I32_S : TA_BC_F64_NEG;
             uint32_t next_pc = pc + 1u;
-            bool fused_set = ta_bc_can_fuse_set(&builder, next_pc);
-            uint8_t dst = fused_set ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder.temp_base + base);
-            if (fused_set) ++next_pc;
+            ta_bc_fuse fuse = ta_bc_check_fuse(&builder, next_pc, true);
+            uint8_t dst = (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE)
+                ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder.temp_base + base);
+            if (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE) ta_bc_save_alias(&builder, base, dst);
+            if (fuse != TA_BC_FUSE_NONE) ++next_pc;
             ta_bc_op unary = {
                 .opcode = code, .cost = (uint8_t)(next_pc - builder.pending_start), .dst = dst, .a = src,
             };
-            ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+            ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
             ta_bc_emit(&builder, unary, info);
-            if (!fused_set) {
+            if (fuse == TA_BC_FUSE_NONE) {
                 builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_TEMP};
+                builder.depth = base + 1u;
+            } else if (fuse == TA_BC_FUSE_TEE) {
+                builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_LOCAL};
                 builder.depth = base + 1u;
             } else {
                 builder.depth = base;
@@ -994,6 +1117,10 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
                 ta_bc_is_f64_cmp(op->opcode) || ta_bc_is_i32_cmp(op->opcode)) {
                 ta_bc_branch_fusion fusion = {0};
                 if (ta_bc_can_fuse_branch(&builder, pc + 1u, &fusion)) {
+                    if (base > 0) {
+                        ta_bc_canonicalize(&builder, base);
+                        ta_bc_materialize_below(&builder, base);
+                    }
                     uint32_t next_pc = pc + 2u;
                     uint8_t jmp_op = (op->opcode == TA_OP_I64_EQ || op->opcode == TA_OP_I64_NE) ? TA_BC_JMP_I64_CMP :
                         ta_bc_is_f64_cmp(op->opcode) ? TA_BC_JMP_F64_CMP : TA_BC_JMP_I32_CMP;
@@ -1001,7 +1128,7 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
                         .opcode = jmp_op, .cost = (uint8_t)(next_pc - builder.pending_start),
                         .dst = fusion.invert ? 1u : 0u, .a = left, .b = right, .c = op->opcode, .aux = fusion.target,
                     };
-                    ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+                    ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
                     ta_bc_emit_jump(&builder, jmp, info);
                     builder.depth = base;
                     builder.pending_start = next_pc;
@@ -1026,17 +1153,22 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
                 ta_bc_is_f64_cmp(op->opcode) ? TA_BC_F64_CMP :
                 ta_bc_is_i32_arith(op->opcode) ? TA_BC_I32_ARITH : TA_BC_I32_CMP;
             uint32_t next_pc = pc + 1u;
-            bool fused_set = ta_bc_can_fuse_set(&builder, next_pc);
-            uint8_t dst = fused_set ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder.temp_base + base);
-            if (fused_set) ++next_pc;
+            ta_bc_fuse fuse = ta_bc_check_fuse(&builder, next_pc, true);
+            uint8_t dst = (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE)
+                ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder.temp_base + base);
+            if (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE) ta_bc_save_alias(&builder, base, dst);
+            if (fuse != TA_BC_FUSE_NONE) ++next_pc;
             ta_bc_op bin = {
                 .opcode = code, .cost = (uint8_t)(next_pc - builder.pending_start),
                 .dst = dst, .a = left, .b = right, .c = op->opcode,
             };
-            ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+            ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
             ta_bc_emit(&builder, bin, info);
-            if (!fused_set) {
+            if (fuse == TA_BC_FUSE_NONE) {
                 builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_TEMP};
+                builder.depth = base + 1u;
+            } else if (fuse == TA_BC_FUSE_TEE) {
+                builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_LOCAL};
                 builder.depth = base + 1u;
             } else {
                 builder.depth = base;
@@ -1058,16 +1190,27 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
                     .opcode = TA_BC_RETURN, .cost = (uint8_t)(pc + 1u - builder.pending_start),
                     .dst = ret_reg, .a = has_res ? 1u : 0u,
                 };
-                ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+                ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
                 ta_bc_emit(&builder, ret, info);
             } else if (!op->carries_value) {
-                ta_bc_flush(&builder, pc);
-                ta_bc_op jmp = {.opcode = TA_BC_JMP, .cost = 1u, .aux = (uint16_t)op->target};
-                ta_bc_meta info = {.wasm_pc = (uint16_t)pc, .throw_delta = 0, .entry_depth = (uint8_t)builder.depth, .base_depth = (uint8_t)builder.depth};
-                ta_bc_emit_jump(&builder, jmp, info);
+                if (builder.depth == builder.pending_base && pc + 1u - builder.pending_start <= 255u) {
+                    ta_bc_canonicalize(&builder, builder.depth);
+                    ta_bc_op jmp = {.opcode = TA_BC_JMP, .cost = (uint8_t)(pc + 1u - builder.pending_start), .aux = (uint16_t)op->target};
+                    ta_bc_meta info = ta_bc_meta_at(&builder, pc, builder.depth);
+                    ta_bc_emit_jump(&builder, jmp, info);
+                } else {
+                    ta_bc_flush(&builder, pc);
+                    ta_bc_op jmp = {.opcode = TA_BC_JMP, .cost = 1u, .aux = (uint16_t)op->target};
+                    ta_bc_meta info = {.wasm_pc = (uint16_t)pc, .stack_map = TA_BC_NO_INDEX, .throw_delta = 0, .entry_depth = (uint8_t)builder.depth, .base_depth = (uint8_t)builder.depth};
+                    ta_bc_emit_jump(&builder, jmp, info);
+                }
             } else {
                 uint32_t base = ta_bc_prepare_op(&builder, pc, 1u);
                 if (builder.failed) break;
+                if (op->block_end > 0) {
+                    ta_bc_canonicalize(&builder, op->block_end);
+                    ta_bc_materialize_below(&builder, op->block_end);
+                }
                 uint8_t val = builder.stack[base].reg;
                 uint8_t target_slot = (uint8_t)(builder.temp_base + op->block_end);
                 ta_bc_op jmp = {
@@ -1075,7 +1218,7 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
                     .dst = target_slot, .a = val, .c = target_slot != val ? 1u : 0u,
                     .aux = (uint16_t)op->target,
                 };
-                ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+                ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
                 ta_bc_emit_jump(&builder, jmp, info);
             }
             top->unreachable = true;
@@ -1088,11 +1231,15 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
         if (op->opcode == TA_OP_BR_IF && !op->carries_value && op->target != TA_NO_TARGET && op->target < fn->count) {
             uint32_t base = ta_bc_prepare_op(&builder, pc, 1u);
             if (builder.failed) break;
+            if (base > 0) {
+                ta_bc_canonicalize(&builder, base);
+                ta_bc_materialize_below(&builder, base);
+            }
             ta_bc_op jmp = {
                 .opcode = TA_BC_JMP_TRUE, .cost = (uint8_t)(pc + 1u - builder.pending_start),
                 .a = builder.stack[base].reg, .aux = (uint16_t)op->target,
             };
-            ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+            ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
             ta_bc_emit_jump(&builder, jmp, info);
             builder.depth = base;
             builder.pending_start = pc + 1u;
@@ -1108,11 +1255,15 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
             if (simple) {
                 uint32_t base = ta_bc_prepare_op(&builder, pc, 1u);
                 if (builder.failed) break;
+                if (base > 0) {
+                    ta_bc_canonicalize(&builder, base);
+                    ta_bc_materialize_below(&builder, base);
+                }
                 ta_bc_op tbl = {
                     .opcode = TA_BC_BR_TABLE, .cost = (uint8_t)(pc + 1u - builder.pending_start),
                     .a = builder.stack[base].reg, .aux = (uint16_t)pc,
                 };
-                ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = (uint8_t)(pc - builder.pending_start), .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+                ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
                 ta_bc_emit(&builder, tbl, info);
                 top->unreachable = true;
                 builder.depth = top->base;
@@ -1131,7 +1282,7 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
                 .opcode = TA_BC_RETURN, .cost = (uint8_t)(pc + 1u - builder.pending_start),
                 .dst = ret_reg, .a = has_res ? 1u : 0u,
             };
-            ta_bc_meta info = {.wasm_pc = (uint16_t)builder.pending_start, .throw_delta = 0, .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base};
+            ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
             ta_bc_emit(&builder, ret, info);
             top->unreachable = true;
             builder.depth = top->base;
@@ -1166,11 +1317,7 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
                             .dst = dst, .a = (uint8_t)supplied, .b = (uint8_t)(arity - supplied), .c = offset,
                             .aux = (uint16_t)op->argument,
                         };
-                        ta_bc_meta info = {
-                            .wasm_pc = (uint16_t)builder.pending_start,
-                            .throw_delta = (uint8_t)(pc - builder.pending_start),
-                            .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base,
-                        };
+                        ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
                         ta_bc_emit(&builder, call, info);
                         builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_TEMP};
                         builder.depth = base + 1u;
@@ -1205,11 +1352,7 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
                 .dst = dst, .a = arg_a, .b = arg_b, .c = (uint8_t)(argc | (has_res ? 0x80u : 0u)),
                 .aux = (uint16_t)op->argument,
             };
-            ta_bc_meta info = {
-                .wasm_pc = (uint16_t)builder.pending_start,
-                .throw_delta = (uint8_t)(pc - builder.pending_start),
-                .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base,
-            };
+            ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
             ta_bc_emit(&builder, call, info);
             if (has_res) {
                 builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_TEMP};
@@ -1228,7 +1371,7 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
             op->opcode == TA_OP_BR_TABLE) {
             ta_bc_flush(&builder, pc);
             ta_bc_op fb = {.opcode = TA_BC_FALLBACK, .cost = 1u};
-            ta_bc_meta info = {.wasm_pc = (uint16_t)pc, .throw_delta = 0, .entry_depth = (uint8_t)builder.depth, .base_depth = (uint8_t)builder.depth};
+            ta_bc_meta info = {.wasm_pc = (uint16_t)pc, .stack_map = TA_BC_NO_INDEX, .throw_delta = 0, .entry_depth = (uint8_t)builder.depth, .base_depth = (uint8_t)builder.depth};
             ta_bc_emit(&builder, fb, info);
             top->unreachable = true;
             builder.depth = top->base;
@@ -1289,6 +1432,7 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
     fn->bc = ops;
     fn->bc_meta = meta;
     fn->bc_args = args;
+    fn->bc_stack_maps = stack_maps;
     fn->wasm_to_bc = wasm_to_bc;
     fn->bc_count = builder.op_count;
     fn->blocks = NULL;

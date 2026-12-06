@@ -212,13 +212,14 @@ _Static_assert(sizeof(ta_bc_op) == 8, "ta_bc_op is 8 bytes");
 
 typedef struct {
     uint16_t wasm_pc;
+    uint16_t stack_map;
     uint8_t throw_delta;
     uint8_t entry_depth;
     uint8_t base_depth;
     uint8_t pad;
 } ta_bc_meta;
 
-_Static_assert(sizeof(ta_bc_meta) == 6, "ta_bc_meta is 6 bytes");
+_Static_assert(sizeof(ta_bc_meta) == 8, "ta_bc_meta is 8 bytes");
 /* A prepared instruction's opcode no image has: a call of the plain dispatch (ta_plain_dispatch),
  * set once at preparation, so a guest callee's frame starts without the dispatch's and no other
  * call tests for it. It is disassembled as the call it was. */
@@ -285,6 +286,7 @@ typedef struct {
     const ta_bc_op *bc;
     const ta_bc_meta *bc_meta;
     const uint8_t *bc_args;
+    const uint8_t *bc_stack_maps;
     const uint16_t *wasm_to_bc;
     uint32_t bc_count;
     const double *constants;
