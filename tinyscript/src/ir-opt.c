@@ -882,10 +882,11 @@ static void ta_ir_rotate_loops(ta_ir *ir, uint32_t root)
     }
 }
 
-/* Redundant box elimination: value_number(local_get L) evaluated again while an earlier evaluation
- * of it still holds (L not written since, on every path from it) is a read of a temporary the first
- * evaluation tees. Boxing is pure, so the reuse is exact; a number local feeding several dynamic
- * operations (a loop's counter in its condition and as an index) is boxed once per write.
+/* Redundant box elimination: a box of a local (value_number(local_get L), or a handle's tag packed
+ * onto it) evaluated again while an earlier evaluation of it still holds (L not written since, on
+ * every path from it) is a read of a temporary the first evaluation tees. Boxing is pure, so the
+ * reuse is exact; a local feeding several dynamic operations (a loop's counter in its condition and
+ * as an index, an object stored and passed on) is boxed once per write.
  *
  * Availability follows execution order, children before their parent: a loop or try_table forgets
  * everything on entry (its back edge and its catch arrive from elsewhere), a block, loop, if or
@@ -895,6 +896,7 @@ enum { TA_IR_CSE_ENTRIES = 32, TA_IR_CSE_KILLS = 64, TA_IR_CSE_TEMPORARIES = 16 
 
 typedef struct {
     uint32_t local, node, temporary; /* temporary: one past the slot of the first evaluation's tee, or 0. */
+    uint64_t tag; /* A handle box's tag; 0 for a number's. */
     bool valid;
 } ta_ir_box_entry;
 
@@ -933,6 +935,27 @@ static uint32_t ta_ir_box_temporary(ta_ir_boxes *boxes, ta_ir_box_entry *entry)
     return entry->temporary = slot + 1;
 }
 
+/* One past the local node boxes, or 0: value_number(local_get L) of a number local (tag 0), or a
+ * handle's box i64.or(i64.extend_i32_u(local_get L), i64.const tag). */
+static uint32_t ta_ir_boxed_local(const ta_ir *ir, uint32_t node, uint64_t *tag)
+{
+    const ta_ir_node *entry = &ir->nodes[node];
+    uint32_t value = entry->first;
+    if (value == 0) return 0;
+    if (entry->kind == TA_IR_CALL_INTRINSIC && entry->index == TA_INTRINSIC_VALUE_NUMBER) {
+        const ta_ir_node *read = &ir->nodes[value];
+        return read->next == 0 && read->kind == TA_IR_LOCAL_GET && read->type == TA_NUMBER ? read->index + 1 : 0;
+    }
+    if (entry->kind != TA_IR_BINARY || entry->opcode != TA_OP_I64_OR) return 0;
+    const ta_ir_node *extend = &ir->nodes[value], *constant = &ir->nodes[extend->next];
+    if (extend->kind != TA_IR_UNARY || extend->opcode != TA_OP_I64_EXTEND_I32_U || extend->next == 0 ||
+        constant->kind != TA_IR_I64_CONST || extend->first == 0) return 0;
+    const ta_ir_node *read = &ir->nodes[extend->first];
+    if (read->kind != TA_IR_LOCAL_GET || read->next != 0) return 0;
+    *tag = constant->bits;
+    return read->index + 1;
+}
+
 /* A node finished: a write kills its local's boxes, a box of a local is reused or remembered. */
 static void ta_ir_cse_leave(ta_ir_boxes *boxes, uint32_t node)
 {
@@ -947,13 +970,12 @@ static void ta_ir_cse_leave(ta_ir_boxes *boxes, uint32_t node)
         }
         return;
     }
-    uint32_t value = entry->first;
-    if (entry->kind != TA_IR_CALL_INTRINSIC || entry->index != TA_INTRINSIC_VALUE_NUMBER || value == 0 ||
-        ir->nodes[value].next != 0 || ir->nodes[value].kind != TA_IR_LOCAL_GET || ir->nodes[value].type != TA_NUMBER) return;
-    uint32_t local = ir->nodes[value].index;
+    uint64_t tag = 0;
+    uint32_t local = ta_ir_boxed_local(ir, node, &tag);
+    if (local-- == 0) return;
     for (uint32_t at = 0; at < boxes->count; ++at) {
         ta_ir_box_entry *box = &boxes->entries[at];
-        if (!box->valid || box->local != local) continue;
+        if (!box->valid || box->local != local || box->tag != tag) continue;
         uint32_t temporary = ta_ir_box_temporary(boxes, box);
         if (temporary == 0) return;
         uint32_t read = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = temporary - 1, .type = TA_DYNAMIC});
@@ -961,7 +983,7 @@ static void ta_ir_cse_leave(ta_ir_boxes *boxes, uint32_t node)
         return;
     }
     if (boxes->count < TA_IR_CSE_ENTRIES)
-        boxes->entries[boxes->count++] = (ta_ir_box_entry){.local = local, .node = node, .valid = true};
+        boxes->entries[boxes->count++] = (ta_ir_box_entry){.local = local, .node = node, .tag = tag, .valid = true};
 }
 
 void ta_ir_share_boxes(ta_ir *ir, uint32_t root)
