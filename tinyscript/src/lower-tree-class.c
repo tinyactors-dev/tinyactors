@@ -777,7 +777,8 @@ uint32_t ta_tree_super_set(ta_tree_lowering *lowering, const ta_tree_super_place
 
 /* super.name(arguments) (13.3.6.1): the property's value called with this as its receiver; with ?.()
  * (13.3.9), its arguments evaluated and the call made only when the value is not undefined or null,
- * undefined otherwise. */
+ * undefined otherwise. Arguments that spread, or more than the frame holds, go in a list
+ * (ta_tree_spread_dispatch), as super(...)'s do. */
 static uint32_t ta_class_super_method(ta_tree_lowering *lowering, const ta_class_super_member *member,
                                       const tinyparse_tree_cursor_storage *arguments)
 {
@@ -786,19 +787,28 @@ static uint32_t ta_class_super_method(ta_tree_lowering *lowering, const ta_class
     uint32_t function = ta_class_super_property(lowering, member);
     if (function == 0) return 0;
     uint32_t values[TA_MAX_OPERANDS + 3];
-    ta_class_argument_list list = {values + 2, 0, arity, member->site, NULL};
+    bool spreads = false;
+    ta_class_argument_list list = {values + 2, 0, TA_MAX_OPERANDS, member->site, &spreads};
     if (!ta_class_arguments(lowering, arguments, &list)) return 0;
-    values[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = member->this_local, .type = TA_DYNAMIC});
-    values[1] = function;
     /* The receiver is read after the property, which sets its local: the sequence first. */
     uint32_t callee = ta_class_temporary(lowering, TA_DYNAMIC);
     if (callee == UINT32_MAX) return 0;
     uint32_t setup = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = callee, .variable = TA_DYNAMIC, .value = function});
-    values[1] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee, .type = TA_DYNAMIC});
-    for (uint32_t index = list.count; index < arity; ++index) values[2 + index] = ta_class_undefined(ir);
-    values[2 + arity] = ta_class_word(ir, (int32_t)list.count);
-    uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
-        .site = member->site, .arguments = {values, arity + 3}});
+    uint32_t receiver = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = member->this_local, .type = TA_DYNAMIC});
+    uint32_t target = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee, .type = TA_DYNAMIC});
+    uint32_t call;
+    if (spreads || list.count > arity) {
+        call = ta_tree_spread_dispatch(lowering, &(ta_tree_spread_call){arguments, {values + 2, list.count}, {receiver, target},
+            TA_CALL_DISPATCH, member->site});
+        if (call == 0) return 0;
+    } else {
+        values[0] = receiver;
+        values[1] = target;
+        for (uint32_t index = list.count; index < arity; ++index) values[2 + index] = ta_class_undefined(ir);
+        values[2 + arity] = ta_class_word(ir, (int32_t)list.count);
+        call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
+            .site = member->site, .arguments = {values, arity + 3}});
+    }
     uint32_t statements[2] = {setup, call};
     if (member->optional) {
         uint32_t read[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee, .type = TA_DYNAMIC}),
