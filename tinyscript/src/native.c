@@ -750,6 +750,8 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             return ta_push_slot(state, text) && (!truth_result || ta_boolean_result(state));
         }
     }
+    if (!construct && id == TA_NATIVE_STATIC_JSON_PARSE && ta_tag_kind(frame[1].bits) == TA_NATIVE && count > 1 && ta_callable(frame[3]))
+        return ta_json_revive_start(state, &(ta_json_revive){frame[2], frame[3], base, truth_result}); /* visit.c */
     if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_FROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         ta_binary64 undef = ta_pack_value(TA_VOID, 0);
         bool driven;

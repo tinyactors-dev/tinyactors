@@ -1898,3 +1898,246 @@ bool ta_visit_params_start(ta_tinyscript_executor *state, const ta_visit_request
     ta_driver_continue(ta_frame_top(state), ta_visit_step(TA_VISIT_PARAMS, TA_VISIT_NEXT));
     return true;
 }
+
+/* JSON.parse's reviver on the JSON driver (TA_DRIVER_JSON): InternalizeJSONProperty (25.5.1.1) as an
+ * explicit walk, each reviver call a request. The walk's frames are an internal array of
+ * TA_JSON_FIELDS values each: the holder and name the frame revives, the node read from them, its
+ * keys (null for an array, whose names are its indices) and how many, and the next of them. A plain
+ * record or array is read, listed, defined and deleted in C; a proxy or an exotic object through
+ * Array.isArray, Reflect.get, Number, Object.keys, Reflect.deleteProperty and
+ * Reflect.defineProperty, each a request. */
+enum { TA_JSON_CALLBACK = 1, TA_JSON_FRAMES, TA_JSON_DEPTH };
+enum { TA_JSON_HOLDER, TA_JSON_NAME, TA_JSON_NODE, TA_JSON_KEYS, TA_JSON_EXTENT, TA_JSON_POSITION, TA_JSON_FIELDS };
+typedef enum { TA_JSON_READ = 1, TA_JSON_GOT, TA_JSON_ISARRAY, TA_JSON_LENGTH, TA_JSON_KEYED, TA_JSON_LOOP, TA_JSON_REVIVED } ta_json_revive_step;
+typedef struct { uint32_t frame; unsigned field; ta_binary64 value; } ta_json_slot;
+typedef struct { ta_binary64 holder; ta_key key; ta_binary64 value; } ta_json_entry;
+
+static uint32_t ta_json_depth(const ta_frame *driver)
+{
+    return (uint32_t)driver->locals[TA_JSON_DEPTH].number;
+}
+
+static ta_binary64 ta_json_field(ta_tinyscript_executor *state, const ta_frame *driver, unsigned field)
+{
+    const ta_array *frames = ta_array_at(state, ta_unpack_scalar(driver->locals[TA_JSON_FRAMES]));
+    uint32_t at = (ta_json_depth(driver) - 1) * TA_JSON_FIELDS + field;
+    return (ta_binary64){.bits = frames ? ta_array_element(state, frames, at) : ta_tag_prefix(TA_VOID)};
+}
+
+/* Sets a field of a frame in the frames array. */
+static bool ta_json_set(ta_tinyscript_executor *state, ta_binary64 frames, ta_json_slot slot)
+{
+    double at = (double)slot.frame * (double)TA_JSON_FIELDS + (double)slot.field;
+    if (!ta_push_slot(state, frames) || !ta_push_slot(state, (ta_binary64){.number = at}) ||
+        !ta_push_slot(state, slot.value) || !ta_define_array_result(state)) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
+/* Sets a field of the top frame. */
+static bool ta_json_top(ta_tinyscript_executor *state, const ta_frame *driver, ta_json_slot slot)
+{
+    slot.frame = ta_json_depth(driver) - 1;
+    return ta_json_set(state, driver->locals[TA_JSON_FRAMES], slot);
+}
+
+/* A record, an array or a function whose properties C reads and writes: no proxy, no typed array. */
+static bool ta_json_plain(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    uint8_t kind = ta_tag_kind(value.bits);
+    return !ta_proxy_object(state, value) && (kind == TA_ARRAY || (kind == TA_RECORD && !ta_byte_array_at(state, value)));
+}
+
+/* CreateDataProperty without the throw: a refusal (a non-extensible or frozen holder) is ignored. */
+static bool ta_json_define(ta_tinyscript_executor *state, const ta_json_entry *entry)
+{
+    ta_binary64 yes = ta_pack_value(TA_BOOLEAN, 1);
+    ta_descriptor_input input = {.fields = 1u << TA_DESC_VALUE | 1u << TA_DESC_WRITABLE | 1u << TA_DESC_ENUMERABLE | 1u << TA_DESC_CONFIGURABLE,
+        .values = {[TA_DESC_VALUE] = entry->value, [TA_DESC_WRITABLE] = yes, [TA_DESC_ENUMERABLE] = yes, [TA_DESC_CONFIGURABLE] = yes}};
+    if (!ta_apply_descriptor(state, (ta_descriptor_definition){TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY, entry->holder, entry->key, input}))
+        return false;
+    ta_drop(state, 1);
+    return true;
+}
+
+/* A request of a static native, its receiver undefined, whose outcome step takes. */
+typedef struct { uint32_t id; const ta_binary64 *arguments; uint32_t count, step; } ta_json_request;
+
+static bool ta_json_native(ta_tinyscript_executor *state, ta_frame *driver, const ta_json_request *request)
+{
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, request->id), ta_pack_value(TA_VOID, 0),
+        request->arguments, request->count, request->step});
+}
+
+/* The top frame's node, just read: listed when it is an object, else revived. */
+static bool ta_json_got(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 node)
+{
+    if (!ta_json_top(state, driver, (ta_json_slot){0, TA_JSON_NODE, node}) ||
+        !ta_json_top(state, driver, (ta_json_slot){0, TA_JSON_POSITION, {.number = 0}})) return false;
+    if (!ta_object_type(ta_tag_kind(node.bits))) {
+        ta_driver_continue(driver, TA_JSON_LOOP);
+        return true;
+    }
+    if (ta_proxy_object(state, node)) /* IsArray of a proxy: its target's, or a TypeError once revoked. */
+        return ta_json_native(state, driver, &(ta_json_request){TA_NATIVE_STATIC_ARRAY_ISARRAY, &node, 1, TA_JSON_ISARRAY});
+    if (ta_tag_kind(node.bits) == TA_ARRAY) {
+        const ta_array *array = ta_array_at(state, ta_unpack_scalar(node));
+        if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_json_top(state, driver, (ta_json_slot){0, TA_JSON_EXTENT, {.number = array->length}})) return false;
+        ta_driver_continue(driver, TA_JSON_LOOP);
+        return true;
+    }
+    if (!ta_json_plain(state, node))
+        return ta_json_native(state, driver, &(ta_json_request){TA_NATIVE_STATIC_OBJECT_KEYS, &node, 1, TA_JSON_KEYED});
+    if (!ta_push_slot(state, node) || !ta_enumerate(state, TA_INTRINSIC_OBJECT_KEYS)) return false;
+    ta_binary64 keys = ta_pack_value(TA_ARRAY, ta_pop(state));
+    const ta_array *list = ta_array_at(state, ta_unpack_scalar(keys));
+    if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_json_top(state, driver, (ta_json_slot){0, TA_JSON_KEYS, keys}) ||
+        !ta_json_top(state, driver, (ta_json_slot){0, TA_JSON_EXTENT, {.number = list->length}})) return false;
+    ta_driver_continue(driver, TA_JSON_LOOP);
+    return true;
+}
+
+/* The next child of the top frame, or the reviver's call on its node once there is none. */
+static bool ta_json_loop(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    double position = ta_json_field(state, driver, TA_JSON_POSITION).number;
+    if (position < ta_json_field(state, driver, TA_JSON_EXTENT).number) {
+        ta_binary64 keys = ta_json_field(state, driver, TA_JSON_KEYS), name;
+        if (ta_tag_kind(keys.bits) == TA_ARRAY) {
+            const ta_array *list = ta_array_at(state, ta_unpack_scalar(keys));
+            if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            name.bits = ta_array_element(state, list, (uint32_t)position);
+        } else {
+            if (!ta_value_string(state, (ta_binary64){.number = position})) return false;
+            name = ta_pack_value(TA_STRING, ta_pop(state));
+        }
+        uint32_t child = ta_json_depth(driver);
+        ta_binary64 frames = driver->locals[TA_JSON_FRAMES];
+        if (!ta_json_top(state, driver, (ta_json_slot){0, TA_JSON_POSITION, {.number = position + 1}}) ||
+            !ta_json_set(state, frames, (ta_json_slot){child, TA_JSON_HOLDER, ta_json_field(state, driver, TA_JSON_NODE)}) ||
+            !ta_json_set(state, frames, (ta_json_slot){child, TA_JSON_NAME, name}) ||
+            !ta_json_set(state, frames, (ta_json_slot){child, TA_JSON_KEYS, ta_pack_value(TA_NULL, 0)}) ||
+            !ta_json_set(state, frames, (ta_json_slot){child, TA_JSON_EXTENT, {.number = 0}})) return false;
+        driver->locals[TA_JSON_DEPTH].number = child + 1;
+        ta_driver_continue(driver, TA_JSON_READ);
+        return true;
+    }
+    const ta_binary64 arguments[2] = {ta_json_field(state, driver, TA_JSON_NAME), ta_json_field(state, driver, TA_JSON_NODE)};
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){driver->locals[TA_JSON_CALLBACK],
+        ta_json_field(state, driver, TA_JSON_HOLDER), arguments, 2, TA_JSON_REVIVED});
+}
+
+/* The reviver's value for the top frame: the walk's result at the root, else written to its holder
+ * (deleted when undefined) as its parent's next step. */
+static bool ta_json_revived(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 revived)
+{
+    ta_binary64 holder = ta_json_field(state, driver, TA_JSON_HOLDER), name = ta_json_field(state, driver, TA_JSON_NAME);
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    if (!ta_json_top(state, driver, (ta_json_slot){0, TA_JSON_HOLDER, undefined}) ||
+        !ta_json_top(state, driver, (ta_json_slot){0, TA_JSON_NODE, undefined}) ||
+        !ta_json_top(state, driver, (ta_json_slot){0, TA_JSON_KEYS, undefined})) return false;
+    uint32_t depth = ta_json_depth(driver) - 1;
+    driver->locals[TA_JSON_DEPTH].number = depth;
+    if (depth == 0) return ta_driver_return(state, driver, revived);
+    bool remove = ta_tag_kind(revived.bits) == TA_VOID;
+    if (!ta_json_plain(state, holder)) {
+        if (remove) {
+            const ta_binary64 arguments[2] = {holder, name};
+            return ta_json_native(state, driver, &(ta_json_request){TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY, arguments, 2, TA_JSON_LOOP});
+        }
+        if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+        ta_binary64 descriptor = ta_pack_value(TA_RECORD, ta_pop(state)), yes = ta_pack_value(TA_BOOLEAN, 1);
+        if (!ta_push_slot(state, descriptor)) return false; /* Rooted while it is filled. */
+        static const int32_t fields[] = {TA_FIELD_VALUE, TA_FIELD_WRITABLE, TA_FIELD_ENUMERABLE, TA_FIELD_CONFIGURABLE};
+        for (size_t i = 0; i < sizeof fields / sizeof fields[0]; ++i)
+            if (!ta_json_define(state, &(ta_json_entry){descriptor, ta_fixed_key(fields[i]), i ? yes : revived})) return false;
+        ta_drop(state, 1);
+        const ta_binary64 arguments[3] = {holder, name, descriptor};
+        return ta_json_native(state, driver, &(ta_json_request){TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY, arguments, 3, TA_JSON_LOOP});
+    }
+    ta_key key;
+    if (!ta_property_key(state, name, &key)) return false;
+    if (remove) {
+        bool deleted;
+        if (!ta_delete_own(state, (ta_key_query){holder, &key}, &deleted)) return false;
+    } else if (!ta_json_define(state, &(ta_json_entry){holder, key, revived})) return false;
+    ta_driver_continue(driver, TA_JSON_LOOP);
+    return true;
+}
+
+/* A proxy's length, read: LengthOfArrayLike's ToLength, a value that is no number converted by Number. */
+static bool ta_json_length(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) != TA_NUMBER)
+        return ta_json_native(state, driver, &(ta_json_request){TA_NATIVE_GLOBAL_NUMBER, &value, 1, TA_JSON_LENGTH});
+    double size = value.number > 0 ? value.number : 0;
+    if (size > 9007199254740991.0) size = 9007199254740991.0;
+    if (!ta_json_top(state, driver, (ta_json_slot){0, TA_JSON_EXTENT, {.number = (double)(uint64_t)size}})) return false;
+    ta_driver_continue(driver, TA_JSON_LOOP);
+    return true;
+}
+
+bool ta_json_revive_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
+{
+    if (input->how == TA_DRIVER_INPUT_THREW) return ta_driver_throw(state, driver, input->value);
+    ta_binary64 value = input->value;
+    switch ((ta_json_revive_step)input->step) {
+        case TA_JSON_READ: {
+            ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){ta_json_field(state, driver, TA_JSON_HOLDER),
+                ta_json_field(state, driver, TA_JSON_NAME), TA_JSON_GOT, &value});
+            if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+            return ta_json_got(state, driver, value);
+        }
+        case TA_JSON_GOT: return ta_json_got(state, driver, value);
+        case TA_JSON_ISARRAY: {
+            ta_binary64 node = ta_json_field(state, driver, TA_JSON_NODE);
+            if (ta_tag_kind(value.bits) != TA_BOOLEAN || ta_unpack_scalar(value) == 0)
+                return ta_json_native(state, driver, &(ta_json_request){TA_NATIVE_STATIC_OBJECT_KEYS, &node, 1, TA_JSON_KEYED});
+            ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){node, ta_pack_value(TA_STRING, TA_FIELD_LENGTH),
+                TA_JSON_LENGTH, &value});
+            if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+            return ta_json_length(state, driver, value);
+        }
+        case TA_JSON_LENGTH: return ta_json_length(state, driver, value);
+        case TA_JSON_KEYED: {
+            const ta_array *list = ta_tag_kind(value.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(value)) : NULL;
+            if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (!ta_json_top(state, driver, (ta_json_slot){0, TA_JSON_KEYS, value}) ||
+                !ta_json_top(state, driver, (ta_json_slot){0, TA_JSON_EXTENT, {.number = list->length}})) return false;
+            ta_driver_continue(driver, TA_JSON_LOOP);
+            return true;
+        }
+        case TA_JSON_LOOP: return ta_json_loop(state, driver);
+        case TA_JSON_REVIVED: return ta_json_revived(state, driver, value);
+    }
+    return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+}
+
+bool ta_json_revive_start(ta_tinyscript_executor *state, const ta_json_revive *request)
+{
+    state->hot.value_count = request->base;
+    if (!ta_push_slot(state, request->text) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) || !ta_parse_json(state)) return false;
+    /* The root holder { "": unfiltered } and the frames array, each on the stack until the frames or the driver hold it. */
+    if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    ta_binary64 holder = ta_pack_value(TA_RECORD, ta_pop(state)), empty = ta_pack_value(TA_STRING, (double)INT32_MIN);
+    ta_key key;
+    if (!ta_push_slot(state, holder) || !ta_property_key(state, empty, &key) ||
+        !ta_json_define(state, &(ta_json_entry){holder, key, state->hot.values[state->hot.value_count - 2]})) return false;
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    ta_binary64 frames = ta_pack_value(TA_ARRAY, ta_pop(state));
+    if (!ta_push_slot(state, frames) ||
+        !ta_json_set(state, frames, (ta_json_slot){0, TA_JSON_HOLDER, holder}) ||
+        !ta_json_set(state, frames, (ta_json_slot){0, TA_JSON_NAME, empty}) ||
+        !ta_json_set(state, frames, (ta_json_slot){0, TA_JSON_KEYS, ta_pack_value(TA_NULL, 0)}) ||
+        !ta_json_set(state, frames, (ta_json_slot){0, TA_JSON_EXTENT, {.number = 0}})) return false;
+    state->hot.value_count = request->base;
+    ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
+        [TA_JSON_CALLBACK - 1] = request->reviver, [TA_JSON_FRAMES - 1] = frames, [TA_JSON_DEPTH - 1] = {.number = 1},
+    };
+    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_JSON, .operands = operands,
+            .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;
+    ta_driver_continue(ta_frame_top(state), TA_JSON_READ);
+    return true;
+}

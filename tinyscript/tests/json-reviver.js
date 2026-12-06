@@ -33,5 +33,17 @@ export function main() {
     if (JSON.parse("[1]", null)[0] !== 1 || JSON.parse("[1]", 3)[0] !== 1) return 9;
     const reviver = (key, value) => typeof value === "string" ? value.toUpperCase() : value;
     if (JSON.parse('["x",{"y":"z"}]', reviver).join() !== "X,[object Object]") return 10;
+    // A proxy the reviver puts in place is walked through its traps: IsArray, length (converted) and its elements.
+    const handle = Proxy.revocable([], {});
+    handle.revoke();
+    try { JSON.parse('[null,null]', function () { this[1] = handle.proxy; }); return 11; }
+    catch (e) { if (!(e instanceof TypeError)) return 11; }
+    const reads = [];
+    const empty = new Proxy(["a"], { get: (t, k) => { reads.push(String(k)); return k === "length" ? { valueOf: () => 0 } : t[k]; } });
+    const revived2 = JSON.parse('[0,0]', function (key, value) {
+        if (key === "0") this[1] = empty;
+        return value;
+    });
+    if (reads.join() !== "length" || revived2[1] !== empty) return 12;
     return 0;
 }

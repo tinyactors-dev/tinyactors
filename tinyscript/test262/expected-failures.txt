@@ -1201,7 +1201,7 @@ built-ins/Iterator/zipKeyed/suspended-start-iterator-close-calls-return.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-next.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-return.js
 
-# built-ins/JSON: 25 failing (runtime-error 25); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/JSON: 24 failing (runtime-error 24); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/JSON/parse/revived-proxy.js
 built-ins/JSON/parse/reviver-array-define-prop-err.js
 built-ins/JSON/parse/reviver-array-delete-err.js
@@ -1212,7 +1212,6 @@ built-ins/JSON/parse/reviver-context-source-primitive-literal.js
 built-ins/JSON/parse/reviver-forward-modifies-object.js
 built-ins/JSON/parse/reviver-object-define-prop-err.js
 built-ins/JSON/parse/reviver-object-delete-err.js
-built-ins/JSON/parse/reviver-wrapper.js
 built-ins/JSON/parse/text-object-abrupt.js
 built-ins/JSON/parse/text-object.js
 built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js

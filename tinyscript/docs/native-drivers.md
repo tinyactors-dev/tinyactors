@@ -303,6 +303,21 @@ the range is computed in C, the result made by TypedArraySpeciesCreate as for `m
 elements read and set one by one (a TypeError when the receiver's buffer was detached meanwhile).
 With the intrinsic species the native copies the bytes.
 
+## The JSON driver
+
+The kind `TA_DRIVER_JSON` (`src/visit.c`) is `JSON.parse(text, reviver)` with a callable reviver. The
+text is parsed in C as without one, the root put in a holder `{ "": root }`, and InternalizeJSONProperty
+runs as an explicit walk: a frame per level holds the holder and name it revives, the node read from
+them, the node's keys (none for an array, whose names are its indices), how many and the next. A
+node is read with `ta_driver_get`; a plain record is listed and a plain array measured in C, and the
+reviver's call with the holder as `this` and `(name, node)` is a request. Its value is written back to
+the holder in C, deleted when it is `undefined`, a refusal of either ignored. A proxy the reviver puts
+in place is tested by `Array.isArray`, measured by `Reflect.get` and `Number`, and listed by
+`Object.keys`, each a request; its children are written back by `Reflect.deleteProperty` and
+`Reflect.defineProperty`, which refuse a proxy today.
+
+The operands: the reviver, the frames (an internal array of six values a level) and the depth.
+
 ## What a new driver needs
 
 1. A kind in `ta_driver_kind` and its steps in `ta_driver_kinds`.
