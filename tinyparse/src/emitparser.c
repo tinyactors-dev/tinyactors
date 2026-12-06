@@ -1,90 +1,38 @@
 /*
-** emitparser.c -- the compiled-parser C emitter (W17-2: the IR-walking emitter).
+** emitparser.c -- the compiled-parser C emitter (stackless single-switch C11).
 **
 ** This is tinyparse's embedding backend: it turns a compiled grammar into a
-** self-contained C parser. Its history is in docs/decisions.md; the short version
-** is that through W16-2 the emitter walked the LOWERED bytecode program
-** (tp_program / tp_instruction) and emitted one function per program index --
-** tp_parser_p<N> -- whose body read structural operands from
-** state->program->instructions[N] at runtime. It was true predictive recursive
-** descent, but it still read "bytecode rendered as C": rule_0/rule_N, an opcode
-** dispatched per IR node, the program array consulted on the hot path.
+** self-contained, stackless ISO C11 parser.
 **
-** W17-2 RE-GROUNDS the emitter ON THE IR, BY NAME (docs/archive/codegen-transform.md, the
-** owner-signed blueprint). The generator now walks the IR -- the compiled grammar
-** as NAMED rules and tokens (grammar->rules[i].body, grammar->tokens[i].pattern,
-** each a tp_ir tree) -- and emits the parser a person would write from that
-** grammar:
+** The emitter walks the compiled grammar's IR (grammar->rules[i].body and
+** grammar->tokens[i].pattern) and emits:
 **
-**   - one function PER NAMED RULE  -- <prefix>_parse_<rule_name>  (parse_Value,
-**     parse_Object), NOT rule_0/rule_1;
-**   - one function PER NAMED TOKEN -- <prefix>_scan_<token_name>  (scan_String,
-**     scan_Number);
-**   - TP_OP_REF -> a DIRECT NAMED CALL: parse_<name> when the symbol is a rule,
-**     scan_<name> when it is a token;
-**   - SEQ/CHOICE/REPEAT/OPTIONAL/NOT/FIELD/ALIAS/GOAL/NO_EXTRAS/RECOVER/INJECT/EOF
-**     translated to idiomatic C control flow inline in the rule body -- a sequence
-**     of calls, a first-set-guarded ordered choice with cheap mark/rewind, a loop
-**     with the zero-width guard, a try/restore, a save/set/restore;
-**   - the FIRST sets the choice predictor needs are the SAME resolving sets the VM
-**     consults (tp_choice_first_admits_fast, keyed on the child IR node), so a
-**     choice alternative is skipped by a baked byte test exactly where the VM skips
-**     it.
+**   - deduplicated byte-class tables and 32-byte FIRST-set choice masks;
+**   - one function per reachable token (`<prefix>_scan_<token>`) with baked
+**     matchers and static lexical-goal redirects;
+**   - one single-switch stackless executor (`<prefix>_run_entry`) containing
+**     every entry point (start body, optional buffer-friendly top_item, inject
+**     regions) and every reachable rule body as labeled blocks (`L_parse_<rule>`),
+**     calling rules by pushing a frame onto `tp_stackless_stack` and jumping with
+**     `goto`, returning through one `switch (fr->pc)` dispatcher;
+**   - an explicit savepoint stack (`tp_stackless_save`) for choice/repeat/
+**     optional/not/goal/no_extras/recover scopes that cross a rule call, while
+**     purely inline leaf subtrees use plain C locals.
 **
-** There is NO program array, NO opcode dispatch, NO program->instructions[N] read
-** in the generated parser, and NO rule_0/rule_N. The function names, the field
-** names, the literal tokens and the FIRST-set branches are all in the source,
-** because they were all in the IR.
-**
-** BYTE-IDENTITY is preserved because the CST construction and every special
-** feature run through the SAME shared runtime helpers the VM (tp_vm_run) calls --
-** exactly as a hand-written parser still calls its own make_node/intern:
-**
-**   - the arena CST builder and the rule CALL prologue/epilogue (tp_vm_enter /
-**     tp_vm_exit: the leading-extras consume, node open, child link, node close --
-**     a hand-written RD parser's per-rule work, with NO packrat memo: the generated
-**     parser carries none (Phase 17 de-packrat), so there is no probe / store /
-**     snapshot / replay and no call_attempts / memo_threshold bookkeeping on this
-**     path. The memo lives only on the VM, for dynamic runtime grammars);
-**   - the terminal matcher (tp_vm_do_match_pattern, which applies the lexical-goal
-**     redirect), the byte op (tp_vm_do_byte_pattern), EOF (tp_vm_do_eof);
-**   - the extras policy engine (tp_vm_consume_extras), the recovery insert
-**     (tp_vm_recover_insert), the inject splice (tp_vm_do_inject -> tp_inject_run).
-**
-** So the generated parser builds the SAME tightly-packed, arena-allocated CST the
-** VM builds (mise run gate:cc-diff proves it, byte-identical), keeps the
-** detailed recovery diagnostics (mise run gate:diag-diff), nests embedded
-** languages (the std.fence inject grammar), and is bounded against a pathological
-** deep input by the measured recursion-depth guard.
-**
-** HOW A LEAF FINDS ITS RUNTIME IR NODE. The shared terminal/recover/inject helpers
-** take a tp_ir*. The generated parser recovers it by NAVIGATING its grammar's IR
-** tree, which it carries as static tables (tables.c): the compiled grammar
-** round-tripped through its packed image (pack.c keeps the rule/token tables and
-** every IR node's children in order), so the IR node the emitter saw at rule i,
-** child path [a,b,...] is, at runtime, exactly
-** state->grammar->rules[i].body->children[a]->children[b]->.... Each emitted
-** parse_/scan_ function binds the body/pattern root once, and the recursion threads
-** the C-expression for the current node down to each leaf. No instruction indices,
-** no program array -- the structure is in the C, the few runtime tp_ir operands are
-** read in place off the named grammar tables.
-**
-** CRASH-SAFETY via a MEASURED depth guard (W16-2, unchanged). Native recursion can
-** overflow the host C stack on adversarial deep input. Each rule's body recursion
-** is wrapped by a depth counter (depth / depth_limit in tp_vm_state): when entering
-** a rule body would exceed the limit, the rule returns TP_VM_FAIL instead of
-** recursing, so a pathologically nested input fails GRACEFULLY (a clean syntax
-** error, no SIGSEGV). The limit (TP_PARSER_DEPTH_LIMIT) is measured -- above the
-** deepest real corpus nesting, below the ulimit -s 512 overflow point. See the
-** constant's comment and docs/peg-vs-glr.md.
+** Because rule calls never recurse on the host C stack, generated parsers have
+** no C-stack depth limit and survive arbitrarily deep inputs under a 512 KiB
+** stack (bounded only by the caller's parse arena). Every CST node, diagnostic,
+** recovery insert, and injection goes through the shared runtime helpers
+** (`tp_stackless_enter` / `tp_stackless_exit`, `tp_vm_consume_extras`,
+** `tp_vm_recover_insert`, `tp_vm_do_inject`) so the CST is byte-identical to
+** the bytecode VM.
 **
 ** Like emit.c (and all of src/ except cli.c) this file is freestanding: it builds
 ** the C text into the engine arena in two passes (measure with a NULL buffer, then
 ** fill a block of that exact size, because arenas never realloc) and does no IO.
-** The hosted cli.c writes the bytes. It holds no static mutable state. The emitted
-** C is macro-free: it is generated, so the per-rule control flow is expanded once
-** at generation time. The W16-3 symbol prefix (--name) renames every emitted
-** file-scope symbol so two generated parsers link into one program collision-free.
+** The hosted cli.c writes the bytes. It holds no static mutable state. The W16-3
+** symbol prefix (--name) renames every emitted file-scope symbol so two generated
+** parsers link into one program collision-free.
 */
 #include "internal.h"
 
@@ -120,54 +68,6 @@ static void tp_parser_u32(tp_parser_cursor *cursor, uint32_t value)
         tp_parser_byte(cursor, digits[--count]);
 }
 
-/* ** A child sink is a C expression naming a node list: a pointer that may
-** be NULL (a caller's sink), or the address of a local list (`&children'),
-** which never is. The address of a local needs no NULL test, and testing it
-** draws a warning (-Wpointer-bool-conversion), so these emit the test only
-** for a sink that can be NULL. */
-static int tp_parser_sink_nullable(const char *sink)
-{
-    return sink[0] != '&';
-}
-
-/* ** Append the sink's count: `(sink)->count', or `(sink) ? (sink)->count :
-** 0' when the sink can be NULL. */
-static void tp_parser_sink_count(tp_parser_cursor *cursor, const char *sink)
-{
-    if (tp_parser_sink_nullable(sink)) {
-        tp_parser_text(cursor, "(");
-        tp_parser_text(cursor, sink);
-        tp_parser_text(cursor, ") ? ");
-    }
-    tp_parser_text(cursor, "(");
-    tp_parser_text(cursor, sink);
-    tp_parser_text(cursor, ")->count");
-    if (tp_parser_sink_nullable(sink))
-        tp_parser_text(cursor, " : 0");
-}
-
-/* ** Append `if (sink) ' before a statement that writes through the sink,
-** when the sink can be NULL. */
-static void tp_parser_sink_guard(tp_parser_cursor *cursor, const char *sink)
-{
-    if (!tp_parser_sink_nullable(sink))
-        return;
-    tp_parser_text(cursor, "if (");
-    tp_parser_text(cursor, sink);
-    tp_parser_text(cursor, ") ");
-}
-
-/* ** Append `(sink) != 0 && ' before a condition that reads through the
-** sink, when the sink can be NULL. */
-static void tp_parser_sink_guard_and(tp_parser_cursor *cursor, const char *sink)
-{
-    if (!tp_parser_sink_nullable(sink))
-        return;
-    tp_parser_text(cursor, "(");
-    tp_parser_text(cursor, sink);
-    tp_parser_text(cursor, ") != 0 && ");
-}
-
 /* ** Append a slice verbatim, folding newlines to spaces so it stays inside a C
 ** line comment (used only for the banner's grammar name). */
 static void tp_parser_slice(tp_parser_cursor *cursor, tinyparse_string slice)
@@ -199,14 +99,6 @@ static void tp_parser_slug(tp_parser_cursor *cursor, tinyparse_string name)
         tp_parser_byte(cursor, ok ? c : '_');
     }
 }
-
-/* ** The native recursive-descent depth guard limit (W16-2). Measured, not
-** guessed: see the banner above and docs/peg-vs-glr.md (W16-2). It sits well above
-** the deepest real corpus nesting (so no valid input ever bails) and far below
-** what limit x per-rule C-frame would overflow the `ulimit -s 512' no-crash
-** budget (so a pathological input bails gracefully before the C stack overflows).
-** The generated driver writes it into tp_vm_state.depth_limit. */
-#define TP_PARSER_DEPTH_LIMIT 1000u
 
 /* ** Emit an emitted file-scope symbol's NAME, honouring the W16-3 prefix. When
 ** `prefix' is NULL the historical `default_name' is emitted verbatim, so the
@@ -315,6 +207,7 @@ typedef struct tp_parser_emit {
     const char                *prefix;
     const tinyparse_grammar   *grammar;
     uint32_t                   label;
+    uint32_t                   next_pc;
     /* Inject region functions (W62 language embedding). Each distinct TP_OP_INJECT
     ** node gets one region-body function (tp_parser_inject_region_<n>) emitted before
     ** the rule functions; at the inject site, tp_parser_inject is handed that function
@@ -360,6 +253,7 @@ typedef struct tp_parser_emit {
     ** calls so (defer …) is rolled back on backtrack -- byte-identical to the VM. A
     ** grammar with no slots emits none, keeping the common parser lean. */
     int                        uses_slots;
+    int                        uses_recover;
 } tp_parser_emit;
 
 /* ** The region-function index already assigned to this inject IR node (by pointer
@@ -589,15 +483,33 @@ static int tp_parser_can_bake_goal_redirect(const tinyparse_grammar *grammar, ui
     return 1;
 }
 
-static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
-                              const tp_ir *ir, const char *sink,
-                              const char *field, const char *alias,
-                              const char *indent);
+typedef struct tp_parser_ir_site {
+    const char  *node;
+    const tp_ir *ir;
+    const char  *field;
+    const char  *alias;
+} tp_parser_ir_site;
 
-static void tp_parser_emit_not_rule(tp_parser_emit *ctx, const char *node,
-                                    const tp_ir *ir, const char *sink,
-                                    const char *field, const char *alias,
-                                    const char *indent);
+typedef struct tp_parser_cf_guard {
+    const tp_ir *alt;
+    const char  *look;
+    const char  *skip;
+} tp_parser_cf_guard;
+
+typedef struct tp_parser_call_site {
+    uint32_t    target;
+    const char *field;
+    const char *alias;
+} tp_parser_call_site;
+
+typedef struct tp_parser_defer_site {
+    uint32_t    slot_symbol;
+    const char *start_expr;
+    const char *look_expr;
+} tp_parser_defer_site;
+
+static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site);
+static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site);
 static void tp_parser_token_pattern_expr(char *buffer, uint32_t token_index);
 static uint32_t tp_parser_token_index(const tinyparse_grammar *grammar,
                                       uint32_t symbol);
@@ -641,10 +553,39 @@ static uint32_t tp_parser_param_template_rule(const tinyparse_grammar *grammar,
     return TP_NO_INDEX;
 }
 
-/* ** Emit an indent prefix. */
-static void tp_parser_indent(tp_parser_emit *ctx, const char *indent)
+/* ** Return 1 if `ir' or any descendant invokes a grammar rule (a rule TP_OP_REF
+** or a TP_OP_PARSE_DEFERRED drain). Subtrees with no rule invocation run inline
+** using ordinary C locals without pushing savepoints or emitting switch cases. */
+static int tp_parser_subtree_has_rule_ref(const tinyparse_grammar *grammar,
+                                          const tp_ir *ir)
 {
-    tp_parser_text(ctx->cursor, indent);
+    uint32_t i;
+    if (ir == 0)
+        return 0;
+    if (ir->op == TP_OP_REF)
+        return tp_parser_is_rule(grammar, ir->symbol);
+    if (ir->op == TP_OP_PARSE_DEFERRED)
+        return 1;
+    if (ir->op == TP_OP_INJECT)
+        return 0;
+    for (i = 0; i < ir->child_count; i++)
+        if (tp_parser_subtree_has_rule_ref(grammar, ir->children[i]))
+            return 1;
+    return 0;
+}
+
+/* ** Return 1 if `ir' or any descendant contains a TP_OP_RECOVER node. */
+static int tp_parser_subtree_has_recover(const tp_ir *ir)
+{
+    uint32_t i;
+    if (ir == 0)
+        return 0;
+    if (ir->op == TP_OP_RECOVER)
+        return 1;
+    for (i = 0; i < ir->child_count; i++)
+        if (tp_parser_subtree_has_recover(ir->children[i]))
+            return 1;
+    return 0;
 }
 
 /* ** Emit the C expression that, at runtime, is the IR node `node's child[k]:
@@ -672,105 +613,208 @@ static void tp_parser_child_expr(char *buffer, const char *node, uint32_t k)
     buffer[i] = '\0';
 }
 
-/* ** Emit a REF node: a direct named call. A rule reference becomes
-** `sig = parse_<callee>(state, sink, field, alias);' (the callee runs the whole
-** CALL -- enter/body/exit -- so the leading-extras consume and node open/close
-** all happen inside it, byte-identically to the VM's TP_VM_CALL). A token
-** reference becomes `sig = scan_<callee>(state, sink, field, alias);'. An
-** unresolved reference matches nothing -- `sig = tp_vm_do_match_pattern(state, 0,
-** TP_NO_SYMBOL, ...)' returns 0 -- mirroring the VM's NULL-pattern MATCH. */
-static void tp_parser_emit_ref(tp_parser_emit *ctx, const tp_ir *ir,
-                               const char *sink, const char *field,
-                               const char *alias, const char *indent)
+/* ** Emit an inline choice_first guard for one ordered-choice alternative:
+**   - returns  0 when the alternative is open (always admitted; caller emits no skip label);
+**   - returns -1 when the first-byte mask is empty (never admitted; caller skips the alt);
+**   - returns  1 after emitting `if (...) goto <skip>;' (caller emits `<skip>:;'). */
+static int tp_parser_emit_cf_guard(tp_parser_emit *ctx, tp_parser_cf_guard guard)
 {
-    tp_parser_indent(ctx, indent);
-    tp_parser_text(ctx->cursor, "sig = ");
-    if (tp_parser_is_rule(ctx->grammar, ir->symbol)) {
-        tp_parser_rule_fn(ctx->cursor, ctx->prefix, ctx->grammar, ir->symbol);
-        tp_parser_text(ctx->cursor, "(state, ");
-        tp_parser_text(ctx->cursor, sink);
-        tp_parser_text(ctx->cursor, ", ");
-        tp_parser_text(ctx->cursor, field);
-        tp_parser_text(ctx->cursor, ", ");
-        tp_parser_text(ctx->cursor, alias);
-        tp_parser_text(ctx->cursor, ");\n");
-    } else if (tp_parser_is_token(ctx->grammar, ir->symbol)) {
-        tp_parser_token_fn(ctx->cursor, ctx->prefix, ctx->grammar, ir->symbol);
-        tp_parser_text(ctx->cursor, "(state, ");
-        tp_parser_text(ctx->cursor, sink);
-        tp_parser_text(ctx->cursor, ", ");
-        tp_parser_text(ctx->cursor, field);
-        tp_parser_text(ctx->cursor, ", ");
-        tp_parser_text(ctx->cursor, alias);
-        tp_parser_text(ctx->cursor, ");\n");
+    tp_parser_cursor *c = ctx->cursor;
+    uint32_t single_byte = 0;
+    uint32_t bit_count;
+    if (guard.alt == 0 || !guard.alt->choice_first_state || guard.alt->choice_first_open)
+        return 0;
+    bit_count = tp_parser_mask_popcount(guard.alt->choice_first_set, &single_byte);
+    if (bit_count == 0u)
+        return -1;
+    if (bit_count == 1u) {
+        tp_parser_text(c, "    if ((");
+        tp_parser_text(c, guard.look);
+        tp_parser_text(c, ") >= state->length || state->input[");
+        tp_parser_text(c, guard.look);
+        tp_parser_text(c, "] != ");
+        tp_parser_u32(c, single_byte);
+        tp_parser_text(c, "u) goto ");
+        tp_parser_text(c, guard.skip);
+        tp_parser_text(c, ";\n");
+        return 1;
+    }
+    {
+        uint32_t mask_id = tp_parser_intern_choice_mask(ctx, guard.alt->choice_first_set);
+        tp_parser_text(c, "    { uint32_t cf_look = (");
+        tp_parser_text(c, guard.look);
+        tp_parser_text(c, "); if (cf_look >= state->length) goto ");
+        tp_parser_text(c, guard.skip);
+        tp_parser_text(c, "; { uint8_t cf_byte = state->input[cf_look]; if (((");
+        tp_parser_name(c, ctx->prefix, "tp_parser_choice_mask", "choice_mask");
+        tp_parser_byte(c, '_');
+        tp_parser_u32(c, mask_id);
+        tp_parser_text(c, "[cf_byte >> 3] >> (cf_byte & 7)) & 1) == 0) goto ");
+        tp_parser_text(c, guard.skip);
+        tp_parser_text(c, "; } }\n");
+    }
+    return 1;
+}
+
+/* ** Emit a stackless rule call: push a new frame on `stack', save the return pc
+** on the caller frame, jump directly to the callee's rule label, and emit the
+** `case <pc>u:;' resumption point inside the single switch. */
+static void tp_parser_emit_rule_call(tp_parser_emit *ctx, tp_parser_call_site call)
+{
+    tp_parser_cursor *c = ctx->cursor;
+    uint32_t pc = ctx->next_pc++;
+    tp_parser_text(c,
+        "    { tp_stackless_frame *nf = tp_stackless_frame_push(&stack);\n"
+        "      if (nf == 0) goto rule_oom;\n"
+        "      fr->pc = ");
+    tp_parser_u32(c, pc);
+    tp_parser_text(c, "u;\n"
+        "      nf->sink = fr->children;\n"
+        "      nf->field = ");
+    tp_parser_text(c, call.field);
+    tp_parser_text(c, ";\n"
+        "      nf->alias = ");
+    tp_parser_text(c, call.alias);
+    tp_parser_text(c, ";\n"
+        "      fr = nf;\n"
+        "      goto L_");
+    tp_parser_rule_fn(c, ctx->prefix, ctx->grammar, call.target);
+    tp_parser_text(c, "; }\n"
+        "    case ");
+    tp_parser_u32(c, pc);
+    tp_parser_text(c, "u:;\n");
+}
+
+/* ** Emit the lookahead guard for a rule-level `(not GUARD BODY)'. If the guard
+** matches at the cursor, set `sig = TP_VM_FAIL' and jump to `done_label'. */
+static void tp_parser_emit_not_guard(tp_parser_emit *ctx, tp_parser_ir_site site,
+                                     const char *done_label)
+{
+    tp_parser_cursor *c = ctx->cursor;
+    const tp_ir *guard = site.ir->children[0];
+    int guard_is_token_ref =
+        guard != 0 && guard->op == TP_OP_REF &&
+        tp_parser_is_token(ctx->grammar, guard->symbol);
+    int guard_baked = 0;
+    if (guard_is_token_ref && !tp_parser_has_goal_trigger(ctx->grammar, guard->symbol)) {
+        uint32_t ti = tp_parser_token_index(ctx->grammar, guard->symbol);
+        if (ti != TP_NO_INDEX && tp_parser_can_bake(ctx->grammar->tokens[ti].pattern))
+            guard_baked = 1;
+    }
+    if (guard_baked) {
+        tp_parser_text(c, "    { uint32_t nr_end; if (");
+        tp_parser_token_fn(c, ctx->prefix, ctx->grammar, guard->symbol);
+        tp_parser_text(c, "_match(state->parser->engine, state->input, state->length, state->position, &nr_end)) { sig = TP_VM_FAIL; goto ");
+        tp_parser_text(c, done_label);
+        tp_parser_text(c, "; } }\n");
     } else {
-        /* Unresolved reference: an always-failing match, exactly as the VM lowers a
-        ** reference that names neither a rule nor a token to a NULL-pattern MATCH. */
-        tp_parser_text(ctx->cursor, "tp_vm_do_match_pattern(state, 0, TP_NO_SYMBOL, ");
-        tp_parser_text(ctx->cursor, sink);
-        tp_parser_text(ctx->cursor, ", ");
-        tp_parser_text(ctx->cursor, field);
-        tp_parser_text(ctx->cursor, ", ");
-        tp_parser_text(ctx->cursor, alias);
-        tp_parser_text(ctx->cursor, ");\n");
+        tp_parser_text(c, "    if (tp_vm_not_rule_guard(state, ");
+        if (guard_is_token_ref) {
+            uint32_t ti = tp_parser_token_index(ctx->grammar, guard->symbol);
+            char patexpr[64];
+            tp_parser_token_pattern_expr(patexpr, ti == TP_NO_INDEX ? 0u : ti);
+            tp_parser_text(c, patexpr);
+            tp_parser_text(c, ", ");
+            tp_parser_emit_symbol(c, guard->symbol);
+        } else {
+            char guardbuf[256];
+            tp_parser_child_expr(guardbuf, site.node, 0);
+            tp_parser_text(c, "(tp_ir *)(");
+            tp_parser_text(c, guardbuf);
+            tp_parser_text(c, "), TP_NO_SYMBOL");
+        }
+        tp_parser_text(c, ")) { sig = TP_VM_FAIL; goto ");
+        tp_parser_text(c, done_label);
+        tp_parser_text(c, "; }\n");
     }
 }
 
-/* ** Translate one IR node to C that sets `sig' to its match signal. `node' is the
-** C-expression that, at runtime, is this IR node (used to read in-place operands a
-** leaf helper needs: a literal's bytes, a recover node's payload, an inject node's
-** language). `sink'/`field'/`alias' are C-expressions for the child sink and the
-** decoration in force. Every op reproduces the corresponding tp_vm_run arm's effect
-** step for step, in the same order, so the tree is byte-identical. */
-static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
-                              const tp_ir *ir, const char *sink,
-                              const char *field, const char *alias,
-                              const char *indent)
+/* ** Emit the post-match enqueue step of TP_OP_DEFER: copy the matched span into
+** the parse arena and push it onto the resolved deferred slot. */
+static void tp_parser_emit_defer_enqueue(tp_parser_emit *ctx, tp_parser_defer_site defer)
 {
     tp_parser_cursor *c = ctx->cursor;
+    tp_parser_text(c,
+        "    if (sig == TP_VM_MATCH_OK) {\n"
+        "        uint32_t df_start = ");
+    tp_parser_text(c, defer.start_expr);
+    tp_parser_text(c, ";\n"
+        "        uint32_t df_look = ");
+    tp_parser_text(c, defer.look_expr);
+    tp_parser_text(c, ";\n"
+        "        uint32_t df_len = state->position - df_start;\n"
+        "        tp_slot_frame *df_slot;\n"
+        "        tp_deferred_item df_item;\n"
+        "        uint8_t *df_copy = 0;\n"
+        "        if (df_len > 0u) {\n"
+        "            uint32_t df_b;\n"
+        "            df_copy = (uint8_t *)tp_alloc(state->parser->arena, df_len);\n"
+        "            if (df_copy == 0) goto rule_oom;\n"
+        "            for (df_b = 0; df_b < df_len; df_b++)\n"
+        "                df_copy[df_b] = state->input[df_start + df_b];\n"
+        "        }\n"
+        "        df_item.text = df_copy;\n"
+        "        df_item.text_len = df_len;\n"
+        "        df_item.node_index = (fr->children != 0 && fr->children->count > df_look)\n"
+        "            ? fr->children->items[df_look] : TP_NO_INDEX;\n"
+        "        df_item._pad = 0;\n"
+        "        df_slot = tp_slot_resolve(state, ");
+    tp_parser_emit_symbol(c, defer.slot_symbol);
+    tp_parser_text(c, ");\n"
+        "        if (df_slot != 0) {\n"
+        "            if (!tp_slot_push(state->parser->arena, df_slot, df_item)) goto rule_oom;\n"
+        "        }\n"
+        "    }\n");
+}
+
+/* ** Emit a leaf or combinator subtree that contains NO rule invocations. Because
+** it never suspends across a rule call, it uses ordinary C local variables with
+** zero savepoint pushes and zero switch cases, targeting `fr->children'. */
+static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
+{
+    tp_parser_cursor *c = ctx->cursor;
+    const tp_ir *ir = site.ir;
 
     switch (ir->op) {
 
     case TP_OP_REF:
-        tp_parser_emit_ref(ctx, ir, sink, field, alias, indent);
+        if (tp_parser_is_token(ctx->grammar, ir->symbol)) {
+            tp_parser_text(c, "    sig = ");
+            tp_parser_token_fn(c, ctx->prefix, ctx->grammar, ir->symbol);
+            tp_parser_text(c, "(state, fr->children, ");
+            tp_parser_text(c, site.field);
+            tp_parser_text(c, ", ");
+            tp_parser_text(c, site.alias);
+            tp_parser_text(c, ");\n");
+        } else {
+            tp_parser_text(c, "    sig = tp_vm_do_match_pattern(state, 0, TP_NO_SYMBOL, fr->children, ");
+            tp_parser_text(c, site.field);
+            tp_parser_text(c, ", ");
+            tp_parser_text(c, site.alias);
+            tp_parser_text(c, ");\n");
+        }
         break;
 
     case TP_OP_LITERAL: {
-        /* A bare literal: match its own bytes at the cursor and emit a leaf under the
-        ** literal's kind (its text). W17-GOAL: route a non-empty literal through a
-        ** baked pure matcher (<prefix>_litmatch_<n>: straight-line byte compares) via
-        ** tp_vm_terminal_baked instead of the generic token VM (tp_vm_do_match_pattern
-        ** -> tp_token_run, the largest remaining lexer slice). A bare literal is never
-        ** goal-redirected (its kind is the literal text, not a token symbol), so
-        ** tp_vm_terminal_baked is byte-identical to tp_vm_do_match_pattern here -- same
-        ** extras consume, same leaf push, same `token' trace, same end offset. An empty
-        ** literal (no bytes to bake) keeps the generic path. */
         uint32_t lit = tp_parser_register_literal(ctx, ir);
-        tp_parser_indent(ctx, indent);
         if (lit == TP_NO_INDEX) {
-            tp_parser_text(c, "sig = tp_vm_do_match_pattern(state, (tp_ir *)(");
-            tp_parser_text(c, node);
+            tp_parser_text(c, "    sig = tp_vm_do_match_pattern(state, (tp_ir *)(");
+            tp_parser_text(c, site.node);
             tp_parser_text(c, "), ");
             tp_parser_emit_symbol(c, ir->symbol);
+            tp_parser_text(c, ", fr->children, ");
+            tp_parser_text(c, site.field);
             tp_parser_text(c, ", ");
-            tp_parser_text(c, sink);
-            tp_parser_text(c, ", ");
-            tp_parser_text(c, field);
-            tp_parser_text(c, ", ");
-            tp_parser_text(c, alias);
+            tp_parser_text(c, site.alias);
             tp_parser_text(c, ");\n");
         } else {
-            tp_parser_text(c, "sig = tp_vm_terminal_baked(state, 0, ");
+            tp_parser_text(c, "    sig = tp_vm_terminal_baked(state, 0, ");
             tp_parser_emit_symbol(c, ir->symbol);
+            tp_parser_text(c, ", fr->children, ");
+            tp_parser_text(c, site.field);
             tp_parser_text(c, ", ");
-            tp_parser_text(c, sink);
+            tp_parser_text(c, site.alias);
             tp_parser_text(c, ", ");
-            tp_parser_text(c, field);
-            tp_parser_text(c, ", ");
-            tp_parser_text(c, alias);
-            tp_parser_text(c, ",\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "                          ");
             tp_parser_name(c, ctx->prefix, "tp_parser_litmatch", "litmatch");
             tp_parser_byte(c, '_');
             tp_parser_u32(c, lit);
@@ -780,1040 +824,959 @@ static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
     }
 
     case TP_OP_NOT:
-        /* `(not GUARD BODY)': the lowering splits on child[1]. When child[1] is purely
-        ** token-level (no TP_OP_REF anywhere -- the classic `(not X any)'), the whole
-        ** NOT is one byte-level terminal, matched by tp_vm_do_byte_pattern below
-        ** exactly like the VM's TP_VM_BYTE. When child[1] reaches a rule, the VM lowers
-        ** it to TP_VM_NOT_RULE; the generated parser reproduces that here (the
-        ** rule-level NOT path), so the SAME (not HeredocDelimLine BodyCommand) guard /
-        ** body runs identically. The split test is vmcompile's tp_ir_subtree_has_ref. */
         if (ir->child_count == 2 && tp_parser_subtree_has_ref(ir->children[1])) {
-            tp_parser_emit_not_rule(ctx, node, ir, sink, field, alias, indent);
+            uint32_t my = ctx->label++;
+            char done_lbl[32];
+            char child1buf[256];
+            tp_parser_cursor t;
+            t.bytes = done_lbl; t.length = 0;
+            tp_parser_text(&t, "inr_done_"); tp_parser_u32(&t, my); done_lbl[t.length] = '\0';
+            tp_parser_emit_not_guard(ctx, site, done_lbl);
+            if (ir->children[1] == 0) {
+                tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+            } else {
+                tp_parser_child_expr(child1buf, site.node, 1);
+                tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
+                    child1buf, ir->children[1], site.field, site.alias
+                });
+            }
+            tp_parser_text(c, "    "); tp_parser_text(c, done_lbl); tp_parser_text(c, ":;\n");
             break;
         }
-        /* fall through to the byte-level operator path */
         /* FALLTHROUGH */
     case TP_OP_ANY:
     case TP_OP_CLASS:
     case TP_OP_CLASS_NAME:
     case TP_OP_NOT_KEYWORD:
-        /* A byte-level / reserved operator used directly in a rule body: an
-        ** anonymous one-byte terminal that consumes extras, matches and advances
-        ** WITHOUT emitting a node (tp_vm_do_byte_pattern). The pattern IR is `node'.
-        ** tp_vm_do_byte_pattern returns 1/0/-1; map to the MATCH/FAIL/OOM signals
-        ** exactly as the VM's TP_VM_BYTE does (1->MATCH_OK, 0->FAIL, -1->OOM, which
-        ** are the values TP_VM_MATCH_OK/FAIL/OOM hold). */
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "sig = tp_vm_do_byte_pattern(state, (tp_ir *)(");
-        tp_parser_text(c, node);
-        tp_parser_text(c, "), ");
-        tp_parser_text(c, sink);
-        tp_parser_text(c, ");\n");
+        tp_parser_text(c, "    sig = tp_vm_do_byte_pattern(state, (tp_ir *)(");
+        tp_parser_text(c, site.node);
+        tp_parser_text(c, "), fr->children);\n");
         break;
 
     case TP_OP_EOF:
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "sig = tp_vm_do_eof(state, ");
-        tp_parser_text(c, sink);
-        tp_parser_text(c, ");\n");
+        tp_parser_text(c, "    sig = tp_vm_do_eof(state, fr->children);\n");
         break;
 
+    case TP_OP_INJECT: {
+        uint32_t which = tp_parser_inject_lookup(ctx, ir);
+        tp_parser_text(c, "    sig = tp_vm_do_inject(state, fr->children, (tp_ir *)(");
+        tp_parser_text(c, site.node);
+        tp_parser_text(c, "), ");
+        tp_parser_name(c, ctx->prefix, "tp_parser_inject_region", "inject_region");
+        tp_parser_byte(c, '_');
+        tp_parser_u32(c, which == TP_NO_INDEX ? 0u : which);
+        tp_parser_text(c, ", (void *)(");
+        tp_parser_text(c, site.node);
+        tp_parser_text(c, "));\n");
+        break;
+    }
+
+    case TP_OP_DEFERRED_SLOT:
+        tp_parser_text(c, "    sig = tp_slot_claim(state, ");
+        tp_parser_emit_symbol(c, ir->symbol);
+        tp_parser_text(c, ") ? TP_VM_MATCH_OK : TP_VM_FAIL;\n");
+        break;
+
+    case TP_OP_FIELD: {
+        const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
+        if (child == 0) {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        } else {
+            char childbuf[256];
+            char fieldlit[32];
+            tp_parser_cursor tmp;
+            tp_parser_child_expr(childbuf, site.node, 0);
+            tmp.bytes = fieldlit; tmp.length = 0;
+            tp_parser_emit_symbol(&tmp, ir->symbol);
+            fieldlit[tmp.length] = '\0';
+            tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, fieldlit, site.alias
+            });
+        }
+        break;
+    }
+
+    case TP_OP_ALIAS: {
+        const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
+        if (child == 0) {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        } else {
+            char childbuf[256];
+            char aliaslit[32];
+            tp_parser_cursor tmp;
+            tp_parser_child_expr(childbuf, site.node, 0);
+            tmp.bytes = aliaslit; tmp.length = 0;
+            tp_parser_emit_symbol(&tmp, ir->symbol);
+            aliaslit[tmp.length] = '\0';
+            tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, site.field, aliaslit
+            });
+        }
+        break;
+    }
+
     case TP_OP_SEQ: {
-        /* Sequential children as straight-line C. Each child runs into the same
-        ** sink, undecorated; on a child failure, end-of-input recovery synthesizes a
-        ** missing required element when armed, exactly like tp_vm_run's TP_VM_SEQ. The
-        ** done-label id is captured up front so nested children (which bump the shared
-        ** counter) cannot perturb the goto/label pairing. */
         uint32_t my = ctx->label++;
         uint32_t k;
+        if (ir->child_count == 0) {
+            tp_parser_text(c, "    sig = TP_VM_MATCH_OK;\n");
+            break;
+        }
         for (k = 0; k < ir->child_count; k++) {
             char childbuf[256];
-            tp_parser_child_expr(childbuf, node, k);
-            tp_parser_emit_ir(ctx, childbuf, ir->children[k], sink,
-                              "TP_NO_SYMBOL", "TP_NO_SYMBOL", indent);
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c,
-                "if (sig == TP_VM_OOM) goto rule_oom;\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "if (sig != TP_VM_MATCH_OK) {\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c,
-                "    if (state->recover != 0 && state->position >= state->length &&\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c,
-                "        state->position > state->recover_start) {\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "        if (!tp_vm_recover_insert(state, ");
-            tp_parser_text(c, sink);
-            tp_parser_text(c, ")) goto rule_oom;\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "    } else {\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "        sig = TP_VM_FAIL; goto seq_done_");
-            tp_parser_u32(c, my);
-            tp_parser_text(c, ";\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "    }\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "}\n");
+            tp_parser_child_expr(childbuf, site.node, k);
+            tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
+                childbuf, ir->children[k], "TP_NO_SYMBOL", "TP_NO_SYMBOL"
+            });
+            tp_parser_text(c, "    if (sig == TP_VM_OOM) goto rule_oom;\n");
+            if (ctx->uses_recover) {
+                tp_parser_text(c,
+                    "    if (sig != TP_VM_MATCH_OK) {\n"
+                    "        if (state->recover != 0 && state->position >= state->length &&\n"
+                    "            state->position > state->recover_start) {\n"
+                    "            if (!tp_vm_recover_insert(state, fr->children)) goto rule_oom;\n"
+                    "        } else { sig = TP_VM_FAIL; goto iseq_");
+                tp_parser_u32(c, my);
+                tp_parser_text(c, "; }\n    }\n");
+            } else {
+                tp_parser_text(c, "    if (sig != TP_VM_MATCH_OK) { sig = TP_VM_FAIL; goto iseq_");
+                tp_parser_u32(c, my);
+                tp_parser_text(c, "; }\n");
+            }
         }
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "sig = TP_VM_MATCH_OK;\n");
-        tp_parser_text(c, "seq_done_");
+        tp_parser_text(c, "    sig = TP_VM_MATCH_OK;\n    iseq_");
         tp_parser_u32(c, my);
         tp_parser_text(c, ":;\n");
         break;
     }
 
     case TP_OP_CHOICE: {
-        /* Ordered choice with W46 first-set prediction. Save the cheap marks, disarm
-        ** recovery for the speculative alternatives, consume the shared leading
-        ** extras once, then try each ADMITTED alternative -- a baked
-        ** tp_choice_first_admits_fast byte test on the child's own IR node
-        ** (`childbuf', the same node the VM keys the cached FIRST set on) guards the
-        ** attempt -- restoring the marks between attempts; first match wins. Byte-
-        ** identical to tp_vm_run's TP_VM_CHOICE. */
         uint32_t my = ctx->label++;
         uint32_t k;
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "{\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t ch_count_"); tp_parser_u32(c, my);
+        uint32_t emitted_alts = 0;
+        char look_name[32];
+        tp_parser_cursor t;
+        t.bytes = look_name; t.length = 0;
+        tp_parser_text(&t, "ich_lk_"); tp_parser_u32(&t, my); look_name[t.length] = '\0';
+        tp_parser_text(c, "    {\n");
+        tp_parser_text(c, "    uint32_t ich_c_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = state->parser->builder.count;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t ch_pos_"); tp_parser_u32(c, my);
+        tp_parser_text(c, "    uint32_t ich_p_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = state->position;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t ch_sink_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = ");
-        tp_parser_sink_count(c, sink);
-        tp_parser_text(c, ";\n");
-        /* Held `attach: leading' trivia high-water mark, captured before the shared
-        ** leading-extras consume below; restored on each alternative's failure so a
-        ** flush an abandoned alternative drained is re-exposed for the next (mirrors
-        ** the VM's TP_VM_CHOICE save/restore). */
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint64_t ch_held_"); tp_parser_u32(c, my);
+        tp_parser_text(c, "    uint32_t ich_s_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = fr->children ? fr->children->count : 0u;\n");
+        tp_parser_text(c, "    uint64_t ich_h_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = tp_vm_held_mark(state);\n");
-        /* Content-end high-water mark: like held_count it is speculative state the
-        ** abandoned alternative's restore must roll back, or a node closing after the
-        ** retry would over-extend (the cc-diff divergence; see content_end). */
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t ch_content_"); tp_parser_u32(c, my);
+        tp_parser_text(c, "    uint32_t ich_ce_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = state->content_end;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    const tp_ir *ch_rec_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->recover;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t ch_look_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->recover = 0;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    if (!tp_vm_extras(state, ");
-        tp_parser_text(c, sink);
-        tp_parser_text(c, ")) { state->recover = ch_rec_"); tp_parser_u32(c, my);
-        tp_parser_text(c, "; goto rule_oom; }\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    ch_look_"); tp_parser_u32(c, my);
+        if (ctx->uses_recover) {
+            tp_parser_text(c, "    const tp_ir *ich_r_"); tp_parser_u32(c, my);
+            tp_parser_text(c, " = state->recover;\n    state->recover = 0;\n");
+        }
+        tp_parser_text(c, "    uint32_t "); tp_parser_text(c, look_name); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "    if (!tp_vm_extras(state, fr->children)) goto rule_oom;\n");
+        tp_parser_text(c, "    "); tp_parser_text(c, look_name);
         tp_parser_text(c, " = state->position;\n");
+        tp_parser_text(c, "    (void)"); tp_parser_text(c, look_name); tp_parser_text(c, ";\n");
         for (k = 0; k < ir->child_count; k++) {
             char childbuf[256];
-            const tp_ir *alt = ir->children[k];
-            uint32_t single_byte = 0;
-            uint32_t bit_count = (alt != 0 && alt->choice_first_state && !alt->choice_first_open)
-                ? tp_parser_mask_popcount(alt->choice_first_set, &single_byte) : 256u;
-            tp_parser_child_expr(childbuf, node, k);
-            /* The baked FIRST-set guard: inline open/single-byte/mask check using the
-            ** frozen grammar's choice_first set (no runtime tp_ir pointer chase). */
-            tp_parser_indent(ctx, indent);
-            if (alt == 0 || !alt->choice_first_state || alt->choice_first_open) {
-                tp_parser_text(c, "    {\n");
-            } else if (bit_count == 0u) {
-                tp_parser_text(c, "    if (0) {\n");
-            } else if (bit_count == 1u) {
-                tp_parser_text(c, "    if (ch_look_");
-                tp_parser_u32(c, my);
-                tp_parser_text(c, " < state->length && state->input[ch_look_");
-                tp_parser_u32(c, my);
-                tp_parser_text(c, "] == ");
-                tp_parser_u32(c, single_byte);
-                tp_parser_text(c, "u) {\n");
-            } else {
-                uint32_t mask_id = tp_parser_intern_choice_mask(ctx, alt->choice_first_set);
-                tp_parser_text(c, "    if (ch_look_");
-                tp_parser_u32(c, my);
-                tp_parser_text(c, " < state->length && ((");
-                tp_parser_name(c, ctx->prefix, "tp_parser_choice_mask", "choice_mask");
-                tp_parser_byte(c, '_');
-                tp_parser_u32(c, mask_id);
-                tp_parser_text(c, "[state->input[ch_look_");
-                tp_parser_u32(c, my);
-                tp_parser_text(c, "] >> 3] >> (state->input[ch_look_");
-                tp_parser_u32(c, my);
-                tp_parser_text(c, "] & 7)) & 1) != 0) {\n");
-            }
-            /* Slot-save: snapshot active slot counts before the speculative alternative
-            ** (mirrors the VM's TP_VM_CHOICE tp_slot_save_push before pushing the alt). */
-            if (ctx->uses_slots) {
-                tp_parser_indent(ctx, indent);
-                tp_parser_text(c, "        if (!tp_slot_save_push(state)) { state->recover = ch_rec_");
-                tp_parser_u32(c, my);
-                tp_parser_text(c, "; goto rule_oom; }\n");
-            }
-            /* The alternative inherits the choice's field/alias decoration. */
-            {
-                char inner[64];
-                /* deeper indent for the alternative body */
-                uint32_t li = 0;
-                while (indent[li] != '\0' && li < 60) { inner[li] = indent[li]; li++; }
-                inner[li++] = ' '; inner[li++] = ' ';
-                inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' ';
-                inner[li++] = ' '; inner[li] = '\0';
-                tp_parser_emit_ir(ctx, childbuf, ir->children[k], sink,
-                                  field, alias, inner);
-            }
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "        if (sig == TP_VM_OOM) { state->recover = ch_rec_");
-            tp_parser_u32(c, my);
-            tp_parser_text(c, "; goto rule_oom; }\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "        if (sig == TP_VM_MATCH_OK) { ");
+            char skip_lbl[48];
+            int guarded;
+            t.bytes = skip_lbl; t.length = 0;
+            tp_parser_text(&t, "ich_sk_"); tp_parser_u32(&t, my);
+            tp_parser_byte(&t, '_'); tp_parser_u32(&t, k); skip_lbl[t.length] = '\0';
+            guarded = tp_parser_emit_cf_guard(ctx, (tp_parser_cf_guard){
+                ir->children[k], look_name, skip_lbl
+            });
+            if (guarded < 0)
+                continue;
+            emitted_alts++;
+            if (ctx->uses_slots)
+                tp_parser_text(c, "    if (!tp_slot_save_push(state)) goto rule_oom;\n");
+            tp_parser_child_expr(childbuf, site.node, k);
+            tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
+                childbuf, ir->children[k], site.field, site.alias
+            });
+            tp_parser_text(c, "    if (sig == TP_VM_OOM) goto rule_oom;\n");
+            tp_parser_text(c, "    if (sig == TP_VM_MATCH_OK) { ");
             if (ctx->uses_slots)
                 tp_parser_text(c, "tp_slot_save_commit_pop(state); ");
-            tp_parser_text(c, "state->recover = ch_rec_");
-            tp_parser_u32(c, my);
-            tp_parser_text(c, "; goto ch_done_"); tp_parser_u32(c, my);
-            tp_parser_text(c, "; }\n");
-            if (ctx->uses_slots) {
-                tp_parser_indent(ctx, indent);
-                tp_parser_text(c, "        tp_slot_save_restore_pop(state);\n");
+            if (ctx->uses_recover) {
+                tp_parser_text(c, "state->recover = ich_r_"); tp_parser_u32(c, my); tp_parser_text(c, "; ");
             }
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "        state->parser->builder.count = ch_count_");
-            tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "        state->position = ch_pos_");
-            tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "        ");
-            tp_parser_sink_guard(c, sink);
-            tp_parser_text(c, "(");
-            tp_parser_text(c, sink);
-            tp_parser_text(c, ")->count = ch_sink_"); tp_parser_u32(c, my);
-            tp_parser_text(c, ";\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "        tp_vm_held_reset(state, ch_held_");
-            tp_parser_u32(c, my); tp_parser_text(c, ");\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "        state->content_end = ch_content_");
-            tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "    }\n");
+            tp_parser_text(c, "goto ich_d_"); tp_parser_u32(c, my); tp_parser_text(c, "; }\n");
+            if (ctx->uses_slots)
+                tp_parser_text(c, "    tp_slot_save_restore_pop(state);\n");
+            tp_parser_text(c, "    state->parser->builder.count = ich_c_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+            tp_parser_text(c, "    state->position = ich_p_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+            tp_parser_text(c, "    if (fr->children) fr->children->count = ich_s_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+            tp_parser_text(c, "    tp_vm_held_reset(state, ich_h_"); tp_parser_u32(c, my); tp_parser_text(c, ");\n");
+            tp_parser_text(c, "    state->content_end = ich_ce_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+            if (guarded > 0) {
+                tp_parser_text(c, "    "); tp_parser_text(c, skip_lbl); tp_parser_text(c, ":;\n");
+            }
         }
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->recover = ch_rec_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
+        if (ctx->uses_recover) {
+            tp_parser_text(c, "    state->recover = ich_r_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        }
         tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
-        tp_parser_text(c, "    ch_done_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ":;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "}\n");
+        if (emitted_alts > 0) {
+            tp_parser_text(c, "    ich_d_"); tp_parser_u32(c, my); tp_parser_text(c, ":;\n");
+        } else {
+            tp_parser_text(c, "    (void)ich_c_"); tp_parser_u32(c, my);
+            tp_parser_text(c, "; (void)ich_p_"); tp_parser_u32(c, my);
+            tp_parser_text(c, "; (void)ich_s_"); tp_parser_u32(c, my);
+            tp_parser_text(c, "; (void)ich_h_"); tp_parser_u32(c, my);
+            tp_parser_text(c, "; (void)ich_ce_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        }
+        tp_parser_text(c, "    }\n");
         break;
     }
 
     case TP_OP_REPEAT: {
-        /* Repeat the child until it fails or makes no progress (zero-width guard),
-        ** with the min/max bounds, exactly like tp_vm_run's TP_VM_REPEAT. Recovery
-        ** is disarmed inside the loop; the marks are re-saved before each attempt and
-        ** restored on the terminating failure. */
         uint32_t my = ctx->label++;
         const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
         char childbuf[256];
-        char inner[64];
-        uint32_t li = 0;
-        while (indent[li] != '\0' && li < 60) { inner[li] = indent[li]; li++; }
-        inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' ';
-        inner[li] = '\0';
-        tp_parser_child_expr(childbuf, node, 0);
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "{\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t rp_reps_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = 0;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t rp_count_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ", rp_pos_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ", rp_sink_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ", rp_content_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint64_t rp_held_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    const tp_ir *rp_rec_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->recover;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->recover = 0;\n");
-        tp_parser_indent(ctx, indent);
+        tp_parser_child_expr(childbuf, site.node, 0);
+        tp_parser_text(c, "    {\n");
+        tp_parser_text(c, "    uint32_t irp_r_"); tp_parser_u32(c, my); tp_parser_text(c, " = 0u;\n");
+        if (ctx->uses_recover) {
+            tp_parser_text(c, "    const tp_ir *irp_rec_"); tp_parser_u32(c, my);
+            tp_parser_text(c, " = state->recover;\n    state->recover = 0;\n");
+        }
         tp_parser_text(c, "    for (;;) {\n");
         if (ir->max != 0) {
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "        if (rp_reps_"); tp_parser_u32(c, my);
-            tp_parser_text(c, " >= "); tp_parser_u32(c, ir->max);
-            tp_parser_text(c, "u) { state->recover = rp_rec_"); tp_parser_u32(c, my);
-            tp_parser_text(c, "; sig = (rp_reps_"); tp_parser_u32(c, my);
+            tp_parser_text(c, "        if (irp_r_"); tp_parser_u32(c, my);
+            tp_parser_text(c, " >= "); tp_parser_u32(c, ir->max); tp_parser_text(c, "u) { ");
+            if (ctx->uses_recover) {
+                tp_parser_text(c, "state->recover = irp_rec_"); tp_parser_u32(c, my); tp_parser_text(c, "; ");
+            }
+            tp_parser_text(c, "sig = (irp_r_"); tp_parser_u32(c, my);
             tp_parser_text(c, " >= "); tp_parser_u32(c, ir->min);
-            tp_parser_text(c, "u) ? TP_VM_MATCH_OK : TP_VM_FAIL; goto rp_done_");
-            tp_parser_u32(c, my); tp_parser_text(c, "; }\n");
+            tp_parser_text(c, "u) ? TP_VM_MATCH_OK : TP_VM_FAIL; break; }\n");
         }
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        rp_count_"); tp_parser_u32(c, my);
+        tp_parser_text(c, "        uint32_t irp_c_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = state->parser->builder.count;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        rp_pos_"); tp_parser_u32(c, my);
+        tp_parser_text(c, "        uint32_t irp_p_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = state->position;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        rp_sink_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = ");
-        tp_parser_sink_count(c, sink);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        rp_held_"); tp_parser_u32(c, my);
+        tp_parser_text(c, "        uint32_t irp_s_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = fr->children ? fr->children->count : 0u;\n");
+        tp_parser_text(c, "        uint64_t irp_h_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = tp_vm_held_mark(state);\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        rp_content_"); tp_parser_u32(c, my);
+        tp_parser_text(c, "        uint32_t irp_ce_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = state->content_end;\n");
-        /* Slot-save before the iteration's speculative match (the VM's TP_VM_REPEAT
-        ** tp_slot_save_push). Restored on a failed iteration, committed when the
-        ** iteration matched (with or without progress). */
-        if (ctx->uses_slots) {
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "        if (!tp_slot_save_push(state)) { state->recover = rp_rec_");
-            tp_parser_u32(c, my); tp_parser_text(c, "; goto rule_oom; }\n");
-        }
+        if (ctx->uses_slots)
+            tp_parser_text(c, "        if (!tp_slot_save_push(state)) goto rule_oom;\n");
         if (child == 0) {
-            tp_parser_indent(ctx, indent);
             tp_parser_text(c, "        sig = TP_VM_FAIL;\n");
         } else {
-            tp_parser_emit_ir(ctx, childbuf, child, sink,
-                              "TP_NO_SYMBOL", "TP_NO_SYMBOL", inner);
+            tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, "TP_NO_SYMBOL", "TP_NO_SYMBOL"
+            });
         }
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        if (sig == TP_VM_OOM) { state->recover = rp_rec_");
-        tp_parser_u32(c, my); tp_parser_text(c, "; goto rule_oom; }\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        if (sig != TP_VM_MATCH_OK || state->position == rp_pos_");
+        tp_parser_text(c, "        if (sig == TP_VM_OOM) goto rule_oom;\n");
+        tp_parser_text(c, "        if (sig != TP_VM_MATCH_OK || state->position == irp_p_");
         tp_parser_u32(c, my); tp_parser_text(c, ") {\n");
-        /* Terminating iteration: restore the slot batch on a real failure, commit it
-        ** on a zero-width success (matches the VM's restore-vs-commit split). */
-        if (ctx->uses_slots) {
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "            if (sig != TP_VM_MATCH_OK) "
-                              "tp_slot_save_restore_pop(state);\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "            else tp_slot_save_commit_pop(state);\n");
+        if (ctx->uses_slots)
+            tp_parser_text(c,
+                "            if (sig != TP_VM_MATCH_OK) tp_slot_save_restore_pop(state);\n"
+                "            else tp_slot_save_commit_pop(state);\n");
+        tp_parser_text(c, "            state->parser->builder.count = irp_c_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "            state->position = irp_p_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "            if (fr->children) fr->children->count = irp_s_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "            tp_vm_held_reset(state, irp_h_"); tp_parser_u32(c, my); tp_parser_text(c, ");\n");
+        tp_parser_text(c, "            state->content_end = irp_ce_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        if (ctx->uses_recover) {
+            tp_parser_text(c, "            state->recover = irp_rec_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
         }
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            state->parser->builder.count = rp_count_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            state->position = rp_pos_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            ");
-        tp_parser_sink_guard(c, sink);
-        tp_parser_text(c, "(");
-        tp_parser_text(c, sink);
-        tp_parser_text(c, ")->count = rp_sink_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            tp_vm_held_reset(state, rp_held_");
-        tp_parser_u32(c, my); tp_parser_text(c, ");\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            state->content_end = rp_content_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            state->recover = rp_rec_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            sig = (rp_reps_"); tp_parser_u32(c, my);
+        tp_parser_text(c, "            sig = (irp_r_"); tp_parser_u32(c, my);
         tp_parser_text(c, " >= "); tp_parser_u32(c, ir->min);
-        tp_parser_text(c, "u) ? TP_VM_MATCH_OK : TP_VM_FAIL; goto rp_done_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        }\n");
-        /* Iteration matched with progress: commit the slot batch (the VM's
-        ** tp_slot_save_commit_pop before reps++). */
-        if (ctx->uses_slots) {
-            tp_parser_indent(ctx, indent);
+        tp_parser_text(c, "u) ? TP_VM_MATCH_OK : TP_VM_FAIL; break;\n        }\n");
+        if (ctx->uses_slots)
             tp_parser_text(c, "        tp_slot_save_commit_pop(state);\n");
-        }
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        rp_reps_"); tp_parser_u32(c, my);
-        tp_parser_text(c, "++;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    }\n");
-        tp_parser_text(c, "    rp_done_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ":;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "}\n");
+        tp_parser_text(c, "        irp_r_"); tp_parser_u32(c, my); tp_parser_text(c, "++;\n    }\n    }\n");
         break;
     }
 
     case TP_OP_OPTIONAL: {
-        /* Run the child once; on failure restore the marks; always succeed. The
-        ** child inherits the optional's field/alias (tp_vm_run's TP_VM_OPTIONAL
-        ** pushes the child with fr->field/fr->alias). */
         uint32_t my = ctx->label++;
         const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
         char childbuf[256];
-        tp_parser_child_expr(childbuf, node, 0);
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "{\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t op_count_"); tp_parser_u32(c, my);
+        tp_parser_child_expr(childbuf, site.node, 0);
+        tp_parser_text(c, "    {\n");
+        tp_parser_text(c, "    uint32_t iop_c_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = state->parser->builder.count;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t op_pos_"); tp_parser_u32(c, my);
+        tp_parser_text(c, "    uint32_t iop_p_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = state->position;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t op_sink_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = ");
-        tp_parser_sink_count(c, sink);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint64_t op_held_"); tp_parser_u32(c, my);
+        tp_parser_text(c, "    uint32_t iop_s_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = fr->children ? fr->children->count : 0u;\n");
+        tp_parser_text(c, "    uint64_t iop_h_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = tp_vm_held_mark(state);\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t op_content_"); tp_parser_u32(c, my);
+        tp_parser_text(c, "    uint32_t iop_ce_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = state->content_end;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    const tp_ir *op_rec_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->recover;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->recover = 0;\n");
-        /* Slot-save before the optional's speculative body (the VM's TP_VM_OPTIONAL
-        ** tp_slot_save_push); restored on failure, committed on success. */
-        if (ctx->uses_slots) {
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "    if (!tp_slot_save_push(state)) { state->recover = op_rec_");
-            tp_parser_u32(c, my); tp_parser_text(c, "; goto rule_oom; }\n");
+        if (ctx->uses_recover) {
+            tp_parser_text(c, "    const tp_ir *iop_r_"); tp_parser_u32(c, my);
+            tp_parser_text(c, " = state->recover;\n    state->recover = 0;\n");
         }
+        if (ctx->uses_slots)
+            tp_parser_text(c, "    if (!tp_slot_save_push(state)) goto rule_oom;\n");
         if (child == 0) {
-            tp_parser_indent(ctx, indent);
             tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
         } else {
-            char inner[64];
-            uint32_t li = 0;
-            while (indent[li] != '\0' && li < 60) { inner[li] = indent[li]; li++; }
-            inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' ';
-            inner[li] = '\0';
-            tp_parser_emit_ir(ctx, childbuf, child, sink, field, alias, inner);
+            tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, site.field, site.alias
+            });
         }
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    if (sig == TP_VM_OOM) { state->recover = op_rec_");
-        tp_parser_u32(c, my); tp_parser_text(c, "; goto rule_oom; }\n");
-        tp_parser_indent(ctx, indent);
+        tp_parser_text(c, "    if (sig == TP_VM_OOM) goto rule_oom;\n");
         tp_parser_text(c, "    if (sig != TP_VM_MATCH_OK) {\n");
-        if (ctx->uses_slots) {
-            tp_parser_indent(ctx, indent);
+        if (ctx->uses_slots)
             tp_parser_text(c, "        tp_slot_save_restore_pop(state);\n");
-        }
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        state->parser->builder.count = op_count_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        state->position = op_pos_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        ");
-        tp_parser_sink_guard(c, sink);
-        tp_parser_text(c, "(");
-        tp_parser_text(c, sink);
-        tp_parser_text(c, ")->count = op_sink_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        tp_vm_held_reset(state, op_held_");
-        tp_parser_u32(c, my); tp_parser_text(c, ");\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        state->content_end = op_content_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    }");
+        tp_parser_text(c, "        state->parser->builder.count = iop_c_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "        state->position = iop_p_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "        if (fr->children) fr->children->count = iop_s_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "        tp_vm_held_reset(state, iop_h_"); tp_parser_u32(c, my); tp_parser_text(c, ");\n");
+        tp_parser_text(c, "        state->content_end = iop_ce_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n    }");
         if (ctx->uses_slots)
             tp_parser_text(c, " else { tp_slot_save_commit_pop(state); }");
         tp_parser_text(c, "\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->recover = op_rec_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    sig = TP_VM_MATCH_OK;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "}\n");
+        if (ctx->uses_recover) {
+            tp_parser_text(c, "    state->recover = iop_r_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        }
+        tp_parser_text(c, "    sig = TP_VM_MATCH_OK;\n    }\n");
         break;
     }
 
-    case TP_OP_FIELD: {
-        /* FIELD decorates its child's node with a field symbol and has no epilogue
-        ** (tp_vm_run reuses the frame in place with the field set). So translate the
-        ** child with the field literal threaded in, the alias inherited. */
+    case TP_OP_GOAL: {
+        uint32_t my = ctx->label++;
         const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
         char childbuf[256];
-        char fieldlit[32];
-        tp_parser_cursor tmp;
-        uint32_t n;
-        tp_parser_child_expr(childbuf, node, 0);
-        tmp.bytes = fieldlit; tmp.length = 0;
-        tp_parser_emit_symbol(&tmp, ir->symbol);
-        n = tmp.length; fieldlit[n] = '\0';
+        tp_parser_child_expr(childbuf, site.node, 0);
+        tp_parser_text(c, "    { uint32_t igl_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = state->active_goal;\n    state->active_goal = ");
+        tp_parser_emit_symbol(c, ir->symbol); tp_parser_text(c, ";\n");
         if (child == 0) {
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "sig = TP_VM_FAIL;\n");
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
         } else {
-            tp_parser_emit_ir(ctx, childbuf, child, sink, fieldlit, alias, indent);
+            tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, site.field, site.alias
+            });
+        }
+        tp_parser_text(c, "    state->active_goal = igl_"); tp_parser_u32(c, my); tp_parser_text(c, "; }\n");
+        break;
+    }
+
+    case TP_OP_NO_EXTRAS: {
+        uint32_t my = ctx->label++;
+        const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
+        char childbuf[256];
+        tp_parser_child_expr(childbuf, site.node, 0);
+        tp_parser_text(c, "    { int ine_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = state->no_extras;\n    state->no_extras = ");
+        tp_parser_text(c, ir->min == 0 ? "1" : "0"); tp_parser_text(c, ";\n");
+        if (child == 0) {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        } else {
+            tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, site.field, site.alias
+            });
+        }
+        tp_parser_text(c, "    state->no_extras = ine_"); tp_parser_u32(c, my); tp_parser_text(c, "; }\n");
+        break;
+    }
+
+    case TP_OP_RECOVER: {
+        uint32_t my = ctx->label++;
+        const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
+        char childbuf[256];
+        tp_parser_child_expr(childbuf, site.node, 0);
+        tp_parser_text(c, "    {\n");
+        tp_parser_text(c, "    uint32_t irc_c_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = state->parser->builder.count;\n");
+        tp_parser_text(c, "    uint32_t irc_p_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = state->position;\n");
+        tp_parser_text(c, "    uint32_t irc_s_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = fr->children ? fr->children->count : 0u;\n");
+        tp_parser_text(c, "    uint64_t irc_h_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = tp_vm_held_mark(state);\n");
+        tp_parser_text(c, "    uint32_t irc_ce_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = state->content_end;\n");
+        tp_parser_text(c, "    const tp_ir *irc_r_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = state->recover;\n");
+        tp_parser_text(c, "    int irc_f_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = state->recover_fired;\n");
+        tp_parser_text(c, "    uint32_t irc_st_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " = state->recover_start;\n");
+        tp_parser_text(c, "    int irc_try_"); tp_parser_u32(c, my); tp_parser_text(c, " = 0;\n");
+        tp_parser_text(c, "    irc_retry_"); tp_parser_u32(c, my); tp_parser_text(c, ":;\n");
+        if (child == 0) {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        } else {
+            tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, site.field, site.alias
+            });
+        }
+        tp_parser_text(c, "    if (sig == TP_VM_OOM) goto rule_oom;\n");
+        tp_parser_text(c, "    if (sig != TP_VM_MATCH_OK && irc_try_"); tp_parser_u32(c, my);
+        tp_parser_text(c, " == 0) {\n        irc_try_"); tp_parser_u32(c, my); tp_parser_text(c, " = 1;\n");
+        tp_parser_text(c, "        state->parser->builder.count = irc_c_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "        state->position = irc_p_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "        if (fr->children) fr->children->count = irc_s_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "        tp_vm_held_reset(state, irc_h_"); tp_parser_u32(c, my); tp_parser_text(c, ");\n");
+        tp_parser_text(c, "        state->content_end = irc_ce_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "        state->recover = (const tp_ir *)("); tp_parser_text(c, site.node); tp_parser_text(c, ");\n");
+        tp_parser_text(c, "        state->recover_fired = 0;\n");
+        tp_parser_text(c, "        state->recover_start = irc_p_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "        goto irc_retry_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n    }\n");
+        tp_parser_text(c, "    state->recover = irc_r_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "    state->recover_fired = irc_f_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
+        tp_parser_text(c, "    state->recover_start = irc_st_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n    }\n");
+        break;
+    }
+
+    case TP_OP_DEFER: {
+        uint32_t my = ctx->label++;
+        const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
+        char childbuf[256];
+        char pos_var[32], look_var[32];
+        tp_parser_cursor t;
+        t.bytes = pos_var; t.length = 0;
+        tp_parser_text(&t, "idf_p_"); tp_parser_u32(&t, my); pos_var[t.length] = '\0';
+        t.bytes = look_var; t.length = 0;
+        tp_parser_text(&t, "idf_l_"); tp_parser_u32(&t, my); look_var[t.length] = '\0';
+        tp_parser_child_expr(childbuf, site.node, 0);
+        tp_parser_text(c, "    { uint32_t "); tp_parser_text(c, pos_var);
+        tp_parser_text(c, " = state->position; uint32_t "); tp_parser_text(c, look_var);
+        tp_parser_text(c, " = fr->children ? fr->children->count : 0u;\n");
+        if (child == 0) {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        } else {
+            tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, site.field, site.alias
+            });
+        }
+        tp_parser_text(c, "    if (sig == TP_VM_OOM) goto rule_oom;\n");
+        tp_parser_emit_defer_enqueue(ctx, (tp_parser_defer_site){
+            ir->symbol, pos_var, look_var
+        });
+        tp_parser_text(c, "    }\n");
+        break;
+    }
+
+    default:
+        tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        break;
+    }
+}
+
+/* ** Emit an IR subtree that may suspend across one or more rule calls (part of
+** the single-switch stackless state machine). Subtrees with no rule calls delegate
+** directly to tp_parser_emit_inline_ir with zero savepoint overhead. Combinators
+** spanning rule calls keep live marks on `stack`'s segmented savepoint stack so
+** zero C local variables cross a `case <pc>u:;' resumption boundary. */
+static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
+{
+    tp_parser_cursor *c = ctx->cursor;
+    const tp_ir *ir = site.ir;
+
+    if (!tp_parser_subtree_has_rule_ref(ctx->grammar, ir)) {
+        tp_parser_emit_inline_ir(ctx, site);
+        return;
+    }
+
+    switch (ir->op) {
+
+    case TP_OP_REF:
+        tp_parser_emit_rule_call(ctx, (tp_parser_call_site){
+            ir->symbol, site.field, site.alias
+        });
+        break;
+
+    case TP_OP_FIELD: {
+        const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
+        if (child == 0) {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        } else {
+            char childbuf[256];
+            char fieldlit[32];
+            tp_parser_cursor tmp;
+            tp_parser_child_expr(childbuf, site.node, 0);
+            tmp.bytes = fieldlit; tmp.length = 0;
+            tp_parser_emit_symbol(&tmp, ir->symbol);
+            fieldlit[tmp.length] = '\0';
+            tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, fieldlit, site.alias
+            });
         }
         break;
     }
 
     case TP_OP_ALIAS: {
-        /* ALIAS re-tags its child's node and has no epilogue: translate the child
-        ** with the alias literal threaded in, the field inherited. */
+        const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
+        if (child == 0) {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        } else {
+            char childbuf[256];
+            char aliaslit[32];
+            tp_parser_cursor tmp;
+            tp_parser_child_expr(childbuf, site.node, 0);
+            tmp.bytes = aliaslit; tmp.length = 0;
+            tp_parser_emit_symbol(&tmp, ir->symbol);
+            aliaslit[tmp.length] = '\0';
+            tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, site.field, aliaslit
+            });
+        }
+        break;
+    }
+
+    case TP_OP_SEQ: {
+        uint32_t my = ctx->label++;
+        uint32_t k;
+        if (ir->child_count == 0) {
+            tp_parser_text(c, "    sig = TP_VM_MATCH_OK;\n");
+            break;
+        }
+        for (k = 0; k < ir->child_count; k++) {
+            char childbuf[256];
+            tp_parser_child_expr(childbuf, site.node, k);
+            tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+                childbuf, ir->children[k], "TP_NO_SYMBOL", "TP_NO_SYMBOL"
+            });
+            tp_parser_text(c, "    if (sig == TP_VM_OOM) goto rule_oom;\n");
+            if (ctx->uses_recover) {
+                tp_parser_text(c,
+                    "    if (sig != TP_VM_MATCH_OK) {\n"
+                    "        if (state->recover != 0 && state->position >= state->length &&\n"
+                    "            state->position > state->recover_start) {\n"
+                    "            if (!tp_vm_recover_insert(state, fr->children)) goto rule_oom;\n"
+                    "        } else { sig = TP_VM_FAIL; goto seq_done_");
+                tp_parser_u32(c, my);
+                tp_parser_text(c, "; }\n    }\n");
+            } else {
+                tp_parser_text(c, "    if (sig != TP_VM_MATCH_OK) { sig = TP_VM_FAIL; goto seq_done_");
+                tp_parser_u32(c, my);
+                tp_parser_text(c, "; }\n");
+            }
+        }
+        tp_parser_text(c, "    sig = TP_VM_MATCH_OK;\n    seq_done_");
+        tp_parser_u32(c, my);
+        tp_parser_text(c, ":;\n");
+        break;
+    }
+
+    case TP_OP_CHOICE: {
+        uint32_t my = ctx->label++;
+        uint32_t k;
+        uint32_t emitted_alts = 0;
+        tp_parser_text(c,
+            "    { tp_stackless_save *sv = tp_stackless_save_push(&stack);\n"
+            "      if (sv == 0) goto rule_oom;\n"
+            "      sv->saved_count = state->parser->builder.count;\n"
+            "      sv->saved_pos = state->position;\n"
+            "      sv->saved_sink = fr->children ? fr->children->count : 0u;\n"
+            "      sv->saved_held = tp_vm_held_mark(state);\n"
+            "      sv->saved_content = state->content_end;\n");
+        if (ctx->uses_recover) {
+            tp_parser_text(c,
+                "      sv->saved_ptr = state->recover;\n"
+                "      state->recover = 0;\n");
+        }
+        tp_parser_text(c,
+            "      if (!tp_vm_extras(state, fr->children)) goto rule_oom;\n"
+            "      sv->aux = state->position; }\n");
+        for (k = 0; k < ir->child_count; k++) {
+            char childbuf[256];
+            char skip_lbl[48];
+            tp_parser_cursor t;
+            int guarded;
+            t.bytes = skip_lbl; t.length = 0;
+            tp_parser_text(&t, "ch_sk_"); tp_parser_u32(&t, my);
+            tp_parser_byte(&t, '_'); tp_parser_u32(&t, k); skip_lbl[t.length] = '\0';
+            guarded = tp_parser_emit_cf_guard(ctx, (tp_parser_cf_guard){
+                ir->children[k], "tp_stackless_save_top(&stack)->aux", skip_lbl
+            });
+            if (guarded < 0)
+                continue;
+            emitted_alts++;
+            if (ctx->uses_slots)
+                tp_parser_text(c, "    if (!tp_slot_save_push(state)) goto rule_oom;\n");
+            tp_parser_child_expr(childbuf, site.node, k);
+            tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+                childbuf, ir->children[k], site.field, site.alias
+            });
+            tp_parser_text(c, "    if (sig == TP_VM_OOM) goto rule_oom;\n");
+            tp_parser_text(c, "    if (sig == TP_VM_MATCH_OK) { ");
+            if (ctx->uses_slots)
+                tp_parser_text(c, "tp_slot_save_commit_pop(state); ");
+            if (ctx->uses_recover)
+                tp_parser_text(c, "state->recover = (const tp_ir *)tp_stackless_save_top(&stack)->saved_ptr; ");
+            tp_parser_text(c, "tp_stackless_save_pop(&stack); goto ch_done_");
+            tp_parser_u32(c, my); tp_parser_text(c, "; }\n");
+            if (ctx->uses_slots)
+                tp_parser_text(c, "    tp_slot_save_restore_pop(state);\n");
+            tp_parser_text(c,
+                "    { tp_stackless_save *sv = tp_stackless_save_top(&stack);\n"
+                "      state->parser->builder.count = sv->saved_count;\n"
+                "      state->position = sv->saved_pos;\n"
+                "      if (fr->children) fr->children->count = sv->saved_sink;\n"
+                "      tp_vm_held_reset(state, sv->saved_held);\n"
+                "      state->content_end = sv->saved_content; }\n");
+            if (guarded > 0) {
+                tp_parser_text(c, "    "); tp_parser_text(c, skip_lbl); tp_parser_text(c, ":;\n");
+            }
+        }
+        if (ctx->uses_recover)
+            tp_parser_text(c, "    state->recover = (const tp_ir *)tp_stackless_save_top(&stack)->saved_ptr;\n");
+        tp_parser_text(c, "    tp_stackless_save_pop(&stack);\n    sig = TP_VM_FAIL;\n");
+        if (emitted_alts > 0) {
+            tp_parser_text(c, "    ch_done_"); tp_parser_u32(c, my); tp_parser_text(c, ":;\n");
+        }
+        break;
+    }
+
+    case TP_OP_REPEAT: {
+        uint32_t my = ctx->label++;
         const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
         char childbuf[256];
-        char aliaslit[32];
-        tp_parser_cursor tmp;
-        uint32_t n;
-        tp_parser_child_expr(childbuf, node, 0);
-        tmp.bytes = aliaslit; tmp.length = 0;
-        tp_parser_emit_symbol(&tmp, ir->symbol);
-        n = tmp.length; aliaslit[n] = '\0';
-        if (child == 0) {
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "sig = TP_VM_FAIL;\n");
-        } else {
-            tp_parser_emit_ir(ctx, childbuf, child, sink, field, aliaslit, indent);
+        tp_parser_child_expr(childbuf, site.node, 0);
+        tp_parser_text(c,
+            "    { tp_stackless_save *sv = tp_stackless_save_push(&stack);\n"
+            "      if (sv == 0) goto rule_oom;\n"
+            "      sv->aux = 0u;\n");
+        if (ctx->uses_recover) {
+            tp_parser_text(c,
+                "      sv->saved_ptr = state->recover;\n"
+                "      state->recover = 0;\n");
         }
+        tp_parser_text(c, "    }\n    rp_loop_"); tp_parser_u32(c, my); tp_parser_text(c, ":;\n");
+        if (ir->max != 0) {
+            tp_parser_text(c,
+                "    { tp_stackless_save *sv = tp_stackless_save_top(&stack);\n"
+                "      if (sv->aux >= ");
+            tp_parser_u32(c, ir->max);
+            tp_parser_text(c, "u) { ");
+            if (ctx->uses_recover)
+                tp_parser_text(c, "state->recover = (const tp_ir *)sv->saved_ptr; ");
+            tp_parser_text(c, "sig = (sv->aux >= ");
+            tp_parser_u32(c, ir->min);
+            tp_parser_text(c, "u) ? TP_VM_MATCH_OK : TP_VM_FAIL; tp_stackless_save_pop(&stack); goto rp_done_");
+            tp_parser_u32(c, my); tp_parser_text(c, "; } }\n");
+        }
+        tp_parser_text(c,
+            "    { tp_stackless_save *sv = tp_stackless_save_top(&stack);\n"
+            "      sv->saved_count = state->parser->builder.count;\n"
+            "      sv->saved_pos = state->position;\n"
+            "      sv->saved_sink = fr->children ? fr->children->count : 0u;\n"
+            "      sv->saved_held = tp_vm_held_mark(state);\n"
+            "      sv->saved_content = state->content_end; }\n");
+        if (ctx->uses_slots)
+            tp_parser_text(c, "    if (!tp_slot_save_push(state)) goto rule_oom;\n");
+        if (child == 0) {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        } else {
+            tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, "TP_NO_SYMBOL", "TP_NO_SYMBOL"
+            });
+        }
+        tp_parser_text(c, "    if (sig == TP_VM_OOM) goto rule_oom;\n"
+            "    { tp_stackless_save *sv = tp_stackless_save_top(&stack);\n"
+            "      if (sig != TP_VM_MATCH_OK || state->position == sv->saved_pos) {\n");
+        if (ctx->uses_slots)
+            tp_parser_text(c,
+                "          if (sig != TP_VM_MATCH_OK) tp_slot_save_restore_pop(state);\n"
+                "          else tp_slot_save_commit_pop(state);\n");
+        tp_parser_text(c,
+            "          state->parser->builder.count = sv->saved_count;\n"
+            "          state->position = sv->saved_pos;\n"
+            "          if (fr->children) fr->children->count = sv->saved_sink;\n"
+            "          tp_vm_held_reset(state, sv->saved_held);\n"
+            "          state->content_end = sv->saved_content;\n");
+        if (ctx->uses_recover)
+            tp_parser_text(c, "          state->recover = (const tp_ir *)sv->saved_ptr;\n");
+        tp_parser_text(c, "          sig = (sv->aux >= ");
+        tp_parser_u32(c, ir->min);
+        tp_parser_text(c, "u) ? TP_VM_MATCH_OK : TP_VM_FAIL;\n"
+            "          tp_stackless_save_pop(&stack);\n"
+            "          goto rp_done_");
+        tp_parser_u32(c, my);
+        tp_parser_text(c, ";\n      }\n");
+        if (ctx->uses_slots)
+            tp_parser_text(c, "      tp_slot_save_commit_pop(state);\n");
+        tp_parser_text(c, "      sv->aux++; }\n    goto rp_loop_");
+        tp_parser_u32(c, my);
+        tp_parser_text(c, ";\n    rp_done_");
+        tp_parser_u32(c, my);
+        tp_parser_text(c, ":;\n");
+        break;
+    }
+
+    case TP_OP_OPTIONAL: {
+        const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
+        char childbuf[256];
+        tp_parser_child_expr(childbuf, site.node, 0);
+        tp_parser_text(c,
+            "    { tp_stackless_save *sv = tp_stackless_save_push(&stack);\n"
+            "      if (sv == 0) goto rule_oom;\n"
+            "      sv->saved_count = state->parser->builder.count;\n"
+            "      sv->saved_pos = state->position;\n"
+            "      sv->saved_sink = fr->children ? fr->children->count : 0u;\n"
+            "      sv->saved_held = tp_vm_held_mark(state);\n"
+            "      sv->saved_content = state->content_end;\n");
+        if (ctx->uses_recover) {
+            tp_parser_text(c,
+                "      sv->saved_ptr = state->recover;\n"
+                "      state->recover = 0;\n");
+        }
+        tp_parser_text(c, "    }\n");
+        if (ctx->uses_slots)
+            tp_parser_text(c, "    if (!tp_slot_save_push(state)) goto rule_oom;\n");
+        if (child == 0) {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        } else {
+            tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, site.field, site.alias
+            });
+        }
+        tp_parser_text(c,
+            "    if (sig == TP_VM_OOM) goto rule_oom;\n"
+            "    { tp_stackless_save *sv = tp_stackless_save_top(&stack);\n"
+            "      if (sig != TP_VM_MATCH_OK) {\n");
+        if (ctx->uses_slots)
+            tp_parser_text(c, "          tp_slot_save_restore_pop(state);\n");
+        tp_parser_text(c,
+            "          state->parser->builder.count = sv->saved_count;\n"
+            "          state->position = sv->saved_pos;\n"
+            "          if (fr->children) fr->children->count = sv->saved_sink;\n"
+            "          tp_vm_held_reset(state, sv->saved_held);\n"
+            "          state->content_end = sv->saved_content;\n      }");
+        if (ctx->uses_slots)
+            tp_parser_text(c, " else { tp_slot_save_commit_pop(state); }");
+        tp_parser_text(c, "\n");
+        if (ctx->uses_recover)
+            tp_parser_text(c, "      state->recover = (const tp_ir *)sv->saved_ptr;\n");
+        tp_parser_text(c, "      tp_stackless_save_pop(&stack); }\n    sig = TP_VM_MATCH_OK;\n");
         break;
     }
 
     case TP_OP_GOAL: {
-        /* Set the active lexical goal around the child, restore it after. The baked
-        ** token matchers consult state->active_goal (and the grammar's lex_goals
-        ** redirect table), so the regex-vs-divide / heredoc-body mechanism is intact. */
-        uint32_t my = ctx->label++;
         const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
         char childbuf[256];
-        tp_parser_child_expr(childbuf, node, 0);
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "{\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t gl_saved_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->active_goal;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->active_goal = ");
+        tp_parser_child_expr(childbuf, site.node, 0);
+        tp_parser_text(c,
+            "    { tp_stackless_save *sv = tp_stackless_save_push(&stack);\n"
+            "      if (sv == 0) goto rule_oom;\n"
+            "      sv->aux = state->active_goal; }\n"
+            "    state->active_goal = ");
         tp_parser_emit_symbol(c, ir->symbol);
         tp_parser_text(c, ";\n");
         if (child == 0) {
-            tp_parser_indent(ctx, indent);
             tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
         } else {
-            char inner[64];
-            uint32_t li = 0;
-            while (indent[li] != '\0' && li < 60) { inner[li] = indent[li]; li++; }
-            inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' ';
-            inner[li] = '\0';
-            tp_parser_emit_ir(ctx, childbuf, child, sink, field, alias, inner);
+            tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, site.field, site.alias
+            });
         }
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->active_goal = gl_saved_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "}\n");
+        tp_parser_text(c,
+            "    state->active_goal = tp_stackless_save_top(&stack)->aux;\n"
+            "    tp_stackless_save_pop(&stack);\n");
         break;
     }
 
     case TP_OP_NO_EXTRAS: {
-        /* Toggle extras consumption around the child, restore after. The aux the VM
-        ** carries is ir->min: 0 disables extras (no_extras=1), nonzero enables. */
-        uint32_t my = ctx->label++;
         const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
         char childbuf[256];
-        tp_parser_child_expr(childbuf, node, 0);
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "{\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    int ne_saved_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->no_extras;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->no_extras = ");
-        tp_parser_text(c, (ir->min == 0) ? "1" : "0");
+        tp_parser_child_expr(childbuf, site.node, 0);
+        tp_parser_text(c,
+            "    { tp_stackless_save *sv = tp_stackless_save_push(&stack);\n"
+            "      if (sv == 0) goto rule_oom;\n"
+            "      sv->aux = (uint32_t)state->no_extras; }\n"
+            "    state->no_extras = ");
+        tp_parser_text(c, ir->min == 0 ? "1" : "0");
         tp_parser_text(c, ";\n");
         if (child == 0) {
-            tp_parser_indent(ctx, indent);
             tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
         } else {
-            char inner[64];
-            uint32_t li = 0;
-            while (indent[li] != '\0' && li < 60) { inner[li] = indent[li]; li++; }
-            inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' ';
-            inner[li] = '\0';
-            tp_parser_emit_ir(ctx, childbuf, child, sink, field, alias, inner);
+            tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, site.field, site.alias
+            });
         }
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->no_extras = ne_saved_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "}\n");
+        tp_parser_text(c,
+            "    state->no_extras = (int)tp_stackless_save_top(&stack)->aux;\n"
+            "    tp_stackless_save_pop(&stack);\n");
         break;
     }
 
     case TP_OP_RECOVER: {
-        /* Try the body cleanly; on failure restore the marks, arm recovery with this
-        ** recover node's baked diagnostic/insert payload (read in place off `node'),
-        ** and re-run the body. Byte-identical to tp_vm_run's three-step TP_VM_RECOVER.
-        ** The recover node's payload lives on `node' (the IR), reached by navigation. */
         uint32_t my = ctx->label++;
         const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
         char childbuf[256];
-        char inner[64];
-        uint32_t li = 0;
-        while (indent[li] != '\0' && li < 60) { inner[li] = indent[li]; li++; }
-        inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' ';
-        inner[li] = '\0';
-        tp_parser_child_expr(childbuf, node, 0);
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "{\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t rc_count_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->parser->builder.count;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t rc_pos_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->position;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t rc_sink_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = ");
-        tp_parser_sink_count(c, sink);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint64_t rc_held_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = tp_vm_held_mark(state);\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t rc_content_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->content_end;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    const tp_ir *rc_rec_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->recover;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    int rc_fired_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->recover_fired;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t rc_start_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->recover_start;\n");
-        /* First attempt: clean. */
-        if (child == 0) {
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
-        } else {
-            tp_parser_emit_ir(ctx, childbuf, child, sink, field, alias, inner);
-        }
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    if (sig == TP_VM_OOM) goto rule_oom;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    if (sig == TP_VM_MATCH_OK) goto rc_done_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->parser->builder.count = rc_count_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->position = rc_pos_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    ");
-        tp_parser_sink_guard(c, sink);
-        tp_parser_text(c, "(");
-        tp_parser_text(c, sink);
-        tp_parser_text(c, ")->count = rc_sink_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    tp_vm_held_reset(state, rc_held_");
-        tp_parser_u32(c, my); tp_parser_text(c, ");\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->content_end = rc_content_");
-        tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->recover = (tp_ir *)(");
-        tp_parser_text(c, node);
-        tp_parser_text(c, ");\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->recover_fired = 0;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->recover_start = rc_pos_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        /* Second attempt: recovery armed. */
-        if (child == 0) {
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
-        } else {
-            tp_parser_emit_ir(ctx, childbuf, child, sink, field, alias, inner);
-        }
-        tp_parser_text(c, "    rc_done_"); tp_parser_u32(c, my);
+        tp_parser_child_expr(childbuf, site.node, 0);
+        tp_parser_text(c,
+            "    { tp_stackless_save *sv = tp_stackless_save_push(&stack);\n"
+            "      if (sv == 0) goto rule_oom;\n"
+            "      sv->saved_count = state->parser->builder.count;\n"
+            "      sv->saved_pos = state->position;\n"
+            "      sv->saved_sink = fr->children ? fr->children->count : 0u;\n"
+            "      sv->saved_held = tp_vm_held_mark(state);\n"
+            "      sv->saved_content = state->content_end;\n"
+            "      sv->saved_ptr = state->recover;\n"
+            "      sv->saved_recover_fired = state->recover_fired;\n"
+            "      sv->saved_recover_start = state->recover_start;\n"
+            "      sv->aux = 0u; }\n"
+            "    rc_try_");
+        tp_parser_u32(c, my);
         tp_parser_text(c, ":;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->recover = rc_rec_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->recover_fired = rc_fired_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    state->recover_start = rc_start_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "}\n");
+        if (child == 0) {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        } else {
+            tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, site.field, site.alias
+            });
+        }
+        tp_parser_text(c,
+            "    if (sig == TP_VM_OOM) goto rule_oom;\n"
+            "    { tp_stackless_save *sv = tp_stackless_save_top(&stack);\n"
+            "      if (sig != TP_VM_MATCH_OK && sv->aux == 0u) {\n"
+            "          sv->aux = 1u;\n"
+            "          state->parser->builder.count = sv->saved_count;\n"
+            "          state->position = sv->saved_pos;\n"
+            "          if (fr->children) fr->children->count = sv->saved_sink;\n"
+            "          tp_vm_held_reset(state, sv->saved_held);\n"
+            "          state->content_end = sv->saved_content;\n"
+            "          state->recover = (const tp_ir *)(");
+        tp_parser_text(c, site.node);
+        tp_parser_text(c, ");\n"
+            "          state->recover_fired = 0;\n"
+            "          state->recover_start = sv->saved_pos;\n"
+            "          goto rc_try_");
+        tp_parser_u32(c, my);
+        tp_parser_text(c, ";\n"
+            "      }\n"
+            "      state->recover = (const tp_ir *)sv->saved_ptr;\n"
+            "      state->recover_fired = sv->saved_recover_fired;\n"
+            "      state->recover_start = sv->saved_recover_start;\n"
+            "      tp_stackless_save_pop(&stack); }\n");
         break;
     }
 
-    case TP_OP_INJECT: {
-        /* Match the region (the child sub-pattern), then splice an embedded parse of
-        ** that span under an injection node. The inject runtime (tp_vm_do_inject ->
-        ** tp_inject_run) is the shared primitive; the region is matched by this inject
-        ** node's region function (registered in the pre-pass). The inject IR node
-        ** (`node') carries the embedded grammar + language tag, read in place. The
-        ** shared primitive resolves/runs/splices, exactly as the VM's TP_VM_INJECT does. */
-        uint32_t which = tp_parser_inject_lookup(ctx, ir);
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "sig = tp_vm_do_inject(state, ");
-        tp_parser_text(c, sink);
-        tp_parser_text(c, ", (tp_ir *)(");
-        tp_parser_text(c, node);
-        tp_parser_text(c, "),\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "                      ");
-        tp_parser_name(c, ctx->prefix, "tp_parser_inject_region", "inject_region");
-        tp_parser_byte(c, '_');
-        tp_parser_u32(c, which == TP_NO_INDEX ? 0u : which);
-        tp_parser_text(c, ", (void *)(");
-        tp_parser_text(c, node);
-        tp_parser_text(c, "));\n");
+    case TP_OP_NOT: {
+        uint32_t my = ctx->label++;
+        char done_lbl[32];
+        char child1buf[256];
+        tp_parser_cursor t;
+        t.bytes = done_lbl; t.length = 0;
+        tp_parser_text(&t, "nr_done_"); tp_parser_u32(&t, my); done_lbl[t.length] = '\0';
+        tp_parser_emit_not_guard(ctx, site, done_lbl);
+        if (ir->child_count < 2 || ir->children[1] == 0) {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        } else {
+            tp_parser_child_expr(child1buf, site.node, 1);
+            tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+                child1buf, ir->children[1], site.field, site.alias
+            });
+        }
+        tp_parser_text(c, "    "); tp_parser_text(c, done_lbl); tp_parser_text(c, ":;\n");
         break;
     }
-
-    case TP_OP_DEFERRED_SLOT:
-        /* Declare a per-invocation slot. The rule's scope was pushed at entry (see
-        ** tp_parser_emit_rule_fn); claim the matching frame in it and succeed zero-
-        ** width -- no input consumed, no node emitted. A failed claim means the baked
-        ** slot count under-counted (invariant break); fail cleanly, as the VM does. */
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "sig = tp_slot_claim(state, ");
-        tp_parser_emit_symbol(c, ir->symbol);
-        tp_parser_text(c, ") ? TP_VM_MATCH_OK : TP_VM_FAIL;\n");
-        break;
 
     case TP_OP_DEFER: {
-        /* Match the child sub-pattern transparently (same sink/field/alias, exactly
-        ** like TP_OP_GOAL), then on success copy the matched byte span into the parse
-        ** arena and enqueue it onto the resolved slot. Mirrors the VM's TP_VM_DEFER
-        ** dispatch step for step. The captured node_index is the first node the child
-        ** added to the sink (post-parse cross-link metadata). */
-        uint32_t my = ctx->label++;
         const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
         char childbuf[256];
-        char inner[64];
-        uint32_t li = 0;
-        while (indent[li] != '\0' && li < 60) { inner[li] = indent[li]; li++; }
-        inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' ';
-        inner[li] = '\0';
-        tp_parser_child_expr(childbuf, node, 0);
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "{\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t df_pos_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->position;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    uint32_t df_look_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = ");
-        tp_parser_sink_count(c, sink);
-        tp_parser_text(c, ";\n");
+        tp_parser_child_expr(childbuf, site.node, 0);
+        tp_parser_text(c,
+            "    { tp_stackless_save *sv = tp_stackless_save_push(&stack);\n"
+            "      if (sv == 0) goto rule_oom;\n"
+            "      sv->saved_pos = state->position;\n"
+            "      sv->saved_sink = fr->children ? fr->children->count : 0u; }\n");
         if (child == 0) {
-            tp_parser_indent(ctx, indent);
             tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
         } else {
-            tp_parser_emit_ir(ctx, childbuf, child, sink, field, alias, inner);
+            tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+                childbuf, child, site.field, site.alias
+            });
         }
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    if (sig == TP_VM_MATCH_OK) {\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        uint32_t df_start_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = df_pos_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        uint32_t df_len_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = state->position - df_start_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        tp_slot_frame *df_slot_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        tp_deferred_item df_item_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        uint8_t *df_copy_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = 0;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        if (df_len_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " > 0) {\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            uint32_t df_b_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            df_copy_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = (uint8_t *)tp_alloc(state->parser->arena, df_len_");
-        tp_parser_u32(c, my); tp_parser_text(c, ");\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            if (df_copy_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " == 0) goto rule_oom;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            for (df_b_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = 0; df_b_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " < df_len_"); tp_parser_u32(c, my);
-        tp_parser_text(c, "; df_b_"); tp_parser_u32(c, my);
-        tp_parser_text(c, "++)\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "                df_copy_"); tp_parser_u32(c, my);
-        tp_parser_text(c, "[df_b_"); tp_parser_u32(c, my);
-        tp_parser_text(c, "] = state->input[df_start_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " + df_b_"); tp_parser_u32(c, my);
-        tp_parser_text(c, "];\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        }\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        df_item_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ".text = df_copy_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        df_item_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ".text_len = df_len_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        df_item_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ".node_index = (");
-        tp_parser_sink_guard_and(c, sink);
-        tp_parser_text(c, "("); tp_parser_text(c, sink);
-        tp_parser_text(c, ")->count > df_look_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ")\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            ? ("); tp_parser_text(c, sink);
-        tp_parser_text(c, ")->items[df_look_"); tp_parser_u32(c, my);
-        tp_parser_text(c, "] : TP_NO_INDEX;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        df_item_"); tp_parser_u32(c, my);
-        tp_parser_text(c, "._pad = 0;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        df_slot_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = tp_slot_resolve(state, ");
-        tp_parser_emit_symbol(c, ir->symbol);
-        tp_parser_text(c, ");\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        if (df_slot_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " != 0) {\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            if (!tp_slot_push(state->parser->arena, df_slot_");
-        tp_parser_u32(c, my); tp_parser_text(c, ", df_item_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ")) goto rule_oom;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        }\n");
-        tp_parser_indent(ctx, indent);
+        tp_parser_text(c,
+            "    if (sig == TP_VM_OOM) goto rule_oom;\n"
+            "    { tp_stackless_save *sv = tp_stackless_save_top(&stack);\n"
+            "      uint32_t df_pos = sv->saved_pos;\n"
+            "      uint32_t df_sink = sv->saved_sink;\n"
+            "      tp_stackless_save_pop(&stack);\n");
+        tp_parser_emit_defer_enqueue(ctx, (tp_parser_defer_site){
+            ir->symbol, "df_pos", "df_sink"
+        });
         tp_parser_text(c, "    }\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "}\n");
         break;
     }
 
     case TP_OP_PARSE_DEFERRED: {
-        /* DRAIN the resolved slot FIFO: for each captured item, in order, instantiate
-        ** the parametrized delimiter (when this drain targets a parametrized goal),
-        ** push it on the goal stack, invoke the target rule once into the current
-        ** sink, then pop. COMMITTED and non-failing -- a failed rule invocation does
-        ** NOT abort the drain and the cursor is left where the rule stopped. Mirrors
-        ** the VM's TP_VM_PARSE_DEFERRED. The slot is re-resolved once up front; its
-        ** count is fixed during the drain. ir->min is the target rule index; ir->max
-        ** is the compact parametrized-goal index (TP_NO_INDEX for a non-parametrized
-        ** drain); the template rule index is baked from the grammar at codegen time. */
         uint32_t my = ctx->label++;
         uint32_t goal_idx = ir->max;
         uint32_t tmpl = tp_parser_param_template_rule(ctx->grammar, ir->max);
         uint32_t target_sym = (ir->min != TP_NO_INDEX &&
                                ir->min < ctx->grammar->rule_count)
             ? ctx->grammar->rules[ir->min].symbol : TP_NO_SYMBOL;
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "{\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    tp_slot_frame *pd_slot_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = tp_slot_resolve(state, ");
+        tp_parser_text(c,
+            "    { tp_slot_frame *pd_slot = tp_slot_resolve(state, ");
         tp_parser_emit_symbol(c, ir->symbol);
-        tp_parser_text(c, ");\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    if (pd_slot_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " == 0 || pd_slot_"); tp_parser_u32(c, my);
-        tp_parser_text(c, "->count == 0) {\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        sig = TP_VM_MATCH_OK;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "    } else {\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        uint32_t pd_i_"); tp_parser_u32(c, my);
-        tp_parser_text(c, ";\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        for (pd_i_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " = 0; pd_i_"); tp_parser_u32(c, my);
-        tp_parser_text(c, " < pd_slot_"); tp_parser_u32(c, my);
-        tp_parser_text(c, "->count; pd_i_"); tp_parser_u32(c, my);
-        tp_parser_text(c, "++) {\n");
+        tp_parser_text(c, ");\n"
+            "      if (pd_slot == 0 || pd_slot->count == 0u) {\n"
+            "          sig = TP_VM_MATCH_OK; goto pd_done_");
+        tp_parser_u32(c, my);
+        tp_parser_text(c, ";\n      }\n"
+            "      { tp_stackless_save *sv = tp_stackless_save_push(&stack);\n"
+            "        if (sv == 0) goto rule_oom;\n"
+            "        sv->saved_ptr = pd_slot;\n"
+            "        sv->aux = 0u; } }\n"
+            "    pd_loop_");
+        tp_parser_u32(c, my);
+        tp_parser_text(c, ":;\n"
+            "    { tp_stackless_save *sv = tp_stackless_save_top(&stack);\n"
+            "      const tp_slot_frame *pd_slot = (const tp_slot_frame *)sv->saved_ptr;\n"
+            "      if (sv->aux >= pd_slot->count) {\n"
+            "          tp_stackless_save_pop(&stack);\n"
+            "          sig = TP_VM_MATCH_OK; goto pd_done_");
+        tp_parser_u32(c, my);
+        tp_parser_text(c, ";\n      }\n");
         if (goal_idx != TP_NO_INDEX) {
-            /* Parametrized drain: instantiate the captured delimiter into the param
-            ** goal template, push it before the rule runs (the lexer reads the stack
-            ** top), pop after -- BEFORE advancing, like the VM, so push/pop balance. */
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "            tp_deferred_item pd_item_"); tp_parser_u32(c, my);
-            tp_parser_text(c, " = pd_slot_"); tp_parser_u32(c, my);
-            tp_parser_text(c, "->items[pd_i_"); tp_parser_u32(c, my);
-            tp_parser_text(c, "];\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "            const tp_ir *pd_pat_"); tp_parser_u32(c, my);
-            tp_parser_text(c, " = tp_param_instantiate(state->parser->arena, "
-                              "state->grammar, ");
-            tp_parser_u32(c, tmpl); tp_parser_text(c, "u,\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "                pd_item_"); tp_parser_u32(c, my);
-            tp_parser_text(c, ".text, pd_item_"); tp_parser_u32(c, my);
-            tp_parser_text(c, ".text_len);\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "            if (pd_pat_"); tp_parser_u32(c, my);
-            tp_parser_text(c, " == 0) goto rule_oom;\n");
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "            if (!tp_param_stack_push(state->parser->arena, "
-                              "&state->parser->param_stacks[");
-            tp_parser_u32(c, goal_idx); tp_parser_text(c, "u], pd_pat_");
-            tp_parser_u32(c, my); tp_parser_text(c, ")) goto rule_oom;\n");
+            tp_parser_text(c,
+                "      { tp_deferred_item pd_item = pd_slot->items[sv->aux];\n"
+                "        const tp_ir *pd_pat = tp_param_instantiate(state->parser->arena,\n"
+                "            state->grammar, ");
+            tp_parser_u32(c, tmpl);
+            tp_parser_text(c, "u, pd_item.text, pd_item.text_len);\n"
+                "        if (pd_pat == 0) goto rule_oom;\n"
+                "        if (!tp_param_stack_push(state->parser->arena,\n"
+                "            &state->parser->param_stacks[");
+            tp_parser_u32(c, goal_idx);
+            tp_parser_text(c, "u], pd_pat)) goto rule_oom; }\n");
         }
-        /* Invoke the target rule into the current sink. */
-        if (target_sym != TP_NO_SYMBOL) {
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "            sig = ");
-            tp_parser_rule_fn(c, ctx->prefix, ctx->grammar, target_sym);
-            tp_parser_text(c, "(state, "); tp_parser_text(c, sink);
-            tp_parser_text(c, ", TP_NO_SYMBOL, TP_NO_SYMBOL);\n");
-        } else {
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "            sig = TP_VM_FAIL;\n");
-        }
-        if (goal_idx != TP_NO_INDEX) {
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "            tp_param_stack_pop(&state->parser->param_stacks[");
-            tp_parser_u32(c, goal_idx); tp_parser_text(c, "u]);\n");
-        }
-        /* Committed/non-failing: ignore the child signal except OOM. */
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "            if (sig == TP_VM_OOM) goto rule_oom;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        }\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "        sig = TP_VM_MATCH_OK;\n");
-        tp_parser_indent(ctx, indent);
         tp_parser_text(c, "    }\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "}\n");
+        if (target_sym != TP_NO_SYMBOL) {
+            tp_parser_emit_rule_call(ctx, (tp_parser_call_site){
+                target_sym, "TP_NO_SYMBOL", "TP_NO_SYMBOL"
+            });
+        } else {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        }
+        if (goal_idx != TP_NO_INDEX) {
+            tp_parser_text(c, "    tp_param_stack_pop(&state->parser->param_stacks[");
+            tp_parser_u32(c, goal_idx);
+            tp_parser_text(c, "u]);\n");
+        }
+        tp_parser_text(c,
+            "    if (sig == TP_VM_OOM) goto rule_oom;\n"
+            "    tp_stackless_save_top(&stack)->aux++;\n"
+            "    goto pd_loop_");
+        tp_parser_u32(c, my);
+        tp_parser_text(c, ";\n    pd_done_");
+        tp_parser_u32(c, my);
+        tp_parser_text(c, ":;\n");
         break;
     }
-
-    case TP_OP_PARAM_REF:
-        /* TP_OP_PARAM_REF is a leaf in a (param …) template, replaced by a
-        ** TP_OP_LITERAL during tp_param_instantiate and matched by the token matcher;
-        ** it is never emitted as rule-body code. Fail defensively if ever reached. */
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "sig = TP_VM_FAIL;\n");
-        break;
 
     default:
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "sig = TP_VM_FAIL;\n");
-        break;
-    }
-}
-
-/* ** Emit a rule-level `(not GUARD BODY)' (the VM's TP_VM_NOT_RULE). The guard
-** (child[0]) is a token-level lookahead resolved exactly as the lowerer would: when
-** it references a token, the base pattern is that token's `pattern' and the trigger
-** is the token symbol (so a live parametrized goal redirects -- HeredocDelimLine);
-** otherwise the base is child[0]'s own IR and the trigger is TP_NO_SYMBOL. The
-** shared tp_vm_not_rule_guard evaluates it purely (no cursor advance); if the guard
-** matches, the NOT fails; otherwise BODY (child[1]) runs transparently into the same
-** sink, its node becoming the NOT's contribution -- byte-identical to TP_VM_NOT_RULE. */
-static void tp_parser_emit_not_rule(tp_parser_emit *ctx, const char *node,
-                                    const tp_ir *ir, const char *sink,
-                                    const char *field, const char *alias,
-                                    const char *indent)
-{
-    tp_parser_cursor *c = ctx->cursor;
-    uint32_t my = ctx->label++;
-    const tp_ir *guard = ir->children[0];
-    const tp_ir *body  = ir->children[1];
-    char child1buf[256];
-    char inner[64];
-    uint32_t li = 0;
-    int guard_is_token_ref =
-        guard != 0 && guard->op == TP_OP_REF &&
-        tp_parser_is_token(ctx->grammar, guard->symbol);
-    while (indent[li] != '\0' && li < 60) { inner[li] = indent[li]; li++; }
-    inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' ';
-    inner[li] = '\0';
-    tp_parser_child_expr(child1buf, node, 1);
-    {
-        int guard_baked = 0;
-        if (guard_is_token_ref && !tp_parser_has_goal_trigger(ctx->grammar, guard->symbol)) {
-            uint32_t ti = tp_parser_token_index(ctx->grammar, guard->symbol);
-            if (ti != TP_NO_INDEX && tp_parser_can_bake(ctx->grammar->tokens[ti].pattern))
-                guard_baked = 1;
-        }
-        tp_parser_indent(ctx, indent);
-        if (guard_baked) {
-            tp_parser_text(c, "{ uint32_t nr_end_"); tp_parser_u32(c, my);
-            tp_parser_text(c, "; if (");
-            tp_parser_token_fn(c, ctx->prefix, ctx->grammar, guard->symbol);
-            tp_parser_text(c, "_match(state->parser->engine, state->input, state->length, state->position, &nr_end_");
-            tp_parser_u32(c, my);
-            tp_parser_text(c, ")) {\n");
-        } else {
-            tp_parser_text(c, "if (tp_vm_not_rule_guard(state, ");
-            if (guard_is_token_ref) {
-                uint32_t ti = tp_parser_token_index(ctx->grammar, guard->symbol);
-                char patexpr[64];
-                tp_parser_token_pattern_expr(patexpr, ti == TP_NO_INDEX ? 0u : ti);
-                tp_parser_text(c, patexpr);
-                tp_parser_text(c, ", ");
-                tp_parser_emit_symbol(c, guard->symbol);
-            } else {
-                char guardbuf[256];
-                tp_parser_child_expr(guardbuf, node, 0);
-                tp_parser_text(c, "(tp_ir *)(");
-                tp_parser_text(c, guardbuf);
-                tp_parser_text(c, "), TP_NO_SYMBOL");
-            }
-            tp_parser_text(c, ")) {\n");
-        }
-        tp_parser_indent(ctx, indent);
         tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, "} else {\n");
-        if (body == 0) {
-            tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
-        } else {
-            tp_parser_emit_ir(ctx, child1buf, body, sink, field, alias, inner);
-        }
-        tp_parser_indent(ctx, indent);
-        tp_parser_text(c, guard_baked ? "} }\n" : "}\n");
+        break;
     }
 }
 
@@ -1943,92 +1906,6 @@ static uint32_t tp_parser_token_index(const tinyparse_grammar *grammar,
         if (grammar->tokens[i].symbol == symbol)
             return i;
     return TP_NO_INDEX;
-}
-
-/* ** Emit one rule's parse function. It runs the WHOLE rule CALL: the hand-written
-** prologue (tp_vm_enter -- leading-extras consume, node open; NO packrat memo), the
-** rule body translated to inline C (running into the frame's child sink, guarded by
-** the depth limit so a pathologically deep recursion fails gracefully), and the
-** epilogue (tp_vm_exit -- child link, node close). Byte-identical to tp_vm_run's
-** TP_VM_CALL of this rule -- the memo the VM would run is a pure cache the generated
-** parser does not carry (Phase 17 de-packrat). */
-static void tp_parser_emit_rule_fn(tp_parser_emit *ctx, uint32_t symbol)
-{
-    tp_parser_cursor *c = ctx->cursor;
-    const tinyparse_grammar *grammar = ctx->grammar;
-    uint32_t rule_index = tp_parser_rule_index(grammar, symbol);
-    const tp_rule_def *def;
-    char bodyexpr[64];
-
-    if (rule_index == TP_NO_INDEX)
-        return;
-    def = &grammar->rules[rule_index];
-
-    tp_parser_text(c, "/* parse the rule `");
-    {
-        tinyparse_string name = tp_intern_name(&grammar->interner, symbol);
-        tp_parser_slice(c, name);
-    }
-    tp_parser_text(c, "': open its node, parse its body, link and close. */\n");
-    tp_parser_text(c, "static int ");
-    tp_parser_rule_fn(c, ctx->prefix, grammar, symbol);
-    tp_parser_text(c,
-        "(tp_vm_state *state, tp_vm_sink *sink, uint32_t field, uint32_t alias)\n"
-        "{\n"
-        "    tp_vm_frame fr;\n"
-        "    int resolved = TP_VM_FAIL;\n"
-        "    int sig;\n");
-    /* The CALL prologue. tp_vm_enter is the inline hand-written-RD wrapper
-    ** (Phase 17 de-packrat): on the dominant steady state it does the marks / extras
-    ** / node-open as straight-line C with this rule's kind in registers, carrying NO
-    ** packrat memo, and DELEGATES to the shared tp_vm_call_enter only when the
-    ** lifecycle is genuinely non-trivial (recovery armed, a no_extras scope, a trace
-    ** plug), where the memo is inert because the generated driver pins it off. */
-    tp_parser_text(c, "    if (!tp_vm_enter(state, &fr, ");
-    tp_parser_emit_symbol(c, symbol);
-    tp_parser_text(c, ", sink, field, alias, &resolved))\n"
-        "        return resolved;\n");
-    /* The depth guard wraps the body recursion: when entering this body would
-    ** exceed the measured limit, FAIL gracefully rather than overflow the C stack. */
-    tp_parser_text(c,
-        "    if (state->depth >= state->depth_limit) {\n"
-        "        if (!state->depth_exceeded) {\n"
-        "            state->depth_exceeded = 1;\n"
-        "            state->depth_position = state->position;\n"
-        "        }\n"
-        "        sig = TP_VM_FAIL;\n"
-        "    } else {\n"
-        "        state->depth++;\n"
-        "        {\n");
-    /* Deferred-slot scope (lex-goal-implementation, Option A): when this rule
-    ** declares (deferred-slot …)s, push a fresh slot scope onto the parser's
-    ** UNIFIED slot stack at rule entry -- the SAME stack the VM pushes onto in its
-    ** TP_VM_CALL dispatch -- so (defer …)/(parse-deferred …) and the slot-save
-    ** rollback resolve identically. The count is baked from the rule's IR. The pop
-    ** below balances it on every non-OOM path (an OOM goto aborts the whole parse,
-    ** so the abandoned scope never matters). */
-    if (def->slot_count > 0) {
-        tp_parser_text(c,
-            "            if (tp_slot_scope_push(state->parser, "
-            "state->parser->arena, ");
-        tp_parser_u32(c, def->slot_count);
-        tp_parser_text(c, "u) == 0) goto rule_oom;\n");
-    }
-    tp_parser_rule_body_expr(bodyexpr, rule_index);
-    tp_parser_emit_ir(ctx, bodyexpr, def->body, "fr.children",
-                      "TP_NO_SYMBOL", "TP_NO_SYMBOL", "            ");
-    if (def->slot_count > 0)
-        tp_parser_text(c,
-            "            tp_slot_scope_pop(state->parser);\n");
-    tp_parser_text(c,
-        "        }\n"
-        "        state->depth--;\n"
-        "    }\n");
-    tp_parser_text(c,
-        "    return tp_vm_exit(state, &fr, sink, field, alias, sig);\n"
-        "rule_oom:\n"
-        "    return TP_VM_OOM;\n"
-        "}\n\n");
 }
 
 /* ====================================================================== */
@@ -2477,21 +2354,14 @@ static void tp_parser_emit_token_fn(tp_parser_emit *ctx, uint32_t symbol)
     }
 }
 
-/* ** Emit one inject node's region-body function. tp_vm_do_inject calls it (through
-** the body callback) to match the region that delimits the embedded span; on a match
-** the runtime drops the raw region nodes and splices the embedded parse. `body_user'
-** is the inject IR node, so the region is ((tp_ir *)body_user)->children[0]; the
-** region's structure is translated inline here (walked at emit time off the captured
-** region IR). It runs on a nested call, bounded by injection nesting, not input
-** depth. The depth guard wraps the region match so a pathological region cannot
-** overflow the C stack either. */
+/* ** Emit one inject node's region-body callback: enters the shared stackless
+** executor at entry `2 + which', keeping rule recursion inside the region
+** completely stackless. */
 static void tp_parser_emit_inject_region_fn(tp_parser_emit *ctx, uint32_t which)
 {
     tp_parser_cursor *c = ctx->cursor;
-    const tp_ir *inject = ctx->inject_nodes[which];
-    const tp_ir *region = inject->child_count >= 1 ? inject->children[0] : 0;
     tp_parser_text(c,
-        "/* Match the region delimiting an embedded span (inject region function ");
+        "/* Match the region delimiting an embedded span (inject region ");
     tp_parser_u32(c, which);
     tp_parser_text(c, "). */\n"
         "static int ");
@@ -2504,30 +2374,13 @@ static void tp_parser_emit_inject_region_fn(tp_parser_emit *ctx, uint32_t which)
         "{\n"
         "    const tp_ir *region = ((tp_ir *)body_user)->child_count >= 1\n"
         "        ? ((tp_ir *)body_user)->children[0] : 0;\n"
-        "    int sig = TP_VM_FAIL;\n"
-        "    (void)field; (void)alias; (void)region;\n");
-    if (region != 0) {
-        tp_parser_text(c,
-        "    if (state->depth >= state->depth_limit) {\n"
-        "        if (!state->depth_exceeded) {\n"
-        "            state->depth_exceeded = 1;\n"
-        "            state->depth_position = state->position;\n"
-        "        }\n"
-        "        sig = TP_VM_FAIL;\n"
-        "    } else {\n"
-        "        state->depth++;\n"
-        "        {\n");
-        tp_parser_emit_ir(ctx, "region", region, "children",
-                          "TP_NO_SYMBOL", "TP_NO_SYMBOL", "            ");
-        tp_parser_text(c,
-        "        }\n"
-        "        state->depth--;\n"
-        "    }\n");
-    }
-    tp_parser_text(c,
-        "    return sig;\n"
-        "rule_oom:\n"
-        "    return TP_VM_OOM;\n"
+        "    (void)field; (void)alias;\n"
+        "    if (region == 0) return TP_VM_FAIL;\n"
+        "    return ");
+    tp_parser_name(c, ctx->prefix, "tp_parser_run_entry", "run_entry");
+    tp_parser_text(c, "(state, children, ");
+    tp_parser_u32(c, 2u + which);
+    tp_parser_text(c, "u, region);\n"
         "}\n\n");
 }
 
@@ -2667,11 +2520,181 @@ static void tp_parser_emit_extras_scanner(tp_parser_emit *ctx,
     ctx->extras_baked = 1;
 }
 
-/* ** Emit the whole IR-walking body: the inject region functions, the scan_
-** functions (one per reachable token), then the parse_ functions (one per reachable
-** rule), with forward declarations first so mutual recursion compiles in one pass.
-** Returns the reachable-symbol sets through `out_reach' so the driver, which walks
-** the start body inline, registers the same inject indices the pre-pass assigned. */
+static int tp_parser_top_level_loop(const tp_ir *body, const tp_ir **out_repeat,
+                                    const tp_ir **out_item, uint32_t *out_min,
+                                    int *out_has_eof);
+
+/* ** Emit the single-function stackless parser executor (<prefix>_run_entry):
+** all entry points (start body, optional buffer-friendly top_item, inject regions)
+** and every reachable rule live in one function with direct `goto' rule calls and
+** one `switch (fr->pc)' return dispatcher -- zero C stack recursion, zero depth
+** limit, strict ISO C11. */
+static void tp_parser_emit_run_entry(tp_parser_emit *ctx, uint32_t start_symbol,
+                                     const tp_parser_reach *reach)
+{
+    tp_parser_cursor *c = ctx->cursor;
+    const tinyparse_grammar *grammar = ctx->grammar;
+    uint32_t start_index = tp_parser_rule_index(grammar, start_symbol);
+    const tp_ir *chunk_repeat = 0;
+    const tp_ir *chunk_item = 0;
+    uint32_t i;
+    char bodyexpr[64];
+
+    if (start_index != TP_NO_INDEX) {
+        uint32_t loop_min = 0;
+        int loop_has_eof = 0;
+        if (tp_parser_top_level_loop(grammar->rules[start_index].body,
+                                     &chunk_repeat, &chunk_item, &loop_min, &loop_has_eof)) {
+            ctx->chunk_loop    = 1;
+            ctx->chunk_has_eof = loop_has_eof;
+            ctx->chunk_min     = loop_min;
+        }
+    }
+
+    tp_parser_text(c,
+        "/* Stackless single-switch executor: entry 0 = start body, 1 = top_item\n"
+        "** (when buffer-friendly), 2+k = inject region k. */\n"
+        "static int ");
+    tp_parser_name(c, ctx->prefix, "tp_parser_run_entry", "run_entry");
+    tp_parser_text(c,
+        "(tp_vm_state *state, tp_vm_sink *root_children,\n"
+        "       uint32_t entry, const tp_ir *entry_node)\n"
+        "{\n"
+        "    tp_stackless_stack stack;\n"
+        "    tp_stackless_frame *fr = tp_stackless_init(&stack, state, root_children);\n"
+        "    int sig = TP_VM_FAIL;\n"
+        "    (void)entry_node;\n"
+        "    switch (entry) {\n"
+        "    case 0u: goto L_start_body;\n");
+    if (ctx->chunk_loop)
+        tp_parser_text(c, "    case 1u: goto L_top_item;\n");
+    for (i = 0; i < ctx->inject_count; i++) {
+        tp_parser_text(c, "    case ");
+        tp_parser_u32(c, 2u + i);
+        tp_parser_text(c, "u: goto L_inject_region_");
+        tp_parser_u32(c, i);
+        tp_parser_text(c, ";\n");
+    }
+    tp_parser_text(c,
+        "    default: return TP_VM_FAIL;\n"
+        "    }\n");
+
+    if (reach->rule_count > 0) {
+        tp_parser_text(c,
+            "sl_return:\n"
+            "    stack.frame_depth--;\n"
+            "    fr = tp_stackless_frame_at(&stack, stack.frame_depth - 1u);\n"
+            "    switch (fr->pc) {\n");
+    }
+
+    /* Entry 0: start rule body (runs directly into the root's child sink). */
+    tp_parser_text(c, "L_start_body:;\n");
+    if (start_index != TP_NO_INDEX) {
+        const tp_rule_def *start_def = &grammar->rules[start_index];
+        if (start_def->slot_count > 0) {
+            tp_parser_text(c,
+                "    if (tp_slot_scope_push(state->parser, state->parser->arena, ");
+            tp_parser_u32(c, start_def->slot_count);
+            tp_parser_text(c, "u) == 0) goto rule_oom;\n");
+        }
+        tp_parser_rule_body_expr(bodyexpr, start_index);
+        tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+            bodyexpr, start_def->body, "TP_NO_SYMBOL", "TP_NO_SYMBOL"
+        });
+        if (start_def->slot_count > 0)
+            tp_parser_text(c, "    tp_slot_scope_pop(state->parser);\n");
+    } else {
+        tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+    }
+    tp_parser_text(c, "    goto sl_done;\n\n");
+
+    /* Entry 1 (optional): single top-level item for run_chunk. */
+    if (ctx->chunk_loop && start_index != TP_NO_INDEX) {
+        char repeatexpr[96];
+        char itemexpr[128];
+        tp_parser_rule_body_expr(bodyexpr, start_index);
+        if (grammar->rules[start_index].body == chunk_repeat) {
+            tp_parser_child_expr(itemexpr, bodyexpr, 0);
+        } else {
+            tp_parser_child_expr(repeatexpr, bodyexpr, 0);
+            tp_parser_child_expr(itemexpr, repeatexpr, 0);
+        }
+        tp_parser_text(c, "L_top_item:;\n");
+        tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+            itemexpr, chunk_item, "TP_NO_SYMBOL", "TP_NO_SYMBOL"
+        });
+        tp_parser_text(c, "    goto sl_done;\n\n");
+    }
+
+    /* Entries 2+k: inject region bodies. */
+    for (i = 0; i < ctx->inject_count; i++) {
+        const tp_ir *inj = ctx->inject_nodes[i];
+        const tp_ir *reg = (inj != 0 && inj->child_count >= 1) ? inj->children[0] : 0;
+        tp_parser_text(c, "L_inject_region_");
+        tp_parser_u32(c, i);
+        tp_parser_text(c, ":;\n");
+        if (reg != 0) {
+            tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+                "entry_node", reg, "TP_NO_SYMBOL", "TP_NO_SYMBOL"
+            });
+        } else {
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        }
+        tp_parser_text(c, "    goto sl_done;\n\n");
+    }
+
+    /* Every called rule body. */
+    for (i = 0; i < reach->rule_count; i++) {
+        uint32_t sym = reach->rule_symbols[i];
+        uint32_t ri = tp_parser_rule_index(grammar, sym);
+        const tp_rule_def *def;
+        uint32_t marks;
+        if (ri == TP_NO_INDEX)
+            continue;
+        def = &grammar->rules[ri];
+        marks = tp_grammar_rule_marks(grammar, sym);
+        tp_parser_text(c, "L_");
+        tp_parser_rule_fn(c, ctx->prefix, grammar, sym);
+        tp_parser_text(c, ":;\n    fr->flags = ");
+        tp_parser_u32(c, marks);
+        tp_parser_text(c, "u;\n    if (!tp_stackless_enter(state, fr, ");
+        tp_parser_emit_symbol(c, sym);
+        tp_parser_text(c, ")) goto rule_oom;\n");
+        if (def->slot_count > 0) {
+            tp_parser_text(c,
+                "    if (tp_slot_scope_push(state->parser, state->parser->arena, ");
+            tp_parser_u32(c, def->slot_count);
+            tp_parser_text(c, "u) == 0) goto rule_oom;\n");
+        }
+        tp_parser_rule_body_expr(bodyexpr, ri);
+        tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+            bodyexpr, def->body, "TP_NO_SYMBOL", "TP_NO_SYMBOL"
+        });
+        if (def->slot_count > 0)
+            tp_parser_text(c, "    tp_slot_scope_pop(state->parser);\n");
+        tp_parser_text(c,
+            "    sig = tp_stackless_exit(state, fr, sig);\n"
+            "    if (sig == TP_VM_OOM) goto rule_oom;\n"
+            "    goto sl_return;\n\n");
+    }
+
+    if (reach->rule_count > 0) {
+        tp_parser_text(c,
+            "    default: goto sl_done;\n"
+            "    }\n");
+    }
+    tp_parser_text(c,
+        "sl_done:\n"
+        "    if (sig == TP_VM_OOM) goto rule_oom;\n"
+        "    return sig;\n"
+        "rule_oom:\n"
+        "    return TP_VM_OOM;\n"
+        "}\n\n");
+}
+
+/* ** Emit the whole IR-walking body: deduplicated byte-class and choice-mask
+** tables, baked literal and token matchers, inject region callbacks, baked extras
+** scanner, and the single-switch stackless executor. */
 static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
                                 tp_parser_reach *out_reach)
 {
@@ -2679,6 +2702,7 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
     const tinyparse_grammar *grammar = ctx->grammar;
     tp_parser_reach reach;
     uint32_t cap = grammar->rule_count + grammar->token_count + 1;
+    uint32_t start_index = tp_parser_rule_index(grammar, start_symbol);
     uint32_t i;
     tp_arena *arena = grammar->arena;
 
@@ -2691,44 +2715,53 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
     if (reach.rule_symbols == 0 || reach.token_symbols == 0)
         return; /* OOM: tp_emit_parser checks the buffer below and bails */
 
-    /* The start rule is the root of reachability. */
-    if (tp_parser_is_rule(grammar, start_symbol))
-        tp_parser_reach_rule(&reach, start_symbol);
+    /* Walk the start rule's BODY (not reach_rule(start_symbol)), so reach.rule_symbols
+    ** holds only rules that are actually called by a REF or PARSE_DEFERRED -- avoiding
+    ** dead labels for non-recursive start rules inside the single-switch executor. */
+    if (start_index != TP_NO_INDEX)
+        tp_parser_reach_ir(&reach, grammar->rules[start_index].body);
     if (out_reach != 0)
         *out_reach = reach;
 
-    /* Pre-pass: register every inject node, in the deterministic order the rule
-    ** functions (and then the driver's start body) will emit them, so each inject
-    ** site finds the region-function index already assigned. The start body is walked
-    ** first (the driver emits it inline) followed by each reachable rule's body. */
-    if (tp_parser_is_rule(grammar, start_symbol)) {
-        uint32_t si = tp_parser_rule_index(grammar, start_symbol);
-        if (si != TP_NO_INDEX)
-            tp_parser_register_injects_ir(ctx, grammar->rules[si].body);
-    }
+    /* Pre-pass: register every inject node in start body + all called rules. */
+    if (start_index != TP_NO_INDEX)
+        tp_parser_register_injects_ir(ctx, grammar->rules[start_index].body);
     for (i = 0; i < reach.rule_count; i++) {
         uint32_t ri = tp_parser_rule_index(grammar, reach.rule_symbols[i]);
         if (ri != TP_NO_INDEX && reach.rule_symbols[i] != start_symbol)
             tp_parser_register_injects_ir(ctx, grammar->rules[ri].body);
     }
 
-    /* Pre-pass: register every distinct inline literal (deduped by bytes) across all
-    ** reachable rule bodies, so each literal site can look up its baked matcher index
-    ** during emission (dedup makes the order immaterial -- every literal is registered
-    ** here before any emission, so the lazy register at a site only ever finds an
-    ** existing index). The start body's literals are the start rule's, so walking every
-    ** reachable rule covers the driver's inline start body too. */
+    /* Pre-pass: register every distinct inline literal across start body, called
+    ** rules, and inject regions. */
+    if (start_index != TP_NO_INDEX)
+        tp_parser_register_literals_ir(ctx, grammar->rules[start_index].body);
     for (i = 0; i < reach.rule_count; i++) {
         uint32_t ri = tp_parser_rule_index(grammar, reach.rule_symbols[i]);
-        if (ri != TP_NO_INDEX)
+        if (ri != TP_NO_INDEX && reach.rule_symbols[i] != start_symbol)
             tp_parser_register_literals_ir(ctx, grammar->rules[ri].body);
     }
-    /* Inject region bodies are emitted too (tp_parser_emit_inject_region_fn), so their
-    ** inline literals need a registered matcher as well. */
     for (i = 0; i < ctx->inject_count; i++) {
         const tp_ir *inj = ctx->inject_nodes[i];
         if (inj != 0 && inj->child_count >= 1)
             tp_parser_register_literals_ir(ctx, inj->children[0]);
+    }
+
+    /* Pre-pass: detect whether any reachable body uses TP_OP_RECOVER. */
+    ctx->uses_recover = 0;
+    if (start_index != TP_NO_INDEX &&
+        tp_parser_subtree_has_recover(grammar->rules[start_index].body))
+        ctx->uses_recover = 1;
+    for (i = 0; !ctx->uses_recover && i < reach.rule_count; i++) {
+        uint32_t ri = tp_parser_rule_index(grammar, reach.rule_symbols[i]);
+        if (ri != TP_NO_INDEX && tp_parser_subtree_has_recover(grammar->rules[ri].body))
+            ctx->uses_recover = 1;
+    }
+    for (i = 0; !ctx->uses_recover && i < ctx->inject_count; i++) {
+        const tp_ir *inj = ctx->inject_nodes[i];
+        if (inj != 0 && inj->child_count >= 1 &&
+            tp_parser_subtree_has_recover(inj->children[0]))
+            ctx->uses_recover = 1;
     }
 
     /* Pre-pass: collect and emit deduplicated lexer byte-class tables and
@@ -2754,9 +2787,11 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
             }
         }
     }
+    if (start_index != TP_NO_INDEX)
+        tp_parser_collect_choice_masks(ctx, grammar->rules[start_index].body);
     for (i = 0; i < reach.rule_count; i++) {
         uint32_t ri = tp_parser_rule_index(grammar, reach.rule_symbols[i]);
-        if (ri != TP_NO_INDEX)
+        if (ri != TP_NO_INDEX && reach.rule_symbols[i] != start_symbol)
             tp_parser_collect_choice_masks(ctx, grammar->rules[ri].body);
     }
     for (i = 0; i < ctx->inject_count; i++) {
@@ -2771,11 +2806,12 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
     if (ctx->class_count > 0 || ctx->choice_mask_count > 0)
         tp_parser_text(c, "\n");
 
-    /* Forward declarations: every reachable parse_/scan_ function, so a REF can call
-    ** a callee defined later and mutual recursion compiles in one pass. */
+    /* Forward declarations for matchers, scanners, inject callbacks, and executor. */
+    tp_parser_text(c, "static int ");
+    tp_parser_name(c, ctx->prefix, "tp_parser_run_entry", "run_entry");
     tp_parser_text(c,
-        "/* Forward declarations: one parse_ function per reachable rule, one scan_\n"
-        "** function per reachable token. A REF is a direct call to one of these. */\n");
+        "(tp_vm_state *state, tp_vm_sink *root_children,\n"
+        "       uint32_t entry, const tp_ir *entry_node);\n");
     for (i = 0; i < ctx->literal_count; i++) {
         tp_parser_text(c, "static int ");
         tp_parser_name(c, ctx->prefix, "tp_parser_litmatch", "litmatch");
@@ -2808,19 +2844,13 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
         tp_parser_text(c,
             "(tp_vm_state *state, tp_vm_sink *sink, uint32_t field, uint32_t alias);\n");
     }
-    for (i = 0; i < reach.rule_count; i++) {
-        tp_parser_text(c, "static int ");
-        tp_parser_rule_fn(c, ctx->prefix, grammar, reach.rule_symbols[i]);
-        tp_parser_text(c,
-            "(tp_vm_state *state, tp_vm_sink *sink, uint32_t field, uint32_t alias);\n");
-    }
     tp_parser_text(c, "\n");
 
     /* One baked matcher per distinct inline literal (leaf: no dependencies). */
     for (i = 0; i < ctx->literal_count; i++)
         tp_parser_emit_litmatch_fn(ctx, i);
 
-    /* One region function per registered inject node. */
+    /* One region callback per registered inject node. */
     for (i = 0; i < ctx->inject_count; i++)
         tp_parser_emit_inject_region_fn(ctx, i);
 
@@ -2828,31 +2858,19 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
     for (i = 0; i < reach.token_count; i++)
         tp_parser_emit_token_fn(ctx, reach.token_symbols[i]);
 
-    /* One parse_ function per reachable rule. */
-    for (i = 0; i < reach.rule_count; i++)
-        tp_parser_emit_rule_fn(ctx, reach.rule_symbols[i]);
-
     /* The baked extras scanner, if every extras token is bakeable. */
     tp_parser_emit_extras_scanner(ctx, &reach);
+
+    /* Single-switch stackless executor containing all entry points and rules. */
+    tp_parser_emit_run_entry(ctx, start_symbol, &reach);
 }
 
-/* ** Emit the outer driver: locate the start rule, init the shared state, set the
-** measured depth limit, push the Source node, run the start rule's body through the
-** generated parse_<start> (its CALL prologue opens a SECOND node of the start kind,
-** matching the VM, whose start program is the start rule's BODY -- so here we open
-** the root and then call parse_<start>, which opens the start rule's own node as the
-** root's single child... no: the VM runs the start BODY directly into the root.
-**
-** To stay byte-identical we therefore DO NOT call parse_<start> (which would open an
-** extra node); instead we translate the start rule's BODY inline here, into the
-** root's child sink -- exactly as tp_vm_run is handed program->start_program (the
-** body) and runs it into the root pushed by tp_execute_vm. */
+/* ** Emit the outer driver: verify start symbol, init state (no lowered VM
+** program, no recursion depth limit), push the root node, run entry 0 of the
+** stackless executor, consume trailing extras, link children, and freeze. */
 static void tp_parser_emit_driver(tp_parser_emit *ctx, uint32_t start_symbol)
 {
     tp_parser_cursor *c = ctx->cursor;
-    const tinyparse_grammar *grammar = ctx->grammar;
-    uint32_t rule_index = tp_parser_rule_index(grammar, start_symbol);
-    char bodyexpr[64];
 
     tp_parser_text(c, "static tinyparse_result ");
     tp_parser_name(c, ctx->prefix, "tp_execute_parser", "execute");
@@ -2861,46 +2879,22 @@ static void tp_parser_emit_driver(tp_parser_emit *ctx, uint32_t start_symbol)
         "{\n"
         "    tp_vm_state state_storage;\n"
         "    tp_vm_state *state = &state_storage;\n"
-        "    tp_program *program;\n"
-        "    const tp_rule_def *start = 0;\n"
         "    tp_vm_sink children;\n"
         "    uint32_t root;\n"
-        "    uint32_t i;\n"
-        "    int sig = TP_VM_FAIL;\n"
-        "    for (i = 0; i < parser->grammar->rule_count; i++)\n"
-        "        if (parser->grammar->rules[i].symbol == parser->start_symbol) {\n"
-        "            start = &parser->grammar->rules[i];\n"
-        "            break;\n"
-        "        }\n"
-        "    if (start == 0) {\n"
+        "    int sig;\n"
+        "    if (parser->start_symbol != ");
+    tp_parser_emit_symbol(c, start_symbol);
+    tp_parser_text(c,
+        ") {\n"
         "        tp_diag_error(&parser->diagnostics, \"parse.no-start\",\n"
         "                      \"error: start rule not found\", 0, 0, \"missing start rule\");\n"
         "        return TINYPARSE_SYNTAX_ERROR;\n"
         "    }\n"
-        "    /* The shared runtime still needs a lowered program for tp_vm_state_init\n"
-        "    ** (the state carries a program pointer). The generated functions never\n"
-        "    ** read program->instructions[N]; the program is just the init vehicle,\n"
-        "    ** and the grammar's tables hold it for the start rule. */\n"
-        "    program = tp_grammar_program(parser);\n"
-        "    if (program == 0) return TINYPARSE_OUT_OF_MEMORY;\n"
-        "    tp_vm_state_init(state, parser, program);\n"
-        "    state->depth       = 0;\n"
-        "    state->depth_limit = ");
-    tp_parser_u32(c, TP_PARSER_DEPTH_LIMIT);
-    tp_parser_text(c, "u;\n");
-    tp_parser_text(c,
-        "    /* This is a hand-written recursive-descent parser: it carries NO packrat\n"
-        "    ** memo. Pin the memo OFF so even a delegated CALL lifecycle (recovery /\n"
-        "    ** no_extras) never wakes it -- the std grammars are left-factored to linear,\n"
-        "    ** so no backtracking backstop is needed; the VM keeps the memo for dynamic\n"
-        "    ** grammars. (memo is a pure cache, so the tree is byte-identical.) */\n"
+        "    tp_vm_state_init(state, parser, 0);\n"
         "    state->memo_threshold = 0xFFFFFFFFu;\n"
         "    state->memo_active    = 0;\n");
     if (ctx->extras_baked) {
-        tp_parser_text(c,
-        "    /* Bake the extras (whitespace/comment) scan: tp_vm_consume_extras uses\n"
-        "    ** this straight-line scanner instead of the generic token VM. */\n"
-        "    state->extras_match = ");
+        tp_parser_text(c, "    state->extras_match = ");
         tp_parser_name(c, ctx->prefix, "tp_parser_extras_match", "extras_match");
         tp_parser_text(c, ";\n");
     }
@@ -2908,32 +2902,22 @@ static void tp_parser_emit_driver(tp_parser_emit *ctx, uint32_t start_symbol)
         "    state->children_inline = 1;\n"
         "    children.items = 0; children.count = 0; children.capacity = 0;\n"
         "    children.parent = TP_NO_INDEX;\n"
-        "    root = tp_tree_builder_push(&parser->builder, start->symbol, TP_NO_SYMBOL,\n"
-        "                                0, parser->input_length, TP_NO_INDEX);\n"
-        "    if (root == TP_NO_INDEX) return TINYPARSE_OUT_OF_MEMORY;\n");
-    /* Translate the start rule's body directly into the root's child sink, exactly as
-    ** tp_execute_vm hands tp_vm_run the start BODY (program->start_program). */
-    if (rule_index != TP_NO_INDEX) {
-        tp_parser_text(c, "    {\n");
-        tp_parser_rule_body_expr(bodyexpr, rule_index);
-        tp_parser_emit_ir(ctx, bodyexpr, grammar->rules[rule_index].body,
-                          "&children", "TP_NO_SYMBOL", "TP_NO_SYMBOL", "        ");
-        tp_parser_text(c, "    }\n");
-    } else {
-        tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
-    }
+        "    root = tp_tree_builder_push(&parser->builder, ");
+    tp_parser_emit_symbol(c, start_symbol);
     tp_parser_text(c,
+        ", TP_NO_SYMBOL,\n"
+        "                                0, parser->input_length, TP_NO_INDEX);\n"
+        "    if (root == TP_NO_INDEX) return TINYPARSE_OUT_OF_MEMORY;\n"
+        "    sig = ");
+    tp_parser_name(c, ctx->prefix, "tp_parser_run_entry", "run_entry");
+    tp_parser_text(c,
+        "(state, &children, 0u, 0);\n"
         "    if (sig == TP_VM_OOM) return TINYPARSE_OUT_OF_MEMORY;\n"
-        "    if (tp_vm_depth_exceeded(state)) {\n"
-        "        tp_vm_link_children(&parser->builder, root, &children);\n"
-        "        tp_vm_freeze_tree(parser, root);\n"
-        "        return TINYPARSE_SYNTAX_ERROR;\n"
-        "    }\n"
         "    if (sig != TP_VM_MATCH_OK) {\n"
+        "        uint32_t ep = tp_vm_error_position(state);\n"
         "        tp_diag_error(&parser->diagnostics, \"parse.syntax\",\n"
-        "                      \"error: unexpected input\", tp_vm_error_position(state),\n"
-        "                      tp_vm_error_position(state) < parser->input_length\n"
-        "                          ? tp_vm_error_position(state) + 1 : tp_vm_error_position(state),\n"
+        "                      \"error: unexpected input\", ep,\n"
+        "                      ep < parser->input_length ? ep + 1u : ep,\n"
         "                      \"parse failed here\");\n"
         "        if (!tp_vm_expected_help(state)) return TINYPARSE_OUT_OF_MEMORY;\n"
         "        tp_vm_link_children(&parser->builder, root, &children);\n"
@@ -2941,20 +2925,18 @@ static void tp_parser_emit_driver(tp_parser_emit *ctx, uint32_t start_symbol)
         "        return TINYPARSE_SYNTAX_ERROR;\n"
         "    }\n"
         "    tp_vm_consume_extras(state, &children);\n"
+        "    tp_vm_flush_held(state, &children);\n"
         "    tp_vm_link_children(&parser->builder, root, &children);\n"
         "    parser->builder.nodes[root].end_byte = parser->input_length;\n"
         "    if (state->position < parser->input_length) {\n"
         "        tp_diag_error(&parser->diagnostics, \"parse.trailing\",\n"
         "                      \"error: unexpected trailing input\", state->position,\n"
-        "                      state->position + 1, \"unexpected here\");\n"
+        "                      state->position + 1u, \"unexpected here\");\n"
         "        tp_vm_freeze_tree(parser, root);\n"
         "        return TINYPARSE_SYNTAX_ERROR;\n"
         "    }\n"
         "    return tp_vm_freeze_tree(parser, root);\n"
-        "rule_oom:\n"
-        "    return TINYPARSE_OUT_OF_MEMORY;\n"
         "}\n\n");
-    (void)c;
 }
 
 /* ** Whether the start rule has a SHALLOW top-level-item loop the buffer-friendly
@@ -3006,21 +2988,11 @@ static int tp_parser_top_level_loop(const tp_ir *body, const tp_ir **out_repeat,
     return 1;
 }
 
-/* ** Emit the per-item parse function for the buffer-friendly loop: it runs the
-** start repeat's child IR ONCE into the caller's sink, returning the match signal.
-** It is the exact body of one iteration of the whole-input driver's inline REPEAT,
-** so an item parsed here is byte-identical to an item parsed whole. The runtime
-** loop (tp_parser_chunk_loop) owns the mark save/restore, the zero-width guard, and
-** the boundary check; this function is purely "parse one item". */
-static void tp_parser_emit_top_item_fn(tp_parser_emit *ctx, uint32_t start_symbol,
-                                       const tp_ir *repeat, const tp_ir *item)
+/* ** Emit the per-item parse wrapper for the buffer-friendly loop: enters entry 1
+** of the shared stackless executor so each item parses without C stack recursion. */
+static void tp_parser_emit_top_item_fn(tp_parser_emit *ctx)
 {
     tp_parser_cursor *c = ctx->cursor;
-    uint32_t rule_index = tp_parser_rule_index(ctx->grammar, start_symbol);
-    char bodyexpr[64];
-    char repeatexpr[96];
-    char itemexpr[128];
-
     tp_parser_text(c,
         "/* Parse ONE top-level item (the start repeat's child) into `sink'. The\n"
         "** buffer-friendly loop tp_parser_chunk_loop calls this once per item. */\n"
@@ -3029,37 +3001,16 @@ static void tp_parser_emit_top_item_fn(tp_parser_emit *ctx, uint32_t start_symbo
     tp_parser_text(c,
         "(tp_vm_state *state, tp_vm_sink *sink, uint32_t field, uint32_t alias)\n"
         "{\n"
-        "    int sig = TP_VM_FAIL;\n"
         "    (void)field; (void)alias;\n"
-        "    {\n");
-    /* Build the run-time IR expression for the item: start body -> [seq child 0 ->]
-    ** repeat -> child 0. The whole-input driver navigates the same nodes. */
-    tp_parser_rule_body_expr(bodyexpr, rule_index);
-    if (ctx->grammar->rules[rule_index].body == repeat) {
-        /* Bare repeat: the body IS the repeat. */
-        tp_parser_child_expr(itemexpr, bodyexpr, 0);
-    } else {
-        /* (seq (repeat ITEM) ...): body->children[0] is the repeat. */
-        tp_parser_child_expr(repeatexpr, bodyexpr, 0);
-        tp_parser_child_expr(itemexpr, repeatexpr, 0);
-    }
-    tp_parser_emit_ir(ctx, itemexpr, item, "sink",
-                      "TP_NO_SYMBOL", "TP_NO_SYMBOL", "        ");
-    tp_parser_text(c,
-        "    }\n"
-        "    return sig;\n"
-        "rule_oom:\n"
-        "    return TP_VM_OOM;\n"
+        "    return ");
+    tp_parser_name(c, ctx->prefix, "tp_parser_run_entry", "run_entry");
+    tp_parser_text(c, "(state, sink, 1u, 0);\n"
         "}\n\n");
 }
 
-/* ** Emit the buffer-friendly driver: it sets up the shared state exactly like the
-** whole-input driver (lower the program for tp_vm_state_init, set the measured depth
-** limit, wire the baked extras scanner, enable inline child storage) and then hands
-** the resumable top-level loop to the shared runtime tp_parser_chunk_loop with the
-** generated per-item function. A host calls it repeatedly: while more input may
-** arrive it returns TINYPARSE_MORE at each item boundary; on the final chunk
-** (parser->input_complete set) it finalises and freezes the byte-identical tree. */
+/* ** Emit the buffer-friendly driver: initializes state without a lowered VM
+** program or depth limit and delegates the top-level item loop to
+** tp_parser_chunk_loop with the stackless per-item callback. */
 static void tp_parser_emit_chunk_driver(tp_parser_emit *ctx, int has_eof,
                                         uint32_t min)
 {
@@ -3072,16 +3023,7 @@ static void tp_parser_emit_chunk_driver(tp_parser_emit *ctx, int has_eof,
         "{\n"
         "    tp_vm_state state_storage;\n"
         "    tp_vm_state *state = &state_storage;\n"
-        "    tp_program *program;\n"
-        "    program = tp_grammar_program(parser);\n"
-        "    if (program == 0) return TINYPARSE_OUT_OF_MEMORY;\n"
-        "    tp_vm_state_init(state, parser, program);\n"
-        "    state->depth       = 0;\n"
-        "    state->depth_limit = ");
-    tp_parser_u32(c, TP_PARSER_DEPTH_LIMIT);
-    tp_parser_text(c, "u;\n");
-    tp_parser_text(c,
-        "    /* Hand-written RD parser: no packrat memo (see <prefix>_run). */\n"
+        "    tp_vm_state_init(state, parser, 0);\n"
         "    state->memo_threshold = 0xFFFFFFFFu;\n"
         "    state->memo_active    = 0;\n");
     if (ctx->extras_baked) {
@@ -3191,6 +3133,7 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
     ctx.prefix          = prefix;
     ctx.grammar         = grammar;
     ctx.label           = 0;
+    ctx.next_pc         = 1u;
     ctx.inject_nodes    = 0;
     ctx.inject_count    = 0;
     ctx.inject_capacity = 0;
@@ -3207,6 +3150,7 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
     ctx.chunk_loop      = 0;
     ctx.chunk_has_eof   = 0;
     ctx.chunk_min       = 0;
+    ctx.uses_recover = 0;
     {
         uint32_t ri;
         ctx.uses_slots = 0;
@@ -3218,14 +3162,10 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
         "/*\n"
         "** Generated by tinyparse c --parser -- do not edit.\n"
         "**\n"
-        "** A compiled parser generated FROM THE IR BY NAME (W17-2): one C function per\n"
-        "** grammar rule (parse_<rule>) and per token (scan_<token>); a rule reference\n"
-        "** is a direct named call; SEQ/CHOICE/REPEAT/OPTIONAL/FIELD/ALIAS/GOAL/RECOVER/\n"
-        "** INJECT are idiomatic C control flow with the FIRST sets baked as byte tests.\n"
-        "** It builds the same arena CST the tinyparse bytecode VM builds (byte-\n"
-        "** identical) by calling the same shared runtime primitives, and is crash-safe\n"
-        "** on adversarial deep input via a measured recursion-depth guard. Build it\n"
-        "** with the tinyparse library:\n"
+        "** A stackless single-switch ISO C11 parser generated from the grammar IR:\n"
+        "** rule calls push frames onto an explicit segmented stack (zero C stack\n"
+        "** recursion, no artificial depth limit) and build the same arena CST as the\n"
+        "** tinyparse bytecode VM. Build it with the tinyparse library:\n"
         "**\n");
     if (lib) {
         tp_parser_text(cursor,
@@ -3239,7 +3179,7 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
         "** static tables read in place; ");
         tp_parser_name(cursor, prefix, "tp_compiled_parser_run", "run");
         tp_parser_text(cursor,
-        "(parser) runs the generated recursive descent.\n"
+        "(parser) runs the generated stackless parser.\n"
         "**\n");
     }
     else
@@ -3271,23 +3211,10 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
     (void)reach;
 
     /* W17-4: when the start rule is a shallow top-level-item loop, emit the
-    ** buffer-friendly per-item function + chunk driver so the parser can be driven
-    ** over a growing buffer. The whole-input driver above is untouched (byte-
-    ** identical), so this is purely additive. */
-    {
-        uint32_t start_index = tp_parser_rule_index(grammar, start_symbol);
-        const tp_ir *repeat = 0, *item = 0;
-        uint32_t loop_min = 0;
-        int loop_has_eof = 0;
-        if (start_index != TP_NO_INDEX &&
-            tp_parser_top_level_loop(grammar->rules[start_index].body,
-                                     &repeat, &item, &loop_min, &loop_has_eof)) {
-            tp_parser_emit_top_item_fn(&ctx, start_symbol, repeat, item);
-            tp_parser_emit_chunk_driver(&ctx, loop_has_eof, loop_min);
-            ctx.chunk_loop = 1;
-            ctx.chunk_has_eof = loop_has_eof;
-            ctx.chunk_min = loop_min;
-        }
+    ** buffer-friendly per-item wrapper + chunk driver. */
+    if (ctx.chunk_loop) {
+        tp_parser_emit_top_item_fn(&ctx);
+        tp_parser_emit_chunk_driver(&ctx, ctx.chunk_has_eof, ctx.chunk_min);
     }
 
     if (lib) {
@@ -3298,8 +3225,8 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
     /* main(): open engine, load grammar, parse stdin via tp_execute_parser, dump. */
     tp_parser_text(cursor,
         "/* A generous parse arena. It is a BSS array, so the pages it does not touch\n"
-        "** cost nothing (lazy-allocated by the OS); a deeply nested input grows the\n"
-        "** tree into it, while the C stack is bounded by the depth guard. */\n"
+        "** cost nothing (lazy-allocated by the OS); a deeply nested input grows its\n"
+        "** frames and CST into it while using O(1) C stack space. */\n"
         "static unsigned char tp_parser_grant[((size_t)1024u * 1024u * 1024u)];\n\n"
         "/* A source line index, identical to the CLI's dump_line_index: the byte\n"
         "** offset each line begins at, so a node byte offset converts to a 0-based\n"

@@ -4,25 +4,19 @@
 #USAGE flag "--full" help="Also the generated std.javascript and std.tsx parsers, whose rule frames are the largest and which take seconds each to compile"
 # vim:ft=ruby
 
-# A parser generated with `tinyparse c --parser` recurses natively, one C
-# call per rule, so a deep input could overflow the C stack. Each rule body
-# is wrapped in a depth guard (src/emitparser.c, TP_PARSER_DEPTH_LIMIT):
-# past the limit the rule fails, and the parse ends in a syntax error
-# rather than a crash signal. The limit is measured to sit below what fits
-# in a 512 KiB stack. This generates the std.json and std.shell parsers,
-# runs each on a deeply nested input (200,000 unclosed `[`, or 100,000
-# unclosed `$(`, malformed on purpose) under a 512 KiB C stack, and fails
-# when one dies by a signal. A clean parse and a syntax error both pass.
+# A parser generated with `tinyparse c --parser` runs stacklessly on an
+# explicit segmented frame stack (O(1) C stack space regardless of nesting
+# depth). This generates the std.json and std.shell parsers, runs each on a
+# deeply nested input (200,000 unclosed `[`, or 100,000 unclosed `$(`,
+# malformed on purpose) under a 512 KiB C stack, and fails when one dies by
+# a signal. A clean parse, syntax error, or arena OOM all pass.
 #
-# std.json's rule frames are small: it survives a limit twice as high,
-# which std.shell's do not. --full also runs the JavaScript and TSX
-# parsers, whose expression ladders put the most C frames under each
-# nesting level (at the limit they need between 256 and 384 KiB) and which
-# take seconds each to compile. TSX gets 200,000 unclosed `(`, the input
-# that once made its parenthesized expression re-parse every level twice; a
-# regression there would show as a run that never ends. One input per parser
-# under one bound is the whole test (see the profiling skill): it does not
-# sweep depths.
+# --full also runs the JavaScript and TSX parsers, whose expression ladders
+# push the most frames per nesting level and take longer to compile. TSX gets
+# 200,000 unclosed `(`, the input that once made its parenthesized expression
+# re-parse every level twice; a regression there would show as a run that
+# never ends. One input per parser under one bound is the whole test (see the
+# profiling skill): it does not sweep depths.
 
 require_relative '../../lib/gate'
 

@@ -2360,16 +2360,9 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     state->held_count    = 0;
     state->held_capacity = 0;
     state->content_end   = 0;
-    /* The native-recursion depth guard is OFF for the VM (it iterates on an arena
-    ** stack and never recurses on the C stack). The generated parser lowers
-    ** depth_limit to its measured value after this init. */
-    state->depth         = 0;
-    state->depth_limit   = TP_NO_INDEX;
-    state->depth_exceeded = 0;
-    state->depth_position = 0;
     /* Default: heap-allocate each rule's child sink (safe for the VM's relocatable
-    ** frame stack). The generated native parser sets children_inline = 1 after init,
-    ** since its frames are stable C locals (W16-GOAL). */
+    ** frame stack). The generated stackless parser sets children_inline = 1 after
+    ** init, since its segmented frame stack never relocates frames. */
     state->children_inline = 0;
     /* The baked extras scanner is OFF by default (the VM keeps its generic, goal-aware
     ** extras loop). The generated parser sets it after init (W17-2). */
@@ -2627,17 +2620,6 @@ int tp_vm_expected_help(tp_vm_state *state)
     return 1;
 }
 
-int tp_vm_depth_exceeded(tp_vm_state *state)
-{
-    uint32_t at = state->depth_position;
-    if (!state->depth_exceeded)
-        return 0;
-    tp_diag_error(&state->parser->diagnostics, "parse.depth",
-                  "error: nesting deeper than the generated parser's depth limit", at,
-                  at < state->parser->input_length ? at + 1 : at, "nested too deeply here");
-    return 1;
-}
-
 tinyparse_result tp_parser_chunk_loop(
     tp_vm_state *state,
     int (*item_fn)(tp_vm_state *, tp_vm_sink *, uint32_t, uint32_t),
@@ -2696,11 +2678,6 @@ tinyparse_result tp_parser_chunk_loop(
         sig = item_fn(state, children, TP_NO_SYMBOL, TP_NO_SYMBOL);
         if (sig == TP_VM_OOM)
             return TINYPARSE_OUT_OF_MEMORY;
-        if (tp_vm_depth_exceeded(state)) {
-            tp_vm_link_children(&parser->builder, parser->bf_root, children);
-            tp_vm_freeze_tree(parser, parser->bf_root);
-            return TINYPARSE_SYNTAX_ERROR;
-        }
 
         if (sig != TP_VM_MATCH_OK || state->position == mark_pos) {
             /* The item did not match (or made no progress): the repeat ends here.

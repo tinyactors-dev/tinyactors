@@ -1481,23 +1481,6 @@ typedef struct tp_vm_state {
     uint32_t             call_attempts;
     uint32_t             memo_threshold;
     int                  memo_active;
-    /* The native recursive-descent depth guard (W16-2). The generated parser
-    ** (emitparser.c) is true C recursion -- one C call per rule body -- so a
-    ** deeply nested / adversarial input could overflow the host C stack. `depth'
-    ** counts rule-body entries; when it would exceed `depth_limit' the generated
-    ** rule returns TP_VM_FAIL instead of recursing, so a pathological input fails
-    ** GRACEFULLY rather than crashing. The VM (tp_vm_run) iterates on an arena
-    ** stack and never recurses, so it leaves depth_limit at TP_NO_INDEX (no guard);
-    ** tp_vm_state_init sets that default and the generated driver lowers it to the
-    ** measured limit. */
-    uint32_t             depth;
-    uint32_t             depth_limit;
-    /* Set when the guard refused a rule: the parse that follows is not the input's (a
-    ** refused rule may let another alternative match), so the driver reports a
-    ** parse.depth error at depth_position, the first refusal's cursor, whatever the
-    ** outcome (tp_vm_depth_exceeded); a host can parse again with the VM. */
-    uint32_t             depth_exceeded;
-    uint32_t             depth_position;
     /* W16-GOAL: when the caller's tp_vm_frame lives on a STABLE address for the
     ** rule body's whole lifetime -- which holds for the generated native recursive-
     ** descent parser, where each frame is a true C local -- tp_vm_call_enter uses the
@@ -1867,145 +1850,6 @@ static inline int tp_vm_extras(tp_vm_state *state, tp_vm_sink *sink)
 ** generates, which include this header themselves; the library never calls them.
 ** The amalgamation (one translation unit, where an unused static function is a
 ** -Wunused-function warning) defines TINYPARSE_AMALGAMATION to leave them out. */
-#ifndef TINYPARSE_AMALGAMATION
-
-/* ** The per-rule CALL lifecycle for the GENERATED native parser (Phase 17
-** de-packrat). The generated recursive-descent parser is the code a human would
-** write by hand, and a hand-written RD parser carries NO packrat memo -- so these
-** two `static inline' wrappers carry none either: no probe, no store, no snapshot,
-** no replay, and no call_attempts / memo_threshold / memo_active bookkeeping. They
-** do ONLY the work a hand parser does: save the marks, consume leading extras, open
-** the node, and (on exit) link the children, close the span, push the node, inlined
-** into the rule function with the call's field/alias in registers.
-**
-** They DELEGATE to the shared tp_vm_call_enter/exit only when the lifecycle is
-** genuinely non-trivial -- recovery armed, a no_extras scope in force, the VM's
-** relocatable (non-inline) sink, or a trace plug installed. Those delegated calls
-** carry the shared memo code, but it is INERT on the generated path: the generated
-** driver never wakes the memo (memo_active stays 0 -- the generated parser does not
-** set the threshold/counter at all), so tp_vm_call_enter's `fr->memoable' is always
-** 0 and its probe/store never run. The memo lives ONLY on the VM (tp_vm_run), which
-** keeps it because it must bound backtracking for arbitrary runtime-supplied
-** grammars; the std grammars the generated parser ships are left-factored to linear,
-** so it needs no backstop. Stripping the memo here is byte-identical (a memo is a
-** pure cache) and is what makes the generated parser read and run like hand-written
-** recursive descent. */
-static inline int tp_vm_enter(tp_vm_state *state, tp_vm_frame *fr,
-                              uint32_t symbol, tp_vm_sink *sink,
-                              uint32_t field, uint32_t alias, int *resolved)
-{
-    /* Delegate only for the genuinely non-trivial lifecycle (recovery armed, a
-    ** no_extras scope, a relocatable sink, a trace plug); no memo condition appears
-    ** because the generated parser carries no memo. */
-    if (state->recover != 0 || state->no_extras != 0 ||
-        !state->children_inline || state->parser->engine->plug_count != 0)
-        return tp_vm_call_enter(state, fr, symbol, symbol, sink,
-                                field, alias, resolved);
-    /* The hand-written steady state, inlined: marks, extras, node open. */
-    fr->kind        = (alias != TP_NO_SYMBOL) ? alias : symbol;
-    fr->saved_count = state->parser->builder.count;
-    fr->saved_pos   = state->position;
-    fr->saved_sink  = sink ? sink->count : 0;
-    /* Held-trivia and content-end marks, captured BEFORE the leading-extras consume
-    ** below (which may flush the buffer / advance content_end). On a failed body the
-    ** exit restores both, re-exposing any spans a flush drained so the retry re-flushes
-    ** them and recomputing the extent -- see tp_vm_state.held / content_end. */
-    fr->saved_held    = tp_vm_held_mark(state);
-    fr->saved_content = state->content_end;
-    fr->memoable    = 0;
-    /* W17-FLAT / W17-RECLAIM: read both rule marks with ONE inline index probe.
-    ** Bit 0 (TP_RULE_HIDDEN) makes the rule an exit-time collapse candidate; bit 1
-    ** (TP_RULE_TRANSPARENT_ALWAYS) additionally lets the entry path skip the wrapper
-    ** node outright -- consume leading extras into the caller's sink (as the node
-    ** open would have), then run the body straight into THAT sink so its single
-    ** child lands in the wrapper's place with no node ever allocated, the call's
-    ** field re-stamped onto it at exit. Both gated on no alias (an aliased call must
-    ** keep the renamed node). One probe, not two -- the two-call form measured
-    ** slower than the node it saved on the expression-heavy corpus (W17-RECLAIM). */
-    {
-        uint32_t marks = (alias == TP_NO_SYMBOL)
-                         ? tp_grammar_rule_marks(state->grammar, symbol) : 0;
-        fr->hidden      = (marks & TP_RULE_HIDDEN) != 0;
-        fr->transparent = (marks & TP_RULE_TRANSPARENT_ALWAYS) != 0;
-    }
-    if (!tp_vm_extras(state, sink)) { *resolved = TP_VM_OOM; return 0; }
-    if (fr->transparent) {
-        fr->children = sink;          /* body emits into the caller's sink */
-        fr->start    = state->position;
-        /* fr->node carries no wrapper node here; repurpose it to hold the sink
-        ** index of the FIRST node the body will contribute -- captured AFTER the
-        ** leading extras were consumed into the caller's sink, so it names the
-        ** body's significant child (the one the collapse re-stamps), not a leading
-        ** trivia node. fr->saved_sink stays pre-extras for the failure rollback. */
-        fr->node     = sink ? sink->count : 0;
-        return 1;
-    }
-    fr->children = &fr->children_storage;
-    fr->children->items = 0; fr->children->count = 0; fr->children->capacity = 0;
-    /* Open at content_end (the last materialized byte), not the raw cursor, so a node
-    ** whose enter consume held a comment does not open past it. content_end ==
-    ** state->position whenever nothing is held. See tp_vm_call_enter / content_end. */
-    fr->start = state->content_end;
-    fr->node  = tp_tree_builder_push(&state->parser->builder, fr->kind, field,
-                                     fr->start, fr->start, TP_NO_INDEX);
-    if (fr->node == TP_NO_INDEX) { *resolved = TP_VM_OOM; return 0; }
-    /* W17-CST: name the parent so the body's children link inline as they emit. */
-    fr->children->parent = fr->node;
-    return 1;
-}
-
-/* ** The hand-written CALL epilogue (see tp_vm_enter). `fr->memoable' is 0 exactly
-** when tp_vm_enter took its inline path, so when it delegated (the genuinely
-** non-trivial cases) we route to tp_vm_call_exit for the right restore/link; on the
-** inline path we do the bare link/close/push a hand parser does, with no memo
-** store. Byte-identical either way. */
-static inline int tp_vm_exit(tp_vm_state *state, tp_vm_frame *fr, tp_vm_sink *sink,
-                             uint32_t field, uint32_t alias, int sig)
-{
-    if (fr->memoable || state->parser->engine->plug_count != 0)
-        return tp_vm_call_exit(state, fr, sink, field, alias, sig);
-    if (sig == TP_VM_OOM)
-        return TP_VM_OOM;
-    if (sig != TP_VM_MATCH_OK) {
-        state->parser->builder.count = fr->saved_count;
-        state->position = fr->saved_pos;
-        if (sink)
-            sink->count = fr->saved_sink;
-        tp_vm_held_reset(state, fr->saved_held);
-        state->content_end = fr->saved_content;
-        return TP_VM_FAIL;
-    }
-    /* W17-RECLAIM: a transparent rule pushed no node and ran its body straight into
-    ** the caller's sink, so its single child already sits at sink[saved_sink] with
-    ** parent/sibling wired to the real parent. Only re-stamp the call's field onto
-    ** it -- exactly what the collapse did, with the wrapper allocation reclaimed. */
-    if (fr->transparent) {
-        if (sink && sink->count > fr->node)
-            state->parser->builder.nodes[sink->items[fr->node]].field = field;
-        return TP_VM_MATCH_OK;
-    }
-    /* W17-FLAT: a hidden rule that turned out to be a pure pass-through (exactly
-    ** one child, no operator/extra structure) is omitted -- promote its single
-    ** child in the wrapper's place. Otherwise it emits its node normally. */
-    if (fr->hidden && fr->children->count == 1) {
-        if (!tp_vm_collapse_hidden(state, fr, sink, field))
-            return TP_VM_OOM;
-        return TP_VM_MATCH_OK;
-    }
-    tp_vm_sink_close(&state->parser->builder, fr->node, fr->children);
-    /* Close the extent at the last materialized byte (content_end), not the raw cursor,
-    ** so a held/floated `attach: leading' comment is excluded from this node's span;
-    ** content_end == state->position whenever nothing is held, so the default is
-    ** byte-identical. See tp_vm_call_exit. */
-    if (state->content_end > state->parser->builder.nodes[fr->node].end_byte)
-        state->parser->builder.nodes[fr->node].end_byte = state->content_end;
-    if (sink && !tp_vm_sink_push(&state->parser->builder, state->parser->arena,
-                                 sink, fr->node))
-        return TP_VM_OOM;
-    return TP_VM_MATCH_OK;
-}
-#endif /* TINYPARSE_AMALGAMATION */
-
 /* ** Stackless compiled-parser runtime primitives: explicit segmented call stack
 ** and savepoint stack so generated parsers run with zero C recursion and no depth
 ** limit. The first TP_STACKLESS_INLINE_FRAMES frames and TP_STACKLESS_INLINE_SAVES
@@ -2344,12 +2188,12 @@ tinyparse_result tp_vm_freeze_tree(tinyparse_parser *parser, uint32_t root);
 
 /* ** The buffer-friendly top-level item loop shared by every generated parser
 ** (W17-4). `state' has already been initialised by the generated <prefix>_run_chunk
-** (it wires the baked extras scanner and the measured depth limit, exactly as the
-** whole-input driver does) and points at the parser whose bf_* fields carry the
-** resumption state. `item_fn' is the generated function that parses ONE top-level
-** item (the start rule's repeat child) into the given sink; `has_eof' is non-zero
-** when the start body ends in EOF (so trailing input is an error only once the
-** input is complete); `min' is the repeat's lower bound.
+** (wiring the baked extras scanner, matching the whole-input driver) and points at
+** the parser whose bf_* fields carry the resumption state. `item_fn' is the
+** generated function that parses ONE top-level item (the start rule's repeat child)
+** into the given sink; `has_eof' is non-zero when the start body ends in EOF (so
+** trailing input is an error only once the input is complete); `min' is the
+** repeat's lower bound.
 **
 ** Each call parses every top-level item that completes STRICTLY within the buffer
 ** (the cursor ending before parser->input_length proves a following byte delimits
@@ -2361,9 +2205,6 @@ tinyparse_result tp_vm_freeze_tree(tinyparse_parser *parser, uint32_t root);
 ** tree is byte-identical to a single whole parse. The root and the child sink
 ** persist across calls in the parser, so items committed on earlier calls are kept
 ** and the parse resumes at bf_position rather than re-running from byte 0. */
-/* ** When the generated parser's depth guard refused a rule (tp_vm_state.depth_exceeded):
-** adds the parse.depth error and returns 1; else 0. */
-int tp_vm_depth_exceeded(tp_vm_state *state);
 
 /* ** Sets the last diagnostic's help to the expected kinds at the farthest failure ("expected
 ** `)` or identifier"); 0 only on allocation failure. */
