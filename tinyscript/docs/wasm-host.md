@@ -96,13 +96,22 @@ run interprets every frame it starts, so nothing re-enters the engine.
 
 ## Collection
 
-Values the engine holds (in locals, on its operand stack, in globals
-between syncs) are invisible to the collector. The realm's heap is
-therefore a fixed 256 MiB workspace, and nothing collects while a module
-runs: a heap from the allocator settles at the next safe point after an
-overflow, which a nested run reaches. A program that outgrows the heap
-ends with `LIMIT`. Collecting at the boundary between two calls of
-exports, with the module's globals as roots, is the next step.
+Values the engine holds in locals and on its operand stack are invisible
+to the collector, so nothing collects while an export runs: the realm's
+heap is a fixed 256 MiB workspace, and a program that outgrows it within
+one call ends with `LIMIT`. Collecting in the middle of a call would
+need the module to keep its handles where the collector sees them (a
+shadow stack of roots), which is not done.
+
+Between two calls of exports the engine holds handles only in the
+module's globals. `ta_wasm_host_enter` collects there once the heap has
+grown past twice what the last collection kept (and by at least 8 MiB):
+it takes the module's globals (`tinyscript.save_globals`) and roots
+every `i64` one. A collection moves payloads but keeps each value's
+handle, so the globals need no update. A host must not keep a value's
+bits from one call to the next: it reads a result (`ta_wasm_host_result`)
+or a thrown value (`ta_wasm_host_describe`) before it calls the next
+export.
 
 ## What does not run yet
 

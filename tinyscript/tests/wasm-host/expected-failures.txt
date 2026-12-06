@@ -1,4 +1,4 @@
 # Ladder programs that fail on the external host, each with its reason (test.mjs). A line goes when
 # its program passes.
-7-generators.js a generator suspends through the run loop's frame save, which the engine's frames do not have: suspension on an external host is undecided (docs/wasm-host.md)
-8-library.js the library image includes TypeScript, and the generated TypeScript parser does not compile to wasm32 within the build machine's memory (tools/wasm-runtime/no-typescript.c)
+8-generators.js a generator suspends through the run loop's frame save, which the engine's frames do not have: suspension on an external host is undecided (docs/wasm-host.md)
+9-library.js the library image includes TypeScript, and the generated TypeScript parser does not compile to wasm32 within the build machine's memory (tools/wasm-runtime/no-typescript.c)

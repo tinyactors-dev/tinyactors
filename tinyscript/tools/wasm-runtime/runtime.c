@@ -111,6 +111,7 @@ enum {
      * (docs/wasm-host.md, collection). Pages are touched only as the heap fills them. */
     TA_HOST_HEAP_BYTES = 256 * 1024 * 1024,
     TA_HOST_NO_SLOT = 0xffff,
+    TA_HOST_COLLECT_BYTES = 8 * 1024 * 1024, /* The least growth of the heap that collects (ta_host_collect). */
 };
 
 static struct {
@@ -128,6 +129,7 @@ static struct {
     void (*save_globals)(uint8_t *address);
     void (*load_globals)(uint8_t *address);
     uint8_t *globals;
+    size_t collect_at; /* The heap's used bytes that make the next export's call collect first. */
     /* The host frame (ta_host_frame): under an intrinsic's operands, where a guest frame it starts
      * returns or a value it throws is caught. */
     ta_prepared_function frame;
@@ -271,6 +273,7 @@ __attribute__((export_name("ta_wasm_host_bind"))) uint32_t ta_wasm_host_bind(voi
     if (!ta_host.globals) return TA_TINYSCRIPT_LIMIT;
     ta_host.save_globals = ta_host_save_placeholder;
     ta_host.load_globals = ta_host_load_placeholder;
+    ta_host.collect_at = ta_host.executor->hot.managed.used + TA_HOST_COLLECT_BYTES;
     return TA_TINYSCRIPT_OK;
 }
 
@@ -294,10 +297,37 @@ static void ta_host_globals_out(ta_tinyscript_executor *state)
     ta_host.load_globals(ta_host.globals);
 }
 
+/* Collects between two calls of exports, once the heap grew past twice what the last collection kept
+ * (and at least TA_HOST_COLLECT_BYTES): the engine then holds handles only in the module's globals,
+ * which go on the stack as roots. A collection moves payloads but keeps each value's handle, so the
+ * globals stay as they are. */
+static void ta_host_collect(ta_tinyscript_executor *state)
+{
+    if (state->hot.managed.used < ta_host.collect_at || !ta_host.save_globals) return;
+    ta_clear_frames(state);
+    state->hot.value_count = 0;
+    ta_host.save_globals(ta_host.globals);
+    const ta_tinyscript_module *module = ta_host.module;
+    for (uint32_t g = 0; g < module->global_count; ++g) {
+        if (module->globals[g].type != TA_I64 && module->globals[g].type != TA_BOOLEAN) continue;
+        ta_binary64 value;
+        ta_copy(&value, ta_host.globals + 8 * g, 8);
+        if (!ta_push_slot(state, value)) return;
+    }
+    size_t gap = state->hot.managed.capacity - state->hot.managed.used;
+    ta_tinyscript_collection result;
+    ta_collect_paused(state, (ta_buffer){state->hot.managed.data + state->hot.managed.used, gap, 0}, &result);
+    state->hot.value_count = 0;
+    size_t kept = state->hot.managed.used;
+    ta_host.collect_at = kept + (kept > TA_HOST_COLLECT_BYTES ? kept : TA_HOST_COLLECT_BYTES);
+}
+
 /* Ready for the engine's call of an export: the run before it left nothing behind. */
 __attribute__((export_name("ta_wasm_host_enter"))) void ta_wasm_host_enter(void)
 {
-    ta_host_enter(ta_host_state());
+    ta_tinyscript_executor *state = ta_host_state();
+    ta_host_collect(state);
+    ta_host_enter(state);
 }
 
 /* -- Intrinsics ----------------------------------------------------------------------------------- */
