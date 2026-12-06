@@ -259,6 +259,16 @@ setter entered
     <file name="bigint-methods.js">const balances = new BigInt64Array([5n, -6n, 2n ** 63n - 1n]); const totals = new BigUint64Array([2n ** 64n - 1n, 1n]); console.log(balances.at(-2), `${balances}`, balances.indexOf(-6n), balances.includes(5), balances.toSorted().join(), totals.toSorted().join(), new BigUint64Array(2).fill(-1n).join(), balances.with(0, 1n).join());</file>
     <command args="run bigint-methods.js"><stdout>-6n 5,-6,9223372036854775807 1 false -6,5,9223372036854775807 1,18446744073709551615 18446744073709551615,18446744073709551615 1,-6,9223372036854775807</stdout></command>
   </case>
+  <case id="typedarray-receiver-define">
+    <description>An ordinary set onto a typed array receiver (Reflect.set with a receiver) defines its numeric key by the typed array's [[DefineOwnProperty]] (10.4.5.3): false for an index out of range or "-0", the element stored for a valid one, as Node gives it.</description>
+    <file name="receiver-define.js">const ledger = new BigInt64Array(2); console.log(Reflect.set({}, 9, 1n, ledger), Reflect.set({}, "-0", 1n, ledger), Reflect.set({}, 1, 4n, ledger), ledger[1], Reflect.set({}, 9, 1, new Float64Array(1)));</file>
+    <command args="run receiver-define.js"><stdout>false false true 4n false</stdout></command>
+  </case>
+  <case id="typedarray-super-set">
+    <description>A super assignment whose home's prototype is a typed array sets a valid index as an ordinary set on this (10.4.5.5): this gets the property, the typed array keeps its element, and a frozen this throws a TypeError, as Node gives it. Before, the set was refused with UNSUPPORTED.</description>
+    <file name="super-set.js">class Account { credit() { super[0] = 7n; return this[0]; } } const proto = new BigInt64Array(1); Object.setPrototypeOf(Account.prototype, proto); const account = new Account(); const frozen = Object.freeze(new Account()); let refused = ""; try { frozen.credit(); } catch (error) { refused = error.name; } console.log(account.credit(), proto[0], Object.keys(account), refused);</file>
+    <command args="run super-set.js"><stdout>7n 0n [ '0' ] TypeError</stdout></command>
+  </case>
   <case id="dataview">
   <description>tests/dataview.js runs and prints what it should.</description>
   <command args="run tests/dataview.js"><stdout>0</stdout></command>

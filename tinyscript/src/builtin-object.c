@@ -251,9 +251,7 @@ static bool ta_set_descriptor(ta_tinyscript_executor *state, ta_key_query site, 
 
 /* Return a tagged Boolean for a data-property write or a callable to invoke
  * with the original receiver and value when an inherited setter is found. */
-typedef struct { ta_binary64 target, receiver; const ta_map_pair *property; } ta_set_request;
-
-static bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, ta_binary64 *result)
+bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, ta_binary64 *result)
 {
     const ta_map_pair *property = request.property;
     *result = ta_pack_value(TA_BOOLEAN, 0);
@@ -273,9 +271,11 @@ static bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request req
                 *result = ta_pack_value(TA_BOOLEAN, 1);
                 return true;
             }
-            *result = ta_pack_value(TA_BOOLEAN, 1);
-            if (!ta_typed_valid_index(typed, &property->key)) return true;
-            *result = ta_pack_value(TA_VOID, 0);
+            if (!ta_typed_valid_index(typed, &property->key)) {
+                *result = ta_pack_value(TA_BOOLEAN, 1);
+                return true;
+            }
+            *result = ta_pack_value(TA_BOOLEAN, 0); /* A writable data property: set on the receiver below. */
             found = true;
             break;
         }
@@ -302,6 +302,10 @@ static bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request req
     uint8_t kind = ta_tag_kind(owner.bits);
     if (kind == TA_RECORD) {
         const ta_record *existing = ta_record_at(state, (uint32_t)owner.bits);
+        /* A typed array receiver's [[DefineOwnProperty]] of a numeric key (10.4.5.3), which
+         * CreateDataProperty and an existing element's redefinition both reach: false for an index
+         * that is not valid, else the element stored. */
+        if (ta_typed_indices(existing) && ta_numeric_key(&property->key) && !ta_typed_valid_index(existing, &property->key)) return true;
         if (!found && existing->nonextensible) return true;
         ta_record *record = ta_writable_record(state, existing);
         if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

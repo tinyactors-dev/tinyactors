@@ -911,9 +911,13 @@ bool ta_typedarray_access(ta_tinyscript_executor *state, const ta_typed_access *
     if (access->intrinsic != TA_INTRINSIC_PROPERTY_WRITE)
         return valid ? ta_push_element(state, box, (size_t)access->key->value) : ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     /* [[Set]] (10.4.5.5) with another receiver: an invalid index is ignored; a valid one is an
-     * ordinary set on that receiver, which this path does not make. */
+     * ordinary set on that receiver (OrdinarySet, as Reflect.set makes it). */
     if (access->target.bits != access->receiver.bits) {
-        if (valid) return ta_unsupported(state, "setting a typed array's element through another receiver (super or Reflect.set)");
+        ta_binary64 result;
+        if (!ta_set_property_on(state, (ta_set_request){access->receiver, access->target,
+                &(ta_map_pair){.key = *access->key, .value = access->value.bits}}, &result)) return false;
+        if (result.bits == ta_pack_value(TA_BOOLEAN, 0).bits)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign to this property of the receiver");
         return ta_push_slot(state, access->value);
     }
     ta_record *record = ta_writable_record(state, &ta_byte_array_at(state, access->receiver)->ordinary);

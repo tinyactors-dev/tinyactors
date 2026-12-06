@@ -2035,7 +2035,7 @@ built-ins/Proxy/setPrototypeOf/trap-is-null-target-is-proxy.js
 built-ins/Proxy/setPrototypeOf/trap-is-undefined-or-null.js
 built-ins/Proxy/setPrototypeOf/trap-is-undefined-target-is-proxy.js
 
-# built-ins/Reflect: 20 failing (unsupported 3, runtime-error 17); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Reflect: 20 failing (1 run now: runtime-error 1; 19 not run); most often uncaught exception: Error: Expected a Test262Error but got a TypeError
 built-ins/Reflect/apply/arguments-list-is-not-array-like-but-still-valid.js
 built-ins/Reflect/apply/arguments-list-is-not-array-like.js
 built-ins/Reflect/construct/arguments-list-is-not-array-like.js
@@ -3889,7 +3889,7 @@ built-ins/TypedArray/prototype/with/value-throw-completion.js
 built-ins/TypedArray/resizable-buffer-length-tracking-1.js
 built-ins/TypedArray/resizable-buffer-length-tracking-2.js
 
-# built-ins/TypedArrayConstructors: 286 failing (runtime-error 286); most often unsupported runtime operation: a typed array made from an iterable other than an Array or a typed array
+# built-ins/TypedArrayConstructors: 284 failing (runtime-error 284); most often unsupported runtime operation: a typed array made from an iterable other than an Array or a typed array
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/byteoffset-to-number-detachbuffer.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/byteoffset-to-number-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/custom-proto-access-throws.js
@@ -4137,7 +4137,6 @@ built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-not-numeric-index.j
 built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-out-of-bounds.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-symbol.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-valid-index-prototype-chain-set.js
-built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-valid-index-reflect-set.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/null-tobigint.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/number-tobigint.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/string-nan-tobigint.js
@@ -4160,7 +4159,6 @@ built-ins/TypedArrayConstructors/internals/Set/key-is-out-of-bounds-receiver-is-
 built-ins/TypedArrayConstructors/internals/Set/key-is-out-of-bounds.js
 built-ins/TypedArrayConstructors/internals/Set/key-is-symbol.js
 built-ins/TypedArrayConstructors/internals/Set/key-is-valid-index-prototype-chain-set.js
-built-ins/TypedArrayConstructors/internals/Set/key-is-valid-index-reflect-set.js
 built-ins/TypedArrayConstructors/internals/Set/resized-out-of-bounds-to-in-bounds-index.js
 built-ins/TypedArrayConstructors/internals/Set/tonumber-value-detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Set/tonumber-value-throws.js

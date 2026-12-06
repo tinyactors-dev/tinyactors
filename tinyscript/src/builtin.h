@@ -1075,6 +1075,10 @@ bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_cal
  * ToNumber, or ToBigInt for a BigInt type, and stored when the key is a valid integer index; ignored
  * when it is not. */
 bool ta_typedarray_store(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair);
+/* OrdinarySet (10.1.9.2) of a property from target's chain onto receiver: *result is true or false,
+ * or the setter to call (builtin-object.c). */
+typedef struct { ta_binary64 target, receiver; const ta_map_pair *property; } ta_set_request;
+bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, ta_binary64 *result);
 /* [[Get]], [[HasProperty]] or [[Set]] (the intrinsic) of a numeric key on a typed array (10.4.5.2,
  * 10.4.5.4, 10.4.5.5): its element, undefined or false for an index that is not valid, never the
  * prototype chain's; target is [[Set]]'s receiver. The result, or the value written, pushed. */
