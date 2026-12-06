@@ -473,7 +473,8 @@ typedef enum tp_vm_op {
     TP_VM_EOF,               /* consume extras, flush held, succeed at EOF        */
     TP_VM_CALL,              /* call rule body at target (aux=field, aux2=alias)  */
     TP_VM_CHOICE,            /* O(1) bitmask or generic ordered choice (aux=idx)  */
-    TP_VM_COMMIT,            /* commit top CHOICE/OPT save, jump to target        */
+    TP_VM_COMMIT,            /* commit top CHOICE save (aux=choice_idx), -> tgt   */
+    TP_VM_COMMIT_OPT,        /* commit top OPT save, jump to target               */
     TP_VM_SAVE_OPT,          /* OPTIONAL entry: push save (fail -> target)        */
     TP_VM_REPEAT_BEGIN,      /* REPEAT entry: push save (min=aux,max=aux2,->tgt)  */
     TP_VM_REPEAT_STEP,       /* REPEAT body end: advance reps & loop to target    */
@@ -1263,6 +1264,105 @@ int tp_token_match(const tinyparse_engine *engine, const tp_ir *pattern,
 ** `memo' may be NULL (no caching) and `goal' is the active lexical goal that
 ** disambiguates the key. The parse executor calls this; query.c, which has no
 ** parse position to retry, keeps using tp_token_match. */
+typedef struct tp_keyword_query {
+    const tp_keyword_set *keywords;
+    const tp_ir          *source;
+    const uint8_t        *bytes;
+    uint32_t              length;
+} tp_keyword_query;
+
+typedef struct tp_token_cursor {
+    const uint8_t *input;
+    uint32_t       length;
+    uint32_t       start;
+} tp_token_cursor;
+
+int tp_keyword_set_has(tp_keyword_query query);
+
+static inline int tp_class_has(const tp_class *cls, uint8_t byte)
+{
+    int present = (cls->bits[byte >> 3] >> (byte & 7)) & 1;
+    return cls->negated ? !present : present;
+}
+
+/* ** Execute one of the straight-line fast token matchers (Space, identifier,
+** keyword, jsx_text, ...). Returns 1 on match (*out_end set), 0 on definite
+** reject, or -1 to fall back to the general token VM. */
+static inline int tp_token_try_fast(const tp_token_program *tprog,
+                                    tp_token_cursor cursor,
+                                    uint32_t *out_end)
+{
+    const uint8_t *input = cursor.input;
+    uint32_t length = cursor.length;
+    uint32_t start  = cursor.start;
+    if (tprog->fast_kind == TP_TFAST_STAR_GUARD) {
+        const uint8_t *lead = tprog->fast_bits_a;
+        const uint8_t *rest = tprog->fast_bits_b;
+        uint32_t p = start;
+        while (p < length &&
+               ((lead[input[p] >> 3] >> (input[p] & 7)) & 1u) != 0)
+            p++;
+        if (p - start >= tprog->fast_min &&
+            (rest == 0 || p >= length ||
+             ((rest[input[p] >> 3] >> (input[p] & 7)) & 1u) == 0)) {
+            *out_end = p;
+            return 1;
+        }
+        return -1;
+    }
+    if (tprog->fast_kind == TP_TFAST_LEAD_CONT) {
+        const uint8_t *lead = tprog->fast_bits_a;
+        if (start < length &&
+            ((lead[input[start] >> 3] >> (input[start] & 7)) & 1u) != 0) {
+            const uint8_t *cont = tprog->fast_bits_b;
+            const uint8_t *rest = tprog->fast_bits_c;
+            uint32_t p = start + 1u;
+            while (p < length &&
+                   ((cont[input[p] >> 3] >> (input[p] & 7)) & 1u) != 0)
+                p++;
+            if (rest == 0 || p >= length ||
+                ((rest[input[p] >> 3] >> (input[p] & 7)) & 1u) == 0) {
+                if (tprog->fast_keywords != 0) {
+                    tp_keyword_query query;
+                    query.keywords = tprog->fast_keywords;
+                    query.source   = tprog->fast_kw_source;
+                    query.bytes    = &input[start];
+                    query.length   = p - start;
+                    if (tp_keyword_set_has(query))
+                        return 0;
+                }
+                *out_end = p;
+                return 1;
+            }
+        }
+        return -1;
+    }
+    if (tprog->fast_kind == TP_TFAST_LIT_NOT) {
+        tinyparse_string lit = tprog->fast_literal;
+        uint32_t j, end;
+        if (start + lit.length > length)
+            return 0;
+        for (j = 0; j < lit.length; j++)
+            if (input[start + j] != lit.pointer[j])
+                return 0;
+        end = start + lit.length;
+        if (end >= length) {
+            *out_end = end;
+            return 1;
+        }
+        {
+            uint8_t next = input[end];
+            if (((tprog->fast_bits_a[next >> 3] >> (next & 7)) & 1u) == 0) {
+                *out_end = end;
+                return 1;
+            }
+            if (((tprog->fast_bits_b[next >> 3] >> (next & 7)) & 1u) != 0)
+                return 0;
+        }
+    }
+    return -1;
+}
+
 int tp_token_match_memo(const tinyparse_engine *engine, tp_ir *pattern,
                         const uint8_t *input, uint32_t length, uint32_t start,
                         uint32_t goal, tp_match_memo *memo, uint32_t *out_end);

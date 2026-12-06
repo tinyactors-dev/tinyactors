@@ -165,6 +165,19 @@ static int tp_ir_subtree_has_recover(const tp_ir *ir)
     return 0;
 }
 
+static int tp_ir_subtree_has_goal(const tp_ir *ir)
+{
+    uint32_t i;
+    if (ir == 0)
+        return 0;
+    if (ir->op == TP_OP_GOAL)
+        return 1;
+    for (i = 0; i < ir->child_count; i++)
+        if (tp_ir_subtree_has_goal(ir->children[i]))
+            return 1;
+    return 0;
+}
+
 static int tp_grammar_has_recover(const tinyparse_grammar *grammar)
 {
     uint32_t i;
@@ -487,6 +500,7 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
             if (!lower->ok) return;
             commits[i] = tp_emit(lower, TP_VM_COMMIT);
             if (commits[i] == TP_NO_INDEX) return;
+            lower->program->instructions[commits[i]].aux = ch_idx;
         }
         {
             uint32_t join_pc = lower->program->instruction_count;
@@ -499,6 +513,7 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
 
     case TP_OP_OPTIONAL: {
         uint32_t save_pc, commit_pc, done_pc;
+        tp_ir *body = ir->child_count >= 1u ? (tp_ir *)ir->children[0] : 0;
         tp_lower_context child_ctx;
         child_ctx.field    = ctx.field;
         child_ctx.alias    = ctx.alias;
@@ -506,9 +521,15 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         child_ctx.seq_item = 0u;
         save_pc = tp_emit(lower, TP_VM_SAVE_OPT);
         if (save_pc == TP_NO_INDEX) return;
-        tp_lower_ir(lower, ir->child_count >= 1u ? ir->children[0] : 0, child_ctx);
+        if (body != 0 && lower->grammar->param_goal_count == 0 &&
+            (lower->grammar->lex_goal_count == 0 || !tp_ir_subtree_has_goal(body))) {
+            tp_ir_cache_choice_first(lower->grammar, body);
+            if (!body->choice_first_open)
+                lower->program->instructions[save_pc].pattern = body;
+        }
+        tp_lower_ir(lower, body, child_ctx);
         if (!lower->ok) return;
-        commit_pc = tp_emit(lower, TP_VM_COMMIT);
+        commit_pc = tp_emit(lower, TP_VM_COMMIT_OPT);
         if (commit_pc == TP_NO_INDEX) return;
         done_pc = lower->program->instruction_count;
         lower->program->instructions[save_pc].target   = done_pc;
@@ -518,21 +539,32 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
 
     case TP_OP_REPEAT: {
         uint32_t begin_pc, body_pc, step_pc;
+        tp_ir *body = ir->child_count >= 1u ? (tp_ir *)ir->children[0] : 0;
+        tp_ir *first_guard = 0;
         tp_lower_context child_ctx;
         child_ctx.field    = TP_NO_SYMBOL;
         child_ctx.alias    = TP_NO_SYMBOL;
         child_ctx.in_tail  = 0u;
         child_ctx.seq_item = 0u;
+        if (body != 0 && lower->grammar->param_goal_count == 0 &&
+            (lower->grammar->lex_goal_count == 0 || !tp_ir_subtree_has_goal(body))) {
+            tp_ir_cache_choice_first(lower->grammar, body);
+            if (!body->choice_first_open)
+                first_guard = body;
+        }
         begin_pc = tp_emit(lower, TP_VM_REPEAT_BEGIN);
         if (begin_pc == TP_NO_INDEX) return;
         lower->program->instructions[begin_pc].aux  = ir->min;
         lower->program->instructions[begin_pc].aux2 = ir->max;
+        if (ir->min == 0)
+            lower->program->instructions[begin_pc].pattern = first_guard;
         body_pc = lower->program->instruction_count;
-        tp_lower_ir(lower, ir->child_count >= 1u ? ir->children[0] : 0, child_ctx);
+        tp_lower_ir(lower, body, child_ctx);
         if (!lower->ok) return;
         step_pc = tp_emit(lower, TP_VM_REPEAT_STEP);
         if (step_pc == TP_NO_INDEX) return;
         lower->program->instructions[step_pc].target  = body_pc;
+        lower->program->instructions[step_pc].pattern = first_guard;
         lower->program->instructions[begin_pc].target = lower->program->instruction_count;
         return;
     }

@@ -40,12 +40,6 @@ static void tp_class_set(tp_class *cls, uint8_t byte)
 }
 
 /* ** Test membership in a class, honouring negation. */
-static int tp_class_has(const tp_class *cls, uint8_t byte)
-{
-    int present = (cls->bits[byte >> 3] >> (byte & 7)) & 1;
-    return cls->negated ? !present : present;
-}
-
 /* ** Decode one hex digit, or return 16 if the byte is not a hex digit. */
 static uint32_t tp_hex_digit(uint8_t c)
 {
@@ -1974,14 +1968,7 @@ static int tp_token_lower(tp_arena *arena, tp_token_program *program,
 
 /* ** Probe a precomputed keyword set for the byte slice [start, start+length)
 ** in `input'. Returns 1 if it matches a reserved word, 0 otherwise. */
-typedef struct tp_keyword_query {
-    const tp_keyword_set *keywords;
-    const tp_ir          *source;
-    const uint8_t        *bytes;
-    uint32_t              length;
-} tp_keyword_query;
-
-static int tp_keyword_set_has(tp_keyword_query query)
+int tp_keyword_set_has(tp_keyword_query query)
 {
     const tp_keyword_set *keywords = query.keywords;
     uint32_t word_length = query.length;
@@ -2692,66 +2679,15 @@ int tp_token_match_memo(const tinyparse_engine *engine, tp_ir *pattern,
             if (tprog == 0 && !pattern->token_program_tried)
                 tprog = tp_ir_cache_token_program(engine, pattern);
             if (tprog != 0 && tprog->ok) {
-                if (tprog->fast_kind == TP_TFAST_STAR_GUARD) {
-                    const uint8_t *lead = tprog->fast_bits_a;
-                    const uint8_t *rest = tprog->fast_bits_b;
-                    uint32_t p = start;
-                    while (p < length &&
-                           ((lead[input[p] >> 3] >> (input[p] & 7)) & 1u) != 0)
-                        p++;
-                    if (p - start >= tprog->fast_min &&
-                        (rest == 0 || p >= length ||
-                         ((rest[input[p] >> 3] >> (input[p] & 7)) & 1u) == 0)) {
-                        *out_end = p;
-                        return 1;
-                    }
-                } else if (tprog->fast_kind == TP_TFAST_LEAD_CONT) {
-                    const uint8_t *lead = tprog->fast_bits_a;
-                    if (start < length &&
-                        ((lead[input[start] >> 3] >> (input[start] & 7)) & 1u) != 0) {
-                        const uint8_t *cont = tprog->fast_bits_b;
-                        const uint8_t *rest = tprog->fast_bits_c;
-                        uint32_t p = start + 1u;
-                        while (p < length &&
-                               ((cont[input[p] >> 3] >> (input[p] & 7)) & 1u) != 0)
-                            p++;
-                        if (rest == 0 || p >= length ||
-                            ((rest[input[p] >> 3] >> (input[p] & 7)) & 1u) == 0) {
-                            if (tprog->fast_keywords != 0) {
-                                tp_keyword_query query;
-                                query.keywords = tprog->fast_keywords;
-                                query.source   = tprog->fast_kw_source;
-                                query.bytes    = &input[start];
-                                query.length   = p - start;
-                                if (tp_keyword_set_has(query))
-                                    return 0;
-                            }
-                            *out_end = p;
-                            return 1;
-                        }
-                    }
-                } else if (tprog->fast_kind == TP_TFAST_LIT_NOT) {
-                    tinyparse_string lit = tprog->fast_literal;
-                    uint32_t j;
-                    if (start + lit.length > length)
-                        return 0;
-                    for (j = 0; j < lit.length; j++)
-                        if (input[start + j] != lit.pointer[j])
-                            return 0;
-                    end = start + lit.length;
-                    if (end >= length) {
-                        *out_end = end;
-                        return 1;
-                    }
-                    {
-                        uint8_t next = input[end];
-                        if (((tprog->fast_bits_a[next >> 3] >> (next & 7)) & 1u) == 0) {
-                            *out_end = end;
-                            return 1;
-                        }
-                        if (((tprog->fast_bits_b[next >> 3] >> (next & 7)) & 1u) != 0)
-                            return 0;
-                    }
+                if (tprog->fast_kind != TP_TFAST_NONE) {
+                    tp_token_cursor cursor;
+                    int fast;
+                    cursor.input  = input;
+                    cursor.length = length;
+                    cursor.start  = start;
+                    fast = tp_token_try_fast(tprog, cursor, out_end);
+                    if (fast >= 0)
+                        return fast;
                 }
                 {
                     int r = tp_token_run(engine, tprog, input, length, start, &end);

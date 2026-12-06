@@ -1475,7 +1475,8 @@ enum {
     TP_CALL_TRANSPARENT  = 1u << 1,
     TP_CALL_MEMOABLE     = 1u << 2,
     TP_CALL_SEEN_SUCCESS = 1u << 3,
-    TP_CALL_SEQ_ITEM     = 1u << 4
+    TP_CALL_SEQ_ITEM     = 1u << 4,
+    TP_CALL_HIDDEN_LAZY  = 1u << 5
 };
 
 typedef enum tp_vm_save_kind {
@@ -1657,6 +1658,69 @@ static inline uint32_t tp_ctz64(uint64_t value)
     return debruijn[((value & (0ULL - value)) * 0x022FDD63CC95386DULL) >> 58];
 }
 
+/* ** True when the cursor byte provably excludes `guard's non-nullable FIRST
+** set without consuming any extras. Sound whenever no lexical goal is active
+** and either extras are disabled or the current byte cannot begin an extra. */
+static inline int tp_vm_first_rejects(const tp_vm_state *state,
+                                      const tp_ir *guard)
+{
+    const tinyparse_grammar *grammar = state->grammar;
+    if (guard == 0 || state->active_goal != TP_NO_SYMBOL)
+        return 0;
+    if (state->position >= state->length)
+        return 1;
+    {
+        uint8_t byte = state->input[state->position];
+        if (state->no_extras == 0 &&
+            (grammar->extras_lead_open || !grammar->extras_lead_state ||
+             ((grammar->extras_lead[byte >> 3] >> (byte & 7)) & 1u) != 0))
+            return 0;
+        return ((guard->choice_first_set[byte >> 3] >> (byte & 7)) & 1u) == 0;
+    }
+}
+
+/* ** Materialize a wrapper node for a lazy-hidden rule call whose body emitted
+** 0 or >= 2 children directly into its parent sink. Reparents those children
+** under the new node and replaces their slice in the parent sink with it. */
+static int tp_vm_wrap_hidden_children(tp_vm_state *state,
+                                      const tp_vm_call_frame *cf)
+{
+    tp_tree_builder *builder = &state->parser->builder;
+    tp_vm_sink      *sink    = cf->sink;
+    uint32_t         start   = cf->node;
+    uint32_t         added   = sink->count - start;
+    uint32_t         node    = tp_tree_builder_push(
+        builder, cf->kind, cf->field, cf->memo_pos, cf->memo_pos, TP_NO_INDEX);
+    tp_node         *parent;
+    if (node == TP_NO_INDEX)
+        return 0;
+    parent = &builder->nodes[node];
+    parent->child_count = added;
+    if (added > 0) {
+        uint32_t first = sink->items[start];
+        uint32_t last  = sink->items[sink->count - 1u];
+        uint32_t s     = builder->nodes[first].start_byte;
+        uint32_t en    = builder->nodes[last].end_byte;
+        uint32_t k;
+        for (k = start; k < sink->count; k++) {
+            builder->nodes[sink->items[k]].parent = node;
+            builder->nodes[sink->items[k]].next_sibling =
+                (k + 1u < sink->count) ? sink->items[k + 1u] : TP_NO_INDEX;
+        }
+        parent->first_child = first;
+        if (s < parent->start_byte)
+            parent->start_byte = s;
+        if (en > parent->end_byte)
+            parent->end_byte = en;
+    } else {
+        parent->first_child = TP_NO_INDEX;
+    }
+    if (state->content_end > parent->end_byte)
+        parent->end_byte = state->content_end;
+    sink->count = start;
+    return tp_vm_sink_push(builder, state->parser->arena, sink, node);
+}
+
 /* ** Execute one lowered linear-bytecode program starting at `start_pc'. */
 int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
               uint32_t root_field, uint32_t root_alias)
@@ -1755,6 +1819,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
             tp_ir   *pat  = in->pattern;
             uint32_t kind = in->symbol;
             uint32_t end;
+            int      matched = -1;
             if (!tp_vm_extras(state, cur_sink))
                 return TP_VM_OOM;
             if ((in->flags & TP_BC_FLAG_REDIRECT) != 0 &&
@@ -1772,10 +1837,32 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                     }
                 }
             }
-            if (pat == 0 ||
-                !tp_token_match_memo(state->parser->engine, pat, state->input,
-                                     state->length, state->position,
-                                     state->active_goal, 0, &end)) {
+            if (pat == 0) {
+                matched = 0;
+            } else {
+                if (pat->first_byte_state != 0 && !pat->first_byte_any) {
+                    if (state->position >= state->length ||
+                        ((pat->first_byte_set[state->input[state->position] >> 3] >>
+                          (state->input[state->position] & 7)) & 1u) == 0)
+                        matched = 0;
+                }
+                if (matched < 0) {
+                    const tp_token_program *tprog = pat->token_program;
+                    if (tprog != 0 && tprog->ok && tprog->fast_kind != TP_TFAST_NONE) {
+                        tp_token_cursor cursor;
+                        cursor.input  = state->input;
+                        cursor.length = state->length;
+                        cursor.start  = state->position;
+                        matched = tp_token_try_fast(tprog, cursor, &end);
+                    }
+                    if (matched < 0)
+                        matched = tp_token_match_memo(
+                            state->parser->engine, pat, state->input,
+                            state->length, state->position,
+                            state->active_goal, 0, &end);
+                }
+            }
+            if (!matched) {
                 tp_vm_note_failure(state, kind);
                 goto fail_seq_check;
             }
@@ -1832,6 +1919,11 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                     cf->children = cur_sink;
                     cf->node     = cur_sink ? cur_sink->count : 0u;
                     cf->flags    = (uint8_t)(TP_CALL_TRANSPARENT | seq_bit);
+                } else if ((in->flags & TP_BC_FLAG_HIDDEN) != 0 && cur_sink != 0) {
+                    cf->children = cur_sink;
+                    cf->node     = cur_sink->count;
+                    cf->memo_pos = state->content_end;
+                    cf->flags    = (uint8_t)(TP_CALL_HIDDEN_LAZY | seq_bit);
                 } else {
                     uint32_t node = tp_tree_builder_push(
                         &state->parser->builder, kind, field,
@@ -1942,7 +2034,13 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
             tp_vm_sink *parent_sink = cf->sink;
             if (cf->slot_count > 0)
                 tp_slot_scope_pop(state->parser);
-            if ((cf->flags & TP_CALL_TRANSPARENT) != 0) {
+            if ((cf->flags & TP_CALL_HIDDEN_LAZY) != 0) {
+                if (parent_sink->count - cf->node == 1u) {
+                    state->parser->builder.nodes[parent_sink->items[cf->node]].field = cf->field;
+                } else if (!tp_vm_wrap_hidden_children(state, cf)) {
+                    return TP_VM_OOM;
+                }
+            } else if ((cf->flags & TP_CALL_TRANSPARENT) != 0) {
                 if (parent_sink != 0 && parent_sink->count > cf->node)
                     state->parser->builder.nodes[parent_sink->items[cf->node]].field = cf->field;
                 if (plug_count != 0)
@@ -2021,28 +2119,36 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                 }
                 {
                     uint32_t alt = tp_ctz64((uint64_t)m);
-                    tp_vm_save *sv;
-                    if (!tp_slot_save_push(state)) {
-                        state->recover = outer_recover;
-                        return TP_VM_OOM;
+                    uint8_t  rem = (uint8_t)(m & (uint8_t)(m - 1u));
+                    if (rem == 0 && outer_recover == 0 &&
+                        state->parser->slot_scope_count == 0) {
+                        pc = program->choice_alts[ch->alt_start + alt];
+                        continue;
                     }
-                    sv = tp_vm_save_push(&saves);
-                    if (sv == 0) {
-                        state->recover = outer_recover;
-                        return TP_VM_OOM;
+                    {
+                        tp_vm_save *sv;
+                        if (!tp_slot_save_push(state)) {
+                            state->recover = outer_recover;
+                            return TP_VM_OOM;
+                        }
+                        sv = tp_vm_save_push(&saves);
+                        if (sv == 0) {
+                            state->recover = outer_recover;
+                            return TP_VM_OOM;
+                        }
+                        sv->kind           = (uint8_t)TP_SAVE_CHOICE_MASK;
+                        sv->call_depth     = calls.depth;
+                        sv->saved_count    = saved_count;
+                        sv->saved_pos      = saved_pos;
+                        sv->saved_sink     = saved_sink;
+                        sv->saved_held     = saved_held;
+                        sv->saved_content  = saved_content;
+                        sv->outer_recover  = outer_recover;
+                        sv->aux            = in->aux;
+                        sv->remaining_mask = (uint64_t)rem;
+                        pc = program->choice_alts[ch->alt_start + alt];
+                        continue;
                     }
-                    sv->kind           = (uint8_t)TP_SAVE_CHOICE_MASK;
-                    sv->call_depth     = calls.depth;
-                    sv->saved_count    = saved_count;
-                    sv->saved_pos      = saved_pos;
-                    sv->saved_sink     = saved_sink;
-                    sv->saved_held     = saved_held;
-                    sv->saved_content  = saved_content;
-                    sv->outer_recover  = outer_recover;
-                    sv->aux            = in->aux;
-                    sv->remaining_mask = (uint64_t)(uint8_t)(m & (uint8_t)(m - 1u));
-                    pc = program->choice_alts[ch->alt_start + alt];
-                    continue;
                 }
             } else if (ch->masks64 != 0) {
                 uint64_t m = (state->position < state->length)
@@ -2054,28 +2160,36 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                 }
                 {
                     uint32_t alt = tp_ctz64(m);
-                    tp_vm_save *sv;
-                    if (!tp_slot_save_push(state)) {
-                        state->recover = outer_recover;
-                        return TP_VM_OOM;
+                    uint64_t rem = m & (m - 1ULL);
+                    if (rem == 0 && outer_recover == 0 &&
+                        state->parser->slot_scope_count == 0) {
+                        pc = program->choice_alts[ch->alt_start + alt];
+                        continue;
                     }
-                    sv = tp_vm_save_push(&saves);
-                    if (sv == 0) {
-                        state->recover = outer_recover;
-                        return TP_VM_OOM;
+                    {
+                        tp_vm_save *sv;
+                        if (!tp_slot_save_push(state)) {
+                            state->recover = outer_recover;
+                            return TP_VM_OOM;
+                        }
+                        sv = tp_vm_save_push(&saves);
+                        if (sv == 0) {
+                            state->recover = outer_recover;
+                            return TP_VM_OOM;
+                        }
+                        sv->kind           = (uint8_t)TP_SAVE_CHOICE_MASK;
+                        sv->call_depth     = calls.depth;
+                        sv->saved_count    = saved_count;
+                        sv->saved_pos      = saved_pos;
+                        sv->saved_sink     = saved_sink;
+                        sv->saved_held     = saved_held;
+                        sv->saved_content  = saved_content;
+                        sv->outer_recover  = outer_recover;
+                        sv->aux            = in->aux;
+                        sv->remaining_mask = rem;
+                        pc = program->choice_alts[ch->alt_start + alt];
+                        continue;
                     }
-                    sv->kind           = (uint8_t)TP_SAVE_CHOICE_MASK;
-                    sv->call_depth     = calls.depth;
-                    sv->saved_count    = saved_count;
-                    sv->saved_pos      = saved_pos;
-                    sv->saved_sink     = saved_sink;
-                    sv->saved_held     = saved_held;
-                    sv->saved_content  = saved_content;
-                    sv->outer_recover  = outer_recover;
-                    sv->aux            = in->aux;
-                    sv->remaining_mask = m & (m - 1ULL);
-                    pc = program->choice_alts[ch->alt_start + alt];
-                    continue;
                 }
             } else {
                 uint32_t look = state->position;
@@ -2123,6 +2237,20 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
         }
 
         case TP_VM_COMMIT: {
+            if (saves.depth > 0) {
+                tp_vm_save *sv = tp_vm_save_top(&saves);
+                if (sv->call_depth == calls.depth && sv->aux == in->aux &&
+                    sv->kind <= (uint8_t)TP_SAVE_CHOICE_OPEN) {
+                    tp_slot_save_commit_pop(state);
+                    state->recover = sv->outer_recover;
+                    saves.depth--;
+                }
+            }
+            pc = in->target;
+            continue;
+        }
+
+        case TP_VM_COMMIT_OPT: {
             tp_vm_save *sv = tp_vm_save_top(&saves);
             tp_slot_save_commit_pop(state);
             state->recover = sv->outer_recover;
@@ -2132,7 +2260,12 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
         }
 
         case TP_VM_SAVE_OPT: {
-            tp_vm_save *sv = tp_vm_save_push(&saves);
+            tp_vm_save *sv;
+            if (tp_vm_first_rejects(state, in->pattern)) {
+                pc = in->target;
+                continue;
+            }
+            sv = tp_vm_save_push(&saves);
             if (sv == 0)
                 return TP_VM_OOM;
             sv->kind          = (uint8_t)TP_SAVE_OPT;
@@ -2154,7 +2287,12 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
         }
 
         case TP_VM_REPEAT_BEGIN: {
-            tp_vm_save *sv = tp_vm_save_push(&saves);
+            tp_vm_save *sv;
+            if (in->aux == 0 && tp_vm_first_rejects(state, in->pattern)) {
+                pc = in->target;
+                continue;
+            }
+            sv = tp_vm_save_push(&saves);
             if (sv == 0)
                 return TP_VM_OOM;
             sv->kind          = (uint8_t)TP_SAVE_REPEAT;
@@ -2192,7 +2330,8 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                 goto fail;
             }
             sv->reps++;
-            if (sv->aux2 != 0 && sv->reps >= sv->aux2) {
+            if ((sv->aux2 != 0 && sv->reps >= sv->aux2) ||
+                tp_vm_first_rejects(state, in->pattern)) {
                 uint32_t ok = (sv->reps >= sv->aux);
                 state->recover = sv->outer_recover;
                 saves.depth--;
@@ -2215,11 +2354,39 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
             continue;
         }
 
-        case TP_VM_NOT_RULE:
-            if (tp_vm_not_rule_guard(state, in->pattern, in->symbol))
+        case TP_VM_NOT_RULE: {
+            const tp_ir *guard = in->pattern;
+            if (in->symbol == TP_NO_SYMBOL && guard != 0) {
+                if (guard->op == TP_OP_LITERAL) {
+                    tinyparse_string lit = guard->text;
+                    if (lit.length == 1u) {
+                        if (state->position < state->length &&
+                            state->input[state->position] == lit.pointer[0])
+                            goto fail;
+                        pc++;
+                        continue;
+                    }
+                    if (lit.length == 2u) {
+                        if (state->position + 2u <= state->length &&
+                            state->input[state->position] == lit.pointer[0] &&
+                            state->input[state->position + 1u] == lit.pointer[1])
+                            goto fail;
+                        pc++;
+                        continue;
+                    }
+                } else if (guard->op == TP_OP_CLASS) {
+                    if (state->position < state->length &&
+                        tp_class_has(&guard->cls, state->input[state->position]))
+                        goto fail;
+                    pc++;
+                    continue;
+                }
+            }
+            if (tp_vm_not_rule_guard(state, guard, in->symbol))
                 goto fail;
             pc++;
             continue;
+        }
 
         case TP_VM_BYTE: {
             int sig = tp_vm_do_byte_pattern(state, in->pattern, cur_sink);
