@@ -2961,7 +2961,8 @@ static int literal_images(regions memory)
     ta_tinyscript_source input = {ta_text("record.js"), ta_text(
         "export function main(){const row={a:1,b:2,c:3}; return Number(row.a);}")};
     ta_tinyscript_compile_request request = {
-        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0}};
+        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+        .target = TA_TINYSCRIPT_TARGET_WASM};
     ta_tinyscript_compile_result code = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&request, &code) == TA_TINYSCRIPT_OK, "compile record descriptor")) return 0;
     ta_tinyscript_prepare_request prepare = {{code.image.data, code.image.length}, {memory.module, MODULE_BYTES, 0}};
@@ -2995,6 +2996,80 @@ static int literal_images(regions memory)
     ta_tinyscript_outcome outcome;
     return check(ta_tinyscript_invoke(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
                  ta_tinyscript_run(state, 1000, &outcome) == TA_TINYSCRIPT_TRAP, "reject unknown descriptor at runtime");
+}
+
+static int dual_backend_targets(regions memory)
+{
+    static const char code_text[] =
+        "function total(n: number): number {\n"
+        "  let s = 0;\n"
+        "  for (let i = 1; i <= n; i++) s += i;\n"
+        "  return s;\n"
+        "}\n"
+        "export function main(): number { return total(10); }\n"
+        "export function boom(): number {\n"
+        "  const x: unknown = null;\n"
+        "  return (x as { a: number }).a;\n"
+        "}\n";
+    ta_tinyscript_source input = {ta_text("orders-target.ts"), ta_text(code_text)};
+    ta_tinyscript_compile_request bad = {
+        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+        .target = 99u};
+    ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&bad, &compiled) == TA_TINYSCRIPT_INVALID, "refuse unknown compile target")) return 0;
+
+    /* Backend B only (--target=wasm): must omit tinyscript.bc and run identically. */
+    ta_tinyscript_compile_request wasm_req = {
+        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+        .target = TA_TINYSCRIPT_TARGET_WASM};
+    compiled = (ta_tinyscript_compile_result){.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&wasm_req, &compiled) == TA_TINYSCRIPT_OK, "compile wasm-only target")) return 0;
+    if (!check(image_pattern(compiled.image, ta_text("tinyscript.bc")) == compiled.image.length,
+               "wasm-only target omits tinyscript.bc")) return 0;
+    ta_tinyscript_prepare_request prepare = {{compiled.image.data, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_prepare_result prepared;
+    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare wasm-only target")) return 0;
+    ta_tinyscript_invoke_request invoke = {.host_protocol = host_protocol, .name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    ta_tinyscript_invocation *state = NULL;
+    ta_tinyscript_outcome outcome;
+    if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &state) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 55,
+               "wasm-only target executes main")) return 0;
+
+    /* Backend A + B (default): emits tinyscript.bc, preserves fuel stepping and exception positions. */
+    ta_tinyscript_compile_request bc_req = {
+        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+        .target = TA_TINYSCRIPT_TARGET_BYTECODE};
+    compiled = (ta_tinyscript_compile_result){.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&bc_req, &compiled) == TA_TINYSCRIPT_OK, "compile bytecode target")) return 0;
+    size_t bc_at = image_pattern(compiled.image, ta_text("tinyscript.bc"));
+    if (!check(bc_at < compiled.image.length, "bytecode target emits tinyscript.bc")) return 0;
+    prepare = (ta_tinyscript_prepare_request){{compiled.image.data, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
+    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare bytecode target")) return 0;
+    for (uint64_t budget = 1; budget <= 32; ++budget) {
+        if (ta_tinyscript_invoke(prepared.module, &invoke, &state) != TA_TINYSCRIPT_OK) return 0;
+        ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
+        while (status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(state, budget, &outcome);
+        if (!check(status == TA_TINYSCRIPT_DONE && outcome.number == 55, "bc_direct matches across fuel budgets")) return 0;
+    }
+    ta_tinyscript_invoke_request boom_call = {.host_protocol = host_protocol, .name = ta_text("boom"), .workspace = {memory.frames, RUN_BYTES, 0}};
+    if (!check(ta_tinyscript_invoke(prepared.module, &boom_call, &state) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_THROWN, "bc_direct throws on null read")) return 0;
+    uint8_t error_bytes[256];
+    ta_buffer error_storage = {error_bytes, sizeof error_bytes, 0};
+    ta_tinyscript_exception exception = {0};
+    if (!check(ta_tinyscript_read_exception(state, &error_storage, &exception) == TA_TINYSCRIPT_OK &&
+               ta_equal(exception.file, ta_text("orders-target.ts")) && exception.line == 9,
+               "bc_direct reports accurate exception source position")) return 0;
+
+    /* Corrupt tinyscript.bc version byte: prepare must refuse cleanly. */
+    size_t version_pos = bc_at + ta_text("tinyscript.bc").length;
+    uint8_t saved = compiled.image.data[version_pos];
+    compiled.image.data[version_pos] = 99;
+    int rejected = check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_INVALID,
+                         "reject malformed tinyscript.bc section");
+    compiled.image.data[version_pos] = saved;
+    return rejected;
 }
 
 static int typed_exports(regions memory)
@@ -3662,7 +3737,7 @@ static int run_all(void)
     if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start second")) return 1;
     if (!(host_protocol == 2 ? clock_sequence_v2(first, second) : clock_sequence_v1(first, second))) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !unzeroed_executor(memory) || !growing_heap(memory) || !growing_invocation(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !small_image_module(memory) || !lowering_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !call_depth(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !paced_jobs(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !library_ignores_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !request_files(memory) || !resumable_compile(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_arguments(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !unzeroed_executor(memory) || !growing_heap(memory) || !growing_invocation(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !small_image_module(memory) || !lowering_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !call_depth(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !paced_jobs(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !library_ignores_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !request_files(memory) || !resumable_compile(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !dual_backend_targets(memory) || !typed_exports(memory) || !generator(memory) || !generator_arguments(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);

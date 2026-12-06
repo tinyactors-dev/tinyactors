@@ -329,7 +329,8 @@ bool ta_linked_position(const ta_tinyscript_executor *state, const ta_prepared_f
         const ta_tinyscript_module *code = entry->module;
         if (function < code->functions || function >= code->functions + code->function_count) continue;
         position->function = (uint32_t)(function - code->functions);
-        if (!code->position_records.length || !ta_find_position(code->position_records, position)) return false;
+        ta_bytes records = function->bc_direct ? code->bc_position_records : code->position_records;
+        if (!records.length || !ta_find_position(records, position)) return false;
         if (position->line == 1 && position->column > entry->first_line_shift) position->column -= entry->first_line_shift;
         return true;
     }
@@ -951,6 +952,7 @@ static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state,
         module->regexp_count = 0;
         module->namespace_count = 0;
         module->position_records = code->position_records;
+        module->bc_position_records = code->bc_position_records;
         module->start_function = 0;
         module->slot_functions = program->slot_functions;
         module->linked = true;

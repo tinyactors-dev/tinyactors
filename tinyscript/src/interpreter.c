@@ -2722,24 +2722,36 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
     }
 }
 
+static inline bool ta_bc_op_writes_dst(const ta_tinyscript_module *module, const ta_bc_op *op)
+{
+    if (op->opcode == TA_BC_DISPATCH_CALL) return true;
+    if (op->opcode == TA_BC_CALL_GUEST || op->opcode == TA_BC_CALL_INTRINSIC) return (op->c & 0x80u) != 0;
+    return op->opcode >= TA_BC_VALUE_NUMBER && op->opcode < TA_BC_CALL_INTRINSIC &&
+           module->functions[op->aux].type->result != TA_VOID;
+}
+
 static __attribute__((noinline)) ta_bc_step_result ta_bc_intrinsic_slow(ta_tinyscript_executor *invocation, ta_bc_step *step)
 {
     ta_frame *frame = step->frame;
     const ta_prepared_function *fn = frame->function;
     const ta_bc_op *ip = step->ip;
     uint32_t rpc = (uint32_t)(ip - fn->bc);
-    const ta_bc_meta info = fn->bc_meta[rpc];
+    bool direct = fn->bc_direct;
+    const ta_bc_meta info = direct ? (ta_bc_meta){0} : fn->bc_meta[rpc];
+    uint32_t base_depth = direct ? 0u : info.base_depth;
+    uint64_t step_cost = direct ? (step->remaining < ip->cost ? step->remaining : (uint64_t)ip->cost)
+                                : (uint64_t)info.throw_delta + 1u;
     ta_binary64 *locals = frame->locals;
     const ta_type *type = invocation->module->functions[ip->aux].type;
     uint32_t argc = type->count;
     bool has_res = type->result != TA_VOID;
     uint32_t base = frame->value_base;
-    if (__builtin_expect(base + info.base_depth + argc > TA_VALUE_DEPTH, 0)) {
+    if (__builtin_expect(base + base_depth + argc > TA_VALUE_DEPTH, 0)) {
         invocation->hot.status = TA_TINYSCRIPT_LIMIT;
         return TA_BC_STEP_EXIT;
     }
-    ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
-    ta_binary64 *dst_args = invocation->hot.values + base + info.base_depth;
+    if (!direct) ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
+    ta_binary64 *dst_args = invocation->hot.values + base + base_depth;
     if (ip->opcode == TA_BC_SHAPE_WRITE || ip->opcode == TA_BC_SHAPE_LITERAL ||
         (ip->opcode == TA_BC_CALL_INTRINSIC && argc > 2u)) {
         const uint8_t *regs = fn->bc_args + ip->a;
@@ -2749,13 +2761,13 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_intrinsic_slow(ta_tinys
         if (argc >= 2u) dst_args[1] = locals[ip->b];
         if (argc >= 3u) dst_args[2] = locals[ip->c];
     }
-    invocation->hot.value_count = base + info.base_depth + argc;
-    uint32_t expected_pc = (uint32_t)info.wasm_pc + (uint32_t)info.throw_delta + 1u;
+    invocation->hot.value_count = base + base_depth + argc;
+    uint32_t expected_pc = direct ? rpc + 1u : (uint32_t)info.wasm_pc + (uint32_t)info.throw_delta + 1u;
     frame->position = expected_pc;
     uint32_t saved_frames = invocation->frame_count;
     bool ok = ta_step_intrinsic(invocation, ip->aux);
     if (!ok) {
-        uint64_t spent = step->fuel - step->remaining + (uint64_t)info.throw_delta + 1u;
+        uint64_t spent = step->fuel - step->remaining + step_cost;
         if (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, step->fuel)) {
             step->remaining = step->fuel - spent;
             return TA_BC_STEP_EXIT;
@@ -2764,12 +2776,12 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_intrinsic_slow(ta_tinys
         return invocation->hot.status == TA_TINYSCRIPT_YIELD ? TA_BC_STEP_RELOAD : TA_BC_STEP_EXIT;
     }
     if (invocation->hot.status != TA_TINYSCRIPT_YIELD) {
-        step->remaining -= (uint64_t)info.throw_delta + 1u;
+        step->remaining -= step_cost;
         return TA_BC_STEP_EXIT;
     }
     if (__builtin_expect(invocation->frame_count != saved_frames || frame != ta_frame_top(invocation) ||
                          frame->function != fn || frame->locals != locals || frame->position != expected_pc, 0)) {
-        step->remaining -= (uint64_t)info.throw_delta + 1u;
+        step->remaining -= step_cost;
         return TA_BC_STEP_RELOAD;
     }
     if (has_res) {
@@ -2784,7 +2796,7 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_intrinsic_slow(ta_tinys
         }
     }
     invocation->hot.value_count = base;
-    step->remaining -= ip->cost;
+    step->remaining -= direct ? step_cost : ip->cost;
     return TA_BC_STEP_CONTINUE;
 }
 
@@ -3018,16 +3030,18 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_guest_slow(ta_tinyscrip
     const ta_prepared_function *fn = frame->function;
     const ta_bc_op *ip = step->ip;
     uint32_t rpc = (uint32_t)(ip - fn->bc);
-    const ta_bc_meta info = fn->bc_meta[rpc];
+    bool direct = fn->bc_direct;
+    const ta_bc_meta info = direct ? (ta_bc_meta){0} : fn->bc_meta[rpc];
+    uint32_t base_depth = direct ? 0u : info.base_depth;
     ta_binary64 *locals = frame->locals;
     uint32_t argc = ip->c & 0x7fu;
     uint32_t base = frame->value_base;
-    if (__builtin_expect(base + info.base_depth + argc > TA_VALUE_DEPTH, 0)) {
+    if (__builtin_expect(base + base_depth + argc > TA_VALUE_DEPTH, 0)) {
         invocation->hot.status = TA_TINYSCRIPT_LIMIT;
         return TA_BC_STEP_EXIT;
     }
-    ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
-    ta_binary64 *dst_args = invocation->hot.values + base + info.base_depth;
+    if (!direct) ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
+    ta_binary64 *dst_args = invocation->hot.values + base + base_depth;
     if (argc > 2u) {
         const uint8_t *regs = fn->bc_args + ip->a;
         for (uint32_t k = 0; k < argc; ++k) dst_args[k] = locals[regs[k]];
@@ -3035,9 +3049,9 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_guest_slow(ta_tinyscrip
         if (argc >= 1u) dst_args[0] = locals[ip->a];
         if (argc >= 2u) dst_args[1] = locals[ip->b];
     }
-    invocation->hot.value_count = base + info.base_depth + argc;
-    frame->position = (uint32_t)info.wasm_pc + (uint32_t)ip->cost;
-    step->remaining -= ip->cost;
+    invocation->hot.value_count = base + base_depth + argc;
+    frame->position = direct ? rpc + 1u : (uint32_t)info.wasm_pc + (uint32_t)ip->cost;
+    step->remaining -= direct && step->remaining < ip->cost ? step->remaining : ip->cost;
     if (!ta_start_frame(invocation, &invocation->module->functions[ip->aux])) {
         invocation->hot.status = TA_TINYSCRIPT_LIMIT;
         return TA_BC_STEP_EXIT;
@@ -3051,25 +3065,29 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_dispatch_slow(ta_tinysc
     const ta_prepared_function *fn = frame->function;
     const ta_bc_op *ip = step->ip;
     uint32_t rpc = (uint32_t)(ip - fn->bc);
-    const ta_bc_meta info = fn->bc_meta[rpc];
+    bool direct = fn->bc_direct;
+    const ta_bc_meta info = direct ? (ta_bc_meta){0} : fn->bc_meta[rpc];
+    uint32_t base_depth = direct ? 0u : info.base_depth;
     ta_binary64 *locals = frame->locals;
     uint32_t used = (uint32_t)ip->a + 2u;
     uint32_t base = frame->value_base;
-    if (__builtin_expect(base + info.base_depth + used > TA_VALUE_DEPTH, 0)) {
+    if (__builtin_expect(base + base_depth + used > TA_VALUE_DEPTH, 0)) {
         invocation->hot.status = TA_TINYSCRIPT_LIMIT;
         return TA_BC_STEP_EXIT;
     }
-    ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
-    ta_binary64 *dst_args = invocation->hot.values + base + info.base_depth;
+    if (!direct) ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
+    ta_binary64 *dst_args = invocation->hot.values + base + base_depth;
     const uint8_t *regs = fn->bc_args + ip->c;
     for (uint32_t k = 0; k < used; ++k) dst_args[k] = locals[regs[k]];
-    invocation->hot.value_count = base + info.base_depth + used;
-    uint32_t expected_pc = (uint32_t)info.wasm_pc + (uint32_t)ip->cost;
+    invocation->hot.value_count = base + base_depth + used;
+    uint32_t expected_pc = direct ? rpc + 1u : (uint32_t)info.wasm_pc + (uint32_t)ip->cost;
     frame->position = expected_pc;
     uint32_t saved_frames = invocation->frame_count;
-    step->remaining -= ip->cost;
+    step->remaining -= direct && step->remaining < ip->cost ? step->remaining : ip->cost;
     ta_padded_dispatch call = {.remaining = step->remaining + 1u, .spent = 0, .pad = ip->b, .supplied = ip->a};
-    bool ok = ta_dispatch_padded(invocation, &fn->instructions[(uint32_t)info.wasm_pc + (uint32_t)info.throw_delta], &call);
+    ta_instruction synthetic = {.opcode = TA_OP_DISPATCH_CALL, .argument = ip->aux};
+    const ta_instruction *dispatch_op = direct ? &synthetic : &fn->instructions[(uint32_t)info.wasm_pc + (uint32_t)info.throw_delta];
+    bool ok = ta_dispatch_padded(invocation, dispatch_op, &call);
     step->remaining = call.spent <= step->remaining ? step->remaining - call.spent : 0;
     if (!ok) {
         uint64_t spent = step->fuel - step->remaining;
@@ -3095,22 +3113,40 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_dispatch_slow(ta_tinysc
 static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocation, ta_bc_run *run)
 {
     uint64_t fuel = run->fuel;
-    uint64_t remaining = fuel - run->spent;
+    uint64_t credit = invocation->fuel_credit;
+    invocation->fuel_credit = 0;
+    uint64_t remaining = (fuel - run->spent) + credit;
     ta_frame *frame = ta_frame_top(invocation);
     const ta_prepared_function *fn = frame->function;
     const ta_bc_op *bc = fn->bc;
     ta_binary64 *locals = frame->locals;
-    const ta_bc_op *ip = bc + fn->wasm_to_bc[frame->position];
+    const ta_bc_op *ip = bc + (fn->bc_direct ? frame->position : fn->wasm_to_bc[frame->position]);
     if (invocation->hot.value_count > frame->value_base) {
-        uint32_t depth = invocation->hot.value_count - frame->value_base;
-        ta_binary64 *dst = locals + fn->local_count;
-        const ta_binary64 *src = invocation->hot.values + frame->value_base;
-        for (uint32_t k = 0; k < depth; ++k) dst[k] = src[k];
-        invocation->hot.value_count = frame->value_base;
+        if (fn->bc_direct) {
+            ta_binary64 returned = invocation->hot.values[invocation->hot.value_count - 1u];
+            invocation->hot.value_count = frame->value_base;
+            if (frame->position > 0 && ta_bc_op_writes_dst(invocation->module, &bc[frame->position - 1u]))
+                locals[bc[frame->position - 1u].dst] = returned;
+        } else {
+            uint32_t depth = invocation->hot.value_count - frame->value_base;
+            ta_binary64 *dst = locals + fn->local_count;
+            const ta_binary64 *src = invocation->hot.values + frame->value_base;
+            for (uint32_t k = 0; k < depth; ++k) dst[k] = src[k];
+            invocation->hot.value_count = frame->value_base;
+        }
     }
     for (; remaining != 0;) {
         uint64_t cost = ip->cost;
-        if (__builtin_expect(remaining < cost, 0)) goto bailout_wasm;
+        if (__builtin_expect(remaining < cost, 0)) {
+            if (fn->bc_direct) {
+                invocation->fuel_credit = (uint32_t)remaining;
+                frame->position = (uint32_t)(ip - bc);
+                run->spent = fuel;
+                run->step_wasm = false;
+                return;
+            }
+            goto bailout_wasm;
+        }
         switch (ip->opcode) {
             case TA_BC_NOP:
                 remaining -= cost;
@@ -3145,6 +3181,19 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     remaining -= cost;
                     ++ip;
                     continue;
+                }
+                if (fn->bc_direct) {
+                    frame->position = (uint32_t)(ip - bc) + 1u;
+                    invocation->hot.value_count = frame->value_base;
+                    ta_language_error(invocation, TA_ERROR_REFERENCEERROR, "Module binding is uninitialized");
+                    uint64_t spent = fuel - remaining + cost;
+                    if (!ta_dispatch_error(invocation, &spent, fuel)) {
+                        run->spent = spent;
+                        run->step_wasm = false;
+                        return;
+                    }
+                    remaining = fuel - spent;
+                    goto reload_bc;
                 }
                 goto bailout_wasm;
             case TA_BC_I32_EQZ:
@@ -3310,6 +3359,21 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         remaining -= cost;
                         goto reload_bc;
                     }
+                }
+                if (fn->bc_direct) {
+                    bool has_res = ip->a != 0;
+                    uint32_t base = frame->value_base;
+                    if (has_res && base >= TA_VALUE_DEPTH) {
+                        invocation->hot.status = TA_TINYSCRIPT_LIMIT;
+                        run->spent = fuel - remaining;
+                        run->step_wasm = false;
+                        return;
+                    }
+                    if (has_res) invocation->hot.values[base++] = locals[ip->dst];
+                    invocation->hot.value_count = base;
+                    remaining -= cost;
+                    ta_leave_frame(invocation);
+                    goto reload_bc;
                 }
                 goto bailout_wasm;
             case TA_BC_VALUE_NUMBER:
@@ -4245,22 +4309,25 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
             case TA_BC_CALL_GUEST: {
                 const ta_prepared_function *target_fn = &invocation->module->functions[ip->aux];
                 if (__builtin_expect(target_fn->bc != NULL, 1)) {
-                    const ta_bc_meta info = fn->bc_meta[(uint32_t)(ip - bc)];
+                    uint32_t rpc = (uint32_t)(ip - bc);
+                    bool direct = fn->bc_direct;
+                    const ta_bc_meta info = direct ? (ta_bc_meta){0} : fn->bc_meta[rpc];
+                    uint32_t base_depth = direct ? 0u : info.base_depth;
                     uint32_t base = frame->value_base;
-                    if (__builtin_expect(base + info.base_depth <= TA_VALUE_DEPTH, 1)) {
+                    if (__builtin_expect(base + base_depth <= TA_VALUE_DEPTH, 1)) {
                         ta_frame *next = ta_push_frame(invocation, target_fn->frame_width);
                         if (next != NULL) {
-                            if (info.base_depth != 0)
+                            if (base_depth != 0)
                                 ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
-                            invocation->hot.value_count = base + info.base_depth;
-                            frame->position = (uint32_t)info.wasm_pc + (uint32_t)cost;
+                            invocation->hot.value_count = base + base_depth;
+                            frame->position = direct ? rpc + 1u : (uint32_t)info.wasm_pc + (uint32_t)cost;
                             next->function = target_fn;
                             next->position = 0;
                             next->generator = 0;
                             next->truth_result = false;
                             next->in_bc = false;
                             next->return_mode = TA_RETURN_PLAIN;
-                            next->value_base = base + info.base_depth;
+                            next->value_base = base + base_depth;
                             ta_binary64 *next_locals = next->locals;
                             uint32_t argc = ip->c & 0x7fu;
                             if (argc > 2u) {
@@ -4332,15 +4399,18 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                     }
                                 }
                                 if (target_fn->bc != NULL) {
-                                    const ta_bc_meta info = fn->bc_meta[(uint32_t)(ip - bc)];
+                                    uint32_t rpc = (uint32_t)(ip - bc);
+                                    bool direct = fn->bc_direct;
+                                    const ta_bc_meta info = direct ? (ta_bc_meta){0} : fn->bc_meta[rpc];
+                                    uint32_t base_depth = direct ? 0u : info.base_depth;
                                     uint32_t base = frame->value_base;
-                                    if (__builtin_expect(base + info.base_depth <= TA_VALUE_DEPTH, 1)) {
+                                    if (__builtin_expect(base + base_depth <= TA_VALUE_DEPTH, 1)) {
                                         ta_frame *next = ta_push_frame(invocation, target_fn->frame_width);
                                         if (next != NULL) {
-                                            if (info.base_depth != 0)
+                                            if (base_depth != 0)
                                                 ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
-                                            invocation->hot.value_count = base + info.base_depth;
-                                            frame->position = (uint32_t)info.wasm_pc + (uint32_t)cost;
+                                            invocation->hot.value_count = base + base_depth;
+                                            frame->position = direct ? rpc + 1u : (uint32_t)info.wasm_pc + (uint32_t)cost;
                                             uint32_t arity = module->functions[ip->aux].type->count - 3u;
                                             next->function = target_fn;
                                             next->position = 0;
@@ -4348,7 +4418,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                             next->truth_result = false;
                                             next->in_bc = false;
                                             next->return_mode = TA_RETURN_PLAIN;
-                                            next->value_base = base + info.base_depth;
+                                            next->value_base = base + base_depth;
                                             ta_binary64 *next_locals = next->locals;
                                             ta_binary64 undef = ta_pack_value(TA_VOID, 0);
                                             next_locals[0] = locals[regs[0]];
@@ -4549,6 +4619,34 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 run->step_wasm = false;
                 return;
             }
+            case TA_BC_THROW: {
+                frame->position = (uint32_t)(ip - bc) + 1u;
+                invocation->hot.value_count = frame->value_base;
+                if (ip->b != 0) {
+                    if (invocation->hot.value_count >= TA_VALUE_DEPTH) {
+                        invocation->hot.status = TA_TINYSCRIPT_LIMIT;
+                        run->spent = fuel - remaining;
+                        run->step_wasm = false;
+                        return;
+                    }
+                    invocation->hot.values[invocation->hot.value_count++] = locals[ip->a];
+                }
+                uint64_t spent = fuel - remaining + cost;
+                if (!ta_throw_tag(invocation, ip->aux)) {
+                    run->spent = spent;
+                    run->step_wasm = false;
+                    return;
+                }
+                remaining = fuel - spent;
+                goto reload_bc;
+            }
+            case TA_BC_TRAP:
+                frame->position = (uint32_t)(ip - bc) + 1u;
+                invocation->hot.value_count = frame->value_base;
+                ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+                run->spent = fuel - remaining + cost;
+                run->step_wasm = false;
+                return;
             default:
                 goto bailout_wasm;
         }
@@ -4560,6 +4658,23 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
         }
         frame = ta_frame_top(invocation);
         fn = frame->function;
+        if (fn->bc_direct) {
+            if (frame->position >= fn->bc_count) {
+                run->spent = fuel - remaining;
+                run->step_wasm = false;
+                return;
+            }
+            bc = fn->bc;
+            locals = frame->locals;
+            ip = bc + frame->position;
+            if (invocation->hot.value_count > frame->value_base) {
+                ta_binary64 returned = invocation->hot.values[invocation->hot.value_count - 1u];
+                invocation->hot.value_count = frame->value_base;
+                if (frame->position > 0 && ta_bc_op_writes_dst(invocation->module, &bc[frame->position - 1u]))
+                    locals[bc[frame->position - 1u].dst] = returned;
+            }
+            continue;
+        }
         if (!fn->bc || frame->position >= fn->count || fn->wasm_to_bc[frame->position] == 0xffffu) {
             run->spent = fuel - remaining;
             run->step_wasm = false;
@@ -4576,11 +4691,23 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
             invocation->hot.value_count = frame->value_base;
         }
     }
+    if (fn->bc_direct) {
+        frame->position = (uint32_t)(ip - bc);
+        run->spent = fuel - remaining;
+        run->step_wasm = false;
+        return;
+    }
     ta_bc_materialize(invocation, frame, (uint32_t)(ip - bc));
     run->spent = fuel - remaining;
     run->step_wasm = false;
     return;
 bailout_wasm:
+    if (fn->bc_direct) {
+        frame->position = (uint32_t)(ip - bc);
+        run->spent = fuel - remaining;
+        run->step_wasm = false;
+        return;
+    }
     ta_bc_materialize(invocation, frame, (uint32_t)(ip - bc));
     run->spent = fuel - remaining;
     run->step_wasm = true;
@@ -4610,7 +4737,8 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
         uint32_t sp = invocation->hot.value_count;
         bool step_wasm = false;
         for (; spent < fuel;) {
-            if (!step_wasm && fn->bc != NULL && pc < fn->count && fn->wasm_to_bc[pc] != 0xffffu) {
+            if (!step_wasm && fn->bc != NULL &&
+                (fn->bc_direct ? pc < fn->bc_count : (pc < fn->count && fn->wasm_to_bc[pc] != 0xffffu))) {
                 frame->position = pc;
                 invocation->hot.value_count = sp;
                 ta_bc_run run = {.spent = spent, .fuel = fuel, .step_wasm = false};

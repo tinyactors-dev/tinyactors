@@ -121,8 +121,12 @@ bool ta_ir_rewrite(ta_ir *ir, uint32_t *root);
 /* The representation pass: a conversion wherever a child's type differs from what its parent
  * expects (d-ir-conversions); false when one cannot be made. */
 bool ta_ir_represent(ta_ir *ir);
-/* Writes the tree at root into the body. */
+/* Writes the tree at root into the body as WebAssembly (Backend B). */
 bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root);
+/* Writes the tree at root into body->function->bc_code as direct register bytecode (Backend A). */
+bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root);
+/* Patches direct call targets in Backend A bytecode after intrinsic_count and dispatch settle. */
+bool ta_bc_link(ta_program *program);
 /* The tree at root as text, a node a line, its children indented (docs/compiler.md). */
 void ta_ir_print(const ta_ir *ir, uint32_t root, ta_writer *writer);
 

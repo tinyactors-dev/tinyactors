@@ -124,97 +124,7 @@ enum {
 };
 _Static_assert(TA_REG_DISPATCH_1 <= 255, "register opcodes fit in one byte");
 
-/* Whole-function compact register bytecode (bytecode.c), compiled once at prepare time from a
- * function's validated WASM instructions. Every instruction is 8 bytes and operates directly on
- * frame->locals[0..frame_width-1] (locals, virtual stack temporaries, and deduplicated constants),
- * with exact WASM instruction costs for fuel accounting and clean bailout to instructions[wasm_pc]. */
-typedef enum {
-    TA_BC_NOP = 0,
-    TA_BC_MOV,
-    TA_BC_GLOBAL_GET,
-    TA_BC_GLOBAL_SET,
-    TA_BC_GLOBAL_INIT_GET,
-    TA_BC_PACK_WORD,
-    TA_BC_F64_ADD,
-    TA_BC_F64_SUB,
-    TA_BC_F64_MUL,
-    TA_BC_F64_DIV,
-    TA_BC_F64_NEG,
-    TA_BC_F64_CMP,
-    TA_BC_I32_ARITH,
-    TA_BC_I32_CMP,
-    TA_BC_I32_EQZ,
-    TA_BC_I64_EQ,
-    TA_BC_I64_NE,
-    TA_BC_I64_OR,
-    TA_BC_I64_EXTEND_I32_U,
-    TA_BC_I32_WRAP_I64,
-    TA_BC_F64_CONVERT_I32_S,
-    TA_BC_JMP,
-    TA_BC_JMP_FALSE,
-    TA_BC_JMP_TRUE,
-    TA_BC_JMP_I64_CMP,
-    TA_BC_JMP_F64_CMP,
-    TA_BC_JMP_I32_CMP,
-    TA_BC_BR_TABLE,
-    TA_BC_RETURN,
-    TA_BC_VALUE_NUMBER,
-    TA_BC_VALUE_ADD,
-    TA_BC_VALUE_ARITH,
-    TA_BC_VALUE_REL,
-    TA_BC_VALUE_EQUAL,
-    TA_BC_VALUE_TRUTH,
-    TA_BC_NUMBER_INT32,
-    TA_BC_VALUE_READ_FIELD,
-    TA_BC_OBJECT_READ_FIELD,
-    TA_BC_SHAPE_READ,
-    TA_BC_SHAPE_WRITE,
-    TA_BC_CELL_READ,
-    TA_BC_CELL_WRITE,
-    TA_BC_CLOSURE_CELL,
-    TA_BC_INTRINSIC_BINDING,
-    TA_BC_STATIC_ORIGINAL,
-    TA_BC_GLOBAL_OBJECT,
-    TA_BC_REQUIRE_OBJECT,
-    TA_BC_RESUME_KIND,
-    TA_BC_DISPATCH_SLOT,
-    TA_BC_CASE_INDEX,
-    TA_BC_MODULE_INITIALIZED,
-    TA_BC_PROPERTY_READ,
-    TA_BC_PROPERTY_WRITE,
-    TA_BC_PROPERTY_HAS,
-    TA_BC_REMAINDER,
-    TA_BC_CALL_UNARY,
-    TA_BC_DEFAULT,
-    TA_BC_TO_NUMBER,
-    TA_BC_MAP_GET,
-    TA_BC_MAP_HAS,
-    TA_BC_ITER_STEP,
-    TA_BC_ARRAY_NEW,
-    TA_BC_ARRAY_APPEND,
-    TA_BC_ARRAY_READ,
-    TA_BC_ARRAY_WRITE,
-    TA_BC_SHAPE_LITERAL,
-    TA_BC_OBJECT_LITERAL,
-    TA_BC_STRING_EQUAL,
-    TA_BC_VALUE_TYPEOF,
-    TA_BC_CALL_INTRINSIC,
-    TA_BC_CALL_GUEST,
-    TA_BC_DISPATCH_CALL,
-    TA_BC_FALLBACK
-} ta_bc_opcode;
-
-typedef struct {
-    uint8_t opcode;
-    uint8_t cost;
-    uint8_t dst;
-    uint8_t a;
-    uint8_t b;
-    uint8_t c;
-    uint16_t aux;
-} ta_bc_op;
-
-_Static_assert(sizeof(ta_bc_op) == 8, "ta_bc_op is 8 bytes");
+/* Register bytecode opcodes and ta_bc_op live in internal.h (shared with Backend A in emit-bc.c). */
 
 typedef struct {
     uint16_t wasm_pc;
@@ -302,6 +212,7 @@ typedef struct {
     uint32_t frame_width;
     bool fast_entry; /* Loop-free block DAG from PC 0 to TA_RETURN_TARGET, at most cell writes. */
     bool dispatch_match; /* Signature matches module->plain_dispatch's expected call_indirect type. */
+    bool bc_direct; /* Loaded directly from tinyscript.bc (Backend A); frame->position is register PC. */
     uint8_t *local_types; /* local_count of them, in the module's memory. */
 } ta_prepared_function;
 
@@ -378,6 +289,8 @@ struct ta_tinyscript_module {
     const ta_namespace_descriptor *namespaces;
     uint32_t namespace_count;
     ta_bytes position_records; /* tinyscript.positions after its version, checked at prepare. */
+    ta_bytes bc_records; /* tinyscript.bc after its version, loaded directly without WASM re-lifting. */
+    ta_bytes bc_position_records; /* tinyscript.bc-positions after its version, for bc_direct stack traces. */
     ta_bytes refused_section; /* The name of a tinyscript.* section this runtime does not know. */
     size_t decoding_length; /* The section or function body being decoded, for a refusal's cause. */
     const ta_record_shape **literal_layouts;
@@ -521,6 +434,7 @@ struct ta_tinyscript_executor {
     bool promise_draining; /* The promise driver runs below the export's kept outcome. */
     uint32_t layout_head; /* Head of the session's live TA_OBJECT_LAYOUT list (list_next). */
     bool packed; /* Packed at its last park, not settled since: its overflow waits for the next park. */
+    uint32_t fuel_credit; /* Partial fuel banked for an unsplit bc_direct instruction across runs. */
     ta_heap_overflow overflow;
     /* Shape descriptors are immutable. Reuse an own slot across instances;
      * writes change its value and compaction invalidates recycled layout IDs. */

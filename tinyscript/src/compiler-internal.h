@@ -67,6 +67,22 @@ typedef struct ta_position_site {
     uint32_t source, offset;
 } ta_position_site;
 
+/* A Backend A direct-call fixup (resolved in ta_bc_link once intrinsic_count and dispatch settle). */
+typedef struct ta_bc_call_site {
+    struct ta_bc_call_site *previous;
+    uint32_t owner; /* 0-based index in program->functions */
+    uint32_t op_offset; /* Byte offset of the 2-byte little-endian aux field inside fn->bc_code */
+    uint32_t function; /* Target definition index, TA_CALL_DISPATCH, or UINT32_MAX (construct) */
+} ta_bc_call_site;
+
+/* A source position in Backend A register bytecode (serialized into tinyscript.bc-positions). */
+typedef struct ta_bc_position_site {
+    struct ta_bc_position_site *previous;
+    uint32_t owner; /* 0-based index in program->functions */
+    uint32_t rpc; /* Register bytecode instruction ordinal */
+    uint32_t source, offset;
+} ta_bc_position_site;
+
 typedef struct {
     ta_bytes name;
     bool writable;
@@ -225,6 +241,10 @@ typedef struct {
     uint32_t intrinsic_count;
     ta_call_site *calls;
     ta_position_site *positions;
+    ta_bc_call_site *bc_calls;
+    ta_bc_position_site *bc_positions;
+    ta_bytes bc_position_section;
+    uint32_t target; /* ta_tinyscript_target from compile request */
     bool *addressed; /* Per definition and closure. */
     uint32_t *table_functions; /* Per table slot: TA_FIRST_GUEST_SLOT, then each definition and closure. */
     uint32_t table_count;

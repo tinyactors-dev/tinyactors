@@ -1211,6 +1211,7 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
         ta_ir_emit(&lowering->ir, body, root);
     if (written) ta_write_byte(&body->writer, TA_OP_END);
     written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
+    if (written) (void)ta_ir_emit_bc(&lowering->ir, body, root);
     if (!written) body->function->inline_nodes = NULL;
     body->place = saved;
     lowering->image_full = body->writer.failed;

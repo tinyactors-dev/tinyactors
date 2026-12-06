@@ -570,6 +570,77 @@ static ta_tinyscript_status ta_library_refusal(ta_compilation *compilation, cons
     return compilation->status;
 }
 
+/* tinyscript.bc-positions: same delta format as tinyscript.positions, keyed by register PC. */
+static bool ta_collect_bc_positions(const ta_compilation *compilation, ta_program *program)
+{
+    uint32_t count = 0;
+    for (const ta_bc_position_site *site = program->bc_positions; site != NULL; site = site->previous)
+        if (site->owner < program->function_count && program->functions[site->owner].bc_code.length != 0)
+            ++count;
+    if (count == 0) return true;
+    size_t names = 5;
+    for (uint32_t source = 0; source < compilation->source_count; ++source)
+        names += 5 + compilation->sources[source].name.length;
+    const ta_bc_position_site **sites = ta_allocate(program->scratch, count * sizeof *sites, _Alignof(ta_bc_position_site *));
+    uint8_t *entry_bytes = ta_allocate(program->scratch, (size_t)count * 25, 1);
+    uint8_t *section_bytes = ta_allocate(program->scratch, names + 5 + (size_t)count * 25, 1);
+    if (sites == NULL || entry_bytes == NULL || section_bytes == NULL) return false;
+    uint32_t index = count;
+    for (const ta_bc_position_site *site = program->bc_positions; site != NULL; site = site->previous)
+        if (site->owner < program->function_count && program->functions[site->owner].bc_code.length != 0)
+            sites[--index] = site;
+    ta_buffer entry_buffer = {entry_bytes, (size_t)count * 25, 0};
+    ta_writer entries = {&entry_buffer, false};
+    ta_line_starts *lines = ta_allocate(program->scratch, compilation->source_count * sizeof *lines, _Alignof(ta_line_starts));
+    if (lines == NULL) return false;
+    for (uint32_t source = 0; source < compilation->source_count; ++source) lines[source] = (ta_line_starts){0};
+    ta_source_cursor cursor = {compilation->sources, program->scratch, lines, 0, 0};
+    uint32_t entry_count = 0, written_function = 0;
+    for (uint32_t function = 0; function < program->function_count; ++function) {
+        if (program->functions[function].bc_code.length == 0) continue;
+        bool first = true;
+        uint32_t written_ordinal = 0, line = 0, column = 0, source = 0;
+        for (uint32_t i = 0; i < count; ++i) {
+            const ta_bc_position_site *site = sites[i];
+            if (site->owner != function) continue;
+            if (!ta_locate(&cursor, site->source, site->offset)) return false;
+            uint32_t at_column = cursor.column;
+            if (cursor.line == 1) {
+                uint32_t shift = ta_source_shift_of(compilation, site->source);
+                at_column = at_column > shift ? at_column - shift : 1;
+            }
+            if (first || site->source != source || cursor.line != line || at_column != column) {
+                uint32_t wasm = program->intrinsic_count + function;
+                ta_write_unsigned(&entries, wasm - written_function);
+                ta_write_unsigned(&entries, first ? site->rpc : site->rpc - written_ordinal);
+                ta_write_unsigned(&entries, site->source);
+                ta_write_unsigned(&entries, cursor.line);
+                ta_write_unsigned(&entries, at_column);
+                written_function = wasm;
+                written_ordinal = site->rpc;
+                source = site->source;
+                line = cursor.line;
+                column = at_column;
+                first = false;
+                ++entry_count;
+            }
+        }
+    }
+    if (entries.failed || entry_count == 0) return !entries.failed;
+    ta_buffer section_buffer = {section_bytes, names + 5 + entry_buffer.length, 0};
+    ta_writer section = {&section_buffer, false};
+    ta_write_unsigned(&section, compilation->source_count);
+    for (uint32_t source = 0; source < compilation->source_count; ++source) {
+        ta_write_unsigned(&section, (uint32_t)compilation->sources[source].name.length);
+        ta_write(&section, compilation->sources[source].name);
+    }
+    ta_write_unsigned(&section, entry_count);
+    ta_write(&section, (ta_bytes){entry_buffer.data, entry_buffer.length});
+    if (section.failed) return false;
+    program->bc_position_section = (ta_bytes){section_buffer.data, section_buffer.length};
+    return true;
+}
+
 /* A request the API refuses before compiling anything: INVALID, with what is wrong with it. */
 static ta_tinyscript_status ta_invalid_request(ta_tinyscript_compile_result *result, const char *message)
 {
@@ -587,8 +658,8 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
         request->sources == NULL || request->workspace.data == NULL || result->image.data == NULL)
         return ta_invalid_request(result, "a compile request without sources, an entry among them, a workspace or an image buffer");
     if (request->script_count > request->source_count || (request->script_count && !request->scripts) || !ta_valid_layouts(request) ||
-        !ta_valid_session_variables(request))
-        return ta_invalid_request(result, "a compile request whose scripts, layouts or session variables are not valid");
+        !ta_valid_session_variables(request) || request->target > TA_TINYSCRIPT_TARGET_WASM)
+        return ta_invalid_request(result, "a compile request whose scripts, layouts, target or session variables are not valid");
     for (uint32_t i = 0; i < request->script_count; ++i) {
         ta_tinyscript_script unit = request->scripts[i];
         if (unit.source >= request->source_count || !unit.export_name.data || !unit.export_name.length ||
@@ -617,6 +688,7 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
     program->literal_base = compile->literal_base;
     program->linked = compile->linked;
     program->exception_tag = compile->linked;
+    program->target = request->target;
     /* The host module, namespace modules and resolved imports join the
      * request's sources as the table grows. */
     if (!ta_reserve_sources(&compilation, program, request->source_count + 1)) return TA_TINYSCRIPT_LIMIT;
@@ -716,7 +788,10 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
         call->operand[0] = (uint8_t)((target & 127) | 128);
         call->operand[1] = (uint8_t)(target >> 7);
     }
+    ta_bc_link(program);
     if (!ta_collect_positions(&compilation, program)) return TA_TINYSCRIPT_LIMIT;
+    if (program->target != TA_TINYSCRIPT_TARGET_WASM && !ta_collect_bc_positions(&compilation, program))
+        return TA_TINYSCRIPT_LIMIT;
     ta_image image = {
         .bindings = program->bindings, .binding_count = program->binding_count,
         .flag_count = program->flag_count, .start_function = program->start_function,
@@ -733,7 +808,8 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
         .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,
         .families = program->families, .regexps = program->regexps, .namespaces = program->namespace_section,
-        .positions = program->position_section, .literal_base = program->literal_base,
+        .positions = program->position_section, .bc_positions = program->bc_position_section,
+        .literal_base = program->literal_base, .target = program->target,
         .session_variables = request->session_variables, .session_variable_count = request->session_variable_count,
     };
     if (image.input_memory && image.data.length > TA_INPUT_ADDRESS) return TA_TINYSCRIPT_LIMIT;

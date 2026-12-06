@@ -427,6 +427,28 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_write(&body, image->positions);
         ta_section(&module, 0, &body);
     }
+    if (image->target != TA_TINYSCRIPT_TARGET_WASM) {
+        uint32_t bc_entries = 0;
+        for (uint32_t i = 0; i < image->count; ++i)
+            if (image->functions[i].bc_code.length != 0) ++bc_entries;
+        if (bc_entries != 0) {
+            ta_name(&body, ta_text("tinyscript.bc"));
+            ta_write_byte(&body, 1);
+            ta_write_unsigned(&body, bc_entries);
+            for (uint32_t i = 0; i < image->count; ++i) {
+                if (image->functions[i].bc_code.length == 0) continue;
+                ta_write_unsigned(&body, i);
+                ta_write(&body, image->functions[i].bc_code);
+            }
+            ta_section(&module, 0, &body);
+        }
+        if (image->bc_positions.length != 0) {
+            ta_name(&body, ta_text("tinyscript.bc-positions"));
+            ta_write_byte(&body, 1);
+            ta_write(&body, image->bc_positions);
+            ta_section(&module, 0, &body);
+        }
+    }
     if (image->layouts) {
         ta_name(&body, ta_text("tinyscript.layouts"));
         ta_write_byte(&body, 1);

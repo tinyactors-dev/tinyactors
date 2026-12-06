@@ -80,6 +80,12 @@ typedef struct {
     uint32_t read_only; /* Nonzero: a write throws TypeError. */
 } ta_tinyscript_session_variable;
 
+typedef enum {
+    TA_TINYSCRIPT_TARGET_DEFAULT = 0,  /* Both backends: direct register bytecode (tinyscript.bc) + WebAssembly. */
+    TA_TINYSCRIPT_TARGET_BYTECODE = 1, /* Register bytecode primary for native VM. */
+    TA_TINYSCRIPT_TARGET_WASM = 2,     /* Clean WebAssembly only (omits tinyscript.bc). */
+} ta_tinyscript_target;
+
 typedef struct {
     const ta_tinyscript_source *sources;
     uint32_t source_count;
@@ -99,6 +105,7 @@ typedef struct {
     uint32_t layout_count;
     const ta_tinyscript_session_variable *session_variables; /* Distinct names. */
     uint32_t session_variable_count;
+    uint32_t target; /* ta_tinyscript_target: 0 = default (both), 1 = bytecode, 2 = wasm only. */
 } ta_tinyscript_compile_request;
 
 typedef struct {

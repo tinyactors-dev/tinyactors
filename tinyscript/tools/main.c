@@ -37,6 +37,7 @@ typedef struct {
     int argument_count;
     char **arguments;
     uint32_t debug;
+    uint32_t target; /* --target: TA_TINYSCRIPT_TARGET_DEFAULT, _BYTECODE, or _WASM. */
     int script; /* Compile the entry as a Script (ECMA-262 16.1), not as a module. */
     int raw; /* --raw: a string result, and in --flat every string, printed as its text. */
     size_t max_memory; /* --max-memory: what a compile's workspace and image together may take; 0: the machine's memory. */
@@ -304,6 +305,7 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
         .sources = set.sources, .source_count = set.count, .debug = options->debug,
         .resolve = load_source, .resolve_context = &set,
         .scripts = options->script ? &script : NULL, .script_count = options->script ? 1 : 0,
+        .target = options->target,
     };
     /* A limit compiles again with the buffer that ran out doubled, until both together would pass
      * the cap: the machine's memory, or --max-memory (d-no-arbitrary-limits). */
@@ -1197,10 +1199,18 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
     return code;
 }
 
+static int parse_target(const char *name, uint32_t *out)
+{
+    if (strcmp(name, "default") == 0) { *out = TA_TINYSCRIPT_TARGET_DEFAULT; return 1; }
+    if (strcmp(name, "bytecode") == 0) { *out = TA_TINYSCRIPT_TARGET_BYTECODE; return 1; }
+    if (strcmp(name, "wasm") == 0) { *out = TA_TINYSCRIPT_TARGET_WASM; return 1; }
+    return 0;
+}
+
 static void help(void)
 {
-    puts("Usage: tinyscript run [--script [--global NAME=FILE#EXPORT]] [--raw] [--flat] [--max-memory N] <file|directory|image.wasm> [-- args...]\n"
-         "       tinyscript compile [-g] [--script] [--max-memory N] [--entrypoint file] [--out path] <file|directory>\n"
+    puts("Usage: tinyscript run [--script [--global NAME=FILE#EXPORT]] [--target default|bytecode|wasm] [--raw] [--flat] [--max-memory N] <file|directory|image.wasm> [-- args...]\n"
+         "       tinyscript compile [-g] [--script] [--target default|bytecode|wasm] [--max-memory N] [--entrypoint file] [--out path] <file|directory>\n"
          "       tinyscript disassemble <image.wasm>\n"
          "       tinyscript help\n"
          "\n"
@@ -1222,6 +1232,12 @@ static int parse_command(command *options, int compiling)
         }
         if (compiling && strcmp(argument, "-g") == 0) options->debug = 1;
         else if (strcmp(argument, "--script") == 0) options->script = 1;
+        else if (strcmp(argument, "--target") == 0 && index + 1 < options->argument_count) {
+            if (!parse_target(options->arguments[++index], &options->target)) return 0;
+        }
+        else if (strncmp(argument, "--target=", 9) == 0) {
+            if (!parse_target(argument + 9, &options->target)) return 0;
+        }
         else if (!compiling && strcmp(argument, "--raw") == 0) options->raw = 1;
         else if (!compiling && strcmp(argument, "--flat") == 0) options->flat = 1;
         else if (!compiling && strcmp(argument, "--global") == 0 && index + 1 < options->argument_count && !options->global)

@@ -888,6 +888,7 @@ static bool ta_between_calls(ta_tinyscript_executor *realm)
         realm->hot.pending_error = 0;
         ta_native_journal_end(realm);
         realm->promise_draining = false;
+        realm->fuel_credit = 0;
         realm->module = ta_linked_program(realm->module);
         realm->effect = (ta_tinyscript_outcome){0};
         realm->effect_truth_result = realm->effect_undefined_result = false;
@@ -1869,7 +1870,8 @@ static bool ta_frame_position(const ta_tinyscript_executor *state, const ta_prep
     if (function == NULL) return false;
     if (function >= module->functions && function < module->functions + module->function_count) {
         position->function = (uint32_t)(function - module->functions);
-        if (!module->position_records.length || !ta_find_position(module->position_records, position)) return false;
+        ta_bytes records = function->bc_direct ? module->bc_position_records : module->position_records;
+        if (!records.length || !ta_find_position(records, position)) return false;
     } else if (!ta_linked_position(state, function, position)) return false;
     return position->line != 0;
 }

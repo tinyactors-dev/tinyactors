@@ -346,6 +346,7 @@ typedef struct {
     ta_literal inferred_name; /* The name it gets where it is defined (named evaluation); empty for none. */
     uint32_t text_start, text_end;
     ta_bytes code;
+    ta_bytes bc_code; /* Backend A direct register bytecode payload (src/emit-bc.c), empty if declined/WASM-only. */
     /* A leaf's body kept for inlining (lower-tree-inline.c), in the compilation's arena; NULL: none. */
     const void *inline_nodes; /* ta_ir_node (ir.h), in preorder. */
     uint32_t inline_count;
@@ -396,11 +397,105 @@ typedef struct {
     ta_bytes regexps; /* tinyscript.regexp's body after its version: the count, then each program. */
     ta_bytes namespaces; /* tinyscript.namespace's body after its version: the descriptors. */
     ta_bytes positions; /* tinyscript.positions's body after its version: source names, then entries. */
+    ta_bytes bc_positions; /* tinyscript.bc-positions's body after its version: register bytecode sites. */
     const ta_tinyscript_session_variable *session_variables; /* The request's, for tinyscript.session-variables. */
     uint32_t session_variable_count;
     uint32_t literal_base; /* A linked image's: its literal references start here, its data at 0. */
+    uint32_t target; /* ta_tinyscript_target from the compile request. */
     uint8_t families; /* The intrinsic families its program can reach (tinyscript.intrinsics). */
 } ta_image;
+
+/* Compact 8-byte register bytecode (Backend A: src/emit-bc.c; fallback decoder: src/bytecode.c).
+ * Operates directly on frame->locals[0..frame_width-1] (locals, temporaries, and constants). */
+typedef enum {
+    TA_BC_NOP = 0,
+    TA_BC_MOV,
+    TA_BC_GLOBAL_GET,
+    TA_BC_GLOBAL_SET,
+    TA_BC_GLOBAL_INIT_GET,
+    TA_BC_PACK_WORD,
+    TA_BC_F64_ADD,
+    TA_BC_F64_SUB,
+    TA_BC_F64_MUL,
+    TA_BC_F64_DIV,
+    TA_BC_F64_NEG,
+    TA_BC_F64_CMP,
+    TA_BC_I32_ARITH,
+    TA_BC_I32_CMP,
+    TA_BC_I32_EQZ,
+    TA_BC_I64_EQ,
+    TA_BC_I64_NE,
+    TA_BC_I64_OR,
+    TA_BC_I64_EXTEND_I32_U,
+    TA_BC_I32_WRAP_I64,
+    TA_BC_F64_CONVERT_I32_S,
+    TA_BC_JMP,
+    TA_BC_JMP_FALSE,
+    TA_BC_JMP_TRUE,
+    TA_BC_JMP_I64_CMP,
+    TA_BC_JMP_F64_CMP,
+    TA_BC_JMP_I32_CMP,
+    TA_BC_BR_TABLE,
+    TA_BC_RETURN,
+    TA_BC_VALUE_NUMBER,
+    TA_BC_VALUE_ADD,
+    TA_BC_VALUE_ARITH,
+    TA_BC_VALUE_REL,
+    TA_BC_VALUE_EQUAL,
+    TA_BC_VALUE_TRUTH,
+    TA_BC_NUMBER_INT32,
+    TA_BC_VALUE_READ_FIELD,
+    TA_BC_OBJECT_READ_FIELD,
+    TA_BC_SHAPE_READ,
+    TA_BC_SHAPE_WRITE,
+    TA_BC_CELL_READ,
+    TA_BC_CELL_WRITE,
+    TA_BC_CLOSURE_CELL,
+    TA_BC_INTRINSIC_BINDING,
+    TA_BC_STATIC_ORIGINAL,
+    TA_BC_GLOBAL_OBJECT,
+    TA_BC_REQUIRE_OBJECT,
+    TA_BC_RESUME_KIND,
+    TA_BC_DISPATCH_SLOT,
+    TA_BC_CASE_INDEX,
+    TA_BC_MODULE_INITIALIZED,
+    TA_BC_PROPERTY_READ,
+    TA_BC_PROPERTY_WRITE,
+    TA_BC_PROPERTY_HAS,
+    TA_BC_REMAINDER,
+    TA_BC_CALL_UNARY,
+    TA_BC_DEFAULT,
+    TA_BC_TO_NUMBER,
+    TA_BC_MAP_GET,
+    TA_BC_MAP_HAS,
+    TA_BC_ITER_STEP,
+    TA_BC_ARRAY_NEW,
+    TA_BC_ARRAY_APPEND,
+    TA_BC_ARRAY_READ,
+    TA_BC_ARRAY_WRITE,
+    TA_BC_SHAPE_LITERAL,
+    TA_BC_OBJECT_LITERAL,
+    TA_BC_STRING_EQUAL,
+    TA_BC_VALUE_TYPEOF,
+    TA_BC_CALL_INTRINSIC,
+    TA_BC_CALL_GUEST,
+    TA_BC_DISPATCH_CALL,
+    TA_BC_THROW,
+    TA_BC_TRAP,
+    TA_BC_FALLBACK
+} ta_bc_opcode;
+
+typedef struct {
+    uint8_t opcode;
+    uint8_t cost;
+    uint8_t dst;
+    uint8_t a;
+    uint8_t b;
+    uint8_t c;
+    uint16_t aux;
+} ta_bc_op;
+
+_Static_assert(sizeof(ta_bc_op) == 8, "ta_bc_op is 8 bytes");
 
 /* A compilation (compiler.c). A linked one is code compiled at run time (d-linked-images): its
  * literal references start at literal_base, it has no literal layouts, its calls of an unknown
