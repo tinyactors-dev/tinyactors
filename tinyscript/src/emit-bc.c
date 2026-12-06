@@ -322,8 +322,7 @@ static uint32_t ta_bc_find_label(const ta_bc_emitter *emitter, uint32_t target_n
     return UINT32_MAX;
 }
 
-/* Conservative check: true if any node inside subtree writes a local variable. Used to preserve
- * left-to-right evaluation when an earlier operand evaluated directly to a mutable local slot. */
+/* Conservative check: true if any node inside subtree writes a local variable. */
 static bool ta_bc_subtree_writes_local(const ta_ir *ir, uint32_t root)
 {
     uint32_t work[TA_BC_MAY_WRITE_LIMIT];
@@ -340,17 +339,32 @@ static bool ta_bc_subtree_writes_local(const ta_ir *ir, uint32_t root)
     return false;
 }
 
-static bool ta_bc_siblings_write_local(const ta_ir *ir, uint32_t first_sibling)
+/* Conservative check: true if a node inside first_sibling or a later sibling writes the local
+ * slot (or the walk outgrows its stack). Used to preserve left-to-right evaluation when an
+ * earlier operand evaluated directly to that local's register: only a write to the same slot
+ * can change it before it is read. */
+static bool ta_bc_siblings_write_slot(const ta_ir *ir, uint32_t first_sibling, uint16_t slot)
 {
-    for (uint32_t sibling = first_sibling; sibling != 0; sibling = ir->nodes[sibling].next)
-        if (ta_bc_subtree_writes_local(ir, sibling)) return true;
+    for (uint32_t sibling = first_sibling; sibling != 0; sibling = ir->nodes[sibling].next) {
+        uint32_t work[TA_BC_MAY_WRITE_LIMIT];
+        uint32_t count = 0;
+        work[count++] = sibling;
+        while (count > 0) {
+            const ta_ir_node *node = &ir->nodes[work[--count]];
+            if ((node->kind == TA_IR_LOCAL_SET || node->kind == TA_IR_LOCAL_TEE) && node->index == slot) return true;
+            for (uint32_t child = node->first; child != 0; child = ir->nodes[child].next) {
+                if (count >= TA_BC_MAY_WRITE_LIMIT) return true;
+                work[count++] = child;
+            }
+        }
+    }
     return false;
 }
 
 static uint16_t ta_bc_protect_local(ta_bc_emitter *emitter, uint16_t slot, uint32_t next_sibling)
 {
     if (slot >= emitter->local_count || next_sibling == 0) return slot;
-    if (!ta_bc_siblings_write_local(emitter->ir, next_sibling)) return slot;
+    if (!ta_bc_siblings_write_slot(emitter->ir, next_sibling, slot)) return slot;
     uint16_t copy = ta_bc_alloc_temp(emitter);
     ta_bc_emit_op(emitter, (ta_bc_raw_op){
         .opcode = TA_BC_MOV, .cost = 1u, .destination = copy, .first = slot,
