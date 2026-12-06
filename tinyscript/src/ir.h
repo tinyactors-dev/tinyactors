@@ -25,6 +25,10 @@ typedef struct {
     uint32_t count, capacity;
     size_t top, saved; /* The arena's capacity after the array's last growth, and before its first. */
     uint8_t result; /* The function's result type: what a return expects. */
+    /* The tree is its function's whole body: nothing but its local_gets reads its locals, so the
+     * optimizer may drop a store nothing reads (ta_tree_attempt sets it; a module's steps share the
+     * start function with code written around them). */
+    bool private_locals;
     bool failed;
     bool exhausted; /* Failed for the arena: the compilation's workspace ran out (LIMIT, not a refusal). */
 } ta_ir;

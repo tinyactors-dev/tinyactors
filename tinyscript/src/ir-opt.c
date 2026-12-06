@@ -608,11 +608,141 @@ static bool ta_ir_const_prop(ta_ir *ir, uint32_t root)
     return changed;
 }
 
+/* Whether an operator can trap: integer division and remainder, and float-to-integer truncation. */
+static bool ta_ir_traps(uint8_t opcode)
+{
+    return (opcode >= TA_OP_I32_DIV_S && opcode <= TA_OP_I32_REM_U) ||
+        (opcode >= TA_OP_I64_DIV_S && opcode <= TA_OP_I64_REM_U) ||
+        (opcode >= TA_OP_I32_TRUNC_F32_S && opcode <= TA_OP_I64_TRUNC_F64_U);
+}
+
+/* Whether a subtree computes a value with no effect: constants, local reads and non-trapping scalar
+ * operators of them. Removing or repeating it changes nothing but the time it takes. */
+static bool ta_ir_is_pure_tree(const ta_ir *ir, uint32_t root)
+{
+    uint32_t stack[TA_IR_OPT_STACK_LIMIT];
+    uint32_t depth = 0;
+    stack[depth++] = root;
+    while (depth > 0) {
+        const ta_ir_node *entry = &ir->nodes[stack[--depth]];
+        if (entry->kind == TA_IR_UNARY || entry->kind == TA_IR_BINARY) {
+            if (ta_ir_traps(entry->opcode)) return false;
+        } else if (!ta_ir_is_const_kind(entry->kind) && entry->kind != TA_IR_LOCAL_GET) return false;
+        for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
+            if (depth >= TA_IR_OPT_STACK_LIMIT) return false;
+            stack[depth++] = child;
+        }
+    }
+    return true;
+}
+
+/* Whether a subtree reads local slot. */
+static bool ta_ir_reads_local(const ta_ir *ir, uint32_t root, uint32_t slot)
+{
+    uint32_t stack[TA_IR_OPT_STACK_LIMIT];
+    uint32_t depth = 0;
+    stack[depth++] = root;
+    while (depth > 0) {
+        const ta_ir_node *entry = &ir->nodes[stack[--depth]];
+        if (entry->kind == TA_IR_LOCAL_GET && entry->index == slot) return true;
+        for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
+            if (depth >= TA_IR_OPT_STACK_LIMIT) return true;
+            stack[depth++] = child;
+        }
+    }
+    return false;
+}
+
+/* The store's value detached from it, the store left childless. */
+static uint32_t ta_ir_take_value(ta_ir *ir, uint32_t store)
+{
+    uint32_t value = ir->nodes[store].first;
+    ir->nodes[store].first = ir->nodes[store].last = 0;
+    ir->nodes[value].parent = ir->nodes[value].next = 0;
+    return value;
+}
+
+/* Whether the store of a pure value to its local at store is overwritten before anything can read
+ * it: the statements that run next, entering blocks and sequences at their first statement, are
+ * stores of pure values to other locals that do not read it, then a store to it whose value does
+ * not read it. Anything else (a branch, a loop, an if, a call that might throw to a reader) ends
+ * the search with no answer. */
+static bool ta_ir_overwritten(const ta_ir *ir, uint32_t store)
+{
+    uint32_t slot = ir->nodes[store].index;
+    uint32_t at = ir->nodes[store].next;
+    while (at != 0) {
+        const ta_ir_node *entry = &ir->nodes[at];
+        if ((entry->kind == TA_IR_BLOCK || entry->kind == TA_IR_SEQUENCE) && entry->first != 0) {
+            at = entry->first;
+            continue;
+        }
+        if (entry->kind != TA_IR_LOCAL_SET || entry->first == 0) return false;
+        if (ta_ir_reads_local(ir, entry->first, slot)) return false;
+        if (entry->index == slot) return true;
+        if (!ta_ir_is_pure_tree(ir, entry->first)) return false;
+        at = entry->next;
+    }
+    return false;
+}
+
+/* Dead-store elimination over a tree whose locals only it reads (ir->private_locals): a store to a
+ * local no local_get reads keeps only its value's effects (none for a pure value, drop for one
+ * with effects; a tee becomes its value), and a store of a pure value that the next statements
+ * overwrite before any read goes. */
+static bool ta_ir_dead_stores(ta_ir *ir, uint32_t root)
+{
+    uint8_t read[TA_IR_OPT_CONST_LOCALS] = {0};
+    uint32_t stack[TA_IR_OPT_STACK_LIMIT];
+    uint32_t depth = 0;
+    stack[depth++] = root;
+    while (depth > 0) {
+        const ta_ir_node *entry = &ir->nodes[stack[--depth]];
+        if (entry->kind == TA_IR_LOCAL_GET && entry->index < TA_IR_OPT_CONST_LOCALS) read[entry->index] = 1;
+        for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
+            if (depth >= TA_IR_OPT_STACK_LIMIT) return false;
+            stack[depth++] = child;
+        }
+    }
+    bool changed = false;
+    depth = 0;
+    stack[depth++] = root;
+    while (depth > 0 && !ir->failed) {
+        uint32_t at = stack[--depth];
+        const ta_ir_node *entry = &ir->nodes[at];
+        if ((entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) && entry->first != 0 &&
+            entry->index < TA_IR_OPT_CONST_LOCALS) {
+            uint32_t value = entry->first;
+            bool unread = !read[entry->index];
+            bool pure = ta_ir_is_pure_tree(ir, value);
+            uint32_t replacement = 0;
+            if (entry->kind == TA_IR_LOCAL_TEE) {
+                if (unread && ir->nodes[value].type == entry->type) replacement = ta_ir_take_value(ir, at);
+            } else if ((unread || ta_ir_overwritten(ir, at)) && pure) {
+                replacement = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+            } else if (unread) {
+                replacement = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_take_value(ir, at)});
+            }
+            if (replacement != 0) {
+                ta_ir_replace_link(ir, at, replacement);
+                changed = true;
+                at = replacement;
+            }
+        }
+        for (uint32_t child = ir->nodes[at].first; child != 0; child = ir->nodes[child].next) {
+            if (depth >= TA_IR_OPT_STACK_LIMIT) return changed;
+            stack[depth++] = child;
+        }
+    }
+    return changed;
+}
+
 bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
 {
     if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return !ir->failed;
     if (!ta_ir_rewrite(ir, root)) return false;
     if (ta_ir_const_prop(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
+    if (ir->private_locals && ta_ir_dead_stores(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
     ta_ir_eliminate_tdz(ir, *root);
     ta_ir_trim_dead(ir, *root);
     return !ir->failed;

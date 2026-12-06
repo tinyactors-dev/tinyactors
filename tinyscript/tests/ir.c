@@ -542,6 +542,43 @@ static bool ta_test_optimize(ta_test_pair *pair)
     }
     ta_ir_end(ir);
 
+    /* Dead stores, in a function's own tree: local 4 = 0 overwritten by local 4 = local 0 + 1 is gone,
+     * and local 5 = call (never read) keeps its call; local 6 = 2 read by the return stays. */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    ir->private_locals = true;
+    uint32_t zero = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 4, .variable = TA_NUMBER,
+        .value = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0.0})});
+    uint32_t again = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 4, .variable = TA_NUMBER,
+        .value = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_ADD, .left = ta_test_local(ir, 0, TA_NUMBER),
+            .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1.0})})});
+    uint32_t effect = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_NUMBER,
+        .type = TA_DYNAMIC, .arguments = {(uint32_t[]){ta_test_local(ir, 0, TA_NUMBER)}, 1}});
+    uint32_t unread = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 5, .variable = TA_DYNAMIC, .value = effect});
+    uint32_t kept_set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 6, .variable = TA_NUMBER,
+        .value = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 2.0})});
+    uint32_t sum4 = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_ADD, .left = ta_test_local(ir, 4, TA_NUMBER),
+        .right = ta_test_local(ir, 6, TA_NUMBER)});
+    uint32_t stores[] = {zero, again, unread, kept_set, sum4};
+    root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_NUMBER, .body = {stores, 5}});
+    if (!ta_ir_optimize(ir, &root)) {
+        fprintf(stderr, "ir-test: dead stores failed\n");
+        passed = false;
+    } else {
+        uint32_t sets4 = 0, drops = 0, calls = 0;
+        for (uint32_t node = 1; node < ir->count; ++node) {
+            if (ir->nodes[node].parent == 0 && node != root) continue;
+            sets4 += ir->nodes[node].kind == TA_IR_LOCAL_SET && ir->nodes[node].index == 4;
+            drops += ir->nodes[node].kind == TA_IR_DROP;
+            calls += ir->nodes[node].kind == TA_IR_CALL_INTRINSIC;
+        }
+        if (sets4 != 1 || drops != 1 || calls != 1 || ir->nodes[again].parent == 0) {
+            fprintf(stderr, "ir-test: dead stores kept %u stores of local 4, %u drops, %u calls\n", sets4, drops, calls);
+            passed = false;
+        }
+    }
+    ta_ir_end(ir);
+
     /* Constant propagation + constant if pruning: local 3 = 1; if (local 3) 7 else 9 -> 7. */
     ta_test_begin(pair);
     ir = &pair->ir;
