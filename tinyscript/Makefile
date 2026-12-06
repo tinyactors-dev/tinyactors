@@ -156,6 +156,9 @@ $(BUILD) $(BUILD)/parse:
 $(BUILD)/embedding-test: tests/embedding.c $(BUILD)/libtinyscript.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
 
+$(BUILD)/intl-host-test: tests/intl-host.c $(BUILD)/libtinyscript.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
+
 $(BUILD)/regexp-engine-test: tests/regexp-engine.c $(BUILD)/libtinyscript.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
 
@@ -180,9 +183,10 @@ protocol-test: $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2-vec
 	node protocol/harness.mjs --side=host --vectors=$(BUILD)/host-protocol-v2-vectors.json -- node protocol/host-adapter.mjs --v2
 	node protocol/harness.mjs --side=engine --vectors=$(BUILD)/host-protocol-v2-vectors.json -- ./$(BUILD)/protocol-engine-adapter
 
-test: lint all spec $(BUILD)/embedding-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test protocol-test
+test: lint all spec $(BUILD)/embedding-test $(BUILD)/intl-host-test $(BUILD)/regexp-engine-test $(BUILD)/ir-test $(BUILD)/estree-test protocol-test
 	SXML=$(SXML) ruby mise/tasks/cases --binary ./$(BUILD)/tinyscript
 	./$(BUILD)/embedding-test
+	./$(BUILD)/intl-host-test
 	./$(BUILD)/regexp-engine-test tests/regexp-vectors.txt
 	./$(BUILD)/ir-test
 	sh tests/ir-spec.sh $(SXML)

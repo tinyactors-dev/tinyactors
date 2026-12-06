@@ -1,0 +1,82 @@
+/* What builtin-intl.c shares with the files of the other Intl constructors (builtin-intl-*.c):
+ * the Intl objects' slots, options, locale lists, and locale data and its negotiation. */
+#ifndef TA_INTL_BUILTIN_H
+#define TA_INTL_BUILTIN_H
+
+#include "builtin.h"
+#include "intl.h"
+
+typedef enum { TA_INTL_KIND_LOCALE = 1, TA_INTL_KIND_NUMBERFORMAT, TA_INTL_KIND_PLURALRULES } ta_intl_kind;
+/* Every Intl object's first slots: its kind, then its locale (a String). */
+enum { TA_INTL_SLOT_KIND, TA_INTL_SLOT_LOCALE };
+
+/* A list of canonical tags in the heap arena (CanonicalizeLocaleList's result). */
+typedef struct { ta_bytes *tags; uint32_t count; } ta_intl_list;
+
+ta_intl_text ta_intl_new_text(ta_tinyscript_executor *state);
+/* A String's text as ASCII into out: a unit past ASCII becomes 0x80, which no grammar here takes. */
+bool ta_intl_ascii(ta_tinyscript_executor *state, ta_binary64 string, ta_intl_text *out);
+/* The slots of an Intl object of the kind, or NULL. */
+uint64_t *ta_intl_slots(ta_tinyscript_executor *state, ta_binary64 value, ta_intl_kind kind);
+/* Replaces the top count values with an array of them. */
+bool ta_intl_array_of(ta_tinyscript_executor *state, uint32_t count);
+/* A new Intl object over prototype, its slots the top count values, which it replaces. */
+bool ta_intl_object(ta_tinyscript_executor *state, ta_binary64 prototype, uint32_t count);
+/* The prototype of an Intl object constructed with new_target, the constructor's own for a
+ * new_target whose prototype is no object. */
+bool ta_intl_prototype(ta_tinyscript_executor *state, const ta_native_invocation *invocation, ta_binary64 *prototype);
+
+/* An option of an options bag: its name, and its allowed values (a NULL-terminated list; NULL for
+ * any). */
+typedef struct { ta_binary64 options; const char *name; const char *const *values; } ta_intl_option;
+/* Get(options, name) for an options bag: a data property's value, or undefined. */
+bool ta_intl_get(ta_tinyscript_executor *state, const ta_intl_option *option, ta_binary64 *value);
+/* ToString of a value an option or a locale holds, as a String value. */
+bool ta_intl_to_string(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 *string);
+/* GetOption for a string option: undefined, or a String of one of its values. */
+bool ta_intl_string_option(ta_tinyscript_executor *state, const ta_intl_option *option, ta_binary64 *value);
+/* GetOption for a string option with allowed values: the index of its value, or fallback when absent. */
+typedef struct { const ta_intl_option *option; unsigned fallback; } ta_intl_choice;
+bool ta_intl_choice_option(ta_tinyscript_executor *state, const ta_intl_choice *choice, unsigned *index);
+/* GetNumberOption (ECMA-402 9.2.15): an integer in [minimum, maximum], or fallback when absent. */
+typedef struct { ta_binary64 options; const char *name; int32_t minimum, maximum, fallback; } ta_intl_number_option;
+bool ta_intl_integer_option(ta_tinyscript_executor *state, const ta_intl_number_option *option, int32_t *value);
+/* The text of an option's String value, ASCII lowercase. */
+bool ta_intl_option_text(ta_tinyscript_executor *state, ta_binary64 value, ta_intl_text *out);
+/* GetOptionsObject (undefined is an empty bag; a non-object a TypeError) and CoerceOptionsToObject
+ * (ToObject; undefined is an empty bag). */
+bool ta_intl_options_object(ta_tinyscript_executor *state, ta_binary64 *options, bool coerce);
+
+/* CanonicalizeLocaleList (ECMA-402 9.2.1). */
+bool ta_intl_locale_list(ta_tinyscript_executor *state, ta_binary64 locales, ta_intl_list *list);
+/* Pushes an array of a list's tags. */
+bool ta_intl_push_list(ta_tinyscript_executor *state, const ta_intl_list *list);
+
+/* A native call that needs locale data: the invocation, which is parked and made again once the
+ * host has answered for a locale not cached, and whether it is a construction. */
+typedef struct { const ta_native_invocation *invocation; bool construct; } ta_intl_call;
+/* ResolveLocale's result (ECMA-402 9.2.7) with LookupMatcher: the locale, as ASCII, and its data,
+ * a host's map, or null for the built-in "en". */
+typedef struct { ta_binary64 data; ta_bytes locale; } ta_intl_resolved;
+typedef struct { const ta_intl_call *call; const ta_intl_list *requested; } ta_intl_negotiation;
+/* false with EFFECT when the call is parked for the host's answer. */
+bool ta_intl_resolve(ta_tinyscript_executor *state, const ta_intl_negotiation *negotiation, ta_intl_resolved *out);
+/* SupportedLocales (ECMA-402 9.2.10): the requested locales the data covers, pushed as an array;
+ * parks the call as ta_intl_resolve does. */
+bool ta_intl_supported_locales(ta_tinyscript_executor *state, const ta_intl_call *call);
+
+/* A value of a locale's data: its section and key ("number", "pattern.decimal"), the host's map's
+ * when it has a String there, else the built-in "en" value: UTF-16 units in the heap arena, empty
+ * when neither has it. */
+typedef struct { ta_binary64 data; ta_bytes section, key; } ta_intl_data_key;
+bool ta_intl_data_text(ta_tinyscript_executor *state, const ta_intl_data_key *key, ta_bytes *units);
+/* An ISO 4217 code's minor digits (2 unless CLDR says otherwise). */
+uint32_t ta_intl_currency_digits(ta_bytes code);
+/* Pushes a String of UTF-16 units. */
+bool ta_intl_units_value(ta_tinyscript_executor *state, ta_bytes units);
+
+/* builtin-intl-number.c: Intl.NumberFormat. */
+bool ta_intl_number_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
+bool ta_intl_number_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+
+#endif

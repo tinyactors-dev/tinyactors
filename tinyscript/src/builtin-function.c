@@ -185,7 +185,7 @@ const ta_record *ta_cached_function_record(const ta_tinyscript_executor *state, 
     return ta_record_at(state, (uint32_t)word);
 }
 
-static ta_record *ta_get_function_registry(ta_tinyscript_executor *state)
+ta_record *ta_get_function_registry(ta_tinyscript_executor *state)
 {
     if (!ta_well_known_id(state, TA_WELL_KNOWN_FUNCTION_REGISTRY)) {
         if (!ta_new_record(state, NULL, NULL)) return NULL;
@@ -649,6 +649,7 @@ bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver
         ta_key fixed = ta_fixed_key(TA_FIELD_PROTOTYPE);
         fixed.read_only = fixed.permanent = true;
         if (ta_tag_kind(made.bits) == TA_RECORD && !ta_hidden_field(state, r, (ta_property_entry){.key = fixed, .value = made})) return false;
+        if (ta_intl_native(native) && !ta_intl_function_statics(state, native, r)) return false;
         if (ta_temporal_constructor(native) && !ta_temporal_constructor_properties(state, r, native)) return false;
         registry = ta_get_function_registry(state);
         if (!registry) return false;

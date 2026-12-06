@@ -1,0 +1,28 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="intl">
+  <case id="intl-number">
+    <description>tests/intl-number.js runs and prints what it should: Intl.NumberFormat over the built-in "en" data, every expected string ICU's.</description>
+    <command args="run tests/intl-number.js"><stdout>0</stdout></command>
+  </case>
+  <case id="intl-host-data">
+    <description>Intl.NumberFormat asks the host for a locale other than "en" (intl.localeData), and the CLI answers from --locale-data's files, shortening a tag until one is found; without it every locale formats as "en".</description>
+    <command args="run --locale-data tests/intl-data tests/intl-host.js"><stdout>"1.234,5" de
+"-1.234,50 €" de
+"50 %" fr
+"1 234 567,5" fr
+"￥1,234" ja
+"1,2 Mio." de
+"0,5" de
+de-AT,en-US,ja
+0</stdout></command>
+    <command args="run tests/intl-host.js"><stdout>"1,234.5" en
+"-€1,234.50" en
+"50%" en
+"1,234,567.5" en
+"¥1,234" en
+"1.2M" en
+"0.5" en
+en-US
+0</stdout></command>
+  </case>
+</cases>
+

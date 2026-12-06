@@ -107,7 +107,7 @@ static ta_intl_tag_status ta_intl_parse_language_id(ta_arena *arena, ta_intl_rea
 
 /* Joins the subtags first to last - 1 with hyphens, as a view of the tag's own copy: they lie in it
  * in order, one hyphen apart. */
-static ta_bytes ta_intl_span(const ta_intl_reader *reader, uint32_t first, uint32_t last)
+static ta_bytes ta_intl_joined(const ta_intl_reader *reader, uint32_t first, uint32_t last)
 {
     if (first == last) return (ta_bytes){0};
     const uint8_t *start = reader->subtags[first].data, *end = reader->subtags[last - 1].data + reader->subtags[last - 1].length;
@@ -136,7 +136,7 @@ static ta_intl_tag_status ta_intl_parse_unicode(ta_arena *arena, ta_intl_reader 
         for (uint32_t i = first; i < last; ++i)
             if (!ta_intl_subtag(reader->subtags[i], 3, 8)) return TA_INTL_TAG_INVALID;
         reader->next = last;
-        locale->keywords[locale->keyword_count++] = (ta_intl_keyword){key, ta_intl_span(reader, first, last)};
+        locale->keywords[locale->keyword_count++] = (ta_intl_keyword){key, ta_intl_joined(reader, first, last)};
     }
     return locale->attribute_count || locale->keyword_count ? TA_INTL_TAG_OK : TA_INTL_TAG_INVALID;
 }
@@ -161,7 +161,7 @@ static ta_intl_tag_status ta_intl_parse_transform(ta_arena *arena, ta_intl_reade
         for (uint32_t i = first; i < last; ++i)
             if (!ta_intl_subtag(reader->subtags[i], 3, 8)) return TA_INTL_TAG_INVALID;
         reader->next = last;
-        locale->transform_fields[locale->transform_field_count++] = (ta_intl_keyword){key, ta_intl_span(reader, first, last)};
+        locale->transform_fields[locale->transform_field_count++] = (ta_intl_keyword){key, ta_intl_joined(reader, first, last)};
     }
     return locale->transform_language || locale->transform_field_count ? TA_INTL_TAG_OK : TA_INTL_TAG_INVALID;
 }
@@ -199,7 +199,7 @@ ta_intl_tag_status ta_intl_parse(ta_arena *arena, ta_bytes tag, ta_intl_locale *
         uint8_t letter = singleton.data[0];
         if (letter == 'x') {
             if (reader.next + 1 == reader.count) return TA_INTL_TAG_INVALID;
-            locale->private_use = ta_intl_span(&reader, reader.next, reader.count);
+            locale->private_use = ta_intl_joined(&reader, reader.next, reader.count);
             return TA_INTL_TAG_OK;
         }
         uint32_t bit = letter >= 'a' ? (uint32_t)(letter - 'a') + 10 : (uint32_t)(letter - '0');
@@ -211,7 +211,7 @@ ta_intl_tag_status ta_intl_parse(ta_arena *arena, ta_bytes tag, ta_intl_locale *
         else {
             while (ta_intl_subtag(ta_intl_peek(&reader), 2, 8)) ++reader.next;
             status = reader.next > first + 1 ? TA_INTL_TAG_OK : TA_INTL_TAG_INVALID;
-            locale->extensions[locale->extension_count++] = ta_intl_span(&reader, first, reader.next);
+            locale->extensions[locale->extension_count++] = ta_intl_joined(&reader, first, reader.next);
         }
         if (status != TA_INTL_TAG_OK) return status;
         if (reader.next < reader.count && reader.subtags[reader.next].length != 1) return TA_INTL_TAG_INVALID;

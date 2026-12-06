@@ -3,6 +3,7 @@
 #include "wire.h"
 #include "bigint.h"
 #include "number.h"
+#include "json.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -948,9 +949,109 @@ static int effect_value(ta_bytes method, double *number)
     return 1;
 }
 
+/* --locale-data DIR: the directory whose files answer intl.localeData, DIR/<tag>.json. */
+static const char *locale_directory;
+
+/* A JSON value, its first token read, written as CBOR into out: objects as maps, arrays, strings,
+ * numbers, booleans and null. */
+static int json_cbor(ta_json_reader *reader, ta_json_token token, ta_writer *out)
+{
+    static const uint8_t simple[] = {0xf4, 0xf5, TA_CBOR_NULL};
+    switch (token.kind) {
+        case TA_JSON_FALSE: case TA_JSON_TRUE: case TA_JSON_NULL:
+            ta_write(out, (ta_bytes){&simple[token.kind - TA_JSON_FALSE], 1});
+            return 1;
+        case TA_JSON_NUMBER: {
+            ta_wire_value number = {.kind = TA_WIRE_NUMBER};
+            if (!ta_parse_number(token.text, TA_NUMBER_STRING, &number.number)) return 0;
+            ta_wire_value_write(out, &number, NULL);
+            return 1;
+        }
+        case TA_JSON_TEXT: {
+            uint8_t *units = malloc(token.decoded_bytes + 1);
+            ta_buffer utf8 = {malloc(token.decoded_bytes / 2 * 3 + 1), token.decoded_bytes / 2 * 3 + 1, 0};
+            int good = units && utf8.data;
+            if (good) {
+                ta_json_unescape(&token, units);
+                good = ta_string_utf8((ta_bytes){units, token.decoded_bytes}, &utf8);
+            }
+            if (good) {
+                ta_cbor_head(out, TA_CBOR_TEXT, utf8.length);
+                ta_write(out, (ta_bytes){utf8.data, utf8.length});
+            }
+            free(units);
+            free(utf8.data);
+            return good;
+        }
+        case TA_JSON_OBJECT: case TA_JSON_ARRAY: {
+            /* The members into a buffer of their own, counted, then the head and the members. */
+            int object = token.kind == TA_JSON_OBJECT;
+            ta_buffer members = {malloc(reader->source.length + 16), reader->source.length + 16, 0};
+            ta_writer inner = {&members, false};
+            uint64_t count = 0;
+            int good = members.data != NULL;
+            ta_json_token next = ta_json_next(reader);
+            while (good && next.kind != (object ? TA_JSON_CLOSE_OBJECT : TA_JSON_CLOSE_ARRAY)) {
+                if (count && (next.kind != TA_JSON_COMMA || (next = ta_json_next(reader)).kind == TA_JSON_INVALID)) { good = 0; break; }
+                if (object) {
+                    good = next.kind == TA_JSON_TEXT && json_cbor(reader, next, &inner) && ta_json_next(reader).kind == TA_JSON_COLON;
+                    next = ta_json_next(reader);
+                }
+                good = good && json_cbor(reader, next, &inner);
+                ++count;
+                next = ta_json_next(reader);
+            }
+            if (good && !inner.failed) {
+                ta_cbor_head(out, object ? TA_CBOR_MAP : TA_CBOR_ARRAY, count);
+                ta_write(out, (ta_bytes){members.data, members.length});
+            }
+            free(members.data);
+            return good && !inner.failed;
+        }
+        default: return 0;
+    }
+}
+
+/* intl.localeData's answer: DIR/<tag>.json as CBOR, the tag shortened a subtag at a time until a
+ * file is found; null when none is, or without --locale-data. */
+static int locale_data(ta_bytes tag, ta_buffer *output)
+{
+    ta_writer writer = {output, false};
+    char path[4096];
+    size_t length = tag.length;
+    while (locale_directory && length) {
+        snprintf(path, sizeof path, "%s/%.*s.json", locale_directory, (int)length, (const char *)tag.data);
+        ta_tinyscript_bytes json = read_file(path);
+        if (json.data) {
+            /* The file's UTF-8 as the UTF-16LE the JSON reader reads. */
+            ta_buffer units = {malloc(json.length * 2 + 2), json.length * 2 + 2, 0};
+            int good = units.data != NULL;
+            for (size_t i = 0; good && i < json.length;) {
+                uint32_t point;
+                if (!ta_source_point((ta_bytes){json.data, json.length}, &i, &point)) { good = 0; break; }
+                ta_writer unit_writer = {&units, false};
+                if (point >= 0x10000) {
+                    uint8_t pair[4] = {(uint8_t)(0xd800 + ((point - 0x10000) >> 10)), (uint8_t)((0xd800 + ((point - 0x10000) >> 10)) >> 8),
+                                       (uint8_t)(0xdc00 + ((point - 0x10000) & 0x3ff)), (uint8_t)((0xdc00 + ((point - 0x10000) & 0x3ff)) >> 8)};
+                    ta_write(&unit_writer, (ta_bytes){pair, 4});
+                } else ta_write(&unit_writer, (ta_bytes){(const uint8_t[]){(uint8_t)point, (uint8_t)(point >> 8)}, 2});
+            }
+            ta_json_reader reader = {{units.data, units.length}, 0};
+            good = good && json_cbor(&reader, ta_json_next(&reader), &writer) && ta_json_next(&reader).kind == TA_JSON_END;
+            free(units.data);
+            free((void *)json.data);
+            return good && !writer.failed;
+        }
+        while (length && tag.data[length - 1] != '-') --length;
+        if (length) --length;
+    }
+    ta_write(&writer, (ta_bytes){(const uint8_t[]){TA_CBOR_NULL}, 1});
+    return !writer.failed;
+}
+
 /* Host protocol version 2: a console.write notification is written out; a clock.now or random.next
- * request is answered with [2, id, value], and a console.write request (a tinyscript:host request()
- * of it) with [2, id, null]. */
+ * request is answered with [2, id, value], an intl.localeData request with the locale's data, and
+ * a console.write request (a tinyscript:host request() of it) with [2, id, null]. */
 static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
 {
     ta_wire_frame frame;
@@ -966,6 +1067,17 @@ static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
     }
     ta_wire_value value = {.kind = TA_WIRE_NULL};
     if (frame.kind != TA_WIRE_REQUEST) return 0;
+    if (ta_equal(frame.method, text("intl.localeData"))) {
+        ta_bytes tag;
+        if (count != 1 || !ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &tag)) return 0;
+        ta_buffer reply = {malloc(1 << 22), 1 << 22, 0};
+        ta_writer writer = {&reply, false};
+        ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
+        int good = reply.data && !writer.failed && locale_data(tag, &reply) &&
+            ta_tinyscript_reply(invocation, (ta_bytes){reply.data, reply.length}) == TA_TINYSCRIPT_OK;
+        free(reply.data);
+        return good;
+    }
     if (!ta_equal(frame.method, text("console.write"))) {
         value.kind = TA_WIRE_NUMBER;
         if (count != 0 || !effect_value(frame.method, &value.number)) return 0;
@@ -1254,7 +1366,7 @@ static int parse_target(const char *name, uint32_t *out)
 
 static void help(void)
 {
-    puts("Usage: tinyscript run [--script [--global NAME=FILE#EXPORT]] [--target default|bytecode|wasm|wasm-host] [--raw] [--flat] [--max-memory N] <file|directory|image.wasm> [-- args...]\n"
+    puts("Usage: tinyscript run [--script [--global NAME=FILE#EXPORT]] [--target default|bytecode|wasm|wasm-host] [--raw] [--flat] [--max-memory N] [--locale-data DIR] <file|directory|image.wasm> [-- args...]\n"
          "       tinyscript compile [-g] [--script] [--target default|bytecode|wasm|wasm-host] [--max-memory N] [--entrypoint file] [--out path] [--link tinyscript-runtime.wasm] <file|directory>\n"
          "       tinyscript disassemble <image.wasm>\n"
          "       tinyscript help\n"
@@ -1264,7 +1376,9 @@ static void help(void)
          "or image buffer compiles again with it doubled, up to --max-memory (bytes, or with K, M or G; the default\n"
          "is the machine's memory). --global binds the realm's global NAME to what the module FILE's EXPORT returns,\n"
          "called before the Script runs; FILE is read as the Script's imports are, and the Script gets no arguments.\n"
-         "--link, with --target wasm-host, writes one module: the program and tinyscript-runtime.wasm merged.");
+         "--link, with --target wasm-host, writes one module: the program and tinyscript-runtime.wasm merged.\n"
+         "--locale-data answers Intl's requests for a locale other than en with DIR/<tag>.json (tools/intl-locale-data.mjs\n"
+         "writes them); without it, every locale but en formats as en.");
 }
 
 static int parse_command(command *options, int compiling)
@@ -1286,6 +1400,8 @@ static int parse_command(command *options, int compiling)
         }
         else if (!compiling && strcmp(argument, "--raw") == 0) options->raw = 1;
         else if (!compiling && strcmp(argument, "--flat") == 0) options->flat = 1;
+        else if (!compiling && strcmp(argument, "--locale-data") == 0 && index + 1 < options->argument_count)
+            locale_directory = options->arguments[++index];
         else if (!compiling && strcmp(argument, "--global") == 0 && index + 1 < options->argument_count && !options->global)
             options->global = options->arguments[++index];
         else if (strcmp(argument, "--max-memory") == 0 && index + 1 < options->argument_count) {

@@ -176,7 +176,7 @@
   </frames>
 
   <methods>
-    <summary>Two built-in sync requests (clock.now, random.next), one built-in one-way notification (console.write), and three tinyscript:host primitives (request, requestAsync, notify) cover all host interaction cleanly without overloading frame tags.</summary>
+    <summary>Three built-in sync requests (clock.now, random.next, intl.localeData), one built-in one-way notification (console.write), and three tinyscript:host primitives (request, requestAsync, notify) cover all host interaction cleanly without overloading frame tags.</summary>
 
     <method name="console.write" kind="built-in" mode="notification" thrown-reply="false" wire="console.write" frame="notification" arguments-min="1" arguments-max="1">
       <arguments>[number | bigint | bytes]</arguments>
@@ -200,6 +200,14 @@
       <constraints>Emitted as frame kind 0 ([0, requestID, "random.next", []]) with status TA_TINYSCRIPT_EFFECT and outcome.request = requestID. Reply must be [2, requestID, n] with 0 &lt;= n &lt; 1 (finite; -0 normalized to +0). Values &gt;= 1, negative, NaN, legacy v1 [1, ...] or thrown [3, ...] replies return INVALID.</constraints>
       <buffers>Encoded into the session heap gap (or overflow block); does not require ta_tinyscript_set_host_buffers.</buffers>
       <description>Emitted by Math.random().</description>
+    </method>
+
+    <method name="intl.localeData" kind="built-in" mode="request" thrown-reply="true" wire="intl.localeData" frame="request" arguments-min="1" arguments-max="1">
+      <arguments>[tag: text], a canonical Unicode BCP 47 locale identifier without extensions or private use, never "en" or a tag starting "en-"</arguments>
+      <result>a map, the locale's data, or null when the host has none</result>
+      <constraints>Emitted as frame kind 0 ([0, requestID, "intl.localeData", [tag]]) with status TA_TINYSCRIPT_EFFECT and outcome.request = requestID, only under protocol version 2 with host buffers set (ta_tinyscript_set_host_buffers), and at most once per tag in a session: the answer, null included, is cached for the session. The reply [2, requestID, data] gives a map whose text key "locale" names the locale the data is for (the tag or a less specific one, such as "de" for "de-DE"), and whose other keys are sections ("number", "plural", ...), each a map from a dotted key ("pattern.decimal", "currency.EUR.symbol") to a text value; a section or key left out takes the built-in "en" value. [2, requestID, null], any reply that is not a map, and a thrown reply [3, requestID, error] mean the locale has no data, and the call falls back to the built-in "en".</constraints>
+      <buffers>Encoded into the caller-supplied host_packet buffer; without host buffers, or under protocol version 1, no request is made and every locale but "en" has no data.</buffers>
+      <description>Emitted by an Intl constructor, supportedLocalesOf or a locale-sensitive method when the program asks for a locale other than "en" that the session has not looked up. The call is parked and made again with the answer. tools/intl-locale-data.mjs writes a locale's data in this form from CLDR's JSON; the CLI answers from the files of --locale-data DIR.</description>
     </method>
 
     <method name="tinyscript:host request(method, args)" kind="custom" mode="request" thrown-reply="true" frame="request">

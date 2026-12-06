@@ -851,6 +851,9 @@ typedef struct { uint32_t native; ta_binary64 receiver; double length; } ta_prom
 bool ta_make_resolving_functions(ta_tinyscript_executor *state, ta_binary64 pair);
 bool ta_make_promise_closure(ta_tinyscript_executor *state, const ta_promise_closure *closure);
 const ta_record *ta_cached_function_record(const ta_tinyscript_executor *state, ta_binary64 function);
+/* The session's function registry, made at its first use and writable: a native's record under index
+ * -id, and records a built-in keeps under a native id of its own (builtin-intl.c's cache). */
+ta_record *ta_get_function_registry(ta_tinyscript_executor *state);
 bool ta_install_home(ta_tinyscript_executor *state, ta_binary64 method, ta_binary64 home);
 bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);
 bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee);
@@ -1140,8 +1143,17 @@ static inline bool ta_intl_native(uint32_t id) { return id >= TA_INTL_NATIVE_FIR
 bool ta_intl_constructor(uint32_t native);
 bool ta_intl_namespace(ta_tinyscript_executor *state, ta_record *global);
 bool ta_intl_function_record(ta_tinyscript_executor *state, uint32_t native, ta_binary64 *prototype);
+/* An Intl constructor's static properties (supportedLocalesOf), on its function record. */
+bool ta_intl_function_statics(ta_tinyscript_executor *state, uint32_t native, ta_record *function);
 bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+/* A locale's data from the host (intl-host.c): asks with intl.localeData, parking the call (false,
+ * EFFECT), or true at once when the session's protocol has no requests (version 1, or no host
+ * packet). The reply comes back through ta_intl_reply, which hands it to ta_intl_resume: the data
+ * cached, the parked call made again, its result pushed. */
+bool ta_intl_ask_host(ta_tinyscript_executor *state, ta_bytes tag);
+ta_tinyscript_status ta_intl_reply(ta_tinyscript_executor *invocation, ta_binary64 data);
+bool ta_intl_resume(ta_tinyscript_executor *state, ta_binary64 data);
 
 /* builtin-url.c */
 /* URL.prototype or URLSearchParams.prototype (native is the constructor), pushed. */

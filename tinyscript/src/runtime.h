@@ -429,6 +429,7 @@ struct ta_tinyscript_executor {
     bool effect_truth_result;
     bool effect_undefined_result; /* An effect native's void effect: the reply leaves undefined. */
     uint8_t effect_date_result; /* A clock effect of Date's: the reply makes its ta_date_form, or 0. */
+    bool effect_intl_result; /* Intl's intl.localeData request: the reply is cached and the call made again (intl-host.c). */
     uint32_t resume_kind;
     uint32_t iterator_result_layout; /* Weak; invalidated when collecting. */
     uint32_t overrides; /* A map handle: image handle -> the session's copy, once one was copied. */

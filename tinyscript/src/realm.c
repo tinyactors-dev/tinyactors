@@ -893,6 +893,7 @@ static bool ta_between_calls(ta_tinyscript_executor *realm)
         realm->effect = (ta_tinyscript_outcome){0};
         realm->effect_truth_result = realm->effect_undefined_result = false;
         realm->effect_date_result = 0;
+        realm->effect_intl_result = false;
         realm->resume_kind = TA_TINYSCRIPT_NEXT;
         realm->hot.status = realm->initializing ? TA_TINYSCRIPT_TRAP : TA_TINYSCRIPT_OK;
     }
@@ -2369,6 +2370,8 @@ static ta_tinyscript_status ta_complete_effect(ta_tinyscript_executor *invocatio
         ta_binary64 value;
         ta_tinyscript_status status = ta_import_cbor(invocation, (ta_cbor_import){body->value, invocation->host_scratch}, &value);
         if (status != TA_TINYSCRIPT_OK) return status;
+        /* intl.localeData: a thrown reply is no data, as null is (intl-host.c). */
+        if (invocation->effect_intl_result) return ta_intl_reply(invocation, body->thrown ? ta_pack_value(TA_NULL, 0) : value);
         if (body->thrown) return ta_thrown_reply(invocation, value);
         invocation->hot.values[invocation->hot.value_count++] = value;
     } else {

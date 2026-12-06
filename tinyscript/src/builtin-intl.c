@@ -6,23 +6,18 @@
  * An Intl object is a boxed record of brand TA_BRAND_INTL whose primitive is the array of its
  * internal slots, the first its kind (ta_intl_kind). Natives call no guest code: an option read
  * through a getter, and a locale whose ToString would run guest code, are refused. */
-#include "builtin.h"
-#include "intl.h"
+#include "intl-builtin.h"
 
-typedef enum { TA_INTL_KIND_LOCALE = 1 } ta_intl_kind;
 /* An Intl.Locale's slots: its kind, then its identifier, canonical, as a String. */
-enum { TA_INTL_SLOT_KIND, TA_INTL_SLOT_LOCALE, TA_INTL_LOCALE_SLOTS };
+enum { TA_INTL_LOCALE_SLOTS = TA_INTL_SLOT_LOCALE + 1 };
 
-/* A list of canonical tags in the heap arena (CanonicalizeLocaleList's result). */
-typedef struct { ta_bytes *tags; uint32_t count; } ta_intl_list;
-
-static ta_intl_text ta_intl_new_text(ta_tinyscript_executor *state)
+ta_intl_text ta_intl_new_text(ta_tinyscript_executor *state)
 {
     return (ta_intl_text){.arena = ta_heap_arena(state)};
 }
 
 /* A String's text as ASCII into out: a unit past ASCII becomes 0x80, which no subtag grammar takes. */
-static bool ta_intl_ascii(ta_tinyscript_executor *state, ta_binary64 string, ta_intl_text *out)
+bool ta_intl_ascii(ta_tinyscript_executor *state, ta_binary64 string, ta_intl_text *out)
 {
     ta_string_view view;
     if (!ta_string_view_at(state, ta_unpack_scalar(string), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -32,7 +27,7 @@ static bool ta_intl_ascii(ta_tinyscript_executor *state, ta_binary64 string, ta_
 }
 
 /* The slots of an Intl object of the kind, or NULL. */
-static uint64_t *ta_intl_slots(ta_tinyscript_executor *state, ta_binary64 value, ta_intl_kind kind)
+uint64_t *ta_intl_slots(ta_tinyscript_executor *state, ta_binary64 value, ta_intl_kind kind)
 {
     if (ta_tag_kind(value.bits) != TA_RECORD) return NULL;
     const ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
@@ -45,7 +40,7 @@ static uint64_t *ta_intl_slots(ta_tinyscript_executor *state, ta_binary64 value,
 }
 
 /* Replaces the top count values with an array of them. */
-static bool ta_intl_array_of(ta_tinyscript_executor *state, uint32_t count)
+bool ta_intl_array_of(ta_tinyscript_executor *state, uint32_t count)
 {
     uint32_t base = ta_stack_depth(state) - count;
     if (!ta_array_from_arguments(state, (ta_native_arguments){ta_stack_at(state, base), count}, false)) return false;
@@ -55,7 +50,7 @@ static bool ta_intl_array_of(ta_tinyscript_executor *state, uint32_t count)
 }
 
 /* A new Intl object over prototype, its slots the top count values, which it replaces. */
-static bool ta_intl_object(ta_tinyscript_executor *state, ta_binary64 prototype, uint32_t count)
+bool ta_intl_object(ta_tinyscript_executor *state, ta_binary64 prototype, uint32_t count)
 {
     if (!ta_intl_array_of(state, count)) return false;
     ta_binary64 slots = ta_pop_slot(state);
@@ -65,12 +60,7 @@ static bool ta_intl_object(ta_tinyscript_executor *state, ta_binary64 prototype,
     return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
 }
 
-/* An option of an options bag: its name, and its allowed values (a NULL-terminated list; NULL for
- * any). */
-typedef struct { ta_binary64 options; const char *name; const char *const *values; } ta_intl_option;
-
-/* Get(options, name) for an options bag: a data property's value, or undefined. */
-static bool ta_intl_get(ta_tinyscript_executor *state, const ta_intl_option *option, ta_binary64 *value)
+bool ta_intl_get(ta_tinyscript_executor *state, const ta_intl_option *option, ta_binary64 *value)
 {
     ta_binary64 object = option->options;
     const char *name = option->name;
@@ -88,7 +78,7 @@ static bool ta_intl_get(ta_tinyscript_executor *state, const ta_intl_option *opt
 }
 
 /* ToString of a value an option or a locale holds, as a String value. */
-static bool ta_intl_to_string(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 *string)
+bool ta_intl_to_string(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 *string)
 {
     if (ta_tag_kind(value.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol value to a string");
     if (!ta_value_string(state, value)) return false;
@@ -136,7 +126,7 @@ static bool ta_intl_list_element(ta_tinyscript_executor *state, ta_binary64 elem
 }
 
 /* CanonicalizeLocaleList (ECMA-402 9.2.1). */
-static bool ta_intl_locale_list(ta_tinyscript_executor *state, ta_binary64 locales, ta_intl_list *list)
+bool ta_intl_locale_list(ta_tinyscript_executor *state, ta_binary64 locales, ta_intl_list *list)
 {
     *list = (ta_intl_list){0};
     uint8_t kind = ta_tag_kind(locales.bits);
@@ -155,7 +145,7 @@ static bool ta_intl_locale_list(ta_tinyscript_executor *state, ta_binary64 local
 }
 
 /* Pushes an array of a list's tags. */
-static bool ta_intl_push_list(ta_tinyscript_executor *state, const ta_intl_list *list)
+bool ta_intl_push_list(ta_tinyscript_executor *state, const ta_intl_list *list)
 {
     for (uint32_t i = 0; i < list->count; ++i)
         if (!ta_ascii_value(state, list->tags[i])) return false;
@@ -163,7 +153,7 @@ static bool ta_intl_push_list(ta_tinyscript_executor *state, const ta_intl_list 
 }
 
 /* GetOption (ECMA-402 9.2.13) for a string option: undefined, or a String of one of its values. */
-static bool ta_intl_string_option(ta_tinyscript_executor *state, const ta_intl_option *option, ta_binary64 *value)
+bool ta_intl_string_option(ta_tinyscript_executor *state, const ta_intl_option *option, ta_binary64 *value)
 {
     if (!ta_intl_get(state, option, value)) return false;
     if (ta_tag_kind(value->bits) == TA_VOID) return true;
@@ -177,11 +167,289 @@ static bool ta_intl_string_option(ta_tinyscript_executor *state, const ta_intl_o
 }
 
 /* The text of an option's String value, ASCII (a non-ASCII value fails every grammar here). */
-static bool ta_intl_option_text(ta_tinyscript_executor *state, ta_binary64 value, ta_intl_text *out)
+bool ta_intl_option_text(ta_tinyscript_executor *state, ta_binary64 value, ta_intl_text *out)
 {
     if (!ta_intl_ascii(state, value, out)) return false;
     for (uint32_t i = 0; i < out->length; ++i) out->data[i] = ta_intl_lower(out->data[i]);
     return true;
+}
+
+bool ta_intl_choice_option(ta_tinyscript_executor *state, const ta_intl_choice *choice, unsigned *index)
+{
+    ta_binary64 value;
+    *index = choice->fallback;
+    if (!ta_intl_string_option(state, choice->option, &value)) return false;
+    if (ta_tag_kind(value.bits) == TA_VOID) return true;
+    ta_string_view view;
+    if (!ta_string_view_at(state, ta_unpack_scalar(value), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    for (unsigned i = 0; choice->option->values[i]; ++i)
+        if (ta_equals_ascii(view.units, ta_text(choice->option->values[i]))) *index = i;
+    return true;
+}
+
+bool ta_intl_integer_option(ta_tinyscript_executor *state, const ta_intl_number_option *option, int32_t *value)
+{
+    ta_binary64 raw;
+    *value = option->fallback;
+    if (!ta_intl_get(state, &(ta_intl_option){option->options, option->name, NULL}, &raw)) return false;
+    if (ta_tag_kind(raw.bits) == TA_VOID) return true;
+    double number;
+    if (!ta_require_number(state, raw, &number)) return false;
+    if (number != number || number < option->minimum || number > option->maximum)
+        return ta_language_error(state, TA_ERROR_RANGEERROR, "Number option out of range for an Intl option");
+    *value = (int32_t)number;
+    if (*value > number) --*value; /* floor */
+    return true;
+}
+
+bool ta_intl_options_object(ta_tinyscript_executor *state, ta_binary64 *options, bool coerce)
+{
+    uint8_t kind = ta_tag_kind(options->bits);
+    if (kind == TA_VOID || ta_object_type(kind)) return true;
+    if (coerce && kind != TA_NULL) return true; /* ToObject of a primitive: a wrapper, which holds no options. */
+    return ta_language_error(state, TA_ERROR_TYPEERROR, "Options must be an object");
+}
+
+bool ta_intl_prototype(ta_tinyscript_executor *state, const ta_native_invocation *invocation, ta_binary64 *prototype)
+{
+    if (!ta_constructor_prototype(state, invocation->receiver, prototype)) return false;
+    return ta_object_type(ta_tag_kind(prototype->bits)) || ta_constructor_prototype(state, invocation->method, prototype);
+}
+
+bool ta_intl_units_value(ta_tinyscript_executor *state, ta_bytes units)
+{
+    ta_buffer *storage = ta_new_units(state, units.length / 2);
+    if (!storage) return false;
+    if (units.length) ta_copy(storage->data, units.data, units.length);
+    return ta_finish_units(state, storage);
+}
+
+/* ---- Locale data: the built-in "en", and what the host gives for other locales ---- */
+
+#include "intl-en.inc"
+
+/* A string-keyed own property of a record, by its ASCII name. */
+typedef struct { double record; ta_bytes name; } ta_intl_field;
+
+static bool ta_intl_field_get(ta_tinyscript_executor *state, const ta_intl_field *field, uint64_t *value)
+{
+    *value = ta_tag_prefix(TA_VOID);
+    ta_key key;
+    if (!ta_ascii_value(state, field->name) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+    ta_record_lookup(state, (ta_record_key){ta_record_at(state, field->record), &key}, value);
+    return true;
+}
+
+static bool ta_intl_field_set(ta_tinyscript_executor *state, const ta_intl_field *field, ta_binary64 value)
+{
+    ta_key key;
+    if (!ta_ascii_value(state, field->name) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+    ta_record *record = ta_writable_record(state, ta_record_at(state, field->record));
+    if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return ta_hidden_field(state, record, (ta_property_entry){.key = key, .value = value});
+}
+
+/* The session's locale data cache, made at its first use: each locale asked for, by its tag, and
+ * the host's answer, a map or null; and under "" the call parked for the host's answer. */
+static bool ta_intl_cache(ta_tinyscript_executor *state, double *cache)
+{
+    ta_record *registry = ta_get_function_registry(state);
+    if (!registry) return false;
+    ta_key slot = ta_index_key(-(double)TA_NATIVE_INTL_LOCALE_DATA);
+    uint64_t bits;
+    if (ta_record_lookup(state, (ta_record_key){registry, &slot}, &bits)) {
+        *cache = ta_unpack_scalar((ta_binary64){.bits = bits});
+        return true;
+    }
+    if (!ta_new_record(state, NULL, NULL)) return false;
+    *cache = ta_pop(state);
+    if (!(registry = ta_get_function_registry(state))) return false;
+    return ta_record_put(registry, &(ta_map_pair){.key = slot, .value = ta_pack_value(TA_RECORD, *cache).bits}, ta_heap_arena(state)) ||
+        ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+}
+
+static void ta_intl_utf8_units(ta_intl_text *out, ta_bytes text)
+{
+    for (size_t i = 0; i < text.length;) {
+        uint32_t c = text.data[i++];
+        unsigned more = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : 0;
+        if (more) c &= 0x3fu >> more;
+        for (; more && i < text.length; --more) c = c << 6 | (text.data[i++] & 0x3fu);
+        if (c >= 0x10000) {
+            ta_intl_put_unit(out, 0xd800 + ((c - 0x10000) >> 10));
+            c = 0xdc00 + ((c - 0x10000) & 0x3ff);
+        }
+        ta_intl_put_unit(out, c);
+    }
+}
+
+static int ta_intl_dotted_compare(const char *entry, const ta_intl_data_key *key)
+{
+    ta_bytes left = ta_text(entry);
+    size_t section = key->section.length, total = section + 1 + key->key.length;
+    for (size_t i = 0; i < total; ++i) {
+        uint8_t right = i < section ? key->section.data[i] : i == section ? '.' : key->key.data[i - section - 1];
+        if (i == left.length) return -1;
+        if (left.data[i] != right) return left.data[i] < right ? -1 : 1;
+    }
+    return left.length > total ? 1 : 0;
+}
+
+bool ta_intl_data_text(ta_tinyscript_executor *state, const ta_intl_data_key *key, ta_bytes *units)
+{
+    *units = (ta_bytes){0};
+    if (ta_tag_kind(key->data.bits) == TA_RECORD) {
+        uint64_t section, value;
+        if (!ta_intl_field_get(state, &(ta_intl_field){ta_unpack_scalar(key->data), key->section}, &section)) return false;
+        if (ta_tag_kind(section) == TA_RECORD) {
+            if (!ta_intl_field_get(state, &(ta_intl_field){ta_unpack_scalar((ta_binary64){.bits = section}), key->key}, &value)) return false;
+            if (ta_tag_kind(value) == TA_STRING) {
+                ta_string_view view;
+                if (!ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = value}), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                uint8_t *copy = ta_allocate(ta_heap_arena(state), view.units.length + 1, 1);
+                if (!copy) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                if (view.units.length) ta_copy(copy, view.units.data, view.units.length);
+                *units = (ta_bytes){copy, view.units.length};
+                return true;
+            }
+        }
+    }
+    size_t low = 0, high = sizeof ta_intl_en_data / sizeof ta_intl_en_data[0];
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+        int order = ta_intl_dotted_compare(ta_intl_en_data[middle].from, key);
+        if (order == 0) {
+            ta_intl_text text = ta_intl_new_text(state);
+            ta_intl_utf8_units(&text, ta_text(ta_intl_en_data[middle].to));
+            if (text.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            *units = ta_intl_bytes(&text);
+            return true;
+        }
+        if (order < 0) low = middle + 1;
+        else high = middle;
+    }
+    return true;
+}
+
+uint32_t ta_intl_currency_digits(ta_bytes code)
+{
+    for (size_t i = 0; i < sizeof ta_intl_currency_digits_table / sizeof ta_intl_currency_digits_table[0]; ++i)
+        if (ta_equal(ta_text(ta_intl_currency_digits_table[i].from), code)) return (uint32_t)(ta_intl_currency_digits_table[i].to[0] - '0');
+    return 2;
+}
+
+/* A tag without its extensions and private use: the part LookupMatcher looks up. */
+static ta_bytes ta_intl_base_tag(ta_bytes tag)
+{
+    for (size_t i = 0; i + 2 < tag.length; ++i)
+        if (tag.data[i] == '-' && tag.data[i + 2] == '-') return (ta_bytes){tag.data, i};
+    if (tag.length >= 2 && tag.data[tag.length - 2] == '-') return (ta_bytes){tag.data, tag.length - 2};
+    return tag;
+}
+
+/* Whether the built-in data covers a base tag: "en" and its sublocales. */
+static bool ta_intl_builtin_locale(ta_bytes base)
+{
+    return base.length >= 2 && base.data[0] == 'e' && base.data[1] == 'n' && (base.length == 2 || base.data[2] == '-');
+}
+
+/* Parks a call until the host answers for a tag: its method, receiver, whether it constructs, the
+ * tag, and its first three arguments, in an array under the cache's "". */
+static bool ta_intl_park(ta_tinyscript_executor *state, const ta_intl_call *call, ta_bytes tag)
+{
+    double cache;
+    const ta_native_invocation *invocation = call->invocation;
+    uint32_t count = invocation->args.count < 3 ? invocation->args.count : 3;
+    if (!ta_intl_cache(state, &cache) || !ta_push_slot(state, invocation->method) || !ta_push_slot(state, invocation->receiver) ||
+        !ta_push_slot(state, ta_pack_value(TA_BOOLEAN, call->construct)) || !ta_ascii_value(state, tag)) return false;
+    for (uint32_t i = 0; i < count; ++i)
+        if (!ta_push_slot(state, invocation->args.values[i])) return false;
+    if (!ta_intl_array_of(state, 4 + count)) return false;
+    return ta_intl_field_set(state, &(ta_intl_field){cache, ta_text("")}, ta_pop_slot(state));
+}
+
+/* A locale's data from the cache, or asked of the host: a map, or null. false with EFFECT when
+ * the call is parked for the answer. */
+typedef struct { const ta_intl_call *call; ta_bytes tag; } ta_intl_ask;
+
+static bool ta_intl_locale_data(ta_tinyscript_executor *state, const ta_intl_ask *ask, ta_binary64 *data)
+{
+    const ta_intl_call *call = ask->call;
+    ta_bytes tag = ask->tag;
+    double cache;
+    if (!ta_intl_cache(state, &cache) || !ta_intl_field_get(state, &(ta_intl_field){cache, tag}, &data->bits)) return false;
+    if (ta_tag_kind(data->bits) != TA_VOID) return true;
+    if (!ta_intl_park(state, call, tag)) return false;
+    if (!ta_intl_ask_host(state, tag)) return false;
+    /* No host to ask: the locale has no data, for the rest of the session. */
+    *data = ta_pack_value(TA_NULL, 0);
+    return ta_intl_field_set(state, &(ta_intl_field){cache, ta_text("")}, ta_pack_value(TA_VOID, 0)) &&
+        ta_intl_field_set(state, &(ta_intl_field){cache, tag}, *data);
+}
+
+bool ta_intl_resume(ta_tinyscript_executor *state, ta_binary64 data)
+{
+    double cache;
+    uint64_t bits;
+    if (!ta_intl_cache(state, &cache) || !ta_intl_field_get(state, &(ta_intl_field){cache, ta_text("")}, &bits)) return false;
+    const ta_array *parked = ta_tag_kind(bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = bits})) : NULL;
+    if (!parked || !parked->elements.dense || parked->elements.size < 4) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 values[7];
+    uint32_t count = parked->elements.size < 7 ? parked->elements.size : 7;
+    for (uint32_t i = 0; i < count; ++i) values[i].bits = parked->elements.values[i];
+    ta_intl_text tag = ta_intl_new_text(state);
+    if (!ta_intl_ascii(state, values[3], &tag)) return false;
+    if (ta_tag_kind(data.bits) != TA_RECORD) data = ta_pack_value(TA_NULL, 0);
+    if (!ta_intl_field_set(state, &(ta_intl_field){cache, ta_text("")}, ta_pack_value(TA_VOID, 0)) ||
+        !ta_intl_field_set(state, &(ta_intl_field){cache, ta_intl_bytes(&tag)}, data)) return false;
+    ta_native_invocation invocation = {values[1], values[0], {values + 4, count - 4}};
+    return ta_tag_kind(values[2].bits) == TA_BOOLEAN && (uint32_t)values[2].bits ? ta_intl_construct(state, &invocation) : ta_intl_method(state, &invocation);
+}
+
+bool ta_intl_resolve(ta_tinyscript_executor *state, const ta_intl_negotiation *negotiation, ta_intl_resolved *out)
+{
+    *out = (ta_intl_resolved){ta_pack_value(TA_NULL, 0), ta_text("en")};
+    for (uint32_t i = 0; i < negotiation->requested->count; ++i) {
+        ta_bytes base = ta_intl_base_tag(negotiation->requested->tags[i]);
+        if (ta_intl_builtin_locale(base)) return true;
+        ta_binary64 data;
+        if (!ta_intl_locale_data(state, &(ta_intl_ask){negotiation->call, base}, &data)) return false;
+        if (ta_tag_kind(data.bits) != TA_RECORD) continue;
+        out->data = data;
+        out->locale = base;
+        uint64_t locale;
+        if (!ta_intl_field_get(state, &(ta_intl_field){ta_unpack_scalar(data), ta_text("locale")}, &locale)) return false;
+        if (ta_tag_kind(locale) == TA_STRING) {
+            ta_intl_text text = ta_intl_new_text(state);
+            if (!ta_intl_ascii(state, (ta_binary64){.bits = locale}, &text)) return false;
+            ta_intl_text canonical = ta_intl_new_text(state);
+            if (ta_intl_canonical_tag(&canonical, ta_intl_bytes(&text)) == TA_INTL_TAG_OK) out->locale = ta_intl_base_tag(ta_intl_bytes(&canonical));
+        }
+        return true;
+    }
+    return true;
+}
+
+static const char *const ta_intl_matchers[] = {"lookup", "best fit", NULL};
+
+bool ta_intl_supported_locales(ta_tinyscript_executor *state, const ta_intl_call *call)
+{
+    ta_native_arguments args = call->invocation->args;
+    ta_intl_list requested, supported = {0};
+    if (!ta_intl_locale_list(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &requested)) return false;
+    ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher;
+    if (!ta_intl_options_object(state, &options, true) ||
+        !ta_intl_string_option(state, &(ta_intl_option){options, "localeMatcher", ta_intl_matchers}, &matcher)) return false;
+    ta_bytes *tags = ta_allocate(ta_heap_arena(state), (requested.count + 1) * sizeof *tags, _Alignof(ta_bytes));
+    if (!tags) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    supported = (ta_intl_list){tags, 0};
+    for (uint32_t i = 0; i < requested.count; ++i) {
+        ta_bytes base = ta_intl_base_tag(requested.tags[i]);
+        ta_binary64 data = ta_pack_value(TA_NULL, 0);
+        if (!ta_intl_builtin_locale(base) && !ta_intl_locale_data(state, &(ta_intl_ask){call, base}, &data)) return false;
+        if (ta_intl_builtin_locale(base) || ta_tag_kind(data.bits) == TA_RECORD) tags[supported.count++] = requested.tags[i];
+    }
+    return ta_intl_push_list(state, &supported);
 }
 
 /* ---- Intl.Locale (ECMA-402 14) ---- */
@@ -448,11 +716,27 @@ static const ta_intl_member ta_intl_locale_members[] = {
     {0, TA_NATIVE_INTL_LOCALE_REGION, "region"}, {0, TA_NATIVE_INTL_LOCALE_VARIANTS, "variants"},
 };
 
-/* An Intl constructor's description: its prototype's members and its @@toStringTag. */
-typedef struct { uint32_t native; const ta_intl_member *members; uint32_t member_count; const char *tag; } ta_intl_constructor_entry;
+static const ta_intl_member ta_intl_number_members[] = {
+    {0, TA_NATIVE_INTL_NUMBERFORMAT_FORMAT, "format"}, {TA_NATIVE_INTL_NUMBERFORMAT_FORMATTOPARTS, 0, NULL},
+    {TA_NATIVE_INTL_NUMBERFORMAT_FORMATRANGE, 0, NULL}, {TA_NATIVE_INTL_NUMBERFORMAT_FORMATRANGETOPARTS, 0, NULL},
+    {TA_NATIVE_INTL_NUMBERFORMAT_RESOLVEDOPTIONS, 0, NULL},
+};
+
+/* An Intl constructor's description: its prototype's members, its @@toStringTag, its static
+ * supportedLocalesOf (0 for none), and whether a call without new constructs. */
+typedef struct {
+    uint32_t native;
+    const ta_intl_member *members;
+    uint32_t member_count;
+    const char *tag;
+    uint32_t supported_locales;
+    bool callable;
+} ta_intl_constructor_entry;
 
 static const ta_intl_constructor_entry ta_intl_constructors[] = {
-    {TA_NATIVE_INTL_LOCALE, ta_intl_locale_members, sizeof ta_intl_locale_members / sizeof ta_intl_locale_members[0], "Intl.Locale"},
+    {TA_NATIVE_INTL_LOCALE, ta_intl_locale_members, sizeof ta_intl_locale_members / sizeof ta_intl_locale_members[0], "Intl.Locale", 0, false},
+    {TA_NATIVE_INTL_NUMBERFORMAT, ta_intl_number_members, sizeof ta_intl_number_members / sizeof ta_intl_number_members[0],
+     "Intl.NumberFormat", TA_NATIVE_INTL_NUMBERFORMAT_SUPPORTEDLOCALESOF, true},
 };
 
 static const ta_intl_constructor_entry *ta_intl_constructor_at(uint32_t native)
@@ -503,7 +787,8 @@ bool ta_intl_namespace(ta_tinyscript_executor *state, ta_record *global)
 {
     if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     double handle = ta_pop(state);
-    static const uint32_t members[] = {TA_NATIVE_INTL_GETCANONICALLOCALES, TA_NATIVE_INTL_SUPPORTEDVALUESOF, TA_NATIVE_INTL_LOCALE};
+    static const uint32_t members[] = {TA_NATIVE_INTL_GETCANONICALLOCALES, TA_NATIVE_INTL_SUPPORTEDVALUESOF, TA_NATIVE_INTL_LOCALE,
+                                       TA_NATIVE_INTL_NUMBERFORMAT};
     for (size_t i = 0; i < sizeof members / sizeof members[0]; ++i)
         if (!ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_native_key(members[i]), .value = ta_pack_value(TA_NATIVE, members[i])}))
             return false;
@@ -513,10 +798,22 @@ bool ta_intl_namespace(ta_tinyscript_executor *state, ta_record *global)
     return ta_hidden_field(state, global, (ta_property_entry){.key = name, .value = ta_pack_value(TA_RECORD, handle)});
 }
 
+bool ta_intl_function_statics(ta_tinyscript_executor *state, uint32_t native, ta_record *function)
+{
+    const ta_intl_constructor_entry *entry = ta_intl_constructor_at(native);
+    if (!entry || !entry->supported_locales) return true;
+    return ta_hidden_field(state, function, (ta_property_entry){.key = ta_native_key(entry->supported_locales),
+                                                                 .value = ta_pack_value(TA_NATIVE, entry->supported_locales)});
+}
+
 bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation *invocation)
 {
-    if ((uint32_t)invocation->method.bits == TA_NATIVE_INTL_LOCALE) return ta_intl_locale_construct(state, invocation);
-    return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_intl_call call = {invocation, true};
+    switch ((uint32_t)invocation->method.bits) {
+        case TA_NATIVE_INTL_LOCALE: return ta_intl_locale_construct(state, invocation);
+        case TA_NATIVE_INTL_NUMBERFORMAT: return ta_intl_number_construct(state, &call);
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
 }
 
 /* Intl.supportedValuesOf (ECMA-402 8.3.2): the values this implementation supports for a key. */
@@ -549,8 +846,15 @@ bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *i
     uint32_t id = (uint32_t)invocation->method.bits;
     ta_native_arguments args = invocation->args;
     ta_binary64 first = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
-    if (ta_intl_constructor(id)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor Intl.Locale requires 'new'");
+    const ta_intl_constructor_entry *entry = ta_intl_constructor_at(id);
+    if (entry) {
+        /* A call without new: NumberFormat, DateTimeFormat and Collator construct, new.target the
+         * constructor itself; the others refuse. */
+        if (!entry->callable) return ta_language_error(state, TA_ERROR_TYPEERROR, "Intl constructor requires 'new'");
+        return ta_intl_construct(state, &(ta_native_invocation){invocation->method, invocation->method, args});
+    }
     switch (id) {
+        case TA_NATIVE_INTL_NUMBERFORMAT_SUPPORTEDLOCALESOF: return ta_intl_supported_locales(state, &(ta_intl_call){invocation, false});
         case TA_NATIVE_INTL_GETCANONICALLOCALES: {
             ta_intl_list list;
             return ta_intl_locale_list(state, first, &list) && ta_intl_push_list(state, &list);
@@ -559,5 +863,6 @@ bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *i
         default: break;
     }
     if (id >= TA_NATIVE_INTL_LOCALE_TOSTRING && id <= TA_NATIVE_INTL_LOCALE_VARIANTS) return ta_intl_locale_method(state, id, invocation->receiver);
+    if (id >= TA_NATIVE_INTL_NUMBERFORMAT_FORMAT && id <= TA_NATIVE_INTL_NUMBERFORMAT_BOUNDFORMAT) return ta_intl_number_method(state, invocation);
     return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }

@@ -1,0 +1,134 @@
+/* Intl's host request (spec/host-protocol-v2.xml, intl.localeData): a locale other than "en" is
+ * asked of the host once per session, its answer (data, null, or a thrown reply) cached; "en" and
+ * its sublocales never ask; version 1 never asks and formats every locale as "en". */
+#include "tinyscript.h"
+#include "wire.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { COMPILE_BYTES = 16 * 1024 * 1024, IMAGE_BYTES = 262144, RUN_BYTES = 1024 * 1024, MODULE_BYTES = 1024 * 1024 };
+
+static const char source[] =
+    "export function de(){"
+    "const a=new Intl.NumberFormat('de-DE').format(1234.5);"
+    "const b=new Intl.NumberFormat(['de-DE'],{minimumFractionDigits:2}).format(2);"
+    "return a+'|'+b+'|'+Intl.NumberFormat.supportedLocalesOf(['de-DE','fr']).join();}"
+    "export function en(){return new Intl.NumberFormat('en-GB').format(1234.5);}";
+
+static unsigned checks_passed;
+
+static int check(int truth, const char *description)
+{
+    if (truth) ++checks_passed;
+    else fprintf(stderr, "intl-host: %s\n", description);
+    return truth;
+}
+
+/* A realm of the module, its protocol version, and its host buffers. */
+typedef struct {
+    ta_tinyscript_invocation *realm;
+    uint8_t packet[4096], scratch[4096];
+} intl_host;
+
+/* Runs an export, or the parked call after a reply, to the next pause or the end. */
+typedef struct { intl_host *session; const char *name; } export_run;
+
+static ta_tinyscript_status run(const export_run *call, ta_tinyscript_outcome *out)
+{
+    if (call->name) {
+        ta_tinyscript_status status = ta_tinyscript_call(call->session->realm, &(ta_tinyscript_call_request){ta_text(call->name), NULL, 0});
+        if (status != TA_TINYSCRIPT_OK) return status;
+    }
+    ta_tinyscript_status status;
+    do status = ta_tinyscript_run(call->session->realm, 10000000, out); while (status == TA_TINYSCRIPT_YIELD);
+    return status;
+}
+
+/* Whether the result is the string expected, as UTF-8. */
+static int result_is(intl_host *session, const char *expected)
+{
+    uint8_t units[512], utf8[256];
+    ta_buffer storage = {units, sizeof units, 0};
+    ta_tinyscript_buffer text = {utf8, sizeof utf8, 0};
+    ta_tinyscript_value value;
+    return ta_tinyscript_read_result(session->realm, &storage, &value) == TA_TINYSCRIPT_OK && value.kind == TA_TINYSCRIPT_STRING_VALUE &&
+        ta_tinyscript_encode_utf8(value.bytes, &text) == TA_TINYSCRIPT_OK && ta_equal((ta_bytes){utf8, text.length}, ta_text(expected));
+}
+
+/* The request the run paused on: intl.localeData for the tag; its id. */
+static int locale_request(ta_tinyscript_outcome out, const char *tag, uint64_t *id)
+{
+    ta_wire_frame frame;
+    ta_bytes arguments, text;
+    uint64_t count;
+    if (!ta_wire_read_frame(out.message, &frame) || frame.kind != TA_WIRE_REQUEST || !ta_equal(frame.method, ta_text("intl.localeData"))) return 0;
+    arguments = frame.arguments;
+    *id = frame.id;
+    return ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &count) && count == 1 && ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &text) &&
+        ta_equal(text, ta_text(tag)) && out.request == frame.id;
+}
+
+/* A reply frame: its kind (value or thrown), the id, and the value's CBOR. */
+typedef struct { uint64_t kind, id; ta_bytes value; } host_reply;
+
+static ta_tinyscript_status reply(intl_host *session, const host_reply *answer)
+{
+    uint8_t bytes[256];
+    ta_buffer output = {bytes, sizeof bytes, 0};
+    ta_writer writer = {&output, false};
+    ta_wire_prefix(&writer, &(ta_wire_head){3, answer->kind, answer->id});
+    ta_write(&writer, answer->value);
+    if (writer.failed) return TA_TINYSCRIPT_INVALID;
+    return ta_tinyscript_reply(session->realm, (ta_bytes){output.data, output.length});
+}
+
+int main(void)
+{
+    uint8_t *compilation = malloc(COMPILE_BYTES), *image = malloc(IMAGE_BYTES), *module_memory = malloc(MODULE_BYTES);
+    uint8_t *executor_memory = malloc(RUN_BYTES), *workspaces[2] = {malloc(RUN_BYTES), malloc(RUN_BYTES)};
+    intl_host *hosts = malloc(2 * sizeof *hosts);
+    if (!compilation || !image || !module_memory || !executor_memory || !workspaces[0] || !workspaces[1] || !hosts) return 1;
+    ta_tinyscript_source unit = {ta_text("intl-host.js"), ta_text(source)};
+    ta_tinyscript_compile_result compiled = {.image = {image, IMAGE_BYTES, 0}};
+    ta_tinyscript_prepare_result prepared;
+    ta_tinyscript_executor *executor;
+    if (!check(ta_tinyscript_compile(&(ta_tinyscript_compile_request){.sources = &unit, .source_count = 1, .workspace = {compilation, COMPILE_BYTES, 0}},
+                                     &compiled) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_prepare(&(ta_tinyscript_prepare_request){{image, compiled.image.length}, {module_memory, MODULE_BYTES, 0}}, &prepared) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {executor_memory, RUN_BYTES, 0}}, &executor) == TA_TINYSCRIPT_OK,
+               "compile and prepare the module")) return 1;
+    for (unsigned version = 1; version <= 2; ++version) {
+        intl_host *h = &hosts[version - 1];
+        if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = version, .executor = executor, .module = prepared.module,
+                       .workspace = {workspaces[version - 1], RUN_BYTES, 0}}, &h->realm) == TA_TINYSCRIPT_OK &&
+                   ta_tinyscript_set_host_buffers(h->realm, (ta_buffer){h->packet, sizeof h->packet, 0}, (ta_buffer){h->scratch, sizeof h->scratch, 0}) == TA_TINYSCRIPT_OK,
+                   "open a realm with host buffers")) return 1;
+    }
+    ta_tinyscript_outcome out;
+    intl_host *v1 = &hosts[0], *v2 = &hosts[1];
+    if (!check(run(&(export_run){v1, "de"}, &out) == TA_TINYSCRIPT_DONE && result_is(v1, "1,234.5|2.00|"),
+               "version 1 asks nothing: every locale but en formats as en and none is supported")) return 1;
+    if (!check(run(&(export_run){v2, "en"}, &out) == TA_TINYSCRIPT_DONE && result_is(v2, "1,234.5"),
+               "en-GB is the built-in en's: no request")) return 1;
+    uint64_t id;
+    /* {"locale": "de", "number": {"decimal": ",", "group": "."}} */
+    static const uint8_t german[] = {0xa2, 0x66, 'l', 'o', 'c', 'a', 'l', 'e', 0x62, 'd', 'e', 0x66, 'n', 'u', 'm', 'b', 'e', 'r',
+                                     0xa2, 0x67, 'd', 'e', 'c', 'i', 'm', 'a', 'l', 0x61, ',', 0x65, 'g', 'r', 'o', 'u', 'p', 0x61, '.'};
+    static const uint8_t thrown[] = {0x64, 'b', 'o', 'o', 'm'};
+    if (!check(run(&(export_run){v2, "de"}, &out) == TA_TINYSCRIPT_EFFECT && locale_request(out, "de-DE", &id),
+               "de-DE parks the call on intl.localeData [\"de-DE\"]")) return 1;
+    if (!check(reply(v2, &(host_reply){TA_WIRE_REPLY, id, {german, sizeof german}}) == TA_TINYSCRIPT_OK &&
+                   run(&(export_run){v2, NULL}, &out) == TA_TINYSCRIPT_EFFECT && locale_request(out, "fr", &id),
+               "the data answers every later de-DE call; the next request is fr's, from supportedLocalesOf")) return 1;
+    if (!check(reply(v2, &(host_reply){TA_WIRE_THROWN_REPLY, id, {thrown, sizeof thrown}}) == TA_TINYSCRIPT_OK &&
+                   run(&(export_run){v2, NULL}, &out) == TA_TINYSCRIPT_DONE && result_is(v2, "1.234,5|2,00|de-DE"),
+               "the host's symbols format de-DE; a thrown reply is no data for fr")) return 1;
+    if (!check(run(&(export_run){v2, "de"}, &out) == TA_TINYSCRIPT_DONE && result_is(v2, "1.234,5|2,00|de-DE"),
+               "a second call asks nothing: answers, the negative one included, are cached for the session")) return 1;
+    ta_tinyscript_close_realm(v1->realm);
+    ta_tinyscript_close_realm(v2->realm);
+    printf("intl-host: %u checks passed\n", checks_passed);
+    return 0;
+}

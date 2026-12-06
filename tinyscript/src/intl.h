@@ -77,4 +77,92 @@ int ta_intl_compare(ta_bytes left, ta_bytes right);
 /* A u extension keyword's value in a parsed locale, or false. */
 bool ta_intl_keyword_value(const ta_intl_locale *locale, const char *key, ta_bytes *value);
 
+/* ---- Numbers (intl-number.c) ---- */
+
+/* Appends a UTF-16 unit, little-endian, as a String's storage holds it. */
+void ta_intl_put_unit(ta_intl_text *text, uint32_t unit);
+
+/* A decimal: 0.d1d2...dn × 10^exponent, its digits ASCII with no leading or trailing zero (none for
+ * zero); or NaN or an infinity. */
+typedef enum { TA_INTL_FINITE, TA_INTL_NAN, TA_INTL_INFINITE } ta_intl_special;
+typedef struct {
+    const uint8_t *digits;
+    int32_t count, exponent;
+    bool negative;
+    ta_intl_special special;
+} ta_intl_decimal;
+/* Reads a decimal numeral, [-+]digits[.digits][(e|E)[-+]digits] or [-+]Infinity or NaN, as
+ * Number::toString, BigInt's toString and a decimal StringNumericLiteral write them; false for any
+ * other text or when the arena is full (out->digits NULL). */
+bool ta_intl_decimal_read(ta_arena *arena, ta_bytes numeral, ta_intl_decimal *out);
+
+/* FormatNumericToString's options (ECMA-402 15.5.3): the rounding type and mode, the digit counts,
+ * the rounding increment (1 for none) and trailingZeroDisplay's stripIfInteger. */
+typedef enum {
+    TA_INTL_ROUND_CEIL, TA_INTL_ROUND_FLOOR, TA_INTL_ROUND_EXPAND, TA_INTL_ROUND_TRUNC, TA_INTL_ROUND_HALF_CEIL,
+    TA_INTL_ROUND_HALF_FLOOR, TA_INTL_ROUND_HALF_EXPAND, TA_INTL_ROUND_HALF_TRUNC, TA_INTL_ROUND_HALF_EVEN
+} ta_intl_rounding_mode;
+typedef enum { TA_INTL_ROUND_FRACTION, TA_INTL_ROUND_SIGNIFICANT, TA_INTL_ROUND_MORE, TA_INTL_ROUND_LESS } ta_intl_rounding_type;
+typedef struct {
+    uint8_t type, mode, min_integer, min_fraction, max_fraction, min_significant, max_significant;
+    bool strip_if_integer;
+    uint16_t increment;
+} ta_intl_rounding;
+/* A rounded value's digits, ASCII, in the arena: its integer part (at least min_integer digits) and
+ * its fraction part (empty for none). */
+typedef struct { ta_bytes integer, fraction; } ta_intl_rounded;
+typedef struct { const ta_intl_decimal *value; const ta_intl_rounding *rounding; } ta_intl_round_input;
+/* Rounds a finite decimal's magnitude; false when the arena is full. */
+bool ta_intl_round(ta_arena *arena, const ta_intl_round_input *input, ta_intl_rounded *out);
+bool ta_intl_rounded_zero(const ta_intl_rounded *rounded);
+
+/* A CLDR number pattern read (UTS 35, part 3, 3.2): the affixes of its positive subpattern and of
+ * its negative one when it has one, views of its units; its grouping sizes (0 for none); whether
+ * it has an exponent; the zeros of its integer part (a compact pattern's "000K" has three). */
+typedef struct {
+    ta_bytes prefix, suffix, negative_prefix, negative_suffix;
+    uint8_t primary, secondary, zeros;
+    bool negative, exponent;
+} ta_intl_pattern;
+void ta_intl_pattern_read(ta_bytes units, ta_intl_pattern *out);
+
+/* A formatted value as spans of UTF-16 units: each span a part's type (formatToParts' type) and its
+ * units in the output, and its source in a range (0 shared, 1 start, 2 end). */
+typedef enum {
+    TA_INTL_SPAN_LITERAL, TA_INTL_SPAN_INTEGER, TA_INTL_SPAN_GROUP, TA_INTL_SPAN_DECIMAL, TA_INTL_SPAN_FRACTION, TA_INTL_SPAN_MINUS,
+    TA_INTL_SPAN_PLUS, TA_INTL_SPAN_PERCENT, TA_INTL_SPAN_CURRENCY, TA_INTL_SPAN_NAN, TA_INTL_SPAN_INFINITY, TA_INTL_SPAN_COMPACT,
+    TA_INTL_SPAN_EXPONENT_SEPARATOR, TA_INTL_SPAN_EXPONENT_MINUS, TA_INTL_SPAN_EXPONENT_INTEGER, TA_INTL_SPAN_UNIT,
+    TA_INTL_SPAN_APPROXIMATELY, TA_INTL_SPAN_TYPE_COUNT
+} ta_intl_span_type;
+typedef struct { uint8_t type, source; uint32_t start, end; } ta_intl_span;
+typedef struct {
+    ta_intl_text units;
+    ta_intl_span *spans;
+    uint32_t count, capacity;
+    uint8_t source; /* The source of the spans emitted next. */
+} ta_intl_output;
+/* Appends units as a span of the type; adjacent literals merge. A failed allocation sets
+ * out->units.failed. */
+void ta_intl_emit(ta_intl_output *out, uint32_t type, ta_bytes units);
+
+/* A locale's number symbols, as UTF-16 units, and the currency's text that replaces ¤. */
+typedef struct {
+    ta_bytes decimal, group, minus, plus, percent, permille, exponential, infinity, nan, approximately, currency;
+} ta_intl_symbols;
+typedef enum { TA_INTL_SIGN_NONE, TA_INTL_SIGN_MINUS, TA_INTL_SIGN_PLUS } ta_intl_sign;
+/* One number written through a pattern: the affixes (a compact pattern's, or the number pattern's),
+ * the grouping (sizes from the number pattern; minimum_grouping 0 for none), the sign to show, the
+ * value's digits (NULL for NaN or an infinity), its exponent in scientific and engineering notation,
+ * and the span type of an affix's letters (literal, or compact). */
+typedef struct {
+    const ta_intl_symbols *symbols;
+    const ta_intl_pattern *affixes;
+    const ta_intl_rounded *number;
+    uint8_t primary, secondary, minimum_grouping, sign, affix_span;
+    ta_intl_special special;
+    bool scientific, approximately;
+    int32_t exponent;
+} ta_intl_number_parts;
+void ta_intl_format_number(ta_intl_output *out, const ta_intl_number_parts *parts);
+
 #endif
