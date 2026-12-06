@@ -2293,6 +2293,44 @@ static inline int tp_stackless_match_literal(tp_vm_state *state,
         return tp_stackless_emit_leaf(state, &leaf);
     }
 }
+
+/* ** True when the cursor byte provably cannot begin a closed single-byte FIRST
+** set without consuming extras. Mirrors tp_vm_first_rejects. */
+static inline int tp_stackless_first_rejects_byte(const tp_vm_state *state,
+                                                  uint8_t expected)
+{
+    const tinyparse_grammar *grammar = state->grammar;
+    uint8_t byte;
+    if (state->active_goal != TP_NO_SYMBOL)
+        return 0;
+    if (state->position >= state->length)
+        return 1;
+    byte = state->input[state->position];
+    if (state->no_extras == 0 &&
+        (grammar->extras_lead_open || !grammar->extras_lead_state ||
+         ((grammar->extras_lead[byte >> 3] >> (byte & 7)) & 1u) != 0))
+        return 0;
+    return byte != expected;
+}
+
+/* ** True when the cursor byte provably cannot begin a closed 256-bit FIRST
+** mask without consuming extras. Mirrors tp_vm_first_rejects. */
+static inline int tp_stackless_first_rejects_mask(const tp_vm_state *state,
+                                                  const uint8_t *mask)
+{
+    const tinyparse_grammar *grammar = state->grammar;
+    uint8_t byte;
+    if (state->active_goal != TP_NO_SYMBOL)
+        return 0;
+    if (state->position >= state->length)
+        return 1;
+    byte = state->input[state->position];
+    if (state->no_extras == 0 &&
+        (grammar->extras_lead_open || !grammar->extras_lead_state ||
+         ((grammar->extras_lead[byte >> 3] >> (byte & 7)) & 1u) != 0))
+        return 0;
+    return ((mask[byte >> 3] >> (byte & 7)) & 1u) == 0;
+}
 #endif /* TINYPARSE_AMALGAMATION */
 
 /* ** Run one lowered program to completion on an explicit, arena-backed frame

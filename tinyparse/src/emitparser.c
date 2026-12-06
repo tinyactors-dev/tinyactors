@@ -399,6 +399,12 @@ static void tp_parser_collect_choice_masks(tp_parser_emit *context, const tp_ir 
                 tp_parser_mask_popcount(child->choice_first_set, 0) > 1u)
                 tp_parser_intern_choice_mask(context, child->choice_first_set);
         }
+    } else if ((ir->op == TP_OP_REPEAT || ir->op == TP_OP_OPTIONAL) &&
+               ir->child_count >= 1) {
+        const tp_ir *child = ir->children[0];
+        if (child != 0 && child->choice_first_state && !child->choice_first_open &&
+            tp_parser_mask_popcount(child->choice_first_set, 0) > 1u)
+            tp_parser_intern_choice_mask(context, child->choice_first_set);
     }
     for (i = 0; i < ir->child_count; i++)
         tp_parser_collect_choice_masks(context, ir->children[i]);
@@ -606,6 +612,36 @@ static int tp_parser_emit_cf_guard(tp_parser_emit *ctx, tp_parser_cf_guard guard
         tp_parser_text(c, "; } }\n");
     }
     return 1;
+}
+
+/* ** Whether `child' has a closed non-empty FIRST set usable for a zero-extras
+** fast-reject check on REPEAT/OPTIONAL. */
+static int tp_parser_has_first_reject(const tp_ir *child)
+{
+    if (child == 0 || !child->choice_first_state || child->choice_first_open)
+        return 0;
+    return tp_parser_mask_popcount(child->choice_first_set, 0) > 0u;
+}
+
+/* ** Emit the boolean expression testing whether `child's closed FIRST set
+** provably rejects the cursor byte without consuming extras. */
+static void tp_parser_emit_first_reject(tp_parser_emit *ctx, const tp_ir *child)
+{
+    tp_parser_cursor *c = ctx->cursor;
+    uint32_t single_byte = 0;
+    uint32_t bit_count = tp_parser_mask_popcount(child->choice_first_set, &single_byte);
+    if (bit_count == 1u) {
+        tp_parser_text(c, "tp_stackless_first_rejects_byte(state, ");
+        tp_parser_u32(c, single_byte);
+        tp_parser_text(c, "u)");
+    } else {
+        uint32_t mask_id = tp_parser_intern_choice_mask(ctx, child->choice_first_set);
+        tp_parser_text(c, "tp_stackless_first_rejects_mask(state, ");
+        tp_parser_name(c, ctx->prefix, "tp_parser_choice_mask", "choice_mask");
+        tp_parser_byte(c, '_');
+        tp_parser_u32(c, mask_id);
+        tp_parser_text(c, ")");
+    }
 }
 
 /* ** Emit a stackless rule call: push a new frame on `stack', save the return pc
@@ -987,9 +1023,15 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
     case TP_OP_REPEAT: {
         uint32_t my = ctx->label++;
         const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
+        int can_reject = tp_parser_has_first_reject(child);
         char childbuf[256];
         tp_parser_child_expr(childbuf, site.node, 0);
         tp_parser_text(c, "    {\n");
+        if (ir->min == 0 && can_reject) {
+            tp_parser_text(c, "    if (");
+            tp_parser_emit_first_reject(ctx, child);
+            tp_parser_text(c, ") { sig = TP_VM_MATCH_OK; } else {\n");
+        }
         tp_parser_text(c, "    uint32_t irp_r_"); tp_parser_u32(c, my); tp_parser_text(c, " = 0u;\n");
         if (ctx->uses_recover) {
             tp_parser_text(c, "    const tp_ir *irp_rec_"); tp_parser_u32(c, my);
@@ -1045,16 +1087,37 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
         tp_parser_text(c, "u) ? TP_VM_MATCH_OK : TP_VM_FAIL; break;\n        }\n");
         if (ctx->uses_slots)
             tp_parser_text(c, "        tp_slot_save_commit_pop(state);\n");
-        tp_parser_text(c, "        irp_r_"); tp_parser_u32(c, my); tp_parser_text(c, "++;\n    }\n    }\n");
+        tp_parser_text(c, "        irp_r_"); tp_parser_u32(c, my); tp_parser_text(c, "++;\n");
+        if (can_reject) {
+            tp_parser_text(c, "        if (");
+            tp_parser_emit_first_reject(ctx, child);
+            tp_parser_text(c, ") { ");
+            if (ctx->uses_recover) {
+                tp_parser_text(c, "state->recover = irp_rec_"); tp_parser_u32(c, my); tp_parser_text(c, "; ");
+            }
+            tp_parser_text(c, "sig = (irp_r_"); tp_parser_u32(c, my);
+            tp_parser_text(c, " >= "); tp_parser_u32(c, ir->min);
+            tp_parser_text(c, "u) ? TP_VM_MATCH_OK : TP_VM_FAIL; break; }\n");
+        }
+        tp_parser_text(c, "    }\n");
+        if (ir->min == 0 && can_reject)
+            tp_parser_text(c, "    }\n");
+        tp_parser_text(c, "    }\n");
         break;
     }
 
     case TP_OP_OPTIONAL: {
         uint32_t my = ctx->label++;
         const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
+        int can_reject = tp_parser_has_first_reject(child);
         char childbuf[256];
         tp_parser_child_expr(childbuf, site.node, 0);
         tp_parser_text(c, "    {\n");
+        if (can_reject) {
+            tp_parser_text(c, "    if (");
+            tp_parser_emit_first_reject(ctx, child);
+            tp_parser_text(c, ") { sig = TP_VM_MATCH_OK; } else {\n");
+        }
         tp_parser_text(c, "    uint32_t iop_c_"); tp_parser_u32(c, my);
         tp_parser_text(c, " = state->parser->builder.count;\n");
         tp_parser_text(c, "    uint32_t iop_p_"); tp_parser_u32(c, my);
@@ -1093,7 +1156,10 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
         if (ctx->uses_recover) {
             tp_parser_text(c, "    state->recover = iop_r_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
         }
-        tp_parser_text(c, "    sig = TP_VM_MATCH_OK;\n    }\n");
+        tp_parser_text(c, "    sig = TP_VM_MATCH_OK;\n");
+        if (can_reject)
+            tp_parser_text(c, "    }\n");
+        tp_parser_text(c, "    }\n");
         break;
     }
 
@@ -1388,8 +1454,16 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
     case TP_OP_REPEAT: {
         uint32_t my = ctx->label++;
         const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
+        int can_reject = tp_parser_has_first_reject(child);
         char childbuf[256];
         tp_parser_child_expr(childbuf, site.node, 0);
+        if (ir->min == 0 && can_reject) {
+            tp_parser_text(c, "    if (");
+            tp_parser_emit_first_reject(ctx, child);
+            tp_parser_text(c, ") { sig = TP_VM_MATCH_OK; goto rp_done_");
+            tp_parser_u32(c, my);
+            tp_parser_text(c, "; }\n");
+        }
         tp_parser_text(c,
             "    { tp_stackless_save *sv = tp_stackless_save_push(&stack);\n"
             "      if (sv == 0) goto rule_oom;\n"
@@ -1453,7 +1527,20 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
         tp_parser_text(c, ";\n      }\n");
         if (ctx->uses_slots)
             tp_parser_text(c, "      tp_slot_save_commit_pop(state);\n");
-        tp_parser_text(c, "      sv->aux++; }\n    goto rp_loop_");
+        tp_parser_text(c, "      sv->aux++;\n");
+        if (can_reject) {
+            tp_parser_text(c, "      if (");
+            tp_parser_emit_first_reject(ctx, child);
+            tp_parser_text(c, ") { ");
+            if (ctx->uses_recover)
+                tp_parser_text(c, "state->recover = (const tp_ir *)sv->saved_ptr; ");
+            tp_parser_text(c, "sig = (sv->aux >= ");
+            tp_parser_u32(c, ir->min);
+            tp_parser_text(c, "u) ? TP_VM_MATCH_OK : TP_VM_FAIL; tp_stackless_save_pop(&stack); goto rp_done_");
+            tp_parser_u32(c, my);
+            tp_parser_text(c, "; }\n");
+        }
+        tp_parser_text(c, "    }\n    goto rp_loop_");
         tp_parser_u32(c, my);
         tp_parser_text(c, ";\n    rp_done_");
         tp_parser_u32(c, my);
@@ -1462,9 +1549,18 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
     }
 
     case TP_OP_OPTIONAL: {
+        uint32_t my = ctx->label++;
         const tp_ir *child = ir->child_count >= 1 ? ir->children[0] : 0;
+        int can_reject = tp_parser_has_first_reject(child);
         char childbuf[256];
         tp_parser_child_expr(childbuf, site.node, 0);
+        if (can_reject) {
+            tp_parser_text(c, "    if (");
+            tp_parser_emit_first_reject(ctx, child);
+            tp_parser_text(c, ") { sig = TP_VM_MATCH_OK; goto op_done_");
+            tp_parser_u32(c, my);
+            tp_parser_text(c, "; }\n");
+        }
         tp_parser_text(c,
             "    { tp_stackless_save *sv = tp_stackless_save_push(&stack);\n"
             "      if (sv == 0) goto rule_oom;\n"
@@ -1506,6 +1602,11 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
         if (ctx->uses_recover)
             tp_parser_text(c, "      state->recover = (const tp_ir *)sv->saved_ptr;\n");
         tp_parser_text(c, "      tp_stackless_save_pop(&stack); }\n    sig = TP_VM_MATCH_OK;\n");
+        if (can_reject) {
+            tp_parser_text(c, "    op_done_");
+            tp_parser_u32(c, my);
+            tp_parser_text(c, ":;\n");
+        }
         break;
     }
 
