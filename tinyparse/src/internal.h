@@ -1012,6 +1012,8 @@ int tp_diag_recover(tp_diag_list *list, tinyparse_string message,
 ** them once its body matches. Same growth policy as parse.c's tp_sink. (Defined
 ** here, ahead of tinyparse_parser, because the buffer-friendly resumption state
 ** embeds one -- see input_complete / bf_children below.) */
+enum { TP_VM_SINK_INLINE = 8 };
+
 typedef struct tp_vm_sink {
     uint32_t *items;
     uint32_t  count;
@@ -1028,7 +1030,20 @@ typedef struct tp_vm_sink {
     ** means "parent not yet known" -- a push then only records the index (the legacy
     ** behaviour), and the linking is done by an explicit tp_vm_link_children pass. */
     uint32_t  parent;
+    /* Small inline child buffer: most rule nodes have <= 8 children, so initializing
+    ** items to inline_items avoids an arena allocation on nearly every rule frame.
+    ** tp_vm_sink_grow spills to a heap array on the arena once count reaches capacity. */
+    uint32_t  inline_items[TP_VM_SINK_INLINE];
 } tp_vm_sink;
+
+/* ** Initialise a sink backed by its inline child buffer. */
+static inline void tp_vm_sink_init(tp_vm_sink *sink, uint32_t parent)
+{
+    sink->items    = sink->inline_items;
+    sink->count    = 0;
+    sink->capacity = TP_VM_SINK_INLINE;
+    sink->parent   = parent;
+}
 
 /* ** The parser lifecycle: a four-state machine that orchestrates one parse
 ** around the executor (the bytecode VM, or a generated parser's run function).
@@ -1579,9 +1594,35 @@ tp_slot_frame *tp_slot_resolve(tp_vm_state *state, uint32_t slot_name);
 ** the generated parser call these at the SAME points so backtrack rollback is
 ** byte-identical (lex-goal-implementation, "Slot rollback on backtrack"). Returns 0
 ** only on allocation failure. */
-int  tp_slot_save_push(tp_vm_state *state);
-void tp_slot_save_restore_pop(tp_vm_state *state);
-void tp_slot_save_commit_pop(tp_vm_state *state);
+int  tp_slot_save_push_slow(tp_vm_state *state);
+void tp_slot_save_restore_pop_slow(tp_vm_state *state);
+void tp_slot_save_commit_pop_slow(tp_vm_state *state);
+
+/* ** Fast path: when no enclosing rule invocation has an active deferred-slot
+** scope (slot_scope_count == 0), there are zero slot counts to snapshot or
+** restore -- any scope opened inside the speculative branch is popped by its
+** own CALL exit before the branch finishes. Skipping the sentinel push/pop
+** removes millions of idle calls on grammars without deferred slots. */
+static inline int tp_slot_save_push(tp_vm_state *state)
+{
+    if (state->parser->slot_scope_count == 0)
+        return 1;
+    return tp_slot_save_push_slow(state);
+}
+
+static inline void tp_slot_save_restore_pop(tp_vm_state *state)
+{
+    if (state->parser->slot_scope_count == 0)
+        return;
+    tp_slot_save_restore_pop_slow(state);
+}
+
+static inline void tp_slot_save_commit_pop(tp_vm_state *state)
+{
+    if (state->parser->slot_scope_count == 0)
+        return;
+    tp_slot_save_commit_pop_slow(state);
+}
 
 /* ** The signal a (sub-)parse returns: matched, failed, or out of memory. */
 typedef enum tp_vm_signal {
@@ -2017,18 +2058,15 @@ static inline int tp_stackless_enter(tp_vm_state *state,
             tp_vm_trace_symbol(state, "rule.enter", kind);
         return 1;
     }
-    frame->children           = &frame->children_storage;
-    frame->children->items    = 0;
-    frame->children->count    = 0;
-    frame->children->capacity = 0;
+    frame->children = &frame->children_storage;
     {
         uint32_t start = state->content_end;
         uint32_t node  = tp_tree_builder_push(&state->parser->builder, kind, field,
                                               start, start, TP_NO_INDEX);
         if (node == TP_NO_INDEX)
             return 0;
-        frame->node             = node;
-        frame->children->parent = node;
+        frame->node = node;
+        tp_vm_sink_init(frame->children, node);
     }
     if (state->parser->engine->plug_count != 0)
         tp_vm_trace_symbol(state, "rule.enter", kind);

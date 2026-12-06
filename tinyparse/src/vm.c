@@ -676,6 +676,15 @@ int tp_vm_consume_extras(tp_vm_state *state, tp_vm_sink *sink)
         while (progress) {
             uint32_t e = 0;
             uint32_t end = 0;
+            if (!grammar->extras_lead_open && grammar->extras_lead_state) {
+                if (state->position >= state->length)
+                    break;
+                {
+                    uint8_t b = state->input[state->position];
+                    if (((grammar->extras_lead[b >> 3] >> (b & 7)) & 1) == 0)
+                        break;
+                }
+            }
             progress = 0;
             if (!state->extras_match(state->parser->engine, state->input,
                                      state->length, state->position, &e, &end))
@@ -721,6 +730,15 @@ int tp_vm_consume_extras(tp_vm_state *state, tp_vm_sink *sink)
     }
     while (progress) {
         uint32_t e;
+        if (!grammar->extras_lead_open && grammar->extras_lead_state) {
+            if (state->position >= state->length)
+                break;
+            {
+                uint8_t b = state->input[state->position];
+                if (((grammar->extras_lead[b >> 3] >> (b & 7)) & 1) == 0)
+                    break;
+            }
+        }
         progress = 0;
         for (e = 0; e < grammar->extra_count; e++) {
             const tp_token_def *token =
@@ -851,7 +869,7 @@ static int tp_vm_terminal(tp_vm_state *state, const tp_ir *pattern, uint32_t kin
     uint32_t emit_kind = (alias != TP_NO_SYMBOL) ? alias : kind;
     if (pattern == 0)
         return 0;
-    if (!tp_vm_consume_extras(state, sink))
+    if (!tp_vm_extras(state, sink))
         return -1;
     /* W16-GOAL: match the terminal WITHOUT the per-position token memo (pass 0).
     ** On a clean predictive parse the first-byte dispatch + jump-threaded token
@@ -963,9 +981,12 @@ int tp_vm_do_match_pattern(tp_vm_state *state, tp_ir *pattern, uint32_t kind,
     if (pattern == 0)
         return 0;
     /* Only a token reference (one whose symbol names a grammar token) is subject
-    ** to goal redirection. A literal's pattern is its own bytes and its kind is the
-    ** literal text; a bare literal is never goal-redirected. */
-    if (kind != TP_NO_SYMBOL) {
+    ** to goal redirection, and only when a lexical goal is active. A literal's
+    ** pattern is its own bytes and its kind is the literal text; a bare literal
+    ** is never goal-redirected. */
+    if (state->active_goal != TP_NO_SYMBOL &&
+        state->grammar->lex_goal_count != 0 &&
+        kind != TP_NO_SYMBOL) {
         const tp_token_def *token = tp_vm_find_token(state->grammar, kind);
         if (token != 0 && token->pattern == pattern) {
             const tp_token_def *redirect;
@@ -1003,7 +1024,7 @@ int tp_vm_do_byte_pattern(tp_vm_state *state, tp_ir *pattern, tp_vm_sink *sink)
     uint32_t end;
     if (pattern == 0)
         return 0;
-    if (!tp_vm_consume_extras(state, sink))
+    if (!tp_vm_extras(state, sink))
         return -1;
     /* W16-GOAL: like the terminal path, match WITHOUT the per-position token memo
     ** (pass 0). On the clean predictive parse the memo churned the cache faster than
@@ -1064,7 +1085,7 @@ int tp_vm_not_rule_guard(tp_vm_state *state, const tp_ir *guard, uint32_t trigge
 ** stranded. */
 int tp_vm_do_eof(tp_vm_state *state, tp_vm_sink *sink)
 {
-    if (!tp_vm_consume_extras(state, sink))
+    if (!tp_vm_extras(state, sink))
         return TP_VM_OOM;
     if (!tp_vm_flush_held(state, sink))
         return TP_VM_OOM;
@@ -1090,12 +1111,11 @@ int tp_vm_do_inject(tp_vm_state *state, tp_vm_sink *sink, tp_ir *inject,
     uint32_t   span_end;
     tp_vm_sink region_sink;
     int        sig;
-    if (!tp_vm_consume_extras(state, sink))
+    if (!tp_vm_extras(state, sink))
         return TP_VM_OOM;
     saved_count = state->parser->builder.count;
     span_start  = state->position;
-    region_sink.items = 0; region_sink.count = 0; region_sink.capacity = 0;
-    region_sink.parent = TP_NO_INDEX;
+    tp_vm_sink_init(&region_sink, TP_NO_INDEX);
     sig = body(state, &region_sink, TP_NO_SYMBOL, TP_NO_SYMBOL, body_user);
     if (sig == TP_VM_OOM)
         return TP_VM_OOM;
@@ -1390,7 +1410,7 @@ int tp_vm_call_enter(tp_vm_state *state, tp_vm_frame *fr,
         if (tp_rule_slot_live(&state->rule_memo, hit)) {
             if (hit->matched == TP_RULE_FAIL) { *resolved = TP_VM_FAIL; return 0; }
             if (hit->matched == TP_RULE_SUCCESS) {
-                if (!tp_vm_consume_extras(state, sink)) { *resolved = TP_VM_OOM; return 0; }
+                if (!tp_vm_extras(state, sink)) { *resolved = TP_VM_OOM; return 0; }
                 /* Traced so gate:vm-diff can see the replay path ran: success
                 ** replays are rare (a third attempt at one key), and a corpus
                 ** that never reaches one would hold nothing to the memo-off tree. */
@@ -1401,7 +1421,7 @@ int tp_vm_call_enter(tp_vm_state *state, tp_vm_frame *fr,
             fr->seen_success = 1; /* TP_RULE_SEEN: re-parse and snapshot now */
         }
     }
-    if (!tp_vm_consume_extras(state, sink)) { *resolved = TP_VM_OOM; return 0; }
+    if (!tp_vm_extras(state, sink)) { *resolved = TP_VM_OOM; return 0; }
     /* If THIS call's leading-extras consume held an `attach: leading' comment, the
     ** memoable decision above (taken before the consume) is now stale: a memoed
     ** success would freeze a subtree whose still-held comment a replay could not
@@ -1445,7 +1465,6 @@ int tp_vm_call_enter(tp_vm_state *state, tp_vm_frame *fr,
                                                   sizeof *fr->children);
         if (fr->children == 0) { *resolved = TP_VM_OOM; return 0; }
     }
-    fr->children->items = 0; fr->children->count = 0; fr->children->capacity = 0;
     /* Open at the last MATERIALIZED byte, not the raw cursor: if this rule's leading-
     ** extras consume HELD a comment (held_count != 0), the cursor sits past it but the
     ** comment belongs to the next sibling, so a node that then matches empty (a trailing
@@ -1456,8 +1475,9 @@ int tp_vm_call_enter(tp_vm_state *state, tp_vm_frame *fr,
     fr->node  = tp_tree_builder_push(&state->parser->builder, fr->kind, field,
                                      fr->start, fr->start, TP_NO_INDEX);
     if (fr->node == TP_NO_INDEX) { *resolved = TP_VM_OOM; return 0; }
-    /* W17-CST: name the parent so the body's children link inline as they emit. */
-    fr->children->parent = fr->node;
+    /* W17-CST: name the parent so the body's children link inline as they emit,
+    ** using the inline 8-slot child buffer before spilling to the arena. */
+    tp_vm_sink_init(fr->children, fr->node);
     tp_vm_trace_symbol(state, "rule.enter", fr->kind);
     return 1;
 }
@@ -1667,7 +1687,7 @@ static int tp_slot_save_emit(tinyparse_parser *parser, uint32_t value)
 ** matching pop is tp_slot_save_restore_pop (on the branch's failure) or
 ** tp_slot_save_commit_pop (on its success); each push pairs with exactly one pop
 ** (lex-goal-implementation, "Saving slot state on choice entry"). */
-int tp_slot_save_push(tp_vm_state *state)
+int tp_slot_save_push_slow(tp_vm_state *state)
 {
     tinyparse_parser *parser = state->parser;
     uint32_t start = parser->slot_save_count;
@@ -1699,7 +1719,7 @@ int tp_slot_save_push(tp_vm_state *state)
 ** size disagree -- an invariant break that should never happen -- only the common
 ** prefix is restored, never reading past the sentinel (lex-goal-implementation,
 ** "Restoring slot state on backtrack"). */
-void tp_slot_save_restore_pop(tp_vm_state *state)
+void tp_slot_save_restore_pop_slow(tp_vm_state *state)
 {
     tinyparse_parser *parser = state->parser;
     uint32_t s = parser->slot_save_count;
@@ -1726,7 +1746,7 @@ void tp_slot_save_restore_pop(tp_vm_state *state)
 ** at index S below slot_save_count and drops everything from S upward. Pairs with
 ** tp_slot_save_push as the success path (lex-goal-implementation, "Saving slot
 ** state on choice entry"). */
-void tp_slot_save_commit_pop(tp_vm_state *state)
+void tp_slot_save_commit_pop_slow(tp_vm_state *state)
 {
     tinyparse_parser *parser = state->parser;
     uint32_t s = parser->slot_save_count;
@@ -1888,7 +1908,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
                 fr->saved_content = state->content_end;
                 fr->outer_recover = state->recover;
                 state->recover = 0;
-                if (!tp_vm_consume_extras(state, fr->sink)) {
+                if (!tp_vm_extras(state, fr->sink)) {
                     state->recover = fr->outer_recover; return TP_VM_OOM;
                 }
                 fr->look = state->position;
@@ -2496,8 +2516,12 @@ tinyparse_result tp_execute_vm(tinyparse_parser *parser)
     if (program == 0)
         return TINYPARSE_OUT_OF_MEMORY;
     tp_vm_state_init(&state, parser, program);
+    /* tp_vm_stack stores frames in fixed-size segments that never relocate, so
+    ** each CALL frame's inline children_storage stays at a stable address for the
+    ** body's whole lifetime. */
+    state.children_inline = 1;
 
-    children.items = 0; children.count = 0; children.capacity = 0;
+    tp_vm_sink_init(&children, TP_NO_INDEX);
     children.parent = TP_NO_INDEX;   /* root: legacy full tp_vm_link_children pass */
     root = tp_tree_builder_push(&parser->builder, start->symbol, TP_NO_SYMBOL,
                                 0, parser->input_length, TP_NO_INDEX);
