@@ -395,6 +395,7 @@ static bool ta_build_coercion_adapter(ta_program *program, unsigned id, const ta
     }
     bool emitted = ta_ir_optimize(ir, &call) && ta_ir_represent(ir) &&
         ta_ir_rewrite(ir, &call) && ta_ir_emit(ir, &body, call);
+    if (emitted) (void)ta_ir_emit_bc(ir, &body, call);
     ta_ir_end(ir);
     ta_write_byte(&body.writer, TA_OP_END);
     fn->code = (ta_bytes){program->code.data + start, program->code.length - start};
@@ -545,6 +546,7 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
         return false;
     ta_write_byte(&body.writer, TA_OP_END);
     dispatch->code = (ta_bytes){program->code.data + start, program->code.length - start};
+    if (program->regex_objects) dispatch->bc_code = (ta_bytes){0}; /* Its register code lacks the hook. */
     if (constructs) {
         /* Callee and all arguments are already evaluated. The saved
          * receiver survives a thrown exception, fuel boundary or host call

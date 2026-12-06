@@ -262,6 +262,7 @@ static const char *const ta_ir_type_names[256] = {
       <xsl:with-param name="parent" select="'node0'"/>
     </xsl:apply-templates>
     <xsl:text>    bool emitted = ta_ir_represent(ir) &amp;&amp; ta_ir_emit(ir, body, node0);
+    if (emitted) (void)ta_ir_emit_bc(ir, body, node0);
     ta_ir_end(ir);
     return emitted;
 }
