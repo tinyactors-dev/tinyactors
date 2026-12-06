@@ -101,6 +101,10 @@ $(BUILD)/typescript-parser.c: $(TYPESCRIPT_GRAMMARS) $(BUILD)/generate-parser
 	./$(BUILD)/generate-parser $(TYPESCRIPT_GRAMMARS) > $@.tmp
 	mv $@.tmp $@
 
+$(BUILD)/typescript-grammar.c: $(TYPESCRIPT_GRAMMARS) $(BUILD)/generate-parser
+	./$(BUILD)/generate-parser --schemes $(TYPESCRIPT_GRAMMARS) > $@.tmp
+	mv $@.tmp $@
+
 $(BUILD)/javascript-names.txt: $(JAVASCRIPT_GRAMMAR) $(BUILD)/generate-parser
 	./$(BUILD)/generate-parser --names $(JAVASCRIPT_GRAMMAR) > $@.tmp
 	mv $@.tmp $@
@@ -323,14 +327,14 @@ scxml-survey: $(BUILD)/scxml-test
 # tinyscript-runtime.wasm (docs/wasm-host.md): the library compiled for wasm32 with the glue that
 # exports its intrinsics to a --target wasm-host module, built by mise run wasm-host:build, which
 # passes WASM_CC (the pinned zig cc for wasm32-freestanding) and WASM_AS (the pinned clang for wasm32).
-# The TypeScript parser stays out (tools/wasm-runtime/no-typescript.c says why).
+# TypeScript parses on tinyparse's VM from the packed grammar (tools/wasm-runtime/typescript-vm.c says why).
 WASM_CC ?= false
 WASM_AS ?= false
 WASM := $(BUILD)/wasm32
 WASM_FLAGS := -O2 -std=c11 -ffreestanding -fno-builtin -mbulk-memory -fvisibility=hidden
 WASM_OBJ := $(patsubst src/%.c,$(WASM)/%.o,$(wildcard src/*.c)) \
 	$(patsubst ../tinyparse/src/%.c,$(WASM)/parse/%.o,$(PARSE_SRC)) \
-	$(WASM)/javascript-parser.o $(WASM)/no-typescript.o $(WASM)/runtime.o $(WASM)/throw.o
+	$(WASM)/javascript-parser.o $(WASM)/typescript-grammar.o $(WASM)/typescript-vm.o $(WASM)/runtime.o $(WASM)/throw.o
 
 $(WASM)/%.o: src/%.c | $(WASM) $(GENERATED)
 	$(WASM_CC) $(CPPFLAGS) $(WASM_FLAGS) -MMD -MP -c $< -o $@
@@ -341,7 +345,10 @@ $(WASM)/parse/%.o: ../tinyparse/src/%.c | $(WASM)/parse
 $(WASM)/javascript-parser.o: $(BUILD)/javascript-parser.c | $(WASM)
 	$(WASM_CC) -I../tinyparse/src -isystem tools/wasm-runtime/include $(CPPFLAGS) $(WASM_FLAGS) -c $< -o $@
 
-$(WASM)/no-typescript.o: tools/wasm-runtime/no-typescript.c | $(WASM)
+$(WASM)/typescript-grammar.o: $(BUILD)/typescript-grammar.c | $(WASM)
+	$(WASM_CC) $(CPPFLAGS) $(WASM_FLAGS) -c $< -o $@
+
+$(WASM)/typescript-vm.o: tools/wasm-runtime/typescript-vm.c | $(WASM)
 	$(WASM_CC) $(CPPFLAGS) $(WASM_FLAGS) $(WARN) -c $< -o $@
 
 $(WASM)/generate: tools/wasm-runtime/generate.c | $(WASM) $(GENERATED)

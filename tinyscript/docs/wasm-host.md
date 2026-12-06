@@ -59,6 +59,17 @@ the glue in `tools/wasm-runtime/`. It exports:
   `ta_tinyscript_read_result_cbor` gives it), `describe` (a thrown value
   as text), `status` and `reason` (why the last trap stopped a run).
 
+The library image (JSON's replacer and reviver, the wide visitors) is
+compiled at its first use from TypeScript sources. The generated
+TypeScript parser is one function too large for the WebAssembly backend
+to compile within a build machine's memory, so the runtime parses
+TypeScript on tinyparse's VM instead (`tools/wasm-runtime/typescript-vm.c`):
+at its first use it compiles the grammar from its schemes, which the
+build embeds (`generate-parser --schemes`), in about 4 MiB, freezes it,
+and parses with `tinyparse_finish`, which builds the generated parser's
+tree. A packed grammar (`.tpg`) would be smaller to load, but its image
+holds the packing build's structure sizes, which a wasm32 load refuses.
+
 It imports one function, `tinyscript_host.service`, which answers a host
 request or notification (`console.write`, `clock.now`, `random.next`, a
 `tinyscript:host` request) synchronously with the reply frame.
@@ -205,13 +216,9 @@ export.
 ## What does not run yet
 
 `mise run wasm-host:test --all` runs every `tests/*.js` and `tests/*.ts`:
-280 of the 311 that `tinyscript run` runs give the same output on
+312 of the 313 that `tinyscript run` runs give the same output on
 Node.js. The rest:
 
-- **the library image** (JSON's replacer and reviver, the wide visitors,
-  28 programs): it is compiled at run time from TypeScript, and the
-  generated TypeScript parser does not compile to wasm32 within the build
-  machine's memory, so `tools/wasm-runtime/no-typescript.c` refuses it.
 - regular expressions matched by a load table are refused at compile
   time;
 - the call-depth limit (`call-depth.js`: the engine's stack runs out

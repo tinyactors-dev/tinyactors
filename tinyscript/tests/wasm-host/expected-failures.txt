@@ -1,3 +1,2 @@
 # Ladder programs that fail on the external host, each with its reason (test.mjs). A line goes when
 # its program passes.
-9-library.js the library image includes TypeScript, and the generated TypeScript parser does not compile to wasm32 within the build machine's memory (tools/wasm-runtime/no-typescript.c)
