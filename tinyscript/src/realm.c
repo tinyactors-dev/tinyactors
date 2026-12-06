@@ -154,7 +154,7 @@ __attribute__((noinline)) bool ta_spill_lower_top(ta_arena *arena, size_t bytes)
 
 enum {
     TA_KEPT_READ_ONLY_FIELDS = 1, TA_KEPT_GUEST_ACCESSORS = 2, TA_KEPT_HOST_GLOBALS = 4,
-    TA_KEPT_STARTED = 8, TA_KEPT_LAYOUTS = 16, TA_KEPT_RESULT = 32, TA_KEPT_WORKSPACE = 64, TA_KEPT_PACKED = 128,
+    TA_KEPT_STARTED = 8, TA_KEPT_RESULT = 32, TA_KEPT_WORKSPACE = 64, TA_KEPT_PACKED = 128,
 };
 
 static const char ta_default_input[] = "undefined";
@@ -205,10 +205,10 @@ static void ta_keep(const ta_tinyscript_executor *executor, ta_tinyscript_invoca
         .slot_count = executor->slot_count, .pages = executor->pages, .kept_head = executor->kept_head,
         .initializing = executor->initializing, .nonextensible_natives = executor->nonextensible_natives,
         .iterator_result_layout = executor->iterator_result_layout,
-        .overrides = executor->overrides, .host_buffers = executor->host_buffers, .status = (uint8_t)hot->status, .result_type = executor->result_type,
+        .overrides = executor->overrides, .layout_head = executor->layout_head, .host_buffers = executor->host_buffers, .status = (uint8_t)hot->status, .result_type = executor->result_type,
         .flags = (uint8_t)((hot->has_read_only_fields ? TA_KEPT_READ_ONLY_FIELDS : 0) |
             (hot->has_guest_accessors ? TA_KEPT_GUEST_ACCESSORS : 0) | (executor->host_globals ? TA_KEPT_HOST_GLOBALS : 0) |
-            (executor->started ? TA_KEPT_STARTED : 0) | (executor->has_layouts ? TA_KEPT_LAYOUTS : 0) |
+            (executor->started ? TA_KEPT_STARTED : 0) |
             (executor->effect.has_result ? TA_KEPT_RESULT : 0) | (hot->managed.spill ? 0 : TA_KEPT_WORKSPACE) |
             (executor->packed ? TA_KEPT_PACKED : 0)),
         .protocol_v2 = executor->protocol == 2,
@@ -269,7 +269,7 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
     executor->call_overflow = 0;
     executor->iterator_result_layout = kept->iterator_result_layout;
     executor->overrides = kept->overrides;
-    executor->has_layouts = kept->flags & TA_KEPT_LAYOUTS;
+    executor->layout_head = kept->layout_head;
     executor->packed = kept->flags & TA_KEPT_PACKED;
     executor->protocol = kept->protocol_v2 ? 2 : 1;
     executor->host_buffers = kept->host_buffers;
@@ -2191,8 +2191,8 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
     if (!(use_linear ? ta_heap_plan_linear(&trace) : ta_heap_plan(&trace)) || !ta_collect_place(state, &trace)) return false;
     state->layouts_indexed = true;
     ta_zero(state->layout_buckets, sizeof state->layout_buckets);
-    if (state->has_layouts) {
-        state->has_layouts = false;
+    if (state->layout_head != 0) {
+        state->layout_head = 0;
         for (uint32_t i = 0; i < trace.count; ++i) {
             ta_object *obj = trace.heap.end - trace.live[i];
             if (obj->kind != TA_OBJECT_LAYOUT) continue;
@@ -2200,7 +2200,8 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
             uint32_t bucket = ta_layout_bucket(layout->parent, (uint32_t)(int32_t)layout->keys[layout->count - 1].value);
             layout->bucket_next = state->layout_buckets[bucket];
             state->layout_buckets[bucket] = layout->identity;
-            state->has_layouts = true;
+            layout->list_next = state->layout_head;
+            state->layout_head = layout->identity;
         }
     }
     ta_clear_session_layouts(state);

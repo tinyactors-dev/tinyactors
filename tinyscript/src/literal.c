@@ -167,14 +167,25 @@ bool ta_intern_string(ta_emitter at, ta_string_request request, uint32_t *offset
     ta_bytes entry = {data->data + start, data->length - start};
     uint32_t hash = 2166136261u;
     for (size_t i = 4; i < entry.length; ++i) hash = (hash ^ entry.data[i]) * 16777619u;
-    uint32_t *slot = &body->program->literal_offsets[hash % 256];
-    if (*slot && entry.length <= start - (*slot - 1) &&
-        ta_equal(entry, (ta_bytes){data->data + (*slot - 1), entry.length})) {
-        data->length = start;
-        start = *slot - 1;
-    } else {
-        *slot = (uint32_t)start + 1;
+    enum { TA_LITERAL_PROBES = 8 };
+    uint32_t mask = (uint32_t)(sizeof body->program->literal_offsets / sizeof body->program->literal_offsets[0]) - 1u;
+    uint32_t *empty = NULL;
+    bool matched = false;
+    for (uint32_t probe = 0; probe < TA_LITERAL_PROBES; ++probe) {
+        uint32_t *slot = &body->program->literal_offsets[(hash + probe) & mask];
+        if (*slot == 0) {
+            if (!empty) empty = slot;
+            continue;
+        }
+        if (entry.length <= start - (*slot - 1) &&
+            ta_equal(entry, (ta_bytes){data->data + (*slot - 1), entry.length})) {
+            data->length = start;
+            start = *slot - 1;
+            matched = true;
+            break;
+        }
     }
+    if (!matched) *(empty ? empty : &body->program->literal_offsets[hash & mask]) = (uint32_t)start + 1;
     if (decoded_units) *decoded_units = (ta_bytes){data->data + start + 4, entry.length - 4};
     *offset = (uint32_t)start + body->program->literal_base;
     return true;

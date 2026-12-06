@@ -101,7 +101,7 @@ enum { TA_INLINE_FIELDS = 2, TA_RECORD_TABLE = TA_INLINE_FIELDS + 1, TA_RECORD_S
 /* Shared layouts contain only immutable image-backed string keys and private names. The
  * object's own values and its prototype remain independent of the layout. */
 typedef struct {
-    uint32_t identity, parent, count, bucket_next;
+    uint32_t identity, parent, count, bucket_next, list_next;
     ta_key keys[];
 } ta_record_shape;
 

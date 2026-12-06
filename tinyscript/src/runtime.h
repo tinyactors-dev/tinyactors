@@ -505,7 +505,7 @@ struct ta_tinyscript_executor {
      * at rest keeps them; zero when none were given. */
     uint32_t host_buffers;
     bool promise_draining; /* The promise driver runs below the export's kept outcome. */
-    bool has_layouts; /* The session's heap holds layouts it made (ta_extend_shape). */
+    uint32_t layout_head; /* Head of the session's live TA_OBJECT_LAYOUT list (list_next). */
     bool packed; /* Packed at its last park, not settled since: its overflow waits for the next park. */
     ta_heap_overflow overflow;
     /* Shape descriptors are immutable. Reuse an own slot across instances;
@@ -683,7 +683,7 @@ typedef struct {
     uint32_t used, capacity, collect_below; /* Of its heap's main block, at most TA_HEAP_CEILING. */
     uint32_t object_count, free_head, slot_count, pages, kept_head, initializing;
     /* No intrinsic pends at rest (its readers need EFFECT or SUSPENDED): host_buffers takes its place. */
-    uint32_t nonextensible_natives, host_buffers, iterator_result_layout, overrides;
+    uint32_t nonextensible_natives, host_buffers, iterator_result_layout, overrides, layout_head;
     uint8_t status, result_type, flags;
     bool parked_block : 1; /* The full state lies in a block of the allocator's (parked_at). */
     bool protocol_v2 : 1; /* The session speaks host protocol version 2. */

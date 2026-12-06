@@ -101,14 +101,12 @@ static void ta_index_layouts(ta_tinyscript_executor *state)
 {
     ta_zero(state->layout_buckets, sizeof state->layout_buckets);
     state->layouts_indexed = true;
-    if (!state->has_layouts) return;
-    for (uint32_t id = 1; id <= state->hot.object_count; ++id) {
-        ta_object *object = state->hot.objects - id;
-        if (object->kind != TA_OBJECT_LAYOUT) continue;
-        ta_record_shape *layout = object->value.shape;
+    for (uint32_t id = state->layout_head; id;) {
+        ta_record_shape *layout = state->hot.objects[-(ptrdiff_t)id].value.shape;
         uint32_t bucket = ta_layout_bucket(layout->parent, (uint32_t)(int32_t)layout->keys[layout->count - 1].value);
         layout->bucket_next = state->layout_buckets[bucket];
         state->layout_buckets[bucket] = layout->identity;
+        id = layout->list_next;
     }
 }
 
@@ -138,7 +136,8 @@ const ta_record_shape *ta_extend_shape(ta_tinyscript_executor *state, const ta_r
     shape->keys[position] = *key;
     shape->bucket_next = state->layout_buckets[bucket];
     state->layout_buckets[bucket] = shape->identity;
-    state->has_layouts = true;
+    shape->list_next = state->layout_head;
+    state->layout_head = shape->identity;
     return shape;
 }
 

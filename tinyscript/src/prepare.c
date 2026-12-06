@@ -792,42 +792,82 @@ static uint32_t ta_literal_units_hash(ta_bytes units)
     return hash;
 }
 
+typedef struct {
+    uint32_t *slots;
+    uint32_t mask;
+    uint32_t count;
+} ta_literal_index_build;
+
+static void ta_literal_index_visit(const ta_tinyscript_module *module, ta_literal_index_build *build, uint32_t offset)
+{
+    ta_bytes units;
+    if (offset >= module->data.length || !ta_literal_utf16_at(module->data, offset, &units)) return;
+    if (units.length < 4 || units.length > 64) return;
+    if (!build->slots) {
+        ++build->count;
+        return;
+    }
+    uint32_t slot = ta_literal_units_hash(units) & build->mask;
+    while (build->slots[slot]) {
+        ta_bytes existing;
+        if (ta_literal_utf16_at(module->data, build->slots[slot] - 1, &existing) && ta_equal(existing, units)) return;
+        slot = (slot + 1) & build->mask;
+    }
+    build->slots[slot] = offset + 1;
+    ++build->count;
+}
+
+static bool ta_intrinsic_has_name_const(unsigned intrinsic)
+{
+    return intrinsic == TA_INTRINSIC_VALUE_READ_FIELD || intrinsic == TA_INTRINSIC_OBJECT_READ_FIELD ||
+        intrinsic == TA_INTRINSIC_SHAPE_READ || intrinsic == TA_INTRINSIC_SHAPE_WRITE ||
+        intrinsic == TA_INTRINSIC_STRING_EQUAL || intrinsic == TA_INTRINSIC_OBJECT_FROM_FIELD;
+}
+
+static void ta_literal_index_scan(const ta_tinyscript_module *module, ta_literal_index_build *build)
+{
+    for (uint32_t i = 0; i < module->layout_count; ++i) {
+        const ta_record_shape *shape = module->literal_layouts[i];
+        for (uint32_t k = 0; k < shape->count; ++k)
+            if (shape->keys[k].type == TA_STRING && shape->keys[k].value >= 0)
+                ta_literal_index_visit(module, build, (uint32_t)shape->keys[k].value);
+    }
+    for (uint32_t f = module->import_count; f < module->function_count; ++f) {
+        const ta_prepared_function *fn = &module->functions[f];
+        for (uint32_t j = 0; j < fn->count; ++j) {
+            const ta_instruction *op = &fn->instructions[j];
+            if (op->opcode == TA_OP_I64_CONST && ta_tag_kind(op->bits) == TA_STRING) {
+                int32_t ref = (int32_t)op->bits;
+                if (ref >= 0) ta_literal_index_visit(module, build, (uint32_t)ref);
+            } else if (op->opcode == TA_OP_CALL && op->argument < module->import_count &&
+                       ta_intrinsic_has_name_const(module->imports[op->argument])) {
+                uint32_t lookback = j < 3 ? j : 3;
+                for (uint32_t d = 1; d <= lookback; ++d) {
+                    const ta_instruction *prev = &fn->instructions[j - d];
+                    if (prev->opcode == TA_OP_I32_CONST && prev->number >= 0 && prev->number < (double)module->data.length)
+                        ta_literal_index_visit(module, build, (uint32_t)(int32_t)prev->number);
+                }
+            }
+        }
+    }
+}
+
 static void ta_prepare_literal_index(ta_tinyscript_module *module, ta_arena *arena)
 {
     if (!module->explicit_abi || module->data.length < 4) return;
-    uint32_t count = 0;
-    size_t pos = 0;
-    while (pos + 4 <= module->data.length) {
-        ta_bytes units;
-        if (!ta_literal_utf16_at(module->data, (uint32_t)pos, &units)) break;
-        if (units.length >= 4 && units.length <= 64) ++count;
-        pos += 4 + units.length;
-    }
-    if (!count) return;
+    ta_literal_index_build count_pass = {0};
+    ta_literal_index_scan(module, &count_pass);
+    if (!count_pass.count) return;
     uint32_t capacity = 64;
-    while (capacity < count * 2 && capacity <= UINT32_MAX / 2) capacity *= 2;
+    while (capacity < count_pass.count * 2 && capacity <= UINT32_MAX / 2) capacity *= 2;
     if (capacity > (arena->capacity - arena->used) / sizeof(uint32_t)) return;
     uint32_t *index = ta_allocate(arena, (size_t)capacity * sizeof *index, _Alignof(uint32_t));
     if (!index) return;
     ta_zero(index, (size_t)capacity * sizeof *index);
-    uint32_t mask = capacity - 1;
-    pos = 0;
-    while (pos + 4 <= module->data.length) {
-        ta_bytes units;
-        if (!ta_literal_utf16_at(module->data, (uint32_t)pos, &units)) break;
-        if (units.length >= 4 && units.length <= 64) {
-            uint32_t slot = ta_literal_units_hash(units) & mask;
-            while (index[slot]) {
-                ta_bytes existing;
-                if (ta_literal_utf16_at(module->data, index[slot] - 1, &existing) && ta_equal(existing, units)) break;
-                slot = (slot + 1) & mask;
-            }
-            if (!index[slot]) index[slot] = (uint32_t)pos + 1;
-        }
-        pos += 4 + units.length;
-    }
+    ta_literal_index_build fill_pass = {.slots = index, .mask = capacity - 1};
+    ta_literal_index_scan(module, &fill_pass);
     module->literal_index = index;
-    module->literal_mask = mask;
+    module->literal_mask = capacity - 1;
 }
 
 bool ta_module_literal_find(const ta_tinyscript_executor *state, ta_bytes units, uint32_t *offset)
@@ -853,8 +893,10 @@ bool ta_module_literal_find(const ta_tinyscript_executor *state, ta_bytes units,
  * The high identity bit separates image layouts from managed layout handles. */
 bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
 {
-    ta_prepare_literal_index(module, arena);
-    if (!module->layout_records.data) return true;
+    if (!module->layout_records.data) {
+        ta_prepare_literal_index(module, arena);
+        return true;
+    }
     ta_input input = {.bytes = module->layout_records};
     uint32_t total = ta_unsigned(&input);
     if (!total || total > (input.bytes.length - input.position) / 2 ||
@@ -882,7 +924,9 @@ bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
             shape->keys[shape->count++] = key;
         }
     }
-    return !input.failed && input.position == input.bytes.length;
+    if (input.failed || input.position != input.bytes.length) return false;
+    ta_prepare_literal_index(module, arena);
+    return true;
 }
 
 ta_bytes ta_module_data(const ta_tinyscript_executor *state)
