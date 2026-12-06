@@ -1331,7 +1331,9 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         uint32_t const_count = ta_unsigned(&input);
         uint32_t op_count = ta_unsigned(&input);
         uint32_t arg_count = ta_unsigned(&input);
-        if (input.failed || def_index >= defined_count || op_count == 0 || op_count >= 0xffffu || arg_count > 0xffffu)
+        uint32_t handler_count = ta_unsigned(&input);
+        if (input.failed || def_index >= defined_count || op_count == 0 || op_count >= 0xffffu || arg_count > 0xffffu ||
+            handler_count > op_count)
             return false;
         ta_prepared_function *fn = &module->functions[module->import_count + def_index];
         if (fn->bc_direct || root_count < fn->local_count || root_count + const_count > 255u)
@@ -1344,10 +1346,14 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         double *constants = constant_capacity ? ta_allocate(arena, constant_capacity * sizeof *constants, _Alignof(double)) : NULL;
         ta_bc_op *ops = ta_allocate(arena, op_count * sizeof *ops, _Alignof(ta_bc_op));
         uint8_t *args = arg_count ? ta_allocate(arena, arg_count, 1) : NULL;
-        if ((constant_capacity && !constants) || !ops || (arg_count && !args)) {
+        ta_bc_handler *handlers = handler_count ? ta_allocate(arena, handler_count * sizeof *handlers, _Alignof(ta_bc_handler)) : NULL;
+        if ((constant_capacity && !constants) || !ops || (arg_count && !args) || (handler_count && !handlers)) {
             /* Tight prepare workspace: skip installing bc_direct for this function, keep advancing. */
             arena->used = before;
             input.position += payload_bytes;
+            for (uint32_t k = 0; k < handler_count * 3u; ++k) ta_unsigned(&input);
+            input.position += handler_count * 2u;
+            if (input.position > input.bytes.length) return false;
             continue;
         }
         for (uint32_t k = 0; k < const_count; ++k) {
@@ -1364,6 +1370,14 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
             ops[k].aux = ta_read_u16_le(&input);
         }
         for (uint32_t k = 0; k < arg_count; ++k) args[k] = ta_byte(&input);
+        for (uint32_t k = 0; k < handler_count; ++k) {
+            uint32_t start = ta_unsigned(&input), end = ta_unsigned(&input), target = ta_unsigned(&input);
+            uint8_t destination = ta_byte(&input), tag = ta_byte(&input);
+            /* A catch of a tag with one payload, into a register of the function's own. */
+            if (start >= end || end > op_count || target >= op_count || destination >= root_count ||
+                tag >= module->tag_count || module->tags[tag]->count != 1) return false;
+            handlers[k] = (ta_bc_handler){(uint16_t)start, (uint16_t)end, (uint16_t)target, destination, tag};
+        }
         if (input.failed) return false;
         uint32_t initial_width = root_count + const_count;
         for (uint32_t k = 0; k < arg_count; ++k)
@@ -1396,6 +1410,8 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         fn->bc_stack_maps = NULL;
         fn->wasm_to_bc = NULL;
         fn->bc_count = op_count;
+        fn->bc_handlers = handlers;
+        fn->bc_handler_count = handler_count;
         fn->constants = state.constant_count ? constants : NULL;
         fn->constant_count = state.constant_count;
         fn->root_count = root_count;

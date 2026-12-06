@@ -176,6 +176,9 @@ static inline const ta_block_resume *ta_block_resumes(const ta_numeric_block *bl
 
 /* Protected ranges and branch destinations are resolved at image preparation. */
 typedef struct { uint32_t opening, tag, target, base; } ta_handler;
+/* A bc_direct function's catch: a throw of tag at a register PC in [start, end) goes on at target
+ * with its payload in register destination. Innermost first. */
+typedef struct { uint16_t start, end, target; uint8_t destination, tag; } ta_bc_handler;
 typedef struct {
     const ta_type *type;
     ta_handler *handlers;
@@ -205,6 +208,8 @@ typedef struct {
     const uint8_t *bc_stack_maps;
     const uint16_t *wasm_to_bc;
     uint32_t bc_count;
+    const ta_bc_handler *bc_handlers;
+    uint32_t bc_handler_count;
     const double *constants;
     uint32_t constant_count;
     /* The slots a frame of it takes: its locals, then with blocks its region's temporaries and

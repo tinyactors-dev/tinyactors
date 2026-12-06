@@ -2,10 +2,10 @@
  *
  * Walks an optimized, representation-checked ta_ir tree directly into compact 8-byte
  * ta_bc_op instructions, deduplicated 64-bit constants, operand-list bytes, and register-PC
- * source positions without emitting or re-decoding WebAssembly. Functions that use constructs
- * outside the direct register subset (exceptions, br_table, indirect calls, linear-memory
- * loads, generators, or more than 255 frame slots) decline cleanly by returning false so the
- * prepare-time decoder handles them from the WebAssembly body. */
+ * source positions, and a table of try_table catches, without emitting or re-decoding
+ * WebAssembly. Functions outside the direct register subset (generators and async functions, a
+ * br_table to a label with a result, or more than 255 frame slots) decline cleanly by returning
+ * false so the prepare-time decoder handles them from the WebAssembly body. */
 
 #include "ir.h"
 
@@ -61,6 +61,18 @@ typedef struct {
     uint32_t function;
 } ta_bc_pending_call;
 
+/* A try_table's catch: the ops it covers, and its label's index until the label's end resolves it
+ * to the op the catch goes on at. */
+typedef struct {
+    uint32_t start;
+    uint32_t end;
+    uint32_t label_index;
+    uint32_t target;
+    uint16_t destination;
+    uint16_t tag;
+    bool resolved;
+} ta_bc_raw_handler;
+
 typedef struct {
     uint32_t op_index;
     uint32_t source;
@@ -92,6 +104,8 @@ typedef struct {
     uint32_t label_count;
     ta_bc_patch *patches;
     uint32_t patch_count;
+    ta_bc_raw_handler *handlers; /* In the order their bodies end: innermost first. */
+    uint32_t handler_count;
     uint16_t *eval_registers;
     uint32_t eval_count;
     uint32_t local_count;
@@ -292,6 +306,12 @@ static void ta_bc_resolve_patches(ta_bc_emitter *emitter, uint32_t label_index, 
         const ta_bc_patch *patch = &emitter->patches[head - 1u];
         emitter->ops[patch->op_index].auxiliary = (uint16_t)target_pc;
         head = patch->next;
+    }
+    for (uint32_t index = emitter->handler_count; index > 0; --index) {
+        ta_bc_raw_handler *handler = &emitter->handlers[index - 1u];
+        if (handler->resolved || handler->label_index != label_index) continue;
+        handler->target = target_pc;
+        handler->resolved = true;
     }
 }
 
@@ -1349,8 +1369,45 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     --depth;
                 }
                 break;
+            case TA_IR_TRY_TABLE:
+                /* The body's ops, a range a throw of the tag leaves for the label's end with its
+                 * payload in the label's result register. */
+                if (frame->phase == 0) {
+                    uint32_t label_index = ta_bc_find_label(emitter, node->target);
+                    if (label_index == UINT32_MAX || node->type != TA_VOID || node->index > UINT8_MAX ||
+                        emitter->labels[label_index].is_loop || !emitter->labels[label_index].has_result) {
+                        emitter->declined = true;
+                        break;
+                    }
+                    frame->label_index = (uint16_t)label_index;
+                    frame->else_jump = emitter->op_count; /* where the range starts */
+                    frame->child = node->first;
+                    frame->phase = 1u;
+                }
+                if (frame->child == 0) {
+                    if (emitter->op_count > frame->else_jump) {
+                        const ta_bc_label *label = &emitter->labels[frame->label_index];
+                        emitter->handlers[emitter->handler_count++] = (ta_bc_raw_handler){
+                            .start = frame->else_jump, .end = emitter->op_count, .label_index = frame->label_index,
+                            .destination = label->result_register, .tag = (uint16_t)node->index,
+                        };
+                    }
+                    emitter->temp_top = frame->saved_temp;
+                    last_result = TA_BC_NO_REG;
+                    --depth;
+                    break;
+                }
+                emitter->temp_top = frame->saved_temp;
+                if (depth >= emitter->limit) { emitter->declined = true; break; }
+                {
+                    uint32_t current = frame->child;
+                    frame->child = ir->nodes[current].next;
+                    ta_bc_push_frame(stack, &depth, (ta_bc_frame){
+                        .node = current, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
+                    });
+                }
+                break;
             default:
-                /* TA_IR_TRY_TABLE: decline cleanly for fallback. */
                 emitter->declined = true;
                 break;
         }
@@ -1568,8 +1625,8 @@ static bool ta_bc_finish(ta_bc_emitter *walk, uint32_t root)
 
     /* Serialize the function's portable payload (header + constants + 8-byte ops + args) into
      * program->scratch, keeping exact op_offset values for call fixups in ta_bc_link. */
-    size_t max_bytes = 25u + (size_t)emitter.constant_count * 8u +
-                       (size_t)emitter.op_count * 8u + (size_t)emitter.arg_count;
+    size_t max_bytes = 30u + (size_t)emitter.constant_count * 8u +
+                       (size_t)emitter.op_count * 8u + (size_t)emitter.arg_count + (size_t)emitter.handler_count * 14u;
     uint8_t *payload = ta_allocate(program->scratch, max_bytes, 1);
     if (payload == NULL) {
         program->scratch->used = mark;
@@ -1581,6 +1638,7 @@ static bool ta_bc_finish(ta_bc_emitter *walk, uint32_t root)
     ta_write_unsigned(&writer, emitter.constant_count);
     ta_write_unsigned(&writer, emitter.op_count);
     ta_write_unsigned(&writer, emitter.arg_count);
+    ta_write_unsigned(&writer, emitter.handler_count);
     for (uint32_t index = 0; index < emitter.constant_count; ++index)
         ta_bc_write_u64_le(&writer, emitter.constants[index]);
     size_t ops_offset = buffer.length;
@@ -1599,6 +1657,15 @@ static bool ta_bc_finish(ta_bc_emitter *walk, uint32_t root)
     for (uint32_t index = 0; index < emitter.arg_count; ++index) {
         uint8_t reg = ta_bc_remap_register(emitter.args[index], root_count, &arg_overflow);
         ta_write_byte(&writer, reg);
+    }
+    for (uint32_t index = 0; index < emitter.handler_count; ++index) {
+        const ta_bc_raw_handler *handler = &emitter.handlers[index];
+        if (!handler->resolved) arg_overflow = true;
+        ta_write_unsigned(&writer, handler->start);
+        ta_write_unsigned(&writer, handler->end);
+        ta_write_unsigned(&writer, handler->target);
+        ta_write_byte(&writer, ta_bc_remap_register(handler->destination, root_count, &arg_overflow));
+        ta_write_byte(&writer, (uint8_t)handler->tag);
     }
     if (writer.failed || arg_overflow) {
         program->scratch->used = mark;
@@ -1668,6 +1735,7 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         op_capacity * sizeof(ta_bc_raw_op), arg_capacity * sizeof(uint16_t), TA_BC_MAX_FRAME * sizeof(uint64_t),
         call_capacity * sizeof(ta_bc_pending_call), site_capacity * sizeof(ta_bc_pending_site),
         limit * sizeof(ta_bc_frame), limit * sizeof(ta_bc_label), limit * sizeof(ta_bc_patch), limit * sizeof(uint16_t),
+        limit * sizeof(ta_bc_raw_handler),
     };
     enum { TA_BC_BUFFERS = sizeof sizes / sizeof sizes[0] };
     size_t total = 0;
@@ -1698,6 +1766,7 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         .labels = buffers[6],
         .patches = buffers[7],
         .eval_registers = buffers[8],
+        .handlers = buffers[9],
         .local_count = total_locals,
         .temp_top = total_locals,
         .max_temp = total_locals,

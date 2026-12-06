@@ -1144,8 +1144,23 @@ static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, ta_promise_ou
         ta_frame *frame = ta_frame_at(state, depth - 1);
         const ta_prepared_function *fn = frame->function;
         uint32_t site = frame->position - 1;
+        if (fn->bc_direct) {
+            /* The register PC's innermost catch, which takes the payload in a register. */
+            const ta_bc_handler *caught = NULL;
+            for (uint32_t i = 0; i < fn->bc_handler_count && !caught; ++i) {
+                const ta_bc_handler *entry = &fn->bc_handlers[i];
+                if (entry->tag == tag && entry->start <= site && site < entry->end) caught = entry;
+            }
+            if (caught) {
+                ta_cut_frames(state, depth);
+                state->hot.value_count = frame->value_base;
+                frame->position = caught->target;
+                frame->locals[caught->destination] = carries ? payload : ta_pack_value(TA_VOID, 0);
+                return true;
+            }
+        }
         const ta_handler *best = NULL;
-        for (uint32_t i = 0; i < fn->handler_count; ++i) {
+        for (uint32_t i = 0; i < fn->handler_count && !fn->bc_direct; ++i) {
             const ta_handler *entry = &fn->handlers[i];
             if ((entry->tag == tag || entry->tag == TA_NO_TARGET) && entry->opening < site &&
                 site < fn->instructions[entry->opening].block_end - 1 &&
