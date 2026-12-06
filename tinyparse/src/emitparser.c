@@ -283,6 +283,10 @@ typedef struct tp_parser_emit {
     int                        extras_baked;
     /* Set when a same-TU <prefix>_consume_extras fast loop is emitted. */
     int                        extras_fast;
+    /* Single-byte fast class table for grammar->extras[0] (e.g. ASCII Space)
+    ** used by pure lookahead in <prefix>_first_rejects_*, or TP_NO_INDEX. */
+    uint32_t                   space_fast_class_id;
+    uint8_t                    space_fast_bytes[256];
     /* W17-4: set when the start rule is a shallow top-level-item loop, so the
     ** buffer-friendly per-item function + chunk driver were emitted and the lib tail
     ** should also expose <prefix>_run_chunk. */
@@ -886,20 +890,48 @@ static int tp_parser_has_first_reject(const tp_ir *child)
     return tp_parser_mask_popcount(child->choice_first_set, 0) > 0u;
 }
 
+/* ** True when the 256-bit FIRST mask `bits' has zero overlap with the
+** single-byte fast whitespace class `ctx->space_fast_bytes'. */
+static int tp_parser_mask_disjoint_space(const tp_parser_emit *ctx,
+                                         const uint8_t bits[32])
+{
+    uint32_t b;
+    if (ctx->space_fast_class_id == TP_NO_INDEX)
+        return 0;
+    for (b = 0; b < 256u; b++) {
+        if (ctx->space_fast_bytes[b] != 0 &&
+            ((bits[b >> 3] >> (b & 7)) & 1u) != 0u)
+            return 0;
+    }
+    return 1;
+}
+
 /* ** Emit the boolean expression testing whether `child's closed FIRST set
-** provably rejects the cursor byte without consuming extras. */
+** provably rejects the cursor byte without consuming extras (or after purely
+** peeking past the leading single-byte whitespace class when disjoint). */
 static void tp_parser_emit_first_reject(tp_parser_emit *ctx, const tp_ir *child)
 {
     tp_parser_cursor *c = ctx->cursor;
     uint32_t single_byte = 0;
     uint32_t bit_count = tp_parser_mask_popcount(child->choice_first_set, &single_byte);
     if (bit_count == 1u) {
-        tp_parser_text(c, "tp_stackless_first_rejects_byte(state, ");
+        if (ctx->space_fast_class_id != TP_NO_INDEX &&
+            ctx->space_fast_bytes[single_byte] == 0) {
+            tp_parser_name(c, ctx->prefix, "tp_parser_first_rejects_byte", "first_rejects_byte");
+            tp_parser_text(c, "(state, ");
+        } else {
+            tp_parser_text(c, "tp_stackless_first_rejects_byte(state, ");
+        }
         tp_parser_u32(c, single_byte);
         tp_parser_text(c, "u)");
     } else {
         uint32_t mask_id = tp_parser_intern_choice_mask(ctx, child->choice_first_set);
-        tp_parser_text(c, "tp_stackless_first_rejects_mask(state, ");
+        if (tp_parser_mask_disjoint_space(ctx, child->choice_first_set)) {
+            tp_parser_name(c, ctx->prefix, "tp_parser_first_rejects_mask", "first_rejects_mask");
+            tp_parser_text(c, "(state, ");
+        } else {
+            tp_parser_text(c, "tp_stackless_first_rejects_mask(state, ");
+        }
         tp_parser_name(c, ctx->prefix, "tp_parser_choice_mask", "choice_mask");
         tp_parser_byte(c, '_');
         tp_parser_u32(c, mask_id);
@@ -3804,6 +3836,7 @@ static void tp_parser_emit_ladder_bodies(tp_parser_emit *ctx)
         uint32_t len = ld->length;
         uint32_t base_pc = ctx->next_pc++;
         uint32_t u0_mask = ld->steps[0].union_mask_id;
+        int u0_peek = tp_parser_mask_disjoint_space(ctx, ctx->choice_masks[u0_mask].bits);
         uint32_t k;
 
         tp_parser_text(c, "L_ladder_");
@@ -3836,7 +3869,12 @@ static void tp_parser_emit_ladder_bodies(tp_parser_emit *ctx)
             "        goto sl_return;\n"
             "    }\n"
             "    if (fr->sink->count - fr->node == 1u &&\n"
-            "        tp_stackless_first_rejects_mask(state, ");
+            "        ");
+        if (u0_peek)
+            tp_parser_name(c, ctx->prefix, "tp_parser_first_rejects_mask", "first_rejects_mask");
+        else
+            tp_parser_text(c, "tp_stackless_first_rejects_mask");
+        tp_parser_text(c, "(state, ");
         tp_parser_name(c, ctx->prefix, "tp_parser_choice_mask", "choice_mask");
         tp_parser_byte(c, '_');
         tp_parser_u32(c, u0_mask);
@@ -3916,7 +3954,12 @@ static void tp_parser_emit_ladder_bodies(tp_parser_emit *ctx)
                     "    if (fr->aux == ");
                 tp_parser_u32(c, step);
                 tp_parser_text(c, "u) { sig = TP_VM_MATCH_OK; goto sl_return; }\n"
-                    "    if (tp_stackless_first_rejects_mask(state, ");
+                    "    if (");
+                if (u0_peek)
+                    tp_parser_name(c, ctx->prefix, "tp_parser_first_rejects_mask", "first_rejects_mask");
+                else
+                    tp_parser_text(c, "tp_stackless_first_rejects_mask");
+                tp_parser_text(c, "(state, ");
                 tp_parser_name(c, ctx->prefix, "tp_parser_choice_mask", "choice_mask");
                 tp_parser_byte(c, '_');
                 tp_parser_u32(c, u0_mask);
@@ -4215,8 +4258,45 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
                     tp_parser_mask_popcount(pat->first_byte_set, 0) > 1u)
                     tp_parser_intern_choice_mask(ctx, pat->first_byte_set);
             }
-            if (grammar->extras_lead_state && !grammar->extras_lead_open)
+            if (grammar->extras_lead_state && !grammar->extras_lead_open) {
                 ctx->extras_fast = 1;
+                if (!ctx->uses_recover && !ctx->uses_slots && grammar->extra_count > 0) {
+                    int has_error_extra = 0;
+                    for (i = 0; i < grammar->extra_count; i++)
+                        if (grammar->extras[i].policy == TP_EXTRA_ERROR)
+                            has_error_extra = 1;
+                    if (!has_error_extra) {
+                        uint32_t ti0 = tp_parser_token_index(grammar, grammar->extras[0].token_symbol);
+                        const tp_ir *pat0 = (ti0 != TP_NO_INDEX)
+                            ? tp_parser_unwrap_single_seq(grammar->tokens[ti0].pattern) : 0;
+                        if (pat0 != 0 && pat0->op == TP_OP_REPEAT &&
+                            pat0->min >= 1u && pat0->max == 0u && pat0->child_count >= 1u) {
+                            const tp_ir *elem0 = tp_parser_unwrap_single_seq(pat0->children[0]);
+                            if (elem0 != 0 && elem0->op == TP_OP_CLASS) {
+                                uint32_t b;
+                                for (b = 0; b < 256u; b++) {
+                                    int present = ((elem0->cls.bits[b >> 3] >> (b & 7)) & 1) ? 1 : 0;
+                                    if (elem0->cls.negated)
+                                        present = !present;
+                                    ctx->space_fast_bytes[b] = (uint8_t)present;
+                                }
+                                ctx->space_fast_class_id = tp_parser_intern_byte_table(
+                                    ctx, ctx->space_fast_bytes);
+                            } else if (elem0 != 0 && elem0->op == TP_OP_CHOICE) {
+                                tp_parser_lex_choice split;
+                                tp_parser_split_lex_choice(elem0, &split);
+                                if (split.lead_count > 0u) {
+                                    uint32_t b;
+                                    for (b = 0; b < 256u; b++)
+                                        ctx->space_fast_bytes[b] = split.fast_bytes[b];
+                                    ctx->space_fast_class_id = tp_parser_intern_byte_table(
+                                        ctx, ctx->space_fast_bytes);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     if (start_index != TP_NO_INDEX)
@@ -4276,6 +4356,72 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
         tp_parser_name(c, ctx->prefix, "tp_parser_consume_extras", "consume_extras");
         tp_parser_text(c, "(state, sink);\n"
             "}\n");
+        if (ctx->space_fast_class_id != TP_NO_INDEX) {
+            tp_parser_text(c, "static inline int ");
+            tp_parser_name(c, ctx->prefix, "tp_parser_first_rejects_byte", "first_rejects_byte");
+            tp_parser_text(c, "(const tp_vm_state *state, uint8_t expected)\n"
+                "{\n"
+                "    uint32_t pos = state->position;\n"
+                "    uint32_t length = state->length;\n"
+                "    uint8_t byte;\n"
+                "    if (pos >= length)\n"
+                "        return 1;\n"
+                "    byte = state->input[pos];\n"
+                "    if (state->no_extras == 0) {\n"
+                "        if (state->fast_peek != 0 && ");
+            tp_parser_name(c, ctx->prefix, "tp_parser_class", "class");
+            tp_parser_byte(c, '_');
+            tp_parser_u32(c, ctx->space_fast_class_id);
+            tp_parser_text(c, "[byte]) {\n"
+                "            do { pos++; } while (pos < length && ");
+            tp_parser_name(c, ctx->prefix, "tp_parser_class", "class");
+            tp_parser_byte(c, '_');
+            tp_parser_u32(c, ctx->space_fast_class_id);
+            tp_parser_text(c, "[state->input[pos]]);\n"
+                "            if (pos >= length)\n"
+                "                return 1;\n"
+                "            byte = state->input[pos];\n"
+                "        }\n"
+                "        if (((");
+            tp_parser_name(c, ctx->prefix, "tp_parser_extras_lead", "extras_lead");
+            tp_parser_text(c, "[byte >> 3] >> (byte & 7)) & 1u) != 0u)\n"
+                "            return 0;\n"
+                "    }\n"
+                "    return byte != expected;\n"
+                "}\n"
+                "static inline int ");
+            tp_parser_name(c, ctx->prefix, "tp_parser_first_rejects_mask", "first_rejects_mask");
+            tp_parser_text(c, "(const tp_vm_state *state, const uint8_t *mask)\n"
+                "{\n"
+                "    uint32_t pos = state->position;\n"
+                "    uint32_t length = state->length;\n"
+                "    uint8_t byte;\n"
+                "    if (pos >= length)\n"
+                "        return 1;\n"
+                "    byte = state->input[pos];\n"
+                "    if (state->no_extras == 0) {\n"
+                "        if (state->fast_peek != 0 && ");
+            tp_parser_name(c, ctx->prefix, "tp_parser_class", "class");
+            tp_parser_byte(c, '_');
+            tp_parser_u32(c, ctx->space_fast_class_id);
+            tp_parser_text(c, "[byte]) {\n"
+                "            do { pos++; } while (pos < length && ");
+            tp_parser_name(c, ctx->prefix, "tp_parser_class", "class");
+            tp_parser_byte(c, '_');
+            tp_parser_u32(c, ctx->space_fast_class_id);
+            tp_parser_text(c, "[state->input[pos]]);\n"
+                "            if (pos >= length)\n"
+                "                return 1;\n"
+                "            byte = state->input[pos];\n"
+                "        }\n"
+                "        if (((");
+            tp_parser_name(c, ctx->prefix, "tp_parser_extras_lead", "extras_lead");
+            tp_parser_text(c, "[byte >> 3] >> (byte & 7)) & 1u) != 0u)\n"
+                "            return 0;\n"
+                "    }\n"
+                "    return ((mask[byte >> 3] >> (byte & 7)) & 1u) == 0u;\n"
+                "}\n");
+        }
     } else if (grammar->extra_count == 0) {
         tp_parser_text(c, "static inline int ");
         tp_parser_name(c, ctx->prefix, "tp_parser_extras", "extras");
@@ -4396,7 +4542,12 @@ static void tp_parser_emit_driver(tp_parser_emit *ctx, uint32_t start_symbol)
         tp_parser_text(c, ";\n");
     }
     tp_parser_text(c,
-        "    state->children_inline = 1;\n"
+        "    state->children_inline = 1;\n");
+    if (ctx->space_fast_class_id != TP_NO_INDEX) {
+        tp_parser_text(c,
+            "    state->fast_peek = (parser->engine->plug_count == 0u) ? 1u : 0u;\n");
+    }
+    tp_parser_text(c,
         "    children.items = 0; children.count = 0; children.capacity = 0;\n"
         "    children.parent = TP_NO_INDEX;\n"
         "    root = tp_tree_builder_push(&parser->builder, ");
@@ -4409,7 +4560,31 @@ static void tp_parser_emit_driver(tp_parser_emit *ctx, uint32_t start_symbol)
     tp_parser_name(c, ctx->prefix, "tp_parser_run_entry", "run_entry");
     tp_parser_text(c,
         "(state, &children, 0u, 0);\n"
-        "    if (sig == TP_VM_OOM) return TINYPARSE_OUT_OF_MEMORY;\n"
+        "    if (sig == TP_VM_OOM) return TINYPARSE_OUT_OF_MEMORY;\n");
+    if (ctx->space_fast_class_id != TP_NO_INDEX) {
+        tp_parser_text(c,
+            "    if (sig != TP_VM_MATCH_OK && state->fast_peek != 0) {\n"
+            "        parser->builder.count = root + 1u;\n"
+            "        children.count = 0;\n"
+            "        tp_vm_state_init(state, parser, 0);\n"
+            "        state->memo_threshold = 0xFFFFFFFFu;\n"
+            "        state->memo_active    = 0;\n");
+        if (ctx->extras_baked) {
+            tp_parser_text(c, "        state->extras_match = ");
+            tp_parser_name(c, ctx->prefix, "tp_parser_extras_match", "extras_match");
+            tp_parser_text(c, ";\n");
+        }
+        tp_parser_text(c,
+            "        state->children_inline = 1;\n"
+            "        state->fast_peek = 0;\n"
+            "        sig = ");
+        tp_parser_name(c, ctx->prefix, "tp_parser_run_entry", "run_entry");
+        tp_parser_text(c,
+            "(state, &children, 0u, 0);\n"
+            "        if (sig == TP_VM_OOM) return TINYPARSE_OUT_OF_MEMORY;\n"
+            "    }\n");
+    }
+    tp_parser_text(c,
         "    if (sig != TP_VM_MATCH_OK) {\n"
         "        uint32_t ep = tp_vm_error_position(state);\n"
         "        tp_diag_error(&parser->diagnostics, \"parse.syntax\",\n"
@@ -4654,6 +4829,12 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
     ctx.ladder_count          = 0;
     ctx.extras_baked          = 0;
     ctx.extras_fast           = 0;
+    ctx.space_fast_class_id   = TP_NO_INDEX;
+    {
+        uint32_t sb;
+        for (sb = 0; sb < 256u; sb++)
+            ctx.space_fast_bytes[sb] = 0;
+    }
     ctx.chunk_loop      = 0;
     ctx.chunk_has_eof   = 0;
     ctx.chunk_min       = 0;

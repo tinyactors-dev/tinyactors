@@ -2916,6 +2916,7 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     ** frame stack). The generated stackless parser sets children_inline = 1 after
     ** init, since its segmented frame stack never relocates frames. */
     state->children_inline = 0;
+    state->fast_peek       = 0;
     /* The baked extras scanner is OFF by default (the VM keeps its generic, goal-aware
     ** extras loop). The generated parser sets it after init (W17-2). */
     state->extras_match = 0;

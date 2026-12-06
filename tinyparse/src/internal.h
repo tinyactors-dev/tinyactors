@@ -1682,6 +1682,11 @@ typedef struct tp_vm_state {
     ** frame would dangle; it leaves this 0 and call_enter heap-allocates as before.
     ** tp_vm_state_init sets the safe default (0); the generated driver sets it to 1. */
     int                  children_inline;
+    /* When non-zero (set by the AOT driver on the fast pass), first_rejects
+    ** helpers may peek purely past the leading single-byte whitespace extra
+    ** class without mutating state; on a syntax error, the driver retries once
+    ** with fast_peek = 0 so farthest/expected diagnostics stay byte-identical. */
+    uint8_t              fast_peek;
     /* W17-2 baked extras scanner. tp_vm_consume_extras matches the trivia tokens
     ** (whitespace, comments) by looping tp_token_match_memo over the extras table --
     ** the generic token VM, the last large token-VM slice once the per-token leaf
