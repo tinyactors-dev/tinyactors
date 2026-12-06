@@ -247,6 +247,29 @@ check: constants as enums or `static const`, never `#define`; output through
 markup in string literals; memory from arenas by lifetime, with no fixed
 buffer that truncates; and tests the repository owns.
 
+## Structured data and bulk code edits
+
+**Load the `structured-data` skill (`.agents/skills/structured-data`)** when
+inspecting, modeling, validating, querying, or transforming structured data,
+or when doing bulk rewrites, renames, or structural searches across code.
+
+- **Structured data and source AST extraction:** use `mise exec -- sxml` for
+  all XML, XSD 1.1, XSLT 4.0, XQuery 4.0, JSON (`json-doc`), and
+  Tree-sitter-parsed source code (`tree-sitter:parse`, 11 built-in grammars:
+  `c`, `css`, `go`, `html`, `javascript`, `json`, `markdown`,
+  `markdown_inline`, `python`, `tsx`, `typescript`). Discover the structure
+  first, model invariants in XSD/Schematron, and query or transform with
+  `sxml`; never `grep`, `sed`, hand-edit XML, or write ad-hoc Python scripts
+  to parse or emit structured data.
+- **Bulk code search, renames, and rewrites:** use `mise exec -- ast-grep`
+  (`run --lang <lang> -p '...' -r '...'`, preview first, then `-U`) for
+  multi-site refactors and structural searches across files, and `edit_file`
+  for targeted single-file edits. Never write inline `python3`
+  `re.sub`/`str.replace` edit scripts.
+- **Use the pinned tools:** both `sxml` and `ast-grep` are pinned in the root
+  `mise.toml`. Run them via `mise exec -- ...`, and run `mise install` if a
+  pinned tool is missing instead of rolling Python workarounds.
+
 ## At most three parameters
 
 A function in `tinyactors-core`'s public headers takes at most three
