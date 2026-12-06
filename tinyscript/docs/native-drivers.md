@@ -86,8 +86,8 @@ takes one job:
   result or exception; a missing handler passes the argument through.
 - A thenable job calls the thenable's then with the promise's resolving functions, then calls
   reject with what then throws.
-- An async function's job (its handlers are its promise) runs as the guest promise driver's mode
-  for one job.
+- An async function's job (its handlers are its promise) starts the async kind, which resumes the
+  body with the job's argument.
 
 ## Resolving functions
 
@@ -98,7 +98,26 @@ empty array is the shared alreadyResolved flag. A rejection, a fulfilment with a
 promise resolved with itself settle in C. Resolving with an object starts the driver kind
 `TA_DRIVER_RESOLVE`, which reads the object's then through `Reflect.get` (a getter or a proxy's
 trap may run), then queues a thenable job when it is callable, fulfils with the object when it is
-not, and rejects with what the read threw.
+not, and rejects with what the read threw. A then or a constructor that is a data property of an
+ordinary record's chain is read in C without the call; an accessor, a proxy or another kind of
+object goes through `Reflect.get`.
+
+## Async functions
+
+An async function's body is a generator whose yield is an await. Its call starts the driver kind
+`TA_DRIVER_ASYNC` with a new promise, the call's result. Each run resumes the body with next, or with
+throw for a rejection:
+
+- a throw rejects the promise; a return resolves it, through the resolve kind when the value is an
+  object;
+- an await makes its value a promise (PromiseResolve: the value itself when it is a promise whose
+  constructor is `Promise`, read as above, otherwise a new promise resolved with it) and gives it
+  the reaction `[generator, promise, promise]`, whose job the job loop runs as this kind again;
+- a constructor read that throws resumes the body with throw at once.
+
+Its operands: the generator, the promise, whether to resume with throw, the value, whether this run
+is the call (whose result is the promise), and the promise an awaited value becomes while it is
+resolved. A resolve the driver needs is a nested driver of the resolve kind, a request like a call.
 
 ## CopyDataProperties
 

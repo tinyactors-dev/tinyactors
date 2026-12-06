@@ -298,8 +298,8 @@ static bool ta_generator_start(ta_tinyscript_executor *state)
 }
 
 /* async_start(callee): an async function's call (27.7.5.1). Its frame becomes a generator's, the
- * driver's async mode takes the frame's place and steps it, and the call's result is the promise
- * the driver returns. The generator never reaches guest code, so it has no prototype. */
+ * native async driver (ta_promise_async) takes the frame's place and steps it, and the call's result
+ * is the promise the driver returns. The generator never reaches guest code, so it has no prototype. */
 static bool ta_async_start(ta_tinyscript_executor *state)
 {
     ta_binary64 callee = ta_pop_slot(state);

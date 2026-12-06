@@ -1740,20 +1740,10 @@ return next &gt;= size ? out : out + text.slice(next);</body></method>
     p = promiseOperation(4, C, undefined);
     promiseOperation(31, p, [list, false]);
   }
-  if (promiseOperation(3, callback[1], undefined) !== undefined) promiseOperation(12, p, [callback[0], callback[1], callback[1]]);
-  else promiseOperation(12, p, [undefined, callback[0], callback[1]]);
+  promiseOperation(12, p, [undefined, callback[0], callback[1]]);
   return undefined;
-}
-if (option === 13) {
-  const p = promiseOperation(4, promiseOperation(5, undefined, undefined), undefined);
-  asyncStep(list, p, 0, undefined);
-  return p;
 }
 const intrinsic = promiseOperation(5, undefined, undefined);
-if (option === 0) {
-  asyncStep(list[1], list[2], list[5] ? 1 : 0, list[4]);
-  return undefined;
-}
 if (option === 1) {
   const executor = callback[0];
   if (typeof executor !== "function") throw new TypeError("Promise resolver is not a function");
@@ -1932,16 +1922,6 @@ function coerce(C, x) {
 function requireObject(C) {
   if ((typeof C !== "object" || C === null) &amp;&amp; typeof C !== "function") throw new TypeError("Promise method called on a non-object");
   return C;
-}
-function asyncStep(g, p, kind, value) {
-  let r = undefined;
-  try { r = invokeCallback(g, promiseOperation(7, kind, undefined), value); }
-  catch (error) { promiseOperation(31, p, [error, true]); return undefined; }
-  try {
-    if (r.done) promiseOperation(31, p, [r.value, false]);
-    else promiseOperation(30, r.value, [g, p]);
-  } catch (error) { asyncStep(g, p, 1, error); }
-  return undefined;
 }</helpers></method>
     <method name="asyncGeneratorJob" path="AsyncGenerator.next" lowered="true" result="dynamic" direct="false"><body>const state = promiseOperation(8, list, undefined);
 if (state === undefined) {

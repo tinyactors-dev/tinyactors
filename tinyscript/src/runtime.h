@@ -752,7 +752,7 @@ bool ta_value_update(ta_tinyscript_executor *state);
 /* driver.c: native drivers (d-native-builtins, docs/native-drivers.md). A driver is a frame of
  * TA_DRIVER_SLOTS locals: local 0 its kind and step, the rest its operands. */
 enum { TA_DRIVER_SLOTS = 8 };
-typedef enum { TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_VISIT, TA_DRIVER_KINDS } ta_driver_kind;
+typedef enum { TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_VISIT, TA_DRIVER_ASYNC, TA_DRIVER_KINDS } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
 /* How a driver resumes: its step, and the value its request returned or threw. */
 typedef struct { uint8_t how; uint32_t step; ta_binary64 value; } ta_driver_input;
@@ -781,6 +781,7 @@ bool ta_leave_frame(ta_tinyscript_executor *invocation);
 /* The kinds' steps. */
 bool ta_promise_jobs(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_promise_resolve_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+bool ta_promise_async_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* CopyDataProperties (own-property.c): an object spread of a proxy, an object rest that reads guest code. */
 bool ta_copy_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_visit_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);

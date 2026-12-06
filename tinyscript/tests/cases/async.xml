@@ -230,4 +230,45 @@ adopted
 0
 </stdout></command>
   </case>
+  <case id="async-native-driver">
+  <description>The native async function driver: a body that throws rejects, nested async calls in a loop with a try, an await whose promise is a subclass (a new promise), whose constructor is a getter (read once) or a getter that throws (the body takes the exception), and a body that returns a thenable; in V8's order.</description>
+  <file name="driver.js">
+class Refund extends Promise {}
+export function main() {
+    const log = [];
+    async function charge(id) {
+        await null;
+        if (id === "o2") throw new RangeError("declined " + id);
+        return id + " charged";
+    }
+    async function checkout(ids) {
+        const out = [];
+        for (const id of ids) {
+            try { out.push(await charge(id)); } catch (e) { out.push(e.message); }
+        }
+        return out.join();
+    }
+    checkout(["o1", "o2", "o3"]).then((v) =&gt; console.log("checkout", v));
+    (async () =&gt; console.log("subclass", await Refund.resolve("r1")))();
+    const watched = Promise.resolve("ctor");
+    Object.defineProperty(watched, "constructor", { get() { log.push("read"); return Promise; } });
+    (async () =&gt; console.log("getter", await watched, log.join()))();
+    const broken = Promise.resolve(1);
+    Object.defineProperty(broken, "constructor", { get() { throw new TypeError("no constructor"); } });
+    (async () =&gt; { try { await broken; } catch (e) { console.log("caught", e.message); } })();
+    (async () =&gt; ({ then(resolve) { resolve("invoice sent"); } }))().then((v) =&gt; console.log("returned", v));
+    (async () =&gt; { throw new Error("ledger closed"); })().catch((e) =&gt; console.log("rejected", e.message));
+    return 0;
+}
+  </file>
+  <command args="run driver.js"><stdout>
+caught no constructor
+getter ctor read
+rejected ledger closed
+returned invoice sent
+subclass r1
+checkout o1 charged,declined o2,o3 charged
+0
+</stdout></command>
+  </case>
 </cases>
