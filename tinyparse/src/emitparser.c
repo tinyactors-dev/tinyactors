@@ -286,7 +286,13 @@ typedef struct tp_parser_emit {
     /* Single-byte fast class table for grammar->extras[0] (e.g. ASCII Space)
     ** used by pure lookahead in <prefix>_first_rejects_*, or TP_NO_INDEX. */
     uint32_t                   space_fast_class_id;
+    uint32_t                   space_rest_class_id;
+    int                        space_rest_closed;
     uint8_t                    space_fast_bytes[256];
+    /* Non-zero immediately after <prefix>_enter at a rule body root (before any
+    ** input can be consumed), so a leading CHOICE/LITERAL skips a duplicate
+    ** <prefix>_extras call. */
+    int                        at_rule_root;
     /* W17-4: set when the start rule is a shallow top-level-item loop, so the
     ** buffer-friendly per-item function + chunk driver were emitted and the lib tail
     ** should also expose <prefix>_run_chunk. */
@@ -1068,6 +1074,8 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
 {
     tp_parser_cursor *c = ctx->cursor;
     const tp_ir *ir = site.ir;
+    int at_root = ctx->at_rule_root;
+    ctx->at_rule_root = 0;
 
     switch (ir->op) {
 
@@ -1102,7 +1110,10 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
             tp_parser_text(c, ");\n");
         } else {
             tp_parser_text(c, "    sig = ");
-            tp_parser_name(c, ctx->prefix, "tp_parser_match_literal", "match_literal");
+            if (at_root)
+                tp_parser_text(c, "tp_stackless_match_literal");
+            else
+                tp_parser_name(c, ctx->prefix, "tp_parser_match_literal", "match_literal");
             tp_parser_text(c, "(state, &(tp_literal_spec){ fr->children, ");
             tp_parser_emit_literal_bytes(c, ir->text);
             tp_parser_text(c, ", ");
@@ -1220,6 +1231,8 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
         for (k = 0; k < ir->child_count; k++) {
             char childbuf[256];
             tp_parser_child_expr(childbuf, site.node, k);
+            if (k == 0)
+                ctx->at_rule_root = at_root;
             tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
                 childbuf, ir->children[k], "TP_NO_SYMBOL", "TP_NO_SYMBOL"
             });
@@ -1275,9 +1288,11 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
                     tp_parser_text(c, " = state->recover;\n    state->recover = 0;\n");
                 }
                 tp_parser_text(c, "    uint64_t ich_m_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-                tp_parser_text(c, "    if (!");
-                tp_parser_emit_extras_call(ctx, "fr->children");
-                tp_parser_text(c, ") goto rule_oom;\n");
+                if (!at_root) {
+                    tp_parser_text(c, "    if (!");
+                    tp_parser_emit_extras_call(ctx, "fr->children");
+                    tp_parser_text(c, ") goto rule_oom;\n");
+                }
                 tp_parser_text(c, "    ich_m_"); tp_parser_u32(c, my);
                 tp_parser_text(c, " = (state->position < state->length) ? (uint64_t)");
                 tp_parser_name(c, ctx->prefix, "tp_parser_chtab", "chtab");
@@ -1561,6 +1576,7 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
         if (child == 0) {
             tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
         } else {
+            ctx->at_rule_root = at_root;
             tp_parser_emit_inline_ir(ctx, (tp_parser_ir_site){
                 childbuf, child, site.field, site.alias
             });
@@ -1681,11 +1697,13 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
 {
     tp_parser_cursor *c = ctx->cursor;
     const tp_ir *ir = site.ir;
+    int at_root = ctx->at_rule_root;
 
     if (!tp_parser_subtree_has_rule_ref(ctx->grammar, ir)) {
         tp_parser_emit_inline_ir(ctx, site);
         return;
     }
+    ctx->at_rule_root = 0;
 
     switch (ir->op) {
 
@@ -1707,6 +1725,7 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
             tmp.bytes = fieldlit; tmp.length = 0;
             tp_parser_emit_symbol(&tmp, ir->symbol);
             fieldlit[tmp.length] = '\0';
+            ctx->at_rule_root = at_root;
             tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
                 childbuf, child, fieldlit, site.alias
             });
@@ -1726,6 +1745,7 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
             tmp.bytes = aliaslit; tmp.length = 0;
             tp_parser_emit_symbol(&tmp, ir->symbol);
             aliaslit[tmp.length] = '\0';
+            ctx->at_rule_root = at_root;
             tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
                 childbuf, child, site.field, aliaslit
             });
@@ -1743,6 +1763,8 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
         for (k = 0; k < ir->child_count; k++) {
             char childbuf[256];
             tp_parser_child_expr(childbuf, site.node, k);
+            if (k == 0)
+                ctx->at_rule_root = at_root;
             tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
                 childbuf, ir->children[k], "TP_NO_SYMBOL", "TP_NO_SYMBOL"
             });
@@ -1812,10 +1834,13 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
                         "      uint32_t ch_sce = state->content_end;\n");
                 }
                 tp_parser_text(c,
-                    "      uint64_t ch_m;\n"
-                    "      if (!");
-                tp_parser_emit_extras_call(ctx, "fr->children");
-                tp_parser_text(c, ") goto rule_oom;\n"
+                    "      uint64_t ch_m;\n");
+                if (!at_root) {
+                    tp_parser_text(c, "      if (!");
+                    tp_parser_emit_extras_call(ctx, "fr->children");
+                    tp_parser_text(c, ") goto rule_oom;\n");
+                }
+                tp_parser_text(c,
                     "      ch_m = (state->position < state->length) ? (uint64_t)");
                 tp_parser_name(c, ctx->prefix, "tp_parser_chtab", "chtab");
                 tp_parser_byte(c, '_'); tp_parser_u32(c, tab_id);
@@ -2187,6 +2212,7 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
         if (child == 0) {
             tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
         } else {
+            ctx->at_rule_root = at_root;
             tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
                 childbuf, child, site.field, site.alias
             });
@@ -3287,6 +3313,20 @@ static void tp_parser_register_injects_ir(tp_parser_emit *ctx, const tp_ir *ir)
 ** Emitted only when EVERY extras token is bakeable; then ctx->extras_baked is set so
 ** the driver wires state->extras_match. The matchers for extras tokens not already
 ** emitted as reachable scan_ tokens are emitted here first. */
+/* ** If a lexer pattern unconditionally starts with a literal of length >= 2
+** (e.g. line/block/HTML comment openers), write its first two bytes to `out'. */
+static int tp_parser_extra_prefix2(const tp_ir *ir, uint8_t out[2])
+{
+    while (ir != 0 && ir->op == TP_OP_SEQ && ir->child_count >= 1u)
+        ir = ir->children[0];
+    if (ir != 0 && ir->op == TP_OP_LITERAL && ir->text.length >= 2u) {
+        out[0] = ir->text.pointer[0];
+        out[1] = ir->text.pointer[1];
+        return 1;
+    }
+    return 0;
+}
+
 static void tp_parser_emit_extras_scanner(tp_parser_emit *ctx,
                                           const tp_parser_reach *reach)
 {
@@ -3376,8 +3416,69 @@ static void tp_parser_emit_extras_scanner(tp_parser_emit *ctx,
             const tp_ir *pat = ti != TP_NO_INDEX ? grammar->tokens[ti].pattern : 0;
             uint32_t single_byte = 0;
             uint32_t bit_count = 0;
+            uint8_t pfx2[2];
+
+            /* Fast in-place scan for extras[0] when its leading class is known
+            ** (e.g. ASCII Space), avoiding a function call on every whitespace span. */
+            if (e == 0u && ctx->space_fast_class_id != TP_NO_INDEX &&
+                ctx->space_rest_closed &&
+                (grammar->extras[0].policy == TP_EXTRA_SKIP ||
+                 (grammar->extras[0].policy == TP_EXTRA_TRIVIA &&
+                  grammar->extras[0].attach != TP_EXTRA_ATTACH_LEADING))) {
+                tp_parser_text(c, "        if (");
+                tp_parser_name(c, ctx->prefix, "tp_parser_class", "class");
+                tp_parser_byte(c, '_');
+                tp_parser_u32(c, ctx->space_fast_class_id);
+                tp_parser_text(c, "[b]) {\n"
+                    "            end = pos + 1u;\n"
+                    "            while (end < state->length && ");
+                tp_parser_name(c, ctx->prefix, "tp_parser_class", "class");
+                tp_parser_byte(c, '_');
+                tp_parser_u32(c, ctx->space_fast_class_id);
+                tp_parser_text(c, "[state->input[end]]) end++;\n");
+                if (ctx->space_rest_class_id != TP_NO_INDEX) {
+                    tp_parser_text(c, "            if (end < state->length && ");
+                    tp_parser_name(c, ctx->prefix, "tp_parser_class", "class");
+                    tp_parser_byte(c, '_');
+                    tp_parser_u32(c, ctx->space_rest_class_id);
+                    tp_parser_text(c, "[state->input[end]]) {\n"
+                        "                if (!");
+                    tp_parser_token_fn(c, ctx->prefix, grammar, sym);
+                    tp_parser_text(c, "_match(state->parser->engine, state->input, state->length, pos, &end) || end <= pos)\n"
+                        "                    end = pos;\n"
+                        "            }\n");
+                }
+                tp_parser_text(c, "            if (end > pos) {\n");
+                if (grammar->extras[0].policy == TP_EXTRA_SKIP) {
+                    tp_parser_text(c,
+                        "                state->content_end = end;\n"
+                        "                state->position = end;\n"
+                        "                continue;\n");
+                } else {
+                    tp_parser_text(c,
+                        "                uint32_t node = tp_tree_builder_push(&state->parser->builder, ");
+                    tp_parser_emit_symbol(c, sym);
+                    tp_parser_text(c, ", TP_NO_SYMBOL, pos, end, TP_NO_INDEX);\n"
+                        "                if (node == TP_NO_INDEX) return 0;\n"
+                        "                if (sink != 0 && !tp_vm_sink_push(&state->parser->builder, state->parser->arena, sink, node))\n"
+                        "                    return 0;\n"
+                        "                state->content_end = end;\n"
+                        "                state->position = end;\n"
+                        "                continue;\n");
+                }
+                tp_parser_text(c, "            }\n        }\n");
+                if (ctx->space_rest_class_id == TP_NO_INDEX)
+                    continue;
+            }
+
             tp_parser_text(c, "        if (");
-            if (pat != 0 && pat->first_byte_state != 0 && !pat->first_byte_any) {
+            if (tp_parser_extra_prefix2(pat, pfx2)) {
+                tp_parser_text(c, "b == ");
+                tp_parser_u32(c, (uint32_t)pfx2[0]);
+                tp_parser_text(c, "u && pos + 1u < state->length && state->input[pos + 1u] == ");
+                tp_parser_u32(c, (uint32_t)pfx2[1]);
+                tp_parser_text(c, "u && ");
+            } else if (pat != 0 && pat->first_byte_state != 0 && !pat->first_byte_any) {
                 bit_count = tp_parser_mask_popcount(pat->first_byte_set, &single_byte);
                 if (bit_count == 1u) {
                     tp_parser_text(c, "b == ");
@@ -3546,7 +3647,7 @@ static void tp_parser_emit_rule_tail_dispatch(tp_parser_emit *ctx,
         tp_parser_tail_target_ok(grammar, marks, single.symbol) &&
         !tp_parser_tail_may_cycle(grammar, single.symbol, symbol)) {
         tp_parser_text(c,
-            "    if (fr->alias == TP_NO_SYMBOL && state->parser->engine->plug_count == 0u)\n"
+            "    if (fr->alias == TP_NO_SYMBOL && state->has_plugs == 0u)\n"
             "        goto L_");
         tp_parser_rule_fn(c, ctx->prefix, grammar, single.symbol);
         tp_parser_text(c, ";\n");
@@ -3589,7 +3690,7 @@ static void tp_parser_emit_rule_tail_dispatch(tp_parser_emit *ctx,
         {
             uint32_t tab_id = tp_parser_intern_choice_table(ctx, &plan);
             tp_parser_text(c,
-                "    if (fr->alias == TP_NO_SYMBOL && state->parser->engine->plug_count == 0u");
+                "    if (fr->alias == TP_NO_SYMBOL && state->has_plugs == 0u");
             if (ctx->uses_recover)
                 tp_parser_text(c, " && state->recover == 0");
             tp_parser_text(c, " && state->position < state->length) {\n"
@@ -4112,7 +4213,7 @@ static void tp_parser_emit_run_entry(tp_parser_emit *ctx, uint32_t start_symbol,
             if (tp_parser_find_ladder_entry(ctx, sym, ld_pair)) {
                 tp_parser_text(c,
                     "    if (fr->alias == TP_NO_SYMBOL && fr->sink != 0 &&\n"
-                    "        state->parser->engine->plug_count == 0u");
+                    "        state->has_plugs == 0u");
                 if (ctx->uses_recover)
                     tp_parser_text(c, " && state->recover == 0");
                 tp_parser_text(c, ") {\n"
@@ -4148,9 +4249,11 @@ static void tp_parser_emit_run_entry(tp_parser_emit *ctx, uint32_t start_symbol,
             tp_parser_text(c, "u) == 0) goto rule_oom;\n");
         }
         tp_parser_rule_body_expr(bodyexpr, ri);
+        ctx->at_rule_root = 1;
         tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
             bodyexpr, def->body, "TP_NO_SYMBOL", "TP_NO_SYMBOL"
         });
+        ctx->at_rule_root = 0;
         if (def->slot_count > 0)
             tp_parser_text(c, "    tp_slot_scope_pop(state->parser);\n");
         tp_parser_text(c,
@@ -4282,6 +4385,8 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
                                 }
                                 ctx->space_fast_class_id = tp_parser_intern_byte_table(
                                     ctx, ctx->space_fast_bytes);
+                                ctx->space_rest_class_id = TP_NO_INDEX;
+                                ctx->space_rest_closed   = (pat0->min == 1u);
                             } else if (elem0 != 0 && elem0->op == TP_OP_CHOICE) {
                                 tp_parser_lex_choice split;
                                 tp_parser_split_lex_choice(elem0, &split);
@@ -4291,6 +4396,13 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
                                         ctx->space_fast_bytes[b] = split.fast_bytes[b];
                                     ctx->space_fast_class_id = tp_parser_intern_byte_table(
                                         ctx, ctx->space_fast_bytes);
+                                    if (pat0->min == 1u && split.rest_closed) {
+                                        ctx->space_rest_closed = 1;
+                                        if (split.lead_count < elem0->child_count) {
+                                            ctx->space_rest_class_id = tp_parser_intern_byte_table(
+                                                ctx, split.rest_bytes);
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -4830,6 +4942,9 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
     ctx.extras_baked          = 0;
     ctx.extras_fast           = 0;
     ctx.space_fast_class_id   = TP_NO_INDEX;
+    ctx.space_rest_class_id   = TP_NO_INDEX;
+    ctx.space_rest_closed     = 0;
+    ctx.at_rule_root          = 0;
     {
         uint32_t sb;
         for (sb = 0; sb < 256u; sb++)

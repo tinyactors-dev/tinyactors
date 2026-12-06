@@ -1687,6 +1687,9 @@ typedef struct tp_vm_state {
     ** class without mutating state; on a syntax error, the driver retries once
     ** with fast_peek = 0 so farthest/expected diagnostics stay byte-identical. */
     uint8_t              fast_peek;
+    /* Cached (parser->engine->plug_count != 0) so hot enter/exit/leaf checks
+    ** avoid three dependent pointer dereferences per call. */
+    uint8_t              has_plugs;
     /* W17-2 baked extras scanner. tp_vm_consume_extras matches the trivia tokens
     ** (whitespace, comments) by looping tp_token_match_memo over the extras table --
     ** the generic token VM, the last large token-VM slice once the per-token leaf
@@ -2136,7 +2139,7 @@ static inline int tp_stackless_enter_open(tp_vm_state *state,
     if (marks & TP_RULE_TRANSPARENT_ALWAYS) {
         frame->children = sink;
         frame->node     = sink ? sink->count : 0u;
-        if (state->parser->engine->plug_count != 0)
+        if (state->has_plugs)
             tp_vm_trace_symbol(state, "rule.enter", kind);
         return 1;
     }
@@ -2145,7 +2148,7 @@ static inline int tp_stackless_enter_open(tp_vm_state *state,
         frame->node       = sink->count;
         frame->start_byte = state->content_end;
         frame->flags      = (uint8_t)(marks | (1u << 2));
-        if (state->parser->engine->plug_count != 0)
+        if (state->has_plugs)
             tp_vm_trace_symbol(state, "rule.enter", kind);
         return 1;
     }
@@ -2159,7 +2162,7 @@ static inline int tp_stackless_enter_open(tp_vm_state *state,
         frame->node = node;
         tp_vm_sink_init(frame->children, node);
     }
-    if (state->parser->engine->plug_count != 0)
+    if (state->has_plugs)
         tp_vm_trace_symbol(state, "rule.enter", kind);
     return 1;
 }
@@ -2183,7 +2186,7 @@ static inline int tp_stackless_exit(tp_vm_state *state,
         return TP_VM_FAIL;
     }
     if (frame->flags & (1u << 2)) {
-        if (state->parser->engine->plug_count != 0)
+        if (state->has_plugs)
             tp_vm_trace_symbol(state, "rule.exit", frame->kind);
         if (sink->count - frame->node == 1u) {
             state->parser->builder.nodes[sink->items[frame->node]].field = frame->field;
@@ -2202,14 +2205,14 @@ static inline int tp_stackless_exit(tp_vm_state *state,
     if (frame->flags & TP_RULE_TRANSPARENT_ALWAYS) {
         if (sink && sink->count > frame->node)
             state->parser->builder.nodes[sink->items[frame->node]].field = frame->field;
-        if (state->parser->engine->plug_count != 0)
+        if (state->has_plugs)
             tp_vm_trace_symbol(state, "rule.exit", frame->kind);
         return TP_VM_MATCH_OK;
     }
     if ((frame->flags & TP_RULE_HIDDEN) && frame->children->count == 1u) {
         tp_tree_builder *builder = &state->parser->builder;
         uint32_t         child   = frame->children->items[0];
-        if (state->parser->engine->plug_count != 0)
+        if (state->has_plugs)
             tp_vm_trace_symbol(state, "rule.exit", frame->kind);
         builder->nodes[child].field        = frame->field;
         builder->nodes[child].parent       = TP_NO_INDEX;
@@ -2221,7 +2224,7 @@ static inline int tp_stackless_exit(tp_vm_state *state,
     tp_vm_sink_close(&state->parser->builder, frame->node, frame->children);
     if (state->content_end > state->parser->builder.nodes[frame->node].end_byte)
         state->parser->builder.nodes[frame->node].end_byte = state->content_end;
-    if (state->parser->engine->plug_count != 0)
+    if (state->has_plugs)
         tp_vm_trace_symbol(state, "rule.exit", frame->kind);
     if (sink && !tp_vm_sink_push(&state->parser->builder, state->parser->arena,
                                  sink, frame->node))
@@ -2262,7 +2265,7 @@ static inline int tp_stackless_emit_leaf(tp_vm_state *state,
         return TP_VM_OOM;
     state->position    = spec->end;
     state->content_end = spec->end;
-    if (state->parser->engine->plug_count != 0)
+    if (state->has_plugs)
         tp_vm_trace_symbol(state, "token", emit_kind);
     if (spec->sink != 0 &&
         !tp_vm_sink_push(&state->parser->builder, state->parser->arena,

@@ -2917,6 +2917,7 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     ** init, since its segmented frame stack never relocates frames. */
     state->children_inline = 0;
     state->fast_peek       = 0;
+    state->has_plugs       = (parser->engine != 0 && parser->engine->plug_count != 0) ? 1u : 0u;
     /* The baked extras scanner is OFF by default (the VM keeps its generic, goal-aware
     ** extras loop). The generated parser sets it after init (W17-2). */
     state->extras_match = 0;
