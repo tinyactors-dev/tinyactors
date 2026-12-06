@@ -1,5 +1,6 @@
-/* Inlining of leaf callees (d-inline-leaves): a direct call of a small function with no calls,
- * cells, loops or locals of its own is a copy of the callee's tree, its parameters bound to fresh
+/* Inlining of leaf callees (d-inline-leaves): a direct call of a small function with no calls (but
+ * of scalar intrinsics that cannot throw), cells, loops or locals of its own (its switches' br_table
+ * included) is a copy of the callee's tree, its parameters bound to fresh
  * locals of the caller and each return a branch out of a block around the body. The callee's tree
  * is kept, in preorder, in the compilation's arena once its function is lowered, and only when it
  * qualifies; each call site grafts a fresh copy, which the caller's representation pass and
@@ -7,7 +8,7 @@
 #include "lower-tree.h"
 
 /* The most nodes a kept tree has, and the most scalar locals it may use; a larger callee is called. */
-enum { TA_TREE_INLINE_NODES = 64, TA_TREE_INLINE_LOCALS = 4 };
+enum { TA_TREE_INLINE_NODES = 96, TA_TREE_INLINE_LOCALS = 4 };
 
 /* Whether a node of this kind may be in a kept tree: straight-line scalar code, locals and branches. */
 static bool ta_tree_inline_kind(uint8_t kind)
@@ -17,10 +18,23 @@ static bool ta_tree_inline_kind(uint8_t kind)
     case TA_IR_BR: case TA_IR_BR_IF: case TA_IR_RETURN: case TA_IR_UNREACHABLE: case TA_IR_DROP:
     case TA_IR_LOCAL_GET: case TA_IR_LOCAL_SET: case TA_IR_LOCAL_TEE:
     case TA_IR_I32_CONST: case TA_IR_I64_CONST: case TA_IR_F64_CONST:
-    case TA_IR_UNARY: case TA_IR_BINARY:
+    case TA_IR_UNARY: case TA_IR_BINARY: case TA_IR_BR_TABLE: case TA_IR_CASE:
         return true;
     default: return false;
     }
+}
+
+/* Whether a call of this intrinsic may be in a kept tree: one that computes a scalar from scalars,
+ * never throws and reads nothing of its frame, so a copy in the caller does what the call did. */
+static bool ta_tree_inline_intrinsic(uint32_t intrinsic)
+{
+    return intrinsic == TA_INTRINSIC_NUMBER_CASE_INDEX || intrinsic == TA_INTRINSIC_NUMBER_REMAINDER;
+}
+
+/* Whether a node branches to a label: its target is a node of the kept tree. */
+static bool ta_tree_inline_branch(uint8_t kind)
+{
+    return kind == TA_IR_BR || kind == TA_IR_BR_IF || kind == TA_IR_CASE;
 }
 
 static bool ta_tree_inline_scalar(uint8_t type)
@@ -66,10 +80,12 @@ void ta_tree_inline_keep(ta_tree_lowering *lowering, uint32_t root)
     ta_ir_node kept[TA_TREE_INLINE_NODES];
     uint32_t original[TA_TREE_INLINE_NODES], count = 0;
     for (uint32_t node = root; node != 0; node = ta_tree_inline_next(ir, root, node)) {
-        if (count == TA_TREE_INLINE_NODES || !ta_tree_inline_kind(ir->nodes[node].kind)) return;
+        uint8_t kind = ir->nodes[node].kind;
+        if (count == TA_TREE_INLINE_NODES || !(ta_tree_inline_kind(kind) ||
+            (kind == TA_IR_CALL_INTRINSIC && ta_tree_inline_intrinsic(ir->nodes[node].index)))) return;
         ta_ir_node copy = ir->nodes[node];
         copy.parent = node == root ? UINT32_MAX : ta_tree_inline_position(original, count, copy.parent);
-        if (copy.kind == TA_IR_BR || copy.kind == TA_IR_BR_IF) {
+        if (ta_tree_inline_branch(copy.kind)) {
             copy.target = ta_tree_inline_position(original, count, copy.target);
             if (copy.target == UINT32_MAX) return;
         }
@@ -137,7 +153,7 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
             ++returns;
             value = index + 1;
         }
-        plain = plain && kind != TA_IR_BR && kind != TA_IR_BR_IF && kind != TA_IR_IF && kind != TA_IR_DROP &&
+        plain = plain && !ta_tree_inline_branch(kind) && kind != TA_IR_BR_TABLE && kind != TA_IR_IF && kind != TA_IR_DROP &&
             kind != TA_IR_LOCAL_SET && kind != TA_IR_LOCAL_TEE;
     }
     if (plain && returns == 1 && value < count && kept[value].parent == value - 1) {
@@ -168,7 +184,7 @@ uint32_t ta_tree_inline_call(ta_tree_lowering *lowering, const ta_function *call
             node.kind = TA_IR_BR;
             node.target = made[0];
             node.type = 0;
-        } else if (node.kind == TA_IR_BR || node.kind == TA_IR_BR_IF) {
+        } else if (ta_tree_inline_branch(node.kind)) {
             node.target = made[node.target];
         } else if (node.kind == TA_IR_LOCAL_GET) {
             if (locals[node.index] > UINT32_MAX - ir->count) { /* The argument itself, read again. */
