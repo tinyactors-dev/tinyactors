@@ -1141,9 +1141,12 @@ static bool ta_index_namespaces(ta_tinyscript_module *module, ta_arena *arena)
 typedef struct {
     ta_prepared_function *function;
     double *constants;
+    double *pool;
     uint32_t root_count;
     uint32_t constant_count;
     uint32_t constant_capacity;
+    uint32_t pool_count;
+    uint32_t pool_capacity;
     uint32_t op_count;
     uint32_t arg_count;
     uint32_t dispatch_arity;
@@ -1195,16 +1198,23 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
         case TA_BC_GLOBAL_GET: {
             if (op->dst >= width || op->aux >= module->global_count) return false;
             uint32_t slot = module->globals[op->aux].slot;
-            if (slot == 0) {
-                if (state->constant_count >= state->constant_capacity || width >= 255u) {
+            if (slot == 0) { /* An immutable global: its value a constant, in a register or the pool. */
+                double value = module->globals[op->aux].initial.number;
+                if (state->constant_count < state->constant_capacity && width < 255u) {
+                    uint32_t index = state->constant_count++;
+                    state->constants[index] = value;
+                    op->opcode = TA_BC_MOV;
+                    op->a = (uint8_t)(state->root_count + index);
+                    op->aux = 0;
+                    return true;
+                }
+                if (state->pool_count >= state->pool_capacity) {
                     state->usable = false;
                     return true;
                 }
-                uint32_t index = state->constant_count++;
-                state->constants[index] = module->globals[op->aux].initial.number;
-                op->opcode = TA_BC_MOV;
-                op->a = (uint8_t)(state->root_count + index);
-                op->aux = 0;
+                state->pool[state->pool_count] = value;
+                op->opcode = TA_BC_CONST;
+                op->aux = (uint16_t)state->pool_count++;
                 return true;
             }
             if (slot > UINT16_MAX) { state->usable = false; return true; }
@@ -1230,6 +1240,8 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
             op->aux = (uint16_t)value_slot;
             return true;
         }
+        case TA_BC_CONST:
+            return op->dst < width && op->aux < state->pool_count;
         case TA_BC_PACK_WORD:
         case TA_BC_F64_ADD: case TA_BC_F64_SUB: case TA_BC_F64_MUL: case TA_BC_F64_DIV:
         case TA_BC_I64_EQ: case TA_BC_I64_NE: case TA_BC_I64_OR:
@@ -1366,22 +1378,27 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         uint32_t op_count = ta_unsigned(&input);
         uint32_t arg_count = ta_unsigned(&input);
         uint32_t handler_count = ta_unsigned(&input);
+        uint32_t pool_count = ta_unsigned(&input);
         if (input.failed || def_index >= defined_count || op_count == 0 || op_count >= 0xffffu || arg_count > 0xffffu ||
-            handler_count > op_count)
+            handler_count > op_count || pool_count > op_count)
             return false;
         ta_prepared_function *fn = &module->functions[module->import_count + def_index];
         if (fn->bc_direct || root_count < fn->local_count || root_count + const_count > 255u)
             return false;
-        size_t payload_bytes = (size_t)const_count * 8u + (size_t)op_count * 8u + (size_t)arg_count;
+        size_t payload_bytes = ((size_t)const_count + pool_count) * 8u + (size_t)op_count * 8u + (size_t)arg_count;
         if (input.position + payload_bytes > input.bytes.length) return false;
         uint32_t constant_capacity = const_count + 16u;
         if (root_count + constant_capacity > 255u) constant_capacity = 255u - root_count;
         size_t before = arena->used;
         double *constants = constant_capacity ? ta_allocate(arena, constant_capacity * sizeof *constants, _Alignof(double)) : NULL;
+        /* Room for the immutable globals' values its GLOBAL_GETs read, past the registers' room. */
+        uint32_t pool_capacity = pool_count == 0 && root_count + const_count + 16u <= 255u ? 0 :
+            pool_count + 16u < 0x10000u ? pool_count + 16u : 0x10000u;
+        double *pool = pool_capacity ? ta_allocate(arena, pool_capacity * sizeof *pool, _Alignof(double)) : NULL;
         ta_bc_op *ops = ta_allocate(arena, op_count * sizeof *ops, _Alignof(ta_bc_op));
         uint8_t *args = arg_count ? ta_allocate(arena, arg_count, 1) : NULL;
         ta_bc_handler *handlers = handler_count ? ta_allocate(arena, handler_count * sizeof *handlers, _Alignof(ta_bc_handler)) : NULL;
-        if ((constant_capacity && !constants) || !ops || (arg_count && !args) || (handler_count && !handlers)) {
+        if ((constant_capacity && !constants) || (pool_capacity && !pool) || !ops || (arg_count && !args) || (handler_count && !handlers)) {
             /* Tight prepare workspace: skip installing bc_direct for this function, keep advancing. */
             arena->used = before;
             input.position += payload_bytes;
@@ -1394,6 +1411,7 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
             ta_binary64 value = {.bits = ta_read_u64_le(&input)};
             constants[k] = value.number;
         }
+        for (uint32_t k = 0; k < pool_count; ++k) pool[k] = ((ta_binary64){.bits = ta_read_u64_le(&input)}).number;
         for (uint32_t k = 0; k < op_count; ++k) {
             ops[k].opcode = ta_byte(&input);
             ops[k].cost = ta_byte(&input);
@@ -1427,6 +1445,9 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
             .root_count = root_count,
             .constant_count = const_count,
             .constant_capacity = constant_capacity,
+            .pool = pool,
+            .pool_count = pool_count,
+            .pool_capacity = pool_capacity,
             .op_count = op_count,
             .arg_count = arg_count,
             .dispatch_arity = dispatch_arity,
@@ -1448,6 +1469,7 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         fn->bc_handler_count = handler_count;
         fn->constants = state.constant_count ? constants : NULL;
         fn->constant_count = state.constant_count;
+        fn->pool = pool;
         fn->root_count = root_count;
         fn->const_base = root_count;
         fn->frame_width = root_count + state.constant_count;

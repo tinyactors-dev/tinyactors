@@ -488,6 +488,8 @@ typedef enum {
     TA_BC_SCALAR,
     /* A call through function table 0 of type aux; its last argument is the slot. */
     TA_BC_CALL_INDIRECT,
+    /* dst = the function's pooled constant aux: one of the constants past its register window. */
+    TA_BC_CONST,
     TA_BC_FALLBACK
 } ta_bc_opcode;
 

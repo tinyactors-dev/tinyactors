@@ -3570,6 +3570,11 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 ++ip;
                 continue;
             }
+            case TA_BC_CONST:
+                locals[ip->dst].number = fn->pool[ip->aux];
+                remaining -= cost;
+                ++ip;
+                continue;
             case TA_BC_PACK_WORD:
                 locals[ip->dst].bits = ta_integer_bits(locals[ip->a].number) | locals[ip->b].bits;
                 remaining -= cost;

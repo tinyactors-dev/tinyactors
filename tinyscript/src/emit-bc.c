@@ -3,9 +3,10 @@
  * Walks an optimized, representation-checked ta_ir tree directly into compact 8-byte
  * ta_bc_op instructions, deduplicated 64-bit constants, operand-list bytes, and register-PC
  * source positions, and a table of try_table catches, without emitting or re-decoding
- * WebAssembly. Functions outside the direct register subset (a br_table to a label with a result,
- * or more than 255 frame slots) decline cleanly by returning false so the prepare-time decoder
- * handles them from the WebAssembly body. */
+ * WebAssembly. Constants past the frame's register window go to a pool TA_BC_CONST loads from.
+ * Functions outside the direct register subset (a br_table to a label with a result, or locals
+ * and temporaries past 255 registers) decline cleanly by returning false so the prepare-time
+ * decoder handles them from the WebAssembly body. */
 
 #include "ir.h"
 
@@ -20,6 +21,10 @@ enum {
     TA_BC_MAX_OPS = 0xfffeu,
     TA_BC_MAX_ARGS = 0xffffu,
     TA_BC_MAY_WRITE_LIMIT = 64u,
+    /* The registers a function's constants leave for its temporaries; past them a constant is
+     * pooled (TA_BC_CONST). */
+    TA_BC_TEMP_RESERVE = 32u,
+    TA_BC_MAX_POOL = 0x10000u,
 };
 
 typedef struct {
@@ -95,6 +100,9 @@ typedef struct {
     uint32_t arg_capacity;
     uint64_t *constants;
     uint32_t constant_count;
+    uint64_t *pool;
+    uint32_t pool_count;
+    uint32_t pool_capacity;
     ta_bc_pending_call *calls;
     uint32_t call_count;
     uint32_t call_capacity;
@@ -163,14 +171,33 @@ static uint16_t ta_bc_choose_destination(ta_bc_emitter *emitter, uint16_t hint)
     return hint != TA_BC_NO_REG ? hint : ta_bc_alloc_temp(emitter);
 }
 
+static uint32_t ta_bc_emit_op(ta_bc_emitter *emitter, ta_bc_raw_op op);
+
+/* A temporary TA_BC_CONST loads the pooled constant into: a constant past the register window. */
+static __attribute__((noinline)) uint16_t ta_bc_pool_constant(ta_bc_emitter *emitter, uint64_t bits)
+{
+    uint32_t index = 0;
+    while (index < emitter->pool_count && emitter->pool[index] != bits) ++index;
+    if (index == emitter->pool_count) {
+        if (emitter->pool_count >= emitter->pool_capacity || emitter->pool_count >= TA_BC_MAX_POOL) {
+            emitter->declined = true;
+            return 0;
+        }
+        emitter->pool[emitter->pool_count++] = bits;
+    }
+    uint16_t loaded = ta_bc_alloc_temp(emitter);
+    ta_bc_emit_op(emitter, (ta_bc_raw_op){.opcode = TA_BC_CONST, .destination = loaded, .auxiliary = (uint16_t)index});
+    return loaded;
+}
+
+/* A constant's register: one of the frame's while the function's locals leave room for it and
+ * TA_BC_TEMP_RESERVE temporaries, else a pooled one's temporary. */
 static uint16_t ta_bc_add_constant(ta_bc_emitter *emitter, uint64_t bits)
 {
     for (uint32_t index = 0; index < emitter->constant_count; ++index)
         if (emitter->constants[index] == bits) return (uint16_t)(TA_BC_CONST_TAG | index);
-    if (emitter->constant_count >= TA_BC_MAX_FRAME) {
-        emitter->declined = true;
-        return 0;
-    }
+    if (emitter->local_count + TA_BC_TEMP_RESERVE + emitter->constant_count >= TA_BC_MAX_FRAME)
+        return ta_bc_pool_constant(emitter, bits);
     uint32_t index = emitter->constant_count++;
     emitter->constants[index] = bits;
     return (uint16_t)(TA_BC_CONST_TAG | index);
@@ -182,6 +209,7 @@ static uint8_t ta_bc_op_cost(const ta_bc_raw_op *op)
         case TA_BC_NOP:
             return 1u;
         case TA_BC_MOV:
+        case TA_BC_CONST:
         case TA_BC_GLOBAL_GET:
         case TA_BC_GLOBAL_SET:
         case TA_BC_JMP:
@@ -1487,6 +1515,7 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, const ta_bc_layout *layout, 
             a = ta_bc_remap_register(layout, raw->first, &overflow);
             break;
         case TA_BC_GLOBAL_GET:
+        case TA_BC_CONST:
             dst = ta_bc_remap_register(layout, raw->destination, &overflow);
             break;
         case TA_BC_GLOBAL_SET:
@@ -1683,7 +1712,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
 
     /* Serialize the function's portable payload (header + constants + 8-byte ops + args) into
      * program->scratch, keeping exact op_offset values for call fixups in ta_bc_link. */
-    size_t max_bytes = 30u + (size_t)emitter.constant_count * 8u +
+    size_t max_bytes = 35u + (size_t)emitter.constant_count * 8u + (size_t)emitter.pool_count * 8u +
                        (size_t)emitter.op_count * 8u + (size_t)emitter.arg_count + (size_t)emitter.handler_count * 14u;
     uint8_t *payload = ta_allocate(program->scratch, max_bytes, 1);
     if (payload == NULL) {
@@ -1697,8 +1726,11 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     ta_write_unsigned(&writer, emitter.op_count);
     ta_write_unsigned(&writer, emitter.arg_count);
     ta_write_unsigned(&writer, emitter.handler_count);
+    ta_write_unsigned(&writer, emitter.pool_count);
     for (uint32_t index = 0; index < emitter.constant_count; ++index)
         ta_bc_write_u64_le(&writer, emitter.constants[index]);
+    for (uint32_t index = 0; index < emitter.pool_count; ++index)
+        ta_bc_write_u64_le(&writer, emitter.pool[index]);
     size_t ops_offset = buffer.length;
     for (uint32_t index = 0; index < emitter.op_count; ++index) {
         ta_bc_op packed = {0};
@@ -1811,6 +1843,7 @@ static bool ta_bc_series_reserve(ta_bc_series *series, uint32_t node_count)
         {emitter->calls, sizeof *emitter->calls, emitter->call_count, emitter->call_capacity, emitter->call_count + node_count / 2u + 8u},
         {emitter->sites, sizeof *emitter->sites, emitter->site_count, emitter->site_capacity, emitter->site_count + node_count + 8u},
         {emitter->handlers, sizeof *emitter->handlers, emitter->handler_count, series->handler_capacity, emitter->handler_count + node_count + 8u},
+        {emitter->pool, sizeof *emitter->pool, emitter->pool_count, emitter->pool_capacity, emitter->pool_count + node_count + 8u},
     };
     void *grown[sizeof arrays / sizeof arrays[0]];
     for (uint32_t index = 0; index < sizeof arrays / sizeof arrays[0]; ++index)
@@ -1825,6 +1858,8 @@ static bool ta_bc_series_reserve(ta_bc_series *series, uint32_t node_count)
     emitter->site_capacity = arrays[3].capacity;
     emitter->handlers = grown[4];
     series->handler_capacity = arrays[4].capacity;
+    emitter->pool = grown[5];
+    emitter->pool_capacity = arrays[5].capacity;
     return true;
 }
 
@@ -1885,7 +1920,7 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         limit * sizeof(ta_bc_frame), limit * sizeof(ta_bc_label), limit * sizeof(ta_bc_patch), limit * sizeof(uint16_t),
         op_capacity * sizeof(ta_bc_raw_op), arg_capacity * sizeof(uint16_t), TA_BC_MAX_FRAME * sizeof(uint64_t),
         call_capacity * sizeof(ta_bc_pending_call), site_capacity * sizeof(ta_bc_pending_site),
-        limit * sizeof(ta_bc_raw_handler),
+        limit * sizeof(ta_bc_raw_handler), limit * sizeof(uint64_t),
     };
     enum { TA_BC_BUFFERS = sizeof sizes / sizeof sizes[0], TA_BC_WALK_BUFFERS = 4 };
     uint32_t buffer_count = series ? TA_BC_WALK_BUFFERS : TA_BC_BUFFERS;
@@ -1915,6 +1950,8 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         .sites = buffers[8],
         .site_capacity = site_capacity,
         .handlers = buffers[9],
+        .pool = buffers[10],
+        .pool_capacity = limit,
         .max_temp = TA_BC_TEMP_BASE,
     };
     emitter.ir = ir;

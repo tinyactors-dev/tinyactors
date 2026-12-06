@@ -212,6 +212,7 @@ typedef struct {
     uint32_t bc_handler_count;
     const double *constants;
     uint32_t constant_count;
+    const double *pool; /* Constants past the register window, which TA_BC_CONST loads. */
     /* The slots a frame of it takes: its locals, then with blocks its region's temporaries and
      * constants (ta_prepare_regions); at most TA_MAX_LOCALS. */
     uint32_t frame_width;
