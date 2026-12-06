@@ -612,6 +612,7 @@ bool ta_build_intrinsics(ta_tinyscript_executor *state)
     for (unsigned family = 0; family < 4; ++family)
         if (!ta_ensure_iterator_species(state, family)) return false;
     if (!ta_array_prototype(state) || !ta_regexp_prototype(state) || !ta_intrinsic_global(state)) return false;
+    if (!(unbuilt & TA_FAMILY_TEMPORAL) && !ta_temporal_build(state)) return false;
     ta_drop(state, 3 + sizeof primitives);
     return true;
 }
@@ -648,6 +649,7 @@ bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver
         ta_key fixed = ta_fixed_key(TA_FIELD_PROTOTYPE);
         fixed.read_only = fixed.permanent = true;
         if (ta_tag_kind(made.bits) == TA_RECORD && !ta_hidden_field(state, r, (ta_property_entry){.key = fixed, .value = made})) return false;
+        if (ta_temporal_constructor(native) && !ta_temporal_constructor_properties(state, r, native)) return false;
         registry = ta_get_function_registry(state);
         if (!registry) return false;
         *receiver = ta_record_ref(r);
@@ -683,7 +685,7 @@ bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee)
     if (ta_source_constructor(callee)) return true;
     if (ta_tag_kind(callee.bits) == TA_NATIVE && ta_intl_constructor((uint32_t)callee.bits)) return true;
     if (ta_tag_kind(callee.bits) == TA_NATIVE && (uint32_t)callee.bits < TA_NATIVE_COUNT &&
-        ta_constructors[ta_constructor_slots[(uint32_t)callee.bits]].constructible) return true;
+        (ta_constructors[ta_constructor_slots[(uint32_t)callee.bits]].constructible || ta_temporal_constructor((uint32_t)callee.bits))) return true;
     if (ta_tag_kind(callee.bits) != TA_FUNCTION)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not a constructor");
     if (!ta_guest_function_value(state, ta_unpack_scalar(callee))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -826,6 +828,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
         return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
     }
     if (id == TA_NATIVE_GLOBAL_DATE) return ta_date_construct(state, new_target, args);
+    if (ta_temporal_constructor(id)) return ta_temporal_construct(state, &(ta_temporal_call){id, new_target, args});
     if (ta_typedarray_type(id) >= 0) return ta_typedarray_construct(state, &(ta_typedarray_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_TYPEDARRAY) return ta_language_error(state, TA_ERROR_TYPEERROR, "Abstract class TypedArray not directly constructable");
     if (id == TA_NATIVE_GLOBAL_ARRAYBUFFER) return ta_arraybuffer_construct(state, &(ta_typedarray_call){id, new_target, args});

@@ -213,11 +213,12 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * record is a ta_url_box, a TA_BRAND_URLSEARCHPARAMS record a ta_params_box; each holds two values.
  * A TA_BRAND_ITERATOR_HELPER record is a boxed record whose primitive is the array of its state
  * (ta_iterator_helper_slots), traced as any box's primitive is. A TA_BRAND_INTL record (builtin-intl.c)
- * is a boxed record whose primitive is the array of its internal slots, traced likewise. */
+ * is a boxed record whose primitive is the array of its internal slots, traced likewise. A
+ * TA_BRAND_TEMPORAL record is a ta_temporal_box, which holds no reference. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_ITERATOR_HELPER, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
        TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
        TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION, TA_BRAND_URL, TA_BRAND_URLSEARCHPARAMS,
-       TA_BRAND_INTL };
+       TA_BRAND_INTL, TA_BRAND_TEMPORAL };
 
 /* A promise: an ordinary record and its internal slots (ECMA-262 27.2.6): its state (0 pending,
  * 1 fulfilled, 2 rejected), its result, whether a handler was ever attached, and the handle of a
@@ -339,6 +340,13 @@ typedef struct {
     ta_binary64 href, params;
 } ta_url_box;
 
+/* A Temporal object (builtin-temporal.c): a record and its internal slots, plain data
+ * (ta_temporal_slots in temporal.h). */
+typedef struct {
+    ta_record ordinary;
+    uint64_t slots[12];
+} ta_temporal_box;
+
 /* A URLSearchParams (builtin-url.c): a record, the URL it belongs to (undefined for none), and
  * else its own list, as one string. */
 typedef struct {
@@ -435,6 +443,7 @@ static inline size_t ta_record_size(const ta_object *object)
     if (object->value.ordinary.brand == TA_BRAND_DATAVIEW) return sizeof(ta_data_view_box);
     if (object->value.ordinary.brand == TA_BRAND_URL) return sizeof(ta_url_box);
     if (object->value.ordinary.brand == TA_BRAND_URLSEARCHPARAMS) return sizeof(ta_params_box);
+    if (object->value.ordinary.brand == TA_BRAND_TEMPORAL) return sizeof(ta_temporal_box);
     return object->value.ordinary.brand == TA_BRAND_PROMISE ? sizeof(ta_promise_record) : sizeof(ta_record);
 }
 
@@ -1067,7 +1076,7 @@ bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argumen
 /* builtin-date.c */
 /* What a clock effect's reply makes of the time it reads (ta_clock_effect): new Date()'s object, or
  * Date()'s string. */
-enum ta_date_form { TA_DATE_OBJECT = 1, TA_DATE_TEXT };
+enum ta_date_form { TA_DATE_OBJECT = 1, TA_DATE_TEXT, TA_DATE_TEMPORAL = 16 /* and up: Temporal.Now's (builtin-temporal.c) */ };
 /* What a string form of a time value writes: which parts. */
 enum { TA_DATE_PART_DATE = 1, TA_DATE_PART_TIME = 2, TA_DATE_PART_UTC = 4, TA_DATE_PART_ISO = 8 };
 /* The string of a time value in a form (toString, toDateString, toTimeString, toUTCString or
@@ -1148,6 +1157,21 @@ typedef struct { uint32_t index; bool present; ta_binary64 name, value; } ta_par
 bool ta_params_entry(ta_tinyscript_executor *state, ta_binary64 params, ta_params_pair *entry);
 /* URL's and URLSearchParams's methods, getters, setters and statics, and a call of either without new. */
 bool ta_url_method(ta_tinyscript_executor *state, const ta_web_call *call);
+
+/* builtin-temporal.c */
+/* Whether a native is one of Temporal's (its native-abi block), and one of its constructors. */
+bool ta_temporal_native(uint32_t id);
+bool ta_temporal_constructor(uint32_t id);
+/* A Temporal native's call (receiver: this) or construction (receiver: the new target). */
+typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } ta_temporal_call;
+bool ta_temporal_method(ta_tinyscript_executor *state, const ta_temporal_call *call);
+bool ta_temporal_construct(ta_tinyscript_executor *state, const ta_temporal_call *call);
+/* A Temporal constructor's prototype and statics, on its function record. */
+bool ta_temporal_constructor_properties(ta_tinyscript_executor *state, ta_record *record, uint32_t native);
+/* The Temporal namespace on the intrinsic global, when the family is built. */
+bool ta_temporal_build(ta_tinyscript_executor *state);
+/* Temporal.Now's result from the clock's reply on top of the stack (form TA_DATE_TEMPORAL and up). */
+bool ta_temporal_from_clock(ta_tinyscript_executor *state, unsigned form);
 
 /* builtin-typedarray.c */
 /* A typed array constructor's prototype over %TypedArray%.prototype (native is the constructor), its

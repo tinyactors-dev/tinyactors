@@ -1,0 +1,8 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="temporal">
+  <case id="temporal">
+    <description>Temporal (p4-temporal) on the iso8601 calendar, UTC and fixed-offset time zones, and Temporal.Now on the clock effect.</description>
+    <command args="run tests/temporal.js">
+      <stdout>0</stdout>
+    </command>
+  </case>
+</cases>

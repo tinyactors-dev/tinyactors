@@ -491,6 +491,7 @@ static bool ta_new_date(ta_tinyscript_executor *state, double time, ta_binary64 
 
 bool ta_date_from_clock(ta_tinyscript_executor *state, enum ta_date_form form)
 {
+    if (form >= TA_DATE_TEMPORAL) return ta_temporal_from_clock(state, (unsigned)form);
     double now = ta_pop(state);
     if (form == TA_DATE_TEXT) {
         if (!ta_date_string(state, now, TA_DATE_PART_DATE | TA_DATE_PART_TIME)) return false;

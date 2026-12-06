@@ -841,10 +841,10 @@ static int native_extensible(regions memory)
 static int unsupported_reason(regions memory)
 {
     static const char source[] =
-        "export function planned() { return Temporal.Now.instant(); } "
+        "export function planned() { return WebAssembly.validate(new Map()); } "
         "export function bare() { return Object.defineProperty(new Map(), 'x', {value: 1}); }";
     static const char *const names[] = {"planned", "bare"};
-    static const char *const reasons[] = {"Temporal", ""};
+    static const char *const reasons[] = {"WebAssembly", ""};
     const ta_tinyscript_module *module = prepare_source(memory,
         (ta_tinyscript_source){ta_text("unsupported.js"), {(const uint8_t *)source, sizeof source - 1}});
     if (!module) return 0;
