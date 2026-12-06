@@ -114,11 +114,11 @@ export function main() {
   }
   return 0;
 }</file>
-  <command args="run syntax.js"><stdout>true expected `super`, `import`, `new` or `)` here
-true expected `this`, `super`, `import` or `new` here
-true expected `this`, `super`, `import` or `new` here
+  <command args="run syntax.js"><stdout>true expected `)` here
+true expected `??`, `?`, `+=` or `,` here
+true expected `)` here
 true expected `=`, `,` or `)` here
-true expected `import`, `new`, identifier or end of input here
+true expected hash_bang, identifier, `void` or end of input here
 0</stdout></command>
   </case>
   <case id="script-function-over-protected-global">

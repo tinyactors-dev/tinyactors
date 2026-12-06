@@ -839,9 +839,16 @@ static int tp_first_bytes(const tp_ir *ir, uint8_t out[32])
 
     case TP_OP_ANY:
     case TP_OP_CLASS_NAME:
-    case TP_OP_NOT:        /* matches a byte outside the guard: lead unknown */
     case TP_OP_EOF:
     case TP_OP_REF:        /* never a top-level token pattern; be conservative */
+        tp_first_bytes_all(out);
+        return 1;
+
+    case TP_OP_NOT:
+        /* (not GUARD BODY) only succeeds when BODY matches at the same byte, so
+        ** FIRST(BODY) is a sound superset of its lead bytes (and nullability). */
+        if (ir->child_count >= 2)
+            return tp_first_bytes(ir->children[1], out);
         tp_first_bytes_all(out);
         return 1;
 
@@ -1077,10 +1084,19 @@ static int tp_first_set(const tinyparse_grammar *grammar, const tp_ir *ir,
 
     case TP_OP_ANY:
     case TP_OP_CLASS_NAME:
-    case TP_OP_NOT:
     case TP_OP_EOF:
         tp_first_bytes_all(out);
         return 1; /* lead byte cannot be pinned down: open */
+
+    case TP_OP_NOT:
+        /* (not GUARD BODY) succeeds only when BODY matches at the same position,
+        ** so FIRST(BODY) soundly bounds its lead bytes (critical for keyword
+        ** tokens `(not (seq "kw" ...) "kw")` and ASI `(not guard body)`). */
+        if (ir->child_count >= 2)
+            return tp_first_set(grammar, ir->children[1], out, visiting,
+                                visiting_count);
+        tp_first_bytes_all(out);
+        return 1;
 
     case TP_OP_SEQ: {
         uint32_t i;
