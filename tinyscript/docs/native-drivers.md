@@ -247,6 +247,30 @@ method the caller already read); the target (the list or the collection); the ad
 element type); the iteration result, then the entry; the entry's key (`TYPED`: the prototype); and
 the exception a close rethrows.
 
+## The sort driver
+
+The kind `TA_DRIVER_SORT` (`src/visit.c`) sorts with a callable comparator: %TypedArray%.prototype's
+`sort` and `toSorted`, and Array.prototype's `sort` and `toSorted` of a plain array (no getter among
+its elements or holes, not a proxy, a writable length; any other receiver keeps the guest body). The
+values are read first (a typed array's every element; an array's present elements for `sort`, every
+index for `toSorted`, its undefined values counted apart), then merged bottom-up, which is stable:
+each comparison is the comparator's call with `(x, y)` and `undefined` as `this`, a request, or a
+transactional fast call when the comparator is a loop-free `fast_entry` function. Its answer is
+converted by ToNumber, NaN as +0, and the right value goes first when it is above 0. A copy without a
+comparison costs a step for at most 256 of them. At the end the values are written once: into the
+typed array (nothing for a detached one), its new copy, the array, or its new copy, followed for an
+array by its undefined values and, for `sort`, the deletion of the indices past them. A comparator
+that throws throws out of the method, and the receiver is left as it was.
+
+The operands: the object written (for an array, `[the array, its length, the count of undefined
+values]`), the comparator, the array merged from, the array merged into, the width of the runs and
+the two runs' cursors.
+
+`%TypedArray%.prototype.slice` with a species of its own is the visit driver's mode `TA_VISIT_SLICE`:
+the range is computed in C, the result made by TypedArraySpeciesCreate as for `map`, then the
+elements read and set one by one (a TypeError when the receiver's buffer was detached meanwhile).
+With the intrinsic species the native copies the bytes.
+
 ## What a new driver needs
 
 1. A kind in `ta_driver_kind` and its steps in `ta_driver_kinds`.

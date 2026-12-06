@@ -1162,6 +1162,12 @@ bool ta_typed_species_result(ta_tinyscript_executor *state, const ta_typed_speci
  * ArrayBuffer, with an @@iterator on its chain, other than an Array (whose values the array-like path
  * reads as its iterator would). ta_typed_from_list: a new typed array of the type and prototype (the
  * type's own when it is no object) holding the values of an array, pushed. */
+/* slice's start and count (23.2.3.27, steps 1 to 13), the receiver validated; and whether a typed
+ * array's TypedArraySpeciesCreate is its intrinsic constructor by plain reads: its constructor and
+ * that constructor's @@species, %TypedArray%'s getter (the native's case). */
+typedef struct { double start, count; } ta_typed_range;
+bool ta_typed_slice_range(ta_tinyscript_executor *state, const ta_typedarray_call *call, ta_typed_range *range);
+bool ta_typed_default_species(ta_tinyscript_executor *state, ta_binary64 exemplar);
 typedef struct { ta_binary64 values, prototype; uint8_t type; } ta_typed_list;
 bool ta_typed_iterates(ta_tinyscript_executor *state, ta_binary64 source);
 bool ta_typed_from_list(ta_tinyscript_executor *state, const ta_typed_list *list);

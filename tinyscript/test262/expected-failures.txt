@@ -139,7 +139,7 @@ built-ins/AggregateError/newtarget-proto-custom.js
 built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 
-# built-ins/Array: 360 failing (wrong-output 88, runtime-error 272); most often unsupported runtime operation
+# built-ins/Array: 360 failing (31 run now: runtime-error 31; 329 not run); most often unsupported runtime operation
 built-ins/Array/from/Array.from_forwards-length-for-array-likes.js
 built-ins/Array/from/iter-cstm-ctor-err.js
 built-ins/Array/from/iter-cstm-ctor.js
@@ -2711,7 +2711,7 @@ built-ins/ThrowTypeError/length.js
 built-ins/ThrowTypeError/name.js
 built-ins/ThrowTypeError/unique-per-realm-function-proto.js
 
-# built-ins/TypedArray: 1065 failing (runtime-error 1065); most often unsupported runtime operation: a resizable ArrayBuffer (maxByteLength)
+# built-ins/TypedArray: 1062 failing (109 run now: runtime-error 109; 953 not run); most often unsupported runtime operation: a resizable ArrayBuffer (maxByteLength)
 built-ins/TypedArray/from/arylk-get-length-error.js
 built-ins/TypedArray/from/arylk-to-length-error.js
 built-ins/TypedArray/from/from-array-mapper-makes-result-out-of-bounds.js
@@ -3518,7 +3518,6 @@ built-ins/TypedArray/prototype/slice/BigInt/return-abrupt-from-this-out-of-bound
 built-ins/TypedArray/prototype/slice/BigInt/set-values-from-different-ctor-type.js
 built-ins/TypedArray/prototype/slice/BigInt/speciesctor-destination-resizable.js
 built-ins/TypedArray/prototype/slice/BigInt/speciesctor-get-ctor-abrupt.js
-built-ins/TypedArray/prototype/slice/BigInt/speciesctor-get-ctor-inherited.js
 built-ins/TypedArray/prototype/slice/BigInt/speciesctor-get-ctor-returns-throws.js
 built-ins/TypedArray/prototype/slice/BigInt/speciesctor-get-ctor.js
 built-ins/TypedArray/prototype/slice/BigInt/speciesctor-get-species-abrupt.js
@@ -3559,7 +3558,6 @@ built-ins/TypedArray/prototype/slice/return-abrupt-from-this-out-of-bounds.js
 built-ins/TypedArray/prototype/slice/set-values-from-different-ctor-type.js
 built-ins/TypedArray/prototype/slice/speciesctor-destination-resizable.js
 built-ins/TypedArray/prototype/slice/speciesctor-get-ctor-abrupt.js
-built-ins/TypedArray/prototype/slice/speciesctor-get-ctor-inherited.js
 built-ins/TypedArray/prototype/slice/speciesctor-get-ctor-returns-throws.js
 built-ins/TypedArray/prototype/slice/speciesctor-get-ctor.js
 built-ins/TypedArray/prototype/slice/speciesctor-get-species-abrupt.js
@@ -3731,7 +3729,6 @@ built-ins/TypedArray/prototype/toReversed/ignores-species.js
 built-ins/TypedArray/prototype/toReversed/immutable.js
 built-ins/TypedArray/prototype/toReversed/length-property-ignored.js
 built-ins/TypedArray/prototype/toReversed/this-value-invalid.js
-built-ins/TypedArray/prototype/toSorted/comparefn-controls-sort.js
 built-ins/TypedArray/prototype/toSorted/comparefn-not-a-function.js
 built-ins/TypedArray/prototype/toSorted/comparefn-stop-after-error.js
 built-ins/TypedArray/prototype/toSorted/ignores-species.js

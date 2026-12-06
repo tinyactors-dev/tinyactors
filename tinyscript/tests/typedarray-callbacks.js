@@ -1,6 +1,6 @@
 // %TypedArray%.prototype's callback methods, which run on the visit driver: the arguments each
-// callback gets, the results, a species constructor for map and filter, a buffer detached by the
-// callback, BigInt elements, and a callback that throws.
+// callback gets, the results, a species constructor for map, filter and slice, a buffer detached by
+// the callback, BigInt elements, a callback that throws; and sort's comparator on the sort driver.
 // Returns 0, or the number of the first check that failed.
 export function main() {
   const numbers = new Float64Array([3, 1.5, -2, 8]);
@@ -61,5 +61,26 @@ export function main() {
   // A long loop of a simple callback, the transactional fast path's case.
   const long = new Float32Array(1000).map((x, i) => i);
   if (long.reduce((a, b) => a + b, 0) !== 499500 || long.filter(x => x % 2).length !== 500) return 15;
+  // sort and toSorted with a comparator run on the sort driver, stably; slice consults a species.
+  const order = new Float64Array([3, 1, 2, 5, 4, -1]);
+  if (order.sort((x, y) => y - x) !== order || order.join() !== "5,4,3,2,1,-1") return 16;
+  const sorted = new Int8Array([3, 1, 2]).toSorted(function (x, y) { return x - y; });
+  if (!(sorted instanceof Int8Array) || sorted.join() !== "1,2,3") return 17;
+  let compareThrew;
+  try { new Uint8Array([2, 1]).sort(() => { throw new RangeError("stop"); }); } catch (error) { compareThrew = error; }
+  if (!(compareThrew instanceof RangeError)) return 18;
+  const sliced = new Counted(4);
+  sliced.set([1, 2, 3, 4]);
+  made.length = 0;
+  const part = sliced.slice(1, 3);
+  if (!(part instanceof Counted) || part.join() !== "2,3" || made.join() !== "2") return 19;
+  const widened = new Int16Array([1, 2, 3]);
+  widened.constructor = { [Symbol.species]: function (n) { return new Float64Array(n + 1); } };
+  if (widened.slice(0, 2).join() !== "1,2,0") return 20;
+  // Array's sort and toSorted with a comparator: holes and undefined values last, stable, the receiver sorted in place.
+  const sparse = [5, undefined, 3, , 1, 9, 2];
+  if (sparse.sort((x, y) => x - y) !== sparse || JSON.stringify(sparse) !== "[1,2,3,5,9,null,null]" || 5 in sparse === false || 6 in sparse) return 21;
+  const records = [{ k: 2, i: 0 }, { k: 1, i: 1 }, { k: 2, i: 2 }, { k: 1, i: 3 }];
+  if (records.toSorted((a, b) => a.k - b.k).map(r => r.i).join() !== "1,3,0,2" || records[0].i !== 0) return 22;
   return 0;
 }

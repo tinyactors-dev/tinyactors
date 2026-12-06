@@ -978,6 +978,37 @@ bool ta_typed_species_result(ta_tinyscript_executor *state, const ta_typed_speci
     return true;
 }
 
+bool ta_typed_slice_range(ta_tinyscript_executor *state, const ta_typedarray_call *call, ta_typed_range *range)
+{
+    const ta_byte_box *box = ta_valid_bytes(state, call->receiver);
+    if (!box) return false;
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    size_t length = ta_count(box), start = 0, end = length;
+    if (!ta_relative_argument(state, call->args.count ? call->args.values[0] : undefined, (ta_relative_index){length, &start}) ||
+        !ta_relative_argument(state, call->args.count > 1 ? call->args.values[1] : undefined, (ta_relative_index){length, &end})) return false;
+    range->start = (double)start;
+    range->count = end > start ? (double)(end - start) : 0;
+    return true;
+}
+
+bool ta_typed_default_species(ta_tinyscript_executor *state, ta_binary64 exemplar)
+{
+    const ta_byte_box *box = ta_byte_array_at(state, exemplar);
+    if (!box) return false;
+    ta_binary64 constructor = ta_pack_value(TA_NATIVE, ta_element_constructors[box->type]);
+    ta_key key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), species = ta_protocol_key(TA_WELL_KNOWN_SPECIES);
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, (ta_key_query){exemplar, &key}, &raw);
+    if (raw != constructor.bits) return false;
+    ta_binary64 holder = constructor;
+    if (!ta_function_properties(state, &holder)) return false;
+    raw = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, (ta_key_query){holder, &species}, &raw);
+    ta_accessor_descriptor pair;
+    return ta_tag_kind(raw) == TA_ACCESSOR && ta_accessor_pair(state, raw, &pair) &&
+        pair.get.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GET_TYPEDARRAY_SPECIES).bits;
+}
+
 bool ta_typed_iterates(ta_tinyscript_executor *state, ta_binary64 source)
 {
     return ta_object_type(ta_tag_kind(source.bits)) && !ta_byte_array_at(state, source) && !ta_buffer_at(state, source) &&

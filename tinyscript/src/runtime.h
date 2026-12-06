@@ -888,7 +888,7 @@ bool ta_value_update(ta_tinyscript_executor *state);
 enum { TA_DRIVER_SLOTS = 8 };
 typedef enum {
     TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_VISIT, TA_DRIVER_ASYNC, TA_DRIVER_ASSIGN,
-    TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_KINDS
+    TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_SORT, TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
 /* How a driver resumes: its step, and the value its request returned or threw. */
@@ -945,6 +945,10 @@ unsigned ta_visit_typed_mode(uint32_t id);
  * callable are TypeErrors before either. */
 typedef struct { ta_binary64 constructor, source, mapfn, option; uint32_t base; bool truth_result; } ta_typed_from;
 bool ta_visit_from_start(ta_tinyscript_executor *state, const ta_typed_from *from, bool *started);
+/* %TypedArray%.prototype.slice: on the visit driver when its TypedArraySpeciesCreate is not the
+ * intrinsic constructor by plain reads; else *started is false and the native copies. */
+typedef struct { ta_binary64 receiver; ta_native_arguments args; uint32_t base; bool truth_result; } ta_typed_slice;
+bool ta_visit_slice_start(ta_tinyscript_executor *state, const ta_typed_slice *slice, bool *started);
 
 /* visit.c: the iteration driver, TA_DRIVER_ITERATE. COLLECT returns an array of an
  * iterable's values (IteratorToList), TYPED a typed array of the type and prototype made of them, SET
@@ -960,6 +964,16 @@ bool ta_iterate_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
 typedef enum { TA_DRIVER_GET_FAILED, TA_DRIVER_GET_VALUE, TA_DRIVER_GET_REQUESTED } ta_driver_got;
 typedef struct { ta_binary64 object, key; uint32_t step; ta_binary64 *value; } ta_driver_read;
 ta_driver_got ta_driver_get(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_read *read);
+
+/* visit.c: the sort driver, TA_DRIVER_SORT: %TypedArray%.prototype.sort and toSorted, and
+ * Array.prototype.sort and toSorted of a plain array, with a callable comparator (a stable merge
+ * sort whose comparisons are requests). Not started (*started false) for a comparator that is not
+ * callable, or an array receiver it does not take (a getter among its elements, a proxy, a length
+ * that is read-only): the native or the guest body answers. */
+typedef enum { TA_SORT_TYPED = 1, TA_SORT_TYPED_COPY, TA_SORT_ARRAY, TA_SORT_ARRAY_COPY, TA_SORT_MODES } ta_sort_mode;
+typedef struct { ta_binary64 receiver, compare; unsigned mode; uint32_t base; bool truth_result; } ta_sort_request;
+bool ta_sort_start(ta_tinyscript_executor *state, const ta_sort_request *request, bool *started);
+bool ta_sort_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
 /* native.c */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked);

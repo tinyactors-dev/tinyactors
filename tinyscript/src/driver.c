@@ -48,6 +48,7 @@ static const ta_driver_steps ta_driver_kinds[TA_DRIVER_KINDS] = {
     [TA_DRIVER_PROMISE] = ta_promise_method_steps,
     [TA_DRIVER_PROMISE_COMBINE] = ta_promise_combine_steps,
     [TA_DRIVER_ITERATE] = ta_iterate_steps,
+    [TA_DRIVER_SORT] = ta_sort_steps,
 };
 
 bool ta_driver_start(ta_tinyscript_executor *state, const ta_driver_start_spec *spec)

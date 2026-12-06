@@ -749,6 +749,21 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
                 count > 2 ? frame[4] : undef, base, truth_result}, &driven)) return false;
         if (driven) return true;
     }
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && count &&
+        (id == TA_NATIVE_PROTO_TYPEDARRAY_SORT || id == TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED ||
+         id == TA_NATIVE_PROTO_ARRAY_SORT || id == TA_NATIVE_PROTO_ARRAY_TOSORTED)) {
+        /* A comparator runs on the sort driver (visit.c). */
+        unsigned mode = id == TA_NATIVE_PROTO_TYPEDARRAY_SORT ? TA_SORT_TYPED : id == TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED ?
+            TA_SORT_TYPED_COPY : id == TA_NATIVE_PROTO_ARRAY_SORT ? TA_SORT_ARRAY : TA_SORT_ARRAY_COPY;
+        bool driven;
+        if (!ta_sort_start(state, &(ta_sort_request){frame[0], frame[2], mode, base, truth_result}, &driven)) return false;
+        if (driven) return true;
+    }
+    if (!construct && id == TA_NATIVE_PROTO_TYPEDARRAY_SLICE && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+        bool driven;
+        if (!ta_visit_slice_start(state, &(ta_typed_slice){frame[0], {frame + 2, count}, base, truth_result}, &driven)) return false;
+        if (driven) return true;
+    }
     unsigned typed_mode = !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE ? ta_visit_typed_mode(id) : 0;
     if (typed_mode) {
         /* %TypedArray%.prototype's callback methods run on the visit driver (visit.c). */
