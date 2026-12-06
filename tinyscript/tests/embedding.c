@@ -291,13 +291,16 @@ static int fuel(regions memory)
         if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start stepped loop")) return 0;
         uint64_t remaining = whole.instructions;
         ta_tinyscript_outcome step;
+        /* One check per budget, not per slice: a count that grew with the slices would rise when
+         * the engine got slower (the ratchet, tests/counts.txt). */
+        bool preserved = true;
         do {
             uint64_t expected = remaining < budget ? remaining : budget;
             remaining -= expected;
             ta_tinyscript_status status = ta_tinyscript_run(second, budget, &step);
-            if (!check(status == (remaining == 0 ? TA_TINYSCRIPT_DONE : TA_TINYSCRIPT_YIELD) &&
-                       step.instructions == expected, "register blocks preserve decoded fuel")) return 0;
-        } while (remaining != 0);
+            preserved = status == (remaining == 0 ? TA_TINYSCRIPT_DONE : TA_TINYSCRIPT_YIELD) && step.instructions == expected;
+        } while (preserved && remaining != 0);
+        if (!check(preserved, "register blocks preserve decoded fuel")) return 0;
         if (!check(step.has_result && step.number == whole.number, "stepped loop result")) return 0;
     }
     return 1;
@@ -440,10 +443,14 @@ static int collection(regions memory)
     ta_buffer scratch = {memory.other_frames, RUN_BYTES, 0};
     if (!check(ta_tinyscript_invoke(module, &request, &inv) == TA_TINYSCRIPT_OK, "invoke GC fixture")) return 0;
     ta_tinyscript_status status;
+    /* A collection after every instruction, counted as one check (as below): a count per
+     * instruction would rise when the engine got slower. */
+    bool collected = true;
     do {
         status = ta_tinyscript_run(inv, 1, &out);
-        if (!check(ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK, "collect between generator instructions")) return 0;
-    } while (status == TA_TINYSCRIPT_YIELD);
+        collected = ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK;
+    } while (collected && status == TA_TINYSCRIPT_YIELD);
+    if (!check(collected, "collect between generator instructions")) return 0;
     if (!check(status == TA_TINYSCRIPT_SUSPENDED && out.number == 11, "collect suspended generator")) return 0;
     ta_tinyscript_resume_request next = {TA_TINYSCRIPT_NEXT, out.request, 0};
     if (!check(ta_tinyscript_resume(inv, &next) == TA_TINYSCRIPT_OK, "resume collected generator")) return 0;
@@ -462,10 +469,12 @@ static int collection(regions memory)
                ta_equal(original, (ta_bytes){bytes, original.length}) &&
                check_request(out, "clock.now", (ta_wire_reply){.id=pending.id}), "release cycles and preserve borrowed CBOR")) return 0;
     if (!check(reply(inv, (ta_wire_reply){pending.id, {TA_WIRE_NUMBER, 100, {0}}}) == TA_TINYSCRIPT_OK, "reply after collection")) return 0;
+    collected = true;
     do {
         status = ta_tinyscript_run(inv, 1, &out);
-        if (!check(ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK, "collect after reply")) return 0;
-    } while (status == TA_TINYSCRIPT_YIELD);
+        collected = ta_tinyscript_collect(inv, scratch, &stats) == TA_TINYSCRIPT_OK;
+    } while (collected && status == TA_TINYSCRIPT_YIELD);
+    if (!check(collected, "collect after reply")) return 0;
     if (!check(status == TA_TINYSCRIPT_DONE && out.number == 145, "graph, iterators, symbol and closures survive compaction")) return 0;
     request.name = ta_text("taggedValues");
     uint8_t text[4];
