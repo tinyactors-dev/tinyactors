@@ -628,7 +628,7 @@ static ta_record *ta_record_storage(ta_tinyscript_executor *state, const ta_reco
     if (!obj) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
     obj->prototype = ta_record_ref(proto);
     obj->indices = TA_INDICES_NONE;
-    obj->nonextensible = obj->has_own_accessors = false;
+    obj->nonextensible = obj->has_own_accessors = obj->builtin_namespace = false;
     return obj;
 }
 
