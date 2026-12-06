@@ -1098,6 +1098,7 @@ static int tp_first_set_ref(tp_first_ctx *ctx, uint32_t symbol, uint8_t out[32])
     }
     if (token != 0) {
         tp_ir *pat = token->pattern;
+        int    open = 0;
         if (pat != 0 && pat->first_byte_state != 0) {
             if (pat->first_byte_any) {
                 tp_first_bytes_all(out);
@@ -1105,9 +1106,51 @@ static int tp_first_set_ref(tp_first_ctx *ctx, uint32_t symbol, uint8_t out[32])
             }
             for (i = 0; i < 32u; i++)
                 out[i] |= pat->first_byte_set[i];
-            return 0;
+        } else {
+            open = tp_first_set(ctx, pat, out);
+            if (open)
+                return 1;
         }
-        return tp_first_set(ctx, pat, out);
+        /* A lexical goal can redirect this trigger token to another token (or
+        ** a runtime-bound parametrized pattern). Union every static redirect's
+        ** FIRST bytes, and mark parametrized triggers open, so closed FIRST
+        ** sets stay sound under every active lexical goal. */
+        for (i = 0; i < grammar->lex_goal_count; i++) {
+            const tp_lex_goal       *entry = &grammar->lex_goals[i];
+            const tp_token_def      *target = 0;
+            uint32_t                 j;
+            if (entry->trigger_symbol != symbol)
+                continue;
+            if (entry->is_parametrized) {
+                tp_first_bytes_all(out);
+                return 1;
+            }
+            if (grammar->token_index != 0 && entry->target_symbol < grammar->token_index_size) {
+                target = grammar->token_index[entry->target_symbol];
+            } else {
+                for (j = 0; j < grammar->token_count; j++) {
+                    if (grammar->tokens[j].symbol == entry->target_symbol) {
+                        target = &grammar->tokens[j];
+                        break;
+                    }
+                }
+            }
+            if (target == 0) {
+                tp_first_bytes_all(out);
+                return 1;
+            }
+            if (target->pattern != 0 && target->pattern->first_byte_state != 0) {
+                if (target->pattern->first_byte_any) {
+                    tp_first_bytes_all(out);
+                    return 1;
+                }
+                for (j = 0; j < 32u; j++)
+                    out[j] |= target->pattern->first_byte_set[j];
+            } else if (tp_first_set(ctx, target->pattern, out)) {
+                return 1;
+            }
+        }
+        return 0;
     }
     return 1; /* names neither rule nor token: unresolved, open */
 }

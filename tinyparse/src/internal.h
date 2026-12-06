@@ -2309,15 +2309,15 @@ static inline int tp_stackless_match_literal(tp_vm_state *state,
     }
 }
 
-/* ** True when the cursor byte provably cannot begin a closed single-byte FIRST
-** set without consuming extras. Mirrors tp_vm_first_rejects. */
+/* ** True when the cursor byte provably cannot match a single-byte closed FIRST
+** set without consuming extras. Closed FIRST sets already union all static
+** lex-goal redirects (and mark parametrized triggers open), so this holds under
+** every active lexical goal. */
 static inline int tp_stackless_first_rejects_byte(const tp_vm_state *state,
                                                   uint8_t expected)
 {
     const tinyparse_grammar *grammar = state->grammar;
     uint8_t byte;
-    if (state->active_goal != TP_NO_SYMBOL)
-        return 0;
     if (state->position >= state->length)
         return 1;
     byte = state->input[state->position];
@@ -2335,8 +2335,6 @@ static inline int tp_stackless_first_rejects_mask(const tp_vm_state *state,
 {
     const tinyparse_grammar *grammar = state->grammar;
     uint8_t byte;
-    if (state->active_goal != TP_NO_SYMBOL)
-        return 0;
     if (state->position >= state->length)
         return 1;
     byte = state->input[state->position];
