@@ -575,6 +575,12 @@ __attribute__((export_name("value_number"))) int64_t ta_direct_value_number(doub
     return (int64_t)ta_pack_value(TA_NUMBER, number).bits;
 }
 
+/* value ?? fallback. */
+__attribute__((export_name("value_default"))) int64_t ta_direct_value_default(int64_t value, int64_t fallback)
+{
+    return (uint64_t)value == ta_tag_prefix(TA_VOID) || (uint64_t)value == ta_tag_prefix(TA_NULL) ? fallback : value;
+}
+
 __attribute__((export_name("value_add"))) int64_t ta_direct_value_add(int64_t left, int64_t right)
 {
     ta_binary64 a = {.bits = (uint64_t)left}, b = {.bits = (uint64_t)right};
@@ -659,6 +665,19 @@ __attribute__((export_name("array_read"))) int64_t ta_direct_array_read(int32_t 
     ta_tinyscript_executor *state = ta_host.executor;
     const ta_array *array = state->hot.has_guest_accessors ? NULL : ta_array_at(state, reference);
     return array ? (int64_t)ta_array_element(state, array, index) : ta_general_array_read(reference, index);
+}
+
+/* A field at the slot the compiler expected for the record's shape (the general form looks it up
+ * by name, or converts another receiver). */
+__attribute__((export_name("shape_read"))) int64_t ta_direct_shape_read(int64_t receiver, int32_t name, int32_t slot)
+{
+    ta_binary64 value = {.bits = (uint64_t)receiver};
+    if (ta_tag_kind(value.bits) == TA_RECORD) {
+        const ta_record *record = ta_record_at(ta_host.executor, (uint32_t)value.bits);
+        const uint64_t *field = record ? ta_guarded_own_slot(record, (uint32_t)slot, name) : NULL;
+        if (field) return (int64_t)*field;
+    }
+    return ta_general_shape_read(receiver, name, slot);
 }
 
 /* The table slot of a program's function: what a call through the dispatch then calls. */
