@@ -1826,6 +1826,7 @@ static inline uint32_t tp_grammar_rule_marks(const tinyparse_grammar *grammar,
 /* The clean-path inline lifecycle below references these runtime helpers (also
 ** declared in full further down); declare them here so the inline bodies compile. */
 int tp_vm_consume_extras(tp_vm_state *state, tp_vm_sink *sink);
+int tp_vm_flush_held(tp_vm_state *state, tp_vm_sink *sink);
 int tp_vm_sink_grow(tp_arena *arena, tp_vm_sink *sink);
 void tp_vm_link_children(tp_tree_builder *builder, uint32_t parent,
                          const tp_vm_sink *children);
@@ -2202,6 +2203,95 @@ static inline int tp_stackless_exit(tp_vm_state *state,
                                  sink, frame->node))
         return TP_VM_OOM;
     return TP_VM_MATCH_OK;
+}
+
+typedef struct tp_leaf_spec {
+    tp_vm_sink *sink;
+    uint32_t    kind;
+    uint32_t    field;
+    uint32_t    alias;
+    uint32_t    end;
+} tp_leaf_spec;
+
+typedef struct tp_literal_spec {
+    tp_vm_sink    *sink;
+    const uint8_t *bytes;
+    uint32_t       length;
+    uint32_t       kind;
+    uint32_t       field;
+    uint32_t       alias;
+} tp_literal_spec;
+
+/* ** Commit a matched terminal leaf directly in the generated parser's TU:
+** flush held leading trivia, push the leaf node, advance position/content_end,
+** trace when a plugin is attached, and append to the parent sink. */
+static inline int tp_stackless_emit_leaf(tp_vm_state *state,
+                                         const tp_leaf_spec *spec)
+{
+    uint32_t emit_kind = (spec->alias != TP_NO_SYMBOL) ? spec->alias : spec->kind;
+    uint32_t node;
+    if (tp_vm_held_pending(state) != 0 && !tp_vm_flush_held(state, spec->sink))
+        return TP_VM_OOM;
+    node = tp_tree_builder_push(&state->parser->builder, emit_kind, spec->field,
+                                state->position, spec->end, TP_NO_INDEX);
+    if (node == TP_NO_INDEX)
+        return TP_VM_OOM;
+    state->position    = spec->end;
+    state->content_end = spec->end;
+    if (state->parser->engine->plug_count != 0)
+        tp_vm_trace_symbol(state, "token", emit_kind);
+    if (spec->sink != 0 &&
+        !tp_vm_sink_push(&state->parser->builder, state->parser->arena,
+                         spec->sink, node))
+        return TP_VM_OOM;
+    return TP_VM_MATCH_OK;
+}
+
+/* ** Match a bare inline literal at the cursor (extras + direct byte compare +
+** leaf emission) without a cross-TU call or function-pointer dispatch. Bare
+** literals are never goal-redirected. */
+static inline int tp_stackless_match_literal(tp_vm_state *state,
+                                             const tp_literal_spec *spec)
+{
+    uint32_t position;
+    if (!tp_vm_extras(state, spec->sink))
+        return TP_VM_OOM;
+    position = state->position;
+    if (spec->length == 1u) {
+        if (position >= state->length ||
+            state->input[position] != spec->bytes[0]) {
+            tp_vm_note_failure(state, spec->kind);
+            return TP_VM_FAIL;
+        }
+    } else if (spec->length == 2u) {
+        if (state->length - position < 2u ||
+            state->input[position] != spec->bytes[0] ||
+            state->input[position + 1u] != spec->bytes[1]) {
+            tp_vm_note_failure(state, spec->kind);
+            return TP_VM_FAIL;
+        }
+    } else {
+        uint32_t index;
+        if (state->length - position < spec->length) {
+            tp_vm_note_failure(state, spec->kind);
+            return TP_VM_FAIL;
+        }
+        for (index = 0; index < spec->length; index++) {
+            if (state->input[position + index] != spec->bytes[index]) {
+                tp_vm_note_failure(state, spec->kind);
+                return TP_VM_FAIL;
+            }
+        }
+    }
+    {
+        tp_leaf_spec leaf;
+        leaf.sink  = spec->sink;
+        leaf.kind  = spec->kind;
+        leaf.field = spec->field;
+        leaf.alias = spec->alias;
+        leaf.end   = position + spec->length;
+        return tp_stackless_emit_leaf(state, &leaf);
+    }
 }
 #endif /* TINYPARSE_AMALGAMATION */
 

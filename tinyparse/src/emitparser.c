@@ -227,18 +227,6 @@ typedef struct tp_parser_emit {
     tp_parser_choice_mask     *choice_masks;
     uint32_t                   choice_mask_count;
     uint32_t                   choice_mask_capacity;
-    /* W17-GOAL: baked inline-literal matchers. A bare TP_OP_LITERAL in a rule body
-    ** (the punctuation a grammar matches directly -- `(', `;', `=>') was matched
-    ** through the generic token VM (tp_vm_do_match_pattern -> tp_token_run), the
-    ** largest remaining lexer slice once the per-token scanners were baked. Each
-    ** DISTINCT literal byte string gets one pure baked matcher (<prefix>_litmatch_<n>,
-    ** straight-line byte compares) emitted before the rule functions; the literal site
-    ** routes through tp_vm_terminal_baked with that matcher, byte-identically to the
-    ** generic path (a bare literal is never goal-redirected). Deduped by bytes so the
-    ** common punctuation shares one matcher. */
-    const tp_ir              **literal_nodes;  /* one representative IR per distinct text */
-    uint32_t                   literal_count;
-    uint32_t                   literal_capacity;
     /* Set when the baked extras scanner (<prefix>_extras_match) was emitted (every
     ** extras token bakeable), so the driver wires state->extras_match to it. */
     int                        extras_baked;
@@ -291,54 +279,18 @@ static uint32_t tp_parser_register_inject(tp_parser_emit *ctx, const tp_ir *ir)
     return ctx->inject_count++;
 }
 
-/* ** Whether two literal IR nodes carry the same byte string. */
-static int tp_parser_literal_eq(const tp_ir *a, const tp_ir *b)
+/* ** Emit a non-empty literal's bytes as a C11 compound byte-array literal. */
+static void tp_parser_emit_literal_bytes(tp_parser_cursor *c, tinyparse_string text)
 {
     uint32_t i;
-    if (a->text.length != b->text.length)
-        return 0;
-    for (i = 0; i < a->text.length; i++)
-        if (a->text.pointer[i] != b->text.pointer[i])
-            return 0;
-    return 1;
-}
-
-/* ** The litmatch-function index for a literal with this byte string (dedup by
-** bytes), or TP_NO_INDEX if none registered yet. */
-static uint32_t tp_parser_literal_lookup(const tp_parser_emit *ctx, const tp_ir *ir)
-{
-    uint32_t i;
-    for (i = 0; i < ctx->literal_count; i++)
-        if (tp_parser_literal_eq(ctx->literal_nodes[i], ir))
-            return i;
-    return TP_NO_INDEX;
-}
-
-/* ** Register a bare-literal IR node (deduped by bytes), returning the index of the
-** baked matcher that will match it. An empty literal is never registered (it has no
-** bytes to bake; the caller keeps the generic path). Returns TP_NO_INDEX on OOM. */
-static uint32_t tp_parser_register_literal(tp_parser_emit *ctx, const tp_ir *ir)
-{
-    uint32_t existing;
-    if (ir->text.length == 0)
-        return TP_NO_INDEX;
-    existing = tp_parser_literal_lookup(ctx, ir);
-    if (existing != TP_NO_INDEX)
-        return existing;
-    if (ctx->literal_count == ctx->literal_capacity) {
-        uint32_t nc = ctx->literal_capacity == 0 ? 16 : ctx->literal_capacity * 2;
-        const tp_ir **grown = (const tp_ir **)tp_alloc(
-            ctx->grammar->arena, nc * sizeof *grown);
-        uint32_t i;
-        if (grown == 0)
-            return TP_NO_INDEX;
-        for (i = 0; i < ctx->literal_count; i++)
-            grown[i] = ctx->literal_nodes[i];
-        ctx->literal_nodes    = grown;
-        ctx->literal_capacity = nc;
+    tp_parser_text(c, "(const uint8_t[]){");
+    for (i = 0; i < text.length; i++) {
+        if (i > 0)
+            tp_parser_byte(c, ',');
+        tp_parser_u32(c, (uint32_t)text.pointer[i]);
+        tp_parser_byte(c, 'u');
     }
-    ctx->literal_nodes[ctx->literal_count] = ir;
-    return ctx->literal_count++;
+    tp_parser_byte(c, '}');
 }
 
 /* ** Compare two byte buffers of equal length (freestanding). */
@@ -796,8 +748,7 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
         break;
 
     case TP_OP_LITERAL: {
-        uint32_t lit = tp_parser_register_literal(ctx, ir);
-        if (lit == TP_NO_INDEX) {
+        if (ir->text.length == 0) {
             tp_parser_text(c, "    sig = tp_vm_do_match_pattern(state, (tp_ir *)(");
             tp_parser_text(c, site.node);
             tp_parser_text(c, "), ");
@@ -808,17 +759,17 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
             tp_parser_text(c, site.alias);
             tp_parser_text(c, ");\n");
         } else {
-            tp_parser_text(c, "    sig = tp_vm_terminal_baked(state, 0, ");
+            tp_parser_text(c, "    sig = tp_stackless_match_literal(state, &(tp_literal_spec){ fr->children, ");
+            tp_parser_emit_literal_bytes(c, ir->text);
+            tp_parser_text(c, ", ");
+            tp_parser_u32(c, ir->text.length);
+            tp_parser_text(c, "u, ");
             tp_parser_emit_symbol(c, ir->symbol);
-            tp_parser_text(c, ", fr->children, ");
+            tp_parser_text(c, ", ");
             tp_parser_text(c, site.field);
             tp_parser_text(c, ", ");
             tp_parser_text(c, site.alias);
-            tp_parser_text(c, ", ");
-            tp_parser_name(c, ctx->prefix, "tp_parser_litmatch", "litmatch");
-            tp_parser_byte(c, '_');
-            tp_parser_u32(c, lit);
-            tp_parser_text(c, ");\n");
+            tp_parser_text(c, " });\n");
         }
         break;
     }
@@ -2301,45 +2252,77 @@ static void tp_parser_emit_token_fn(tp_parser_emit *ctx, uint32_t symbol)
     tp_parser_token_pattern_expr(patexpr, token_index);
     if (baked) {
         uint32_t g;
+        int has_trigger = tp_parser_has_goal_trigger(grammar, symbol);
+        int has_unbaked = 0;
         tp_parser_text(c,
             "(tp_vm_state *state, tp_vm_sink *sink, uint32_t field, uint32_t alias)\n"
-            "{\n");
-        for (g = 0; g < grammar->lex_goal_count; g++) {
-            const tp_lex_goal *lg = &grammar->lex_goals[g];
-            uint32_t target_index;
-            uint32_t prev;
-            int shadowed = 0;
-            if (lg->trigger_symbol != symbol)
-                continue;
-            for (prev = 0; prev < g; prev++) {
-                if (grammar->lex_goals[prev].goal_symbol == lg->goal_symbol &&
-                    grammar->lex_goals[prev].trigger_symbol == symbol) {
-                    shadowed = 1;
-                    break;
+            "{\n"
+            "    uint32_t end;\n");
+        if (has_trigger) {
+            tp_parser_text(c, "    if (state->active_goal != TP_NO_SYMBOL) {\n");
+            for (g = 0; g < grammar->lex_goal_count; g++) {
+                const tp_lex_goal *lg = &grammar->lex_goals[g];
+                uint32_t target_index;
+                uint32_t prev;
+                int shadowed = 0;
+                if (lg->trigger_symbol != symbol)
+                    continue;
+                for (prev = 0; prev < g; prev++) {
+                    if (grammar->lex_goals[prev].goal_symbol == lg->goal_symbol &&
+                        grammar->lex_goals[prev].trigger_symbol == symbol) {
+                        shadowed = 1;
+                        break;
+                    }
                 }
+                if (shadowed)
+                    continue;
+                target_index = tp_parser_token_index(grammar, lg->target_symbol);
+                if (!tp_parser_can_bake_goal_redirect(grammar, g) ||
+                    target_index == TP_NO_INDEX ||
+                    !tp_parser_can_bake(grammar->tokens[target_index].pattern)) {
+                    has_unbaked = 1;
+                    continue;
+                }
+                tp_parser_text(c, "        if (state->active_goal == ");
+                tp_parser_emit_symbol(c, lg->goal_symbol);
+                tp_parser_text(c, ") {\n"
+                    "            if (!tp_vm_extras(state, sink)) return TP_VM_OOM;\n"
+                    "            if (!");
+                tp_parser_token_fn(c, ctx->prefix, grammar, lg->target_symbol);
+                tp_parser_text(c, "_match(state->parser->engine, state->input, state->length, state->position, &end)) {\n"
+                    "                tp_vm_note_failure(state, ");
+                tp_parser_emit_symbol(c, lg->target_symbol);
+                tp_parser_text(c, ");\n"
+                    "                return TP_VM_FAIL;\n"
+                    "            }\n"
+                    "            return tp_stackless_emit_leaf(state, &(tp_leaf_spec){ sink, ");
+                tp_parser_emit_symbol(c, lg->target_symbol);
+                tp_parser_text(c, ", field, alias, end });\n"
+                    "        }\n");
             }
-            if (shadowed || !tp_parser_can_bake_goal_redirect(grammar, g))
-                continue;
-            target_index = tp_parser_token_index(grammar, lg->target_symbol);
-            if (target_index == TP_NO_INDEX ||
-                !tp_parser_can_bake(grammar->tokens[target_index].pattern))
-                continue;
-            tp_parser_text(c, "    if (state->active_goal == ");
-            tp_parser_emit_symbol(c, lg->goal_symbol);
-            tp_parser_text(c, ")\n"
-                "        return tp_vm_terminal_baked(state, 0, ");
-            tp_parser_emit_symbol(c, lg->target_symbol);
-            tp_parser_text(c, ", sink, field, alias,\n"
-                "                                    ");
-            tp_parser_token_fn(c, ctx->prefix, grammar, lg->target_symbol);
-            tp_parser_text(c, "_match);\n");
+            if (has_unbaked) {
+                tp_parser_text(c, "        return tp_vm_terminal_baked(state, 0, ");
+                tp_parser_emit_symbol(c, symbol);
+                tp_parser_text(c, ", sink, field, alias, ");
+                tp_parser_token_fn(c, ctx->prefix, grammar, symbol);
+                tp_parser_text(c, "_match);\n");
+            }
+            tp_parser_text(c, "    }\n");
         }
-        tp_parser_text(c, "    return tp_vm_terminal_baked(state, 0, ");
-        tp_parser_emit_symbol(c, symbol);
-        tp_parser_text(c, ", sink, field, alias,\n"
-            "                                ");
+        tp_parser_text(c,
+            "    if (!tp_vm_extras(state, sink)) return TP_VM_OOM;\n"
+            "    if (!");
         tp_parser_token_fn(c, ctx->prefix, grammar, symbol);
-        tp_parser_text(c, "_match);\n"
+        tp_parser_text(c,
+            "_match(state->parser->engine, state->input, state->length, state->position, &end)) {\n"
+            "        tp_vm_note_failure(state, ");
+        tp_parser_emit_symbol(c, symbol);
+        tp_parser_text(c, ");\n"
+            "        return TP_VM_FAIL;\n"
+            "    }\n"
+            "    return tp_stackless_emit_leaf(state, &(tp_leaf_spec){ sink, ");
+        tp_parser_emit_symbol(c, symbol);
+        tp_parser_text(c, ", field, alias, end });\n"
             "}\n\n");
     } else {
         tp_parser_text(c,
@@ -2396,62 +2379,6 @@ static void tp_parser_register_injects_ir(tp_parser_emit *ctx, const tp_ir *ir)
         tp_parser_register_inject(ctx, ir);
     for (i = 0; i < ir->child_count; i++)
         tp_parser_register_injects_ir(ctx, ir->children[i]);
-}
-
-/* ** Walk a rule body and register every bare TP_OP_LITERAL it contains (deduped by
-** bytes), so each distinct literal text gets a stable litmatch-function index BEFORE
-** any literal site looks it up. The walk order mirrors the emit order (pre-order over
-** the same bodies in the same sequence), so the lazy registration during emission
-** returns the index the pre-pass assigned. Tokens are NOT walked: a token's pattern is
-** matched by its own scan_<token>, not as an inline literal. */
-static void tp_parser_register_literals_ir(tp_parser_emit *ctx, const tp_ir *ir)
-{
-    uint32_t i;
-    if (ir == 0)
-        return;
-    if (ir->op == TP_OP_LITERAL) {
-        tp_parser_register_literal(ctx, ir);
-        return;
-    }
-    for (i = 0; i < ir->child_count; i++)
-        tp_parser_register_literals_ir(ctx, ir->children[i]);
-}
-
-/* ** Emit one baked inline-literal matcher (<prefix>_litmatch_<n>): a PURE function
-** (input,start -> matched + end) of straight-line byte compares reproducing
-** tp_match_ir for a literal, used by tp_vm_terminal_baked at a bare-literal site. */
-static void tp_parser_emit_litmatch_fn(tp_parser_emit *ctx, uint32_t which)
-{
-    tp_parser_cursor *c = ctx->cursor;
-    const tp_ir *lit = ctx->literal_nodes[which];
-    tp_parser_lex lex;
-    lex.ctx = ctx; lex.cursor = c; lex.prefix = ctx->prefix; lex.label = 0;
-    tp_parser_text(c, "/* baked matcher for inline literal \"");
-    {
-        uint32_t i;
-        for (i = 0; i < lit->text.length; i++) {
-            char ch = (char)lit->text.pointer[i];
-            tp_parser_byte(c, (ch == '\n' || ch == '\r' || ch == '*') ? ' ' : ch);
-        }
-    }
-    tp_parser_text(c, "\" (pure: input,start -> end). */\n"
-        "static int ");
-    tp_parser_name(c, ctx->prefix, "tp_parser_litmatch", "litmatch");
-    tp_parser_byte(c, '_');
-    tp_parser_u32(c, which);
-    tp_parser_text(c,
-        "(const tinyparse_engine *engine, const uint8_t *input,\n"
-        "       uint32_t length, uint32_t start, uint32_t *out_end)\n"
-        "{\n"
-        "    uint32_t pos = start;\n"
-        "    (void)engine;\n");
-    tp_parser_emit_match(&lex, lit, "pos", "no_match");
-    tp_parser_text(c,
-        "    *out_end = pos;\n"
-        "    return 1;\n"
-        "no_match:\n"
-        "    return 0;\n"
-        "}\n\n");
 }
 
 /* ** Emit the baked extras scanner (<prefix>_extras_match): a PURE function that, for
@@ -2732,21 +2659,6 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
             tp_parser_register_injects_ir(ctx, grammar->rules[ri].body);
     }
 
-    /* Pre-pass: register every distinct inline literal across start body, called
-    ** rules, and inject regions. */
-    if (start_index != TP_NO_INDEX)
-        tp_parser_register_literals_ir(ctx, grammar->rules[start_index].body);
-    for (i = 0; i < reach.rule_count; i++) {
-        uint32_t ri = tp_parser_rule_index(grammar, reach.rule_symbols[i]);
-        if (ri != TP_NO_INDEX && reach.rule_symbols[i] != start_symbol)
-            tp_parser_register_literals_ir(ctx, grammar->rules[ri].body);
-    }
-    for (i = 0; i < ctx->inject_count; i++) {
-        const tp_ir *inj = ctx->inject_nodes[i];
-        if (inj != 0 && inj->child_count >= 1)
-            tp_parser_register_literals_ir(ctx, inj->children[0]);
-    }
-
     /* Pre-pass: detect whether any reachable body uses TP_OP_RECOVER. */
     ctx->uses_recover = 0;
     if (start_index != TP_NO_INDEX &&
@@ -2812,15 +2724,6 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
     tp_parser_text(c,
         "(tp_vm_state *state, tp_vm_sink *root_children,\n"
         "       uint32_t entry, const tp_ir *entry_node);\n");
-    for (i = 0; i < ctx->literal_count; i++) {
-        tp_parser_text(c, "static int ");
-        tp_parser_name(c, ctx->prefix, "tp_parser_litmatch", "litmatch");
-        tp_parser_byte(c, '_');
-        tp_parser_u32(c, i);
-        tp_parser_text(c,
-            "(const tinyparse_engine *engine, const uint8_t *input,\n"
-            "       uint32_t length, uint32_t start, uint32_t *out_end);\n");
-    }
     for (i = 0; i < ctx->inject_count; i++) {
         tp_parser_text(c, "static int ");
         tp_parser_name(c, ctx->prefix, "tp_parser_inject_region", "inject_region");
@@ -2845,10 +2748,6 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
             "(tp_vm_state *state, tp_vm_sink *sink, uint32_t field, uint32_t alias);\n");
     }
     tp_parser_text(c, "\n");
-
-    /* One baked matcher per distinct inline literal (leaf: no dependencies). */
-    for (i = 0; i < ctx->literal_count; i++)
-        tp_parser_emit_litmatch_fn(ctx, i);
 
     /* One region callback per registered inject node. */
     for (i = 0; i < ctx->inject_count; i++)
@@ -3137,9 +3036,6 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
     ctx.inject_nodes    = 0;
     ctx.inject_count    = 0;
     ctx.inject_capacity = 0;
-    ctx.literal_nodes         = 0;
-    ctx.literal_count         = 0;
-    ctx.literal_capacity      = 0;
     ctx.class_tables          = 0;
     ctx.class_count           = 0;
     ctx.class_capacity        = 0;
