@@ -356,12 +356,17 @@ typedef struct tp_ir {
 typedef enum tp_token_op {
     TP_TOK_LITERAL = 0, /* match exact bytes (source->text); fail -> backtrack  */
     TP_TOK_ANY,         /* match any one byte; fail -> backtrack                */
-    TP_TOK_CLASS,       /* match one byte in source->cls; fail -> backtrack     */
+    TP_TOK_CLASS,       /* match one byte in bitmap (pre-negated); fail -> bt   */
     TP_TOK_CLASS_NAME,  /* match one byte a host CLASS binding accepts; fail bt */
-    TP_TOK_STAR,        /* greedy possessive repeat of a single LEAF (the fused */
-                        /* identifier/number/whitespace loop): consume the leaf */
-                        /* (op2/source) while it matches, up to max; fail only  */
-                        /* if fewer than min matched. The single hottest loop.  */
+    TP_TOK_STAR,        /* greedy possessive repeat of a non-class leaf         */
+    TP_TOK_STAR_CLASS,  /* greedy possessive repeat of a pre-negated class bit  */
+                        /* table (min/max bounded): tightest byte-scanning loop */
+    TP_TOK_STAR_CLASS_JUMP, /* consume 0+ bytes in bitmap; if >= 1 consumed,    */
+                        /* jump to target; otherwise fall through               */
+    TP_TOK_CLASS_JUMP,  /* if current byte is in bitmap, consume it and jump to */
+                        /* target; otherwise fall through without saving        */
+    TP_TOK_GUARD_JUMP,  /* if at EOF or current byte is not in bitmap, jump to  */
+                        /* target without consuming or saving                   */
     TP_TOK_SAVE,        /* push (target, pos): a backtrack point for a choice    */
                         /* alternative / optional body that may fail            */
     TP_TOK_COMMIT,      /* pop the top save point (the alternative matched),     */
@@ -370,7 +375,7 @@ typedef enum tp_token_op {
     TP_TOK_MARK,        /* record the cursor into the mark register (a not-      */
                         /* keyword span start); never a backtrack point         */
     TP_TOK_NOT_KEYWORD, /* the matched span [mark,pos) must not equal a reserved */
-                        /* word (the literals ride on source->children[1..])    */
+                        /* word (O(1) hash/filter in data.keywords)             */
     TP_TOK_NOT_BEGIN,   /* open a negative-lookahead guard: push a negative save  */
                         /* whose target is the continuation reached when the      */
                         /* guard FAILS (so the (not GUARD ...) succeeds). The      */
@@ -384,18 +389,35 @@ typedef enum tp_token_op {
     TP_TOK_MATCH        /* accept: the whole pattern matched, end = pos          */
 } tp_token_op;
 
+/* ** Precomputed O(1) reserved-word filter for TP_TOK_NOT_KEYWORD, built once
+** during token lowering from the (reserved ...) literal list. A length bitmask
+** and first-byte bitset reject almost all identifiers in two instructions; the
+** remaining candidates probe a tiny open-addressed hash table. */
+typedef struct tp_keyword_set {
+    uint64_t        length_mask;
+    uint32_t        max_length;
+    uint32_t        table_mask;
+    uint8_t         first_bits[32];
+    uint8_t         has_empty;
+    const uint32_t *slots; /* 1-based child index into source->children[], 0 = empty */
+} tp_keyword_set;
+
 /* ** One token-bytecode instruction in the threaded stream. `source' points back at
-** the IR node a leaf lowered from (its literal bytes / class / named class / the
-** not-keyword reserved-word list), so the operands are read in place, never copied.
-** `target' is a jump/branch destination (a pc); `op2' names the leaf op a
-** TP_TOK_STAR repeats and `source' carries its bytes/class; min/max bound the star. */
+** the IR node a leaf lowered from (its literal bytes / named class), while `data'
+** holds a pre-negated 32-byte class bitmap (avoiding per-byte negation branches) or
+** a precomputed keyword filter. `target' is a jump/branch destination (a pc); `op2'
+** names the leaf op a TP_TOK_STAR repeats; min/max bound repeats. */
 typedef struct tp_token_instruction {
     tp_token_op  op;
-    const tp_ir *source;   /* leaf operands: literal text, class, named class   */
-    uint32_t     target;   /* SAVE/COMMIT/JMP: a destination pc                 */
-    tp_token_op  op2;      /* TP_TOK_STAR: the leaf op being repeated           */
-    uint32_t     min;      /* TP_TOK_STAR lower bound                           */
-    uint32_t     max;      /* TP_TOK_STAR upper bound (0 = unbounded)           */
+    const tp_ir *source;   /* leaf operands: literal text, named class          */
+    union {
+        const uint8_t        *bitmap;   /* pre-negated 256-bit byte membership  */
+        const tp_keyword_set *keywords; /* TP_TOK_NOT_KEYWORD O(1) table        */
+    } data;
+    uint32_t     target;   /* SAVE/COMMIT/JMP/JUMP ops: destination pc          */
+    tp_token_op  op2;      /* TP_TOK_STAR: the non-class leaf op being repeated */
+    uint32_t     min;      /* TP_TOK_STAR / TP_TOK_STAR_CLASS lower bound       */
+    uint32_t     max;      /* TP_TOK_STAR / TP_TOK_STAR_CLASS upper bound (0=∞) */
 } tp_token_instruction;
 
 /* ** A lowered token pattern: the flat, jump-threaded instruction array, terminated

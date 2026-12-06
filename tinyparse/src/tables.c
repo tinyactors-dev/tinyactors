@@ -722,6 +722,33 @@ static void tp_tables_emit_node(tp_tables_strings *strings, const tp_ir *ir)
     tp_tables_text(cursor, "},\n");
 }
 
+/* ** True when a token instruction carries a 32-byte pre-negated bitmap in
+** data.bitmap. */
+static int tp_tables_token_has_bitmap(tp_token_op op)
+{
+    return op == TP_TOK_CLASS || op == TP_TOK_CLASS_JUMP ||
+           op == TP_TOK_GUARD_JUMP || op == TP_TOK_STAR_CLASS ||
+           op == TP_TOK_STAR_CLASS_JUMP;
+}
+
+/* ** Emit a uint64_t decimal literal with ULL suffix. */
+static void tp_tables_u64(tp_parser_cursor *cursor, uint64_t value)
+{
+    char digits[24];
+    uint32_t count = 0;
+    if (value == 0) {
+        tp_tables_text(cursor, "0ULL");
+        return;
+    }
+    while (value > 0) {
+        digits[count++] = (char)('0' + (value % 10u));
+        value /= 10u;
+    }
+    while (count > 0)
+        tp_tables_byte(cursor, digits[--count]);
+    tp_tables_text(cursor, "ULL");
+}
+
 /* ** The nodes, then the token programs and their instructions. */
 static void tp_tables_emit_nodes(const tp_tables_out *out, uint32_t which, uint32_t pool_offset)
 {
@@ -729,6 +756,7 @@ static void tp_tables_emit_nodes(const tp_tables_out *out, uint32_t which, uint3
     tp_parser_cursor *cursor = out->cursor;
     tp_tables_strings strings = {out, which, pool_offset, 0};
     uint32_t i, k, instruction = 0;
+    uint32_t bitmap_count = 0, kw_set_count = 0, kw_slot_count = 0;
     if (entry->nodes.count > 0) {
         tp_tables_text(cursor, "static const tp_ir ");
         tp_tables_name(out, which, "_ir[");
@@ -740,6 +768,96 @@ static void tp_tables_emit_nodes(const tp_tables_out *out, uint32_t which, uint3
     }
     if (entry->token_programs.count == 0)
         return;
+    for (i = 0; i < entry->token_programs.count; i++) {
+        const tp_token_program *program = (const tp_token_program *)entry->token_programs.items[i];
+        for (k = 0; k < program->instruction_count; k++) {
+            const tp_token_instruction *in = &program->instructions[k];
+            if (tp_tables_token_has_bitmap(in->op) && in->data.bitmap != 0)
+                bitmap_count++;
+            else if (in->op == TP_TOK_NOT_KEYWORD && in->data.keywords != 0) {
+                kw_set_count++;
+                kw_slot_count += in->data.keywords->table_mask + 1u;
+            }
+        }
+    }
+    if (bitmap_count > 0) {
+        tp_tables_text(cursor, "static const uint8_t ");
+        tp_tables_name(out, which, "_token_bitmaps[] = {\n");
+        for (i = 0; i < entry->token_programs.count; i++) {
+            const tp_token_program *program = (const tp_token_program *)entry->token_programs.items[i];
+            for (k = 0; k < program->instruction_count; k++) {
+                const tp_token_instruction *in = &program->instructions[k];
+                uint32_t b;
+                if (!tp_tables_token_has_bitmap(in->op) || in->data.bitmap == 0)
+                    continue;
+                tp_tables_text(cursor, "    ");
+                for (b = 0; b < 32u; b++) {
+                    if (b > 0) tp_tables_byte(cursor, ',');
+                    tp_tables_u32(cursor, in->data.bitmap[b]);
+                }
+                tp_tables_text(cursor, ",\n");
+            }
+        }
+        tp_tables_text(cursor, "};\n");
+    }
+    if (kw_set_count > 0) {
+        uint32_t slot_offset = 0;
+        tp_tables_text(cursor, "static const uint32_t ");
+        tp_tables_name(out, which, "_kw_slots[");
+        tp_tables_u32(cursor, kw_slot_count);
+        tp_tables_text(cursor, "] = {\n");
+        for (i = 0; i < entry->token_programs.count; i++) {
+            const tp_token_program *program = (const tp_token_program *)entry->token_programs.items[i];
+            for (k = 0; k < program->instruction_count; k++) {
+                const tp_token_instruction *in = &program->instructions[k];
+                uint32_t s, cap;
+                if (in->op != TP_TOK_NOT_KEYWORD || in->data.keywords == 0)
+                    continue;
+                cap = in->data.keywords->table_mask + 1u;
+                tp_tables_text(cursor, "    ");
+                for (s = 0; s < cap; s++) {
+                    if (s > 0) tp_tables_byte(cursor, ',');
+                    tp_tables_u32(cursor, in->data.keywords->slots[s]);
+                }
+                tp_tables_text(cursor, ",\n");
+            }
+        }
+        tp_tables_text(cursor, "};\n");
+        tp_tables_text(cursor, "static const tp_keyword_set ");
+        tp_tables_name(out, which, "_kw_sets[");
+        tp_tables_u32(cursor, kw_set_count);
+        tp_tables_text(cursor, "] = {\n");
+        for (i = 0; i < entry->token_programs.count; i++) {
+            const tp_token_program *program = (const tp_token_program *)entry->token_programs.items[i];
+            for (k = 0; k < program->instruction_count; k++) {
+                const tp_token_instruction *in = &program->instructions[k];
+                const tp_keyword_set *kw;
+                uint32_t b;
+                if (in->op != TP_TOK_NOT_KEYWORD || in->data.keywords == 0)
+                    continue;
+                kw = in->data.keywords;
+                tp_tables_text(cursor, "    {.length_mask = ");
+                tp_tables_u64(cursor, kw->length_mask);
+                tp_tables_field(cursor, "max_length", kw->max_length);
+                tp_tables_field(cursor, "table_mask", kw->table_mask);
+                tp_tables_text(cursor, ", .first_bits = {");
+                for (b = 0; b < 32u; b++) {
+                    if (b > 0) tp_tables_byte(cursor, ',');
+                    tp_tables_u32(cursor, kw->first_bits[b]);
+                }
+                tp_tables_text(cursor, "}");
+                tp_tables_field(cursor, "has_empty", kw->has_empty);
+                tp_tables_text(cursor, ", .slots = &");
+                tp_tables_name(out, which, "_kw_slots[");
+                tp_tables_u32(cursor, slot_offset);
+                tp_tables_text(cursor, "]},\n");
+                slot_offset += kw->table_mask + 1u;
+            }
+        }
+        tp_tables_text(cursor, "};\n");
+    }
+    bitmap_count = 0;
+    kw_set_count = 0;
     tp_tables_text(cursor, "static const tp_token_instruction ");
     tp_tables_name(out, which, "_token_code[] = {\n");
     for (i = 0; i < entry->token_programs.count; i++) {
@@ -749,6 +867,19 @@ static void tp_tables_emit_nodes(const tp_tables_out *out, uint32_t which, uint3
             tp_tables_text(cursor, "    {.op = (tp_token_op)");
             tp_tables_u32(cursor, (uint32_t)in->op);
             tp_tables_node_field(out, "source", in->source);
+            if (tp_tables_token_has_bitmap(in->op) && in->data.bitmap != 0) {
+                tp_tables_text(cursor, ", .data = {.bitmap = &");
+                tp_tables_name(out, which, "_token_bitmaps[");
+                tp_tables_u32(cursor, bitmap_count * 32u);
+                tp_tables_text(cursor, "]}");
+                bitmap_count++;
+            } else if (in->op == TP_TOK_NOT_KEYWORD && in->data.keywords != 0) {
+                tp_tables_text(cursor, ", .data = {.keywords = &");
+                tp_tables_name(out, which, "_kw_sets[");
+                tp_tables_u32(cursor, kw_set_count);
+                tp_tables_text(cursor, "]}");
+                kw_set_count++;
+            }
             tp_tables_field(cursor, "target", in->target);
             tp_tables_text(cursor, ", .op2 = (tp_token_op)");
             tp_tables_u32(cursor, (uint32_t)in->op2);

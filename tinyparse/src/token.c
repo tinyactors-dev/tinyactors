@@ -1405,13 +1405,133 @@ static uint32_t tp_token_emit(tp_arena *arena, tp_token_program *program,
     }
     index = program->instruction_count++;
     slot = &program->instructions[index];
-    slot->op     = op;
-    slot->source = 0;
-    slot->target = TP_NO_INDEX;
-    slot->op2    = TP_TOK_MATCH;
-    slot->min    = 0;
-    slot->max    = 0;
+    slot->op          = op;
+    slot->source      = 0;
+    slot->data.bitmap = 0;
+    slot->target      = TP_NO_INDEX;
+    slot->op2         = TP_TOK_MATCH;
+    slot->min         = 0;
+    slot->max         = 0;
     return index;
+}
+
+/* ** Copy a 32-byte pre-negated byte-membership bitmap into the arena. */
+static const uint8_t *tp_token_alloc_bitmap(tp_arena *arena,
+                                            const uint8_t bits[32])
+{
+    uint8_t *copy = (uint8_t *)tp_alloc_raw(arena, 32u);
+    uint32_t i;
+    if (copy == 0)
+        return 0;
+    for (i = 0; i < 32u; i++)
+        copy[i] = bits[i];
+    return copy;
+}
+
+/* ** Return 1 and write the exact 256-bit accepted-byte bitmap into `out' when
+** `ir' matches strictly one byte belonging to that set (and fails at EOF).
+** Covers TP_OP_CLASS, 1-byte TP_OP_LITERAL, `(not <single-byte> [any])', and
+** `(choice <single-byte>...)'. */
+static int tp_token_single_byte_class(const tp_ir *ir, uint8_t out[32])
+{
+    uint32_t i;
+    if (ir == 0)
+        return 0;
+    switch (ir->op) {
+    case TP_OP_CLASS:
+        for (i = 0; i < 32u; i++)
+            out[i] = 0;
+        tp_first_bytes_class(&ir->cls, out);
+        return 1;
+    case TP_OP_LITERAL:
+        if (ir->text.length != 1u)
+            return 0;
+        for (i = 0; i < 32u; i++)
+            out[i] = 0;
+        out[ir->text.pointer[0] >> 3] = (uint8_t)(1u << (ir->text.pointer[0] & 7));
+        return 1;
+    case TP_OP_NOT:
+        if (ir->child_count == 1u ||
+            (ir->child_count == 2u && ir->children[1]->op == TP_OP_ANY)) {
+            uint8_t guard[32];
+            if (tp_token_single_byte_class(ir->children[0], guard)) {
+                for (i = 0; i < 32u; i++)
+                    out[i] = (uint8_t)(~guard[i]);
+                return 1;
+            }
+        }
+        return 0;
+    case TP_OP_CHOICE:
+        if (ir->child_count == 0)
+            return 0;
+        for (i = 0; i < 32u; i++)
+            out[i] = 0;
+        for (i = 0; i < ir->child_count; i++) {
+            uint8_t part[32];
+            uint32_t b;
+            if (!tp_token_single_byte_class(ir->children[i], part))
+                return 0;
+            for (b = 0; b < 32u; b++)
+                out[b] |= part[b];
+        }
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/* ** FNV-1a hash of a byte slice for the reserved-word table. */
+static uint32_t tp_keyword_hash(const uint8_t *bytes, uint32_t length)
+{
+    uint32_t hash = 2166136261u;
+    uint32_t i;
+    for (i = 0; i < length; i++) {
+        hash ^= bytes[i];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+/* ** Build an O(1) reserved-word lookup table from a TP_OP_NOT_KEYWORD node's
+** literal list (children[1..]). Returns NULL on allocation failure. */
+static const tp_keyword_set *tp_token_build_keywords(tp_arena *arena,
+                                                     const tp_ir *ir)
+{
+    tp_keyword_set *set;
+    uint32_t *slots;
+    uint32_t count = (ir->child_count > 1u) ? (ir->child_count - 1u) : 0u;
+    uint32_t capacity = 8u;
+    uint32_t i;
+    set = (tp_keyword_set *)tp_alloc(arena, sizeof *set);
+    if (set == 0)
+        return 0;
+    while (capacity < count * 2u + 2u)
+        capacity <<= 1;
+    slots = (uint32_t *)tp_alloc(arena, capacity * sizeof *slots);
+    if (slots == 0)
+        return 0;
+    set->slots      = slots;
+    set->table_mask = capacity - 1u;
+    for (i = 1u; i < ir->child_count; i++) {
+        tinyparse_string word = ir->children[i]->text;
+        uint32_t slot;
+        if (word.length == 0) {
+            set->has_empty = 1u;
+            set->length_mask |= 1ULL;
+            continue;
+        }
+        if (word.length < 64u)
+            set->length_mask |= (1ULL << word.length);
+        if (word.length > set->max_length)
+            set->max_length = word.length;
+        set->first_bits[word.pointer[0] >> 3] |=
+            (uint8_t)(1u << (word.pointer[0] & 7));
+        slot = tp_keyword_hash(word.pointer, word.length) & set->table_mask;
+        while (slots[slot] != 0)
+            slot = (slot + 1u) & set->table_mask;
+        slots[slot] = i;
+    }
+    return set;
 }
 
 /* ** Map a token-IR leaf op to its threaded leaf opcode, or return -1 when the IR
@@ -1427,23 +1547,116 @@ static int tp_token_leaf_op(const tp_ir *ir)
     }
 }
 
-/* ** Lower one token-IR node into the threaded stream (appending instructions in
-** execution order), returning 1 on success or 0 when the pattern cannot be lowered
-** (the caller then falls back to tp_match_ir, byte-identical). The lowering is
-** recursive over the AUTHORED pattern tree -- a one-time, compile-time cost bounded
-** by the grammar, like the rule lowering in vmcompile.c; the RUNTIME matcher it
-** produces is iterative. Possessive semantics make the encoding direct: a SEQ is
-** its children back to back, a CHOICE is SAVE/<alt>/COMMIT chains, a REPEAT of a
-** leaf is one STAR op, a general REPEAT/OPTIONAL is a SAVE/body/COMMIT loop. A
-** `not' guard declines (returns 0) -- it appears only in comment/string/regex
-** tokens, which then keep using tp_match_ir; the common tokens are all covered. */
+/* ** Parameters for lowering a subset of choice alternatives (skipping one
+** already-fused index, or TP_NO_INDEX to lower all children). */
+typedef struct tp_choice_lower_spec {
+    const tp_ir *choice;
+    uint32_t     skip_index;
+} tp_choice_lower_spec;
+
+static int tp_token_lower(tp_arena *arena, tp_token_program *program,
+                          const tp_ir *ir);
+
+/* ** Lower the alternatives of `spec.choice' (excluding `spec.skip_index').
+** Non-last single-byte-class alternatives lower to a single TP_TOK_CLASS_JUMP
+** (no SAVE/COMMIT); other non-last alternatives with a closed first-byte set
+** get a TP_TOK_GUARD_JUMP ahead of TP_TOK_SAVE to skip impossible branches. */
+static int tp_token_lower_choice_subset(tp_arena *arena,
+                                        tp_token_program *program,
+                                        tp_choice_lower_spec spec)
+{
+    const tp_ir *ir = spec.choice;
+    uint32_t commits[64];
+    uint32_t commit_count = 0;
+    uint32_t active_count = 0;
+    uint32_t seen = 0;
+    uint32_t i;
+    for (i = 0; i < ir->child_count; i++)
+        if (i != spec.skip_index)
+            active_count++;
+    if (active_count == 0)
+        return 1;
+    if (active_count > 64u)
+        return 0;
+    for (i = 0; i < ir->child_count; i++) {
+        const tp_ir *child = ir->children[i];
+        int last;
+        uint8_t cbits[32];
+        if (i == spec.skip_index)
+            continue;
+        seen++;
+        last = (seen == active_count);
+        if (!last && tp_token_single_byte_class(child, cbits)) {
+            const uint8_t *bitmap = tp_token_alloc_bitmap(arena, cbits);
+            uint32_t jmp;
+            if (bitmap == 0) return 0;
+            jmp = tp_token_emit(arena, program, TP_TOK_CLASS_JUMP);
+            if (jmp == TP_NO_INDEX) return 0;
+            program->instructions[jmp].data.bitmap = bitmap;
+            commits[commit_count++] = jmp;
+            continue;
+        }
+        {
+            uint32_t guard = TP_NO_INDEX;
+            uint32_t save  = TP_NO_INDEX;
+            if (!last) {
+                uint8_t fbits[32];
+                uint32_t b;
+                for (b = 0; b < 32u; b++)
+                    fbits[b] = 0;
+                if (!tp_first_bytes(child, fbits)) {
+                    const uint8_t *bitmap = tp_token_alloc_bitmap(arena, fbits);
+                    if (bitmap == 0) return 0;
+                    guard = tp_token_emit(arena, program, TP_TOK_GUARD_JUMP);
+                    if (guard == TP_NO_INDEX) return 0;
+                    program->instructions[guard].data.bitmap = bitmap;
+                }
+                save = tp_token_emit(arena, program, TP_TOK_SAVE);
+                if (save == TP_NO_INDEX) return 0;
+            }
+            if (!tp_token_lower(arena, program, child))
+                return 0;
+            if (!last) {
+                uint32_t commit = tp_token_emit(arena, program, TP_TOK_COMMIT);
+                if (commit == TP_NO_INDEX) return 0;
+                commits[commit_count++] = commit;
+                program->instructions[save].target = program->instruction_count;
+                if (guard != TP_NO_INDEX)
+                    program->instructions[guard].target = program->instruction_count;
+            }
+        }
+    }
+    {
+        uint32_t join = program->instruction_count;
+        uint32_t k;
+        for (k = 0; k < commit_count; k++)
+            program->instructions[commits[k]].target = join;
+    }
+    return 1;
+}
+
 static int tp_token_lower(tp_arena *arena, tp_token_program *program,
                           const tp_ir *ir)
 {
+    uint8_t sbits[32];
+    if (ir->op == TP_OP_CLASS ||
+        (ir->op == TP_OP_NOT && tp_token_single_byte_class(ir, sbits))) {
+        const uint8_t *bitmap;
+        uint32_t in;
+        if (ir->op == TP_OP_CLASS)
+            tp_token_single_byte_class(ir, sbits);
+        bitmap = tp_token_alloc_bitmap(arena, sbits);
+        if (bitmap == 0) return 0;
+        in = tp_token_emit(arena, program, TP_TOK_CLASS);
+        if (in == TP_NO_INDEX) return 0;
+        program->instructions[in].source      = ir;
+        program->instructions[in].data.bitmap = bitmap;
+        return 1;
+    }
+
     switch (ir->op) {
     case TP_OP_LITERAL:
     case TP_OP_ANY:
-    case TP_OP_CLASS:
     case TP_OP_CLASS_NAME: {
         int leaf = tp_token_leaf_op(ir);
         uint32_t in = tp_token_emit(arena, program, (tp_token_op)leaf);
@@ -1461,54 +1674,26 @@ static int tp_token_lower(tp_arena *arena, tp_token_program *program,
     }
 
     case TP_OP_CHOICE: {
-        /* Ordered, possessive: try each alternative from the same cursor; the first
-        ** to match commits and jumps past the rest. Each alternative but the last is
-        ** guarded by a SAVE whose target is the next alternative's entry; the leaf
-        ** failures inside it pop that save and resume there. A COMMIT after a
-        ** matching alternative drops its save and jumps to the join. The last
-        ** alternative needs no SAVE: its failure propagates to the enclosing save
-        ** point (or fails the whole match), exactly as tp_match_ir's choice returns
-        ** 0 when no alternative matched. */
-        uint32_t i;
-        uint32_t commits[64];
-        uint32_t commit_count = 0;
-        if (ir->child_count == 0)
-            return 1; /* empty choice: matches nothing, succeeds (as tp_match_ir) */
-        if (ir->child_count > 64)
-            return 0; /* wider than the patch buffer: fall back (never happens) */
-        for (i = 0; i < ir->child_count; i++) {
-            int last = (i + 1 == ir->child_count);
-            uint32_t save = TP_NO_INDEX;
-            if (!last) {
-                save = tp_token_emit(arena, program, TP_TOK_SAVE);
-                if (save == TP_NO_INDEX) return 0;
-            }
-            if (!tp_token_lower(arena, program, ir->children[i]))
-                return 0;
-            if (!last) {
-                uint32_t commit = tp_token_emit(arena, program, TP_TOK_COMMIT);
-                if (commit == TP_NO_INDEX) return 0;
-                commits[commit_count++] = commit;
-                /* the SAVE resumes at the NEXT alternative's entry (now) */
-                program->instructions[save].target = program->instruction_count;
-            }
-        }
-        {
-            uint32_t join = program->instruction_count;
-            uint32_t k;
-            for (k = 0; k < commit_count; k++)
-                program->instructions[commits[k]].target = join;
-        }
-        return 1;
+        tp_choice_lower_spec spec;
+        spec.choice     = ir;
+        spec.skip_index = TP_NO_INDEX;
+        return tp_token_lower_choice_subset(arena, program, spec);
     }
 
     case TP_OP_REPEAT: {
-        /* Greedy, possessive. A repeat of a single LEAF -- the dominant shape (an
-        ** identifier's class run, a digit run, whitespace) -- fuses into ONE STAR op
-        ** that loops in tight C. Anything else lowers to mandatory min copies, then a
-        ** self-looping SAVE/body/COMMIT optional tail (unbounded) or unrolled
-        ** optional copies (bounded). */
         if (ir->child_count < 1) return 0;
+        /* Single-byte class repeat -> tight pre-negated TP_TOK_STAR_CLASS. */
+        if (tp_token_single_byte_class(ir->children[0], sbits)) {
+            const uint8_t *bitmap = tp_token_alloc_bitmap(arena, sbits);
+            uint32_t in;
+            if (bitmap == 0) return 0;
+            in = tp_token_emit(arena, program, TP_TOK_STAR_CLASS);
+            if (in == TP_NO_INDEX) return 0;
+            program->instructions[in].data.bitmap = bitmap;
+            program->instructions[in].min         = ir->min;
+            program->instructions[in].max         = ir->max;
+            return 1;
+        }
         {
             int leaf = tp_token_leaf_op(ir->children[0]);
             if (leaf >= 0) {
@@ -1521,74 +1706,141 @@ static int tp_token_lower(tp_arena *arena, tp_token_program *program,
                 return 1;
             }
         }
+        /* (repeat (not GUARD any)) with min == 0, max == 0 and a closed GUARD
+        ** first-byte set G: every byte outside G cannot start GUARD, so consume
+        ** runs of ~G in one tight STAR_CLASS loop before checking GUARD. */
         {
-            /* (repeat (choice LEAF alt1 alt2 ...)) min:0 max:0 -- the identifier /
-            ** identifier_name body, the single most common token shape. The first
-            ** alternative is a leaf (a character class); the rest are the rare \u
-            ** escape forms. Fuse the leaf run into a tight STAR and only fall to the
-            ** remaining alternatives when the leaf stops matching:
-            **
-            **  Lloop: STAR leaf0           ; greedily consume the leaf run (min 0)
-            **         SAVE Ldone           ; rest fails -> the repeat is done
-            **         <choice alt1..altN>  ; try the rare alternatives
-            **         COMMIT Lloop         ; one matched -> consume more leaf0
-            **  Ldone:
-            **
-            ** Byte-identical to the general loop below: each "position" still tries the
-            ** alternatives in order (leaf0 first via STAR, then the rest), greedily and
-            ** possessively. Restricted to an unbounded, no-minimum repeat so no
-            ** per-iteration count is needed; other bounds fall through. */
             const tp_ir *body = ir->children[0];
-            if (ir->min == 0 && ir->max == 0 &&
-                body->op == TP_OP_CHOICE && body->child_count >= 2 &&
-                tp_token_leaf_op(body->children[0]) >= 0) {
-                uint32_t loop = program->instruction_count;
-                uint32_t star = tp_token_emit(arena, program, TP_TOK_STAR);
-                uint32_t save, commit, i;
-                uint32_t commits[64];
-                uint32_t commit_count = 0;
-                if (star == TP_NO_INDEX) return 0;
-                program->instructions[star].source = body->children[0];
-                program->instructions[star].op2 =
-                    (tp_token_op)tp_token_leaf_op(body->children[0]);
-                program->instructions[star].min = 0;
-                program->instructions[star].max = 0;
-                save = tp_token_emit(arena, program, TP_TOK_SAVE);
-                if (save == TP_NO_INDEX) return 0;
-                /* Lower (choice alt1..altN): SAVE/<alt>/COMMIT chain, last alt bare,
-                ** mirroring the TP_OP_CHOICE arm but over children[1..]. */
-                if (body->child_count - 1 > 64) return 0;
-                for (i = 1; i < body->child_count; i++) {
-                    int last = (i + 1 == body->child_count);
-                    uint32_t alt_save = TP_NO_INDEX;
-                    if (!last) {
-                        alt_save = tp_token_emit(arena, program, TP_TOK_SAVE);
-                        if (alt_save == TP_NO_INDEX) return 0;
-                    }
-                    if (!tp_token_lower(arena, program, body->children[i]))
+            if (ir->min == 0 && ir->max == 0 && body->op == TP_OP_NOT &&
+                (body->child_count == 1u ||
+                 (body->child_count == 2u && body->children[1]->op == TP_OP_ANY))) {
+                uint8_t gbits[32];
+                uint32_t b;
+                for (b = 0; b < 32u; b++)
+                    gbits[b] = 0;
+                if (!tp_first_bytes(body->children[0], gbits)) {
+                    uint8_t safe[32];
+                    const uint8_t *bitmap;
+                    uint32_t loop, star, save, begin, commit;
+                    for (b = 0; b < 32u; b++)
+                        safe[b] = (uint8_t)(~gbits[b]);
+                    bitmap = tp_token_alloc_bitmap(arena, safe);
+                    if (bitmap == 0) return 0;
+                    loop = program->instruction_count;
+                    star = tp_token_emit(arena, program, TP_TOK_STAR_CLASS);
+                    if (star == TP_NO_INDEX) return 0;
+                    program->instructions[star].data.bitmap = bitmap;
+                    program->instructions[star].min         = 0;
+                    program->instructions[star].max         = 0;
+                    save = tp_token_emit(arena, program, TP_TOK_SAVE);
+                    if (save == TP_NO_INDEX) return 0;
+                    begin = tp_token_emit(arena, program, TP_TOK_NOT_BEGIN);
+                    if (begin == TP_NO_INDEX) return 0;
+                    if (!tp_token_lower(arena, program, body->children[0]))
                         return 0;
-                    if (!last) {
-                        uint32_t c = tp_token_emit(arena, program, TP_TOK_COMMIT);
-                        if (c == TP_NO_INDEX) return 0;
-                        commits[commit_count++] = c;
-                        program->instructions[alt_save].target =
-                            program->instruction_count;
+                    if (tp_token_emit(arena, program, TP_TOK_NOT_END) == TP_NO_INDEX)
+                        return 0;
+                    program->instructions[begin].target = program->instruction_count;
+                    if (tp_token_emit(arena, program, TP_TOK_ANY) == TP_NO_INDEX)
+                        return 0;
+                    commit = tp_token_emit(arena, program, TP_TOK_COMMIT);
+                    if (commit == TP_NO_INDEX) return 0;
+                    program->instructions[commit].target = loop;
+                    program->instructions[save].target   = program->instruction_count;
+                    return 1;
+                }
+            }
+        }
+        /* Generalized (repeat (choice alt0 ... altN)) with min <= 1, max == 0:
+        ** find a single-byte-class alternative `leaf_index' whose accepted bytes
+        ** are disjoint from every earlier alternative's first-byte set. That
+        ** class can then run as a tight STAR_CLASS loop first, and a single
+        ** GUARD_JUMP on the union first-byte set of the remaining alternatives
+        ** exits immediately when the stopping byte cannot start any of them.
+        ** Covers Space (min 1), identifier/identifier_name (min 0), string
+        ** (leaf at index 1 disjoint from `\\`), and block_comment (not "*" any). */
+        {
+            const tp_ir *body = ir->children[0];
+            if (ir->min <= 1u && ir->max == 0 &&
+                body->op == TP_OP_CHOICE && body->child_count >= 2u &&
+                body->child_count <= 65u) {
+                uint8_t earlier[32];
+                uint8_t leaf_bits[32];
+                uint32_t leaf_index = TP_NO_INDEX;
+                uint32_t i, b;
+                for (b = 0; b < 32u; b++)
+                    earlier[b] = 0;
+                for (i = 0; i < body->child_count; i++) {
+                    if (tp_token_single_byte_class(body->children[i], leaf_bits)) {
+                        int disjoint = 1;
+                        for (b = 0; b < 32u; b++)
+                            if ((leaf_bits[b] & earlier[b]) != 0) {
+                                disjoint = 0;
+                                break;
+                            }
+                        if (disjoint) {
+                            leaf_index = i;
+                            break;
+                        }
                     }
+                    if (tp_first_bytes(body->children[i], earlier))
+                        break; /* an earlier alternative is open: no later alt is disjoint */
                 }
-                /* All inner-choice COMMITs land here: an alternative matched, so loop
-                ** back to consume more of the leaf run. */
-                {
-                    uint32_t join = program->instruction_count;
-                    uint32_t k;
-                    for (k = 0; k < commit_count; k++)
-                        program->instructions[commits[k]].target = join;
+                if (leaf_index != TP_NO_INDEX) {
+                    const uint8_t *leaf_bitmap = tp_token_alloc_bitmap(arena, leaf_bits);
+                    uint8_t rest_bits[32];
+                    int rest_open = 0;
+                    uint32_t first_jump = TP_NO_INDEX;
+                    uint32_t loop, star, guard = TP_NO_INDEX, save, commit;
+                    tp_choice_lower_spec spec;
+                    if (leaf_bitmap == 0) return 0;
+                    for (b = 0; b < 32u; b++)
+                        rest_bits[b] = 0;
+                    for (i = 0; i < body->child_count; i++) {
+                        if (i == leaf_index)
+                            continue;
+                        if (tp_first_bytes(body->children[i], rest_bits))
+                            rest_open = 1;
+                    }
+                    spec.choice     = body;
+                    spec.skip_index = leaf_index;
+                    if (ir->min == 1u) {
+                        /* If >= 1 leaf byte matches, min=1 is already met: jump
+                        ** straight to the tail guard. Otherwise one of the
+                        ** remaining alternatives MUST match (or the token fails). */
+                        first_jump = tp_token_emit(arena, program, TP_TOK_STAR_CLASS_JUMP);
+                        if (first_jump == TP_NO_INDEX) return 0;
+                        program->instructions[first_jump].data.bitmap = leaf_bitmap;
+                        if (!tp_token_lower_choice_subset(arena, program, spec))
+                            return 0;
+                    }
+                    loop = program->instruction_count;
+                    star = tp_token_emit(arena, program, TP_TOK_STAR_CLASS);
+                    if (star == TP_NO_INDEX) return 0;
+                    program->instructions[star].data.bitmap = leaf_bitmap;
+                    program->instructions[star].min         = 0;
+                    program->instructions[star].max         = 0;
+                    if (first_jump != TP_NO_INDEX)
+                        program->instructions[first_jump].target = program->instruction_count;
+                    if (!rest_open) {
+                        const uint8_t *rest_bitmap = tp_token_alloc_bitmap(arena, rest_bits);
+                        if (rest_bitmap == 0) return 0;
+                        guard = tp_token_emit(arena, program, TP_TOK_GUARD_JUMP);
+                        if (guard == TP_NO_INDEX) return 0;
+                        program->instructions[guard].data.bitmap = rest_bitmap;
+                    }
+                    save = tp_token_emit(arena, program, TP_TOK_SAVE);
+                    if (save == TP_NO_INDEX) return 0;
+                    if (!tp_token_lower_choice_subset(arena, program, spec))
+                        return 0;
+                    commit = tp_token_emit(arena, program, TP_TOK_COMMIT);
+                    if (commit == TP_NO_INDEX) return 0;
+                    program->instructions[commit].target = loop;
+                    program->instructions[save].target   = program->instruction_count;
+                    if (guard != TP_NO_INDEX)
+                        program->instructions[guard].target = program->instruction_count;
+                    return 1;
                 }
-                commit = tp_token_emit(arena, program, TP_TOK_COMMIT);
-                if (commit == TP_NO_INDEX) return 0;
-                program->instructions[commit].target = loop; /* loop back */
-                /* The outer SAVE (rest failed) resumes after the loop: Ldone. */
-                program->instructions[save].target = program->instruction_count;
-                return 1;
             }
         }
         {
@@ -1651,22 +1903,20 @@ static int tp_token_lower(tp_arena *arena, tp_token_program *program,
     }
 
     case TP_OP_NOT_KEYWORD: {
-        /* Match child[0], then reject if the matched slice equals a reserved word
-        ** (children[1..], read at run time). A MARK before the inner pattern records
-        ** the match start in the mark register (NOT a save point, so an inner failure
-        ** backtracks past it normally and fails the whole construct, exactly as
-        ** tp_match_ir does). The NOT_KEYWORD op, reached only when the inner matched,
-        ** reads [mark,pos) and fails the match if it is a reserved word. */
         uint32_t mark;
         uint32_t check;
+        const tp_keyword_set *keywords;
         if (ir->child_count < 1) return 0;
+        keywords = tp_token_build_keywords(arena, ir);
+        if (keywords == 0) return 0;
         mark = tp_token_emit(arena, program, TP_TOK_MARK);
         if (mark == TP_NO_INDEX) return 0;
         if (!tp_token_lower(arena, program, ir->children[0]))
             return 0;
         check = tp_token_emit(arena, program, TP_TOK_NOT_KEYWORD);
         if (check == TP_NO_INDEX) return 0;
-        program->instructions[check].source = ir;
+        program->instructions[check].source        = ir;
+        program->instructions[check].data.keywords = keywords;
         return 1;
     }
 
@@ -1793,19 +2043,85 @@ static int tp_token_run(const tinyparse_engine *engine,
 
         switch (in->op) {
         case TP_TOK_LITERAL: {
-            uint32_t end;
-            matched = tp_match_literal(in->source, input, length, pos, &end);
-            if (matched) pos = end;
+            tinyparse_string lit = in->source->text;
+            if (lit.length == 1u) {
+                matched = (pos < length && input[pos] == lit.pointer[0]);
+                if (matched) pos++;
+            } else if (lit.length == 2u) {
+                matched = (pos + 2u <= length &&
+                           input[pos] == lit.pointer[0] &&
+                           input[pos + 1u] == lit.pointer[1]);
+                if (matched) pos += 2u;
+            } else {
+                uint32_t end;
+                matched = tp_match_literal(in->source, input, length, pos, &end);
+                if (matched) pos = end;
+            }
             break;
         }
         case TP_TOK_ANY:
             matched = (pos < length);
             if (matched) pos++;
             break;
-        case TP_TOK_CLASS:
-            matched = (pos < length && tp_class_has(&in->source->cls, input[pos]));
+        case TP_TOK_CLASS: {
+            const uint8_t *bits = in->data.bitmap;
+            matched = (pos < length &&
+                       ((bits[input[pos] >> 3] >> (input[pos] & 7)) & 1u) != 0);
             if (matched) pos++;
             break;
+        }
+        case TP_TOK_CLASS_JUMP: {
+            const uint8_t *bits = in->data.bitmap;
+            if (pos < length &&
+                ((bits[input[pos] >> 3] >> (input[pos] & 7)) & 1u) != 0) {
+                pos++;
+                pc = in->target;
+                continue;
+            }
+            pc++;
+            continue;
+        }
+        case TP_TOK_GUARD_JUMP: {
+            const uint8_t *bits = in->data.bitmap;
+            if (pos >= length ||
+                ((bits[input[pos] >> 3] >> (input[pos] & 7)) & 1u) == 0) {
+                pc = in->target;
+                continue;
+            }
+            pc++;
+            continue;
+        }
+        case TP_TOK_STAR_CLASS: {
+            const uint8_t *bits = in->data.bitmap;
+            uint32_t p = pos;
+            if (in->max == 0) {
+                while (p < length &&
+                       ((bits[input[p] >> 3] >> (input[p] & 7)) & 1u) != 0)
+                    p++;
+            } else {
+                uint32_t limit = (in->max < length - pos) ? (pos + in->max) : length;
+                while (p < limit &&
+                       ((bits[input[p] >> 3] >> (input[p] & 7)) & 1u) != 0)
+                    p++;
+            }
+            matched = (p - pos >= in->min);
+            if (matched) pos = p;
+            break;
+        }
+        case TP_TOK_STAR_CLASS_JUMP: {
+            const uint8_t *bits = in->data.bitmap;
+            uint32_t p = pos;
+            while (p < length &&
+                   ((bits[input[p] >> 3] >> (input[p] & 7)) & 1u) != 0)
+                p++;
+            if (p > pos) {
+                pos = p;
+                pc = in->target;
+                continue;
+            }
+            pc++;
+            continue;
+        }
         case TP_TOK_CLASS_NAME: {
             const tp_binding    *binding;
             tinyparse_class_fn classify;
@@ -1921,23 +2237,44 @@ static int tp_token_run(const tinyparse_engine *engine,
             pc++;
             continue;
         case TP_TOK_NOT_KEYWORD: {
-            /* The mark register holds the inner match start. Reject the slice
-            ** [mark,pos) if it equals a reserved word (children[1..]). */
-            const tp_ir *ir = in->source;
+            /* Reject [mark,pos) in O(1) using the precomputed keyword filter:
+            ** length bitmask + first-byte bitset + open-addressed hash table. */
+            const tp_keyword_set *keywords = in->data.keywords;
             uint32_t mstart = mark;
-            uint32_t k;
+            uint32_t word_length = pos - mstart;
             matched = 1;
-            for (k = 1; k < ir->child_count; k++) {
-                const tp_ir *w = ir->children[k];
-                if (w->text.length == pos - mstart) {
-                    uint32_t j;
-                    int same = 1;
-                    for (j = 0; j < w->text.length; j++)
-                        if (input[mstart + j] != w->text.pointer[j]) {
-                            same = 0;
-                            break;
+            if (word_length == 0) {
+                if (keywords->has_empty) {
+                    pos = mstart;
+                    matched = 0;
+                }
+            } else if (word_length <= keywords->max_length &&
+                       (word_length >= 64u ||
+                        ((keywords->length_mask >> word_length) & 1ULL) != 0)) {
+                uint8_t lead = input[mstart];
+                if (((keywords->first_bits[lead >> 3] >> (lead & 7)) & 1u) != 0) {
+                    const tp_ir *ir = in->source;
+                    uint32_t slot = tp_keyword_hash(&input[mstart], word_length) &
+                                    keywords->table_mask;
+                    while (keywords->slots[slot] != 0) {
+                        tinyparse_string word = ir->children[keywords->slots[slot]]->text;
+                        if (word.length == word_length) {
+                            uint32_t j;
+                            int same = 1;
+                            for (j = 0; j < word_length; j++) {
+                                if (input[mstart + j] != word.pointer[j]) {
+                                    same = 0;
+                                    break;
+                                }
+                            }
+                            if (same) {
+                                pos = mstart;
+                                matched = 0;
+                                break;
+                            }
                         }
-                    if (same) { pos = mstart; matched = 0; break; }
+                        slot = (slot + 1u) & keywords->table_mask;
+                    }
                 }
             }
             break;
@@ -2088,6 +2425,65 @@ int tp_token_match_memo(const tinyparse_engine *engine, tp_ir *pattern,
     int            have_slot = 0;
     int            matched;
     uint32_t       end = start;
+
+    /* Fast path when no token memo is active (the entire parse hot path):
+    ** match bare literals and single-byte classes directly without first-byte
+    ** dispatch or the token VM, and probe the cached first-byte / program
+    ** pointers inline before calling the lazy cache builders. */
+    if (memo == 0 || memo->capacity == 0) {
+        if (pattern->op == TP_OP_LITERAL) {
+            tinyparse_string lit = pattern->text;
+            if (lit.length == 1u) {
+                if (start < length && input[start] == lit.pointer[0]) {
+                    *out_end = start + 1u;
+                    return 1;
+                }
+                return 0;
+            }
+            if (lit.length == 2u) {
+                if (start + 2u <= length &&
+                    input[start] == lit.pointer[0] &&
+                    input[start + 1u] == lit.pointer[1]) {
+                    *out_end = start + 2u;
+                    return 1;
+                }
+                return 0;
+            }
+            return tp_match_literal(pattern, input, length, start, out_end);
+        }
+        if (pattern->op == TP_OP_CLASS) {
+            if (start < length && tp_class_has(&pattern->cls, input[start])) {
+                *out_end = start + 1u;
+                return 1;
+            }
+            return 0;
+        }
+        if (pattern->first_byte_state == 0)
+            tp_ir_cache_first_bytes(pattern);
+        if (!pattern->first_byte_any) {
+            if (start >= length)
+                return 0;
+            if (((pattern->first_byte_set[input[start] >> 3] >>
+                  (input[start] & 7)) & 1u) == 0)
+                return 0;
+        }
+        {
+            tp_token_program *tprog = pattern->token_program;
+            if (tprog == 0 && !pattern->token_program_tried)
+                tprog = tp_ir_cache_token_program(engine, pattern);
+            if (tprog != 0 && tprog->ok) {
+                int r = tp_token_run(engine, tprog, input, length, start, &end);
+                matched = (r < 0) ? tp_match_ir(engine, pattern, input, length,
+                                                start, &end)
+                                  : r;
+            } else {
+                matched = tp_match_ir(engine, pattern, input, length, start, &end);
+            }
+        }
+        if (matched)
+            *out_end = end;
+        return matched;
+    }
 
     /* First-byte dispatch: a provably impossible lead byte is a guaranteed
     ** miss, with no need to touch the memo or the interpreter. */
