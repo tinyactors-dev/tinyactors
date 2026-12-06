@@ -3685,54 +3685,59 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             }
                         }
                     }
-                } else if (ckind == TA_NATIVE && invocation->module->plain_native_dispatch &&
-                           invocation->module->dispatch_hook_count == 0) {
+                } else if (ckind == TA_NATIVE && invocation->module->plain_native_dispatch) {
+                    const ta_tinyscript_module *module = invocation->module;
                     uint32_t nid = (uint32_t)callee.bits;
-                    if (nid == TA_NATIVE_STATIC_MATH_IMUL && supplied >= 2u &&
-                        ta_tag_kind(locals[regs[2]].bits) == TA_NUMBER &&
-                        ta_tag_kind(locals[regs[3]].bits) == TA_NUMBER) {
-                        uint32_t prod = ta_number_word(locals[regs[2]].number) * ta_number_word(locals[regs[3]].number);
-                        locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)(int32_t)prod);
-                        remaining -= cost;
-                        ++ip;
-                        continue;
-                    }
-                    if (nid == TA_NATIVE_STATIC_MATH_FLOOR && supplied >= 1u &&
-                        ta_tag_kind(locals[regs[2]].bits) == TA_NUMBER) {
-                        double x = locals[regs[2]].number;
-                        if (x >= -2147483648.0 && x < 2147483648.0) {
-                            int32_t iv = (int32_t)x;
-                            if (x != 0.0) {
-                                locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)(x < (double)iv ? iv - 1 : iv));
-                                remaining -= cost;
-                                ++ip;
-                                continue;
+                    bool hooked = false;
+                    for (uint8_t k = 0; k < module->dispatch_hook_count; ++k)
+                        if (module->dispatch_hook_natives[k] == nid) { hooked = true; break; }
+                    if (!hooked) {
+                        if (nid == TA_NATIVE_STATIC_MATH_IMUL && supplied >= 2u &&
+                            ta_tag_kind(locals[regs[2]].bits) == TA_NUMBER &&
+                            ta_tag_kind(locals[regs[3]].bits) == TA_NUMBER) {
+                            uint32_t prod = ta_number_word(locals[regs[2]].number) * ta_number_word(locals[regs[3]].number);
+                            locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)(int32_t)prod);
+                            remaining -= cost;
+                            ++ip;
+                            continue;
+                        }
+                        if (nid == TA_NATIVE_STATIC_MATH_FLOOR && supplied >= 1u &&
+                            ta_tag_kind(locals[regs[2]].bits) == TA_NUMBER) {
+                            double x = locals[regs[2]].number;
+                            if (x >= -2147483648.0 && x < 2147483648.0) {
+                                int32_t iv = (int32_t)x;
+                                if (x != 0.0) {
+                                    locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)(x < (double)iv ? iv - 1 : iv));
+                                    remaining -= cost;
+                                    ++ip;
+                                    continue;
+                                }
                             }
                         }
-                    }
-                    if (nid == TA_NATIVE_ARRAY_APPEND && supplied == 1u &&
-                        ta_tag_kind(locals[regs[0]].bits) == TA_ARRAY &&
-                        !invocation->hot.has_guest_accessors && !invocation->hot.has_read_only_fields) {
-                        uint32_t ref = (uint32_t)locals[regs[0]].bits;
-                        if (ref - 1u < invocation->hot.object_count) {
-                            const ta_object *obj = invocation->hot.objects - ref;
-                            if (obj->kind == TA_OBJECT_ARRAY) {
-                                ta_array *array = obj->value.array;
-                                if (array->elements.dense && !array->nonextensible && !array->length_read_only &&
-                                    !array->has_own_accessors && array->length == array->elements.size) {
-                                    if (array->length < array->elements.capacity) {
-                                        array->elements.values[array->length] = locals[regs[2]].bits;
-                                        array->elements.used = array->elements.size = ++array->length;
-                                        locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)array->length);
-                                        remaining -= cost;
-                                        ++ip;
-                                        continue;
-                                    }
-                                    if (ta_bc_array_push_grow(invocation, array, locals[regs[2]].bits)) {
-                                        locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)array->length);
-                                        remaining -= cost;
-                                        ++ip;
-                                        continue;
+                        if (nid == TA_NATIVE_ARRAY_APPEND && supplied == 1u &&
+                            ta_tag_kind(locals[regs[0]].bits) == TA_ARRAY &&
+                            !invocation->hot.has_guest_accessors && !invocation->hot.has_read_only_index) {
+                            uint32_t ref = (uint32_t)locals[regs[0]].bits;
+                            if (ref - 1u < invocation->hot.object_count) {
+                                const ta_object *obj = invocation->hot.objects - ref;
+                                if (obj->kind == TA_OBJECT_ARRAY) {
+                                    ta_array *array = obj->value.array;
+                                    if (array->elements.dense && !array->nonextensible && !array->length_read_only &&
+                                        !array->has_own_accessors && array->length == array->elements.size) {
+                                        if (array->length < array->elements.capacity) {
+                                            array->elements.values[array->length] = locals[regs[2]].bits;
+                                            array->elements.used = array->elements.size = ++array->length;
+                                            locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)array->length);
+                                            remaining -= cost;
+                                            ++ip;
+                                            continue;
+                                        }
+                                        if (ta_bc_array_push_grow(invocation, array, locals[regs[2]].bits)) {
+                                            locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)array->length);
+                                            remaining -= cost;
+                                            ++ip;
+                                            continue;
+                                        }
                                     }
                                 }
                             }

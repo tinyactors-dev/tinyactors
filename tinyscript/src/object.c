@@ -520,6 +520,7 @@ bool ta_make_key(const ta_tinyscript_executor *state, ta_key *key)
         if (value == 0) key->value = 0;
         else if (value != value) key->value = ta_binary64_nan();
         key->bits = (ta_binary64){.number = key->value}.bits;
+        key->hash = ta_key_hash_scalar(TA_NUMBER, key->bits);
         return true;
     }
     if (!(value >= INT32_MIN && value <= INT32_MAX) || (int32_t)value != value) return false;
@@ -527,8 +528,12 @@ bool ta_make_key(const ta_tinyscript_executor *state, ta_key *key)
         case TA_BOOLEAN:
             if (value != 0 && value != 1) return false;
             key->bits = (uint32_t)value;
+            key->hash = ta_key_hash_scalar(TA_BOOLEAN, key->bits);
             return true;
-        case TA_NULL: case TA_VOID: return value == 0;
+        case TA_NULL: case TA_VOID:
+            if (value != 0) return false;
+            key->hash = ta_key_hash_scalar(type, 0);
+            return true;
         case TA_STRING: {
             if (value < 0 && value >= -(double)state->hot.object_count) {
                 uint32_t id = (uint32_t)(-(int32_t)value);
@@ -543,6 +548,7 @@ bool ta_make_key(const ta_tinyscript_executor *state, ta_key *key)
             ta_string_view view;
             if (!ta_string_view_at(state, value, &view)) return false;
             ta_string_key_units(key, view.units);
+            key->hash = ta_key_hash_compute(key);
             return true;
         }
         case TA_BIGINT: {
@@ -550,12 +556,14 @@ bool ta_make_key(const ta_tinyscript_executor *state, ta_key *key)
             if (integer == NULL) return false;
             key->bits = integer->negative;
             key->tail = (ta_bytes){(const uint8_t *)integer->limbs, (size_t)integer->count * sizeof(uint32_t)};
+            key->hash = ta_key_hash_compute(key);
             return true;
         }
         case TA_SYMBOL: {
             ta_symbol symbol;
             if (!ta_read_symbol(state, value, &symbol)) return false;
             key->bits = (uint32_t)(int32_t)value;
+            key->hash = ta_key_hash_scalar(TA_SYMBOL, key->bits);
             return true;
         }
         case TA_ITERATOR:
@@ -604,7 +612,8 @@ bool ta_make_key(const ta_tinyscript_executor *state, ta_key *key)
 
 ta_key ta_protocol_key(int id)
 {
-    return (ta_key){.type = TA_SYMBOL, .bits = (uint32_t)id, .value = id};
+    uint32_t bits = (uint32_t)id;
+    return (ta_key){.type = TA_SYMBOL, .bits = bits, .value = id, .hash = ta_key_hash_scalar(TA_SYMBOL, bits)};
 }
 
 bool ta_is_native_name(const ta_key *key, unsigned id)
@@ -658,7 +667,7 @@ bool ta_new_boxed_record(ta_tinyscript_executor *state, const ta_record *proto, 
         box->ordinary.indices = TA_INDICES_STRING;
         ta_map_pair length = {.key = ta_fixed_key(TA_FIELD_LENGTH), .value = ta_pack_value(TA_NUMBER, (double)(text.units.length / 2)).bits};
         length.key.read_only = true;
-        state->hot.has_read_only_fields = true;
+        ta_note_read_only_field(state);
         length.key.permanent = true;
         length.key.hidden = true;
         if (!ta_record_put(&box->ordinary, &length, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

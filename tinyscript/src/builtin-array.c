@@ -84,7 +84,7 @@ bool ta_array_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
     if (intrinsic == TA_INTRINSIC_ARRAY_SET_LENGTH) return ta_array_set_length(state, writable, index);
     if (intrinsic == TA_INTRINSIC_ARRAY_WRITE) {
         pair.key = ta_index_key(index);
-        if (ta_has_read_only_fields(state) && !ta_set_has(&writable->elements, &pair.key) &&
+        if (ta_has_read_only_index(state) && !ta_set_has(&writable->elements, &pair.key) &&
             ta_readonly_property(state, ta_pack_value(TA_ARRAY, ref), &pair.key))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only array property");
         if (!ta_array_put(state, writable, &pair)) return false;
@@ -779,7 +779,7 @@ static bool ta_splice_packed(ta_tinyscript_executor *state, ta_array *array, con
 
 static bool ta_packed_splice_allowed(const ta_tinyscript_executor *state, const ta_array *array, uint32_t added)
 {
-    return array && (!added || (!ta_has_guest_accessors(state) && !ta_has_read_only_fields(state))) &&
+    return array && (!added || (!ta_has_guest_accessors(state) && !ta_has_read_only_index(state))) &&
         (array->prototype.bits == 0 || array->prototype.bits == ta_pack_value(TA_ARRAY, ta_well_known_id(state, TA_WELL_KNOWN_ARRAY_PROTOTYPE)).bits);
 }
 

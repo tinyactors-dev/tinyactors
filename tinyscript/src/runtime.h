@@ -692,12 +692,13 @@ typedef struct {
     uint32_t used, capacity, collect_below; /* Of its heap's main block, at most TA_HEAP_CEILING. */
     uint32_t object_count, free_head, slot_count, pages, kept_head, initializing;
     /* No intrinsic pends at rest (its readers need EFFECT or SUSPENDED): host_buffers takes its place. */
-    uint32_t nonextensible_natives, host_buffers, iterator_result_layout, overrides, layout_head;
+    uint32_t nonextensible_natives, host_buffers, iterator_result_layout, overrides, layout_head, read_only_mask;
     uint8_t status, result_type, flags;
     bool parked_block : 1; /* The full state lies in a block of the allocator's (parked_at). */
     bool protocol_v2 : 1; /* The session speaks host protocol version 2. */
     bool builtins_patched : 1; /* A global or built-in namespace record was written. */
     bool has_proxies : 1; /* At least one Proxy has been constructed in this session. */
+    bool has_read_only_index : 1; /* At least one numeric index (or boxed string) became read-only. */
 } ta_session_kept;
 
 /* A session: what of the executor's state it owns, kept here while another session runs. A session

@@ -17,6 +17,7 @@ ta_key ta_native_key(unsigned id)
         key.bits = (uint64_t)units.length << 32;
         for (size_t i = 0; i < units.length; ++i) key.bits |= (uint64_t)units.data[i] << (8 * i);
     }
+    key.hash = ta_key_hash_compute(&key);
     return key;
 }
 

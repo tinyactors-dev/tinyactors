@@ -29,7 +29,7 @@ static bool ta_put_exception_constant(ta_tinyscript_executor *state, ta_record *
     ta_key key;
     if (!ta_ascii_value(state, ta_text(ta_exception_constants[index])) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
     key.read_only = key.permanent = true;
-    ta_note_read_only_field(state);
+    ta_note_read_only_key(state, &key);
     ta_map_pair pair = {.key = key, .value = ta_pack_value(TA_NUMBER, (double)(index + 1)).bits};
     return ta_record_put(record, &pair, ta_heap_arena(state)) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }

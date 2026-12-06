@@ -188,7 +188,7 @@ bool ta_integrity_level(ta_tinyscript_executor *state, ta_binary64 argument, uin
             if (i < source.named) array->length_read_only = true;
             else if (!ta_map_define(&array->elements, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         } else return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-        if (pair.key.read_only) ta_note_read_only_field(state);
+        if (pair.key.read_only) ta_note_read_only_key(state, &pair.key);
         ta_invalidate_fields(state);
     }
     return ta_push_slot(state, modify ? argument : ta_pack_value(TA_BOOLEAN, 1));
@@ -682,7 +682,7 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition
         bool success = ta_array_resize(writable_array, (uint32_t)(ta_binary64){.bits = pair.value}.number);
         if (pair.key.read_only) {
             writable_array->length_read_only = true;
-            ta_note_read_only_field(state);
+            ta_note_read_only_key(state, &pair.key);
         }
         return ta_definition_result(state, (ta_definition_answer){method, target, success});
     }
@@ -692,7 +692,7 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition
         if (!ta_map_define(&writable_array->elements, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         if (extend) writable_array->length = (uint32_t)key.value + 1;
     } else if (!ta_record_define(writable_record, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    if (pair.key.read_only) ta_note_read_only_field(state);
+    if (pair.key.read_only) ta_note_read_only_key(state, &pair.key);
     ta_invalidate_fields(state);
     return ta_definition_result(state, (ta_definition_answer){method, target, true});
 }

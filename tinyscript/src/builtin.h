@@ -469,7 +469,8 @@ typedef struct {
     const char *error_message;
     ta_object *objects;
     uint32_t object_count, free_head;
-    bool importing_data, has_read_only_fields, has_guest_accessors, builtins_patched, has_overrides, has_proxies;
+    bool importing_data, has_read_only_fields, has_read_only_index, has_guest_accessors, builtins_patched, has_overrides, has_proxies;
+    uint32_t read_only_mask; /* 32-bit filter over session read-only keys (ta_key_hash & 31). */
     const ta_record *root; /* Object.prototype: changed only through ta_writable_record. */
     ta_arena managed;
     const uint32_t *image_slots; /* The image's first function table, by slot. */
@@ -496,19 +497,26 @@ static inline const ta_hot_state *ta_hot_view(const ta_tinyscript_executor *invo
 
 static const uint8_t ta_proto_name[] = "_\0_\0p\0r\0o\0t\0o\0_\0_";
 enum { TA_MATH_NAME_REFERENCE = TA_ERROR_NAME_REFERENCE + TA_ERROR_COUNT };
-static const struct { uint8_t length; uint8_t units[24]; } ta_field_names[] = {
-    {12, "l\0e\0n\0g\0t\0h"}, {8, "n\0a\0m\0e"}, {10, "v\0a\0l\0u\0e"}, {8, "d\0o\0n\0e"},
-    {14, "m\0e\0s\0s\0a\0g\0e"}, {10, "c\0a\0u\0s\0e"}, {20, "g\0l\0o\0b\0a\0l\0T\0h\0i\0s"},
-    {18, "p\0r\0o\0t\0o\0t\0y\0p\0e"}, {22, "c\0o\0n\0s\0t\0r\0u\0c\0t\0o\0r"},
-    {8, "M\0a\0t\0h"},
-    {18, "l\0a\0s\0t\0I\0n\0d\0e\0x"}, {12, "s\0o\0u\0r\0c\0e"}, {10, "f\0l\0a\0g\0s"}, {8, "(\0?\0:\0)"},
-    {16, "w\0r\0i\0t\0a\0b\0l\0e"}, {20, "e\0n\0u\0m\0e\0r\0a\0b\0l\0e"}, {24, "c\0o\0n\0f\0i\0g\0u\0r\0a\0b\0l\0e"}, {6, "g\0e\0t"}, {6, "s\0e\0t"},
-    {10, "e\0r\0r\0o\0r"}, {20, "s\0u\0p\0p\0r\0e\0s\0s\0e\0d"},
-    {12, "e\0r\0r\0o\0r\0s"}, {8, "n\0e\0x\0t"}, {12, "c\0a\0l\0l\0e\0e"},
-    {10, "i\0n\0d\0e\0x"}, {10, "i\0n\0p\0u\0t"}, {12, "g\0r\0o\0u\0p\0s"}, {14, "i\0n\0d\0i\0c\0e\0s"},
-    {8, "J\0S\0O\0N"}, {14, "R\0e\0f\0l\0e\0c\0t"}, {14, "c\0o\0n\0s\0o\0l\0e"},
-    {12, "M\0o\0d\0u\0l\0e"},
-    {22, "p\0e\0r\0f\0o\0r\0m\0a\0n\0c\0e"}, {22, "P\0e\0r\0f\0o\0r\0m\0a\0n\0c\0e"}, {20, "t\0i\0m\0e\0O\0r\0i\0g\0i\0n"},
+static const struct { uint8_t length; uint8_t units[24]; uint32_t hash; } ta_field_names[] = {
+    {12, "l\0e\0n\0g\0t\0h", UINT32_C(0x0d4ab5d6)}, {8, "n\0a\0m\0e", UINT32_C(0x82d7f7ee)},
+    {10, "v\0a\0l\0u\0e", UINT32_C(0x3dbe6ac3)}, {8, "d\0o\0n\0e", UINT32_C(0xb6676347)},
+    {14, "m\0e\0s\0s\0a\0g\0e", UINT32_C(0x9b990669)}, {10, "c\0a\0u\0s\0e", UINT32_C(0x00d952e8)},
+    {20, "g\0l\0o\0b\0a\0l\0T\0h\0i\0s", UINT32_C(0x5aa9e087)},
+    {18, "p\0r\0o\0t\0o\0t\0y\0p\0e", UINT32_C(0x45469b70)}, {22, "c\0o\0n\0s\0t\0r\0u\0c\0t\0o\0r", UINT32_C(0xab1b75ab)},
+    {8, "M\0a\0t\0h", UINT32_C(0xf94a2179)},
+    {18, "l\0a\0s\0t\0I\0n\0d\0e\0x", UINT32_C(0xa671a8c1)}, {12, "s\0o\0u\0r\0c\0e", UINT32_C(0x9c383737)},
+    {10, "f\0l\0a\0g\0s", UINT32_C(0x15c39f7d)}, {8, "(\0?\0:\0)", UINT32_C(0x1e2effd6)},
+    {16, "w\0r\0i\0t\0a\0b\0l\0e", UINT32_C(0x32140c7d)}, {20, "e\0n\0u\0m\0e\0r\0a\0b\0l\0e", UINT32_C(0x421d450f)},
+    {24, "c\0o\0n\0f\0i\0g\0u\0r\0a\0b\0l\0e", UINT32_C(0xf402e4c4)},
+    {6, "g\0e\0t", UINT32_C(0x338af51b)}, {6, "s\0e\0t", UINT32_C(0x4ba108c4)},
+    {10, "e\0r\0r\0o\0r", UINT32_C(0xbab69091)}, {20, "s\0u\0p\0p\0r\0e\0s\0s\0e\0d", UINT32_C(0xbc4fee82)},
+    {12, "e\0r\0r\0o\0r\0s", UINT32_C(0x9e02915d)}, {8, "n\0e\0x\0t", UINT32_C(0xb44ac916)}, {12, "c\0a\0l\0l\0e\0e", UINT32_C(0x1aaf9eef)},
+    {10, "i\0n\0d\0e\0x", UINT32_C(0x966a161d)}, {10, "i\0n\0p\0u\0t", UINT32_C(0xdc69bb16)},
+    {12, "g\0r\0o\0u\0p\0s", UINT32_C(0x0c761bf4)}, {14, "i\0n\0d\0i\0c\0e\0s", UINT32_C(0x61858cca)},
+    {8, "J\0S\0O\0N", UINT32_C(0x2e9ea981)}, {14, "R\0e\0f\0l\0e\0c\0t", UINT32_C(0x3e94c783)}, {14, "c\0o\0n\0s\0o\0l\0e", UINT32_C(0x4da89ffd)},
+    {12, "M\0o\0d\0u\0l\0e", UINT32_C(0x913d4b42)},
+    {22, "p\0e\0r\0f\0o\0r\0m\0a\0n\0c\0e", UINT32_C(0x0af15948)}, {22, "P\0e\0r\0f\0o\0r\0m\0a\0n\0c\0e", UINT32_C(0xe985e35c)},
+    {20, "t\0i\0m\0e\0O\0r\0i\0g\0i\0n", UINT32_C(0xe245de79)},
 };
 
 typedef struct {
@@ -1552,7 +1560,8 @@ static inline ta_key ta_index_key(double index)
 {
     if (index == 0) index = 0;
     else if (index != index) index = ta_binary64_nan();
-    return (ta_key){.type = TA_NUMBER, .value = index, .bits = (ta_binary64){.number = index}.bits};
+    uint64_t bits = (ta_binary64){.number = index}.bits;
+    return (ta_key){.type = TA_NUMBER, .value = index, .bits = bits, .hash = ta_key_hash_scalar(TA_NUMBER, bits)};
 }
 
 static inline ta_binary64 ta_record_ref(const ta_record *record)
@@ -1666,9 +1675,25 @@ static inline bool ta_has_read_only_fields(const ta_tinyscript_executor *state)
     return ta_hot_view(state)->has_read_only_fields;
 }
 
+static inline bool ta_has_read_only_index(const ta_tinyscript_executor *state)
+{
+    return ta_hot_view(state)->has_read_only_index;
+}
+
 static inline void ta_note_read_only_field(ta_tinyscript_executor *state)
 {
-    ta_hot(state)->has_read_only_fields = true;
+    ta_hot_state *hot = ta_hot(state);
+    hot->has_read_only_fields = true;
+    hot->has_read_only_index = true;
+    hot->read_only_mask = UINT32_MAX;
+}
+
+static inline void ta_note_read_only_key(ta_tinyscript_executor *state, const ta_key *key)
+{
+    ta_hot_state *hot = ta_hot(state);
+    hot->has_read_only_fields = true;
+    hot->read_only_mask |= UINT32_C(1) << (ta_key_hash(key) & 31u);
+    if (key->type == TA_NUMBER) hot->has_read_only_index = true;
 }
 
 static inline bool ta_has_guest_accessors(const ta_tinyscript_executor *state)
@@ -1716,7 +1741,7 @@ static inline ta_key ta_fixed_key(int32_t reference)
 {
     unsigned i = (unsigned)(reference - TA_FIELD_LENGTH);
     return (ta_key){.type = TA_STRING, .value = reference,
-        .tail = {ta_field_names[i].units, ta_field_names[i].length}};
+        .tail = {ta_field_names[i].units, ta_field_names[i].length}, .hash = ta_field_names[i].hash};
 }
 
 /* Literal string references name immutable UTF-16 records in the image.
@@ -1760,7 +1785,7 @@ typedef struct { ta_key key; ta_binary64 value; } ta_property_entry;
 static inline bool ta_hidden_field(ta_tinyscript_executor *state, ta_record *record, ta_property_entry field)
 {
     field.key.hidden = true;
-    if (field.key.read_only) ta_note_read_only_field(state);
+    if (field.key.read_only) ta_note_read_only_key(state, &field.key);
     ta_map_pair pair = {.key = field.key, .value = field.value.bits};
     return ta_record_put(record, &pair, ta_heap_arena(state)) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }

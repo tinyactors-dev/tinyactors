@@ -205,7 +205,8 @@ static void ta_keep(const ta_tinyscript_executor *executor, ta_tinyscript_invoca
         .slot_count = executor->slot_count, .pages = executor->pages, .kept_head = executor->kept_head,
         .initializing = executor->initializing, .nonextensible_natives = executor->nonextensible_natives,
         .iterator_result_layout = executor->iterator_result_layout,
-        .overrides = executor->overrides, .layout_head = executor->layout_head, .host_buffers = executor->host_buffers, .status = (uint8_t)hot->status, .result_type = executor->result_type,
+        .overrides = executor->overrides, .layout_head = executor->layout_head, .host_buffers = executor->host_buffers,
+        .read_only_mask = hot->read_only_mask, .status = (uint8_t)hot->status, .result_type = executor->result_type,
         .flags = (uint8_t)((hot->has_read_only_fields ? TA_KEPT_READ_ONLY_FIELDS : 0) |
             (hot->has_guest_accessors ? TA_KEPT_GUEST_ACCESSORS : 0) | (executor->host_globals ? TA_KEPT_HOST_GLOBALS : 0) |
             (executor->started ? TA_KEPT_STARTED : 0) |
@@ -213,7 +214,8 @@ static void ta_keep(const ta_tinyscript_executor *executor, ta_tinyscript_invoca
             (executor->packed ? TA_KEPT_PACKED : 0)),
         .protocol_v2 = executor->protocol == 2,
         .builtins_patched = hot->builtins_patched,
-        .has_proxies = hot->has_proxies};
+        .has_proxies = hot->has_proxies,
+        .has_read_only_index = hot->has_read_only_index};
 }
 
 /* The executor's session part from a session at rest. */
@@ -234,6 +236,8 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
     hot->object_count = kept->object_count;
     hot->free_head = kept->free_head;
     hot->has_read_only_fields = kept->flags & TA_KEPT_READ_ONLY_FIELDS;
+    hot->has_read_only_index = kept->has_read_only_index;
+    hot->read_only_mask = kept->read_only_mask;
     hot->has_guest_accessors = kept->flags & TA_KEPT_GUEST_ACCESSORS;
     hot->builtins_patched = kept->builtins_patched;
     hot->has_proxies = kept->has_proxies;

@@ -420,7 +420,7 @@ bool ta_array_prototype(ta_tinyscript_executor *state)
     }
     ta_map_pair unscopables = {.key = ta_protocol_key(TA_WELL_KNOWN_UNSCOPABLES), .value = ta_pack_value(TA_RECORD, names).bits};
     unscopables.key.hidden = unscopables.key.read_only = true;
-    ta_note_read_only_field(state);
+    ta_note_read_only_key(state, &unscopables.key);
     if (!ta_map_put(&array->elements, &unscopables, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_map_pair constructor = {.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits};
     constructor.key.hidden = true;
@@ -509,7 +509,9 @@ bool ta_builtin_override(ta_tinyscript_executor *state)
 
 bool ta_readonly_property(const ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key)
 {
-    if (!state->host_globals && !state->hot.has_read_only_fields && !ta_key_filter_may_hold(&state->module->image.read_only_keys, key)) return false;
+    if (!state->host_globals &&
+        !(state->hot.read_only_mask & (UINT32_C(1) << (ta_key_hash(key) & 31u))) &&
+        !ta_key_filter_may_hold(&state->module->image.read_only_keys, key)) return false;
     ta_binary64 holder;
     if (!ta_chain_holder(state, (ta_key_query){receiver, key}, &holder) || !(uint32_t)holder.bits) return false;
     if (ta_tag_kind(holder.bits) == TA_ARRAY) {

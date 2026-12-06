@@ -21,6 +21,13 @@ typedef struct {
 
 _Static_assert(sizeof(ta_key) == 40, "ta_key stays 40 bytes");
 
+static inline uint32_t ta_key_hash_scalar(uint8_t type, uint64_t bits)
+{
+    uint64_t mixed = (bits ^ ((uint64_t)type * UINT64_C(0x9e3779b97f4a7c15))) * UINT64_C(0xbf58476d1ce4e5b9);
+    uint32_t hash = (uint32_t)(mixed ^ (mixed >> 32));
+    return hash ? hash : 1u;
+}
+
 static inline uint32_t ta_key_hash_compute(const ta_key *key)
 {
     uint64_t mixed = (key->bits ^ ((uint64_t)key->type * UINT64_C(0x9e3779b97f4a7c15))) * UINT64_C(0xbf58476d1ce4e5b9);
