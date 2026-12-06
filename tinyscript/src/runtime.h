@@ -123,6 +123,91 @@ enum {
     TA_REG_CLOSURE_CELL, TA_REG_CELL_READ, TA_REG_CELL_WRITE, TA_REG_PACK_WORD, TA_REG_DISPATCH_1
 };
 _Static_assert(TA_REG_DISPATCH_1 <= 255, "register opcodes fit in one byte");
+
+/* Whole-function compact register bytecode (bytecode.c), compiled once at prepare time from a
+ * function's validated WASM instructions. Every instruction is 8 bytes and operates directly on
+ * frame->locals[0..frame_width-1] (locals, virtual stack temporaries, and deduplicated constants),
+ * with exact WASM instruction costs for fuel accounting and clean bailout to instructions[wasm_pc]. */
+typedef enum {
+    TA_BC_NOP = 0,
+    TA_BC_MOV,
+    TA_BC_GLOBAL_GET,
+    TA_BC_GLOBAL_SET,
+    TA_BC_GLOBAL_INIT_GET,
+    TA_BC_PACK_WORD,
+    TA_BC_F64_ADD,
+    TA_BC_F64_SUB,
+    TA_BC_F64_MUL,
+    TA_BC_F64_DIV,
+    TA_BC_F64_NEG,
+    TA_BC_F64_CMP,
+    TA_BC_I32_ARITH,
+    TA_BC_I32_CMP,
+    TA_BC_I32_EQZ,
+    TA_BC_I64_EQ,
+    TA_BC_I64_NE,
+    TA_BC_I64_OR,
+    TA_BC_I64_EXTEND_I32_U,
+    TA_BC_I32_WRAP_I64,
+    TA_BC_F64_CONVERT_I32_S,
+    TA_BC_JMP,
+    TA_BC_JMP_FALSE,
+    TA_BC_JMP_TRUE,
+    TA_BC_JMP_I64_CMP,
+    TA_BC_JMP_F64_CMP,
+    TA_BC_JMP_I32_CMP,
+    TA_BC_BR_TABLE,
+    TA_BC_RETURN,
+    TA_BC_VALUE_NUMBER,
+    TA_BC_VALUE_ADD,
+    TA_BC_VALUE_ARITH,
+    TA_BC_VALUE_REL,
+    TA_BC_VALUE_EQUAL,
+    TA_BC_VALUE_TRUTH,
+    TA_BC_NUMBER_INT32,
+    TA_BC_VALUE_READ_FIELD,
+    TA_BC_OBJECT_READ_FIELD,
+    TA_BC_SHAPE_READ,
+    TA_BC_SHAPE_WRITE,
+    TA_BC_CELL_READ,
+    TA_BC_CELL_WRITE,
+    TA_BC_CLOSURE_CELL,
+    TA_BC_INTRINSIC_BINDING,
+    TA_BC_STATIC_ORIGINAL,
+    TA_BC_GLOBAL_OBJECT,
+    TA_BC_REQUIRE_OBJECT,
+    TA_BC_RESUME_KIND,
+    TA_BC_DISPATCH_SLOT,
+    TA_BC_CASE_INDEX,
+    TA_BC_MODULE_INITIALIZED,
+    TA_BC_PROPERTY_READ,
+    TA_BC_CALL_INTRINSIC,
+    TA_BC_CALL_GUEST,
+    TA_BC_DISPATCH_CALL,
+    TA_BC_FALLBACK
+} ta_bc_opcode;
+
+typedef struct {
+    uint8_t opcode;
+    uint8_t cost;
+    uint8_t dst;
+    uint8_t a;
+    uint8_t b;
+    uint8_t c;
+    uint16_t aux;
+} ta_bc_op;
+
+_Static_assert(sizeof(ta_bc_op) == 8, "ta_bc_op is 8 bytes");
+
+typedef struct {
+    uint16_t wasm_pc;
+    uint8_t throw_delta;
+    uint8_t entry_depth;
+    uint8_t base_depth;
+    uint8_t pad;
+} ta_bc_meta;
+
+_Static_assert(sizeof(ta_bc_meta) == 6, "ta_bc_meta is 6 bytes");
 /* A prepared instruction's opcode no image has: a call of the plain dispatch (ta_plain_dispatch),
  * set once at preparation, so a guest callee's frame starts without the dispatch's and no other
  * call tests for it. It is disassembled as the call it was. */
@@ -183,7 +268,14 @@ typedef struct {
     ta_instruction *instructions;
     uint32_t count;
     uint32_t local_count;
+    uint32_t root_count; /* Locals plus register-bytecode temporaries to zero, save, and root for GC. */
+    uint32_t const_base; /* First constant slot in frame->locals[]. */
     const ta_numeric_block **blocks;
+    const ta_bc_op *bc;
+    const ta_bc_meta *bc_meta;
+    const uint8_t *bc_args;
+    const uint16_t *wasm_to_bc;
+    uint32_t bc_count;
     const double *constants;
     uint32_t constant_count;
     /* The slots a frame of it takes: its locals, then with blocks its region's temporaries and
@@ -333,6 +425,7 @@ typedef struct {
      * trap's mode (TA_TRAP_HAS to TA_TRAP_CONSTRUCT, ta_trap_result) converts the result, and a
      * set's then returns the saved value too. */
     uint8_t return_mode;
+    bool in_bc; /* Running in function->bc register bytecode (virtual stack lives in frame->locals[]). */
     /* Its function's frame_width slots, in a segment of the executor's locals that ends at
      * segment_end: where the executor's next locals start again once the frame is left. */
     ta_binary64 *locals, *segment_end;
@@ -749,6 +842,9 @@ uint32_t ta_integer_binary(uint8_t opcode, uint32_t left, uint32_t right);
 /* prepare.c */
 uint32_t ta_return_table(const ta_prepared_function *fn);
 void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena);
+
+/* bytecode.c */
+void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_function *fn, ta_arena *arena);
 bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena);
 bool ta_finish_abi(ta_tinyscript_module *module);
 bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena);

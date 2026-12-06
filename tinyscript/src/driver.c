@@ -30,6 +30,7 @@ static const ta_prepared_function ta_driver_function = {
     .instructions = (ta_instruction *)(uintptr_t)ta_driver_code,
     .count = TA_DRIVER_CODE,
     .local_count = TA_DRIVER_SLOTS,
+    .root_count = TA_DRIVER_SLOTS,
     .frame_width = TA_DRIVER_SLOTS,
 };
 

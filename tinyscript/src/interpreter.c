@@ -175,16 +175,19 @@ bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_functi
     frame->position = 0;
     frame->generator = 0; /* Beside position: one store clears both. */
     frame->truth_result = false;
+    frame->in_bc = false;
     frame->return_mode = TA_RETURN_PLAIN;
     uint32_t base = invocation->hot.value_count -= function->type->count;
     frame->value_base = base;
     ta_binary64 *locals = frame->locals;
     uint32_t param_count = function->type->count;
     for (uint32_t i = 0; i < param_count; ++i) locals[i] = invocation->hot.values[base + i];
-    for (uint32_t i = param_count; i < function->local_count; ++i) locals[i].bits = 0;
-    if (function->constant_count != 0)
-        ta_copy(locals + function->local_count + TA_REGION_OPERATIONS, function->constants,
-                function->constant_count * sizeof(double));
+    for (uint32_t i = param_count; i < function->root_count; ++i) locals[i].bits = 0;
+    if (function->constant_count != 0) {
+        ta_binary64 *dst = locals + function->const_base;
+        const double *src = function->constants;
+        for (uint32_t i = 0; i < function->constant_count; ++i) dst[i].number = src[i];
+    }
     return true;
 }
 
@@ -479,11 +482,13 @@ bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call 
     frame->position = saved->position;
     frame->value_base = state->hot.value_count;
     frame->truth_result = call->truth_result && !bridged;
+    frame->in_bc = false;
     frame->return_mode = call->return_mode;
     frame->generator = (uint32_t)(int32_t)handle;
     ta_copy(frame->locals, saved->slots, saved->local_count * sizeof *saved->slots);
+    for (uint32_t i = saved->local_count; i < fn->root_count; ++i) frame->locals[i].bits = 0;
     if (fn->constant_count != 0)
-        ta_copy(frame->locals + fn->local_count + TA_REGION_OPERATIONS, fn->constants, fn->constant_count * sizeof(double));
+        ta_copy(frame->locals + fn->const_base, fn->constants, fn->constant_count * sizeof(double));
     ta_copy(state->hot.values + state->hot.value_count, saved->slots + saved->local_count, saved->value_count * sizeof *saved->slots);
     state->hot.value_count += saved->value_count;
     bool start = generator->state == TA_GENERATOR_SUSPENDED_START;
@@ -2371,6 +2376,7 @@ static bool ta_start_frame_padded(ta_tinyscript_executor *invocation, const ta_p
     frame->position = 0;
     frame->generator = 0;
     frame->truth_result = false;
+    frame->in_bc = false;
     frame->return_mode = TA_RETURN_PLAIN;
     uint32_t base = invocation->hot.value_count -= call.supplied + 2u;
     frame->value_base = base;
@@ -2383,10 +2389,12 @@ static bool ta_start_frame_padded(ta_tinyscript_executor *invocation, const ta_p
     locals[call.arity + 2] = undef;
     locals[call.arity + 3].number = (double)call.supplied;
     uint32_t param_count = call.arity + 4u;
-    for (uint32_t i = param_count; i < function->local_count; ++i) locals[i].bits = 0;
-    if (function->constant_count != 0)
-        ta_copy(locals + function->local_count + TA_REGION_OPERATIONS, function->constants,
-                function->constant_count * sizeof(double));
+    for (uint32_t i = param_count; i < function->root_count; ++i) locals[i].bits = 0;
+    if (function->constant_count != 0) {
+        ta_binary64 *dst = locals + function->const_base;
+        const double *src = function->constants;
+        for (uint32_t i = 0; i < function->constant_count; ++i) dst[i].number = src[i];
+    }
     return true;
 }
 
@@ -2486,6 +2494,841 @@ static __attribute__((noinline)) uint64_t ta_resume_paused(ta_tinyscript_executo
     return fuel - invocation->native.journal.fuel;
 }
 
+typedef struct {
+    uint64_t spent;
+    uint64_t fuel;
+    bool step_wasm;
+} ta_bc_run;
+
+typedef enum {
+    TA_BC_STEP_CONTINUE = 0,
+    TA_BC_STEP_RELOAD = 1,
+    TA_BC_STEP_EXIT = 2
+} ta_bc_step_result;
+
+typedef struct {
+    ta_frame *frame;
+    const ta_bc_op *ip;
+    uint64_t remaining;
+    uint64_t fuel;
+} ta_bc_step;
+
+static __attribute__((noinline)) void ta_bc_materialize(ta_tinyscript_executor *invocation, ta_frame *frame, uint32_t rpc)
+{
+    const ta_prepared_function *fn = frame->function;
+    const ta_bc_meta info = fn->bc_meta[rpc];
+    if (info.entry_depth != 0)
+        ta_copy(invocation->hot.values + frame->value_base, frame->locals + fn->local_count,
+                (size_t)info.entry_depth * sizeof(ta_binary64));
+    invocation->hot.value_count = frame->value_base + info.entry_depth;
+    frame->position = info.wasm_pc;
+}
+
+static __attribute__((noinline)) ta_bc_step_result ta_bc_intrinsic_slow(ta_tinyscript_executor *invocation, ta_bc_step *step)
+{
+    ta_frame *frame = step->frame;
+    const ta_prepared_function *fn = frame->function;
+    const ta_bc_op *ip = step->ip;
+    uint32_t rpc = (uint32_t)(ip - fn->bc);
+    const ta_bc_meta info = fn->bc_meta[rpc];
+    ta_binary64 *locals = frame->locals;
+    const ta_type *type = invocation->module->functions[ip->aux].type;
+    uint32_t argc = type->count;
+    bool has_res = type->result != TA_VOID;
+    uint32_t base = frame->value_base;
+    if (__builtin_expect(base + info.base_depth + argc > TA_VALUE_DEPTH, 0)) {
+        invocation->hot.status = TA_TINYSCRIPT_LIMIT;
+        return TA_BC_STEP_EXIT;
+    }
+    if (info.base_depth != 0)
+        ta_copy(invocation->hot.values + base, locals + fn->local_count,
+                (size_t)info.base_depth * sizeof(ta_binary64));
+    ta_binary64 *dst_args = invocation->hot.values + base + info.base_depth;
+    if (ip->opcode == TA_BC_SHAPE_WRITE || (ip->opcode == TA_BC_CALL_INTRINSIC && argc > 2u)) {
+        const uint8_t *regs = fn->bc_args + ip->a;
+        for (uint32_t k = 0; k < argc; ++k) dst_args[k] = locals[regs[k]];
+    } else {
+        if (argc >= 1u) dst_args[0] = locals[ip->a];
+        if (argc >= 2u) dst_args[1] = locals[ip->b];
+        if (argc >= 3u) dst_args[2] = locals[ip->c];
+    }
+    invocation->hot.value_count = base + info.base_depth + argc;
+    uint32_t expected_pc = (uint32_t)info.wasm_pc + (uint32_t)info.throw_delta + 1u;
+    frame->position = expected_pc;
+    uint32_t saved_frames = invocation->frame_count;
+    bool ok = ta_step_intrinsic(invocation, ip->aux);
+    if (!ok) {
+        uint64_t spent = step->fuel - step->remaining + (uint64_t)info.throw_delta + 1u;
+        if (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, step->fuel)) {
+            step->remaining = step->fuel - spent;
+            return TA_BC_STEP_EXIT;
+        }
+        step->remaining = step->fuel - spent;
+        return invocation->hot.status == TA_TINYSCRIPT_YIELD ? TA_BC_STEP_RELOAD : TA_BC_STEP_EXIT;
+    }
+    if (invocation->hot.status != TA_TINYSCRIPT_YIELD) {
+        step->remaining -= (uint64_t)info.throw_delta + 1u;
+        return TA_BC_STEP_EXIT;
+    }
+    if (__builtin_expect(invocation->frame_count != saved_frames || frame != ta_frame_top(invocation) ||
+                         frame->function != fn || frame->locals != locals || frame->position != expected_pc, 0)) {
+        step->remaining -= (uint64_t)info.throw_delta + 1u;
+        return TA_BC_STEP_RELOAD;
+    }
+    if (has_res) locals[ip->dst] = invocation->hot.values[--invocation->hot.value_count];
+    invocation->hot.value_count = base;
+    step->remaining -= ip->cost;
+    return TA_BC_STEP_CONTINUE;
+}
+
+static __attribute__((noinline)) ta_bc_step_result ta_bc_guest_slow(ta_tinyscript_executor *invocation, ta_bc_step *step)
+{
+    ta_frame *frame = step->frame;
+    const ta_prepared_function *fn = frame->function;
+    const ta_bc_op *ip = step->ip;
+    uint32_t rpc = (uint32_t)(ip - fn->bc);
+    const ta_bc_meta info = fn->bc_meta[rpc];
+    ta_binary64 *locals = frame->locals;
+    uint32_t argc = ip->c & 0x7fu;
+    uint32_t base = frame->value_base;
+    if (__builtin_expect(base + info.base_depth + argc > TA_VALUE_DEPTH, 0)) {
+        invocation->hot.status = TA_TINYSCRIPT_LIMIT;
+        return TA_BC_STEP_EXIT;
+    }
+    if (info.base_depth != 0)
+        ta_copy(invocation->hot.values + base, locals + fn->local_count,
+                (size_t)info.base_depth * sizeof(ta_binary64));
+    ta_binary64 *dst_args = invocation->hot.values + base + info.base_depth;
+    if (argc > 2u) {
+        const uint8_t *regs = fn->bc_args + ip->a;
+        for (uint32_t k = 0; k < argc; ++k) dst_args[k] = locals[regs[k]];
+    } else {
+        if (argc >= 1u) dst_args[0] = locals[ip->a];
+        if (argc >= 2u) dst_args[1] = locals[ip->b];
+    }
+    invocation->hot.value_count = base + info.base_depth + argc;
+    frame->position = (uint32_t)info.wasm_pc + (uint32_t)ip->cost;
+    step->remaining -= ip->cost;
+    if (!ta_start_frame(invocation, &invocation->module->functions[ip->aux])) {
+        invocation->hot.status = TA_TINYSCRIPT_LIMIT;
+        return TA_BC_STEP_EXIT;
+    }
+    return TA_BC_STEP_RELOAD;
+}
+
+static __attribute__((noinline)) ta_bc_step_result ta_bc_dispatch_slow(ta_tinyscript_executor *invocation, ta_bc_step *step)
+{
+    ta_frame *frame = step->frame;
+    const ta_prepared_function *fn = frame->function;
+    const ta_bc_op *ip = step->ip;
+    uint32_t rpc = (uint32_t)(ip - fn->bc);
+    const ta_bc_meta info = fn->bc_meta[rpc];
+    ta_binary64 *locals = frame->locals;
+    uint32_t used = (uint32_t)ip->a + 2u;
+    uint32_t base = frame->value_base;
+    if (__builtin_expect(base + info.base_depth + used > TA_VALUE_DEPTH, 0)) {
+        invocation->hot.status = TA_TINYSCRIPT_LIMIT;
+        return TA_BC_STEP_EXIT;
+    }
+    if (info.base_depth != 0)
+        ta_copy(invocation->hot.values + base, locals + fn->local_count,
+                (size_t)info.base_depth * sizeof(ta_binary64));
+    ta_binary64 *dst_args = invocation->hot.values + base + info.base_depth;
+    const uint8_t *regs = fn->bc_args + ip->c;
+    for (uint32_t k = 0; k < used; ++k) dst_args[k] = locals[regs[k]];
+    invocation->hot.value_count = base + info.base_depth + used;
+    uint32_t expected_pc = (uint32_t)info.wasm_pc + (uint32_t)ip->cost;
+    frame->position = expected_pc;
+    uint32_t saved_frames = invocation->frame_count;
+    step->remaining -= ip->cost;
+    ta_padded_dispatch call = {.remaining = step->remaining + 1u, .spent = 0, .pad = ip->b, .supplied = ip->a};
+    bool ok = ta_dispatch_padded(invocation, &fn->instructions[(uint32_t)info.wasm_pc + (uint32_t)info.throw_delta], &call);
+    step->remaining = call.spent <= step->remaining ? step->remaining - call.spent : 0;
+    if (!ok) {
+        uint64_t spent = step->fuel - step->remaining;
+        if (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, step->fuel)) {
+            step->remaining = step->fuel - spent;
+            return TA_BC_STEP_EXIT;
+        }
+        step->remaining = step->fuel - spent;
+        return invocation->hot.status == TA_TINYSCRIPT_YIELD ? TA_BC_STEP_RELOAD : TA_BC_STEP_EXIT;
+    }
+    if (invocation->hot.status != TA_TINYSCRIPT_YIELD) return TA_BC_STEP_EXIT;
+    if (invocation->frame_count == saved_frames && frame == ta_frame_top(invocation) &&
+        frame->function == fn && frame->locals == locals && frame->position == expected_pc) {
+        locals[ip->dst] = invocation->hot.values[--invocation->hot.value_count];
+        invocation->hot.value_count = base;
+        return TA_BC_STEP_CONTINUE;
+    }
+    return TA_BC_STEP_RELOAD;
+}
+
+/* Whole-function register bytecode loop: runs 8-byte register instructions directly on
+ * frame->locals[] with all hot pointers (ip, bc, locals, remaining, invocation) in registers. */
+static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocation, ta_bc_run *run)
+{
+    uint64_t fuel = run->fuel;
+    uint64_t remaining = fuel - run->spent;
+    ta_frame *frame = ta_frame_top(invocation);
+    const ta_prepared_function *fn = frame->function;
+    const ta_bc_op *bc = fn->bc;
+    ta_binary64 *locals = frame->locals;
+    const ta_bc_op *ip = bc + fn->wasm_to_bc[frame->position];
+    if (invocation->hot.value_count > frame->value_base) {
+        uint32_t depth = invocation->hot.value_count - frame->value_base;
+        ta_binary64 *dst = locals + fn->local_count;
+        const ta_binary64 *src = invocation->hot.values + frame->value_base;
+        for (uint32_t k = 0; k < depth; ++k) dst[k] = src[k];
+        invocation->hot.value_count = frame->value_base;
+    }
+    for (; remaining != 0;) {
+        uint64_t cost = ip->cost;
+        if (__builtin_expect(remaining < cost, 0)) goto bailout_wasm;
+        switch (ip->opcode) {
+            case TA_BC_NOP:
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_MOV: {
+                ta_binary64 val = locals[ip->a];
+                locals[ip->dst] = val;
+                if (ip->c) locals[ip->b] = val;
+                remaining -= cost;
+                ++ip;
+                continue;
+            }
+            case TA_BC_PACK_WORD:
+                locals[ip->dst].bits = ta_integer_bits(locals[ip->a].number) | locals[ip->b].bits;
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_GLOBAL_GET:
+                locals[ip->dst] = invocation->globals[ip->aux - 1u];
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_GLOBAL_SET:
+                invocation->globals[ip->aux - 1u] = locals[ip->a];
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_GLOBAL_INIT_GET:
+                if (__builtin_expect(invocation->globals[ip->a - 1u].number != 0, 1)) {
+                    locals[ip->dst] = invocation->globals[ip->aux - 1u];
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto bailout_wasm;
+            case TA_BC_I32_EQZ:
+                locals[ip->dst].number = locals[ip->a].number == 0;
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_I64_EXTEND_I32_U:
+                locals[ip->dst].bits = ta_integer_bits(locals[ip->a].number);
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_I32_WRAP_I64:
+                locals[ip->dst].number = ta_integer_value((uint32_t)locals[ip->a].bits);
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_F64_CONVERT_I32_S:
+                locals[ip->dst].number = (double)(int32_t)locals[ip->a].number;
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_F64_NEG:
+                locals[ip->dst].number = -locals[ip->a].number;
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_F64_ADD:
+                locals[ip->dst].number = locals[ip->a].number + locals[ip->b].number;
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_F64_SUB:
+                locals[ip->dst].number = locals[ip->a].number - locals[ip->b].number;
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_F64_MUL:
+                locals[ip->dst].number = locals[ip->a].number * locals[ip->b].number;
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_F64_DIV:
+                locals[ip->dst].number = locals[ip->a].number / locals[ip->b].number;
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_I64_EQ:
+                locals[ip->dst].number = locals[ip->a].bits == locals[ip->b].bits;
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_I64_NE:
+                locals[ip->dst].number = locals[ip->a].bits != locals[ip->b].bits;
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_I64_OR:
+                locals[ip->dst].bits = locals[ip->a].bits | locals[ip->b].bits;
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_F64_CMP: {
+                double left = locals[ip->a].number, right = locals[ip->b].number;
+                uint8_t sub = ip->c;
+                bool res = sub == TA_OP_F64_EQ ? left == right : sub == TA_OP_F64_NE ? left != right :
+                    sub == TA_OP_F64_LT ? left < right : sub == TA_OP_F64_GT ? left > right :
+                    sub == TA_OP_F64_LE ? left <= right : left >= right;
+                locals[ip->dst].number = res;
+                remaining -= cost;
+                ++ip;
+                continue;
+            }
+            case TA_BC_I32_ARITH: {
+                uint32_t left = ta_integer_bits(locals[ip->a].number), right = ta_integer_bits(locals[ip->b].number);
+                uint32_t out = 0;
+                switch (ip->c) {
+                    case TA_OP_I32_ADD: out = left + right; break;
+                    case TA_OP_I32_SUB: out = left - right; break;
+                    case TA_OP_I32_MUL: out = left * right; break;
+                    case TA_OP_I32_AND: out = left & right; break;
+                    case TA_OP_I32_OR: out = left | right; break;
+                    case TA_OP_I32_XOR: out = left ^ right; break;
+                    case TA_OP_I32_SHL: out = left << (right & 31u); break;
+                    case TA_OP_I32_SHR_S: out = (uint32_t)((int32_t)left >> (right & 31u)); break;
+                    case TA_OP_I32_SHR_U: out = left >> (right & 31u); break;
+                    default: break;
+                }
+                locals[ip->dst].number = ta_integer_value(out);
+                remaining -= cost;
+                ++ip;
+                continue;
+            }
+            case TA_BC_I32_CMP: {
+                int32_t left = (int32_t)locals[ip->a].number, right = (int32_t)locals[ip->b].number;
+                uint8_t sub = ip->c;
+                bool res = sub == TA_OP_I32_EQ ? left == right : sub == TA_OP_I32_NE ? left != right :
+                    sub == TA_OP_I32_LT_S ? left < right : sub == TA_OP_I32_GT_S ? left > right :
+                    sub == TA_OP_I32_LE_S ? left <= right : left >= right;
+                locals[ip->dst].number = res;
+                remaining -= cost;
+                ++ip;
+                continue;
+            }
+            case TA_BC_JMP:
+                if (ip->c) locals[ip->dst] = locals[ip->a];
+                remaining -= cost;
+                ip = bc + ip->aux;
+                continue;
+            case TA_BC_JMP_FALSE:
+                remaining -= cost;
+                ip = locals[ip->a].number == 0 ? bc + ip->aux : ip + 1;
+                continue;
+            case TA_BC_JMP_TRUE:
+                remaining -= cost;
+                ip = locals[ip->a].number != 0 ? bc + ip->aux : ip + 1;
+                continue;
+            case TA_BC_JMP_I64_CMP: {
+                bool cond = ip->c == TA_OP_I64_EQ ? locals[ip->a].bits == locals[ip->b].bits
+                                                  : locals[ip->a].bits != locals[ip->b].bits;
+                remaining -= cost;
+                ip = (cond != (ip->dst != 0)) ? bc + ip->aux : ip + 1;
+                continue;
+            }
+            case TA_BC_JMP_F64_CMP: {
+                double left = locals[ip->a].number, right = locals[ip->b].number;
+                uint8_t sub = ip->c;
+                bool cond = sub == TA_OP_F64_EQ ? left == right : sub == TA_OP_F64_NE ? left != right :
+                    sub == TA_OP_F64_LT ? left < right : sub == TA_OP_F64_GT ? left > right :
+                    sub == TA_OP_F64_LE ? left <= right : left >= right;
+                remaining -= cost;
+                ip = (cond != (ip->dst != 0)) ? bc + ip->aux : ip + 1;
+                continue;
+            }
+            case TA_BC_JMP_I32_CMP: {
+                int32_t left = (int32_t)locals[ip->a].number, right = (int32_t)locals[ip->b].number;
+                uint8_t sub = ip->c;
+                bool cond = sub == TA_OP_I32_EQ ? left == right : sub == TA_OP_I32_NE ? left != right :
+                    sub == TA_OP_I32_LT_S ? left < right : sub == TA_OP_I32_GT_S ? left > right :
+                    sub == TA_OP_I32_LE_S ? left <= right : left >= right;
+                remaining -= cost;
+                ip = (cond != (ip->dst != 0)) ? bc + ip->aux : ip + 1;
+                continue;
+            }
+            case TA_BC_BR_TABLE: {
+                const ta_instruction *tbl = &fn->instructions[ip->aux];
+                uint32_t index = ta_integer_bits(locals[ip->a].number);
+                const ta_jump *jump = &tbl->jumps[index < tbl->argument ? index : tbl->argument];
+                remaining -= cost;
+                ip = bc + fn->wasm_to_bc[jump->target];
+                continue;
+            }
+            case TA_BC_RETURN:
+                if (invocation->frame_count > 1 && frame->return_mode == TA_RETURN_PLAIN &&
+                    !frame->truth_result && invocation->frame_count != invocation->initializing) {
+                    bool has_res = ip->a != 0;
+                    ta_binary64 value = has_res ? locals[ip->dst] : (ta_binary64){0};
+                    uint32_t base = frame->value_base;
+                    if (!has_res || base < TA_VALUE_DEPTH) {
+                        if (has_res) invocation->hot.values[base++] = value;
+                        invocation->hot.value_count = base;
+                        ta_pop_frame(invocation);
+                        remaining -= cost;
+                        goto reload_bc;
+                    }
+                }
+                goto bailout_wasm;
+            case TA_BC_VALUE_NUMBER:
+                locals[ip->dst] = ta_pack_value(TA_NUMBER, locals[ip->a].number);
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_NUMBER_INT32:
+                locals[ip->dst].number = (double)(int32_t)ta_number_word(locals[ip->a].number);
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_VALUE_ADD:
+                if (ta_tag_kind(locals[ip->a].bits) == TA_NUMBER && ta_tag_kind(locals[ip->b].bits) == TA_NUMBER) {
+                    locals[ip->dst] = ta_pack_value(TA_NUMBER, locals[ip->a].number + locals[ip->b].number);
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            case TA_BC_VALUE_ARITH:
+                if (ta_tag_kind(locals[ip->a].bits) == TA_NUMBER && ta_tag_kind(locals[ip->b].bits) == TA_NUMBER) {
+                    int32_t sub = (int32_t)locals[ip->c].number;
+                    double left = locals[ip->a].number, right = locals[ip->b].number, out;
+                    if (sub == TA_OP_F64_SUB) out = left - right;
+                    else if (sub == TA_OP_F64_MUL) out = left * right;
+                    else if (sub == TA_OP_F64_DIV) out = left / right;
+                    else goto slow_intrinsic;
+                    locals[ip->dst] = ta_pack_value(TA_NUMBER, out);
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            case TA_BC_VALUE_REL:
+                if (ta_tag_kind(locals[ip->a].bits) == TA_NUMBER && ta_tag_kind(locals[ip->b].bits) == TA_NUMBER) {
+                    int32_t sub = (int32_t)locals[ip->c].number;
+                    double left = locals[ip->a].number, right = locals[ip->b].number;
+                    bool res;
+                    if (sub == TA_OP_F64_LT) res = left < right;
+                    else if (sub == TA_OP_F64_GT) res = left > right;
+                    else if (sub == TA_OP_F64_LE) res = left <= right;
+                    else if (sub == TA_OP_F64_GE) res = left >= right;
+                    else goto slow_intrinsic;
+                    locals[ip->dst].number = res;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            case TA_BC_VALUE_EQUAL: {
+                ta_binary64 left = locals[ip->a], right = locals[ip->b];
+                uint8_t l_kind = ta_tag_kind(left.bits), r_kind = ta_tag_kind(right.bits);
+                if (l_kind != r_kind) {
+                    locals[ip->dst].number = 0;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                if (l_kind == TA_NUMBER) {
+                    locals[ip->dst].number = left.number == right.number;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                if ((l_kind == TA_VOID || l_kind == TA_NULL) && (uint32_t)left.bits == 0 && (uint32_t)right.bits == 0) {
+                    locals[ip->dst].number = 1;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                if (l_kind == TA_BOOLEAN && (uint32_t)left.bits <= 1 && (uint32_t)right.bits <= 1) {
+                    locals[ip->dst].number = left.bits == right.bits;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_VALUE_TRUTH: {
+                ta_binary64 val = locals[ip->a];
+                uint8_t kind = ta_tag_kind(val.bits);
+                if (kind == TA_NUMBER) {
+                    locals[ip->dst].number = val.number != 0 && val.number == val.number;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                if (kind == TA_BOOLEAN && (uint32_t)val.bits <= 1) {
+                    locals[ip->dst].number = (uint32_t)val.bits != 0;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                if ((kind == TA_VOID || kind == TA_NULL) && (uint32_t)val.bits == 0) {
+                    locals[ip->dst].number = 0;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                if (kind == TA_RECORD && ta_session_object_at(invocation, (uint32_t)val.bits, TA_OBJECT_RECORD) != NULL) {
+                    locals[ip->dst].number = 1;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_VALUE_READ_FIELD: {
+                ta_binary64 receiver = locals[ip->a];
+                if (ta_tag_kind(receiver.bits) == TA_RECORD) {
+                    uint32_t ref = (uint32_t)receiver.bits;
+                    int32_t name = (int32_t)locals[ip->b].number;
+                    const ta_object *obj = ta_session_object_at(invocation, ref, TA_OBJECT_RECORD);
+                    if (obj != NULL) {
+                        const ta_record *record = obj->value.ordinary.record;
+                        if (record->field_count == TA_RECORD_SHAPED) {
+                            uint32_t identity = record->compact.shape->identity;
+                            uint32_t slot_index = ((identity * UINT32_C(2654435761)) ^ ((uint32_t)name >> 1)) & (TA_LAYOUT_CACHE_SIZE - 1);
+                            if (invocation->layout_fields[slot_index].layout == identity &&
+                                invocation->layout_fields[slot_index].name == name &&
+                                ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
+                                uint64_t val = ta_field_value(record, invocation->layout_fields[slot_index].slot);
+                                if (__builtin_expect(ta_tag_kind(val) != TA_ACCESSOR, 1)) {
+                                    locals[ip->dst].bits = val;
+                                    remaining -= cost;
+                                    ++ip;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    const ta_field_read *cached = &invocation->hot.fields[(ref ^ (uint32_t)name) % TA_FIELD_CACHE_SIZE];
+                    if (ref != 0 && cached->object == ref && cached->name == name &&
+                        __builtin_expect(ta_tag_kind(cached->value) != TA_ACCESSOR, 1)) {
+                        locals[ip->dst].bits = cached->value;
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_OBJECT_READ_FIELD: {
+                uint32_t ref = (uint32_t)(int32_t)locals[ip->a].number;
+                int32_t name = (int32_t)locals[ip->b].number;
+                const ta_object *obj = ta_session_object_at(invocation, ref, TA_OBJECT_RECORD);
+                if (obj != NULL) {
+                    const ta_record *record = obj->value.ordinary.record;
+                    if (record->field_count == TA_RECORD_SHAPED) {
+                        uint32_t identity = record->compact.shape->identity;
+                        uint32_t slot_index = ((identity * UINT32_C(2654435761)) ^ ((uint32_t)name >> 1)) & (TA_LAYOUT_CACHE_SIZE - 1);
+                        if (invocation->layout_fields[slot_index].layout == identity &&
+                            invocation->layout_fields[slot_index].name == name &&
+                            ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
+                            uint64_t val = ta_field_value(record, invocation->layout_fields[slot_index].slot);
+                            if (__builtin_expect(ta_tag_kind(val) != TA_ACCESSOR, 1)) {
+                                locals[ip->dst].bits = val;
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                        }
+                    }
+                }
+                const ta_field_read *cached = &invocation->hot.fields[(ref ^ (uint32_t)name) % TA_FIELD_CACHE_SIZE];
+                if (ref != 0 && cached->object == ref && cached->name == name &&
+                    __builtin_expect(ta_tag_kind(cached->value) != TA_ACCESSOR, 1)) {
+                    locals[ip->dst].bits = cached->value;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_SHAPE_READ: {
+                ta_binary64 receiver = locals[ip->a];
+                if (ta_tag_kind(receiver.bits) == TA_RECORD) {
+                    uint32_t ref = (uint32_t)receiver.bits;
+                    int32_t name = (int32_t)locals[ip->b].number;
+                    uint32_t slot = (uint32_t)(int32_t)locals[ip->c].number;
+                    const ta_object *obj = ta_session_object_at(invocation, ref, TA_OBJECT_RECORD);
+                    if (obj != NULL) {
+                        const uint64_t *field = ta_guarded_own_slot(obj->value.ordinary.record, slot, name);
+                        if (field != NULL && __builtin_expect(ta_tag_kind(*field) != TA_ACCESSOR, 1)) {
+                            locals[ip->dst].bits = *field;
+                            remaining -= cost;
+                            ++ip;
+                            continue;
+                        }
+                    }
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_SHAPE_WRITE: {
+                const uint8_t *regs = fn->bc_args + ip->a;
+                ta_binary64 receiver = locals[regs[0]];
+                if (ta_tag_kind(receiver.bits) == TA_RECORD &&
+                    (uint32_t)receiver.bits != invocation->hot.well_known[TA_WELL_KNOWN_GLOBAL_OBJECT]) {
+                    const ta_object *obj = ta_session_object_at(invocation, (uint32_t)receiver.bits, TA_OBJECT_RECORD);
+                    if (obj != NULL) {
+                        int32_t name = (int32_t)locals[regs[1]].number;
+                        uint32_t slot = (uint32_t)(int32_t)locals[regs[2]].number;
+                        ta_binary64 value = locals[regs[3]];
+                        ta_record *record = ta_writable_record(invocation, obj->value.ordinary.record);
+                        uint64_t *field = record != NULL ? ta_guarded_writable_slot(record, slot, name) : NULL;
+                        if (field != NULL) {
+                            *field = value.bits;
+                            ta_invalidate_fields(invocation);
+                            locals[ip->dst] = value;
+                            remaining -= cost;
+                            ++ip;
+                            continue;
+                        }
+                    }
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_CELL_READ: {
+                const ta_object *cell = ta_session_object_at(invocation, (uint32_t)(int32_t)locals[ip->a].number, TA_OBJECT_CELL);
+                if (__builtin_expect(cell != NULL && cell->value.cell != ta_tag_prefix(0), 1)) {
+                    locals[ip->dst].bits = cell->value.cell;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_CELL_WRITE: {
+                ta_object *cell = ta_session_object_at(invocation, (uint32_t)(int32_t)locals[ip->a].number, TA_OBJECT_CELL);
+                if (__builtin_expect(cell != NULL && cell->value.cell != ta_tag_prefix(0), 1)) {
+                    cell->value.cell = locals[ip->b].bits;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_CLOSURE_CELL: {
+                ta_binary64 fn_val = locals[ip->a];
+                if (ta_tag_kind(fn_val.bits) == TA_FUNCTION) {
+                    const ta_closure *closure = ta_closure_at(invocation, ta_unpack_scalar(fn_val));
+                    uint32_t index = (uint32_t)(int32_t)locals[ip->b].number;
+                    if (__builtin_expect(closure != NULL && index < closure->count, 1)) {
+                        locals[ip->dst].number = (double)closure->cells[index];
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_INTRINSIC_BINDING:
+                if (__builtin_expect(!invocation->hot.builtins_patched, 1)) {
+                    uint32_t id = (uint32_t)(int32_t)locals[ip->a].number;
+                    if (__builtin_expect(id != 0 && id < TA_NATIVE_COUNT && ta_initial_binding[id], 1)) {
+                        locals[ip->dst] = ta_pack_value(TA_NATIVE, (double)id);
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                }
+                goto slow_intrinsic;
+            case TA_BC_STATIC_ORIGINAL:
+                if (__builtin_expect(!invocation->hot.builtins_patched, 1)) {
+                    uint32_t index = (uint32_t)(int32_t)locals[ip->a].number;
+                    if (__builtin_expect(index != 0 && index < sizeof ta_static_functions / sizeof ta_static_functions[0], 1)) {
+                        locals[ip->dst].number = 1.0;
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                }
+                goto slow_intrinsic;
+            case TA_BC_GLOBAL_OBJECT: {
+                uint32_t global_id = invocation->hot.well_known[TA_WELL_KNOWN_GLOBAL_OBJECT];
+                if (__builtin_expect(global_id != 0, 1)) {
+                    locals[ip->dst].number = (double)global_id;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_REQUIRE_OBJECT:
+                if (__builtin_expect(ta_object_type(ta_tag_kind(locals[ip->a].bits)), 1)) {
+                    locals[ip->dst] = locals[ip->a];
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            case TA_BC_RESUME_KIND:
+                locals[ip->dst].number = (double)invocation->resume_kind;
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_DISPATCH_SLOT: {
+                ta_binary64 value = locals[ip->a];
+                uint8_t kind = ta_tag_kind(value.bits);
+                if (kind == TA_FUNCTION) {
+                    uint32_t target = ta_function_target(invocation, ta_unpack_scalar(value));
+                    if (target != 0) {
+                        locals[ip->dst].number = (double)target;
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                } else if (kind == TA_NATIVE) {
+                    uint32_t slot = (uint32_t)value.bits;
+                    if (slot != 0 && slot < TA_NATIVE_COUNT) {
+                        locals[ip->dst].number = 1.0;
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_CASE_INDEX:
+                locals[ip->dst].number = ta_number_case_index(locals[ip->a].number, locals[ip->b].number);
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_MODULE_INITIALIZED:
+                if (__builtin_expect(locals[ip->a].number != 0, 1)) {
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            case TA_BC_PROPERTY_READ: {
+                ta_binary64 receiver = locals[ip->a], key = locals[ip->b];
+                uint8_t rkind = ta_tag_kind(receiver.bits);
+                if (rkind == TA_ARRAY && ta_tag_kind(key.bits) == TA_NUMBER) {
+                    const ta_object *obj = ta_session_object_at(invocation, (uint32_t)receiver.bits, TA_OBJECT_ARRAY);
+                    if (obj != NULL) {
+                        const ta_array *array = obj->value.array;
+                        double d = key.number;
+                        if (array->elements.dense && d >= 0 && d < (double)array->elements.size) {
+                            uint32_t element_index = (uint32_t)d;
+                            if ((double)element_index == d) {
+                                uint64_t val = array->elements.values[element_index];
+                                if (__builtin_expect(ta_tag_kind(val) != TA_ACCESSOR, 1)) {
+                                    locals[ip->dst].bits = val;
+                                    remaining -= cost;
+                                    ++ip;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                } else if (rkind == TA_RECORD && ta_tag_kind(key.bits) == TA_STRING) {
+                    int32_t name = (int32_t)key.bits;
+                    if (name < 0) {
+                        uint32_t ref = (uint32_t)receiver.bits;
+                        const ta_object *obj = ta_session_object_at(invocation, ref, TA_OBJECT_RECORD);
+                        if (obj != NULL) {
+                            const ta_record *record = obj->value.ordinary.record;
+                            if (record->field_count == TA_RECORD_SHAPED && !ta_typed_indices(record)) {
+                                uint32_t identity = record->compact.shape->identity;
+                                uint32_t slot_index = ((identity * UINT32_C(2654435761)) ^ ((uint32_t)name >> 1)) & (TA_LAYOUT_CACHE_SIZE - 1);
+                                if (invocation->layout_fields[slot_index].layout == identity &&
+                                    invocation->layout_fields[slot_index].name == name &&
+                                    ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
+                                    uint64_t val = ta_field_value(record, invocation->layout_fields[slot_index].slot);
+                                    if (__builtin_expect(ta_tag_kind(val) != TA_ACCESSOR, 1)) {
+                                        locals[ip->dst].bits = val;
+                                        remaining -= cost;
+                                        ++ip;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_CALL_INTRINSIC:
+            slow_intrinsic: {
+                ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
+                ta_bc_step_result res = ta_bc_intrinsic_slow(invocation, &step);
+                remaining = step.remaining;
+                if (res == TA_BC_STEP_CONTINUE) { ++ip; continue; }
+                if (res == TA_BC_STEP_RELOAD) goto reload_bc;
+                run->spent = fuel - remaining;
+                run->step_wasm = false;
+                return;
+            }
+            case TA_BC_CALL_GUEST: {
+                ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
+                ta_bc_step_result res = ta_bc_guest_slow(invocation, &step);
+                remaining = step.remaining;
+                if (res == TA_BC_STEP_RELOAD) goto reload_bc;
+                run->spent = fuel - remaining;
+                run->step_wasm = false;
+                return;
+            }
+            case TA_BC_DISPATCH_CALL: {
+                ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
+                ta_bc_step_result res = ta_bc_dispatch_slow(invocation, &step);
+                remaining = step.remaining;
+                if (res == TA_BC_STEP_CONTINUE) { ++ip; continue; }
+                if (res == TA_BC_STEP_RELOAD) goto reload_bc;
+                run->spent = fuel - remaining;
+                run->step_wasm = false;
+                return;
+            }
+            default:
+                goto bailout_wasm;
+        }
+    reload_bc:
+        if (invocation->hot.status != TA_TINYSCRIPT_YIELD || invocation->frame_count == 0) {
+            run->spent = fuel - remaining;
+            run->step_wasm = false;
+            return;
+        }
+        frame = ta_frame_top(invocation);
+        fn = frame->function;
+        if (!fn->bc || frame->position >= fn->count || fn->wasm_to_bc[frame->position] == 0xffffu) {
+            run->spent = fuel - remaining;
+            run->step_wasm = false;
+            return;
+        }
+        bc = fn->bc;
+        locals = frame->locals;
+        ip = bc + fn->wasm_to_bc[frame->position];
+        if (invocation->hot.value_count > frame->value_base) {
+            uint32_t depth = invocation->hot.value_count - frame->value_base;
+            ta_binary64 *dst = locals + fn->local_count;
+            const ta_binary64 *src = invocation->hot.values + frame->value_base;
+            for (uint32_t k = 0; k < depth; ++k) dst[k] = src[k];
+            invocation->hot.value_count = frame->value_base;
+        }
+    }
+    ta_bc_materialize(invocation, frame, (uint32_t)(ip - bc));
+    run->spent = fuel - remaining;
+    run->step_wasm = false;
+    return;
+bailout_wasm:
+    ta_bc_materialize(invocation, frame, (uint32_t)(ip - bc));
+    run->spent = fuel - remaining;
+    run->step_wasm = true;
+}
+
 ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_t fuel,
                                       ta_tinyscript_outcome *outcome)
 {
@@ -2508,7 +3351,19 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
         uint32_t pc = frame->position;
         ta_binary64 *values = invocation->hot.values;
         uint32_t sp = invocation->hot.value_count;
+        bool step_wasm = false;
         for (; spent < fuel;) {
+            if (!step_wasm && fn->bc != NULL && pc < fn->count && fn->wasm_to_bc[pc] != 0xffffu) {
+                frame->position = pc;
+                invocation->hot.value_count = sp;
+                ta_bc_run run = {.spent = spent, .fuel = fuel, .step_wasm = false};
+                ta_run_bc(invocation, &run);
+                spent = run.spent;
+                step_wasm = run.step_wasm;
+                if (spent >= fuel || invocation->hot.status != TA_TINYSCRIPT_YIELD) goto loop_done;
+                goto reload_frame;
+            }
+            step_wasm = false;
             const ta_instruction *operation = &instructions[pc++];
             switch (operation->fast_op) {
                 case TA_FAST_LOCAL_GET:

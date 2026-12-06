@@ -420,6 +420,8 @@ uint32_t ta_return_table(const ta_prepared_function *fn)
 void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
 {
     ta_register_constants pool = {.first = fn->local_count + TA_REGION_OPERATIONS};
+    fn->root_count = fn->local_count;
+    fn->const_base = pool.first;
     fn->frame_width = fn->local_count;
     if (pool.first >= TA_REGISTERS || fn->count < 2) return;
     size_t before = arena->used;

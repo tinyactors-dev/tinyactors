@@ -683,12 +683,14 @@ static bool ta_decode_body(ta_input *input, ta_validation *state, ta_arena *aren
     input->position = start;
     function->local_types = types;
     function->local_count = function->type->count;
+    function->root_count = function->frame_width = function->local_count;
     ta_copy(types, function->type->arguments, function->type->count);
     runs = ta_unsigned(input);
     for (uint32_t run = 0; run < runs; ++run) {
         uint32_t count = ta_unsigned(input);
         uint8_t type = ta_byte(input);
         while (count-- != 0) types[function->local_count++] = type;
+        function->root_count = function->local_count;
         function->frame_width = function->local_count;
     }
     if (input->failed) return false;
@@ -1209,6 +1211,7 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
     }
     for (uint32_t i = module->import_count; i < module->function_count; ++i) {
         ta_prepared_function *fn = &module->functions[i];
+        ta_compile_bytecode(module, fn, &arena);
         for (uint32_t j = 0; j < fn->count; ++j) {
             ta_instruction *op = &fn->instructions[j];
             if (fn->blocks != NULL && fn->blocks[j] != NULL) { op->fast_op = TA_FAST_BLOCK; continue; }
