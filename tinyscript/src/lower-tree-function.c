@@ -35,7 +35,7 @@ static uint32_t ta_tree_add_local(ta_tree_lowering *lowering, uint32_t binding, 
         if (slot >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
         if (!ta_append_local_type(lowering->program->scratch, function, type)) return ta_tree_frame_full(lowering);
     }
-    lowering->locals[lowering->local_count++] = (ta_tree_local){binding, slot, TA_DYNAMIC, cell};
+    if (!ta_tree_add_entry(lowering, (ta_tree_local){binding, slot, TA_DYNAMIC, cell})) return UINT32_MAX;
     return slot;
 }
 
@@ -916,8 +916,7 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
     uint32_t scope = resolved->functions[lowering->function].scope;
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
         if (resolved->bindings[binding].kind != TA_BIND_SELF || resolved->scopes[scope].kind == TA_SCOPE_CLASS) continue;
-        if (!body_of->generic_source || lowering->local_count >= TA_MAX_LOCALS) return false;
-        lowering->locals[lowering->local_count++] = (ta_tree_local){binding, callee, TA_DYNAMIC, false};
+        if (!body_of->generic_source || !ta_tree_add_entry(lowering, (ta_tree_local){binding, callee, TA_DYNAMIC, false})) return false;
     }
     /* A captured parameter or name moves into a cell holding its value, read through it from here on;
      * a parameter in the parameters' dead zone, into an uninitialized cell (ta_tree_parameters). */

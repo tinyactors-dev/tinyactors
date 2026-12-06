@@ -654,7 +654,7 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
     written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
     body->place = saved;
     ta_ir_end(&lowering->ir);
-    if (arena->capacity == bottom || arena->capacity == lowering->values_low) arena->capacity = top;
+    if (arena->capacity == bottom || arena->capacity == lowering->grown_low) arena->capacity = top;
     return written;
 }
 

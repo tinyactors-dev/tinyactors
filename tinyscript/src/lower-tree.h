@@ -137,11 +137,11 @@ struct ta_tree_lowering {
     uint32_t frame_count, frame_capacity;
     uint32_t *values;
     uint32_t value_count, value_capacity;
-    /* Where the arena's top was after the value stack last grew (ta_tree_push), or 0: the attempt
-     * gives the top back from there too. */
-    size_t values_low;
-    ta_tree_local *locals; /* TA_MAX_LOCALS of them, with taken, from the arena's top while an attempt runs. */
-    uint32_t local_count;
+    /* Where the arena's top was after the value stack or a table last grew (ta_tree_push,
+     * ta_tree_add_entry, ta_tree_take_entry), or 0: the attempt gives the top back from there too. */
+    size_t grown_low;
+    ta_tree_local *locals; /* From the arena's top while an attempt runs, growing (ta_tree_add_entry). */
+    uint32_t local_count, local_capacity;
     uint32_t arguments; /* The arguments object's slot, one-based; 0 when the function makes none. */
     uint32_t overflow; /* The slot of the arguments past the width (d-call-overflow), one-based; 0 when it takes none. */
     uint8_t returns; /* The type the returns give so far, 0 before the first. */
@@ -183,8 +183,8 @@ struct ta_tree_lowering {
     uint32_t spare_count;
     /* The temporaries ta_tree_take_temporary gave out, in order: a statement of a statement list gives back
      * those it took when it is lowered (ta_tree_close). */
-    uint32_t *taken; /* TA_MAX_LOCALS of them. */
-    uint32_t taken_count;
+    uint32_t *taken; /* Growing as locals does (ta_tree_take_entry). */
+    uint32_t taken_count, taken_capacity;
     uint32_t instance_fields_cell; /* An arrow's super(): its constructor's class.fields cell, local + 1, or 0. */
     uint32_t fields_cell; /* While a class evaluates: its instance fields' list's cell local + 1, or 0. */
     /* While an enum member's initializer lowers at run time (lower-tree-enum.c): the enum's object's
@@ -256,11 +256,13 @@ bool ta_tree_sloppy_this(const ta_tree_lowering *lowering);
 uint32_t ta_tree_frame_full(ta_tree_lowering *lowering);
 /* The diagnostic of a lowering that kept a message: an early error, a limit, or a refusal. */
 bool ta_tree_report(const ta_place *reader, const ta_tree_lowering *lowering);
-/* What an attempt takes from the arena's top beside its frame and value stacks: its locals and the
- * temporaries it took (ta_tree_tables). */
-enum { TA_TREE_TABLE_BYTES = TA_MAX_LOCALS * (sizeof(ta_tree_local) + sizeof(uint32_t)) };
+/* What an attempt takes from the arena's top beside its frame and value stacks to begin with: room
+ * for TA_TREE_FIRST_ENTRIES locals and temporaries taken, which double as they fill (ta_tree_tables). */
+enum { TA_TREE_FIRST_ENTRIES = 32, TA_TREE_TABLE_BYTES = TA_TREE_FIRST_ENTRIES * (sizeof(ta_tree_local) + sizeof(uint32_t)) };
 /* Points the lowering's locals and taken at the tables at bytes. */
 void ta_tree_tables(ta_tree_lowering *lowering, uint8_t *bytes);
+/* Adds a binding's local entry; false past TA_MAX_LOCALS (the frame's LIMIT) or the workspace. */
+bool ta_tree_add_entry(ta_tree_lowering *lowering, ta_tree_local entry);
 /* A lowering whose IR ran out of the compilation's arena: LIMIT at the node it stopped at (a larger
  * workspace compiles it), never "not lowered yet". */
 bool ta_tree_exhausted(ta_place *reader, const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *whole);
