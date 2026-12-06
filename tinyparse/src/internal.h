@@ -2101,15 +2101,13 @@ static inline void tp_stackless_save_pop(tp_stackless_stack *stack)
     stack->save_depth--;
 }
 
-/* ** Stackless rule entry prologue. Caller sets frame->sink, frame->field,
-** frame->alias, and frame->flags (baked rule marks) before calling. Returns 1
-** to enter the rule body, or 0 on allocation failure. */
-static inline int tp_stackless_enter(tp_vm_state *state,
-                                     tp_stackless_frame *frame,
-                                     uint32_t symbol)
+/* ** Stackless rule entry prologue split around the generated same-TU extras
+** scan: save rollback marks before extras, then open the frame node after. */
+static inline void tp_stackless_enter_save(tp_vm_state *state,
+                                           tp_stackless_frame *frame,
+                                           uint32_t symbol)
 {
     tp_vm_sink *sink  = frame->sink;
-    uint32_t    field = frame->field;
     uint32_t    alias = frame->alias;
     uint32_t    kind  = (alias != TP_NO_SYMBOL) ? alias : symbol;
     uint32_t    marks = (alias == TP_NO_SYMBOL) ? (uint32_t)frame->flags : 0u;
@@ -2120,8 +2118,15 @@ static inline int tp_stackless_enter(tp_vm_state *state,
     frame->saved_held    = tp_vm_held_mark(state);
     frame->saved_content = state->content_end;
     frame->flags         = (uint8_t)marks;
-    if (!tp_vm_extras(state, sink))
-        return 0;
+}
+
+static inline int tp_stackless_enter_open(tp_vm_state *state,
+                                          tp_stackless_frame *frame)
+{
+    tp_vm_sink *sink  = frame->sink;
+    uint32_t    field = frame->field;
+    uint32_t    kind  = frame->kind;
+    uint32_t    marks = (uint32_t)frame->flags;
     if (marks & TP_RULE_TRANSPARENT_ALWAYS) {
         frame->children = sink;
         frame->node     = sink ? sink->count : 0u;
@@ -2260,16 +2265,13 @@ static inline int tp_stackless_emit_leaf(tp_vm_state *state,
     return TP_VM_MATCH_OK;
 }
 
-/* ** Match a bare inline literal at the cursor (extras + direct byte compare +
-** leaf emission) without a cross-TU call or function-pointer dispatch. Bare
-** literals are never goal-redirected. */
+/* ** Match a bare inline literal at the cursor (direct byte compare + leaf
+** emission) after the caller has already consumed leading extras. Bare literals
+** are never goal-redirected. */
 static inline int tp_stackless_match_literal(tp_vm_state *state,
                                              const tp_literal_spec *spec)
 {
-    uint32_t position;
-    if (!tp_vm_extras(state, spec->sink))
-        return TP_VM_OOM;
-    position = state->position;
+    uint32_t position = state->position;
     if (spec->length == 1u) {
         if (position >= state->length ||
             state->input[position] != spec->bytes[0]) {

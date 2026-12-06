@@ -261,6 +261,8 @@ typedef struct tp_parser_emit {
     /* Set when the baked extras scanner (<prefix>_extras_match) was emitted (every
     ** extras token bakeable), so the driver wires state->extras_match to it. */
     int                        extras_baked;
+    /* Set when a same-TU <prefix>_consume_extras fast loop is emitted. */
+    int                        extras_fast;
     /* W17-4: set when the start rule is a shallow top-level-item loop, so the
     ** buffer-friendly per-item function + chunk driver were emitted and the lib tail
     ** should also expose <prefix>_run_chunk. */
@@ -831,6 +833,17 @@ static void tp_parser_emit_rule_call(tp_parser_emit *ctx, tp_parser_call_site ca
     tp_parser_text(c, "u:;\n");
 }
 
+/* ** Emit `<prefix>_extras(state, <sink_expr>)', the same-TU inline extras
+** wrapper (or direct tp_vm_extras fallback when extras are not all bakeable). */
+static void tp_parser_emit_extras_call(tp_parser_emit *ctx, const char *sink_expr)
+{
+    tp_parser_cursor *c = ctx->cursor;
+    tp_parser_name(c, ctx->prefix, "tp_parser_extras", "extras");
+    tp_parser_text(c, "(state, ");
+    tp_parser_text(c, sink_expr);
+    tp_parser_byte(c, ')');
+}
+
 /* ** Emit the lookahead guard for a rule-level `(not GUARD BODY)'. If the guard
 ** matches at the cursor, set `sig = TP_VM_FAIL' and jump to `done_label'. */
 static void tp_parser_emit_not_guard(tp_parser_emit *ctx, tp_parser_ir_site site,
@@ -953,7 +966,9 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
             tp_parser_text(c, site.alias);
             tp_parser_text(c, ");\n");
         } else {
-            tp_parser_text(c, "    sig = tp_stackless_match_literal(state, &(tp_literal_spec){ fr->children, ");
+            tp_parser_text(c, "    sig = ");
+            tp_parser_name(c, ctx->prefix, "tp_parser_match_literal", "match_literal");
+            tp_parser_text(c, "(state, &(tp_literal_spec){ fr->children, ");
             tp_parser_emit_literal_bytes(c, ir->text);
             tp_parser_text(c, ", ");
             tp_parser_u32(c, ir->text.length);
@@ -1102,8 +1117,9 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
             tp_parser_choice_plan plan;
             tp_parser_build_choice_plan(ir, &plan);
             if (plan.used_mask == 0ULL) {
-                tp_parser_text(c, "    if (!tp_vm_extras(state, fr->children)) goto rule_oom;\n"
-                                  "    sig = TP_VM_FAIL;\n");
+                tp_parser_text(c, "    if (!");
+                tp_parser_emit_extras_call(ctx, "fr->children");
+                tp_parser_text(c, ") goto rule_oom;\n    sig = TP_VM_FAIL;\n");
                 break;
             }
             {
@@ -1124,7 +1140,9 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
                     tp_parser_text(c, " = state->recover;\n    state->recover = 0;\n");
                 }
                 tp_parser_text(c, "    uint64_t ich_m_"); tp_parser_u32(c, my); tp_parser_text(c, ";\n");
-                tp_parser_text(c, "    if (!tp_vm_extras(state, fr->children)) goto rule_oom;\n");
+                tp_parser_text(c, "    if (!");
+                tp_parser_emit_extras_call(ctx, "fr->children");
+                tp_parser_text(c, ") goto rule_oom;\n");
                 tp_parser_text(c, "    ich_m_"); tp_parser_u32(c, my);
                 tp_parser_text(c, " = (state->position < state->length) ? (uint64_t)");
                 tp_parser_name(c, ctx->prefix, "tp_parser_chtab", "chtab");
@@ -1192,8 +1210,9 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
             tp_parser_text(c, "    const tp_ir *ich_r_"); tp_parser_u32(c, my);
             tp_parser_text(c, " = state->recover;\n    state->recover = 0;\n");
         }
-        tp_parser_text(c, "    uint32_t "); tp_parser_text(c, look_name); tp_parser_text(c, ";\n");
-        tp_parser_text(c, "    if (!tp_vm_extras(state, fr->children)) goto rule_oom;\n");
+        tp_parser_text(c, "    uint32_t "); tp_parser_text(c, look_name); tp_parser_text(c, ";\n    if (!");
+        tp_parser_emit_extras_call(ctx, "fr->children");
+        tp_parser_text(c, ") goto rule_oom;\n");
         tp_parser_text(c, "    "); tp_parser_text(c, look_name);
         tp_parser_text(c, " = state->position;\n");
         tp_parser_text(c, "    (void)"); tp_parser_text(c, look_name); tp_parser_text(c, ";\n");
@@ -1621,8 +1640,9 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
             tp_parser_choice_plan plan;
             tp_parser_build_choice_plan(ir, &plan);
             if (plan.used_mask == 0ULL) {
-                tp_parser_text(c, "    if (!tp_vm_extras(state, fr->children)) goto rule_oom;\n"
-                                  "    sig = TP_VM_FAIL;\n");
+                tp_parser_text(c, "    if (!");
+                tp_parser_emit_extras_call(ctx, "fr->children");
+                tp_parser_text(c, ") goto rule_oom;\n    sig = TP_VM_FAIL;\n");
                 break;
             }
             {
@@ -1658,7 +1678,9 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
                 }
                 tp_parser_text(c,
                     "      uint64_t ch_m;\n"
-                    "      if (!tp_vm_extras(state, fr->children)) goto rule_oom;\n"
+                    "      if (!");
+                tp_parser_emit_extras_call(ctx, "fr->children");
+                tp_parser_text(c, ") goto rule_oom;\n"
                     "      ch_m = (state->position < state->length) ? (uint64_t)");
                 tp_parser_name(c, ctx->prefix, "tp_parser_chtab", "chtab");
                 tp_parser_byte(c, '_'); tp_parser_u32(c, tab_id);
@@ -1803,9 +1825,9 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
                 "      sv->saved_ptr = state->recover;\n"
                 "      state->recover = 0;\n");
         }
-        tp_parser_text(c,
-            "      if (!tp_vm_extras(state, fr->children)) goto rule_oom;\n"
-            "      sv->aux = state->position; }\n");
+        tp_parser_text(c, "      if (!");
+        tp_parser_emit_extras_call(ctx, "fr->children");
+        tp_parser_text(c, ") goto rule_oom;\n      sv->aux = state->position; }\n");
         for (k = 0; k < ir->child_count; k++) {
             char childbuf[256];
             char skip_lbl[48];
@@ -2823,7 +2845,9 @@ static void tp_parser_emit_token_fn(tp_parser_emit *ctx, uint32_t symbol)
                 tp_parser_text(c, "        if (state->active_goal == ");
                 tp_parser_emit_symbol(c, lg->goal_symbol);
                 tp_parser_text(c, ") {\n"
-                    "            if (!tp_vm_extras(state, sink)) return TP_VM_OOM;\n"
+                    "            if (!");
+                tp_parser_emit_extras_call(ctx, "sink");
+                tp_parser_text(c, ") return TP_VM_OOM;\n"
                     "            if (!");
                 tp_parser_token_fn(c, ctx->prefix, grammar, lg->target_symbol);
                 tp_parser_text(c, "_match(state->parser->engine, state->input, state->length, state->position, &end)) {\n"
@@ -2846,9 +2870,9 @@ static void tp_parser_emit_token_fn(tp_parser_emit *ctx, uint32_t symbol)
             }
             tp_parser_text(c, "    }\n");
         }
-        tp_parser_text(c,
-            "    if (!tp_vm_extras(state, sink)) return TP_VM_OOM;\n"
-            "    if (!");
+        tp_parser_text(c, "    if (!");
+        tp_parser_emit_extras_call(ctx, "sink");
+        tp_parser_text(c, ") return TP_VM_OOM;\n    if (!");
         tp_parser_token_fn(c, ctx->prefix, grammar, symbol);
         tp_parser_text(c,
             "_match(state->parser->engine, state->input, state->length, state->position, &end)) {\n"
@@ -2982,6 +3006,85 @@ static void tp_parser_emit_extras_scanner(tp_parser_emit *ctx,
         "    return 0;\n"
         "}\n\n");
     ctx->extras_baked = 1;
+
+    if (ctx->extras_fast) {
+        tp_parser_text(c,
+            "/* Same-TU extras loop: consumes skip and trailing-trivia extras directly\n"
+            "** without cross-TU calls or indirect function pointers; delegates held,\n"
+            "** leading-attach, and error extras to tp_vm_consume_extras. */\n"
+            "static int ");
+        tp_parser_name(c, ctx->prefix, "tp_parser_consume_extras", "consume_extras");
+        tp_parser_text(c,
+            "(tp_vm_state *state, tp_vm_sink *sink)\n"
+            "{\n"
+            "    (void)sink;\n"
+            "    if (tp_vm_held_pending(state) != 0)\n"
+            "        return tp_vm_consume_extras(state, sink);\n"
+            "    if (state->no_extras)\n"
+            "        return 1;\n"
+            "    for (;;) {\n"
+            "        uint32_t pos = state->position;\n"
+            "        uint32_t end;\n"
+            "        uint8_t b;\n"
+            "        if (pos >= state->length)\n"
+            "            return 1;\n"
+            "        b = state->input[pos];\n"
+            "        if (((");
+        tp_parser_name(c, ctx->prefix, "tp_parser_extras_lead", "extras_lead");
+        tp_parser_text(c, "[b >> 3] >> (b & 7)) & 1u) == 0u)\n"
+            "            return 1;\n");
+        for (e = 0; e < grammar->extra_count; e++) {
+            uint32_t sym = grammar->extras[e].token_symbol;
+            uint32_t ti = tp_parser_token_index(grammar, sym);
+            const tp_ir *pat = ti != TP_NO_INDEX ? grammar->tokens[ti].pattern : 0;
+            uint32_t single_byte = 0;
+            uint32_t bit_count = 0;
+            tp_parser_text(c, "        if (");
+            if (pat != 0 && pat->first_byte_state != 0 && !pat->first_byte_any) {
+                bit_count = tp_parser_mask_popcount(pat->first_byte_set, &single_byte);
+                if (bit_count == 1u) {
+                    tp_parser_text(c, "b == ");
+                    tp_parser_u32(c, single_byte);
+                    tp_parser_text(c, "u && ");
+                } else if (bit_count > 1u) {
+                    uint32_t mask_id = tp_parser_intern_choice_mask(ctx, pat->first_byte_set);
+                    tp_parser_text(c, "((");
+                    tp_parser_name(c, ctx->prefix, "tp_parser_choice_mask", "choice_mask");
+                    tp_parser_byte(c, '_');
+                    tp_parser_u32(c, mask_id);
+                    tp_parser_text(c, "[b >> 3] >> (b & 7)) & 1u) != 0u && ");
+                }
+            }
+            tp_parser_token_fn(c, ctx->prefix, grammar, sym);
+            tp_parser_text(c, "_match(state->parser->engine, state->input, state->length, pos, &end) && end > pos) {\n");
+            if (grammar->extras[e].policy == TP_EXTRA_SKIP) {
+                tp_parser_text(c,
+                    "            state->content_end = end;\n"
+                    "            state->position = end;\n"
+                    "            continue;\n");
+            } else if (grammar->extras[e].policy == TP_EXTRA_TRIVIA &&
+                       grammar->extras[e].attach != TP_EXTRA_ATTACH_LEADING) {
+                tp_parser_text(c,
+                    "            uint32_t node = tp_tree_builder_push(&state->parser->builder, ");
+                tp_parser_emit_symbol(c, sym);
+                tp_parser_text(c, ", TP_NO_SYMBOL, pos, end, TP_NO_INDEX);\n"
+                    "            if (node == TP_NO_INDEX) return 0;\n"
+                    "            if (sink != 0 && !tp_vm_sink_push(&state->parser->builder, state->parser->arena, sink, node))\n"
+                    "                return 0;\n"
+                    "            state->content_end = end;\n"
+                    "            state->position = end;\n"
+                    "            continue;\n");
+            } else {
+                tp_parser_text(c,
+                    "            return tp_vm_consume_extras(state, sink);\n");
+            }
+            tp_parser_text(c, "        }\n");
+        }
+        tp_parser_text(c,
+            "        return 1;\n"
+            "    }\n"
+            "}\n\n");
+    }
 }
 
 static int tp_parser_top_level_loop(const tp_ir *body, const tp_ir **out_repeat,
@@ -3123,7 +3226,9 @@ static void tp_parser_emit_run_entry(tp_parser_emit *ctx, uint32_t start_symbol,
         tp_parser_rule_fn(c, ctx->prefix, grammar, sym);
         tp_parser_text(c, ":;\n    fr->flags = ");
         tp_parser_u32(c, marks);
-        tp_parser_text(c, "u;\n    if (!tp_stackless_enter(state, fr, ");
+        tp_parser_text(c, "u;\n    if (!");
+        tp_parser_name(c, ctx->prefix, "tp_parser_enter", "enter");
+        tp_parser_text(c, "(state, fr, ");
         tp_parser_emit_symbol(c, sym);
         tp_parser_text(c, ")) goto rule_oom;\n");
         if (def->slot_count > 0) {
@@ -3222,6 +3327,7 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
         if (ti != TP_NO_INDEX && tp_parser_can_bake(grammar->tokens[ti].pattern))
             tp_parser_collect_classes(ctx, grammar->tokens[ti].pattern);
     }
+    ctx->extras_fast = 0;
     if (grammar->extra_count > 0) {
         int all_extras_bake = 1;
         for (i = 0; i < grammar->extra_count; i++) {
@@ -3234,8 +3340,14 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
         if (all_extras_bake) {
             for (i = 0; i < grammar->extra_count; i++) {
                 uint32_t ti = tp_parser_token_index(grammar, grammar->extras[i].token_symbol);
-                tp_parser_collect_classes(ctx, grammar->tokens[ti].pattern);
+                const tp_ir *pat = grammar->tokens[ti].pattern;
+                tp_parser_collect_classes(ctx, pat);
+                if (pat != 0 && pat->first_byte_state != 0 && !pat->first_byte_any &&
+                    tp_parser_mask_popcount(pat->first_byte_set, 0) > 1u)
+                    tp_parser_intern_choice_mask(ctx, pat->first_byte_set);
             }
+            if (grammar->extras_lead_state && !grammar->extras_lead_open)
+                ctx->extras_fast = 1;
         }
     }
     if (start_index != TP_NO_INDEX)
@@ -3258,8 +3370,81 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
         tp_parser_emit_choice_table(c, (tp_parser_table_emit){
             ctx->prefix, i, &ctx->choice_tables[i]
         });
-    if (ctx->class_count > 0 || ctx->choice_mask_count > 0 || ctx->choice_table_count > 0)
-        tp_parser_text(c, "\n");
+    if (ctx->extras_fast) {
+        uint32_t b;
+        tp_parser_text(c, "static const uint8_t ");
+        tp_parser_name(c, ctx->prefix, "tp_parser_extras_lead", "extras_lead");
+        tp_parser_text(c, "[32] = {");
+        for (b = 0; b < 32u; b++) {
+            if (b % 16u == 0u)
+                tp_parser_text(c, "\n    ");
+            tp_parser_u32(c, (uint32_t)grammar->extras_lead[b]);
+            tp_parser_text(c, "u,");
+        }
+        tp_parser_text(c, "\n};\n");
+        tp_parser_text(c, "static int ");
+        tp_parser_name(c, ctx->prefix, "tp_parser_consume_extras", "consume_extras");
+        tp_parser_text(c, "(tp_vm_state *state, tp_vm_sink *sink);\n"
+            "static inline int ");
+        tp_parser_name(c, ctx->prefix, "tp_parser_extras", "extras");
+        tp_parser_text(c, "(tp_vm_state *state, tp_vm_sink *sink)\n"
+            "{\n"
+            "    if (tp_vm_held_pending(state) == 0) {\n"
+            "        if (state->no_extras)\n"
+            "            return 1;\n"
+            "        if (state->position >= state->length)\n"
+            "            return 1;\n"
+            "        {\n"
+            "            uint8_t b = state->input[state->position];\n"
+            "            if (((");
+        tp_parser_name(c, ctx->prefix, "tp_parser_extras_lead", "extras_lead");
+        tp_parser_text(c, "[b >> 3] >> (b & 7)) & 1u) == 0u)\n"
+            "                return 1;\n"
+            "        }\n"
+            "    }\n"
+            "    return ");
+        tp_parser_name(c, ctx->prefix, "tp_parser_consume_extras", "consume_extras");
+        tp_parser_text(c, "(state, sink);\n"
+            "}\n");
+    } else if (grammar->extra_count == 0) {
+        tp_parser_text(c, "static inline int ");
+        tp_parser_name(c, ctx->prefix, "tp_parser_extras", "extras");
+        tp_parser_text(c, "(tp_vm_state *state, tp_vm_sink *sink)\n"
+            "{\n"
+            "    (void)state; (void)sink;\n"
+            "    return 1;\n"
+            "}\n");
+    } else {
+        tp_parser_text(c, "static inline int ");
+        tp_parser_name(c, ctx->prefix, "tp_parser_extras", "extras");
+        tp_parser_text(c, "(tp_vm_state *state, tp_vm_sink *sink)\n"
+            "{\n"
+            "    return tp_vm_extras(state, sink);\n"
+            "}\n");
+    }
+    if (reach.rule_count > 0) {
+        tp_parser_text(c, "static int ");
+        tp_parser_name(c, ctx->prefix, "tp_parser_enter", "enter");
+        tp_parser_text(c, "(tp_vm_state *state, tp_stackless_frame *frame, uint32_t symbol)\n"
+            "{\n"
+            "    tp_stackless_enter_save(state, frame, symbol);\n"
+            "    if (!");
+        tp_parser_name(c, ctx->prefix, "tp_parser_extras", "extras");
+        tp_parser_text(c, "(state, frame->sink))\n"
+            "        return 0;\n"
+            "    return tp_stackless_enter_open(state, frame);\n"
+            "}\n");
+    }
+    tp_parser_text(c, "static inline int ");
+    tp_parser_name(c, ctx->prefix, "tp_parser_match_literal", "match_literal");
+    tp_parser_text(c, "(tp_vm_state *state, const tp_literal_spec *spec)\n"
+        "{\n"
+        "    if (!");
+    tp_parser_name(c, ctx->prefix, "tp_parser_extras", "extras");
+    tp_parser_text(c, "(state, spec->sink))\n"
+        "        return TP_VM_OOM;\n"
+        "    return tp_stackless_match_literal(state, spec);\n"
+        "}\n\n");
 
     /* Forward declarations for matchers, scanners, inject callbacks, and executor. */
     tp_parser_text(c, "static int ");
@@ -3365,8 +3550,15 @@ static void tp_parser_emit_driver(tp_parser_emit *ctx, uint32_t start_symbol)
         "        tp_vm_link_children(&parser->builder, root, &children);\n"
         "        tp_vm_freeze_tree(parser, root);\n"
         "        return TINYPARSE_SYNTAX_ERROR;\n"
-        "    }\n"
-        "    tp_vm_consume_extras(state, &children);\n"
+        "    }\n");
+    if (ctx->extras_fast) {
+        tp_parser_text(c, "    ");
+        tp_parser_name(c, ctx->prefix, "tp_parser_consume_extras", "consume_extras");
+        tp_parser_text(c, "(state, &children);\n");
+    } else {
+        tp_parser_text(c, "    tp_vm_consume_extras(state, &children);\n");
+    }
+    tp_parser_text(c,
         "    tp_vm_flush_held(state, &children);\n"
         "    tp_vm_link_children(&parser->builder, root, &children);\n"
         "    parser->builder.nodes[root].end_byte = parser->input_length;\n"
@@ -3589,6 +3781,7 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
     ctx.choice_table_count    = 0;
     ctx.choice_table_capacity = 0;
     ctx.extras_baked          = 0;
+    ctx.extras_fast           = 0;
     ctx.chunk_loop      = 0;
     ctx.chunk_has_eof   = 0;
     ctx.chunk_min       = 0;
