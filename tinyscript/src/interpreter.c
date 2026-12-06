@@ -300,12 +300,13 @@ static bool ta_generator_leave(ta_tinyscript_executor *state, ta_binary64 result
     return !frame->truth_result || ta_boolean_result(state);
 }
 
-/* The running frame, and its values above the operands already taken, into the generator's record. */
+/* The running frame, and its values above the operands already taken, into the generator's record.
+ * A register frame's temporaries are its operand stack: they go with its locals. */
 static bool ta_generator_save(ta_tinyscript_executor *state, double handle)
 {
     const ta_frame *frame = ta_frame_top(state);
     const ta_prepared_function *fn = frame->function;
-    uint32_t locals = fn->local_count, values = state->hot.value_count - frame->value_base;
+    uint32_t locals = fn->bc_direct ? fn->root_count : fn->local_count, values = state->hot.value_count - frame->value_base;
     ta_generator_record *generator = ta_generator_at(state, handle);
     ta_generator_frame *saved = generator->frame;
     if (!saved || saved->capacity < locals + values) {

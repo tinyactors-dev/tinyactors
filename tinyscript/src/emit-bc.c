@@ -3,9 +3,9 @@
  * Walks an optimized, representation-checked ta_ir tree directly into compact 8-byte
  * ta_bc_op instructions, deduplicated 64-bit constants, operand-list bytes, and register-PC
  * source positions, and a table of try_table catches, without emitting or re-decoding
- * WebAssembly. Functions outside the direct register subset (generators and async functions, a
- * br_table to a label with a result, or more than 255 frame slots) decline cleanly by returning
- * false so the prepare-time decoder handles them from the WebAssembly body. */
+ * WebAssembly. Functions outside the direct register subset (a br_table to a label with a result,
+ * or more than 255 frame slots) decline cleanly by returning false so the prepare-time decoder
+ * handles them from the WebAssembly body. */
 
 #include "ir.h"
 
@@ -1721,9 +1721,7 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     ta_function *function = body->function;
     if (function == NULL) return false;
     uint32_t total_locals = function->parameter_count + function->local_count;
-    if (function->generator || function->async || function->async_generator ||
-        body->generator != 0 || total_locals >= 224u)
-        return false;
+    if (total_locals >= 224u) return false;
 
     uint32_t limit = ir->count + 8u;
     uint32_t op_capacity = ir->count * 2u + 8u;
