@@ -15,7 +15,7 @@
 #include "lower-tree.h"
 
 /* The walk's stacks, as a function's (lower-tree.c). */
-enum { TA_MODULE_FRAMES = 4096, TA_MODULE_VALUES = 4096 }; /* As TA_TREE_FRAMES (lower-tree.c). */
+enum { TA_MODULE_FRAMES = 4096, TA_MODULE_VALUES = 256 }; /* As TA_TREE_FRAMES and TA_TREE_VALUES (lower-tree.c). */
 
 /* ---- A classic Script's top level (ECMA-262 16.1.7, GlobalDeclarationInstantiation). Its
  * top-level bindings live in the realm: a var or a function is a property of the global object, a
@@ -654,7 +654,7 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
     written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
     body->place = saved;
     ta_ir_end(&lowering->ir);
-    if (arena->capacity == bottom) arena->capacity = top;
+    if (arena->capacity == bottom || arena->capacity == lowering->values_low) arena->capacity = top;
     return written;
 }
 

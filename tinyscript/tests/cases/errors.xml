@@ -23,6 +23,22 @@ console.log(sum(1));
     <command args="run wide.js"><stdout>4002</stdout></command>
     <command args="run past.js"><exit>failure</exit><contains stream="output">a function needs more than 4096 locals</contains></command>
   </case>
+  <case id="many-statements">
+    <description>A function body or a module's top level with 5000 statements lowers: each statement's value waits on the lowering's value stack, which grows as it fills.</description>
+    <file name="body.js">
+function sum(t) { let s = 0;
+<repeat count="5000">s += t + <i/>;
+</repeat>return s; }
+console.log(sum(1));
+    </file>
+    <file name="top.js">
+let s = 0;
+<repeat count="5000">s += <i/>;
+</repeat>console.log(s);
+    </file>
+    <command args="run body.js"><stdout>12502500</stdout></command>
+    <command args="run top.js"><stdout>12497500</stdout></command>
+  </case>
   <case id="assertion-invalid-and">
     <description>What TypeScript's type parser takes for the type and then rejects is a syntax error, not an operator: &amp; the type cannot use.</description>
     <file name="assertion-invalid.ts">

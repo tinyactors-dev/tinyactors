@@ -9,7 +9,8 @@
 /* The walk's stacks, per function lowered (transient, from the top of the arena): deep enough for
  * nesting far past what people write (4096 syntax nodes, about 1000 parenthesized levels); deeper
  * nesting is a LIMIT at its node (ta_tree_open). */
-enum { TA_TREE_FRAMES = 4096, TA_TREE_VALUES = 4096 };
+/* The walk's frames, at most; its values to begin with, as many again each time they fill. */
+enum { TA_TREE_FRAMES = 4096, TA_TREE_VALUES = 256 };
 
 /* The frame's own rows: what holds code together without being code. */
 static const ta_tree_case ta_tree_frame_rows[] = {
@@ -255,10 +256,25 @@ ta_ir_children ta_tree_values(const ta_tree_lowering *lowering, const ta_tree_fr
     return (ta_ir_children){lowering->values + frame->values, lowering->value_count - frame->values};
 }
 
+/* The value stack doubled at the arena's top, its values copied; the old block stays until the
+ * attempt gives the top back, so a view of the values taken before still reads them. */
+static bool ta_tree_grow_values(ta_tree_lowering *lowering)
+{
+    ta_arena *arena = lowering->program->scratch;
+    uint32_t capacity = lowering->value_capacity * 2;
+    uint32_t *values = capacity > lowering->value_capacity ? ta_grow_table(arena, (ta_bytes){(const uint8_t *)lowering->values,
+        (size_t)lowering->value_count * sizeof *values}, (size_t)capacity * sizeof *values) : NULL;
+    if (values == NULL) return lowering->ir.failed = lowering->ir.exhausted = true, false; /* LIMIT, never "not lowered yet". */
+    lowering->values = values;
+    lowering->value_capacity = capacity;
+    lowering->values_low = arena->capacity;
+    return true;
+}
+
 bool ta_tree_push(ta_tree_lowering *lowering, uint32_t node)
 {
     if (node == 0 || lowering->ir.failed) return false;
-    if (lowering->value_count == lowering->value_capacity) return false;
+    if (lowering->value_count == lowering->value_capacity && !ta_tree_grow_values(lowering)) return false;
     lowering->values[lowering->value_count++] = node;
     return true;
 }
@@ -1135,8 +1151,8 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     body->place = saved;
     lowering->image_full = body->writer.failed;
     ta_ir_end(&lowering->ir);
-    /* The stacks went first at the top; given back when nothing took the top since. */
-    if (arena->capacity == bottom) arena->capacity = top;
+    /* The stacks went first at the top; given back when nothing but the walk's values took it since. */
+    if (arena->capacity == bottom || arena->capacity == lowering->values_low) arena->capacity = top;
     return written;
 }
 

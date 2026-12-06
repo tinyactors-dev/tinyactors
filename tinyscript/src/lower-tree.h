@@ -137,6 +137,9 @@ struct ta_tree_lowering {
     uint32_t frame_count, frame_capacity;
     uint32_t *values;
     uint32_t value_count, value_capacity;
+    /* Where the arena's top was after the value stack last grew (ta_tree_push), or 0: the attempt
+     * gives the top back from there too. */
+    size_t values_low;
     ta_tree_local *locals; /* TA_MAX_LOCALS of them, with taken, from the arena's top while an attempt runs. */
     uint32_t local_count;
     uint32_t arguments; /* The arguments object's slot, one-based; 0 when the function makes none. */
