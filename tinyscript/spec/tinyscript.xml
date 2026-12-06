@@ -3729,7 +3729,7 @@ return -1;</body></method>
         <child kind="f64_const" bind="c"/>
       </match>
       <replace call="ta_ir_fold_box_number" args="c"/>
-    </rewrite>
+    </rewrite><rewrite name="fold-int32-const"><about>ToInt32 (number_int32) of an f64 constant that is an integer in the int32 range is an i32 constant; any other constant stays for the runtime.</about><match kind="call_intrinsic" intrinsic="number_int32"><child kind="f64_const" bind="c"/></match><replace call="ta_ir_fold_int32" args="c"/></rewrite>
     <rewrite name="fold-pack-word-const">
       <about>A compile-time i32 handle extended and ORed with a tag prefix becomes a single i64 constant.</about>
       <match kind="binary" opcode="i64.or">

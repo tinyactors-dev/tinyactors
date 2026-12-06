@@ -119,6 +119,15 @@ static uint32_t ta_ir_fold_box_number(ta_ir *ir, uint32_t node, const ta_ir_matc
     return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = canonical, .type = TA_DYNAMIC});
 }
 
+/* ToInt32 of an f64 constant that is an integer in the int32 range is that integer; any other
+ * constant stays for the runtime's reduction modulo 2^32. */
+static uint32_t ta_ir_fold_int32(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    double value = ((ta_binary64){.bits = ir->nodes[match->nodes[0]].bits}).number;
+    if (!(value >= -2147483648.0 && value <= 2147483647.0) || value != (double)(int32_t)value) return 0;
+    return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)value, .type = ir->nodes[node].type});
+}
+
 static uint32_t ta_ir_fold_pack_word(ta_ir *ir, uint32_t node, const ta_ir_match *match)
 {
     uint32_t low = (uint32_t)ir->nodes[match->nodes[0]].bits;

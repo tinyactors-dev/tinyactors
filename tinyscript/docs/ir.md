@@ -216,6 +216,7 @@ programs (`orders.js` and `bench/`):
 | Rule | Pattern matched | Replacement | Effect |
 |---|---|---|---|
 | `fold-box-number-const` | `call_intrinsic(value_number, f64_const(c))` | `i64_const(canonical_nanbox(c))` | Eliminates runtime `value_number` calls for numeric constants (90 in `orders.js`) |
+| `fold-int32-const` | `call_intrinsic(number_int32, f64_const(c))`, `c` an integer in the int32 range | `i32_const(c)` | `Math.imul(x, 16777619)` and bitwise operations with a constant convert it at compile time |
 | `fold-pack-word-const` | `binary(i64.or, unary(i64.extend_i32_u, i32_const(k)), i64_const(tag))` | `i64_const(tag \| (u32)k)` | Eliminates 4-op constant handle tag-pack sequences (223 in `orders.js`); removes need for `packs_word` on constants |
 | `fold-pack-word-const-comm` | `binary(i64.or, i64_const(tag), unary(i64.extend_i32_u, i32_const(k)))` | `i64_const(tag \| (u32)k)` | Commutative form of constant tag packing |
 | `cancel-unbox-box-number` | `call_intrinsic(unbox_number, call_intrinsic(value_number, x: number))` | `x` | Removes redundant number box→unbox round-trips |
