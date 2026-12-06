@@ -512,8 +512,12 @@ static uint32_t ta_bc_emit_intrinsic(ta_bc_builder *builder, uint32_t pc, uint32
         case TA_INTRINSIC_MAP_GET: bc_op = TA_BC_MAP_GET; can_fuse_set = true; break;
         case TA_INTRINSIC_MAP_HAS: bc_op = TA_BC_MAP_HAS; can_fuse_set = true; break;
         case TA_INTRINSIC_ITER_STEP: bc_op = TA_BC_ITER_STEP; can_fuse_set = true; break;
+        case TA_INTRINSIC_ARRAY_NEW: bc_op = TA_BC_ARRAY_NEW; can_fuse_set = true; break;
+        case TA_INTRINSIC_ARRAY_APPEND: bc_op = TA_BC_ARRAY_APPEND; can_fuse_set = true; break;
         case TA_INTRINSIC_ARRAY_READ: bc_op = TA_BC_ARRAY_READ; can_fuse_set = true; break;
         case TA_INTRINSIC_ARRAY_WRITE: bc_op = TA_BC_ARRAY_WRITE; can_fuse_set = true; break;
+        case TA_INTRINSIC_SHAPE_LITERAL: bc_op = TA_BC_SHAPE_LITERAL; can_fuse_set = true; break;
+        case TA_INTRINSIC_OBJECT_LITERAL: bc_op = TA_BC_OBJECT_LITERAL; can_fuse_set = true; break;
         case TA_INTRINSIC_STRING_EQUAL: bc_op = TA_BC_STRING_EQUAL; can_fuse_set = true; break;
         case TA_INTRINSIC_VALUE_TYPEOF: bc_op = TA_BC_VALUE_TYPEOF; can_fuse_set = true; break;
         default: break;
@@ -525,7 +529,7 @@ static uint32_t ta_bc_emit_intrinsic(ta_bc_builder *builder, uint32_t pc, uint32
     bool can_fuse = intrinsic != TA_INTRINSIC_PROPERTY_READ && intrinsic != TA_INTRINSIC_PROPERTY_WRITE &&
         intrinsic != TA_INTRINSIC_PROPERTY_HAS && intrinsic != TA_INTRINSIC_PROPERTY_DELETE;
     uint32_t next_pc = pc + 1u;
-    if (bc_op != 0 && argc <= 3u) {
+    if (bc_op != 0 && bc_op != TA_BC_SHAPE_LITERAL && argc <= 3u) {
         ta_bc_fuse fuse = (has_result && can_fuse) ? ta_bc_check_fuse(builder, next_pc, can_fuse_set) : TA_BC_FUSE_NONE;
         uint8_t dst = (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE)
             ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder->temp_base + base);
@@ -556,17 +560,17 @@ static uint32_t ta_bc_emit_intrinsic(ta_bc_builder *builder, uint32_t pc, uint32
             builder->wasm_to_bc[next_pc] = (uint16_t)builder->op_count;
         return next_pc;
     }
-    /* SHAPE_WRITE takes 4 arguments (object, name, slot, value) and returns the value. */
-    if (bc_op == TA_BC_SHAPE_WRITE && argc == 4u) {
-        uint8_t offset = ta_bc_push_args(builder, regs, 4u);
+    /* SHAPE_WRITE (4 args) and SHAPE_LITERAL (1 + count args) carry their operands in bc_args. */
+    if ((bc_op == TA_BC_SHAPE_WRITE && argc == 4u) || (bc_op == TA_BC_SHAPE_LITERAL && argc >= 2u)) {
+        uint8_t offset = ta_bc_push_args(builder, regs, argc);
         ta_bc_fuse fuse = ta_bc_check_fuse(builder, next_pc, true);
         uint8_t dst = (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE)
             ? (uint8_t)fn->instructions[next_pc].argument : (uint8_t)(builder->temp_base + base);
         if (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE) ta_bc_save_alias(builder, base, dst);
         if (fuse != TA_BC_FUSE_NONE) ++next_pc;
         ta_bc_op emitted = {
-            .opcode = TA_BC_SHAPE_WRITE, .cost = (uint8_t)(next_pc - builder->pending_start),
-            .dst = dst, .a = offset, .b = 4u, .c = 1u, .aux = (uint16_t)op->argument,
+            .opcode = bc_op, .cost = (uint8_t)(next_pc - builder->pending_start),
+            .dst = dst, .a = offset, .b = (uint8_t)argc, .c = 1u, .aux = (uint16_t)op->argument,
         };
         ta_bc_meta info = ta_bc_meta_at(builder, pc, base);
         ta_bc_emit(builder, emitted, info);

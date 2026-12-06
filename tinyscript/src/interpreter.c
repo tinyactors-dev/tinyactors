@@ -2560,7 +2560,8 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_intrinsic_slow(ta_tinys
     }
     ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
     ta_binary64 *dst_args = invocation->hot.values + base + info.base_depth;
-    if (ip->opcode == TA_BC_SHAPE_WRITE || (ip->opcode == TA_BC_CALL_INTRINSIC && argc > 2u)) {
+    if (ip->opcode == TA_BC_SHAPE_WRITE || ip->opcode == TA_BC_SHAPE_LITERAL ||
+        (ip->opcode == TA_BC_CALL_INTRINSIC && argc > 2u)) {
         const uint8_t *regs = fn->bc_args + ip->a;
         for (uint32_t k = 0; k < argc; ++k) dst_args[k] = locals[regs[k]];
     } else {
@@ -3509,6 +3510,56 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 }
                 goto slow_intrinsic;
             }
+            case TA_BC_ARRAY_NEW: {
+                ta_hot_state *hot = &invocation->hot;
+                if (__builtin_expect(!hot->importing_data &&
+                    hot->managed.capacity - hot->managed.used >= sizeof(ta_array) + sizeof(ta_object) + 16u &&
+                    (hot->free_head != 0 || hot->object_count < TA_IMAGE_BASE - 1u), 1)) {
+                    size_t addr = (size_t)(uintptr_t)(hot->managed.data + hot->managed.used);
+                    size_t pad = (_Alignof(ta_array) - (addr & (_Alignof(ta_array) - 1u))) & (_Alignof(ta_array) - 1u);
+                    ta_array *array = (ta_array *)(void *)(hot->managed.data + hot->managed.used + pad);
+                    hot->managed.used += pad + sizeof(ta_array);
+                    *array = (ta_array){.elements = {.mapped = true, .dense = true}};
+                    uint32_t id = hot->free_head;
+                    if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
+                    else { hot->managed.capacity -= sizeof(ta_object); id = ++hot->object_count; }
+                    hot->objects[-(ptrdiff_t)id] = (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array};
+                    locals[ip->dst].number = (double)id;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_ARRAY_APPEND: {
+                double handle = locals[ip->a].number;
+                if (handle >= 1.0 && handle <= (double)invocation->hot.object_count) {
+                    uint32_t ref = (uint32_t)handle;
+                    const ta_object *obj = invocation->hot.objects - ref;
+                    if (obj->kind == TA_OBJECT_ARRAY) {
+                        ta_array *array = obj->value.array;
+                        if (array->elements.dense && array->length == array->elements.size &&
+                            !array->nonextensible && !array->length_read_only && !array->has_own_accessors &&
+                            !invocation->hot.has_read_only_index && !invocation->hot.has_guest_accessors) {
+                            if (array->length < array->elements.capacity) {
+                                array->elements.values[array->length] = locals[ip->b].bits;
+                                array->elements.used = array->elements.size = ++array->length;
+                                locals[ip->dst] = locals[ip->a];
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                            if (ta_bc_array_push_grow(invocation, array, locals[ip->b].bits)) {
+                                locals[ip->dst] = locals[ip->a];
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                        }
+                    }
+                }
+                goto slow_intrinsic;
+            }
             case TA_BC_ARRAY_READ: {
                 const ta_array *array = ta_array_at(invocation, locals[ip->a].number);
                 if (array != NULL) {
@@ -3529,14 +3580,101 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 double handle = locals[ip->a].number, index = locals[ip->b].number;
                 const ta_array *existing = ta_array_at(invocation, handle);
                 ta_array *array = existing != NULL ? ta_writable_array(invocation, existing, handle) : NULL;
-                if (array != NULL && array->elements.dense && index >= 0 && index < (double)array->elements.size &&
-                    (uint32_t)index == index) {
-                    ta_binary64 val = locals[ip->c];
-                    array->elements.values[(uint32_t)index] = val.bits;
-                    locals[ip->dst] = val;
+                if (array != NULL && array->elements.dense && index >= 0 && (double)(uint32_t)index == index) {
+                    uint32_t pos = (uint32_t)index;
+                    if (pos < array->elements.size) {
+                        ta_binary64 val = locals[ip->c];
+                        array->elements.values[pos] = val.bits;
+                        locals[ip->dst] = val;
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                    if (pos == array->elements.size && array->length == array->elements.size &&
+                        !array->nonextensible && !array->length_read_only && !array->has_own_accessors &&
+                        !invocation->hot.has_read_only_index && !invocation->hot.has_guest_accessors) {
+                        ta_binary64 val = locals[ip->c];
+                        if (pos < array->elements.capacity) {
+                            array->elements.values[pos] = val.bits;
+                            array->elements.used = array->elements.size = ++array->length;
+                            locals[ip->dst] = val;
+                            remaining -= cost;
+                            ++ip;
+                            continue;
+                        }
+                        if (ta_bc_array_push_grow(invocation, array, val.bits)) {
+                            locals[ip->dst] = val;
+                            remaining -= cost;
+                            ++ip;
+                            continue;
+                        }
+                    }
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_OBJECT_LITERAL: {
+                ta_hot_state *hot = &invocation->hot;
+                if (__builtin_expect(hot->root != NULL && !hot->importing_data &&
+                    hot->managed.capacity - hot->managed.used >= sizeof(ta_record) + sizeof(ta_object) + 16u &&
+                    (hot->free_head != 0 || hot->object_count < TA_IMAGE_BASE - 1u), 1)) {
+                    size_t addr = (size_t)(uintptr_t)(hot->managed.data + hot->managed.used);
+                    size_t pad = (_Alignof(ta_record) - (addr & (_Alignof(ta_record) - 1u))) & (_Alignof(ta_record) - 1u);
+                    ta_record *record = (ta_record *)(void *)(hot->managed.data + hot->managed.used + pad);
+                    hot->managed.used += pad + sizeof(ta_record);
+                    record->prototype = ta_record_ref(hot->root);
+                    record->indices = TA_INDICES_NONE;
+                    record->nonextensible = record->has_own_accessors = record->builtin_namespace = false;
+                    record->field_count = 0;
+                    uint32_t id = hot->free_head;
+                    if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
+                    else { hot->managed.capacity -= sizeof(ta_object); id = ++hot->object_count; }
+                    record->identity = id;
+                    hot->objects[-(ptrdiff_t)id] = (ta_object){.kind = TA_OBJECT_RECORD, .value.ordinary.record = record};
+                    locals[ip->dst].number = (double)id;
                     remaining -= cost;
                     ++ip;
                     continue;
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_SHAPE_LITERAL: {
+                const uint8_t *regs = fn->bc_args + ip->a;
+                uint32_t count = (uint32_t)ip->b - 1u;
+                uint32_t descriptor = (uint32_t)(int32_t)locals[regs[0]].number;
+                ta_hot_state *hot = &invocation->hot;
+                if (__builtin_expect(count <= TA_SHAPE_INLINE && descriptor < invocation->module->layout_count &&
+                    hot->root != NULL && !hot->importing_data &&
+                    hot->managed.capacity - hot->managed.used >= sizeof(ta_record) + sizeof(ta_object) + 16u &&
+                    (hot->free_head != 0 || hot->object_count < TA_IMAGE_BASE - 1u), 1)) {
+                    const ta_record_shape *shape = invocation->module->literal_layouts[descriptor];
+                    if (__builtin_expect(shape->count == count, 1)) {
+                        size_t addr = (size_t)(uintptr_t)(hot->managed.data + hot->managed.used);
+                        size_t pad = (_Alignof(ta_record) - (addr & (_Alignof(ta_record) - 1u))) & (_Alignof(ta_record) - 1u);
+                        ta_record *record = (ta_record *)(void *)(hot->managed.data + hot->managed.used + pad);
+                        hot->managed.used += pad + sizeof(ta_record);
+                        record->prototype = ta_record_ref(hot->root);
+                        record->indices = TA_INDICES_NONE;
+                        record->nonextensible = record->has_own_accessors = record->builtin_namespace = false;
+                        if (count <= TA_INLINE_FIELDS) {
+                            for (uint32_t k = 0; k < count; ++k)
+                                record->fields[k] = (ta_map_pair){.key = shape->keys[k], .value = locals[regs[1u + k]].bits};
+                            record->field_count = (uint8_t)count;
+                        } else {
+                            record->compact.shape = shape;
+                            record->compact.overflow = NULL;
+                            for (uint32_t k = 0; k < count; ++k) record->compact.values[k] = locals[regs[1u + k]].bits;
+                            record->field_count = TA_RECORD_SHAPED;
+                        }
+                        uint32_t id = hot->free_head;
+                        if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
+                        else { hot->managed.capacity -= sizeof(ta_object); id = ++hot->object_count; }
+                        record->identity = id;
+                        hot->objects[-(ptrdiff_t)id] = (ta_object){.kind = TA_OBJECT_RECORD, .value.ordinary.record = record};
+                        locals[ip->dst].number = (double)id;
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
                 }
                 goto slow_intrinsic;
             }
