@@ -480,6 +480,68 @@ static bool ta_test_optimize(ta_test_pair *pair)
     }
     ta_ir_end(ir);
 
+    /* i32.eqz(i32.lt_s(a, b)) -> i32.ge_s(a, b); i32.eqz(f64.lt(a, b)) stays (NaN). */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    uint32_t less = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_LT_S,
+        .left = ta_test_local(ir, 0, TA_BOOLEAN), .right = ta_test_local(ir, 1, TA_BOOLEAN)});
+    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = less});
+    if (!ta_ir_optimize(ir, &root) || root != less || ir->nodes[root].opcode != TA_OP_I32_GE_S) {
+        fprintf(stderr, "ir-test: eqz of an i32 ordering was not inverted\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
+
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    uint32_t below = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_LT,
+        .left = ta_test_local(ir, 0, TA_NUMBER), .right = ta_test_local(ir, 1, TA_NUMBER)});
+    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = below});
+    if (!ta_ir_optimize(ir, &root) || root == below || ir->nodes[below].opcode != TA_OP_F64_LT) {
+        fprintf(stderr, "ir-test: eqz of an f64 ordering was wrongly inverted\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
+
+    /* f64.reinterpret_i64(i64.const) is the f64 of those bits. */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    uint64_t pi = ((ta_binary64){.number = 3.25}).bits;
+    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_REINTERPRET_I64,
+        .operand = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = pi, .type = TA_DYNAMIC})});
+    if (!ta_ir_optimize(ir, &root) || ir->nodes[root].kind != TA_IR_F64_CONST || ir->nodes[root].bits != pi) {
+        fprintf(stderr, "ir-test: reinterpret of a constant did not fold\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
+
+    /* x * 1 and x - 0 are x; x + 0 stays (x = -0 gives +0), 0 - x stays. */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    uint32_t x = ta_test_local(ir, 0, TA_NUMBER);
+    uint32_t times = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_MUL,
+        .left = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1.0}), .right = x});
+    root = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_SUB, .left = times,
+        .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0.0})});
+    if (!ta_ir_optimize(ir, &root) || root != x) {
+        fprintf(stderr, "ir-test: 1 * x - 0 did not fold to x\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
+
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    uint32_t plus = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_ADD,
+        .left = ta_test_local(ir, 0, TA_NUMBER), .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0.0})});
+    uint32_t minus = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_SUB,
+        .left = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0.0}), .right = plus});
+    root = minus;
+    if (!ta_ir_optimize(ir, &root) || root != minus || ir->nodes[minus].last != plus) {
+        fprintf(stderr, "ir-test: x + 0 or 0 - x was wrongly folded\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
+
     /* Constant propagation + constant if pruning: local 3 = 1; if (local 3) 7 else 9 -> 7. */
     ta_test_begin(pair);
     ir = &pair->ir;

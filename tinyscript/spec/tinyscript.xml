@@ -3759,7 +3759,7 @@ return -1;</body></method>
       </match>
       <replace splice="x"/>
     </rewrite>
-    <rewrite name="cancel-double-eqz">
+    <rewrite name="invert-eqz-compare"><about>i32.eqz of an equality, or of an integer ordering, is the inverted comparison; an f64 ordering stays (NaN makes both orderings false).</about><match kind="unary" opcode="i32.eqz"><child kind="binary" bind="cmp"/></match><replace call="ta_ir_fold_eqz_compare" args="cmp"/></rewrite><rewrite name="cancel-double-eqz">
       <about>Double i32.eqz on a proven 0/1 boolean expression is the expression itself.</about>
       <match kind="unary" opcode="i32.eqz">
         <child kind="unary" opcode="i32.eqz">
@@ -3781,7 +3781,7 @@ return -1;</body></method>
         <child kind="f64_const" bind="c"/>
       </match>
       <replace call="ta_ir_fold_f64_neg" args="c"/>
-    </rewrite>
+    </rewrite><rewrite name="fold-unary-const"><about>An i64 constant reinterpreted as f64 or wrapped to i32, or an i32 constant extended to i64, is a constant of the result's bits.</about><match kind="unary" bind="op"><child bind="c"/></match><replace call="ta_ir_fold_unary_const" args="op c"/></rewrite>
     <rewrite name="fold-i32-binary-const">
       <about>Constant i32 binary operations fold at compile time (excluding division by zero).</about>
       <match kind="binary" bind="op">
@@ -3805,7 +3805,7 @@ return -1;</body></method>
         <child kind="f64_const" bind="b"/>
       </match>
       <replace call="ta_ir_fold_f64_binary" args="op a b"/>
-    </rewrite>
+    </rewrite><rewrite name="fold-binary-identity"><about>An operation with its identity constant is its other operand when that has the operation's type: x * 1, x - +0 and x + -0 in f64 (x + +0 is not: -0 + +0 is +0); x + 0, x | 0, x ^ 0, x &amp; -1, x * 1 and shifts by 0 in i32 and i64.</about><match kind="binary" bind="op"><child bind="a"/><child bind="b"/></match><replace call="ta_ir_fold_identity" args="op a b"/></rewrite>
     <rewrite name="drop-pure-const">
       <about>Dropping a pure constant or local read is a no-op.</about>
       <match kind="drop">

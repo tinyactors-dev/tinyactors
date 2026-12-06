@@ -220,7 +220,10 @@ programs (`orders.js` and `bench/`):
 | `fold-pack-word-const-comm` | `binary(i64.or, i64_const(tag), unary(i64.extend_i32_u, i32_const(k)))` | `i64_const(tag \| (u32)k)` | Commutative form of constant tag packing |
 | `cancel-unbox-box-number` | `call_intrinsic(unbox_number, call_intrinsic(value_number, x: number))` | `x` | Removes redundant number box→unbox round-trips |
 | `cancel-box-unbox-number` | `call_intrinsic(value_number, unary(f64.reinterpret_i64, x))` *(when `x` is known canonical number)* | `x` | Removes redundant unbox→box round-trips |
+| `invert-eqz-compare` | `unary(i32.eqz, binary(cmp, a, b))` for an equality or an integer ordering | `binary(inverse(cmp), a, b)` | One node fewer; a branch on it is a fused compare-and-branch (f64 orderings stay: NaN) |
 | `cancel-double-eqz` | `unary(i32.eqz, unary(i32.eqz, x: boolean))` | `x` | Eliminates redundant boolean normalization |
+| `fold-unary-const` | `unary(f64.reinterpret_i64 / i32.wrap_i64, i64_const(k))`, `unary(i64.extend_i32_u / _s, i32_const(k))` | the constant of the result's bits | Folds unbox and extend steps of constants |
+| `fold-binary-identity` | `binary(op, x, c)` or `binary(op, c, x)` with `c` op's identity, `x` of op's type | `x` | `x * 1`, `x - +0`, `x + -0` (f64; `x + +0` stays for `-0`), `x + 0`, `x \| 0`, `x ^ 0`, `x & -1`, `x * 1`, shifts by 0 (i32, i64) |
 | `fold-eqz-const` | `unary(i32.eqz, i32_const(c))` | `i32_const(c == 0)` | Simplifies inverted constant predicates |
 | `fold-f64-neg-const` | `unary(f64.neg, f64_const(c))` | `f64_const(-c)` | Folds negated numeric literals (preserving `-0.0`) |
 | `fold-i32-binary-const` | `binary(i32_op, i32_const(a), i32_const(b))` | `i32_const(eval(a, b))` | Folds constant `i32` arithmetic/comparisons (guarding div/rem by 0) |

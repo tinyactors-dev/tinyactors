@@ -268,6 +268,110 @@ static uint32_t ta_ir_fold_drop_tee(ta_ir *ir, uint32_t node, const ta_ir_match 
         .local = slot, .variable = variable, .site = site, .value = value});
 }
 
+/* A unary conversion of a constant: an i64 reinterpreted as f64 or wrapped to i32, an i32 extended
+ * to i64. Each is a bit operation, so the constant's bits give the result exactly. */
+static uint32_t ta_ir_fold_unary_const(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    uint8_t opcode = ir->nodes[match->nodes[0]].opcode, type = ir->nodes[node].type;
+    uint8_t kind = ir->nodes[match->nodes[1]].kind;
+    uint64_t bits = ir->nodes[match->nodes[1]].bits;
+    bool wide = opcode == TA_OP_F64_REINTERPRET_I64 || opcode == TA_OP_I32_WRAP_I64;
+    if (kind != (wide ? TA_IR_I64_CONST : TA_IR_I32_CONST)) return 0;
+    switch (opcode) {
+    case TA_OP_F64_REINTERPRET_I64:
+        return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = ((ta_binary64){.bits = bits}).number});
+    case TA_OP_I32_WRAP_I64:
+        return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)(uint32_t)bits, .type = type});
+    case TA_OP_I64_EXTEND_I32_U:
+        return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = (uint64_t)(uint32_t)bits, .type = type});
+    case TA_OP_I64_EXTEND_I32_S:
+        return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = (uint64_t)(int64_t)(int32_t)(uint32_t)bits, .type = type});
+    default:
+        return 0;
+    }
+}
+
+/* The comparison that is true exactly when opcode's is false, or 0: integer orderings invert
+ * (lt_s / ge_s), floating orderings do not (NaN makes both false), equality always does. */
+static uint8_t ta_ir_inverse_compare(uint8_t opcode)
+{
+    switch (opcode) {
+    case TA_OP_I32_EQ: return TA_OP_I32_NE;
+    case TA_OP_I32_NE: return TA_OP_I32_EQ;
+    case TA_OP_I32_LT_S: return TA_OP_I32_GE_S;
+    case TA_OP_I32_GE_S: return TA_OP_I32_LT_S;
+    case TA_OP_I32_LT_U: return TA_OP_I32_GE_U;
+    case TA_OP_I32_GE_U: return TA_OP_I32_LT_U;
+    case TA_OP_I32_GT_S: return TA_OP_I32_LE_S;
+    case TA_OP_I32_LE_S: return TA_OP_I32_GT_S;
+    case TA_OP_I32_GT_U: return TA_OP_I32_LE_U;
+    case TA_OP_I32_LE_U: return TA_OP_I32_GT_U;
+    case TA_OP_I64_EQ: return TA_OP_I64_NE;
+    case TA_OP_I64_NE: return TA_OP_I64_EQ;
+    case TA_OP_I64_LT_S: return TA_OP_I64_GE_S;
+    case TA_OP_I64_GE_S: return TA_OP_I64_LT_S;
+    case TA_OP_I64_LT_U: return TA_OP_I64_GE_U;
+    case TA_OP_I64_GE_U: return TA_OP_I64_LT_U;
+    case TA_OP_I64_GT_S: return TA_OP_I64_LE_S;
+    case TA_OP_I64_LE_S: return TA_OP_I64_GT_S;
+    case TA_OP_I64_GT_U: return TA_OP_I64_LE_U;
+    case TA_OP_I64_LE_U: return TA_OP_I64_GT_U;
+    case TA_OP_F64_EQ: return TA_OP_F64_NE;
+    case TA_OP_F64_NE: return TA_OP_F64_EQ;
+    default: return 0;
+    }
+}
+
+/* i32.eqz of an invertible comparison is the inverted comparison: one node fewer, and a branch on
+ * it is a fused compare-and-branch in Backend A. */
+static uint32_t ta_ir_fold_eqz_compare(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    uint32_t compare = match->nodes[0];
+    uint8_t inverse = ta_ir_inverse_compare(ir->nodes[compare].opcode);
+    if (inverse == 0 || ir->nodes[compare].type != ir->nodes[node].type) return 0;
+    ir->nodes[compare].opcode = inverse;
+    return ta_ir_rewrite_splice(ir, node, compare);
+}
+
+/* Whether c is the identity of opcode on the side it is on: x op c, or c op x when on_left. f64
+ * keeps -0 and NaN: x * 1, x - +0 and x + -0 return x's value for every x (x + +0 does not: -0). */
+static bool ta_ir_is_identity(uint8_t opcode, uint64_t c, bool on_left)
+{
+    uint64_t one = ta_ir_double_bits(1.0), negative_zero = UINT64_C(1) << 63;
+    switch (opcode) {
+    case TA_OP_F64_MUL: return c == one;
+    case TA_OP_F64_ADD: return c == negative_zero;
+    case TA_OP_F64_SUB: return !on_left && c == 0;
+    case TA_OP_I32_ADD: case TA_OP_I32_OR: case TA_OP_I32_XOR:
+        return (uint32_t)c == 0;
+    case TA_OP_I32_SUB: case TA_OP_I32_SHL: case TA_OP_I32_SHR_S: case TA_OP_I32_SHR_U:
+        return !on_left && (uint32_t)c == 0;
+    case TA_OP_I32_MUL: return (uint32_t)c == 1;
+    case TA_OP_I32_AND: return (uint32_t)c == UINT32_MAX;
+    case TA_OP_I64_ADD: case TA_OP_I64_OR: case TA_OP_I64_XOR:
+        return c == 0;
+    case TA_OP_I64_SUB: return !on_left && c == 0;
+    case TA_OP_I64_AND: return c == UINT64_MAX;
+    default: return false;
+    }
+}
+
+/* x op c (or c op x) with c op's identity is x, when x has the operation's type: the parent sees the
+ * same value under the same representation. */
+static uint32_t ta_ir_fold_identity(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    uint8_t opcode = ir->nodes[node].opcode;
+    uint8_t input = ta_ir_opcodes[opcode].input;
+    uint8_t want = input == TA_NUMBER ? TA_IR_F64_CONST : input == TA_DYNAMIC ? TA_IR_I64_CONST : TA_IR_I32_CONST;
+    for (uint32_t side = 0; side < 2; ++side) {
+        uint32_t constant = match->nodes[1 + side], value = match->nodes[2 - side];
+        if (ir->nodes[constant].kind != want || ir->nodes[value].type != ir->nodes[node].type ||
+            !ta_ir_is_identity(opcode, ir->nodes[constant].bits, side == 0)) continue;
+        return ta_ir_rewrite_splice(ir, node, value);
+    }
+    return 0;
+}
+
 /* True if any branch inside subtree targets label_node (iterative, zero recursion). */
 static bool ta_ir_has_target(const ta_ir *ir, uint32_t subtree, uint32_t label_node)
 {
