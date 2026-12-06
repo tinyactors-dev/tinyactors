@@ -3,14 +3,16 @@
 #MISE depends=["tools"]
 #USAGE flag "--build <dir>" help="the build directory (default build)"
 #USAGE flag "--all" help="also run every tests/*.js and tests/*.ts, reporting their failures without failing"
+#USAGE flag "--wasmtime" help="run the programs on Wasmtime (through uv) instead of Node.js"
 # vim:ft=ruby
 
 require_relative '../../lib/tinyscript'
 
 build = Tinyscript.build_directory
 all = ARGV.delete('--all')
+wasmtime = ARGV.delete('--wasmtime')
 system('mise', 'run', 'wasm-host:build', '--build', build, chdir: Tinyscript::ROOT.to_s) || exit(1)
 binary = Tinyscript::ROOT.join(build)
 exec(*Toolchain::Tool[:node].command(Tinyscript::ROOT.join('tests/wasm-host/test.mjs').to_s,
                                      '--tinyscript', binary.join('tinyscript').to_s,
-                                     '--runtime', binary.join('tinyscript-runtime.wasm').to_s, *[all].compact, *ARGV))
+                                     '--runtime', binary.join('tinyscript-runtime.wasm').to_s, *[all, wasmtime].compact, *ARGV))

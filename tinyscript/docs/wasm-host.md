@@ -73,6 +73,10 @@ two table entries `save_slot` and `load_slot` to the module's
 then calls `tinyscript.start` (the module's top level) and its exports,
 each between `ta_wasm_host_enter` and `ta_wasm_host_drain`.
 
+`tests/wasm-host/wasmtime-run.py` is the same host for Wasmtime (its
+Python package, with exceptions enabled): `mise run wasm-host:test
+--wasmtime` runs the ladder on it through `uv`.
+
 ## Suspension
 
 A generator or an async function suspends by saving its frame into a

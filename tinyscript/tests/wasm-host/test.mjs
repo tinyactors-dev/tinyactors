@@ -4,7 +4,9 @@
 // console output, then main's result as JSON). A program listed in expected-failures.txt must fail,
 // with the reason given there; one that passes fails the run until its line goes.
 //
-//   node tests/wasm-host/test.mjs --tinyscript build/tinyscript --runtime build/tinyscript-runtime.wasm [--all] [file...]
+//   node tests/wasm-host/test.mjs --tinyscript build/tinyscript --runtime build/tinyscript-runtime.wasm [--all] [--wasmtime] [file...]
+//
+// --wasmtime runs each program on Wasmtime instead (tests/wasm-host/wasmtime-run.py, through uv).
 //
 // The default programs are tests/wasm-host/ladder/; --all adds every tests/*.js and tests/*.ts, whose
 // failures are reported but do not fail the run.
@@ -22,6 +24,7 @@ for (let i = 2; i < process.argv.length; i++) {
     if (argument === '--tinyscript') options.tinyscript = process.argv[++i];
     else if (argument === '--runtime') options.runtime = process.argv[++i];
     else if (argument === '--all') options.all = true;
+    else if (argument === '--wasmtime') options.wasmtime = true;
     else options.files.push(argument);
 }
 if (!options.tinyscript || !options.runtime) {
@@ -47,6 +50,11 @@ async function hosted(file) {
     const image = join(scratch, `${basename(file)}.wasm`);
     const compiled = spawnSync(options.tinyscript, ['compile', '--target', 'wasm-host', '--out', image, file], { encoding: 'utf8' });
     if (compiled.status !== 0) return { error: `compile: ${compiled.stderr.trim()}` };
+    if (options.wasmtime) {
+        const run = spawnSync('uv', ['run', '--quiet', '--with', 'wasmtime==51.0.0', join(here, 'wasmtime-run.py'), options.runtime, image],
+                              { encoding: 'utf8' });
+        return run.status === 0 ? { output: run.stdout } : { output: run.stdout, error: run.stderr.trim() || `exit ${run.status}` };
+    }
     const runtime = await Runtime.load(runtimeModule);
     let output = '';
     runtime.onOutput = (text) => { output += text; };
