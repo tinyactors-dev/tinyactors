@@ -354,12 +354,24 @@ static bool ta_park(ta_tinyscript_executor *executor)
 /* The caches name one session's handles, layouts and image: they start empty for the next.
  * Image keys belong to the immutable module image, so switching between sessions of the same
  * module keeps them warm. */
+static void ta_clear_session_layouts(ta_tinyscript_executor *executor)
+{
+    if (++executor->layout_epoch == 0) {
+        ta_zero(executor->layout_fields, sizeof executor->layout_fields);
+        executor->layout_epoch = 1;
+    }
+}
+
 static void ta_clear_caches(ta_tinyscript_executor *executor, bool same_module)
 {
     ta_invalidate_fields(executor);
-    if (!same_module)
+    if (same_module) {
+        ta_clear_session_layouts(executor);
+    } else {
         for (unsigned i = 0; i < TA_IMAGE_KEY_CACHE; ++i) executor->hot.image_keys[i].name = -1;
-    ta_zero(executor->layout_fields, sizeof executor->layout_fields);
+        ta_zero(executor->layout_fields, sizeof executor->layout_fields);
+        executor->layout_epoch = 1;
+    }
     executor->layouts_indexed = false;
 }
 
@@ -414,6 +426,8 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->current = NULL;
         executor->module = NULL;
         for (unsigned i = 0; i < TA_IMAGE_KEY_CACHE; ++i) executor->hot.image_keys[i].name = -1;
+        ta_zero(executor->layout_fields, sizeof executor->layout_fields);
+        executor->layout_epoch = 1;
         executor->thrown.owner = NULL; /* no throw recorded yet: ta_unwind compares it */
         executor->thrown.bits = 0;
         executor->thrown.below[0].function = NULL;
@@ -2176,7 +2190,7 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
             state->has_layouts = true;
         }
     }
-    ta_zero(state->layout_fields, sizeof state->layout_fields);
+    ta_clear_session_layouts(state);
     state->iterator_result_layout = 0;
     state->hot.managed = trace.heap.payload;
     state->hot.object_count = trace.heap.count;

@@ -25,6 +25,23 @@ static bool ta_json_string_value(ta_tinyscript_executor *state, const ta_json_to
         *value = ta_pack_value(TA_STRING, ref);
         return true;
     }
+    if (bytes <= 64) {
+        uint8_t stack[64];
+        ta_json_unescape(token, stack);
+        uint32_t offset;
+        if (ta_module_literal_find(state, (ta_bytes){stack, bytes}, &offset)) {
+            *value = ta_pack_value(TA_STRING, (double)offset);
+            return true;
+        }
+        ta_buffer *storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer));
+        uint8_t *units = ta_allocate(ta_heap_arena(state), bytes, 1);
+        if (!storage || !units) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        ta_copy(units, stack, bytes);
+        *storage = (ta_buffer){units, bytes, bytes};
+        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)bytes, 0}})) return false;
+        *value = ta_pack_value(TA_STRING, ta_pop(state));
+        return true;
+    }
     ta_buffer *storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer));
     uint8_t *units = ta_allocate(ta_heap_arena(state), bytes, 1);
     if (!storage || !units) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -67,6 +84,8 @@ bool ta_parse_json(ta_tinyscript_executor *state)
     if (!ta_string_view_at(state, ta_pop(state), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_json_reader reader = {text.units, 0};
     ta_json_token token = ta_json_next(&reader);
+    ta_json_frame local_frames[16];
+    uint32_t local_used = 0;
     ta_json_frame *frame = NULL, *spare = NULL;
     ta_binary64 value;
     for (;;) {
@@ -88,6 +107,7 @@ bool ta_parse_json(ta_tinyscript_executor *state)
                 if (token.kind == (object ? TA_JSON_CLOSE_OBJECT : TA_JSON_CLOSE_ARRAY)) break;
                 ta_json_frame *next = spare;
                 if (next) spare = next->previous;
+                else if (local_used < sizeof local_frames / sizeof local_frames[0]) next = &local_frames[local_used++];
                 else next = ta_allocate(ta_heap_arena(state), sizeof *next, _Alignof(ta_json_frame));
                 if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
                 *next = (ta_json_frame){.previous = frame, .container = value, .object = object};
@@ -99,12 +119,17 @@ bool ta_parse_json(ta_tinyscript_executor *state)
         }
         while (frame) {
             double ref = ta_unpack_scalar(frame->container);
-            if (!ta_push(state, ref)) return false;
-            if (frame->object && !ta_push_slot(state, frame->key)) return false;
-            if (!ta_push_slot(state, value)) return false;
-            if (frame->object ? !ta_literal_operation(state, TA_INTRINSIC_OBJECT_DEFINE) :
-                                !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
-            ta_drop(state, 1);
+            if (frame->object) {
+                ta_map_pair pair = {.value = value.bits};
+                if (!ta_property_key(state, frame->key, &pair.key)) return false;
+                if (!ta_put_data_field(state, ta_new_record_at(state, ref), &pair)) return false;
+            } else {
+                ta_array *array = ta_new_array_at(state, ref);
+                if (array->length == UINT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                ta_map_pair pair = {.key = ta_index_key(array->length), .value = value.bits};
+                if (!ta_array_put(state, array, &pair)) return false;
+                ++array->length;
+            }
             token = ta_json_next(&reader);
             if (token.kind == TA_JSON_COMMA) {
                 token = ta_json_next(&reader);

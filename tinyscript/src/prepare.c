@@ -776,11 +776,82 @@ bool ta_finish_abi(ta_tinyscript_module *module)
     return true;
 }
 
+static uint32_t ta_literal_units_hash(ta_bytes units)
+{
+    uint32_t hash = UINT32_C(2166136261);
+    size_t i = 0;
+    for (; i + 4 <= units.length; i += 4) {
+        uint32_t word = (uint32_t)units.data[i] | ((uint32_t)units.data[i + 1] << 8) |
+            ((uint32_t)units.data[i + 2] << 16) | ((uint32_t)units.data[i + 3] << 24);
+        hash = (hash ^ word) * UINT32_C(0x9e3779b1);
+    }
+    for (; i < units.length; ++i) hash = (hash ^ units.data[i]) * UINT32_C(16777619);
+    hash ^= hash >> 16;
+    return hash;
+}
+
+static void ta_prepare_literal_index(ta_tinyscript_module *module, ta_arena *arena)
+{
+    if (!module->explicit_abi || module->data.length < 4) return;
+    uint32_t count = 0;
+    size_t pos = 0;
+    while (pos + 4 <= module->data.length) {
+        ta_bytes units;
+        if (!ta_literal_utf16_at(module->data, (uint32_t)pos, &units)) break;
+        if (units.length >= 4 && units.length <= 64) ++count;
+        pos += 4 + units.length;
+    }
+    if (!count) return;
+    uint32_t capacity = 64;
+    while (capacity < count * 2 && capacity <= UINT32_MAX / 2) capacity *= 2;
+    if (capacity > (arena->capacity - arena->used) / sizeof(uint32_t)) return;
+    uint32_t *index = ta_allocate(arena, (size_t)capacity * sizeof *index, _Alignof(uint32_t));
+    if (!index) return;
+    ta_zero(index, (size_t)capacity * sizeof *index);
+    uint32_t mask = capacity - 1;
+    pos = 0;
+    while (pos + 4 <= module->data.length) {
+        ta_bytes units;
+        if (!ta_literal_utf16_at(module->data, (uint32_t)pos, &units)) break;
+        if (units.length >= 4 && units.length <= 64) {
+            uint32_t slot = ta_literal_units_hash(units) & mask;
+            while (index[slot]) {
+                ta_bytes existing;
+                if (ta_literal_utf16_at(module->data, index[slot] - 1, &existing) && ta_equal(existing, units)) break;
+                slot = (slot + 1) & mask;
+            }
+            if (!index[slot]) index[slot] = (uint32_t)pos + 1;
+        }
+        pos += 4 + units.length;
+    }
+    module->literal_index = index;
+    module->literal_mask = mask;
+}
+
+bool ta_module_literal_find(const ta_tinyscript_executor *state, ta_bytes units, uint32_t *offset)
+{
+    const ta_tinyscript_module *module = state->module;
+    if (!module->literal_index) return false;
+    uint32_t mask = module->literal_mask;
+    uint32_t slot = ta_literal_units_hash(units) & mask;
+    while (module->literal_index[slot]) {
+        uint32_t at = module->literal_index[slot] - 1;
+        ta_bytes existing;
+        if (ta_literal_utf16_at(module->data, at, &existing) && ta_equal(existing, units)) {
+            *offset = at;
+            return true;
+        }
+        slot = (slot + 1) & mask;
+    }
+    return false;
+}
+
 /* Prepare each descriptor once. It borrows the same immutable UTF-16 bytes
  * as the rest of the module and is shared by all instances and realms.
  * The high identity bit separates image layouts from managed layout handles. */
 bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
 {
+    ta_prepare_literal_index(module, arena);
     if (!module->layout_records.data) return true;
     ta_input input = {.bytes = module->layout_records};
     uint32_t total = ta_unsigned(&input);
@@ -804,6 +875,7 @@ bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
                 return false;
             ta_key key = {.type = TA_STRING, .value = ref};
             ta_string_key_units(&key, name);
+            key.hash = ta_key_hash_compute(&key);
             if (ta_shape_find(shape, &key) < shape->count) return false;
             shape->keys[shape->count++] = key;
         }

@@ -213,6 +213,8 @@ struct ta_tinyscript_module {
     size_t decoding_length; /* The section or function body being decoded, for a refusal's cause. */
     const ta_record_shape **literal_layouts;
     uint32_t layout_count;
+    const uint32_t *literal_index; /* Open-addressed offset+1 table over module->data UTF-16 literals. */
+    uint32_t literal_mask;
     uint32_t array_visitor;
     uint8_t unbuilt_families; /* The intrinsic families its image leaves unbuilt (tinyscript.intrinsics). */
     bool families_known; /* It had a tinyscript.intrinsics section. */
@@ -348,7 +350,8 @@ struct ta_tinyscript_executor {
     ta_heap_overflow overflow;
     /* Shape descriptors are immutable. Reuse an own slot across instances;
      * writes change its value and compaction invalidates recycled layout IDs. */
-    struct { uint32_t layout, slot; int32_t name; } layout_fields[TA_FIELD_CACHE_SIZE];
+    struct { uint32_t layout, slot, epoch; int32_t name; } layout_fields[TA_LAYOUT_CACHE_SIZE];
+    uint32_t layout_epoch;
     /* The current session's layouts by parent and last key: weak links, rebuilt from its live
      * layouts after a collection, and at its first new layout after it is swapped in. */
     uint32_t layout_buckets[TA_LAYOUT_BUCKETS];

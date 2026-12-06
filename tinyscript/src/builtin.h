@@ -455,7 +455,7 @@ enum {
 /* A cached data property can only change on a write or prototype change.
  * Keep both hits and misses per invocation; clear them on either mutation. */
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
-enum { TA_FIELD_CACHE_SIZE = 8, TA_IMAGE_KEY_CACHE = 32 };
+enum { TA_FIELD_CACHE_SIZE = 8, TA_IMAGE_KEY_CACHE = 128, TA_LAYOUT_CACHE_SIZE = 256 };
 
 /* The part of the executor the inline helpers below reach, its first member, so a helper finds
  * it from the opaque pointer: first the running session's own fields (up to fields), then the
@@ -643,6 +643,7 @@ bool ta_close_native(ta_tinyscript_executor *state, uint32_t native); /* false: 
 const ta_record_shape *ta_iterator_result_layout(ta_tinyscript_executor *state);
 void ta_keep_alive(ta_tinyscript_executor *state, ta_binary64 target);
 ta_bytes ta_module_data(const ta_tinyscript_executor *state);
+bool ta_module_literal_find(const ta_tinyscript_executor *state, ta_bytes units, uint32_t *offset);
 /* The image's index-th regular expression program (tinyscript.regexp), checked at prepare. */
 bool ta_module_regexp(const ta_tinyscript_executor *state, uint32_t index, ta_bytes *program);
 /* The executor's words for a match: captures, registers and the backtrack stack. */
