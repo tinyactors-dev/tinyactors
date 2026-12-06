@@ -640,6 +640,27 @@ __attribute__((export_name("call_unary"))) int64_t ta_direct_call_unary(int64_t 
     return ta_general_call_unary(target, argument);
 }
 
+/* A record's own or inherited data field (an accessor, or any other receiver, takes the general
+ * form, which runs the getter or converts the receiver). */
+__attribute__((export_name("value_read_field"))) int64_t ta_direct_value_read_field(int64_t receiver, int32_t name)
+{
+    ta_binary64 value = {.bits = (uint64_t)receiver};
+    if (ta_tag_kind(value.bits) == TA_RECORD) {
+        ta_field_read read = {.name = name, .object = (uint32_t)value.bits};
+        if (ta_read_field(ta_host.executor, &read) && ta_tag_kind(read.value) != TA_ACCESSOR) return (int64_t)read.value;
+    }
+    return ta_general_value_read_field(receiver, name);
+}
+
+/* An array's element while no getter is defined anywhere (ta_array_element reads holes through the
+ * prototypes, which then hold data only). */
+__attribute__((export_name("array_read"))) int64_t ta_direct_array_read(int32_t reference, double index)
+{
+    ta_tinyscript_executor *state = ta_host.executor;
+    const ta_array *array = state->hot.has_guest_accessors ? NULL : ta_array_at(state, reference);
+    return array ? (int64_t)ta_array_element(state, array, index) : ta_general_array_read(reference, index);
+}
+
 /* The table slot of a program's function: what a call through the dispatch then calls. */
 __attribute__((export_name("dispatch_slot"))) int32_t ta_direct_dispatch_slot(int64_t callee)
 {

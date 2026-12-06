@@ -177,29 +177,34 @@ quickjs-wasi on Node.js (`bench/quickjs-wasi/run.mjs`).
 
 | Workload | tinyscript (native) | QuickJS-ng (native) | wasm-host (Node.js) | quickjs-wasi (Node.js) |
 |---|---:|---:|---:|---:|
-| scalar | 3.27 | 9.73 | 0.19 | 14.8 |
-| checksum | 0.27 | 0.57 | 0.45 | 2.38 |
-| calls | 3.34 | 14.8 | 0.17 | 24.2 |
-| reconnect | 11.8 | 37.6 | 0.76 | 53.1 |
-| deadline | 2.55 | 7.65 | 0.13 | 11.0 |
-| collector | 0.39 | 1.49 | (a generator) | (differs) |
-| fragments | 0.06 | 0.16 | 0.32 | 0.66 |
-| deduplicate | 1.30 | 6.41 | 1.89 | 11.5 |
-| offsets | 0.38 | 2.56 | 1.08 | 5.33 |
-| recent | 0.31 | 1.08 | 1.86 | 3.09 |
-| backlog | 0.39 | 0.64 | 1.48 | 1.97 |
-| policy | 0.35 | 0.72 | 1.50 | 2.47 |
-| callbacks | 0.41 | 0.85 | 1.60 | 2.37 |
-| closures | 0.75 | 0.96 | 2.35 | 3.39 |
-| reduction | 0.14 | 0.28 | 0.62 | 0.70 |
-| requests | 1.07 | 3.05 | 4.10 | 4.24 |
-| telemetry | 0.06 | 0.14 | 0.45 | 0.79 |
-| dispatch | 5.97 | 11.9 | 1.78 | 14.1 |
+| scalar | 3.26 | 9.71 | 0.21 | 11.5 |
+| checksum | 0.21 | 0.45 | 0.36 | 2.34 |
+| calls | 2.72 | 12.1 | 0.21 | 19.2 |
+| reconnect | 11.7 | 37.6 | 0.78 | 42.2 |
+| deadline | 2.60 | 7.74 | 0.13 | 13.6 |
+| collector | 0.31 | 1.18 | (an exported generator) | (differs) |
+| fragments | 0.08 | 0.20 | 0.33 | 0.49 |
+| deduplicate | 1.24 | 6.20 | 1.27 | 9.82 |
+| offsets | 0.39 | 2.53 | 0.69 | 4.60 |
+| recent | 0.38 | 0.99 | 0.97 | 4.53 |
+| backlog | 0.40 | 0.65 | 1.09 | 2.01 |
+| policy | 0.27 | 0.57 | 0.29 | 3.79 |
+| callbacks | 0.43 | 0.85 | 0.23 | 3.06 |
+| closures | 0.75 | 0.95 | 0.43 | 2.69 |
+| reduction | 0.13 | 0.29 | 0.78 | 0.77 |
+| requests | 1.04 | 2.98 | 2.58 | 4.10 |
+| telemetry | 0.06 | 0.14 | 0.34 | 0.82 |
+| dispatch | 5.90 | 12.0 | 1.85 | 17.7 |
 
 Code that stays in the module (numbers, calls, shapes the compiler
-resolved) runs 10 to 140 times faster than quickjs-wasi and faster than
-the native interpreter. Code that calls intrinsics for most of its work
-(collections, strings, callbacks through native drivers) pays a call
-from the engine into the runtime per intrinsic, and a nested run of the
-runtime's interpreter per callback, and lands between the native
-interpreter and quickjs-wasi.
+resolved) runs 10 to 100 times faster than quickjs-wasi and faster than
+the native interpreter. The hottest intrinsics (`value_add`,
+`value_relational`, `number_remainder`, `value_number`, cells and closure
+captures, `read_intrinsic_binding`, `call_unary`, `dispatch_slot`,
+`value_read_field`, `array_read`) have direct exports
+(`tools/wasm-runtime/runtime.c`): a fast path in C that needs no run
+loop, and the general form (`ta_host_run`) only when it misses. Code
+whose work is in other intrinsics (object literals, property writes
+that add a field, collections, strings) pays a call through
+`ta_host_run` per intrinsic and lands between the native interpreter
+and quickjs-wasi.
