@@ -261,7 +261,7 @@ static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, ta_promise_ou
  * embedder calls has no record and runs none of these: its yields park the invocation for the host
  * (ta_effect), which resumes it with a number. */
 
-static ta_generator_record *ta_generator_at(ta_tinyscript_executor *state, double handle)
+ta_generator_record *ta_generator_at(ta_tinyscript_executor *state, double handle)
 {
     const ta_object *object = ta_object_at(state, handle, TA_OBJECT_RECORD);
     return object && object->value.ordinary.brand == TA_BRAND_GENERATOR ?
@@ -318,9 +318,12 @@ static bool ta_generator_start(ta_tinyscript_executor *state)
             .value.ordinary = {.record = &generator->ordinary, .brand = TA_BRAND_GENERATOR}})) return false;
     double handle = ta_pop(state);
     if (ta_function_info(state, callee).callable_kind == TA_JS_ASYNC_GENERATOR) {
-        /* An async generator's request queue (27.6.3.1): its driver fills it at the first request. */
-        if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
-        ta_generator_at(state, handle)->requests = (uint32_t)(int32_t)ta_pop(state);
+        /* An async generator's state and 1-slot fast request queue (27.6.3). */
+        ta_async_generator_state *ag = ta_allocate(&state->hot.managed, sizeof *ag, _Alignof(ta_async_generator_state));
+        if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        *ag = (ta_async_generator_state){.head_value = ta_pack_value(TA_VOID, 0), .head_promise = ta_pack_value(TA_VOID, 0),
+            .inner = ta_pack_value(TA_VOID, 0)};
+        ta_generator_at(state, handle)->async_state = ag;
     }
     if (!ta_generator_save(state, handle)) return false;
     /* Compiled at run time: the frame's function is its image's, which the closure keeps. */
@@ -361,9 +364,14 @@ static bool ta_generator_yield(ta_tinyscript_executor *state)
 {
     ta_binary64 value = ta_pop_slot(state);
     double handle = ta_pop(state);
+    uint8_t mode = ta_frame_top(state)->return_mode;
     ta_generator_record *generator = ta_running_generator(state, handle);
-    if (!generator || !ta_generator_save(state, handle) || !ta_iteration_result(state, value, false)) return false;
-    ta_generator_at(state, handle)->state = TA_GENERATOR_SUSPENDED_YIELD;
+    if (!generator || !ta_generator_save(state, handle)) return false;
+    generator = ta_generator_at(state, handle);
+    generator->state = TA_GENERATOR_SUSPENDED_YIELD;
+    generator->flags &= (uint8_t)~TA_GEN_DELEGATED;
+    if (mode == TA_RETURN_GENERATOR_STEP || mode == TA_RETURN_GENERATOR_VALUE) return ta_generator_leave(state, value);
+    if (!ta_iteration_result(state, value, false)) return false;
     return ta_generator_leave(state, ta_pack_value(TA_RECORD, ta_pop(state)));
 }
 
@@ -373,8 +381,17 @@ static bool ta_generator_delegate(ta_tinyscript_executor *state)
 {
     ta_binary64 result = ta_pop_slot(state);
     double handle = ta_pop(state);
+    uint8_t mode = ta_frame_top(state)->return_mode;
     if (!ta_running_generator(state, handle) || !ta_generator_save(state, handle)) return false;
-    ta_generator_at(state, handle)->state = TA_GENERATOR_SUSPENDED_YIELD;
+    ta_generator_record *generator = ta_generator_at(state, handle);
+    generator->state = TA_GENERATOR_SUSPENDED_YIELD;
+    generator->flags |= TA_GEN_DELEGATED;
+    if (mode == TA_RETURN_GENERATOR_VALUE) {
+        const ta_frame *frame = ta_pop_frame(state);
+        state->hot.value_count = frame->value_base;
+        return ta_push_slot(state, result) && ta_push_slot(state, ta_pack_value(TA_STRING, TA_FIELD_VALUE)) &&
+            ta_vm_property_on(state, TA_INTRINSIC_PROPERTY_READ, NULL);
+    }
     return ta_generator_leave(state, result);
 }
 
@@ -383,10 +400,14 @@ static bool ta_generator_return(ta_tinyscript_executor *state)
 {
     ta_binary64 value = ta_pop_slot(state);
     double handle = ta_pop(state);
+    uint8_t mode = ta_frame_top(state)->return_mode;
     ta_generator_record *generator = ta_running_generator(state, handle);
     if (!generator) return false;
     generator->state = TA_GENERATOR_COMPLETED;
+    generator->flags &= (uint8_t)~TA_GEN_DELEGATED;
     generator->frame = NULL;
+    if (mode == TA_RETURN_GENERATOR_STEP) return ta_generator_leave(state, value);
+    if (mode == TA_RETURN_GENERATOR_VALUE) return ta_generator_leave(state, (ta_binary64){.bits = ta_tag_prefix(0)});
     if (!ta_iteration_result(state, value, true)) return false;
     return ta_generator_leave(state, ta_pack_value(TA_RECORD, ta_pop(state)));
 }
@@ -398,17 +419,22 @@ bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call 
     if (!generator) return ta_language_error(state, TA_ERROR_TYPEERROR, "Receiver is not a generator");
     if (generator->state == TA_GENERATOR_EXECUTING) {
         /* A body an exception left is complete (27.5.3.3); one still on the stack runs. */
-        if (generator->depth < state->frame_count && ta_frame_at(state, generator->depth)->generator == (uint32_t)(int32_t)handle)
+        if (generator->depth < state->frame_count && ta_frame_at(state, generator->depth)->generator == (uint32_t)(int32_t)handle) {
+            if (call->return_mode == TA_RETURN_GENERATOR_VALUE) generator->flags |= TA_GEN_THREW;
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Generator is already running");
+        }
         generator->state = TA_GENERATOR_COMPLETED;
     }
     if (generator->state == TA_GENERATOR_SUSPENDED_START && call->method != TA_NATIVE_GENERATOR_NEXT)
         generator->state = TA_GENERATOR_COMPLETED;
     if (generator->state == TA_GENERATOR_COMPLETED) {
         generator->frame = NULL;
+        generator->flags &= (uint8_t)~TA_GEN_DELEGATED;
         if (call->method == TA_NATIVE_GENERATOR_THROW)
             return ta_throw_value(state, call->value);
         ta_binary64 value = call->method == TA_NATIVE_GENERATOR_RETURN ? call->value : ta_pack_value(TA_VOID, 0);
+        if (call->return_mode == TA_RETURN_GENERATOR_STEP) return ta_push_slot(state, value);
+        if (call->return_mode == TA_RETURN_GENERATOR_VALUE) return ta_push_slot(state, (ta_binary64){.bits = ta_tag_prefix(0)});
         if (!ta_iteration_result(state, value, true) || !ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)))) return false;
         return !call->truth_result || ta_boolean_result(state);
     }
@@ -433,7 +459,7 @@ bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call 
     frame->position = saved->position;
     frame->value_base = state->hot.value_count;
     frame->truth_result = call->truth_result && !bridged;
-    frame->return_mode = TA_RETURN_PLAIN;
+    frame->return_mode = call->return_mode;
     frame->generator = (uint32_t)(int32_t)handle;
     ta_copy(frame->locals, saved->slots, saved->local_count * sizeof *saved->slots);
     if (fn->constant_count != 0)
@@ -1100,7 +1126,13 @@ static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, ta_promise_ou
                 site < fn->instructions[entry->opening].block_end - 1 &&
                 (!best || entry->opening > best->opening)) best = entry;
         }
-        if (!best) continue;
+        if (!best) {
+            if (frame->generator && frame->return_mode == TA_RETURN_GENERATOR_VALUE) {
+                ta_generator_record *generator = ta_generator_at(state, frame->generator);
+                if (generator) generator->flags |= TA_GEN_THREW;
+            }
+            continue;
+        }
         ta_cut_frames(state, depth);
         state->hot.value_count = frame->value_base + best->base;
         frame->position = best->target;

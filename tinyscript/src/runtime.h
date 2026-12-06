@@ -638,9 +638,6 @@ const ta_tinyscript_module *ta_linked_program(const ta_tinyscript_module *module
 
 /* interpreter.c */
 bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_function *function);
-/* Generator.prototype.next, return and throw (method: their native id) on receiver with value. */
-typedef struct { ta_binary64 receiver, value; uint32_t method; bool truth_result; } ta_generator_call;
-bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call *call);
 /* Throws value from the top frame's current call, as a guest throw there would: a host's thrown
  * reply (d-thrown-reply). False when no handler takes it (the status is then THROWN). */
 bool ta_throw_value(ta_tinyscript_executor *state, ta_binary64 value);

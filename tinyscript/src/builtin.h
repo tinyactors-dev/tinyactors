@@ -170,15 +170,27 @@ typedef struct {
 } ta_generator_frame;
 _Static_assert(sizeof(ta_generator_frame) == 24, "a generator frame's linked closure fits in its padding");
 
+/* An async generator's state and 1-slot fast request queue (27.6.3): the common 1-in-flight case
+ * avoids allocating or mutating any guest array; extra concurrent requests overflow into queue
+ * (a guest array of 3-slot entries: kind, value, promise). */
+typedef struct {
+    ta_binary64 head_value, head_promise, inner;
+    uint32_t queue, queue_head;
+    uint8_t head_kind, purpose, flags;
+} ta_async_generator_state;
+
+enum { TA_AGEN_HAS_HEAD = 1, TA_AGEN_RUNNING = 2, TA_AGEN_COMPLETED = 4, TA_AGEN_STARTED = 8 };
+enum { TA_GEN_DELEGATED = 1, TA_GEN_THREW = 2 };
+
 /* A generator object: an ordinary object, and its frame while it is suspended (NULL otherwise).
- * depth is the frame's index on the executor's stack while it runs. An async generator's requests
- * is the guest array its driver keeps (its queue and state, 27.6.3), zero for any other; it takes
- * the room state and depth left, so a generator record is no larger. */
+ * depth is the frame's index on the executor's stack while it runs. An async generator's async_state
+ * holds its queue and driver state (27.6.3), NULL for any other generator. */
 typedef struct {
     ta_record ordinary;
     ta_generator_frame *frame;
-    uint16_t state, depth;
-    uint32_t requests;
+    ta_async_generator_state *async_state;
+    uint8_t state, flags;
+    uint16_t depth;
 } ta_generator_record;
 
 enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_EXECUTING, TA_GENERATOR_COMPLETED };
@@ -536,7 +548,8 @@ enum { TA_TRAP_NONE, TA_TRAP_GET, TA_TRAP_HAS, TA_TRAP_SET, TA_TRAP_DELETE, TA_T
  * _VALUE as a boolean value. */
 enum { TA_RETURN_PLAIN = TA_TRAP_NONE, TA_RETURN_SAVED = TA_TRAP_GET, TA_RETURN_HANDLE = TA_TRAP_CONSTRUCT + 1,
        TA_RETURN_ITERATION, TA_RETURN_ENTRY, TA_RETURN_ENTRY_ITERATION, TA_RETURN_PROTOTYPE, TA_RETURN_TAG,
-       TA_RETURN_SPREAD, TA_RETURN_OWNED, TA_RETURN_ENUMERABLE, TA_RETURN_OWNED_VALUE, TA_RETURN_ENUMERABLE_VALUE };
+       TA_RETURN_SPREAD, TA_RETURN_OWNED, TA_RETURN_ENUMERABLE, TA_RETURN_OWNED_VALUE, TA_RETURN_ENUMERABLE_VALUE,
+       TA_RETURN_GENERATOR_STEP, TA_RETURN_GENERATOR_VALUE };
 /* A get, has, set or deleteProperty trap over a target property that is not configurable, or a target
  * that is not extensible: its result is checked against the target (ECMA-262 10.5.7 to 10.5.10), which
  * the trap's entry saves below its frame. A flag of the trap and of its frame's return_mode. */
@@ -942,6 +955,10 @@ bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver
 bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family);
 bool ta_iteration_result(ta_tinyscript_executor *state, ta_binary64 value, bool done);
 bool ta_generator_prototype(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 *prototype);
+/* Generator.prototype.next, return and throw (method: their native id) on receiver with value. */
+typedef struct { ta_binary64 receiver, value; uint32_t method; bool truth_result; uint8_t return_mode; } ta_generator_call;
+bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call *call);
+ta_generator_record *ta_generator_at(ta_tinyscript_executor *state, double handle);
 
 /* builtin-object.c */
 bool ta_borrowed_tag(ta_tinyscript_executor *state, ta_binary64 receiver);

@@ -217,12 +217,29 @@ bool ta_promise_jobs(ta_tinyscript_executor *state, ta_frame *driver, const ta_d
     }
 }
 
+static bool ta_promise_make_array(ta_tinyscript_executor *state, const ta_binary64 *items, uint32_t count)
+{
+    ta_array *array = ta_allocate(ta_heap_arena(state), sizeof *array, _Alignof(ta_array));
+    uint64_t *values = count ? ta_allocate(ta_heap_arena(state), count * sizeof *values, _Alignof(uint64_t)) : NULL;
+    if (!array || (count && !values)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    for (uint32_t i = 0; i < count; ++i) values[i] = items[i].bits;
+    *array = (ta_array){.length = count,
+        .elements = {.mapped = true, .dense = true, .size = count, .used = count, .capacity = count, .values = values}};
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array})) return false;
+    return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
+}
+
 bool ta_promise_next(ta_tinyscript_executor *state, bool room)
 {
     if (!room) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
-    const ta_array *queue = ta_array_at(state, (int32_t)state->promise_jobs);
-    ta_binary64 job = {.bits = ta_array_element(state, queue, state->promise_head)};
-    double at = state->promise_head++;
+    ta_array *queue = (ta_array *)(uintptr_t)ta_array_at(state, (int32_t)state->promise_jobs);
+    uint32_t at = state->promise_head++;
+    if (queue && queue->elements.dense && at < queue->elements.size) {
+        ta_binary64 job = {.bits = queue->elements.values[at]};
+        queue->elements.values[at] = ta_tag_prefix(TA_VOID);
+        return ta_push_slot(state, job);
+    }
+    ta_binary64 job = {.bits = ta_array_element(state, queue, at)};
     return ta_push(state, (int32_t)state->promise_jobs) && ta_push(state, at) && ta_push_slot(state, ta_pack_value(TA_VOID, 0)) &&
         ta_array_instruction(state, TA_INTRINSIC_ARRAY_WRITE) && (ta_drop(state, 1), ta_push_slot(state, job));
 }
@@ -246,13 +263,10 @@ typedef struct { ta_binary64 capability, fulfilled, rejected, argument; bool rej
 
 static bool ta_promise_reaction_job(ta_tinyscript_executor *state, const ta_reaction_job *job)
 {
-    const ta_binary64 items[] = {
+    const ta_binary64 items[6] = {
         ta_pack_value(TA_NUMBER, 0), job->capability, job->fulfilled, job->rejected, job->argument, ta_pack_value(TA_BOOLEAN, job->rejection),
     };
-    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
-    for (unsigned i = 0; i < sizeof items / sizeof items[0]; ++i)
-        if (!ta_push_slot(state, items[i]) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
-    if (!ta_promise_queue(state, ta_pack_value(TA_ARRAY, ta_pop(state)))) return false;
+    if (!ta_promise_make_array(state, items, 6) || !ta_promise_queue(state, ta_pop_slot(state))) return false;
     ta_drop(state, 1);
     return true;
 }
@@ -497,16 +511,21 @@ static bool ta_promise_await_now(ta_tinyscript_executor *state, ta_await_request
             return ta_promise_then(state, &reaction);
         }
     }
+    ta_binary64 then = ta_pack_value(TA_VOID, 0);
     if (ta_object_type(ta_tag_kind(request->value.bits))) {
         ta_key key = ta_native_key(TA_NATIVE_PROMISE_THEN);
-        ta_binary64 then;
         if (!ta_promise_plain_read(state, (ta_key_query){request->value, &key}, &then)) return true;
+    }
+    /* A primitive or non-thenable plain object resolves synchronously; enqueue the reaction directly
+     * without allocating an unobserved wrapper %Promise%. */
+    if (!ta_callable(then)) {
+        request->done = true;
+        return ta_promise_reaction_job(state, &(ta_reaction_job){request->capability, request->fulfilled, request->rejected,
+            request->value, false});
     }
     if (!ta_promise_new(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE))) return false;
     reaction.promise = ta_pop_slot(state);
-    bool deferred;
-    if (!ta_promise_resolve_now(state, &(ta_promise_conclusion){reaction.promise, request->value, false}, &deferred)) return false;
-    if (deferred) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP); /* Its then was read above. */
+    if (!ta_promise_adopt(state, &(ta_thenable_job){reaction.promise, request->value, then})) return false;
     request->done = true;
     return ta_promise_then(state, &reaction);
 }
@@ -553,29 +572,13 @@ bool ta_promise_await_steps(ta_tinyscript_executor *state, ta_frame *driver, con
     }
 }
 
-/* The done and value of the result a body's resume gave: an iteration result the engine made, an
- * ordinary record whose own data properties they are. */
-typedef struct { ta_binary64 value; bool done; } ta_body_result;
-
-static bool ta_promise_body_result(const ta_tinyscript_executor *state, ta_binary64 result, ta_body_result *out)
-{
-    const ta_record *record = ta_tag_kind(result.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(result)) : NULL;
-    if (!record) return false;
-    ta_key done_key = ta_fixed_key(TA_FIELD_DONE), value_key = ta_fixed_key(TA_FIELD_VALUE);
-    uint64_t done = ta_pack_value(TA_BOOLEAN, 0).bits, value = ta_pack_value(TA_VOID, 0).bits;
-    ta_record_lookup(state, (ta_record_key){record, &done_key}, &done);
-    ta_record_lookup(state, (ta_record_key){record, &value_key}, &value);
-    *out = (ta_body_result){{.bits = value}, done == ta_pack_value(TA_BOOLEAN, 1).bits};
-    return true;
-}
-
 /* An async function (27.7.5.1 to 27.7.5.3), the driver kind TA_DRIVER_ASYNC over its body, which is a
- * generator whose yield is an await. A run resumes the body with next or throw: its return resolves
- * the promise and its throw rejects it; an await gives the awaited promise the reaction [generator,
- * promise, promise], whose job the job loop runs as this kind again, and an await that throws before
- * it waits (a constructor's getter) resumes the body with throw. Its operands: the generator, its
- * promise, whether to resume with throw, the value to resume with, and whether this run is the call
- * itself, whose result is the promise. */
+ * generator whose yield is an await. A run resumes the body directly with TA_RETURN_GENERATOR_STEP
+ * (no {value, done} record allocated): its return resolves the promise and its throw rejects it; an
+ * await gives the awaited promise the reaction [generator, promise, promise], whose job the job loop
+ * runs as this kind again, and an await that throws before it waits (a constructor's getter) resumes
+ * the body with throw. Its operands: the generator, its promise, whether to resume with throw, the
+ * value to resume with, and whether this run is the call itself, whose result is the promise. */
 enum { TA_ASYNC_RESUME, TA_ASYNC_RESUMED, TA_ASYNC_AWAITED, TA_ASYNC_FINISHED };
 enum { TA_ASYNC_GENERATOR = 1, TA_ASYNC_PROMISE, TA_ASYNC_THROW, TA_ASYNC_VALUE, TA_ASYNC_CALL, TA_ASYNC_OPERANDS = TA_ASYNC_CALL };
 
@@ -587,22 +590,23 @@ static bool ta_async_end(ta_tinyscript_executor *state, ta_frame *driver)
 static bool ta_async_resume(ta_tinyscript_executor *state, ta_frame *driver)
 {
     unsigned resumer = driver->locals[TA_ASYNC_THROW].number != 0 ? TA_NATIVE_GENERATOR_THROW : TA_NATIVE_GENERATOR_NEXT;
-    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, resumer), driver->locals[TA_ASYNC_GENERATOR],
-        &driver->locals[TA_ASYNC_VALUE], 1, TA_ASYNC_RESUMED});
+    ta_driver_await(driver, TA_ASYNC_RESUMED);
+    return ta_generator_resume(state, &(ta_generator_call){driver->locals[TA_ASYNC_GENERATOR], driver->locals[TA_ASYNC_VALUE],
+        resumer, false, TA_RETURN_GENERATOR_STEP});
 }
 
-/* The body has given its result: a return, or an await of its value. */
+/* The body has given its result directly: a return (generator completed), or an await of its value. */
 static bool ta_async_resumed(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 result)
 {
-    ta_body_result body;
-    if (!ta_promise_body_result(state, result, &body)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    const ta_generator_record *generator = ta_generator_at(state, ta_unpack_scalar(driver->locals[TA_ASYNC_GENERATOR]));
+    if (!generator) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_binary64 promise = driver->locals[TA_ASYNC_PROMISE];
-    if (body.done) {
-        ta_promise_resolve_request request = {promise, body.value, TA_ASYNC_FINISHED, false};
+    if (generator->state == TA_GENERATOR_COMPLETED) {
+        ta_promise_resolve_request request = {promise, result, TA_ASYNC_FINISHED, false};
         if (!ta_promise_resolve_from(state, driver, &request)) return false;
         return !request.settled || ta_async_end(state, driver);
     }
-    ta_await_request request = {body.value, driver->locals[TA_ASYNC_GENERATOR], promise, promise, TA_ASYNC_AWAITED, false};
+    ta_await_request request = {result, driver->locals[TA_ASYNC_GENERATOR], promise, promise, TA_ASYNC_AWAITED, false};
     if (!ta_promise_await_from(state, driver, &request)) return false;
     return !request.done || ta_async_end(state, driver);
 }
@@ -634,15 +638,12 @@ static bool ta_promise_async_start(ta_tinyscript_executor *state, const ta_async
         .truth_result = start->truth_result});
 }
 
-/* An async generator (27.6.3), the driver kind TA_DRIVER_ASYNC_GENERATOR. Its state is the guest
- * array the generator record names (requests): whether a step runs, whether the body has completed,
- * the queue's head, whether the body has started, what the pending await is for, and the inner
- * iterator of a yield* (or a step put off until an await, [kind, value]), then the queue, three
- * slots a request: its kind (0 next, 1 throw, 2 return), its value and its promise. A run starts at
- * a request, or at the reaction to an await, whose capability and handlers are the generator itself,
- * and goes on until the body awaits or the queue is empty. Its operands: the generator, its state,
- * the run's result (a request's promise), and three for the step at hand. */
-enum { TA_QUEUE_RUNNING, TA_QUEUE_COMPLETED, TA_QUEUE_HEAD, TA_QUEUE_STARTED, TA_QUEUE_PURPOSE, TA_QUEUE_INNER, TA_QUEUE_FIRST };
+/* An async generator (27.6.3), the driver kind TA_DRIVER_ASYNC_GENERATOR. Its state and fast 1-slot
+ * request queue live in generator->async_state (ta_async_generator_state); extra concurrent requests
+ * overflow into async_state->queue (3 slots per request: kind, value, promise). A run starts at a
+ * request, or at the reaction to an await, whose capability and handlers are the generator itself,
+ * and goes on until the body awaits or the queue is empty. Its operands: the generator, the run's
+ * result (a request's promise), and three for the step at hand. */
 /* What an await is for: the body's await, a yield's operand, a return once completed, a return
  * request, an async inner iterator's result, a sync inner iterator's value, the close of an inner
  * iterator without throw, a step put off, and a return request forwarded to the inner iterator. */
@@ -654,7 +655,7 @@ enum { TA_AGEN_RESUME, TA_AGEN_REACT, TA_AGEN_STEPPED, TA_AGEN_WAITED, TA_AGEN_B
     TA_AGEN_ITERATOR, TA_AGEN_NEXT_METHOD, TA_AGEN_METHOD, TA_AGEN_CLOSE_METHOD, TA_AGEN_CLOSED_SYNC, TA_AGEN_CLOSED_ASYNC,
     TA_AGEN_FORWARDED, TA_AGEN_SYNC_DONE, TA_AGEN_SYNC_VALUE, TA_AGEN_RESULT_DONE, TA_AGEN_RESULT_VALUE, TA_AGEN_ABRUPT_CLOSE,
     TA_AGEN_ABRUPT_CLOSED };
-enum { TA_AGEN_GENERATOR = 1, TA_AGEN_STATE, TA_AGEN_RESULT, TA_AGEN_A, TA_AGEN_B, TA_AGEN_C };
+enum { TA_AGEN_GENERATOR = 1, TA_AGEN_RESULT, TA_AGEN_A, TA_AGEN_B, TA_AGEN_C };
 
 static const char ta_agen_no_throw[] = "The iterator yield* delegates to has no throw method";
 static const char ta_agen_not_object[] = "The iterator yield* delegates to gave a result that is not an object";
@@ -676,19 +677,10 @@ static bool ta_list_put(ta_tinyscript_executor *state, ta_binary64 list, const t
     return true;
 }
 
-static ta_binary64 ta_agen_slot(const ta_tinyscript_executor *state, const ta_frame *driver, uint32_t index)
+static ta_async_generator_state *ta_agen_state(ta_tinyscript_executor *state, const ta_frame *driver)
 {
-    return ta_list_at(state, driver->locals[TA_AGEN_STATE], index);
-}
-
-static bool ta_agen_flag(const ta_tinyscript_executor *state, const ta_frame *driver, uint32_t index)
-{
-    return ta_agen_slot(state, driver, index).bits == ta_pack_value(TA_BOOLEAN, 1).bits;
-}
-
-static bool ta_agen_set(ta_tinyscript_executor *state, const ta_frame *driver, const ta_list_entry *entry)
-{
-    return ta_list_put(state, driver->locals[TA_AGEN_STATE], entry);
+    ta_generator_record *generator = ta_generator_at(state, ta_unpack_scalar(driver->locals[TA_AGEN_GENERATOR]));
+    return generator ? generator->async_state : NULL;
 }
 
 static bool ta_agen_end(ta_tinyscript_executor *state, ta_frame *driver)
@@ -736,22 +728,34 @@ static bool ta_agen_forward(ta_tinyscript_executor *state, ta_frame *driver, con
  * the next run resumes the queue. */
 static bool ta_agen_settle(ta_tinyscript_executor *state, ta_frame *driver, const ta_agen_completion *completion)
 {
-    ta_binary64 list = driver->locals[TA_AGEN_STATE];
-    uint32_t head = (uint32_t)ta_agen_slot(state, driver, TA_QUEUE_HEAD).number;
-    ta_binary64 promise = ta_list_at(state, list, head + 2);
-    ta_array *array = (ta_array *)(uintptr_t)ta_array_at(state, ta_unpack_scalar(list));
-    if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (head + 3 >= array->length) {
-        /* The queue is empty: it starts again after the state. */
-        if (!ta_array_set_length(state, array, TA_QUEUE_FIRST)) return false;
-        head = TA_QUEUE_FIRST;
+    ta_async_generator_state *ag = ta_agen_state(state, driver);
+    if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 promise = ag->head_promise;
+    if (ag->queue) {
+        ta_binary64 list = ta_pack_value(TA_ARRAY, (int32_t)ag->queue);
+        const ta_array *array = ta_array_at(state, (int32_t)ag->queue);
+        if (array && ag->queue_head + 2 < array->length) {
+            uint32_t head = ag->queue_head;
+            ag->head_kind = (uint8_t)ta_list_at(state, list, head).number;
+            ag->head_value = ta_list_at(state, list, head + 1);
+            ag->head_promise = ta_list_at(state, list, head + 2);
+            ag->queue_head = head + 3;
+            if (ag->queue_head >= array->length) {
+                ag->queue = ag->queue_head = 0;
+            } else {
+                for (uint32_t i = 0; i < 3; ++i)
+                    if (!ta_list_put(state, list, &(ta_list_entry){head + i, ta_pack_value(TA_VOID, 0)})) return false;
+            }
+        } else {
+            ag->queue = ag->queue_head = 0;
+            ag->flags &= (uint8_t)~TA_AGEN_HAS_HEAD;
+            ag->head_value = ag->head_promise = ta_pack_value(TA_VOID, 0);
+        }
     } else {
-        for (uint32_t i = 0; i < 3; ++i)
-            if (!ta_list_put(state, list, &(ta_list_entry){head + i, ta_pack_value(TA_VOID, 0)})) return false;
-        head += 3;
+        ag->flags &= (uint8_t)~TA_AGEN_HAS_HEAD;
+        ag->head_value = ag->head_promise = ta_pack_value(TA_VOID, 0);
     }
-    if (!ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_HEAD, {.number = head}}) ||
-        !ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_RUNNING, ta_pack_value(TA_BOOLEAN, 0)})) return false;
+    ag->flags &= (uint8_t)~TA_AGEN_RUNNING;
     if (!completion->fulfilled) {
         if (!ta_promise_conclude(state, &(ta_promise_conclusion){promise, completion->value, true})) return false;
         ta_driver_continue(driver, TA_AGEN_RESUME);
@@ -768,22 +772,24 @@ static bool ta_agen_settle(ta_tinyscript_executor *state, ta_frame *driver, cons
  * as a rejection. */
 static bool ta_agen_wait(ta_tinyscript_executor *state, ta_frame *driver, const ta_agen_step *wait)
 {
-    if (!ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_PURPOSE, {.number = wait->kind}})) return false;
+    ta_async_generator_state *ag = ta_agen_state(state, driver);
+    if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ag->purpose = (uint8_t)wait->kind;
     ta_binary64 generator = driver->locals[TA_AGEN_GENERATOR];
     ta_await_request request = {wait->value, generator, generator, generator, TA_AGEN_WAITED, false};
     if (!ta_promise_await_from(state, driver, &request)) return false;
     return !request.done || ta_agen_end(state, driver);
 }
 
-/* AsyncGeneratorResumeNext's body step: the body resumes with next, throw or return. */
+/* AsyncGeneratorResumeNext's body step: the body resumes directly with TA_RETURN_GENERATOR_STEP. */
 static bool ta_agen_step_body(ta_tinyscript_executor *state, ta_frame *driver, const ta_agen_step *step)
 {
-    if (!ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_RUNNING, ta_pack_value(TA_BOOLEAN, 1)}) ||
-        !ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_STARTED, ta_pack_value(TA_BOOLEAN, 1)})) return false;
+    ta_async_generator_state *ag = ta_agen_state(state, driver);
+    if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ag->flags |= TA_AGEN_RUNNING | TA_AGEN_STARTED;
     unsigned resumer = step->kind == 0 ? TA_NATIVE_GENERATOR_NEXT : step->kind == 1 ? TA_NATIVE_GENERATOR_THROW : TA_NATIVE_GENERATOR_RETURN;
-    driver->locals[TA_AGEN_A] = step->value;
-    return ta_agen_invoke(state, driver, &(ta_agen_call){ta_pack_value(TA_NATIVE, resumer), driver->locals[TA_AGEN_GENERATOR],
-        &driver->locals[TA_AGEN_A], TA_AGEN_STEPPED});
+    ta_driver_await(driver, TA_AGEN_STEPPED);
+    return ta_generator_resume(state, &(ta_generator_call){driver->locals[TA_AGEN_GENERATOR], step->value, resumer, false, TA_RETURN_GENERATOR_STEP});
 }
 
 static bool ta_agen_throw_new(ta_tinyscript_executor *state, ta_frame *driver, const char *message)
@@ -794,25 +800,30 @@ static bool ta_agen_throw_new(ta_tinyscript_executor *state, ta_frame *driver, c
 /* The inner iterator ends: the body resumes. */
 static bool ta_agen_leave_inner(ta_tinyscript_executor *state, ta_frame *driver, const ta_agen_step *step)
 {
-    return ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_INNER, ta_pack_value(TA_VOID, 0)}) && ta_agen_step_body(state, driver, step);
+    ta_async_generator_state *ag = ta_agen_state(state, driver);
+    if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ag->inner = ta_pack_value(TA_VOID, 0);
+    return ta_agen_step_body(state, driver, step);
 }
 
 /* A step put off until an await of undefined (a sync inner iterator's return or throw). */
 static bool ta_agen_later(ta_tinyscript_executor *state, ta_frame *driver, const ta_agen_step *step)
 {
-    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW) || !ta_push(state, step->kind) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND) ||
-        !ta_push_slot(state, step->value) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
-    ta_binary64 later = ta_pack_value(TA_ARRAY, ta_pop(state));
-    return ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_INNER, later}) &&
-        ta_agen_wait(state, driver, &(ta_agen_step){TA_FOR_LATER, ta_pack_value(TA_VOID, 0)});
+    const ta_binary64 pair[2] = {{.number = step->kind}, step->value};
+    if (!ta_promise_make_array(state, pair, 2)) return false;
+    ta_async_generator_state *ag = ta_agen_state(state, driver);
+    if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ag->inner = ta_pop_slot(state);
+    return ta_agen_wait(state, driver, &(ta_agen_step){TA_FOR_LATER, ta_pack_value(TA_VOID, 0)});
 }
 
 /* What the forwarding of a request to the inner iterator threw: a sync one's puts the throw off, an
  * async one's ends the delegation. */
 static bool ta_agen_forward_threw(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 error)
 {
-    ta_binary64 inner = ta_agen_slot(state, driver, TA_QUEUE_INNER);
-    if (ta_list_at(state, inner, TA_INNER_SYNC).bits == ta_pack_value(TA_BOOLEAN, 1).bits)
+    ta_async_generator_state *ag = ta_agen_state(state, driver);
+    if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ta_list_at(state, ag->inner, TA_INNER_SYNC).bits == ta_pack_value(TA_BOOLEAN, 1).bits)
         return ta_agen_later(state, driver, &(ta_agen_step){1, error});
     return ta_agen_leave_inner(state, driver, &(ta_agen_step){1, error});
 }
@@ -822,18 +833,21 @@ static bool ta_agen_forward_threw_new(ta_tinyscript_executor *state, ta_frame *d
     return ta_promise_type_error(state, message) && ta_agen_forward_threw(state, driver, ta_pop_slot(state));
 }
 
-static bool ta_agen_inner_sync(const ta_tinyscript_executor *state, const ta_frame *driver)
+static bool ta_agen_inner_sync(ta_tinyscript_executor *state, const ta_frame *driver)
 {
-    return ta_list_at(state, ta_agen_slot(state, driver, TA_QUEUE_INNER), TA_INNER_SYNC).bits == ta_pack_value(TA_BOOLEAN, 1).bits;
+    const ta_async_generator_state *ag = ta_agen_state(state, driver);
+    return ag && ta_list_at(state, ag->inner, TA_INNER_SYNC).bits == ta_pack_value(TA_BOOLEAN, 1).bits;
 }
 
 /* A yield* forwards a request to its inner iterator (27.6.3.8 by way of 14.4.14's yield*): next
  * calls the next method it read, throw and return the iterator's own. */
 static bool ta_agen_forward(ta_tinyscript_executor *state, ta_frame *driver, const ta_agen_step *step)
 {
-    ta_binary64 inner = ta_agen_slot(state, driver, TA_QUEUE_INNER);
-    if (!ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_RUNNING, ta_pack_value(TA_BOOLEAN, 1)}) ||
-        !ta_list_put(state, inner, &(ta_list_entry){TA_INNER_KIND, {.number = step->kind}})) return false;
+    ta_async_generator_state *ag = ta_agen_state(state, driver);
+    if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 inner = ag->inner;
+    ag->flags |= TA_AGEN_RUNNING;
+    if (!ta_list_put(state, inner, &(ta_list_entry){TA_INNER_KIND, {.number = step->kind}})) return false;
     driver->locals[TA_AGEN_A] = (ta_binary64){.number = step->kind};
     driver->locals[TA_AGEN_B] = step->value;
     ta_binary64 iterator = ta_list_at(state, inner, TA_INNER_ITERATOR);
@@ -870,55 +884,57 @@ static bool ta_agen_get_method(ta_tinyscript_executor *state, ta_frame *driver, 
  * settles it at once, a return awaits its value first, and a body delegating with yield* forwards it. */
 static bool ta_agen_resume(ta_tinyscript_executor *state, ta_frame *driver)
 {
-    ta_binary64 list = driver->locals[TA_AGEN_STATE];
-    uint32_t head = (uint32_t)ta_agen_slot(state, driver, TA_QUEUE_HEAD).number;
-    const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
-    if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (ta_agen_flag(state, driver, TA_QUEUE_RUNNING) || head >= array->length) return ta_agen_end(state, driver);
-    unsigned kind = (unsigned)ta_list_at(state, list, head).number;
-    ta_binary64 value = ta_list_at(state, list, head + 1);
-    if (!ta_agen_flag(state, driver, TA_QUEUE_STARTED) && kind != 0 &&
-        !ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_COMPLETED, ta_pack_value(TA_BOOLEAN, 1)})) return false;
-    bool delegating = ta_tag_kind(ta_agen_slot(state, driver, TA_QUEUE_INNER).bits) != TA_VOID;
-    if (!ta_agen_flag(state, driver, TA_QUEUE_COMPLETED)) {
+    ta_async_generator_state *ag = ta_agen_state(state, driver);
+    if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if ((ag->flags & TA_AGEN_RUNNING) || !(ag->flags & TA_AGEN_HAS_HEAD)) return ta_agen_end(state, driver);
+    unsigned kind = ag->head_kind;
+    ta_binary64 value = ag->head_value;
+    if (!(ag->flags & TA_AGEN_STARTED) && kind != 0) ag->flags |= TA_AGEN_COMPLETED;
+    bool delegating = ta_tag_kind(ag->inner.bits) != TA_VOID;
+    if (!(ag->flags & TA_AGEN_COMPLETED)) {
         if (delegating && kind != 2) return ta_agen_forward(state, driver, &(ta_agen_step){kind, value});
         if (kind != 2) return ta_agen_step_body(state, driver, &(ta_agen_step){kind, value});
-        return ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_RUNNING, ta_pack_value(TA_BOOLEAN, 1)}) &&
-            ta_agen_wait(state, driver, &(ta_agen_step){delegating ? TA_FOR_INNER_RETURN : TA_FOR_RETURN, value});
+        ag->flags |= TA_AGEN_RUNNING;
+        return ta_agen_wait(state, driver, &(ta_agen_step){delegating ? TA_FOR_INNER_RETURN : TA_FOR_RETURN, value});
     }
     if (kind == 0) return ta_agen_settle(state, driver, &(ta_agen_completion){ta_pack_value(TA_VOID, 0), true, true});
     if (kind == 1) return ta_agen_settle(state, driver, &(ta_agen_completion){value, false, true});
-    return ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_RUNNING, ta_pack_value(TA_BOOLEAN, 1)}) &&
-        ta_agen_wait(state, driver, &(ta_agen_step){TA_FOR_COMPLETED_RETURN, value});
+    ag->flags |= TA_AGEN_RUNNING;
+    return ta_agen_wait(state, driver, &(ta_agen_step){TA_FOR_COMPLETED_RETURN, value});
 }
 
-/* The body has given its result: a yield ([value]), a yield* ([iterable, 0]), an await, or its end. */
+/* The body has given its result directly: a yield ([value]), a yield* ([iterable, 0]), an await, or its end. */
 static bool ta_agen_stepped(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
 {
-    if (input->how == TA_DRIVER_INPUT_THREW)
-        return ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_COMPLETED, ta_pack_value(TA_BOOLEAN, 1)}) &&
-            ta_agen_settle(state, driver, &(ta_agen_completion){input->value, false, true});
-    if (ta_tag_kind(input->value.bits) == TA_ARRAY) {
-        const ta_array *yielded = ta_array_at(state, ta_unpack_scalar(input->value));
+    ta_generator_record *generator = ta_generator_at(state, ta_unpack_scalar(driver->locals[TA_AGEN_GENERATOR]));
+    ta_async_generator_state *ag = generator ? generator->async_state : NULL;
+    if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (input->how == TA_DRIVER_INPUT_THREW) {
+        ag->flags |= TA_AGEN_COMPLETED;
+        return ta_agen_settle(state, driver, &(ta_agen_completion){input->value, false, true});
+    }
+    if (generator->flags & TA_GEN_DELEGATED) {
+        const ta_array *yielded = ta_tag_kind(input->value.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(input->value)) : NULL;
         if (!yielded) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         ta_binary64 operand = {.bits = ta_array_element(state, yielded, 0)};
         if (yielded->length == 2) return ta_agen_delegate(state, driver, operand);
         return ta_agen_wait(state, driver, &(ta_agen_step){TA_FOR_YIELD, operand});
     }
-    ta_body_result body;
-    if (!ta_promise_body_result(state, input->value, &body)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (body.done)
-        return ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_COMPLETED, ta_pack_value(TA_BOOLEAN, 1)}) &&
-            ta_agen_settle(state, driver, &(ta_agen_completion){body.value, true, true});
-    return ta_agen_wait(state, driver, &(ta_agen_step){TA_FOR_BODY, body.value});
+    if (generator->state == TA_GENERATOR_COMPLETED) {
+        ag->flags |= TA_AGEN_COMPLETED;
+        return ta_agen_settle(state, driver, &(ta_agen_completion){input->value, true, true});
+    }
+    return ta_agen_wait(state, driver, &(ta_agen_step){TA_FOR_BODY, input->value});
 }
 
 /* An await has settled: what it was for goes on. */
 static bool ta_agen_react(ta_tinyscript_executor *state, ta_frame *driver, const ta_agen_completion *outcome)
 {
-    unsigned purpose = (unsigned)ta_agen_slot(state, driver, TA_QUEUE_PURPOSE).number;
+    ta_async_generator_state *ag = ta_agen_state(state, driver);
+    if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    unsigned purpose = ag->purpose;
     bool fulfilled = outcome->fulfilled;
-    ta_binary64 value = outcome->value, inner = ta_agen_slot(state, driver, TA_QUEUE_INNER);
+    ta_binary64 value = outcome->value, inner = ag->inner;
     switch (purpose) {
         case TA_FOR_BODY: return ta_agen_step_body(state, driver, &(ta_agen_step){fulfilled ? 0 : 1, value});
         case TA_FOR_YIELD:
@@ -930,7 +946,7 @@ static bool ta_agen_react(ta_tinyscript_executor *state, ta_frame *driver, const
         default: break;
     }
     if (!fulfilled) {
-        if (!ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_INNER, ta_pack_value(TA_VOID, 0)})) return false;
+        ag->inner = ta_pack_value(TA_VOID, 0);
         if (purpose == TA_FOR_SYNC_VALUE && ta_list_at(state, inner, TA_INNER_DONE).bits != ta_pack_value(TA_BOOLEAN, 1).bits &&
             ta_list_at(state, inner, TA_INNER_KIND).number != 2) {
             /* A sync inner iterator's value rejected: the iterator is closed (its return, whatever it
@@ -945,7 +961,7 @@ static bool ta_agen_react(ta_tinyscript_executor *state, ta_frame *driver, const
     switch (purpose) {
         case TA_FOR_INNER_RESULT:
             if (!ta_object_type(ta_tag_kind(value.bits))) {
-                if (!ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_INNER, ta_pack_value(TA_VOID, 0)})) return false;
+                ag->inner = ta_pack_value(TA_VOID, 0);
                 return ta_agen_throw_new(state, driver, ta_agen_not_object);
             }
             driver->locals[TA_AGEN_C] = value;
@@ -955,8 +971,8 @@ static bool ta_agen_react(ta_tinyscript_executor *state, ta_frame *driver, const
                 return ta_agen_leave_inner(state, driver, &(ta_agen_step){ta_list_at(state, inner, TA_INNER_KIND).number == 2 ? 2 : 0, value});
             return ta_agen_settle(state, driver, &(ta_agen_completion){value, true, false});
         case TA_FOR_CLOSED:
-            return ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_INNER, ta_pack_value(TA_VOID, 0)}) &&
-                ta_agen_throw_new(state, driver, ta_agen_no_throw);
+            ag->inner = ta_pack_value(TA_VOID, 0);
+            return ta_agen_throw_new(state, driver, ta_agen_no_throw);
         default: { /* TA_FOR_LATER: the step put off. */
             unsigned kind = (unsigned)ta_list_at(state, inner, 0).number;
             ta_binary64 later = ta_list_at(state, inner, 1);
@@ -1005,36 +1021,40 @@ static bool ta_agen_delegation(ta_tinyscript_executor *state, ta_frame *driver, 
             if (threw) return ta_agen_step_body(state, driver, &(ta_agen_step){1, value});
             const ta_binary64 slots[TA_INNER_SLOTS] = {driver->locals[TA_AGEN_B], value, driver->locals[TA_AGEN_A], {.number = 0},
                 ta_pack_value(TA_BOOLEAN, 0)};
-            if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
-            for (unsigned i = 0; i < TA_INNER_SLOTS; ++i)
-                if (!ta_push_slot(state, slots[i]) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
-            ta_binary64 inner = ta_pack_value(TA_ARRAY, ta_pop(state));
-            return ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_INNER, inner}) &&
-                ta_agen_forward(state, driver, &(ta_agen_step){0, ta_pack_value(TA_VOID, 0)});
+            if (!ta_promise_make_array(state, slots, TA_INNER_SLOTS)) return false;
+            ta_async_generator_state *ag = ta_agen_state(state, driver);
+            if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            ag->inner = ta_pop_slot(state);
+            return ta_agen_forward(state, driver, &(ta_agen_step){0, ta_pack_value(TA_VOID, 0)});
         }
         case TA_AGEN_METHOD: {
             if (threw) return ta_agen_forward_threw(state, driver, value);
-            ta_binary64 iterator = ta_list_at(state, ta_agen_slot(state, driver, TA_QUEUE_INNER), TA_INNER_ITERATOR);
+            ta_async_generator_state *ag = ta_agen_state(state, driver);
+            if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            ta_binary64 iterator = ta_list_at(state, ag->inner, TA_INNER_ITERATOR);
             if (!ta_agen_nullish(value))
                 return ta_agen_invoke(state, driver, &(ta_agen_call){value, iterator, &driver->locals[TA_AGEN_B], TA_AGEN_FORWARDED});
             if (driver->locals[TA_AGEN_A].number == 2) {
                 if (ta_agen_inner_sync(state, driver)) return ta_agen_later(state, driver, &(ta_agen_step){2, driver->locals[TA_AGEN_B]});
-                return ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_INNER, ta_pack_value(TA_VOID, 0)}) &&
-                    ta_agen_wait(state, driver, &(ta_agen_step){TA_FOR_RETURN, driver->locals[TA_AGEN_B]});
+                ag->inner = ta_pack_value(TA_VOID, 0);
+                return ta_agen_wait(state, driver, &(ta_agen_step){TA_FOR_RETURN, driver->locals[TA_AGEN_B]});
             }
             return ta_agen_get(state, driver, &(ta_agen_read){iterator, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE +
                 (int32_t)TA_NATIVE_GENERATOR_RETURN), TA_AGEN_CLOSE_METHOD});
         }
         case TA_AGEN_CLOSE_METHOD: {
             if (threw) return ta_agen_forward_threw(state, driver, value);
-            ta_binary64 iterator = ta_list_at(state, ta_agen_slot(state, driver, TA_QUEUE_INNER), TA_INNER_ITERATOR);
+            ta_async_generator_state *ag = ta_agen_state(state, driver);
+            if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            ta_binary64 iterator = ta_list_at(state, ag->inner, TA_INNER_ITERATOR);
             if (ta_agen_inner_sync(state, driver)) {
                 if (!ta_agen_nullish(value)) return ta_agen_invoke(state, driver, &(ta_agen_call){value, iterator, NULL, TA_AGEN_CLOSED_SYNC});
                 return ta_promise_type_error(state, ta_agen_no_throw) && ta_agen_later(state, driver, &(ta_agen_step){1, ta_pop_slot(state)});
             }
-            if (ta_agen_nullish(value))
-                return ta_agen_set(state, driver, &(ta_list_entry){TA_QUEUE_INNER, ta_pack_value(TA_VOID, 0)}) &&
-                    ta_agen_throw_new(state, driver, ta_agen_no_throw);
+            if (ta_agen_nullish(value)) {
+                ag->inner = ta_pack_value(TA_VOID, 0);
+                return ta_agen_throw_new(state, driver, ta_agen_no_throw);
+            }
             return ta_agen_invoke(state, driver, &(ta_agen_call){value, iterator, NULL, TA_AGEN_CLOSED_ASYNC});
         }
         case TA_AGEN_CLOSED_SYNC:
@@ -1053,9 +1073,11 @@ static bool ta_agen_delegation(ta_tinyscript_executor *state, ta_frame *driver, 
             return ta_agen_get(state, driver, &(ta_agen_read){value, ta_pack_value(TA_STRING, TA_FIELD_DONE), TA_AGEN_SYNC_DONE});
         case TA_AGEN_SYNC_DONE: {
             if (threw) return ta_agen_forward_threw(state, driver, value);
+            ta_async_generator_state *ag = ta_agen_state(state, driver);
+            if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             bool done;
             if (!ta_agen_truth(state, value, &done) ||
-                !ta_list_put(state, ta_agen_slot(state, driver, TA_QUEUE_INNER), &(ta_list_entry){TA_INNER_DONE, ta_pack_value(TA_BOOLEAN, done)}))
+                !ta_list_put(state, ag->inner, &(ta_list_entry){TA_INNER_DONE, ta_pack_value(TA_BOOLEAN, done)}))
                 return false;
             return ta_agen_get(state, driver, &(ta_agen_read){driver->locals[TA_AGEN_C], ta_pack_value(TA_STRING, TA_FIELD_VALUE), TA_AGEN_SYNC_VALUE});
         }
@@ -1073,7 +1095,9 @@ static bool ta_agen_delegation(ta_tinyscript_executor *state, ta_frame *driver, 
             if (threw) return ta_agen_leave_inner(state, driver, &(ta_agen_step){1, value});
             if (driver->locals[TA_AGEN_A].bits != ta_pack_value(TA_BOOLEAN, 1).bits)
                 return ta_agen_settle(state, driver, &(ta_agen_completion){value, true, false});
-            unsigned kind = ta_list_at(state, ta_agen_slot(state, driver, TA_QUEUE_INNER), TA_INNER_KIND).number == 2 ? 2 : 0;
+            ta_async_generator_state *ag = ta_agen_state(state, driver);
+            if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            unsigned kind = ta_list_at(state, ag->inner, TA_INNER_KIND).number == 2 ? 2 : 0;
             return ta_agen_leave_inner(state, driver, &(ta_agen_step){kind, value});
         }
         case TA_AGEN_ABRUPT_CLOSE:
@@ -1100,25 +1124,21 @@ bool ta_promise_async_generator_steps(ta_tinyscript_executor *state, ta_frame *d
     }
 }
 
-/* The async generator a reaction's handlers name (the await's), with its state, or false. */
-static bool ta_promise_async_generator(const ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 *list)
+/* The async generator's state, or NULL when value is not an async generator. */
+static ta_async_generator_state *ta_promise_async_generator(ta_tinyscript_executor *state, ta_binary64 value)
 {
-    const ta_object *object = ta_tag_kind(value.bits) == TA_RECORD ? ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD) : NULL;
-    uint32_t requests = object && object->value.ordinary.brand == TA_BRAND_GENERATOR ?
-        ((const ta_generator_record *)object->value.ordinary.record)->requests : 0;
-    if (!requests) return false;
-    *list = ta_pack_value(TA_ARRAY, (int32_t)requests);
-    return true;
+    if (ta_tag_kind(value.bits) != TA_RECORD) return NULL;
+    ta_generator_record *generator = ta_generator_at(state, ta_unpack_scalar(value));
+    return generator ? generator->async_state : NULL;
 }
 
 /* A reaction to an async generator's await: a run of its driver from the react step. */
 static bool ta_promise_async_generator_react(ta_tinyscript_executor *state, const ta_agen_reaction *reaction)
 {
-    ta_binary64 list;
-    if (!ta_promise_async_generator(state, reaction->generator, &list)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    const ta_binary64 operands[] = {reaction->generator, list, ta_pack_value(TA_VOID, 0), ta_pack_value(TA_BOOLEAN, reaction->fulfilled),
+    if (!ta_promise_async_generator(state, reaction->generator)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    const ta_binary64 operands[] = {reaction->generator, ta_pack_value(TA_VOID, 0), ta_pack_value(TA_BOOLEAN, reaction->fulfilled),
         reaction->value};
-    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_ASYNC_GENERATOR, .operands = operands, .count = 5})) return false;
+    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_ASYNC_GENERATOR, .operands = operands, .count = 4})) return false;
     ta_driver_continue(ta_frame_top(state), TA_AGEN_REACT);
     return true;
 }
@@ -1127,46 +1147,46 @@ static bool ta_promise_async_generator_react(ta_tinyscript_executor *state, cons
  * a new promise, the call's result, and a run starts unless one is running. */
 static bool ta_promise_async_request(ta_tinyscript_executor *state, const ta_promise_native_call *call)
 {
-    ta_binary64 value = call->arguments.count ? call->arguments.values[0] : ta_pack_value(TA_VOID, 0), list;
+    ta_binary64 value = call->arguments.count ? call->arguments.values[0] : ta_pack_value(TA_VOID, 0);
     state->hot.value_count = call->base;
     unsigned kind = call->id == TA_NATIVE_ASYNC_GENERATOR_NEXT ? 0 : call->id == TA_NATIVE_ASYNC_GENERATOR_THROW ? 1 : 2;
     if (!ta_promise_new(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE))) return false;
     ta_binary64 promise = ta_pop_slot(state);
+    ta_async_generator_state *ag = ta_promise_async_generator(state, call->receiver);
     bool start = false;
-    if (!ta_promise_async_generator(state, call->receiver, &list)) {
+    if (!ag) {
         if (!ta_promise_type_error(state, "AsyncGenerator method called on an incompatible receiver") ||
             !ta_promise_conclude(state, &(ta_promise_conclusion){promise, ta_pop_slot(state), true})) return false;
     } else {
-        const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
-        if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        uint32_t length = array->length;
-        if (!length) {
-            const ta_binary64 header[TA_QUEUE_FIRST] = {ta_pack_value(TA_BOOLEAN, 0), ta_pack_value(TA_BOOLEAN, 0), {.number = TA_QUEUE_FIRST},
-                ta_pack_value(TA_BOOLEAN, 0), {.number = 0}, ta_pack_value(TA_VOID, 0)};
-            for (uint32_t i = 0; i < TA_QUEUE_FIRST; ++i)
-                if (!ta_list_put(state, list, &(ta_list_entry){i, header[i]})) return false;
-            length = TA_QUEUE_FIRST;
+        if (!(ag->flags & TA_AGEN_HAS_HEAD)) {
+            ag->head_kind = (uint8_t)kind;
+            ag->head_value = value;
+            ag->head_promise = promise;
+            ag->flags |= TA_AGEN_HAS_HEAD;
+        } else {
+            if (!ag->queue) {
+                if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+                ag = ta_promise_async_generator(state, call->receiver);
+                ag->queue = (uint32_t)(int32_t)ta_pop(state);
+                ag->queue_head = 0;
+            }
+            ta_binary64 list = ta_pack_value(TA_ARRAY, (int32_t)ag->queue);
+            const ta_array *array = ta_array_at(state, (int32_t)ag->queue);
+            if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            uint32_t length = array->length;
+            const ta_binary64 request[3] = {{.number = kind}, value, promise};
+            for (uint32_t i = 0; i < 3; ++i)
+                if (!ta_list_put(state, list, &(ta_list_entry){length + i, request[i]})) return false;
         }
-        const ta_binary64 request[] = {{.number = kind}, value, promise};
-        for (uint32_t i = 0; i < 3; ++i)
-            if (!ta_list_put(state, list, &(ta_list_entry){length + i, request[i]})) return false;
-        start = ta_list_at(state, list, TA_QUEUE_RUNNING).bits != ta_pack_value(TA_BOOLEAN, 1).bits;
+        start = !(ag->flags & TA_AGEN_RUNNING);
     }
     if (!start) return ta_push_slot(state, promise) && (!call->truth_result || ta_boolean_result(state));
-    const ta_binary64 operands[] = {call->receiver, list, promise};
-    return ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_ASYNC_GENERATOR, .operands = operands, .count = 3,
+    const ta_binary64 operands[] = {call->receiver, promise};
+    return ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_ASYNC_GENERATOR, .operands = operands, .count = 2,
         .truth_result = call->truth_result});
 }
 
 /* ---- Native Promise constructor, prototype methods and statics (27.2.3 to 27.2.5) ---- */
-
-static bool ta_promise_make_array(ta_tinyscript_executor *state, const ta_binary64 *items, uint32_t count)
-{
-    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
-    for (uint32_t i = 0; i < count; ++i)
-        if (!ta_push_slot(state, items[i]) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
-    return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
-}
 
 static bool ta_promise_make_aggregate_error(ta_tinyscript_executor *state, ta_binary64 values)
 {

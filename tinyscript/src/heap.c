@@ -145,7 +145,13 @@ static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const
         return;
     }
     const ta_generator_record *generator = (const ta_generator_record *)object->value.ordinary.record;
-    if (generator->requests) ta_mark_id(trace, generator->requests);
+    const ta_async_generator_state *ag = generator->async_state;
+    if (ag) {
+        ta_mark_word(trace, ag->head_value.bits);
+        ta_mark_word(trace, ag->head_promise.bits);
+        ta_mark_word(trace, ag->inner.bits);
+        if (ag->queue) ta_mark_id(trace, ag->queue);
+    }
     const ta_generator_frame *frame = generator->frame;
     if (frame && frame->linked) ta_mark_word(trace, ta_pack_value(TA_FUNCTION, frame->linked).bits);
     if (frame) for (uint32_t i = 0; i < frame->local_count + frame->value_count; ++i) ta_heap_root(trace, frame->slots[i]);
@@ -283,7 +289,9 @@ static bool ta_table_spans(ta_move_plan *p, const ta_ordered_table *t)
 static bool ta_generator_spans(ta_move_plan *p, const ta_generator_record *generator)
 {
     const ta_generator_frame *frame = generator->frame;
-    return !frame || ta_span(p, (ta_heap_span){.data = frame, .bytes = sizeof *frame + frame->capacity * sizeof *frame->slots, .align = _Alignof(ta_generator_frame)});
+    const ta_async_generator_state *ag = generator->async_state;
+    return (!ag || ta_span(p, (ta_heap_span){.data = ag, .bytes = sizeof *ag, .align = _Alignof(ta_async_generator_state)})) &&
+        (!frame || ta_span(p, (ta_heap_span){.data = frame, .bytes = sizeof *frame + frame->capacity * sizeof *frame->slots, .align = _Alignof(ta_generator_frame)}));
 }
 
 static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
@@ -419,6 +427,7 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
             if (o->value.ordinary.brand == TA_BRAND_GENERATOR) {
                 ta_generator_record *generator = (ta_generator_record *)o->value.ordinary.record;
                 if (generator->frame) generator->frame = ta_moved(p, generator->frame);
+                if (generator->async_state) generator->async_state = ta_moved(p, generator->async_state);
             }
             if (o->value.ordinary.record->indices == TA_INDICES_STRING) {
                 ta_string_box *string = (ta_string_box *)o->value.ordinary.record;

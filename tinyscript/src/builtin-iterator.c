@@ -18,6 +18,29 @@ bool ta_iterator_make(ta_tinyscript_executor *state)
     ta_binary64 source = ta_pop_slot(state);
     uint8_t kind = ta_tag_kind(source.bits);
     double ref = ta_unpack_scalar(source);
+    if (mode == TA_ITER_CLOSE_CHECK) {
+        ta_generator_record *generator = kind == TA_RECORD ? ta_generator_at(state, ref) : NULL;
+        if (generator && (generator->flags & TA_GEN_THREW)) {
+            generator->flags &= (uint8_t)~TA_GEN_THREW;
+            return ta_push(state, 0);
+        }
+        return ta_push(state, 1);
+    }
+    if (mode == TA_ITER_FOR_OF) {
+        if (kind == TA_RECORD) {
+            const ta_generator_record *generator = ta_generator_at(state, ref);
+            if (generator && !generator->async_state) {
+                ta_key iter_key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), next_key = ta_fixed_key(TA_FIELD_NEXT);
+                uint64_t iter_method = ta_tag_prefix(TA_VOID), next_method = ta_tag_prefix(TA_VOID);
+                if (ta_chain_lookup(state, (ta_key_query){source, &iter_key}, &iter_method) &&
+                    iter_method == ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ITERATOR_ITERATOR).bits &&
+                    ta_chain_lookup(state, (ta_key_query){source, &next_key}, &next_method) &&
+                    next_method == ta_pack_value(TA_NATIVE, TA_NATIVE_GENERATOR_NEXT).bits)
+                    return ta_push(state, -(double)(int32_t)ref - 2.0);
+            }
+        }
+        mode = TA_ITER_PROTOCOL;
+    }
     if (mode == TA_ITER_PROTOCOL) {
         if (kind != TA_STRING && kind != TA_ARRAY && kind != TA_ITERATOR && !ta_collection_type(kind)) return ta_push(state, 0);
         /* An array's @@iterator may be its own or a replaced Array.prototype's: GetIterator then
@@ -204,8 +227,14 @@ bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
         if (!ta_push_slot(state, value)) return false;
         return intrinsic == TA_INTRINSIC_ITER_RESULT_VALUE || ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH);
     }
-    /* A for-of that follows the protocol holds 0, -1 or -2 for its built-in iterator (TA_ITER_PROTOCOL). */
-    if (intrinsic == TA_INTRINSIC_ITER_STEP && (ref == 0 || ref == -1 || ref == -2)) return ta_push_slot(state, (ta_binary64){.bits = ta_tag_prefix(0)});
+    /* A for-of that follows the protocol holds 0, -1 or -2 for its built-in iterator (TA_ITER_PROTOCOL);
+     * a sync generator fast path holds -(handle + 2) <= -3 (TA_ITER_FOR_OF). */
+    if (intrinsic == TA_INTRINSIC_ITER_STEP) {
+        if (ref <= -3)
+            return ta_generator_resume(state, &(ta_generator_call){ta_pack_value(TA_RECORD, -(ref + 2.0)),
+                ta_pack_value(TA_VOID, 0), TA_NATIVE_GENERATOR_NEXT, false, TA_RETURN_GENERATOR_VALUE});
+        if (ref == 0 || ref == -1 || ref == -2) return ta_push_slot(state, (ta_binary64){.bits = ta_tag_prefix(0)});
+    }
     const ta_object *object = ta_iterator_object(state, ref);
     if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_iterator *it = object->value.iterator;
