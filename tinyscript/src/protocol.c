@@ -2,65 +2,112 @@
  * visitor functions emitted as WASM. */
 #include "lower-tree.h"
 
-void ta_dispatch_one(ta_body *body, ta_protocol_call call)
+/* The search protocol and the RegExp methods that run a pattern's automaton, before the dispatch
+ * driver's generic call: a tree of their own, built here because they depend on the program's
+ * patterns (d-dispatch-hook). This code executes inside the guest dispatcher. Ordinary GetMethod
+ * and a user-defined @@search can suspend or throw through the same guest frames as a normal
+ * method call. Native execution never calls back into the VM. */
+typedef struct {
+    ta_ir *ir;
+    ta_place *reader;
+    ta_body *body;
+} ta_search_tree;
+
+static uint32_t ta_search_word(ta_ir *ir, int32_t value)
 {
-    ta_writer *w = &body->writer;
-    ta_index_instruction(w, TA_OP_LOCAL_GET, call.receiver);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, call.method);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, call.argument);
-    ta_box_value(body, call.type);
-    for (unsigned i = 1; i < body->program->arity; ++i) ta_box_value(body, TA_VOID);
-    ta_integer(w, 1);
-    ta_call_definition(body, TA_CALL_DISPATCH);
+    return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = value, .type = TA_BOOLEAN});
 }
 
-void ta_search_method(ta_body *body, uint32_t pattern)
+static uint32_t ta_search_undefined(ta_ir *ir)
 {
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, pattern);
-    ta_write_byte(&body->writer, TA_OP_I32_CONST);
-    ta_write_signed(&body->writer, TA_WELL_KNOWN_SEARCH);
-    ta_box_value(body, TA_SYMBOL);
-    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+    return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
 }
 
-void ta_value_is_native(ta_body *body, unsigned id)
+static uint32_t ta_search_local(ta_ir *ir, uint32_t slot, uint8_t type)
 {
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, 1);
-    ta_write_byte(&body->writer, TA_OP_I64_CONST);
-    ta_write_signed64(&body->writer, ta_tag_prefix(TA_NATIVE) | id);
-    ta_write_byte(&body->writer, TA_OP_I64_EQ);
+    return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = slot, .type = type});
 }
 
-void ta_nullish_local(ta_body *body, uint32_t slot)
+static uint32_t ta_search_binary(ta_ir *ir, uint8_t opcode, const uint32_t operands[2])
 {
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
-    ta_write_byte(&body->writer, TA_OP_I64_CONST);
-    ta_write_signed64(&body->writer, ta_tag_prefix(TA_NULL));
-    ta_write_byte(&body->writer, TA_OP_I64_EQ);
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
-    ta_write_byte(&body->writer, TA_OP_I64_CONST);
-    ta_write_signed64(&body->writer, ta_tag_prefix(TA_VOID));
-    ta_write_byte(&body->writer, TA_OP_I64_EQ);
-    ta_write_byte(&body->writer, TA_OP_I32_OR);
+    uint8_t type = opcode == TA_OP_I64_OR ? TA_DYNAMIC : TA_BOOLEAN;
+    return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = opcode, .type = type, .left = operands[0], .right = operands[1]});
 }
 
-/* This code executes inside the guest dispatcher. Ordinary GetMethod and a
- * user-defined @@search can suspend or throw through the same guest frames
- * as a normal method call. Native execution never calls back into the VM. */
-static void ta_search_type(ta_body *body, uint32_t slot, unsigned type)
+static uint32_t ta_search_not(ta_ir *ir, uint32_t operand)
 {
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, slot);
-    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TYPEOF);
-    ta_emit_type_name(&body->writer, type);
-    ta_write_byte(&body->writer, TA_OP_I32_EQ);
+    return ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = operand});
 }
 
-static void ta_search_get(ta_body *body, unsigned receiver, uint32_t field)
+static uint32_t ta_search_native(ta_ir *ir, unsigned id)
 {
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, receiver);
-    ta_integer(&body->writer, field);
-    ta_box_value(body, TA_STRING);
-    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_READ);
+    return ta_ir_value_is_native(ir, (ta_ir_value_is_native_parameters){.id = (int32_t)id});
+}
+
+static uint32_t ta_search_nullish(ta_ir *ir, uint32_t slot)
+{
+    return ta_ir_nullish_local(ir, (ta_ir_nullish_local_parameters){.slot = slot});
+}
+
+static uint32_t ta_search_type(ta_ir *ir, uint32_t slot, unsigned type)
+{
+    return ta_ir_type_is(ir, (ta_ir_type_is_parameters){.slot = slot, .name = TA_NAME_REFERENCE + (int32_t)type});
+}
+
+/* Whether the local holds neither an object nor a function (typeof's "object" includes null). */
+static uint32_t ta_search_not_object(ta_ir *ir, uint32_t slot)
+{
+    return ta_search_not(ir, ta_search_binary(ir, TA_OP_I32_OR, (uint32_t[]){ta_search_type(ir, slot, TA_NAME_OBJECT),
+        ta_search_type(ir, slot, TA_NAME_FUNCTION)}));
+}
+
+/* The steps when the condition holds. */
+static uint32_t ta_search_when(ta_ir *ir, uint32_t condition, ta_ir_children steps)
+{
+    return ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = condition,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = steps})});
+}
+
+static uint32_t ta_search_return(ta_ir *ir, uint32_t value)
+{
+    return ta_ir_return(ir, (ta_ir_return_fields){.value = ta_ir_box(ir, value, 0)});
+}
+
+/* A TypeError with the message, thrown when the condition holds; 0 when the message is not interned. */
+static uint32_t ta_search_refuse(const ta_search_tree *tree, uint32_t condition, const char *message)
+{
+    uint32_t offset;
+    if (!ta_intern_string((ta_emitter){tree->reader, tree->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD,
+            .text = ta_text(message)}}, &offset)) return 0;
+    tree->body->program->exception_tag = true;
+    uint32_t thrown = ta_ir_throw_error(tree->ir, (ta_ir_throw_error_parameters){.kind = TA_ERROR_TYPEERROR, .message = (int32_t)offset});
+    return ta_search_when(tree->ir, condition, (ta_ir_children){&thrown, 1});
+}
+
+/* ToString's TypeError for a Symbol in the local (7.1.17), before TA_INTRINSIC_VALUE_TO_STRING, which
+ * converts one as String(value) does. */
+static uint32_t ta_search_refuse_symbol(const ta_search_tree *tree, uint32_t slot)
+{
+    return ta_search_refuse(tree, ta_search_type(tree->ir, slot, TA_NAME_SYMBOL), "Cannot convert a Symbol to a string");
+}
+
+static uint32_t ta_search_get(ta_ir *ir, uint32_t receiver, uint32_t field)
+{
+    return ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = receiver, .kind = TA_STRING, .key = (int32_t)field});
+}
+
+static uint32_t ta_search_to_string(ta_ir *ir, uint32_t slot)
+{
+    uint32_t value = ta_search_local(ir, slot, TA_DYNAMIC);
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_TO_STRING, .type = TA_STRING,
+        .arguments = {&value, 1}});
+}
+
+static uint32_t ta_search_dispatch(const ta_search_tree *tree, const ta_ir_dispatch_one_parameters *call)
+{
+    ta_ir_dispatch_one_parameters padded = *call;
+    padded.padding = tree->body->program->arity - 1u;
+    return ta_ir_dispatch_one(tree->ir, padded);
 }
 
 typedef struct { uint32_t key, previous; } ta_last_index;
@@ -68,236 +115,228 @@ typedef struct { uint32_t key, previous; } ta_last_index;
 /* Search restores lastIndex only if the property actually changed. The
  * shared SameValue implementation handles NaN, signed zero, and equal text
  * represented by different guest string handles. */
-static void ta_restore_search_index(ta_body *body, ta_last_index index)
+static uint32_t ta_search_restore_index(ta_ir *ir, ta_last_index index)
 {
-    ta_writer *w = &body->writer;
-    ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_SEARCH);
-    ta_empty_block(w, TA_OP_IF);
-    ta_box_value(body, TA_VOID);
-    ta_integer(w, TA_NATIVE_STATIC_OBJECT_IS);
-    ta_box_value(body, TA_NATIVE);
-    ta_search_get(body, 0, index.key);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, index.previous);
-    ta_call_intrinsic(body, TA_INTRINSIC_CALL_NATIVE_PAIR);
-    ta_write_byte(w, TA_OP_I32_WRAP_I64);
-    ta_write_byte(w, TA_OP_I32_EQZ);
-    ta_empty_block(w, TA_OP_IF);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
-    ta_integer(w, index.key);
-    ta_box_value(body, TA_STRING);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, index.previous);
-    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_WRITE);
-    ta_write_byte(w, TA_OP_DROP);
-    ta_write_byte(w, TA_OP_END);
-    ta_write_byte(w, TA_OP_END);
+    uint32_t is = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_NATIVE_STATIC_OBJECT_IS, .type = TA_NATIVE});
+    uint32_t same = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CALL_NATIVE_PAIR, .type = TA_DYNAMIC, .arguments = (ta_ir_children){(uint32_t[]){
+        ta_search_undefined(ir), is, ta_search_get(ir, 0, index.key),
+        ta_search_local(ir, index.previous, TA_DYNAMIC)}, 4}});
+    uint32_t changed = ta_search_not(ir, ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_WRAP_I64, .type = TA_BOOLEAN,
+        .operand = same}));
+    uint32_t key = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)index.key, .type = TA_STRING});
+    uint32_t write = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_WRITE, .type = TA_DYNAMIC, .arguments = (ta_ir_children){(uint32_t[]){ta_search_local(ir, 0, TA_DYNAMIC), key, ta_search_local(ir, index.previous, TA_DYNAMIC)}, 3}})});
+    uint32_t restore = ta_search_when(ir, changed, (ta_ir_children){&write, 1});
+    return ta_search_when(ir, ta_search_native(ir, TA_NATIVE_PROTO_REGEXP_SEARCH), (ta_ir_children){&restore, 1});
 }
 
-/* ToString's TypeError for a Symbol in the local (7.1.17), before TA_INTRINSIC_VALUE_TO_STRING, which
- * converts one as String(value) does. */
-static bool ta_refuse_symbol(ta_place *reader, ta_body *body, uint32_t local)
+/* The automaton's words a RegExp descriptor gives, at the descriptor's address: its source, flags,
+ * then the classes, transitions, accepting, width and end-only fields. */
+static uint32_t ta_search_field(ta_ir *ir, uint32_t descriptor, uint32_t field)
 {
-    ta_search_type(body, local, TA_NAME_SYMBOL);
-    ta_empty_block(&body->writer, TA_OP_IF);
-    if (!ta_throw_error((ta_emitter){reader, body}, TA_ERROR_TYPEERROR, ta_text("Cannot convert a Symbol to a string"))) return false;
-    ta_write_byte(&body->writer, TA_OP_END);
-    return true;
+    return ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_OP_I32_LOAD, .type = TA_BOOLEAN,
+        .address = ta_search_binary(ir, TA_OP_I32_ADD, (uint32_t[]){ta_search_local(ir, descriptor, TA_BOOLEAN),
+            ta_search_word(ir, (int32_t)((field + 2u) * 4u))})});
 }
 
-static bool ta_emit_regexp_methods(ta_place *reader, ta_body *body)
+static uint32_t ta_search_byte(ta_ir *ir, const uint32_t address[2])
 {
-    ta_writer *w = &body->writer;
-    uint32_t text = ta_frame_local(body->program->scratch, body->function, TA_STRING);
-    uint32_t method = ta_frame_local(body->program->scratch, body->function, TA_DYNAMIC);
-    uint32_t result = ta_frame_local(body->program->scratch, body->function, TA_DYNAMIC);
-    uint32_t previous = ta_frame_local(body->program->scratch, body->function, TA_DYNAMIC);
-    uint32_t descriptor = ta_frame_local(body->program->scratch, body->function, TA_BOOLEAN);
-    uint32_t answer = ta_frame_local(body->program->scratch, body->function, TA_NUMBER);
+    return ta_ir_load(ir, (ta_ir_load_fields){.opcode = TA_OP_I32_LOAD8_U, .type = TA_BOOLEAN,
+        .address = ta_search_binary(ir, TA_OP_I32_ADD, address)});
+}
+
+/* The leftmost match's start of the descriptor's automaton in the text, run from the end: a
+ * number, -1 when nothing matches. Each acceptance is the start of a complete forward match; it is
+ * kept, and the run goes on towards the beginning to find the leftmost one. Code units above byte
+ * range share character class 128. */
+static uint32_t ta_search_matcher(const ta_search_tree *tree, uint32_t text, uint32_t descriptor)
+{
+    ta_ir *ir = tree->ir;
+    ta_arena *arena = tree->body->program->scratch;
+    ta_function *function = tree->body->function;
+    uint32_t position = ta_frame_local(arena, function, TA_BOOLEAN), state = ta_frame_local(arena, function, TA_BOOLEAN);
+    uint32_t length = ta_frame_local(arena, function, TA_BOOLEAN), unit = ta_frame_local(arena, function, TA_BOOLEAN);
+    uint32_t best = ta_frame_local(arena, function, TA_BOOLEAN);
+    if (best == UINT32_MAX) return 0;
+    uint32_t accepted = ta_search_byte(ir, (uint32_t[]){ta_search_field(ir, descriptor, 2), ta_search_local(ir, state, TA_BOOLEAN)});
+    uint32_t at_end = ta_search_binary(ir, TA_OP_I32_OR, (uint32_t[]){ta_search_not(ir, ta_search_local(ir, position, TA_BOOLEAN)),
+        ta_search_not(ir, ta_search_field(ir, descriptor, 4))});
+    uint32_t kept = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = best, .variable = TA_BOOLEAN, .value = ta_search_local(ir, position, TA_BOOLEAN)});
+    uint32_t code = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_STRING_CODE_UNIT, .type = TA_BOOLEAN, .arguments = (ta_ir_children){(uint32_t[]){
+        ta_search_local(ir, text, TA_STRING), ta_search_local(ir, position, TA_BOOLEAN)}, 2}});
+    uint32_t narrow = ta_search_binary(ir, TA_OP_I32_LT_U, (uint32_t[]){ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = unit,
+        .variable = TA_BOOLEAN, .value = code}), ta_search_word(ir, 256)});
+    uint32_t unit_value = ta_search_local(ir, unit, TA_BOOLEAN), wide = ta_search_word(ir, 128);
+    uint32_t column = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_BOOLEAN, .condition = narrow,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&unit_value, 1}}),
+        .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&wide, 1}})});
+    uint32_t class = ta_search_byte(ir, (uint32_t[]){column, ta_search_field(ir, descriptor, 0)});
+    uint32_t row = ta_search_binary(ir, TA_OP_I32_MUL, (uint32_t[]){ta_search_local(ir, state, TA_BOOLEAN), ta_search_field(ir, descriptor, 3)});
+    uint32_t next = ta_search_byte(ir, (uint32_t[]){ta_search_binary(ir, TA_OP_I32_ADD, (uint32_t[]){row, class}),
+        ta_search_field(ir, descriptor, 1)});
+    uint32_t done = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    uint32_t again = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_VOID});
+    uint32_t steps[] = {
+        ta_search_when(ir, ta_search_binary(ir, TA_OP_I32_AND, (uint32_t[]){accepted, at_end}), (ta_ir_children){&kept, 1}),
+        ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = done, .condition = ta_search_not(ir, ta_search_local(ir, position, TA_BOOLEAN))}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = position, .variable = TA_BOOLEAN, .value = ta_search_binary(ir, TA_OP_I32_SUB, (uint32_t[]){ta_search_local(ir, position, TA_BOOLEAN),
+            ta_search_word(ir, 1)})}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = state, .variable = TA_BOOLEAN, .value = next}),
+        ta_ir_br(ir, (ta_ir_br_fields){.label = again}),
+    };
+    ta_ir_attach_all(ir, again, (ta_ir_children){steps, sizeof steps / sizeof steps[0]});
+    ta_ir_attach(ir, done, again);
+    uint32_t text_length = ta_search_local(ir, text, TA_STRING);
+    uint32_t run[] = {
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = length, .variable = TA_BOOLEAN, .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_STRING_LENGTH, .type = TA_BOOLEAN, .arguments = (ta_ir_children){&text_length, 1}})}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = best, .variable = TA_BOOLEAN, .value = ta_search_word(ir, -1)}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = position, .variable = TA_BOOLEAN, .value = ta_search_local(ir, length, TA_BOOLEAN)}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = state, .variable = TA_BOOLEAN, .value = ta_search_word(ir, 0)}),
+        done,
+        ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_CONVERT_I32_S, .type = TA_NUMBER, .operand = ta_search_local(ir, best, TA_BOOLEAN)}),
+    };
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_NUMBER, .body = {run, sizeof run / sizeof run[0]}});
+}
+
+/* RegExp.prototype[@@search] and test on a RegExp receiver: RegExpExec, a callable exec run, else
+ * the built-in one (22.2.7.1). The built-in exec on a RegExp whose descriptor has a DFA runs the
+ * DFA; every other exec is dispatched. */
+static uint32_t ta_search_regexp_methods(const ta_search_tree *tree)
+{
+    ta_ir *ir = tree->ir;
+    ta_body *body = tree->body;
+    ta_arena *arena = body->program->scratch;
+    uint32_t text = ta_frame_local(arena, body->function, TA_STRING), method = ta_frame_local(arena, body->function, TA_DYNAMIC);
+    uint32_t result = ta_frame_local(arena, body->function, TA_DYNAMIC), previous = ta_frame_local(arena, body->function, TA_DYNAMIC);
+    uint32_t descriptor = ta_frame_local(arena, body->function, TA_BOOLEAN), answer = ta_frame_local(arena, body->function, TA_NUMBER);
     uint32_t index_key, exec_key, last_key;
+    ta_emitter at = {tree->reader, body};
     if (answer == UINT32_MAX ||
-        !ta_intern_string((ta_emitter){reader, body}, (ta_string_request){.literal = (ta_literal){.kind=TA_WORD, .text=ta_text("index")}}, &index_key) ||
-        !ta_intern_string((ta_emitter){reader, body}, (ta_string_request){.literal = (ta_literal){.kind=TA_WORD, .text=ta_text("exec")}}, &exec_key) ||
-        !ta_intern_string((ta_emitter){reader, body}, (ta_string_request){.literal = (ta_literal){.kind=TA_WORD, .text=ta_text("lastIndex")}}, &last_key)) return false;
-    ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_SEARCH);
-    ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_TEST);
-    ta_write_byte(w, TA_OP_I32_OR);
-    ta_empty_block(w, TA_OP_IF);
-    ta_search_type(body, 0, TA_NAME_OBJECT);
-    ta_search_type(body, 0, TA_NAME_FUNCTION);
-    ta_write_byte(w, TA_OP_I32_OR);
-    ta_write_byte(w, TA_OP_I32_EQZ);
-    ta_nullish_local(body, 0);
-    ta_write_byte(w, TA_OP_I32_OR);
-    ta_empty_block(w, TA_OP_IF);
-    if (!ta_throw_error((ta_emitter){reader, body}, TA_ERROR_TYPEERROR, ta_text("RegExp method requires an object"))) return false;
-    ta_write_byte(w, TA_OP_END);
-    if (!ta_refuse_symbol(reader, body, 2)) return false;
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 2);
-    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_STRING);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, text);
-
-    ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_SEARCH);
-    ta_empty_block(w, TA_OP_IF);
-    ta_search_get(body, 0, last_key);
-    ta_index_instruction(w, TA_OP_LOCAL_TEE, previous);
-    ta_write_byte(w, TA_OP_I64_CONST);
-    ta_write_signed64(w, 0);
-    ta_write_byte(w, TA_OP_I64_NE);
-    ta_empty_block(w, TA_OP_IF);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
-    ta_integer(w, last_key);
-    ta_box_value(body, TA_STRING);
-    ta_write_byte(w, TA_OP_I64_CONST);
-    ta_write_signed64(w, 0);
-    ta_call_intrinsic(body, TA_INTRINSIC_PROPERTY_WRITE);
-    ta_write_byte(w, TA_OP_DROP);
-    ta_write_byte(w, TA_OP_END);
-    ta_write_byte(w, TA_OP_END);
-
-    /* RegExpExec: a callable exec runs, else the built-in one (22.2.7.1). The built-in exec on a
-     * RegExp whose descriptor has a DFA runs the DFA below; every other exec is dispatched. */
-    ta_search_get(body, 0, exec_key);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
-    ta_search_type(body, method, TA_NAME_FUNCTION);
-    ta_write_byte(w, TA_OP_I32_EQZ);
-    ta_empty_block(w, TA_OP_IF);
-    ta_write_byte(w, TA_OP_I64_CONST);
-    ta_write_signed64(w, ta_tag_prefix(TA_NATIVE) | TA_NATIVE_PROTO_REGEXP_EXEC);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
-    ta_write_byte(w, TA_OP_END);
-    ta_empty_block(w, TA_OP_BLOCK); /* Ends where the DFA runs. */
-    ta_empty_block(w, TA_OP_BLOCK); /* Ends where exec is dispatched. */
-    ta_index_instruction(w, TA_OP_LOCAL_GET, method);
-    ta_write_byte(w, TA_OP_I64_CONST);
-    ta_write_signed64(w, ta_tag_prefix(TA_NATIVE) | TA_NATIVE_PROTO_REGEXP_EXEC);
-    ta_write_byte(w, TA_OP_I64_EQ);
-    ta_empty_block(w, TA_OP_IF);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
-    ta_call_intrinsic(body, TA_INTRINSIC_REGEXP_DESCRIPTOR);
-    ta_index_instruction(w, TA_OP_LOCAL_TEE, descriptor); /* 0 when the RegExp has no DFA. */
-    ta_write_byte(w, TA_OP_I32_EQZ);
-    ta_index_instruction(w, TA_OP_BR_IF, 1);
-    ta_index_instruction(w, TA_OP_BR, 2);
-    ta_write_byte(w, TA_OP_END);
-    ta_write_byte(w, TA_OP_END);
-    ta_dispatch_one(body, (ta_protocol_call){0, method, text, TA_STRING});
-    ta_index_instruction(w, TA_OP_LOCAL_SET, result);
-    ta_search_type(body, result, TA_NAME_OBJECT); /* includes null */
-    ta_search_type(body, result, TA_NAME_FUNCTION);
-    ta_write_byte(w, TA_OP_I32_OR);
-    ta_write_byte(w, TA_OP_I32_EQZ);
-    ta_empty_block(w, TA_OP_IF);
-    if (!ta_throw_error((ta_emitter){reader, body}, TA_ERROR_TYPEERROR, ta_text("RegExp exec must return an object or null"))) return false;
-    ta_write_byte(w, TA_OP_END);
-    ta_restore_search_index(body, (ta_last_index){last_key, previous});
-    ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_TEST);
-    ta_empty_block(w, TA_OP_IF);
-    ta_nullish_local(body, result);
-    ta_write_byte(w, TA_OP_I32_EQZ);
-    ta_box_value(body, TA_BOOLEAN);
-    ta_write_byte(w, TA_OP_RETURN);
-    ta_write_byte(w, TA_OP_END);
-    ta_nullish_local(body, result);
-    ta_empty_block(w, TA_OP_IF);
-    ta_number_constant(w, -1);
-    ta_box_value(body, TA_NUMBER);
-    ta_write_byte(w, TA_OP_RETURN);
-    ta_write_byte(w, TA_OP_END);
-    ta_search_get(body, result, index_key);
-    ta_write_byte(w, TA_OP_RETURN);
-    ta_write_byte(w, TA_OP_END);
-
-    ta_index_instruction(w, TA_OP_LOCAL_GET, text);
-    ta_regex_table dynamic = {.classes = descriptor, .reverse = true};
-    if (!ta_emit_matcher((ta_emitter){reader, body}, &dynamic, false)) return false;
-    ta_index_instruction(w, TA_OP_LOCAL_SET, answer);
-    ta_restore_search_index(body, (ta_last_index){last_key, previous});
-    ta_value_is_native(body, TA_NATIVE_PROTO_REGEXP_TEST);
-    ta_empty_block(w, TA_OP_IF);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, answer);
-    ta_number_constant(w, 0);
-    ta_write_byte(w, TA_OP_F64_GE);
-    ta_box_value(body, TA_BOOLEAN);
-    ta_write_byte(w, TA_OP_RETURN);
-    ta_write_byte(w, TA_OP_END);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, answer);
-    ta_box_value(body, TA_NUMBER);
-    ta_write_byte(w, TA_OP_RETURN);
-    ta_write_byte(w, TA_OP_END);
-    return !w->failed;
+        !ta_intern_string(at, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = ta_text("index")}}, &index_key) ||
+        !ta_intern_string(at, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = ta_text("exec")}}, &exec_key) ||
+        !ta_intern_string(at, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = ta_text("lastIndex")}}, &last_key)) return 0;
+    uint64_t native_exec = ta_tag_prefix(TA_NATIVE) | TA_NATIVE_PROTO_REGEXP_EXEC;
+    /* lastIndex is read, and set to 0 when it is not, before a search. */
+    uint32_t last = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)last_key, .type = TA_STRING});
+    uint32_t reset = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_WRITE, .type = TA_DYNAMIC, .arguments = (ta_ir_children){(uint32_t[]){ta_search_local(ir, 0, TA_DYNAMIC), last, ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = 0, .type = TA_DYNAMIC})}, 3}})});
+    uint32_t read_last = ta_search_binary(ir, TA_OP_I64_NE, (uint32_t[]){ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = previous,
+        .variable = TA_DYNAMIC, .value = ta_search_get(ir, 0, last_key)}), ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = 0, .type = TA_DYNAMIC})});
+    uint32_t search_reset = ta_search_when(ir, read_last, (ta_ir_children){&reset, 1});
+    /* The DFA when the method is the built-in exec and the RegExp has one; the dispatch otherwise. */
+    uint32_t dfa = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    uint32_t dispatched = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+    uint32_t this_value = ta_search_local(ir, 0, TA_DYNAMIC);
+    uint32_t has_automaton[2] = {
+        ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = dispatched, .condition = ta_search_not(ir, ta_ir_local_tee(ir, (ta_ir_local_tee_fields){
+            .local = descriptor, .variable = TA_BOOLEAN, .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_REGEXP_DESCRIPTOR, .type = TA_BOOLEAN, .arguments = (ta_ir_children){&this_value, 1}})}))}),
+        ta_ir_br(ir, (ta_ir_br_fields){.label = dfa}),
+    };
+    uint32_t is_builtin = ta_search_binary(ir, TA_OP_I64_EQ, (uint32_t[]){ta_search_local(ir, method, TA_DYNAMIC),
+        ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = native_exec, .type = TA_DYNAMIC})});
+    ta_ir_attach(ir, dispatched, ta_search_when(ir, is_builtin, (ta_ir_children){has_automaton, 2}));
+    uint32_t matched = ta_search_not(ir, ta_search_nullish(ir, result));
+    uint32_t exec_steps[] = {
+        dispatched,
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = result, .variable = TA_DYNAMIC, .value = ta_search_dispatch(tree, &(ta_ir_dispatch_one_parameters){.receiver = 0, .method = method,
+            .argument = text, .type = TA_STRING})}),
+        ta_search_refuse(tree, ta_search_not_object(ir, result), "RegExp exec must return an object or null"),
+        ta_search_restore_index(ir, (ta_last_index){last_key, previous}),
+        ta_search_when(ir, ta_search_native(ir, TA_NATIVE_PROTO_REGEXP_TEST), (ta_ir_children){(uint32_t[]){ta_search_return(ir, matched)}, 1}),
+        ta_search_when(ir, ta_search_nullish(ir, result), (ta_ir_children){(uint32_t[]){
+            ta_search_return(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = -1}))}, 1}),
+        ta_search_return(ir, ta_search_get(ir, result, index_key)),
+    };
+    ta_ir_attach_all(ir, dfa, (ta_ir_children){exec_steps, sizeof exec_steps / sizeof exec_steps[0]});
+    uint32_t found = ta_search_binary(ir, TA_OP_F64_GE, (uint32_t[]){ta_search_local(ir, answer, TA_NUMBER),
+        ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0})});
+    uint32_t matcher = ta_search_matcher(tree, text, descriptor);
+    uint32_t steps[] = {
+        ta_search_refuse(tree, ta_search_binary(ir, TA_OP_I32_OR, (uint32_t[]){ta_search_not_object(ir, 0), ta_search_nullish(ir, 0)}),
+            "RegExp method requires an object"),
+        ta_search_refuse_symbol(tree, 2),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = text, .variable = TA_STRING, .value = ta_search_to_string(ir, 2)}),
+        ta_search_when(ir, ta_search_native(ir, TA_NATIVE_PROTO_REGEXP_SEARCH), (ta_ir_children){&search_reset, 1}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = method, .variable = TA_DYNAMIC, .value = ta_search_get(ir, 0, exec_key)}),
+        ta_search_when(ir, ta_search_not(ir, ta_search_type(ir, method, TA_NAME_FUNCTION)), (ta_ir_children){(uint32_t[]){
+            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = method, .variable = TA_DYNAMIC, .value = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = native_exec, .type = TA_DYNAMIC})})}, 1}),
+        dfa,
+        matcher == 0 ? 0 : ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = answer, .variable = TA_NUMBER, .value = matcher}),
+        ta_search_restore_index(ir, (ta_last_index){last_key, previous}),
+        ta_search_when(ir, ta_search_native(ir, TA_NATIVE_PROTO_REGEXP_TEST), (ta_ir_children){(uint32_t[]){
+            ta_search_return(ir, found)}, 1}),
+        ta_search_return(ir, ta_search_local(ir, answer, TA_NUMBER)),
+    };
+    for (uint32_t i = 0; i < sizeof steps / sizeof steps[0]; ++i)
+        if (steps[i] == 0) return 0;
+    uint32_t regexp = ta_search_binary(ir, TA_OP_I32_OR, (uint32_t[]){ta_search_native(ir, TA_NATIVE_PROTO_REGEXP_SEARCH),
+        ta_search_native(ir, TA_NATIVE_PROTO_REGEXP_TEST)});
+    return ta_search_when(ir, regexp, (ta_ir_children){steps, sizeof steps / sizeof steps[0]});
 }
 
-static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
+/* String.prototype.search (22.1.3.22): a receiver's own @@search, else the pattern's: an argument's
+ * spelling that a pattern of the program spells, or a pattern compiled when the program runs. */
+static uint32_t ta_search_string(const ta_search_tree *tree)
 {
-    ta_program *p = body->program;
-    ta_writer *w = &body->writer;
-    uint32_t method = ta_frame_local(body->program->scratch, body->function, TA_DYNAMIC), text = ta_frame_local(body->program->scratch, body->function, TA_STRING);
-    uint32_t descriptor = ta_frame_local(body->program->scratch, body->function, TA_BOOLEAN);
-    if (descriptor == UINT32_MAX) return false;
-    ta_place reader = {compilation, p->sources[0], 0, 0};
-    ta_value_is_native(body, TA_NATIVE_PROTO_STRING_SEARCH);
-    ta_empty_block(w, TA_OP_IF);
-    ta_nullish_local(body, 0);
-    ta_empty_block(w, TA_OP_IF);
-    if (!ta_throw_error((ta_emitter){&reader, body}, TA_ERROR_TYPEERROR, ta_text("String.search requires a receiver"))) return false;
-    ta_write_byte(w, TA_OP_END);
-    ta_nullish_local(body, 2);
-    ta_write_byte(w, TA_OP_I32_EQZ);
-    ta_empty_block(w, TA_OP_IF);
-    ta_search_method(body, 2);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
-    ta_nullish_local(body, method);
-    ta_write_byte(w, TA_OP_I32_EQZ);
-    ta_empty_block(w, TA_OP_IF);
-    ta_dispatch_one(body, (ta_protocol_call){2, method, 0, TA_DYNAMIC});
-    ta_write_byte(w, TA_OP_RETURN);
-    ta_write_byte(w, TA_OP_END);
-    ta_write_byte(w, TA_OP_END);
-    if (!ta_refuse_symbol(&reader, body, 0) || !ta_refuse_symbol(&reader, body, 2)) return false;
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 0);
-    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_STRING);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, text);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 2);
-    ta_write_byte(w, TA_OP_I64_CONST);
-    ta_write_signed64(w, ta_tag_prefix(TA_VOID));
-    ta_write_byte(w, TA_OP_I64_EQ);
-    ta_write_byte(w, TA_OP_IF);
-    ta_write_byte(w, TA_BOOLEAN);
+    ta_ir *ir = tree->ir;
+    ta_program *p = tree->body->program;
+    ta_arena *arena = p->scratch;
+    ta_function *function = tree->body->function;
+    uint32_t method = ta_frame_local(arena, function, TA_DYNAMIC), text = ta_frame_local(arena, function, TA_STRING);
+    uint32_t descriptor = ta_frame_local(arena, function, TA_BOOLEAN);
+    uint32_t source = ta_frame_local(arena, function, TA_STRING), pattern = ta_frame_local(arena, function, TA_DYNAMIC);
     ta_compiled_pattern *empty = ta_pattern_at(p, (ta_regex_request){.pattern = ta_text("")});
-    if (!empty) return false;
-    ta_integer(w, empty->spelling);
-    ta_write_byte(w, TA_OP_ELSE);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, 2);
-    ta_call_intrinsic(body, TA_INTRINSIC_VALUE_TO_STRING);
-    ta_write_byte(w, TA_OP_END);
-    uint32_t source = ta_frame_local(body->program->scratch, body->function, TA_STRING);
-    if (source == UINT32_MAX) return false;
-    ta_index_instruction(w, TA_OP_LOCAL_SET, source);
-    ta_empty_block(w, TA_OP_BLOCK);
+    if (pattern == UINT32_MAX || empty == NULL) return 0;
+    uint32_t own = ta_search_when(ir, ta_search_not(ir, ta_search_nullish(ir, method)), (ta_ir_children){(uint32_t[]){
+        ta_search_return(ir, ta_search_dispatch(tree, &(ta_ir_dispatch_one_parameters){.receiver = 2, .method = method,
+            .argument = 0, .type = TA_DYNAMIC}))}, 1});
+    uint32_t searcher[2] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = method, .variable = TA_DYNAMIC, .value = ta_ir_search_method(ir, (ta_ir_search_method_parameters){.pattern = 2})}), own};
+    uint32_t spelled = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)empty->spelling, .type = TA_STRING});
+    uint32_t converted = ta_search_to_string(ir, 2);
+    uint32_t spelling = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_STRING,
+        .condition = ta_search_binary(ir, TA_OP_I64_EQ, (uint32_t[]){ta_search_local(ir, 2, TA_DYNAMIC), ta_search_undefined(ir)}),
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&spelled, 1}}),
+        .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&converted, 1}})});
+    uint32_t known = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
     for (ta_compiled_pattern *item = p->patterns; item; item = item->next) {
         if (!item->string_argument) continue;
-        ta_integer(w, item->descriptor);
-        ta_index_instruction(w, TA_OP_LOCAL_SET, descriptor);
-        ta_integer(w, item->spelling);
-        ta_index_instruction(w, TA_OP_LOCAL_GET, source);
-        ta_call_intrinsic(body, TA_INTRINSIC_STRING_EQUAL);
-        ta_index_instruction(w, TA_OP_BR_IF, 0);
+        uint32_t item_spelling = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)item->spelling, .type = TA_STRING});
+        ta_ir_attach(ir, known, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = descriptor, .variable = TA_BOOLEAN, .value = ta_search_word(ir, (int32_t)item->descriptor)}));
+        ta_ir_attach(ir, known, ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = known, .condition = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_STRING_EQUAL, .type = TA_BOOLEAN, .arguments = (ta_ir_children){(uint32_t[]){item_spelling, ta_search_local(ir, source, TA_STRING)}, 2}})}));
     }
-    ta_index_instruction(w, TA_OP_LOCAL_GET, source);
-    ta_call_intrinsic(body, TA_INTRINSIC_REGEXP_UNCOMPILED);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, descriptor);
-    ta_write_byte(w, TA_OP_END);
-    uint32_t pattern = ta_frame_local(body->program->scratch, body->function, TA_DYNAMIC);
-    if (pattern == UINT32_MAX) return false;
-    ta_index_instruction(w, TA_OP_LOCAL_GET, descriptor);
-    ta_call_intrinsic(body, TA_INTRINSIC_REGEXP_NEW);
-    ta_box_value(body, TA_RECORD);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, pattern);
-    ta_search_method(body, pattern);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, method);
-    ta_dispatch_one(body, (ta_protocol_call){pattern, method, text, TA_STRING});
-    ta_write_byte(w, TA_OP_RETURN);
-    ta_write_byte(w, TA_OP_END);
-    return ta_emit_regexp_methods(&reader, body);
+    uint32_t source_value = ta_search_local(ir, source, TA_STRING), descriptor_value = ta_search_local(ir, descriptor, TA_BOOLEAN);
+    ta_ir_attach(ir, known, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = descriptor, .variable = TA_BOOLEAN, .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_REGEXP_UNCOMPILED, .type = TA_BOOLEAN, .arguments = (ta_ir_children){&source_value, 1}})}));
+    uint32_t steps[] = {
+        ta_search_refuse(tree, ta_search_nullish(ir, 0), "String.search requires a receiver"),
+        ta_search_when(ir, ta_search_not(ir, ta_search_nullish(ir, 2)), (ta_ir_children){searcher, 2}),
+        ta_search_refuse_symbol(tree, 0),
+        ta_search_refuse_symbol(tree, 2),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = text, .variable = TA_STRING, .value = ta_search_to_string(ir, 0)}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = source, .variable = TA_STRING, .value = spelling}),
+        known,
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = pattern, .variable = TA_DYNAMIC, .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_REGEXP_NEW, .type = TA_RECORD, .arguments = (ta_ir_children){&descriptor_value, 1}})}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = method, .variable = TA_DYNAMIC, .value = ta_ir_search_method(ir, (ta_ir_search_method_parameters){.pattern = pattern})}),
+        ta_search_return(ir, ta_search_dispatch(tree, &(ta_ir_dispatch_one_parameters){.receiver = pattern, .method = method,
+            .argument = text, .type = TA_STRING})),
+    };
+    for (uint32_t i = 0; i < sizeof steps / sizeof steps[0]; ++i)
+        if (steps[i] == 0) return 0;
+    return ta_search_when(ir, ta_search_native(ir, TA_NATIVE_PROTO_STRING_SEARCH), (ta_ir_children){steps, sizeof steps / sizeof steps[0]});
+}
+
+/* Writes the search protocol into the dispatch as a tree of its own, appended to its bytecode. */
+static bool ta_emit_search_protocol(ta_compilation *compilation, ta_body *body)
+{
+    ta_place reader = {compilation, body->program->sources[0], 0, 0};
+    ta_ir tree_ir;
+    ta_ir *ir = &tree_ir;
+    ta_ir_begin(ir, body->program->scratch);
+    ir->result = TA_DYNAMIC;
+    ta_search_tree tree = {ir, &reader, body};
+    uint32_t search = ta_search_string(&tree), methods = search ? ta_search_regexp_methods(&tree) : 0;
+    uint32_t root = methods ? ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){search, methods}, 2}}) : 0;
+    bool written = root != 0 && !ir->failed && ta_ir_represent(ir) && ta_ir_emit(ir, body, root);
+    (void)ta_ir_emit_bc(ir, body, written ? root : 0);
+    ta_ir_end(ir);
+    return written && !body->writer.failed;
 }
 
 
@@ -538,15 +577,16 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
     if (!dispatch) return false;
     ta_body body = {.function = dispatch, .program = program, .writer = {&program->code, false}};
     size_t start = program->code.length;
-    /* The search protocol stays a C hook before the driver's tree: it depends on the program's
-     * patterns (d-dispatch-hook). */
+    /* The search protocol is a tree before the driver's: it depends on the program's patterns
+     * (d-dispatch-hook). The two are one function's bytecode. */
+    if (program->regex_objects && !ta_bc_series_open(&body, &compilation->arena)) return false;
     if ((program->regex_objects && !ta_emit_search_protocol(compilation, &body)) ||
         !ta_driver_dispatch_body(&body, (ta_driver_dispatch_parameters){
             .width = program->arity + 3u, .arity = program->arity, .window = program->arity + 1u, .count = program->arity + 2u, .table = table}))
         return false;
     ta_write_byte(&body.writer, TA_OP_END);
     dispatch->code = (ta_bytes){program->code.data + start, program->code.length - start};
-    if (program->regex_objects) dispatch->bc_code = (ta_bytes){0}; /* Its register code lacks the hook. */
+    if (program->regex_objects) (void)ta_bc_series_close(&body);
     if (constructs) {
         /* Callee and all arguments are already evaluated. The saved
          * receiver survives a thrown exception, fuel boundary or host call

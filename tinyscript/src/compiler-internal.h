@@ -477,11 +477,6 @@ const ta_class_plan *ta_class_at(const ta_program *program, uint32_t source, uin
 uint32_t ta_callable(const ta_program *program, uint32_t source, ta_bytes name);
 /* lower-protocol.c: fixed sequences the drivers repeat, which the IR declares as fragments too
  * (spec/tinyscript.xml, /tinyscript/ir/fragment; tests/ir.c compares them). */
-typedef struct { uint32_t receiver, method, argument; uint8_t type; } ta_protocol_call;
-void ta_dispatch_one(ta_body *body, ta_protocol_call call);
-void ta_search_method(ta_body *body, uint32_t pattern);
-void ta_value_is_native(ta_body *body, unsigned id);
-void ta_nullish_local(ta_body *body, uint32_t slot);
 
 /* lower-operator.c */
 void ta_index_instruction(ta_writer *writer, uint8_t opcode, uint32_t index);
@@ -497,13 +492,11 @@ void ta_load(ta_writer *writer, uint8_t opcode);
 void ta_box_value(ta_body *body, uint8_t type);
 ta_emission_mark ta_mark_emission(const ta_body *body);
 void ta_restore_emission(ta_body *body, const ta_emission_mark *mark);
-void ta_emit_type_name(ta_writer *writer, unsigned name);
 void ta_number_constant(ta_writer *writer, double value);
 bool ta_throw_error(ta_emitter at, uint32_t kind, ta_bytes message);
 
 
 /* literal.c */
-bool ta_emit_matcher(ta_emitter at, const ta_regex_table *table, bool cli);
 bool ta_intern_string(ta_emitter at, ta_string_request request, uint32_t *offset);
 bool ta_regex_literal(ta_bytes literal, ta_regex_request *request);
 ta_compiled_pattern *ta_pattern_at(const ta_program *program, ta_regex_request request);

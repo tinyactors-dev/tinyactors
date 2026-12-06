@@ -141,12 +141,6 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     program->scratch->used = mark->arena_used;
 }
 
-void ta_emit_type_name(ta_writer *writer, unsigned name)
-{
-    ta_write_byte(writer, TA_OP_I32_CONST);
-    ta_write_signed(writer, TA_NAME_REFERENCE + (int32_t)name);
-}
-
 void ta_number_constant(ta_writer *writer, double value)
 {
     ta_write_byte(writer, TA_OP_F64_CONST);

@@ -142,38 +142,6 @@ static bool ta_test_box(ta_test_pair *pair)
     return passed;
 }
 
-/* The fragments of protocol.c: what the hand-written function writes, the fragment's builder
- * writes. The helpers mark no throw site, so the fragments are built without one (site 0). */
-static bool ta_test_fragments(ta_test_pair *pair)
-{
-    bool passed = true;
-    ta_test_begin(pair);
-    ta_value_is_native(&pair->hand.body, 7);
-    passed &= ta_test_same("value_is_native", pair, ta_ir_value_is_native(&pair->ir, (ta_ir_value_is_native_parameters){.id = 7}));
-
-    ta_test_begin(pair);
-    ta_nullish_local(&pair->hand.body, 4);
-    passed &= ta_test_same("nullish_local", pair, ta_ir_nullish_local(&pair->ir, (ta_ir_nullish_local_parameters){.slot = 4}));
-
-    /* The symbol is an i32 constant; the representation pass boxes it for property_read. */
-    ta_test_begin(pair);
-    ta_search_method(&pair->hand.body, 2);
-    uint32_t search = ta_ir_search_method(&pair->ir, (ta_ir_search_method_parameters){.pattern = 2});
-    passed &= ta_ir_represent(&pair->ir) && ta_test_same("search_method", pair, search);
-
-    static const uint8_t types[] = {TA_STRING, TA_NUMBER, TA_DYNAMIC};
-    for (size_t i = 0; i < sizeof types; ++i) {
-        ta_test_begin(pair);
-        ta_dispatch_one(&pair->hand.body, (ta_protocol_call){0, 1, 2, types[i]});
-        uint32_t dispatch = ta_ir_dispatch_one(&pair->ir, (ta_ir_dispatch_one_parameters){
-            .receiver = 0, .method = 1, .argument = 2, .type = types[i], .padding = pair->hand.program.arity - 1u});
-        char name[32];
-        snprintf(name, sizeof name, "dispatch_one of %s", ta_ir_type_names[types[i]]);
-        passed &= ta_ir_represent(&pair->ir) && ta_test_same(name, pair, dispatch);
-    }
-    return passed;
-}
-
 /* A direct call and a throw: their call sites and marks where the IR puts them. */
 static bool ta_test_calls_and_throws(ta_test_pair *pair)
 {
@@ -679,7 +647,6 @@ int main(void)
     ta_test_pair *pair = calloc(1, sizeof *pair);
     if (pair == NULL) return 1;
     bool passed = ta_test_box(pair);
-    passed &= ta_test_fragments(pair);
     passed &= ta_test_calls_and_throws(pair);
     passed &= ta_test_control(pair);
     passed &= ta_test_printer(pair);
