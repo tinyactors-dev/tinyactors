@@ -271,9 +271,11 @@ static int fuel(regions memory)
     ta_tinyscript_compile_result repeated = {.image = {memory.other_frames, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile_with(compiler, &request, &repeated) == TA_TINYSCRIPT_OK &&
                repeated.image.length == compiled.image.length, "compile again with retained grammar")) return 0;
-    for (size_t byte = 0; byte < compiled.image.length; ++byte) {
-        if (!check(compiled.image.data[byte] == repeated.image.data[byte], "deterministic compiler output")) return 0;
-    }
+    /* One check, not one per byte: a count per byte would move with the image's size (the ratchet,
+     * tests/counts.txt). */
+    bool same = true;
+    for (size_t byte = 0; same && byte < compiled.image.length; ++byte) same = compiled.image.data[byte] == repeated.image.data[byte];
+    if (!check(same, "deterministic compiler output")) return 0;
     const ta_tinyscript_prepare_request prepare = {
         {memory.image, compiled.image.length}, {memory.module, MODULE_BYTES, 0},
     };
@@ -420,10 +422,13 @@ static int aggregate_effects(regions memory)
     if (!check(ta_tinyscript_invoke(module, &request, &state) == TA_TINYSCRIPT_OK, "invoke aggregate protocol")) return 0;
     for (unsigned phase = 1; phase <= 4; ++phase) {
         ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
-        for (unsigned steps = 0; steps < 10000 && status == TA_TINYSCRIPT_YIELD; ++steps) {
+        /* One check per phase, not one per instruction, as the collection checks below. */
+        bool retained = true;
+        for (unsigned steps = 0; retained && steps < 10000 && status == TA_TINYSCRIPT_YIELD; ++steps) {
             status = ta_tinyscript_run(state, 1, &out);
-            if (!check(ta_tinyscript_collect(state, scratch, &stats) == TA_TINYSCRIPT_OK, "retain a partially filled errors list")) return 0;
+            retained = ta_tinyscript_collect(state, scratch, &stats) == TA_TINYSCRIPT_OK;
         }
+        if (!check(retained, "retain a partially filled errors list")) return 0;
         if (phase == 4) return check(status == TA_TINYSCRIPT_DONE && out.number == 6, "finish the resumed errors list");
         if (!check(status == TA_TINYSCRIPT_EFFECT && check_request(out, "clock.now", (ta_wire_reply){.id=phase}) &&
                    reply(state, (ta_wire_reply){phase, {TA_WIRE_NUMBER, phase, {0}}}) == TA_TINYSCRIPT_OK,
