@@ -651,6 +651,7 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
     bool written = root != 0 && ta_ir_represent(&lowering->ir) && ta_ir_emit(&lowering->ir, body, root);
     if (written && script) ta_write_byte(&body->writer, TA_OP_END);
     written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
+    lowering->image_full = body->writer.failed;
     body->place = saved;
     ta_ir_end(&lowering->ir);
     if (arena->capacity == bottom || arena->capacity == lowering->grown_low) arena->capacity = top;
@@ -704,6 +705,10 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
         if (compilation->status != TA_TINYSCRIPT_OK && compilation->status != TA_TINYSCRIPT_UNSUPPORTED) return false;
         ta_restore_emission(body, &mark);
         if (lowering.ir.exhausted) return ta_tree_exhausted(reader, &lowering, &program);
+        if (lowering.image_full) { /* The image's buffer ran out: a LIMIT, which compiler.c names, as for a function. */
+            compilation->status = TA_TINYSCRIPT_LIMIT;
+            return false;
+        }
         if (lowering.early) {
             compilation->status = TA_TINYSCRIPT_OK;
             reader->offset = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&lowering.refused);
