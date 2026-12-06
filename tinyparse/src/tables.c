@@ -264,21 +264,59 @@ typedef struct tp_freeze {
     tp_tables_list     stack;
 } tp_freeze;
 
-/* ** Fill the caches of every node of the subtree at `root'. 0 when the arena is
-** spent. */
-static int tp_freeze_tree(tp_freeze *freeze, tp_ir *root)
+/* ** Whether an IR subtree contains any TP_OP_REF (matching vmcompile.c's
+** rule-level vs byte-level NOT split). */
+static int tp_freeze_subtree_has_reference(const tp_ir *ir)
 {
-    freeze->stack.count = 0;
+    uint32_t i;
+    if (ir == 0)
+        return 0;
+    if (ir->op == TP_OP_REF)
+        return 1;
+    for (i = 0; i < ir->child_count; i++)
+        if (tp_freeze_subtree_has_reference(ir->children[i]))
+            return 1;
+    return 0;
+}
+
+/* ** Fill the lead-byte and FIRST caches of every node of the subtree at
+** `root'. When `in_rule_body' is set, token bytecode programs are also lowered
+** at the pattern roots tp_token_match_memo can receive (rule-body leaf
+** patterns), never on interior token subnodes or non-leaf rule combinators.
+** Saves and restores the stack base so a byte-level NOT can descend its token
+** subnodes without clobbering the outer traversal. Returns 0 on OOM. */
+static int tp_freeze_tree(tp_freeze *freeze, tp_ir *root, int in_rule_body)
+{
+    uint32_t base = freeze->stack.count;
     if (!tp_list_push(freeze->engine->arena, &freeze->stack, root))
         return 0;
-    while (freeze->stack.count > 0) {
+    while (freeze->stack.count > base) {
         tp_ir *ir = (tp_ir *)freeze->stack.items[--freeze->stack.count];
         uint32_t i;
         if (ir == 0)
             continue;
         tp_ir_cache_first_bytes(ir);
         tp_ir_cache_choice_first(freeze->grammar, ir);
-        tp_ir_cache_token_program(freeze->engine, ir);
+        if (in_rule_body) {
+            if (ir->op == TP_OP_LITERAL || ir->op == TP_OP_ANY ||
+                ir->op == TP_OP_CLASS || ir->op == TP_OP_CLASS_NAME ||
+                ir->op == TP_OP_NOT_KEYWORD) {
+                tp_ir_cache_token_program(freeze->engine, ir);
+            } else if (ir->op == TP_OP_NOT) {
+                if (ir->child_count == 2 &&
+                    tp_freeze_subtree_has_reference(ir->children[1])) {
+                    tp_ir *guard = ir->children[0];
+                    if (guard != 0 && guard->op != TP_OP_REF)
+                        tp_ir_cache_token_program(freeze->engine, guard);
+                } else {
+                    tp_ir_cache_token_program(freeze->engine, ir);
+                    for (i = 0; i < ir->child_count; i++)
+                        if (!tp_freeze_tree(freeze, ir->children[i], 0))
+                            return 0;
+                    continue;
+                }
+            }
+        }
         for (i = 0; i < ir->child_count; i++)
             if (!tp_list_push(freeze->engine->arena, &freeze->stack, ir->children[i]))
                 return 0;
@@ -341,11 +379,14 @@ tinyparse_result tp_grammar_freeze(tinyparse_engine *engine, tinyparse_grammar *
     freeze.engine  = engine;
     freeze.grammar = grammar;
     freeze.stack.items = 0; freeze.stack.count = 0; freeze.stack.capacity = 0;
-    for (i = 0; i < grammar->token_count; i++)
-        if (!tp_freeze_tree(&freeze, grammar->tokens[i].pattern))
+    for (i = 0; i < grammar->token_count; i++) {
+        if (!tp_freeze_tree(&freeze, grammar->tokens[i].pattern, 0))
             return TINYPARSE_OUT_OF_MEMORY;
+        if (grammar->tokens[i].pattern != 0)
+            tp_ir_cache_token_program(engine, grammar->tokens[i].pattern);
+    }
     for (i = 0; i < grammar->rule_count; i++)
-        if (!tp_freeze_tree(&freeze, grammar->rules[i].body))
+        if (!tp_freeze_tree(&freeze, grammar->rules[i].body, 1))
             return TINYPARSE_OUT_OF_MEMORY;
     tp_grammar_build_caches(grammar);
     if (grammar->vm_program == 0 || grammar->vm_program_start != grammar->start_symbol) {
@@ -464,12 +505,13 @@ typedef struct tp_tables_strings {
     uint32_t             child_offset;
 } tp_tables_strings;
 
-/* ** `, .NAME = {<base>_g<k>_text + OFFSET, LENGTH}' for a string with bytes (or
-** a non-NULL empty one), advancing the pool offset as the pool was written. */
+/* ** `, .NAME = {<base>_g<k>_text + OFFSET, LENGTH}' for a non-empty string,
+** advancing the pool offset as the pool was written. Empty strings stay zero-
+** initialized ({0, 0}) so they emit no relocation entry. */
 static void tp_tables_string(tp_tables_strings *strings, const char *name, tinyparse_string value)
 {
     tp_parser_cursor *cursor = strings->out->cursor;
-    if (value.pointer == 0)
+    if (value.pointer == 0 || value.length == 0)
         return;
     tp_tables_text(cursor, ", .");
     tp_tables_text(cursor, name);
