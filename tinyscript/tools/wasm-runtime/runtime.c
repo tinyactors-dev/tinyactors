@@ -686,6 +686,30 @@ __attribute__((export_name("array_read"))) int64_t ta_direct_array_read(int32_t 
     return array ? (int64_t)ta_array_element(state, array, index) : ta_general_array_read(reference, index);
 }
 
+/* An element of a dense array at an index it holds, or one past its end within its capacity, while
+ * no getter, setter or read-only index is defined anywhere (the register code's ARRAY_WRITE); any
+ * other write takes the general form. */
+__attribute__((export_name("array_write"))) int64_t ta_direct_array_write(int32_t reference, double index, int64_t value)
+{
+    ta_tinyscript_executor *state = ta_host.executor;
+    const ta_array *existing = state->hot.has_guest_accessors || state->hot.has_read_only_index ? NULL : ta_array_at(state, reference);
+    ta_array *array = existing && existing->elements.dense && index >= 0 && (double)(uint32_t)index == index ?
+        ta_writable_array(state, existing, (uint32_t)reference) : NULL;
+    if (!array) return ta_general_array_write(reference, index, value);
+    uint32_t position = (uint32_t)index;
+    if (position < array->elements.size) {
+        array->elements.values[position] = (uint64_t)value;
+        return value;
+    }
+    if (position == array->elements.size && position < array->elements.capacity && array->length == position &&
+        !array->nonextensible && !array->length_read_only && !array->has_own_accessors) {
+        array->elements.values[position] = (uint64_t)value;
+        array->elements.used = array->elements.size = ++array->length;
+        return value;
+    }
+    return ta_general_array_write(reference, index, value);
+}
+
 /* A field at the slot the compiler expected for the record's shape (the general form looks it up
  * by name, or converts another receiver). */
 __attribute__((export_name("shape_read"))) int64_t ta_direct_shape_read(int64_t receiver, int32_t name, int32_t slot)
@@ -697,6 +721,20 @@ __attribute__((export_name("shape_read"))) int64_t ta_direct_shape_read(int64_t 
         if (field) return (int64_t)*field;
     }
     return ta_general_shape_read(receiver, name, slot);
+}
+
+/* receiver[name] = value on an ordinary record that nothing can intercept (ta_record_write_plain); any other
+ * write takes the general form. */
+__attribute__((export_name("property_write"))) int64_t ta_direct_property_write(int64_t receiver, int64_t name, int64_t value)
+{
+    ta_tinyscript_executor *state = ta_host.executor;
+    state->collect_below = 0;
+    ta_record_write write = {{.bits = (uint64_t)receiver}, {.bits = (uint64_t)name}, {.bits = (uint64_t)value}, false};
+    bool ok = ta_record_write_plain(state, &write);
+    if (__builtin_expect(ok && write.done, 1)) return value;
+    if (ok) return ta_general_property_write(receiver, name, value);
+    const ta_binary64 operands[] = {write.receiver, write.name, write.value};
+    return ta_host_to_i64(ta_host_settle(&(ta_host_call){TA_INTRINSIC_PROPERTY_WRITE, 0, operands, 3, true, 0}, false));
 }
 
 /* A RegExp's automaton: none, always. The search protocol's DFA would read the descriptor and its

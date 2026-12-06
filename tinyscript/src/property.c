@@ -849,6 +849,26 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
     return ta_push_slot(state, value);
 }
 
+/* ta_property_access_raw's write to a record, past every test that cannot pass on this path. */
+bool ta_record_write_plain(ta_tinyscript_executor *state, ta_record_write *write)
+{
+    write->done = false;
+    if (ta_tag_kind(write->receiver.bits) != TA_RECORD || ta_tag_kind(write->name.bits) != TA_STRING ||
+        state->hot.has_guest_accessors || ta_has_native_setters(state)) return true;
+    const ta_record *record = ta_record_at(state, ta_unpack_scalar(write->receiver));
+    if (!record || ta_typed_indices(record)) return true;
+    ta_map_pair pair = {.value = write->value.bits};
+    if (!ta_property_key(state, write->name, &pair.key)) return false;
+    if (pair.key.type != TA_STRING || ta_equal(pair.key.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name}) ||
+        ta_readonly_property(state, write->receiver, &pair.key)) return true;
+    write->done = true;
+    ta_record *writable = ta_writable_record(state, record);
+    if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!ta_put_data_field(state, writable, &pair)) return false;
+    ta_invalidate_record_fields(state, writable);
+    return true;
+}
+
 bool ta_property_access_plan(ta_tinyscript_executor *state, ta_property_access_request request, ta_accessor_call *call)
 {
     uint32_t intrinsic = request.intrinsic;

@@ -70,17 +70,30 @@ and parses with `tinyparse_finish`, which builds the generated parser's
 tree. A packed grammar (`.tpg`) would be smaller to load, but its image
 holds the packing build's structure sizes, which a wasm32 load refuses.
 
-It also builds `build/tinyscript-runtime-core.wasm`, the same runtime
-without the compile at run time: `tools/wasm-runtime/no-compiler.c`
-takes the place of `src/compiler.c`, so `eval`, `new Function`,
-`evaluateScript` and `tinyscript:compiler` end with `UNSUPPORTED`
-("compiling at run time"), and the compiler and parsers they would reach
-leave it. It is half the size (1.87 MB against 3.60 MB on 2026-12-06; a
-merged `bench/callbacks.js` is 1.78 MB, 576 KB gzipped, against 3.46 MB
-and 1.05 MB), and it runs every program the full runtime runs that
-compiles nothing at run time: `mise run wasm-host:test --core` runs the
-ladder on it, and with `--all` the only failures besides `call-depth.js`
-are those refusals. A host or `compile --link` takes either file.
+The build makes two runtimes, and both are supported targets: a host
+or `compile --link` takes either one, and the tests run on both.
+
+- `build/tinyscript-runtime.wasm`, the full runtime, compiles at run
+  time: `eval`, `new Function`, `evaluateScript` and
+  `tinyscript:compiler` work as they do in `tinyscript run`. Use it when
+  a program, or a library it loads, builds code from text.
+- `build/tinyscript-runtime-core.wasm`, the core runtime, cannot compile
+  at run time. `tools/wasm-runtime/no-compiler.c` takes the place of
+  `src/compiler.c`, so those four end with `UNSUPPORTED` ("compiling at
+  run time"), and the compiler and parsers they would reach are not in
+  the file. It is about half the size: 1.87 MB against 3.60 MB on
+  2026-12-06. A merged `bench/callbacks.js` is 1.78 MB (576 KB gzipped)
+  against 3.46 MB (1.05 MB). It runs every program the full runtime
+  runs that compiles nothing at run time. Use it for ahead-of-time
+  programs where size matters.
+
+`mise run wasm-host:test` runs the ladder on the full runtime, and
+`--core` runs it on the core runtime, split, merged (`--merged`) and on
+Wasmtime (`--wasmtime`). With `--all`, the full runtime fails only
+`call-depth.js`. The core runtime fails that test and the tests that
+compile at run time, each with the refusal above. Neither runtime is
+chosen for a program automatically: a computed name can reach `eval`, so
+the program's code cannot prove that it never compiles at run time.
 
 It imports one function, `tinyscript_host.service`, which answers a host
 request or notification (`console.write`, `clock.now`, `random.next`, a
@@ -271,16 +284,19 @@ resolved) runs 10 to 100 times faster than quickjs-wasi and faster than
 the native interpreter. The hottest intrinsics (`value_add`,
 `value_relational`, `number_remainder`, `value_number`, cells and closure
 captures, `read_intrinsic_binding`, `call_unary`, `dispatch_slot`,
-`value_read_field`, `array_read`) have direct exports
+`value_read_field`, `array_read`, `array_write`, `property_write`) have direct exports
 (`tools/wasm-runtime/runtime.c`): a fast path in C that needs no run
 loop, and the general form (`ta_host_run`) only when it misses. An
 object literal (`shape_literal/N`) makes its record without the run
 loop's import lookup and dispatch (`ta_host_literal`): `requests` is
 about 5% faster for it, measured as both runtimes called alternately in
-one Node.js process (400 calls each, three runs). Code whose work is in
-other intrinsics (property writes that add a field, collections,
-strings) pays a call through `ta_host_run` per intrinsic and lands
-between the native interpreter and quickjs-wasi: in `requests`, adding
-a field runs the general property plan, the same C as natively but
-compiled to wasm32, and a faster path would repeat the property rules
-outside the core.
+one Node.js process (400 calls each, three runs). A property write to
+an ordinary record that no accessor, native setter or read-only property
+can intercept is made by `ta_record_write_plain` (`src/property.c`), the
+general plan's record write without the tests that cannot pass there.
+A write to a dense array at an index it holds, or one past its end,
+stores the element in place. Measured the same way, these two cut
+`requests` from 2.20 to 1.24 ms (the table predates them). Code whose
+work is in other intrinsics (collections, strings) pays a call through
+`ta_host_run` per intrinsic and lands between the native interpreter
+and quickjs-wasi.
