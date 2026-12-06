@@ -182,6 +182,15 @@ get id, ownKeys, describe total, get total, ownKeys, describe id, get id, descri
       <contains stream="stderr" line="true">tinyscript: unsupported runtime operation: converting a Proxy to a primitive (its methods are read through its traps)</contains>
     </command>
   </case>
+  <case id="proxy-for-in">
+    <description>A for-in over a Proxy lists its keys through its ownKeys, getOwnPropertyDescriptor and getPrototypeOf traps, at the top level and inside a function (whose names come through the library image), as Node gives them.</description>
+    <file name="proxy-for-in.js">const order = Object.create({ inherited: 1 }); order.id = 1; order.total = 2; Object.defineProperty(order, "hidden", { value: 0 }); for (const key in new Proxy(order, {})) console.log(key);</file>
+    <file name="proxy-for-in-function.js">export function main() { const seen = []; const listed = new Proxy({ id: 1 }, { ownKeys: () =&gt; ["id", "extra"], getOwnPropertyDescriptor: (t, k) =&gt; k === "extra" ? { value: 2, enumerable: true, configurable: true } : Reflect.getOwnPropertyDescriptor(t, k) }); for (const key in listed) seen.push(key); return seen.join(); }</file>
+    <command args="run proxy-for-in.js"><stdout>id
+total
+inherited</stdout></command>
+    <command args="run proxy-for-in-function.js"><stdout>"id,extra"</stdout></command>
+  </case>
   <case id="object-assign">
     <description>Object.assign reads and writes in order.</description>
     <command args="run tests/object-assign.js"><stdout>

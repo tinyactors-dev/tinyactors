@@ -829,6 +829,11 @@ bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
             return ta_get_primitive_prototype(state, ta_tag_kind(arg.bits)) && ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
         ta_binary64 parent;
         if (!ta_object_type(ta_tag_kind(arg.bits))) return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected an object");
+        if (ta_proxy_object(state, arg)) { /* Its getPrototypeOf trap, on a guest frame; else its target's. */
+            bool started;
+            if (!ta_proxy_prototype(state, (ta_proxy_answer){&arg, &started})) return false;
+            if (started) return true;
+        }
         return ta_parent_of(state, arg, &parent) && ta_push_slot(state, parent);
     }
     ta_binary64 first = ta_pop_slot(state);

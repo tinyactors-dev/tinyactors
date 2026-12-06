@@ -530,14 +530,17 @@ enum { TA_TRAP_NONE, TA_TRAP_GET, TA_TRAP_HAS, TA_TRAP_SET, TA_TRAP_DELETE, TA_T
  * next()) the iteration result of that pair. */
 /* TA_RETURN_PROTOTYPE: a getPrototypeOf trap's frame, whose result is checked (10.5.1); TA_RETURN_TAG:
  * a get trap's frame reading @@toStringTag for Object.prototype.toString, whose result becomes the text;
- * TA_RETURN_SPREAD: an object spread's copy from a proxy, whose target stays below the frame as its result. */
+ * TA_RETURN_SPREAD: an object spread's copy from a proxy, whose target stays below the frame as its result;
+ * TA_RETURN_OWNED and TA_RETURN_ENUMERABLE: a proxy's getOwnPropertyDescriptor answering whether the key is
+ * its own (hasOwn), or its own and enumerable (propertyIsEnumerable, for-in), as a raw truth, or with
+ * _VALUE as a boolean value. */
 enum { TA_RETURN_PLAIN = TA_TRAP_NONE, TA_RETURN_SAVED = TA_TRAP_GET, TA_RETURN_HANDLE = TA_TRAP_CONSTRUCT + 1,
        TA_RETURN_ITERATION, TA_RETURN_ENTRY, TA_RETURN_ENTRY_ITERATION, TA_RETURN_PROTOTYPE, TA_RETURN_TAG,
-       TA_RETURN_SPREAD };
+       TA_RETURN_SPREAD, TA_RETURN_OWNED, TA_RETURN_ENUMERABLE, TA_RETURN_OWNED_VALUE, TA_RETURN_ENUMERABLE_VALUE };
 /* A get, has, set or deleteProperty trap over a target property that is not configurable, or a target
  * that is not extensible: its result is checked against the target (ECMA-262 10.5.7 to 10.5.10), which
  * the trap's entry saves below its frame. A flag of the trap and of its frame's return_mode. */
-enum { TA_TRAP_CHECKED = 0x10 };
+enum { TA_TRAP_CHECKED = 0x80 };
 
 /* OwnPropertyKeys visits integer indices numerically, the remaining strings
  * in creation order, then symbols in creation order. The order buffer is the
@@ -701,6 +704,12 @@ ta_key ta_fixed_attributes(int32_t reference, bool writable, bool configurable);
 bool ta_new_record(ta_tinyscript_executor *state, const ta_record *proto, const ta_map_pair *first);
 bool ta_new_boxed_record(ta_tinyscript_executor *state, const ta_record *proto, ta_binary64 primitive);
 bool ta_ensure_root(ta_tinyscript_executor *state);
+/* Object.getPrototypeOf, Reflect.getPrototypeOf and Object.prototype.toString given a proxy: true with
+ * *started when a trap's frame was entered or the answer pushed, else *object becomes the target
+ * whose prototype answers (getPrototypeOf with no trap). */
+typedef struct { ta_binary64 *object; bool *started; } ta_proxy_answer;
+bool ta_proxy_prototype(ta_tinyscript_executor *state, ta_proxy_answer answer);
+bool ta_proxy_tag(ta_tinyscript_executor *state, ta_proxy_answer answer);
 bool ta_literal_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
 
 /* property.c */

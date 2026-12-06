@@ -844,6 +844,18 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             ta_binary64 rest[1] = {object}; /* Only getPrototypeOf answers without a trap's frame. */
             return ta_invoke_native(state, &(ta_native_invocation){frame[0], frame[1], {rest, 1}});
         }
+        bool owned = id == TA_NATIVE_STATIC_OBJECT_HASOWN, enumerable = id == TA_NATIVE_PROPERTYISENUMERABLE;
+        if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && (owned || enumerable || id == TA_NATIVE_HASOWNPROPERTY)) {
+            /* Object.hasOwn(proxy, key), proxy.hasOwnProperty(key), propertyIsEnumerable: its getOwnPropertyDescriptor. */
+            ta_binary64 proxy = owned ? (count ? args.values[0] : ta_pack_value(TA_VOID, 0)) : frame[0];
+            ta_binary64 name = owned ? (count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0)) : (count ? args.values[0] : ta_pack_value(TA_VOID, 0));
+            if (ta_proxy_object(state, proxy) && !ta_proxy_object(state, name)) {
+                state->hot.value_count = base;
+                uint8_t mode = enumerable ? (truth_result ? TA_RETURN_ENUMERABLE : TA_RETURN_ENUMERABLE_VALUE) :
+                    truth_result ? TA_RETURN_OWNED : TA_RETURN_OWNED_VALUE;
+                return ta_proxy_own_test(state, &(ta_own_route){proxy, name, mode});
+            }
+        }
         int kind = construct || !count || ta_tag_kind(frame[1].bits) != TA_NATIVE ? -1 : ta_listing_kind(id);
         if (kind >= 0 && ta_proxy_object(state, args.values[0])) {
             bool started;

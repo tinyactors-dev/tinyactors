@@ -175,5 +175,13 @@ export function main() {
   const quiet = new Proxy({ rawJSON: "1" }, { get: (t, k) => { counted.push(k); return t[k]; } });
   if ([JSON.isRawJSON(quiet), ArrayBuffer.isView(new Proxy(new Uint8Array(2), {})), Number.isNaN(quiet), Number.isInteger(quiet)].join() !==
       "false,false,false,false" || counted.length !== 0) return 26;
+  // for-in, Object.hasOwn, hasOwnProperty and propertyIsEnumerable ask getOwnPropertyDescriptor through the trap.
+  const asked = [];
+  const ticket = new Proxy({ id: 7, status: "open" }, { getOwnPropertyDescriptor: (t, k) => { asked.push(k); return k === "status" ?
+    { value: "open", enumerable: false, configurable: true } : Reflect.getOwnPropertyDescriptor(t, k); } });
+  const enumerated = [];
+  for (const key in ticket) enumerated.push(key);
+  if (enumerated.join() !== "id" || !Object.hasOwn(ticket, "status") || !ticket.hasOwnProperty("id") || ticket.hasOwnProperty("missing") ||
+      Object.prototype.propertyIsEnumerable.call(ticket, "status") || asked.join() !== "id,status,status,id,missing,status") return 27;
   return 0;
 }

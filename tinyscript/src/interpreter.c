@@ -1416,7 +1416,7 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                 if (intrinsic == TA_INTRINSIC_OWN_ENUMERABLE) {
                     ta_binary64 name = invocation->hot.values[--invocation->hot.value_count], source = invocation->hot.values[--invocation->hot.value_count];
                     if (__builtin_expect(ta_tag_kind(source.bits) == TA_PROXY, 0) || (ta_tag_kind(source.bits) == TA_FUNCTION && ta_proxy_object(invocation, source)))
-                        return ta_unsupported(invocation, "a for-in or a key listing of a Proxy (its ownKeys and getOwnPropertyDescriptor traps are guest calls)");
+                        return ta_proxy_own_test(invocation, &(ta_own_route){source, name, TA_RETURN_ENUMERABLE});
                     return ta_own_test(invocation, TA_NATIVE_PROPERTYISENUMERABLE, (ta_property_query){source, name});
                 }
                 if (intrinsic == TA_INTRINSIC_COLLECT_OWN_VALUE) return ta_collect_own_value(invocation);
@@ -1609,6 +1609,8 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
                 if (intrinsic == TA_INTRINSIC_OBJECT_HAS_OWN) {
                     ta_binary64 name = invocation->hot.values[--invocation->hot.value_count];
                     ta_binary64 receiver = invocation->hot.values[--invocation->hot.value_count];
+                    if (__builtin_expect(ta_proxy_object(invocation, receiver) != NULL, 0))
+                        return ta_proxy_own_test(invocation, &(ta_own_route){receiver, name, TA_RETURN_OWNED});
                     return ta_own_test(invocation, TA_NATIVE_STATIC_OBJECT_HASOWN, (ta_property_query){receiver, name});
                 }
                 if (intrinsic == TA_INTRINSIC_PROPERTY_DELETE) {

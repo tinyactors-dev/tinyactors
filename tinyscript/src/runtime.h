@@ -679,12 +679,11 @@ typedef struct { uint32_t intrinsic; ta_binary64 proxy, name, value, receiver; }
 bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *request, ta_accessor_call *call);
 /* delete of a Proxy's property in guest code: the deleteProperty trap, or the target's. */
 bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 name);
-/* Object.getPrototypeOf, Reflect.getPrototypeOf and Object.prototype.toString given a proxy: true with
- * *started when a trap's frame was entered or the answer pushed, else *object becomes the target
- * whose prototype answers (getPrototypeOf with no trap). */
-typedef struct { ta_binary64 *object; bool *started; } ta_proxy_answer;
-bool ta_proxy_prototype(ta_tinyscript_executor *state, ta_proxy_answer answer);
-bool ta_proxy_tag(ta_tinyscript_executor *state, ta_proxy_answer answer);
+/* Whether the key is a proxy's own property (mode TA_RETURN_OWNED or _VALUE) or its own enumerable one
+ * (TA_RETURN_ENUMERABLE or _VALUE), by Object.getOwnPropertyDescriptor through its trap: answered on
+ * the stack, or by the frame it starts. */
+typedef struct { ta_binary64 proxy, name; uint8_t mode; } ta_own_route;
+bool ta_proxy_own_test(ta_tinyscript_executor *state, const ta_own_route *route);
 /* The frame of a planned trap (ta_complete_access), whose arguments are on the value stack. */
 /* proxySlots(value) in the Proxy internal methods' bodies: [target, handler] of a proxy, undefined for
  * any other value, a TypeError once the proxy is revoked. */

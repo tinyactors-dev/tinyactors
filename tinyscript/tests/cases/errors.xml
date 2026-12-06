@@ -175,16 +175,6 @@ eval("2");
     <file name="iterable.js">const filters = new URLSearchParams(new Map([["status", "open"]])); console.log(filters.toString());</file>
     <command args="run --script iterable.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: a URLSearchParams made from an iterable other than an array or a URLSearchParams</contains></command>
   </case>
-  <case id="proxy-for-in">
-    <description>A for-in over a Proxy is refused by name until its traps run in guest code, never a trap of the engine.</description>
-    <file name="proxy-for-in.js">for (const key in new Proxy({ id: 1 }, {})) console.log(key);</file>
-    <command args="run proxy-for-in.js"><exit>failure</exit><contains stream="stderr">unsupported runtime operation: a for-in or a key listing of a Proxy</contains></command>
-  </case>
-  <case id="proxy-for-in-function">
-    <description>A for-in over a Proxy inside a function, whose names come from the proxy's getOwnPropertyNames body through the library image, is refused by name at its enumerability test, never a trap of the engine.</description>
-    <file name="proxy-for-in.js">export function main() { const seen = []; for (const key in new Proxy({ id: 1 }, {})) seen.push(key); return seen.join(); }</file>
-    <command args="run proxy-for-in.js"><exit>failure</exit><contains stream="stderr">unsupported runtime operation: a for-in or a key listing of a Proxy</contains></command>
-  </case>
   <case id="date-subclass-no-arguments">
     <description>A Date subclass constructed with no arguments is refused, naming why.</description>
     <file name="date.js">export function main() { class Day extends Date {} return new Day(5).getTime() === 5 ? new Day().getTime() : 0; }</file>

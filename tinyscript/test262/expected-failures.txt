@@ -1758,7 +1758,7 @@ built-ins/NativeErrors/nativeerror-tostring-message-throws-toprimitive.js
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 149 failing (runtime-error 149); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Object: 149 failing (10 run now: runtime-error 10; 139 not run); most often uncaught exception: TypeError: Cannot convert object to a property key
 built-ins/Object/assign/source-own-prop-desc-missing.js
 built-ins/Object/assign/source-own-prop-error.js
 built-ins/Object/assign/source-own-prop-keys-error.js
@@ -1912,7 +1912,7 @@ built-ins/Object/values/order-after-define-property.js
 # built-ins/Promise: 1 failing (runtime-error 1); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
 built-ins/Promise/get-prototype-abrupt.js
 
-# built-ins/Proxy: 122 failing (runtime-error 122); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Proxy: 121 failing (runtime-error 121); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Proxy/apply/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/apply/trap-is-null-target-is-proxy.js
 built-ins/Proxy/apply/trap-is-null.js
@@ -1960,7 +1960,6 @@ built-ins/Proxy/get/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/getOwnPropertyDescriptor/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/getOwnPropertyDescriptor/trap-is-null-target-is-proxy.js
 built-ins/Proxy/getOwnPropertyDescriptor/trap-is-undefined-target-is-proxy.js
-built-ins/Proxy/getOwnPropertyDescriptor/trap-is-undefined.js
 built-ins/Proxy/getPrototypeOf/instanceof-custom-return-accepted.js
 built-ins/Proxy/getPrototypeOf/instanceof-target-not-extensible-not-same-proto-throws.js
 built-ins/Proxy/getPrototypeOf/trap-is-missing-target-is-proxy.js
@@ -4648,7 +4647,7 @@ language/statementList/eval-class-regexp-literal.js
 language/statementList/eval-fn-regexp-literal-flags.js
 language/statementList/eval-fn-regexp-literal.js
 
-# language/statements: 138 failing (24 run now: runtime-error 24; 114 not run); most often uncaught exception: SyntaxError: expected `||`, `??`, `?` or `,` here
+# language/statements: 138 failing (15 run now: unsupported 3, runtime-error 12; 123 not run); most often unsupported runtime operation: constructing a subclass of Function
 language/statements/await-using/initializer-Symbol.asyncDispose-called-at-end-of-forstatement.js
 language/statements/await-using/initializer-Symbol.asyncDispose-called-if-subsequent-initializer-throws-in-forstatement-head.js
 language/statements/await-using/initializer-Symbol.dispose-called-at-end-of-forstatement.js

@@ -258,7 +258,7 @@ bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
     state->module = (const ta_tinyscript_module *)(uintptr_t)frame->locals[0].bits;
     uint32_t base = frame->value_base;
     bool truth_result = frame->truth_result;
-    uint8_t mode = frame->return_mode; /* TA_RETURN_HANDLE: a listing intrinsic's, which answers the array's handle. */
+    uint8_t mode = frame->return_mode; /* A listing intrinsic's (TA_RETURN_HANDLE) or an own test's (TA_RETURN_OWNED ...). */
     ta_pop_frame(state);
     if (op == &cache->bridge_code[3]) {
         state->hot.value_count = base;
@@ -271,8 +271,7 @@ bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
     /* A compilation's main returns its function as a closure handle; the program takes a value. */
     if (frame->locals[1].bits == TA_LINKED_BOX_FUNCTION) value = ta_pack_value(TA_FUNCTION, value.number);
     state->hot.value_count = base;
-    if (mode == TA_RETURN_HANDLE)
-        return ta_tag_kind(value.bits) == TA_ARRAY ? ta_push(state, ta_unpack_scalar(value)) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (mode > TA_RETURN_SAVED) return ta_trap_return(state, mode, value); /* A listing's handle, an own test's answer. */
     if (!ta_push_slot(state, value)) return false;
     return !truth_result || ta_boolean_result(state);
 }

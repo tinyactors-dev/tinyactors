@@ -367,8 +367,32 @@ bool ta_proxy_tag(ta_tinyscript_executor *state, ta_proxy_answer answer)
     return true;
 }
 
+/* A descriptor (or undefined) as the answer of an own test: present, or present and enumerable. */
+static bool ta_own_answer(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 descriptor)
+{
+    bool present = ta_tag_kind(descriptor.bits) == TA_RECORD, answer = present;
+    if (present && (mode == TA_RETURN_ENUMERABLE || mode == TA_RETURN_ENUMERABLE_VALUE))
+        answer = ta_field_true(state, descriptor, TA_FIELD_ENUMERABLE);
+    return mode == TA_RETURN_OWNED || mode == TA_RETURN_ENUMERABLE ? ta_push(state, answer) : ta_push_slot(state, ta_pack_value(TA_BOOLEAN, answer));
+}
+
+bool ta_proxy_own_test(ta_tinyscript_executor *state, const ta_own_route *route)
+{
+    uint32_t frames = state->frame_count;
+    if (!ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
+        !ta_push_slot(state, ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR)) ||
+        !ta_push_slot(state, route->proxy) || !ta_push_slot(state, route->name) || !ta_push(state, 2) ||
+        !ta_call_native(state, (ta_native_frame){.width = 2, .counted = true})) return false;
+    if (state->frame_count > frames) { /* The trap's frame answers when it returns. */
+        ta_frame_at(state, frames)->return_mode = route->mode;
+        return true;
+    }
+    return ta_own_answer(state, route->mode, ta_pop_slot(state));
+}
+
 __attribute__((noinline, cold)) bool ta_trap_return(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 value)
 {
+    if (mode >= TA_RETURN_OWNED && mode <= TA_RETURN_ENUMERABLE_VALUE) return ta_own_answer(state, mode, value);
     if (mode == TA_RETURN_PROTOTYPE) return ta_prototype_return(state, value);
     if (mode == TA_RETURN_TAG) return ta_tag_return(state, value);
     if (mode == TA_RETURN_SPREAD) return ta_tag_kind(value.bits) == TA_RECORD || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
