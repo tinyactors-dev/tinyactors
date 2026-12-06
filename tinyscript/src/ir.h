@@ -132,7 +132,13 @@ void ta_ir_share_boxes(ta_ir *ir, uint32_t root);
 /* Writes the tree at root into the body as WebAssembly (Backend B). */
 bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root);
 /* Writes the tree at root into body->function->bc_code as direct register bytecode (Backend A). */
+/* With body->bc_series open, the tree is appended to the function's bytecode instead. */
 bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root);
+/* A function written as several trees in turn, each through ta_ir_emit_bc: open takes the series'
+ * arrays from arena, which must outlive the close; close writes the payload into
+ * body->function->bc_code. Either is false when the arena is spent or the function declined. */
+bool ta_bc_series_open(ta_body *body, ta_arena *arena);
+bool ta_bc_series_close(ta_body *body);
 /* Patches direct call targets in Backend A bytecode after intrinsic_count and dispatch settle. */
 bool ta_bc_link(ta_program *program);
 /* The tree at root as text, a node a line, its children indented (docs/compiler.md). */

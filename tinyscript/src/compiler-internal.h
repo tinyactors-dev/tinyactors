@@ -277,6 +277,9 @@ typedef struct {
  * (lower-tree.h's lowering), and as many a linked start function's modules hand on. */
 enum { TA_TREE_SPARE = 256 };
 
+/* The Backend A bytecode of a function written as several trees (src/emit-bc.c). */
+typedef struct ta_bc_series ta_bc_series;
+
 typedef struct {
     ta_function *function;
     const ta_function *generic_source; /* A generic entry's function (ta_build_dispatch): whose body it compiles. */
@@ -296,6 +299,7 @@ typedef struct {
     uint32_t generator; /* One-based: the generator object's local, then a value's and a resume kind's. */
     ta_bytes initializing;
     const ta_place *place; /* While ta_compile_body runs: the source its throw sites are in (ta_mark_token). */
+    ta_bc_series *bc_series; /* While its trees are written one after another (a module's start): their bytecode so far. */
     ta_program *program;
     ta_writer writer;
 } ta_body;
@@ -507,10 +511,8 @@ bool ta_collect_regexes(ta_compilation *compilation, ta_program *program);
 bool ta_collect_namespaces(ta_compilation *compilation, ta_program *program);
 bool ta_emit_string(ta_emitter at, ta_literal literal);
 void ta_dynamic_constant(ta_writer *writer, uint8_t kind);
-void ta_await_value(ta_body *body);
 bool ta_plain_parameters(const ta_function *function);
 uint32_t ta_parameter_length(const ta_function *function);
-void ta_generator_completion(ta_body *body);
 uint32_t ta_module_steps(const ta_program *program);
 void ta_empty_block(ta_writer *writer, uint8_t opcode);
 void ta_open_label(ta_body *body, uint8_t opcode);

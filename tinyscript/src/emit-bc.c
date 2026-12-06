@@ -11,6 +11,10 @@
 
 enum {
     TA_BC_CONST_TAG = 0x8000u,
+    /* A temporary's register while the walk runs: its index above TA_BC_TEMP_BASE. The payload puts
+     * the temporaries after every local the function has once it is written, so a function written
+     * as several trees (ta_bc_series) can take locals after an earlier tree took temporaries. */
+    TA_BC_TEMP_BASE = 0x4000u,
     TA_BC_NO_REG = 0xffffu,
     TA_BC_MAX_FRAME = 255u,
     TA_BC_MAX_OPS = 0xfffeu,
@@ -145,7 +149,7 @@ static bool ta_bc_is_value_type(uint8_t type)
 
 static uint16_t ta_bc_alloc_temp(ta_bc_emitter *emitter)
 {
-    if (emitter->temp_top >= TA_BC_MAX_FRAME) {
+    if (emitter->temp_top - TA_BC_TEMP_BASE >= TA_BC_MAX_FRAME) {
         emitter->declined = true;
         return 0;
     }
@@ -1453,9 +1457,17 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
     return last_result;
 }
 
-static uint8_t ta_bc_remap_register(uint16_t raw, uint32_t const_base, bool *overflow)
+/* Where the payload puts a walk's registers: the locals first, then the temporaries, then the
+ * constants. */
+typedef struct {
+    uint32_t locals;
+    uint32_t constants;
+} ta_bc_layout;
+
+static uint8_t ta_bc_remap_register(const ta_bc_layout *layout, uint16_t raw, bool *overflow)
 {
-    uint32_t resolved = (raw & TA_BC_CONST_TAG) ? const_base + (raw & ~TA_BC_CONST_TAG) : raw;
+    uint32_t resolved = (raw & TA_BC_CONST_TAG) ? layout->constants + (raw & ~TA_BC_CONST_TAG) :
+        raw >= TA_BC_TEMP_BASE ? layout->locals + (raw - TA_BC_TEMP_BASE) : raw;
     if (resolved > TA_BC_MAX_FRAME) {
         *overflow = true;
         return 0;
@@ -1463,7 +1475,7 @@ static uint8_t ta_bc_remap_register(uint16_t raw, uint32_t const_base, bool *ove
     return (uint8_t)resolved;
 }
 
-static void ta_bc_remap_op(const ta_bc_raw_op *raw, uint32_t const_base, ta_bc_op *out)
+static void ta_bc_remap_op(const ta_bc_raw_op *raw, const ta_bc_layout *layout, ta_bc_op *out)
 {
     bool overflow = false;
     uint8_t dst = 0, a = 0, b = 0, c = 0;
@@ -1471,17 +1483,17 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, uint32_t const_base, ta_bc_o
         case TA_BC_NOP:
             break;
         case TA_BC_MOV:
-            dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
-            a = ta_bc_remap_register(raw->first, const_base, &overflow);
+            dst = ta_bc_remap_register(layout, raw->destination, &overflow);
+            a = ta_bc_remap_register(layout, raw->first, &overflow);
             break;
         case TA_BC_GLOBAL_GET:
-            dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
+            dst = ta_bc_remap_register(layout, raw->destination, &overflow);
             break;
         case TA_BC_GLOBAL_SET:
-            a = ta_bc_remap_register(raw->first, const_base, &overflow);
+            a = ta_bc_remap_register(layout, raw->first, &overflow);
             break;
         case TA_BC_GLOBAL_INIT_GET:
-            dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
+            dst = ta_bc_remap_register(layout, raw->destination, &overflow);
             a = (uint8_t)raw->first; /* raw global index for flag */
             break;
         case TA_BC_PACK_WORD:
@@ -1492,16 +1504,16 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, uint32_t const_base, ta_bc_o
         case TA_BC_I64_EQ:
         case TA_BC_I64_NE:
         case TA_BC_I64_OR:
-            dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
-            a = ta_bc_remap_register(raw->first, const_base, &overflow);
-            b = ta_bc_remap_register(raw->second, const_base, &overflow);
+            dst = ta_bc_remap_register(layout, raw->destination, &overflow);
+            a = ta_bc_remap_register(layout, raw->first, &overflow);
+            b = ta_bc_remap_register(layout, raw->second, &overflow);
             break;
         case TA_BC_F64_CMP:
         case TA_BC_I32_ARITH:
         case TA_BC_I32_CMP:
-            dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
-            a = ta_bc_remap_register(raw->first, const_base, &overflow);
-            b = ta_bc_remap_register(raw->second, const_base, &overflow);
+            dst = ta_bc_remap_register(layout, raw->destination, &overflow);
+            a = ta_bc_remap_register(layout, raw->first, &overflow);
+            b = ta_bc_remap_register(layout, raw->second, &overflow);
             c = (uint8_t)raw->third; /* WASM sub-opcode */
             break;
         case TA_BC_F64_NEG:
@@ -1509,55 +1521,55 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, uint32_t const_base, ta_bc_o
         case TA_BC_I64_EXTEND_I32_U:
         case TA_BC_I32_WRAP_I64:
         case TA_BC_F64_CONVERT_I32_S:
-            dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
-            a = ta_bc_remap_register(raw->first, const_base, &overflow);
+            dst = ta_bc_remap_register(layout, raw->destination, &overflow);
+            a = ta_bc_remap_register(layout, raw->first, &overflow);
             break;
         case TA_BC_JMP:
             c = (uint8_t)raw->third;
             if (c != 0) {
-                dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
-                a = ta_bc_remap_register(raw->first, const_base, &overflow);
+                dst = ta_bc_remap_register(layout, raw->destination, &overflow);
+                a = ta_bc_remap_register(layout, raw->first, &overflow);
             }
             break;
         case TA_BC_JMP_FALSE:
         case TA_BC_JMP_TRUE:
-            a = ta_bc_remap_register(raw->first, const_base, &overflow);
+            a = ta_bc_remap_register(layout, raw->first, &overflow);
             break;
         case TA_BC_JMP_I64_CMP:
         case TA_BC_JMP_F64_CMP:
         case TA_BC_JMP_I32_CMP:
             dst = (uint8_t)raw->destination; /* invert flag */
-            a = ta_bc_remap_register(raw->first, const_base, &overflow);
-            b = ta_bc_remap_register(raw->second, const_base, &overflow);
+            a = ta_bc_remap_register(layout, raw->first, &overflow);
+            b = ta_bc_remap_register(layout, raw->second, &overflow);
             c = (uint8_t)raw->third; /* WASM sub-opcode */
             break;
         case TA_BC_RETURN:
             a = (uint8_t)raw->first; /* has_result flag */
-            if (a != 0) dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
+            if (a != 0) dst = ta_bc_remap_register(layout, raw->destination, &overflow);
             break;
         case TA_BC_THROW:
             b = (uint8_t)raw->second; /* has_value flag */
-            if (b != 0) a = ta_bc_remap_register(raw->first, const_base, &overflow);
+            if (b != 0) a = ta_bc_remap_register(layout, raw->first, &overflow);
             break;
         case TA_BC_TRAP:
             break;
         case TA_BC_SHAPE_WRITE:
         case TA_BC_SHAPE_LITERAL:
-            dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
+            dst = ta_bc_remap_register(layout, raw->destination, &overflow);
             a = (uint8_t)raw->second; /* arg count */
             b = (uint8_t)(raw->first & 0xffu); /* bc_args offset */
             c = (uint8_t)(raw->first >> 8);
             break;
         case TA_BC_DISPATCH_CALL:
-            dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
+            dst = ta_bc_remap_register(layout, raw->destination, &overflow);
             a = (uint8_t)raw->first; /* supplied; the pad is the dispatch's arity less it */
             b = (uint8_t)(raw->third & 0xffu); /* bc_args offset */
             c = (uint8_t)(raw->third >> 8);
             break;
         case TA_BC_SCALAR:
-            dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
-            a = ta_bc_remap_register(raw->first, const_base, &overflow);
-            if (raw->auxiliary == 2u) b = ta_bc_remap_register(raw->second, const_base, &overflow);
+            dst = ta_bc_remap_register(layout, raw->destination, &overflow);
+            a = ta_bc_remap_register(layout, raw->first, &overflow);
+            if (raw->auxiliary == 2u) b = ta_bc_remap_register(layout, raw->second, &overflow);
             c = (uint8_t)raw->third; /* WASM opcode */
             break;
         case TA_BC_CALL_INTRINSIC:
@@ -1565,23 +1577,23 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, uint32_t const_base, ta_bc_o
         case TA_BC_CALL_INDIRECT: {
             uint32_t argc = raw->third & 0x7fu;
             bool has_result = (raw->third & 0x80u) != 0;
-            if (has_result) dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
+            if (has_result) dst = ta_bc_remap_register(layout, raw->destination, &overflow);
             if (argc > 2u) {
                 a = (uint8_t)(raw->first & 0xffu); /* bc_args offset */
                 b = (uint8_t)(raw->first >> 8);
             } else {
-                if (argc >= 1u) a = ta_bc_remap_register(raw->first, const_base, &overflow);
-                if (argc >= 2u) b = ta_bc_remap_register(raw->second, const_base, &overflow);
+                if (argc >= 1u) a = ta_bc_remap_register(layout, raw->first, &overflow);
+                if (argc >= 2u) b = ta_bc_remap_register(layout, raw->second, &overflow);
             }
             c = (uint8_t)raw->third;
             break;
         }
         default:
             /* Specialized hot intrinsics (<= 3 register operands). */
-            dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
-            a = ta_bc_remap_register(raw->first, const_base, &overflow);
-            b = ta_bc_remap_register(raw->second, const_base, &overflow);
-            c = ta_bc_remap_register(raw->third, const_base, &overflow);
+            dst = ta_bc_remap_register(layout, raw->destination, &overflow);
+            a = ta_bc_remap_register(layout, raw->first, &overflow);
+            b = ta_bc_remap_register(layout, raw->second, &overflow);
+            c = ta_bc_remap_register(layout, raw->third, &overflow);
             break;
     }
     (void)overflow;
@@ -1608,16 +1620,24 @@ static void ta_bc_write_u64_le(ta_writer *writer, uint64_t value)
         ta_write_byte(writer, (uint8_t)((value >> shift) & 0xffu));
 }
 
-/* Writes the function's payload and its call and position sites from the emitter's walk of root,
- * at the bottom of the scratch arena; false, with the bottom as it was, if the function declined. */
-static bool ta_bc_finish(ta_bc_emitter *walk, uint32_t root)
+/* What the last walk left: its root's value register, and the function's result type. */
+typedef struct {
+    uint16_t value;
+    uint8_t type;
+} ta_bc_result;
+
+/* Writes the function's payload and its call and position sites from what the emitter's walks
+ * emitted, at the bottom of the scratch arena; false, with the bottom as it was, if the function
+ * declined. */
+static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result)
 {
-    ta_bc_emitter emitter = *walk;
-    const ta_ir *ir = emitter.ir;
+    ta_bc_emitter emitter = *walked;
     ta_program *program = emitter.body->program;
     ta_function *function = emitter.body->function;
     size_t mark = program->scratch->used;
-    uint16_t result_reg = ta_bc_walk(&emitter, root);
+    uint16_t result_reg = result.value;
+    uint32_t total_locals = function->parameter_count + function->local_count;
+    if (total_locals >= 224u) return false;
     if (!emitter.declined) {
         bool has_end_jump = false;
         for (uint32_t index = 0; index < emitter.op_count; ++index) {
@@ -1633,7 +1653,7 @@ static bool ta_bc_finish(ta_bc_emitter *walk, uint32_t root)
              emitter.ops[emitter.op_count - 1u].opcode != TA_BC_THROW &&
              emitter.ops[emitter.op_count - 1u].opcode != TA_BC_TRAP);
         if (need_return) {
-            bool has_result = ir->result != TA_VOID;
+            bool has_result = result.type != TA_VOID;
             if (has_result && result_reg == TA_BC_NO_REG) {
                 if (has_end_jump) {
                     /* Unreachable synthetic landing pad after branches to function end: return 0. */
@@ -1653,8 +1673,9 @@ static bool ta_bc_finish(ta_bc_emitter *walk, uint32_t root)
         }
     }
 
-    uint32_t root_count = emitter.max_temp;
+    uint32_t root_count = total_locals + (emitter.max_temp - TA_BC_TEMP_BASE);
     uint32_t frame_width = root_count + emitter.constant_count;
+    ta_bc_layout layout = {total_locals, root_count};
     if (emitter.declined || emitter.op_count == 0 || frame_width > TA_BC_MAX_FRAME) {
         program->scratch->used = mark;
         return false;
@@ -1681,7 +1702,7 @@ static bool ta_bc_finish(ta_bc_emitter *walk, uint32_t root)
     size_t ops_offset = buffer.length;
     for (uint32_t index = 0; index < emitter.op_count; ++index) {
         ta_bc_op packed = {0};
-        ta_bc_remap_op(&emitter.ops[index], root_count, &packed);
+        ta_bc_remap_op(&emitter.ops[index], &layout, &packed);
         ta_write_byte(&writer, packed.opcode);
         ta_write_byte(&writer, packed.cost);
         ta_write_byte(&writer, packed.dst);
@@ -1692,7 +1713,7 @@ static bool ta_bc_finish(ta_bc_emitter *walk, uint32_t root)
     }
     bool arg_overflow = false;
     for (uint32_t index = 0; index < emitter.arg_count; ++index) {
-        uint8_t reg = ta_bc_remap_register(emitter.args[index], root_count, &arg_overflow);
+        uint8_t reg = ta_bc_remap_register(&layout, emitter.args[index], &arg_overflow);
         ta_write_byte(&writer, reg);
     }
     for (uint32_t index = 0; index < emitter.handler_count; ++index) {
@@ -1701,7 +1722,7 @@ static bool ta_bc_finish(ta_bc_emitter *walk, uint32_t root)
         ta_write_unsigned(&writer, handler->start);
         ta_write_unsigned(&writer, handler->end);
         ta_write_unsigned(&writer, handler->target);
-        ta_write_byte(&writer, ta_bc_remap_register(handler->destination, root_count, &arg_overflow));
+        ta_write_byte(&writer, ta_bc_remap_register(&layout, handler->destination, &arg_overflow));
         ta_write_byte(&writer, (uint8_t)handler->tag);
     }
     if (writer.failed || arg_overflow) {
@@ -1747,18 +1768,111 @@ static bool ta_bc_finish(ta_bc_emitter *walk, uint32_t root)
     return true;
 }
 
+/* A function written as several trees in turn (a module's start, between the code written around
+ * its modules' top levels): what the walks have emitted so far, which each walk appends to, in
+ * arrays from the arena ta_bc_series_open was given, until ta_bc_series_close writes the payload. */
+struct ta_bc_series {
+    ta_bc_emitter emitter;
+    ta_arena *arena;
+    uint32_t handler_capacity;
+    ta_bc_result result;
+};
+
+/* An array of count items of size bytes that needs room for wanted items. */
+typedef struct {
+    void *data;
+    size_t size;
+    uint32_t count, capacity, wanted;
+} ta_bc_array;
+
+/* The array's items, copied to a larger array from the arena when it has less room than wanted
+ * (its capacity then grows); NULL when the arena is spent. */
+static void *ta_bc_reserve(ta_arena *arena, ta_bc_array *array)
+{
+    if (array->capacity >= array->wanted) return array->data;
+    uint32_t capacity = array->capacity * 2u > array->wanted ? array->capacity * 2u : array->wanted;
+    uint8_t *data = ta_allocate(arena, (size_t)capacity * array->size, 8);
+    if (data == NULL) return NULL;
+    const uint8_t *from = array->data;
+    for (size_t index = 0; index < (size_t)array->count * array->size; ++index) data[index] = from[index];
+    array->capacity = capacity;
+    return data;
+}
+
+/* Gives the series' emitter room for one more tree of node_count nodes; false when the arena is
+ * spent. */
+static bool ta_bc_series_reserve(ta_bc_series *series, uint32_t node_count)
+{
+    ta_bc_emitter *emitter = &series->emitter;
+    uint32_t ops = emitter->op_count + node_count * 2u + 8u, args = emitter->arg_count + node_count + 8u;
+    ta_bc_array arrays[] = {
+        {emitter->ops, sizeof *emitter->ops, emitter->op_count, emitter->op_capacity, ops < TA_BC_MAX_OPS ? ops : TA_BC_MAX_OPS},
+        {emitter->args, sizeof *emitter->args, emitter->arg_count, emitter->arg_capacity, args < TA_BC_MAX_ARGS ? args : TA_BC_MAX_ARGS},
+        {emitter->calls, sizeof *emitter->calls, emitter->call_count, emitter->call_capacity, emitter->call_count + node_count / 2u + 8u},
+        {emitter->sites, sizeof *emitter->sites, emitter->site_count, emitter->site_capacity, emitter->site_count + node_count + 8u},
+        {emitter->handlers, sizeof *emitter->handlers, emitter->handler_count, series->handler_capacity, emitter->handler_count + node_count + 8u},
+    };
+    void *grown[sizeof arrays / sizeof arrays[0]];
+    for (uint32_t index = 0; index < sizeof arrays / sizeof arrays[0]; ++index)
+        if ((grown[index] = ta_bc_reserve(series->arena, &arrays[index])) == NULL) return false;
+    emitter->ops = grown[0];
+    emitter->op_capacity = arrays[0].capacity;
+    emitter->args = grown[1];
+    emitter->arg_capacity = arrays[1].capacity;
+    emitter->calls = grown[2];
+    emitter->call_capacity = arrays[2].capacity;
+    emitter->sites = grown[3];
+    emitter->site_capacity = arrays[3].capacity;
+    emitter->handlers = grown[4];
+    series->handler_capacity = arrays[4].capacity;
+    return true;
+}
+
+bool ta_bc_series_open(ta_body *body, ta_arena *arena)
+{
+    body->bc_series = NULL;
+    if (body->program->target == TA_TINYSCRIPT_TARGET_WASM) return true;
+    ta_bc_series *series = ta_allocate(arena, sizeof *series, _Alignof(ta_bc_series));
+    uint64_t *constants = ta_allocate(arena, TA_BC_MAX_FRAME * sizeof *constants, _Alignof(uint64_t));
+    if (series == NULL || constants == NULL) return false;
+    *series = (ta_bc_series){
+        .emitter = {.body = body, .arena = body->program->scratch, .constants = constants,
+            .temp_top = TA_BC_TEMP_BASE, .max_temp = TA_BC_TEMP_BASE},
+        .arena = arena,
+        .result = {TA_BC_NO_REG, TA_VOID},
+    };
+    body->bc_series = series;
+    return true;
+}
+
+bool ta_bc_series_close(ta_body *body)
+{
+    ta_bc_series *series = body->bc_series;
+    body->bc_series = NULL;
+    if (series == NULL || series->emitter.declined) return false;
+    return ta_bc_write_payload(&series->emitter, series->result);
+}
+
 /* Emits Backend A register bytecode directly from an optimized, representation-checked ta_ir tree.
- * Returns true if fn->bc_code was populated; false if the function declined cleanly for fallback.
- * The walk's working memory comes from the top of the scratch arena and goes back there. */
+ * Returns true if fn->bc_code was populated, or the tree was appended to the body's series; false
+ * if the function declined cleanly (a series then writes nothing). The walk's working memory comes
+ * from the top of the scratch arena and goes back there. */
 bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
 {
-    if (ir == NULL || ir->failed || root == 0 || root >= ir->count) return false;
+    ta_bc_series *series = body->bc_series;
+    if (ir == NULL || ir->failed || root == 0 || root >= ir->count) {
+        if (series) series->emitter.declined = true;
+        return false;
+    }
     ta_program *program = body->program;
     if (program->target == TA_TINYSCRIPT_TARGET_WASM) return false;
     ta_function *function = body->function;
     if (function == NULL) return false;
     uint32_t total_locals = function->parameter_count + function->local_count;
-    if (total_locals >= 224u) return false;
+    if (total_locals >= 224u || (series && (series->emitter.declined || !ta_bc_series_reserve(series, ir->count)))) {
+        if (series) series->emitter.declined = true;
+        return false;
+    }
 
     uint32_t limit = ir->count + 8u;
     uint32_t op_capacity = ir->count * 2u + 8u;
@@ -1766,47 +1880,63 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     uint32_t arg_capacity = limit < TA_BC_MAX_ARGS ? limit : TA_BC_MAX_ARGS;
     uint32_t call_capacity = ir->count / 2u + 8u;
     uint32_t site_capacity = limit;
+    /* The walk's own stacks first; a series keeps the rest in its arrays. */
     size_t sizes[] = {
+        limit * sizeof(ta_bc_frame), limit * sizeof(ta_bc_label), limit * sizeof(ta_bc_patch), limit * sizeof(uint16_t),
         op_capacity * sizeof(ta_bc_raw_op), arg_capacity * sizeof(uint16_t), TA_BC_MAX_FRAME * sizeof(uint64_t),
         call_capacity * sizeof(ta_bc_pending_call), site_capacity * sizeof(ta_bc_pending_site),
-        limit * sizeof(ta_bc_frame), limit * sizeof(ta_bc_label), limit * sizeof(ta_bc_patch), limit * sizeof(uint16_t),
         limit * sizeof(ta_bc_raw_handler),
     };
-    enum { TA_BC_BUFFERS = sizeof sizes / sizeof sizes[0] };
+    enum { TA_BC_BUFFERS = sizeof sizes / sizeof sizes[0], TA_BC_WALK_BUFFERS = 4 };
+    uint32_t buffer_count = series ? TA_BC_WALK_BUFFERS : TA_BC_BUFFERS;
     size_t total = 0;
-    for (uint32_t index = 0; index < TA_BC_BUFFERS; ++index) total += (sizes[index] + 7u) & ~(size_t)7u;
+    for (uint32_t index = 0; index < buffer_count; ++index) total += (sizes[index] + 7u) & ~(size_t)7u;
     size_t top = program->scratch->capacity;
     uint8_t *block = ta_take_top(program->scratch, total);
-    if (block == NULL) return false;
+    if (block == NULL) {
+        if (series) series->emitter.declined = true;
+        return false;
+    }
     void *buffers[TA_BC_BUFFERS];
-    for (uint32_t index = 0; index < TA_BC_BUFFERS; ++index) {
+    for (uint32_t index = 0; index < buffer_count; ++index) {
         buffers[index] = block;
         block += (sizes[index] + 7u) & ~(size_t)7u;
     }
-    ta_bc_emitter emitter = {
-        .ir = ir,
+    ta_bc_emitter emitter = series ? series->emitter : (ta_bc_emitter){
         .body = body,
         .arena = program->scratch,
-        .ops = buffers[0],
+        .ops = buffers[4],
         .op_capacity = op_capacity,
-        .args = buffers[1],
+        .args = buffers[5],
         .arg_capacity = arg_capacity,
-        .constants = buffers[2],
-        .calls = buffers[3],
+        .constants = buffers[6],
+        .calls = buffers[7],
         .call_capacity = call_capacity,
-        .sites = buffers[4],
+        .sites = buffers[8],
         .site_capacity = site_capacity,
-        .limit = limit,
-        .stack = buffers[5],
-        .labels = buffers[6],
-        .patches = buffers[7],
-        .eval_registers = buffers[8],
         .handlers = buffers[9],
-        .local_count = total_locals,
-        .temp_top = total_locals,
-        .max_temp = total_locals,
+        .max_temp = TA_BC_TEMP_BASE,
     };
-    bool emitted = ta_bc_finish(&emitter, root);
+    emitter.ir = ir;
+    emitter.limit = limit;
+    emitter.stack = buffers[0];
+    emitter.labels = buffers[1];
+    emitter.label_count = 0;
+    emitter.patches = buffers[2];
+    emitter.patch_count = 0;
+    emitter.eval_registers = buffers[3];
+    emitter.eval_count = 0;
+    emitter.local_count = total_locals;
+    emitter.temp_top = TA_BC_TEMP_BASE;
+    uint16_t value = ta_bc_walk(&emitter, root);
+    bool emitted;
+    if (series) {
+        series->emitter = emitter;
+        series->result = (ta_bc_result){value, ir->result};
+        emitted = !emitter.declined;
+    } else {
+        emitted = ta_bc_write_payload(&emitter, (ta_bc_result){value, ir->result});
+    }
     program->scratch->capacity = top;
     return emitted;
 }

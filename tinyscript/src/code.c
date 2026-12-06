@@ -147,29 +147,6 @@ void ta_emit_type_name(ta_writer *writer, unsigned name)
     ta_write_signed(writer, TA_NAME_REFERENCE + (int32_t)name);
 }
 
-/* Await (27.7.5.3) of the boxed value on the stack, for a statement of an async body (for await):
- * the generator's yield, resumed with the fulfilled value or thrown into with the reason; the
- * driver never resumes an await with return. */
-void ta_await_value(ta_body *body)
-{
-    ta_writer *w = &body->writer;
-    uint32_t self = body->generator - 1, value = self + 1;
-    ta_index_instruction(w, TA_OP_LOCAL_SET, value);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, self);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
-    ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_YIELD);
-    ta_index_instruction(w, TA_OP_LOCAL_SET, value);
-    ta_call_intrinsic(body, TA_INTRINSIC_RESUME_KIND);
-    ta_integer(w, TA_TINYSCRIPT_THROW);
-    ta_write_byte(w, TA_OP_I32_EQ);
-    ta_empty_block(w, TA_OP_IF);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
-    body->program->exception_tag = true;
-    ta_index_instruction(w, TA_OP_THROW, 0);
-    ta_write_byte(w, TA_OP_END);
-    ta_index_instruction(w, TA_OP_LOCAL_GET, value);
-}
-
 void ta_number_constant(ta_writer *writer, double value)
 {
     ta_write_byte(writer, TA_OP_F64_CONST);
@@ -266,16 +243,6 @@ uint32_t ta_frame_local(ta_arena *arena, ta_function *fn, uint8_t type)
     return slot;
 }
 
-
-/* A generator's body completes with the value on the stack (27.5.3.2): generator_return gives the
- * caller of next { value, done: true }, or gives the embedder's body the value to return. */
-void ta_generator_completion(ta_body *body)
-{
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_SET, body->generator);
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->generator - 1);
-    ta_index_instruction(&body->writer, TA_OP_LOCAL_GET, body->generator);
-    ta_call_intrinsic(body, TA_INTRINSIC_GENERATOR_RETURN);
-}
 
 void ta_empty_block(ta_writer *writer, uint8_t opcode)
 {

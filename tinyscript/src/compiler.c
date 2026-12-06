@@ -232,46 +232,135 @@ static bool ta_compile_functions(ta_compilation *compilation, ta_program *progra
 /* promise_operation's codes the start uses (promise.c): the body's settlement, the driver's run mode. */
 enum { TA_PROMISE_SETTLED = 10, TA_PROMISE_RUN_JOBS = 16 };
 
-static void ta_promise_code(ta_body *body, unsigned operation)
+/* Code the start writes around its modules' top levels, built as a tree of its own. */
+typedef struct {
+    ta_body *body;
+    ta_ir ir;
+} ta_start_tree;
+
+static ta_ir *ta_start_begin(ta_start_tree *tree, ta_body *body, uint8_t result)
 {
-    ta_write_byte(&body->writer, TA_OP_F64_CONST);
-    ta_write_double(&body->writer, operation);
-    ta_box_value(body, TA_NUMBER);
+    tree->body = body;
+    ta_ir_begin(&tree->ir, body->program->scratch);
+    tree->ir.result = result;
+    return &tree->ir;
+}
+
+/* Writes the tree at root as WebAssembly into the body, and appends it to the body's bytecode. */
+static bool ta_start_write(ta_start_tree *tree, uint32_t root)
+{
+    ta_ir *ir = &tree->ir;
+    bool written = root != 0 && !ir->failed && ta_ir_represent(ir) && ta_ir_emit(ir, tree->body, root);
+    (void)ta_ir_emit_bc(ir, tree->body, written ? root : 0);
+    ta_ir_end(ir);
+    return written && !tree->body->writer.failed;
+}
+
+static uint32_t ta_start_undefined(ta_ir *ir)
+{
+    return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+}
+
+static uint32_t ta_start_word(ta_ir *ir, int32_t value)
+{
+    return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = value, .type = TA_BOOLEAN});
+}
+
+/* promise_operation(code, the two values), as the start calls it. */
+static uint32_t ta_start_promise(ta_ir *ir, unsigned operation, const uint32_t values[2])
+{
+    uint32_t code = ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = operation}), 0);
+    uint32_t arguments[3] = {code, values[0], values[1]};
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROMISE_OPERATION,
+        .type = TA_DYNAMIC, .arguments = {arguments, 3}});
+}
+
+/* The rebound module functions' bindings, set before any module runs, as InitializeEnvironment
+ * makes function declarations (16.2.1.6.4): an importer in a cycle may call one early. */
+static bool ta_start_bindings(ta_body *body)
+{
+    ta_program *p = body->program;
+    ta_start_tree tree;
+    ta_ir *ir = ta_start_begin(&tree, body, TA_VOID);
+    uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    bool any = false;
+    for (const ta_module_binding *b = p->bindings; b; b = b->next) {
+        if (!b->function || !ta_address_definition(p, b->function - 1)) {
+            if (b->function) {
+                ta_ir_end(ir);
+                return false;
+            }
+            continue;
+        }
+        int32_t slot = (int32_t)(TA_FIRST_GUEST_SLOT + b->function - 1);
+        uint32_t value = !p->linked ? ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_FUNCTION}) :
+            ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_NEW, .type = TA_FUNCTION,
+                .arguments = {(uint32_t[]){ta_start_word(ir, slot), ta_start_word(ir, 0)}, 2}});
+        ta_ir_attach(ir, root, ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = b->index, .variable = TA_DYNAMIC,
+            .value = ta_ir_box(ir, value, 0)}));
+        any = true;
+    }
+    if (!any) {
+        ta_ir_end(ir);
+        return true;
+    }
+    return ta_start_write(&tree, root);
+}
+
+/* One await of undefined, its value dropped: what a module's importers wait for after a module
+ * with a top-level await (ta_tree_await's tree). */
+static bool ta_start_await(ta_body *body)
+{
+    ta_start_tree tree;
+    ta_ir *ir = ta_start_begin(&tree, body, TA_VOID);
+    uint32_t self = body->generator - 1, value = self + 1;
+    uint32_t arguments[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = self, .type = TA_BOOLEAN}), ta_start_undefined(ir)};
+    uint32_t yielded = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GENERATOR_YIELD,
+        .type = TA_DYNAMIC, .arguments = {arguments, 2}});
+    body->program->exception_tag = true;
+    uint32_t thrown = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = value, .type = TA_DYNAMIC});
+    uint32_t throw = ta_ir_throw(ir, (ta_ir_throw_fields){.tag = 0, .values = {&thrown, 1}});
+    uint32_t resume = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_RESUME_KIND, .type = TA_BOOLEAN});
+    uint32_t is_throw = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_EQ, .type = TA_BOOLEAN,
+        .left = resume, .right = ta_start_word(ir, TA_TINYSCRIPT_THROW)});
+    uint32_t steps[2] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = value, .variable = TA_DYNAMIC, .value = yielded}),
+                         ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = is_throw,
+                             .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&throw, 1}})})};
+    return ta_start_write(&tree, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, 2}}));
+}
+
+/* The module's evaluation ends with the jobs it queued run (9.5, HostEnqueuePromiseJob: the
+ * queue empties once no code runs), before the export the host called: the driver's run mode. */
+static uint32_t ta_start_run_jobs(ta_ir *ir)
+{
+    return ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_start_promise(ir, TA_PROMISE_RUN_JOBS, (uint32_t[]){ta_start_undefined(ir), ta_start_undefined(ir)})});
 }
 
 /* Evaluate dependencies in source import order. Visiting an active module
  * closes a cycle without executing its declarations twice. All expressions
- * share a single start frame, irrespective of how many modules are linked. */
+ * share a single start frame, irrespective of how many modules are linked.
+ * Each piece is a tree written as WebAssembly and appended to the function's bytecode. */
 static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, const ta_tree_unit *unit)
 {
     if (!p->start_function) return true;
     ta_function *fn = &p->functions[ta_module_steps(p) - 1];
     ta_body body = {.function = fn, .owner = ta_module_steps(p) - 1, .program = p, .writer = {&p->code, false}};
     size_t start = p->code.length;
+    if (!ta_bc_series_open(&body, &compilation->arena)) return false;
     if (p->module_body) {
         /* An async function's start (27.7.5.1), whose callee operand async_start drops. */
         uint32_t self = ta_frame_local(p->scratch, fn, TA_BOOLEAN);
         if (ta_frame_local(p->scratch, fn, TA_DYNAMIC) != self + 1 || ta_frame_local(p->scratch, fn, TA_BOOLEAN) != self + 2) return false;
         body.generator = self + 1;
-        ta_box_value(&body, TA_VOID);
-        ta_call_intrinsic(&body, TA_INTRINSIC_ASYNC_START);
-        ta_index_instruction(&body.writer, TA_OP_LOCAL_SET, self);
+        ta_start_tree tree;
+        ta_ir *ir = ta_start_begin(&tree, &body, TA_VOID);
+        uint32_t argument = ta_start_undefined(ir);
+        uint32_t started = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ASYNC_START,
+            .type = TA_BOOLEAN, .arguments = {&argument, 1}});
+        if (!ta_start_write(&tree, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = self, .variable = TA_BOOLEAN, .value = started})))
+            return false;
     }
-    /* The rebound module functions' bindings, set before any module runs, as InitializeEnvironment
-     * makes function declarations (16.2.1.6.4): an importer in a cycle may call one early. */
-    for (const ta_module_binding *b = p->bindings; b; b = b->next) {
-        if (!b->function || !ta_address_definition(p, b->function - 1)) {
-            if (b->function) return false;
-            continue;
-        }
-        ta_integer(&body.writer, TA_FIRST_GUEST_SLOT + b->function - 1);
-        if (p->linked) {
-            ta_integer(&body.writer, 0);
-            ta_call_intrinsic(&body, TA_INTRINSIC_CLOSURE_NEW);
-        }
-        ta_box_value(&body, TA_FUNCTION);
-        ta_index_instruction(&body.writer, TA_OP_GLOBAL_SET, b->index);
-    }
+    if (!ta_start_bindings(&body)) return false;
     uint32_t root = compilation->request->entry_source, sources = compilation->source_count;
     struct ta_visit { uint32_t source; const ta_dependency *next; };
     bool *visited = ta_allocate(&compilation->arena, sources, _Alignof(bool));
@@ -295,44 +384,46 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
         /* The module's statements and its bindings' initializers, lowered from its tree. */
         ta_place r = {compilation, p->sources[top->source], top->source, 0};
         if (p->plans[top->source].first && !ta_tree_module(unit, &r, &body)) return false;
-        if (p->plans[top->source].awaits && depth > 1) {
-            /* Its importers run from the reaction job its fulfilled evaluation queues
-             * (AsyncModuleExecutionFulfilled, 16.2.1.5.3.4), after the jobs it queued: one await. */
-            ta_box_value(&body, TA_VOID);
-            ta_await_value(&body);
-            ta_write_byte(&body.writer, TA_OP_DROP);
-        }
+        /* Its importers run from the reaction job its fulfilled evaluation queues
+         * (AsyncModuleExecutionFulfilled, 16.2.1.5.3.4), after the jobs it queued: one await. */
+        if (p->plans[top->source].awaits && depth > 1 && !ta_start_await(&body)) return false;
         --depth;
     }
     if (p->module_body) {
-        ta_box_value(&body, TA_VOID);
-        ta_generator_completion(&body);
+        ta_start_tree tree;
+        ta_ir *ir = ta_start_begin(&tree, &body, TA_DYNAMIC);
+        uint32_t generator = body.generator;
+        uint32_t arguments[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = generator - 1, .type = TA_BOOLEAN}),
+                                 ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = generator, .type = TA_DYNAMIC})};
+        uint32_t steps[2] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = generator, .variable = TA_DYNAMIC, .value = ta_start_undefined(ir)}),
+                             ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GENERATOR_RETURN,
+                                 .type = TA_DYNAMIC, .arguments = {arguments, 2}})};
+        if (!ta_start_write(&tree, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {steps, 2}}))) return false;
         ta_write_byte(&body.writer, TA_OP_END);
         fn->code = (ta_bytes){p->code.data + start, p->code.length - start};
+        (void)ta_bc_series_close(&body);
         fn = &p->functions[p->start_function - 1];
         body = (ta_body){.function = fn, .owner = p->start_function - 1, .program = p, .writer = {&p->code, body.writer.failed}};
         start = p->code.length;
         /* The start calls the body, runs the jobs, then settles on the body's promise (d-tla-settle). */
-        ta_promise_code(&body, TA_PROMISE_SETTLED);
-        ta_call_definition(&body, p->module_body - 1);
         p->exception_tag = true;
-    }
-    if (p->uses_promise) {
-        /* The module's evaluation ends with the jobs it queued run (9.5, HostEnqueuePromiseJob: the
-         * queue empties once no code runs), before the export the host called: the driver's run mode. */
-        ta_promise_code(&body, TA_PROMISE_RUN_JOBS);
-        ta_dynamic_constant(&body.writer, TA_VOID);
-        ta_dynamic_constant(&body.writer, TA_VOID);
-        ta_call_intrinsic(&body, TA_INTRINSIC_PROMISE_OPERATION);
-        ta_write_byte(&body.writer, TA_OP_DROP);
-    }
-    if (p->module_body) {
-        ta_dynamic_constant(&body.writer, TA_VOID);
-        ta_call_intrinsic(&body, TA_INTRINSIC_PROMISE_OPERATION);
-        ta_write_byte(&body.writer, TA_OP_DROP);
+        ir = ta_start_begin(&tree, &body, TA_VOID);
+        uint32_t settled = ta_start_undefined(ir);
+        if (p->uses_promise) {
+            uint32_t then[2] = {ta_start_run_jobs(ir), settled};
+            settled = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {then, 2}});
+        }
+        uint32_t evaluated = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = p->module_body - 1, .type = TA_DYNAMIC});
+        uint32_t settle = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_start_promise(ir, TA_PROMISE_SETTLED, (uint32_t[]){evaluated, settled})});
+        if (!ta_bc_series_open(&body, &compilation->arena) || !ta_start_write(&tree, settle)) return false;
+    } else if (p->uses_promise) {
+        ta_start_tree tree;
+        ta_ir *ir = ta_start_begin(&tree, &body, TA_VOID);
+        if (!ta_start_write(&tree, ta_start_run_jobs(ir))) return false;
     }
     ta_write_byte(&body.writer, TA_OP_END);
     fn->code = (ta_bytes){p->code.data + start, p->code.length - start};
+    (void)ta_bc_series_close(&body);
     return !body.writer.failed;
 }
 
