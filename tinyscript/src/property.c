@@ -18,13 +18,24 @@ bool ta_compute_property_key(ta_tinyscript_executor *state, ta_binary64 value, t
         *key = (ta_key){.type = TA_SYMBOL, .value = ta_unpack_scalar(value)};
         return ta_make_key(state, key) || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
-    if (!ta_value_string(state, value)) return false;
-    double ref = ta_pop(state);
+    double ref;
+    if (kind == TA_STRING) ref = ta_unpack_scalar(value);
+    else {
+        if (!ta_value_string(state, value)) return false;
+        ref = ta_pop(state);
+    }
+    ta_string_prefix *cached = NULL;
     ta_string_view text;
-    if (!ta_string_view_at(state, ref, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ref < 0 && ref >= -(double)state->hot.object_count) {
+        uint32_t id = (uint32_t)(-(int32_t)ref);
+        ta_object *object = state->hot.objects - id;
+        if (object->kind != TA_OBJECT_STRING) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        cached = &object->value.string;
+        text.units = (ta_bytes){cached->storage->data, cached->length};
+    } else if (!ta_string_view_at(state, ref, &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (text.units.length) {
         unsigned first = text.units.data[0];
-        if ((first >= '0' && first <= '9') || first == '-' || first == 'I' || first == 'N') {
+        if (!text.units.data[1] && ((first >= '0' && first <= '9') || first == '-' || first == 'I' || first == 'N')) {
             double number;
             if (!ta_parse_number(text.units, TA_NUMBER_STRING, &number)) number = ta_binary64_nan();
             uint8_t spelling[32];
@@ -36,7 +47,12 @@ bool ta_compute_property_key(ta_tinyscript_executor *state, ta_binary64 value, t
         }
     }
     *key = (ta_key){.type = TA_STRING, .value = ref};
-    return ta_make_key(state, key) || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_string_key_units(key, text.units);
+    if (cached) {
+        if (!cached->hash) cached->hash = ta_key_hash_compute(key);
+        key->hash = cached->hash;
+    } else key->hash = ta_key_hash_compute(key);
+    return true;
 }
 
 bool ta_ancestor(const ta_tinyscript_executor *state, ta_binary64 target, ta_binary64 current)

@@ -1,14 +1,5 @@
 #include "collection.h"
 
-static uint32_t ta_key_hash(const ta_key *key)
-{
-    uint32_t hash = (2166136261u ^ key->type) * 16777619u;
-    for (unsigned shift = 0; shift < 64; shift += 8)
-        hash = (hash ^ (uint8_t)(key->bits >> shift)) * 16777619u;
-    for (size_t i = 0; i < key->tail.length; ++i) hash = (hash ^ key->tail.data[i]) * 16777619u;
-    return hash;
-}
-
 static uint32_t ta_key_find(const ta_ordered_table *set, const ta_key *key, uint32_t hash)
 {
     if (set->size == 0) return 0;
@@ -16,7 +7,9 @@ static uint32_t ta_key_find(const ta_ordered_table *set, const ta_key *key, uint
     while (slot != 0) {
         const ta_key_entry *entry = &set->entries[slot - 1];
         if (entry->hash == hash && entry->key.type == key->type && entry->key.bits == key->bits &&
-            ta_equal(entry->key.tail, key->tail)) return slot;
+            entry->key.tail.length == key->tail.length &&
+            (entry->key.tail.data == key->tail.data || ta_equal(entry->key.tail, key->tail)))
+            return slot;
         slot = entry->next;
     }
     return 0;
@@ -113,7 +106,9 @@ static uint32_t ta_key_slot(ta_ordered_table *set, const ta_key *key, ta_arena *
         if (set->last_ordinal == UINT64_MAX) return 0;
         set->ordinals[set->used] = ++set->last_ordinal;
     }
-    ta_link_key(set, (ta_key_entry){.key = *key, .hash = hash});
+    ta_key stored = *key;
+    stored.hash = hash;
+    ta_link_key(set, (ta_key_entry){.key = stored, .hash = hash});
     return set->used;
 }
 

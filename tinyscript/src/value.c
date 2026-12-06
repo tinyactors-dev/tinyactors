@@ -433,7 +433,7 @@ bool ta_finish_string(ta_tinyscript_executor *state, ta_buffer *storage, size_t 
     if (storage->length / 2 > INT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_heap_room_keep(&state->hot.managed, storage);
     storage->capacity = storage->length;
-    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}});
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)storage->length, 0}});
 }
 
 /* A Number's text, at most 25 units, made at its size: written into the free arena's room for an
@@ -452,7 +452,7 @@ static bool ta_number_string(ta_tinyscript_executor *state, double number)
         units[2 * i + 1] = 0;
     }
     *storage = (ta_buffer){units, 2 * length, 2 * length};
-    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, 2 * length}});
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)(2 * length), 0}});
 }
 
 /* ToPrimitive of a proxy reads @@toPrimitive, toString and valueOf through its traps, which run as

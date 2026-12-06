@@ -29,7 +29,7 @@ bool ta_invoke_escape(ta_tinyscript_executor *state, ta_escape_operation operati
         ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
         if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         *storage = (ta_buffer){result.data, result.length, result.length};
-        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, result.length}})) return false;
+        if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)result.length, 0}})) return false;
         reference = ta_pop(state);
     }
     return ta_push_slot(state, ta_pack_value(TA_STRING, reference));

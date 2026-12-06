@@ -24,7 +24,7 @@ bool ta_ascii_value(ta_tinyscript_executor *state, ta_bytes ascii)
     *storage = (ta_buffer){units, ascii.length * 2, 0};
     ta_writer writer = {storage, false};
     ta_write_ascii_units(&writer, ascii);
-    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}})) return false;
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)storage->length, 0}})) return false;
     return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
 }
 

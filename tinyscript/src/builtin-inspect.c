@@ -839,5 +839,5 @@ bool ta_console_inspect(ta_tinyscript_executor *state, ta_binary64 value)
     ta_buffer *storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer));
     if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *storage = *text;
-    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, storage->length}});
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)storage->length, 0}});
 }

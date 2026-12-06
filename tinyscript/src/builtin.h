@@ -66,8 +66,11 @@ enum { TA_OBJECT_TAG_TEXT = 13, TA_ERROR_TEXT = 18, TA_BOXED_PRIMITIVE_TEXT = 19
 
 typedef struct {
     ta_buffer *storage;
-    size_t length;
+    uint32_t length;
+    uint32_t hash; /* Lazy nonzero key hash (0 when uncomputed). */
 } ta_string_prefix;
+
+_Static_assert(sizeof(ta_string_prefix) == 16, "ta_string_prefix stays 16 bytes");
 
 typedef struct {
     ta_ordered_table elements;
@@ -1472,6 +1475,7 @@ static inline const ta_record *ta_record_at(const ta_tinyscript_executor *state,
 
 static inline bool ta_same_property(const ta_key *left, const ta_key *right)
 {
+    if (left->hash && right->hash && left->hash != right->hash) return false;
     return left->type == right->type && left->bits == right->bits &&
         left->tail.length == right->tail.length && (left->tail.data == right->tail.data || ta_equal(left->tail, right->tail));
 }

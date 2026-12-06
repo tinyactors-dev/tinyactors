@@ -98,7 +98,17 @@ bool ta_has_line_break(ta_bytes bytes, size_t start, size_t end)
 bool ta_equal(ta_bytes left, ta_bytes right)
 {
     if (left.length != right.length) return false;
-    for (size_t index = 0; index < left.length; ++index)
+    if (left.data == right.data) return true;
+    size_t index = 0;
+    for (; index + 8 <= left.length; index += 8) {
+        uint64_t a = 0, b = 0;
+        for (unsigned k = 0; k < 8; ++k) {
+            a |= (uint64_t)left.data[index + k] << (8 * k);
+            b |= (uint64_t)right.data[index + k] << (8 * k);
+        }
+        if (a != b) return false;
+    }
+    for (; index < left.length; ++index)
         if (left.data[index] != right.data[index]) return false;
     return true;
 }

@@ -138,7 +138,7 @@ static bool ta_string_concat(ta_tinyscript_executor *invocation, ta_string_view 
     }
     ta_copy(storage->data + left.units.length, right.data, right.length);
     storage->length = length;
-    return ta_store_object(invocation, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, length}});
+    return ta_store_object(invocation, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)length, 0}});
 }
 
 static uint32_t ta_text_unit(ta_bytes text, size_t index)
@@ -176,7 +176,7 @@ static bool ta_text_range(ta_tinyscript_executor *state, const ta_text_span *sli
     if (last <= first) return ta_push(state, INT32_MIN);
     if (!first && last == view->units.length / 2) return ta_push(state, ref);
     if (!first && view->storage)
-        return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {view->storage, last * 2}});
+        return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {view->storage, (uint32_t)(last * 2), 0}});
     ta_tinyscript_value value = {.kind = TA_TINYSCRIPT_STRING_VALUE,
         .bytes = {view->units.data + first * 2, (last - first) * 2}};
     ta_tinyscript_status status = ta_import_concrete_value(state, TA_STRING, &value);
@@ -309,7 +309,7 @@ static bool ta_string_well_formed(ta_tinyscript_executor *state, bool repair)
         copy->data[begin + 1] = 0xff;
     }
     if (!copy) return ta_push(state, repair ? ref : 1);
-    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {copy, copy->length}});
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {copy, (uint32_t)copy->length, 0}});
 }
 
 typedef struct {
@@ -337,7 +337,7 @@ static bool ta_filled_string(ta_tinyscript_executor *state, ta_bytes fixed, ta_t
         copied += chunk;
     }
     *storage = (ta_buffer){output, length, length};
-    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, length}});
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)length, 0}});
 }
 
 static bool ta_string_repeat(ta_tinyscript_executor *state)

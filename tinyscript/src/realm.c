@@ -809,7 +809,7 @@ ta_tinyscript_status ta_import_concrete_value(ta_tinyscript_executor *state, uin
             if (storage == NULL || copy == NULL) return TA_TINYSCRIPT_LIMIT;
             ta_copy(copy, bytes.data, bytes.length);
             *storage = (ta_buffer){copy, bytes.length, bytes.length};
-            ta_object obj = {.kind = TA_OBJECT_STRING, .value.string = {storage, bytes.length}};
+            ta_object obj = {.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)bytes.length, 0}};
             return ta_store_object(state, obj) ? TA_TINYSCRIPT_OK : (ta_tinyscript_status)state->hot.status;
         }
         default: return TA_TINYSCRIPT_INVALID;
@@ -1027,7 +1027,7 @@ static ta_tinyscript_status ta_cbor_text_value(ta_tinyscript_executor *state, ta
     ta_buffer *storage = ta_allocate(&state->hot.managed, sizeof *storage, _Alignof(ta_buffer));
     if (!storage) return TA_TINYSCRIPT_LIMIT;
     *storage = units;
-    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, units.length}}))
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)units.length, 0}}))
         return state->hot.status;
     *value = ta_pack_value(TA_STRING, ta_pop(state));
     return TA_TINYSCRIPT_OK;
@@ -2286,7 +2286,7 @@ static ta_tinyscript_status ta_executor_set_host_buffers(ta_tinyscript_executor 
         ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
         uint8_t *data = storage ? ta_allocate(arena, sizeof buffers, _Alignof(ta_buffer)) : NULL;
         bool stored = data && (*storage = (ta_buffer){data, sizeof buffers, sizeof buffers},
-            ta_store_object(realm, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, sizeof buffers}}));
+            ta_store_object(realm, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)sizeof buffers, 0}}));
         realm->hot.status = status;
         if (!stored) {
             realm->hot.value_count = values;

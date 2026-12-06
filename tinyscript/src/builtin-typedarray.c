@@ -242,7 +242,7 @@ static bool ta_new_store(ta_tinyscript_executor *state, size_t length, uint32_t 
     if (!data) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_zero(data, length);
     *storage = (ta_buffer){data, length, length};
-    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, length}})) return false;
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)length, 0}})) return false;
     *store = (uint32_t)-ta_pop(state); /* A store is a string object: its handle is pushed negated. */
     return true;
 }

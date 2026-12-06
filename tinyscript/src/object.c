@@ -531,6 +531,16 @@ bool ta_make_key(const ta_tinyscript_executor *state, ta_key *key)
             return true;
         case TA_NULL: case TA_VOID: return value == 0;
         case TA_STRING: {
+            if (value < 0 && value >= -(double)state->hot.object_count) {
+                uint32_t id = (uint32_t)(-(int32_t)value);
+                ta_object *object = state->hot.objects - id;
+                if (object->kind != TA_OBJECT_STRING) return false;
+                ta_string_prefix *prefix = &object->value.string;
+                ta_string_key_units(key, (ta_bytes){prefix->storage->data, prefix->length});
+                if (!prefix->hash) prefix->hash = ta_key_hash_compute(key);
+                key->hash = prefix->hash;
+                return true;
+            }
             ta_string_view view;
             if (!ta_string_view_at(state, value, &view)) return false;
             ta_string_key_units(key, view.units);

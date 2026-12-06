@@ -10,13 +10,39 @@ typedef struct {
     ta_bytes tail;
     double value;
     uint8_t type;
-    bool immutable_binding; /* const in a private script environment. */
-    bool read_only; /* Non-writable data property, including through inheritance. */
-    bool permanent; /* Non-configurable own property. */
-    bool host_owned; /* Installed and updated only by the embedding application. */
-    bool hidden; /* Non-enumerable own property. Not part of key identity. */
-    bool private_name; /* A private name's element (ta_symbol): no reflection sees it. Not part of key identity. */
+    bool immutable_binding : 1; /* const in a private script environment. */
+    bool read_only : 1; /* Non-writable data property, including through inheritance. */
+    bool permanent : 1; /* Non-configurable own property. */
+    bool host_owned : 1; /* Installed and updated only by the embedding application. */
+    bool hidden : 1; /* Non-enumerable own property. Not part of key identity. */
+    bool private_name : 1; /* A private name's element (ta_symbol): no reflection sees it. Not part of key identity. */
+    uint32_t hash; /* Cached nonzero hash of (type, bits, tail); 0 when uncomputed. */
 } ta_key;
+
+_Static_assert(sizeof(ta_key) == 40, "ta_key stays 40 bytes");
+
+static inline uint32_t ta_key_hash_compute(const ta_key *key)
+{
+    uint64_t mixed = (key->bits ^ ((uint64_t)key->type * UINT64_C(0x9e3779b97f4a7c15))) * UINT64_C(0xbf58476d1ce4e5b9);
+    uint32_t hash = (uint32_t)(mixed ^ (mixed >> 32));
+    if (key->tail.length) {
+        const uint8_t *data = key->tail.data;
+        size_t i = 0, length = key->tail.length;
+        for (; i + 4 <= length; i += 4) {
+            uint32_t word = (uint32_t)data[i] | ((uint32_t)data[i + 1] << 8) |
+                ((uint32_t)data[i + 2] << 16) | ((uint32_t)data[i + 3] << 24);
+            hash = (hash ^ word) * UINT32_C(0x9e3779b1);
+        }
+        for (; i < length; ++i) hash = (hash ^ data[i]) * UINT32_C(16777619);
+        hash ^= hash >> 16;
+    }
+    return hash ? hash : 1u;
+}
+
+static inline uint32_t ta_key_hash(const ta_key *key)
+{
+    return key->hash ? key->hash : ta_key_hash_compute(key);
+}
 
 typedef struct {
     ta_key key;
