@@ -337,6 +337,7 @@ typedef struct {
     const ta_binary64 *operands;
     uint32_t count;
     bool returns; /* The intrinsic leaves a result. */
+    uint32_t function; /* run_interpreted/N's: the function to start in place of an intrinsic, plus one. */
 } ta_host_call;
 
 static _Noreturn void ta_host_trap(uint32_t status)
@@ -434,10 +435,14 @@ static bool ta_host_raise(ta_tinyscript_executor *state)
  * follows a host request the host answered. The host frame is left at TA_HOST_RETURNED when the
  * intrinsic returned without a run, one past it after a run returned to it; at TA_HOST_CAUGHT, or
  * one past it, when a value was thrown. */
+static ta_binary64 ta_host_settle(const ta_host_call *call, bool ok);
+static ta_binary64 ta_host_interpret(const ta_host_call *call);
+
 static ta_binary64 ta_host_run(const ta_host_call *call)
 {
     ta_tinyscript_executor *state = ta_host.executor;
     state->collect_below = 0;
+    if (call->function) return ta_host_interpret(call);
     uint32_t slot = call->intrinsic == TA_INTRINSIC_SHAPE_LITERAL ?
         (call->width < TA_LITERAL_FIELDS + 2 ? ta_host.literals[call->width] : TA_HOST_NO_SLOT) : ta_host.slots[call->intrinsic];
     if (slot == TA_HOST_NO_SLOT) ta_host_trap(TA_TINYSCRIPT_INVALID);
@@ -450,6 +455,15 @@ static ta_binary64 ta_host_run(const ta_host_call *call)
         state->hot.value_count = 0;
         return result;
     }
+    return ta_host_settle(call, ok);
+}
+
+/* What an intrinsic left (a guest frame it started, a thrown value, a host request), run on the
+ * runtime's run loop until it returns to the host frame. */
+static ta_binary64 ta_host_settle(const ta_host_call *call, bool ok)
+{
+    ta_tinyscript_executor *state = ta_host.executor;
+    ta_frame *home = ta_frame_at(state, 0);
     if (!ok && state->hot.pending_error) ok = ta_host_raise(state);
     bool ran = false;
     uint32_t position;
@@ -484,6 +498,56 @@ static ta_binary64 ta_host_run(const ta_host_call *call)
     ta_binary64 result = call->returns ? state->hot.values[state->hot.value_count - 1] : (ta_binary64){0};
     state->hot.value_count = 0;
     return result;
+}
+
+/* run_interpreted/N(function, arguments): a suspending function of the module (a generator, an async
+ * function), started on the runtime's run loop from its register code, which a suspension can save
+ * and resume (docs/wasm-host.md, suspension). Its result, in the run loop's lane, is the call's. */
+static ta_binary64 ta_host_interpret(const ta_host_call *call)
+{
+    ta_tinyscript_executor *state = ta_host.executor;
+    const ta_tinyscript_module *module = ta_host.module;
+    uint32_t index = call->function - 1;
+    if (index < module->import_count || index >= module->function_count || call->count != module->functions[index].type->count)
+        ta_host_trap(TA_TINYSCRIPT_INVALID);
+    const ta_prepared_function *function = &module->functions[index];
+    if (!function->bc_direct) {
+        static const char reason[] = "a suspending function without register code (tinyscript.bc) cannot run on an external host";
+        ta_host.reason = (ta_bytes){(const uint8_t *)reason, sizeof reason - 1};
+        ta_host_trap(TA_TINYSCRIPT_UNSUPPORTED);
+    }
+    for (uint32_t i = 0; i < call->count; ++i)
+        if (!ta_push_slot(state, call->operands[i])) ta_host_stopped(state);
+    return ta_host_settle(&(ta_host_call){.returns = function->type->result != TA_VOID},
+                          ta_start_frame(state, function) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
+}
+
+/* After an export's call returned to the host: the promise jobs it queued, run as the run loop runs
+ * them when an export's frame ends (ta_promise_drain), with the jobs driver as the only frame. A
+ * job's uncaught throw is the call's, as it is for tinyscript run. */
+__attribute__((export_name("ta_wasm_host_drain"))) void ta_wasm_host_drain(void)
+{
+    ta_tinyscript_executor *state = ta_host_state();
+    if (!state->promise_jobs) return;
+    ta_clear_frames(state);
+    state->hot.value_count = 0;
+    state->result_type = TA_DYNAMIC;
+    state->hot.status = TA_TINYSCRIPT_YIELD;
+    if (!ta_promise_drain(state, &(ta_promise_outcome){.value = ta_pack_value(TA_VOID, 0)})) ta_host_stopped(state);
+    ta_host_globals_in(state);
+    for (;;) {
+        ta_tinyscript_outcome outcome;
+        ta_executor_run(state, UINT64_MAX / 2, &outcome);
+        uint32_t status = state->hot.status;
+        if (status == TA_TINYSCRIPT_DONE) break;
+        if (status == TA_TINYSCRIPT_NOTIFY || status == TA_TINYSCRIPT_EFFECT) ta_host_answer(state);
+        else if (status != TA_TINYSCRIPT_YIELD) {
+            ta_host_globals_out(state);
+            ta_host_stopped(state);
+        }
+    }
+    ta_host_globals_out(state);
+    ta_host_enter(state);
 }
 
 /* The operand of each lane: i64 lanes are a value's bits; f64 and i32 lanes are numbers. */

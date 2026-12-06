@@ -10,7 +10,7 @@
 enum {
     TA_SECTION_CUSTOM = 0, TA_SECTION_IMPORT = 2, TA_SECTION_MEMORY = 5, TA_SECTION_EXPORT = 7, TA_SECTION_START = 8,
     TA_SECTION_CODE = 10, TA_SECTION_DATA = 11, TA_SECTION_TAG = 13,
-    TA_EXTERNAL_FUNCTION = 0, TA_EXTERNAL_MEMORY = 2, TA_EXTERNAL_TAG = 4,
+    TA_EXTERNAL_FUNCTION = 0, TA_EXTERNAL_TABLE = 1, TA_EXTERNAL_MEMORY = 2, TA_EXTERNAL_TAG = 4,
     TA_ORDER_TAG = 6, /* Tags sit between the memory and global sections. */
 };
 
@@ -21,6 +21,10 @@ typedef struct {
     uint32_t start; /* The function the module exports as tinyscript.start, plus one; or 0. */
     ta_bytes data;
     bool memory_written, data_written;
+    /* The functions tinyscript.interpreted lists (their indices, LEB128), whose bodies only call the
+     * runtime's run_interpreted/N: the runtime runs their register code, so their bodies trap here. */
+    ta_bytes interpreted;
+    uint32_t interpreted_count, import_functions;
 } ta_host_parts;
 
 static unsigned ta_section_order(uint8_t kind)
@@ -74,6 +78,7 @@ static bool ta_host_imports(ta_input *section, ta_writer *body, ta_host_parts *p
         ta_write_unsigned(body, ta_unsigned(section));
         ++functions;
     }
+    parts->import_functions = functions;
     if (section->failed || body->failed) return !section->failed;
     /* Every count fits the LEB width it had: functions <= count. Rewrite it at its own width. */
     uint8_t *head = body->output->data + start;
@@ -89,16 +94,17 @@ static bool ta_host_imports(ta_input *section, ta_writer *body, ta_host_parts *p
  * tinyscript.start, whose function is the image's start function. */
 static bool ta_host_exports(ta_input *section, ta_writer *body, ta_host_parts *parts)
 {
-    uint32_t count = ta_unsigned(section);
+    uint32_t count = ta_unsigned(section), tables = 0; /* tinyscript.table is the host's. */
     ta_input entries = *section;
     for (uint32_t i = 0; i < count && !entries.failed; ++i) {
         ta_bytes name = ta_read_name(&entries);
         uint8_t kind = ta_byte(&entries);
         uint32_t index = ta_unsigned(&entries);
         if (kind == TA_EXTERNAL_FUNCTION && ta_equal(name, ta_text("tinyscript.start"))) parts->start = index + 1;
+        if (kind == TA_EXTERNAL_TABLE) ++tables;
     }
     if (entries.failed) return false;
-    ta_write_unsigned(body, count - (parts->start != 0) + parts->tag_imported + parts->memory_exported);
+    ta_write_unsigned(body, count - tables - (parts->start != 0) + parts->tag_imported + parts->memory_exported);
     if (parts->tag_imported) {
         ta_host_name(body, ta_text("tinyscript.exception"));
         ta_write_byte(body, TA_EXTERNAL_TAG);
@@ -113,12 +119,40 @@ static bool ta_host_exports(ta_input *section, ta_writer *body, ta_host_parts *p
         ta_bytes name = ta_read_name(section);
         uint8_t kind = ta_byte(section);
         uint32_t index = ta_unsigned(section);
-        if (kind == TA_EXTERNAL_FUNCTION && ta_equal(name, ta_text("tinyscript.start"))) continue;
+        if ((kind == TA_EXTERNAL_FUNCTION && ta_equal(name, ta_text("tinyscript.start"))) || kind == TA_EXTERNAL_TABLE) continue;
         ta_host_name(body, name);
         ta_write_byte(body, kind);
         ta_write_unsigned(body, index);
     }
     return !section->failed;
+}
+
+/* Whether tinyscript.interpreted lists the function. */
+static bool ta_host_interpreted(const ta_host_parts *parts, uint32_t function)
+{
+    ta_input list = {parts->interpreted, 0, false};
+    for (uint32_t i = 0; i < parts->interpreted_count && !list.failed; ++i)
+        if (ta_unsigned(&list) == function) return true;
+    return false;
+}
+
+/* The code section with each interpreted function's body an unreachable: nothing runs it, since
+ * its register code takes its place, and its call of run_interpreted/N has no slot in the image. */
+static bool ta_host_code(ta_input *section, ta_writer *body, const ta_host_parts *parts)
+{
+    static const uint8_t trap[] = {3, 0, TA_OP_UNREACHABLE, TA_OP_END};
+    uint32_t count = ta_unsigned(section);
+    ta_write_unsigned(body, count);
+    for (uint32_t i = 0; i < count && !section->failed; ++i) {
+        ta_bytes code = ta_slice(section, ta_unsigned(section));
+        if (ta_host_interpreted(parts, parts->import_functions + i)) {
+            ta_write(body, (ta_bytes){trap, sizeof trap});
+            continue;
+        }
+        ta_write_unsigned(body, (uint32_t)code.length);
+        ta_write(body, code);
+    }
+    return !section->failed && section->position == section->bytes.length;
 }
 
 /* The memory and tag sections, before the first section that follows them. */
@@ -176,7 +210,20 @@ static bool ta_host_find_data(ta_bytes module, ta_host_parts *parts)
             if (!memory) return false; /* Not a wasm-host module. */
             host = true;
         }
-        if (kind != TA_SECTION_CUSTOM || !ta_equal(ta_read_name(&section), ta_text("tinyscript.data"))) continue;
+        if (kind != TA_SECTION_CUSTOM) continue;
+        ta_bytes name = ta_read_name(&section);
+        if (ta_equal(name, ta_text("tinyscript.interpreted"))) {
+            if (ta_byte(&section) != 1) return false;
+            for (uint32_t slots = ta_unsigned(&section); slots && !section.failed; --slots) {
+                (void)ta_unsigned(&section);
+                (void)ta_unsigned(&section);
+            }
+            parts->interpreted_count = ta_unsigned(&section);
+            parts->interpreted = ta_slice(&section, section.bytes.length - section.position);
+            if (section.failed) return false;
+            continue;
+        }
+        if (!ta_equal(name, ta_text("tinyscript.data"))) continue;
         if (ta_byte(&section) != 1) return false;
         parts->memory_exported = (ta_byte(&section) & 1u) != 0;
         parts->data = ta_slice(&section, section.bytes.length - section.position);
@@ -206,7 +253,8 @@ ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_ima
         if (input.failed) break;
         if (kind == TA_SECTION_CUSTOM) {
             ta_input named = section;
-            if (ta_equal(ta_read_name(&named), ta_text("tinyscript.data"))) continue;
+            ta_bytes name = ta_read_name(&named);
+            if (ta_equal(name, ta_text("tinyscript.data")) || ta_equal(name, ta_text("tinyscript.interpreted"))) continue;
         } else if (ta_section_order(kind) > ta_section_order(TA_SECTION_MEMORY)) {
             ta_host_memory(&out, &body, &parts);
         }
@@ -222,6 +270,9 @@ ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_ima
                 ta_write_unsigned(&body, parts.start - 1);
                 ta_host_section(&out, TA_SECTION_START, &body);
             }
+        } else if (kind == TA_SECTION_CODE && parts.interpreted_count) {
+            if (!ta_host_code(&section, &body, &parts)) return TA_TINYSCRIPT_INVALID;
+            ta_host_section(&out, kind, &body);
         } else {
             ta_write_byte(&out, kind);
             ta_write_unsigned(&out, (uint32_t)section.bytes.length);

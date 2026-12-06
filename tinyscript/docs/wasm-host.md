@@ -19,7 +19,8 @@ parts:
 | exception tag | defined, exported as `tinyscript.exception` | imported: `tinyscript.exception`, the runtime's |
 | literals | active data segment | custom section `tinyscript.data`: version 1, flags (bit 0: the image exports its memory), the bytes |
 | variable-width imports | `tinyscript.<name>` | `tinyscript.<name>/<parameter count>` (frame calls, whose lanes follow the call arity, and shape literals, whose lanes follow the field count) |
-| `tinyscript.bc` | omitted | omitted |
+| `tinyscript.bc` | omitted | written: the runtime runs suspending functions from it |
+| suspending functions | their code | a body that calls the runtime's `run_interpreted/N` (below), a table slot per width, the table exported as `tinyscript.table`, and custom section `tinyscript.interpreted` |
 
 Every function, type, table and global index is the same in both forms,
 so a function index names the same function to the engine and to the
@@ -29,7 +30,9 @@ runtime. A program whose regular expression compiles to a load table
 
 `ta_tinyscript_runtime_image` turns such a module back into the image
 the runtime prepares: its own memory, data segment and tag in place of
-the imports, plain import names. `tinyscript run` does this for any
+the imports, plain import names, no `tinyscript.table` export, and an
+`unreachable` body for each suspending function, whose register code
+runs in its place. `tinyscript run` does this for any
 `--target wasm-host` module, so the native engine runs it as a check of
 the conversion.
 
@@ -44,12 +47,14 @@ the glue in `tools/wasm-runtime/`. It exports:
 - one function per intrinsic, under the name the module imports and with
   its WebAssembly type (`wasm-runtime-exports.inc`, written by
   `tools/wasm-runtime/generate.c` from the intrinsic table; `name/N` for
-  each width of a variable-width one);
+  each width of a variable-width one), and `run_interpreted/N` for N
+  from 0 to the widest frame;
 - the host calls `ta_wasm_host_*`: `allocate` (room for the module's
   bytes), `open` (converts, prepares and opens a realm on an executor
   whose allocator grows the instance's memory), `save_slot`,
   `load_slot` and `bind` (the module's globals functions, below),
-  `enter` (before each call of an export), `export_result` and `box`
+  `enter` (before each call of an export), `drain` (after it: the
+  promise jobs it queued), `export_result` and `box`
   (an export's typed result as a value), `result` (a value as CBOR, as
   `ta_tinyscript_read_result_cbor` gives it), `describe` (a thrown value
   as text), `status` and `reason` (why the last trap stopped a run).
@@ -62,9 +67,36 @@ A host (`tests/wasm-host/host.mjs` for Node.js) instantiates the
 runtime, copies the module's bytes into it, calls `ta_wasm_host_open`,
 instantiates the module with `{tinyscript: runtime.exports}`, sets the
 two table entries `save_slot` and `load_slot` to the module's
-`tinyscript.save_globals` and `tinyscript.load_globals`, calls
-`ta_wasm_host_bind`, then calls `tinyscript.start` (the module's top
-level) and its exports.
+`tinyscript.save_globals` and `tinyscript.load_globals`, puts each
+`run_interpreted/N` in the slot of the module's `tinyscript.table` that
+`tinyscript.interpreted` names for width N, calls `ta_wasm_host_bind`,
+then calls `tinyscript.start` (the module's top level) and its exports,
+each between `ta_wasm_host_enter` and `ta_wasm_host_drain`.
+
+## Suspension
+
+A generator or an async function suspends by saving its frame into a
+heap record and resumes by putting it back on the run loop's stack
+(`ta_generator_save`), which the engine's frames cannot do. On an
+external host such a function runs on the runtime's run loop instead.
+Its body in the module converts its arguments to value bits (an `f64`
+lane's bits, an `i32` lane as a number's bits) and calls
+`run_interpreted/N(function, arguments)` through its width's table slot.
+The runtime starts the function from its register code (`tinyscript.bc`,
+which `--target wasm-host` writes for this) above the host frame and runs
+until it returns there, as for a guest frame an intrinsic starts; the
+result comes back as bits and the body converts it to its lane. A
+`next()` or a promise job then resumes the saved frame on the same run
+loop. A function without register code traps with `UNSUPPORTED`.
+
+The call goes through the module's table rather than an import because
+an import would move every function index, which the runtime image must
+keep. An exported generator (the embedder's, whose `yield` parks the run
+for the host) keeps its body and does not run.
+
+The jobs a call queued run when the host calls `ta_wasm_host_drain`
+after it, with the jobs driver as the run loop's only frame, as they run
+when an export's frame ends; a job's uncaught throw is the call's.
 
 ## How an intrinsic runs
 
@@ -116,18 +148,19 @@ export.
 ## What does not run yet
 
 `mise run wasm-host:test --all` runs every `tests/*.js` and `tests/*.ts`:
-239 of the 300 that `tinyscript run` runs give the same output on
+266 of the 300 that `tinyscript run` runs give the same output on
 Node.js. The rest:
 
-- **suspension** (generators, async functions, `for await`, `using` with
-  async disposal, 25 programs): a generator saves the run loop's running
-  frame (`ta_generator_save`), which the engine's frames are not.
 - **the library image** (JSON's replacer and reviver, the wide visitors,
   28 programs): it is compiled at run time from TypeScript, and the
   generated TypeScript parser does not compile to wasm32 within the build
   machine's memory, so `tools/wasm-runtime/no-typescript.c` refuses it.
 - regular expressions matched by a load table are refused at compile
-  time.
+  time;
+- a module whose top level awaits and disposes of resources
+  (`using-module.js`), the call-depth limit (`call-depth.js`: the engine's
+  stack runs out first), and a regular expression's `lastIndex` after a
+  search (three programs).
 
 ## Speed
 

@@ -52,10 +52,10 @@ static int ta_write_export(const ta_export *e)
         printf("};\n");
     }
     if (e->result == TA_VOID)
-        printf("    ta_host_run(&(ta_host_call){%u, %u, %s, %u, false});\n}\n\n", e->intrinsic, e->width,
+        printf("    ta_host_run(&(ta_host_call){%u, %u, %s, %u, false, 0});\n}\n\n", e->intrinsic, e->width,
                e->count ? "operands" : "NULL", e->count);
     else
-        printf("    return ta_host_to_%s(ta_host_run(&(ta_host_call){%u, %u, %s, %u, true}));\n}\n\n", ta_lane_name(e->result),
+        printf("    return ta_host_to_%s(ta_host_run(&(ta_host_call){%u, %u, %s, %u, true, 0}));\n}\n\n", ta_lane_name(e->result),
                e->intrinsic, e->width, e->count ? "operands" : "NULL", e->count);
     return 1;
 }
@@ -90,6 +90,20 @@ int main(void)
             fprintf(stderr, "generate: intrinsic %s has a lane the runtime cannot export\n", ta_intrinsics[id].name);
             return 1;
         }
+    }
+    /* run_interpreted/N: a module's suspending function, its index then its N arguments' bits
+     * (docs/wasm-host.md, suspension). */
+    for (unsigned width = 0; width <= TA_MAX_PARAMETERS; ++width) {
+        printf("__attribute__((export_name(\"run_interpreted/%u\"))) int64_t ta_export_interpreted_%u(int32_t function", width, width);
+        for (unsigned i = 0; i < width; ++i) printf(", int64_t a%u", i);
+        printf(")\n{\n");
+        if (width) {
+            printf("    const ta_binary64 operands[] = {");
+            for (unsigned i = 0; i < width; ++i) printf("%sta_host_i64(a%u)", i ? ", " : "", i);
+            printf("};\n");
+        }
+        printf("    return ta_host_to_i64(ta_host_run(&(ta_host_call){.operands = %s, .count = %u, .function = (uint32_t)function + 1}));\n}\n\n",
+               width ? "operands" : "NULL", width);
     }
     return 0;
 }

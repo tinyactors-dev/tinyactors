@@ -70,6 +70,17 @@ export function encodeCBOR(value) {
     return Uint8Array.from(bytes);
 }
 
+// An unsigned LEB128 number at input.at, which moves past it.
+function leb(input) {
+    let value = 0, shift = 0, byte;
+    do {
+        byte = input.bytes[input.at++];
+        value += (byte & 127) * 2 ** shift;
+        shift += 7;
+    } while (byte & 128);
+    return value;
+}
+
 function getFloat16(view, at) {
     const half = view.getUint16(at), exponent = (half >> 10) & 31, fraction = half & 1023, sign = half >> 15 ? -1 : 1;
     if (exponent === 0) return sign * fraction * 2 ** -24;
@@ -113,6 +124,15 @@ export class Runtime {
         const table = runtime.__indirect_function_table;
         table.set(runtime.ta_wasm_host_save_slot(), this.program['tinyscript.save_globals']);
         table.set(runtime.ta_wasm_host_load_slot(), this.program['tinyscript.load_globals']);
+        // The module's suspending functions call the runtime's run_interpreted/N through slots of
+        // the module's table that tinyscript.interpreted names.
+        for (const section of WebAssembly.Module.customSections(program, 'tinyscript.interpreted')) {
+            const input = { bytes: new Uint8Array(section), at: 1 };
+            for (let slots = leb(input); slots > 0; slots--) {
+                const width = leb(input), slot = leb(input);
+                this.program['tinyscript.table'].set(slot, runtime[`run_interpreted/${width}`]);
+            }
+        }
         const bound = runtime.ta_wasm_host_bind();
         if (bound !== 0) throw new Error(`ta_wasm_host_bind: ${STATUS[bound] ?? bound}`);
         if (this.program['tinyscript.start']) this.call('tinyscript.start');
@@ -135,6 +155,7 @@ export class Runtime {
         let result;
         try {
             result = this.program[name](...args);
+            runtime.ta_wasm_host_drain();
         } catch (error) {
             throw this.translate(error);
         }
