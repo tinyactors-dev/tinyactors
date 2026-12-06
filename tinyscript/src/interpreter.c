@@ -2431,7 +2431,8 @@ static bool ta_dispatch_padded(ta_tinyscript_executor *state, const ta_instructi
                     if (fn->dispatch_match) {
                         if (fn->fast_entry && call->remaining > 1) {
                             uint32_t limit = call->remaining - 1 > UINT32_MAX ? UINT32_MAX : (uint32_t)(call->remaining - 1);
-                            ta_cell_undo_log undo = {0};
+                            ta_cell_undo_log undo;
+                            undo.count = 0;
                             ta_fast_call fast = {.receiver = window[0], .callee = function, .arguments = window + 2,
                                                  .count = supplied, .budget = limit, .undo = &undo};
                             if (ta_run_fast_function(state, fn, &fast)) {
@@ -3262,6 +3263,116 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 }
                 goto slow_intrinsic;
             }
+            case TA_BC_REMAINDER: {
+                double left = locals[ip->a].number, right = locals[ip->b].number;
+                if (left >= 0.0 && right > 0.0 && left < 4503599627370496.0 && right < 4503599627370496.0 &&
+                    ((ta_binary64){.number = left}.bits >> 63) == 0) {
+                    uint64_t ia = (uint64_t)left, ib = (uint64_t)right;
+                    if ((double)ia == left && (double)ib == right) {
+                        locals[ip->dst].number = (double)(ia % ib);
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                }
+                locals[ip->dst].number = ta_number_remainder(left, right);
+                remaining -= cost;
+                ++ip;
+                continue;
+            }
+            case TA_BC_CALL_UNARY: {
+                ta_binary64 target = locals[ip->a], arg = locals[ip->b];
+                if (ta_identity_conversion(target, arg)) {
+                    locals[ip->dst] = arg;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                if (ta_tag_kind(target.bits) == TA_NATIVE && (uint32_t)target.bits == TA_NATIVE_GLOBAL_NUMBER) {
+                    uint8_t kind = ta_tag_kind(arg.bits);
+                    if (kind == TA_BOOLEAN) { locals[ip->dst] = ta_pack_value(TA_NUMBER, (uint32_t)arg.bits ? 1.0 : 0.0); remaining -= cost; ++ip; continue; }
+                    if (kind == TA_NULL) { locals[ip->dst] = ta_pack_value(TA_NUMBER, 0.0); remaining -= cost; ++ip; continue; }
+                    if (kind == TA_VOID) { locals[ip->dst] = ta_pack_value(TA_NUMBER, ta_binary64_nan()); remaining -= cost; ++ip; continue; }
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_DEFAULT: {
+                uint64_t word = locals[ip->a].bits;
+                locals[ip->dst] = (word == ta_tag_prefix(TA_VOID) || word == ta_tag_prefix(TA_NULL)) ? locals[ip->b] : locals[ip->a];
+                remaining -= cost;
+                ++ip;
+                continue;
+            }
+            case TA_BC_TO_NUMBER:
+                if (ta_tag_kind(locals[ip->a].bits) == TA_NUMBER) {
+                    locals[ip->dst] = locals[ip->a];
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            case TA_BC_MAP_GET:
+            case TA_BC_MAP_HAS: {
+                const ta_ordered_table *map = ta_table_at(invocation, locals[ip->a].number, TA_MAP);
+                if (map != NULL) {
+                    ta_binary64 tagged = locals[ip->b];
+                    ta_key key = {.type = ta_tag_kind(tagged.bits), .value = ta_unpack_scalar(tagged)};
+                    if (ta_make_key(invocation, &key)) {
+                        uint64_t val = ta_tag_prefix(TA_VOID);
+                        bool present = ta_map_get(map, &key, &val);
+                        if (ip->opcode == TA_BC_MAP_HAS) locals[ip->dst].number = present;
+                        else locals[ip->dst].bits = val;
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_ITER_STEP: {
+                const ta_object *obj = ta_iterator_object(invocation, locals[ip->a].number);
+                if (obj != NULL && obj->value.iterator->mode != TA_ITER_ENTRIES && obj->value.iterator->source != TA_STRING) {
+                    ta_iterator *it = obj->value.iterator;
+                    if (ta_iterator_advance(invocation, it)) {
+                        locals[ip->dst].bits = it->done ? ta_tag_prefix(0) : it->current;
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_ARRAY_READ: {
+                const ta_array *array = ta_array_at(invocation, locals[ip->a].number);
+                if (array != NULL) {
+                    double index = locals[ip->b].number;
+                    uint64_t val = (array->elements.dense && index >= 0 && index < (double)array->elements.size && (uint32_t)index == index)
+                        ? array->elements.values[(uint32_t)index]
+                        : ta_array_element(invocation, array, index);
+                    if (ta_tag_kind(val) != TA_ACCESSOR) {
+                        locals[ip->dst].bits = val;
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_ARRAY_WRITE: {
+                double handle = locals[ip->a].number, index = locals[ip->b].number;
+                const ta_array *existing = ta_array_at(invocation, handle);
+                ta_array *array = existing != NULL ? ta_writable_array(invocation, existing, handle) : NULL;
+                if (array != NULL && array->elements.dense && index >= 0 && index < (double)array->elements.size &&
+                    (uint32_t)index == index) {
+                    ta_binary64 val = locals[ip->c];
+                    array->elements.values[(uint32_t)index] = val.bits;
+                    locals[ip->dst] = val;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            }
             case TA_BC_CALL_INTRINSIC:
             slow_intrinsic: {
                 ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
@@ -3283,6 +3394,81 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 return;
             }
             case TA_BC_DISPATCH_CALL: {
+                const uint8_t *regs = fn->bc_args + ip->c;
+                ta_binary64 callee = locals[regs[1]];
+                uint32_t supplied = ip->a;
+                if (ta_tag_kind(callee.bits) == TA_FUNCTION && invocation->module->plain_dispatch != NULL) {
+                    const ta_tinyscript_module *module = invocation->module;
+                    int32_t raw = (int32_t)callee.bits;
+                    uint32_t slot = 0;
+                    if (raw >= 0) slot = (uint32_t)raw;
+                    else {
+                        const ta_object *entry = ta_session_object_at(invocation, (uint32_t)(-raw), TA_OBJECT_CLOSURE);
+                        const ta_closure *closure = entry ? entry->value.closure : NULL;
+                        if (closure && closure->count == closure->capacity) slot = closure->function;
+                    }
+                    const ta_funcref_table *table = &module->tables[module->plain_dispatch->table_index];
+                    if (slot >= TA_FIRST_GUEST_SLOT && slot < table->length && table->slots[slot] != 0) {
+                        uint32_t target = table->slots[slot] - 1;
+                        if (target >= module->import_count) {
+                            const ta_prepared_function *target_fn = &module->functions[target];
+                            if (target_fn->dispatch_match) {
+                                if (target_fn->fast_entry && supplied <= 4u && remaining > cost) {
+                                    ta_binary64 fast_args[4];
+                                    for (uint32_t k = 0; k < supplied; ++k) fast_args[k] = locals[regs[2u + k]];
+                                    uint64_t avail = remaining - cost;
+                                    uint32_t limit = avail > UINT32_MAX ? UINT32_MAX : (uint32_t)avail;
+                                    ta_cell_undo_log undo;
+                                    undo.count = 0;
+                                    ta_fast_call fast = {.receiver = locals[regs[0]], .callee = callee, .arguments = fast_args,
+                                                         .count = supplied, .budget = limit, .undo = &undo};
+                                    if (ta_run_fast_function(invocation, target_fn, &fast)) {
+                                        locals[ip->dst] = fast.result;
+                                        remaining -= cost + (uint64_t)fast.cost;
+                                        ++ip;
+                                        continue;
+                                    }
+                                }
+                                if (target_fn->bc != NULL && fn->bc_meta[(uint32_t)(ip - bc)].base_depth == 0) {
+                                    ta_frame *next = ta_push_frame(invocation, target_fn->frame_width);
+                                    if (next != NULL) {
+                                        const ta_bc_meta info = fn->bc_meta[(uint32_t)(ip - bc)];
+                                        frame->position = (uint32_t)info.wasm_pc + (uint32_t)cost;
+                                        uint32_t arity = module->functions[ip->aux].type->count - 3u;
+                                        next->function = target_fn;
+                                        next->position = 0;
+                                        next->generator = 0;
+                                        next->truth_result = false;
+                                        next->in_bc = false;
+                                        next->return_mode = TA_RETURN_PLAIN;
+                                        next->value_base = frame->value_base;
+                                        ta_binary64 *next_locals = next->locals;
+                                        ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+                                        next_locals[0] = locals[regs[0]];
+                                        for (uint32_t k = 0; k < supplied; ++k) next_locals[1u + k] = locals[regs[2u + k]];
+                                        for (uint32_t k = supplied; k < arity; ++k) next_locals[1u + k] = undef;
+                                        next_locals[arity + 1u] = callee;
+                                        next_locals[arity + 2u] = undef;
+                                        next_locals[arity + 3u].number = (double)supplied;
+                                        for (uint32_t k = arity + 4u; k < target_fn->root_count; ++k) next_locals[k].bits = 0;
+                                        if (target_fn->constant_count != 0) {
+                                            ta_binary64 *cdst = next_locals + target_fn->const_base;
+                                            const double *csrc = target_fn->constants;
+                                            for (uint32_t k = 0; k < target_fn->constant_count; ++k) cdst[k].number = csrc[k];
+                                        }
+                                        remaining -= cost;
+                                        frame = next;
+                                        fn = target_fn;
+                                        bc = target_fn->bc;
+                                        locals = next_locals;
+                                        ip = bc;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
                 ta_bc_step_result res = ta_bc_dispatch_slow(invocation, &step);
                 remaining = step.remaining;

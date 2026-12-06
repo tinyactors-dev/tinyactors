@@ -583,6 +583,10 @@ double ta_number_remainder(double dividend, double divisor)
     uint64_t b = (ta_binary64){.number = divisor}.bits & ~sign;
     if (a >= infinity || b > infinity || b == 0) return ta_binary64_nan();
     if (a < b) return dividend;
+    if ((raw & sign) == 0 && divisor > 0.0 && dividend < 4503599627370496.0 && divisor < 4503599627370496.0) {
+        uint64_t ia = (uint64_t)dividend, ib = (uint64_t)divisor;
+        if ((double)ia == dividend && (double)ib == divisor) return (double)(ia % ib);
+    }
     int ea = (int)(a >> 52);
     int eb = (int)(b >> 52);
     a = ea ? (a & (implicit - 1)) | implicit : a;

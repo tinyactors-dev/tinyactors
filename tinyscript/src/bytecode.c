@@ -420,6 +420,16 @@ static uint32_t ta_bc_emit_intrinsic(ta_bc_builder *builder, uint32_t pc, uint32
         case TA_INTRINSIC_NUMBER_CASE_INDEX: bc_op = TA_BC_CASE_INDEX; can_fuse_set = true; break;
         case TA_INTRINSIC_MODULE_INITIALIZED: bc_op = TA_BC_MODULE_INITIALIZED; break;
         case TA_INTRINSIC_PROPERTY_READ: bc_op = TA_BC_PROPERTY_READ; can_fuse_set = true; break;
+        case TA_INTRINSIC_NUMBER_REMAINDER: bc_op = TA_BC_REMAINDER; can_fuse_set = true; break;
+        case TA_INTRINSIC_CALL_UNARY: bc_op = TA_BC_CALL_UNARY; can_fuse_set = true; break;
+        case TA_INTRINSIC_VALUE_DEFAULT: bc_op = TA_BC_DEFAULT; can_fuse_set = true; break;
+        case TA_INTRINSIC_VALUE_NUMERIC_PLUS:
+        case TA_INTRINSIC_VALUE_TO_NUMBER: bc_op = TA_BC_TO_NUMBER; can_fuse_set = true; break;
+        case TA_INTRINSIC_MAP_GET: bc_op = TA_BC_MAP_GET; can_fuse_set = true; break;
+        case TA_INTRINSIC_MAP_HAS: bc_op = TA_BC_MAP_HAS; can_fuse_set = true; break;
+        case TA_INTRINSIC_ITER_STEP: bc_op = TA_BC_ITER_STEP; can_fuse_set = true; break;
+        case TA_INTRINSIC_ARRAY_READ: bc_op = TA_BC_ARRAY_READ; can_fuse_set = true; break;
+        case TA_INTRINSIC_ARRAY_WRITE: bc_op = TA_BC_ARRAY_WRITE; can_fuse_set = true; break;
         default: break;
     }
     uint32_t base = ta_bc_prepare_op(builder, pc, argc);
@@ -1127,6 +1137,48 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
             builder.pending_base = builder.depth;
             ++pc;
             continue;
+        }
+
+        /* Unpadded DISPATCH_CALL (supplied == dispatch_arity, pad == 0). */
+        if (op->opcode == TA_OP_DISPATCH_CALL && op->argument <= UINT16_MAX) {
+            const ta_type *type = builder.module->functions[op->argument].type;
+            uint32_t width = type->count;
+            if (width >= 3u && builder.depth >= width &&
+                builder.stack[builder.depth - 1u].kind == TA_SYM_CONST) {
+                uint8_t sup_reg = builder.stack[builder.depth - 1u].reg;
+                double sup_num = builder.constants[sup_reg - builder.const_base];
+                uint32_t arity = width - 3u;
+                if (sup_num == (double)arity) {
+                    uint32_t supplied = arity;
+                    uint32_t used = supplied + 2u;
+                    uint32_t base = ta_bc_prepare_op(&builder, pc, width);
+                    if (builder.failed) break;
+                    uint8_t regs[TA_BC_MAX_STACK];
+                    for (uint32_t i = 0; i < used; ++i) regs[i] = builder.stack[base + i].reg;
+                    uint8_t offset = ta_bc_push_args(&builder, regs, used);
+                    uint32_t next_pc = pc + 1u;
+                    if (next_pc - builder.pending_start <= 255u) {
+                        uint8_t dst = (uint8_t)(builder.temp_base + base);
+                        ta_bc_op call = {
+                            .opcode = TA_BC_DISPATCH_CALL, .cost = (uint8_t)(next_pc - builder.pending_start),
+                            .dst = dst, .a = (uint8_t)supplied, .b = (uint8_t)(arity - supplied), .c = offset,
+                            .aux = (uint16_t)op->argument,
+                        };
+                        ta_bc_meta info = {
+                            .wasm_pc = (uint16_t)builder.pending_start,
+                            .throw_delta = (uint8_t)(pc - builder.pending_start),
+                            .entry_depth = (uint8_t)builder.pending_base, .base_depth = (uint8_t)base,
+                        };
+                        ta_bc_emit(&builder, call, info);
+                        builder.stack[base] = (ta_sym_slot){.source_pc = (uint16_t)pc, .reg = dst, .kind = TA_SYM_TEMP};
+                        builder.depth = base + 1u;
+                        builder.pending_start = next_pc;
+                        builder.pending_base = builder.depth;
+                        pc = next_pc;
+                        continue;
+                    }
+                }
+            }
         }
 
         /* Calls: intrinsics and direct guest calls. */
