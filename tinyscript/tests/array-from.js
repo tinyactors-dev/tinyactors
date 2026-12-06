@@ -19,5 +19,13 @@ export function main() {
     try { from([], 5); return 12; } catch (e) { if (e.name !== "TypeError") return 13; }
     try { from({length: 2 ** 32}); return 14; } catch (e) { if (e.name !== "RangeError") return 15; }
     if (from.call(undefined, [1]).length !== 1 || from.call({}, "ab").length !== 2) return 16;
+    // Another constructor makes the result: with the length for an array-like, none for an iterable.
+    function Ledger(size) { this.size = size; }
+    const ledger = from.call(Ledger, { length: 2, 0: "a", 1: "b" }, (entry, index) => entry + index);
+    if (!(ledger instanceof Ledger) || ledger.size !== 2 || ledger.length !== 2 || ledger[1] !== "b1") return 17;
+    const batch = from.call(Ledger, new Set(["x", "y"]));
+    if (batch.size !== undefined || batch.length !== 2 || batch[0] !== "x") return 18;
+    class Orders extends Array {}
+    if (!(Orders.from([1, 2], (n) => n * 10) instanceof Orders) || Orders.from([1, 2], (n) => n * 10).join() !== "10,20") return 19;
     return 0;
 }

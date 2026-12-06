@@ -1005,6 +1005,10 @@ enum { TA_HELPER_UNDERLYING, TA_HELPER_NEXT, TA_HELPER_CALLBACK, TA_HELPER_COUNT
 enum { TA_HELPER_MAP = 1, TA_HELPER_FILTER, TA_HELPER_TAKE, TA_HELPER_DROP, TA_HELPER_FLATMAP, TA_HELPER_CONCAT, TA_HELPER_WRAP };
 enum { TA_HELPER_SUSPENDED_START, TA_HELPER_SUSPENDED_YIELD, TA_HELPER_RUNNING, TA_HELPER_COMPLETED };
 bool ta_iterator_helper_make(ta_tinyscript_executor *state, const ta_binary64 *slots);
+/* Whether Array.from called with this as its this value makes a plain array: true for Array
+ * itself and for a value that is not a constructor; another constructor runs on the iteration
+ * driver (visit.c, ta_array_from_start). */
+bool ta_from_makes_array(ta_binary64 constructor);
 uint64_t *ta_iterator_helper_slots(ta_tinyscript_executor *state, ta_binary64 value);
 bool ta_generator_prototype(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 *prototype);
 /* Generator.prototype.next, return and throw (method: their native id) on receiver with value. */

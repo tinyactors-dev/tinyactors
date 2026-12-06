@@ -139,18 +139,7 @@ built-ins/AggregateError/newtarget-proto-custom.js
 built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 
-# built-ins/Array: 285 failing (wrong-output 88, runtime-error 197); most often unsupported runtime operation
-built-ins/Array/from/Array.from_forwards-length-for-array-likes.js
-built-ins/Array/from/iter-cstm-ctor-err.js
-built-ins/Array/from/iter-cstm-ctor.js
-built-ins/Array/from/iter-set-elem-prop-err.js
-built-ins/Array/from/iter-set-elem-prop-non-writable.js
-built-ins/Array/from/iter-set-length-err.js
-built-ins/Array/from/source-object-constructor.js
-built-ins/Array/from/source-object-iterator-2.js
-built-ins/Array/from/source-object-length-set-elem-prop-err.js
-built-ins/Array/from/source-object-length-set-elem-prop-non-writable.js
-built-ins/Array/from/source-object-missing.js
+# built-ins/Array: 274 failing (wrong-output 88, runtime-error 186); most often unsupported runtime operation
 built-ins/Array/fromAsync/async-iterable-async-mapped-awaits-once.js
 built-ins/Array/fromAsync/async-iterable-input-does-not-await-input.js
 built-ins/Array/fromAsync/async-iterable-input-iteration-err.js

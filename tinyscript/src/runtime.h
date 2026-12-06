@@ -967,7 +967,7 @@ bool ta_visit_params_start(ta_tinyscript_executor *state, const ta_visit_request
  * is an iterator method already read (GetIteratorFromMethod), or undefined for GetIterator. */
 typedef enum {
     TA_ITERATE_COLLECT = 1, TA_ITERATE_TYPED, TA_ITERATE_SET, TA_ITERATE_MAP, TA_ITERATE_PARAMS, TA_ITERATE_FOREACH, TA_ITERATE_SOME,
-    TA_ITERATE_EVERY, TA_ITERATE_FIND, TA_ITERATE_REDUCE, TA_ITERATE_FROM, TA_ITERATE_WRAP_NEXT, TA_ITERATE_WRAP_RETURN,
+    TA_ITERATE_EVERY, TA_ITERATE_FIND, TA_ITERATE_REDUCE, TA_ITERATE_FROM, TA_ITERATE_WRAP_NEXT, TA_ITERATE_WRAP_RETURN, TA_ITERATE_ARRAY_FROM,
     TA_ITERATE_HELPER_MAKE, TA_ITERATE_HELPER_MAP, TA_ITERATE_HELPER_FILTER, TA_ITERATE_HELPER_TAKE, TA_ITERATE_HELPER_DROP,
     TA_ITERATE_HELPER_FLATMAP, TA_ITERATE_HELPER_CONCAT, TA_ITERATE_HELPER_RETURN, TA_ITERATE_MODES
 } ta_iterate_mode;
@@ -985,6 +985,9 @@ bool ta_iterate_start(ta_tinyscript_executor *state, const ta_iterate_request *r
  * driver: the native's id, its frame (receiver, callee, arguments) and count. */
 typedef struct { uint32_t id; const ta_binary64 *frame; uint32_t count, base; bool truth_result; } ta_iterator_method;
 bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
+/* Array.from(items, mapfn, thisArg) with a constructor other than Array as this, on the iteration
+ * driver: the frame and count as ta_iterator_method's (its id unused). */
+bool ta_array_from_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_iterate_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* Get(object, key) in a driver's step: a plain property is read in C (VALUE, into *value); a getter
  * is called and a proxy or an exotic object is read through Reflect.get, each a request whose

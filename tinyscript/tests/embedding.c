@@ -842,7 +842,7 @@ static int unsupported_reason(regions memory)
 {
     static const char source[] =
         "export function planned() { return Temporal.Now.instant(); } "
-        "export function bare() { return Array.from.call(function () {}, [1]); }";
+        "export function bare() { return Object.defineProperty(new Map(), 'x', {value: 1}); }";
     static const char *const names[] = {"planned", "bare"};
     static const char *const reasons[] = {"Temporal", ""};
     const ta_tinyscript_module *module = prepare_source(memory,

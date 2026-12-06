@@ -1330,11 +1330,7 @@ bool ta_native_iterator_step(ta_tinyscript_executor *state, ta_binary64 iterator
     return true;
 }
 
-/* Array.from (23.1.2.1) with %Array% as the constructor and no mapping function: either would
- * run guest code. */
-/* Whether Array.from called with this as its this value makes a plain array: true for Array
- * itself and for a value that is not a constructor. */
-static bool ta_from_makes_array(ta_binary64 constructor)
+bool ta_from_makes_array(ta_binary64 constructor)
 {
     uint8_t kind = ta_tag_kind(constructor.bits);
     return !(kind == TA_FUNCTION || ta_source_constructor(constructor) || (kind == TA_NATIVE && constructor.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits &&

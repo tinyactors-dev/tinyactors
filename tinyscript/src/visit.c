@@ -674,7 +674,9 @@ enum {
     TA_ITERATE_ADDED, TA_ITERATE_CLOSE_METHOD, TA_ITERATE_CLOSED, TA_ITERATE_REFUSED, TA_ITERATE_RETURN, TA_ITERATE_RETURN_METHOD,
     TA_ITERATE_RETURNED, TA_ITERATE_ENTER, TA_ITERATE_FLAT_METHOD, TA_ITERATE_FLAT_ITERATOR, TA_ITERATE_FLAT_NEXT_METHOD,
     TA_ITERATE_FLAT_STEP, TA_ITERATE_FLAT_RESULT, TA_ITERATE_FLAT_DONE, TA_ITERATE_FLAT_VALUE, TA_ITERATE_FLAT_CLOSE,
-    TA_ITERATE_FLAT_CLOSE_METHOD, TA_ITERATE_FLAT_CLOSED, TA_ITERATE_CONCAT_ITEM, TA_ITERATE_PHASES = 32
+    TA_ITERATE_FLAT_CLOSE_METHOD, TA_ITERATE_FLAT_CLOSED, TA_ITERATE_CONCAT_ITEM, TA_ITERATE_AF_MADE, TA_ITERATE_AF_LIKE,
+    TA_ITERATE_AF_LIKE_LENGTH, TA_ITERATE_AF_LIKE_MADE, TA_ITERATE_AF_LIKE_GET, TA_ITERATE_AF_LIKE_GOT, TA_ITERATE_AF_LIKE_MAPPED,
+    TA_ITERATE_AF_LENGTH, TA_ITERATE_AF_LENGTH_SET, TA_ITERATE_PHASES = 48
 };
 
 static uint32_t ta_iterate_step(unsigned mode, unsigned phase)
@@ -822,6 +824,8 @@ static double ta_iterate_count(ta_tinyscript_executor *state, ta_frame *driver, 
     return counter;
 }
 
+static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_iterate_at at);
+
 /* The iterator is done: the list, the collection, a typed array or a URLSearchParams made of the
  * list, a method's answer, or a helper's last result. */
 static bool ta_iterate_finish(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
@@ -838,6 +842,7 @@ static bool ta_iterate_finish(ta_tinyscript_executor *state, ta_frame *driver, u
             if (!ta_url_construct(state, &(ta_web_call){TA_NATIVE_GLOBAL_URLSEARCHPARAMS, locals[TA_ITERATE_PROTOTYPE],
                     {&locals[TA_ITERATE_TARGET], 1}})) return false;
             return ta_driver_return(state, driver, ta_pop_slot(state));
+        case TA_ITERATE_ARRAY_FROM: return ta_iterate_on(state, driver, (ta_iterate_at){mode, TA_ITERATE_AF_LENGTH, undefined});
         case TA_ITERATE_FOREACH: case TA_ITERATE_FIND: return ta_driver_return(state, driver, undefined);
         case TA_ITERATE_SOME: return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 0));
         case TA_ITERATE_EVERY: return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 1));
@@ -847,6 +852,55 @@ static bool ta_iterate_finish(ta_tinyscript_executor *state, ta_frame *driver, u
             return ta_driver_return(state, driver, locals[TA_ITERATE_TARGET]);
         default: return ta_driver_return(state, driver, locals[TA_ITERATE_TARGET]);
     }
+}
+
+/* Array.from's parts, an array in the adder's slot: this (the constructor), the mapping function,
+ * thisArg and an array-like's length. The element's index is the key's slot. */
+enum { TA_FROM_CONSTRUCTOR, TA_FROM_MAPFN, TA_FROM_THIS, TA_FROM_LENGTH, TA_FROM_PARTS };
+typedef struct { unsigned part; ta_binary64 value; } ta_from_slot;
+
+static ta_binary64 ta_from_part(ta_tinyscript_executor *state, const ta_frame *driver, unsigned part)
+{
+    const ta_array *parts = ta_array_at(state, ta_unpack_scalar(driver->locals[TA_ITERATE_CALLBACK]));
+    return (ta_binary64){.bits = parts ? ta_array_element(state, parts, part) : ta_tag_prefix(TA_VOID)};
+}
+
+static bool ta_from_set_part(ta_tinyscript_executor *state, ta_frame *driver, ta_from_slot slot)
+{
+    if (!ta_push_slot(state, driver->locals[TA_ITERATE_CALLBACK]) || !ta_push_slot(state, ta_iterate_number(slot.part)) ||
+        !ta_push_slot(state, slot.value) || !ta_define_array_result(state)) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
+/* A = Construct(C) for an iterable, Construct(C, « len ») for an array-like (at->value, a number). */
+static bool ta_from_construct(ta_tinyscript_executor *state, ta_frame *driver, const ta_iterate_at *at)
+{
+    ta_binary64 constructor = ta_from_part(state, driver, TA_FROM_CONSTRUCTOR);
+    if (!ta_construct_receiver(state, constructor, constructor)) return false;
+    ta_binary64 receiver = ta_pop_slot(state);
+    driver->locals[TA_ITERATE_THROWN] = receiver; /* What the construction makes when it returns no object. */
+    bool like = at->phase == TA_ITERATE_AF_LIKE_MADE;
+    return ta_driver_construct(state, driver, &(ta_driver_call_spec){constructor, receiver, &at->value, like ? 1 : 0,
+        ta_iterate_step(at->mode, at->phase)});
+}
+
+/* CreateDataPropertyOrThrow(A, k, value) without the throw: accepted false where it would; k counts up. */
+typedef struct { ta_binary64 value; bool accepted; } ta_from_element;
+
+static bool ta_from_define(ta_tinyscript_executor *state, ta_frame *driver, ta_from_element *element)
+{
+    ta_binary64 value = element->value;
+    ta_key key;
+    if (!ta_property_key(state, driver->locals[TA_ITERATE_KEY], &key)) return false;
+    ta_binary64 yes = ta_pack_value(TA_BOOLEAN, 1);
+    ta_descriptor_input input = {.fields = 1u << TA_DESC_VALUE | 1u << TA_DESC_WRITABLE | 1u << TA_DESC_ENUMERABLE | 1u << TA_DESC_CONFIGURABLE,
+        .values = {[TA_DESC_VALUE] = value, [TA_DESC_WRITABLE] = yes, [TA_DESC_ENUMERABLE] = yes, [TA_DESC_CONFIGURABLE] = yes}};
+    if (!ta_apply_descriptor(state, (ta_descriptor_definition){TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY, driver->locals[TA_ITERATE_TARGET], key, input}))
+        return false;
+    element->accepted = ta_unpack_scalar(ta_pop_slot(state)) != 0;
+    driver->locals[TA_ITERATE_KEY].number += 1;
+    return true;
 }
 
 /* A value the iteration took: added, passed to the callback, or yielded. */
@@ -874,6 +928,21 @@ static bool ta_iterate_value(ta_tinyscript_executor *state, ta_frame *driver, ta
             locals[TA_ITERATE_COUNTER].number += 1;
             return ta_driver_call(state, driver, &(ta_driver_call_spec){locals[TA_ITERATE_CALLBACK], undefined, arguments, 3,
                 ta_iterate_step(at->mode, TA_ITERATE_ADDED)});
+        }
+        case TA_ITERATE_ARRAY_FROM: {
+            ta_binary64 mapfn = ta_from_part(state, driver, TA_FROM_MAPFN);
+            if (ta_tag_kind(mapfn.bits) != TA_VOID) {
+                const ta_binary64 arguments[2] = {at->value, locals[TA_ITERATE_KEY]};
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){mapfn, ta_from_part(state, driver, TA_FROM_THIS), arguments, 2,
+                    ta_iterate_step(at->mode, TA_ITERATE_ADDED)});
+            }
+            ta_from_element element = {at->value, false};
+            if (!ta_from_define(state, driver, &element)) return false;
+            if (!element.accepted) {
+                at->phase = TA_ITERATE_PHASES;
+                return ta_iterate_close_error(state, driver, &(ta_iterate_fault){at->mode, {TA_ERROR_TYPEERROR, "Cannot define the array's element"}});
+            }
+            break;
         }
         case TA_ITERATE_HELPER_TAKE: return ta_iterate_yield(state, driver, (ta_iterate_yielded){at->value, false});
         case TA_ITERATE_HELPER_DROP: {
@@ -914,6 +983,13 @@ static bool ta_iterate_added(ta_tinyscript_executor *state, ta_frame *driver, ta
         at->phase = TA_ITERATE_RETURN;
     } else if (mode == TA_ITERATE_REDUCE) {
         locals[TA_ITERATE_TARGET] = at->value;
+    } else if (mode == TA_ITERATE_ARRAY_FROM) {
+        ta_from_element element = {at->value, false};
+        if (!ta_from_define(state, driver, &element)) return false;
+        if (!element.accepted) {
+            at->phase = TA_ITERATE_PHASES;
+            return ta_iterate_close_error(state, driver, &(ta_iterate_fault){mode, {TA_ERROR_TYPEERROR, "Cannot define the array's element"}});
+        }
     } else if (mode == TA_ITERATE_HELPER_MAP) {
         at->phase = TA_ITERATE_PHASES; /* Yielded. */
         return ta_iterate_yield(state, driver, (ta_iterate_yielded){at->value, false});
@@ -971,6 +1047,16 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
                     at.value = locals[TA_ITERATE_SOURCE]; /* GetIteratorFlattenable: the object is its own iterator. */
                     at.phase = TA_ITERATE_ITERATOR;
                     continue;
+                }
+                if (at.mode == TA_ITERATE_ARRAY_FROM) {
+                    uint8_t kind = ta_tag_kind(at.value.bits);
+                    if (kind == TA_VOID || kind == TA_NULL) {
+                        at.phase = TA_ITERATE_AF_LIKE;
+                        continue;
+                    }
+                    if (!ta_callable(at.value)) return ta_language_error(state, TA_ERROR_TYPEERROR, "object is not iterable");
+                    locals[TA_ITERATE_VALUE] = at.value; /* The iterator method, called once A is made. */
+                    return ta_from_construct(state, driver, &(ta_iterate_at){at.mode, TA_ITERATE_AF_MADE, undefined});
                 }
                 if (!ta_callable(at.value)) return ta_language_error(state, TA_ERROR_TYPEERROR, "object is not iterable");
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){at.value, locals[TA_ITERATE_SOURCE], NULL, 0,
@@ -1206,6 +1292,75 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){method, locals[TA_ITERATE_VALUE], NULL, 0,
                     ta_iterate_step(at.mode, TA_ITERATE_FLAT_ITERATOR)});
             }
+            case TA_ITERATE_AF_MADE: /* A = Construct(C); then GetIteratorFromMethod. */
+                locals[TA_ITERATE_TARGET] = ta_object_type(ta_tag_kind(at.value.bits)) ? at.value : locals[TA_ITERATE_THROWN];
+                locals[TA_ITERATE_THROWN] = undefined;
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){locals[TA_ITERATE_VALUE], locals[TA_ITERATE_SOURCE], NULL, 0,
+                    ta_iterate_step(at.mode, TA_ITERATE_ITERATOR)});
+            case TA_ITERATE_AF_LIKE: /* An array-like object: ToObject, then its length. */
+                if (!ta_object_type(ta_tag_kind(locals[TA_ITERATE_SOURCE].bits))) {
+                    if (!ta_box_object(state, locals[TA_ITERATE_SOURCE], TA_BOX_TO_OBJECT)) return false;
+                    locals[TA_ITERATE_SOURCE] = ta_pop_slot(state);
+                }
+                got = ta_driver_get(state, driver, &(ta_driver_read){locals[TA_ITERATE_SOURCE], ta_iterate_key(TA_FIELD_LENGTH),
+                    ta_iterate_step(at.mode, TA_ITERATE_AF_LIKE_LENGTH), &at.value});
+                at.phase = TA_ITERATE_AF_LIKE_LENGTH;
+                break;
+            case TA_ITERATE_AF_LIKE_LENGTH: { /* ToLength; A = Construct(C, « len »). */
+                ta_binary64 length = at.value;
+                if (ta_tag_kind(length.bits) != TA_NUMBER && !ta_to_numeric(state, &length)) return false;
+                if (ta_tag_kind(length.bits) == TA_BIGINT) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a BigInt to a Number");
+                double n = length.number != length.number || length.number <= 0 ? 0 : ta_round_integral(TA_OP_F64_TRUNC, length.number);
+                if (n > 9007199254740991.0) n = 9007199254740991.0;
+                if (!ta_from_set_part(state, driver, (ta_from_slot){TA_FROM_LENGTH, ta_iterate_number(n)})) return false;
+                return ta_from_construct(state, driver, &(ta_iterate_at){at.mode, TA_ITERATE_AF_LIKE_MADE, ta_iterate_number(n)});
+            }
+            case TA_ITERATE_AF_LIKE_MADE:
+                locals[TA_ITERATE_TARGET] = ta_object_type(ta_tag_kind(at.value.bits)) ? at.value : locals[TA_ITERATE_THROWN];
+                locals[TA_ITERATE_THROWN] = undefined;
+                at.phase = TA_ITERATE_AF_LIKE_GET;
+                continue;
+            case TA_ITERATE_AF_LIKE_GET:
+                if (locals[TA_ITERATE_KEY].number >= ta_from_part(state, driver, TA_FROM_LENGTH).number) {
+                    at.phase = TA_ITERATE_AF_LENGTH;
+                    continue;
+                }
+                got = ta_driver_get(state, driver, &(ta_driver_read){locals[TA_ITERATE_SOURCE], locals[TA_ITERATE_KEY],
+                    ta_iterate_step(at.mode, TA_ITERATE_AF_LIKE_GOT), &at.value});
+                at.phase = TA_ITERATE_AF_LIKE_GOT;
+                break;
+            case TA_ITERATE_AF_LIKE_GOT: {
+                ta_binary64 mapfn = ta_from_part(state, driver, TA_FROM_MAPFN);
+                if (ta_tag_kind(mapfn.bits) != TA_VOID) {
+                    const ta_binary64 arguments[2] = {at.value, locals[TA_ITERATE_KEY]};
+                    return ta_driver_call(state, driver, &(ta_driver_call_spec){mapfn, ta_from_part(state, driver, TA_FROM_THIS), arguments, 2,
+                        ta_iterate_step(at.mode, TA_ITERATE_AF_LIKE_MAPPED)});
+                }
+            }
+            /* fall through */
+            case TA_ITERATE_AF_LIKE_MAPPED: {
+                ta_from_element element = {at.value, false};
+                if (!ta_from_define(state, driver, &element)) return false;
+                if (!element.accepted) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot define the array's element");
+                at.phase = TA_ITERATE_AF_LIKE_GET;
+                continue;
+            }
+            case TA_ITERATE_AF_LENGTH: { /* Set(A, "length", len, true): a setter is a request. */
+                ta_accessor_call plan = {0};
+                uint32_t depth = ta_stack_depth(state);
+                ta_binary64 length = ta_iterate_number(locals[TA_ITERATE_KEY].number);
+                if (!ta_push_slot(state, locals[TA_ITERATE_TARGET]) || !ta_push_slot(state, ta_iterate_key(TA_FIELD_LENGTH)) ||
+                    !ta_push_slot(state, length) ||
+                    !ta_property_access_plan(state, (ta_property_access_request){TA_INTRINSIC_PROPERTY_WRITE, NULL}, &plan)) return false;
+                state->hot.value_count = depth;
+                if (plan.trap) return ta_unsupported(state, "Array.from with a constructor that makes a proxy");
+                if (plan.setter && ta_callable(plan.target))
+                    return ta_driver_call(state, driver, &(ta_driver_call_spec){plan.target, locals[TA_ITERATE_TARGET], &length, 1,
+                        ta_iterate_step(at.mode, TA_ITERATE_AF_LENGTH_SET)});
+            }
+            /* fall through */
+            case TA_ITERATE_AF_LENGTH_SET:
+                return ta_driver_return(state, driver, locals[TA_ITERATE_TARGET]);
             default: /* TA_ITERATE_FLAT_CLOSED */
                 if (!ta_object_type(ta_tag_kind(at.value.bits)))
                     return ta_iterate_close_error(state, driver, &(ta_iterate_fault){at.mode, {TA_ERROR_TYPEERROR, "The iterator's return result is not an object"}});
@@ -1294,6 +1449,20 @@ static bool ta_iterator_concat(ta_tinyscript_executor *state, const ta_iterator_
     ta_binary64 made = ta_pop_slot(state);
     state->hot.value_count = call->base;
     return ta_push_slot(state, made) && (!call->truth_result || ta_boolean_result(state));
+}
+
+bool ta_array_from_start(ta_tinyscript_executor *state, const ta_iterator_method *call)
+{
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    ta_binary64 items = call->count ? call->frame[2] : undefined, mapfn = call->count > 1 ? call->frame[3] : undefined;
+    ta_binary64 option = call->count > 2 ? call->frame[4] : undefined;
+    if (ta_tag_kind(mapfn.bits) != TA_VOID && !ta_callable(mapfn)) return ta_language_error(state, TA_ERROR_TYPEERROR, "mapFn is not a function");
+    const ta_binary64 parts[TA_FROM_PARTS] = {call->frame[0], mapfn, option, ta_iterate_number(0)};
+    if (!ta_array_from_arguments(state, (ta_native_arguments){parts, TA_FROM_PARTS}, false)) return false;
+    ta_binary64 record = ta_pop_slot(state);
+    state->hot.value_count = call->base;
+    return ta_iterate_start(state, &(ta_iterate_request){.iterable = items, .method = undefined, .target = undefined,
+        .prototype = ta_iterate_number(0), .callback = record, .mode = TA_ITERATE_ARRAY_FROM, .truth_result = call->truth_result});
 }
 
 /* Iterator.prototype's methods (27.1.4) and %IteratorHelperPrototype%'s next and return (27.1.2.1):
