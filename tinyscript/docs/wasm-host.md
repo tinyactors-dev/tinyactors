@@ -70,6 +70,18 @@ and parses with `tinyparse_finish`, which builds the generated parser's
 tree. A packed grammar (`.tpg`) would be smaller to load, but its image
 holds the packing build's structure sizes, which a wasm32 load refuses.
 
+It also builds `build/tinyscript-runtime-core.wasm`, the same runtime
+without the compile at run time: `tools/wasm-runtime/no-compiler.c`
+takes the place of `src/compiler.c`, so `eval`, `new Function`,
+`evaluateScript` and `tinyscript:compiler` end with `UNSUPPORTED`
+("compiling at run time"), and the compiler and parsers they would reach
+leave it. It is half the size (1.87 MB against 3.60 MB on 2026-12-06; a
+merged `bench/callbacks.js` is 1.78 MB, 576 KB gzipped, against 3.46 MB
+and 1.05 MB), and it runs every program the full runtime runs that
+compiles nothing at run time: `mise run wasm-host:test --core` runs the
+ladder on it, and with `--all` the only failures besides `call-depth.js`
+are those refusals. A host or `compile --link` takes either file.
+
 It imports one function, `tinyscript_host.service`, which answers a host
 request or notification (`console.write`, `clock.now`, `random.next`, a
 `tinyscript:host` request) synchronously with the reply frame.

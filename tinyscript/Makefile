@@ -368,9 +368,18 @@ $(WASM)/runtime.o: tools/wasm-runtime/runtime.c $(WASM)/wasm-runtime-exports.inc
 $(WASM)/throw.o: tools/wasm-runtime/throw.s | $(WASM)
 	$(WASM_AS) -mexception-handling -c $< -o $@
 
+WASM_LINK := -Wl,--no-entry -Wl,--export-table -Wl,--export=exception -Wl,--gc-sections -Wl,--strip-debug \
+	-Wl,-z,stack-size=1048576
+
 $(BUILD)/tinyscript-runtime.wasm: $(WASM_OBJ)
-	$(WASM_CC) -Wl,--no-entry -Wl,--export-table -Wl,--export=exception -Wl,--gc-sections -Wl,--strip-debug \
-	  -Wl,-z,stack-size=1048576 $^ -o $@
+	$(WASM_CC) $(WASM_LINK) $^ -o $@
+
+# The runtime without the compile at run time (tools/wasm-runtime/no-compiler.c): half the size.
+$(BUILD)/tinyscript-runtime-core.wasm: $(filter-out $(WASM)/compiler.o,$(WASM_OBJ)) $(WASM)/no-compiler.o
+	$(WASM_CC) $(WASM_LINK) $^ -o $@
+
+$(WASM)/no-compiler.o: tools/wasm-runtime/no-compiler.c | $(WASM) $(GENERATED)
+	$(WASM_CC) $(CPPFLAGS) $(WASM_FLAGS) $(WARN) -c $< -o $@
 
 $(WASM) $(WASM)/parse:
 	mkdir -p $@

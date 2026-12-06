@@ -13,4 +13,4 @@ build = Tinyscript.build_directory
 wasm = Toolchain::Target.release('wasm32-freestanding')
 Tinyscript.make("WASM_CC=#{wasm.compile_command.shelljoin}",
                 "WASM_AS=#{Toolchain::Tool[:clang].command('-target', 'wasm32').shelljoin}",
-                'all', "#{build}/tinyscript-runtime.wasm", build: build)
+                'all', "#{build}/tinyscript-runtime.wasm", "#{build}/tinyscript-runtime-core.wasm", build: build)

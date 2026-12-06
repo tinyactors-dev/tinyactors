@@ -5,6 +5,7 @@
 #USAGE flag "--all" help="also run every tests/*.js and tests/*.ts, reporting their failures without failing"
 #USAGE flag "--wasmtime" help="run the programs on Wasmtime (through uv) instead of Node.js"
 #USAGE flag "--merged" help="link each program and the runtime into one module (compile --link) and run that"
+#USAGE flag "--core" help="run against tinyscript-runtime-core.wasm, the runtime without the compile at run time"
 # vim:ft=ruby
 
 require_relative '../../lib/tinyscript'
@@ -13,8 +14,9 @@ build = Tinyscript.build_directory
 all = ARGV.delete('--all')
 wasmtime = ARGV.delete('--wasmtime')
 merged = ARGV.delete('--merged')
+runtime = ARGV.delete('--core') ? 'tinyscript-runtime-core.wasm' : 'tinyscript-runtime.wasm'
 system('mise', 'run', 'wasm-host:build', '--build', build, chdir: Tinyscript::ROOT.to_s) || exit(1)
 binary = Tinyscript::ROOT.join(build)
 exec(*Toolchain::Tool[:node].command(Tinyscript::ROOT.join('tests/wasm-host/test.mjs').to_s,
                                      '--tinyscript', binary.join('tinyscript').to_s,
-                                     '--runtime', binary.join('tinyscript-runtime.wasm').to_s, *[all, wasmtime, merged].compact, *ARGV))
+                                     '--runtime', binary.join(runtime).to_s, *[all, wasmtime, merged].compact, *ARGV))
