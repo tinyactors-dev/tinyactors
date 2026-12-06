@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="compare-assemblyscript" path="/compare/assemblyscript/">
   <title>tinyscript and AssemblyScript · Compare</title>
   <description>How tinyscript compares with AssemblyScript, a strict TypeScript variant compiled to WebAssembly: goals, no-interpreter tradeoff, linear-memory GC, language limits and bounds.</description>
@@ -6,7 +5,7 @@
 
   <hero>
     <headline>tinyscript and AssemblyScript</headline>
-    <lede>AssemblyScript compiles a strict, TypeScript-like language straight to WebAssembly through Binaryen, with concrete numeric types and no JavaScript interpreter. tinyscript compiles real JavaScript and TypeScript to WebAssembly and runs it on a built-in freestanding C11 interpreter. Both emit standard WebAssembly — for very different code.</lede>
+    <lede>AssemblyScript compiles a strict, TypeScript-like language straight to WebAssembly through Binaryen, with concrete numeric types and no JavaScript interpreter. tinyscript compiles real JavaScript and TypeScript to internal register bytecode for a freestanding C11 interpreter, plus a separate WebAssembly backend. Both emit standard WebAssembly — for very different code.</lede>
     <actions>
       <action to="compare-assemblyscript" section="choose">Skip to the verdict</action>
       <action to="compare">Compare every engine</action>

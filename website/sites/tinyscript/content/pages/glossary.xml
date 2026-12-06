@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="glossary" path="/glossary/">
   <title>Glossary</title>
   <description>The words tinyscript's documentation uses for its compiler, its images and its interpreter, each with what it means.</description>
@@ -11,18 +10,18 @@
       <term id="boxing"><name>boxing</name><text>Converting a value from its native representation, such as a number, to a dynamic word. Unboxing is the reverse.</text></term>
       <term id="case"><name>case</name><text>A grammar symbol and the steps that lower its node. The cases are also the coverage check, so the compiler accepts exactly what it has a case for.</text></term>
       <term id="cell"><name>cell</name><text>A heap object holding a variable that a closure captures, so the closure and its defining scope see the same value.</text></term>
-      <term id="driver"><name>driver</name><text>A function the compiler adds to an image that needs it, implementing a protocol that calls back into the program, such as running promise jobs.</text></term>
+      <term id="driver"><name>driver</name><text>A protocol function added to an image, or a resumable C state machine on an explicit interpreter frame. It runs callback built-ins without pinning a C frame below guest code.</text></term>
       <term id="dynamic-word"><name>dynamic word</name><text>A tagged 64-bit value for a binding whose type the compiler cannot prove, such as TypeScript's <code>any</code>. Numbers keep their binary64 bits; other kinds are encoded in NaN space.</text></term>
       <term id="effect"><name>effect</name><text>A request a program makes of its host, such as a clock read or a message sent. The interpreter parks the call until the host replies.</text></term>
       <term id="fragment"><name>fragment</name><text>A short, fixed instruction sequence declared once and generated into the compiler.</text></term>
       <term id="fuel"><name>fuel</name><text>What the interpreter counts as it runs code, so an application can bound how long a call may run.</text></term>
-      <term id="image"><name>image</name><text>A compiled program: a standard WebAssembly module with tinyscript's custom sections. Standard WebAssembly tools can inspect it.</text></term>
+      <term id="image"><name>image</name><text>A compiled program: compact register bytecode for tinyscript's built-in C11 VM alongside standard WebAssembly sections and <code>tinyscript.*</code> metadata that standard WebAssembly tools can inspect.</text></term>
       <term id="intrinsic"><name>intrinsic</name><text>A function of the tinyscript library that compiled code imports and calls, such as reading a property. An image imports each intrinsic on its first use.</text></term>
       <term id="linked-image"><name>linked image</name><text>The image of code compiled at run time through <code>new Function</code>. It is prepared beside the program that made it and cached by its text.</text></term>
-      <term id="lowering"><name>lowering</name><text>Turning a function's syntax tree into the intermediate representation the compiler writes WebAssembly from.</text></term>
-      <term id="preparation"><name>preparation</name><text>The step that runs once per image before any call: it validates the module, decodes its instructions and builds register blocks. Every session running the program can share the prepared image.</text></term>
+      <term id="lowering"><name>lowering</name><text>Turning a function's syntax tree into the typed intermediate representation that both the register-bytecode and WebAssembly backends emit from.</text></term>
+      <term id="preparation"><name>preparation</name><text>The step that runs once per image before any call: it validates the image and loads its register bytecode and metadata into a shared read-only module. Every session running the program shares it.</text></term>
       <term id="realm"><name>realm</name><text>A session's globals and heap. One prepared image runs in many realms, each isolated from the others.</text></term>
-      <term id="register-block"><name>register block</name><text>A stretch of numeric code that preparation turns into a form the interpreter runs faster than the stack machine the image describes.</text></term>
+      <term id="register-bytecode"><name>register bytecode</name><text>tinyscript's primary 8-byte internal instruction format, emitted directly from optimized IR for the freestanding C11 interpreter. It avoids stack-VM traffic and runs everywhere with zero JIT.</text></term>
       <term id="representation"><name>representation</name><text>How a value is stored: number, boolean, handle, dynamic or void. The compiler infers it across function calls.</text></term>
       <term id="session-variable"><name>session variable</name><text>A name the host keeps in each session, such as a field of an actor's state, with a slot and a read-only flag.</text></term>
       <term id="shape"><name>shape</name><text>The order of an object's fields as the compiler predicts it, from TypeScript types or the host's hints. The run time checks each prediction and falls back to ordinary lookup on a miss.</text></term>

@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="compare-duktape" path="/compare/duktape/">
   <title>tinyscript and Duktape · Compare</title>
   <description>How tinyscript compares with Duktape, the portable C89 ES5 interpreter: microcontroller footprint vs server session density, modern JavaScript, sandboxing and exact fuel.</description>
@@ -6,7 +5,7 @@
 
   <hero>
     <headline>tinyscript and Duktape</headline>
-    <lede>Duktape is the benchmark for running ES5 JavaScript on tiny C89 hardware: three source files, a Lua-like stack API and a footprint that fits a microcontroller. tinyscript compiles modern JavaScript and TypeScript to WebAssembly and runs it on a built-in freestanding C11 interpreter for hundreds of thousands of server sessions. Both embed in C, for opposite worlds.</lede>
+    <lede>Duktape is the benchmark for running ES5 JavaScript on tiny C89 hardware: three source files, a Lua-like stack API and a footprint that fits a microcontroller. tinyscript compiles modern JavaScript and TypeScript to internal register bytecode for a freestanding C11 interpreter (with a separate WebAssembly backend) for hundreds of thousands of server sessions. Both embed in C, for opposite worlds.</lede>
     <actions>
       <action to="compare-duktape" section="choose">Skip to the verdict</action>
       <action to="compare">Compare every engine</action>

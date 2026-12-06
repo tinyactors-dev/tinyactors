@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 18cfbd3b of 2026-12-06, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 7af520bd of 2026-12-06, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -545,7 +545,7 @@
       <field label="Decisions">d-generate-first, d-operator-tables, d-behavior-not-bytes</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/d05191d9">d05191d9</link>
     </card>
-    <card id="p1-lower-frame" status="doing">
+    <card id="p1-lower-frame" status="todo">
       <title>The frame the lowering families share</title>
       <field label="Now">Every function is lowered from tokens; nothing chooses between two lowerings, and nothing compares their outputs.</field>
       <field label="Then">A function whose constructs the new lowering covers is lowered from its tree through the IR, any other by the token compiler; a registry of covered grammar symbols decides, which each family extends; an oracle mode compiles every gate source both ways and compares what it prints and throws; the simplest functions (parameters and locals, numeric and string literals, arithmetic, comparison, return, calls of other functions) lower the new way end to end.</field>
@@ -580,7 +580,7 @@
       <field label="Decisions">d-tree-input, d-summaries, d-shapes-timing, d-shape-facts, d-behavior-not-bytes</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/b1baf935">b1baf935</link>
     </card>
-    <card id="p1-lower-expressions" status="doing">
+    <card id="p1-lower-expressions" status="todo">
       <title>Expressions lowered from the tree</title>
       <field label="Now">Expressions are re-read from tokens by ta_reader, with an operator precedence table of their own (ta_binary) though the grammar settled precedence.</field>
       <field label="Then">A function whose constructs the new lowering covers is lowered from the tree through the IR, and any other function by the old compiler (d-old-compiler-oracle); expressions of every kind are covered: literals, operators, calls, member access, templates, assignments, conditionals, the comma operator, optional chaining.</field>
@@ -618,7 +618,7 @@
       <field label="Gates">g-test262, g-corpus, g-w3c</field>
       <field label="Decisions">d-tree-input, d-typed-ir, d-old-compiler-oracle, d-behavior-not-bytes, d-parallel-lowering</field>
     </card>
-    <card id="p1-lower-patterns" status="doing">
+    <card id="p1-lower-patterns" status="todo">
       <title>Patterns lowered from the tree</title>
       <field label="Now">Destructuring is lowered from tokens in lower-pattern.c, each pattern taking a source local.</field>
       <field label="Then">Object and array patterns, defaults, rest and nested patterns in declarations, assignments, parameters, catch clauses and for-of heads lower from the tree through the IR.</field>
@@ -1157,6 +1157,7 @@
         <item>%TypedArray%.prototype's callback methods (every, filter, find, findIndex, findLast, findLastIndex, forEach, map, reduce, reduceRight, some) are missing: `new Float64Array(2).every(function(){return true})` throws "Value is not callable" (p2-test262-scope, 4fe39fa4b); %TypedArray%.prototype.slice reads no constructor or species (4 tests); Uint8Array's toBase64 and setFromBase64 never read their options' alphabet getter (2 tests). All three call guest code: native drivers.</item>
         <item>JSON's reviver, replacer and toJSON path; String's replace and replaceAll with a function; iterator helpers. The promise and async generator drivers are p2-async-memory's.</item>
         <item>Index getters on the driver: a native that reads an array's elements from C refuses an element that is a getter, by name, since calling it needs a get request per element on the driver (p2-control, 659b9dc16). The natives are at, includes, Function.prototype.apply's argument list, new Set and new Map from an array (and a Map entry whose index is a getter), toReversed and with, and any other that reads through ta_array_like_index or ta_list_read. Repro: tests/cases/errors.xml index-getter-refusals; test262 built-ins/Array/prototype/toReversed and with, length-increased-while-iterating.js, which passed before 659b9dc16 only because the raw accessor was copied into the result. Each reads its elements with a get request and goes on with the getter's value; iteration (for-of, spread, next(), entries(), Array.from) already calls the getter on a guest frame.</item>
+        <item>Use the ta_visit_fast transactional fast-path pattern (src/visit.c, ta_run_fast_function with ta_cell_undo_log rollback) on hot callback loops such as Array.prototype.sort and %TypedArray%.prototype callbacks so simple loop-free callbacks run at C loop speed while bailing cleanly to the resumable driver on throw, fuel, or bail; also move custom iterables in new Set(iter), new Map(iter), TypedArray.from(iter), and new URLSearchParams(iter) onto drivers. Follow the caller-continuation rule: fixed-position argument coercions stay in pre-call guest coercion adapters (tinyscript.coercion), while dynamic loops run on drivers or precompiled cold guest bytecode.</item>
         <item>Delete each guest body the driver replaces, and the library code that only it used.</item>
       </list>
       <list label="Done when">
@@ -1165,7 +1166,26 @@
       </list>
       <ref label="After" card="p1-baseline"/>
       <field label="Gates">g-instructions, g-memory, g-test262, g-real-code</field>
-      <field label="Decisions">d-native-builtins, d-native-reentry</field>
+      <field label="Decisions">d-native-builtins, d-native-reentry, d-dual-backends</field>
+    </card>
+    <card id="p2-bytecode-backend" status="todo">
+      <title>Complete Backend A register bytecode and retire the stack WASM interpreter</title>
+      <field label="Now">src/emit-bc.c emits direct 8-byte register bytecode (tinyscript.bc) for ordinary functions without exceptions, call_indirect, linear-memory loads, generators/async, or wide frames/calls (21 of 47 functions in orders.js). Remaining functions still fall back to src/bytecode.c's WASM re-lifter and ta_executor_run, ta_driver_function has bc = NULL so native drivers bounce out of ta_run_bc, and orders.js still compiles dead ta_dynamic_visitors fallback code.</field>
+      <field label="Then">Backend A (src/emit-bc.c) covers 100% of ta_ir constructs, ta_driver_function and linked.c's module bridge dispatch directly inside ta_run_bc, dead guest visitor fallbacks are not compiled into programs handled by native drivers, and the legacy WASM re-lifter (src/bytecode.c), prepare.c register-block reverse-engineering, ta_bc_materialize, and ta_executor_run are retired—leaving ta_run_bc as the single zero-JIT embedded VM.</field>
+      <list label="Work">
+        <item>Extend src/emit-bc.c and ta_load_bc_section to support try_table exception handlers (handler tables + TA_BC_THROW/rethrow unwinding), call_indirect, linear-memory load, generators and async functions, frames past 255 locals, and calls past 256 arguments so 100% of compiled functions load directly as bc_direct.</item>
+        <item>Wire ta_driver_function (src/driver.c) and linked.c's module bridge directly into ta_run_bc so native drivers and runtime-compiled linked images run without bouncing to ta_executor_run.</item>
+        <item>Stop compiling dead ta_dynamic_visitors fallback code into programs whose Array callback calls TA_DRIVER_VISIT handles (route exotic receivers lazily through the shared library image or compile-on-demand path) and verify orders.js compiles zero unused visitor functions.</item>
+        <item>Retire src/bytecode.c's stack-to-register re-lifter, src/prepare.c's legacy register-block reverse-engineering, ta_bc_materialize, and ta_executor_run; make TA_TINYSCRIPT_TARGET_BYTECODE the primary embedded target while keeping TA_TINYSCRIPT_TARGET_WASM (Backend B) clean and tested.</item>
+        <item>Verify full test suite with sanitizers (--san), W3C SCXML 191/191, test262 with zero regressions, bench/memory (g-memory), and orders.js (once, repeated, sessions) against QuickJS-ng.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: 100% of compiled functions execute on ta_run_bc via bc_direct with ta_executor_run removed; sanitizer build, embedding-test, datamodel-test, W3C SCXML 191/191, cases, and test262 pass with zero regressions.</item>
+        <item>measure: orders.js once, repeated, and sessions hold or improve against the 95bf911 baseline, every workload meets g-instructions, and g-memory holds at 10,000 and 100,000 sessions.</item>
+      </list>
+      <ref label="After" card="p1-retire"/>
+      <field label="Gates">g-instructions, g-memory, g-test262, g-w3c, g-corpus, g-real-code</field>
+      <field label="Decisions">d-dual-backends, d-native-reentry, d-native-builtins</field>
     </card>
     <card id="p2-strings" status="done">
       <title>Strings and templates complete</title>
@@ -1346,6 +1366,7 @@
         <item>eval, indirect eval and Function see the session’s variables (d-eval-session-variables), tested across a hibernate and wake in an SCXML session.</item>
         <item>Direct eval refusals left at e875e61d and 88a70943 (from the async session), each a gap to close: a module binding read by a direct eval inside a function (`let x = 1; export function main() { return (function () { return eval("x"); })(); }`); an enclosing function's binding the eval's own function does not capture (`function outer() { let x = 1; function inner() { return eval("x"); } return inner(); }`); arguments (`function f() { return eval("arguments.length"); }`); new.target (`function F() { return eval("new.target"); }`); super (`{ m() { return eval("super.toString"); } }`); a direct eval at a module's top level (`eval("2")` beside an export); a direct eval inside code compiled at run time (`(0, eval)("eval('1')")`); break or continue out of a finally in eval code (`(0, eval)("for (;;) { try {} finally { break; } }")`).</item>
         <item>Linked async functions and async generators (after 883f0fb3's linked generators), so AsyncFunction and AsyncGeneratorFunction compile.</item>
+        <item>super() in a direct eval's code where the constructor's class has instance fields or parameter properties, refused at run time ("super() in eval code of a constructor whose class has instance fields or parameter properties"): the constructor defines them one by one in its own code, so eval code's super() needs them as a list it can walk at run time (lower-tree-class.c, ta_class_super_call; class.fields is passed for this).</item>
       </list>
       <list label="Done when">
         <item>suite: test262's eval and Function tests pass in strict mode, except listed failures.</item>
@@ -1436,7 +1457,7 @@
       <field label="Decisions">d-datamodel-library, d-jobs-between-events, d-fuel-abandon, d-session-globals, d-eval-session-variables</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/043887c8">043887c8</link>
     </card>
-    <card id="p3-sessions" status="doing">
+    <card id="p3-sessions" status="todo">
       <title>Sessions after the datamodel: what p3-datamodel measured and left</title>
       <field label="Now">The datamodel runs as a library (p3-datamodel, 043887c8): 10 of tinyactors-test's scenarios and W3C 191/191 pass, and g-memory holds, by 13 B idle for counter at 10,000 sessions. A session holding an XML document in a variable, _event or its init parameters is refused at hibernation and stays resident (d-session-xml-refused); one held only by a script's global is still woken as plain objects. bench/memory has no hibernated column and fails on nothing; the session record keeps its size_t fields.</field>
       <field label="Then">A woken session answers as it did before it slept, for every value the datamodel holds; bench/memory measures hibernated sessions too and fails a landing that puts a chart above QuickJS.</field>
@@ -1478,7 +1499,7 @@
     </card>
   </group>
   <group id="p4" title="Release">
-    <card id="p4-compiler-refactor" status="doing">
+    <card id="p4-compiler-refactor" status="todo">
       <title>Ruthless compiler refactor for optimization and typehint-driven speed</title>
       <field label="Now">Audited at d1169c6c (docs/audits/compiler-d1169c6c.xml): the compiler has strong freestanding arena discipline, a clean unboxed-scalar plus NaN-boxed-dynamic value ABI, and spec-generated tables, but ta_ir is a WASM-shaped tree over mutable locals with no dataflow or liveness, forcing prepare.c to reverse-engineer 8-operation register windows out of stack bytecode. TypeScript annotations specialize only direct top-level scalar calls; shapes predict slot ordinals without field types and drop out of register blocks on SHAPE_READ; closures, methods, and indirect calls flatten into fixed-width dynamic frames; and legacy ta_token[] machinery still causes double-parsing, global arity inflation, retry-by-relowering, leaked temporary locals, and unchecked raw unbox conversions in ta_ir_represent.</field>
       <field label="Then">Once strict test262 coverage has crossed 99% and every in-scope language feature works, the compiler is refactored end-to-end against that test net: ta_token[] and double-parsing are gone, a compact freestanding SSA/register mid-level IR runs real optimizations (SCCP, GVN, LICM, box/unbox elimination, inlining, linear-scan register allocation), typehints drive guarded unboxed shape/array/return/local specialization, closures and methods have typed fast entries with slice varargs, and Tinyscript widens its speed lead significantly over quickjs-wasi and native QuickJS-ng while holding g-memory and strict conformance.</field>
@@ -1500,8 +1521,28 @@
       <ref label="After" card="p2-web-platform"/>
       <ref label="After" card="p2-dynamic-code"/>
       <ref label="After" card="p2-complete"/>
+      <ref label="After" card="p2-bytecode-backend"/>
       <field label="Gates">g-instructions, g-memory, g-test262, g-w3c, g-corpus, g-real-code</field>
-      <field label="Decisions">d-typed-ir, d-summaries, d-shape-facts, d-shapes-timing, d-tree-input, d-runtime-compiler</field>
+      <field label="Decisions">d-typed-ir, d-dual-backends, d-summaries, d-shape-facts, d-shapes-timing, d-tree-input, d-runtime-compiler</field>
+    </card>
+    <card id="p4-wasm-host" status="todo">
+      <title>External WebAssembly host backend (Backend B) and runtime linking ABI</title>
+      <field label="Now">Backend B (src/emit.c) emits optimized standard WebAssembly modules with private per-module memory and exception sections and 16-argument padded generic dispatch. Pure numeric modules instantiate in standard WebAssembly engines, but general JavaScript programs have no linked tinyscript-runtime.wasm build or settled external-host ABI for GC rooting, driver callbacks, and suspension.</field>
+      <field label="Then">Backend B exports clean standard WebAssembly modules linking directly against the freestanding C11 runtime compiled to tinyscript-runtime.wasm on external JIT-compiling WebAssembly hosts (Node.js, browsers, Workers, Wasmtime), with a documented and verified ABI for shared linear memory, GC rooting across call_indirect, callback drivers, and host suspension.</field>
+      <list label="Work">
+        <item>Add an external-host ABI option to Backend B (src/emit.c) that imports shared tinyscript.memory and tinyscript.exception from tinyscript-runtime.wasm instead of defining private memory and tag sections per user module, and remove 16-argument padded dispatch and redundant boxing from Backend B output.</item>
+        <item>Compile the freestanding C11 runtime to tinyscript-runtime.wasm (wasm32) and run an end-to-end linking prototype (user .wasm linked with tinyscript-runtime.wasm) on Node.js and Wasmtime.</item>
+        <item>Settle and record the external WASM host ABI decision before productionizing: (1) shadow GC root stack across call_indirect callbacks so moving GC sees handles held in host WASM locals; (2) WASM try_table + call_indirect runner for src/driver.c state machines; and (3) explicit suspension policy—run-to-completion / JSPI for async host effects (dropping mid-call YIELD and ta_park on the external WASM target) vs Asyncify or IR state-machine lowering if mid-call suspension, generators, and parking are required.</item>
+        <item>Benchmark the linked external-host prototype on orders.js and bench/ against quickjs-wasi and native ta_run_bc, and record the measured results and tradeoffs in docs/ir.md.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: The linked Backend B prototype runs real JS/TS modules (including closures, shapes, exceptions, and built-in callbacks) on an external WASM host with identical outputs to Backend A and GC stress tests passing.</item>
+        <item>measure: Backend B on a JIT-compiling external WASM host significantly outperforms quickjs-wasi on orders.js and bench/ with documented tradeoffs against native ta_run_bc.</item>
+      </list>
+      <ref label="After" card="p2-bytecode-backend"/>
+      <ref label="After" card="p4-compiler-refactor"/>
+      <field label="Gates">g-instructions, g-test262</field>
+      <field label="Decisions">d-dual-backends, d-native-reentry, d-suspension</field>
     </card>
     <card id="p4-release" status="later">
       <title>Release artifacts and a release repository</title>

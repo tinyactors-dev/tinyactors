@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="why" path="/why/">
   <title>Why tinyscript</title>
   <description>Why build another JavaScript engine when QuickJS exists: many sessions in one process, determinism, a sandbox for untrusted code, and work done ahead of time.</description>
@@ -78,9 +77,9 @@
   <section id="fast" answers="platform.per-request embedder.standard">
     <heading>Fast by design</heading>
     <problem>Parsing the same plugin on every request spends most of the request before the plugin runs.</problem>
-    <passage>tinyscript compiles to bytecode once and runs that bytecode through its VM. TypeScript annotations are hints for that compiler; it doesn't check types and never will, because tsc does that well.</passage>
-    <passage>QuickJS was born in a world without WebAssembly. Now WebAssembly is everywhere, even where you don't see it, so we made it tinyscript's bytecode.</passage>
-    <passage>That paves the way for whole-program compilation: JavaScript or TypeScript in, one WebAssembly module of your whole program out. Node.js, Bun, a browser or any WebAssembly runtime then compiles it to native code.</passage>
+    <passage>tinyscript compiles your code once through one typed, optimized IR into two backends. TypeScript annotations are hints for that compiler; it doesn't check types and never will, because tsc does that well.</passage>
+    <passage>For embedded execution, it emits compact 8-byte register bytecode directly for its freestanding C11 interpreter. That needs zero JIT, runs everywhere including iPhones, and beats QuickJS on warm workloads without decoding WebAssembly.</passage>
+    <passage>The second backend emits clean standard WebAssembly from the same IR. External WebAssembly hosts — Node.js, Bun, browsers, Wasmtime — and standard inspection tools read it directly, without forcing WebAssembly to be our internal VM ISA.</passage>
     <claims>
       <claim>
         <statement>An image is standard WebAssembly</statement>

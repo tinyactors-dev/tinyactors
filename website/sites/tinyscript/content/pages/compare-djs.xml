@@ -5,7 +5,7 @@
 
   <hero>
     <headline>tinyscript and djs</headline>
-    <lede>djs is built for throwaway agent scripts in a JavaScript host, and it is far ahead on language coverage today. tinyscript is a compiler and WebAssembly interpreter in one freestanding C11 library, built for hundreds of thousands of long-lived sessions in one process. The two engines make opposite bets.</lede>
+    <lede>djs is built for throwaway agent scripts in a JavaScript host, and it is far ahead on language coverage today. tinyscript is a compiler and register-bytecode interpreter in one freestanding C11 library, with a separate WebAssembly backend, built for hundreds of thousands of long-lived sessions. The two engines make opposite bets.</lede>
     <actions>
       <action to="compare-djs" section="choose">Skip to the verdict</action>
       <action to="compare">Compare every engine</action>
@@ -44,7 +44,7 @@
     <passage>The sharpest split is session density. djs packs intrinsics, bytecode, stacks and heap into one arena per VM, allocating 512 KiB per sandbox. That is cheap for ten concurrent agent scripts, and roughly 50 GB for 100,000 live sessions.</passage>
     <passage>tinyscript shares one prepared image, one read-only intrinsic heap and one per-thread executor across every session. At 10,000 live sessions after one event, tinyscript holds 811 to 1,740 bytes resident per session against QuickJS-ng's 1,015 to 2,468 bytes in the same shared-runtime harness. That is 300 to 640 times smaller than a djs sandbox, and a hibernated session keeps zero engine bytes in RAM.</passage>
     <passage>The second split is the compiler. djs has no syntax tree by design (goal G3): it compiles in one pass to stack bytecode, erases TypeScript while parsing and rules out a JIT. Full ES modules run only in its Rust host; its JavaScript sandbox accepts only leading host-module imports.</passage>
-    <passage>tinyscript parses a syntax tree, resolves bindings and shapes, lowers to a typed IR and emits standard WebAssembly — ahead of time or at run time. Preparation turns numeric loops into register blocks once per image, and the C11 interpreter shares it across realms. Standard WebAssembly hosts can also JIT-compile the emitted module. That pipeline supports ES modules, TypeScript hints and IR inlining (cutting calls.js to 0.20x QuickJS-ng instructions). Unmodified npm libraries like xstate and zod are the release gate, not working yet mid-rebuild.</passage>
+    <passage>tinyscript parses a syntax tree, resolves bindings and shapes, lowers to a typed IR and optimizes it once. It emits compact 8-byte register bytecode directly for its freestanding C11 interpreter and clean standard WebAssembly from a second backend for external hosts. That pipeline supports ES modules, TypeScript hints and IR inlining (cutting calls.js to 0.20x QuickJS-ng instructions), with unmodified npm libraries like xstate and zod as the release gate.</passage>
     <passage>Snapshots reflect the same split. djs captures any mid-call stop inside one process as a heap image, and persists waiting runs across processes as named records verified by bytecode hash. Between events, tinyscript hibernates a session as pure values, so saved state survives any compiler or engine upgrade. Inside a call, generators and async functions suspend with frame saves tied to the current image.</passage>
     <table>
       <head><cell>Dimension</cell><cell>djs</cell><cell>tinyscript</cell></head>
@@ -52,7 +52,7 @@
       <row><cell>Test262 today</cell><cell>99.9% of active (39,325/39,365)</cell><cell><metric src="../../data/test262.xml" row="all"/> strict mode (mid-rebuild)</cell></row>
       <row><cell>ES modules</cell><cell>Rust host only (not JS sandbox)</cell><cell>ES modules; npm libs in scope</cell></row>
       <row><cell>Session memory</cell><cell>512 KiB per sandbox</cell><cell>811 to 1,740 B; 0 B hibernated</cell></row>
-      <row><cell>Compiler and TS</cell><cell>Single-pass, no AST, TS erased</cell><cell>AST, typed IR, TS hints, WASM</cell></row>
+      <row><cell>Compiler and TS</cell><cell>Single-pass, no AST, TS erased</cell><cell>AST, typed IR, TS hints, BC + WASM</cell></row>
       <row><cell>Snapshots</cell><cell>Mid-run in RAM; hash-checked idle</cell><cell>Pure values idle; frame saves</cell></row>
       <row><cell>Hosts</cell><cell>419 KB WASM (JS) and native Rust</cell><cell>C11 today; WASM, Node, Swift next</cell></row>
     </table>

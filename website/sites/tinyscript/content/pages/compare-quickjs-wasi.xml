@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="compare-quickjs-wasi" path="/compare/quickjs-wasi/">
   <title>tinyscript and quickjs-wasi · Compare</title>
   <description>How tinyscript compares with quickjs-wasi, Vercel's snapshotable QuickJS-ng in WebAssembly: goals, ~1.2 MB linear-memory VMs, speed, interrupts, ES modules and snapshots.</description>
@@ -6,7 +5,7 @@
 
   <hero>
     <headline>tinyscript and quickjs-wasi</headline>
-    <lede>quickjs-wasi puts QuickJS-ng inside a compact WebAssembly reactor so any JavaScript host can sandbox and snapshot whole VMs today. tinyscript compiles JavaScript and TypeScript to WebAssembly and runs it on a built-in freestanding C11 interpreter, without wrapping the engine in an outer WebAssembly sandbox. The two architectures trade turnkey WASM packaging for density and speed.</lede>
+    <lede>quickjs-wasi puts QuickJS-ng inside a compact WebAssembly reactor so any JavaScript host can sandbox and snapshot whole VMs today. tinyscript compiles JavaScript and TypeScript to internal register bytecode for a freestanding C11 interpreter, with a separate WebAssembly backend, without wrapping the engine in an outer WebAssembly sandbox. The two architectures trade turnkey WASM packaging for density and speed.</lede>
     <actions>
       <action to="compare-quickjs-wasi" section="choose">Skip to the verdict</action>
       <action to="compare">Compare every engine</action>

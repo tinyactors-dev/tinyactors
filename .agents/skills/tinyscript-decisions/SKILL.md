@@ -13,11 +13,13 @@ give, and the reason is written down.
 
 ## The project in one paragraph
 
-Tinyscript compiles strict JavaScript and erasable TypeScript to
-WebAssembly and runs it on its own freestanding C interpreter, inside
-hosts that keep many instances alive at once: the tinyactors SCXML host
-(millions of actor sessions, few active at a time) and hosts shaped like
-Cloudflare Workers. Most code it runs is bespoke, small behaviour
+Tinyscript compiles strict JavaScript and erasable TypeScript through
+one typed, optimized IR (`ta_ir`) into two backends: compact internal
+register bytecode (`ta_bc_op`, the primary zero-JIT freestanding C11
+interpreter) and standard WebAssembly (for external WASM hosts,
+inspection, and optional build-time AOT), inside hosts that keep many
+instances alive at once: the tinyactors SCXML host (millions of actor
+sessions, few active at a time) and hosts shaped like Cloudflare Workers. Most code it runs is bespoke, small behaviour
 descriptions, but it is judged by whether it runs real libraries
 unmodified. Its goals are in `spec/tinyscript.xml`'s `<plan>`: fewer
 retired instructions than QuickJS-ng on every workload (g-instructions),

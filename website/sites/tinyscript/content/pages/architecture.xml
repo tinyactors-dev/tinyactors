@@ -1,12 +1,11 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="architecture" path="/architecture/">
   <title>Architecture</title>
-  <description>How tinyscript turns JavaScript and TypeScript into a WebAssembly image, prepares it once and runs it in one realm per session.</description>
+  <description>How tinyscript compiles JavaScript and TypeScript through one optimized IR to internal register bytecode and standard WebAssembly, preparing an image once per program.</description>
   <purpose kind="explanation" for="embedder" answers="embedder.design"/>
 
   <hero>
     <headline>How tinyscript runs a script</headline>
-    <lede>tinyscript is a compiler and an interpreter in one C library: the compiler turns source text into a WebAssembly image, and the interpreter runs that image inside your application. After reading, you can judge where its speed comes from and what it does not do yet.</lede>
+    <lede>tinyscript is a compiler and a register-bytecode interpreter in one C library: it compiles source through one typed IR into compact register bytecode for embedded runs and standard WebAssembly for external hosts. After reading, you can judge where its speed comes from and what it does not do yet.</lede>
     <actions>
       <action to="architecture" section="path">Follow the path</action>
       <action to="glossary">Learn the words</action>
@@ -16,15 +15,15 @@
   <section id="path">
     <heading>Source becomes an image before it runs</heading>
     <problem>An application that runs the same handler on every event cannot afford to parse it each time. Two evaluators, one for source and one for compiled code, would also disagree on edge cases.</problem>
-    <passage>tinyscript has one way in: its compiler. The compiler parses each source file into a syntax tree, resolves names across the program, and lowers each function into WebAssembly, callees first.</passage>
-    <passage>The result is an image, an ordinary WebAssembly module. There is no second evaluator that reads source or walks a tree, so code built at run time with <code>new Function</code> goes through the same compiler. Before the image runs, preparation reads it once.</passage>
+    <passage>tinyscript has one way in: its compiler. It parses each source into a syntax tree, resolves names across the program, lowers each function to a typed IR, optimizes it, and emits the chosen backend.</passage>
+    <passage>The primary backend emits 8-byte register bytecode directly for tinyscript's C11 interpreter; a second backend emits clean standard WebAssembly from the same IR. There is no second evaluator, so <code>new Function</code> goes through the same compiler.</passage>
     <table>
       <head><cell>Stage</cell><cell>What it makes</cell><cell>How often</cell></head>
       <row><cell>Parse</cell><cell>One syntax tree per source, with parsers generated from JavaScript and TypeScript grammars</cell><cell>Once per compile</cell></row>
       <row><cell>Scan and resolve</cell><cell>Side tables: functions, imports, scopes, captured variables and the call graph</cell><cell>Once per compile</cell></row>
-      <row><cell>Lower</cell><cell>An intermediate representation per function, then its WebAssembly bytes</cell><cell>Once per function</cell></row>
+      <row><cell>Lower</cell><cell>A typed, optimized IR per function, then register bytecode and/or WebAssembly</cell><cell>Once per function</cell></row>
       <row><cell>Link</cell><cell>The image, with direct calls linked and drivers added</cell><cell>Once per compile</cell></row>
-      <row><cell>Prepare</cell><cell>A validated, decoded image with register blocks</cell><cell>Once per image</cell></row>
+      <row><cell>Prepare</cell><cell>A validated, ready-to-run image loaded directly into the register VM</cell><cell>Once per image</cell></row>
       <row><cell>Run</cell><cell>Calls, in a realm per session</cell><cell>Every call</cell></row>
     </table>
     <claims>
@@ -37,13 +36,13 @@
   </section>
 
   <section id="image">
-    <heading>An image is standard WebAssembly</heading>
+    <heading>Two backends, one inspectable image</heading>
     <problem>A compiled program in a private format can only be read with the engine that made it. Debugging a failed call then means trusting that engine's own tools.</problem>
-    <passage>An image is a WebAssembly module any standard tool can read. What tinyscript needs beyond standard WebAssembly travels in custom sections, which other hosts may ignore.</passage>
+    <passage>An image carries compact register bytecode in <code>tinyscript.bc</code> for tinyscript's built-in VM alongside standard WebAssembly sections for external hosts and inspection tools. Extra compiler metadata travels in <code>tinyscript.*</code> custom sections.</passage>
     <passage>One section says how each export takes and returns values. Another maps every call and throw to its source line and column, so an error names where it happened. A debug build adds the source text itself.</passage>
     <table>
       <head><cell>Section</cell><cell>What it carries</cell></head>
-      <row><cell><code>tinyscript.abi</code></cell><cell>How each exported function takes and returns values</cell></row>
+      <row><cell><code>tinyscript.bc</code></cell><cell>Direct 8-byte register bytecode for the built-in C11 VM</cell></row><row><cell><code>tinyscript.abi</code></cell><cell>How each exported function takes and returns values</cell></row>
       <row><cell><code>tinyscript.positions</code></cell><cell>The source line and column of every call and throw</cell></row>
       <row><cell><code>tinyscript.session-variables</code></cell><cell>The session variables the program reads</cell></row>
       <row><cell><code>tinyscript.layouts</code></cell><cell>The field layouts the compiler predicted</cell></row>
@@ -54,7 +53,7 @@
   <section id="representations">
     <heading>Values keep their native representation</heading>
     <problem>An engine that boxes every number pays for a tag check on each addition, in every iteration of a checksum loop.</problem>
-    <passage>The compiler gives each value a representation: number, boolean, handle, dynamic or void. A number it can prove stays a plain binary64 value in WebAssembly, with no tag.</passage>
+    <passage>The compiler gives each value a representation: number, boolean, handle, dynamic or void. A number it can prove stays a plain binary64 value across the IR and both backends, with no tag.</passage>
     <passage>A value whose type it cannot prove, such as TypeScript's <code>any</code> or a union, becomes a dynamic word: a tagged 64-bit value. Because a function's best representation depends on its callees, the compiler compiles callees first and keeps a summary of each.</passage>
     <claims>
       <claim>
@@ -80,10 +79,10 @@
   </section>
 
   <section id="prepare">
-    <heading>Preparation turns numeric code into register blocks</heading>
-    <problem>WebAssembly describes a stack machine. An interpreter that runs it instruction by instruction moves values on and off the stack for every addition in a numeric loop.</problem>
-    <passage>Preparation runs once per image. It validates the module, decodes its instructions into a compact form and finds stretches of numeric code it can turn into register blocks.</passage>
-    <passage>A register block keeps constants and temporaries in registers and carries a loop's values straight into its next assignment. When a fuel slice ends inside a block, the call resumes from the original WebAssembly instructions. Every session that runs the same program shares the prepared image.</passage>
+    <heading>Direct register bytecode runs with zero JIT</heading>
+    <problem>Stack-machine bytecode moves values on and off an operand stack for every addition. A runtime JIT is complex and banned on iOS, yet naive interpretation cannot beat QuickJS.</problem>
+    <passage>The register-bytecode backend emits 8-byte register instructions directly from optimized IR, with fused JS ops for shapes, properties, arithmetic and calls. Preparation validates and loads those tables once in a single linear pass, with no stack-to-register re-lifting.</passage>
+    <passage>Hot callback built-ins run as resumable C state machines on the interpreter's explicit frame stack, never pinning a native C frame below guest code. Every session shares the prepared image, and zero JIT means it runs everywhere including iPhones.</passage>
     <claims>
       <claim>
         <statement>Register blocks halved the numeric loop</statement>
@@ -132,7 +131,7 @@
     <heading>One tree and one IR, not a pipeline</heading>
     <problem>The compiler also runs while programs run, for <code>new Function</code>, so every pass it makes is time and memory a running program pays.</problem>
     <passage>We lower from the parser's tree because the grammar has already settled precedence and nesting. One intermediate representation follows, because some decisions, such as whether a value is boxed, come after the code that depends on them.</passage>
-    <passage>We chose not to go into SSA form, as compilers such as Go's do: turning SSA back into WebAssembly's structured stack machine needs a stackifier, and preparation already builds register blocks. Constant folding, removing dead branches and inlining go into that one IR.</passage>
+    <passage>We keep that IR in one flat arena array instead of a heavyweight SSA pipeline, because runtime <code>eval</code> and <code>new Function</code> pay compile time too. C dataflow analysis and spec-generated rewrite rules optimize the tree once before either backend writes bytes.</passage>
     <passage>What this design does not fix yet: tinyscript compiles a profile of JavaScript, and a construct with no case fails to compile. The reference says how far each feature goes.</passage>
     <claims>
       <claim>

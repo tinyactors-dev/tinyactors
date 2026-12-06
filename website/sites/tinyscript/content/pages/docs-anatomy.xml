@@ -1,12 +1,11 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <page xmlns="https://www.tinyactors.dev/ns/site" id="docs-anatomy" path="/docs/anatomy/">
   <title>Anatomy of an image · tinyscript</title>
-  <description>What a tinyscript image holds, region by region: a standard WebAssembly module plus custom sections that carry what the compiler knows.</description>
+  <description>What a tinyscript image holds, region by region: direct register bytecode for the native VM alongside standard WebAssembly sections and tinyscript.* metadata.</description>
   <purpose kind="explanation" for="embedder script-author" answers="embedder.standard embedder.design"/>
 
   <hero>
     <headline>Inside a compiled image</headline>
-    <lede>A tinyscript image is a WebAssembly module, byte for byte. Open a real one below, section by section, with the C that writes and reads every byte.</lede>
+    <lede>A tinyscript image packages direct register bytecode and standard WebAssembly in one inspectable module container. Open a real one below, section by section, with the C that writes and reads every byte.</lede>
     <actions>
       <action to="docs-anatomy" section="browser">Open a real image</action>
       <action to="docs-anatomy" section="regions">See the regions</action>
@@ -26,8 +25,8 @@
   <section id="regions">
     <heading>Standard sections, plus what the compiler knows</heading>
     <problem>A bytecode format of its own makes an engine a black box. Nothing but the engine can read it, so you take its word for what is inside.</problem>
-    <passage>I wanted images that ordinary tools can open. So the code, the imports and the exports live in WebAssembly's standard sections, and standard WebAssembly tools read them like any other module.</passage>
-    <passage>What WebAssembly has no words for goes into custom sections named <code>tinyscript.*</code>: which functions drive promises, how records are shaped, where each instruction came from. A WebAssembly engine skips them; tinyscript's interpreter uses them to skip work at run time.</passage>
+    <passage>I wanted images that ordinary tools can open, even while the embedded interpreter runs direct register bytecode. Standard WebAssembly sections hold Backend B's code, imports and exports so standard Wasm tools read them cleanly.</passage>
+    <passage>What the native C11 VM needs travels in custom sections named <code>tinyscript.*</code>: direct register bytecode in <code>tinyscript.bc</code>, object shapes, ABI metadata and source positions. External WebAssembly engines skip them; tinyscript's interpreter loads them directly.</passage>
     <layout src="../../data/anatomy.xml">
       <caption>The regions of an image, in order, read with tree-sitter from <link href="https://github.com/tinyactors-dev/tinyactors/blob/fb6c854cd344f2fcae2f3aeacbccc12df45ccae0/tinyscript/src/emit.c"><code>src/emit.c</code></link>, the C that writes them. A condition is the source's own test.</caption>
     </layout>
