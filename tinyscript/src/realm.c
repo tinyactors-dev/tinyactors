@@ -2051,7 +2051,8 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     /* A running heap whose gap is spent grows to twice its live bytes and uses all of its next gap
      * (d-heap-gap); every other collection keeps d-heap-sizing-small's band of live / 2. */
     size_t half = live / 2 > TA_HEAP_MINIMUM_FREE ? live / 2 : TA_HEAP_MINIMUM_FREE;
-    size_t spare = state->pressure && live > half ? live : half;
+    size_t pressed_spare = live >= 65536 && live <= SIZE_MAX / 2 ? live * 2 : live;
+    size_t spare = state->pressure && pressed_spare > half ? pressed_spare : half;
     bool oversized = !state->overflow.blocks && total >= live + least && total - live > spare + TA_HEAP_ROUND;
     /* At rest or parked, an oversized block waits for a second collection that finds it so, since a
      * session alternating between two sizes would otherwise move its block at every collection
@@ -2061,10 +2062,10 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     spill->oversized = oversized && !resize;
     spill->pressed = state->pressure;
     if (resize) {
-        total = live > SIZE_MAX / 2 ? SIZE_MAX : live + spare;
+        total = live > SIZE_MAX - spare ? SIZE_MAX : live + spare;
         if (total <= SIZE_MAX - TA_HEAP_ROUND) total = (total + TA_HEAP_ROUND - 1) / TA_HEAP_ROUND * TA_HEAP_ROUND;
     }
-    bool pin_pack = state->packing && (live < TA_HEAP_PACK_HEADROOM_MIN || (was_pressed && spill->main_bytes / 3 >= live));
+    bool pin_pack = state->packing && (live < TA_HEAP_PACK_HEADROOM_MIN || (was_pressed && spill->main_bytes / 4 >= live));
     if (state->packing) {
         if (pin_pack) { /* Small idle sessions pack to live bytes with no gap (g-memory). */
             total = (live + sizeof(ta_object) + 7) & ~(size_t)7;
