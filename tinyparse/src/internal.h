@@ -420,15 +420,33 @@ typedef struct tp_token_instruction {
     uint32_t     max;      /* TP_TOK_STAR / TP_TOK_STAR_CLASS upper bound (0=∞) */
 } tp_token_instruction;
 
+typedef enum tp_token_fast_kind {
+    TP_TFAST_NONE = 0,
+    TP_TFAST_STAR_GUARD, /* [lead]+ (or *) with closed fallback first-set rest   */
+    TP_TFAST_LEAD_CONT,  /* [lead][cont]* with closed fallback rest + opt kw set */
+    TP_TFAST_LIT_NOT     /* (not (seq LIT GUARD) LIT) keyword/operator lookahead */
+} tp_token_fast_kind;
+
 /* ** A lowered token pattern: the flat, jump-threaded instruction array, terminated
 ** by a TP_TOK_MATCH. Built once per token pattern (tp_ir_cache_token_program) and
-** read-only during matching. start_program is always 0 (the stream is linear). */
+** read-only during matching. start_program is always 0 (the stream is linear).
+** When `fast_kind' is non-zero, tp_token_match_memo resolves the common ASCII/fast
+** case in straight-line C without entering tp_token_run, falling back to the full
+** bytecode only on rare escape/UTF-8 bytes. */
 typedef struct tp_token_program {
     tp_token_instruction *instructions;
     uint32_t              instruction_count;
     uint32_t              instruction_capacity;
     uint32_t              start_program;
     int                   ok;          /* 0 if lowering failed (use tp_match_ir) */
+    tp_token_fast_kind    fast_kind;
+    uint32_t              fast_min;
+    tinyparse_string      fast_literal;
+    const uint8_t        *fast_bits_a; /* STAR: lead; LEAD_CONT: lead; LIT_NOT: guard_first */
+    const uint8_t        *fast_bits_b; /* STAR: rest; LEAD_CONT: cont; LIT_NOT: sure_reject */
+    const uint8_t        *fast_bits_c; /* LEAD_CONT: rest                                   */
+    const tp_keyword_set *fast_keywords;
+    const tp_ir          *fast_kw_source;
 } tp_token_program;
 
 /* ** W59 bytecode VM instruction set.
@@ -1001,11 +1019,37 @@ typedef struct tp_tree_builder {
     uint32_t  capacity;
 } tp_tree_builder;
 
+/* ** Grow the tree builder's node array (cold slow path of tp_tree_builder_push).
+** Returns 1 on success, 0 on allocation failure. */
+int tp_tree_builder_grow(tp_tree_builder *builder);
+
 /* ** Append a node record to the builder, returning its index (or TP_NO_INDEX
-** on allocation failure). The node starts childless and unlinked. */
-uint32_t tp_tree_builder_push(tp_tree_builder *builder, uint32_t kind,
-                              uint32_t field, uint32_t start_byte,
-                              uint32_t end_byte, uint32_t parent);
+** on allocation failure). The node starts childless and unlinked. Inlined so
+** the common non-growing push avoids a cross-TU call on every CST node. */
+static inline uint32_t tp_tree_builder_push(tp_tree_builder *builder,
+                                            uint32_t kind, uint32_t field,
+                                            uint32_t start_byte,
+                                            uint32_t end_byte,
+                                            uint32_t parent)
+{
+    tp_node *node;
+    uint32_t index;
+    if (builder->count == builder->capacity && !tp_tree_builder_grow(builder))
+        return TP_NO_INDEX;
+    index = builder->count++;
+    node  = &builder->nodes[index];
+    node->kind         = kind;
+    node->field        = field;
+    node->start_byte   = start_byte;
+    node->end_byte     = end_byte;
+    node->parent       = parent;
+    node->first_child  = TP_NO_INDEX;
+    node->child_count  = 0;
+    node->next_sibling = TP_NO_INDEX;
+    node->flags        = 0;
+    node->language_tag = TP_NO_SYMBOL;
+    return index;
+}
 
 /* ** A diagnostic collector. Diagnostics and their labels live in the arena. */
 typedef struct tp_diag_list {

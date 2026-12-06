@@ -1461,6 +1461,10 @@ static int tp_token_single_byte_class(const tp_ir *ir, uint8_t out[32])
             }
         }
         return 0;
+    case TP_OP_SEQ:
+        if (ir->child_count == 1u)
+            return tp_token_single_byte_class(ir->children[0], out);
+        return 0;
     case TP_OP_CHOICE:
         if (ir->child_count == 0)
             return 0;
@@ -1968,6 +1972,250 @@ static int tp_token_lower(tp_arena *arena, tp_token_program *program,
     }
 }
 
+/* ** Probe a precomputed keyword set for the byte slice [start, start+length)
+** in `input'. Returns 1 if it matches a reserved word, 0 otherwise. */
+typedef struct tp_keyword_query {
+    const tp_keyword_set *keywords;
+    const tp_ir          *source;
+    const uint8_t        *bytes;
+    uint32_t              length;
+} tp_keyword_query;
+
+static int tp_keyword_set_has(tp_keyword_query query)
+{
+    const tp_keyword_set *keywords = query.keywords;
+    uint32_t word_length = query.length;
+    if (word_length == 0)
+        return keywords->has_empty != 0;
+    if (word_length > keywords->max_length)
+        return 0;
+    if (word_length < 64u &&
+        ((keywords->length_mask >> word_length) & 1ULL) == 0)
+        return 0;
+    {
+        uint8_t lead = query.bytes[0];
+        if (((keywords->first_bits[lead >> 3] >> (lead & 7)) & 1u) == 0)
+            return 0;
+    }
+    {
+        uint32_t slot = tp_keyword_hash(query.bytes, word_length) &
+                        keywords->table_mask;
+        while (keywords->slots[slot] != 0) {
+            tinyparse_string word = query.source->children[keywords->slots[slot]]->text;
+            if (word.length == word_length) {
+                uint32_t j;
+                int same = 1;
+                for (j = 0; j < word_length; j++) {
+                    if (query.bytes[j] != word.pointer[j]) {
+                        same = 0;
+                        break;
+                    }
+                }
+                if (same)
+                    return 1;
+            }
+            slot = (slot + 1u) & keywords->table_mask;
+        }
+    }
+    return 0;
+}
+
+/* ** Helper: extract (lead_bits, rest_bits, has_rest) from a repeat body that
+** is either a single-byte class or a choice with a disjoint single-byte class
+** and closed fallback first-byte set. Returns 1 on match. */
+typedef struct tp_repeat_class_info {
+    uint8_t lead_bits[32];
+    uint8_t rest_bits[32];
+    int     has_rest;
+} tp_repeat_class_info;
+
+static int tp_token_repeat_class_info(const tp_ir *body,
+                                      tp_repeat_class_info *out)
+{
+    uint32_t i, b;
+    if (tp_token_single_byte_class(body, out->lead_bits)) {
+        out->has_rest = 0;
+        return 1;
+    }
+    if (body->op == TP_OP_CHOICE && body->child_count >= 2u &&
+        body->child_count <= 65u) {
+        uint8_t earlier[32];
+        uint32_t leaf_index = TP_NO_INDEX;
+        for (b = 0; b < 32u; b++)
+            earlier[b] = 0;
+        for (i = 0; i < body->child_count; i++) {
+            if (tp_token_single_byte_class(body->children[i], out->lead_bits)) {
+                int disjoint = 1;
+                for (b = 0; b < 32u; b++)
+                    if ((out->lead_bits[b] & earlier[b]) != 0) {
+                        disjoint = 0;
+                        break;
+                    }
+                if (disjoint) {
+                    leaf_index = i;
+                    break;
+                }
+            }
+            if (tp_first_bytes(body->children[i], earlier))
+                break;
+        }
+        if (leaf_index != TP_NO_INDEX) {
+            for (b = 0; b < 32u; b++)
+                out->rest_bits[b] = 0;
+            for (i = 0; i < body->child_count; i++) {
+                if (i == leaf_index)
+                    continue;
+                if (tp_first_bytes(body->children[i], out->rest_bits))
+                    return 0;
+            }
+            out->has_rest = 1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* ** Inspect a freshly lowered token pattern and populate its straight-line
+** fast-path descriptor when it matches one of the three common lexer shapes
+** (STAR_GUARD, LEAD_CONT, LIT_NOT). Always sound: any byte outside the fast
+** path falls through to tp_token_run. */
+static void tp_token_classify_fast(tp_arena *arena, tp_token_program *program,
+                                   const tp_ir *ir)
+{
+    uint32_t b;
+    /* Shape 1: (repeat <single-byte-class | disjoint-choice>) with min <= 1, max == 0 */
+    if (ir->op == TP_OP_REPEAT && ir->min <= 1u && ir->max == 0 &&
+        ir->child_count == 1u) {
+        tp_repeat_class_info info;
+        if (tp_token_repeat_class_info(ir->children[0], &info)) {
+            const uint8_t *lead = tp_token_alloc_bitmap(arena, info.lead_bits);
+            const uint8_t *rest = info.has_rest
+                                      ? tp_token_alloc_bitmap(arena, info.rest_bits)
+                                      : 0;
+            if (lead != 0 && (!info.has_rest || rest != 0)) {
+                program->fast_kind   = TP_TFAST_STAR_GUARD;
+                program->fast_min    = ir->min;
+                program->fast_bits_a = lead;
+                program->fast_bits_b = rest;
+                return;
+            }
+        }
+    }
+    /* Shape 2: optional (reserved ...) around (seq <lead> (repeat <cont>)) */
+    {
+        const tp_ir *inner = ir;
+        const tp_keyword_set *keywords = 0;
+        const tp_ir *kw_source = 0;
+        if (ir->op == TP_OP_NOT_KEYWORD && ir->child_count >= 1u) {
+            uint32_t k;
+            inner = ir->children[0];
+            kw_source = ir;
+            for (k = 0; k < program->instruction_count; k++)
+                if (program->instructions[k].op == TP_TOK_NOT_KEYWORD) {
+                    keywords = program->instructions[k].data.keywords;
+                    break;
+                }
+            if (keywords == 0)
+                return;
+        }
+        if (inner->op == TP_OP_SEQ && inner->child_count == 2u) {
+            const tp_ir *c0 = inner->children[0];
+            const tp_ir *c1 = inner->children[1];
+            uint8_t lead_bits[32];
+            int have_lead = tp_token_single_byte_class(c0, lead_bits) ||
+                            (c0->op == TP_OP_CHOICE && c0->child_count >= 1u &&
+                             tp_token_single_byte_class(c0->children[0], lead_bits));
+            if (have_lead && c1->op == TP_OP_REPEAT && c1->min == 0 &&
+                c1->max == 0 && c1->child_count == 1u) {
+                tp_repeat_class_info info;
+                if (tp_token_repeat_class_info(c1->children[0], &info)) {
+                    const uint8_t *lead = tp_token_alloc_bitmap(arena, lead_bits);
+                    const uint8_t *cont = tp_token_alloc_bitmap(arena, info.lead_bits);
+                    const uint8_t *rest = info.has_rest
+                                              ? tp_token_alloc_bitmap(arena, info.rest_bits)
+                                              : 0;
+                    if (lead != 0 && cont != 0 && (!info.has_rest || rest != 0)) {
+                        program->fast_kind      = TP_TFAST_LEAD_CONT;
+                        program->fast_bits_a    = lead;
+                        program->fast_bits_b    = cont;
+                        program->fast_bits_c    = rest;
+                        program->fast_keywords  = keywords;
+                        program->fast_kw_source = kw_source;
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    /* Shape 3: (not (seq LIT GUARD) LIT) or (not "LIT+c" "LIT") */
+    if (ir->op == TP_OP_NOT && ir->child_count == 2u &&
+        ir->children[1]->op == TP_OP_LITERAL &&
+        ir->children[1]->text.length > 0) {
+        tinyparse_string lit = ir->children[1]->text;
+        const tp_ir *gnode = ir->children[0];
+        uint8_t guard_first[32];
+        uint8_t sure_reject[32];
+        int matched_shape = 0;
+        for (b = 0; b < 32u; b++) {
+            guard_first[b] = 0;
+            sure_reject[b] = 0;
+        }
+        if (gnode->op == TP_OP_SEQ && gnode->child_count == 2u &&
+            gnode->children[0]->op == TP_OP_LITERAL &&
+            gnode->children[0]->text.length == lit.length) {
+            int same = 1;
+            uint32_t j;
+            for (j = 0; j < lit.length; j++)
+                if (gnode->children[0]->text.pointer[j] != lit.pointer[j]) {
+                    same = 0;
+                    break;
+                }
+            if (same && !tp_first_bytes(gnode->children[1], guard_first)) {
+                const tp_ir *guard = gnode->children[1];
+                if (!tp_token_single_byte_class(guard, sure_reject)) {
+                    uint8_t body_bits[32];
+                    uint8_t inner_first[32];
+                    for (b = 0; b < 32u; b++)
+                        inner_first[b] = 0;
+                    if (guard->op == TP_OP_NOT && guard->child_count == 2u &&
+                        tp_token_single_byte_class(guard->children[1], body_bits) &&
+                        !tp_first_bytes(guard->children[0], inner_first)) {
+                        for (b = 0; b < 32u; b++)
+                            sure_reject[b] = (uint8_t)(body_bits[b] & (uint8_t)(~inner_first[b]));
+                    }
+                }
+                matched_shape = 1;
+            }
+        } else if (gnode->op == TP_OP_LITERAL &&
+                   gnode->text.length == lit.length + 1u) {
+            int same = 1;
+            uint32_t j;
+            for (j = 0; j < lit.length; j++)
+                if (gnode->text.pointer[j] != lit.pointer[j]) {
+                    same = 0;
+                    break;
+                }
+            if (same) {
+                uint8_t next_byte = gnode->text.pointer[lit.length];
+                guard_first[next_byte >> 3] = (uint8_t)(1u << (next_byte & 7));
+                sure_reject[next_byte >> 3] = (uint8_t)(1u << (next_byte & 7));
+                matched_shape = 1;
+            }
+        }
+        if (matched_shape) {
+            const uint8_t *gf = tp_token_alloc_bitmap(arena, guard_first);
+            const uint8_t *sr = tp_token_alloc_bitmap(arena, sure_reject);
+            if (gf != 0 && sr != 0) {
+                program->fast_kind    = TP_TFAST_LIT_NOT;
+                program->fast_literal = lit;
+                program->fast_bits_a  = gf;
+                program->fast_bits_b  = sr;
+                return;
+            }
+        }
+    }
+}
+
 /* ** Lower a token pattern to a threaded program and cache it on the IR node, or
 ** return NULL when it cannot be lowered (so the caller falls back to tp_match_ir).
 ** Built lazily on the first match attempt -- the node is arena-owned and mutable,
@@ -1998,6 +2246,7 @@ tp_token_program *tp_ir_cache_token_program(const tinyparse_engine *engine,
         return 0; /* unlowerable: fall back to tp_match_ir */
     if (tp_token_emit(arena, program, TP_TOK_MATCH) == TP_NO_INDEX)
         return 0;
+    tp_token_classify_fast(arena, program, ir);
     program->ok = 1;
     ir->token_program = program;
     return program;
@@ -2237,45 +2486,16 @@ static int tp_token_run(const tinyparse_engine *engine,
             pc++;
             continue;
         case TP_TOK_NOT_KEYWORD: {
-            /* Reject [mark,pos) in O(1) using the precomputed keyword filter:
-            ** length bitmask + first-byte bitset + open-addressed hash table. */
-            const tp_keyword_set *keywords = in->data.keywords;
-            uint32_t mstart = mark;
-            uint32_t word_length = pos - mstart;
-            matched = 1;
-            if (word_length == 0) {
-                if (keywords->has_empty) {
-                    pos = mstart;
-                    matched = 0;
-                }
-            } else if (word_length <= keywords->max_length &&
-                       (word_length >= 64u ||
-                        ((keywords->length_mask >> word_length) & 1ULL) != 0)) {
-                uint8_t lead = input[mstart];
-                if (((keywords->first_bits[lead >> 3] >> (lead & 7)) & 1u) != 0) {
-                    const tp_ir *ir = in->source;
-                    uint32_t slot = tp_keyword_hash(&input[mstart], word_length) &
-                                    keywords->table_mask;
-                    while (keywords->slots[slot] != 0) {
-                        tinyparse_string word = ir->children[keywords->slots[slot]]->text;
-                        if (word.length == word_length) {
-                            uint32_t j;
-                            int same = 1;
-                            for (j = 0; j < word_length; j++) {
-                                if (input[mstart + j] != word.pointer[j]) {
-                                    same = 0;
-                                    break;
-                                }
-                            }
-                            if (same) {
-                                pos = mstart;
-                                matched = 0;
-                                break;
-                            }
-                        }
-                        slot = (slot + 1u) & keywords->table_mask;
-                    }
-                }
+            tp_keyword_query query;
+            query.keywords = in->data.keywords;
+            query.source   = in->source;
+            query.bytes    = &input[mark];
+            query.length   = pos - mark;
+            if (tp_keyword_set_has(query)) {
+                pos = mark;
+                matched = 0;
+            } else {
+                matched = 1;
             }
             break;
         }
@@ -2472,10 +2692,73 @@ int tp_token_match_memo(const tinyparse_engine *engine, tp_ir *pattern,
             if (tprog == 0 && !pattern->token_program_tried)
                 tprog = tp_ir_cache_token_program(engine, pattern);
             if (tprog != 0 && tprog->ok) {
-                int r = tp_token_run(engine, tprog, input, length, start, &end);
-                matched = (r < 0) ? tp_match_ir(engine, pattern, input, length,
-                                                start, &end)
-                                  : r;
+                if (tprog->fast_kind == TP_TFAST_STAR_GUARD) {
+                    const uint8_t *lead = tprog->fast_bits_a;
+                    const uint8_t *rest = tprog->fast_bits_b;
+                    uint32_t p = start;
+                    while (p < length &&
+                           ((lead[input[p] >> 3] >> (input[p] & 7)) & 1u) != 0)
+                        p++;
+                    if (p - start >= tprog->fast_min &&
+                        (rest == 0 || p >= length ||
+                         ((rest[input[p] >> 3] >> (input[p] & 7)) & 1u) == 0)) {
+                        *out_end = p;
+                        return 1;
+                    }
+                } else if (tprog->fast_kind == TP_TFAST_LEAD_CONT) {
+                    const uint8_t *lead = tprog->fast_bits_a;
+                    if (start < length &&
+                        ((lead[input[start] >> 3] >> (input[start] & 7)) & 1u) != 0) {
+                        const uint8_t *cont = tprog->fast_bits_b;
+                        const uint8_t *rest = tprog->fast_bits_c;
+                        uint32_t p = start + 1u;
+                        while (p < length &&
+                               ((cont[input[p] >> 3] >> (input[p] & 7)) & 1u) != 0)
+                            p++;
+                        if (rest == 0 || p >= length ||
+                            ((rest[input[p] >> 3] >> (input[p] & 7)) & 1u) == 0) {
+                            if (tprog->fast_keywords != 0) {
+                                tp_keyword_query query;
+                                query.keywords = tprog->fast_keywords;
+                                query.source   = tprog->fast_kw_source;
+                                query.bytes    = &input[start];
+                                query.length   = p - start;
+                                if (tp_keyword_set_has(query))
+                                    return 0;
+                            }
+                            *out_end = p;
+                            return 1;
+                        }
+                    }
+                } else if (tprog->fast_kind == TP_TFAST_LIT_NOT) {
+                    tinyparse_string lit = tprog->fast_literal;
+                    uint32_t j;
+                    if (start + lit.length > length)
+                        return 0;
+                    for (j = 0; j < lit.length; j++)
+                        if (input[start + j] != lit.pointer[j])
+                            return 0;
+                    end = start + lit.length;
+                    if (end >= length) {
+                        *out_end = end;
+                        return 1;
+                    }
+                    {
+                        uint8_t next = input[end];
+                        if (((tprog->fast_bits_a[next >> 3] >> (next & 7)) & 1u) == 0) {
+                            *out_end = end;
+                            return 1;
+                        }
+                        if (((tprog->fast_bits_b[next >> 3] >> (next & 7)) & 1u) != 0)
+                            return 0;
+                    }
+                }
+                {
+                    int r = tp_token_run(engine, tprog, input, length, start, &end);
+                    matched = (r < 0) ? tp_match_ir(engine, pattern, input, length,
+                                                    start, &end)
+                                      : r;
+                }
             } else {
                 matched = tp_match_ir(engine, pattern, input, length, start, &end);
             }

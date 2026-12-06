@@ -129,43 +129,23 @@ tinyparse_string tp_intern_name(const tp_interner *interner, uint32_t id)
 /* ** Append a node record to the builder, returning its index. The node begins
 ** with no children and no sibling link; the parser wires those up as it builds
 ** the tree in pre-order. Returns TP_NO_INDEX when the arena is exhausted. */
-uint32_t tp_tree_builder_push(tp_tree_builder *builder, uint32_t kind,
-                              uint32_t field, uint32_t start_byte,
-                              uint32_t end_byte, uint32_t parent)
+int tp_tree_builder_grow(tp_tree_builder *builder)
 {
-    tp_node *node;
-    uint32_t index;
-
-    if (builder->count == builder->capacity) {
-        uint32_t new_capacity = builder->capacity == 0
-                                    ? 32 : builder->capacity * 2;
-        /* RAW: the live prefix [0,count) is copied in below; every later node is
-        ** fully written by the tp_tree_builder_push that claims it before any read,
-        ** so zeroing the (geometrically large) tail block would be wasted (W16-1). */
-        tp_node *grown = (tp_node *)tp_alloc_raw(builder->arena,
-                                                 new_capacity * sizeof *grown);
-        uint32_t i;
-        if (grown == 0)
-            return TP_NO_INDEX;
-        for (i = 0; i < builder->count; i++)
-            grown[i] = builder->nodes[i];
-        builder->nodes    = grown;
-        builder->capacity = new_capacity;
-    }
-
-    index = builder->count++;
-    node  = &builder->nodes[index];
-    node->kind         = kind;
-    node->field        = field;
-    node->start_byte   = start_byte;
-    node->end_byte     = end_byte;
-    node->parent       = parent;
-    node->first_child  = TP_NO_INDEX;
-    node->child_count  = 0;
-    node->next_sibling = TP_NO_INDEX;
-    node->flags        = 0;
-    node->language_tag = TP_NO_SYMBOL;
-    return index;
+    uint32_t new_capacity = builder->capacity == 0
+                                ? 32 : builder->capacity * 2;
+    /* RAW: the live prefix [0,count) is copied in below; every later node is
+    ** fully written by the tp_tree_builder_push that claims it before any read,
+    ** so zeroing the (geometrically large) tail block would be wasted (W16-1). */
+    tp_node *grown = (tp_node *)tp_alloc_raw(builder->arena,
+                                             new_capacity * sizeof *grown);
+    uint32_t i;
+    if (grown == 0)
+        return 0;
+    for (i = 0; i < builder->count; i++)
+        grown[i] = builder->nodes[i];
+    builder->nodes    = grown;
+    builder->capacity = new_capacity;
+    return 1;
 }
 
 /* ** Append an error diagnostic with one label over [start_byte, end_byte).
