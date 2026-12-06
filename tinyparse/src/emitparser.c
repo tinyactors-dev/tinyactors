@@ -1292,6 +1292,9 @@ static void tp_parser_emit_inline_ir(tp_parser_emit *ctx, tp_parser_ir_site site
                     tp_parser_text(c, "    if (!");
                     tp_parser_emit_extras_call(ctx, "fr->children");
                     tp_parser_text(c, ") goto rule_oom;\n");
+                } else {
+                    tp_parser_text(c,
+                        "    if (tp_vm_held_pending(state) != 0 && !tp_vm_flush_held(state, fr->children)) goto rule_oom;\n");
                 }
                 tp_parser_text(c, "    ich_m_"); tp_parser_u32(c, my);
                 tp_parser_text(c, " = (state->position < state->length) ? (uint64_t)");
@@ -1839,6 +1842,9 @@ static void tp_parser_emit_flat_ir(tp_parser_emit *ctx, tp_parser_ir_site site)
                     tp_parser_text(c, "      if (!");
                     tp_parser_emit_extras_call(ctx, "fr->children");
                     tp_parser_text(c, ") goto rule_oom;\n");
+                } else {
+                    tp_parser_text(c,
+                        "      if (tp_vm_held_pending(state) != 0 && !tp_vm_flush_held(state, fr->children)) goto rule_oom;\n");
                 }
                 tp_parser_text(c,
                     "      ch_m = (state->position < state->length) ? (uint64_t)");
@@ -3640,14 +3646,21 @@ static void tp_parser_emit_rule_tail_dispatch(tp_parser_emit *ctx,
     if (body == 0)
         return;
 
-    /* Case 1: single-target wrapper rule (no extras consumed before goto). */
+    /* Case 1: single-target wrapper rule (only when no held leading trivia and
+    ** cursor cannot begin an extra, so skipping R's enter preserves exact
+    ** leading-comment flush boundaries between R and target). */
     if (tp_parser_unwrap_rule_call(grammar, body, &single) &&
         !single.has_alias && single.symbol != symbol &&
         tp_parser_reach_has(reach->rule_symbols, reach->rule_count, single.symbol) &&
         tp_parser_tail_target_ok(grammar, marks, single.symbol) &&
         !tp_parser_tail_may_cycle(grammar, single.symbol, symbol)) {
         tp_parser_text(c,
-            "    if (fr->alias == TP_NO_SYMBOL && state->has_plugs == 0u)\n"
+            "    if (fr->alias == TP_NO_SYMBOL && state->has_plugs == 0u &&\n"
+            "        tp_vm_held_pending(state) == 0 &&\n"
+            "        (state->no_extras != 0 || state->position >= state->length ||\n"
+            "         (!state->grammar->extras_lead_open && state->grammar->extras_lead_state &&\n"
+            "          ((state->grammar->extras_lead[state->input[state->position] >> 3] >>\n"
+            "            (state->input[state->position] & 7)) & 1u) == 0u)))\n"
             "        goto L_");
         tp_parser_rule_fn(c, ctx->prefix, grammar, single.symbol);
         tp_parser_text(c, ";\n");
@@ -3655,7 +3668,7 @@ static void tp_parser_emit_rule_tail_dispatch(tp_parser_emit *ctx,
     }
 
     /* Case 2: top-level CHOICE with 1-bit direct-rule dispatch when the cursor
-    ** byte cannot start an extra (so enter + choice extras would be a no-op). */
+    ** byte cannot start an extra and no held leading trivia is pending. */
     if (body->op == TP_OP_CHOICE && body->child_count >= 2u && body->child_count <= 64u) {
         tp_parser_choice_plan plan;
         tp_parser_rule_target targets[64];
@@ -3690,7 +3703,8 @@ static void tp_parser_emit_rule_tail_dispatch(tp_parser_emit *ctx,
         {
             uint32_t tab_id = tp_parser_intern_choice_table(ctx, &plan);
             tp_parser_text(c,
-                "    if (fr->alias == TP_NO_SYMBOL && state->has_plugs == 0u");
+                "    if (fr->alias == TP_NO_SYMBOL && state->has_plugs == 0u &&\n"
+                "        tp_vm_held_pending(state) == 0");
             if (ctx->uses_recover)
                 tp_parser_text(c, " && state->recover == 0");
             tp_parser_text(c, " && state->position < state->length) {\n"
@@ -4210,38 +4224,31 @@ static void tp_parser_emit_run_entry(tp_parser_emit *ctx, uint32_t start_symbol,
         tp_parser_text(c, ":;\n");
         {
             uint32_t ld_pair[2];
-            if (tp_parser_find_ladder_entry(ctx, sym, ld_pair)) {
+            int is_ladder = tp_parser_find_ladder_entry(ctx, sym, ld_pair);
+            if (!is_ladder)
+                tp_parser_emit_rule_tail_dispatch(ctx, reach, sym);
+            tp_parser_text(c, "    fr->flags = ");
+            tp_parser_u32(c, marks);
+            tp_parser_text(c, "u;\n    if (!");
+            tp_parser_name(c, ctx->prefix, "tp_parser_enter", "enter");
+            tp_parser_text(c, "(state, fr, ");
+            tp_parser_emit_symbol(c, sym);
+            tp_parser_text(c, ")) goto rule_oom;\n");
+            if (is_ladder) {
                 tp_parser_text(c,
                     "    if (fr->alias == TP_NO_SYMBOL && fr->sink != 0 &&\n"
-                    "        state->has_plugs == 0u");
+                    "        state->has_plugs == 0u && tp_vm_held_pending(state) == 0");
                 if (ctx->uses_recover)
                     tp_parser_text(c, " && state->recover == 0");
                 tp_parser_text(c, ") {\n"
-                    "        fr->flags = ");
-                tp_parser_u32(c, marks);
-                tp_parser_text(c, "u;\n"
-                    "        if (!");
-                tp_parser_name(c, ctx->prefix, "tp_parser_enter", "enter");
-                tp_parser_text(c, "(state, fr, ");
-                tp_parser_emit_symbol(c, sym);
-                tp_parser_text(c, ")) goto rule_oom;\n"
                     "        fr->aux = ");
                 tp_parser_u32(c, ld_pair[1]);
                 tp_parser_text(c, "u;\n"
                     "        goto L_ladder_");
                 tp_parser_u32(c, ld_pair[0]);
                 tp_parser_text(c, "_base;\n    }\n");
-            } else {
-                tp_parser_emit_rule_tail_dispatch(ctx, reach, sym);
             }
         }
-        tp_parser_text(c, "    fr->flags = ");
-        tp_parser_u32(c, marks);
-        tp_parser_text(c, "u;\n    if (!");
-        tp_parser_name(c, ctx->prefix, "tp_parser_enter", "enter");
-        tp_parser_text(c, "(state, fr, ");
-        tp_parser_emit_symbol(c, sym);
-        tp_parser_text(c, ")) goto rule_oom;\n");
         if (def->slot_count > 0) {
             tp_parser_text(c,
                 "    if (tp_slot_scope_push(state->parser, state->parser->arena, ");

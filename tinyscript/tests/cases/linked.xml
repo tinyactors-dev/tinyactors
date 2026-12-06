@@ -118,7 +118,7 @@ export function main() {
 true expected `??`, `?`, `+=` or `,` here
 true expected `)` here
 true expected `=`, `,` or `)` here
-true expected hash_bang, identifier, `void` or end of input here
+true expected identifier, `void` or end of input here
 0</stdout></command>
   </case>
   <case id="script-function-over-protected-global">
