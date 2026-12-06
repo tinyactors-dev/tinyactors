@@ -888,10 +888,11 @@ static void ta_ir_rotate_loops(ta_ir *ir, uint32_t root)
  * reuse is exact; a local feeding several dynamic operations (a loop's counter in its condition and
  * as an index, an object stored and passed on) is boxed once per write.
  *
- * Availability follows execution order, children before their parent: a loop or try_table forgets
- * everything on entry (its back edge and its catch arrive from elsewhere), a block, loop, if or
- * try_table forgets everything once it ends (branches to its end merge), and an else starts from
- * what held before its then (the then's own boxes dropped, the locals it wrote restored). */
+ * Availability follows execution order, children before their parent. Where paths merge, a box
+ * made before a structured node holds unless the node writes its local anywhere: at a loop's head
+ * (its back edge) and at the end of a block, loop, if or try_table (branches and catches to it),
+ * where the boxes made inside are dropped too. An else starts from what held before its then (the
+ * then's own boxes dropped, the locals it wrote restored). */
 enum { TA_IR_CSE_ENTRIES = 32, TA_IR_CSE_KILLS = 64, TA_IR_CSE_TEMPORARIES = 16 };
 
 typedef struct {
@@ -956,18 +957,45 @@ static uint32_t ta_ir_boxed_local(const ta_ir *ir, uint32_t node, uint64_t *tag)
     return read->index + 1;
 }
 
+/* Kills the boxes of local among the first keep entries, logging each for an else to restore. */
+static void ta_ir_boxes_kill(ta_ir_boxes *boxes, uint32_t local, uint32_t keep)
+{
+    for (uint32_t at = 0; at < keep; ++at) {
+        if (!boxes->entries[at].valid || boxes->entries[at].local != local) continue;
+        boxes->entries[at].valid = false;
+        if (boxes->killed == TA_IR_CSE_KILLS) boxes->overflow = true;
+        else boxes->kills[boxes->killed++] = at;
+    }
+}
+
+/* Kills the boxes among the first keep entries whose local the subtree at node writes: what holds
+ * where every path through node merges (its end, or a loop's head). */
+static void ta_ir_boxes_kill_writes(ta_ir_boxes *boxes, uint32_t node, uint32_t keep)
+{
+    const ta_ir *ir = boxes->ir;
+    uint32_t stack[TA_IR_OPT_STACK_LIMIT];
+    uint32_t depth = 0;
+    stack[depth++] = node;
+    while (depth > 0) {
+        const ta_ir_node *entry = &ir->nodes[stack[--depth]];
+        if (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) ta_ir_boxes_kill(boxes, entry->index, keep);
+        for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
+            if (depth == TA_IR_OPT_STACK_LIMIT) {
+                ta_ir_boxes_forget(boxes);
+                return;
+            }
+            stack[depth++] = child;
+        }
+    }
+}
+
 /* A node finished: a write kills its local's boxes, a box of a local is reused or remembered. */
 static void ta_ir_cse_leave(ta_ir_boxes *boxes, uint32_t node)
 {
     ta_ir *ir = boxes->ir;
     const ta_ir_node *entry = &ir->nodes[node];
     if (entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) {
-        for (uint32_t at = 0; at < boxes->count; ++at) {
-            if (!boxes->entries[at].valid || boxes->entries[at].local != entry->index) continue;
-            boxes->entries[at].valid = false;
-            if (boxes->killed == TA_IR_CSE_KILLS) boxes->overflow = true;
-            else boxes->kills[boxes->killed++] = at;
-        }
+        ta_ir_boxes_kill(boxes, entry->index, boxes->count);
         return;
     }
     uint64_t tag = 0;
@@ -1000,14 +1028,15 @@ void ta_ir_share_boxes(ta_ir *ir, uint32_t root)
             uint8_t kind = ir->nodes[frame->node].kind;
             uint32_t node = frame->node;
             --depth;
-            if (kind == TA_IR_BLOCK || kind == TA_IR_LOOP || kind == TA_IR_IF || kind == TA_IR_TRY_TABLE)
-                ta_ir_boxes_forget(&boxes);
-            else ta_ir_cse_leave(&boxes, node);
+            if (kind == TA_IR_BLOCK || kind == TA_IR_LOOP || kind == TA_IR_IF || kind == TA_IR_TRY_TABLE) {
+                if (boxes.count > frame->count) boxes.count = frame->count;
+                ta_ir_boxes_kill_writes(&boxes, node, boxes.count);
+            } else ta_ir_cse_leave(&boxes, node);
             continue;
         }
         frame->child = ir->nodes[child].next;
         uint8_t kind = ir->nodes[child].kind;
-        if (kind == TA_IR_LOOP || kind == TA_IR_TRY_TABLE) ta_ir_boxes_forget(&boxes);
+        if (kind == TA_IR_LOOP) ta_ir_boxes_kill_writes(&boxes, child, boxes.count);
         if (kind == TA_IR_ELSE) {
             /* What held before the then: its kills undone, its boxes dropped. */
             const ta_ir_cse_frame *branch = frame;
@@ -1023,7 +1052,7 @@ void ta_ir_share_boxes(ta_ir *ir, uint32_t root)
             frame->forgets = boxes.forgets;
         }
         if (depth == TA_IR_OPT_STACK_LIMIT) return;
-        stack[depth++] = (ta_ir_cse_frame){.node = child, .child = ir->nodes[child].first};
+        stack[depth++] = (ta_ir_cse_frame){.node = child, .child = ir->nodes[child].first, .count = boxes.count};
     }
 }
 bool ta_ir_optimize(ta_ir *ir, uint32_t *root)

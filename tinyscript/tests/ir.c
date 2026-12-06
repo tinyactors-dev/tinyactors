@@ -610,26 +610,38 @@ static bool ta_test_optimize(ta_test_pair *pair)
     }
     ta_ir_end(ir);
 
-    /* Shared handle boxes: the same tag packed onto local 0 twice packs once; another tag packs again. */
-    ta_test_begin(pair);
-    ir = &pair->ir;
-    pair->function = (ta_function){.parameter_count = 1, .local_count = 0};
-    ir->function = &pair->function;
-    uint32_t packs[3];
-    for (uint32_t at = 0; at < 3; ++at)
-        packs[at] = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_OR, .type = TA_DYNAMIC,
-            .left = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I64_EXTEND_I32_U, .operand = ta_test_local(ir, 0, TA_ARRAY)}),
-            .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = at == 2 ? 0xfff9000c00000000u : 0xfff9000b00000000u})});
-    uint32_t packed = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ,
-        .type = TA_DYNAMIC, .arguments = {packs, 3}});
-    ta_ir_share_boxes(ir, packed);
-    uint32_t pack1 = ir->nodes[packed].first, pack2 = ir->nodes[pack1].next, pack3 = ir->nodes[pack2].next;
-    if (ir->failed || pair->function.local_count != 1 || ir->nodes[pack1].kind != TA_IR_LOCAL_TEE ||
-        ir->nodes[pack2].kind != TA_IR_LOCAL_GET || ir->nodes[pack2].index != 1 || pack3 != packs[2]) {
-        fprintf(stderr, "ir-test: shared handle boxes did not pack once per tag\n");
-        passed = false;
+    /* Shared handle boxes: the same tag packed onto local 0 twice packs once, another tag packs
+     * again, and the first pack still holds after an if that writes local 1 but not after one
+     * that writes local 0. */
+    for (uint32_t overwritten = 0; overwritten < 2; ++overwritten) {
+        ta_test_begin(pair);
+        ir = &pair->ir;
+        pair->function = (ta_function){.parameter_count = 2, .local_count = 0};
+        ir->function = &pair->function;
+        uint32_t packs[4];
+        for (uint32_t at = 0; at < 4; ++at)
+            packs[at] = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_OR, .type = TA_DYNAMIC,
+                .left = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I64_EXTEND_I32_U, .operand = ta_test_local(ir, 0, TA_ARRAY)}),
+                .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = at == 2 ? 0xfff9000c00000000u : 0xfff9000b00000000u})});
+        uint32_t packed = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ,
+            .type = TA_DYNAMIC, .arguments = {packs, 3}});
+        uint32_t store = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = overwritten ? 0 : 1, .variable = TA_ARRAY,
+            .value = ta_test_local(ir, 1, TA_ARRAY)});
+        uint32_t branch = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = ta_test_local(ir, 1, TA_BOOLEAN), .consequent = store});
+        uint32_t statements[] = {ta_ir_drop(ir, (ta_ir_drop_fields){.value = packed}), branch, packs[3]};
+        root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {statements, 3}});
+        ta_ir_share_boxes(ir, root);
+        uint32_t pack1 = ir->nodes[packed].first, pack2 = ir->nodes[pack1].next, pack3 = ir->nodes[pack2].next;
+        uint32_t after = ir->nodes[root].last;
+        bool reused = ir->nodes[after].kind == TA_IR_LOCAL_GET && ir->nodes[after].index == 2;
+        if (ir->failed || pair->function.local_count != 1 || ir->nodes[pack1].kind != TA_IR_LOCAL_TEE ||
+            ir->nodes[pack2].kind != TA_IR_LOCAL_GET || ir->nodes[pack2].index != 2 || pack3 != packs[2] ||
+            reused == (overwritten != 0) || (overwritten && after != packs[3])) {
+            fprintf(stderr, "ir-test: shared handle boxes did not pack once per tag and write\n");
+            passed = false;
+        }
+        ta_ir_end(ir);
     }
-    ta_ir_end(ir);
 
     /* Constant propagation + constant if pruning: local 3 = 1; if (local 3) 7 else 9 -> 7. */
     ta_test_begin(pair);
