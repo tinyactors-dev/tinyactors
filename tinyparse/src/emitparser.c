@@ -302,10 +302,18 @@ static int tp_parser_is_token(const tinyparse_grammar *grammar, uint32_t symbol)
 ** keeps the per-combinator C local names unique across the whole rule body (each
 ** combinator opens its own `{ }` scope, but a shared counter is simpler to read
 ** than nesting-depth reasoning and immune to it). */
+typedef struct tp_parser_class_entry {
+    uint8_t table[256];
+} tp_parser_class_entry;
+
+typedef struct tp_parser_choice_mask {
+    uint8_t bits[32];
+} tp_parser_choice_mask;
+
 typedef struct tp_parser_emit {
     tp_parser_cursor          *cursor;
     const char                *prefix;
-    const tinyparse_grammar *grammar;
+    const tinyparse_grammar   *grammar;
     uint32_t                   label;
     /* Inject region functions (W62 language embedding). Each distinct TP_OP_INJECT
     ** node gets one region-body function (tp_parser_inject_region_<n>) emitted before
@@ -316,10 +324,16 @@ typedef struct tp_parser_emit {
     const tp_ir              **inject_nodes;   /* the inject IR nodes, in emit order */
     uint32_t                   inject_count;
     uint32_t                   inject_capacity;
-    /* A file-global counter for the baked-lexer class tables (tp_parser_class_<n>),
-    ** so each distinct byte class across all tokens gets one uniquely-named [256]
-    ** table. Each token's matcher reserves a contiguous block starting here. */
-    uint32_t                   class_base;
+    /* Deduplicated 256-byte character class lookup tables across all baked token
+    ** matchers, emitted once at file scope and shared by index. */
+    tp_parser_class_entry     *class_tables;
+    uint32_t                   class_count;
+    uint32_t                   class_capacity;
+    /* Deduplicated 32-byte choice_first bitsets across all ordered choices whose
+    ** closed first-byte set has more than one byte, emitted once at file scope. */
+    tp_parser_choice_mask     *choice_masks;
+    uint32_t                   choice_mask_count;
+    uint32_t                   choice_mask_capacity;
     /* W17-GOAL: baked inline-literal matchers. A bare TP_OP_LITERAL in a rule body
     ** (the punctuation a grammar matches directly -- `(', `;', `=>') was matched
     ** through the generic token VM (tp_vm_do_match_pattern -> tp_token_run), the
@@ -433,6 +447,148 @@ static uint32_t tp_parser_register_literal(tp_parser_emit *ctx, const tp_ir *ir)
     return ctx->literal_count++;
 }
 
+/* ** Compare two byte buffers of equal length (freestanding). */
+static int tp_parser_bytes_equal(const uint8_t *left, const uint8_t *right, uint32_t length)
+{
+    uint32_t i;
+    for (i = 0; i < length; i++)
+        if (left[i] != right[i])
+            return 0;
+    return 1;
+}
+
+/* ** Intern a 256-byte character class table, deduplicated by content. */
+static uint32_t tp_parser_intern_class(tp_parser_emit *context, const tp_class *cls)
+{
+    uint8_t expanded[256];
+    uint32_t i;
+    for (i = 0; i < 256; i++) {
+        int present = ((cls->bits[i >> 3] >> (i & 7)) & 1) ? 1 : 0;
+        if (cls->negated)
+            present = !present;
+        expanded[i] = (uint8_t)present;
+    }
+    for (i = 0; i < context->class_count; i++)
+        if (tp_parser_bytes_equal(context->class_tables[i].table, expanded, 256))
+            return i;
+    if (context->class_count == context->class_capacity) {
+        uint32_t capacity = context->class_capacity == 0 ? 32u : context->class_capacity * 2u;
+        tp_parser_class_entry *grown = (tp_parser_class_entry *)tp_alloc(
+            context->grammar->arena, capacity * sizeof *grown);
+        if (grown == 0)
+            return TP_NO_INDEX;
+        for (i = 0; i < context->class_count; i++)
+            grown[i] = context->class_tables[i];
+        context->class_tables   = grown;
+        context->class_capacity = capacity;
+    }
+    for (i = 0; i < 256; i++)
+        context->class_tables[context->class_count].table[i] = expanded[i];
+    return context->class_count++;
+}
+
+/* ** Register every TP_OP_CLASS in a token pattern into the deduplicated table. */
+static void tp_parser_collect_classes(tp_parser_emit *context, const tp_ir *ir)
+{
+    uint32_t i;
+    if (ir == 0)
+        return;
+    if (ir->op == TP_OP_CLASS) {
+        tp_parser_intern_class(context, &ir->cls);
+        return;
+    }
+    for (i = 0; i < ir->child_count; i++)
+        tp_parser_collect_classes(context, ir->children[i]);
+}
+
+/* ** Count the set bits in a 32-byte first-set mask; when exactly one bit is
+** set, write that byte value into `single_byte'. */
+static uint32_t tp_parser_mask_popcount(const uint8_t *bits, uint32_t *single_byte)
+{
+    uint32_t count = 0;
+    uint32_t byte;
+    for (byte = 0; byte < 256; byte++) {
+        if ((bits[byte >> 3] >> (byte & 7)) & 1) {
+            if (single_byte != 0)
+                *single_byte = byte;
+            count++;
+        }
+    }
+    return count;
+}
+
+/* ** Intern a 32-byte choice_first bitset, deduplicated by content. */
+static uint32_t tp_parser_intern_choice_mask(tp_parser_emit *context, const uint8_t *bits)
+{
+    uint32_t i;
+    for (i = 0; i < context->choice_mask_count; i++)
+        if (tp_parser_bytes_equal(context->choice_masks[i].bits, bits, 32))
+            return i;
+    if (context->choice_mask_count == context->choice_mask_capacity) {
+        uint32_t capacity = context->choice_mask_capacity == 0 ? 32u : context->choice_mask_capacity * 2u;
+        tp_parser_choice_mask *grown = (tp_parser_choice_mask *)tp_alloc(
+            context->grammar->arena, capacity * sizeof *grown);
+        if (grown == 0)
+            return TP_NO_INDEX;
+        for (i = 0; i < context->choice_mask_count; i++)
+            grown[i] = context->choice_masks[i];
+        context->choice_masks         = grown;
+        context->choice_mask_capacity = capacity;
+    }
+    for (i = 0; i < 32; i++)
+        context->choice_masks[context->choice_mask_count].bits[i] = bits[i];
+    return context->choice_mask_count++;
+}
+
+/* ** Walk a rule body registering every multi-byte closed choice_first mask. */
+static void tp_parser_collect_choice_masks(tp_parser_emit *context, const tp_ir *ir)
+{
+    uint32_t i;
+    if (ir == 0)
+        return;
+    if (ir->op == TP_OP_CHOICE) {
+        for (i = 0; i < ir->child_count; i++) {
+            const tp_ir *child = ir->children[i];
+            if (child != 0 && child->choice_first_state && !child->choice_first_open &&
+                tp_parser_mask_popcount(child->choice_first_set, 0) > 1u)
+                tp_parser_intern_choice_mask(context, child->choice_first_set);
+        }
+    }
+    for (i = 0; i < ir->child_count; i++)
+        tp_parser_collect_choice_masks(context, ir->children[i]);
+}
+
+/* ** Whether any lex_goal entry (static or parametrized) redirects `symbol'. */
+static int tp_parser_has_goal_trigger(const tinyparse_grammar *grammar, uint32_t symbol)
+{
+    uint32_t i;
+    for (i = 0; i < grammar->lex_goal_count; i++)
+        if (grammar->lex_goals[i].trigger_symbol == symbol)
+            return 1;
+    return 0;
+}
+
+/* ** Whether a static lex_goal entry for `(goal, trigger)' is shadowed by a
+** parametrized entry for the same pair or chains into another redirect. */
+static int tp_parser_can_bake_goal_redirect(const tinyparse_grammar *grammar, uint32_t goal_index)
+{
+    const tp_lex_goal *entry = &grammar->lex_goals[goal_index];
+    uint32_t i;
+    if (entry->is_parametrized)
+        return 0;
+    for (i = 0; i < grammar->lex_goal_count; i++) {
+        const tp_lex_goal *other = &grammar->lex_goals[i];
+        if (other->is_parametrized &&
+            other->goal_symbol == entry->goal_symbol &&
+            other->trigger_symbol == entry->trigger_symbol)
+            return 0;
+        if (other->goal_symbol == entry->goal_symbol &&
+            other->trigger_symbol == entry->target_symbol)
+            return 0;
+    }
+    return 1;
+}
+
 static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
                               const tp_ir *ir, const char *sink,
                               const char *field, const char *alias,
@@ -445,6 +601,7 @@ static void tp_parser_emit_not_rule(tp_parser_emit *ctx, const char *node,
 static void tp_parser_token_pattern_expr(char *buffer, uint32_t token_index);
 static uint32_t tp_parser_token_index(const tinyparse_grammar *grammar,
                                       uint32_t symbol);
+static int tp_parser_can_bake(const tp_ir *ir);
 
 /* ** Return 1 if any node in this subtree is a rule reference (TP_OP_REF). Mirrors
 ** vmcompile.c's tp_ir_subtree_has_ref EXACTLY so the generated parser splits a
@@ -603,9 +760,7 @@ static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
             tp_parser_text(c, alias);
             tp_parser_text(c, ");\n");
         } else {
-            tp_parser_text(c, "sig = tp_vm_terminal_baked(state, (tp_ir *)(");
-            tp_parser_text(c, node);
-            tp_parser_text(c, "), ");
+            tp_parser_text(c, "sig = tp_vm_terminal_baked(state, 0, ");
             tp_parser_emit_symbol(c, ir->symbol);
             tp_parser_text(c, ", ");
             tp_parser_text(c, sink);
@@ -764,15 +919,40 @@ static void tp_parser_emit_ir(tp_parser_emit *ctx, const char *node,
         tp_parser_text(c, " = state->position;\n");
         for (k = 0; k < ir->child_count; k++) {
             char childbuf[256];
+            const tp_ir *alt = ir->children[k];
+            uint32_t single_byte = 0;
+            uint32_t bit_count = (alt != 0 && alt->choice_first_state && !alt->choice_first_open)
+                ? tp_parser_mask_popcount(alt->choice_first_set, &single_byte) : 256u;
             tp_parser_child_expr(childbuf, node, k);
-            /* The baked FIRST-set guard: skip an alternative the predictor rejects,
-            ** keyed on the child's IR node (the SAME node the VM consults). */
+            /* The baked FIRST-set guard: inline open/single-byte/mask check using the
+            ** frozen grammar's choice_first set (no runtime tp_ir pointer chase). */
             tp_parser_indent(ctx, indent);
-            tp_parser_text(c, "    if (tp_choice_first_admits_fast(state->grammar, (tp_ir *)(");
-            tp_parser_text(c, childbuf);
-            tp_parser_text(c, "), state->input, state->length, ch_look_");
-            tp_parser_u32(c, my);
-            tp_parser_text(c, ")) {\n");
+            if (alt == 0 || !alt->choice_first_state || alt->choice_first_open) {
+                tp_parser_text(c, "    {\n");
+            } else if (bit_count == 0u) {
+                tp_parser_text(c, "    if (0) {\n");
+            } else if (bit_count == 1u) {
+                tp_parser_text(c, "    if (ch_look_");
+                tp_parser_u32(c, my);
+                tp_parser_text(c, " < state->length && state->input[ch_look_");
+                tp_parser_u32(c, my);
+                tp_parser_text(c, "] == ");
+                tp_parser_u32(c, single_byte);
+                tp_parser_text(c, "u) {\n");
+            } else {
+                uint32_t mask_id = tp_parser_intern_choice_mask(ctx, alt->choice_first_set);
+                tp_parser_text(c, "    if (ch_look_");
+                tp_parser_u32(c, my);
+                tp_parser_text(c, " < state->length && ((");
+                tp_parser_name(c, ctx->prefix, "tp_parser_choice_mask", "choice_mask");
+                tp_parser_byte(c, '_');
+                tp_parser_u32(c, mask_id);
+                tp_parser_text(c, "[state->input[ch_look_");
+                tp_parser_u32(c, my);
+                tp_parser_text(c, "] >> 3] >> (state->input[ch_look_");
+                tp_parser_u32(c, my);
+                tp_parser_text(c, "] & 7)) & 1) != 0) {\n");
+            }
             /* Slot-save: snapshot active slot counts before the speculative alternative
             ** (mirrors the VM's TP_VM_CHOICE tp_slot_save_push before pushing the alt). */
             if (ctx->uses_slots) {
@@ -1589,39 +1769,52 @@ static void tp_parser_emit_not_rule(tp_parser_emit *ctx, const char *node,
     inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' '; inner[li++] = ' ';
     inner[li] = '\0';
     tp_parser_child_expr(child1buf, node, 1);
-    tp_parser_indent(ctx, indent);
-    tp_parser_text(c, "if (tp_vm_not_rule_guard(state, ");
-    if (guard_is_token_ref) {
-        /* Base is the referenced token's pattern; the trigger drives goal redirect. */
-        uint32_t ti = tp_parser_token_index(ctx->grammar, guard->symbol);
-        char patexpr[64];
-        tp_parser_token_pattern_expr(patexpr, ti == TP_NO_INDEX ? 0u : ti);
-        tp_parser_text(c, patexpr);
-        tp_parser_text(c, ", ");
-        tp_parser_emit_symbol(c, guard->symbol);
-    } else {
-        /* Base is child[0]'s own IR; no trigger (a literal/class/composite guard). */
-        char guardbuf[256];
-        tp_parser_child_expr(guardbuf, node, 0);
-        tp_parser_text(c, "(tp_ir *)(");
-        tp_parser_text(c, guardbuf);
-        tp_parser_text(c, "), TP_NO_SYMBOL");
-    }
-    tp_parser_text(c, ")) {\n");
-    tp_parser_indent(ctx, indent);
-    tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
-    tp_parser_indent(ctx, indent);
-    tp_parser_text(c, "} else {\n");
-    (void)my;
-    if (body == 0) {
+    {
+        int guard_baked = 0;
+        if (guard_is_token_ref && !tp_parser_has_goal_trigger(ctx->grammar, guard->symbol)) {
+            uint32_t ti = tp_parser_token_index(ctx->grammar, guard->symbol);
+            if (ti != TP_NO_INDEX && tp_parser_can_bake(ctx->grammar->tokens[ti].pattern))
+                guard_baked = 1;
+        }
+        tp_parser_indent(ctx, indent);
+        if (guard_baked) {
+            tp_parser_text(c, "{ uint32_t nr_end_"); tp_parser_u32(c, my);
+            tp_parser_text(c, "; if (");
+            tp_parser_token_fn(c, ctx->prefix, ctx->grammar, guard->symbol);
+            tp_parser_text(c, "_match(state->parser->engine, state->input, state->length, state->position, &nr_end_");
+            tp_parser_u32(c, my);
+            tp_parser_text(c, ")) {\n");
+        } else {
+            tp_parser_text(c, "if (tp_vm_not_rule_guard(state, ");
+            if (guard_is_token_ref) {
+                uint32_t ti = tp_parser_token_index(ctx->grammar, guard->symbol);
+                char patexpr[64];
+                tp_parser_token_pattern_expr(patexpr, ti == TP_NO_INDEX ? 0u : ti);
+                tp_parser_text(c, patexpr);
+                tp_parser_text(c, ", ");
+                tp_parser_emit_symbol(c, guard->symbol);
+            } else {
+                char guardbuf[256];
+                tp_parser_child_expr(guardbuf, node, 0);
+                tp_parser_text(c, "(tp_ir *)(");
+                tp_parser_text(c, guardbuf);
+                tp_parser_text(c, "), TP_NO_SYMBOL");
+            }
+            tp_parser_text(c, ")) {\n");
+        }
         tp_parser_indent(ctx, indent);
         tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
-    } else {
-        /* BODY runs transparently with the NOT's field/alias, like TP_VM_NOT_RULE. */
-        tp_parser_emit_ir(ctx, child1buf, body, sink, field, alias, inner);
+        tp_parser_indent(ctx, indent);
+        tp_parser_text(c, "} else {\n");
+        if (body == 0) {
+            tp_parser_indent(ctx, indent);
+            tp_parser_text(c, "    sig = TP_VM_FAIL;\n");
+        } else {
+            tp_parser_emit_ir(ctx, child1buf, body, sink, field, alias, inner);
+        }
+        tp_parser_indent(ctx, indent);
+        tp_parser_text(c, guard_baked ? "} }\n" : "}\n");
     }
-    tp_parser_indent(ctx, indent);
-    tp_parser_text(c, "}\n");
 }
 
 /* ====================================================================== */
@@ -1666,13 +1859,19 @@ static void tp_parser_reach_rule(tp_parser_reach *reach, uint32_t symbol)
 }
 
 /* ** Mark a token reachable (recording its symbol) so a scan_<token> function is
-** emitted for it. A token pattern is matched as a whole by the shared terminal
-** helper, so its inner IR is not walked for reachability. */
+** emitted for it, along with any static lex_goal redirect targets. */
 static void tp_parser_reach_token(tp_parser_reach *reach, uint32_t symbol)
 {
+    uint32_t i;
     if (tp_parser_reach_has(reach->token_symbols, reach->token_count, symbol))
         return;
     reach->token_symbols[reach->token_count++] = symbol;
+    for (i = 0; i < reach->grammar->lex_goal_count; i++) {
+        if (reach->grammar->lex_goals[i].trigger_symbol == symbol &&
+            !reach->grammar->lex_goals[i].is_parametrized &&
+            tp_parser_is_token(reach->grammar, reach->grammar->lex_goals[i].target_symbol))
+            tp_parser_reach_token(reach, reach->grammar->lex_goals[i].target_symbol);
+    }
 }
 
 /* ** Walk an IR node, marking every rule/token a REF reaches and descending into
@@ -1890,12 +2089,11 @@ static int tp_parser_can_bake(const tp_ir *ir)
     }
 }
 
-/* ** Emit a `static const uint8_t <name>[256]' membership table for a byte class,
-** honouring negation, so a class test is one array index (the form a hand lexer
-** takes). The table is `static const' (the no-statics gate forbids only MUTABLE
-** statics). */
+/* ** Emit a `static const uint8_t <name>[256]' membership table from its pre-computed
+** 256-byte lookup table. The table is `static const' (the no-statics gate forbids
+** only MUTABLE statics). */
 static void tp_parser_emit_class_table(tp_parser_cursor *c, const char *prefix,
-                                       uint32_t id, const tp_class *cls)
+                                       uint32_t id, const uint8_t *table)
 {
     uint32_t b;
     tp_parser_text(c, "static const uint8_t ");
@@ -1904,42 +2102,42 @@ static void tp_parser_emit_class_table(tp_parser_cursor *c, const char *prefix,
     tp_parser_u32(c, id);
     tp_parser_text(c, "[256] = {");
     for (b = 0; b < 256; b++) {
-        int in = ((cls->bits[b >> 3] >> (b & 7)) & 1) ? 1 : 0;
-        if (cls->negated)
-            in = !in;
         if (b % 32u == 0u)
             tp_parser_text(c, "\n    ");
-        tp_parser_byte(c, in ? '1' : '0');
+        tp_parser_byte(c, table[b] ? '1' : '0');
         tp_parser_byte(c, ',');
     }
     tp_parser_text(c, "\n};\n");
 }
 
-/* ** The class-table / label context threaded through the matcher emitter: a running
-** class-table id (so each TP_OP_CLASS gets one [256] table) and a match-local label
-** id, plus the cursor and prefix. */
+/* ** Emit a deduplicated 32-byte FIRST-set bitmask used by inline TP_OP_CHOICE
+** guards (replacing runtime tp_choice_first_admits_fast pointer chasing). */
+static void tp_parser_emit_choice_mask_table(tp_parser_cursor *c, const char *prefix,
+                                             uint32_t id, const uint8_t *bits)
+{
+    uint32_t b;
+    tp_parser_text(c, "static const uint8_t ");
+    tp_parser_name(c, prefix, "tp_parser_choice_mask", "choice_mask");
+    tp_parser_byte(c, '_');
+    tp_parser_u32(c, id);
+    tp_parser_text(c, "[32] = {");
+    for (b = 0; b < 32; b++) {
+        if (b % 16u == 0u)
+            tp_parser_text(c, "\n    ");
+        tp_parser_u32(c, (uint32_t)bits[b]);
+        tp_parser_text(c, "u,");
+    }
+    tp_parser_text(c, "\n};\n");
+}
+
+/* ** The label context threaded through the matcher emitter, plus the emitter
+** context for looking up deduplicated class tables. */
 typedef struct tp_parser_lex {
+    tp_parser_emit   *ctx;
     tp_parser_cursor *cursor;
     const char       *prefix;
-    uint32_t          class_id;
     uint32_t          label;
 } tp_parser_lex;
-
-/* ** Emit a class table for every TP_OP_CLASS in a token pattern, in pre-order, so
-** the ids line up with the matcher body's re-derivation of the same pre-order. */
-static void tp_parser_emit_class_tables(tp_parser_lex *lex, const tp_ir *ir)
-{
-    uint32_t i;
-    if (ir == 0)
-        return;
-    if (ir->op == TP_OP_CLASS) {
-        tp_parser_emit_class_table(lex->cursor, lex->prefix, lex->class_id, &ir->cls);
-        lex->class_id++;
-        return;
-    }
-    for (i = 0; i < ir->child_count; i++)
-        tp_parser_emit_class_tables(lex, ir->children[i]);
-}
 
 /* ** Emit a short C-identifier label `<stem><my>' (optionally `<stem><my>_<k>') into
 ** `buffer'. */
@@ -1992,7 +2190,7 @@ static void tp_parser_emit_match(tp_parser_lex *lex, const tp_ir *ir,
         break;
 
     case TP_OP_CLASS: {
-        uint32_t id = lex->class_id++;
+        uint32_t id = tp_parser_intern_class(lex->ctx, &ir->cls);
         tp_parser_text(c, "    if ("); tp_parser_text(c, cur);
         tp_parser_text(c, " >= length || !");
         tp_parser_name(c, lex->prefix, "tp_parser_class", "class");
@@ -2169,12 +2367,7 @@ static void tp_parser_emit_token_matcher(tp_parser_emit *ctx, uint32_t symbol)
     if (!tp_parser_can_bake(pat))
         return;
 
-    /* Reserve a contiguous, file-unique class-table id block for this token, so its
-    ** tables do not collide with another token's (each matcher restarts its local
-    ** count from this base). */
-    lex.cursor = c; lex.prefix = ctx->prefix;
-    lex.class_id = ctx->class_base; lex.label = 0;
-    tp_parser_emit_class_tables(&lex, pat);
+    lex.ctx = ctx; lex.cursor = c; lex.prefix = ctx->prefix; lex.label = 0;
 
     tp_parser_text(c, "/* baked matcher for token `");
     {
@@ -2190,9 +2383,7 @@ static void tp_parser_emit_token_matcher(tp_parser_emit *ctx, uint32_t symbol)
         "{\n"
         "    uint32_t pos = start;\n"
         "    (void)engine;\n");
-    lex.class_id = ctx->class_base; lex.label = 0;
     tp_parser_emit_match(&lex, pat, "pos", "no_match");
-    ctx->class_base = lex.class_id; /* advance the file-global counter */
     tp_parser_text(c,
         "    *out_end = pos;\n"
         "    return 1;\n"
@@ -2232,12 +2423,41 @@ static void tp_parser_emit_token_fn(tp_parser_emit *ctx, uint32_t symbol)
     tp_parser_token_fn(c, ctx->prefix, grammar, symbol);
     tp_parser_token_pattern_expr(patexpr, token_index);
     if (baked) {
+        uint32_t g;
         tp_parser_text(c,
             "(tp_vm_state *state, tp_vm_sink *sink, uint32_t field, uint32_t alias)\n"
-            "{\n"
-            "    return tp_vm_terminal_baked(state, ");
-        tp_parser_text(c, patexpr);
-        tp_parser_text(c, ", ");
+            "{\n");
+        for (g = 0; g < grammar->lex_goal_count; g++) {
+            const tp_lex_goal *lg = &grammar->lex_goals[g];
+            uint32_t target_index;
+            uint32_t prev;
+            int shadowed = 0;
+            if (lg->trigger_symbol != symbol)
+                continue;
+            for (prev = 0; prev < g; prev++) {
+                if (grammar->lex_goals[prev].goal_symbol == lg->goal_symbol &&
+                    grammar->lex_goals[prev].trigger_symbol == symbol) {
+                    shadowed = 1;
+                    break;
+                }
+            }
+            if (shadowed || !tp_parser_can_bake_goal_redirect(grammar, g))
+                continue;
+            target_index = tp_parser_token_index(grammar, lg->target_symbol);
+            if (target_index == TP_NO_INDEX ||
+                !tp_parser_can_bake(grammar->tokens[target_index].pattern))
+                continue;
+            tp_parser_text(c, "    if (state->active_goal == ");
+            tp_parser_emit_symbol(c, lg->goal_symbol);
+            tp_parser_text(c, ")\n"
+                "        return tp_vm_terminal_baked(state, 0, ");
+            tp_parser_emit_symbol(c, lg->target_symbol);
+            tp_parser_text(c, ", sink, field, alias,\n"
+                "                                    ");
+            tp_parser_token_fn(c, ctx->prefix, grammar, lg->target_symbol);
+            tp_parser_text(c, "_match);\n");
+        }
+        tp_parser_text(c, "    return tp_vm_terminal_baked(state, 0, ");
         tp_parser_emit_symbol(c, symbol);
         tp_parser_text(c, ", sink, field, alias,\n"
             "                                ");
@@ -2352,7 +2572,7 @@ static void tp_parser_emit_litmatch_fn(tp_parser_emit *ctx, uint32_t which)
     tp_parser_cursor *c = ctx->cursor;
     const tp_ir *lit = ctx->literal_nodes[which];
     tp_parser_lex lex;
-    lex.cursor = c; lex.prefix = ctx->prefix; lex.class_id = 0; lex.label = 0;
+    lex.ctx = ctx; lex.cursor = c; lex.prefix = ctx->prefix; lex.label = 0;
     tp_parser_text(c, "/* baked matcher for inline literal \"");
     {
         uint32_t i;
@@ -2511,6 +2731,46 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
             tp_parser_register_literals_ir(ctx, inj->children[0]);
     }
 
+    /* Pre-pass: collect and emit deduplicated lexer byte-class tables and
+    ** choice_first bitmasks before any function references them. */
+    for (i = 0; i < reach.token_count; i++) {
+        uint32_t ti = tp_parser_token_index(grammar, reach.token_symbols[i]);
+        if (ti != TP_NO_INDEX && tp_parser_can_bake(grammar->tokens[ti].pattern))
+            tp_parser_collect_classes(ctx, grammar->tokens[ti].pattern);
+    }
+    if (grammar->extra_count > 0) {
+        int all_extras_bake = 1;
+        for (i = 0; i < grammar->extra_count; i++) {
+            uint32_t ti = tp_parser_token_index(grammar, grammar->extras[i].token_symbol);
+            if (ti == TP_NO_INDEX || !tp_parser_can_bake(grammar->tokens[ti].pattern)) {
+                all_extras_bake = 0;
+                break;
+            }
+        }
+        if (all_extras_bake) {
+            for (i = 0; i < grammar->extra_count; i++) {
+                uint32_t ti = tp_parser_token_index(grammar, grammar->extras[i].token_symbol);
+                tp_parser_collect_classes(ctx, grammar->tokens[ti].pattern);
+            }
+        }
+    }
+    for (i = 0; i < reach.rule_count; i++) {
+        uint32_t ri = tp_parser_rule_index(grammar, reach.rule_symbols[i]);
+        if (ri != TP_NO_INDEX)
+            tp_parser_collect_choice_masks(ctx, grammar->rules[ri].body);
+    }
+    for (i = 0; i < ctx->inject_count; i++) {
+        const tp_ir *inj = ctx->inject_nodes[i];
+        if (inj != 0 && inj->child_count >= 1)
+            tp_parser_collect_choice_masks(ctx, inj->children[0]);
+    }
+    for (i = 0; i < ctx->class_count; i++)
+        tp_parser_emit_class_table(c, ctx->prefix, i, ctx->class_tables[i].table);
+    for (i = 0; i < ctx->choice_mask_count; i++)
+        tp_parser_emit_choice_mask_table(c, ctx->prefix, i, ctx->choice_masks[i].bits);
+    if (ctx->class_count > 0 || ctx->choice_mask_count > 0)
+        tp_parser_text(c, "\n");
+
     /* Forward declarations: every reachable parse_/scan_ function, so a REF can call
     ** a callee defined later and mutual recursion compiles in one pass. */
     tp_parser_text(c,
@@ -2535,6 +2795,14 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
             "                                   uint32_t field, uint32_t alias, void *body_user);\n");
     }
     for (i = 0; i < reach.token_count; i++) {
+        uint32_t ti = tp_parser_token_index(grammar, reach.token_symbols[i]);
+        if (ti != TP_NO_INDEX && tp_parser_can_bake(grammar->tokens[ti].pattern)) {
+            tp_parser_text(c, "static int ");
+            tp_parser_token_fn(c, ctx->prefix, grammar, reach.token_symbols[i]);
+            tp_parser_text(c,
+                "_match(const tinyparse_engine *engine, const uint8_t *input,\n"
+                "       uint32_t length, uint32_t start, uint32_t *out_end);\n");
+        }
         tp_parser_text(c, "static int ");
         tp_parser_token_fn(c, ctx->prefix, grammar, reach.token_symbols[i]);
         tp_parser_text(c,
@@ -2926,11 +3194,16 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
     ctx.inject_nodes    = 0;
     ctx.inject_count    = 0;
     ctx.inject_capacity = 0;
-    ctx.literal_nodes    = 0;
-    ctx.literal_count    = 0;
-    ctx.literal_capacity = 0;
-    ctx.class_base      = 0;
-    ctx.extras_baked    = 0;
+    ctx.literal_nodes         = 0;
+    ctx.literal_count         = 0;
+    ctx.literal_capacity      = 0;
+    ctx.class_tables          = 0;
+    ctx.class_count           = 0;
+    ctx.class_capacity        = 0;
+    ctx.choice_masks          = 0;
+    ctx.choice_mask_count     = 0;
+    ctx.choice_mask_capacity  = 0;
+    ctx.extras_baked          = 0;
     ctx.chunk_loop      = 0;
     ctx.chunk_has_eof   = 0;
     ctx.chunk_min       = 0;
@@ -3324,22 +3597,22 @@ tinyparse_result tp_emit_parser(tinyparse_engine *engine,
         return result;
 
     source_name = tp_text("grammar");
-    if (grammar->start_symbol == TP_NO_SYMBOL)
+    if (loaded->start_symbol == TP_NO_SYMBOL)
         start_name = tp_text("");
     else
-        start_name = tp_intern_name(&grammar->interner, grammar->start_symbol);
+        start_name = tp_intern_name(&loaded->interner, loaded->start_symbol);
 
     measure.bytes = 0; measure.length = 0;
-    tp_parser_emit_all(&measure, prefix, grammar, source_name, start_name, tables,
-                       grammar->start_symbol, lib);
+    tp_parser_emit_all(&measure, prefix, loaded, source_name, start_name, tables,
+                       loaded->start_symbol, lib);
 
     buffer = (char *)tp_alloc(grammar->arena, measure.length);
     if (buffer == 0)
         return TINYPARSE_OUT_OF_MEMORY;
 
     emit.bytes = buffer; emit.length = 0;
-    tp_parser_emit_all(&emit, prefix, grammar, source_name, start_name, tables,
-                       grammar->start_symbol, lib);
+    tp_parser_emit_all(&emit, prefix, loaded, source_name, start_name, tables,
+                       loaded->start_symbol, lib);
 
     out_source->pointer = (const uint8_t *)buffer;
     out_source->length  = emit.length;
