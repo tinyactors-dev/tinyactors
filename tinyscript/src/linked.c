@@ -879,6 +879,7 @@ static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state,
         module->segments = program->segments;
         module->segment_count = program->segment_count;
         module->dispatch = code->dispatch;
+        module->plain_dispatch = code->plain_dispatch;
         module->definition_driver = code->definition_driver;
         module->own_value_driver = code->own_value_driver;
         module->iterable_driver = code->iterable_driver;

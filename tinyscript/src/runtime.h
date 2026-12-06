@@ -61,6 +61,10 @@ enum {
     TA_REG_VALUE_ARITHMETIC, TA_REG_VALUE_SUBTRACT, TA_REG_VALUE_MULTIPLY, TA_REG_VALUE_DIVIDE,
     TA_REG_VALUE_RELATIONAL, TA_REG_VALUE_LT, TA_REG_VALUE_GT, TA_REG_VALUE_LE, TA_REG_VALUE_GE
 };
+/* A prepared instruction's opcode no image has: a call of the plain dispatch (ta_plain_dispatch),
+ * set once at preparation, so a guest callee's frame starts without the dispatch's and no other
+ * call tests for it. It is disassembled as the call it was. */
+enum { TA_OP_DISPATCH_CALL = 223 };
 typedef struct { double constant; uint32_t index; uint8_t kind; } ta_operand_reference;
 typedef struct { ta_operand_reference left; ta_operand_reference right; uint8_t opcode; ta_operand_reference third; } ta_numeric_operation;
 typedef struct { uint8_t opcode, left, right, destination; } ta_register_op;
@@ -209,6 +213,9 @@ struct ta_tinyscript_module {
     uint32_t async_generator_driver; /* The async generator driver's, its sibling in tinyscript.promise version 2, or zero. */
     ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
     uint32_t dispatch, definition_driver, own_value_driver, iterable_driver;
+    /* The dispatch's indirect call when the dispatch is plain (ta_plain_dispatch): a call of the
+     * dispatch then starts a guest callee's frame itself, without the dispatch's. */
+    const ta_instruction *plain_dispatch;
     bool explicit_abi;
     bool scalar_abi;
     bool input_memory;

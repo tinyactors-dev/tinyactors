@@ -595,6 +595,33 @@ console.log(count([1, 5, 9, NaN, -0, "7", "10", price, null, undefined], 5), cou
 </file>
     <command args="run --script dynamic-relational.js"><stdout>3,3,5,5 1,1,2,2 0,0,0,0</stdout></command>
   </case>
+  <case id="direct-dispatch-calls">
+    <description>Calls through the dispatch of every kind of callee: arrows, functions reading arguments or this, a generator, a bound function, a method, deep recursion, and callees that are not callable or a class.</description>
+    <file name="direct-dispatch-calls.js">
+"use strict";
+const add = (a, b) =&gt; a + b;
+function count() { return arguments.length; }
+function receiver() { return this === undefined; }
+function* pairs(n) { yield n; yield n + 1; }
+class Ledger { total() { return 1; } }
+const bound = add.bind(null, 10);
+const methods = { scale(x) { return x * 2; } };
+function depth(n) { return n === 0 ? 0 : 1 + depth(n - 1); }
+const results = [];
+for (let i = 0; i &lt; 3; i++) {
+    const pick = i === 0 ? add : i === 1 ? count : receiver;
+    results.push(String(pick(i, i + 1, i + 2)));
+}
+results.push(add(1), count(), count(1, 2, 3, 4, 5, 6, 7, 8, 9), receiver());
+results.push([...pairs(4)].join("/"), bound(5), methods.scale(21), depth(500));
+let caught = [];
+for (const target of [Ledger, 7, undefined]) {
+    try { target(); } catch (error) { caught.push(error.constructor.name); }
+}
+console.log(results.join(), caught.join());
+</file>
+    <command args="run --script direct-dispatch-calls.js"><stdout>1,3,true,NaN,0,9,true,4/5,15,42,500 TypeError,TypeError,TypeError</stdout></command>
+  </case>
   <case id="captured-patterns">
     <description>A name a function's top-level pattern declares, captured by a closure: a cell the pattern writes.</description>
     <file name="captured-patterns.js">

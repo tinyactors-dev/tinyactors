@@ -1171,6 +1171,12 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         }
         ta_prepare_regions(fn, &arena);
     }
+    /* After the regions, which read calls as calls: the plain dispatch's calls get their opcode. */
+    for (uint32_t i = module->import_count; module->plain_dispatch && i < module->function_count; ++i)
+        for (uint32_t j = 0; j < module->functions[i].count; ++j) {
+            ta_instruction *op = &module->functions[i].instructions[j];
+            if (op->opcode == TA_OP_CALL && op->argument + 1 == module->dispatch) op->opcode = TA_OP_DISPATCH_CALL;
+        }
     if (!call->linked && !ta_build_image(module, &arena)) {
         result->diagnostic = (ta_tinyscript_diagnostic){"the prepare workspace is too small for this image", 0, 0, {0}};
         return TA_TINYSCRIPT_LIMIT;
@@ -1195,8 +1201,9 @@ static void ta_disassemble_function(ta_writer *writer, const ta_prepared_functio
         ta_write_text(writer, "  ");
         ta_write_decimal(writer, offset);
         ta_write_text(writer, "  ");
-        ta_write_text(writer, ta_instructions[instruction->opcode].name);
-        uint8_t operand = ta_instructions[instruction->opcode].operand;
+        uint8_t opcode = instruction->opcode == TA_OP_DISPATCH_CALL ? (uint8_t)TA_OP_CALL : instruction->opcode;
+        ta_write_text(writer, ta_instructions[opcode].name);
+        uint8_t operand = ta_instructions[opcode].operand;
         if (operand == TA_LABELS) {
             for (uint32_t i = 0; i <= instruction->argument; ++i) {
                 ta_write_text(writer, i == instruction->argument ? " default->" : " ->");

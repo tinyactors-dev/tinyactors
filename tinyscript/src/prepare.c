@@ -507,6 +507,34 @@ bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena)
     }
     return !entries.failed;
 }
+/* The dispatch's indirect call when the dispatch is the plain one ta_driver_dispatch_body writes:
+ * its receiver, its arguments, its callee, undefined and its count, then the callee's slot and the
+ * indirect call. A guest callee's slot is the one dispatch_slot gives (ta_function_target), so
+ * the call can start the callee's frame itself. NULL for any other body (a search hook, a linked
+ * image's table-less form). */
+static const ta_instruction *ta_plain_dispatch(const ta_tinyscript_module *module)
+{
+    const ta_prepared_function *fn = &module->functions[module->dispatch - 1];
+    const ta_instruction *op = fn->instructions;
+    uint32_t arity = fn->type->count - 3, at = 0;
+    if (!op || fn->count != arity + 8) return NULL;
+    if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != 0) return NULL;
+    for (uint32_t k = 0; k < arity; ++k)
+        if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != 2 + k) return NULL;
+    if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != 1) return NULL;
+    if (op[at].opcode != TA_OP_I64_CONST || op[at++].bits != ta_tag_prefix(TA_VOID)) return NULL;
+    if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != arity + 2) return NULL;
+    if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != 1) return NULL;
+    if (op[at].opcode != TA_OP_CALL || op[at].argument >= module->import_count ||
+        module->imports[op[at++].argument] != TA_INTRINSIC_DISPATCH_SLOT) return NULL;
+    const ta_instruction *call = &op[at++];
+    if (call->opcode != TA_OP_CALL_INDIRECT || call->table_index >= module->table_count ||
+        call->argument >= module->type_count) return NULL;
+    const ta_type *expected = &module->types[call->argument];
+    if (expected->count != arity + 4 || expected->result != fn->type->result) return NULL;
+    return op[at].opcode == TA_OP_END ? call : NULL;
+}
+
 
 bool ta_finish_abi(ta_tinyscript_module *module)
 {
@@ -528,12 +556,14 @@ bool ta_finish_abi(ta_tinyscript_module *module)
         for (unsigned k = 0; k < 3; ++k) if (signature->arguments[k] != TA_I64) return false;
     }
     if (!ta_bind_callables(module)) return false;
+    module->plain_dispatch = NULL;
     if (module->dispatch) {
         if (module->dispatch <= module->import_count || module->dispatch > module->function_count) return false;
         const ta_type *type = module->functions[module->dispatch - 1].type;
         if (type->result != TA_I64 || type->count < 3 || type->count > TA_SOURCE_PARAMETERS + 3 ||
             type->arguments[type->count - 1] != TA_BOOLEAN) return false;
         for (unsigned i = 0; i + 1 < type->count; ++i) if (type->arguments[i] != TA_I64) return false;
+        module->plain_dispatch = ta_plain_dispatch(module);
     }
     if (module->definition_driver) {
         if (module->definition_driver <= module->import_count || module->definition_driver > module->function_count) return false;

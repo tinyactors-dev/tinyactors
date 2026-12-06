@@ -116,6 +116,37 @@ void ta_release_frames(ta_tinyscript_executor *state)
     state->regexp_stack_words = 0;
 }
 
+/* A call of the plain dispatch (ta_plain_dispatch) whose callee is a guest function: the operands
+ * rearranged as the dispatch passes them (receiver, arguments, callee, undefined, count) and callee
+ * set to the function its indirect call would start, so no frame is made for the dispatch. False,
+ * with the operands untouched, for any other callee: the dispatch runs and decides. */
+static bool ta_dispatch_direct(ta_tinyscript_executor *state, uint32_t *callee)
+{
+    const ta_tinyscript_module *module = state->module;
+    const ta_instruction *call = module->plain_dispatch;
+    uint32_t width = module->functions[*callee].type->count, arity = width - 3;
+    if (state->hot.value_count < width || state->hot.value_count == TA_VALUE_DEPTH) return false;
+    ta_binary64 *window = state->hot.values + state->hot.value_count - width;
+    ta_binary64 function = window[1];
+    if (ta_tag_kind(function.bits) != TA_FUNCTION) return false;
+    uint32_t slot = ta_function_target(state, ta_unpack_scalar(function));
+    const ta_funcref_table *table = &module->tables[call->table_index];
+    if (slot < TA_FIRST_GUEST_SLOT || slot >= table->length || table->slots[slot] == 0) return false;
+    uint32_t target = table->slots[slot] - 1;
+    const ta_type *actual = module->functions[target].type, *expected = &module->types[call->argument];
+    if (target < module->import_count || (actual != expected && (actual->result != expected->result ||
+        !ta_equal((ta_bytes){actual->arguments, actual->count}, (ta_bytes){expected->arguments, expected->count}))))
+        return false;
+    ta_binary64 count = window[arity + 2];
+    for (uint32_t k = 1; k <= arity; ++k) window[k] = window[k + 1];
+    window[arity + 1] = function;
+    window[arity + 2] = ta_pack_value(TA_VOID, 0);
+    window[arity + 3] = count;
+    ++state->hot.value_count;
+    *callee = target;
+    return true;
+}
+
 bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_function *function)
 {
     if (invocation->hot.value_count < function->type->count) return false;
@@ -1349,6 +1380,15 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
             break;
         case TA_OP_RETURN: return ta_leave_frame(invocation);
         case TA_OP_UNREACHABLE: return ta_unreachable(invocation, operation);
+        case TA_OP_DISPATCH_CALL: {
+            uint32_t callee = operation->argument;
+            ta_dispatch_direct(invocation, &callee);
+            if (!ta_start_frame(invocation, &invocation->module->functions[callee])) {
+                invocation->hot.status = TA_TINYSCRIPT_LIMIT;
+                return false;
+            }
+            break;
+        }
         case TA_OP_CALL: case TA_OP_CALL_INDIRECT: {
             uint32_t callee = operation->argument;
             if (operation->opcode == TA_OP_CALL_INDIRECT) {
