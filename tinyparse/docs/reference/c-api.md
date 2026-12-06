@@ -1278,7 +1278,7 @@ returned, with its input pushed.
 - Use it in place of `tinyparse_finish`; it builds the same tree and the same
   diagnostics as the VM.
 - Call it once per parser. A second call parses again.
-- Rule calls run stacklessly on an explicit segmented frame stack (64 inline
+- Rule calls run stacklessly on an explicit segmented frame stack (256 inline
   frames on the C stack, spilling into the parser's arena), so nesting depth is
   bounded only by the parser's memory grant, not the host C stack.
 - A generated parser has no rule memo; it sends the `rule.enter`, `rule.exit`

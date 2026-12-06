@@ -1857,11 +1857,11 @@ static inline int tp_vm_extras(tp_vm_state *state, tp_vm_sink *sink)
 ** typical inputs); deeper nesting spills into fixed-size arena segments whose
 ** addresses never move, so every frame's inline children_storage stays stable. */
 enum {
-    TP_STACKLESS_INLINE_FRAMES   = 64,
+    TP_STACKLESS_INLINE_FRAMES   = 256,
     TP_STACKLESS_FRAME_SEG_SHIFT = 7,
     TP_STACKLESS_FRAME_SEG_SIZE  = 128,
     TP_STACKLESS_FRAME_SEG_MASK  = 127,
-    TP_STACKLESS_INLINE_SAVES    = 128,
+    TP_STACKLESS_INLINE_SAVES    = 256,
     TP_STACKLESS_SAVE_SEG_SHIFT  = 8,
     TP_STACKLESS_SAVE_SEG_SIZE   = 256,
     TP_STACKLESS_SAVE_SEG_MASK   = 255
