@@ -135,9 +135,12 @@ listed keys, the next index and the key being copied. A spread's driver returns 
 
 The driver kind `TA_DRIVER_VISIT` (`src/visit.c`) runs `forEach`, `map`, `filter`, `some`, `every`,
 `find`, `findLast`, `findIndex`, `findLastIndex`, `reduce` and `reduceRight` over an array receiver.
-`ta_call_native` starts it for a call of one of them when the receiver is an array and, for `map`
-and `filter`, its species is `%Array%`. Every other receiver (an array-like object, a Proxy, an
-array with a species of its own) still runs the guest visitor.
+`ta_call_native` starts it for a call of one of them on an array, or on an ordinary object whose
+`length` is a data property holding a primitive, read and converted in C. For `map` and `filter`,
+the species must also be `%Array%`. Every other receiver still runs the guest visitor: a Proxy, a
+typed array, a String object, a function, an object whose length is a getter or an object, and an
+array with a species of its own. Deciding reads nothing observable, so either path runs the
+method from its start.
 
 Its operands are the receiver, the callback, `thisArg` (a reduce's accumulator), the length read
 once at the start, the index, the result (a reduce's flag for whether it has an accumulator) and

@@ -4,6 +4,8 @@
  * call is a request, and so is an index getter's (the element's Get). The driver never calls guest
  * code from C (d-native-reentry): every step ends in a request, a return or a throw.
  *
+ * The receiver is an array or an ordinary object whose length C reads (ta_visit_length).
+ *
  * The frame's operands (locals 1 to 7): the receiver O, the callback, thisArg (a reduce's accumulator),
  * len, k, the result A (a reduce's whether it has an accumulator), and the element's value kValue
  * after its Get. The step's word holds the visitor mode (ta_visitor_modes, 1 to 11) above the phase. */
@@ -193,17 +195,45 @@ bool ta_visit_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_dr
     return ta_visit_next(state, driver, mode);
 }
 
+/* LengthOfArrayLike(O) when C reads it with no guest code: an array's length, or an ordinary object's
+ * length that is a data property holding a primitive (ToLength of ToNumber). -1 in *length for a
+ * receiver the guest visitor takes: a Proxy, a typed array, a String object, a function, a length
+ * that is a getter or an object (its ToPrimitive is guest code). Nothing observable happens before. */
+static bool ta_visit_length(ta_tinyscript_executor *state, ta_binary64 list, double *length)
+{
+    *length = -1;
+    uint8_t kind = ta_tag_kind(list.bits);
+    if (kind == TA_ARRAY) {
+        const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
+        if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        *length = array->length;
+        return true;
+    }
+    const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(list)) : NULL;
+    if (!record || record->indices != TA_INDICES_NONE || ta_proxy_object(state, list)) return true;
+    ta_key key = ta_fixed_key(TA_FIELD_LENGTH);
+    uint64_t raw = ta_pack_value(TA_VOID, 0).bits;
+    ta_chain_lookup(state, (ta_key_query){list, &key}, &raw);
+    uint8_t found = ta_tag_kind(raw);
+    if (found == TA_ACCESSOR || found == 0 || ta_object_type(found)) return true;
+    if (!ta_push_slot(state, (ta_binary64){.bits = raw}) || !ta_value_convert(state, TA_INTRINSIC_VALUE_TO_NUMBER)) return false;
+    double n = ta_pop(state);
+    *length = !(n >= 1) ? 0 : n >= 9007199254740991.0 ? 9007199254740991.0 : (double)(uint64_t)n;
+    return true;
+}
+
 bool ta_visit_start(ta_tinyscript_executor *state, const ta_visit_request *request, bool *started)
 {
     *started = false;
     unsigned mode = request->mode;
     ta_binary64 list = request->list;
-    if (mode == 0 || mode >= TA_VISIT_MODES || ta_tag_kind(list.bits) != TA_ARRAY) return true;
+    if (mode == 0 || mode >= TA_VISIT_MODES) return true;
+    double length;
+    if (!ta_visit_length(state, list, &length)) return false;
+    /* A map's result past 2^32 - 1 elements is ArrayCreate's RangeError, which the guest body raises. */
+    if (length < 0 || (mode == TA_VISIT_MAP && length > 4294967295.0)) return true;
     /* A species other than %Array% constructs the result through guest code: the guest body makes it. */
     if ((mode == TA_VISIT_MAP || mode == TA_VISIT_FILTER) && !ta_default_array_species(state, list)) return true;
-    const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
-    if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    double length = array->length;
     state->hot.value_count = request->base;
     if (!ta_callable(request->callback)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not callable");
     ta_binary64 result = ta_pack_value(TA_VOID, 0), accumulator = request->option, accumulated = {.number = request->provided};

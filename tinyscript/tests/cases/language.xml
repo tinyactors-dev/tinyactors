@@ -931,7 +931,16 @@ try { [1, 2].forEach(id =&gt; { if (id === 2) throw new Error("order " + id + " 
 1,2
 0 2 false
 2,5000 true
-order 2 failed</stdout></command></case>
+order 2 failed</stdout></command></case><case id="array-callback-driver-array-likes"><description>Array's callback methods borrowed by an ordinary object run on the native driver too, as Node gives them: its length converted from a primitive, an inherited index, an index getter, an arguments object; a getter length still runs.</description><file name="ledger.js">const ledger = { length: "3", 0: 120, get 1() { return 80; } };
+console.log(Array.prototype.map.call(ledger, amount =&gt; amount / 10).length, Array.prototype.reduce.call(ledger, (sum, amount) =&gt; sum + amount));
+const archived = Object.create({ 0: "invoice" }); archived.length = 1;
+console.log(Array.prototype.map.call(archived, kind =&gt; kind.toUpperCase()).join());
+function refund() { return Array.prototype.filter.call(arguments, amount =&gt; amount &gt; 10).join(); }
+console.log(refund(5, 25, 40), Array.prototype.some.call({ length: -2, 0: 1 }, () =&gt; true));
+console.log(Array.prototype.findIndex.call({ get length() { return 2; }, 1: "paid" }, status =&gt; status === "paid"));</file><command args="run ledger.js"><stdout>3 200
+INVOICE
+25,40 false
+1</stdout></command></case>
   <case id="tree-redeclare">
   <description>tests/tree-redeclare.js runs and prints what it should.</description>
   <command args="run tests/tree-redeclare.js"><stdout>0</stdout></command>
