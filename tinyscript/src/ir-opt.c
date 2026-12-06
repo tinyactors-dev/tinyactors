@@ -737,6 +737,151 @@ static bool ta_ir_dead_stores(ta_ir *ir, uint32_t root)
     return changed;
 }
 
+/* Loop rotation: a loop that tests its exit first and ends by branching back,
+ *     block B { loop L { br_if B (exit); body; br L } }
+ * becomes a test before the loop and a conditional back edge,
+ *     block B { if (eqz exit') { loop L { body; br_if L (eqz exit) } } }
+ * so an iteration runs one branch instead of three (a compare, its exit jump and the back jump),
+ * and the back edge's compare fuses with its jump in Backend A. exit' is a copy: the test runs
+ * as often and in the same order as before. Only when nothing else in the loop branches to L (a
+ * continue that re-tests would skip the test) and the test has no labels or branches of its own. */
+enum { TA_IR_ROTATE_NODES = 24 };
+
+/* Puts wrapper, a childless node, where node is in its parent, and node under it. */
+static void ta_ir_wrap(ta_ir *ir, uint32_t node, uint32_t wrapper)
+{
+    ta_ir_node *nodes = ir->nodes;
+    uint32_t parent = nodes[node].parent;
+    if (nodes[parent].first == node) nodes[parent].first = wrapper;
+    else
+        for (uint32_t previous = nodes[parent].first; previous != 0; previous = nodes[previous].next)
+            if (nodes[previous].next == node) {
+                nodes[previous].next = wrapper;
+                break;
+            }
+    if (nodes[parent].last == node) nodes[parent].last = wrapper;
+    nodes[wrapper].parent = parent;
+    nodes[wrapper].next = nodes[node].next;
+    nodes[wrapper].first = nodes[wrapper].last = node;
+    nodes[node].parent = wrapper;
+    nodes[node].next = 0;
+}
+
+static bool ta_ir_copyable(uint8_t kind)
+{
+    switch (kind) {
+    case TA_IR_I32_CONST: case TA_IR_I64_CONST: case TA_IR_F64_CONST: case TA_IR_LOCAL_GET: case TA_IR_GLOBAL_GET:
+    case TA_IR_UNARY: case TA_IR_BINARY: case TA_IR_CALL_INTRINSIC:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* A copy of a label-free subtree of at most TA_IR_ROTATE_NODES nodes, or 0. */
+static uint32_t ta_ir_copy(ta_ir *ir, uint32_t root)
+{
+    uint32_t original[TA_IR_ROTATE_NODES], made[TA_IR_ROTATE_NODES], count = 0;
+    for (uint32_t node = root; node != 0;) {
+        if (count == TA_IR_ROTATE_NODES || !ta_ir_copyable(ir->nodes[node].kind)) return 0;
+        original[count++] = node;
+        if (ir->nodes[node].first != 0) {
+            node = ir->nodes[node].first;
+            continue;
+        }
+        while (node != root && ir->nodes[node].next == 0) node = ir->nodes[node].parent;
+        node = node == root ? 0 : ir->nodes[node].next;
+    }
+    for (uint32_t at = 0; at < count; ++at) {
+        ta_ir_node copy = ir->nodes[original[at]];
+        uint32_t parent = copy.parent;
+        made[at] = ta_ir_add(ir, copy);
+        if (made[at] == 0) return 0;
+        ir->nodes[made[at]].type = copy.type;
+        for (uint32_t up = 0; at != 0 && up < at; ++up)
+            if (original[up] == parent) {
+                ta_ir_attach(ir, made[up], made[at]);
+                break;
+            }
+    }
+    return ir->failed ? 0 : made[0];
+}
+
+static bool ta_ir_rotate_loop(ta_ir *ir, uint32_t loop)
+{
+    ta_ir_node *nodes = ir->nodes;
+    /* The loop's statements: its children, or those of the one sequence it holds. */
+    uint32_t body = loop;
+    if (nodes[loop].first != 0 && nodes[loop].first == nodes[loop].last && nodes[nodes[loop].first].kind == TA_IR_SEQUENCE)
+        body = nodes[loop].first;
+    uint32_t test = nodes[body].first, back = nodes[body].last, block = test ? nodes[test].target : 0;
+    if ((nodes[loop].type != TA_VOID && nodes[loop].type != TA_IR_NEVER) || test == 0 || test == back || nodes[test].kind != TA_IR_BR_IF ||
+        block == 0 || nodes[block].kind != TA_IR_BLOCK || nodes[test].first == 0 || nodes[nodes[test].first].next != 0 ||
+        nodes[back].kind != TA_IR_BR || nodes[back].target != loop || nodes[back].first != 0)
+        return false;
+    /* Leaving the loop by its end must reach the block's end, as the exit branch did: the loop is
+     * the block's last statement, through sequences. */
+    for (uint32_t at = loop; at != block; at = nodes[at].parent) {
+        uint32_t parent = nodes[at].parent;
+        if (parent == 0 || nodes[parent].last != at || (parent != block && nodes[parent].kind != TA_IR_SEQUENCE)) return false;
+    }
+    for (uint32_t child = nodes[test].next; child != back; child = nodes[child].next)
+        if (ta_ir_has_target(ir, child, loop)) return false;
+    uint32_t exit = nodes[test].first;
+    uint32_t copy = ta_ir_copy(ir, exit);
+    if (copy == 0) return false;
+    /* A branch tests nonzero, so eqz(eqz(x)) as a condition is x: the negated exit test of a loop
+     * whose test is eqz(x) is x itself, whatever x's values. */
+    bool negated = ir->nodes[exit].kind == TA_IR_UNARY && ir->nodes[exit].opcode == TA_OP_I32_EQZ;
+    uint32_t entry = negated ? ta_ir_take_value(ir, copy) :
+        ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = copy});
+    uint32_t then = ta_ir_add(ir, (ta_ir_node){.kind = TA_IR_THEN, .type = TA_VOID});
+    uint32_t branch = ta_ir_add(ir, (ta_ir_node){.kind = TA_IR_IF, .type = TA_VOID});
+    if (entry == 0 || then == 0 || branch == 0) return false;
+    nodes = ir->nodes;
+    /* The test leaves the loop's head; its condition, negated, becomes the back edge. */
+    uint32_t previous = test;
+    while (nodes[previous].next != back) previous = nodes[previous].next;
+    nodes[body].first = nodes[test].next;
+    nodes[previous].next = 0;
+    nodes[body].last = previous;
+    nodes[exit].parent = nodes[exit].next = 0;
+    nodes[test].first = nodes[test].last = 0;
+    ta_ir_clear_dead(ir, test, 0);
+    ta_ir_clear_dead(ir, back, 0);
+    uint32_t again = negated ? ta_ir_take_value(ir, exit) :
+        ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = exit});
+    uint32_t edge = ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = loop, .condition = again});
+    if (again == 0 || edge == 0) return false;
+    ta_ir_attach(ir, body, edge);
+    /* It now ends by falling through: a void loop, and so its sequence. */
+    ir->nodes[loop].type = TA_VOID;
+    ir->nodes[body].type = TA_VOID;
+    /* The loop moves under the if's then. */
+    ta_ir_wrap(ir, loop, then);
+    ta_ir_wrap(ir, then, branch);
+    nodes = ir->nodes;
+    nodes[entry].parent = branch;
+    nodes[entry].next = then;
+    nodes[branch].first = entry;
+    return !ir->failed;
+}
+
+static void ta_ir_rotate_loops(ta_ir *ir, uint32_t root)
+{
+    uint32_t stack[TA_IR_OPT_STACK_LIMIT];
+    uint32_t depth = 0;
+    stack[depth++] = root;
+    while (depth > 0 && !ir->failed) {
+        uint32_t at = stack[--depth];
+        if (ir->nodes[at].kind == TA_IR_LOOP) (void)ta_ir_rotate_loop(ir, at);
+        for (uint32_t child = ir->nodes[at].first; child != 0; child = ir->nodes[child].next) {
+            if (depth >= TA_IR_OPT_STACK_LIMIT) return;
+            stack[depth++] = child;
+        }
+    }
+}
+
 bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
 {
     if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return !ir->failed;
@@ -745,5 +890,6 @@ bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
     if (ir->private_locals && ta_ir_dead_stores(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
     ta_ir_eliminate_tdz(ir, *root);
     ta_ir_trim_dead(ir, *root);
-    return !ir->failed;
+    ta_ir_rotate_loops(ir, *root);
+    return ta_ir_rewrite(ir, root);
 }

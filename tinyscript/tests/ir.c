@@ -579,6 +579,42 @@ static bool ta_test_optimize(ta_test_pair *pair)
     }
     ta_ir_end(ir);
 
+    /* Loop rotation: block B { loop L { br_if B (eqz(local 0 < 10)); local 0 += 1; br L } } becomes
+     * block B { if (local 0 < 10) { loop L { local 0 += 1; br_if L (local 0 < 10) } } }. A loop with
+     * another branch to L (a continue that re-tests) stays. */
+    for (uint32_t continued = 0; continued < 2; ++continued) {
+        ta_test_begin(pair);
+        ir = &pair->ir;
+        uint32_t exit_block = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID});
+        uint32_t cycle = ta_ir_loop(ir, (ta_ir_loop_fields){.type = TA_VOID});
+        ta_ir_attach(ir, exit_block, cycle);
+        uint32_t test = ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = exit_block,
+            .condition = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ,
+                .operand = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_LT, .left = ta_test_local(ir, 0, TA_NUMBER),
+                    .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 10.0})})})});
+        uint32_t step = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = 0, .variable = TA_NUMBER,
+            .value = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_ADD, .left = ta_test_local(ir, 0, TA_NUMBER),
+                .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 1.0})})});
+        uint32_t retest = continued ? ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = cycle, .condition = ta_test_local(ir, 1, TA_BOOLEAN)}) : 0;
+        ta_ir_attach(ir, cycle, test);
+        ta_ir_attach(ir, cycle, step);
+        ta_ir_attach(ir, cycle, retest);
+        ta_ir_attach(ir, cycle, ta_ir_br(ir, (ta_ir_br_fields){.label = cycle}));
+        root = exit_block;
+        bool optimized = ta_ir_optimize(ir, &root);
+        uint32_t branch = ir->nodes[exit_block].first, entry = ir->nodes[branch].first;
+        uint32_t then = ir->nodes[entry].next, edge = ir->nodes[cycle].last;
+        bool rotated = optimized && ir->nodes[branch].kind == TA_IR_IF && ir->nodes[entry].kind == TA_IR_BINARY &&
+            ir->nodes[entry].opcode == TA_OP_F64_LT && ir->nodes[then].kind == TA_IR_THEN && ir->nodes[then].first == cycle &&
+            ir->nodes[cycle].first == step && ir->nodes[edge].kind == TA_IR_BR_IF && ir->nodes[edge].target == cycle &&
+            ir->nodes[ir->nodes[edge].first].kind == TA_IR_BINARY && ir->nodes[ir->nodes[edge].first].opcode == TA_OP_F64_LT;
+        if (!optimized || rotated == (continued != 0) || (continued && ir->nodes[cycle].first != test)) {
+            fprintf(stderr, "ir-test: loop rotation %s\n", continued ? "rotated a loop with a continue" : "failed");
+            passed = false;
+        }
+        ta_ir_end(ir);
+    }
+
     /* Constant propagation + constant if pruning: local 3 = 1; if (local 3) 7 else 9 -> 7. */
     ta_test_begin(pair);
     ir = &pair->ir;
