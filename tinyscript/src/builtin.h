@@ -1184,6 +1184,7 @@ bool ta_regexp_construct(ta_tinyscript_executor *state, const ta_regexp_construc
 bool ta_regexp_create(ta_tinyscript_executor *state, ta_binary64 pattern, ta_binary64 flags);
 /* A RegExp method by native id, and String.prototype.search. */
 bool ta_regexp_method(ta_tinyscript_executor *state, const ta_method_call *call);
+bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op);
 /* The kinds of a resume object (hot.pending): its first field. */
 enum { TA_PENDING_REGEXP = 1 };
 /* hot.pending_error while a native is paused: the run that paused ends, and the next run of the

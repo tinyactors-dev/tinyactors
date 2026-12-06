@@ -4134,6 +4134,20 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                 continue;
                             }
                         }
+                        if (nid == TA_NATIVE_PROTO_REGEXP_EXEC && supplied == 1u &&
+                            ta_tag_kind(locals[regs[0]].bits) == TA_RECORD &&
+                            ta_tag_kind(locals[regs[2]].bits) == TA_STRING &&
+                            !(invocation->hot.managed.spill != NULL &&
+                              invocation->hot.managed.capacity - invocation->hot.managed.used < invocation->collect_below) &&
+                            invocation->hot.value_count < TA_VALUE_DEPTH) {
+                            ta_bc_binary_op op = {.left = locals[regs[0]], .right = locals[regs[2]]};
+                            if (ta_bc_regexp_exec(invocation, &op)) {
+                                locals[ip->dst] = op.result;
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                        }
                     }
                 }
                 ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};

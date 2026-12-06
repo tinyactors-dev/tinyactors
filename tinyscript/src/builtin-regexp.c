@@ -868,6 +868,87 @@ static bool ta_regexp_builtin_exec(ta_tinyscript_executor *state, ta_binary64 re
     return ta_push_slot(state, result);
 }
 
+bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op)
+{
+    ta_native_journal *journal = ta_native_journal_of(state);
+    const ta_hot_state *hot = ta_hot_view(state);
+    if (__builtin_expect(journal->replaying || hot->importing_data || hot->object_count >= TA_IMAGE_BASE - 12u, 0))
+        return false;
+    uint32_t descriptor = ta_regexp_descriptor(state, op->left);
+    if (!descriptor) return false;
+    double handle = ta_unpack_scalar(op->left);
+    if (handle <= 0 || handle > (double)TA_IMAGE_BASE) return false;
+    ta_record *record = ta_new_record_at(state, handle);
+    if (!record || record->field_count == 0 || record->field_count >= TA_RECORD_TABLE ||
+        record->fields[0].key.type != TA_STRING || record->fields[0].key.value != (double)TA_FIELD_LAST_INDEX ||
+        record->fields[0].key.read_only || ta_tag_kind(record->fields[0].value) != TA_NUMBER)
+        return false;
+    ta_string_view view;
+    double input_ref = ta_unpack_scalar(op->right);
+    if (!ta_string_view_at(state, input_ref, &view) || view.units.length > 512u) return false;
+    ta_regexp_engine engine;
+    if (!ta_regexp_load(state, descriptor, &engine)) return false;
+    if ((engine.flags & TA_REGEXP_HAS_INDICES) != 0 || engine.program.names != 0 || engine.program.captures > 8u)
+        return false;
+    ta_arena *arena = ta_heap_arena(state);
+    if (arena->capacity - arena->used < 6144u) return false;
+    double number = (ta_binary64){.bits = record->fields[0].value}.number;
+    double last_index = !(number > 0) ? 0 : number > 9007199254740991.0 ? 9007199254740991.0 : (double)(uint64_t)number;
+    bool global = (engine.flags & TA_REGEXP_GLOBAL) != 0, sticky = (engine.flags & TA_REGEXP_STICKY) != 0;
+    uint32_t start = !global && !sticky ? 0 : last_index > (double)UINT32_MAX ? UINT32_MAX : (uint32_t)last_index;
+    bool matched = false;
+    if (start <= view.units.length / 2u) {
+        uint32_t slot_count = 2u * engine.program.captures + engine.program.registers;
+        ta_regexp_state match_state = {engine.slots, engine.slots + slot_count, engine.words - slot_count, 0, 0, 0, 0, 0};
+        ta_regexp_match match = {&engine.program, view.units, start, sticky};
+        uint64_t fuel = journal->fuel;
+        ta_regexp_status status = ta_regexp_run(&match, &match_state, &fuel);
+        if (status != TA_REGEXP_MATCHED && status != TA_REGEXP_FAILED) return false;
+        journal->fuel = fuel;
+        matched = status == TA_REGEXP_MATCHED;
+    }
+    if (global || sticky)
+        record->fields[0].value = ta_pack_value(TA_NUMBER, matched ? engine.slots[1] : 0).bits;
+    if (!matched) {
+        op->result = ta_pack_value(TA_NULL, 0);
+        return true;
+    }
+    uint32_t captures = engine.program.captures;
+    ta_array *array = ta_allocate(arena, sizeof *array, _Alignof(ta_array));
+    if (!array) return false;
+    *array = (ta_array){.length = captures};
+    if (!ta_map_prepare_indexed(&array->elements, (ta_indexed_table_spec){captures, 3u}, arena)) return false;
+    for (uint32_t group = 0; group < captures; ++group) {
+        uint32_t from = engine.slots[2u * group], to = engine.slots[2u * group + 1u];
+        if (from == TA_REGEXP_UNSET || to == TA_REGEXP_UNSET) {
+            array->elements.values[group] = ta_tag_prefix(TA_VOID);
+        } else if (to <= from) {
+            array->elements.values[group] = ta_pack_value(TA_STRING, INT32_MIN).bits;
+        } else if (from == 0 && to == view.units.length / 2u) {
+            array->elements.values[group] = op->right.bits;
+        } else {
+            size_t bytes = 2u * (size_t)(to - from);
+            ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
+            uint8_t *data = ta_allocate(arena, bytes, 1);
+            if (!storage || !data) return false;
+            ta_copy(data, view.units.data + 2u * (size_t)from, bytes);
+            *storage = (ta_buffer){data, bytes, bytes};
+            if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)bytes, 0}}))
+                return false;
+            array->elements.values[group] = ta_pack_value(TA_STRING, ta_pop(state)).bits;
+        }
+    }
+    ta_map_pair index_pair = {.key = ta_fixed_key(TA_FIELD_INDEX), .value = ta_pack_value(TA_NUMBER, engine.slots[0]).bits};
+    ta_map_pair input_pair = {.key = ta_fixed_key(TA_FIELD_INPUT), .value = op->right.bits};
+    ta_map_pair groups_pair = {.key = ta_fixed_key(TA_FIELD_GROUPS), .value = ta_tag_prefix(TA_VOID)};
+    if (!ta_map_put(&array->elements, &index_pair, arena) ||
+        !ta_map_put(&array->elements, &input_pair, arena) ||
+        !ta_map_put(&array->elements, &groups_pair, arena)) return false;
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array})) return false;
+    op->result = ta_pack_value(TA_ARRAY, ta_pop(state));
+    return true;
+}
+
 /* ToString of argument, pushed as a string value. */
 static bool ta_regexp_input(ta_tinyscript_executor *state, ta_binary64 argument)
 {
