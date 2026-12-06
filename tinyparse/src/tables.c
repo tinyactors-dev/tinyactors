@@ -219,11 +219,12 @@ static void tp_tables_add_grammar_objects(tp_tables *tables, uint32_t which)
         tp_tables_add_tree(tables, which, grammar->tokens[i].pattern);
     for (i = 0; i < grammar->rule_count; i++)
         tp_tables_add_tree(tables, which, grammar->rules[i].body);
-    if (grammar->vm_program != 0)
-        for (i = 0; i < grammar->vm_program->instruction_count; i++) {
+    if (grammar->vm_program != 0) {
+        for (i = 0; i < grammar->vm_program->instruction_count; i++)
             tp_tables_add_tree(tables, which, grammar->vm_program->instructions[i].pattern);
-            tp_tables_add_tree(tables, which, grammar->vm_program->instructions[i].source);
-        }
+        for (i = 0; i < grammar->vm_program->choice_alt_count; i++)
+            tp_tables_add_tree(tables, which, grammar->vm_program->choice_sources[i]);
+    }
     for (i = 0; i < tables->grammars[which].nodes.count && !tables->failed; i++)
         tp_tables_add_node_refs(tables, which, (const tp_ir *)tables->grammars[which].nodes.items[i]);
 }
@@ -1014,34 +1015,63 @@ static void tp_tables_emit_program(const tp_tables_out *out, uint32_t which)
         tp_tables_name(out, which, "_program_code[] = {\n");
         for (i = 0; i < program->instruction_count; i++) {
             const tp_instruction *in = &program->instructions[i];
-            tp_tables_text(cursor, "    {.op = (tp_vm_op)");
+            tp_tables_text(cursor, "    {.op = ");
             tp_tables_u32(cursor, (uint32_t)in->op);
+            tp_tables_text(cursor, "u");
             tp_tables_node_field(out, "pattern", in->pattern);
-            tp_tables_node_field(out, "source", in->source);
+            tp_tables_field(cursor, "target", in->target);
             tp_tables_text(cursor, ", .symbol = ");
             tp_tables_u32(cursor, in->symbol);
             tp_tables_text(cursor, "u");
-            tp_tables_field(cursor, "target", in->target);
-            tp_tables_field(cursor, "start", in->start);
-            tp_tables_field(cursor, "count", in->count);
-            tp_tables_field(cursor, "min", in->min);
-            tp_tables_field(cursor, "max", in->max);
-            tp_tables_field(cursor, "aux", in->aux);
-            tp_tables_field(cursor, "tail", in->tail);
-            tp_tables_field(cursor, "slot_count", in->slot_count);
+            tp_tables_text(cursor, ", .aux = ");
+            tp_tables_u32(cursor, in->aux);
+            tp_tables_text(cursor, "u");
+            tp_tables_text(cursor, ", .aux2 = ");
+            tp_tables_u32(cursor, in->aux2);
+            tp_tables_text(cursor, "u");
+            tp_tables_field(cursor, "flags", (uint32_t)in->flags);
             tp_tables_text(cursor, "},\n");
         }
         tp_tables_text(cursor, "};\n");
     }
-    if (program->child_count > 0) {
+    if (program->choice_alt_count > 0) {
         tp_tables_text(cursor, "static const uint32_t ");
-        tp_tables_name(out, which, "_program_children[] = {");
-        for (i = 0; i < program->child_count; i++) {
+        tp_tables_name(out, which, "_program_choice_alts[] = {");
+        for (i = 0; i < program->choice_alt_count; i++) {
             tp_tables_text(cursor, i % 12u == 0u ? "\n    " : " ");
-            tp_tables_u32(cursor, program->children[i]);
+            tp_tables_u32(cursor, program->choice_alts[i]);
             tp_tables_text(cursor, "u,");
         }
         tp_tables_text(cursor, "\n};\n");
+        tp_tables_text(cursor, "static tp_ir *const ");
+        tp_tables_name(out, which, "_program_choice_sources[] = {");
+        for (i = 0; i < program->choice_alt_count; i++) {
+            const tp_ir *src = program->choice_sources[i];
+            tp_tables_text(cursor, i % 4u == 0u ? "\n    " : " ");
+            if (src == 0)
+                tp_tables_text(cursor, "0,");
+            else {
+                tp_tables_slot slot = tp_tables_lookup(out->tables, src);
+                tp_tables_address_of(out, (tp_tables_address){"tp_ir", slot.grammar, "_ir", slot.index});
+                tp_tables_byte(cursor, ',');
+            }
+        }
+        tp_tables_text(cursor, "\n};\n");
+    }
+    if (program->choice_count > 0) {
+        tp_tables_text(cursor, "static const tp_vm_choice ");
+        tp_tables_name(out, which, "_program_choices[] = {\n");
+        for (i = 0; i < program->choice_count; i++) {
+            const tp_vm_choice *ch = &program->choices[i];
+            tp_tables_text(cursor, "    {.count = ");
+            tp_tables_u32(cursor, ch->count);
+            tp_tables_text(cursor, "u");
+            tp_tables_field(cursor, "alt_start", ch->alt_start);
+            tp_tables_text(cursor, ", .eof_mask = ");
+            tp_tables_u64(cursor, ch->eof_mask);
+            tp_tables_text(cursor, "},\n");
+        }
+        tp_tables_text(cursor, "};\n");
     }
     tp_tables_text(cursor, "static const tp_program ");
     tp_tables_name(out, which, "_program = {.instructions = ");
@@ -1051,12 +1081,20 @@ static void tp_tables_emit_program(const tp_tables_out *out, uint32_t which)
         tp_tables_text(cursor, "0");
     tp_tables_field(cursor, "instruction_count", program->instruction_count);
     tp_tables_field(cursor, "instruction_capacity", program->instruction_count);
-    if (program->child_count > 0) {
-        tp_tables_text(cursor, ", .children = ");
-        tp_tables_address_of(out, (tp_tables_address){"uint32_t", which, "_program_children", 0});
+    if (program->choice_count > 0) {
+        tp_tables_text(cursor, ", .choices = ");
+        tp_tables_address_of(out, (tp_tables_address){"tp_vm_choice", which, "_program_choices", 0});
     }
-    tp_tables_field(cursor, "child_count", program->child_count);
-    tp_tables_field(cursor, "child_capacity", program->child_count);
+    tp_tables_field(cursor, "choice_count", program->choice_count);
+    tp_tables_field(cursor, "choice_capacity", program->choice_count);
+    if (program->choice_alt_count > 0) {
+        tp_tables_text(cursor, ", .choice_alts = ");
+        tp_tables_address_of(out, (tp_tables_address){"uint32_t", which, "_program_choice_alts", 0});
+        tp_tables_text(cursor, ", .choice_sources = (tp_ir **)");
+        tp_tables_name(out, which, "_program_choice_sources");
+    }
+    tp_tables_field(cursor, "choice_alt_count", program->choice_alt_count);
+    tp_tables_field(cursor, "choice_alt_capacity", program->choice_alt_count);
     tp_tables_field(cursor, "start_program", program->start_program);
     tp_tables_text(cursor, ", .grammar = &");
     tp_tables_name(out, which, "};\n");
@@ -1149,8 +1187,8 @@ void tp_tables_emit(tp_parser_cursor *cursor, const char *prefix, const tp_table
     tp_tables_u32(cursor, (uint32_t)TP_OP_PARAM_REF);
     tp_tables_text(cursor, " && TP_TOK_MATCH == ");
     tp_tables_u32(cursor, (uint32_t)TP_TOK_MATCH);
-    tp_tables_text(cursor, " && TP_VM_PARSE_DEFERRED == ");
-    tp_tables_u32(cursor, (uint32_t)TP_VM_PARSE_DEFERRED);
+    tp_tables_text(cursor, " && TP_VM_PARSE_DEFERRED_NEXT == ");
+    tp_tables_u32(cursor, (uint32_t)TP_VM_PARSE_DEFERRED_NEXT);
     tp_tables_text(cursor, " && TP_EXTRA_ERROR == ");
     tp_tables_u32(cursor, (uint32_t)TP_EXTRA_ERROR);
     tp_tables_text(cursor, " && TP_EXTRA_ATTACH_LEADING == ");

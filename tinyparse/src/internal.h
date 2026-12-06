@@ -449,95 +449,101 @@ typedef struct tp_token_program {
     const tp_ir          *fast_kw_source;
 } tp_token_program;
 
-/* ** W59 bytecode VM instruction set.
+/* ** Linear bytecode VM instruction set.
 **
-** The grammar's rule/token IR is lowered to a flat instruction array that a
-** single dispatch loop (tp_execute_vm in vm.c) walks with explicit arena-grown
-** backtrack and return stacks instead of the C call stack. The ISA is structural:
-** each IR combinator lowers to a short, fixed instruction sequence with a
-** well-defined save/restore order, so the concrete syntax tree is byte-identical
-** between the VM and the C-compiled
-** parser (cc-diff), all anchored by the conformance suite. Terminals call the
-** SAME token matcher (tp_token_match_memo) and the SAME tree builder
-** (tp_tree_builder_*); only dispatch differs between the lowered forms.
-**
-** Operand conventions per opcode are documented at each lowering site in
-** vmcompile.c. `target' is a program index (resolved at lower time); `symbol' is
-** an interned id (kind/field/alias/goal); `pattern' points at the IR node a
-** terminal matches (so tp_token_match_memo and first-byte dispatch run verbatim);
-** `aux' carries a small immediate (repeat bounds, no-extras mode). */
+** The grammar's rule/token IR is lowered once per grammar to a contiguous
+** instruction stream (vmcompile.c) executed by a single stackless dispatch
+** loop (tp_vm_run in vm.c):
+**   - SEQ emits its children back-to-back with zero wrapper instructions.
+**   - FIELD and ALIAS propagate statically at lower time into MATCH/CALL
+**     operands, so zero field/alias instructions execute at run time.
+**   - CHOICE builds an O(1) 256-entry first-byte bitmask dispatch table
+**     (masks8 for <= 8 alternatives, masks64 for <= 64) for dynamic grammars.
+**   - Call frames and backtrack savepoints live on two lean inline-first
+**     segmented stacks, keeping normal nesting on the C stack and deep
+**     inputs bounded only by the parse arena. */
 typedef enum tp_vm_op {
-    TP_VM_MATCH = 0,   /* match pattern (token/literal/byte op) at cursor, emit leaf */
-    TP_VM_EOF,         /* consume extras, then succeed iff cursor is at end of input */
-    TP_VM_CALL,        /* enter rule at target: open a node, parse body, link, close  */
-    TP_VM_RETURN,      /* close the current rule node and resume the caller           */
-    TP_VM_CHOICE,      /* begin an ordered choice over a contiguous alternative list  */
-    TP_VM_REPEAT,      /* run a repeat (min/max in aux/symbol) over a sub-program     */
-    TP_VM_OPTIONAL,    /* run child sub-program zero or one time, always succeed      */
-    TP_VM_SEQ,         /* run a contiguous list of child sub-programs in order        */
-    TP_VM_FIELD,       /* decorate the child sub-program's node with a field symbol   */
-    TP_VM_ALIAS,       /* report the child sub-program's node under an alias kind     */
-    TP_VM_GOAL,        /* set the active lexical goal around the child sub-program    */
-    TP_VM_NO_EXTRAS,   /* toggle extras consumption around the child sub-program      */
-    TP_VM_RECOVER,     /* run the child sub-program with end-of-input recovery armed  */
-    TP_VM_BYTE,        /* anonymous one-byte op (any/class/class-name/not) in a rule  */
-    TP_VM_INJECT,      /* match the region sub-program, then splice an embedded parse */
-    TP_VM_HALT,        /* end of the start program: stop the dispatch loop            */
-    TP_VM_NOT_RULE,    /* rule-level negative-lookahead: child[0] is a token          */
-                       /* lookahead, child[1] a rule call. Lowered/dispatched in a    */
-                       /* later phase (lex-goal-implementation)                       */
-    TP_VM_DEFERRED_SLOT, /* declare a per-invocation slot in the enclosing rule frame */
-                       /* (symbol = slot_name); zero-width success, emits no node     */
-                       /* (lex-goal-implementation)                                   */
-    TP_VM_DEFER,       /* match the child sub-program (target), copy its matched byte  */
-                       /* span into the parse arena and enqueue it onto the named slot */
-                       /* (symbol = slot_name); the CST is identical to the unwrapped  */
-                       /* match (lex-goal-implementation)                             */
-    TP_VM_PARSE_DEFERRED /* drain a slot, invoking a rule per item. A NO-OP placeholder */
-                       /* this phase; Phase 4 implements the drain. Carries           */
-                       /* symbol = slot_name, min = rule_index, max = goal_entry_index */
-                       /* (lex-goal-implementation)                                   */
+    TP_VM_HALT = 0,          /* end of start/inject body: return TP_VM_MATCH_OK   */
+    TP_VM_RET,               /* end of rule body: close rule frame, resume caller */
+    TP_VM_JMP,               /* pc = target                                       */
+    TP_VM_OP_FAIL,           /* unconditional fail (unresolved ref, empty choice) */
+    TP_VM_MATCH_LIT,         /* match literal pattern inline, emit leaf           */
+    TP_VM_MATCH_TOK,         /* match token pattern (aux=field, aux2=alias)       */
+    TP_VM_BYTE,              /* anonymous byte op pattern (no node emitted)       */
+    TP_VM_EOF,               /* consume extras, flush held, succeed at EOF        */
+    TP_VM_CALL,              /* call rule body at target (aux=field, aux2=alias)  */
+    TP_VM_CHOICE,            /* O(1) bitmask or generic ordered choice (aux=idx)  */
+    TP_VM_COMMIT,            /* commit top CHOICE/OPT save, jump to target        */
+    TP_VM_SAVE_OPT,          /* OPTIONAL entry: push save (fail -> target)        */
+    TP_VM_REPEAT_BEGIN,      /* REPEAT entry: push save (min=aux,max=aux2,->tgt)  */
+    TP_VM_REPEAT_STEP,       /* REPEAT body end: advance reps & loop to target    */
+    TP_VM_SEQ_STEP,          /* recover-only SEQ composite guard (fail -> target) */
+    TP_VM_SEQ_STEP_END,      /* pop active recover-only SEQ composite guard       */
+    TP_VM_GOAL_PUSH,         /* push active_goal, set active_goal = symbol        */
+    TP_VM_GOAL_POP,          /* pop active_goal                                   */
+    TP_VM_NO_EXTRAS_PUSH,    /* push no_extras, set no_extras = (aux == 0)        */
+    TP_VM_NO_EXTRAS_POP,     /* pop no_extras                                     */
+    TP_VM_RECOVER_BEGIN,     /* push recover save (pattern = recover IR node)     */
+    TP_VM_RECOVER_END,       /* pop recover save, restore outer_recover           */
+    TP_VM_INJECT,            /* match region at target, splice embedded grammar   */
+    TP_VM_NOT_RULE,          /* pure token guard pattern (trigger=symbol)         */
+    TP_VM_DEFERRED_SLOT,     /* claim deferred slot `symbol' in current scope     */
+    TP_VM_DEFER_BEGIN,       /* save cursor + sink count for DEFER `symbol'       */
+    TP_VM_DEFER_END,         /* copy span, enqueue onto slot `symbol'             */
+    TP_VM_PARSE_DEFERRED,    /* start draining slot `symbol' (done -> target)     */
+    TP_VM_PARSE_DEFERRED_NEXT /* advance drain to next item or finish             */
 } tp_vm_op;
 
-/* ** One VM instruction. A combinator's children are not inlined; instead the
-** instruction names a sub-program by index range (start/count) or a single child
-** program (target), which the dispatch loop runs through the return stack. This
-** keeps each instruction fixed-width and the lowering a faithful, auditable image
-** of the IR tree -- the byte-identical contract is verified by the differential
-** harness, not assumed. */
+/* ** Per-instruction flag bits packed into tp_instruction.flags.
+** Bits 0..1 mirror TP_RULE_HIDDEN / TP_RULE_TRANSPARENT_ALWAYS on TP_VM_CALL;
+** bits 8..15 hold the rule's deferred-slot count (0..255) on TP_VM_CALL. */
+enum {
+    TP_BC_FLAG_HIDDEN      = 1u << 0, /* mirrors TP_RULE_HIDDEN */
+    TP_BC_FLAG_TRANSPARENT = 1u << 1, /* mirrors TP_RULE_TRANSPARENT_ALWAYS */
+    TP_BC_FLAG_SEQ_ITEM    = 1u << 2, /* direct element of a SEQ (EOF recovery) */
+    TP_BC_FLAG_REDIRECT    = 1u << 3, /* MATCH_TOK symbol is a lex-goal trigger */
+    TP_BC_FLAG_TAIL        = 1u << 4, /* CALL in tail position (analyze-tailcalls) */
+    TP_BC_SLOT_SHIFT       = 8u
+};
+
+/* ** One linear VM instruction (32 bytes, two per cache line). */
 typedef struct tp_instruction {
-    tp_vm_op  op;
-    tp_ir    *pattern;   /* TP_VM_MATCH / TP_VM_BYTE: the IR node to match        */
-    tp_ir    *source;    /* the IR node this instruction lowered from (for W46    */
-                         /* choice prediction, which resolves through the node)   */
-    uint32_t  symbol;    /* interned kind/field/alias/goal id, or TP_NO_SYMBOL    */
-    uint32_t  target;    /* TP_VM_CALL/CHOICE/REPEAT/OPTIONAL/...: a child program*/
-    uint32_t  start;     /* TP_VM_SEQ/CHOICE: first child program in the table    */
-    uint32_t  count;     /* TP_VM_SEQ/CHOICE: number of child programs            */
-    uint32_t  min;       /* TP_VM_REPEAT lower bound                              */
-    uint32_t  max;       /* TP_VM_REPEAT upper bound (0 = unbounded)              */
-    uint32_t  aux;       /* small immediate (TP_VM_NO_EXTRAS mode, etc.)          */
-    uint8_t   tail;      /* TP_VM_CALL in tail position (W14-6): the iterative    */
-                         /* driver reuses the current frame instead of pushing   */
-    uint32_t  slot_count;/* TP_VM_CALL: target rule's deferred-slot count         */
-                         /* (runtime only, not serialized)                       */
+    tp_ir   *pattern;  /* MATCH_LIT/TOK/BYTE, RECOVER, INJECT, NOT_RULE         */
+    uint32_t target;   /* CALL body pc, JMP/COMMIT/SAVE/REPEAT/INJECT/PD target */
+    uint32_t symbol;   /* kind/rule/goal/slot/trigger symbol                    */
+    uint32_t aux;      /* field (MATCH/CALL), choice idx, repeat min, mode      */
+    uint32_t aux2;     /* alias (MATCH/CALL), repeat max, template rule index   */
+    uint16_t op;       /* tp_vm_op                                              */
+    uint16_t flags;    /* TP_BC_FLAG_* and CALL slot_count in high byte         */
 } tp_instruction;
 
-/* ** A lowered grammar: the flat instruction array plus a side table of
-** sub-program entry points the combinators reference, all arena-allocated. A
-** "program" is an index into instructions where execution of one IR node begins;
-** combinators reference their children by program index (children[]). The whole
-** structure is built once per parse by tp_compile_program and read-only during
-** dispatch. */
+/* ** Precomputed choice dispatch descriptor for TP_VM_CHOICE.
+** Dynamic grammars populate masks8 (count <= 8) or masks64 (count <= 64) for
+** O(1) first-byte dispatch; frozen static tables leave both NULL and fall back
+** to choice_sources[] so generated C stays compact. */
+typedef struct tp_vm_choice {
+    uint32_t        count;     /* number of alternatives                        */
+    uint32_t        alt_start; /* offset into program->choice_alts[] / sources  */
+    uint64_t        eof_mask;  /* open alternatives admitted at EOF             */
+    const uint8_t  *masks8;    /* 256-byte bitmask when count <= 8, else NULL   */
+    const uint64_t *masks64;   /* 256-entry bitmask when 9..64 alts, else NULL  */
+} tp_vm_choice;
+
+/* ** A lowered grammar: flat linear instruction stream plus choice dispatch
+** tables, all arena-allocated and read-only during dispatch. */
 typedef struct tp_program {
     tp_arena       *arena;
     tp_instruction *instructions;
     uint32_t        instruction_count;
     uint32_t        instruction_capacity;
-    uint32_t       *children;          /* flat child-program index table        */
-    uint32_t        child_count;
-    uint32_t        child_capacity;
-    uint32_t        start_program;     /* entry point for the grammar start rule */
+    tp_vm_choice   *choices;
+    uint32_t        choice_count;
+    uint32_t        choice_capacity;
+    uint32_t       *choice_alts;
+    tp_ir         **choice_sources;
+    uint32_t        choice_alt_count;
+    uint32_t        choice_alt_capacity;
+    uint32_t        start_program;     /* entry pc for the start rule body      */
     const tinyparse_grammar *grammar;
 } tp_program;
 
@@ -1697,106 +1703,6 @@ typedef enum tp_vm_signal {
     TP_VM_OOM = -1
 } tp_vm_signal;
 
-/* ** One frame of the explicit work/continuation stack the iterative driver
-** (tp_vm_run, W14-6) pumps. Each frame is one in-progress program node carrying
-** the marks the old C recursion held in locals -- the saved builder count, input
-** position and sink count, the child sink, the repeat counter, the saved
-** recover/goal/no_extras, and the rule node / memo key for a CALL -- so resuming a
-** frame after its child frame resolves picks up exactly where the C return would
-** have. `step' is the phase within the op (which child / which attempt is in
-** flight). The same struct is shared by vm.c's driver and the generated compiled
-** parser (emitparser.c references it), so there is one frame layout. */
-typedef struct tp_vm_frame {
-    uint32_t      program;        /* program index being executed        */
-    uint32_t      step;           /* phase within this op                 */
-    tp_vm_sink   *sink;           /* sink this program writes into        */
-    uint32_t      field;
-    uint32_t      alias;
-    uint32_t      saved_count;    /* builder/pos/sink marks for restore   */
-    uint32_t      saved_pos;
-    uint32_t      saved_sink;
-    uint64_t      saved_held;     /* held-trivia marks for restore (tp_vm_held_mark) */
-    uint32_t      saved_content;  /* content_end mark for restore         */
-    uint32_t      i;              /* SEQ/CHOICE child index               */
-    uint32_t      reps;           /* REPEAT iteration count               */
-    uint32_t      look;           /* CHOICE lookahead position            */
-    const tp_ir  *outer_recover;  /* saved recovery scope                 */
-    int           outer_fired;
-    uint32_t      outer_start;
-    uint32_t      saved_goal;     /* saved lexical goal (GOAL)            */
-    int           saved_no_extras;/* saved no_extras (NO_EXTRAS)          */
-    tp_vm_sink   *children;       /* CALL: the rule body's child sink     */
-    tp_vm_sink    children_storage;/* CALL: inline sink storage, used when   */
-                                  /* state->children_inline (stable C frame) */
-    uint32_t      node;           /* CALL: the rule node index            */
-    uint32_t      start;          /* CALL: the rule node start byte       */
-    uint32_t      kind;           /* CALL: the rule node kind             */
-    uint32_t      target;         /* CALL: body program / memo key        */
-    uint32_t      memo_pos;       /* CALL: memo key offset                */
-    uint32_t      diag_before;    /* CALL: diagnostics count on entry     */
-    int           memoable;       /* CALL: memo eligible at this site     */
-    int           seen_success;   /* CALL: a marked success is being retried */
-    int           hidden;         /* CALL: rule is TP_RULE_HIDDEN, no alias (W17-FLAT) */
-    int           transparent;    /* CALL: rule is TRANSPARENT_ALWAYS, no alias,    */
-                                  /* no node pushed; body ran into the caller's sink */
-                                  /* (W17-RECLAIM)                                   */
-    int           seen_transparent_mark; /* CALL (VM only): the TRANSPARENT_ALWAYS  */
-                                  /* mark, read once at prologue entry and consulted */
-                                  /* after the memo probe to arm `transparent'       */
-    uint32_t       slot_count;    /* CALL: number of deferred-slot frames for this   */
-                                  /* invocation (lex-goal-implementation)            */
-    tp_slot_frame *slots;         /* CALL: per-invocation slot storage, NULL when    */
-                                  /* slot_count == 0 (lex-goal-implementation)       */
-} tp_vm_frame;
-
-/* ** The explicit work/continuation stack, grown geometrically from the parse
-** arena (arenas never realloc in place, so growth copies; the lifetime is the
-** parse). Shared by vm.c and the generated parser. */
-/* ** The VM's frame stack, in segments of TP_VM_STACK_SEGMENT frames that never move:
-** growing adds a segment instead of copying every frame into a block twice the size,
-** so a deep parse holds about its depth in frames, not twice its peak (the arena
-** never takes an outgrown block back). Segments stay for reuse when it shrinks. */
-enum { TP_VM_STACK_SEGMENT = 64 };
-
-typedef struct tp_vm_stack {
-    tp_vm_frame **segments;
-    uint32_t      segment_count;
-    uint32_t      segment_capacity;
-    uint32_t      count;
-} tp_vm_stack;
-
-/* ** The frame at index (below count). */
-static inline tp_vm_frame *tp_vm_stack_at(const tp_vm_stack *stack, uint32_t index)
-{
-    return &stack->segments[index / TP_VM_STACK_SEGMENT][index % TP_VM_STACK_SEGMENT];
-}
-
-/* ** The top frame (count > 0). */
-static inline tp_vm_frame *tp_vm_stack_top(const tp_vm_stack *stack)
-{
-    return tp_vm_stack_at(stack, stack->count - 1);
-}
-
-/* ** Push a fresh frame for `program' onto the arena-backed stack. The new frame's
-** step starts at 0; its scratch marks are zeroed lazily by the op that uses them.
-** Returns 0 only on allocation failure. */
-int tp_vm_stack_push(tp_arena *arena, tp_vm_stack *stack, uint32_t program,
-                     tp_vm_sink *sink, uint32_t field, uint32_t alias);
-
-/* ** The CALL prologue/epilogue, factored out of the old recursive
-** tp_vm_run_call_body so the iterative driver runs the rule body on the SAME
-** explicit stack (no C recursion). `enter' does the memo probe, the leading-extras
-** consume and the node open; it returns 1 to descend into the body or 0 to resolve
-** immediately with *resolved holding the signal. `exit' does the link / memo store
-** after the body returns `sig' and returns the CALL frame's signal. Both reproduce
-** tp_vm_run_call_body's prologue/epilogue byte-for-byte; the generated compiled
-** parser calls the same two functions. */
-int tp_vm_call_enter(tp_vm_state *state, tp_vm_frame *frame,
-                     uint32_t target, uint32_t symbol, tp_vm_sink *sink,
-                     uint32_t field, uint32_t alias, int *resolved);
-int tp_vm_call_exit(tp_vm_state *state, tp_vm_frame *frame, tp_vm_sink *sink,
-                    uint32_t field, uint32_t alias, int sig);
-
 /* ** The raw hidden-by-symbol index byte for `symbol' (W17-RECLAIM): bit 0
 ** (TP_RULE_HIDDEN) marks an exit-time collapse candidate, bit 1
 ** (TP_RULE_TRANSPARENT_ALWAYS) a rule whose wrapper node the entry path skips.
@@ -1829,18 +1735,6 @@ int tp_grammar_rule_hidden(const tinyparse_grammar *grammar, uint32_t symbol);
 /* ** Build the grammar's hidden-rule-by-symbol index if not already built
 ** (W17-FLAT). Called once before the parse loop, like the token index. */
 void tp_grammar_build_hidden_index(tinyparse_grammar *grammar);
-
-/* ** The shared hidden-rule collapse, run from the node-close epilogue when a
-** rule marked TP_RULE_HIDDEN turned out to be a pure pass-through (W17-FLAT):
-** the body contributed exactly one child and the call carried no alias. Instead
-** of emitting the wrapper node `node', promote its single child into the caller's
-** sink, re-stamped with the call's field, so the wrapper is omitted from the tree
-** and its child takes its place. The wrapper node slot is left orphaned (nothing
-** links to it; the cursor never reaches it). Returns 1 on success, 0 on OOM (the
-** push grow failed). It is the single mechanism the VM and the generated parser
-** both call, so the two engines flatten identically. */
-static inline int tp_vm_collapse_hidden(tp_vm_state *state, tp_vm_frame *fr,
-                                        tp_vm_sink *sink, uint32_t field);
 
 /* ** Append a node index to a sink, and (when the sink names a parent) wire the
 ** child's parent/next_sibling inline -- the W17-CST incremental sibling linking.
@@ -1890,28 +1784,6 @@ static inline void tp_vm_sink_close(tp_tree_builder *builder, uint32_t parent,
     } else {
         p->first_child = TP_NO_INDEX;
     }
-}
-
-/* ** The hidden-rule collapse (declared above). The caller has already proved
-** the rule is hidden, the call carried no alias, and the body contributed exactly
-** one child (fr->children->count == 1). Promote that child: re-stamp it with the
-** call's field (so a ladder wrapper's inner `left:'/`condition:' field is replaced
-** by whatever the outer call wanted, exactly as tree-sitter attaches a field only
-** to the surviving node), reset its parent/sibling links so tp_vm_sink_push wires
-** them afresh against the real parent, and push it into the caller's sink in the
-** wrapper's place. The wrapper node fr->node is never linked anywhere, so it is
-** invisible to the cursor. */
-static inline int tp_vm_collapse_hidden(tp_vm_state *state, tp_vm_frame *fr,
-                                        tp_vm_sink *sink, uint32_t field)
-{
-    tp_tree_builder *builder = &state->parser->builder;
-    uint32_t child = fr->children->items[0];
-    builder->nodes[child].field        = field;
-    builder->nodes[child].parent       = TP_NO_INDEX;
-    builder->nodes[child].next_sibling = TP_NO_INDEX;
-    if (sink && !tp_vm_sink_push(builder, state->parser->arena, sink, child))
-        return 0;
-    return 1;
 }
 
 /* ** Inline fast-reject for the extras (whitespace/comment) scan (W17-GOAL).

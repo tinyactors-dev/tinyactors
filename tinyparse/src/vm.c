@@ -1007,14 +1007,6 @@ int tp_vm_do_match_pattern(tp_vm_state *state, tp_ir *pattern, uint32_t kind,
     return tp_vm_terminal(state, pattern, kind, sink, field, alias);
 }
 
-/* ** Run the MATCH instruction: forwards to tp_vm_do_match_pattern. */
-static int tp_vm_do_match(tp_vm_state *state, const tp_instruction *in,
-                          tp_vm_sink *sink, uint32_t field, uint32_t alias)
-{
-    return tp_vm_do_match_pattern(state, in->pattern, in->symbol, sink,
-                                  field, alias);
-}
-
 /* ** Run a byte-level op given its pattern directly (the instruction-free form the
 ** generated recursive descent calls): an anonymous one-byte operator used in a
 ** rule body (any/class/class-name/not/not-keyword). Consumes extras, matches, and
@@ -1039,13 +1031,6 @@ int tp_vm_do_byte_pattern(tp_vm_state *state, tp_ir *pattern, tp_vm_sink *sink)
     state->position = end;
     state->content_end = end; /* matched bytes are content, though no node is emitted */
     return 1;
-}
-
-/* ** Run a TP_VM_BYTE instruction: forwards to tp_vm_do_byte_pattern. */
-static int tp_vm_do_byte(tp_vm_state *state, const tp_instruction *in,
-                         tp_vm_sink *sink)
-{
-    return tp_vm_do_byte_pattern(state, in->pattern, sink);
 }
 
 /* ** Evaluate a rule-level NOT's token-level guard PURELY: return 1 if the guard
@@ -1296,292 +1281,6 @@ int tp_param_stacks_alloc(tp_arena *arena, const tinyparse_grammar *grammar,
     return 1;
 }
 
-/* ** Push a fresh frame for `program' onto the arena-backed work stack, growing it
-** geometrically (arenas never realloc in place, so growth copies). The new
-** frame's step starts at 0; its scratch marks are zeroed lazily by the op that
-** uses them. Returns 0 only on allocation failure. Byte-for-byte the same growth
-** policy the generated parser used. */
-int tp_vm_stack_push(tp_arena *arena, tp_vm_stack *stack, uint32_t program,
-                     tp_vm_sink *sink, uint32_t field, uint32_t alias)
-{
-    tp_vm_frame *fr;
-    if (stack->count == stack->segment_count * TP_VM_STACK_SEGMENT) {
-        /* A new segment; the segment table doubles when full (it holds pointers
-        ** only). RAW: each new frame is fully written by the push that claims it
-        ** before any read (W16-1). */
-        tp_vm_frame *segment;
-        if (stack->segment_count == stack->segment_capacity) {
-            uint32_t      nc = stack->segment_capacity == 0 ? 8 : stack->segment_capacity * 2;
-            tp_vm_frame **grown = (tp_vm_frame **)tp_alloc_raw(arena, nc * sizeof *grown);
-            uint32_t      k;
-            if (grown == 0)
-                return 0;
-            for (k = 0; k < stack->segment_count; k++)
-                grown[k] = stack->segments[k];
-            stack->segments         = grown;
-            stack->segment_capacity = nc;
-        }
-        segment = (tp_vm_frame *)tp_alloc_raw(arena, TP_VM_STACK_SEGMENT * sizeof *segment);
-        if (segment == 0)
-            return 0;
-        stack->segments[stack->segment_count++] = segment;
-    }
-    fr = tp_vm_stack_at(stack, stack->count++);
-    fr->program = program;
-    fr->step    = 0;
-    fr->sink    = sink;
-    fr->field   = field;
-    fr->alias   = alias;
-    /* Frames are tp_alloc_raw (indeterminate); every field a later read can reach
-    ** must be written before the read (W16-1). A non-CALL frame never owns slots,
-    ** and the CALL descend path overwrites these from the annotated count. */
-    fr->slot_count = 0;
-    fr->slots      = 0;
-    return 1;
-}
-
-/* ** CALL prologue, factored out of the old recursive tp_vm_run_call_body so the
-** iterative driver can run the rule body on the SAME explicit stack. It does the
-** memo-attempt count, the rule-memo probe (resolving a cached verdict
-** immediately), the leading-extras consume (TP_OP_REF consumes them into the
-** caller's sink before the node opens), and the node open -- everything up to
-** running the body. Returns 1 to descend into the body (the frame holds the marks
-** for the epilogue), or 0 to resolve the CALL now with *resolved set. Reproduces
-** tp_vm_run_call_body's prologue byte-for-byte; the generated parser calls it too. */
-int tp_vm_call_enter(tp_vm_state *state, tp_vm_frame *fr,
-                     uint32_t target, uint32_t symbol, tp_vm_sink *sink,
-                     uint32_t field, uint32_t alias, int *resolved)
-{
-    fr->kind        = (alias != TP_NO_SYMBOL) ? alias : symbol;
-    fr->saved_count = state->parser->builder.count;
-    fr->saved_pos   = state->position;
-    fr->saved_sink  = sink ? sink->count : 0;
-    /* Held-trivia high-water mark and content-end mark, captured before any
-    ** leading-extras consume (which may flush / advance content_end); the failure path
-    ** in tp_vm_call_exit restores both. See tp_vm_state.held / content_end. */
-    fr->saved_held    = tp_vm_held_mark(state);
-    fr->saved_content = state->content_end;
-    /* W17-FLAT / W17-RECLAIM: read both rule marks with one inline index probe.
-    ** Bit 0 (TP_RULE_HIDDEN) makes a no-alias call a collapse candidate (see
-    ** tp_vm_call_exit). Bit 1 (TP_RULE_TRANSPARENT_ALWAYS) additionally lets the
-    ** prologue skip the wrapper node and run the body into the caller's sink, set
-    ** below once the memo probe has had its chance -- it is disabled while the memo
-    ** is eligible, since a memoed transparent success would replay nothing (no
-    ** node), so the rule keeps the exit-time collapse on the rare memo-active path. */
-    {
-        uint32_t marks = (alias == TP_NO_SYMBOL)
-                         ? tp_grammar_rule_marks(state->grammar, symbol) : 0;
-        fr->hidden      = (marks & TP_RULE_HIDDEN) != 0;
-        fr->transparent = 0; /* armed below, after the memo probe, if bit 1 is set */
-        fr->seen_transparent_mark = (marks & TP_RULE_TRANSPARENT_ALWAYS) != 0;
-    }
-    fr->target      = target;
-    fr->memo_pos    = state->position;
-    fr->diag_before = state->parser->diagnostics.count;
-    fr->seen_success = 0;
-    /* Count this attempt and, once the parse proves super-linear, switch the memo
-    ** on for the remainder -- allocating its input-scaled tables lazily on that
-    ** first activation (W17-GOAL), so a clean parse never builds or zeroes them. */
-    if (!state->memo_active && ++state->call_attempts > state->memo_threshold) {
-        state->memo_active = 1;
-        /* Traced so gate:vm-diff can see the adaptive memo woke mid-parse. */
-        tp_vm_trace_symbol(state, "rule.memo-on", fr->kind);
-        tp_rule_memo_ensure(&state->rule_memo);
-        tp_extras_memo_ensure(&state->extras_memo);
-    }
-    /* The rule memo is consulted only when no recovery is armed, no no_extras
-    ** scope is in force, no `attach: leading' comment is held across this call
-    ** boundary, and (below) the body emits no diagnostic. The held-buffer guard is
-    ** the soundness fix for the held buffer: a memoed SUCCESS replay
-    ** copies a frozen subtree and advances the cursor WITHOUT re-running the body, so
-    ** it can neither flush a comment that was held at entry (the replay would skip the
-    ** flush) nor reproduce one the body left held at exit (the snapshot did not freeze
-    ** it). Refusing to memo while the buffer is non-empty -- at entry here, and at exit
-    ** in tp_vm_call_exit -- removes both hazards. The buffer is non-empty only across a
-    ** doc-comment boundary, and the rule memo only wakes on a super-linear blowup
-    ** (never on the generated parser at all), so this costs nothing on the hot path. */
-    fr->memoable = (state->memo_active && state->recover == 0 &&
-                    state->no_extras == 0 && tp_vm_held_pending(state) == 0 &&
-                    state->rule_memo.capacity != 0);
-    if (fr->memoable) {
-        tp_rule_slot *hit = tp_rule_memo_probe(&state->rule_memo, target,
-                                               fr->memo_pos, state->active_goal,
-                                               field, alias);
-        if (tp_rule_slot_live(&state->rule_memo, hit)) {
-            if (hit->matched == TP_RULE_FAIL) { *resolved = TP_VM_FAIL; return 0; }
-            if (hit->matched == TP_RULE_SUCCESS) {
-                if (!tp_vm_extras(state, sink)) { *resolved = TP_VM_OOM; return 0; }
-                /* Traced so gate:vm-diff can see the replay path ran: success
-                ** replays are rare (a third attempt at one key), and a corpus
-                ** that never reaches one would hold nothing to the memo-off tree. */
-                tp_vm_trace_symbol(state, "rule.replay", fr->kind);
-                if (!tp_vm_replay_success(state, sink, hit)) { *resolved = TP_VM_OOM; return 0; }
-                *resolved = TP_VM_MATCH_OK; return 0;
-            }
-            fr->seen_success = 1; /* TP_RULE_SEEN: re-parse and snapshot now */
-        }
-    }
-    if (!tp_vm_extras(state, sink)) { *resolved = TP_VM_OOM; return 0; }
-    /* If THIS call's leading-extras consume held an `attach: leading' comment, the
-    ** memoable decision above (taken before the consume) is now stale: a memoed
-    ** success would freeze a subtree whose still-held comment a replay could not
-    ** reproduce, and keeping the wrapper node (the `memoable' branch below) would trap
-    ** the comment inside it instead of letting it float to the parent. Demote to
-    ** non-memoable so the transparent fast-path runs and no success is stored -- the
-    ** exit-time store is already gated on held_count, but demoting here also restores
-    ** the byte-identical collapse the forced-memo path would otherwise lose. */
-    if (tp_vm_held_pending(state) != 0)
-        fr->memoable = 0;
-    /* W17-RECLAIM: a TRANSPARENT_ALWAYS rule always collapses to its single child,
-    ** so off the memo path skip the wrapper node entirely -- run the body straight
-    ** into the caller's sink (no separate child sink, no tp_tree_builder_push), and
-    ** let tp_vm_call_exit re-stamp the call's field onto that child. The leading
-    ** extras were just consumed into the caller's sink, exactly as the node-open
-    ** path would have. Memoable calls keep the node + exit-collapse so the memo's
-    ** subtree snapshot/replay sees a real root (see tp_vm_call_exit). */
-    if (!fr->memoable && fr->seen_transparent_mark) {
-        fr->transparent = 1;
-        fr->children     = sink;
-        fr->start        = state->position;
-        /* fr->node holds the sink index of the body's first contributed node,
-        ** captured AFTER the leading extras above so it names the significant child
-        ** the exit re-stamps, not a leading trivia node. saved_sink stays pre-extras
-        ** for the failure rollback (see tp_vm_call_exit). */
-        fr->node         = sink ? sink->count : 0;
-        tp_vm_trace_symbol(state, "rule.enter", fr->kind);
-        return 1;
-    }
-    /* The rule body's child sink. When the caller's frame is on a stable address
-    ** (the generated native recursive-descent parser -- state->children_inline), use
-    ** the frame's inline storage and skip the per-rule heap allocation entirely
-    ** (W16-GOAL: one of the hottest per-rule allocations). The VM keeps its frames on
-    ** a relocatable arena stack, so it allocates the sink separately (a pointer into
-    ** a frame would dangle when the stack grows). Allocated RAW either way: the three
-    ** fields are overwritten immediately, so zeroing would be a discarded memset. */
-    if (state->children_inline) {
-        fr->children = &fr->children_storage;
-    } else {
-        fr->children = (tp_vm_sink *)tp_alloc_raw(state->parser->arena,
-                                                  sizeof *fr->children);
-        if (fr->children == 0) { *resolved = TP_VM_OOM; return 0; }
-    }
-    /* Open at the last MATERIALIZED byte, not the raw cursor: if this rule's leading-
-    ** extras consume HELD a comment (held_count != 0), the cursor sits past it but the
-    ** comment belongs to the next sibling, so a node that then matches empty (a trailing
-    ** optional `semi') must not open past the comment and drag its span across it.
-    ** content_end == state->position whenever nothing is held, so the default is
-    ** unchanged. See tp_vm_state.content_end. */
-    fr->start = state->content_end;
-    fr->node  = tp_tree_builder_push(&state->parser->builder, fr->kind, field,
-                                     fr->start, fr->start, TP_NO_INDEX);
-    if (fr->node == TP_NO_INDEX) { *resolved = TP_VM_OOM; return 0; }
-    /* W17-CST: name the parent so the body's children link inline as they emit,
-    ** using the inline 8-slot child buffer before spilling to the arena. */
-    tp_vm_sink_init(fr->children, fr->node);
-    tp_vm_trace_symbol(state, "rule.enter", fr->kind);
-    return 1;
-}
-
-/* ** CALL epilogue, factored out of tp_vm_run_call_body: after the body returns
-** `sig', on failure restore the marks and cache the failure; on success link the
-** children, close the span, push the node, and cache/snapshot the success.
-** Returns the signal the CALL frame resolves with. Byte-for-byte the same as the
-** old function's tail; the generated parser calls it too. */
-int tp_vm_call_exit(tp_vm_state *state, tp_vm_frame *fr, tp_vm_sink *sink,
-                    uint32_t field, uint32_t alias, int sig)
-{
-    if (sig == TP_VM_OOM)
-        return TP_VM_OOM;
-    if (sig != TP_VM_MATCH_OK) {
-        state->parser->builder.count = fr->saved_count;
-        state->position = fr->saved_pos;
-        if (sink)
-            sink->count = fr->saved_sink;
-        /* Restore the held-trivia high-water mark: a flush inside the failed body
-        ** materialised spans into a sink that just rolled back, so re-expose them for
-        ** the retry to re-flush (see tp_vm_state.held). The content-end mark rolls back
-        ** with the cursor so the retry recomputes the node extent from scratch. */
-        tp_vm_held_reset(state, fr->saved_held);
-        state->content_end  = fr->saved_content;
-        /* Cache the failure only if the body left no diagnostic behind (a memo hit
-        ** short-circuits before re-running the body, so it must reproduce no side
-        ** effect). */
-        if (fr->memoable && state->parser->diagnostics.count == fr->diag_before) {
-            tp_rule_slot *slot = tp_rule_memo_probe(&state->rule_memo, fr->target,
-                                                    fr->memo_pos, state->active_goal,
-                                                    field, alias);
-            tp_rule_memo_store(&state->rule_memo, slot, fr->target, fr->memo_pos,
-                               state->active_goal, field, alias, 0, 0, 0, 0);
-        }
-        return TP_VM_FAIL;
-    }
-    /* W17-RECLAIM: a transparent rule pushed no node and ran its body into the
-    ** caller's sink, so its single child already sits at sink[saved_sink], wired to
-    ** the real parent. Re-stamp the call's field onto it -- byte-identical to the
-    ** collapse below, with the wrapper allocation reclaimed. No memo store: this
-    ** path is taken only when !memoable. */
-    if (fr->transparent) {
-        if (sink && sink->count > fr->node)
-            state->parser->builder.nodes[sink->items[fr->node]].field = field;
-        tp_vm_trace_symbol(state, "rule.exit", fr->kind);
-        return TP_VM_MATCH_OK;
-    }
-    /* W17-FLAT: a hidden rule that was a pure pass-through (one child) collapses --
-    ** promote its single child in place. The wrapper node is orphaned, so a memo of
-    ** this success would snapshot the wrong (un-collapsed) subtree; the memo is a
-    ** pure cache, so we simply do not store a collapsed success (return early). Both
-    ** engines run the SAME collapse here, so they stay byte-identical. */
-    if (fr->hidden && fr->children->count == 1) {
-        tp_vm_trace_symbol(state, "rule.exit", fr->kind);
-        if (!tp_vm_collapse_hidden(state, fr, sink, field))
-            return TP_VM_OOM;
-        return TP_VM_MATCH_OK;
-    }
-    tp_vm_sink_close(&state->parser->builder, fr->node, fr->children);
-    /* Close the node's extent at the last MATERIALIZED byte, not the raw cursor: a
-    ** comment captured during this node's (or a descendant's) trailing-element consume
-    ** advanced the cursor past it before it floated out as a sibling, so state->position
-    ** over-extends. content_end excludes that held trivia and equals state->position
-    ** whenever nothing is held, so the `trailing'-only default stays byte-identical.
-    ** Never shrink below what sink_close set from the children (content_end >= every
-    ** materialized child's end), so a held-only childless node keeps its start. */
-    if (state->content_end > state->parser->builder.nodes[fr->node].end_byte)
-        state->parser->builder.nodes[fr->node].end_byte = state->content_end;
-    tp_vm_trace_symbol(state, "rule.exit", fr->kind);
-    if (sink && !tp_vm_sink_push(&state->parser->builder, state->parser->arena,
-                                 sink, fr->node))
-        return TP_VM_OOM;
-    /* Cache the success, but only for non-trivial subtrees and only if the body
-    ** left no diagnostic. The first sizable success is merely MARKED seen; the
-    ** second snapshots its subtree so later attempts replay it -- so a clean parse,
-    ** which sees each key once, never pays the snapshot copy. A body that ends with a
-    ** held `attach: leading' comment (held_count != 0) is NOT cached: the snapshot
-    ** froze the subtree without that still-held comment, so a replay -- which advances
-    ** the cursor without re-running the body -- could not reproduce it. (Soundness; see
-    ** the memoable gate in tp_vm_call_enter.) */
-    if (fr->memoable && tp_vm_held_pending(state) == 0 &&
-        state->parser->diagnostics.count == fr->diag_before &&
-        state->parser->builder.count - fr->node >= TP_RULE_MEMO_MIN_SUBTREE) {
-        tp_rule_slot *slot = tp_rule_memo_probe(&state->rule_memo, fr->target,
-                                                fr->memo_pos, state->active_goal,
-                                                field, alias);
-        if (fr->seen_success) {
-            uint32_t snap_count = 0;
-            tp_node *snap = tp_vm_snapshot_subtree(&state->parser->builder, fr->node,
-                                                   state->parser->builder.count,
-                                                   &snap_count);
-            if (snap != 0)
-                tp_rule_memo_store(&state->rule_memo, slot, fr->target, fr->memo_pos,
-                                   state->active_goal, field, alias,
-                                   TP_RULE_SUCCESS, state->position, snap, snap_count);
-        } else {
-            tp_rule_memo_store(&state->rule_memo, slot, fr->target, fr->memo_pos,
-                               state->active_goal, field, alias, TP_RULE_SEEN, 0, 0, 0);
-        }
-    }
-    return TP_VM_MATCH_OK;
-}
-
 /* ** The INJECT region body callback: tp_vm_do_inject calls this to match the
 ** region. The region is a single child program, so it runs through a nested
 ** tp_vm_run driver call -- bounded by injection nesting depth (host languages
@@ -1756,583 +1455,1237 @@ void tp_slot_save_commit_pop_slow(tp_vm_state *state)
     parser->slot_save_count = s - 1;
 }
 
-/* ** Run one lowered program to completion on an explicit, arena-backed frame
-** stack (W14-6). This is the iterative transformation of the old recursive
-** tp_vm_run + tp_vm_run_call: a root frame for `program' is pushed and the stack
-** is pumped until it resolves. Each iteration runs the top frame's next step,
-** which either RESOLVES it (set `signal', pop) or DESCENDS (save the resume step,
-** push a child frame). There is NO C recursion across grammar nesting --
-** SEQ/CHOICE/REPEAT/OPTIONAL/CALL all iterate on the arena stack -- so a deeply
-** nested input grows the arena, never overflowing the host C stack. Each step
-** reproduces, op for op, what the old recursive tp_vm_run did in the same order,
-** so the concrete syntax tree is byte-identical (vm-diff proves it).
-**
-** TAIL-CALL OPTIMIZATION (W14-6): a CALL the lowerer marked `tail' (its signal is
-** the enclosing rule's signal with no epilogue) REPLACES the resolving frame's
-** continuation instead of stacking a new body frame above a now-useless CALL
-** epilogue. The rule node is still opened and its epilogue still runs (the tree is
-** unchanged), but the *enclosing* frame -- which would otherwise sit on the stack
-** waiting only to forward this CALL's signal -- is popped first, so a right-
-** recursive ladder (X -> Y (op X)?) keeps stack depth at the true nesting rather
-** than the call-chain length. ~43-50% of CALLs in the real grammars are tail
-** (see docs/peg-vs-glr.md, W14-6), so this measurably bounds the hot stack. */
-int tp_vm_run(tp_vm_state *state, uint32_t program, tp_vm_sink *sink,
-              uint32_t field, uint32_t alias)
+/* ====================================================================== */
+/* Stackless linear-bytecode VM runtime.                                   */
+/* ====================================================================== */
+
+enum {
+    TP_VM_INLINE_CALLS    = 128u,
+    TP_VM_CALL_SEG_SHIFT  = 7u,
+    TP_VM_CALL_SEG_SIZE   = 128u,
+    TP_VM_CALL_SEG_MASK   = 127u,
+    TP_VM_INLINE_SAVES    = 256u,
+    TP_VM_SAVE_SEG_SHIFT  = 8u,
+    TP_VM_SAVE_SEG_SIZE   = 256u,
+    TP_VM_SAVE_SEG_MASK   = 255u
+};
+
+enum {
+    TP_CALL_HIDDEN       = 1u << 0,
+    TP_CALL_TRANSPARENT  = 1u << 1,
+    TP_CALL_MEMOABLE     = 1u << 2,
+    TP_CALL_SEEN_SUCCESS = 1u << 3,
+    TP_CALL_SEQ_ITEM     = 1u << 4
+};
+
+typedef enum tp_vm_save_kind {
+    TP_SAVE_CHOICE_MASK = 0,
+    TP_SAVE_CHOICE_OPEN,
+    TP_SAVE_OPT,
+    TP_SAVE_REPEAT,
+    TP_SAVE_GOAL,
+    TP_SAVE_NO_EXTRAS,
+    TP_SAVE_RECOVER,
+    TP_SAVE_DEFER,
+    TP_SAVE_SEQ_STEP,
+    TP_SAVE_PARSE_DEFERRED
+} tp_vm_save_kind;
+
+typedef struct tp_vm_call_frame {
+    tp_vm_sink *sink;
+    tp_vm_sink *children;
+    tp_vm_sink  children_storage;
+    uint64_t    saved_held;
+    uint32_t    return_pc;
+    uint32_t    target;
+    uint32_t    field;
+    uint32_t    alias;
+    uint32_t    kind;
+    uint32_t    node;
+    uint32_t    saved_count;
+    uint32_t    saved_pos;
+    uint32_t    saved_sink;
+    uint32_t    saved_content;
+    uint32_t    memo_pos;
+    uint32_t    diag_before;
+    uint8_t     flags;
+    uint8_t     slot_count;
+} tp_vm_call_frame;
+
+typedef struct tp_vm_save {
+    uint64_t     saved_held;
+    uint64_t     remaining_mask;
+    const tp_ir *outer_recover;
+    const tp_ir *ir;
+    uint32_t     call_depth;
+    uint32_t     target;
+    uint32_t     saved_count;
+    uint32_t     saved_pos;
+    uint32_t     saved_sink;
+    uint32_t     saved_content;
+    uint32_t     aux;
+    uint32_t     aux2;
+    uint32_t     aux3;
+    uint32_t     reps;
+    uint8_t      kind;
+    uint8_t      step;
+} tp_vm_save;
+
+typedef struct tp_vm_call_stack {
+    tp_arena          *arena;
+    tp_vm_call_frame **segments;
+    uint32_t           segment_count;
+    uint32_t           segment_capacity;
+    uint32_t           depth;
+    tp_vm_call_frame   inline_frames[TP_VM_INLINE_CALLS];
+} tp_vm_call_stack;
+
+typedef struct tp_vm_save_stack {
+    tp_arena    *arena;
+    tp_vm_save **segments;
+    uint32_t     segment_count;
+    uint32_t     segment_capacity;
+    uint32_t     depth;
+    tp_vm_save   inline_saves[TP_VM_INLINE_SAVES];
+} tp_vm_save_stack;
+
+static tp_vm_call_frame *tp_vm_call_push_slow(tp_vm_call_stack *stack)
 {
-    tp_vm_stack stack;
-    int         signal = TP_VM_FAIL;
-    tp_arena   *arena  = state->parser->arena;
-#ifdef TP_VM_PROBE_DEPTH
-    extern unsigned long tp_vm_peak_depth;
-#endif
-    stack.segments = 0; stack.segment_count = 0; stack.segment_capacity = 0; stack.count = 0;
-    if (program == TP_NO_INDEX)
+    uint32_t offset = stack->depth - TP_VM_INLINE_CALLS;
+    uint32_t seg    = offset >> TP_VM_CALL_SEG_SHIFT;
+    if (seg >= stack->segment_count) {
+        tp_vm_call_frame *block;
+        if (stack->segment_count == stack->segment_capacity) {
+            uint32_t nc = stack->segment_capacity == 0 ? 8u : stack->segment_capacity * 2u;
+            tp_vm_call_frame **grown = (tp_vm_call_frame **)tp_alloc_raw(
+                stack->arena, nc * sizeof *grown);
+            uint32_t i;
+            if (grown == 0) return 0;
+            for (i = 0; i < stack->segment_count; i++)
+                grown[i] = stack->segments[i];
+            stack->segments         = grown;
+            stack->segment_capacity = nc;
+        }
+        block = (tp_vm_call_frame *)tp_alloc_raw(
+            stack->arena, TP_VM_CALL_SEG_SIZE * sizeof *block);
+        if (block == 0) return 0;
+        stack->segments[stack->segment_count++] = block;
+    }
+    stack->depth++;
+    return &stack->segments[seg][offset & TP_VM_CALL_SEG_MASK];
+}
+
+static inline tp_vm_call_frame *tp_vm_call_push(tp_vm_call_stack *stack)
+{
+    uint32_t index = stack->depth;
+    if (index < TP_VM_INLINE_CALLS) {
+        stack->depth = index + 1u;
+        return &stack->inline_frames[index];
+    }
+    return tp_vm_call_push_slow(stack);
+}
+
+static inline tp_vm_call_frame *tp_vm_call_at(tp_vm_call_stack *stack,
+                                              uint32_t index)
+{
+    if (index < TP_VM_INLINE_CALLS)
+        return &stack->inline_frames[index];
+    {
+        uint32_t offset = index - TP_VM_INLINE_CALLS;
+        return &stack->segments[offset >> TP_VM_CALL_SEG_SHIFT]
+                               [offset & TP_VM_CALL_SEG_MASK];
+    }
+}
+
+static tp_vm_save *tp_vm_save_push_slow(tp_vm_save_stack *stack)
+{
+    uint32_t offset = stack->depth - TP_VM_INLINE_SAVES;
+    uint32_t seg    = offset >> TP_VM_SAVE_SEG_SHIFT;
+    if (seg >= stack->segment_count) {
+        tp_vm_save *block;
+        if (stack->segment_count == stack->segment_capacity) {
+            uint32_t nc = stack->segment_capacity == 0 ? 8u : stack->segment_capacity * 2u;
+            tp_vm_save **grown = (tp_vm_save **)tp_alloc_raw(
+                stack->arena, nc * sizeof *grown);
+            uint32_t i;
+            if (grown == 0) return 0;
+            for (i = 0; i < stack->segment_count; i++)
+                grown[i] = stack->segments[i];
+            stack->segments         = grown;
+            stack->segment_capacity = nc;
+        }
+        block = (tp_vm_save *)tp_alloc_raw(
+            stack->arena, TP_VM_SAVE_SEG_SIZE * sizeof *block);
+        if (block == 0) return 0;
+        stack->segments[stack->segment_count++] = block;
+    }
+    stack->depth++;
+    return &stack->segments[seg][offset & TP_VM_SAVE_SEG_MASK];
+}
+
+static inline tp_vm_save *tp_vm_save_push(tp_vm_save_stack *stack)
+{
+    uint32_t index = stack->depth;
+    if (index < TP_VM_INLINE_SAVES) {
+        stack->depth = index + 1u;
+        return &stack->inline_saves[index];
+    }
+    return tp_vm_save_push_slow(stack);
+}
+
+static inline tp_vm_save *tp_vm_save_top(tp_vm_save_stack *stack)
+{
+    uint32_t index = stack->depth - 1u;
+    if (index < TP_VM_INLINE_SAVES)
+        return &stack->inline_saves[index];
+    {
+        uint32_t offset = index - TP_VM_INLINE_SAVES;
+        return &stack->segments[offset >> TP_VM_SAVE_SEG_SHIFT]
+                               [offset & TP_VM_SAVE_SEG_MASK];
+    }
+}
+
+/* ** Portable freestanding count-trailing-zeros for non-zero 64-bit masks. */
+static inline uint32_t tp_ctz64(uint64_t value)
+{
+    static const uint8_t debruijn[64] = {
+         0,  1,  2, 53,  3,  7, 54, 27,  4, 38, 41,  8, 34, 55, 48, 28,
+        62,  5, 39, 46, 44, 42, 22,  9, 24, 35, 59, 56, 49, 18, 29, 11,
+        63, 52,  6, 26, 37, 40, 33, 47, 61, 45, 43, 21, 23, 58, 17, 10,
+        51, 25, 36, 32, 60, 20, 57, 16, 50, 31, 19, 15, 30, 14, 13, 12
+    };
+    return debruijn[((value & (0ULL - value)) * 0x022FDD63CC95386DULL) >> 58];
+}
+
+/* ** Execute one lowered linear-bytecode program starting at `start_pc'. */
+int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
+              uint32_t root_field, uint32_t root_alias)
+{
+    tp_vm_call_stack calls;
+    tp_vm_save_stack saves;
+    const tp_program *program = state->program;
+    const tp_instruction *code = program->instructions;
+    tp_arena *arena = state->parser->arena;
+    tp_vm_sink *cur_sink = root_sink;
+    uint32_t plug_count = state->parser->engine->plug_count;
+    uint32_t pc = start_pc;
+    (void)root_field;
+    (void)root_alias;
+
+    if (start_pc == TP_NO_INDEX)
         return TP_VM_FAIL;
-    if (!tp_vm_stack_push(arena, &stack, program, sink, field, alias))
-        return TP_VM_OOM;
 
-    while (stack.count > 0) {
-        tp_vm_frame          *fr = tp_vm_stack_top(&stack);
-#ifdef TP_VM_PROBE_DEPTH
-        if (stack.count > tp_vm_peak_depth) tp_vm_peak_depth = stack.count;
-#endif
-        const tp_instruction *in = &state->program->instructions[fr->program];
-        switch (in->op) {
+    calls.arena            = arena;
+    calls.segments         = 0;
+    calls.segment_count    = 0;
+    calls.segment_capacity = 0;
+    calls.depth            = 1u;
+    calls.inline_frames[0].sink      = 0;
+    calls.inline_frames[0].children  = root_sink;
+    calls.inline_frames[0].return_pc = TP_NO_INDEX;
+    calls.inline_frames[0].flags     = 0;
+    calls.inline_frames[0].slot_count = 0;
 
-        case TP_VM_MATCH:
-            signal = tp_vm_do_match(state, in, fr->sink, fr->field, fr->alias);
-            stack.count--; continue;
+    saves.arena            = arena;
+    saves.segments         = 0;
+    saves.segment_count    = 0;
+    saves.segment_capacity = 0;
+    saves.depth            = 0;
 
-        case TP_VM_BYTE:
-            signal = tp_vm_do_byte(state, in, fr->sink);
-            stack.count--; continue;
+    for (;;) {
+        const tp_instruction *in = &code[pc];
+        switch ((tp_vm_op)in->op) {
 
-        case TP_VM_EOF:
-            signal = tp_vm_do_eof(state, fr->sink);
-            stack.count--; continue;
-
-        case TP_VM_HALT:
-            signal = TP_VM_MATCH_OK; stack.count--; continue;
-
-        case TP_VM_CALL:
-            if (fr->step == 0) {
-                int resolved = TP_VM_FAIL;
-                if (!tp_vm_call_enter(state, fr, in->target, in->symbol,
-                                      fr->sink, fr->field, fr->alias, &resolved)) {
-                    signal = resolved; stack.count--; continue;
+        case TP_VM_MATCH_LIT: {
+            tinyparse_string lit = in->pattern->text;
+            uint32_t end;
+            if (!tp_vm_extras(state, cur_sink))
+                return TP_VM_OOM;
+            if (lit.length == 1u) {
+                if (state->position >= state->length ||
+                    state->input[state->position] != lit.pointer[0]) {
+                    tp_vm_note_failure(state, in->symbol);
+                    goto fail_seq_check;
                 }
-                if (fr->target == TP_NO_INDEX) {
-                    fr->step = 1; signal = TP_VM_FAIL; continue;
+                end = state->position + 1u;
+            } else if (lit.length == 2u) {
+                if (state->position + 2u > state->length ||
+                    state->input[state->position] != lit.pointer[0] ||
+                    state->input[state->position + 1u] != lit.pointer[1]) {
+                    tp_vm_note_failure(state, in->symbol);
+                    goto fail_seq_check;
                 }
-                /* Tail-call optimization: if THIS CALL is in tail position, the
-                ** enclosing frame exists only to forward this CALL's signal. We
-                ** still need this CALL's own epilogue (the rule node / memo), so we
-                ** descend into the body normally; the depth saving comes when this
-                ** CALL's body in turn ends in a tail CALL, because each such CALL
-                ** frame resolves and pops the moment its body resolves rather than
-                ** keeping a stack of forwarding frames above it. The frame is set
-                ** to step 1 so it resumes at tp_vm_call_exit; the body is pushed as
-                ** a child. (Frames never move: segments are not copied, so fr stays
-                ** valid after the push; the top is still read through tp_vm_stack_top.) */
-                /* Push this CALL invocation's deferred-slot scope from the annotated
-                ** count BEFORE the body push (the push moves the stack top). The scope
-                ** is the UNIFIED resolution stack on the parser
-                ** (Option A) -- the SAME stack the generated parser pushes onto at
-                ** rule entry, so (defer …)/(parse-deferred …) and the slot-save
-                ** rollback resolve identically in both executors. Only the descend
-                ** path needs slots; the memo-replay / immediate-resolve fast paths
-                ** (tp_vm_call_enter returned 0) skip the body entirely. fr->slot_count
-                ** records that a scope was pushed so the exit pops exactly once
-                ** (lex-goal-implementation, Option A). */
-                if (in->slot_count > 0) {
-                    if (tp_slot_scope_push(state->parser, arena,
-                                           in->slot_count) == 0)
-                        return TP_VM_OOM;
-                    fr->slot_count = in->slot_count;
-                } else {
-                    fr->slot_count = 0;
-                }
-                fr->slots = 0;
-                tp_vm_stack_top(&stack)->step = 1;
-                if (!tp_vm_stack_push(arena, &stack, fr->target, fr->children,
-                                      TP_NO_SYMBOL, TP_NO_SYMBOL))
-                    return TP_VM_OOM;
-                continue;
+                end = state->position + 2u;
             } else {
-                /* Pop this invocation's slot scope (pushed on the descend path) so
-                ** the unified scope stack stays balanced -- exactly once per CALL
-                ** that descended with slots (Option A). */
-                if (fr->slot_count > 0)
-                    tp_slot_scope_pop(state->parser);
-                signal = tp_vm_call_exit(state, fr, fr->sink,
-                                         fr->field, fr->alias, signal);
-                stack.count--; continue;
-            }
-
-        case TP_VM_SEQ:
-            /* Sequential children; recovery-insert a missing required element at
-            ** end of input, exactly like the old tp_vm_run's TP_VM_SEQ. */
-            if (fr->step == 0) {
-                fr->i = 0;
-            } else {
-                if (signal == TP_VM_OOM) return TP_VM_OOM;
-                if (signal != TP_VM_MATCH_OK) {
-                    if (state->recover != 0 && state->position >= state->length &&
-                        state->position > state->recover_start) {
-                        if (!tp_vm_recover_insert(state, fr->sink)) return TP_VM_OOM;
-                    } else {
-                        signal = TP_VM_FAIL; stack.count--; continue;
+                uint32_t j;
+                if (state->position + lit.length > state->length) {
+                    tp_vm_note_failure(state, in->symbol);
+                    goto fail_seq_check;
+                }
+                for (j = 0; j < lit.length; j++) {
+                    if (state->input[state->position + j] != lit.pointer[j]) {
+                        tp_vm_note_failure(state, in->symbol);
+                        goto fail_seq_check;
                     }
                 }
-                fr->i++;
+                end = state->position + lit.length;
             }
-            if (fr->i >= in->count) {
-                signal = TP_VM_MATCH_OK; stack.count--; continue;
-            }
-            tp_vm_stack_top(&stack)->step = 1;
-            if (!tp_vm_stack_push(arena, &stack,
-                                  state->program->children[in->start + fr->i],
-                                  fr->sink, TP_NO_SYMBOL, TP_NO_SYMBOL))
+            if (tp_vm_held_pending(state) != 0 && !tp_vm_flush_held(state, cur_sink))
                 return TP_VM_OOM;
-            continue;
-
-        case TP_VM_CHOICE:
-            /* Ordered choice with W46 first-set prediction: disarm recovery for the
-            ** speculative alternatives, consume the shared leading extras once, then
-            ** try each admitted alternative restoring the marks on failure. */
-            if (fr->step == 0) {
-                fr->saved_count   = state->parser->builder.count;
-                fr->saved_pos     = state->position;
-                fr->saved_sink    = fr->sink ? fr->sink->count : 0;
-                fr->saved_held    = tp_vm_held_mark(state);
-                fr->saved_content = state->content_end;
-                fr->outer_recover = state->recover;
-                state->recover = 0;
-                if (!tp_vm_extras(state, fr->sink)) {
-                    state->recover = fr->outer_recover; return TP_VM_OOM;
-                }
-                fr->look = state->position;
-                fr->i = 0;
-            } else {
-                if (signal == TP_VM_OOM) { state->recover = fr->outer_recover; return TP_VM_OOM; }
-                if (signal == TP_VM_MATCH_OK) {
-                    tp_slot_save_commit_pop(state);
-                    state->recover = fr->outer_recover;
-                    signal = TP_VM_MATCH_OK; stack.count--; continue;
-                }
-                tp_slot_save_restore_pop(state);
-                state->parser->builder.count = fr->saved_count;
-                state->position = fr->saved_pos;
-                if (fr->sink) fr->sink->count = fr->saved_sink;
-                tp_vm_held_reset(state, fr->saved_held);
-                state->content_end = fr->saved_content;
-                fr->i++;
-            }
-            /* Skip alternatives the first-set prediction rejects, on the SAME IR
-            ** node (the child instruction's `source') the prediction caches on. */
-            while (fr->i < in->count) {
-                uint32_t child = state->program->children[in->start + fr->i];
-                const tp_instruction *cin = &state->program->instructions[child];
-                if (cin->source != 0 &&
-                    !tp_choice_first_admits_fast(state->grammar, cin->source,
-                                                 state->input, state->length, fr->look)) {
-                    fr->i++;
-                    continue;
-                }
-                break;
-            }
-            if (fr->i >= in->count) {
-                state->recover = fr->outer_recover;
-                signal = TP_VM_FAIL; stack.count--; continue;
-            }
-            if (!tp_slot_save_push(state)) {
-                state->recover = fr->outer_recover; return TP_VM_OOM;
-            }
-            tp_vm_stack_top(&stack)->step = 1;
-            if (!tp_vm_stack_push(arena, &stack,
-                                  state->program->children[in->start + fr->i],
-                                  fr->sink, fr->field, fr->alias))
-                return TP_VM_OOM;
-            continue;
-
-        case TP_VM_REPEAT:
-            /* Repeat the target until it fails or makes no progress, exactly like
-            ** the old tp_vm_run's TP_VM_REPEAT (zero-width guard included). */
-            if (fr->step == 0) {
-                fr->reps = 0;
-                fr->outer_recover = state->recover;
-                state->recover = 0;
-            } else {
-                if (signal == TP_VM_OOM) { state->recover = fr->outer_recover; return TP_VM_OOM; }
-                if (signal != TP_VM_MATCH_OK) {
-                    tp_slot_save_restore_pop(state);
-                    state->parser->builder.count = fr->saved_count;
-                    state->position = fr->saved_pos;
-                    if (fr->sink) fr->sink->count = fr->saved_sink;
-                    tp_vm_held_reset(state, fr->saved_held);
-                    state->content_end = fr->saved_content;
-                    state->recover = fr->outer_recover;
-                    signal = (fr->reps >= in->min ? TP_VM_MATCH_OK : TP_VM_FAIL);
-                    stack.count--; continue;
-                }
-                if (state->position == fr->saved_pos) { /* zero-width guard */
-                    tp_slot_save_commit_pop(state);
-                    state->recover = fr->outer_recover;
-                    signal = (fr->reps >= in->min ? TP_VM_MATCH_OK : TP_VM_FAIL);
-                    stack.count--; continue;
-                }
-                tp_slot_save_commit_pop(state);
-                fr->reps++;
-            }
-            if (in->max != 0 && fr->reps >= in->max) {
-                state->recover = fr->outer_recover;
-                signal = (fr->reps >= in->min ? TP_VM_MATCH_OK : TP_VM_FAIL);
-                stack.count--; continue;
-            }
-            fr->saved_count = state->parser->builder.count;
-            fr->saved_pos   = state->position;
-            fr->saved_sink  = fr->sink ? fr->sink->count : 0;
-            fr->saved_held  = tp_vm_held_mark(state);
-            fr->saved_content = state->content_end;
-            if (!tp_slot_save_push(state)) {
-                state->recover = fr->outer_recover; return TP_VM_OOM;
-            }
-            if (in->target == TP_NO_INDEX) {
-                fr->step = 1; signal = TP_VM_FAIL; continue;
-            }
-            tp_vm_stack_top(&stack)->step = 1;
-            if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
-                                  TP_NO_SYMBOL, TP_NO_SYMBOL))
-                return TP_VM_OOM;
-            continue;
-
-        case TP_VM_OPTIONAL:
-            if (fr->step == 0) {
-                fr->saved_count   = state->parser->builder.count;
-                fr->saved_pos     = state->position;
-                fr->saved_sink    = fr->sink ? fr->sink->count : 0;
-                fr->saved_held    = tp_vm_held_mark(state);
-                fr->saved_content = state->content_end;
-                fr->outer_recover = state->recover;
-                state->recover = 0;
-                if (!tp_slot_save_push(state)) {
-                    state->recover = fr->outer_recover; return TP_VM_OOM;
-                }
-                if (in->target == TP_NO_INDEX) {
-                    fr->step = 1; signal = TP_VM_FAIL; continue;
-                }
-                tp_vm_stack_top(&stack)->step = 1;
-                if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
-                                      fr->field, fr->alias))
+            {
+                uint32_t emit_kind = (in->aux2 != TP_NO_SYMBOL) ? in->aux2 : in->symbol;
+                uint32_t node = tp_tree_builder_push(
+                    &state->parser->builder, emit_kind, in->aux,
+                    state->position, end, TP_NO_INDEX);
+                if (node == TP_NO_INDEX)
                     return TP_VM_OOM;
-                continue;
-            } else {
-                if (signal == TP_VM_OOM) { state->recover = fr->outer_recover; return TP_VM_OOM; }
-                if (signal != TP_VM_MATCH_OK) {
-                    tp_slot_save_restore_pop(state);
-                    state->parser->builder.count = fr->saved_count;
-                    state->position = fr->saved_pos;
-                    if (fr->sink) fr->sink->count = fr->saved_sink;
-                    tp_vm_held_reset(state, fr->saved_held);
-                    state->content_end = fr->saved_content;
-                } else {
-                    tp_slot_save_commit_pop(state);
-                }
-                state->recover = fr->outer_recover;
-                signal = TP_VM_MATCH_OK; stack.count--; continue;
+                state->position    = end;
+                state->content_end = end;
+                if (plug_count != 0)
+                    tp_vm_trace_symbol(state, "token", emit_kind);
+                if (cur_sink != 0 &&
+                    !tp_vm_sink_push(&state->parser->builder, arena, cur_sink, node))
+                    return TP_VM_OOM;
             }
-
-        case TP_VM_FIELD:
-            /* FIELD only decorates its child's emitted node with a field symbol;
-            ** it has NO epilogue (the old recursive form simply returned the
-            ** child's signal). So instead of pushing the child and keeping a
-            ** do-nothing continuation frame, REUSE this frame in place for the
-            ** child, decorated with the field -- a tail-call frame reuse that
-            ** bounds stack depth at the true nesting rather than the wrapper chain
-            ** (W14-6). A field-decorated rule reference in tail position is exactly
-            ** where this fires. Byte-identical: the child runs with the same sink
-            ** and the field passed down, as before. */
-            if (in->target == TP_NO_INDEX) {
-                signal = TP_VM_FAIL; stack.count--; continue;
-            }
-            fr->program = in->target;
-            fr->step    = 0;
-            fr->field   = in->symbol;
-            /* fr->sink and fr->alias are inherited unchanged. */
+            pc++;
             continue;
-
-        case TP_VM_ALIAS:
-            /* ALIAS, like FIELD, only re-tags its child's node and has no epilogue,
-            ** so reuse this frame in place for the child decorated with the alias
-            ** kind (W14-6 tail-call frame reuse). */
-            if (in->target == TP_NO_INDEX) {
-                signal = TP_VM_FAIL; stack.count--; continue;
-            }
-            fr->program = in->target;
-            fr->step    = 0;
-            fr->alias   = in->symbol;
-            /* fr->sink and fr->field are inherited unchanged. */
-            continue;
-
-        case TP_VM_GOAL:
-            if (fr->step == 0) {
-                fr->saved_goal = state->active_goal;
-                state->active_goal = in->symbol;
-                if (in->target == TP_NO_INDEX) {
-                    fr->step = 1; signal = TP_VM_FAIL; continue;
-                }
-                tp_vm_stack_top(&stack)->step = 1;
-                if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
-                                      fr->field, fr->alias))
-                    return TP_VM_OOM;
-                continue;
-            } else {
-                state->active_goal = fr->saved_goal;
-                stack.count--; continue;
-            }
-
-        case TP_VM_NO_EXTRAS:
-            if (fr->step == 0) {
-                fr->saved_no_extras = state->no_extras;
-                state->no_extras = (in->aux == 0) ? 1 : 0;
-                if (in->target == TP_NO_INDEX) {
-                    fr->step = 1; signal = TP_VM_FAIL; continue;
-                }
-                tp_vm_stack_top(&stack)->step = 1;
-                if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
-                                      fr->field, fr->alias))
-                    return TP_VM_OOM;
-                continue;
-            } else {
-                state->no_extras = fr->saved_no_extras;
-                stack.count--; continue;
-            }
-
-        case TP_VM_RECOVER:
-            /* Try the body cleanly (step 1); on failure re-run it with recovery
-            ** armed (step 2), exactly like the old tp_vm_run's TP_VM_RECOVER. */
-            if (fr->step == 0) {
-                fr->saved_count   = state->parser->builder.count;
-                fr->saved_pos     = state->position;
-                fr->saved_sink    = fr->sink ? fr->sink->count : 0;
-                fr->saved_held    = tp_vm_held_mark(state);
-                fr->saved_content = state->content_end;
-                fr->outer_recover = state->recover;
-                fr->outer_fired   = state->recover_fired;
-                fr->outer_start   = state->recover_start;
-                if (in->target == TP_NO_INDEX) {
-                    fr->step = 1; signal = TP_VM_FAIL; continue;
-                }
-                tp_vm_stack_top(&stack)->step = 1;
-                if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
-                                      fr->field, fr->alias))
-                    return TP_VM_OOM;
-                continue;
-            } else if (fr->step == 1) {
-                if (signal == TP_VM_OOM) return TP_VM_OOM;
-                if (signal == TP_VM_MATCH_OK) {
-                    signal = TP_VM_MATCH_OK; stack.count--; continue;
-                }
-                state->parser->builder.count = fr->saved_count;
-                state->position = fr->saved_pos;
-                if (fr->sink) fr->sink->count = fr->saved_sink;
-                tp_vm_held_reset(state, fr->saved_held);
-                state->content_end = fr->saved_content;
-                state->recover       = in->pattern;
-                state->recover_fired = 0;
-                state->recover_start = fr->saved_pos;
-                if (in->target == TP_NO_INDEX) {
-                    fr->step = 2; signal = TP_VM_FAIL; continue;
-                }
-                tp_vm_stack_top(&stack)->step = 2;
-                if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
-                                      fr->field, fr->alias))
-                    return TP_VM_OOM;
-                continue;
-            } else {
-                state->recover       = fr->outer_recover;
-                state->recover_fired = fr->outer_fired;
-                state->recover_start = fr->outer_start;
-                stack.count--; continue;
-            }
-
-        case TP_VM_INJECT: {
-            /* Language injection (W62): match the REGION, then splice. The region
-            ** runs through tp_vm_do_inject's body callback, on a nested driver call
-            ** (bounded by injection depth, not input nesting). */
-            uint32_t region = in->target;
-            signal = tp_vm_do_inject(state, fr->sink, in->pattern,
-                                     tp_vm_inject_body_run, &region);
-            stack.count--; continue;
         }
 
-        case TP_VM_DEFERRED_SLOT:
-            /* Claim a per-invocation slot in the enclosing rule frame and succeed
-            ** zero-width (no input consumed, no node emitted). A failed claim means
-            ** the compile-time slot_count under-counted the declarations -- an
-            ** invariant break that should never happen; fail cleanly. */
-            if (!tp_slot_claim(state, in->symbol)) {
-                signal = TP_VM_FAIL; stack.count--; continue;
-            }
-            signal = TP_VM_MATCH_OK; stack.count--; continue;
-
-        case TP_VM_DEFER:
-            /* Match the child sub-pattern, then on success copy its byte span into
-            ** the parse arena and enqueue it onto the named slot. Mirrors TP_VM_GOAL
-            ** so the match is tree-transparent: the child runs in the same sink with
-            ** the same field/alias, building the identical CST. */
-            if (fr->step == 0) {
-                fr->saved_pos = state->position;
-                fr->look      = fr->sink ? fr->sink->count : 0; /* node-index probe */
-                if (in->target == TP_NO_INDEX) {
-                    fr->step = 1; signal = TP_VM_FAIL; continue;
-                }
-                tp_vm_stack_top(&stack)->step = 1;
-                if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
-                                      fr->field, fr->alias))
-                    return TP_VM_OOM;
-                continue;
-            } else {
-                if (signal == TP_VM_MATCH_OK) {
-                    uint32_t start = fr->saved_pos;
-                    uint32_t len   = state->position - start;
-                    tp_slot_frame *slot;
-                    tp_deferred_item item;
-                    uint8_t *copy = 0;
-                    if (len > 0) {
-                        uint32_t b;
-                        copy = (uint8_t *)tp_alloc(arena, len);
-                        if (copy == 0) return TP_VM_OOM;
-                        /* -fno-builtin: byte-copy loop, not memcpy. */
-                        for (b = 0; b < len; b++)
-                            copy[b] = state->input[start + b];
+        case TP_VM_MATCH_TOK: {
+            tp_ir   *pat  = in->pattern;
+            uint32_t kind = in->symbol;
+            uint32_t end;
+            if (!tp_vm_extras(state, cur_sink))
+                return TP_VM_OOM;
+            if ((in->flags & TP_BC_FLAG_REDIRECT) != 0 &&
+                state->active_goal != TP_NO_SYMBOL) {
+                const tp_ir *param_pat;
+                uint32_t param_kind;
+                if (tp_vm_goal_redirect_param(state, kind, &param_pat, &param_kind)) {
+                    pat  = (tp_ir *)param_pat;
+                    kind = param_kind;
+                } else {
+                    const tp_token_def *redirect = tp_vm_goal_redirect(state, kind);
+                    if (redirect != 0) {
+                        pat  = redirect->pattern;
+                        kind = redirect->symbol;
                     }
-                    item.text     = copy;
-                    item.text_len = len;
-                    /* node_index: best-effort post-parse cross-link -- the first
-                    ** node the child added to the sink (the sink's items[] holds
-                    ** node indices). TP_NO_INDEX when the child added none. */
-                    item.node_index =
-                        (fr->sink != 0 && fr->sink->count > fr->look)
-                            ? fr->sink->items[fr->look] : TP_NO_INDEX;
-                    item._pad     = 0;
-                    slot = tp_slot_resolve(state, in->symbol);
-                    if (slot != 0) {
-                        if (!tp_slot_push(arena, slot, item))
+                }
+            }
+            if (pat == 0 ||
+                !tp_token_match_memo(state->parser->engine, pat, state->input,
+                                     state->length, state->position,
+                                     state->active_goal, 0, &end)) {
+                tp_vm_note_failure(state, kind);
+                goto fail_seq_check;
+            }
+            if (tp_vm_held_pending(state) != 0 && !tp_vm_flush_held(state, cur_sink))
+                return TP_VM_OOM;
+            {
+                uint32_t emit_kind = (in->aux2 != TP_NO_SYMBOL) ? in->aux2 : kind;
+                uint32_t node = tp_tree_builder_push(
+                    &state->parser->builder, emit_kind, in->aux,
+                    state->position, end, TP_NO_INDEX);
+                if (node == TP_NO_INDEX)
+                    return TP_VM_OOM;
+                state->position    = end;
+                state->content_end = end;
+                if (plug_count != 0)
+                    tp_vm_trace_symbol(state, "token", emit_kind);
+                if (cur_sink != 0 &&
+                    !tp_vm_sink_push(&state->parser->builder, arena, cur_sink, node))
+                    return TP_VM_OOM;
+            }
+            pc++;
+            continue;
+        }
+
+        case TP_VM_CALL: {
+            uint32_t field      = in->aux;
+            uint32_t alias      = in->aux2;
+            uint32_t kind       = (alias != TP_NO_SYMBOL) ? alias : in->symbol;
+            uint8_t  slot_count = (uint8_t)(in->flags >> TP_BC_SLOT_SHIFT);
+            uint8_t  seq_bit    = (in->flags & TP_BC_FLAG_SEQ_ITEM) ? (uint8_t)TP_CALL_SEQ_ITEM : 0u;
+
+            /* Fast clean path: no rule memo active, below threshold, no trace plug. */
+            if (!state->memo_active &&
+                ++state->call_attempts <= state->memo_threshold &&
+                plug_count == 0) {
+                tp_vm_call_frame *cf = tp_vm_call_push(&calls);
+                if (cf == 0)
+                    return TP_VM_OOM;
+                cf->sink          = cur_sink;
+                cf->return_pc     = pc + 1u;
+                cf->target        = in->target;
+                cf->field         = field;
+                cf->alias         = alias;
+                cf->kind          = kind;
+                cf->saved_count   = state->parser->builder.count;
+                cf->saved_pos     = state->position;
+                cf->saved_sink    = cur_sink ? cur_sink->count : 0u;
+                cf->saved_held    = tp_vm_held_mark(state);
+                cf->saved_content = state->content_end;
+                cf->slot_count    = slot_count;
+                if (!tp_vm_extras(state, cur_sink))
+                    return TP_VM_OOM;
+                if ((in->flags & TP_BC_FLAG_TRANSPARENT) != 0) {
+                    cf->children = cur_sink;
+                    cf->node     = cur_sink ? cur_sink->count : 0u;
+                    cf->flags    = (uint8_t)(TP_CALL_TRANSPARENT | seq_bit);
+                } else {
+                    uint32_t node = tp_tree_builder_push(
+                        &state->parser->builder, kind, field,
+                        state->content_end, state->content_end, TP_NO_INDEX);
+                    if (node == TP_NO_INDEX)
+                        return TP_VM_OOM;
+                    cf->children = &cf->children_storage;
+                    cf->node     = node;
+                    tp_vm_sink_init(cf->children, node);
+                    cf->flags    = (uint8_t)((in->flags & TP_BC_FLAG_HIDDEN ? TP_CALL_HIDDEN : 0u) | seq_bit);
+                }
+                if (slot_count > 0 &&
+                    tp_slot_scope_push(state->parser, arena, slot_count) == 0)
+                    return TP_VM_OOM;
+                cur_sink = cf->children;
+                pc       = in->target;
+                continue;
+            }
+
+            /* Slow path: adaptive/forced rule memo or trace plug active. */
+            {
+                uint32_t memo_pos = state->position;
+                int memoable;
+                int seen_success = 0;
+                if (!state->memo_active && state->call_attempts > state->memo_threshold) {
+                    state->memo_active = 1;
+                    tp_vm_trace_symbol(state, "rule.memo-on", kind);
+                    tp_rule_memo_ensure(&state->rule_memo);
+                    tp_extras_memo_ensure(&state->extras_memo);
+                }
+                memoable = (state->memo_active && state->recover == 0 &&
+                            state->no_extras == 0 && tp_vm_held_pending(state) == 0 &&
+                            state->rule_memo.capacity != 0);
+                if (memoable) {
+                    tp_rule_slot *hit = tp_rule_memo_probe(
+                        &state->rule_memo, in->target, memo_pos,
+                        state->active_goal, field, alias);
+                    if (tp_rule_slot_live(&state->rule_memo, hit)) {
+                        if (hit->matched == TP_RULE_FAIL)
+                            goto fail_seq_check;
+                        if (hit->matched == TP_RULE_SUCCESS) {
+                            if (!tp_vm_extras(state, cur_sink))
+                                return TP_VM_OOM;
+                            tp_vm_trace_symbol(state, "rule.replay", kind);
+                            if (!tp_vm_replay_success(state, cur_sink, hit))
+                                return TP_VM_OOM;
+                            pc++;
+                            continue;
+                        }
+                        seen_success = 1;
+                    }
+                }
+                {
+                    tp_vm_call_frame *cf = tp_vm_call_push(&calls);
+                    if (cf == 0)
+                        return TP_VM_OOM;
+                    cf->sink          = cur_sink;
+                    cf->return_pc     = pc + 1u;
+                    cf->target        = in->target;
+                    cf->field         = field;
+                    cf->alias         = alias;
+                    cf->kind          = kind;
+                    cf->saved_count   = state->parser->builder.count;
+                    cf->saved_pos     = state->position;
+                    cf->saved_sink    = cur_sink ? cur_sink->count : 0u;
+                    cf->saved_held    = tp_vm_held_mark(state);
+                    cf->saved_content = state->content_end;
+                    cf->memo_pos      = memo_pos;
+                    cf->diag_before   = state->parser->diagnostics.count;
+                    cf->slot_count    = slot_count;
+                    if (!tp_vm_extras(state, cur_sink))
+                        return TP_VM_OOM;
+                    if (tp_vm_held_pending(state) != 0)
+                        memoable = 0;
+                    if (!memoable && (in->flags & TP_BC_FLAG_TRANSPARENT) != 0) {
+                        cf->children = cur_sink;
+                        cf->node     = cur_sink ? cur_sink->count : 0u;
+                        cf->flags    = (uint8_t)(TP_CALL_TRANSPARENT | seq_bit);
+                    } else {
+                        uint32_t node = tp_tree_builder_push(
+                            &state->parser->builder, kind, field,
+                            state->content_end, state->content_end, TP_NO_INDEX);
+                        if (node == TP_NO_INDEX)
                             return TP_VM_OOM;
+                        cf->children = &cf->children_storage;
+                        cf->node     = node;
+                        tp_vm_sink_init(cf->children, node);
+                        cf->flags = (uint8_t)(
+                            (in->flags & TP_BC_FLAG_HIDDEN ? TP_CALL_HIDDEN : 0u) |
+                            (memoable ? TP_CALL_MEMOABLE : 0u) |
+                            (seen_success ? TP_CALL_SEEN_SUCCESS : 0u) |
+                            seq_bit);
                     }
-                    /* No enclosing slot (dangling defer caught at compile time):
-                    ** drop the item but pass the match through, keeping the tree. */
-                    stack.count--; continue; /* signal stays TP_VM_MATCH_OK */
+                    if (plug_count != 0)
+                        tp_vm_trace_symbol(state, "rule.enter", kind);
+                    if (slot_count > 0 &&
+                        tp_slot_scope_push(state->parser, arena, slot_count) == 0)
+                        return TP_VM_OOM;
+                    cur_sink = cf->children;
+                    pc       = in->target;
+                    continue;
                 }
-                /* Child failed: nothing enqueued; pop and propagate the failure. */
-                stack.count--; continue;
             }
+        }
 
-        case TP_VM_PARSE_DEFERRED: {
-            /* DRAIN the slot FIFO: for each captured item, in order, invoke the
-            ** target rule once, appending its CST as a sibling in the enclosing
-            ** rule's body (the rule pushes into fr->sink, exactly like a plain
-            ** CALL). Modelled on TP_VM_REPEAT's multi-step loop but with DRAIN
-            ** semantics: the drain is COMMITTED -- it never backtracks and never
-            ** fails. A failed rule invocation does NOT abort the drain; the
-            ** cursor stays wherever the rule left it (including past recovery)
-            ** and the remaining items still drain. The loop is bounded by the
-            ** item count (fr->reps), not by progress, so a zero-width drained
-            ** rule still terminates after slot->count items. The slot is
-            ** re-resolved by name each resume rather than stored across the
-            ** push -- the uint32 scratch fields cannot hold a pointer, and the
-            ** slot's count is fixed during the drain (a drained rule defers only
-            ** into its OWN fresh slots, never this one), so re-resolution is
-            ** consistent and avoids any stale-pointer worry across stack growth.
-            ** Phase 4 is NON-PARAMETRIZED: no param-stack push (Phase 7-8). */
-            tp_slot_frame *slot = tp_slot_resolve(state, in->symbol);
-            if (slot == 0 || slot->count == 0 || in->target == TP_NO_INDEX) {
-                /* Empty slot / no target: no-op success. */
-                signal = TP_VM_MATCH_OK; stack.count--; continue;
-            }
-            if (fr->step == 0)
-                fr->reps = 0;
-            else {
-                /* Resume after a drained rule returned. parse-deferred is
-                ** non-failing and committed: ignore the child signal except for
-                ** OOM, and do NOT restore state->position -- the cursor stays
-                ** wherever the rule left it. Advance by item index.
-                **
-                ** Phase 8: for a parametrized drain (in->max != TP_NO_INDEX) the
-                ** prologue pushed an instantiated pattern onto the goal-stack before
-                ** this item's rule ran; pop it now, BEFORE advancing to the next
-                ** item, so the push/pop balance per item even when the rule failed
-                ** (the drain is non-failing -- pop unconditionally). The OOM check
-                ** runs after the pop so the stack is left balanced even on OOM. */
-                if (in->max != TP_NO_INDEX)
-                    tp_param_stack_pop(&state->parser->param_stacks[in->max]);
-                if (signal == TP_VM_OOM) return TP_VM_OOM;
-                fr->reps++;
-            }
-            if (fr->reps < slot->count) {
-                /* Phase 8: instantiate the captured delimiter into the param goal's
-                ** template pattern and push it before the rule runs (the lexer's
-                ** goal redirect reads the stack top). in->aux is the template rule
-                ** index; on a bad index tp_param_instantiate returns 0 -> OOM. */
-                if (in->max != TP_NO_INDEX) {
-                    tp_deferred_item item = slot->items[fr->reps];
-                    const tp_ir *pat = tp_param_instantiate(
-                        state->parser->arena, state->grammar, in->aux,
-                        item.text, item.text_len);
-                    if (pat == 0)
-                        return TP_VM_OOM;
-                    if (!tp_param_stack_push(state->parser->arena,
-                                             &state->parser->param_stacks[in->max],
-                                             pat))
-                        return TP_VM_OOM;
-                }
-                tp_vm_stack_top(&stack)->step = 1;
-                if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
-                                      TP_NO_SYMBOL, TP_NO_SYMBOL))
+        case TP_VM_RET: {
+            tp_vm_call_frame *cf = tp_vm_call_at(&calls, calls.depth - 1u);
+            tp_vm_sink *parent_sink = cf->sink;
+            if (cf->slot_count > 0)
+                tp_slot_scope_pop(state->parser);
+            if ((cf->flags & TP_CALL_TRANSPARENT) != 0) {
+                if (parent_sink != 0 && parent_sink->count > cf->node)
+                    state->parser->builder.nodes[parent_sink->items[cf->node]].field = cf->field;
+                if (plug_count != 0)
+                    tp_vm_trace_symbol(state, "rule.exit", cf->kind);
+            } else if ((cf->flags & TP_CALL_HIDDEN) != 0 && cf->children->count == 1u) {
+                tp_tree_builder *builder = &state->parser->builder;
+                uint32_t child = cf->children->items[0];
+                if (plug_count != 0)
+                    tp_vm_trace_symbol(state, "rule.exit", cf->kind);
+                builder->nodes[child].field        = cf->field;
+                builder->nodes[child].parent       = TP_NO_INDEX;
+                builder->nodes[child].next_sibling = TP_NO_INDEX;
+                if (parent_sink != 0 &&
+                    !tp_vm_sink_push(builder, arena, parent_sink, child))
                     return TP_VM_OOM;
-                continue;
+            } else {
+                tp_vm_sink_close(&state->parser->builder, cf->node, cf->children);
+                if (state->content_end > state->parser->builder.nodes[cf->node].end_byte)
+                    state->parser->builder.nodes[cf->node].end_byte = state->content_end;
+                if (plug_count != 0)
+                    tp_vm_trace_symbol(state, "rule.exit", cf->kind);
+                if (parent_sink != 0 &&
+                    !tp_vm_sink_push(&state->parser->builder, arena, parent_sink, cf->node))
+                    return TP_VM_OOM;
+                if ((cf->flags & TP_CALL_MEMOABLE) != 0 &&
+                    tp_vm_held_pending(state) == 0 &&
+                    state->parser->diagnostics.count == cf->diag_before &&
+                    state->parser->builder.count - cf->node >= TP_RULE_MEMO_MIN_SUBTREE) {
+                    tp_rule_slot *slot = tp_rule_memo_probe(
+                        &state->rule_memo, cf->target, cf->memo_pos,
+                        state->active_goal, cf->field, cf->alias);
+                    if ((cf->flags & TP_CALL_SEEN_SUCCESS) != 0) {
+                        uint32_t snap_count = 0;
+                        tp_node *snap = tp_vm_snapshot_subtree(
+                            &state->parser->builder, cf->node,
+                            state->parser->builder.count, &snap_count);
+                        if (snap != 0)
+                            tp_rule_memo_store(
+                                &state->rule_memo, slot, cf->target, cf->memo_pos,
+                                state->active_goal, cf->field, cf->alias,
+                                TP_RULE_SUCCESS, state->position, snap, snap_count);
+                    } else {
+                        tp_rule_memo_store(
+                            &state->rule_memo, slot, cf->target, cf->memo_pos,
+                            state->active_goal, cf->field, cf->alias,
+                            TP_RULE_SEEN, 0, 0, 0);
+                    }
+                }
             }
-            /* All items drained. */
-            signal = TP_VM_MATCH_OK; stack.count--; continue;
+            calls.depth--;
+            cur_sink = parent_sink;
+            pc       = cf->return_pc;
+            continue;
+        }
+
+        case TP_VM_CHOICE: {
+            const tp_vm_choice *ch = &program->choices[in->aux];
+            uint32_t saved_count   = state->parser->builder.count;
+            uint32_t saved_pos     = state->position;
+            uint32_t saved_sink    = cur_sink ? cur_sink->count : 0u;
+            uint64_t saved_held    = tp_vm_held_mark(state);
+            uint32_t saved_content = state->content_end;
+            const tp_ir *outer_recover = state->recover;
+            state->recover = 0;
+            if (!tp_vm_extras(state, cur_sink)) {
+                state->recover = outer_recover;
+                return TP_VM_OOM;
+            }
+            if (ch->masks8 != 0) {
+                uint8_t m = (state->position < state->length)
+                                ? ch->masks8[state->input[state->position]]
+                                : (uint8_t)ch->eof_mask;
+                if (m == 0) {
+                    state->recover = outer_recover;
+                    goto fail;
+                }
+                {
+                    uint32_t alt = tp_ctz64((uint64_t)m);
+                    tp_vm_save *sv;
+                    if (!tp_slot_save_push(state)) {
+                        state->recover = outer_recover;
+                        return TP_VM_OOM;
+                    }
+                    sv = tp_vm_save_push(&saves);
+                    if (sv == 0) {
+                        state->recover = outer_recover;
+                        return TP_VM_OOM;
+                    }
+                    sv->kind           = (uint8_t)TP_SAVE_CHOICE_MASK;
+                    sv->call_depth     = calls.depth;
+                    sv->saved_count    = saved_count;
+                    sv->saved_pos      = saved_pos;
+                    sv->saved_sink     = saved_sink;
+                    sv->saved_held     = saved_held;
+                    sv->saved_content  = saved_content;
+                    sv->outer_recover  = outer_recover;
+                    sv->aux            = in->aux;
+                    sv->remaining_mask = (uint64_t)(uint8_t)(m & (uint8_t)(m - 1u));
+                    pc = program->choice_alts[ch->alt_start + alt];
+                    continue;
+                }
+            } else if (ch->masks64 != 0) {
+                uint64_t m = (state->position < state->length)
+                                 ? ch->masks64[state->input[state->position]]
+                                 : ch->eof_mask;
+                if (m == 0) {
+                    state->recover = outer_recover;
+                    goto fail;
+                }
+                {
+                    uint32_t alt = tp_ctz64(m);
+                    tp_vm_save *sv;
+                    if (!tp_slot_save_push(state)) {
+                        state->recover = outer_recover;
+                        return TP_VM_OOM;
+                    }
+                    sv = tp_vm_save_push(&saves);
+                    if (sv == 0) {
+                        state->recover = outer_recover;
+                        return TP_VM_OOM;
+                    }
+                    sv->kind           = (uint8_t)TP_SAVE_CHOICE_MASK;
+                    sv->call_depth     = calls.depth;
+                    sv->saved_count    = saved_count;
+                    sv->saved_pos      = saved_pos;
+                    sv->saved_sink     = saved_sink;
+                    sv->saved_held     = saved_held;
+                    sv->saved_content  = saved_content;
+                    sv->outer_recover  = outer_recover;
+                    sv->aux            = in->aux;
+                    sv->remaining_mask = m & (m - 1ULL);
+                    pc = program->choice_alts[ch->alt_start + alt];
+                    continue;
+                }
+            } else {
+                uint32_t look = state->position;
+                uint32_t i = 0;
+                while (i < ch->count) {
+                    tp_ir *src = program->choice_sources[ch->alt_start + i];
+                    if (src != 0 &&
+                        !tp_choice_first_admits_fast(state->grammar, src,
+                                                     state->input, state->length, look)) {
+                        i++;
+                        continue;
+                    }
+                    break;
+                }
+                if (i >= ch->count) {
+                    state->recover = outer_recover;
+                    goto fail;
+                }
+                {
+                    tp_vm_save *sv;
+                    if (!tp_slot_save_push(state)) {
+                        state->recover = outer_recover;
+                        return TP_VM_OOM;
+                    }
+                    sv = tp_vm_save_push(&saves);
+                    if (sv == 0) {
+                        state->recover = outer_recover;
+                        return TP_VM_OOM;
+                    }
+                    sv->kind          = (uint8_t)TP_SAVE_CHOICE_OPEN;
+                    sv->call_depth    = calls.depth;
+                    sv->saved_count   = saved_count;
+                    sv->saved_pos     = saved_pos;
+                    sv->saved_sink    = saved_sink;
+                    sv->saved_held    = saved_held;
+                    sv->saved_content = saved_content;
+                    sv->outer_recover = outer_recover;
+                    sv->aux           = in->aux;
+                    sv->aux2          = look;
+                    sv->reps          = i;
+                    pc = program->choice_alts[ch->alt_start + i];
+                    continue;
+                }
+            }
+        }
+
+        case TP_VM_COMMIT: {
+            tp_vm_save *sv = tp_vm_save_top(&saves);
+            tp_slot_save_commit_pop(state);
+            state->recover = sv->outer_recover;
+            saves.depth--;
+            pc = in->target;
+            continue;
+        }
+
+        case TP_VM_SAVE_OPT: {
+            tp_vm_save *sv = tp_vm_save_push(&saves);
+            if (sv == 0)
+                return TP_VM_OOM;
+            sv->kind          = (uint8_t)TP_SAVE_OPT;
+            sv->call_depth    = calls.depth;
+            sv->target        = in->target;
+            sv->saved_count   = state->parser->builder.count;
+            sv->saved_pos     = state->position;
+            sv->saved_sink    = cur_sink ? cur_sink->count : 0u;
+            sv->saved_held    = tp_vm_held_mark(state);
+            sv->saved_content = state->content_end;
+            sv->outer_recover = state->recover;
+            state->recover    = 0;
+            if (!tp_slot_save_push(state)) {
+                state->recover = sv->outer_recover;
+                return TP_VM_OOM;
+            }
+            pc++;
+            continue;
+        }
+
+        case TP_VM_REPEAT_BEGIN: {
+            tp_vm_save *sv = tp_vm_save_push(&saves);
+            if (sv == 0)
+                return TP_VM_OOM;
+            sv->kind          = (uint8_t)TP_SAVE_REPEAT;
+            sv->call_depth    = calls.depth;
+            sv->target        = in->target;
+            sv->aux           = in->aux;  /* min */
+            sv->aux2          = in->aux2; /* max */
+            sv->reps          = 0;
+            sv->saved_count   = state->parser->builder.count;
+            sv->saved_pos     = state->position;
+            sv->saved_sink    = cur_sink ? cur_sink->count : 0u;
+            sv->saved_held    = tp_vm_held_mark(state);
+            sv->saved_content = state->content_end;
+            sv->outer_recover = state->recover;
+            state->recover    = 0;
+            if (!tp_slot_save_push(state)) {
+                state->recover = sv->outer_recover;
+                return TP_VM_OOM;
+            }
+            pc++;
+            continue;
+        }
+
+        case TP_VM_REPEAT_STEP: {
+            tp_vm_save *sv = tp_vm_save_top(&saves);
+            tp_slot_save_commit_pop(state);
+            if (state->position == sv->saved_pos) {
+                uint32_t ok = (sv->reps >= sv->aux);
+                state->recover = sv->outer_recover;
+                saves.depth--;
+                if (ok) {
+                    pc++;
+                    continue;
+                }
+                goto fail;
+            }
+            sv->reps++;
+            if (sv->aux2 != 0 && sv->reps >= sv->aux2) {
+                uint32_t ok = (sv->reps >= sv->aux);
+                state->recover = sv->outer_recover;
+                saves.depth--;
+                if (ok) {
+                    pc++;
+                    continue;
+                }
+                goto fail;
+            }
+            sv->saved_count   = state->parser->builder.count;
+            sv->saved_pos     = state->position;
+            sv->saved_sink    = cur_sink ? cur_sink->count : 0u;
+            sv->saved_held    = tp_vm_held_mark(state);
+            sv->saved_content = state->content_end;
+            if (!tp_slot_save_push(state)) {
+                state->recover = sv->outer_recover;
+                return TP_VM_OOM;
+            }
+            pc = in->target;
+            continue;
         }
 
         case TP_VM_NOT_RULE:
-            /* Rule-level negative lookahead `(not GUARD BODY)': GUARD (in->pattern,
-            ** with optional goal trigger in in->symbol) is a token-level lookahead
-            ** at the current position; BODY (in->target) is a rule-level program.
-            ** Step 0 evaluates the guard PURELY (no node, no cursor advance): if the
-            ** guard matches, the NOT fails; otherwise BODY runs into the same sink,
-            ** transparently, and its node becomes the NOT's contribution. */
-            if (fr->step == 0) {
-                /* Evaluate the guard PURELY through the shared helper (the SAME the
-                ** generated parser calls): it routes a goal-triggered guard through
-                ** tp_vm_goal_redirect_param / tp_vm_goal_redirect and matches without
-                ** advancing the cursor. Guard present -> the NOT fails; the guard does
-                ** NOT consume extras (child[0] is a raw-byte lookahead at the current
-                ** position); child[1]'s CALL consumes its own leading extras. */
-                if (tp_vm_not_rule_guard(state, in->pattern, in->symbol)) {
-                    signal = TP_VM_FAIL; stack.count--; continue;
-                }
-                if (in->target == TP_NO_INDEX) {
-                    signal = TP_VM_FAIL; stack.count--; continue;
-                }
-                tp_vm_stack_top(&stack)->step = 1;
-                if (!tp_vm_stack_push(arena, &stack, in->target, fr->sink,
-                                      fr->field, fr->alias))
+            if (tp_vm_not_rule_guard(state, in->pattern, in->symbol))
+                goto fail;
+            pc++;
+            continue;
+
+        case TP_VM_BYTE: {
+            int sig = tp_vm_do_byte_pattern(state, in->pattern, cur_sink);
+            if (sig == TP_VM_OOM)
+                return TP_VM_OOM;
+            if (sig != TP_VM_MATCH_OK)
+                goto fail_seq_check;
+            pc++;
+            continue;
+        }
+
+        case TP_VM_EOF: {
+            int sig = tp_vm_do_eof(state, cur_sink);
+            if (sig == TP_VM_OOM)
+                return TP_VM_OOM;
+            if (sig != TP_VM_MATCH_OK)
+                goto fail_seq_check;
+            pc++;
+            continue;
+        }
+
+        case TP_VM_JMP:
+            pc = in->target;
+            continue;
+
+        case TP_VM_OP_FAIL:
+            goto fail_seq_check;
+
+        case TP_VM_HALT:
+            return TP_VM_MATCH_OK;
+
+        case TP_VM_SEQ_STEP:
+            if (state->recover != 0) {
+                tp_vm_save *sv = tp_vm_save_push(&saves);
+                if (sv == 0)
                     return TP_VM_OOM;
-                continue;
-            } else {
-                /* Resume: BODY returned `signal' (MATCH_OK / FAIL / OOM); pass it
-                ** straight through as the NOT's verdict. */
-                stack.count--; continue;
+                sv->kind       = (uint8_t)TP_SAVE_SEQ_STEP;
+                sv->call_depth = calls.depth;
+                sv->target     = in->target;
             }
+            pc++;
+            continue;
+
+        case TP_VM_SEQ_STEP_END:
+            if (saves.depth > 0) {
+                tp_vm_save *sv = tp_vm_save_top(&saves);
+                if (sv->call_depth == calls.depth && sv->kind == (uint8_t)TP_SAVE_SEQ_STEP)
+                    saves.depth--;
+            }
+            pc++;
+            continue;
+
+        case TP_VM_GOAL_PUSH: {
+            tp_vm_save *sv = tp_vm_save_push(&saves);
+            if (sv == 0)
+                return TP_VM_OOM;
+            sv->kind           = (uint8_t)TP_SAVE_GOAL;
+            sv->call_depth     = calls.depth;
+            sv->aux            = state->active_goal;
+            state->active_goal = in->symbol;
+            pc++;
+            continue;
+        }
+
+        case TP_VM_GOAL_POP: {
+            tp_vm_save *sv = tp_vm_save_top(&saves);
+            state->active_goal = sv->aux;
+            saves.depth--;
+            pc++;
+            continue;
+        }
+
+        case TP_VM_NO_EXTRAS_PUSH: {
+            tp_vm_save *sv = tp_vm_save_push(&saves);
+            if (sv == 0)
+                return TP_VM_OOM;
+            sv->kind         = (uint8_t)TP_SAVE_NO_EXTRAS;
+            sv->call_depth   = calls.depth;
+            sv->aux          = (uint32_t)state->no_extras;
+            state->no_extras = (in->aux == 0) ? 1 : 0;
+            pc++;
+            continue;
+        }
+
+        case TP_VM_NO_EXTRAS_POP: {
+            tp_vm_save *sv = tp_vm_save_top(&saves);
+            state->no_extras = (int)sv->aux;
+            saves.depth--;
+            pc++;
+            continue;
+        }
+
+        case TP_VM_RECOVER_BEGIN: {
+            tp_vm_save *sv = tp_vm_save_push(&saves);
+            if (sv == 0)
+                return TP_VM_OOM;
+            sv->kind          = (uint8_t)TP_SAVE_RECOVER;
+            sv->step          = 0;
+            sv->call_depth    = calls.depth;
+            sv->target        = in->target;
+            sv->ir            = in->pattern;
+            sv->saved_count   = state->parser->builder.count;
+            sv->saved_pos     = state->position;
+            sv->saved_sink    = cur_sink ? cur_sink->count : 0u;
+            sv->saved_held    = tp_vm_held_mark(state);
+            sv->saved_content = state->content_end;
+            sv->outer_recover = state->recover;
+            sv->aux           = (uint32_t)state->recover_fired;
+            sv->aux2          = state->recover_start;
+            pc++;
+            continue;
+        }
+
+        case TP_VM_RECOVER_END: {
+            tp_vm_save *sv = tp_vm_save_top(&saves);
+            if (sv->step != 0) {
+                state->recover       = sv->outer_recover;
+                state->recover_fired = (int)sv->aux;
+                state->recover_start = sv->aux2;
+            }
+            saves.depth--;
+            pc++;
+            continue;
+        }
+
+        case TP_VM_INJECT: {
+            uint32_t region = in->target;
+            int sig = tp_vm_do_inject(state, cur_sink, in->pattern,
+                                      tp_vm_inject_body_run, &region);
+            if (sig == TP_VM_OOM)
+                return TP_VM_OOM;
+            if (sig != TP_VM_MATCH_OK)
+                goto fail;
+            pc++;
+            continue;
+        }
+
+        case TP_VM_DEFERRED_SLOT:
+            if (!tp_slot_claim(state, in->symbol))
+                goto fail_seq_check;
+            pc++;
+            continue;
+
+        case TP_VM_DEFER_BEGIN: {
+            tp_vm_save *sv = tp_vm_save_push(&saves);
+            if (sv == 0)
+                return TP_VM_OOM;
+            sv->kind       = (uint8_t)TP_SAVE_DEFER;
+            sv->call_depth = calls.depth;
+            sv->saved_pos  = state->position;
+            sv->saved_sink = cur_sink ? cur_sink->count : 0u;
+            pc++;
+            continue;
+        }
+
+        case TP_VM_DEFER_END: {
+            tp_vm_save *sv = tp_vm_save_top(&saves);
+            uint32_t start = sv->saved_pos;
+            uint32_t look  = sv->saved_sink;
+            uint32_t len   = state->position - start;
+            tp_slot_frame *slot;
+            tp_deferred_item item;
+            uint8_t *copy = 0;
+            saves.depth--;
+            if (len > 0) {
+                uint32_t b;
+                copy = (uint8_t *)tp_alloc(arena, len);
+                if (copy == 0)
+                    return TP_VM_OOM;
+                for (b = 0; b < len; b++)
+                    copy[b] = state->input[start + b];
+            }
+            item.text       = copy;
+            item.text_len   = len;
+            item.node_index = (cur_sink != 0 && cur_sink->count > look)
+                                  ? cur_sink->items[look] : TP_NO_INDEX;
+            item._pad       = 0;
+            slot = tp_slot_resolve(state, in->symbol);
+            if (slot != 0 && !tp_slot_push(arena, slot, item))
+                return TP_VM_OOM;
+            pc++;
+            continue;
+        }
+
+        case TP_VM_PARSE_DEFERRED: {
+            tp_slot_frame *slot = tp_slot_resolve(state, in->symbol);
+            tp_vm_save *sv;
+            if (slot == 0 || slot->count == 0) {
+                pc = in->target;
+                continue;
+            }
+            sv = tp_vm_save_push(&saves);
+            if (sv == 0)
+                return TP_VM_OOM;
+            sv->kind       = (uint8_t)TP_SAVE_PARSE_DEFERRED;
+            sv->call_depth = calls.depth;
+            sv->target     = in->target; /* done_pc */
+            sv->aux        = in->symbol; /* slot name */
+            sv->aux2       = in->aux;    /* param_goal compact idx or TP_NO_INDEX */
+            sv->aux3       = in->aux2;   /* template_rule_index */
+            sv->saved_pos  = pc + 1u;    /* call_pc */
+            sv->reps       = 0;
+            if (sv->aux2 != TP_NO_INDEX) {
+                tp_deferred_item item = slot->items[0];
+                const tp_ir *pat = tp_param_instantiate(
+                    arena, state->grammar, sv->aux3, item.text, item.text_len);
+                if (pat == 0 ||
+                    !tp_param_stack_push(arena, &state->parser->param_stacks[sv->aux2], pat))
+                    return TP_VM_OOM;
+            }
+            pc++;
+            continue;
+        }
+
+        case TP_VM_PARSE_DEFERRED_NEXT: {
+            tp_vm_save *sv = tp_vm_save_top(&saves);
+            tp_slot_frame *slot;
+            if (sv->aux2 != TP_NO_INDEX)
+                tp_param_stack_pop(&state->parser->param_stacks[sv->aux2]);
+            sv->reps++;
+            slot = tp_slot_resolve(state, sv->aux);
+            if (slot != 0 && sv->reps < slot->count) {
+                if (sv->aux2 != TP_NO_INDEX) {
+                    tp_deferred_item item = slot->items[sv->reps];
+                    const tp_ir *pat = tp_param_instantiate(
+                        arena, state->grammar, sv->aux3, item.text, item.text_len);
+                    if (pat == 0 ||
+                        !tp_param_stack_push(arena, &state->parser->param_stacks[sv->aux2], pat))
+                        return TP_VM_OOM;
+                }
+                pc = in->target;
+                continue;
+            }
+            pc = sv->target;
+            saves.depth--;
+            continue;
+        }
 
         default:
-            signal = TP_VM_FAIL; stack.count--; continue;
+            goto fail;
         }
+
+    fail_seq_check:
+        if (state->recover != 0 && (in->flags & TP_BC_FLAG_SEQ_ITEM) != 0 &&
+            state->position >= state->length &&
+            state->position > state->recover_start) {
+            if (!tp_vm_recover_insert(state, cur_sink))
+                return TP_VM_OOM;
+            pc++;
+            continue;
+        }
+
+    fail:
+        for (;;) {
+            if (saves.depth > 0) {
+                tp_vm_save *sv = tp_vm_save_top(&saves);
+                if (sv->call_depth == calls.depth) {
+                    switch ((tp_vm_save_kind)sv->kind) {
+                    case TP_SAVE_CHOICE_MASK:
+                        tp_slot_save_restore_pop(state);
+                        state->parser->builder.count = sv->saved_count;
+                        state->position              = sv->saved_pos;
+                        if (cur_sink != 0)
+                            cur_sink->count = sv->saved_sink;
+                        tp_vm_held_reset(state, sv->saved_held);
+                        state->content_end = sv->saved_content;
+                        if (sv->remaining_mask != 0) {
+                            uint32_t alt = tp_ctz64(sv->remaining_mask);
+                            const tp_vm_choice *ch = &program->choices[sv->aux];
+                            sv->remaining_mask &= (sv->remaining_mask - 1ULL);
+                            if (!tp_slot_save_push(state)) {
+                                state->recover = sv->outer_recover;
+                                return TP_VM_OOM;
+                            }
+                            pc = program->choice_alts[ch->alt_start + alt];
+                            goto resumed;
+                        }
+                        state->recover = sv->outer_recover;
+                        saves.depth--;
+                        continue;
+
+                    case TP_SAVE_CHOICE_OPEN: {
+                        const tp_vm_choice *ch = &program->choices[sv->aux];
+                        uint32_t i = sv->reps + 1u;
+                        tp_slot_save_restore_pop(state);
+                        state->parser->builder.count = sv->saved_count;
+                        state->position              = sv->saved_pos;
+                        if (cur_sink != 0)
+                            cur_sink->count = sv->saved_sink;
+                        tp_vm_held_reset(state, sv->saved_held);
+                        state->content_end = sv->saved_content;
+                        while (i < ch->count) {
+                            tp_ir *src = program->choice_sources[ch->alt_start + i];
+                            if (src != 0 &&
+                                !tp_choice_first_admits_fast(state->grammar, src,
+                                                             state->input, state->length,
+                                                             sv->aux2)) {
+                                i++;
+                                continue;
+                            }
+                            break;
+                        }
+                        if (i < ch->count) {
+                            sv->reps = i;
+                            if (!tp_slot_save_push(state)) {
+                                state->recover = sv->outer_recover;
+                                return TP_VM_OOM;
+                            }
+                            pc = program->choice_alts[ch->alt_start + i];
+                            goto resumed;
+                        }
+                        state->recover = sv->outer_recover;
+                        saves.depth--;
+                        continue;
+                    }
+
+                    case TP_SAVE_OPT:
+                        tp_slot_save_restore_pop(state);
+                        state->parser->builder.count = sv->saved_count;
+                        state->position              = sv->saved_pos;
+                        if (cur_sink != 0)
+                            cur_sink->count = sv->saved_sink;
+                        tp_vm_held_reset(state, sv->saved_held);
+                        state->content_end = sv->saved_content;
+                        state->recover     = sv->outer_recover;
+                        pc                 = sv->target;
+                        saves.depth--;
+                        goto resumed;
+
+                    case TP_SAVE_REPEAT: {
+                        uint32_t ok      = (sv->reps >= sv->aux);
+                        uint32_t done_pc = sv->target;
+                        tp_slot_save_restore_pop(state);
+                        state->parser->builder.count = sv->saved_count;
+                        state->position              = sv->saved_pos;
+                        if (cur_sink != 0)
+                            cur_sink->count = sv->saved_sink;
+                        tp_vm_held_reset(state, sv->saved_held);
+                        state->content_end = sv->saved_content;
+                        state->recover     = sv->outer_recover;
+                        saves.depth--;
+                        if (ok) {
+                            pc = done_pc;
+                            goto resumed;
+                        }
+                        continue;
+                    }
+
+                    case TP_SAVE_GOAL:
+                        state->active_goal = sv->aux;
+                        saves.depth--;
+                        continue;
+
+                    case TP_SAVE_NO_EXTRAS:
+                        state->no_extras = (int)sv->aux;
+                        saves.depth--;
+                        continue;
+
+                    case TP_SAVE_RECOVER:
+                        if (sv->step == 0) {
+                            state->parser->builder.count = sv->saved_count;
+                            state->position              = sv->saved_pos;
+                            if (cur_sink != 0)
+                                cur_sink->count = sv->saved_sink;
+                            tp_vm_held_reset(state, sv->saved_held);
+                            state->content_end   = sv->saved_content;
+                            state->recover       = sv->ir;
+                            state->recover_fired = 0;
+                            state->recover_start = sv->saved_pos;
+                            sv->step             = 1u;
+                            pc                   = sv->target;
+                            goto resumed;
+                        }
+                        state->recover       = sv->outer_recover;
+                        state->recover_fired = (int)sv->aux;
+                        state->recover_start = sv->aux2;
+                        saves.depth--;
+                        continue;
+
+                    case TP_SAVE_DEFER:
+                        saves.depth--;
+                        continue;
+
+                    case TP_SAVE_SEQ_STEP: {
+                        uint32_t next_pc = sv->target;
+                        saves.depth--;
+                        if (state->recover != 0 &&
+                            state->position >= state->length &&
+                            state->position > state->recover_start) {
+                            if (!tp_vm_recover_insert(state, cur_sink))
+                                return TP_VM_OOM;
+                            pc = next_pc;
+                            goto resumed;
+                        }
+                        continue;
+                    }
+
+                    case TP_SAVE_PARSE_DEFERRED: {
+                        tp_slot_frame *slot;
+                        if (sv->aux2 != TP_NO_INDEX)
+                            tp_param_stack_pop(&state->parser->param_stacks[sv->aux2]);
+                        sv->reps++;
+                        slot = tp_slot_resolve(state, sv->aux);
+                        if (slot != 0 && sv->reps < slot->count) {
+                            if (sv->aux2 != TP_NO_INDEX) {
+                                tp_deferred_item item = slot->items[sv->reps];
+                                const tp_ir *pat = tp_param_instantiate(
+                                    arena, state->grammar, sv->aux3,
+                                    item.text, item.text_len);
+                                if (pat == 0 ||
+                                    !tp_param_stack_push(
+                                        arena, &state->parser->param_stacks[sv->aux2], pat))
+                                    return TP_VM_OOM;
+                            }
+                            pc = sv->saved_pos;
+                            goto resumed;
+                        }
+                        pc = sv->target;
+                        saves.depth--;
+                        goto resumed;
+                    }
+                    }
+                }
+            }
+
+            if (calls.depth <= 1u)
+                return TP_VM_FAIL;
+
+            {
+                tp_vm_call_frame *cf = tp_vm_call_at(&calls, calls.depth - 1u);
+                tp_vm_sink *parent_sink = cf->sink;
+                if (cf->slot_count > 0)
+                    tp_slot_scope_pop(state->parser);
+                state->parser->builder.count = cf->saved_count;
+                state->position              = cf->saved_pos;
+                if (parent_sink != 0)
+                    parent_sink->count = cf->saved_sink;
+                tp_vm_held_reset(state, cf->saved_held);
+                state->content_end = cf->saved_content;
+                if ((cf->flags & TP_CALL_MEMOABLE) != 0 &&
+                    state->parser->diagnostics.count == cf->diag_before) {
+                    tp_rule_slot *slot = tp_rule_memo_probe(
+                        &state->rule_memo, cf->target, cf->memo_pos,
+                        state->active_goal, cf->field, cf->alias);
+                    tp_rule_memo_store(
+                        &state->rule_memo, slot, cf->target, cf->memo_pos,
+                        state->active_goal, cf->field, cf->alias,
+                        TP_RULE_FAIL, 0, 0, 0);
+                }
+                calls.depth--;
+                cur_sink = parent_sink;
+                if (state->recover != 0 &&
+                    (cf->flags & TP_CALL_SEQ_ITEM) != 0 &&
+                    state->position >= state->length &&
+                    state->position > state->recover_start) {
+                    if (!tp_vm_recover_insert(state, cur_sink))
+                        return TP_VM_OOM;
+                    pc = cf->return_pc;
+                    goto resumed;
+                }
+            }
+        }
+
+    resumed:
+        continue;
     }
-    return signal;
 }
 
 /* ** Freeze the parser's node builder into an immutable tree. */
@@ -2412,7 +2765,7 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     ** schedule changes. The reserve is skipped for an empty input and never shrinks
     ** an already-grown builder (the buffer-friendly resume path keeps its array). */
     if (parser->builder.capacity == 0 && parser->input_length >= 256u) {
-        uint32_t want = parser->input_length / 4u;
+        uint32_t want = parser->input_length / 2u;
         tp_node *nodes = (tp_node *)tp_alloc_raw(parser->builder.arena,
                                                  want * sizeof *nodes);
         if (nodes != 0) {
