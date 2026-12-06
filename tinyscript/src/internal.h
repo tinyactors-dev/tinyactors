@@ -374,6 +374,7 @@ typedef struct ta_image_layout {
 typedef struct {
     const ta_module_binding *bindings;
     uint32_t binding_count, flag_count, start_function;
+    uint32_t module_body; /* One-based: the async body a top-level await runs the module steps in, or 0. */
     const ta_function *functions;
     uint32_t count;
     uint32_t entry_source;

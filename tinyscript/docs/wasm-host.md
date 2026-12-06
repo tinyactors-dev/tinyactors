@@ -125,7 +125,8 @@ callbacks.js is 2,951,975 bytes (893,065 gzipped), its program alone
 
 ## Suspension
 
-A generator or an async function suspends by saving its frame into a
+A generator or an async function, and the body a module whose top
+level awaits runs its steps in, suspends by saving its frame into a
 heap record and resumes by putting it back on the run loop's stack
 (`ta_generator_save`), which the engine's frames cannot do. On an
 external host such a function runs on the runtime's run loop instead.
@@ -204,7 +205,7 @@ export.
 ## What does not run yet
 
 `mise run wasm-host:test --all` runs every `tests/*.js` and `tests/*.ts`:
-279 of the 311 that `tinyscript run` runs give the same output on
+280 of the 311 that `tinyscript run` runs give the same output on
 Node.js. The rest:
 
 - **the library image** (JSON's replacer and reviver, the wide visitors,
@@ -213,9 +214,8 @@ Node.js. The rest:
   machine's memory, so `tools/wasm-runtime/no-typescript.c` refuses it.
 - regular expressions matched by a load table are refused at compile
   time;
-- a module whose top level awaits and disposes of resources
-  (`using-module.js`), and the call-depth limit (`call-depth.js`: the
-  engine's stack runs out first).
+- the call-depth limit (`call-depth.js`: the engine's stack runs out
+  first).
 
 ## Speed
 

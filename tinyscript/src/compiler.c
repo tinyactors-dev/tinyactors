@@ -885,7 +885,7 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
         return TA_TINYSCRIPT_LIMIT;
     ta_image image = {
         .bindings = program->bindings, .binding_count = program->binding_count,
-        .flag_count = program->flag_count, .start_function = program->start_function,
+        .flag_count = program->flag_count, .start_function = program->start_function, .module_body = program->module_body,
         .functions = program->functions, .count = program->function_count, .entry_source = request->entry_source,
         .data = {program->data.data, program->data.length}, .debug = request->debug != 0,
         .sources = compilation.sources, .source_count = compilation.source_count,

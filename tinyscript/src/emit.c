@@ -44,17 +44,18 @@ static uint32_t ta_host_functions(const ta_image *image)
     return ta_host_abi(image) ? TA_HOST_GLOBAL_FUNCTIONS : 0;
 }
 
-/* A wasm-host module's suspending function (a generator, an async function) runs on the runtime's
- * run loop, whose frames a suspension can save: its body in the module only hands its arguments to
- * the runtime's run_interpreted/N, which runs the function's register code (tinyscript.bc) there
- * (docs/wasm-host.md, suspension). The call goes through a slot of the module's table past the
+/* A wasm-host module's suspending function (a generator, an async function, the body a top-level
+ * await runs the module steps in) runs on the runtime's run loop, whose frames a suspension can
+ * save: its body in the module only hands its arguments to the runtime's run_interpreted/N, which
+ * runs the function's register code (tinyscript.bc) there (docs/wasm-host.md, suspension). The call goes through a slot of the module's table past the
  * image's own, one per parameter count, which the host fills with the runtime's export. An
  * exported generator keeps its body: the embedder's generator parks its run, which an engine's
  * call cannot. */
 static bool ta_interpreted(const ta_image *image, const ta_function *function)
 {
     bool suspends = function->generator || function->async || function->callable_kind == TA_JS_GENERATOR ||
-        function->callable_kind == TA_JS_ASYNC || function->callable_kind == TA_JS_ASYNC_GENERATOR;
+        function->callable_kind == TA_JS_ASYNC || function->callable_kind == TA_JS_ASYNC_GENERATOR ||
+        (image->module_body && function == &image->functions[image->module_body - 1]);
     return ta_host_abi(image) && suspends && function->bc_code.length != 0 &&
         !(function->exported && function->generator && !function->async);
 }
