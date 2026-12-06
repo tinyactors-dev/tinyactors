@@ -1173,16 +1173,9 @@ static uint32_t ta_tree_math_guard(ta_tree_lowering *lowering, ta_tree_math_bodi
             ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_AND, .type = TA_BOOLEAN, .left = guard, .right = original});
     }
     if (number) { /* The global Number is still the realm's own (d-patched-builtins). */
-        uint32_t key;
-        if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal =
-            (ta_literal){.kind = TA_WORD, .text = ta_text("Number")}}, &key)) return 0;
-        uint32_t read = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_READ_FIELD,
-            .type = TA_DYNAMIC, .arguments = {(uint32_t[]){ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
-            .intrinsic = TA_INTRINSIC_GLOBAL_OBJECT, .type = TA_RECORD}),
-            ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)key, .type = TA_BOOLEAN})}, 2}});
-        uint32_t original = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN, .left = read,
-            .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | TA_NATIVE_GLOBAL_NUMBER,
-            .type = TA_DYNAMIC})});
+        uint32_t which = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_NATIVE_GLOBAL_NUMBER, .type = TA_BOOLEAN});
+        uint32_t original = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CONSTRUCTOR_ORIGINAL,
+            .type = TA_BOOLEAN, .arguments = {&which, 1}});
         guard = guard == 0 ? original :
             ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_AND, .type = TA_BOOLEAN, .left = guard, .right = original});
     }

@@ -592,6 +592,7 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
                 if (!ta_hidden_field(state, record, (ta_property_entry){.key = key, .value = (ta_binary64){.bits = ta_number_constants[i].bits}})) return false;
             }
         }
+        record->builtin_namespace = true;
         ta_set_well_known(state, TA_WELL_KNOWN_CONSTRUCTOR + slot, record->identity);
     }
     return true;

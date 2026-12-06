@@ -66,8 +66,9 @@ static bool ta_namespace_object(ta_tinyscript_executor *state, ta_record *global
         return false;
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
-    return ta_hidden_field(state, space, (ta_property_entry){.key = tag, .value = ta_pack_value(TA_STRING, names.tag)}) &&
-        ta_hidden_field(state, global, (ta_property_entry){.key = name, .value = ta_pack_value(TA_RECORD, space->identity)});
+    if (!ta_hidden_field(state, space, (ta_property_entry){.key = tag, .value = ta_pack_value(TA_STRING, names.tag)})) return false;
+    space->builtin_namespace = true;
+    return ta_hidden_field(state, global, (ta_property_entry){.key = name, .value = ta_pack_value(TA_RECORD, space->identity)});
 }
 
 /* The global object with the built-in bindings (undefined, NaN, Infinity, the constructors and
@@ -98,6 +99,7 @@ bool ta_intrinsic_global(ta_tinyscript_executor *state)
         !ta_namespace_object(state, global, (ta_namespace){TA_FIELD_PERFORMANCE, TA_FIELD_PERFORMANCE_TAG}) ||
         !ta_hidden_field(state, global, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_GLOBAL_THIS), .value = ta_pack_value(TA_RECORD, global->identity)}))
         return false;
+    global->builtin_namespace = true;
     ta_set_well_known(state, TA_WELL_KNOWN_INTRINSIC_GLOBAL, global->identity);
     return ta_push(state, global->identity);
 }
@@ -166,7 +168,10 @@ static bool ta_environment_request(ta_tinyscript_executor *state, uint32_t mode,
         entry.key.immutable_binding = mode == TA_ENV_CREATE_CONST;
         if (!env) {
             if (!ta_new_record(state, NULL, &entry)) return false;
-            ta_set_well_known(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT, (uint32_t)ta_pop(state));
+            ta_record *made = ta_new_record_at(state, ta_pop(state));
+            made->builtin_namespace = true;
+            ta_set_well_known(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT, made->identity);
+            if (mode >= TA_ENV_CREATE_LET) ta_hot(state)->builtins_patched = true;
         } else {
             ta_record *writable = ta_writable_record(state, env);
             if (!writable || !ta_record_put(writable, &entry, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -188,7 +193,7 @@ bool ta_read_intrinsic_binding(ta_tinyscript_executor *state)
     unsigned id = (uint32_t)(int32_t)ta_pop(state);
     if (id == 0 || id >= TA_NATIVE_COUNT || !ta_initial_binding[id])
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (!ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT) && !ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT))
+    if (!ta_hot_view(state)->builtins_patched)
         return ta_push_slot(state, ta_pack_value(TA_NATIVE, id));
     return ta_environment_request(state, TA_ENV_READ, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)id));
 }
@@ -202,7 +207,8 @@ bool ta_constructor_original(ta_tinyscript_executor *state)
     /* Even a read from a fresh array can invoke an inherited getter which
      * replaces a binding used later in this otherwise scalar kernel. */
     if (ta_has_guest_accessors(state)) return ta_push(state, 0);
-    /* A realm with no global object has every binding as it began. */
+    /* A realm whose global and namespace records were never written keeps every binding as it began. */
+    if (!ta_hot_view(state)->builtins_patched) return ta_push(state, 1);
     if (!ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT)) return ta_push(state, 1);
     ta_key key = ta_native_key(id);
     uint64_t value;
@@ -219,6 +225,7 @@ bool ta_constructor_original(ta_tinyscript_executor *state)
  * answers yes without a lookup. */
 bool ta_static_live(const ta_tinyscript_executor *state, ta_static_member member, uint64_t live[2])
 {
+    if (!ta_hot_view(state)->builtins_patched) return true;
     bool date = member.owner == 'D';
     uint64_t native = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DATE).bits, owner = native;
     if (ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT)) {

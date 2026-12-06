@@ -247,7 +247,12 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
         }
         if (dynamic) {
             uint8_t known = lt == TA_DYNAMIC ? rt : lt;
-            if (known == TA_VOID || known == TA_NULL || known == TA_BOOLEAN)
+            bool singleton = known == TA_VOID || known == TA_NULL || known == TA_BOOLEAN ||
+                (ir->nodes[left].kind == TA_IR_I64_CONST && (ta_tag_kind(ir->nodes[left].bits) == TA_VOID ||
+                    ta_tag_kind(ir->nodes[left].bits) == TA_NULL || ta_tag_kind(ir->nodes[left].bits) == TA_BOOLEAN)) ||
+                (ir->nodes[right].kind == TA_IR_I64_CONST && (ta_tag_kind(ir->nodes[right].bits) == TA_VOID ||
+                    ta_tag_kind(ir->nodes[right].bits) == TA_NULL || ta_tag_kind(ir->nodes[right].bits) == TA_BOOLEAN));
+            if (singleton)
                 return ta_tree_negated(ir, ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
                     .left = ta_ir_box(ir, left, 0), .right = ta_ir_box(ir, right, 0)}), negate);
             return ta_tree_negated(ir, ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_EQUAL,
@@ -656,8 +661,10 @@ static bool ta_tree_writable(ta_tree_lowering *lowering, const tinyparse_tree_cu
  * unless it is eval code's completion value (ta_tree_completion_write). */
 static bool ta_tree_discarded(const ta_tree_lowering *lowering)
 {
-    return lowering->frame_count > 1 && (*ta_tree_frame_at(lowering, lowering->frame_count - 2)).symbol == TA_GRAMMAR_expression_statement &&
-        !lowering->completes;
+    if (lowering->frame_count <= 1) return false;
+    const ta_tree_frame *parent = ta_tree_frame_at(lowering, lowering->frame_count - 2);
+    if (parent->symbol == TA_GRAMMAR_expression_statement) return !lowering->completes;
+    return parent->symbol == TA_GRAMMAR_for_classic && parent->state[0] != 1;
 }
 
 /* A write of value to the local: its value kept, or dropped when the expression's is. A value of
@@ -803,6 +810,11 @@ static uint32_t ta_tree_logical(ta_tree_lowering *lowering, const ta_tree_logica
     if (input->symbol == TA_GRAMMAR_TOKEN_QUESTION_QUESTION) {
         /* A number, a string or a boolean is never nullish. */
         if (type != TA_DYNAMIC) return left;
+        uint8_t right_kind = ir->nodes[right].kind;
+        if (right_kind == TA_IR_I32_CONST || right_kind == TA_IR_I64_CONST || right_kind == TA_IR_F64_CONST ||
+            right_kind == TA_IR_LOCAL_GET)
+            return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_DEFAULT,
+                .type = TA_DYNAMIC, .site = input->site, .arguments = {(uint32_t[]){left, ta_ir_box(ir, right, input->site)}, 2}});
         uint32_t test = ta_tree_nullish(ir, ta_tree_keep(lowering, left, &kept), &kept);
         if (test == 0) return 0;
         return ta_tree_choose(ir, &(ta_tree_choice){test, right, ta_tree_kept_value(ir, &kept), input->site});
@@ -1627,6 +1639,12 @@ static bool ta_tree_member_assignment(ta_tree_lowering *lowering, const ta_tree_
         if (ta_tree_discarded(lowering)) written = ta_ir_drop(ir, (ta_ir_drop_fields){.value = written});
         return ta_tree_push(lowering, written);
     }
+    if (slot == -1 && opcode == 0 && ir->nodes[member.object].type == TA_ARRAY && ir->nodes[member.key].type == TA_NUMBER) {
+        uint32_t written = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_WRITE,
+            .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){member.object, member.key, ta_ir_box(ir, value, site)}, 3}});
+        if (ta_tree_discarded(lowering)) written = ta_ir_drop(ir, (ta_ir_drop_fields){.value = written});
+        return ta_tree_push(lowering, written);
+    }
     uint32_t object = ta_ir_box(ir, member.object, site), key = opcode == 0 ? ta_ir_box(ir, member.key, site) : 0;
     if (opcode != 0) {
         uint32_t kept_object = ta_tree_temporary(lowering, TA_DYNAMIC), kept_key = ta_tree_temporary(lowering, TA_DYNAMIC);
@@ -2212,6 +2230,14 @@ static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_
     uint32_t receiver = lowering->values[chain->values];
     /* A receiver of a known type (a string's length, a closure's name) is read as a tagged one. */
     if (!ta_tree_operand(lowering->ir.nodes[receiver].type)) return false;
+    if (!ta_tree_called(lowering, &frame->node) && !ta_tree_reference_tail(lowering, chain, &frame->node) &&
+        slot < 0 && lowering->ir.nodes[receiver].type == TA_ARRAY && lowering->ir.nodes[key].type == TA_NUMBER) {
+        uint32_t site = ta_tree_site(lowering, &frame->node);
+        lowering->values[chain->values] = ta_tree_intrinsic(&lowering->ir, &(ta_ir_call_intrinsic_fields){
+            .intrinsic = TA_INTRINSIC_ARRAY_READ, .type = TA_DYNAMIC, .site = site,
+            .arguments = {(uint32_t[]){receiver, key}, 2}});
+        return lowering->values[chain->values] != 0;
+    }
     receiver = ta_ir_box(&lowering->ir, receiver, ta_tree_site(lowering, &frame->node));
     lowering->values[chain->values] = receiver;
     chain->state[0] = key;
@@ -2464,6 +2490,19 @@ static bool ta_tree_number_call(ta_tree_lowering *lowering, const ta_tree_number
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) || input->count > arity || arity + 3 > TA_MAX_OPERANDS) return false;
     ta_tree_name name = ta_tree_global_name(lowering, &head);
     if (name.kind != TA_TREE_NAME_GLOBAL) return false;
+    if (input->count == 1 && ta_tree_number_literal(lowering, input->operands[0]) == 0) {
+        uint32_t value = input->operands[0];
+        if (!ta_tree_operand(ir->nodes[value].type)) return false;
+        uint32_t bound = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_READ_INTRINSIC_BINDING,
+            .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){ta_tree_word(ir, TA_NATIVE_GLOBAL_NUMBER)}, 1}});
+        uint32_t result = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CALL_UNARY,
+            .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){bound, ta_ir_box(ir, value, site)}, 2}});
+        if (result == 0) return false;
+        ta_tree_frame *chain = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
+        chain->state[0] = 0;
+        chain->state[1] = TA_TREE_CHAIN_VALUE;
+        return ta_tree_push(lowering, result);
+    }
     uint32_t original = ta_tree_temporary(lowering, TA_BOOLEAN), callee = ta_tree_temporary(lowering, TA_DYNAMIC);
     if (original == UINT32_MAX || callee == UINT32_MAX) return false;
     uint32_t statements[TA_MAX_OPERANDS + 4], count = 0;

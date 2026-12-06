@@ -839,6 +839,7 @@ static bool ta_tree_for_head(ta_tree_lowering *lowering, ta_tree_frame *frame)
         }
         if (symbol == TA_GRAMMAR_TOKEN_COMMA || symbol == TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS ||
             symbol == TA_GRAMMAR_line_comment || symbol == TA_GRAMMAR_block_comment) continue;
+        frame->state[0] = part;
         if (!ta_tree_lower(lowering, &child)) return false;
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
     if (part != 2) return false;

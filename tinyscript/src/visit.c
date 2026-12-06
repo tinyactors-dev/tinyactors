@@ -105,10 +105,102 @@ static bool ta_visit_call(ta_tinyscript_executor *state, ta_frame *driver, unsig
         ta_visit_step(mode, TA_VISIT_CALLED)});
 }
 
+/* Runs dense-array iterations whose callback is a single pure returning register block without
+ * leaving the driver; returns true when the visit finished or paused, false to fall back to the
+ * general path at the current index. */
+static bool ta_visit_fast(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
+{
+    ta_binary64 *locals = driver->locals;
+    ta_binary64 list = locals[TA_VISIT_LIST], callback = locals[TA_VISIT_CALLBACK];
+    if (ta_tag_kind(list.bits) != TA_ARRAY || ta_tag_kind(callback.bits) != TA_FUNCTION) return false;
+    uint32_t slot = ta_function_target(state, ta_unpack_scalar(callback));
+    if (slot < TA_FIRST_GUEST_SLOT || !state->module->table_count ||
+        slot >= state->module->tables[0].length || state->module->tables[0].slots[slot] == 0)
+        return false;
+    const ta_prepared_function *fn = &state->module->functions[state->module->tables[0].slots[slot] - 1];
+    if (!fn->fast_entry) return false;
+    const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
+    if (!array || !array->elements.dense) return false;
+    bool reverse = ta_visit_reverse(mode), reduces = ta_visit_reduces(mode);
+    double length = locals[TA_VISIT_LENGTH].number;
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    for (;;) {
+        double k = locals[TA_VISIT_INDEX].number;
+        if (reverse ? k < 0 : k >= length) return ta_visit_finish(state, driver, mode);
+        if (k < 0 || k >= array->elements.size) return false;
+        if (state->native.journal.fuel < 4) return false;
+        ta_binary64 element = {.bits = array->elements.values[(uint32_t)k]};
+        if (ta_tag_kind(element.bits) == TA_ACCESSOR) return false;
+        if (reduces && locals[TA_VISIT_ACCUMULATED].number == 0) {
+            locals[TA_VISIT_ACCUMULATOR] = element;
+            locals[TA_VISIT_ACCUMULATED] = (ta_binary64){.number = 1};
+            locals[TA_VISIT_INDEX].number += reverse ? -1 : 1;
+            continue;
+        }
+        ta_binary64 args[4];
+        ta_cell_undo_log undo = {0};
+        uint32_t limit = state->native.journal.fuel - 2 > UINT32_MAX ? UINT32_MAX : (uint32_t)(state->native.journal.fuel - 2);
+        ta_fast_call call = {.callee = callback, .arguments = args, .budget = limit, .undo = &undo};
+        if (reduces) {
+            args[0] = locals[TA_VISIT_ACCUMULATOR];
+            args[1] = element;
+            args[2] = ta_pack_value(TA_NUMBER, k);
+            args[3] = list;
+            call.receiver = undefined;
+            call.count = 4;
+        } else {
+            args[0] = element;
+            args[1] = ta_pack_value(TA_NUMBER, k);
+            args[2] = list;
+            call.receiver = locals[TA_VISIT_THIS];
+            call.count = 3;
+        }
+        if (!ta_run_fast_function(state, fn, &call)) return false;
+        state->native.journal.fuel -= (uint64_t)call.cost + 2;
+        ta_binary64 value = call.result;
+        if (reduces) {
+            locals[TA_VISIT_ACCUMULATOR] = value;
+        } else if (mode == TA_VISIT_MAP) {
+            if (!ta_push_slot(state, locals[TA_VISIT_RESULT]) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, k)) ||
+                !ta_push_slot(state, value) || !ta_define_array_result(state)) return false;
+            ta_drop(state, 1);
+            array = ta_array_at(state, ta_unpack_scalar(list));
+            if (!array || !array->elements.dense) {
+                locals[TA_VISIT_INDEX].number += reverse ? -1 : 1;
+                return false;
+            }
+        } else if (mode != TA_VISIT_FOREACH) {
+            if (!ta_push_slot(state, value) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
+            bool truth = ta_pop(state) != 0;
+            if (mode == TA_VISIT_FILTER) {
+                if (truth) {
+                    const ta_array *result = ta_array_at(state, ta_unpack_scalar(locals[TA_VISIT_RESULT]));
+                    if (!result || !ta_push_slot(state, locals[TA_VISIT_RESULT]) ||
+                        !ta_push_slot(state, ta_pack_value(TA_NUMBER, result->length)) ||
+                        !ta_push_slot(state, element) || !ta_define_array_result(state)) return false;
+                    ta_drop(state, 1);
+                    array = ta_array_at(state, ta_unpack_scalar(list));
+                    if (!array || !array->elements.dense) {
+                        locals[TA_VISIT_INDEX].number += reverse ? -1 : 1;
+                        return false;
+                    }
+                }
+            } else if (mode == TA_VISIT_SOME && truth) return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 1));
+            else if (mode == TA_VISIT_EVERY && !truth) return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 0));
+            else if ((mode == TA_VISIT_FIND || mode == TA_VISIT_FINDLAST) && truth) return ta_driver_return(state, driver, element);
+            else if ((mode == TA_VISIT_FINDINDEX || mode == TA_VISIT_FINDLASTINDEX) && truth)
+                return ta_driver_return(state, driver, ta_pack_value(TA_NUMBER, k));
+        }
+        locals[TA_VISIT_INDEX].number += reverse ? -1 : 1;
+    }
+}
+
 /* From k: the next present index (HasProperty), its value read (Get, an index getter's a request of
  * its own), then the callback's call; past the last index, the result. */
 static bool ta_visit_next(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
 {
+    if (ta_visit_fast(state, driver, mode)) return true;
+    if (state->hot.status != TA_TINYSCRIPT_YIELD || state->hot.pending_error) return false;
     ta_binary64 *locals = driver->locals;
     bool reverse = ta_visit_reverse(mode);
     for (unsigned skipped = 0;; ++skipped) {

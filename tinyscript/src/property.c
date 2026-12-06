@@ -166,6 +166,10 @@ bool ta_call_unary(ta_tinyscript_executor *state)
     ta_binary64 arg = state->hot.values[--state->hot.value_count];
     ta_binary64 target = state->hot.values[--state->hot.value_count];
     if (ta_identity_conversion(target, arg)) return ta_push_slot(state, arg);
+    if (ta_tag_kind(target.bits) == TA_NATIVE && (uint32_t)target.bits == TA_NATIVE_GLOBAL_NUMBER &&
+        !ta_object_type(ta_tag_kind(arg.bits)))
+        return ta_push_slot(state, arg) && ta_value_convert(state, TA_INTRINSIC_VALUE_TO_NUMBER) &&
+            ta_push_slot(state, ta_pack_value(TA_NUMBER, ta_pop(state)));
     if (!state->module->dispatch) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
     if (fn->type->count < 4u) return ta_runtime_error(state, TA_TINYSCRIPT_INVALID);

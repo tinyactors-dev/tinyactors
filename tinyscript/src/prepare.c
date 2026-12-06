@@ -10,11 +10,13 @@ typedef struct {
     uint8_t operation_count;
     bool guarded;
     bool writes;
+    bool cell_writes;
+    bool has_dispatch;
 } ta_region_builder;
 
 static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *operation)
 {
-    if (builder->writes) return false; /* A mutation must finish the expression. */
+    if (builder->writes || builder->cell_writes) return false; /* A mutation must finish the expression. */
     uint8_t opcode = operation->register_opcode ? operation->register_opcode : operation->opcode;
     if (opcode == TA_OP_LOCAL_GET) {
         builder->operands[builder->operand_count++] = (ta_operand_reference){
@@ -56,24 +58,51 @@ static bool ta_region_operand(ta_region_builder *builder, const ta_instruction *
         if (!opcode) return false;
         --builder->operand_count;
     }
+    if (opcode == TA_REG_CELL_WRITE) {
+        if (builder->operation_count == TA_REGION_OPERATIONS || builder->operand_count != 2) return false;
+        ta_operand_reference right = builder->operands[--builder->operand_count];
+        ta_operand_reference left = builder->operands[--builder->operand_count];
+        builder->cell_writes = builder->guarded = true;
+        builder->operations[builder->operation_count++] = (ta_numeric_operation){left, right, opcode, {0}};
+        return true;
+    }
+    if (opcode == TA_REG_DISPATCH_1) {
+        uint32_t width = operation->block_end;
+        if (builder->operation_count == TA_REGION_OPERATIONS || builder->operand_count < width ||
+            builder->operands[builder->operand_count - 1].kind != TA_CONSTANT ||
+            builder->operands[builder->operand_count - 1].constant != 1.0) return false;
+        for (uint32_t pad = 0; pad + 4 < width; ++pad)
+            if (builder->operands[builder->operand_count - 2 - pad].kind != TA_CONSTANT) return false;
+        builder->operand_count -= width - 3;
+        ta_operand_reference argument = builder->operands[--builder->operand_count];
+        ta_operand_reference callee = builder->operands[--builder->operand_count];
+        ta_operand_reference receiver = builder->operands[--builder->operand_count];
+        builder->guarded = builder->has_dispatch = true;
+        uint32_t index = builder->operation_count++;
+        builder->operations[index] = (ta_numeric_operation){receiver, callee, opcode, argument};
+        builder->operands[builder->operand_count++] = (ta_operand_reference){.index = index, .kind = TA_TEMPORARY};
+        return true;
+    }
     bool integral = opcode >= TA_OP_F64_CEIL && opcode <= TA_OP_F64_NEAREST;
-    bool unary = integral || opcode == TA_REG_INTRINSIC_BINDING || opcode == TA_REG_LOOKUP_RETURN || opcode == TA_REG_TO_INT32 || opcode == TA_OP_I32_CLZ || opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG || opcode == TA_REG_BOX_NUMBER || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_ITER_STEP;
+    bool unary = integral || opcode == TA_REG_INTRINSIC_BINDING || opcode == TA_REG_LOOKUP_RETURN || opcode == TA_REG_TO_INT32 || opcode == TA_OP_I32_CLZ || opcode == TA_OP_I32_EQZ || opcode == TA_OP_F64_NEG || opcode == TA_REG_BOX_NUMBER || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_ITER_STEP || opcode == TA_REG_CELL_READ;
     bool relational = opcode >= TA_REG_VALUE_LT && opcode <= TA_REG_VALUE_GE;
     bool binary = relational || opcode == TA_REG_VALUE_ADD || opcode == TA_REG_VALUE_SUBTRACT || opcode == TA_REG_VALUE_MULTIPLY || opcode == TA_REG_VALUE_DIVIDE || opcode == TA_REG_CALL_UNARY || opcode == TA_OP_I32_MUL || opcode == TA_OP_I32_EQ || opcode == TA_OP_I64_EQ || (opcode >= TA_OP_F64_EQ && opcode <= TA_OP_F64_GE) ||
         (opcode >= TA_OP_F64_ADD && opcode <= TA_OP_F64_MAX) ||
-        opcode == TA_REG_REMAINDER || opcode == TA_REG_CASE_INDEX || opcode == TA_REG_ARRAY_READ || opcode == TA_REG_DEFAULT || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ;
+        opcode == TA_REG_REMAINDER || opcode == TA_REG_CASE_INDEX || opcode == TA_REG_ARRAY_READ || opcode == TA_REG_DEFAULT || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ || opcode == TA_REG_CLOSURE_CELL;
     bool write = opcode == TA_REG_ARRAY_WRITE;
-    if ((!unary && !binary && !write) || builder->operation_count == TA_REGION_OPERATIONS ||
-        builder->operand_count < (write ? 3u : unary ? 1u : 2u)) return false;
+    bool ternary = write || opcode == TA_REG_SHAPE_READ;
+    if ((!unary && !binary && !ternary) || builder->operation_count == TA_REGION_OPERATIONS ||
+        builder->operand_count < (ternary ? 3u : unary ? 1u : 2u)) return false;
     ta_operand_reference third = {0};
-    if (write) {
+    if (ternary) {
         third = builder->operands[--builder->operand_count];
-        builder->writes = builder->guarded = true;
+        builder->guarded = true;
+        if (write) builder->writes = true;
     }
     if (opcode == TA_REG_ITER_STEP) builder->writes = builder->guarded = true;
     if (relational || opcode == TA_REG_INTRINSIC_BINDING || opcode == TA_REG_CALL_UNARY || opcode == TA_REG_VALUE_ADD ||
         opcode == TA_REG_VALUE_SUBTRACT || opcode == TA_REG_VALUE_MULTIPLY || opcode == TA_REG_VALUE_DIVIDE ||
-        opcode == TA_REG_ARRAY_READ || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ) builder->guarded = true;
+        opcode == TA_REG_ARRAY_READ || opcode == TA_REG_TO_NUMBER || opcode == TA_REG_MAP_GET || opcode == TA_REG_MAP_HAS || opcode == TA_REG_FIELD_READ || opcode == TA_REG_VALUE_FIELD_READ || opcode == TA_REG_CLOSURE_CELL || opcode == TA_REG_CELL_READ) builder->guarded = true;
     ta_operand_reference right = builder->operands[--builder->operand_count];
     ta_operand_reference left = unary ? right : builder->operands[--builder->operand_count];
     if (opcode == TA_REG_LOOKUP_RETURN) {
@@ -188,6 +217,9 @@ typedef struct {
     uint8_t condition;
     bool branch_on_zero;
     bool extended;
+    bool writes;
+    bool cell_writes;
+    bool has_dispatch;
 } ta_block_builder;
 
 /* A block being built and the constants its registers take. */
@@ -204,14 +236,15 @@ static bool ta_register_expression(ta_block_build build, const ta_region_builder
             !ta_register_for(pool, op->right, &prepared.right)) return false;
         if (op->opcode >= TA_REG_REMAINDER || op->opcode == TA_OP_I64_EQ || op->opcode == TA_OP_I32_MUL ||
             op->opcode == TA_OP_I32_CLZ) block->extended = true;
-        /* Each operation keeps its own third operand: a block may hold several writes. */
-        if (op->opcode == TA_REG_SELECT || op->opcode == TA_REG_ARRAY_WRITE) {
+        /* Each operation keeps its own third operand: a block may hold several writes or shape reads. */
+        if (op->opcode == TA_REG_SELECT || op->opcode == TA_REG_ARRAY_WRITE ||
+            op->opcode == TA_REG_SHAPE_READ || op->opcode == TA_REG_DISPATCH_1) {
             block->has_thirds = true;
             if (!ta_register_for(pool, op->third, &block->thirds[block->count])) return false;
         }
         block->ops[block->count++] = prepared;
     }
-    return ta_register_for(pool, expression->operands[0], result);
+    return expression->operand_count == 0 || ta_register_for(pool, expression->operands[0], result);
 }
 
 /* Register expressions consume only their own inputs. Values held beneath
@@ -244,6 +277,19 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start, ta_
         uint32_t end = pc;
         uint32_t skipped = 0, called = 0;
         while (end < fn->count && end - pc < TA_REGION_INSTRUCTIONS) {
+            if (fn->instructions[end].packs_word && !expression.writes &&
+                expression.operation_count < TA_REGION_OPERATIONS && end + 4 <= fn->count) {
+                const ta_instruction *pack = &fn->instructions[end];
+                ta_operand_reference source = pack->opcode == TA_OP_LOCAL_GET ?
+                    (ta_operand_reference){.index = pack->argument, .kind = TA_LOCAL} :
+                    (ta_operand_reference){.constant = pack->number, .kind = TA_CONSTANT};
+                ta_operand_reference tag = {.constant = pack[2].number, .kind = TA_CONSTANT};
+                uint32_t index = expression.operation_count++;
+                expression.operations[index] = (ta_numeric_operation){source, tag, TA_REG_PACK_WORD, {0}};
+                expression.operands[expression.operand_count++] = (ta_operand_reference){.index = index, .kind = TA_TEMPORARY};
+                end += 4;
+                continue;
+            }
             if (ta_region_operand(&expression, &fn->instructions[end])) {
                 if (fn->instructions[end].register_opcode == TA_REG_LOOKUP_RETURN)
                     called += fn->instructions[end].block_end;
@@ -256,6 +302,19 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start, ta_
                 skipped += choice.skipped;
             }
         }
+        if (end > pc && expression.operand_count == 0 && (expression.writes || expression.cell_writes)) {
+            if (expression.guarded && expressions != 0)
+                block->resumes[block->resume_count++] = (ta_block_resume){.position = pc, .cost = block->cost, .first = block->count};
+            uint8_t unused = 0;
+            if (!ta_register_expression(build, &expression, &unused)) return false;
+            if (expression.writes) block->writes = true;
+            if (expression.cell_writes) block->cell_writes = true;
+            if (expression.has_dispatch) block->has_dispatch = true;
+            block->cost += end - pc;
+            ++expressions;
+            pc = end;
+            continue;
+        }
         if (end == fn->count || end == pc || expression.operand_count != 1) break;
         const ta_instruction *terminal = &fn->instructions[end];
         /* An arm of an if with a result ends at its else, or at the end the local.set after it
@@ -267,10 +326,12 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start, ta_
         bool end_store = terminal->opcode == TA_OP_END && end + 1 < fn->count &&
             fn->instructions[end + 1].opcode == TA_OP_LOCAL_SET;
         bool table = terminal->opcode == TA_OP_BR_TABLE && !terminal->carries_value && current->starts_empty;
+        bool returns = fn->type->result != TA_VOID && current->starts_empty &&
+            (terminal->opcode == TA_OP_RETURN || (terminal->opcode == TA_OP_END && end + 1 == fn->count));
         bool branch = table || terminal->opcode == TA_OP_IF || (terminal->opcode == TA_OP_BR_IF &&
             !terminal->trims_stack && !terminal->carries_value);
         bool discard = terminal->opcode == TA_OP_DROP;
-        if (!jump_store && !end_store && !branch && !discard && terminal->opcode != TA_OP_LOCAL_SET) break;
+        if (!jump_store && !end_store && !branch && !discard && !returns && terminal->opcode != TA_OP_LOCAL_SET) break;
         /* A guarded expression may return to the interpreter, at its own first instruction:
          * the expressions before it have assigned their locals, and the WASM stack holds
          * what it held at the block's entry. */
@@ -278,9 +339,19 @@ static bool ta_prepare_block(const ta_prepared_function *fn, uint32_t start, ta_
             block->resumes[block->resume_count++] = (ta_block_resume){.position = pc, .cost = block->cost, .first = block->count};
         uint8_t result;
         if (!ta_register_expression(build, &expression, &result)) return false;
+        if (expression.writes) block->writes = true;
+        if (expression.cell_writes) block->cell_writes = true;
+        if (expression.has_dispatch) block->has_dispatch = true;
         block->cost += end - pc + 1 - skipped + called;
         ++expressions;
         pc = end + 1;
+        if (returns) {
+            block->condition = result;
+            block->taken = TA_RETURN_TARGET;
+            block->next = end;
+            block->linear_end = linear_end == UINT32_MAX ? pc : linear_end;
+            return true;
+        }
         if (table) {
             block->condition = result;
             block->extended = true;
@@ -350,7 +421,7 @@ void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
 {
     ta_register_constants pool = {.first = fn->local_count + TA_REGION_OPERATIONS};
     fn->frame_width = fn->local_count;
-    if (pool.first >= TA_REGISTERS || fn->count < 4) return;
+    if (pool.first >= TA_REGISTERS || fn->count < 2) return;
     size_t before = arena->used;
     fn->blocks = ta_allocate(arena, fn->count * sizeof *fn->blocks, _Alignof(ta_numeric_block *));
     if (fn->blocks == NULL) return;
@@ -393,6 +464,8 @@ void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
         compiled->resume_count = (uint8_t)block.resume_count;
         ta_copy(compiled->operations, block.ops, bytes);
         compiled->thirds = block.has_thirds;
+        compiled->pure_return = block.taken == TA_RETURN_TARGET && !block.writes && !block.cell_writes && !block.has_dispatch;
+        compiled->fast_safe = !block.writes && !block.has_dispatch && block.taken != TA_TABLE_TARGET;
         if (block.has_thirds) ta_copy(compiled->operations + block.count, block.thirds, block.count);
         ta_copy((ta_block_resume *)(uintptr_t)ta_block_resumes(compiled), block.resumes, resumes);
         fn->blocks[i] = compiled;
@@ -408,6 +481,30 @@ void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena)
     fn->constants = constants;
     fn->constant_count = pool.count;
     fn->frame_width = pool.first + pool.count;
+    if (fn->frame_width <= TA_FAST_REGISTERS && fn->type->count >= 4 && fn->blocks[0] != NULL) {
+        enum { TA_FAST_DAG_LIMIT = 8 };
+        uint32_t queue[TA_FAST_DAG_LIMIT] = {0}, queued = 1;
+        bool valid = true;
+        for (uint32_t q = 0; q < queued && valid; ++q) {
+            uint32_t at = queue[q];
+            const ta_numeric_block *b = fn->blocks[at];
+            if (!b || !b->fast_safe || !fn->instructions[at].starts_empty) { valid = false; break; }
+            if (b->taken == TA_RETURN_TARGET) continue;
+            uint32_t edges[2] = {b->next, b->taken};
+            for (uint32_t e = 0; e < 2; ++e) {
+                uint32_t to = edges[e];
+                if (to == TA_NO_TARGET) continue;
+                if (to <= at || to >= fn->count || fn->blocks[to] == NULL) { valid = false; break; }
+                bool seen = false;
+                for (uint32_t k = 0; k < queued; ++k) if (queue[k] == to) { seen = true; break; }
+                if (!seen) {
+                    if (queued == TA_FAST_DAG_LIMIT) { valid = false; break; }
+                    queue[queued++] = to;
+                }
+            }
+        }
+        fn->fast_entry = valid;
+    }
 }
 
 static bool ta_bind_coercion_records(ta_tinyscript_module *module)

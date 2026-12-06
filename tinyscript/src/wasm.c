@@ -475,11 +475,15 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
                     case TA_INTRINSIC_VALUE_NUMERIC_PLUS: case TA_INTRINSIC_VALUE_TO_NUMBER: instruction->register_opcode = TA_REG_TO_NUMBER; break;
                     case TA_INTRINSIC_VALUE_READ_FIELD: instruction->register_opcode = TA_REG_VALUE_FIELD_READ; break;
                     case TA_INTRINSIC_OBJECT_READ_FIELD: instruction->register_opcode = TA_REG_FIELD_READ; break;
+                    case TA_INTRINSIC_SHAPE_READ: instruction->register_opcode = TA_REG_SHAPE_READ; break;
                     case TA_INTRINSIC_MAP_GET: instruction->register_opcode = TA_REG_MAP_GET; break;
                     case TA_INTRINSIC_MAP_HAS: instruction->register_opcode = TA_REG_MAP_HAS; break;
                     case TA_INTRINSIC_ITER_STEP: instruction->register_opcode = TA_REG_ITER_STEP; break;
                     case TA_INTRINSIC_ARRAY_WRITE: instruction->register_opcode = TA_REG_ARRAY_WRITE; break;
                     case TA_INTRINSIC_ARRAY_READ: instruction->register_opcode = TA_REG_ARRAY_READ; break;
+                    case TA_INTRINSIC_CLOSURE_CELL: instruction->register_opcode = TA_REG_CLOSURE_CELL; break;
+                    case TA_INTRINSIC_CELL_READ: instruction->register_opcode = TA_REG_CELL_READ; break;
+                    case TA_INTRINSIC_CELL_WRITE: instruction->register_opcode = TA_REG_CELL_WRITE; break;
                     default: break;
                 }
             }
@@ -1162,15 +1166,27 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
                 op->register_opcode = TA_REG_LOOKUP_RETURN;
                 op->block_end = module->functions[op->argument].return_table + 3;
             }
+            if (module->plain_dispatch && op->opcode == TA_OP_CALL && op->argument + 1 == module->dispatch) {
+                uint32_t width = module->functions[op->argument].type->count;
+                if (width >= 4 && width <= TA_REGION_INSTRUCTIONS) {
+                    op->register_opcode = TA_REG_DISPATCH_1;
+                    op->block_end = width;
+                }
+            }
         }
         ta_prepare_regions(fn, &arena);
     }
     /* After the regions, which read calls as calls: the plain dispatch's calls get their opcode. */
-    for (uint32_t i = module->import_count; module->plain_dispatch && i < module->function_count; ++i)
-        for (uint32_t j = 0; j < module->functions[i].count; ++j) {
-            ta_instruction *op = &module->functions[i].instructions[j];
+    for (uint32_t i = module->import_count; module->plain_dispatch && i < module->function_count; ++i) {
+        ta_prepared_function *fn = &module->functions[i];
+        const ta_type *actual = fn->type, *expected = &module->types[module->plain_dispatch->argument];
+        fn->dispatch_match = actual == expected || (actual->result == expected->result &&
+            ta_equal((ta_bytes){actual->arguments, actual->count}, (ta_bytes){expected->arguments, expected->count}));
+        for (uint32_t j = 0; j < fn->count; ++j) {
+            ta_instruction *op = &fn->instructions[j];
             if (op->opcode == TA_OP_CALL && op->argument + 1 == module->dispatch) op->opcode = TA_OP_DISPATCH_CALL;
         }
+    }
     if (!call->linked && !ta_build_image(module, &arena)) {
         result->diagnostic = (ta_tinyscript_diagnostic){"the prepare workspace is too small for this image", 0, 0, {0}};
         return TA_TINYSCRIPT_LIMIT;

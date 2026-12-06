@@ -112,7 +112,7 @@ typedef struct ta_record {
     uint32_t identity;
     uint8_t field_count;
     uint8_t indices; /* TA_INDICES_*: the exotic integer indices of a String or a typed array object. */
-    bool nonextensible, has_own_accessors;
+    bool nonextensible : 1, has_own_accessors : 1, builtin_namespace : 1;
 } ta_record;
 
 /* BYTES: a typed array of Numbers; BIGINT: one of BigInts (BigInt64Array, BigUint64Array), whose
@@ -466,7 +466,7 @@ typedef struct {
     const char *error_message;
     ta_object *objects;
     uint32_t object_count, free_head;
-    bool importing_data, has_read_only_fields, has_guest_accessors;
+    bool importing_data, has_read_only_fields, has_guest_accessors, builtins_patched;
     const ta_record *root; /* Object.prototype: changed only through ta_writable_record. */
     ta_arena managed;
     const uint32_t *image_slots; /* The image's first function table, by slot. */
@@ -1374,6 +1374,16 @@ enum { TA_LINKED_BASE = 0x60000000, TA_LINKED_RANGE_END = 0x7F000000 }; /* The r
 const ta_record *ta_image_original_record(const ta_tinyscript_executor *state, uint32_t id);
 __attribute__((cold)) ta_object *ta_image_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind);
 
+static inline ta_object *ta_session_object_at(const ta_tinyscript_executor *state, uint32_t id, ta_object_kind kind)
+{
+    const ta_hot_state *hot = ta_hot_view(state);
+    if (__builtin_expect(id >= 1 && id <= hot->object_count, 1)) {
+        const ta_object *slot = hot->objects - id;
+        return slot->kind == kind ? (ta_object *)(uintptr_t)slot : NULL;
+    }
+    return ta_image_object_at(state, (double)id, kind);
+}
+
 static inline ta_object *ta_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind)
 {
     const ta_hot_state *hot = ta_hot_view(state);
@@ -1493,6 +1503,7 @@ __attribute__((cold)) ta_array *ta_writable_image_array(ta_tinyscript_executor *
 
 static inline ta_record *ta_writable_record(ta_tinyscript_executor *state, const ta_record *record)
 {
+    if (__builtin_expect(record && record->builtin_namespace, 0)) ta_hot(state)->builtins_patched = true;
     if (__builtin_expect(record && record->identity > TA_IMAGE_BASE, 0)) return ta_writable_image_record(state, record);
     return (ta_record *)(uintptr_t)record;
 }

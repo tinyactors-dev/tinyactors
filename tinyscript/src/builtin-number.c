@@ -116,6 +116,7 @@ bool ta_get_math_object(ta_tinyscript_executor *state)
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
     if (!ta_hidden_field(state, math, (ta_property_entry){.key = tag, .value = ta_pack_value(TA_STRING, TA_FIELD_MATH)})) return false;
+    math->builtin_namespace = true;
     ta_set_well_known(state, TA_WELL_KNOWN_MATH, math->identity);
     return ta_push(state, math->identity);
 }
@@ -126,7 +127,7 @@ bool ta_math_original(ta_tinyscript_executor *state)
     /* Even a read from a fresh array can invoke an inherited getter which
      * replaces a binding used later in this otherwise scalar kernel. */
     if (ta_has_guest_accessors(state)) return ta_push(state, 0);
-    if (!ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT)) return ta_push(state, 1);
+    if (!ta_hot_view(state)->builtins_patched || !ta_well_known_id(state, TA_WELL_KNOWN_GLOBAL_OBJECT)) return ta_push(state, 1);
     ta_key math = ta_fixed_key(TA_FIELD_MATH);
     uint64_t value;
     const ta_record *env = ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT));

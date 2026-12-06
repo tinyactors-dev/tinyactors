@@ -211,7 +211,8 @@ static void ta_keep(const ta_tinyscript_executor *executor, ta_tinyscript_invoca
             (executor->started ? TA_KEPT_STARTED : 0) | (executor->has_layouts ? TA_KEPT_LAYOUTS : 0) |
             (executor->effect.has_result ? TA_KEPT_RESULT : 0) | (hot->managed.spill ? 0 : TA_KEPT_WORKSPACE) |
             (executor->packed ? TA_KEPT_PACKED : 0)),
-        .protocol_v2 = executor->protocol == 2};
+        .protocol_v2 = executor->protocol == 2,
+        .builtins_patched = hot->builtins_patched};
 }
 
 /* The executor's session part from a session at rest. */
@@ -233,6 +234,7 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
     hot->free_head = kept->free_head;
     hot->has_read_only_fields = kept->flags & TA_KEPT_READ_ONLY_FIELDS;
     hot->has_guest_accessors = kept->flags & TA_KEPT_GUEST_ACCESSORS;
+    hot->builtins_patched = kept->builtins_patched;
     hot->root = kept->root;
     hot->managed = (ta_arena){main, kept->capacity, kept->used, workspace ? NULL : &session->spill};
     if (!workspace) executor->overflow.blocks = session->spill.tail;

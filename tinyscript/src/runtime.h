@@ -22,11 +22,13 @@ enum {
     TA_LOCAL_CHUNK = 4096,
     TA_VALUE_HEADROOM = 256, /* Value slots a call leaves free: a RangeError past them. */
     TA_REGION_OPERATIONS = 8,
-    TA_REGION_INSTRUCTIONS = 24,
+    TA_REGION_INSTRUCTIONS = 36,
+    TA_FAST_REGISTERS = 64,
     TA_REGEXP_WORDS = 8192,
 };
 static const uint32_t TA_NO_TARGET = UINT32_MAX;
 static const uint32_t TA_TABLE_TARGET = UINT32_MAX - 1;
+static const uint32_t TA_RETURN_TARGET = UINT32_MAX - 2;
 
 typedef struct {
     ta_bytes bytes;
@@ -57,14 +59,16 @@ typedef struct {
 } ta_instruction;
 
 enum {
-    TA_REG_REMAINDER = 224, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SELECT, TA_REG_CASE_INDEX, TA_REG_ARRAY_NUMBER, TA_REG_TO_INT32, TA_REG_LOOKUP_RETURN, TA_REG_INTRINSIC_BINDING, TA_REG_CALL_UNARY, TA_REG_VALUE_ADD,
+    TA_REG_REMAINDER = 200, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SHAPE_READ, TA_REG_SELECT, TA_REG_CASE_INDEX, TA_REG_ARRAY_NUMBER, TA_REG_TO_INT32, TA_REG_LOOKUP_RETURN, TA_REG_INTRINSIC_BINDING, TA_REG_CALL_UNARY, TA_REG_VALUE_ADD,
     TA_REG_VALUE_ARITHMETIC, TA_REG_VALUE_SUBTRACT, TA_REG_VALUE_MULTIPLY, TA_REG_VALUE_DIVIDE,
-    TA_REG_VALUE_RELATIONAL, TA_REG_VALUE_LT, TA_REG_VALUE_GT, TA_REG_VALUE_LE, TA_REG_VALUE_GE
+    TA_REG_VALUE_RELATIONAL, TA_REG_VALUE_LT, TA_REG_VALUE_GT, TA_REG_VALUE_LE, TA_REG_VALUE_GE,
+    TA_REG_CLOSURE_CELL, TA_REG_CELL_READ, TA_REG_CELL_WRITE, TA_REG_PACK_WORD, TA_REG_DISPATCH_1
 };
+_Static_assert(TA_REG_DISPATCH_1 <= 255, "register opcodes fit in one byte");
 /* A prepared instruction's opcode no image has: a call of the plain dispatch (ta_plain_dispatch),
  * set once at preparation, so a guest callee's frame starts without the dispatch's and no other
  * call tests for it. It is disassembled as the call it was. */
-enum { TA_OP_DISPATCH_CALL = 223 };
+enum { TA_OP_DISPATCH_CALL = 199 };
 typedef struct { double constant; uint32_t index; uint8_t kind; } ta_operand_reference;
 typedef struct { ta_operand_reference left; ta_operand_reference right; uint8_t opcode; ta_operand_reference third; } ta_numeric_operation;
 typedef struct { uint8_t opcode, left, right, destination; } ta_register_op;
@@ -88,6 +92,8 @@ typedef struct {
     bool extended;
     uint8_t resume_count;
     bool thirds;
+    bool pure_return; /* taken == TA_RETURN_TARGET and no operation writes heap state. */
+    bool fast_safe;   /* no non-cell heap writes and no nested dispatch calls. */
     ta_register_op operations[];
 } ta_numeric_block;
 
@@ -125,6 +131,8 @@ typedef struct {
     /* The slots a frame of it takes: its locals, then with blocks its region's temporaries and
      * constants (ta_prepare_regions); at most TA_MAX_LOCALS. */
     uint32_t frame_width;
+    bool fast_entry; /* Loop-free block DAG from PC 0 to TA_RETURN_TARGET, at most cell writes. */
+    bool dispatch_match; /* Signature matches module->plain_dispatch's expected call_indirect type. */
     uint8_t *local_types; /* local_count of them, in the module's memory. */
 } ta_prepared_function;
 
@@ -513,6 +521,7 @@ typedef struct {
     uint8_t status, result_type, flags;
     bool parked_block : 1; /* The full state lies in a block of the allocator's (parked_at). */
     bool protocol_v2 : 1; /* The session speaks host protocol version 2. */
+    bool builtins_patched : 1; /* A global or built-in namespace record was written. */
 } ta_session_kept;
 
 /* A session: what of the executor's state it owns, kept here while another session runs. A session
@@ -637,6 +646,24 @@ void ta_linked_close(ta_tinyscript_executor *executor);
 const ta_tinyscript_module *ta_linked_program(const ta_tinyscript_module *module);
 
 /* interpreter.c */
+/* Undo log for closure cell writes inside a register block or fast inline call, rolled back on
+ * guard failure so re-execution from the expression's resume PC never doubles a mutation. */
+enum { TA_CELL_UNDO_LIMIT = 4 };
+typedef struct { ta_object *cell; uint64_t previous; uint8_t operation; } ta_cell_undo;
+typedef struct { ta_cell_undo entries[TA_CELL_UNDO_LIMIT]; uint32_t count; } ta_cell_undo_log;
+
+/* Fast inline execution of a function whose body is a loop-free block DAG (d-speed-plan). */
+typedef struct {
+    ta_binary64 receiver, callee;
+    const ta_binary64 *arguments;
+    uint32_t count;
+    uint32_t budget;
+    ta_cell_undo_log *undo;
+    uint8_t undo_operation;
+    ta_binary64 result;
+    uint32_t cost;
+} ta_fast_call;
+bool ta_run_fast_function(ta_tinyscript_executor *state, const ta_prepared_function *fn, ta_fast_call *call);
 bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_function *function);
 /* Throws value from the top frame's current call, as a guest throw there would: a host's thrown
  * reply (d-thrown-reply). False when no handler takes it (the status is then THROWN). */
