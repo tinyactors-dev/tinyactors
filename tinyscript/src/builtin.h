@@ -456,7 +456,7 @@ enum {
  * Keep both hits and misses per invocation; clear them on either mutation. */
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
 enum { TA_FIELD_CACHE_SIZE = 32, TA_IMAGE_KEY_CACHE = 128, TA_LAYOUT_CACHE_SIZE = 256,
-    TA_ARRAY_CACHE_SIZE = 32, TA_HAS_CACHE_SIZE = 32 };
+    TA_ARRAY_CACHE_SIZE = 64, TA_HAS_CACHE_SIZE = 32 };
 
 /* The part of the executor the inline helpers below reach, its first member, so a helper finds
  * it from the opaque pointer: first the running session's own fields (up to fields), then the
@@ -1724,7 +1724,25 @@ static inline bool ta_has_native_setters(const ta_tinyscript_executor *state)
 
 static inline uint32_t ta_field_cache_index(uint32_t object, int32_t name)
 {
-    return ((object * UINT32_C(2654435761)) ^ (uint32_t)name) & (TA_FIELD_CACHE_SIZE - 1u);
+    uint32_t mixed = (object * UINT32_C(2654435761)) ^ ((uint32_t)name * UINT32_C(2246822519));
+    return (mixed ^ (mixed >> 16)) & (TA_FIELD_CACHE_SIZE - 1u);
+}
+
+static inline uint32_t ta_layout_cache_index(uint32_t identity, int32_t name)
+{
+    uint32_t mixed = (identity * UINT32_C(2654435761)) ^ ((uint32_t)name * UINT32_C(2246822519));
+    return (mixed ^ (mixed >> 16)) & (TA_LAYOUT_CACHE_SIZE - 1u);
+}
+
+static inline uint32_t ta_array_cache_index(int32_t name)
+{
+    return ((uint32_t)name * UINT32_C(2654435761)) >> 26;
+}
+
+static inline uint32_t ta_has_cache_index(uint32_t object, int32_t name)
+{
+    uint32_t mixed = (object * UINT32_C(2654435761)) ^ ((uint32_t)name * UINT32_C(2246822519));
+    return (mixed ^ (mixed >> 16)) & (TA_HAS_CACHE_SIZE - 1u);
 }
 
 static inline void ta_invalidate_fields(ta_tinyscript_executor *state)

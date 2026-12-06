@@ -283,7 +283,7 @@ bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
     if (!record) return false;
     if (record->field_count == TA_RECORD_SHAPED) {
         uint32_t identity = record->compact.shape->identity;
-        uint32_t i = ((identity * UINT32_C(2654435761)) ^ ((uint32_t)read->name >> 1)) & (TA_LAYOUT_CACHE_SIZE - 1);
+        uint32_t i = ta_layout_cache_index(identity, read->name);
         if (state->layout_fields[i].layout == identity && state->layout_fields[i].name == read->name &&
             ((identity & UINT32_C(0x80000000)) || state->layout_fields[i].epoch == state->layout_epoch)) {
             read->value = ta_field_value(record, state->layout_fields[i].slot);
@@ -308,7 +308,7 @@ bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
         uint32_t slot = ta_shape_find(shape, &key);
         if (slot < shape->count) {
             uint32_t identity = shape->identity;
-            uint32_t i = ((identity * UINT32_C(2654435761)) ^ ((uint32_t)read->name >> 1)) & (TA_LAYOUT_CACHE_SIZE - 1);
+            uint32_t i = ta_layout_cache_index(identity, read->name);
             state->layout_fields[i].layout = identity;
             state->layout_fields[i].name = read->name;
             state->layout_fields[i].slot = slot;

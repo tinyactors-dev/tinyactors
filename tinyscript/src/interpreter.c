@@ -2599,7 +2599,7 @@ static void ta_bc_cache_array_or_native(ta_tinyscript_executor *invocation, ta_b
         const ta_array *array = ta_array_at(invocation, (double)(uint32_t)receiver.bits);
         if (array == NULL) return;
         ta_string_view view;
-        uint32_t slot = ((uint32_t)name * UINT32_C(2654435761)) & (TA_ARRAY_CACHE_SIZE - 1u);
+        uint32_t slot = ta_array_cache_index(name);
         if (ta_string_view_at(invocation, (double)name, &view) &&
             ta_equals_ascii(view.units, ta_text("length"))) {
             invocation->hot.array_fields[slot].epoch = invocation->hot.field_epoch;
@@ -2664,7 +2664,7 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
             if (found_slot < shape->count) {
                 if (ta_tag_kind(ta_field_value(record, found_slot)) != TA_ACCESSOR) {
                     uint32_t identity = shape->identity;
-                    uint32_t slot_index = ((identity * UINT32_C(2654435761)) ^ ((uint32_t)name >> 1)) & (TA_LAYOUT_CACHE_SIZE - 1);
+                    uint32_t slot_index = ta_layout_cache_index(identity, name);
                     invocation->layout_fields[slot_index].layout = identity;
                     invocation->layout_fields[slot_index].name = name;
                     invocation->layout_fields[slot_index].slot = found_slot;
@@ -2686,6 +2686,26 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
             cached->name = name;
             cached->value = outcome->result.bits;
         }
+    } else if (outcome->opcode == TA_BC_PROPERTY_WRITE) {
+        if (ta_tag_kind(outcome->first.bits) != TA_RECORD || ta_tag_kind(outcome->second.bits) != TA_STRING) return;
+        int32_t name = (int32_t)outcome->second.bits;
+        if (!ta_bc_static_string(name)) return;
+        const ta_object *obj = ta_session_object_at(invocation, (uint32_t)outcome->first.bits, TA_OBJECT_RECORD);
+        if (obj == NULL) return;
+        const ta_record *record = obj->value.ordinary.record;
+        if (record->field_count != TA_RECORD_SHAPED || ta_typed_indices(record)) return;
+        ta_key key;
+        if (!ta_property_key(invocation, outcome->second, &key)) return;
+        const ta_record_shape *shape = record->compact.shape;
+        uint32_t found_slot = ta_shape_find(shape, &key);
+        if (found_slot < shape->count && ta_tag_kind(ta_field_value(record, found_slot)) != TA_ACCESSOR) {
+            uint32_t identity = shape->identity;
+            uint32_t slot_index = ta_layout_cache_index(identity, name);
+            invocation->layout_fields[slot_index].layout = identity;
+            invocation->layout_fields[slot_index].name = name;
+            invocation->layout_fields[slot_index].slot = found_slot;
+            invocation->layout_fields[slot_index].epoch = invocation->layout_epoch;
+        }
     } else if (outcome->opcode == TA_BC_PROPERTY_HAS) {
         if (ta_tag_kind(outcome->second.bits) != TA_RECORD || ta_tag_kind(outcome->first.bits) != TA_STRING) return;
         int32_t name = (int32_t)outcome->first.bits;
@@ -2694,7 +2714,7 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
         const ta_record *record = ta_record_at(invocation, (double)ref);
         if (record == NULL || ta_typed_indices(record) ||
             ta_bc_chain_has_proxy(invocation, record->prototype)) return;
-        uint32_t slot = ((ref * UINT32_C(2654435761)) ^ (uint32_t)name) & (TA_HAS_CACHE_SIZE - 1u);
+        uint32_t slot = ta_has_cache_index(ref, name);
         invocation->hot.has_fields[slot].object = ref;
         invocation->hot.has_fields[slot].epoch = invocation->hot.field_epoch;
         invocation->hot.has_fields[slot].name = name;
@@ -2758,7 +2778,7 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_intrinsic_slow(ta_tinys
         ta_binary64 res = invocation->hot.values[--invocation->hot.value_count];
         locals[ip->dst] = res;
         if (ip->opcode == TA_BC_VALUE_READ_FIELD || ip->opcode == TA_BC_PROPERTY_READ ||
-            ip->opcode == TA_BC_PROPERTY_HAS) {
+            ip->opcode == TA_BC_PROPERTY_WRITE || ip->opcode == TA_BC_PROPERTY_HAS) {
             ta_bc_cache_outcome outcome = {.opcode = ip->opcode, .first = first, .second = second, .result = res};
             ta_bc_cache_slow_result(invocation, &outcome);
         }
@@ -3473,7 +3493,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         const ta_record *record = obj->value.ordinary.record;
                         if (record->field_count == TA_RECORD_SHAPED) {
                             uint32_t identity = record->compact.shape->identity;
-                            uint32_t slot_index = ((identity * UINT32_C(2654435761)) ^ ((uint32_t)name >> 1)) & (TA_LAYOUT_CACHE_SIZE - 1);
+                            uint32_t slot_index = ta_layout_cache_index(identity, name);
                             if (invocation->layout_fields[slot_index].layout == identity &&
                                 invocation->layout_fields[slot_index].name == name &&
                                 ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
@@ -3515,7 +3535,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             ++ip;
                             continue;
                         }
-                        uint32_t slot = ((uint32_t)name * UINT32_C(2654435761)) & (TA_ARRAY_CACHE_SIZE - 1u);
+                        uint32_t slot = ta_array_cache_index(name);
                         if (invocation->hot.array_fields[slot].epoch == invocation->hot.field_epoch &&
                             invocation->hot.array_fields[slot].name == name) {
                             uint64_t cached_value = invocation->hot.array_fields[slot].value;
@@ -3564,7 +3584,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     const ta_record *record = obj->value.ordinary.record;
                     if (record->field_count == TA_RECORD_SHAPED) {
                         uint32_t identity = record->compact.shape->identity;
-                        uint32_t slot_index = ((identity * UINT32_C(2654435761)) ^ ((uint32_t)name >> 1)) & (TA_LAYOUT_CACHE_SIZE - 1);
+                        uint32_t slot_index = ta_layout_cache_index(identity, name);
                         if (invocation->layout_fields[slot_index].layout == identity &&
                             invocation->layout_fields[slot_index].name == name &&
                             ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
@@ -3781,7 +3801,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                 ++ip;
                                 continue;
                             }
-                            uint32_t slot = ((uint32_t)name * UINT32_C(2654435761)) & (TA_ARRAY_CACHE_SIZE - 1u);
+                            uint32_t slot = ta_array_cache_index(name);
                             if (invocation->hot.array_fields[slot].epoch == invocation->hot.field_epoch &&
                                 invocation->hot.array_fields[slot].name == name) {
                                 uint64_t cached_value = invocation->hot.array_fields[slot].value;
@@ -3821,7 +3841,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             const ta_record *record = obj->value.ordinary.record;
                             if (record->field_count == TA_RECORD_SHAPED && !ta_typed_indices(record)) {
                                 uint32_t identity = record->compact.shape->identity;
-                                uint32_t slot_index = ((identity * UINT32_C(2654435761)) ^ ((uint32_t)name >> 1)) & (TA_LAYOUT_CACHE_SIZE - 1);
+                                uint32_t slot_index = ta_layout_cache_index(identity, name);
                                 if (invocation->layout_fields[slot_index].layout == identity &&
                                     invocation->layout_fields[slot_index].name == name &&
                                     ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
@@ -3881,13 +3901,68 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
             next_prop_read:
                 continue;
             }
+            case TA_BC_PROPERTY_WRITE: {
+                ta_binary64 receiver = locals[ip->a], key = locals[ip->b], value = locals[ip->c];
+                if (ta_tag_kind(receiver.bits) == TA_RECORD && ta_tag_kind(key.bits) == TA_STRING) {
+                    int32_t name = (int32_t)key.bits;
+                    if (ta_bc_static_string(name)) {
+                        const ta_object *obj = ta_session_object_at(invocation, (uint32_t)receiver.bits, TA_OBJECT_RECORD);
+                        if (obj != NULL) {
+                            ta_record *record = obj->value.ordinary.record;
+                            if (!ta_typed_indices(record) && !record->builtin_namespace) {
+                                if (record->field_count == TA_RECORD_SHAPED) {
+                                    uint32_t identity = record->compact.shape->identity;
+                                    uint32_t slot_index = ta_layout_cache_index(identity, name);
+                                    if (invocation->layout_fields[slot_index].layout == identity &&
+                                        invocation->layout_fields[slot_index].name == name &&
+                                        ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
+                                        uint32_t found_slot = invocation->layout_fields[slot_index].slot;
+                                        const ta_key *slot_key = &record->compact.shape->keys[found_slot];
+                                        uint64_t *slot_value = found_slot < TA_SHAPE_INLINE
+                                            ? &record->compact.values[found_slot]
+                                            : &record->compact.overflow[found_slot - TA_SHAPE_INLINE];
+                                        if (__builtin_expect(!slot_key->read_only && !slot_key->host_owned &&
+                                                             ta_tag_kind(*slot_value) != TA_ACCESSOR, 1)) {
+                                            *slot_value = value.bits;
+                                            ta_invalidate_record_fields(invocation, record);
+                                            locals[ip->dst] = value;
+                                            remaining -= cost;
+                                            ++ip;
+                                            continue;
+                                        }
+                                    }
+                                } else if (record->field_count < TA_RECORD_TABLE) {
+                                    for (uint32_t k = 0; k < record->field_count; ++k) {
+                                        ta_map_pair *field = &record->fields[k];
+                                        if (field->key.type == TA_STRING && (int32_t)field->key.value == name) {
+                                            if (__builtin_expect(!field->key.read_only && !field->key.host_owned &&
+                                                                 ta_tag_kind(field->value) != TA_ACCESSOR, 1)) {
+                                                field->value = value.bits;
+                                                ta_invalidate_record_fields(invocation, record);
+                                                locals[ip->dst] = value;
+                                                remaining -= cost;
+                                                ++ip;
+                                                goto next_prop_write;
+                                            }
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                goto slow_intrinsic;
+            next_prop_write:
+                continue;
+            }
             case TA_BC_PROPERTY_HAS: {
                 ta_binary64 key = locals[ip->a], receiver = locals[ip->b];
                 if (ta_tag_kind(receiver.bits) == TA_RECORD && ta_tag_kind(key.bits) == TA_STRING) {
                     int32_t name = (int32_t)key.bits;
                     if (ta_bc_static_string(name)) {
                         uint32_t ref = (uint32_t)receiver.bits;
-                        uint32_t slot = ((ref * UINT32_C(2654435761)) ^ (uint32_t)name) & (TA_HAS_CACHE_SIZE - 1u);
+                        uint32_t slot = ta_has_cache_index(ref, name);
                         if (invocation->hot.has_fields[slot].epoch == invocation->hot.field_epoch &&
                             invocation->hot.has_fields[slot].object == ref &&
                             invocation->hot.has_fields[slot].name == name) {
@@ -4925,7 +5000,7 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
                             const ta_record *record = obj->value.ordinary.record;
                             if (record->field_count == TA_RECORD_SHAPED) {
                                 uint32_t identity = record->compact.shape->identity;
-                                uint32_t slot_index = ((identity * UINT32_C(2654435761)) ^ ((uint32_t)name >> 1)) & (TA_LAYOUT_CACHE_SIZE - 1);
+                                uint32_t slot_index = ta_layout_cache_index(identity, name);
                                 if (invocation->layout_fields[slot_index].layout == identity &&
                                     invocation->layout_fields[slot_index].name == name &&
                                     ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
@@ -4958,7 +5033,7 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
                         const ta_record *record = obj->value.ordinary.record;
                         if (record->field_count == TA_RECORD_SHAPED) {
                             uint32_t identity = record->compact.shape->identity;
-                            uint32_t slot_index = ((identity * UINT32_C(2654435761)) ^ ((uint32_t)name >> 1)) & (TA_LAYOUT_CACHE_SIZE - 1);
+                            uint32_t slot_index = ta_layout_cache_index(identity, name);
                             if (invocation->layout_fields[slot_index].layout == identity &&
                                 invocation->layout_fields[slot_index].name == name &&
                                 ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
