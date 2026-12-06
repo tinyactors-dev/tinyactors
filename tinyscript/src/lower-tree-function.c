@@ -256,12 +256,14 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
             which == 2 ? lowering->arguments_cell : which == 3 ? lowering->home_cell :
             which == 4 ? lowering->callee_cell : lowering->instance_fields_cell;
         uint32_t cell = 0;
-        uint32_t record = lowering->compilation->wrapped.arguments_record;
         /* A direct eval's code: a cell holding its records index, which ta_direct_eval_link swaps for
-         * the caller's cell. */
-        if (fn->eval_frame && !fn->arrow) cell = which != 2 || record == 0 ? 0 :
-            ta_tree_cell_new(lowering, ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)(record - 1)}), 0));
-        else if (kept != 0) cell = ta_tree_cell_handle(lowering, kept - 1);
+         * the caller's cell; a name its caller did not pass is not captured (an early error where read). */
+        const ta_wrapped_function *wrapped = &lowering->compilation->wrapped;
+        uint32_t record = which == 2 ? wrapped->arguments_record : which == 1 ? wrapped->new_target_record : 0;
+        if (fn->eval_frame && !fn->arrow) {
+            if (record == 0) continue;
+            cell = ta_tree_cell_new(lowering, ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)(record - 1)}), 0));
+        } else if (kept != 0) cell = ta_tree_cell_handle(lowering, kept - 1);
         else if (which == 5) {
             cell = ta_tree_instance_fields_cell(lowering);
             if (cell == 0) continue; /* The class has no instance fields. */
@@ -1359,11 +1361,11 @@ static bool ta_tree_meta_property(ta_tree_lowering *lowering, ta_tree_frame *fra
         return ta_tree_push(lowering, ta_tree_import_meta(lowering, ta_tree_site(lowering, &frame->node)));
     }
     if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_kw_new) return false;
-    /* Eval code is global code: new.target there, or in an arrow of it, is an early error (19.2.1.1). */
-    if (ta_tree_eval_code(lowering, true))
-        return lowering->compilation->wrapped.direct ? /* The caller's new.target: not passed yet. */
-            ta_tree_unsupported(lowering, &frame->node, "new.target in a direct eval's code") :
-            ta_tree_early_error(lowering, &frame->node, "new.target outside a function");
+    /* Eval code is global code: new.target there, or in an arrow of it, is an early error (19.2.1.1),
+     * unless the code is a direct eval's in a function, whose new.target it reads (ta_tree_new_target). */
+    if (ta_tree_eval_code(lowering, true) &&
+        !(lowering->compilation->wrapped.direct && lowering->compilation->wrapped.new_target_record))
+        return ta_tree_early_error(lowering, &frame->node, "new.target outside a function");
     uint32_t value = ta_tree_new_target(lowering);
     if (value == 0) return ta_tree_unsupported(lowering, &frame->node, "new.target here is not lowered yet");
     frame->visit = TA_TREE_NONE;

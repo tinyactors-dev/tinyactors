@@ -592,7 +592,7 @@ typedef struct {
     uint8_t **at, *end;
     ta_eval_module_binding *bindings;
     uint32_t count;
-    uint32_t arguments; /* One past the line of an 'f' arguments record, 0 for none. */
+    uint32_t arguments, new_target; /* One past the lines of the 'f' records, 0 for none. */
 } ta_direct_modules;
 
 static uint16_t ta_record_unit(ta_bytes records, size_t at)
@@ -616,7 +616,11 @@ static bool ta_direct_module_bindings(ta_bytes records, ta_direct_modules *modul
     for (size_t at = 1, end; at < count; at = end + 1, ++line) {
         for (end = at + 1; end < count && ta_record_unit(records, end) != '\n'; ++end) {}
         uint16_t kind = ta_record_unit(records, at);
-        if (kind == 'f') modules->arguments = line + 1; /* Its one frame name yet: arguments. */
+        if (kind == 'f') { /* A frame name: arguments or new.target. */
+            bool target = end - at - 1 == 10 && ta_record_unit(records, at + 1) == 'n';
+            if (target) modules->new_target = line + 1;
+            else modules->arguments = line + 1;
+        }
         if (kind != 'm' && kind != 'n') continue;
         uint32_t operand = 0;
         size_t unit = at + 1;
@@ -687,7 +691,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             text.length = sizeof ta_direct_head - 1;
             wrapped = (ta_wrapped_function){(uint32_t)sizeof "export function main(){const $tinyscript$eval = " - 1, (uint32_t)text.length - 3,
                 (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true, false,
-                source->parameters.length >= 2 && source->parameters.data[0] == '1', NULL, 0, 0};
+                source->parameters.length >= 2 && source->parameters.data[0] == '1', NULL, 0, 0, 0};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
             text.length += part.length;
@@ -702,7 +706,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             ta_copy(text.data, ta_eval_head, sizeof ta_eval_head - 1);
             text.length = sizeof ta_eval_head - 1;
             wrapped = (ta_wrapped_function){TA_LINKED_FUNCTION_START, (uint32_t)text.length - 3, (uint32_t)text.length - 2,
-                (uint32_t)text.length - 1, 0, true, false, false, false, NULL, 0, 0};
+                (uint32_t)text.length - 1, 0, true, false, false, false, NULL, 0, 0, 0};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
             text.length += part.length;
@@ -742,11 +746,12 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             variables[i] = (ta_tinyscript_session_variable){{name.data, name.length}, slot, ta_byte(&records)};
         }
         if (direct) {
-            ta_direct_modules modules = {&at, scratch + bytes, NULL, 0, 0};
+            ta_direct_modules modules = {&at, scratch + bytes, NULL, 0, 0, 0};
             encoded = encoded && ta_direct_module_bindings(source->parameters, &modules);
             wrapped.module_bindings = modules.bindings;
             wrapped.module_binding_count = modules.count;
             wrapped.arguments_record = modules.arguments;
+            wrapped.new_target_record = modules.new_target;
         }
         ta_bytes workspace = {at, bytes - (size_t)(at - scratch)};
         const ta_tinyscript_source unit = {ta_text("anonymous"), {text.data, text.length}};

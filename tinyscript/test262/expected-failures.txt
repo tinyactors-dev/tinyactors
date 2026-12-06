@@ -4492,7 +4492,6 @@ harness/deepEqual-object.js
 harness/wellKnownIntrinsicObjects.js
 
 # language/arguments-object: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected a TypeError to be thrown but no exception was thrown at all
-language/arguments-object/10.6-14-c-4-s.js
 
 # language/block-scope: 2 failing (unsupported 2); most often test: outside the supported profile: not lowered yet: function_declaration
 language/block-scope/syntax/function-declarations/in-statement-position-case-expression-statement-list.js
@@ -4512,8 +4511,6 @@ language/destructuring/binding/typedarray-backed-by-resizable-buffer.js
 # language/eval-code: 23 failing (runtime-error 23); most often unsupported runtime operation: the source uses what compiling at run time does not support
 language/eval-code/direct/global-env-rec-eval.js
 language/eval-code/direct/lex-env-heritage.js
-language/eval-code/direct/new.target-arrow.js
-language/eval-code/direct/new.target-fn.js
 language/eval-code/direct/super-prop-method.js
 language/eval-code/direct/switch-case-decl-eval-source-is-strict-onlystrict.js
 language/eval-code/direct/switch-case-decl-onlystrict.js

@@ -93,8 +93,8 @@ typedef struct {
     uint8_t frame_uses; /* TA_FRAME_*: what its own code and its arrows' use of the frame. */
     bool names_this; /* An arrow whose code, or its arrows', reads this. */
     bool arrow_arguments; /* An arrow whose code, or its arrows', names arguments. */
-    /* A direct eval's code (linked.c's $tinyscript$eval) that names arguments: it reaches its
-     * caller's arguments object as an arrow reaches its function's, through a cell. */
+    /* A direct eval's code (linked.c's $tinyscript$eval): it reaches its caller's arguments object
+     * and new.target as an arrow reaches its function's, through cells. */
     bool eval_frame;
 } ta_lexical;
 

@@ -150,4 +150,19 @@ export function main() {
   <command args="run eval-arguments.js"><stdout>4 payment 42 2
 0</stdout></command>
   </case>
+  <case id="direct-eval-new-target">
+  <description>A direct eval's code reads its caller's new.target: constructed or called, through an arrow around the eval, and from a closure made in eval code; at a script's top level new.target in eval code is a SyntaxError.</description>
+  <file name="eval-target.js">function Order() { this.seen = eval("new.target"); }
+function plain() { return eval("new.target"); }
+function Payment() { this.seen = (() =&gt; eval("new.target"))(); }
+function Ticket() { this.later = eval("() =&gt; new.target"); }
+export function main() {
+  console.log(new Order().seen === Order, plain(), new Payment().seen === Payment, new Ticket().later() === Ticket);
+  return 0;
+}</file>
+  <file name="top-target.js">try { eval("new.target"); } catch (e) { console.log(e.name); }</file>
+  <command args="run eval-target.js"><stdout>true undefined true true
+0</stdout></command>
+  <command args="run --script top-target.js"><stdout>SyntaxError</stdout></command>
+  </case>
 </cases>

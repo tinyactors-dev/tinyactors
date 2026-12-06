@@ -184,8 +184,9 @@ typedef struct {
     bool method; /* A direct eval's call in a method: its code's super is the method's, which it is not given yet. */
     const ta_eval_module_binding *module_bindings; /* A direct eval's: the caller's module bindings it may name. */
     uint32_t module_binding_count;
-    /* A direct eval's: one past the records' line of its caller's arguments object ('f'), 0 for none. */
-    uint32_t arguments_record;
+    /* A direct eval's: one past the records' lines of its caller's arguments object and new.target
+     * ('f'), 0 for none. */
+    uint32_t arguments_record, new_target_record;
 } ta_wrapped_function;
 
 /* A source whose text the compiler wrapped (a CommonJS module's, d-commonjs-interop): its
