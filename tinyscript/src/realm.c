@@ -2201,12 +2201,16 @@ bool ta_heap_settle(ta_tinyscript_executor *state)
     for (const ta_overflow *block = state->overflow.blocks; block; block = block->next) ++blocks;
     size_t bytes = 256 + count * (1 + sizeof(uint32_t) + 2 * sizeof(void *) + 16) +
         (count * 5 + 8) * sizeof(ta_heap_range) + blocks * sizeof(ta_heap_block);
-    uint8_t *scratch = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, bytes, 8);
+    uintptr_t aligned = ((uintptr_t)state->rest_top + 7u) & ~(uintptr_t)7u;
+    bool borrowed = state->rest_top != NULL && aligned <= (uintptr_t)state->rest_end &&
+        bytes <= (uintptr_t)state->rest_end - aligned;
+    uint8_t *scratch = borrowed ? (uint8_t *)aligned
+        : ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, bytes, 8);
     bool settled = false;
     if (scratch) {
         ta_tinyscript_collection result;
         settled = ta_collect_paused(state, (ta_buffer){scratch, bytes, 0}, &result);
-        ta_spill_allocator(spill)->release(ta_spill_allocator(spill)->context, scratch, bytes);
+        if (!borrowed) ta_spill_allocator(spill)->release(ta_spill_allocator(spill)->context, scratch, bytes);
     }
     /* Unsettled, the heap goes on in its blocks; try again once the gap has halved. */
     if (!settled) state->collect_below = (state->hot.managed.capacity - state->hot.managed.used) / 2;
