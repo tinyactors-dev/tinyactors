@@ -537,7 +537,7 @@ static bool ta_tree_derived_return(ta_tree_lowering *lowering, ta_tree_frame *fr
 
 static bool ta_tree_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    if (lowering->this_cell != 0 && !(lowering->body->lexical != NULL && lowering->body->lexical->arrow) &&
+    if (lowering->this_cell != 0 && !(lowering->body->lexical != NULL && (lowering->body->lexical->arrow || lowering->body->lexical->eval_frame)) &&
         ta_tree_return_caught(lowering))
         return ta_tree_derived_return(lowering, frame);
     /* A Script or a Module holds no return (ECMA-262 16.1.1, 16.2.1.1: [~Return]). */

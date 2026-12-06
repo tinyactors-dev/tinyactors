@@ -168,6 +168,13 @@ enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_TEMPL
  * keeps its caller's variables in environment records (p2-dynamic-code); the others name ta_planned_globals. */
 enum { TA_PLANNED_DIRECT_EVAL = 65535 };
 
+/* The frame names a direct eval's code reaches in its caller as an arrow does in its function, in the
+ * order of an arrow's captures of them (lower-tree-function.c). */
+enum { TA_EVAL_FRAME_THIS, TA_EVAL_FRAME_NEW_TARGET, TA_EVAL_FRAME_ARGUMENTS, TA_EVAL_FRAME_SUPER_HOME,
+       TA_EVAL_FRAME_SUPER_CALLEE, TA_EVAL_FRAME_CLASS_FIELDS, TA_EVAL_FRAME_NAMES };
+static const char *const ta_eval_frame_names[TA_EVAL_FRAME_NAMES] = {"this", "new.target", "arguments", "super.home",
+    "super.callee", "class.fields"};
+
 /* A module binding a direct eval's code names (d-eval-module-bindings): a dynamic value read and
  * written through SESSION_READ and SESSION_WRITE with operand (TA_SESSION_MODULE), read-only or not. */
 typedef struct {
@@ -181,12 +188,11 @@ typedef struct {
     bool eval; /* The function is eval code (PerformEval, 19.2.1.1): its value is the completion value. */
     bool direct; /* A direct eval's code: the caller's bindings are its closure's (linked.c, ta_direct_eval). */
     bool sloppy_this; /* Made by Function or its kin (CreateDynamicFunction): this binds as non-strict (d-function-this). */
-    bool method; /* A direct eval's call in a method: its code's super is the method's, which it is not given yet. */
     const ta_eval_module_binding *module_bindings; /* A direct eval's: the caller's module bindings it may name. */
     uint32_t module_binding_count;
-    /* A direct eval's: one past the records' lines of its caller's arguments object and new.target
-     * ('f'), 0 for none. */
-    uint32_t arguments_record, new_target_record;
+    /* A direct eval's: one past the records' line of each frame name its caller passed ('f'), 0 for
+     * none, in ta_eval_frame_names' order. */
+    uint32_t frame_records[TA_EVAL_FRAME_NAMES];
 } ta_wrapped_function;
 
 /* A source whose text the compiler wrapped (a CommonJS module's, d-commonjs-interop): its

@@ -1213,10 +1213,11 @@ static bool ta_super_property(ta_resolve_walk *walk, const ta_node_view *view)
         if (symbol == TA_GRAMMAR_field_definition && from == TA_GRAMMAR_FIELD_value) return false;
         if (symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression) break;
     }
-    /* A direct eval's code in a method has the method's super, which it is not given yet: refused. */
-    bool direct = walk->request->compilation->wrapped.method; /* Outside a method super is the early error. */
-    ta_fail(walk->request->compilation, direct ? TA_TINYSCRIPT_UNSUPPORTED : TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
-        direct ? "super in a direct eval's code" : "'super' keyword unexpected here", walk->request->source, view->start, {0}});
+    /* A direct eval's own code has its caller's super, when the caller passed one (lower-tree-function.c). */
+    const ta_wrapped_function *wrapped = &walk->request->compilation->wrapped;
+    if (wrapped->direct && tinyparse_tree_cursor_start_byte(cursor) == wrapped->function_start) return false;
+    ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
+        "'super' keyword unexpected here", walk->request->source, view->start, {0}});
     return true;
 }
 

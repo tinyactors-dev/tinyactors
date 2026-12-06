@@ -57,6 +57,21 @@ typedef struct {
     uint32_t site;
 } ta_class_super_arguments;
 
+/* The constructor's parent, its function object's [[GetPrototypeOf]]: in an arrow or a direct eval's
+ * code, the constructor's through the cell they captured. */
+static uint32_t ta_class_parent(ta_tree_lowering *lowering, uint32_t site)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t callee = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->program->arity + 1, .type = TA_DYNAMIC});
+    if (lowering->callee_cell != 0) {
+        uint32_t handle = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->callee_cell - 1, .type = TA_BOOLEAN});
+        callee = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
+            .arguments = {&handle, 1}});
+    }
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SUPER_CONSTRUCTOR,
+        .type = TA_DYNAMIC, .site = site, .arguments = {&callee, 1}});
+}
+
 static uint32_t ta_class_construct_parent(ta_tree_lowering *lowering, const ta_class_super_arguments *given)
 {
     ta_ir *ir = &lowering->ir;
@@ -65,15 +80,8 @@ static uint32_t ta_class_construct_parent(ta_tree_lowering *lowering, const ta_c
     uint32_t arguments[TA_MAX_OPERANDS + 3];
     /* In an arrow, its constructor's new.target and function object, through the cells it captured. */
     arguments[0] = ta_tree_new_target(lowering);
-    uint32_t callee = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 1, .type = TA_DYNAMIC});
-    if (lowering->callee_cell != 0) {
-        uint32_t handle = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->callee_cell - 1, .type = TA_BOOLEAN});
-        callee = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
-            .arguments = {&handle, 1}});
-    }
     if (arguments[0] == 0 || (given->values == NULL && lowering->callee_cell != 0)) return 0;
-    arguments[1] = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SUPER_CONSTRUCTOR,
-        .type = TA_DYNAMIC, .site = given->site, .arguments = {&callee, 1}});
+    arguments[1] = ta_class_parent(lowering, given->site);
     for (uint32_t index = 0; index < arity; ++index)
         arguments[2 + index] = given->values == NULL ?
             ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = index + 1, .type = TA_DYNAMIC}) :
@@ -348,6 +356,12 @@ static bool ta_class_parameter_properties(ta_tree_lowering *lowering, ta_class_p
     return !ir->failed;
 }
 
+bool ta_tree_has_parameter_properties(ta_tree_lowering *lowering)
+{
+    ta_class_properties properties = {.sequence = 0};
+    return ta_class_parameter_properties(lowering, &properties) && properties.count != 0;
+}
+
 uint32_t ta_tree_parameter_properties(ta_tree_lowering *lowering)
 {
     const ta_body *body = lowering->body;
@@ -586,9 +600,14 @@ static uint32_t ta_class_super_call(ta_tree_lowering *lowering, const tinyparse_
 {
     /* An early error outside a derived class's constructor and its arrows (15.7.1, 15.4.1, 15.2.1). */
     const ta_lexical *constructor = ta_tree_this_function(lowering);
-    if (constructor == NULL || constructor->initializer || constructor->static_block ||
-        constructor->source.callable_kind != TA_JS_DERIVED)
+    /* A direct eval's code in a derived constructor: its caller passed super() its frame. */
+    bool eval_code = constructor != NULL && constructor->eval_frame &&
+        lowering->compilation->wrapped.frame_records[TA_EVAL_FRAME_SUPER_CALLEE] != 0;
+    if (!eval_code && (constructor == NULL || constructor->initializer || constructor->static_block ||
+        constructor->source.callable_kind != TA_JS_DERIVED))
         return (void)ta_tree_early_error(lowering, arguments, "super() is only valid in a derived class constructor"), 0;
+    if (eval_code && lowering->compilation->wrapped.frame_records[TA_EVAL_FRAME_CLASS_FIELDS] != 0)
+        return (void)ta_tree_unsupported(lowering, arguments, "super() in a direct eval's code, where it defines the class's fields"), 0;
     /* tsc's emit assigns parameter properties after a super(...); statement of the body itself; it
      * places them before any other super() call, which then throws, so that form is refused. */
     ta_class_properties counted = {0};
@@ -606,11 +625,10 @@ static uint32_t ta_class_super_call(ta_tree_lowering *lowering, const tinyparse_
     /* A list too when they spread or are more than the frame holds (d-call-overflow): new.target and
      * the parent, read before the arguments are (13.3.7.1 steps 1-3). */
     if (spreads || list.count > lowering->program->arity) {
-        uint32_t arity = lowering->program->arity, callee = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 1, .type = TA_DYNAMIC});
+        uint32_t new_target = ta_tree_new_target(lowering);
+        if (new_target == 0) return 0;
         constructed = ta_tree_spread_dispatch(lowering, &(ta_tree_spread_call){arguments, {values, list.count}, {
-            ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = arity + 2, .type = TA_DYNAMIC}),
-            ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_SUPER_CONSTRUCTOR,
-                .type = TA_DYNAMIC, .site = site, .arguments = {&callee, 1}})}, UINT32_MAX, site});
+            new_target, ta_class_parent(lowering, site)}, UINT32_MAX, site});
     } else constructed = ta_class_construct_parent(lowering, &(ta_class_super_arguments){values, list.count, site});
     if (constructed == 0) return 0;
     uint32_t bound[2] = {ta_class_this_cell(lowering), constructed};
@@ -897,7 +915,9 @@ uint32_t ta_tree_super_chain(ta_tree_lowering *lowering, const tinyparse_tree_cu
 
 bool ta_tree_class_returns(ta_tree_lowering *lowering)
 {
-    if (lowering->this_cell == 0 || (lowering->body->lexical != NULL && lowering->body->lexical->arrow)) return true;
+    /* An arrow's or a direct eval's code's this cell is its function's, which checks its own returns. */
+    const ta_lexical *lexical = lowering->body->lexical;
+    if (lowering->this_cell == 0 || (lexical != NULL && (lexical->arrow || lexical->eval_frame))) return true;
     ta_ir *ir = &lowering->ir;
     /* Every return of the body, made before the root as well as the one after its last statement
      * (the IR is the constructor's alone; index 0 is no node). */

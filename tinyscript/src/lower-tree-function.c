@@ -249,9 +249,8 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
     /* An arrow that calls super() also shares its constructor's function object (super.callee, for
      * its parent's [[GetPrototypeOf]]) and the cell of its instance fields' list (class.fields), when
      * the class has fields. */
-    static const char *const frame_names[6] = {"this", "new.target", "arguments", "super.home", "super.callee", "class.fields"};
-    for (uint32_t which = 0; (fn->arrow || fn->eval_frame) && which < 6; ++which) {
-        if (!ta_lexical_uses(lowering->program, fn, ta_text(frame_names[which]))) continue;
+    for (uint32_t which = 0; (fn->arrow || fn->eval_frame) && which < TA_EVAL_FRAME_NAMES; ++which) {
+        if (!ta_lexical_uses(lowering->program, fn, ta_text(ta_eval_frame_names[which]))) continue;
         uint32_t kept = which == 0 ? lowering->this_cell : which == 1 ? lowering->new_target_cell :
             which == 2 ? lowering->arguments_cell : which == 3 ? lowering->home_cell :
             which == 4 ? lowering->callee_cell : lowering->instance_fields_cell;
@@ -259,8 +258,13 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
         /* A direct eval's code: a cell holding its records index, which ta_direct_eval_link swaps for
          * the caller's cell; a name its caller did not pass is not captured (an early error where read). */
         const ta_wrapped_function *wrapped = &lowering->compilation->wrapped;
-        uint32_t record = which == 2 ? wrapped->arguments_record : which == 1 ? wrapped->new_target_record : 0;
+        uint32_t record = wrapped->frame_records[which];
         if (fn->eval_frame && !fn->arrow) {
+            /* super's home or super() where the caller has none: the early errors of an arrow's. */
+            if (record == 0 && which == TA_EVAL_FRAME_SUPER_HOME)
+                return (void)ta_tree_early_error(lowering, site->node, "super outside a method"), 0;
+            if (record == 0 && which == TA_EVAL_FRAME_SUPER_CALLEE)
+                return (void)ta_tree_early_error(lowering, site->node, "super() is only valid in a derived class constructor"), 0;
             if (record == 0) continue;
             cell = ta_tree_cell_new(lowering, ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)(record - 1)}), 0));
         } else if (kept != 0) cell = ta_tree_cell_handle(lowering, kept - 1);
@@ -291,7 +295,7 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
             cell = ta_tree_cell_new(lowering, value);
         }
         if (count == capacity || fn->captures == NULL) return 0;
-        fn->captures[count++] = (ta_capture){.name = ta_text(frame_names[which])};
+        fn->captures[count++] = (ta_capture){.name = ta_text(ta_eval_frame_names[which])};
         uint32_t arguments[2] = {closure, cell};
         closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {arguments, 2}});
@@ -1363,7 +1367,7 @@ static bool ta_tree_meta_property(ta_tree_lowering *lowering, ta_tree_frame *fra
     /* Eval code is global code: new.target there, or in an arrow of it, is an early error (19.2.1.1),
      * unless the code is a direct eval's in a function, whose new.target it reads (ta_tree_new_target). */
     if (ta_tree_eval_code(lowering, true) &&
-        !(lowering->compilation->wrapped.direct && lowering->compilation->wrapped.new_target_record))
+        !(lowering->compilation->wrapped.direct && lowering->compilation->wrapped.frame_records[TA_EVAL_FRAME_NEW_TARGET]))
         return ta_tree_early_error(lowering, &frame->node, "new.target outside a function");
     uint32_t value = ta_tree_new_target(lowering);
     if (value == 0) return ta_tree_unsupported(lowering, &frame->node, "new.target here is not lowered yet");

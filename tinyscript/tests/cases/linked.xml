@@ -165,4 +165,60 @@ export function main() {
 0</stdout></command>
   <command args="run --script top-target.js"><stdout>SyntaxError</stdout></command>
   </case>
+  <case id="direct-eval-super">
+  <description>A direct eval's code has its caller's super: a method's super.x, a field initializer's and a static block's (new.target there undefined), a derived constructor's super() and this (in its dead zone before super(), a second super() a ReferenceError), through an arrow around the eval, with a spread; super outside a method or a derived constructor, or in a function in eval code, is a SyntaxError; super() where it would define the class's fields is refused where it runs.</description>
+  <file name="eval-super.js">class Base { constructor(...ids) { this.ids = ids; } label() { return "order"; } }
+class Order extends Base {
+  constructor(id) {
+    try { eval("this"); } catch (e) { console.log("before", e.name); }
+    console.log(eval("super(id); this") === this);
+    try { eval("super(id)"); } catch (e) { console.log("again", e.name); }
+  }
+  label() { return eval("super.label() + ':' + this.ids"); }
+}
+class Refund extends Base { constructor() { const ids = [8, 9]; (() =&gt; eval("super(...ids)"))(); } }
+class Plain { constructor() { try { eval("super()"); } catch (e) { console.log("plain", e.name); } } }
+function free() { try { eval("super.label"); } catch (e) { console.log("free", e.name); } }
+class Nested extends Base {
+  label() {
+    try { eval("(function () { return super.label(); })"); } catch (e) { console.log("nested", e.name); }
+    return eval("(() =&gt; super.label())()");
+  }
+}
+export function main() {
+  console.log(new Order(5).label(), new Refund().ids.join(), new Nested().label());
+  new Plain();
+  free();
+  return 0;
+}</file>
+  <file name="eval-fields.js">class Base {}
+class Order extends Base { total = 3; constructor() { eval("super()"); } }
+export function main() { return new Order().total; }</file>
+  <file name="eval-initializer.js">class Base { get total() { return 4; } static get kind() { return "order"; } }
+class Order extends Base {
+  total = eval("super.total + 1");
+  later = (() =&gt; eval("super.total + 2"))();
+  target = eval("new.target");
+  static kind;
+  static { this.kind = eval("super.kind"); }
+}
+export function main() {
+  const order = new Order();
+  console.log(order.total, order.later, order.target, Order.kind);
+  return 0;
+}</file>
+  <command args="run eval-super.js"><stdout>before ReferenceError
+true
+again ReferenceError
+nested SyntaxError
+order:5 8,9 order
+plain SyntaxError
+free SyntaxError
+0</stdout></command>
+  <command args="run eval-fields.js"><exit>failure</exit><stderr>
+tinyscript: unsupported runtime operation: the source uses what compiling at run time does not support
+</stderr></command>
+  <command args="run eval-initializer.js"><stdout>5 6 undefined order
+0</stdout></command>
+  </case>
 </cases>

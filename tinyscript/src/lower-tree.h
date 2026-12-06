@@ -349,6 +349,8 @@ typedef struct {
 uint8_t ta_tree_class_member(const ta_tree_class_unit *unit, tinyparse_tree_cursor_storage *node);
 /* A class constructor's check that it was called with new, as a statement; 0 for another function. */
 uint32_t ta_tree_class_prologue(ta_tree_lowering *lowering);
+/* Whether the constructor around the code has parameter properties (TypeScript's public x), which its super() defines. */
+bool ta_tree_has_parameter_properties(ta_tree_lowering *lowering);
 /* A base class constructor's parameter properties assigned (this.total = total), a statement for the
  * prologue once the parameters are bound; 0 for none, or with ir.failed set when it cannot. */
 uint32_t ta_tree_parameter_properties(ta_tree_lowering *lowering);

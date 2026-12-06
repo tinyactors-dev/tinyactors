@@ -2920,6 +2920,47 @@ static size_t ta_tree_eval_decimal(uint8_t *text, uint32_t value)
     return length;
 }
 
+/* The cells of the frame's names for a direct eval's code (ta_tree_direct_eval_call), indexed as
+ * ta_eval_frame_names, 0 where the function has none; false when the IR ran out. */
+static bool ta_tree_eval_frame_cells(ta_tree_lowering *lowering, uint32_t cells[TA_EVAL_FRAME_NAMES])
+{
+    ta_ir *ir = &lowering->ir;
+    const uint32_t kept[TA_EVAL_FRAME_NAMES] = {lowering->this_cell, lowering->new_target_cell, lowering->arguments_cell,
+        lowering->home_cell, lowering->callee_cell, 0};
+    for (uint32_t which = 0; which < TA_EVAL_FRAME_NAMES; ++which)
+        if (kept[which] != 0) cells[which] = ta_tree_local_cell(lowering, kept[which] - 1);
+    uint32_t values[TA_EVAL_FRAME_NAMES] = {0};
+    const ta_lexical *own = ta_tree_this_function(lowering), *lexical = lowering->body->lexical;
+    /* A field's initializer's and a static block's new.target is undefined (they are methods). */
+    if (kept[TA_EVAL_FRAME_NEW_TARGET] == 0)
+        values[TA_EVAL_FRAME_NEW_TARGET] = own != NULL && (own->initializer || own->static_block) ? ta_tree_undefined(ir) :
+            ta_tree_new_target(lowering);
+    if (kept[TA_EVAL_FRAME_ARGUMENTS] == 0 && lowering->arguments)
+        values[TA_EVAL_FRAME_ARGUMENTS] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->arguments - 1, .type = TA_DYNAMIC});
+    if (kept[TA_EVAL_FRAME_SUPER_HOME] == 0 && own != NULL && own->method) cells[TA_EVAL_FRAME_SUPER_HOME] = ta_tree_home_cell(lowering);
+    /* super() in the derived constructor itself: its function object, as an arrow's (ta_tree_function). */
+    if (kept[TA_EVAL_FRAME_SUPER_CALLEE] == 0 && own != NULL && !own->initializer && !own->static_block &&
+        own->source.callable_kind == TA_JS_DERIVED && lowering->body->generic_source != NULL && (lexical == NULL || !lexical->arrow))
+        values[TA_EVAL_FRAME_SUPER_CALLEE] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->program->arity + 1,
+            .type = TA_DYNAMIC});
+    for (uint32_t which = 0; which < TA_EVAL_FRAME_NAMES; ++which)
+        if (values[which] != 0)
+            cells[which] = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_NEW,
+                .type = TA_BOOLEAN, .arguments = {&values[which], 1}});
+    /* Whether super() defines instance fields or parameter properties, which the constructor's code
+     * names one by one and the code's super() does not: a class.fields line, whose cell nothing reads,
+     * refuses its super() (ta_class_super_call). */
+    if (cells[TA_EVAL_FRAME_SUPER_CALLEE] != 0) {
+        cells[TA_EVAL_FRAME_CLASS_FIELDS] = ta_tree_instance_fields_cell(lowering);
+        if (cells[TA_EVAL_FRAME_CLASS_FIELDS] == 0 && ta_tree_has_parameter_properties(lowering)) {
+            uint32_t nothing = ta_tree_undefined(ir);
+            cells[TA_EVAL_FRAME_CLASS_FIELDS] = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_NEW,
+                .type = TA_BOOLEAN, .arguments = {&nothing, 1}});
+        }
+    }
+    return !ir->failed;
+}
+
 /* eval(source, ...) called by its bare name (19.2.1.1 PerformEval, direct, strict): the callee and the
  * arguments evaluated in order; when the callee is the realm's eval, the call is the direct_eval
  * native's, with the caller's this as its receiver and, after the source, the environment: a
@@ -2963,22 +3004,22 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
                 entry = (ta_tree_eval_entry){entry.name, module.writable ? 'm' : 'n', module.operand, true};
             if (!ta_tree_eval_name(scope, &entry)) return 0;
         }
-    /* The function's arguments object and new.target, which a function that makes a direct eval keeps. */
-    if ((lowering->arguments || lowering->arguments_cell) &&
-        !ta_tree_eval_name(scope, &(ta_tree_eval_entry){ta_text("arguments"), 'f', 0, true})) return 0;
-    uint32_t new_target = lowering->new_target_cell ? 0 : ta_tree_new_target(lowering);
-    if ((lowering->new_target_cell || new_target) &&
-        !ta_tree_eval_name(scope, &(ta_tree_eval_entry){ta_text("new.target"), 'f', 0, true})) return 0;
-    /* The records: whether the call is in a method, whose super the code may name ('1', else '0'), then
-     * one line per name: its kind, for a module binding its operand in decimal and a comma, then the
-     * name. */
+    /* The frame's names the code may read as an arrow here does (ta_eval_frame_names), each a cell: the
+     * function's own when it keeps one (an arrow's, a derived constructor's this, whose dead zone the
+     * code then sees), else a new one holding the value, which nothing rebinds. A name the function
+     * does not have gets no line, and code naming super there is an early error. */
+    uint32_t frame_cells[TA_EVAL_FRAME_NAMES] = {0};
+    if (!ta_tree_eval_frame_cells(lowering, frame_cells)) return 0;
+    for (uint32_t which = 0; which < TA_EVAL_FRAME_NAMES; ++which)
+        if (frame_cells[which] != 0 &&
+            !ta_tree_eval_name(scope, &(ta_tree_eval_entry){ta_text(ta_eval_frame_names[which]), 'f', which, true})) return 0;
+    /* The records: one line per name, its kind, for a module binding its operand in decimal and a
+     * comma, then the name. */
     size_t bytes = 1;
     for (uint32_t i = 0; i < scope->count; ++i) bytes += scope->names[i].length + 2 + 11;
     uint8_t *text = ta_allocate(program->scratch, bytes, 1);
     if (text == NULL) return 0;
-    const ta_lexical *method = ta_tree_this_function(lowering);
     size_t length = 0;
-    text[length++] = method != NULL && method->method ? '1' : '0';
     for (uint32_t i = 0; i < scope->count; ++i) {
         text[length++] = scope->kinds[i];
         if (scope->kinds[i] == 'm' || scope->kinds[i] == 'n') {
@@ -3024,23 +3065,14 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
     }
     for (uint32_t i = 0; i < scope->count; ++i) {
         if (!ta_tree_eval_cell(scope->kinds[i])) continue;
-        /* The arguments object: an arrow's own cell of it, or a new one, which nothing rebinds. */
-        uint32_t cell;
-        bool target = scope->kinds[i] == 'f' && ta_equal(scope->names[i], ta_text("new.target"));
-        uint32_t frame_cell = target ? lowering->new_target_cell : lowering->arguments_cell;
-        if (scope->kinds[i] != 'f') cell = ta_tree_local_cell(lowering, scope->slots[i]);
-        else if (frame_cell) cell = ta_tree_local_cell(lowering, frame_cell - 1);
-        else {
-            uint32_t value = target ? new_target :
-                ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->arguments - 1, .type = TA_DYNAMIC});
-            cell = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_NEW, .type = TA_BOOLEAN,
-                .arguments = {&value, 1}});
-        }
+        uint32_t cell = scope->kinds[i] == 'f' ? frame_cells[scope->slots[i]] : ta_tree_local_cell(lowering, scope->slots[i]);
         if (cell == 0) return 0;
         environment = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {(uint32_t[]){environment, cell}, 2}});
     }
-    uint32_t this_value = ta_tree_this_value(lowering, site);
+    /* this as the receiver, unless the code reads it through its cell: a derived constructor's this
+     * may still be in its dead zone. */
+    uint32_t this_value = frame_cells[TA_EVAL_FRAME_THIS] != 0 ? ta_tree_undefined(ir) : ta_tree_this_value(lowering, site);
     if (this_value == 0) return 0;
     if (ir->nodes[this_value].type != TA_DYNAMIC) this_value = ta_ir_box(ir, this_value, site);
     uint32_t direct[TA_MAX_OPERANDS + 3], other[TA_MAX_OPERANDS + 3];
