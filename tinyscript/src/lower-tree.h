@@ -314,6 +314,7 @@ uint32_t ta_tree_returning(ta_tree_lowering *lowering, uint32_t value, uint32_t 
 uint32_t ta_tree_open_cleanup(ta_tree_lowering *lowering);
 /* A block's function declarations, made as the block is entered (14.2.3); false when one fails. */
 bool ta_tree_block_functions(ta_tree_lowering *lowering, const ta_tree_frame *frame);
+bool ta_tree_clause_functions(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *body, uint32_t into);
 /* The own body of a function that names arguments: its generic entry called through dispatch. */
 uint32_t ta_tree_dispatch_entry(ta_tree_lowering *lowering);
 

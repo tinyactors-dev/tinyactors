@@ -389,6 +389,43 @@ export function main() { return BigInt("123n", later()); }
     <file name="script-using.js">using c = null;</file>
     <command args="run --script script-using.js"><exit>failure</exit><contains stream="output">syntax error: a using declaration at a script's top level</contains></command>
   </case>
+  <case id="case-using">
+    <description>A using declaration directly in a case or default clause is a syntax error.</description>
+    <file name="case-using.js">export function main() { switch (0) { default: using c = null; } }</file>
+    <command args="run case-using.js"><exit>failure</exit><contains stream="output">syntax error: a using declaration directly in a case or default clause</contains></command>
+  </case>
+  <case id="two-defaults">
+    <description>More than one default clause in a switch is a syntax error.</description>
+    <file name="two-defaults.js">export function main(v) { switch (v) { default: break; case 1: default: } }</file>
+    <command args="run two-defaults.js"><exit>failure</exit><contains stream="output">syntax error: more than one default clause in a switch</contains></command>
+  </case>
+  <case id="using-of-of">
+    <description>for (using of of e) iterates the name using over of[...]; the parser reads a using declaration, so it is refused.</description>
+    <file name="using-of-of.js">export function main() { var using, of = [[9], [8], [7]], r = [];
+for (using of of [0, 1, 2]) r.push(using);
+return r; }</file>
+    <command args="run using-of-of.js"><exit>failure</exit><contains stream="output">outside the supported profile: for (using of of</contains></command>
+  </case>
+  <case id="statement-function-start">
+    <description>An expression statement that begins with function is a syntax error.</description>
+    <file name="statement-function-start.js">function(){}();</file>
+    <command args="run --script statement-function-start.js"><exit>failure</exit><contains stream="output">syntax error: an expression statement may not begin with function or class</contains></command>
+  </case>
+  <case id="statement-class-start">
+    <description>An expression statement that begins with class is a syntax error.</description>
+    <file name="statement-class-start.js">class {}.x;</file>
+    <command args="run --script statement-class-start.js"><exit>failure</exit><contains stream="output">syntax error: an expression statement may not begin with function or class</contains></command>
+  </case>
+  <case id="for-async-of">
+    <description>for (async of e) is not a for-of: a syntax error.</description>
+    <file name="for-async-of.js">var async; for (async of [1]) ;</file>
+    <command args="run --script for-async-of.js"><exit>failure</exit><contains stream="output">syntax error: for (async of ...) is not a for-of</contains></command>
+  </case>
+  <case id="top-with">
+    <description>with at a Script's top level is a syntax error: strict code.</description>
+    <file name="top-with.js">with ({}) {}</file>
+    <command args="run --script top-with.js"><exit>failure</exit><contains stream="output">syntax error: Strict mode code may not include a with statement</contains></command>
+  </case>
   <case id="linked-parity-throw-positions">
     <description>What a function compiled at run time throws is at the same line and column as the same function compiled ahead of time, in the file "anonymous".</description>
     <command args="run tests/linked-parity-aot.js"><exit>failure</exit><matches stream="stderr" pattern="at linked-parity-aot.js:3:13$"/></command>

@@ -5,6 +5,6 @@ datamodel.passed 57
 embedding.passed 2205
 fixtures.passed 6
 real.passed 132
-t262.passed 721
+t262.passed 722
 transcripts.passed 11
 w3c.passed 191

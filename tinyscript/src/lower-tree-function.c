@@ -394,18 +394,26 @@ static bool ta_tree_nested_declaration(ta_tree_lowering *lowering, ta_tree_frame
     (void)frame;
     /* Made where its block begins: the function's body by the prologue, any other block by
      * ta_tree_block_functions. */
-    return lowering->frame_count >= 2 && (*ta_tree_frame_at(lowering, lowering->frame_count - 2)).symbol == TA_GRAMMAR_statement_block;
+    if (lowering->frame_count < 2) return false;
+    uint16_t parent = (*ta_tree_frame_at(lowering, lowering->frame_count - 2)).symbol;
+    return parent == TA_GRAMMAR_statement_block || parent == TA_GRAMMAR_switch_case || parent == TA_GRAMMAR_switch_default;
 }
 
-/* The block scope that opens at node, or TA_RESOLVE_NONE (a function's body, a catch clause's). */
-static uint32_t ta_tree_block_scope(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+/* The scope of kind that opens at node, or TA_RESOLVE_NONE: a block's (none for a function's body,
+ * a catch clause's: the clause's catch scope holds them). */
+static uint32_t ta_tree_scope_at(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint8_t kind)
 {
     const ta_resolved_source *resolved = lowering->resolved;
     uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
     uint32_t scope = ta_resolve_find((ta_resolve_table){resolved->scopes, resolved->scope_count, sizeof *resolved->scopes}, start);
     for (; scope != TA_RESOLVE_NONE && scope < resolved->scope_count && resolved->scopes[scope].start == start; ++scope)
-        if (resolved->scopes[scope].kind == TA_SCOPE_BLOCK && resolved->scopes[scope].function == lowering->function) return scope;
+        if (resolved->scopes[scope].kind == kind && resolved->scopes[scope].function == lowering->function) return scope;
     return TA_RESOLVE_NONE;
+}
+
+static uint32_t ta_tree_block_scope(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    return ta_tree_scope_at(lowering, node, TA_SCOPE_BLOCK);
 }
 
 /* A block's captured let, const, class and function bindings each get a cell holding the dead
@@ -413,10 +421,9 @@ static uint32_t ta_tree_block_scope(const ta_tree_lowering *lowering, const tiny
  * uninitialized, before any statement of the block runs), so a closure made before a declaration
  * captures the cell the declaration later initializes. Entered again (a loop's body), the block
  * makes new cells: each entry's bindings are new. */
-bool ta_tree_block_cells(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint32_t into)
+static bool ta_tree_scope_cells(ta_tree_lowering *lowering, uint32_t scope, uint32_t into)
 {
     const ta_resolved_source *resolved = lowering->resolved;
-    uint32_t scope = ta_tree_block_scope(lowering, node);
     if (scope == TA_RESOLVE_NONE) return true;
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
         const ta_resolved_binding *entry = &resolved->bindings[binding];
@@ -431,6 +438,11 @@ bool ta_tree_block_cells(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     return !lowering->ir.failed;
 }
 
+bool ta_tree_block_cells(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint32_t into)
+{
+    return ta_tree_scope_cells(lowering, ta_tree_block_scope(lowering, node), into);
+}
+
 uint32_t ta_tree_local_cell(ta_tree_lowering *lowering, uint32_t slot)
 {
     return ta_tree_cell_handle(lowering, slot);
@@ -441,22 +453,48 @@ bool ta_tree_this_parameter(const ta_tree_lowering *lowering, const tinyparse_tr
     return ta_this_parameter(&(ta_syntax_node){lowering->syntax, *node});
 }
 
-bool ta_tree_block_functions(ta_tree_lowering *lowering, const ta_tree_frame *frame)
+/* The function declarations among node's children, each made, in the order they are declared:
+ * attached to into, or with into 0 pushed as statements. */
+static bool ta_tree_declared_functions(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint32_t into)
 {
-    if (!ta_tree_block_cells(lowering, &frame->node, 0)) return false;
-    tinyparse_tree_cursor_storage child = frame->node;
+    tinyparse_tree_cursor_storage child = *node;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
     do {
         if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_function_declaration) continue;
-        /* BlockDeclarationInstantiation (ECMA-262 14.2.3): each made as its block is entered, in the
-         * order they are declared. */
         tinyparse_tree_cursor_storage name = child;
         if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name)) return false;
         uint32_t made = ta_tree_initialize(lowering, &name, ta_tree_make_closure(lowering, &child));
-        if (made == 0 || !ta_tree_push(lowering, made)) return false;
+        if (made == 0) return false;
+        if (into != 0) ta_ir_attach(&lowering->ir, into, made);
+        else if (!ta_tree_push(lowering, made)) return false;
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
     return !lowering->ir.failed;
+}
+
+/* BlockDeclarationInstantiation (ECMA-262 14.2.3): a block's functions made as it is entered. */
+bool ta_tree_block_functions(ta_tree_lowering *lowering, const ta_tree_frame *frame)
+{
+    /* A catch clause's body: its declarations are in the clause's catch scope, after the parameter. */
+    const ta_tree_frame *clause = lowering->frame_count >= 2 ? ta_tree_frame_at(lowering, lowering->frame_count - 2) : NULL;
+    uint32_t scope = clause != NULL && clause->symbol == TA_GRAMMAR_catch_clause ?
+        ta_tree_scope_at(lowering, &clause->node, TA_SCOPE_CATCH) : ta_tree_block_scope(lowering, &frame->node);
+    return ta_tree_scope_cells(lowering, scope, 0) && ta_tree_declared_functions(lowering, &frame->node, 0);
+}
+
+/* A switch's case block (14.12.4): the functions of all its clauses, made into into before any
+ * clause runs. */
+bool ta_tree_clause_functions(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *body, uint32_t into)
+{
+    tinyparse_tree_cursor_storage clause = *body;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&clause;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
+    do {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if ((symbol == TA_GRAMMAR_switch_case || symbol == TA_GRAMMAR_switch_default) &&
+            !ta_tree_declared_functions(lowering, &clause, into)) return false;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return true;
 }
 
 /* The binding of an enclosing function named name that this function's body refers to, or

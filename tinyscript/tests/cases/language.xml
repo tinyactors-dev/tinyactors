@@ -1130,6 +1130,53 @@ order o1: 3 lines 3/4/5 pen,ink,pad
   <description>tests/using-module.js runs with --raw and prints what it should.</description>
   <command args="run --raw tests/using-module.js"><stdout>topdca</stdout></command>
   </case>
+  <case id="using-for">
+    <description>using and await using in a for statement's head: disposed of once, in reverse order, when the loop ends (its test, break, return, throw), never per turn.</description>
+    <command args="run --raw tests/using-for.js"><stdout>+++ba|cccc|returnedthrownrt|initdtrue|w</stdout></command>
+  </case>
+  <case id="clause-functions">
+    <description>A case clause's function declarations are made when the case block is entered, before any clause runs.</description>
+    <file name="clause-functions.js">export function main() { let r = typeof x; switch (0) { case 1: function y() { return x; } default: r += typeof y() + y()().constructor.name; async function x() {} } return r + typeof x; }</file>
+    <command args="run --raw clause-functions.js"><stdout>undefinedfunctionPromiseundefined</stdout></command>
+  </case>
+  <case id="head-closure">
+    <description>A closure in a for-in or for-of head's expression reads the head's binding in its dead zone, for good; each turn's binding is its own.</description>
+    <file name="head-closure.js">
+export function main() {
+  let probes = [];
+  for (let x of (probes.push(() =&gt; x, () =&gt; typeof x, () =&gt; { x = 1; }), ["a", "b"])) probes.push(() =&gt; x);
+  for (const k in (probes.push(() =&gt; k), {p: 1})) probes.push(() =&gt; k);
+  return probes.map((f) =&gt; { try { return String(f()); } catch (e) { return e.name[0]; } }).join("");
+}
+    </file>
+    <command args="run --raw head-closure.js"><stdout>RRRabRp</stdout></command>
+  </case>
+  <case id="statement-syntax-valid">
+    <description>An in inside parentheses, brackets or a function in a for statement's initialization, let async in a for-of head, and a parenthesized function expression statement are valid.</description>
+    <file name="statement-syntax.js">
+var a, b = {}, r = 0;
+for (a = ("x" in b), [1 in b], function () { return 1 in b; };;) break;
+for (let async of [1]) r += async;
+(function () { r += 1; })();
+console.log(r);
+    </file>
+    <command args="run --script statement-syntax.js"><stdout>2</stdout></command>
+  </case>
+  <case id="catch-scope">
+    <description>A catch parameter's default sees the parameter and the outer names, not the block's own declarations, which a closure made before them captures in their dead zone; a Script's top level reads its own block's let in its dead zone.</description>
+    <file name="catch-scope.js">
+var param, block, early;
+let x = 'outside';
+try { throw []; } catch ([_ = param = function() { return x; }]) {
+  block = function() { return x; };
+  try { block(); } catch (e) { early = e.name; }
+  let x = 'inside';
+}
+try { { y; let y = 1; } } catch (e) { early += e.name[0]; }
+console.log(param() + block() + early);
+    </file>
+    <command args="run --script --raw catch-scope.js"><stdout>outsideinsideReferenceErrorR</stdout></command>
+  </case>
   <case id="images-native-ids-wasm">
   <description>Compiled before native IDs were pinned. Deliberately retain this exact image.</description>
   <command args="run tests/images/native-ids.wasm"><stdout>0</stdout></command>

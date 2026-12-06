@@ -496,6 +496,9 @@ static bool ta_module_statement(ta_module_walk *walk, const tinyparse_tree_curso
     tinyparse_tree_cursor_storage misplaced_at = *node;
     const char *early = ta_module_misplaced_within(walk, &misplaced_at);
     if (early) return ta_tree_early_error(lowering, &misplaced_at, early);
+    /* A top-level with: its own case's early error (strict code), before coverage enters it. */
+    if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) == TA_GRAMMAR_with_statement)
+        return ta_tree_early_error(lowering, node, "Strict mode code may not include a with statement");
     tinyparse_tree_cursor_storage uncovered = *node;
     if (!ta_tree_covered(lowering->syntax, lowering->cases, &uncovered)) {
         const char *misplaced = ta_module_misplaced(walk, &uncovered);

@@ -417,7 +417,7 @@ static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cu
         /* A let, const or class of this function read directly before it has a local: before its
          * declaration has run (const x = x), in its dead zone. A captured one is a cell. */
         if (resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE && !entry->captured &&
-            resolved->references[reference].function == lowering->function && lowering->function != TA_RESOLVE_NONE &&
+            resolved->references[reference].function == lowering->function &&
             (entry->kind == TA_BIND_LET || entry->kind == TA_BIND_CONST || entry->kind == TA_BIND_CLASS))
             return ta_tree_dead_zone_throw(lowering, node);
         /* A class expression's own name read in its heritage, before the class body: in its dead zone

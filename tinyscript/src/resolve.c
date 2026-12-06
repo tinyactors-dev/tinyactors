@@ -18,6 +18,9 @@ typedef struct {
     uint8_t declaration;/* 1 + the kind its enclosing declaration declares, for its declarators. */
     bool for_head;      /* Under a for-in/of head's binding. */
     bool pattern;       /* Inside a destructuring pattern. */
+    uint32_t catch_parameter; /* The catch scope whose parameter holds the node, a closure there
+                               * too, or TA_RESOLVE_NONE: it sees the parameter, not the block's
+                               * declarations, which share the scope (14.15.3). */
 } ta_resolve_frame;
 
 typedef enum { TA_WALK_DECLARE, TA_WALK_RESOLVE } ta_walk_phase;
@@ -820,6 +823,8 @@ static void ta_enter_context(ta_resolve_walk *walk, const ta_node_view *view)
         ta_initializer_node(view)) {
         *frame = (ta_resolve_frame){.scope = TA_RESOLVE_NONE, .function = TA_RESOLVE_NONE};
     }
+    frame->catch_parameter = parent ? parent->catch_parameter : TA_RESOLVE_NONE;
+    if (view->parent == TA_GRAMMAR_catch_clause && view->field == TA_GRAMMAR_FIELD_parameter) frame->catch_parameter = parent->scope;
     if (symbol == TA_GRAMMAR_variable_declaration || symbol == TA_GRAMMAR_variable_declaration_noterm)
         frame->declaration = 1 + TA_BIND_VAR;
     else if (symbol == TA_GRAMMAR_lexical_declaration || symbol == TA_GRAMMAR_lexical_declaration_noterm)
@@ -933,9 +938,11 @@ static uint32_t ta_lookup(const ta_resolve_walk *walk, ta_bytes name, uint32_t a
         bool in_parameters = entry->kind == TA_SCOPE_FUNCTION && entry->function != TA_RESOLVE_NONE &&
             out->functions[entry->function].scope == scope && out->functions[entry->function].parameters != 0 &&
             at >= out->functions[entry->function].parameters && at < out->functions[entry->function].parameters_end;
+        bool in_catch = entry->kind == TA_SCOPE_CATCH && walk->frames[walk->depth].catch_parameter == scope;
         for (uint32_t b = entry->first_binding; b != TA_RESOLVE_NONE; b = out->bindings[b].next)
             if (ta_resolve_same_name(out->bindings[b].name, name) &&
-                (!in_parameters || out->bindings[b].kind == TA_BIND_PARAMETER || out->bindings[b].kind == TA_BIND_SELF)) return b;
+                (!in_parameters || out->bindings[b].kind == TA_BIND_PARAMETER || out->bindings[b].kind == TA_BIND_SELF) &&
+                (!in_catch || out->bindings[b].kind == TA_BIND_CATCH)) return b;
     }
     return TA_RESOLVE_NONE;
 }
