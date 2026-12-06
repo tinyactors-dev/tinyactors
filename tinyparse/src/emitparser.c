@@ -3201,8 +3201,13 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
         "#include <stdio.h>\n"
         "#include <stdlib.h>\n\n");
 
-    /* The grammar as static tables, read in place (tables.c). */
-    tp_tables_emit(cursor, prefix, tables);
+    /* Static grammar metadata: minimal (names + extras only) when the generated
+    ** stackless parser never reads IR nodes, rules, tokens, or lex_goals at run
+    ** time; full frozen tables otherwise. */
+    if (tables != 0)
+        tp_tables_emit(cursor, prefix, tables);
+    else
+        tp_tables_emit_minimal(cursor, prefix, grammar);
 
     /* The IR-walking body, then the outer driver. The body's pre-pass registers the
     ** inject region indices; the driver walks the start body inline and looks them up. */
@@ -3471,6 +3476,108 @@ static const char *tp_parser_default_prefix(const tinyparse_grammar *grammar)
     return buffer;
 }
 
+/* ** Whether an IR subtree emits any runtime reference to `state->grammar->rules',
+** `state->grammar->tokens', or a `tp_ir *' (recovery, injection, unbaked literal,
+** byte-level pattern, or unbaked rule-level NOT guard). */
+static int tp_parser_ir_needs_tables(const tinyparse_grammar *grammar, const tp_ir *ir)
+{
+    uint32_t i;
+    if (ir == 0)
+        return 0;
+    switch (ir->op) {
+    case TP_OP_RECOVER:
+    case TP_OP_INJECT:
+    case TP_OP_ANY:
+    case TP_OP_CLASS:
+    case TP_OP_CLASS_NAME:
+    case TP_OP_NOT_KEYWORD:
+        return 1;
+    case TP_OP_LITERAL:
+        return ir->text.length == 0 || !tp_parser_can_bake(ir);
+    case TP_OP_NOT:
+        if (ir->child_count == 2 && tp_parser_subtree_has_ref(ir->children[1])) {
+            const tp_ir *guard = ir->children[0];
+            int is_token = guard != 0 && guard->op == TP_OP_REF &&
+                           tp_parser_is_token(grammar, guard->symbol);
+            uint32_t ti;
+            if (!is_token || tp_parser_has_goal_trigger(grammar, guard->symbol))
+                return 1;
+            ti = tp_parser_token_index(grammar, guard->symbol);
+            if (ti == TP_NO_INDEX || !tp_parser_can_bake(grammar->tokens[ti].pattern))
+                return 1;
+            return tp_parser_ir_needs_tables(grammar, ir->children[1]);
+        }
+        return 1;
+    default:
+        for (i = 0; i < ir->child_count; i++)
+            if (tp_parser_ir_needs_tables(grammar, ir->children[i]))
+                return 1;
+        return 0;
+    }
+}
+
+/* ** Whether the generated parser for `(grammar, start_symbol)' needs full static
+** grammar tables (IR, rules, tokens, lex_goals, vm_program) at runtime, or only
+** minimal metadata (interner, extras, extras_lead, start_symbol, name_symbol). */
+static int tp_parser_needs_full_tables(const tinyparse_grammar *grammar,
+                                       uint32_t start_symbol)
+{
+    tp_parser_reach reach;
+    uint32_t cap = grammar->rule_count + grammar->token_count + 1u;
+    uint32_t start_index = tp_parser_rule_index(grammar, start_symbol);
+    uint32_t i;
+
+    if (grammar->param_goal_count > 0)
+        return 1;
+    for (i = 0; i < grammar->extra_count; i++) {
+        uint32_t ti = tp_parser_token_index(grammar, grammar->extras[i].token_symbol);
+        if (ti == TP_NO_INDEX || !tp_parser_can_bake(grammar->tokens[ti].pattern))
+            return 1;
+    }
+
+    reach.rule_symbols  = (uint32_t *)tp_alloc(grammar->arena, cap * sizeof(uint32_t));
+    reach.token_symbols = (uint32_t *)tp_alloc(grammar->arena, cap * sizeof(uint32_t));
+    reach.rule_count    = 0;
+    reach.token_count   = 0;
+    reach.grammar       = grammar;
+    if (reach.rule_symbols == 0 || reach.token_symbols == 0)
+        return 1;
+
+    if (start_index != TP_NO_INDEX)
+        tp_parser_reach_ir(&reach, grammar->rules[start_index].body);
+
+    for (i = 0; i < reach.token_count; i++) {
+        uint32_t sym = reach.token_symbols[i];
+        uint32_t ti = tp_parser_token_index(grammar, sym);
+        uint32_t g;
+        if (ti == TP_NO_INDEX || !tp_parser_can_bake(grammar->tokens[ti].pattern))
+            return 1;
+        for (g = 0; g < grammar->lex_goal_count; g++) {
+            const tp_lex_goal *lg = &grammar->lex_goals[g];
+            uint32_t target_index;
+            if (lg->trigger_symbol != sym)
+                continue;
+            if (!tp_parser_can_bake_goal_redirect(grammar, g))
+                return 1;
+            target_index = tp_parser_token_index(grammar, lg->target_symbol);
+            if (target_index == TP_NO_INDEX ||
+                !tp_parser_can_bake(grammar->tokens[target_index].pattern))
+                return 1;
+        }
+    }
+
+    if (start_index != TP_NO_INDEX &&
+        tp_parser_ir_needs_tables(grammar, grammar->rules[start_index].body))
+        return 1;
+    for (i = 0; i < reach.rule_count; i++) {
+        uint32_t ri = tp_parser_rule_index(grammar, reach.rule_symbols[i]);
+        if (ri != TP_NO_INDEX && reach.rule_symbols[i] != start_symbol &&
+            tp_parser_ir_needs_tables(grammar, grammar->rules[ri].body))
+            return 1;
+    }
+    return 0;
+}
+
 tinyparse_result tp_emit_parser(tinyparse_engine *engine,
                               const tinyparse_grammar *grammar,
                               int lib,
@@ -3504,10 +3611,11 @@ tinyparse_result tp_emit_parser(tinyparse_engine *engine,
     if (prefix == 0)
         prefix = tp_parser_default_prefix(grammar);
 
-    /* The tables are the grammar a parse reads: the compiled grammar round-tripped
-    ** through its packed image, as a parser loaded it until the tables replaced the
-    ** image (the generated functions navigate it by index, in the image's order),
-    ** then frozen with every lazily built cache filled. */
+    /* Round-trip the compiled grammar through its packed image and freeze caches
+    ** (choice_first, extras_lead, etc.) so emission sees the exact runtime layout.
+    ** Full static tables are only built when the generated code reads IR/rules/
+    ** tokens/lex_goals at runtime; otherwise tp_tables_emit_minimal writes only
+    ** the symbol interner and extras metadata. */
     result = tinyparse_grammar_serialize(grammar, &packed);
     if (result == TINYPARSE_OK) {
         tinyparse_source image;
@@ -3518,7 +3626,8 @@ tinyparse_result tp_emit_parser(tinyparse_engine *engine,
     }
     if (result == TINYPARSE_OK)
         result = tp_grammar_freeze(engine, loaded);
-    if (result == TINYPARSE_OK)
+    if (result == TINYPARSE_OK &&
+        tp_parser_needs_full_tables(loaded, loaded->start_symbol))
         result = tp_tables_build(engine, loaded, &tables);
     if (result != TINYPARSE_OK)
         return result;

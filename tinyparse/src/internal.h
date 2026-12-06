@@ -2259,6 +2259,12 @@ tinyparse_result tp_tables_build(tinyparse_engine *engine,
 ** have no arena: the engine reads them in place and writes nothing. */
 void tp_tables_emit(tp_parser_cursor *cursor, const char *prefix, const tp_tables *tables);
 
+/* ** Emit minimal static const metadata (`interner`, `extras`, `extras_lead`,
+** `start_symbol`, `name_symbol`) at `<prefix>_g0' when the generated stackless
+** parser never reads IR nodes, rules, tokens, or lex_goals at runtime. */
+void tp_tables_emit_minimal(tp_parser_cursor *cursor, const char *prefix,
+                            const tinyparse_grammar *grammar);
+
 /* ** The lazily built caches tables.c fills ahead of time (token.c). */
 void tp_ir_cache_first_bytes(tp_ir *ir);
 void tp_ir_cache_choice_first(const tinyparse_grammar *grammar, tp_ir *ir);
