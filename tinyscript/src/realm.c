@@ -436,6 +436,9 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->current = NULL;
         executor->module = NULL;
         for (unsigned i = 0; i < TA_IMAGE_KEY_CACHE; ++i) executor->hot.image_keys[i].name = -1;
+        ta_zero(executor->hot.array_fields, sizeof executor->hot.array_fields);
+        ta_zero(executor->hot.has_fields, sizeof executor->hot.has_fields);
+        executor->hot.field_epoch = 1;
         ta_zero(executor->layout_fields, sizeof executor->layout_fields);
         ta_zero(executor->native_fields, sizeof executor->native_fields);
         executor->layout_epoch = 1;

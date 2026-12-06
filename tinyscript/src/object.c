@@ -776,8 +776,8 @@ bool ta_literal_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
             if (!ta_record_define(record, &pair, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         } else if (!ta_put_data_field(state, record, &pair)) return false;
         if (!ta_install_home(state, value, ta_record_ref(record))) return false;
+        ta_invalidate_record_fields(state, record);
     }
-    ta_invalidate_fields(state);
     return ta_push(state, ref);
 }
 

@@ -592,7 +592,7 @@ static bool ta_private_store(ta_tinyscript_executor *state, ta_private_write wri
     if (define && !element->key.read_only) {
         if (!ta_put_data_field(state, writable, element)) return false;
     } else if (!ta_record_store(writable, element, (ta_store_mode){&state->hot.managed, define})) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    ta_invalidate_fields(state);
+    ta_invalidate_record_fields(state, writable);
     return true;
 }
 

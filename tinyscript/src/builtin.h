@@ -455,7 +455,8 @@ enum {
 /* A cached data property can only change on a write or prototype change.
  * Keep both hits and misses per invocation; clear them on either mutation. */
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
-enum { TA_FIELD_CACHE_SIZE = 32, TA_IMAGE_KEY_CACHE = 128, TA_LAYOUT_CACHE_SIZE = 256 };
+enum { TA_FIELD_CACHE_SIZE = 32, TA_IMAGE_KEY_CACHE = 128, TA_LAYOUT_CACHE_SIZE = 256,
+    TA_ARRAY_CACHE_SIZE = 32, TA_HAS_CACHE_SIZE = 32 };
 
 /* The part of the executor the inline helpers below reach, its first member, so a helper finds
  * it from the opaque pointer: first the running session's own fields (up to fields), then the
@@ -483,6 +484,9 @@ typedef struct {
     /* From here on, initialized by live range or cache sentinel. */
     ta_binary64 values[TA_VALUE_DEPTH];
     struct { int32_t name; ta_key key; } image_keys[TA_IMAGE_KEY_CACHE];
+    uint32_t field_epoch;
+    struct { uint32_t epoch; int32_t name; uint64_t value; } array_fields[TA_ARRAY_CACHE_SIZE];
+    struct { uint32_t object, epoch; int32_t name; uint8_t present; } has_fields[TA_HAS_CACHE_SIZE];
 } ta_hot_state;
 
 static inline ta_hot_state *ta_hot(ta_tinyscript_executor *invocation)
@@ -1727,6 +1731,11 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
 {
     ta_hot_state *hot = ta_hot(state);
     for (unsigned i = 0; i < TA_FIELD_CACHE_SIZE; ++i) hot->fields[i].object = 0;
+    if (++hot->field_epoch == 0) {
+        ta_zero(hot->array_fields, sizeof hot->array_fields);
+        ta_zero(hot->has_fields, sizeof hot->has_fields);
+        hot->field_epoch = 1;
+    }
 }
 
 static inline void ta_invalidate_record_fields(ta_tinyscript_executor *state, const ta_record *record)
@@ -1736,6 +1745,8 @@ static inline void ta_invalidate_record_fields(ta_tinyscript_executor *state, co
     uint32_t id = record->identity;
     for (unsigned i = 0; i < TA_FIELD_CACHE_SIZE; ++i)
         if (hot->fields[i].object == id) hot->fields[i].object = 0;
+    for (unsigned i = 0; i < TA_HAS_CACHE_SIZE; ++i)
+        if (hot->has_fields[i].object == id) hot->has_fields[i].object = 0;
 }
 
 static inline void ta_mark_prototype(ta_tinyscript_executor *state, ta_binary64 parent)

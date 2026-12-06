@@ -504,6 +504,7 @@ static uint32_t ta_bc_emit_intrinsic(ta_bc_builder *builder, uint32_t pc, uint32
         case TA_INTRINSIC_NUMBER_CASE_INDEX: bc_op = TA_BC_CASE_INDEX; can_fuse_set = true; break;
         case TA_INTRINSIC_MODULE_INITIALIZED: bc_op = TA_BC_MODULE_INITIALIZED; break;
         case TA_INTRINSIC_PROPERTY_READ: bc_op = TA_BC_PROPERTY_READ; can_fuse_set = true; break;
+        case TA_INTRINSIC_PROPERTY_HAS: bc_op = TA_BC_PROPERTY_HAS; break;
         case TA_INTRINSIC_NUMBER_REMAINDER: bc_op = TA_BC_REMAINDER; can_fuse_set = true; break;
         case TA_INTRINSIC_CALL_UNARY: bc_op = TA_BC_CALL_UNARY; can_fuse_set = true; break;
         case TA_INTRINSIC_VALUE_DEFAULT: bc_op = TA_BC_DEFAULT; can_fuse_set = true; break;

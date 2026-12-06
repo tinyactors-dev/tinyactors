@@ -143,7 +143,7 @@ static bool ta_spread_namespace(ta_tinyscript_executor *state, ta_binary64 sourc
         ta_record *record = existing ? ta_writable_record(state, existing) : NULL;
         if (!record || !ta_record_define(record, &property, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
-    ta_invalidate_fields(state);
+    ta_invalidate_record_fields(state, ta_record_at(state, target));
     return true;
 }
 
@@ -177,7 +177,7 @@ bool ta_object_spread(ta_tinyscript_executor *state)
         property.key.read_only = property.key.permanent = property.key.host_owned = false;
         if (!ta_record_define(writable, &property, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
-    ta_invalidate_fields(state);
+    ta_invalidate_record_fields(state, writable);
     return true;
 }
 /* CopyDataProperties (7.3.25) as a native driver (docs/native-drivers.md): an object spread of a
@@ -295,7 +295,7 @@ bool ta_copy_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_dri
             const ta_record *existing = ta_record_at(state, ta_unpack_scalar(driver->locals[TA_COPY_TARGET]));
             ta_record *record = existing ? ta_writable_record(state, existing) : NULL;
             if (!record || !ta_record_define(record, &property, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            ta_invalidate_fields(state);
+            ta_invalidate_record_fields(state, record);
             return ta_copy_next(state, driver);
         }
         case TA_COPY_WRITTEN: /* Set(target, key, value, true): a TypeError where Reflect.set answers false. */
@@ -600,7 +600,7 @@ bool ta_collect_own_value(ta_tinyscript_executor *state)
         if (!target || !ta_property_key(state, name, &property.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         ta_record *record = ta_writable_record(state, target);
         if (!record || !ta_record_define(record, &property, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        ta_invalidate_fields(state);
+        ta_invalidate_record_fields(state, record);
         return true;
     }
     if (op == TA_INTRINSIC_OBJECT_ENTRIES) {

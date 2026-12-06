@@ -189,7 +189,8 @@ bool ta_integrity_level(ta_tinyscript_executor *state, ta_binary64 argument, uin
             else if (!ta_map_define(&array->elements, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         } else return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         if (pair.key.read_only) ta_note_read_only_key(state, &pair.key);
-        ta_invalidate_fields(state);
+        if (record) ta_invalidate_record_fields(state, record);
+        else ta_invalidate_fields(state);
     }
     return ta_push_slot(state, modify ? argument : ta_pack_value(TA_BOOLEAN, 1));
 }
@@ -317,6 +318,7 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
         ta_record *record = ta_writable_record(state, existing);
         if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         if (!ta_put_data_field(state, record, property)) return false;
+        ta_invalidate_record_fields(state, record);
     } else if (kind == TA_ARRAY) {
         const ta_array *existing = ta_array_at(state, (uint32_t)owner.bits);
         if (!found && existing->nonextensible) return true;
@@ -331,6 +333,7 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
                 ta_invalidate_fields(state);
                 return true; /* Higher indices were removed before the first permanent one. */
             }
+            ta_invalidate_fields(state);
         } else {
             ta_array *array = ta_writable_array(state, existing, (uint32_t)owner.bits);
             if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -338,6 +341,7 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
             if (extend && array->length_read_only) return true;
             if (!ta_array_put(state, array, property)) return false;
             if (extend) array->length = (uint32_t)property->key.value + 1;
+            if (property->key.type == TA_STRING) ta_invalidate_fields(state);
         }
     } else if (kind == TA_NAMESPACE) {
         /* The receiver's [[DefineOwnProperty]](P, {[[Value]]: V}) (ECMA-262 10.4.6.6): it holds only
@@ -350,7 +354,6 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
         return true;
     }
     else return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-    ta_invalidate_fields(state);
     *result = ta_pack_value(TA_BOOLEAN, 1);
     return true;
 }
@@ -693,7 +696,8 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition
         if (extend) writable_array->length = (uint32_t)key.value + 1;
     } else if (!ta_record_define(writable_record, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     if (pair.key.read_only) ta_note_read_only_key(state, &pair.key);
-    ta_invalidate_fields(state);
+    if (writable_record) ta_invalidate_record_fields(state, writable_record);
+    else ta_invalidate_fields(state);
     return ta_definition_result(state, (ta_definition_answer){method, target, true});
 }
 
