@@ -1981,6 +1981,7 @@ typedef struct tp_stackless_frame {
     uint32_t    saved_content;
     uint32_t    start_byte;
     uint8_t     flags;
+    uint8_t     aux;
 } tp_stackless_frame;
 
 /* ** Portable freestanding count-trailing-zeros for non-zero 64-bit masks. */

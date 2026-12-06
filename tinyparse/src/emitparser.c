@@ -229,6 +229,22 @@ typedef struct tp_parser_rule_target {
     int      has_alias;
 } tp_parser_rule_target;
 
+typedef struct tp_parser_ladder_step {
+    uint32_t     symbol;
+    uint32_t     rule_index;
+    uint32_t     head_field;
+    int          has_head_field;
+    const tp_ir *tail;
+    uint32_t     seq_unwrap_depth;
+    uint32_t     union_mask_id;
+} tp_parser_ladder_step;
+
+typedef struct tp_parser_ladder {
+    tp_parser_ladder_step *steps;
+    uint32_t               length;
+    uint32_t               base_symbol;
+} tp_parser_ladder;
+
 typedef struct tp_parser_emit {
     tp_parser_cursor          *cursor;
     const char                *prefix;
@@ -258,6 +274,10 @@ typedef struct tp_parser_emit {
     tp_parser_choice_table    *choice_tables;
     uint32_t                   choice_table_count;
     uint32_t                   choice_table_capacity;
+    /* Detected hidden precedence ladders (R_0 -> R_1 -> ... -> BASE) collapsed
+    ** into one frame + union-FIRST fast-exit + bottom-up tail unwind. */
+    tp_parser_ladder          *ladders;
+    uint32_t                   ladder_count;
     /* Set when the baked extras scanner (<prefix>_extras_match) was emitted (every
     ** extras token bakeable), so the driver wires state->extras_match to it. */
     int                        extras_baked;
@@ -3575,6 +3595,341 @@ static void tp_parser_emit_rule_tail_dispatch(tp_parser_emit *ctx,
     }
 }
 
+/* ** Check whether a reachable hidden rule has the left-associative ladder-step
+** shape `(seq [field] next_rule (optional|repeat(min=0) tail_body))` with a
+** closed tail FIRST set and no slots or recover. Returns 1 on match and writes
+** `out_step' and `*out_next'. */
+typedef struct tp_parser_ladder_query {
+    const tinyparse_grammar *grammar;
+    const tp_parser_reach   *reach;
+    uint32_t                 symbol;
+} tp_parser_ladder_query;
+
+static int tp_parser_match_ladder_step(tp_parser_ladder_query query,
+                                       tp_parser_ladder_step *out_step,
+                                       uint32_t *out_next)
+{
+    const tinyparse_grammar *grammar = query.grammar;
+    uint32_t ri = tp_parser_rule_index(grammar, query.symbol);
+    const tp_rule_def *def;
+    uint32_t marks;
+    const tp_ir *body;
+    uint32_t unwrap_depth = 0;
+    tp_parser_rule_target head;
+    const tp_ir *tail;
+    const tp_ir *tail_body;
+
+    if (ri == TP_NO_INDEX)
+        return 0;
+    def = &grammar->rules[ri];
+    if (def->slot_count > 0)
+        return 0;
+    marks = tp_grammar_rule_marks(grammar, query.symbol);
+    if ((marks & TP_RULE_HIDDEN) == 0u || (marks & TP_RULE_TRANSPARENT_ALWAYS) != 0u)
+        return 0;
+    body = def->body;
+    while (body != 0 && body->op == TP_OP_SEQ && body->child_count == 1u) {
+        body = body->children[0];
+        unwrap_depth++;
+    }
+    if (body == 0 || body->op != TP_OP_SEQ || body->child_count != 2u)
+        return 0;
+    if (tp_parser_subtree_has_recover(body))
+        return 0;
+    if (!tp_parser_unwrap_rule_call(grammar, body->children[0], &head))
+        return 0;
+    if (head.has_alias || head.symbol == query.symbol)
+        return 0;
+    if (!tp_parser_reach_has(query.reach->rule_symbols, query.reach->rule_count, head.symbol))
+        return 0;
+    tail = body->children[1];
+    if (tail == 0 || tail->child_count < 1u || tail->children[0] == 0)
+        return 0;
+    if (tail->op != TP_OP_OPTIONAL &&
+        !(tail->op == TP_OP_REPEAT && tail->min == 0u))
+        return 0;
+    tail_body = tail->children[0];
+    if (tail_body->choice_first_state == 0 || tail_body->choice_first_open)
+        return 0;
+
+    out_step->symbol           = query.symbol;
+    out_step->rule_index       = ri;
+    out_step->head_field       = head.field_symbol;
+    out_step->has_head_field   = head.has_field;
+    out_step->tail             = tail;
+    out_step->seq_unwrap_depth = unwrap_depth;
+    out_step->union_mask_id    = 0;
+    *out_next                  = head.symbol;
+    return 1;
+}
+
+/* ** Discover maximal hidden precedence ladders (`R_0 -> R_1 -> ... -> BASE` of
+** length >= 2) among reachable rules and intern each ladder's union FIRST masks. */
+static void tp_parser_detect_ladders(tp_parser_emit *ctx,
+                                     const tp_parser_reach *reach)
+{
+    enum { MAX_LADDER_LENGTH = 64 };
+    const tinyparse_grammar *grammar = ctx->grammar;
+    uint32_t count = reach->rule_count;
+    uint8_t *is_step;
+    uint8_t *has_pred;
+    uint32_t *next_sym;
+    tp_parser_ladder_step *step_info;
+    tp_parser_ladder *ladders;
+    uint32_t i;
+
+    ctx->ladders      = 0;
+    ctx->ladder_count = 0;
+    if (count < 2u || ctx->uses_slots)
+        return;
+    is_step   = (uint8_t *)tp_alloc(grammar->arena, count);
+    has_pred  = (uint8_t *)tp_alloc(grammar->arena, count);
+    next_sym  = (uint32_t *)tp_alloc(grammar->arena, count * sizeof *next_sym);
+    step_info = (tp_parser_ladder_step *)tp_alloc(grammar->arena, count * sizeof *step_info);
+    ladders   = (tp_parser_ladder *)tp_alloc(grammar->arena, count * sizeof *ladders);
+    if (is_step == 0 || has_pred == 0 || next_sym == 0 || step_info == 0 || ladders == 0)
+        return;
+
+    for (i = 0; i < count; i++) {
+        has_pred[i] = 0;
+        next_sym[i] = TP_NO_SYMBOL;
+        is_step[i]  = (uint8_t)tp_parser_match_ladder_step(
+            (tp_parser_ladder_query){ grammar, reach, reach->rule_symbols[i] },
+            &step_info[i], &next_sym[i]);
+    }
+    for (i = 0; i < count; i++) {
+        uint32_t j;
+        if (!is_step[i])
+            continue;
+        for (j = 0; j < count; j++) {
+            if (is_step[j] && reach->rule_symbols[j] == next_sym[i]) {
+                has_pred[j] = 1;
+                break;
+            }
+        }
+    }
+
+    for (i = 0; i < count; i++) {
+        uint32_t chain_idx[MAX_LADDER_LENGTH];
+        uint32_t len = 0;
+        uint32_t cur = i;
+        uint32_t base_symbol = TP_NO_SYMBOL;
+        tp_parser_ladder_step *steps;
+        uint32_t k, b;
+        uint8_t union_bits[32];
+
+        if (!is_step[i] || has_pred[i])
+            continue;
+        while (len < MAX_LADDER_LENGTH) {
+            uint32_t next_i = TP_NO_INDEX;
+            uint32_t j;
+            int cycle = 0;
+            chain_idx[len++] = cur;
+            base_symbol = next_sym[cur];
+            for (j = 0; j < count; j++) {
+                if (is_step[j] && reach->rule_symbols[j] == base_symbol) {
+                    next_i = j;
+                    break;
+                }
+            }
+            if (next_i == TP_NO_INDEX)
+                break;
+            for (j = 0; j < len; j++)
+                if (chain_idx[j] == next_i)
+                    cycle = 1;
+            if (cycle) {
+                len = 0;
+                break;
+            }
+            cur = next_i;
+        }
+        if (len < 2u || base_symbol == TP_NO_SYMBOL)
+            continue;
+        if ((tp_grammar_rule_marks(grammar, base_symbol) & TP_RULE_TRANSPARENT_ALWAYS) != 0u)
+            continue;
+
+        steps = (tp_parser_ladder_step *)tp_alloc(grammar->arena, len * sizeof *steps);
+        if (steps == 0)
+            continue;
+        for (k = 0; k < len; k++)
+            steps[k] = step_info[chain_idx[k]];
+
+        for (b = 0; b < 32u; b++)
+            union_bits[b] = 0;
+        for (k = len; k > 0; k--) {
+            const uint8_t *tail_bits = steps[k - 1u].tail->children[0]->choice_first_set;
+            for (b = 0; b < 32u; b++)
+                union_bits[b] |= tail_bits[b];
+            steps[k - 1u].union_mask_id = tp_parser_intern_choice_mask(ctx, union_bits);
+        }
+
+        ladders[ctx->ladder_count].steps       = steps;
+        ladders[ctx->ladder_count].length      = len;
+        ladders[ctx->ladder_count].base_symbol = base_symbol;
+        ctx->ladder_count++;
+    }
+    ctx->ladders = ladders;
+}
+
+/* ** If `symbol' is a non-final step (m < length - 1) of a collapsed precedence
+** ladder, write its ladder index and step index and return 1. */
+static int tp_parser_find_ladder_entry(const tp_parser_emit *ctx,
+                                       uint32_t symbol,
+                                       uint32_t *out_pair)
+{
+    uint32_t lid, m;
+    for (lid = 0; lid < ctx->ladder_count; lid++) {
+        const tp_parser_ladder *ld = &ctx->ladders[lid];
+        for (m = 0; m + 1u < ld->length; m++) {
+            if (ld->steps[m].symbol == symbol) {
+                out_pair[0] = lid;
+                out_pair[1] = m;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* ** Emit the shared base-call + union-FIRST fast-exit + bottom-up tail unwind
+** blocks for every detected hidden precedence ladder inside run_entry. */
+static void tp_parser_emit_ladder_bodies(tp_parser_emit *ctx)
+{
+    tp_parser_cursor *c = ctx->cursor;
+    const tinyparse_grammar *grammar = ctx->grammar;
+    uint32_t lid;
+
+    for (lid = 0; lid < ctx->ladder_count; lid++) {
+        const tp_parser_ladder *ld = &ctx->ladders[lid];
+        uint32_t len = ld->length;
+        uint32_t base_pc = ctx->next_pc++;
+        uint32_t u0_mask = ld->steps[0].union_mask_id;
+        uint32_t k;
+
+        tp_parser_text(c, "L_ladder_");
+        tp_parser_u32(c, lid);
+        tp_parser_text(c, "_base:;\n"
+            "    { tp_stackless_frame *nf = tp_stackless_frame_push(&stack);\n"
+            "      if (nf == 0) goto rule_oom;\n"
+            "      fr->pc = ");
+        tp_parser_u32(c, base_pc);
+        tp_parser_text(c, "u;\n"
+            "      nf->sink = fr->children;\n"
+            "      nf->field = ");
+        if (ld->steps[len - 1u].has_head_field)
+            tp_parser_emit_symbol(c, ld->steps[len - 1u].head_field);
+        else
+            tp_parser_text(c, "TP_NO_SYMBOL");
+        tp_parser_text(c, ";\n"
+            "      nf->alias = TP_NO_SYMBOL;\n"
+            "      fr = nf;\n"
+            "      goto L_");
+        tp_parser_rule_fn(c, ctx->prefix, grammar, ld->base_symbol);
+        tp_parser_text(c, "; }\n"
+            "    case ");
+        tp_parser_u32(c, base_pc);
+        tp_parser_text(c, "u:;\n"
+            "    if (sig == TP_VM_OOM) goto rule_oom;\n"
+            "    if (sig != TP_VM_MATCH_OK) {\n"
+            "        sig = tp_stackless_exit(state, fr, TP_VM_FAIL);\n"
+            "        if (sig == TP_VM_OOM) goto rule_oom;\n"
+            "        goto sl_return;\n"
+            "    }\n"
+            "    if (fr->sink->count - fr->node == 1u &&\n"
+            "        tp_stackless_first_rejects_mask(state, ");
+        tp_parser_name(c, ctx->prefix, "tp_parser_choice_mask", "choice_mask");
+        tp_parser_byte(c, '_');
+        tp_parser_u32(c, u0_mask);
+        tp_parser_text(c, ")) {\n"
+            "        state->parser->builder.nodes[fr->sink->items[fr->node]].field = fr->field;\n"
+            "        sig = TP_VM_MATCH_OK;\n"
+            "        goto sl_return;\n"
+            "    }\n");
+
+        for (k = len; k > 0; k--) {
+            uint32_t step = k - 1u;
+            const tp_parser_ladder_step *st = &ld->steps[step];
+            char node_expr[256];
+            char next_expr[256];
+            uint32_t d;
+
+            tp_parser_rule_body_expr(node_expr, st->rule_index);
+            for (d = 0; d < st->seq_unwrap_depth; d++) {
+                tp_parser_child_expr(next_expr, node_expr, 0);
+                {
+                    uint32_t p = 0;
+                    while (next_expr[p] != '\0' && p + 1u < sizeof node_expr) {
+                        node_expr[p] = next_expr[p];
+                        p++;
+                    }
+                    node_expr[p] = '\0';
+                }
+            }
+            tp_parser_child_expr(next_expr, node_expr, 1);
+
+            tp_parser_emit_flat_ir(ctx, (tp_parser_ir_site){
+                next_expr, st->tail, "TP_NO_SYMBOL", "TP_NO_SYMBOL"
+            });
+            tp_parser_text(c, "    if (sig == TP_VM_OOM) goto rule_oom;\n");
+
+            if (step == 0u) {
+                tp_parser_text(c,
+                    "    if (fr->sink->count - fr->node == 1u) {\n"
+                    "        state->parser->builder.nodes[fr->sink->items[fr->node]].field = fr->field;\n"
+                    "    } else {\n"
+                    "        tp_lazy_wrap ld_wrap;\n"
+                    "        ld_wrap.sink = fr->sink;\n"
+                    "        ld_wrap.start = fr->node;\n"
+                    "        ld_wrap.kind = ");
+                tp_parser_emit_symbol(c, st->symbol);
+                tp_parser_text(c, ";\n"
+                    "        ld_wrap.field = fr->field;\n"
+                    "        ld_wrap.start_byte = fr->start_byte;\n"
+                    "        if (!tp_vm_wrap_lazy_hidden(state, &ld_wrap)) goto rule_oom;\n"
+                    "    }\n"
+                    "    sig = TP_VM_MATCH_OK;\n"
+                    "    goto sl_return;\n\n");
+            } else {
+                const tp_parser_ladder_step *parent = &ld->steps[step - 1u];
+                tp_parser_text(c, "    {\n        uint32_t ld_field = (fr->aux == ");
+                tp_parser_u32(c, step);
+                tp_parser_text(c, "u) ? fr->field : ");
+                if (parent->has_head_field)
+                    tp_parser_emit_symbol(c, parent->head_field);
+                else
+                    tp_parser_text(c, "TP_NO_SYMBOL");
+                tp_parser_text(c, ";\n"
+                    "        if (fr->sink->count - fr->node == 1u) {\n"
+                    "            state->parser->builder.nodes[fr->sink->items[fr->node]].field = ld_field;\n"
+                    "        } else {\n"
+                    "            tp_lazy_wrap ld_wrap;\n"
+                    "            ld_wrap.sink = fr->sink;\n"
+                    "            ld_wrap.start = fr->node;\n"
+                    "            ld_wrap.kind = ");
+                tp_parser_emit_symbol(c, st->symbol);
+                tp_parser_text(c, ";\n"
+                    "            ld_wrap.field = ld_field;\n"
+                    "            ld_wrap.start_byte = fr->start_byte;\n"
+                    "            if (!tp_vm_wrap_lazy_hidden(state, &ld_wrap)) goto rule_oom;\n"
+                    "        }\n"
+                    "    }\n"
+                    "    if (fr->aux == ");
+                tp_parser_u32(c, step);
+                tp_parser_text(c, "u) { sig = TP_VM_MATCH_OK; goto sl_return; }\n"
+                    "    if (tp_stackless_first_rejects_mask(state, ");
+                tp_parser_name(c, ctx->prefix, "tp_parser_choice_mask", "choice_mask");
+                tp_parser_byte(c, '_');
+                tp_parser_u32(c, u0_mask);
+                tp_parser_text(c, ")) {\n"
+                    "        state->parser->builder.nodes[fr->sink->items[fr->node]].field = fr->field;\n"
+                    "        sig = TP_VM_MATCH_OK;\n"
+                    "        goto sl_return;\n"
+                    "    }\n");
+            }
+        }
+    }
+}
+
 /* ** Emit the single-function stackless parser executor (<prefix>_run_entry):
 ** all entry points (start body, optional buffer-friendly top_item, inject regions)
 ** and every reachable rule live in one function with direct `goto' rule calls and
@@ -3709,7 +4064,33 @@ static void tp_parser_emit_run_entry(tp_parser_emit *ctx, uint32_t start_symbol,
         tp_parser_text(c, "L_");
         tp_parser_rule_fn(c, ctx->prefix, grammar, sym);
         tp_parser_text(c, ":;\n");
-        tp_parser_emit_rule_tail_dispatch(ctx, reach, sym);
+        {
+            uint32_t ld_pair[2];
+            if (tp_parser_find_ladder_entry(ctx, sym, ld_pair)) {
+                tp_parser_text(c,
+                    "    if (fr->alias == TP_NO_SYMBOL && fr->sink != 0 &&\n"
+                    "        state->parser->engine->plug_count == 0u");
+                if (ctx->uses_recover)
+                    tp_parser_text(c, " && state->recover == 0");
+                tp_parser_text(c, ") {\n"
+                    "        fr->flags = ");
+                tp_parser_u32(c, marks);
+                tp_parser_text(c, "u;\n"
+                    "        if (!");
+                tp_parser_name(c, ctx->prefix, "tp_parser_enter", "enter");
+                tp_parser_text(c, "(state, fr, ");
+                tp_parser_emit_symbol(c, sym);
+                tp_parser_text(c, ")) goto rule_oom;\n"
+                    "        fr->aux = ");
+                tp_parser_u32(c, ld_pair[1]);
+                tp_parser_text(c, "u;\n"
+                    "        goto L_ladder_");
+                tp_parser_u32(c, ld_pair[0]);
+                tp_parser_text(c, "_base;\n    }\n");
+            } else {
+                tp_parser_emit_rule_tail_dispatch(ctx, reach, sym);
+            }
+        }
         tp_parser_text(c, "    fr->flags = ");
         tp_parser_u32(c, marks);
         tp_parser_text(c, "u;\n    if (!");
@@ -3734,6 +4115,8 @@ static void tp_parser_emit_run_entry(tp_parser_emit *ctx, uint32_t start_symbol,
             "    if (sig == TP_VM_OOM) goto rule_oom;\n"
             "    goto sl_return;\n\n");
     }
+
+    tp_parser_emit_ladder_bodies(ctx);
 
     if (reach->rule_count > 0) {
         tp_parser_text(c,
@@ -3848,6 +4231,7 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
         if (inj != 0 && inj->child_count >= 1)
             tp_parser_collect_choice_masks(ctx, inj->children[0]);
     }
+    tp_parser_detect_ladders(ctx, &reach);
     for (i = 0; i < ctx->class_count; i++)
         tp_parser_emit_class_table(c, ctx->prefix, i, ctx->class_tables[i].table);
     for (i = 0; i < ctx->choice_mask_count; i++)
@@ -4266,6 +4650,8 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
     ctx.choice_tables         = 0;
     ctx.choice_table_count    = 0;
     ctx.choice_table_capacity = 0;
+    ctx.ladders               = 0;
+    ctx.ladder_count          = 0;
     ctx.extras_baked          = 0;
     ctx.extras_fast           = 0;
     ctx.chunk_loop      = 0;
