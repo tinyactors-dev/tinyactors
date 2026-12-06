@@ -329,7 +329,13 @@ static bool ta_regulate_fields(ta_fields fields, ta_overflow overflow, ta_iso_da
     double year = fields.year, month = fields.month, day = fields.day;
     if (overflow == TA_OVERFLOW_REJECT && (month < 1 || month > 12)) return false;
     if (month > 12) month = 12;
-    if (!(year > -1e7 && year < 1e7)) year = year < 0 ? -1e7 : 1e7;
+    if (!(year > -1e7 && year < 1e7)) {
+        /* Far out of range: a year as far out with the same leap rule (the same residue mod 400),
+         * so a month-day's overflow is right and a date is still out of range. */
+        double residue = year > -3e21 && year < 3e21 ? year - 400 * (double)(int64_t)(year / 400) : 0;
+        if (residue < 0) residue += 400;
+        year = year < 0 ? -1e7 - 400 + residue : 1e7 + residue;
+    }
     int32_t days = ta_iso_days_in_month((int64_t)year, (int32_t)month);
     if (overflow == TA_OVERFLOW_REJECT && (day < 1 || day > days)) return false;
     *date = (ta_iso_date){(int64_t)year, (int32_t)month, day > days ? days : (int32_t)day};

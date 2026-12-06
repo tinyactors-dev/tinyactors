@@ -193,9 +193,18 @@ bool ta_temporal_object(ta_tinyscript_executor *state, const ta_temporal_slots *
 
 bool ta_temporal_get(ta_tinyscript_executor *state, ta_temporal_property property, ta_binary64 *value)
 {
+    ta_accessor_call call = {0};
     if (!ta_push_slot(state, property.object) || !ta_ascii_value(state, ta_text(property.name)) ||
-        !ta_property_access(state, TA_INTRINSIC_PROPERTY_READ))
+        !ta_property_access_plan(state, (ta_property_access_request){TA_INTRINSIC_PROPERTY_READ, NULL}, &call))
         return false;
+    if (call.target.bits) {
+        /* A getter: a Temporal one runs here (a Temporal prototype given as a property bag); a
+         * guest getter or a Proxy's trap needs a guest frame. */
+        (void)ta_pop_slot(state); /* the plan's placeholder */
+        if (call.trap || ta_tag_kind(call.target.bits) != TA_NATIVE || !ta_temporal_native((uint32_t)call.target.bits))
+            return ta_unsupported(state, "a Temporal argument whose property is a getter or a Proxy trap (a native calls no guest code)");
+        if (!ta_temporal_method(state, &(ta_temporal_call){(uint32_t)call.target.bits, call.receiver, {NULL, 0}})) return false;
+    }
     *value = ta_pop_slot(state);
     return true;
 }
