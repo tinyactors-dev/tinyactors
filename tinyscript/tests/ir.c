@@ -480,6 +480,35 @@ static bool ta_test_optimize(ta_test_pair *pair)
     }
     ta_ir_end(ir);
 
+    /* Constant propagation + constant if pruning: local 3 = 1; if (local 3) 7 else 9 -> 7. */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    uint32_t set3 = ta_ir_local_set(ir, (ta_ir_local_set_fields){
+        .local = 3, .variable = TA_BOOLEAN,
+        .value = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN})});
+    uint32_t then_n = ta_ir_then(ir, (ta_ir_then_fields){
+        .body = {(uint32_t[]){ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 7.0})}, 1}});
+    uint32_t else_n = ta_ir_else(ir, (ta_ir_else_fields){
+        .body = {(uint32_t[]){ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 9.0})}, 1}});
+    uint32_t branch = ta_ir_if(ir, (ta_ir_if_fields){
+        .type = TA_NUMBER, .condition = ta_test_local(ir, 3, TA_BOOLEAN),
+        .consequent = then_n, .alternative = else_n});
+    uint32_t seq[] = {set3, branch};
+    root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_NUMBER, .body = {seq, 2}});
+    if (!ta_ir_optimize(ir, &root)) {
+        fprintf(stderr, "ir-test: const prop + if prune failed\n");
+        passed = false;
+    } else {
+        uint32_t second = ir->nodes[ir->nodes[root].first].next;
+        if (ir->nodes[second].kind != TA_IR_SEQUENCE ||
+            ir->nodes[ir->nodes[second].first].kind != TA_IR_F64_CONST ||
+            ir->nodes[ir->nodes[second].first].bits != ((ta_binary64){.number = 7.0}).bits) {
+            fprintf(stderr, "ir-test: const prop + if prune did not select then branch\n");
+            passed = false;
+        }
+    }
+    ta_ir_end(ir);
+
     return passed;
 }
 

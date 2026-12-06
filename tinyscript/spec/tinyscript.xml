@@ -3820,7 +3820,22 @@ return -1;</body></method>
       </match>
       <replace call="ta_ir_fold_drop_tee" args="t"/>
     </rewrite>
-  </rewrites></ir>
+  <rewrite name="fold-if-const-else">
+    <about>An if/else with a constant i32 condition collapses to the taken branch when no br targets the if.</about>
+    <match kind="if">
+      <child kind="i32_const" bind="c"/>
+      <child kind="then" bind="t"/>
+      <child kind="else" bind="e"/>
+    </match>
+    <replace call="ta_ir_fold_if_else" args="c t e"/>
+  </rewrite><rewrite name="fold-if-const-then">
+    <about>A void if with a constant i32 condition collapses to its then branch or an empty sequence.</about>
+    <match kind="if">
+      <child kind="i32_const" bind="c"/>
+      <child kind="then" bind="t"/>
+    </match>
+    <replace call="ta_ir_fold_if_then" args="c t"/>
+  </rewrite></rewrites></ir>
   <estree>
       <about>The ESTree projection (d-estree, d-ir-generated): how each node of the JavaScript grammar's tree is written as ESTree JSON, acorn's shape (tools/estree-check.mjs compares the two over test262; mise run estree). A map names a grammar symbol (as the constant's spelling after TA_GRAMMAR_, so TOKEN_ASTERISK for *), or a rule another map refers to; its variants are tried in order, the first whose when- attributes hold applies. A variant writes an object of its type with its properties (node), one of its children (pass), a left-associative chain of binary operations (fold), a chain of member accesses, calls, new and tagged templates (chain), a template literal (template), the node by its own symbol's map (self), in a list its children in its place (splice), or, in a list, an object of its type alone after the node (follow: the semicolon after an export default's class or function). In a group of properties of one name, the first whose when- attributes hold is written. A leaf no map names is left out; a symbol under skip is never written, and a field the tree gave to one stands for the significant node after it. when-scope-lacks looks at the nearest function under scopes around the node, a method's key belonging to the function around the method: yield outside a generator is an identifier. A child is written in the expression mode unless the property's mode says pattern or inherit: in the pattern mode, an array, an object, an assignment and a spread are ESTree's patterns. An identifier's name (name) has its \u escapes decoded; a template's raw text reads CR LF and CR as LF. spec/estree.xq generates build/estree.inc, which src/estree.c reads, and checks every symbol and field against the grammars; validate.xq checks the types and their properties.</about>
       <type name="Program" properties="body sourceType"/>

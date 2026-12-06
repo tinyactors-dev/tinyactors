@@ -7,6 +7,7 @@ enum {
     TA_IR_OPT_MAX_PASSES = 8,
     TA_IR_OPT_TDZ_SLOTS = 64,
     TA_IR_OPT_STACK_LIMIT = 512,
+    TA_IR_OPT_CONST_LOCALS = 256,
 };
 
 typedef struct {
@@ -58,28 +59,47 @@ static bool ta_ir_is_01_boolean(const ta_ir *ir, uint32_t node)
     return false;
 }
 
+/* Marks dead_root and its descendants (excluding keep) inert so linear passes like ta_ir_represent
+ * never visit replaced or trimmed nodes. */
+static void ta_ir_clear_dead(ta_ir *ir, uint32_t dead_root, uint32_t keep)
+{
+    uint32_t stack[TA_IR_OPT_STACK_LIMIT];
+    uint32_t depth = 0;
+    if (dead_root != 0 && dead_root != keep) stack[depth++] = dead_root;
+    while (depth > 0) {
+        uint32_t at = stack[--depth];
+        for (uint32_t child = ir->nodes[at].first; child != 0; child = ir->nodes[child].next) {
+            if (child != keep && depth < TA_IR_OPT_STACK_LIMIT) stack[depth++] = child;
+        }
+        ir->nodes[at].first = 0;
+        ir->nodes[at].last = 0;
+        ir->nodes[at].parent = 0;
+        ir->nodes[at].next = 0;
+    }
+}
+
 /* Replaces old_node in its parent's child list (or *root) with replacement. */
 static void ta_ir_replace_link(ta_ir *ir, uint32_t old_node, uint32_t replacement)
 {
     ta_ir_node *nodes = ir->nodes;
     uint32_t parent = nodes[old_node].parent;
     uint32_t next = nodes[old_node].next;
-    nodes[replacement].parent = parent;
-    nodes[replacement].next = next;
-    nodes[old_node].parent = 0;
-    nodes[old_node].next = 0;
-    if (parent == 0) return;
-    if (nodes[parent].first == old_node) {
-        nodes[parent].first = replacement;
-    } else {
-        for (uint32_t prev = nodes[parent].first; prev != 0; prev = nodes[prev].next) {
-            if (nodes[prev].next == old_node) {
-                nodes[prev].next = replacement;
-                break;
+    if (parent != 0) {
+        if (nodes[parent].first == old_node) {
+            nodes[parent].first = replacement;
+        } else {
+            for (uint32_t prev = nodes[parent].first; prev != 0; prev = nodes[prev].next) {
+                if (nodes[prev].next == old_node) {
+                    nodes[prev].next = replacement;
+                    break;
+                }
             }
         }
+        if (nodes[parent].last == old_node) nodes[parent].last = replacement;
     }
-    if (nodes[parent].last == old_node) nodes[parent].last = replacement;
+    ta_ir_clear_dead(ir, old_node, replacement);
+    nodes[replacement].parent = parent;
+    nodes[replacement].next = next;
 }
 
 static uint32_t ta_ir_rewrite_splice(ta_ir *ir, uint32_t node, uint32_t child)
@@ -240,10 +260,53 @@ static uint32_t ta_ir_fold_drop_tee(ta_ir *ir, uint32_t node, const ta_ir_match 
     uint32_t slot = ir->nodes[tee].index;
     uint8_t variable = ir->nodes[tee].variable;
     uint32_t site = ir->nodes[tee].site;
+    ir->nodes[tee].first = 0;
+    ir->nodes[tee].last = 0;
     ir->nodes[value].parent = 0;
     ir->nodes[value].next = 0;
     return ta_ir_local_set(ir, (ta_ir_local_set_fields){
         .local = slot, .variable = variable, .site = site, .value = value});
+}
+
+/* True if any branch inside subtree targets label_node (iterative, zero recursion). */
+static bool ta_ir_has_target(const ta_ir *ir, uint32_t subtree, uint32_t label_node)
+{
+    uint32_t stack[TA_IR_OPT_STACK_LIMIT];
+    uint32_t depth = 0;
+    stack[depth++] = subtree;
+    while (depth > 0) {
+        uint32_t at = stack[--depth];
+        const ta_ir_node *entry = &ir->nodes[at];
+        if ((entry->kind == TA_IR_BR || entry->kind == TA_IR_BR_IF || entry->kind == TA_IR_CASE) &&
+            entry->target == label_node)
+            return true;
+        for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
+            if (depth >= TA_IR_OPT_STACK_LIMIT) return true; /* conservative on deep trees */
+            stack[depth++] = child;
+        }
+    }
+    return false;
+}
+
+static uint32_t ta_ir_fold_if_branch(ta_ir *ir, uint32_t node, uint32_t branch)
+{
+    if (branch == 0) return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    if (ta_ir_has_target(ir, branch, node)) return 0;
+    ir->nodes[branch].kind = TA_IR_SEQUENCE;
+    ir->nodes[branch].type = ir->nodes[node].type;
+    return ta_ir_rewrite_splice(ir, node, branch);
+}
+
+static uint32_t ta_ir_fold_if_else(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    uint32_t cond = (uint32_t)ir->nodes[match->nodes[0]].bits;
+    return ta_ir_fold_if_branch(ir, node, cond != 0u ? match->nodes[1] : match->nodes[2]);
+}
+
+static uint32_t ta_ir_fold_if_then(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    uint32_t cond = (uint32_t)ir->nodes[match->nodes[0]].bits;
+    return ta_ir_fold_if_branch(ir, node, cond != 0u ? match->nodes[1] : 0);
 }
 
 #include "ir-rewrite.inc"
@@ -330,10 +393,123 @@ static void ta_ir_eliminate_tdz(ta_ir *ir, uint32_t root)
     }
 }
 
+/* Trims unreachable sibling statements following an unconditional transfer (return, throw, br,
+ * br_table, unreachable) inside statement containers. Compound blocks/ifs are excluded because an
+ * inner br can target the block's end even when its body's type is TA_IR_NEVER. */
+static bool ta_ir_is_terminator(uint8_t kind)
+{
+    return kind == TA_IR_RETURN || kind == TA_IR_THROW || kind == TA_IR_BR ||
+        kind == TA_IR_BR_TABLE || kind == TA_IR_UNREACHABLE;
+}
+
+static void ta_ir_trim_dead(ta_ir *ir, uint32_t root)
+{
+    uint32_t stack[TA_IR_OPT_STACK_LIMIT];
+    uint32_t depth = 0;
+    stack[depth++] = root;
+    while (depth > 0) {
+        uint32_t at = stack[--depth];
+        uint8_t kind = ir->nodes[at].kind;
+        bool container = kind == TA_IR_SEQUENCE || kind == TA_IR_BLOCK ||
+            kind == TA_IR_THEN || kind == TA_IR_ELSE;
+        for (uint32_t child = ir->nodes[at].first; child != 0; child = ir->nodes[child].next) {
+            if (ir->nodes[child].first != 0 && depth < TA_IR_OPT_STACK_LIMIT)
+                stack[depth++] = child;
+            if (container && ta_ir_is_terminator(ir->nodes[child].kind) && ir->nodes[child].next != 0) {
+                uint32_t dead = ir->nodes[child].next;
+                ir->nodes[child].next = 0;
+                ir->nodes[at].last = child;
+                while (dead != 0) {
+                    uint32_t following = ir->nodes[dead].next;
+                    ta_ir_clear_dead(ir, dead, 0);
+                    dead = following;
+                }
+                break;
+            }
+        }
+    }
+}
+
+static bool ta_ir_is_const_kind(uint8_t kind)
+{
+    return kind == TA_IR_I32_CONST || kind == TA_IR_I64_CONST || kind == TA_IR_F64_CONST;
+}
+
+/* Propagates single-definition root-level constant locals to dominated local_get reads. */
+static bool ta_ir_const_prop(ta_ir *ir, uint32_t root)
+{
+    if (ir->nodes[root].kind != TA_IR_SEQUENCE) return false;
+    uint8_t writes[TA_IR_OPT_CONST_LOCALS] = {0};
+    uint32_t stack[TA_IR_OPT_STACK_LIMIT];
+    uint32_t depth = 0;
+    stack[depth++] = root;
+    while (depth > 0) {
+        uint32_t at = stack[--depth];
+        const ta_ir_node *entry = &ir->nodes[at];
+        if ((entry->kind == TA_IR_LOCAL_SET || entry->kind == TA_IR_LOCAL_TEE) &&
+            entry->index < TA_IR_OPT_CONST_LOCALS && writes[entry->index] < 2u)
+            ++writes[entry->index];
+        for (uint32_t child = entry->first; child != 0; child = ir->nodes[child].next) {
+            if (depth >= TA_IR_OPT_STACK_LIMIT) return false;
+            stack[depth++] = child;
+        }
+    }
+
+    bool seen_read[TA_IR_OPT_CONST_LOCALS] = {0};
+    uint32_t const_node[TA_IR_OPT_CONST_LOCALS] = {0};
+    bool changed = false;
+    for (uint32_t stmt = ir->nodes[root].first; stmt != 0 && !ir->failed; stmt = ir->nodes[stmt].next) {
+        const ta_ir_node *entry = &ir->nodes[stmt];
+        if (entry->kind == TA_IR_LOCAL_SET && entry->index < TA_IR_OPT_CONST_LOCALS &&
+            writes[entry->index] == 1u && !seen_read[entry->index] &&
+            entry->first != 0 && ta_ir_is_const_kind(ir->nodes[entry->first].kind)) {
+            uint32_t rhs = entry->first;
+            uint8_t slot_wasm = ta_wasm_type(entry->variable);
+            if (ta_wasm_type(ir->nodes[rhs].type) == slot_wasm) {
+                const_node[entry->index] = rhs;
+                uint32_t empty = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+                if (empty != 0) {
+                    ta_ir_replace_link(ir, stmt, empty);
+                    stmt = empty;
+                    changed = true;
+                }
+                continue;
+            }
+        }
+        depth = 0;
+        stack[depth++] = stmt;
+        while (depth > 0 && !ir->failed) {
+            uint32_t at = stack[--depth];
+            uint8_t kind = ir->nodes[at].kind;
+            uint32_t slot = ir->nodes[at].index;
+            if (kind == TA_IR_LOCAL_GET && slot < TA_IR_OPT_CONST_LOCALS) {
+                if (const_node[slot] != 0) {
+                    const ta_ir_node *src = &ir->nodes[const_node[slot]];
+                    uint32_t cloned = ta_ir_add(ir, (ta_ir_node){
+                        .kind = src->kind, .bits = src->bits, .type = ir->nodes[at].type});
+                    if (cloned != 0) {
+                        ta_ir_replace_link(ir, at, cloned);
+                        changed = true;
+                    }
+                    continue;
+                }
+                seen_read[slot] = true;
+            }
+            for (uint32_t child = ir->nodes[at].first; child != 0; child = ir->nodes[child].next) {
+                if (depth >= TA_IR_OPT_STACK_LIMIT) return changed;
+                stack[depth++] = child;
+            }
+        }
+    }
+    return changed;
+}
+
 bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
 {
     if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return !ir->failed;
     if (!ta_ir_rewrite(ir, root)) return false;
+    if (ta_ir_const_prop(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
     ta_ir_eliminate_tdz(ir, *root);
+    ta_ir_trim_dead(ir, *root);
     return !ir->failed;
 }
