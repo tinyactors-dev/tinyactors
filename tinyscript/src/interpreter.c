@@ -5110,6 +5110,23 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
             }
             continue;
         }
+        if (!fn->bc && frame->position < fn->count && fn->instructions[frame->position].opcode == TA_OP_UNREACHABLE &&
+            remaining != 0) {
+            /* A native driver's or a linked bridge's resume (driver.c, linked.c): it runs here, as the
+             * stack machine's step would run it, and the frame it leaves at the top goes on here too. */
+            const ta_instruction *resume = &fn->instructions[frame->position++];
+            --remaining;
+            if (!ta_unreachable(invocation, resume)) {
+                uint64_t spent = fuel - remaining;
+                if (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, fuel)) {
+                    run->spent = spent;
+                    run->step_wasm = false;
+                    return;
+                }
+                remaining = fuel - spent;
+            }
+            goto reload_bc;
+        }
         if (!fn->bc || frame->position >= fn->count || fn->wasm_to_bc[frame->position] == 0xffffu) {
             run->spent = fuel - remaining;
             run->step_wasm = false;
