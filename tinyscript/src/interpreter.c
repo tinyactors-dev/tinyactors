@@ -2660,6 +2660,181 @@ static __attribute__((noinline)) bool ta_bc_string_length(const ta_tinyscript_ex
     return true;
 }
 
+typedef struct { ta_binary64 target, key, value, result; } ta_bc_ternary_op;
+
+static bool ta_bc_plain_prototype_check(const ta_tinyscript_executor *invocation, ta_binary64 prototype, const ta_key *key)
+{
+    if (ta_tag_kind(prototype.bits) == TA_NULL) return false;
+    if (prototype.bits == ta_pack_value(TA_RECORD, 0).bits) {
+        ta_binary64 word = ta_pack_value(TA_VOID, 0);
+        return ta_inherited_method(invocation, (ta_property_reference){TA_RECORD, key}, &word);
+    }
+    const ta_record *root = invocation->hot.root;
+    if (root && prototype.bits == ta_record_ref(root).bits && ta_tag_kind(root->prototype.bits) == TA_NULL) {
+        uint64_t ignored = 0;
+        return ta_record_own(root, key, &ignored);
+    }
+    return true;
+}
+
+static bool ta_bc_plain_prototype_known(const ta_tinyscript_executor *invocation, ta_binary64 prototype)
+{
+    if (ta_tag_kind(prototype.bits) == TA_NULL || prototype.bits == ta_pack_value(TA_RECORD, 0).bits) return true;
+    const ta_record *root = invocation->hot.root;
+    return root && prototype.bits == ta_record_ref(root).bits && ta_tag_kind(root->prototype.bits) == TA_NULL;
+}
+
+static __attribute__((noinline)) bool ta_bc_object_keys(ta_tinyscript_executor *invocation, ta_binary64 target, ta_binary64 *out)
+{
+    ta_hot_state *hot = &invocation->hot;
+    if (__builtin_expect(hot->importing_data ||
+        (hot->managed.spill != NULL && hot->managed.capacity - hot->managed.used < invocation->collect_below), 0))
+        return false;
+    const ta_object *obj = ta_session_object_at(invocation, (uint32_t)target.bits, TA_OBJECT_RECORD);
+    if (obj == NULL) return false;
+    const ta_record *record = obj->value.ordinary.record;
+    if (record->indices != TA_INDICES_NONE) return false;
+    uint32_t max_count = record->field_count == TA_RECORD_TABLE ? record->properties.size
+        : record->field_count == TA_RECORD_SHAPED ? record->compact.shape->count : record->field_count;
+    size_t need = sizeof(ta_array) + (size_t)max_count * sizeof(uint64_t) + sizeof(ta_object) + 64u;
+    if (hot->managed.capacity - hot->managed.used < need ||
+        (hot->free_head == 0 && hot->object_count >= TA_IMAGE_BASE - 1u)) return false;
+    size_t saved_used = hot->managed.used;
+    uint64_t *values = max_count ? ta_allocate(&hot->managed, (size_t)max_count * sizeof *values, _Alignof(uint64_t)) : NULL;
+    if (max_count && values == NULL) { hot->managed.used = saved_used; return false; }
+    uint32_t count = 0;
+    if (record->field_count == TA_RECORD_TABLE) {
+        const ta_key_entry *entries = record->properties.entries;
+        for (uint32_t i = 0; i < record->properties.used; ++i) {
+            const ta_key *k = &entries[i].key;
+            if (!k->type || k->hidden || k->private_name || k->type == TA_SYMBOL) continue;
+            if (k->type != TA_STRING) { hot->managed.used = saved_used; return false; }
+            values[count++] = ta_pack_value(TA_STRING, k->value).bits;
+        }
+    } else if (record->field_count == TA_RECORD_SHAPED) {
+        const ta_record_shape *shape = record->compact.shape;
+        for (uint32_t i = 0; i < shape->count; ++i) {
+            const ta_key *k = &shape->keys[i];
+            if (!k->type || k->hidden || k->private_name || k->type == TA_SYMBOL) continue;
+            if (k->type != TA_STRING) { hot->managed.used = saved_used; return false; }
+            values[count++] = ta_pack_value(TA_STRING, k->value).bits;
+        }
+    } else {
+        for (uint32_t i = 0; i < record->field_count; ++i) {
+            const ta_key *k = &record->fields[i].key;
+            if (!k->type || k->hidden || k->private_name || k->type == TA_SYMBOL) continue;
+            if (k->type != TA_STRING) { hot->managed.used = saved_used; return false; }
+            values[count++] = ta_pack_value(TA_STRING, k->value).bits;
+        }
+    }
+    ta_array *array = ta_allocate(&hot->managed, sizeof *array, _Alignof(ta_array));
+    if (array == NULL) { hot->managed.used = saved_used; return false; }
+    *array = (ta_array){.length = count,
+        .elements = {.mapped = true, .dense = true, .size = count, .used = count, .capacity = max_count, .values = values}};
+    uint32_t id = hot->free_head;
+    if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
+    else { hot->managed.capacity -= sizeof(ta_object); id = ++hot->object_count; }
+    hot->objects[-(ptrdiff_t)id] = (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array};
+    *out = ta_pack_value(TA_ARRAY, (double)id);
+    return true;
+}
+
+static __attribute__((noinline)) bool ta_bc_reflect_has(ta_tinyscript_executor *invocation, ta_bc_binary_op *op)
+{
+    const ta_object *obj = ta_session_object_at(invocation, (uint32_t)op->left.bits, TA_OBJECT_RECORD);
+    if (obj == NULL) return false;
+    const ta_record *record = obj->value.ordinary.record;
+    if (record->indices != TA_INDICES_NONE) return false;
+    ta_key key;
+    if (!ta_property_key(invocation, op->right, &key)) return false;
+    uint64_t val = 0;
+    if (ta_record_own(record, &key, &val)) {
+        op->result = ta_pack_value(TA_BOOLEAN, 1);
+        return true;
+    }
+    if (!ta_bc_plain_prototype_known(invocation, record->prototype)) return false;
+    op->result = ta_pack_value(TA_BOOLEAN, ta_bc_plain_prototype_check(invocation, record->prototype, &key) ? 1 : 0);
+    return true;
+}
+
+static __attribute__((noinline)) bool ta_bc_reflect_get(ta_tinyscript_executor *invocation, ta_bc_binary_op *op)
+{
+    const ta_object *obj = ta_session_object_at(invocation, (uint32_t)op->left.bits, TA_OBJECT_RECORD);
+    if (obj == NULL) return false;
+    const ta_record *record = obj->value.ordinary.record;
+    if (record->indices != TA_INDICES_NONE) return false;
+    ta_key key;
+    if (!ta_property_key(invocation, op->right, &key)) return false;
+    uint64_t val = 0;
+    if (ta_record_own(record, &key, &val)) {
+        if (ta_tag_kind(val) == TA_ACCESSOR) return false;
+        op->result.bits = val;
+        return true;
+    }
+    if (!ta_bc_plain_prototype_known(invocation, record->prototype)) return false;
+    if (ta_bc_plain_prototype_check(invocation, record->prototype, &key)) return false;
+    op->result = ta_pack_value(TA_VOID, 0);
+    return true;
+}
+
+static __attribute__((noinline)) bool ta_bc_reflect_set(ta_tinyscript_executor *invocation, ta_bc_ternary_op *op)
+{
+    ta_hot_state *hot = &invocation->hot;
+    if (__builtin_expect(hot->importing_data || hot->has_guest_accessors ||
+        (hot->managed.spill != NULL && hot->managed.capacity - hot->managed.used < invocation->collect_below) ||
+        hot->managed.capacity - hot->managed.used < 2048u, 0))
+        return false;
+    const ta_object *obj = ta_session_object_at(invocation, (uint32_t)op->target.bits, TA_OBJECT_RECORD);
+    if (obj == NULL) return false;
+    ta_record *record = obj->value.ordinary.record;
+    if (record->indices != TA_INDICES_NONE || record->nonextensible || record->has_own_accessors || record->is_prototype)
+        return false;
+    ta_key key;
+    if (!ta_property_key(invocation, op->key, &key)) return false;
+    const ta_key *stored = ta_own_key(record, &key);
+    ta_map_pair pair = {.key = key, .value = op->value.bits};
+    if (stored != NULL) {
+        if (stored->read_only) return false;
+        uint64_t existing = 0;
+        if (ta_record_own(record, &key, &existing) && ta_tag_kind(existing) == TA_ACCESSOR) return false;
+        if (!ta_record_store(record, &pair, (ta_store_mode){&hot->managed, false})) return false;
+    } else {
+        if (!ta_bc_plain_prototype_known(invocation, record->prototype)) return false;
+        if (ta_bc_plain_prototype_check(invocation, record->prototype, &key)) return false;
+        if (!ta_put_data_field(invocation, record, &pair)) return false;
+    }
+    ta_invalidate_record_fields(invocation, record);
+    op->result = ta_pack_value(TA_BOOLEAN, 1);
+    return true;
+}
+
+static __attribute__((noinline)) bool ta_bc_reflect_delete(ta_tinyscript_executor *invocation, ta_bc_binary_op *op)
+{
+    ta_hot_state *hot = &invocation->hot;
+    if (__builtin_expect(hot->importing_data ||
+        (hot->managed.spill != NULL && hot->managed.capacity - hot->managed.used < invocation->collect_below) ||
+        hot->managed.capacity - hot->managed.used < 1024u, 0))
+        return false;
+    const ta_object *obj = ta_session_object_at(invocation, (uint32_t)op->left.bits, TA_OBJECT_RECORD);
+    if (obj == NULL) return false;
+    ta_record *record = obj->value.ordinary.record;
+    if (record->indices != TA_INDICES_NONE || record->is_prototype) return false;
+    ta_key key;
+    if (!ta_property_key(invocation, op->right, &key)) return false;
+    const ta_key *stored = ta_own_key(record, &key);
+    if (stored == NULL) {
+        op->result = ta_pack_value(TA_BOOLEAN, 1);
+        return true;
+    }
+    if (stored->permanent) {
+        op->result = ta_pack_value(TA_BOOLEAN, 0);
+        return true;
+    }
+    if (!ta_remove_own_record(invocation, record, &key)) return false;
+    op->result = ta_pack_value(TA_BOOLEAN, 1);
+    return true;
+}
+
 static __attribute__((noinline)) ta_bc_step_result ta_bc_guest_slow(ta_tinyscript_executor *invocation, ta_bc_step *step)
 {
     ta_frame *frame = step->frame;
@@ -3903,6 +4078,60 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                         }
                                     }
                                 }
+                            }
+                        }
+                        if (nid == TA_NATIVE_STATIC_OBJECT_KEYS && supplied == 1u &&
+                            ta_tag_kind(locals[regs[2]].bits) == TA_RECORD) {
+                            ta_binary64 out = {0};
+                            if (ta_bc_object_keys(invocation, locals[regs[2]], &out)) {
+                                locals[ip->dst] = out;
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                        }
+                        if (nid == TA_NATIVE_STATIC_REFLECT_HAS && supplied == 2u &&
+                            ta_tag_kind(locals[regs[2]].bits) == TA_RECORD &&
+                            ta_tag_kind(locals[regs[3]].bits) == TA_STRING) {
+                            ta_bc_binary_op op = {.left = locals[regs[2]], .right = locals[regs[3]]};
+                            if (ta_bc_reflect_has(invocation, &op)) {
+                                locals[ip->dst] = op.result;
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                        }
+                        if (nid == TA_NATIVE_STATIC_REFLECT_GET && supplied == 2u &&
+                            ta_tag_kind(locals[regs[2]].bits) == TA_RECORD &&
+                            ta_tag_kind(locals[regs[3]].bits) == TA_STRING) {
+                            ta_bc_binary_op op = {.left = locals[regs[2]], .right = locals[regs[3]]};
+                            if (ta_bc_reflect_get(invocation, &op)) {
+                                locals[ip->dst] = op.result;
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                        }
+                        if (nid == TA_NATIVE_STATIC_REFLECT_SET && supplied == 3u &&
+                            ta_tag_kind(locals[regs[2]].bits) == TA_RECORD &&
+                            ta_tag_kind(locals[regs[3]].bits) == TA_STRING) {
+                            ta_bc_ternary_op op = {.target = locals[regs[2]], .key = locals[regs[3]], .value = locals[regs[4]]};
+                            if (ta_bc_reflect_set(invocation, &op)) {
+                                locals[ip->dst] = op.result;
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                        }
+                        if (nid == TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY && supplied == 2u &&
+                            ta_tag_kind(locals[regs[2]].bits) == TA_RECORD &&
+                            ta_tag_kind(locals[regs[3]].bits) == TA_STRING) {
+                            ta_bc_binary_op op = {.left = locals[regs[2]], .right = locals[regs[3]]};
+                            if (ta_bc_reflect_delete(invocation, &op)) {
+                                locals[ip->dst] = op.result;
+                                remaining -= cost;
+                                ++ip;
+                                continue;
                             }
                         }
                     }

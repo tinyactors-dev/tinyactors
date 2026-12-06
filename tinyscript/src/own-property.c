@@ -680,7 +680,7 @@ bool ta_remove_own_record(ta_tinyscript_executor *state, ta_record *record, cons
             break;
         }
     }
-    ta_invalidate_fields(state);
+    ta_invalidate_record_fields(state, record);
     return true;
 }
 
