@@ -87,5 +87,11 @@ export function main() {
     odd.constructor = {[Symbol.species]: 1};
     try { odd[Symbol.matchAll]('a'); return 57; } catch (e) { if (!(e instanceof TypeError)) return 58; }
     try { odd[Symbol.split]('a'); return 59; } catch (e) { if (!(e instanceof TypeError)) return 60; }
+    // RegExp.escape: a leading letter or digit and other punctuators as \xHH, syntax characters after a backslash.
+    const sku = RegExp.escape('9a.b*c (order-7)');
+    if (sku !== '\\x39a\\.b\\*c\\x20\\(order\\x2d7\\)' || !new RegExp('^' + sku + '$').test('9a.b*c (order-7)')) return 61;
+    if (RegExp.escape('total') !== '\\x74otal' || RegExp.escape('_id') !== '_id' || RegExp.escape('\t\n\u2028\ufeff') !== '\\t\\n\\u2028\\ufeff') return 62;
+    if (RegExp.escape('\ud800\udc00\ud800') !== '\ud800\udc00\\ud800' || RegExp.escape('') !== '') return 63;
+    try { RegExp.escape(7); return 64; } catch (error) { if (!(error instanceof TypeError)) return 64; }
     return 0;
 }

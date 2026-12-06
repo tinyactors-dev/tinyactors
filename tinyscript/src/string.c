@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "number.h"
 
 #include "instructions.inc"
 
@@ -390,6 +391,56 @@ ta_tinyscript_status ta_string_legacy_escape(ta_escape_operation operation, ta_b
             ta_write(&out, (ta_bytes){input.data + copied, start - copied});
             ta_write_unit(&out, unit);
         }
+        if (out.failed) return TA_TINYSCRIPT_LIMIT;
+        copied = cursor;
+    }
+    if (copied) ta_write(&out, (ta_bytes){input.data + copied, input.length - copied});
+    return out.failed ? TA_TINYSCRIPT_LIMIT : TA_TINYSCRIPT_OK;
+}
+
+static void ta_write_escape_hex(ta_writer *out, uint32_t value, unsigned digits)
+{
+    static const uint8_t hex[] = "0123456789abcdef";
+    ta_write_unit(out, '\\');
+    ta_write_unit(out, digits == 4 ? 'u' : 'x');
+    while (digits > 0) {
+        --digits;
+        ta_write_unit(out, hex[(value >> (4 * digits)) & 15u]);
+    }
+}
+
+/* RegExp.escape (22.2.5.1): EncodeForRegExpEscape of each code point, after \x escapes of a leading
+ * ASCII letter or digit. Syntax characters and / take a backslash; the other punctuators, white
+ * space, line terminators and lone surrogates become \xHH at most 0xFF, else \uHHHH per code unit;
+ * the control escapes 9 to 13 their letters. A string that needs none leaves output empty. */
+ta_tinyscript_status ta_string_regexp_escape(ta_bytes input, ta_buffer *output)
+{
+    static const char control[] = "tnvfr";
+    size_t copied = 0;
+    ta_writer out = {output, false};
+    for (size_t cursor = 0; cursor < input.length;) {
+        size_t start = cursor;
+        uint32_t point = ta_next_codepoint(input, &cursor);
+        bool alphanumeric = (point >= '0' && point <= '9') || ((point | 32u) >= 'a' && (point | 32u) <= 'z');
+        bool syntax = false, punctuator = false;
+        switch (point) {
+            case '^': case '$': case '\\': case '.': case '*': case '+': case '?': case '(': case ')':
+            case '[': case ']': case '{': case '}': case '|': case '/': syntax = true; break;
+            case ',': case '-': case '=': case '<': case '>': case '#': case '&': case '!': case '%':
+            case ':': case ';': case '@': case '~': case '\'': case '`': case '"': punctuator = true; break;
+            default: break;
+        }
+        bool surrogate = point >= 0xd800 && point <= 0xdfff;
+        if (!(start == 0 && alphanumeric) && !syntax && !punctuator && !surrogate && !ta_js_space(point)) continue;
+        ta_write(&out, (ta_bytes){input.data + copied, start - copied});
+        if (syntax) {
+            ta_write_unit(&out, '\\');
+            ta_write_unit(&out, point);
+        } else if (point >= 9 && point <= 13) {
+            ta_write_unit(&out, '\\');
+            ta_write_unit(&out, (uint8_t)control[point - 9]);
+        } else if (point <= 0xff) ta_write_escape_hex(&out, point, 2);
+        else for (size_t unit = start; unit < cursor; unit += 2) ta_write_escape_hex(&out, ta_unit_at(input, unit), 4);
         if (out.failed) return TA_TINYSCRIPT_LIMIT;
         copied = cursor;
     }

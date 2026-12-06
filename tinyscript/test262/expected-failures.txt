@@ -905,7 +905,7 @@ built-ins/Error/prototype/toString/tostring-message-throws-toprimitive.js
 built-ins/FinalizationRegistry/prototype-from-newtarget-abrupt.js
 built-ins/FinalizationRegistry/prototype-from-newtarget-custom.js
 
-# built-ins/Function: 74 failing (6 run now: runtime-error 6; 68 not run); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/Function: 74 failing (runtime-error 74); most often uncaught exception: Error: Expected a TypeError to be thrown but no exception was thrown at all
 built-ins/Function/15.3.2.1-11-1.js
 built-ins/Function/15.3.2.1-11-2-s.js
 built-ins/Function/15.3.2.1-11-3.js
@@ -1531,7 +1531,7 @@ built-ins/Reflect/preventExtensions/return-boolean-from-proxy-object.js
 built-ins/Reflect/set/return-abrupt-from-property-key.js
 built-ins/Reflect/setPrototypeOf/return-abrupt-from-result.js
 
-# built-ins/RegExp: 577 failing (runtime-error 577); most often execution resource limit exceeded
+# built-ins/RegExp: 558 failing (runtime-error 558); most often execution resource limit exceeded
 built-ins/RegExp/CharacterClassEscapes/character-class-digit-class-escape-negative-cases.js
 built-ins/RegExp/CharacterClassEscapes/character-class-non-digit-class-escape-positive-cases.js
 built-ins/RegExp/CharacterClassEscapes/character-class-non-whitespace-class-escape-positive-cases.js
@@ -1548,25 +1548,6 @@ built-ins/RegExp/S15.10.4.1_A8_T5.js
 built-ins/RegExp/S15.10.4.1_A8_T6.js
 built-ins/RegExp/S15.10.4.1_A8_T7.js
 built-ins/RegExp/S15.10.4.1_A8_T8.js
-built-ins/RegExp/escape/escaped-control-characters.js
-built-ins/RegExp/escape/escaped-lineterminator.js
-built-ins/RegExp/escape/escaped-otherpunctuators.js
-built-ins/RegExp/escape/escaped-solidus-character-mixed.js
-built-ins/RegExp/escape/escaped-solidus-character-simple.js
-built-ins/RegExp/escape/escaped-surrogates.js
-built-ins/RegExp/escape/escaped-syntax-characters-mixed.js
-built-ins/RegExp/escape/escaped-syntax-characters-simple.js
-built-ins/RegExp/escape/escaped-utf16encodecodepoint.js
-built-ins/RegExp/escape/escaped-whitespace.js
-built-ins/RegExp/escape/initial-char-escape.js
-built-ins/RegExp/escape/is-function.js
-built-ins/RegExp/escape/length.js
-built-ins/RegExp/escape/name.js
-built-ins/RegExp/escape/non-string-inputs.js
-built-ins/RegExp/escape/not-a-constructor.js
-built-ins/RegExp/escape/not-escaped-underscore.js
-built-ins/RegExp/escape/not-escaped.js
-built-ins/RegExp/escape/prop-desc.js
 built-ins/RegExp/from-regexp-like-get-ctor-err.js
 built-ins/RegExp/from-regexp-like-get-flags-err.js
 built-ins/RegExp/from-regexp-like-get-source-err.js

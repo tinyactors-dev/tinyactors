@@ -16,7 +16,8 @@ bool ta_invoke_escape(ta_tinyscript_executor *state, ta_escape_operation operati
     ta_buffer result = {arena->data + arena->used, arena->capacity - arena->used, 0};
     ta_tinyscript_status status;
     for (;;) {
-        status = operation == TA_LEGACY_ESCAPE || operation == TA_LEGACY_UNESCAPE ?
+        status = operation == TA_REGEXP_ESCAPE ? ta_string_regexp_escape(source.units, &result) :
+            operation == TA_LEGACY_ESCAPE || operation == TA_LEGACY_UNESCAPE ?
             ta_string_legacy_escape(operation, source.units, &result) : ta_string_uri(operation, source.units, &result);
         if (status != TA_TINYSCRIPT_LIMIT || !ta_heap_room_grow(arena, &result)) break;
     }

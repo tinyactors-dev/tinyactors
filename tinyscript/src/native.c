@@ -315,6 +315,9 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
             return ta_invoke_math_exact(state, &(ta_method_call){.id = id, .argument = arg, .second = second});
         case TA_NATIVE_STATIC_MATH_HYPOT: return ta_invoke_math_hypot(state, args);
         case TA_NATIVE_GLOBAL_ESCAPE: return ta_invoke_escape(state, TA_LEGACY_ESCAPE, arg);
+        case TA_NATIVE_STATIC_REGEXP_ESCAPE: /* 22.2.5.1: a String, not converted. */
+            if (ta_tag_kind(arg.bits) != TA_STRING) return ta_language_error(state, TA_ERROR_TYPEERROR, "RegExp.escape requires a string");
+            return ta_invoke_escape(state, TA_REGEXP_ESCAPE, arg);
         case TA_NATIVE_GLOBAL_UNESCAPE: return ta_invoke_escape(state, TA_LEGACY_UNESCAPE, arg);
         case TA_NATIVE_GLOBAL_ENCODEURI: return ta_invoke_escape(state, TA_URI_ENCODE, arg);
         case TA_NATIVE_GLOBAL_ENCODEURICOMPONENT: return ta_invoke_escape(state, TA_URI_ENCODE_COMPONENT, arg);

@@ -663,10 +663,11 @@ static inline uint32_t ta_next_codepoint(ta_bytes units, size_t *cursor)
 }
 
 typedef enum { TA_URI_ENCODE, TA_URI_DECODE, TA_URI_ENCODE_COMPONENT, TA_URI_DECODE_COMPONENT,
-               TA_LEGACY_ESCAPE, TA_LEGACY_UNESCAPE } ta_escape_operation;
+               TA_LEGACY_ESCAPE, TA_LEGACY_UNESCAPE, TA_REGEXP_ESCAPE } ta_escape_operation;
 /* If the input can be returned verbatim, output remains empty. */
 ta_tinyscript_status ta_string_uri(ta_escape_operation operation, ta_bytes input, ta_buffer *output);
 ta_tinyscript_status ta_string_legacy_escape(ta_escape_operation operation, ta_bytes input, ta_buffer *output);
+ta_tinyscript_status ta_string_regexp_escape(ta_bytes input, ta_buffer *output);
 bool ta_string_utf8(ta_bytes units, ta_buffer *output);
 bool ta_compile_regex(ta_regex_request request, ta_buffer *data, ta_regex_table *table);
 
