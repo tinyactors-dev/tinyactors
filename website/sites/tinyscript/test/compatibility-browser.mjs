@@ -191,6 +191,36 @@ try {
   const mobAfterTap = abJSON(`document.querySelector(".compat").dataset.mobileView`);
   if (mobAfterTap !== 'test') throw new Error(`Expected mobile tap to switch to 'test', got ${mobAfterTap}`);
 
+  // 5b. Verify zero vertical layout bounce on mobile (390px) while streaming Run all tests
+  ab('scrollintoview', '.compat__run-all-btn');
+  ab('click', '.compat__run-all-btn');
+  ab('wait', '--fn', `(() => {
+    const n = Array.from(document.querySelectorAll(".compat__batch-nums")).map((el) => parseInt(el.textContent.replace(/,/g, ""), 10));
+    return n.length === 4 && Math.max(...n) >= 3;
+  })()`);
+  const mobStability = abJSON(`(async () => {
+    const box = document.querySelector(".compat__batch");
+    const heights = [];
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => requestAnimationFrame(r));
+      heights.push(Math.round(box.getBoundingClientRect().height));
+    }
+    return {
+      minH: Math.min(...heights),
+      maxH: Math.max(...heights),
+      scrollW: document.documentElement.scrollWidth,
+      clientW: document.documentElement.clientWidth,
+    };
+  })()`);
+  ab('scrollintoview', '.compat__batch');
+  ab('click', '.compat__batch-stop');
+  if (mobStability.minH !== mobStability.maxH) {
+    throw new Error(`Mobile streaming batch box bounced vertically: ${JSON.stringify(mobStability)}`);
+  }
+  if (mobStability.scrollW > mobStability.clientW) {
+    throw new Error(`Mobile horizontal overflow during streaming: ${mobStability.scrollW} > ${mobStability.clientW}`);
+  }
+
   // 6. Verify zero console / page errors
   const errors = ab('errors');
   if (errors && errors.trim() !== '') throw new Error(`Console/page errors:\n${errors}`);

@@ -878,9 +878,10 @@ export async function mount(root) {
       class: 'compat__batch-status',
       role: 'status',
       'aria-live': 'polite',
-      text: `Starting ${label} across 4 engines…`,
+      text: `Starting ${label}…`,
     });
-    const batchMeta = el('p', { class: 'compat__batch-meta', text: '' });
+    const batchStats = el('p', { class: 'compat__batch-meta', text: `Shard 0/${shardIDs.length}` });
+    const batchPath = el('p', { class: 'compat__batch-path', text: '\u00a0' });
     const batchRows = el('div', { class: 'compat__batch-rows' });
 
     let rafID = 0;
@@ -890,9 +891,9 @@ export async function mount(root) {
       const minDone = Math.min(...ENGINE_IDS.map((id) => tally[id].done));
       const maxDone = Math.max(...ENGINE_IDS.map((id) => tally[id].done));
       const ratePerSec = (maxDone / elapsedSec).toFixed(1);
-      batchMeta.textContent = currentTestPath
-        ? `Shard ${shardsDone}/${shardIDs.length} · ${ratePerSec} tests/s · ${currentTestPath}`
-        : `Shard ${shardsDone}/${shardIDs.length}`;
+      batchStats.textContent = `Shard ${shardsDone}/${shardIDs.length} · ${ratePerSec} tests/s`;
+      batchPath.textContent = currentTestPath || '\u00a0';
+      batchPath.title = currentTestPath || '';
 
       batchRows.replaceChildren(
         ...ENGINE_IDS.map((id) => {
@@ -901,12 +902,13 @@ export async function mount(root) {
           const passPct = (t.pass / denom) * 100;
           const failPct = (t.fail / denom) * 100;
           const refPct = ((t.refused + t.timeout) / denom) * 100;
-          const rate = t.done > 0 ? `${Math.round((t.pass / t.done) * 100)}% pass` : '0%';
+          const rate = t.done > 0 ? `${Math.round((t.pass / t.done) * 100)}% pass` : '0% pass';
           return el('div', { class: 'compat__batch-row' },
             el('div', { class: 'compat__batch-head' },
               el('strong', { text: enginesMeta[id].name }),
-              el('span', { class: 'compat__batch-nums', text: `${fmtInt(t.done)}/${fmtInt(total)} · ${fmtInt(t.pass)} pass · ${fmtInt(t.fail)} fail · ${fmtInt(t.refused)} refused${t.timeout ? ` · ${fmtInt(t.timeout)} timeout` : ''} (${rate})` }),
+              el('span', { class: 'compat__batch-rate', text: rate }),
             ),
+            el('div', { class: 'compat__batch-nums', text: `${fmtInt(t.done)}/${fmtInt(total)} · ${fmtInt(t.pass)} pass · ${fmtInt(t.fail)} fail · ${fmtInt(t.refused)} ref${t.timeout ? ` · ${fmtInt(t.timeout)} to` : ''}` }),
             el('div', { class: 'compat__batch-track' },
               el('span', { class: 'compat__batch-seg compat__batch-seg--pass', style: `width: ${passPct.toFixed(2)}%` }),
               el('span', { class: 'compat__batch-seg compat__batch-seg--fail', style: `width: ${failPct.toFixed(2)}%` }),
@@ -916,7 +918,7 @@ export async function mount(root) {
         }),
       );
       if (!controller.signal.aborted && minDone < total) {
-        batchStatus.textContent = `Running ${fmtInt(total)} tests · ${fmtInt(maxDone)} landed across 4 engines…`;
+        batchStatus.textContent = `${fmtInt(maxDone)} / ${fmtInt(total)} tests landed`;
       }
     };
 
@@ -929,13 +931,14 @@ export async function mount(root) {
     if (isMobileViewport()) setMobileView('test', { scroll: true });
     batchBox.replaceChildren(
       el('div', { class: 'compat__batch-top' },
-        el('div', {},
+        el('div', { class: 'compat__batch-info' },
           el('h3', { class: 'compat__batch-title', text: label }),
           batchStatus,
-          batchMeta,
+          batchStats,
         ),
         el('div', { class: 'compat__batch-actions' }, stopBatchBtn, closeBatchBtn),
       ),
+      batchPath,
       batchRows,
     );
     drawBatch();
