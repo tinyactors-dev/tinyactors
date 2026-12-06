@@ -3376,6 +3376,205 @@ static int tp_parser_top_level_loop(const tp_ir *body, const tp_ir **out_repeat,
                                     const tp_ir **out_item, uint32_t *out_min,
                                     int *out_has_eof);
 
+/* ** Strip single-child SEQ / CHOICE wrappers from a rule body to inspect its
+** effective root operator for pre-enter tail-call dispatch. */
+static const tp_ir *tp_parser_unwrap_singleton(const tp_ir *ir)
+{
+    while (ir != 0 && (ir->op == TP_OP_SEQ || ir->op == TP_OP_CHOICE) &&
+           ir->child_count == 1u) {
+        ir = ir->children[0];
+    }
+    return ir;
+}
+
+/* ** True when a hidden/transparent rule with `caller_marks' can tail-call a
+** direct target rule `target_symbol' in the same stackless frame without
+** changing node wrapping or field assignment. */
+static int tp_parser_tail_target_ok(const tinyparse_grammar *grammar,
+                                    uint32_t caller_marks,
+                                    uint32_t target_symbol)
+{
+    if ((caller_marks & TP_RULE_TRANSPARENT_ALWAYS) != 0u)
+        return 1;
+    if ((caller_marks & TP_RULE_HIDDEN) != 0u) {
+        uint32_t target_marks = tp_grammar_rule_marks(grammar, target_symbol);
+        return (target_marks & TP_RULE_TRANSPARENT_ALWAYS) == 0u;
+    }
+    return 0;
+}
+
+/* ** Conservative zero-width cycle check along potential pre-enter tail-call
+** edges: returns 1 if `symbol' could reach `forbidden' without consuming input
+** through wrapper or choice tail edges (or exceeds the bounded depth). */
+static int tp_parser_tail_may_cycle(const tinyparse_grammar *grammar,
+                                    uint32_t symbol, uint32_t forbidden)
+{
+    enum { MAX_VISIT = 64 };
+    uint32_t stack[MAX_VISIT];
+    uint32_t seen[MAX_VISIT];
+    uint32_t sp = 0;
+    uint32_t seen_count = 0;
+    stack[sp++] = symbol;
+    while (sp > 0) {
+        uint32_t cur = stack[--sp];
+        uint32_t ri;
+        const tp_ir *body;
+        uint32_t j;
+        if (cur == forbidden)
+            return 1;
+        for (j = 0; j < seen_count; j++)
+            if (seen[j] == cur)
+                break;
+        if (j < seen_count)
+            continue;
+        if (seen_count == MAX_VISIT)
+            return 1;
+        seen[seen_count++] = cur;
+        ri = tp_parser_rule_index(grammar, cur);
+        if (ri == TP_NO_INDEX)
+            continue;
+        body = tp_parser_unwrap_singleton(grammar->rules[ri].body);
+        if (body == 0)
+            continue;
+        if (body->op == TP_OP_CHOICE && body->child_count >= 2u && body->child_count <= 64u) {
+            for (j = 0; j < body->child_count; j++) {
+                tp_parser_rule_target target;
+                if (tp_parser_unwrap_rule_call(grammar, body->children[j], &target) &&
+                    !target.has_alias) {
+                    if (sp == MAX_VISIT)
+                        return 1;
+                    stack[sp++] = target.symbol;
+                }
+            }
+        } else {
+            tp_parser_rule_target target;
+            if (tp_parser_unwrap_rule_call(grammar, body, &target) && !target.has_alias) {
+                if (sp == MAX_VISIT)
+                    return 1;
+                stack[sp++] = target.symbol;
+            }
+        }
+    }
+    return 0;
+}
+
+/* ** Emit pre-enter tail-call dispatch for a hidden/transparent rule whose body
+** is either a single rule wrapper (e.g. expression -> assignment_expression,
+** postfix_expression -> member_or_call) or a CHOICE with uniquely-selected
+** direct rule alternatives (e.g. call_head -> primary_expression, statement).
+** Bypasses frame push, enter/exit, and sl_return when unaliased and untraced. */
+static void tp_parser_emit_rule_tail_dispatch(tp_parser_emit *ctx,
+                                              const tp_parser_reach *reach,
+                                              uint32_t symbol)
+{
+    tp_parser_cursor *c = ctx->cursor;
+    const tinyparse_grammar *grammar = ctx->grammar;
+    uint32_t ri = tp_parser_rule_index(grammar, symbol);
+    const tp_rule_def *def;
+    uint32_t marks;
+    const tp_ir *body;
+    tp_parser_rule_target single;
+
+    if (ri == TP_NO_INDEX)
+        return;
+    def = &grammar->rules[ri];
+    if (def->slot_count > 0)
+        return;
+    marks = tp_grammar_rule_marks(grammar, symbol);
+    if ((marks & (TP_RULE_HIDDEN | TP_RULE_TRANSPARENT_ALWAYS)) == 0u)
+        return;
+    body = tp_parser_unwrap_singleton(def->body);
+    if (body == 0)
+        return;
+
+    /* Case 1: single-target wrapper rule (no extras consumed before goto). */
+    if (tp_parser_unwrap_rule_call(grammar, body, &single) &&
+        !single.has_alias && single.symbol != symbol &&
+        tp_parser_reach_has(reach->rule_symbols, reach->rule_count, single.symbol) &&
+        tp_parser_tail_target_ok(grammar, marks, single.symbol) &&
+        !tp_parser_tail_may_cycle(grammar, single.symbol, symbol)) {
+        tp_parser_text(c,
+            "    if (fr->alias == TP_NO_SYMBOL && state->parser->engine->plug_count == 0u)\n"
+            "        goto L_");
+        tp_parser_rule_fn(c, ctx->prefix, grammar, single.symbol);
+        tp_parser_text(c, ";\n");
+        return;
+    }
+
+    /* Case 2: top-level CHOICE with 1-bit direct-rule dispatch when the cursor
+    ** byte cannot start an extra (so enter + choice extras would be a no-op). */
+    if (body->op == TP_OP_CHOICE && body->child_count >= 2u && body->child_count <= 64u) {
+        tp_parser_choice_plan plan;
+        tp_parser_rule_target targets[64];
+        uint64_t tail_mask = 0ULL;
+        uint32_t k;
+        tp_parser_build_choice_plan(body, &plan);
+        if (plan.used_mask == 0ULL)
+            return;
+        for (k = 0; k < body->child_count; k++) {
+            if ((plan.used_mask & (1ULL << k)) != 0ULL &&
+                tp_parser_unwrap_rule_call(grammar, body->children[k], &targets[k]) &&
+                !targets[k].has_alias && targets[k].symbol != symbol &&
+                tp_parser_reach_has(reach->rule_symbols, reach->rule_count, targets[k].symbol) &&
+                tp_parser_tail_target_ok(grammar, marks, targets[k].symbol) &&
+                !tp_parser_tail_may_cycle(grammar, targets[k].symbol, symbol)) {
+                tail_mask |= (1ULL << k);
+            }
+        }
+        {
+            uint32_t b;
+            int has_single_tail = 0;
+            for (b = 0; b < 256u; b++) {
+                uint64_t m = plan.entries[b];
+                if (m != 0ULL && (m & (m - 1ULL)) == 0ULL && (m & tail_mask) != 0ULL) {
+                    has_single_tail = 1;
+                    break;
+                }
+            }
+            if (!has_single_tail)
+                return;
+        }
+        {
+            uint32_t tab_id = tp_parser_intern_choice_table(ctx, &plan);
+            tp_parser_text(c,
+                "    if (fr->alias == TP_NO_SYMBOL && state->parser->engine->plug_count == 0u");
+            if (ctx->uses_recover)
+                tp_parser_text(c, " && state->recover == 0");
+            tp_parser_text(c, " && state->position < state->length) {\n"
+                "        uint8_t tc_b = state->input[state->position];\n"
+                "        if (state->no_extras != 0 ||\n"
+                "            (!state->grammar->extras_lead_open && state->grammar->extras_lead_state &&\n"
+                "             ((state->grammar->extras_lead[tc_b >> 3] >> (tc_b & 7)) & 1u) == 0u)) {\n"
+                "            uint64_t tc_m = (uint64_t)");
+            tp_parser_name(c, ctx->prefix, "tp_parser_chtab", "chtab");
+            tp_parser_byte(c, '_'); tp_parser_u32(c, tab_id);
+            tp_parser_text(c, "[tc_b];\n"
+                "            if (tc_m != 0ULL && (tc_m & (tc_m - 1ULL)) == 0ULL");
+            if (tail_mask != plan.used_mask) {
+                tp_parser_text(c, " && (tc_m & ");
+                tp_parser_u64_hex(c, tail_mask);
+                tp_parser_text(c, ") != 0ULL");
+            }
+            tp_parser_text(c, ") {\n"
+                "                switch (tp_ctz64(tc_m)) {\n");
+            for (k = 0; k < body->child_count; k++) {
+                if ((tail_mask & (1ULL << k)) == 0ULL)
+                    continue;
+                tp_parser_text(c, "                case "); tp_parser_u32(c, k);
+                tp_parser_text(c, "u: goto L_");
+                tp_parser_rule_fn(c, ctx->prefix, grammar, targets[k].symbol);
+                tp_parser_text(c, ";\n");
+            }
+            tp_parser_text(c,
+                "                default: break;\n"
+                "                }\n"
+                "            }\n"
+                "        }\n"
+                "    }\n");
+        }
+    }
+}
+
 /* ** Emit the single-function stackless parser executor (<prefix>_run_entry):
 ** all entry points (start body, optional buffer-friendly top_item, inject regions)
 ** and every reachable rule live in one function with direct `goto' rule calls and
@@ -3509,7 +3708,9 @@ static void tp_parser_emit_run_entry(tp_parser_emit *ctx, uint32_t start_symbol,
         marks = tp_grammar_rule_marks(grammar, sym);
         tp_parser_text(c, "L_");
         tp_parser_rule_fn(c, ctx->prefix, grammar, sym);
-        tp_parser_text(c, ":;\n    fr->flags = ");
+        tp_parser_text(c, ":;\n");
+        tp_parser_emit_rule_tail_dispatch(ctx, reach, sym);
+        tp_parser_text(c, "    fr->flags = ");
         tp_parser_u32(c, marks);
         tp_parser_text(c, "u;\n    if (!");
         tp_parser_name(c, ctx->prefix, "tp_parser_enter", "enter");
