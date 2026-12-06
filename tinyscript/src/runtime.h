@@ -726,8 +726,8 @@ enum {
     TA_HEAP_PACK_MINIMUM = 256,
     TA_HEAP_PACKED_OVERFLOW = 16384,
     TA_HEAP_PINNED_DEAD_MINIMUM = 64,
-    TA_HEAP_PACK_HEADROOM_MIN = 8192,
-    TA_HEAP_PACK_ACTIVE_GAP = 16384
+    TA_HEAP_PACK_HEADROOM_MIN = 2048,
+    TA_HEAP_PACK_ACTIVE_GAP = 65536
 };
 
 /* At a safe point (no built-in holds a pointer into the heap): settle a heap from the allocator whose

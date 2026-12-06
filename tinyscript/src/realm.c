@@ -296,7 +296,7 @@ static void ta_pack_parked(ta_tinyscript_executor *executor)
     size_t gap = heap->spill->main_bytes > held ? heap->spill->main_bytes - held : 0;
     size_t bound = held < TA_HEAP_PACK_HEADROOM_MIN
         ? (held / 4 > TA_HEAP_PACK_MINIMUM ? held / 4 : TA_HEAP_PACK_MINIMUM)
-        : (held / 4 > TA_HEAP_PACK_ACTIVE_GAP ? held / 4 : TA_HEAP_PACK_ACTIVE_GAP);
+        : (held > TA_HEAP_PACK_ACTIVE_GAP ? held : TA_HEAP_PACK_ACTIVE_GAP);
     if (ta_heap_packed(executor) && !heap->spill->pressed && gap <= bound) return;
     executor->packing = true;
     ta_heap_settle(executor);
@@ -2051,7 +2051,10 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     /* A running heap whose gap is spent grows to twice its live bytes and uses all of its next gap
      * (d-heap-gap); every other collection keeps d-heap-sizing-small's band of live / 2. */
     size_t half = live / 2 > TA_HEAP_MINIMUM_FREE ? live / 2 : TA_HEAP_MINIMUM_FREE;
-    size_t pressed_spare = live >= 65536 && live <= SIZE_MAX / 2 ? live * 2 : live;
+    size_t pressed_spare = live >= 65536 && live <= SIZE_MAX / 3 ? live * 3
+        : live >= 8192 && live <= SIZE_MAX / 2 ? live * 2 : live;
+    if (live >= TA_HEAP_PACK_HEADROOM_MIN && pressed_spare < TA_HEAP_PACK_ACTIVE_GAP)
+        pressed_spare = TA_HEAP_PACK_ACTIVE_GAP;
     size_t spare = state->pressure && pressed_spare > half ? pressed_spare : half;
     bool oversized = !state->overflow.blocks && total >= live + least && total - live > spare + TA_HEAP_ROUND;
     /* At rest or parked, an oversized block waits for a second collection that finds it so, since a
@@ -2060,23 +2063,25 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     bool was_pressed = spill->pressed;
     bool resize = state->overflow.blocks || total < live + least || (oversized && (spill->oversized || was_pressed));
     spill->oversized = oversized && !resize;
-    spill->pressed = state->pressure;
     if (resize) {
         total = live > SIZE_MAX - spare ? SIZE_MAX : live + spare;
         if (total <= SIZE_MAX - TA_HEAP_ROUND) total = (total + TA_HEAP_ROUND - 1) / TA_HEAP_ROUND * TA_HEAP_ROUND;
     }
-    bool pin_pack = state->packing && (live < TA_HEAP_PACK_HEADROOM_MIN || (was_pressed && spill->main_bytes / 4 >= live));
+    size_t active_bound = live > TA_HEAP_PACK_ACTIVE_GAP ? live : TA_HEAP_PACK_ACTIVE_GAP;
+    spill->pressed = state->pressure && resize && total > spill->main_bytes;
+    bool pin_pack = state->packing && (live < TA_HEAP_PACK_HEADROOM_MIN ||
+        (was_pressed && spill->main_bytes > (live + active_bound) * 2 && spill->main_bytes / 4 >= live));
     if (state->packing) {
         if (pin_pack) { /* Small idle sessions pack to live bytes with no gap (g-memory). */
             total = (live + sizeof(ta_object) + 7) & ~(size_t)7;
         } else {
-            /* Larger active sessions keep max(live / 4, TA_HEAP_PACK_ACTIVE_GAP) headroom inside
+            /* Larger active sessions keep max(live, TA_HEAP_PACK_ACTIVE_GAP) headroom inside
              * ta_pack_parked's bound so subsequent events allocate into main without overflowing
              * or collecting on every park, while a session that dropped a large spike still shrinks. */
-            size_t headroom = live / 4 > TA_HEAP_PACK_ACTIVE_GAP ? live / 4 : TA_HEAP_PACK_ACTIVE_GAP;
+            size_t headroom = live > TA_HEAP_PACK_ACTIVE_GAP ? live : TA_HEAP_PACK_ACTIVE_GAP;
             size_t target = live > SIZE_MAX - headroom ? SIZE_MAX : (live + headroom) & ~(size_t)7;
             if (!state->overflow.blocks && spill->main_bytes >= live + headroom / 2 + sizeof(ta_object) &&
-                spill->main_bytes <= target)
+                spill->main_bytes <= target + headroom / 2)
                 total = spill->main_bytes;
             else
                 total = target;
