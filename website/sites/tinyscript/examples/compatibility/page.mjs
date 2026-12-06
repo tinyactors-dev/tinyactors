@@ -300,6 +300,9 @@ export async function mount(root) {
   let searchLimit = 80;
   let activeRunAbort = null;
   let batchAbort = null;
+  let mobileView = 'test'; // 'test' | 'browse' (used below 960px)
+
+  const isMobileViewport = () => window.matchMedia && window.matchMedia('(max-width: 960px)').matches;
 
   // Per-engine card state for the active test
   const cardState = Object.fromEntries(
@@ -376,6 +379,7 @@ export async function mount(root) {
   const browserHeading = el('div', { class: 'compat__pane-head' });
   const treeContainer = el('div', { class: 'compat__tree-wrap' });
   const folderPanel = el('div', { class: 'compat__folder-panel' });
+  const drillContainer = el('div', { class: 'compat__drill' });
 
   const leftPane = el('div', { class: 'compat__sidebar' },
     el('div', { class: 'compat__filters' },
@@ -386,9 +390,48 @@ export async function mount(root) {
       el('div', { class: 'compat__pills', role: 'group', 'aria-label': 'Filter by Tinyscript expected status' }, ...statusButtons),
     ),
     browserHeading,
+    drillContainer,
     treeContainer,
     folderPanel,
   );
+
+  // Mobile view switcher (<= 960px only; hidden on desktop where both panes sit side by side).
+  const tabTestBtn = el('button', {
+    type: 'button',
+    class: 'compat__tab compat__tab--active',
+    'data-view': 'test',
+    'aria-pressed': 'true',
+    text: 'Test & results',
+  });
+  const tabBrowseBtn = el('button', {
+    type: 'button',
+    class: 'compat__tab',
+    'data-view': 'browse',
+    'aria-pressed': 'false',
+    text: `Browse (${fmtInt(s.total)})`,
+  });
+  const mobileTabs = el('div', { class: 'compat__mobile-tabs', role: 'group', 'aria-label': 'Compatibility view' },
+    tabTestBtn,
+    tabBrowseBtn,
+  );
+
+  const setMobileView = (view, { scroll = false } = {}) => {
+    mobileView = view;
+    root.dataset.mobileView = view;
+    tabTestBtn.classList.toggle('compat__tab--active', view === 'test');
+    tabTestBtn.setAttribute('aria-pressed', view === 'test' ? 'true' : 'false');
+    tabBrowseBtn.classList.toggle('compat__tab--active', view === 'browse');
+    tabBrowseBtn.setAttribute('aria-pressed', view === 'browse' ? 'true' : 'false');
+    if (scroll && isMobileViewport()) {
+      const top = mobileTabs.getBoundingClientRect().top + window.scrollY - 68;
+      if (Math.abs(window.scrollY - top) > 24) {
+        window.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? 'auto' : 'smooth' });
+      }
+    }
+  };
+
+  tabTestBtn.addEventListener('click', () => setMobileView('test'));
+  tabBrowseBtn.addEventListener('click', () => setMobileView('browse'));
 
   // Right pane: test header, controls, batch panel, 4 engine cards, source code
   const batchBox = el('div', { class: 'compat__batch', hidden: true });
@@ -468,7 +511,8 @@ export async function mount(root) {
   );
 
   const layout = el('div', { class: 'compat__layout' }, leftPane, rightPane);
-  root.replaceChildren(summaryBar, layout);
+  root.dataset.mobileView = mobileView;
+  root.replaceChildren(summaryBar, mobileTabs, layout);
 
   // ------------------------------------------------------------------ Card rendering & animation
   function updateAllCards() {
@@ -682,7 +726,10 @@ export async function mount(root) {
   });
 
   // ------------------------------------------------------------------ Select a test
-  async function selectTestByPath(path, shardIdHint, { autoRun = true } = {}) {
+  async function selectTestByPath(path, shardIdHint, { autoRun = true, scrollOnMobile = false } = {}) {
+    if (scrollOnMobile && isMobileViewport()) {
+      setMobileView('test', { scroll: true });
+    }
     if (autoRun) {
       runStatus.textContent = 'Loading test…';
     }
@@ -741,10 +788,15 @@ export async function mount(root) {
       )
       : null;
 
+    const slashAt = entry.p.lastIndexOf('/');
+    const folderPart = slashAt === -1 ? '' : entry.p.slice(0, slashAt + 1);
+    const filePart = slashAt === -1 ? entry.p : entry.p.slice(slashAt + 1);
+
     testHeader.replaceChildren(
       ...[
         el('div', { class: 'compat__path-row' },
-          el('code', { class: 'compat__test-path', text: entry.p }),
+          folderPart ? el('span', { class: 'compat__test-dir', text: folderPart }) : null,
+          el('code', { class: 'compat__test-path', text: filePart, title: entry.p }),
         ),
         entry.d ? el('p', { class: 'compat__test-desc', text: entry.d }) : null,
         el('div', { class: 'compat__badges' }, ...badges),
@@ -828,6 +880,7 @@ export async function mount(root) {
     };
 
     batchBox.hidden = false;
+    if (isMobileViewport()) setMobileView('test', { scroll: true });
     batchBox.replaceChildren(
       el('div', { class: 'compat__batch-top' },
         el('div', {},
@@ -934,7 +987,7 @@ export async function mount(root) {
             class: `compat__test-item${entry.p === selectedPath ? ' compat__test-item--active' : ''}`,
             'data-path': entry.p,
             'aria-current': entry.p === selectedPath ? 'true' : 'false',
-            onClick: () => selectTestByPath(entry.p, sid, { autoRun: true }),
+            onClick: () => selectTestByPath(entry.p, sid, { autoRun: true, scrollOnMobile: true }),
           },
             el('span', { class: `compat__dot compat__dot--${entry.ex}`, 'aria-hidden': 'true' }),
             el('span', { class: 'compat__test-item-name', text: entry.p.slice(prefix.length) }),
@@ -961,6 +1014,108 @@ export async function mount(root) {
         ),
         listEl,
         moreNote,
+      ].filter(Boolean),
+    );
+
+    renderMobileDrill(node, folderItems, shardIds.length > maxPreviewShards);
+  }
+
+  // Mobile-friendly single-list breadcrumb drill-down (no double nested scrollboxes).
+  function renderMobileDrill(node, folderItems, isTruncated) {
+    const crumbs = [
+      el('button', {
+        type: 'button',
+        class: `compat__crumb${node.p === '' ? ' compat__crumb--current' : ''}`,
+        text: 'All',
+        onClick: () => {
+          selectedFolderPath = '';
+          renderMobileDrill(treeData.tree, [], false);
+        },
+      }),
+    ];
+    if (node.p) {
+      const parts = node.p.split('/');
+      let acc = '';
+      for (const part of parts) {
+        acc = acc ? `${acc}/${part}` : part;
+        const target = acc;
+        crumbs.push(el('span', { class: 'compat__crumb-sep', 'aria-hidden': 'true', text: '›' }));
+        crumbs.push(el('button', {
+          type: 'button',
+          class: `compat__crumb${target === node.p ? ' compat__crumb--current' : ''}`,
+          text: part,
+          onClick: () => {
+            const pNode = nodeByPath.get(target);
+            if (!pNode) return;
+            expandedPaths.add(target);
+            selectFolder(target);
+          },
+        }));
+      }
+    }
+
+    const children = node.ch || [];
+    const directPrefix = node.p ? `${node.p}/` : '';
+    const directTests = children.length > 0
+      ? folderItems.filter(({ entry }) => !entry.p.slice(directPrefix.length).includes('/'))
+      : folderItems;
+
+    const runBtn = folderItems.length > 0 && node.p
+      ? el('button', {
+        type: 'button',
+        class: 'ta-btn ta-btn--secondary compat__drill-run',
+        text: isTruncated ? `Run first ${folderItems.length}` : `Run all ${folderItems.length} in folder`,
+        onClick: () => runFolderBatch(node.p, folderItems),
+      })
+      : null;
+
+    const listItems = [];
+    for (const child of children) {
+      listItems.push(
+        el('li', {},
+          el('button', {
+            type: 'button',
+            class: 'compat__drill-row compat__drill-row--dir',
+            onClick: () => {
+              expandedPaths.add(child.p);
+              renderTree();
+              selectFolder(child.p);
+            },
+          },
+            el('span', { class: 'compat__drill-name', text: child.n }),
+            el('span', { class: 'compat__drill-meta', text: `${fmtInt(child.c[1])}/${fmtInt(child.c[0])} ›` }),
+          ),
+        ),
+      );
+    }
+    for (const { sid, entry } of directTests.slice(0, 120)) {
+      listItems.push(
+        el('li', {},
+          el('button', {
+            type: 'button',
+            class: `compat__drill-row compat__drill-row--test${entry.p === selectedPath ? ' compat__drill-row--active' : ''}`,
+            'data-path': entry.p,
+            onClick: () => selectTestByPath(entry.p, sid, { autoRun: true, scrollOnMobile: true }),
+          },
+            el('span', { class: `compat__dot compat__dot--${entry.ex}`, 'aria-hidden': 'true' }),
+            el('span', { class: 'compat__drill-name', text: entry.p.slice(directPrefix.length) }),
+            el('span', { class: 'compat__drill-meta', text: `${entry.ex} ›` }),
+          ),
+        ),
+      );
+    }
+
+    drillContainer.replaceChildren(
+      ...[
+        el('nav', { class: 'compat__crumbs', 'aria-label': 'Folder path' }, ...crumbs),
+        el('div', { class: 'compat__drill-bar' },
+          el('span', { class: 'compat__drill-summary', text: `${fmtInt(node.c[1])} pass · ${fmtInt(node.c[2])} fail · ${fmtInt(node.c[3])} skip` }),
+          runBtn,
+        ),
+        el('ul', { class: 'compat__drill-list', role: 'list' }, ...listItems),
+        directTests.length > 120
+          ? el('p', { class: 'compat__folder-note', text: `Showing 120 of ${fmtInt(directTests.length)} tests. Use search above to narrow.` })
+          : null,
       ].filter(Boolean),
     );
   }
@@ -1073,17 +1228,20 @@ export async function mount(root) {
 
   async function renderBrowserList() {
     const isFiltering = searchQuery.trim() !== '' || featureFilter !== '' || statusFilter !== 'all';
+    root.dataset.filtering = isFiltering ? 'true' : 'false';
     if (!isFiltering) {
       browserHeading.replaceChildren(
         el('span', { class: 'compat__pane-title', text: 'Directory tree (API & topic)' }),
         el('span', { class: 'compat__pane-meta', text: 'pass / total' }),
       );
       folderPanel.hidden = false;
+      drillContainer.hidden = false;
       renderTree();
       return;
     }
 
     folderPanel.hidden = true;
+    drillContainer.hidden = true;
     browserHeading.replaceChildren(
       el('span', { class: 'compat__pane-title', text: 'Search results' }),
       el('span', { class: 'compat__pane-meta', text: 'Loading index…' }),
@@ -1127,7 +1285,7 @@ export async function mount(root) {
             class: `compat__test-item${p === selectedPath ? ' compat__test-item--active' : ''}`,
             'data-path': p,
             'aria-current': p === selectedPath ? 'true' : 'false',
-            onClick: () => selectTestByPath(p, sid, { autoRun: true }),
+            onClick: () => selectTestByPath(p, sid, { autoRun: true, scrollOnMobile: true }),
           },
             el('span', { class: `compat__dot compat__dot--${st}`, 'aria-hidden': 'true' }),
             el('span', { class: 'compat__test-item-name', text: p }),
@@ -1186,9 +1344,9 @@ export async function mount(root) {
 
   renderBrowserList();
   await selectFolder(selectedFolderPath);
-  // Pre-load the initial test without auto-running on first paint so page load is instant,
-  // unless user arrived via a direct #test=... deep link.
-  await selectTestByPath(initialPath, null, { autoRun: Boolean(hashMatch) });
+  // Auto-run the initial test so opening /compatibility/ immediately shows live
+  // verdicts, comparative bars, and timings instead of four empty "Ready" cards.
+  await selectTestByPath(initialPath, null, { autoRun: true });
 
   window.addEventListener('pagehide', () => pool.terminateAll());
 }

@@ -65,8 +65,7 @@ try {
   ab('set', 'viewport', '1280', '960', '2');
   ab('wait', '.compat__test-path');
 
-  // 1. Run default passing test across all 4 engines
-  ab('click', '.compat__controls .ta-btn--primary');
+  // 1. Auto-run on initial load completes across all 4 engines
   const passStatus = abJSON(`(async () => {
     const start = Date.now();
     while (Date.now() - start < 25000) {
@@ -131,11 +130,54 @@ try {
   const reducedDur = abJSON(`getComputedStyle(document.querySelector(".compat__bar-fill")).transitionDuration`);
   if (reducedDur !== '0s') throw new Error(`Expected 0s bar transition under prefers-reduced-motion, got ${reducedDur}`);
 
-  // 5. Verify zero console / page errors
+  // 5. Verify mobile (390px) tab switcher & breadcrumb drill-down UX
+  ab('set', 'viewport', '390', '844', '2');
+  const mobDefault = abJSON(`(() => {
+    const root = document.querySelector(".compat");
+    const tabsVisible = getComputedStyle(document.querySelector(".compat__mobile-tabs")).display !== "none";
+    const sidebarHidden = getComputedStyle(document.querySelector(".compat__sidebar")).display === "none";
+    const cardsVisible = getComputedStyle(document.querySelector(".compat__cards")).display !== "none";
+    return {
+      view: root.dataset.mobileView,
+      tabsVisible,
+      sidebarHidden,
+      cardsVisible,
+      scrollW: document.documentElement.scrollWidth,
+      clientW: document.documentElement.clientWidth,
+    };
+  })()`);
+  if (!mobDefault.tabsVisible || !mobDefault.sidebarHidden || !mobDefault.cardsVisible) {
+    throw new Error(`Unexpected mobile default state: ${JSON.stringify(mobDefault)}`);
+  }
+  if (mobDefault.scrollW > mobDefault.clientW) {
+    throw new Error(`Mobile horizontal overflow: ${mobDefault.scrollW} > ${mobDefault.clientW}`);
+  }
+
+  ab('click', '.compat__tab[data-view="browse"]');
+  // Clear Fail filter so breadcrumb drill-down is active
+  ab('click', '.compat__pill[data-status="all"]');
+  ab('wait', '.compat__drill-row--test');
+  const mobBrowse = abJSON(`(() => ({
+    view: document.querySelector(".compat").dataset.mobileView,
+    crumbs: document.querySelectorAll(".compat__crumb").length,
+    rows: document.querySelectorAll(".compat__drill-row").length,
+    mainHidden: getComputedStyle(document.querySelector(".compat__main")).display === "none",
+  }))()`);
+  if (mobBrowse.view !== 'browse' || !mobBrowse.mainHidden || mobBrowse.crumbs < 2 || mobBrowse.rows < 1) {
+    throw new Error(`Unexpected mobile browse state: ${JSON.stringify(mobBrowse)}`);
+  }
+
+  // Tapping a test in mobile Browse auto-switches back to Test & results
+  ab('scrollintoview', '.compat__drill-row--test');
+  ab('click', '.compat__drill-row--test');
+  const mobAfterTap = abJSON(`document.querySelector(".compat").dataset.mobileView`);
+  if (mobAfterTap !== 'test') throw new Error(`Expected mobile tap to switch to 'test', got ${mobAfterTap}`);
+
+  // 6. Verify zero console / page errors
   const errors = ab('errors');
   if (errors && errors.trim() !== '') throw new Error(`Console/page errors:\n${errors}`);
 
-  console.log(`compatibility-browser: PASS (${passStatus}; ${failStatus}; reduced-motion=${reducedDur}; 0 errors)`);
+  console.log(`compatibility-browser: PASS (${passStatus}; ${failStatus}; reduced-motion=${reducedDur}; mobile-drill=${mobBrowse.rows} rows; 0 errors)`);
 } finally {
   try { ab('close'); } catch { /* ignore */ }
   server.kill('SIGTERM');
