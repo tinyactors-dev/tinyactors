@@ -115,5 +115,17 @@ export function main() {
   delete Object.prototype[7];
   delete Object.prototype["-0"];
   if (!numeric) return 27;
+  // The %TypedArray% methods over BigInts: reads give BigInts, searches compare BigInts (a Number is
+  // never found), fill and with convert by ToBigInt, and sort orders signed or unsigned 64 bits.
+  const ledger = new BigInt64Array([5n, -6n, 2n ** 63n - 1n, -(2n ** 63n), 0n]);
+  const totals = new BigUint64Array([3n, 2n ** 64n - 1n, 0n]);
+  let mixed = "";
+  try { new BigInt64Array(1).fill(1); } catch (error) { mixed += error.name; }
+  try { ledger.with(0, 1); } catch (error) { mixed += error.name; }
+  if (ledger.at(-4) !== -6n || ledger.join() !== "5,-6,9223372036854775807,-9223372036854775808,0" || `${totals}` !== "3,18446744073709551615,0" ||
+      !ledger.includes(-6n) || ledger.includes(-6) || ledger.indexOf(2n ** 63n) !== -1 || ledger.lastIndexOf(0n) !== 4 ||
+      totals.indexOf(-1n) !== -1 || ledger.toSorted().join() !== "-9223372036854775808,-6,0,5,9223372036854775807" ||
+      totals.toSorted().join() !== "0,3,18446744073709551615" || new BigUint64Array(2).fill(-1n).join() !== "18446744073709551615,18446744073709551615" ||
+      ledger.with(1, 7n)[1] !== 7n || ledger[1] !== -6n || mixed !== "TypeErrorTypeError") return 28;
   return 0;
 }

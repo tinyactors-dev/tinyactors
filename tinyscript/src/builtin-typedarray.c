@@ -541,8 +541,10 @@ static bool ta_join_elements(ta_tinyscript_executor *state, const ta_byte_box *b
     for (size_t index = 0; index < count; ++index) {
         uint32_t before = ta_stack_depth(state);
         if (index && !ta_push(state, separator)) return false;
-        /* A Number's text allocates, but nothing moves between safe points: data stays good. */
-        if (!ta_value_string(state, ta_pack_value(TA_NUMBER, ta_element_number(data + index * size, type)))) return false;
+        /* A Number's or BigInt's text allocates, but nothing moves between safe points: data stays good. */
+        if (ta_bigint_type(type)) {
+            if (!ta_push_element(state, box, index) || !ta_value_string(state, ta_pop_slot(state))) return false;
+        } else if (!ta_value_string(state, ta_pack_value(TA_NUMBER, ta_element_number(data + index * size, type)))) return false;
         if (!ta_join_levels_settle(state, &levels, ta_stack_depth(state) - before)) return false;
     }
     return ta_join_text_parts(state, first);
@@ -550,8 +552,37 @@ static bool ta_join_elements(ta_tinyscript_executor *state, const ta_byte_box *b
 
 bool ta_typedarray_text(ta_tinyscript_executor *state, const ta_record *record)
 {
-    if (record->indices == TA_INDICES_BIGINT) return ta_unsupported(state, "the text of a BigInt64Array or BigUint64Array");
     return ta_join_elements(state, (const ta_byte_box *)record, (double)INT32_MIN + 1 + ',');
+}
+
+/* The 64 bits a BigInt has as an element of the BigInt type, or false when no element of the type
+ * equals it (it is out of the type's range). */
+static bool ta_bigint_element_bits(const ta_bigint *integer, uint8_t type, uint64_t *bits)
+{
+    if (!integer || integer->count > 2) return false;
+    uint64_t magnitude = (integer->count ? integer->limbs[0] : 0) | (integer->count > 1 ? (uint64_t)integer->limbs[1] << 32 : 0);
+    bool negative = integer->negative && magnitude;
+    if (type == TA_ELEMENT_BIGUINT64) {
+        *bits = magnitude;
+        return !negative;
+    }
+    uint64_t sign = UINT64_C(1) << 63;
+    *bits = negative ? 0 - magnitude : magnitude;
+    return negative ? magnitude <= sign : magnitude < sign;
+}
+
+/* A search of a BigInt typed array for a BigInt, from start in the direction (-1 for lastIndexOf):
+ * strict equality and SameValueZero agree on BigInts. The index pushed, or -1. */
+typedef struct { ta_binary64 search; double start; int direction; } ta_bigint_search;
+
+static bool ta_search_bigints(ta_tinyscript_executor *state, const ta_byte_box *box, ta_bigint_search search)
+{
+    uint64_t wanted;
+    double count = (double)ta_count(box);
+    if (ta_tag_kind(search.search.bits) == TA_BIGINT && ta_bigint_element_bits(ta_bigint_at(state, ta_unpack_scalar(search.search)), box->type, &wanted))
+        for (double index = search.start; index >= 0 && index < count; index += search.direction)
+            if (ta_element_bits(ta_element_at(box, (size_t)index), 8) == wanted) return ta_push(state, index);
+    return ta_push(state, -1);
 }
 
 /* An element search: includes, indexOf and lastIndexOf (23.2.3.16, 23.2.3.17, 23.2.3.20). includes
@@ -571,6 +602,11 @@ static bool ta_search_elements(ta_tinyscript_executor *state, const ta_typedarra
         else if (start < 0) start = (double)count + start < 0 ? 0 : (double)count + start;
     }
     ta_binary64 search = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
+    if (ta_bigint_type(box->type)) {
+        if (!ta_search_bigints(state, box, (ta_bigint_search){search, start, last ? -1 : 1})) return false;
+        if (!includes) return true;
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state) >= 0));
+    }
     if (ta_tag_kind(search.bits) != TA_NUMBER) return ta_push_slot(state, missing);
     double wanted = search.number;
     bool nan = wanted != wanted;
@@ -612,15 +648,25 @@ static bool ta_element_before(double left, double right)
 /* A heap of elements for sort: the data, the element size and the type. */
 typedef struct { uint8_t *data; size_t size; uint8_t type; } ta_element_heap;
 
+/* Whether the heap's element at left sorts before the one at right: BigInts by their 64 bits,
+ * signed or not, the others as ta_element_before orders Numbers. */
+typedef struct { size_t left, right; } ta_element_pair;
+
+static bool ta_heap_before(const ta_element_heap *heap, ta_element_pair pair)
+{
+    const uint8_t *left = heap->data + pair.left * heap->size, *right = heap->data + pair.right * heap->size;
+    if (heap->type == TA_ELEMENT_BIGINT64) return (int64_t)ta_element_bits(left, 8) < (int64_t)ta_element_bits(right, 8);
+    if (heap->type == TA_ELEMENT_BIGUINT64) return ta_element_bits(left, 8) < ta_element_bits(right, 8);
+    return ta_element_before(ta_element_number(left, heap->type), ta_element_number(right, heap->type));
+}
+
 static void ta_sift_down(const ta_element_heap *heap, size_t root, size_t end)
 {
     size_t size = heap->size;
     for (size_t parent = root; 2 * parent + 1 < end; ) {
         size_t child = 2 * parent + 1;
-        if (child + 1 < end && ta_element_before(ta_element_number(heap->data + child * size, heap->type),
-                ta_element_number(heap->data + (child + 1) * size, heap->type))) ++child;
-        if (!ta_element_before(ta_element_number(heap->data + parent * size, heap->type), ta_element_number(heap->data + child * size, heap->type)))
-            return;
+        if (child + 1 < end && ta_heap_before(heap, (ta_element_pair){child, child + 1})) ++child;
+        if (!ta_heap_before(heap, (ta_element_pair){parent, child})) return;
         ta_swap_elements(heap->data + parent * size, heap->data + child * size, size);
         parent = child;
     }
@@ -714,11 +760,13 @@ static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_c
     size_t length = ta_count(box), size = ta_element_size(box->type);
     switch (id) {
         case TA_NATIVE_PROTO_TYPEDARRAY_FILL: {
-            double number;
+            /* The value is converted first (ToNumber, or ToBigInt for a BigInt type), once. */
+            uint8_t element[8];
             size_t start = 0, end = length;
-            if (!ta_number_of(state, first, &number) || !ta_relative_argument(state, second, (ta_relative_index){length, &start}) ||
+            if (!ta_store_value(state, first, (ta_element_slot){element, box->type}) ||
+                !ta_relative_argument(state, second, (ta_relative_index){length, &start}) ||
                 !ta_relative_argument(state, third, (ta_relative_index){length, &end})) return false;
-            for (size_t index = start; index < end; ++index) ta_element_store(ta_element_at(box, index), box->type, number);
+            for (size_t index = start; index < end; ++index) ta_copy(ta_element_at(box, index), element, size);
             return ta_push_slot(state, receiver);
         }
         case TA_NATIVE_PROTO_TYPEDARRAY_COPYWITHIN: {
@@ -763,12 +811,13 @@ static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_c
             return copy != NULL;
         }
         case TA_NATIVE_PROTO_TYPEDARRAY_WITH: {
-            double relative, number;
-            if (!ta_integer_of(state, first, &relative) || !ta_number_of(state, second, &number)) return false;
+            double relative;
+            uint8_t element[8];
+            if (!ta_integer_of(state, first, &relative) || !ta_store_value(state, second, (ta_element_slot){element, box->type})) return false;
             double index = relative >= 0 ? relative : (double)length + relative;
             if (!(index >= 0 && index < (double)length)) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid typed array index");
             ta_byte_box *copy = ta_new_copy(state, box, (ta_element_range){0, length});
-            if (copy) ta_element_store(ta_element_at(copy, (size_t)index), copy->type, number);
+            if (copy) ta_copy(ta_element_at(copy, (size_t)index), element, size);
             return copy != NULL;
         }
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -790,12 +839,6 @@ bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_cal
     }
     ta_byte_box *box = ta_valid_bytes(state, receiver);
     if (!box) return false;
-    /* The methods that read or compare elements as Numbers do not yet read BigInts. */
-    if (ta_bigint_type(box->type) && (id == TA_NATIVE_PROTO_TYPEDARRAY_AT || id == TA_NATIVE_PROTO_TYPEDARRAY_INCLUDES ||
-            id == TA_NATIVE_PROTO_TYPEDARRAY_INDEXOF || id == TA_NATIVE_PROTO_TYPEDARRAY_LASTINDEXOF || id == TA_NATIVE_PROTO_TYPEDARRAY_JOIN ||
-            id == TA_NATIVE_PROTO_TYPEDARRAY_FILL || id == TA_NATIVE_PROTO_TYPEDARRAY_SORT || id == TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED ||
-            id == TA_NATIVE_PROTO_TYPEDARRAY_WITH))
-        return ta_unsupported(state, "this method of a BigInt64Array or BigUint64Array");
     ta_binary64 first = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
     switch (id) {
         case TA_NATIVE_PROTO_TYPEDARRAY_AT: {
@@ -804,7 +847,7 @@ bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_cal
             size_t count = ta_count(box);
             double index = relative >= 0 ? relative : (double)count + relative;
             if (!(index >= 0 && index < (double)count)) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
-            return ta_push_slot(state, ta_pack_value(TA_NUMBER, ta_element_number(ta_element_at(box, (size_t)index), box->type)));
+            return ta_push_element(state, box, (size_t)index);
         }
         case TA_NATIVE_PROTO_TYPEDARRAY_INCLUDES: case TA_NATIVE_PROTO_TYPEDARRAY_INDEXOF: case TA_NATIVE_PROTO_TYPEDARRAY_LASTINDEXOF:
             return ta_search_elements(state, call, box);

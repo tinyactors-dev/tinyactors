@@ -2726,7 +2726,7 @@ built-ins/ThrowTypeError/length.js
 built-ins/ThrowTypeError/name.js
 built-ins/ThrowTypeError/unique-per-realm-function-proto.js
 
-# built-ins/TypedArray: 1169 failing (runtime-error 1169); most often unsupported runtime operation: a typed array made from an iterable other than an Array or a typed array
+# built-ins/TypedArray: 1162 failing (runtime-error 1162); most often unsupported runtime operation: a typed array made from an iterable other than an Array or a typed array
 built-ins/TypedArray/from/arylk-get-length-error.js
 built-ins/TypedArray/from/arylk-to-length-error.js
 built-ins/TypedArray/from/from-array-mapper-detaches-result.js
@@ -2901,7 +2901,6 @@ built-ins/TypedArray/prototype/fill/BigInt/fill-values-relative-end.js
 built-ins/TypedArray/prototype/fill/BigInt/fill-values-relative-start.js
 built-ins/TypedArray/prototype/fill/BigInt/fill-values-symbol-throws.js
 built-ins/TypedArray/prototype/fill/BigInt/fill-values.js
-built-ins/TypedArray/prototype/fill/BigInt/get-length-ignores-length-prop.js
 built-ins/TypedArray/prototype/fill/BigInt/return-abrupt-from-end-as-symbol.js
 built-ins/TypedArray/prototype/fill/BigInt/return-abrupt-from-end.js
 built-ins/TypedArray/prototype/fill/BigInt/return-abrupt-from-set-value.js
@@ -3198,7 +3197,6 @@ built-ins/TypedArray/prototype/includes/BigInt/detached-buffer.js
 built-ins/TypedArray/prototype/includes/BigInt/fromIndex-equal-or-greater-length-returns-false.js
 built-ins/TypedArray/prototype/includes/BigInt/fromIndex-infinity.js
 built-ins/TypedArray/prototype/includes/BigInt/fromIndex-minus-zero.js
-built-ins/TypedArray/prototype/includes/BigInt/get-length-uses-internal-arraylength.js
 built-ins/TypedArray/prototype/includes/BigInt/length-zero-returns-false.js
 built-ins/TypedArray/prototype/includes/BigInt/return-abrupt-from-this-out-of-bounds.js
 built-ins/TypedArray/prototype/includes/BigInt/return-abrupt-tointeger-fromindex-symbol.js
@@ -3234,7 +3232,6 @@ built-ins/TypedArray/prototype/indexOf/BigInt/detached-buffer.js
 built-ins/TypedArray/prototype/indexOf/BigInt/fromIndex-equal-or-greater-length-returns-minus-one.js
 built-ins/TypedArray/prototype/indexOf/BigInt/fromIndex-infinity.js
 built-ins/TypedArray/prototype/indexOf/BigInt/fromIndex-minus-zero.js
-built-ins/TypedArray/prototype/indexOf/BigInt/get-length-uses-internal-arraylength.js
 built-ins/TypedArray/prototype/indexOf/BigInt/length-zero-returns-minus-one.js
 built-ins/TypedArray/prototype/indexOf/BigInt/no-arg.js
 built-ins/TypedArray/prototype/indexOf/BigInt/return-abrupt-from-this-out-of-bounds.js
@@ -3266,7 +3263,6 @@ built-ins/TypedArray/prototype/join/BigInt/custom-separator-result-from-tostring
 built-ins/TypedArray/prototype/join/BigInt/detached-buffer-during-fromIndex-returns-single-comma.js
 built-ins/TypedArray/prototype/join/BigInt/detached-buffer.js
 built-ins/TypedArray/prototype/join/BigInt/empty-instance-empty-string.js
-built-ins/TypedArray/prototype/join/BigInt/get-length-uses-internal-arraylength.js
 built-ins/TypedArray/prototype/join/BigInt/result-from-tostring-on-each-simple-value.js
 built-ins/TypedArray/prototype/join/BigInt/return-abrupt-from-separator-symbol.js
 built-ins/TypedArray/prototype/join/BigInt/return-abrupt-from-separator.js
@@ -3301,7 +3297,6 @@ built-ins/TypedArray/prototype/lastIndexOf/BigInt/detached-buffer-during-fromInd
 built-ins/TypedArray/prototype/lastIndexOf/BigInt/detached-buffer.js
 built-ins/TypedArray/prototype/lastIndexOf/BigInt/fromIndex-infinity.js
 built-ins/TypedArray/prototype/lastIndexOf/BigInt/fromIndex-minus-zero.js
-built-ins/TypedArray/prototype/lastIndexOf/BigInt/get-length-uses-internal-arraylength.js
 built-ins/TypedArray/prototype/lastIndexOf/BigInt/length-zero-returns-minus-one.js
 built-ins/TypedArray/prototype/lastIndexOf/BigInt/no-arg.js
 built-ins/TypedArray/prototype/lastIndexOf/BigInt/return-abrupt-from-this-out-of-bounds.js
@@ -3728,7 +3723,6 @@ built-ins/TypedArray/prototype/some/return-abrupt-from-this-out-of-bounds.js
 built-ins/TypedArray/prototype/some/returns-false-if-every-cb-returns-false.js
 built-ins/TypedArray/prototype/some/returns-true-if-any-cb-returns-true.js
 built-ins/TypedArray/prototype/some/values-are-not-cached.js
-built-ins/TypedArray/prototype/sort/BigInt/arraylength-internal.js
 built-ins/TypedArray/prototype/sort/BigInt/comparefn-call-throws.js
 built-ins/TypedArray/prototype/sort/BigInt/comparefn-calls.js
 built-ins/TypedArray/prototype/sort/BigInt/comparefn-is-undefined.js
@@ -3818,7 +3812,6 @@ built-ins/TypedArray/prototype/toLocaleString/BigInt/calls-tostring-from-each-va
 built-ins/TypedArray/prototype/toLocaleString/BigInt/calls-valueof-from-each-value.js
 built-ins/TypedArray/prototype/toLocaleString/BigInt/detached-buffer.js
 built-ins/TypedArray/prototype/toLocaleString/BigInt/empty-instance-returns-empty-string.js
-built-ins/TypedArray/prototype/toLocaleString/BigInt/get-length-uses-internal-arraylength.js
 built-ins/TypedArray/prototype/toLocaleString/BigInt/return-abrupt-from-firstelement-tolocalestring.js
 built-ins/TypedArray/prototype/toLocaleString/BigInt/return-abrupt-from-firstelement-tostring.js
 built-ins/TypedArray/prototype/toLocaleString/BigInt/return-abrupt-from-firstelement-valueof.js
