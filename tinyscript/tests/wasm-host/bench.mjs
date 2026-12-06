@@ -5,14 +5,17 @@
 // "milliseconds"} as JSON, or {"error"}.
 //
 //   node bench.mjs build/tinyscript-runtime.wasm image.wasm 11
+//   node bench.mjs --merged merged.wasm 11      (a module tinyscript compile --link wrote)
 import { readFileSync } from 'node:fs';
 import { Runtime, resultText } from './host.mjs';
 
-const [runtimePath, imagePath, count = '11'] = process.argv.slice(2);
+const merged = process.argv[2] === '--merged';
+const [runtimePath, imagePath, count = '11'] = merged ? [process.argv[3], null, process.argv[4]] : process.argv.slice(2);
 const measurements = Number(count);
 try {
     const runtime = await Runtime.load(readFileSync(runtimePath));
-    await runtime.open(readFileSync(imagePath));
+    if (merged) await runtime.openMerged();
+    else await runtime.open(readFileSync(imagePath));
     const result = resultText(runtime.call('main'));
     const times = [];
     for (let i = 0; i < measurements; i++) {

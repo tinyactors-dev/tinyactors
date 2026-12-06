@@ -6,7 +6,8 @@
 //
 //   node tests/wasm-host/test.mjs --tinyscript build/tinyscript --runtime build/tinyscript-runtime.wasm [--all] [--wasmtime] [file...]
 //
-// --wasmtime runs each program on Wasmtime instead (tests/wasm-host/wasmtime-run.py, through uv).
+// --wasmtime runs each program on Wasmtime instead (tests/wasm-host/wasmtime-run.py, through uv);
+// --merged compiles each program with --link into one module with the runtime and runs that.
 //
 // The default programs are tests/wasm-host/ladder/; --all adds every tests/*.js and tests/*.ts, whose
 // failures are reported but do not fail the run.
@@ -25,6 +26,7 @@ for (let i = 2; i < process.argv.length; i++) {
     else if (argument === '--runtime') options.runtime = process.argv[++i];
     else if (argument === '--all') options.all = true;
     else if (argument === '--wasmtime') options.wasmtime = true;
+    else if (argument === '--merged') options.merged = true;
     else options.files.push(argument);
 }
 if (!options.tinyscript || !options.runtime) {
@@ -48,18 +50,21 @@ const scratch = mkdtempSync(join(tmpdir(), 'wasm-host-'));
 // What the engine prints for the program, as tinyscript run would print it; or why it failed.
 async function hosted(file) {
     const image = join(scratch, `${basename(file)}.wasm`);
-    const compiled = spawnSync(options.tinyscript, ['compile', '--target', 'wasm-host', '--out', image, file], { encoding: 'utf8' });
+    const link = options.merged ? ['--link', options.runtime] : [];
+    const compiled = spawnSync(options.tinyscript, ['compile', '--target', 'wasm-host', ...link, '--out', image, file], { encoding: 'utf8' });
     if (compiled.status !== 0) return { error: `compile: ${compiled.stderr.trim()}` };
     if (options.wasmtime) {
-        const run = spawnSync('uv', ['run', '--quiet', '--with', 'wasmtime==51.0.0', join(here, 'wasmtime-run.py'), options.runtime, image],
+        const run = spawnSync('uv', ['run', '--quiet', '--with', 'wasmtime==51.0.0', join(here, 'wasmtime-run.py'),
+                                     ...(options.merged ? [image] : [options.runtime, image])],
                               { encoding: 'utf8' });
         return run.status === 0 ? { output: run.stdout } : { output: run.stdout, error: run.stderr.trim() || `exit ${run.status}` };
     }
-    const runtime = await Runtime.load(runtimeModule);
+    const runtime = await Runtime.load(options.merged ? readFileSync(image) : runtimeModule);
     let output = '';
     runtime.onOutput = (text) => { output += text; };
     try {
-        await runtime.open(readFileSync(image));
+        if (options.merged) await runtime.openMerged();
+        else await runtime.open(readFileSync(image));
         if (runtime.program.main) {
             const text = resultText(runtime.call('main'));
             if (text) output += `${text}\n`;

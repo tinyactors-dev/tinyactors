@@ -285,6 +285,16 @@ typedef struct {
 } ta_tinyscript_runtime_image_request;
 ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_image_request *request,
                                                 ta_tinyscript_buffer *image);
+/* One WebAssembly module from a TA_TINYSCRIPT_TARGET_WASM_HOST module and tinyscript-runtime.wasm:
+ * the runtime's functions that nothing reaches are left out, the module's imports of intrinsics call
+ * the runtime's functions directly, and the module's bytes go in custom section tinyscript.module
+ * for the runtime to prepare. merged receives it; scratch holds the work (about the runtime's size). */
+typedef struct {
+    ta_tinyscript_bytes runtime; /* tinyscript-runtime.wasm, borrowed for the call. */
+    ta_tinyscript_bytes module; /* Borrowed for the call. */
+    ta_tinyscript_buffer scratch;
+} ta_tinyscript_merge_request;
+ta_tinyscript_status ta_tinyscript_merge(const ta_tinyscript_merge_request *request, ta_tinyscript_buffer *merged);
 /* Evaluate the entry module, then call request.name if it is exported.
  * An empty name evaluates the module alone. The optional export must have
  * zero parameters. Drive effects and fuel with the ordinary run/reply API. */

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# uv run --with wasmtime tests/wasm-host/wasmtime-run.py RUNTIME.wasm MODULE.wasm: runs a --target
+# uv run --with wasmtime tests/wasm-host/wasmtime-run.py RUNTIME.wasm MODULE.wasm (or MERGED.wasm, which
+# tinyscript compile --link wrote): runs a --target
 # wasm-host module's main on Wasmtime against tinyscript-runtime.wasm, as tests/wasm-host/run.mjs runs
 # it on Node.js (docs/wasm-host.md): console output, then main's result as tinyscript run prints it.
 import decimal
@@ -180,7 +181,10 @@ class Host:
         config.wasm_reference_types = True
         self.engine = wasmtime.Engine(config)
         self.store = wasmtime.Store(self.engine)
-        runtime_module = wasmtime.Module.from_file(self.engine, runtime_path)
+        with open(runtime_path, 'rb') as runtime_file:
+            self.runtime_bytes = runtime_file.read()
+        runtime_module = wasmtime.Module(self.engine, self.runtime_bytes)
+        self.runtime_types = {e.name: e.type for e in runtime_module.exports}
         service = wasmtime.Func(self.store, wasmtime.FuncType([wasmtime.ValType.i32()], []), self.service)
         linker = wasmtime.Linker(self.engine)
         linker.define(self.store, 'tinyscript_host', 'service', service)
@@ -214,18 +218,34 @@ class Host:
         self.memory.write(self.store, reply, fields[2])
         self.memory.write(self.store, struct.pack('<I', len(reply)), at + 16)
 
-    def open(self, module_bytes):
+    def open_realm(self, module_bytes):
         at = self.call_runtime('ta_wasm_host_allocate', len(module_bytes))
         self.memory.write(self.store, module_bytes, at)
         status = self.call_runtime('ta_wasm_host_open', at, len(module_bytes))
         if status:
             raise RuntimeError(f'ta_wasm_host_open: {STATUS[status]}')
+
+    def open(self, module_bytes):
+        self.open_realm(module_bytes)
         module = wasmtime.Module(self.engine, module_bytes)
         linker = wasmtime.Linker(self.engine)
         for item in module.imports:
             linker.define(self.store, item.module, item.name, self.runtime[item.name])
         self.program = linker.instantiate(self.store, module).exports(self.store)
         self.types = {e.name: e.type for e in module.exports}
+        self.bind(module_bytes)
+
+    def open_merged(self):
+        """A module tinyscript compile --link wrote: runtime and program in one instance."""
+        module_bytes = custom_section(self.runtime_bytes, b'tinyscript.module')
+        if module_bytes is None:
+            raise RuntimeError('not a merged module: no tinyscript.module section')
+        self.open_realm(module_bytes)
+        self.program = self.runtime
+        self.types = self.runtime_types
+        self.bind(module_bytes)
+
+    def bind(self, module_bytes):
         table = self.runtime['__indirect_function_table']
         table.set(self.store, self.call_runtime('ta_wasm_host_save_slot'), self.program['tinyscript.save_globals'])
         table.set(self.store, self.call_runtime('ta_wasm_host_load_slot'), self.program['tinyscript.load_globals'])
@@ -268,11 +288,14 @@ class Host:
 
 
 def main():
-    runtime_path, module_path = sys.argv[1:3]
+    runtime_path, module_path = (sys.argv[1:3] + [None])[:2]
     host = Host(runtime_path)
     try:
-        with open(module_path, 'rb') as module:
-            host.open(module.read())
+        if module_path is None:
+            host.open_merged()
+        else:
+            with open(module_path, 'rb') as module:
+                host.open(module.read())
         if 'main' in host.program:
             text = result_text(host.call('main'))
             if text:

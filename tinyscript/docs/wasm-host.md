@@ -77,6 +77,42 @@ each between `ta_wasm_host_enter` and `ta_wasm_host_drain`.
 Python package, with exceptions enabled): `mise run wasm-host:test
 --wasmtime` runs the ladder on it through `uv`.
 
+## One module (`compile --link`)
+
+`tinyscript compile --target wasm-host --link tinyscript-runtime.wasm`
+writes the program and the runtime as one module
+(`ta_tinyscript_merge`, `src/wasm-merge.c`), merged by Tinyscript
+itself from the two modules' bytes, with no linker:
+
+- the runtime's sections come first and keep their indices; the
+  program's types, tables, globals, tags and element segments follow,
+  their indices moved past the runtime's through every instruction
+  (calls, `call_indirect`, block types, `global.get`, `throw`,
+  `try_table` catches, table and element operands);
+- each of the program's `tinyscript.*` imports becomes a direct call of
+  the runtime function exported under that name, and its memory and
+  exception tag imports the runtime's own, so nothing crosses an instance
+  boundary and an engine may inline a runtime function into the
+  program's code;
+- the program's own table becomes the module's second table, and its
+  element segments name it;
+- the runtime functions that nothing reaches are left out: the roots are
+  the runtime's imports, the exports a host calls (`ta_wasm_host_*`,
+  `run_interpreted/N`), every function in its table (C function
+  pointers, which any indirect call may reach), and the intrinsics the
+  program calls; the intrinsics' exports go;
+- the program's bytes stay in custom section `tinyscript.module`, which
+  the host hands to `ta_wasm_host_open`.
+
+The merged module imports only `tinyscript_host.service`. A host
+instantiates it once and treats its exports as both the runtime's and
+the program's (`Runtime.openMerged` in `host.mjs`, `open_merged` in
+`wasmtime-run.py`); `mise run wasm-host:test --merged` runs the
+programs that way. The runtime's table holds most of its functions, so
+leaving out what nothing reaches saves little: a merged ladder program
+is about 3.0 MB against the runtime's 3.1 MB. Its data segments stay
+whole, since code reaches them by address.
+
 ## Suspension
 
 A generator or an async function suspends by saving its frame into a

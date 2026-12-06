@@ -45,6 +45,7 @@ typedef struct {
     /* --global NAME=FILE#EXPORT, with --script: the realm's global NAME is what FILE's EXPORT returns,
      * called before the Script runs; FILE is a module, read as an import of the Script is. */
     const char *global;
+    const char *link; /* --link RUNTIME, with --target wasm-host: one module with tinyscript-runtime.wasm. */
 } command;
 
 /* A --global's three parts: the global's name, the module's file and its export. */
@@ -384,6 +385,28 @@ static int write_image(ta_tinyscript_bytes image, const char *path)
     int good = fwrite(image.data, 1, image.length, file) == image.length;
     if (fclose(file) != 0) good = 0;
     return good ? 0 : message("cannot write output image");
+}
+
+/* The compiled module and tinyscript-runtime.wasm as one module (ta_tinyscript_merge), in place of
+ * the module; 0 when they do not merge. */
+static int link_runtime(const char *runtime_path, ta_tinyscript_bytes *image)
+{
+    ta_tinyscript_bytes runtime = read_file(runtime_path);
+    if (runtime.data == NULL) return 0;
+    size_t size = runtime.length * 2 + image->length * 2 + 65536;
+    uint8_t *merged = malloc(size), *scratch = malloc(size);
+    ta_tinyscript_buffer output = {merged, size, 0};
+    ta_tinyscript_merge_request request = {runtime, *image, {scratch, size, 0}};
+    int ok = merged && scratch && ta_tinyscript_merge(&request, &output) == TA_TINYSCRIPT_OK;
+    free(scratch);
+    free((void *)runtime.data);
+    if (!ok) {
+        free(merged);
+        return 0;
+    }
+    free((void *)image->data);
+    *image = (ta_tinyscript_bytes){merged, output.length};
+    return 1;
 }
 
 static char *output_path(const command *options, const char *entry)
@@ -1232,7 +1255,7 @@ static int parse_target(const char *name, uint32_t *out)
 static void help(void)
 {
     puts("Usage: tinyscript run [--script [--global NAME=FILE#EXPORT]] [--target default|bytecode|wasm|wasm-host] [--raw] [--flat] [--max-memory N] <file|directory|image.wasm> [-- args...]\n"
-         "       tinyscript compile [-g] [--script] [--target default|bytecode|wasm|wasm-host] [--max-memory N] [--entrypoint file] [--out path] <file|directory>\n"
+         "       tinyscript compile [-g] [--script] [--target default|bytecode|wasm|wasm-host] [--max-memory N] [--entrypoint file] [--out path] [--link tinyscript-runtime.wasm] <file|directory>\n"
          "       tinyscript disassemble <image.wasm>\n"
          "       tinyscript help\n"
          "\n"
@@ -1240,7 +1263,8 @@ static void help(void)
          "path = value line per leaf (with --raw, strings as their text). A compile that runs out of its workspace\n"
          "or image buffer compiles again with it doubled, up to --max-memory (bytes, or with K, M or G; the default\n"
          "is the machine's memory). --global binds the realm's global NAME to what the module FILE's EXPORT returns,\n"
-         "called before the Script runs; FILE is read as the Script's imports are, and the Script gets no arguments.");
+         "called before the Script runs; FILE is read as the Script's imports are, and the Script gets no arguments.\n"
+         "--link, with --target wasm-host, writes one module: the program and tinyscript-runtime.wasm merged.");
 }
 
 static int parse_command(command *options, int compiling)
@@ -1275,12 +1299,15 @@ static int parse_command(command *options, int compiling)
             options->entry = options->arguments[++index];
         else if (compiling && strcmp(argument, "--out") == 0 && index + 1 < options->argument_count)
             options->output = options->arguments[++index];
+        else if (compiling && strcmp(argument, "--link") == 0 && index + 1 < options->argument_count)
+            options->link = options->arguments[++index];
         else if (argument[0] == '-' || options->path != NULL) return 0;
         else options->path = argument;
     }
     /* A --global's module and the Script beside it: only a Script entry takes one. */
     host_global parts;
     if (options->global && (!options->script || !host_global_parts(options->global, &parts))) return 0;
+    if (options->link && options->target != TA_TINYSCRIPT_TARGET_WASM_HOST) return 0;
     return options->path != NULL;
 }
 
@@ -1301,6 +1328,10 @@ int main(int count, char **arguments)
         read_file(options.path) : compile(&options, &entry);
     if (image.data == NULL) return 1;
     int result;
+    if (compiling && options.link && !link_runtime(options.link, &image)) {
+        free((void *)image.data);
+        return message("cannot link the module with the runtime");
+    }
     if (compiling) {
         char *path = output_path(&options, entry);
         result = path != NULL ? write_image(image, path) : message("cannot construct output path");

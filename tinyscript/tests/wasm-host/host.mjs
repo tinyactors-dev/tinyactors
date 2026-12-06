@@ -81,6 +81,21 @@ function leb(input) {
     return value;
 }
 
+// The contents of a module's custom sections of that name, after the name, as WebAssembly.Module
+// gives them, from its bytes.
+function customSections(bytes, name) {
+    const found = [], input = { bytes, at: 8 }, wanted = new TextEncoder().encode(name);
+    while (input.at < bytes.length) {
+        const kind = bytes[input.at++], size = leb(input), end = input.at + size;
+        if (kind === 0) {
+            const length = leb(input), named = bytes.subarray(input.at, input.at + length);
+            if (named.length === wanted.length && named.every((b, i) => b === wanted[i])) found.push(bytes.slice(input.at + length, end).buffer);
+        }
+        input.at = end;
+    }
+    return found;
+}
+
 function getFloat16(view, at) {
     const half = view.getUint16(at), exponent = (half >> 10) & 31, fraction = half & 1023, sign = half >> 15 ? -1 : 1;
     if (exponent === 0) return sign * fraction * 2 ** -24;
@@ -109,24 +124,51 @@ export class Runtime {
 
     // Opens a realm for the module's bytes and instantiates the module against it.
     async open(bytes) {
+        const runtime = await this.start();
+        const program = bytes instanceof WebAssembly.Module ? bytes : await WebAssembly.compile(bytes);
+        this.openRealm(bytes);
+        this.programModule = program;
+        this.program = (await this.instantiate(program)).exports;
+        this.bind(WebAssembly.Module.customSections(program, 'tinyscript.interpreted'));
+        return this;
+    }
+
+    // A merged module (tinyscript compile --link): the runtime and the program are one instance, and
+    // the program's own bytes, which the runtime prepares, are its custom section tinyscript.module.
+    async openMerged() {
+        const [embedded] = WebAssembly.Module.customSections(this.module, 'tinyscript.module');
+        if (!embedded) throw new Error('not a merged module: no tinyscript.module section');
+        const runtime = await this.start();
+        const bytes = new Uint8Array(embedded);
+        this.openRealm(bytes);
+        this.program = runtime;
+        this.bind(customSections(bytes, 'tinyscript.interpreted'));
+        return this;
+    }
+
+    async start() {
         const instance = await WebAssembly.instantiate(this.module, { tinyscript_host: { service: (at) => this.service(at) } });
-        const runtime = instance.exports;
-        this.runtime = runtime;
+        this.runtime = instance.exports;
+        return this.runtime;
+    }
+
+    openRealm(bytes) {
+        const runtime = this.runtime;
         const at = runtime.ta_wasm_host_allocate(bytes.length);
         new Uint8Array(runtime.memory.buffer, at, bytes.length).set(bytes);
         const status = runtime.ta_wasm_host_open(at, bytes.length);
         if (status !== 0) throw new Error(`ta_wasm_host_open: ${STATUS[status] ?? status}`);
-        const program = bytes instanceof WebAssembly.Module ? bytes : await WebAssembly.compile(bytes);
-        this.programModule = program;
-        this.program = (await this.instantiate(program)).exports;
-        // The globals functions go in the runtime's table, where its runs of its own call them; then
-        // the module's top level runs.
+    }
+
+    // The globals functions go in the runtime's table, where its runs of its own call them, and the
+    // runtime's run_interpreted/N in the slots of the program's table that tinyscript.interpreted
+    // names; then the program's top level runs.
+    bind(interpreted) {
+        const runtime = this.runtime;
         const table = runtime.__indirect_function_table;
         table.set(runtime.ta_wasm_host_save_slot(), this.program['tinyscript.save_globals']);
         table.set(runtime.ta_wasm_host_load_slot(), this.program['tinyscript.load_globals']);
-        // The module's suspending functions call the runtime's run_interpreted/N through slots of
-        // the module's table that tinyscript.interpreted names.
-        for (const section of WebAssembly.Module.customSections(program, 'tinyscript.interpreted')) {
+        for (const section of interpreted) {
             const input = { bytes: new Uint8Array(section), at: 1 };
             for (let slots = leb(input); slots > 0; slots--) {
                 const width = leb(input), slot = leb(input);
@@ -136,7 +178,6 @@ export class Runtime {
         const bound = runtime.ta_wasm_host_bind();
         if (bound !== 0) throw new Error(`ta_wasm_host_bind: ${STATUS[bound] ?? bound}`);
         if (this.program['tinyscript.start']) this.call('tinyscript.start');
-        return this;
     }
 
     async instantiate(program) {
