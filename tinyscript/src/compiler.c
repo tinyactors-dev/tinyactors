@@ -559,9 +559,8 @@ static ta_tinyscript_status ta_library_refusal(ta_compilation *compilation, cons
     if (compilation->status == TA_TINYSCRIPT_OK) return TA_TINYSCRIPT_LIMIT;
     ta_tinyscript_diagnostic *diagnostic = compilation->diagnostic;
     const ta_tinyscript_diagnostic *cause = NULL;
-    if (program->uses_promise && diagnostic->source + 1 == program->promise_source)
-        cause = &program->promise_cause;
-    else if (diagnostic->source >= causes->visitor_source && causes->visitors.source != UINT32_MAX)
+    (void)program;
+    if (diagnostic->source >= causes->visitor_source && causes->visitors.source != UINT32_MAX)
         cause = &causes->visitors;
     if (!cause) return compilation->status;
     diagnostic->source = cause->source;
@@ -658,7 +657,7 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
      * visitor is library code, no source of the program's). */
     ta_tinyscript_diagnostic asked = {.source = UINT32_MAX};
     for (uint32_t i = 0; i < compilation.source_count && asked.source == UINT32_MAX; ++i)
-        if (program->sources[i]->asked && i + 1 != program->promise_source)
+        if (program->sources[i]->asked)
             asked = (ta_tinyscript_diagnostic){.source = i, .offset = program->sources[i]->asked - 1};
     for (uint32_t i = 0; i < program->function_count; ++i)
         if (program->functions[i].parameter_count > program->arity) program->arity = program->functions[i].parameter_count;
@@ -730,7 +729,7 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
         .coercions = program->coercions,
         .definition_driver = program->definition_driver ? program->definition_driver + program->intrinsic_count : 0,
         .dispatch = program->dispatch ? program->dispatch + program->intrinsic_count + 1u : 0,
-        .array_visitor = program->array_visitor, .promise_driver = program->promise_driver, .wide_visitor = program->array_visitor && program->extended_visitors,
+        .array_visitor = program->array_visitor, .wide_visitor = program->array_visitor && program->extended_visitors,
         .table_functions = program->table_functions, .table_count = program->table_count, .call_arity = program->arity + 3,
         .imports = program->intrinsics, .import_count = program->intrinsic_count, .layouts = program->layouts,
         .families = program->families, .regexps = program->regexps, .namespaces = program->namespace_section,

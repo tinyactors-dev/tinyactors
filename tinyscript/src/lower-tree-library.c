@@ -64,11 +64,8 @@ static const uint8_t *ta_library_text(const ta_tree_lowering *lowering)
  * a builtin module's wrapper. */
 static bool ta_library_body(const ta_tree_lowering *lowering)
 {
-    const ta_program *program = lowering->program;
-    uint32_t source = lowering->place->source_index + 1;
     const uint8_t *text = ta_library_text(lowering);
-    return lowering->body->library || (program->promise_source != 0 && source == program->promise_source) ||
-        text == ta_host_source || text == ta_compiler_source;
+    return lowering->body->library || text == ta_host_source || text == ta_compiler_source;
 }
 
 /* The name at node when it is the library's and resolves to nothing. */

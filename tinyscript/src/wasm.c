@@ -764,13 +764,10 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
         return !section->failed && section->position == section->bytes.length;
     }
     if (ta_equal(name, ta_text("tinyscript.promise"))) {
-        /* Version 1: the promise driver's index; version 2, of older images: then that of an async
-         * generator driver, a guest body the native driver replaced (promise.c), which is not read. */
+        /* Legacy custom section from images predating native Promise drivers: validate shape and ignore. */
         uint8_t version = ta_byte(section);
-        if (module->promise_driver || (version != 1 && version != 2)) return false;
-        uint32_t index = ta_unsigned(section);
-        if (index == UINT32_MAX) return false;
-        module->promise_driver = index + 1;
+        if (version != 1 && version != 2) return false;
+        if (ta_unsigned(section) == UINT32_MAX) return false;
         if (version == 2 && ta_unsigned(section) == UINT32_MAX) return false;
         return !section->failed && section->position == section->bytes.length;
     }

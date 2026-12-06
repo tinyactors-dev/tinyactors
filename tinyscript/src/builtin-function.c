@@ -105,6 +105,11 @@ bool ta_make_resolving_functions(ta_tinyscript_executor *state, ta_binary64 pair
         ta_make_builtin_closure(state, &(ta_builtin_closure){TA_NATIVE_PROMISE_REJECT_FUNCTION, {&pair, 1}, 1});
 }
 
+bool ta_make_promise_closure(ta_tinyscript_executor *state, const ta_promise_closure *closure)
+{
+    return ta_make_builtin_closure(state, &(ta_builtin_closure){closure->native, {&closure->receiver, 1}, closure->length});
+}
+
 bool ta_make_bound(ta_tinyscript_executor *state, ta_binary64 target, ta_native_arguments args)
 {
     if (!ta_callable(target)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Bind requires a callable");

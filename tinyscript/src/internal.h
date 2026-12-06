@@ -377,7 +377,6 @@ typedef struct {
     uint32_t count;
     uint32_t entry_source;
     uint32_t array_visitor; /* One-based definition index for dynamic Array method calls. */
-    uint32_t promise_driver; /* One-based definition index of the promise driver, or zero. */
     bool wide_visitor; /* The visitor takes the wide form: its section is version 2. */
     const uint32_t *table_functions; /* Zero denotes null; other entries are definition index + 1. */
     uint32_t table_count;

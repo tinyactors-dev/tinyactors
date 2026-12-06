@@ -407,12 +407,13 @@ static void ta_note_families(const ta_leaf_list *list, uint32_t j, ta_source_fac
         facts->names_proxy = true;
     }
     if (ta_text_is(text, "Date")) facts->families |= TA_FAMILY_DATE;
-    /* A DOMException is thrown by atob and btoa, and made from a host's error reply (tinyscript:host). */
+    /* A DOMException is thrown by atob and btoa, and made from a host's error reply (tinyscript:host);
+     * a v2 host reply can also carry a CBOR byte string, which imports as a Uint8Array. */
     static const char *const web[] = {"DOMException", "atob", "btoa", "structuredClone", "AbortController", "AbortSignal",
-        "AbortError", "TimeoutError",
-        "tinyscript:host"};
+        "AbortError", "TimeoutError"};
     for (size_t i = 0; i < sizeof web / sizeof web[0]; ++i)
         if (ta_text_is(text, web[i])) facts->families |= TA_FAMILY_WEB;
+    if (ta_text_is(text, "tinyscript:host")) facts->families |= TA_FAMILY_WEB | TA_FAMILY_TYPED;
     /* URL and URLSearchParams: their prototype's native setters make a write look for a setter on the
      * chain (ta_has_native_setters), which only a program that names them pays. */
     if (ta_text_is(text, "URL") || ta_text_is(text, "URLSearchParams")) facts->families |= TA_FAMILY_URL;
@@ -1318,87 +1319,20 @@ static bool ta_inventory_module(const ta_module_inventory *module)
 
 /* ---- Library bodies ---- */
 
-/* A program that names Promise or async reads its own module of the promise driver, the guest library body
- * the promise natives start (d-library-bodies): a module, so its closures are inventoried as any.
- * It is read as JavaScript, whose parse takes about half the parser workspace TypeScript's does:
- * the generated text's TypeScript first line is replaced by this one, whose initializers keep the
- * parameters dynamic, as the any of the TypeScript line did. */
-static const char ta_promise_header[] = "function promiseJob(list = undefined, callback = undefined, option = undefined) {";
-
-/* One driver's library body: its lowered text, the header that replaces its first line, and its
- * source's names. */
-typedef struct {
-    ta_tinyscript_compiler *scanner;
-    unsigned lowered;
-    const char *header, *typescript_name, *javascript_name;
-} ta_library_link;
-
-static bool ta_link_library(ta_compilation *compilation, ta_program *program, const ta_library_link *link)
-{
-    if (!ta_reserve_sources(compilation, program, compilation->source_count + 1)) return false;
-    uint32_t index = compilation->source_count++;
-    ta_bytes generated = ta_text(ta_lowered_visitors[link->lowered].source), header = ta_text(link->header);
-    /* The body's module-level helpers come first; the driver's own first line, which the header
-     * replaces, is the line that opens its function. */
-    ta_bytes opening = ta_text(ta_lowered_visitors[link->lowered].name);
-    size_t start = 0;
-    while (start < generated.length &&
-           !(generated.length - start > 9 + opening.length && ta_equal((ta_bytes){generated.data + start, 9}, ta_text("function ")) &&
-             ta_equal((ta_bytes){generated.data + start + 9, opening.length}, opening) && generated.data[start + 9 + opening.length] == '(')) {
-        while (start < generated.length && generated.data[start] != '\n') ++start;
-        if (start < generated.length) ++start;
-    }
-    size_t line = start;
-    while (line < generated.length && generated.data[line] != '\n') ++line;
-    size_t length = start + 1 + header.length + generated.length - line;
-    uint8_t *text = ta_allocate(&compilation->arena, length, 1);
-    if (!text) {
-        ta_fail(compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){"compilation workspace exhausted", 0, 0, {0}});
-        return false;
-    }
-    /* Ahead of time, the helpers are the module's functions, made once. A linked image reads a
-     * direct function reference as its program's (d-linked-images), so in code compiled at run
-     * time they are declared inside the driver's function, made at each call. */
-    if (program->linked) {
-        ta_copy(text, header.data, header.length);
-        text[header.length] = '\n';
-        ta_copy(text + header.length + 1, generated.data, start);
-    } else {
-        ta_copy(text, generated.data, start);
-        ta_copy(text + start, header.data, header.length);
-    }
-    length = start + header.length + (program->linked ? 1 : 0);
-    for (size_t at = line; at < generated.length; ++at) {
-        /* Without its indentation: a shorter text lets the parser's pool reuse the chunks it freed. */
-        if (generated.data[at] == ' ' && text[length - 1] == '\n') continue;
-        text[length++] = generated.data[at];
-    }
-    ta_bytes entry = compilation->sources[0].name;
-    bool typescript = entry.length >= 3 && ta_equal((ta_bytes){entry.data + entry.length - 3, 3}, ta_text(".ts"));
-    compilation->sources[index] = (ta_tinyscript_source){ta_text(typescript ? link->typescript_name : link->javascript_name), {text, length}};
-    ta_include_module(program, index);
-    return ta_inventory_module(&(ta_module_inventory){compilation, program, link->scanner, index});
-}
-
-/* The promise driver is linked when a source names Promise or async, or a module's top level awaits. */
+/* Detects whether a program reaches Promise, async or requestAsync so module start drains jobs. */
 static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta_tinyscript_compiler *scanner)
 {
-    program->promise_cause = (ta_tinyscript_diagnostic){.source = compilation->request->entry_source};
+    (void)scanner;
     for (uint32_t index = 0; index < compilation->source_count; ++index) {
         if (!program->wanted[index]) continue;
         const ta_source_facts *source = program->sources[index];
-        /* A program that names tinyscript:host's requestAsync settles a promise of the host's. */
         uint32_t cause = source->promise ? source->promise :
             compilation->sources[index].text.data != ta_host_source ? source->request_async : 0;
-        if (!program->uses_promise && cause) {
+        if (cause) {
             program->uses_promise = true;
-            program->promise_cause = (ta_tinyscript_diagnostic){.source = index, .offset = cause - 1};
+            break;
         }
     }
-    if (!program->uses_promise) return true;
-    if (!ta_link_library(compilation, program, &(ta_library_link){scanner, TA_LOWERED_PROMISEJOB, ta_promise_header,
-            "tinyscript:promise.ts", "tinyscript:promise.js"})) return false;
-    program->promise_source = compilation->source_count;
     return true;
 }
 

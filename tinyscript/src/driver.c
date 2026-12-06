@@ -44,6 +44,8 @@ static const ta_driver_steps ta_driver_kinds[TA_DRIVER_KINDS] = {
     [TA_DRIVER_ASYNC] = ta_promise_async_steps,
     [TA_DRIVER_AWAIT] = ta_promise_await_steps,
     [TA_DRIVER_ASYNC_GENERATOR] = ta_promise_async_generator_steps,
+    [TA_DRIVER_PROMISE] = ta_promise_method_steps,
+    [TA_DRIVER_PROMISE_COMBINE] = ta_promise_combine_steps,
 };
 
 bool ta_driver_start(ta_tinyscript_executor *state, const ta_driver_start_spec *spec)
@@ -90,6 +92,16 @@ bool ta_driver_call(ta_tinyscript_executor *state, ta_frame *driver, const ta_dr
     for (uint32_t i = 0; i < call->count; ++i)
         if (!ta_push_slot(state, call->arguments[i])) return false;
     return ta_push(state, call->count) && ta_call_native(state, (ta_native_frame){.width = call->count, .counted = true});
+}
+
+bool ta_driver_construct(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_call_spec *call)
+{
+    ta_driver_await(driver, call->step);
+    if (!ta_push_slot(state, call->receiver) || !ta_push_slot(state, call->callee) || !ta_push_slot(state, call->callee)) return false;
+    for (uint32_t i = 0; i < call->count; ++i)
+        if (!ta_push_slot(state, call->arguments[i])) return false;
+    return ta_push(state, call->count) &&
+        ta_call_native(state, (ta_native_frame){.width = call->count, .counted = true, .construct = true, .has_receiver = true});
 }
 
 bool ta_driver_return(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value)

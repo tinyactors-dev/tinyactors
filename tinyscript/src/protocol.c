@@ -459,10 +459,8 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
     for (uint32_t i = 0; i < program->definitions; ++i) {
         const ta_function *fn = &program->functions[i];
         if (!fn->generator || fn->exported || !fn->body) continue;
-        uint32_t source = fn->source + 1;
         const uint8_t *text = compilation->sources[fn->source].text.data;
-        if (source == program->promise_source ||
-            text == ta_host_source || text == ta_compiler_source) continue;
+        if (text == ta_host_source || text == ta_compiler_source) continue;
         program->addressed[i] = true;
     }
     bool needs_dispatch = program->needs_descriptors || program->intrinsic_slots[TA_INTRINSIC_CALL_UNARY] != 0;
@@ -735,8 +733,6 @@ bool ta_build_visitors(const ta_tree_unit *unit, ta_program *p)
         const char *code = reducer ? ta_array_visitors[method].numeric : ta_array_visitors[method].source;
         if (!ta_compile_visitor(unit, p, (ta_visitor_code){code, reducer})) return false;
     }
-    for (uint32_t i = 0; p->promise_source && i < p->definitions; ++i) /* Each driver's module has one function. */
-        if (p->functions[i].source + 1 == p->promise_source) p->promise_driver = i + 1;
     if (p->dispatch && p->dynamic_visitors) {
         /* The wider visitor only where the program names one of its members: elsewhere
          * the program compiles exactly the visitor it did before. */

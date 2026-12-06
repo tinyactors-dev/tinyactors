@@ -194,10 +194,8 @@ typedef struct {
     ta_source_facts **sources; /* Each source's facts stay where they are as the table grows. */
     struct ta_class_plan *classes; /* Each class's fields and constructor closures (ta_class_at). */
     uint32_t function_count, function_capacity, import_capacity, closure_capacity, source_capacity;
-    uint32_t definitions, closure_count, array_visitor, species_result, promise_driver;
-    bool uses_promise; /* The program names Promise: it links the promise driver. */
-    uint32_t promise_source; /* One-based: the promise driver's module, a source of the compilation's own. */
-    ta_tinyscript_diagnostic promise_cause; /* Where the program linked the promise driver (Promise, async; else the entry), where a refusal inside a driver is reported. */
+    uint32_t definitions, closure_count, array_visitor, species_result;
+    bool uses_promise; /* The program names Promise or async: module evaluation drains jobs. */
     uint32_t wide_lowered[TA_LOWERED_COUNT]; /* Lowered members the wider visitor calls by name. */
     uint64_t wide_named[2]; /* Bit k: the program names ta_wide_visitor_names[k]; it links the lowered bodies they reach. */
     uint64_t proxy_named[2]; /* The same, for the names whose bodies only a Proxy reaches: they join wide_named when

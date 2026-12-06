@@ -209,7 +209,6 @@ struct ta_tinyscript_module {
     uint8_t unbuilt_families; /* The intrinsic families its image leaves unbuilt (tinyscript.intrinsics). */
     bool families_known; /* It had a tinyscript.intrinsics section. */
     uint8_t array_visitor_version; /* 1: five parameters; 2: the wide form's six. */
-    uint32_t promise_driver; /* One-based WASM function index of the promise driver (tinyscript.promise), or zero. */
     ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
     uint32_t dispatch, definition_driver, own_value_driver, iterable_driver;
     /* The dispatch's indirect call when the dispatch is plain (ta_plain_dispatch): a call of the
@@ -603,9 +602,6 @@ bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *cal
  * module back when the generator leaves, with its truth result). */
 const ta_tinyscript_module *ta_linked_closure_module(const ta_tinyscript_executor *state, ta_binary64 closure);
 bool ta_linked_bridge(ta_tinyscript_executor *state, bool truth_result);
-/* A module of the session's code compiled at run time that has the promise driver (or the async
- * generator driver), for a promise its program cannot drive; NULL when none has. */
-const ta_tinyscript_module *ta_linked_driver(const ta_tinyscript_executor *state);
 /* new Function(...) and its kin: the call's arguments, where its result goes, the kind
  * (ta_dynamic_kind of the native), and whether a truth result is wanted. */
 typedef struct { ta_native_arguments args; uint32_t base, kind; bool truth_result; } ta_dynamic_call;
@@ -757,7 +753,10 @@ bool ta_value_update(ta_tinyscript_executor *state);
 /* driver.c: native drivers (d-native-builtins, docs/native-drivers.md). A driver is a frame of
  * TA_DRIVER_SLOTS locals: local 0 its kind and step, the rest its operands. */
 enum { TA_DRIVER_SLOTS = 8 };
-typedef enum { TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_VISIT, TA_DRIVER_ASYNC, TA_DRIVER_ASSIGN, TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_KINDS } ta_driver_kind;
+typedef enum {
+    TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_VISIT, TA_DRIVER_ASYNC, TA_DRIVER_ASSIGN,
+    TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_KINDS
+} ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
 /* How a driver resumes: its step, and the value its request returned or threw. */
 typedef struct { uint8_t how; uint32_t step; ta_binary64 value; } ta_driver_input;
@@ -778,6 +777,7 @@ void ta_driver_await(ta_frame *driver, uint32_t step);
 /* A step's end with no request: the run loop's next step runs step (a bounded scan's next part). */
 void ta_driver_continue(ta_frame *driver, uint32_t step);
 bool ta_driver_call(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_call_spec *call);
+bool ta_driver_construct(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_call_spec *call);
 /* A step's end: the driver's value, as a frame's return (ta_leave_frame), or its throw. */
 bool ta_driver_return(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value);
 bool ta_driver_throw(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value);
@@ -789,6 +789,8 @@ bool ta_promise_resolve_steps(ta_tinyscript_executor *state, ta_frame *driver, c
 bool ta_promise_async_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_promise_await_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_promise_async_generator_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+bool ta_promise_method_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+bool ta_promise_combine_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* CopyDataProperties (own-property.c): an object spread of a proxy, an object rest that reads guest code,
  * and Object.assign with a proxy source (TA_DRIVER_ASSIGN). */
 bool ta_copy_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
