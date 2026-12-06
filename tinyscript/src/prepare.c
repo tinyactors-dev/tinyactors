@@ -604,17 +604,96 @@ bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena)
     }
     return !entries.failed;
 }
-/* The dispatch's indirect call when the dispatch is the plain one ta_driver_dispatch_body writes:
- * its receiver, its arguments, its callee, undefined and its count, then the callee's slot and the
- * indirect call. A guest callee's slot is the one dispatch_slot gives (ta_function_target), so
- * the call can start the callee's frame itself. NULL for any other body (a search hook, a linked
- * image's table-less form). */
-static const ta_instruction *ta_plain_dispatch(const ta_tinyscript_module *module)
+typedef struct {
+    const ta_instruction *instructions;
+    uint32_t position, limit;
+} ta_dispatch_scan;
+
+/* Matches ta_value_is_native(id): local.get 1; i64.const (TA_NATIVE | id); i64.eq. */
+static bool ta_match_native_guard(ta_dispatch_scan *scan, uint32_t *native_id)
+{
+    if (scan->limit - scan->position < 3) return false;
+    const ta_instruction *op = scan->instructions + scan->position;
+    if (op[0].opcode != TA_OP_LOCAL_GET || op[0].argument != 1) return false;
+    if (op[1].opcode != TA_OP_I64_CONST || ta_tag_kind(op[1].bits) != TA_NATIVE) return false;
+    if (op[2].opcode != TA_OP_I64_EQ) return false;
+    *native_id = (uint32_t)op[1].bits;
+    scan->position += 3;
+    return true;
+}
+
+/* Verifies that table slot 1 is the plain native entry (ta_driver_native_entry or the
+ * new.target == undefined branch of ta_driver_native_construct_entry) calling
+ * TA_INTRINSIC_CALL_NATIVE_FRAME directly with the dispatch's operand layout. */
+static bool ta_plain_native_entry(const ta_tinyscript_module *module, const ta_instruction *call, uint32_t arity)
+{
+    const ta_funcref_table *table = &module->tables[call->table_index];
+    if (table->length <= 1 || !table->slots[1]) return false;
+    uint32_t entry = table->slots[1] - 1;
+    if (entry < module->import_count || entry >= module->function_count) return false;
+    const ta_prepared_function *fn = &module->functions[entry];
+    const ta_instruction *op = fn->instructions;
+    if (!op || fn->count < arity + 5) return false;
+    uint32_t at = 0;
+    bool construct_branch = false;
+    if (fn->count > arity + 5) {
+        if (op[0].opcode != TA_OP_LOCAL_GET || op[0].argument != arity + 2) return false;
+        if (op[1].opcode != TA_OP_I64_CONST || op[1].bits != ta_tag_prefix(TA_VOID)) return false;
+        if (op[2].opcode != TA_OP_I64_EQ || op[3].opcode != TA_OP_IF) return false;
+        at = 4;
+        construct_branch = true;
+    }
+    if (at + arity + 5 > fn->count) return false;
+    if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != 0) return false;
+    if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != arity + 1) return false;
+    for (uint32_t k = 0; k < arity; ++k)
+        if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != 1 + k) return false;
+    if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != arity + 3) return false;
+    if (op[at].opcode != TA_OP_CALL || op[at].argument >= module->import_count ||
+        module->imports[op[at].argument] != TA_INTRINSIC_CALL_NATIVE_FRAME ||
+        module->functions[op[at].argument].type->count != arity + 3)
+        return false;
+    ++at;
+    if (!construct_branch) return op[at].opcode == TA_OP_END && at + 1 == fn->count;
+    if (op[at].opcode != TA_OP_ELSE) return false;
+    uint32_t after_if = op[at].target;
+    return after_if < fn->count && op[after_if].opcode == TA_OP_END && after_if + 1 == fn->count;
+}
+
+/* The dispatch's indirect call when the dispatch ends with the plain ta_driver_dispatch_body
+ * sequence, optionally preceded by top-level native-only search-protocol guards
+ * (`if (callee == TA_NATIVE_X [|| callee == TA_NATIVE_Y]) { ... }`). Guest callees and any
+ * non-guarded TA_NATIVE callee can then bypass the dispatch frame directly. NULL for any other
+ * body (a linked image's table-less form, or an unrecognized hook). */
+static const ta_instruction *ta_plain_dispatch(ta_tinyscript_module *module)
 {
     const ta_prepared_function *fn = &module->functions[module->dispatch - 1];
     const ta_instruction *op = fn->instructions;
-    uint32_t arity = fn->type->count - 3, at = 0;
-    if (!op || fn->count != arity + 8) return NULL;
+    uint32_t arity = fn->type->count - 3;
+    if (!op || fn->count < arity + 8) return NULL;
+    uint32_t tail = fn->count - (arity + 8);
+    ta_dispatch_scan scan = {op, 0, tail};
+    module->dispatch_hook_count = 0;
+    while (scan.position < tail) {
+        uint32_t first_native = 0, second_native = 0;
+        bool has_second = false;
+        if (!ta_match_native_guard(&scan, &first_native)) return NULL;
+        if (scan.limit - scan.position >= 4 && op[scan.position].opcode == TA_OP_LOCAL_GET &&
+            ta_match_native_guard(&scan, &second_native)) {
+            if (scan.position >= tail || op[scan.position++].opcode != TA_OP_I32_OR) return NULL;
+            has_second = true;
+        }
+        if (scan.position >= tail || op[scan.position].opcode != TA_OP_IF) return NULL;
+        uint32_t next = op[scan.position].target;
+        if (next <= scan.position + 1 || next > tail || op[next - 1].opcode != TA_OP_END) return NULL;
+        if (module->dispatch_hook_count + (has_second ? 2u : 1u) >
+            sizeof module->dispatch_hook_natives / sizeof module->dispatch_hook_natives[0])
+            return NULL;
+        module->dispatch_hook_natives[module->dispatch_hook_count++] = first_native;
+        if (has_second) module->dispatch_hook_natives[module->dispatch_hook_count++] = second_native;
+        scan.position = next;
+    }
+    uint32_t at = tail;
     if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != 0) return NULL;
     for (uint32_t k = 0; k < arity; ++k)
         if (op[at].opcode != TA_OP_LOCAL_GET || op[at++].argument != 2 + k) return NULL;
@@ -629,7 +708,9 @@ static const ta_instruction *ta_plain_dispatch(const ta_tinyscript_module *modul
         call->argument >= module->type_count) return NULL;
     const ta_type *expected = &module->types[call->argument];
     if (expected->count != arity + 4 || expected->result != fn->type->result) return NULL;
-    return op[at].opcode == TA_OP_END ? call : NULL;
+    if (op[at].opcode != TA_OP_END) return NULL;
+    module->plain_native_dispatch = ta_plain_native_entry(module, call, arity);
+    return call;
 }
 
 
@@ -646,6 +727,8 @@ bool ta_finish_abi(ta_tinyscript_module *module)
     }
     if (!ta_bind_callables(module)) return false;
     module->plain_dispatch = NULL;
+    module->plain_native_dispatch = false;
+    module->dispatch_hook_count = 0;
     if (module->dispatch) {
         if (module->dispatch <= module->import_count || module->dispatch > module->function_count) return false;
         const ta_type *type = module->functions[module->dispatch - 1].type;

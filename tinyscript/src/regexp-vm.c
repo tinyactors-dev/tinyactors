@@ -58,6 +58,10 @@ static bool ta_vm_read(const ta_machine *machine, ta_vm_cursor cursor, ta_charac
 
 static bool ta_vm_class_has(const uint8_t *pairs, uint32_t count, uint32_t point)
 {
+    if (count == 1) return point >= ta_regexp_u32(pairs) && point <= ta_regexp_u32(pairs + 4);
+    if (count == 2)
+        return (point >= ta_regexp_u32(pairs) && point <= ta_regexp_u32(pairs + 4)) ||
+               (point >= ta_regexp_u32(pairs + 8) && point <= ta_regexp_u32(pairs + 12));
     uint32_t low = 0, high = count;
     while (low < high) {
         uint32_t middle = low + (high - low) / 2;
@@ -343,11 +347,59 @@ static ta_step_result ta_vm_step(ta_machine *machine)
             const uint8_t *atom = instruction + 14;
             if (!ta_vm_room(machine, 1)) return TA_STEP_SHORT;
             uint32_t limit = greedy ? max : min;
-            while (count < limit) {
-                uint32_t next = ta_vm_atom(machine, atom, at);
-                if (next == UINT32_MAX) break;
-                at = next;
-                ++count;
+            if (!machine->unicode && !(atom[0] & TA_REGEXP_BACKWARD)) {
+                uint32_t available = machine->length - at;
+                uint32_t cap = limit < available ? limit : available;
+                const uint8_t *input = machine->input;
+                if (atom[0] == TA_REGEXP_OP_CLASS) {
+                    bool inverted = atom[1] != 0;
+                    uint32_t range_count = ta_regexp_u32(atom + 2);
+                    const uint8_t *pairs = atom + 6;
+                    if (range_count == 1) {
+                        uint32_t lo = ta_regexp_u32(pairs), hi = ta_regexp_u32(pairs + 4);
+                        while (count < cap) {
+                            uint32_t unit = ta_regexp_u16(input + 2 * (size_t)at);
+                            if ((unit >= lo && unit <= hi) == inverted) break;
+                            ++at;
+                            ++count;
+                        }
+                    } else {
+                        while (count < cap) {
+                            uint32_t unit = ta_regexp_u16(input + 2 * (size_t)at);
+                            if (ta_vm_class_has(pairs, range_count, unit) == inverted) break;
+                            ++at;
+                            ++count;
+                        }
+                    }
+                } else if (atom[0] == TA_REGEXP_OP_CHAR) {
+                    uint32_t expected = ta_regexp_u32(atom + 1);
+                    while (count < cap && ta_regexp_u16(input + 2 * (size_t)at) == expected) {
+                        ++at;
+                        ++count;
+                    }
+                } else if (atom[0] == TA_REGEXP_OP_ANY) {
+                    while (count < cap && !ta_regexp_line_terminator(ta_regexp_u16(input + 2 * (size_t)at))) {
+                        ++at;
+                        ++count;
+                    }
+                } else if (atom[0] == TA_REGEXP_OP_ANY_ALL) {
+                    count = cap;
+                    at += cap;
+                } else {
+                    while (count < limit) {
+                        uint32_t next = ta_vm_atom(machine, atom, at);
+                        if (next == UINT32_MAX) break;
+                        at = next;
+                        ++count;
+                    }
+                }
+            } else {
+                while (count < limit) {
+                    uint32_t next = ta_vm_atom(machine, atom, at);
+                    if (next == UINT32_MAX) break;
+                    at = next;
+                    ++count;
+                }
             }
             if (count < min) return TA_STEP_FAIL;
             if (greedy ? count > min : count < max) {
@@ -411,10 +463,14 @@ ta_regexp_status ta_regexp_run(const ta_regexp_match *match, ta_regexp_state *st
         .unicode = (program->flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) != 0,
         .slot_count = 2 * program->captures + program->registers, .state = state,
     };
+    bool anchored_start = !(program->flags & TA_REGEXP_MULTILINE) &&
+        ((program->code.length >= 2 && machine.code[0] == TA_REGEXP_OP_LINE_START && machine.code[1] == 0) ||
+         (program->code.length >= 5 && machine.code[0] == TA_REGEXP_OP_SAVE &&
+          machine.code[3] == TA_REGEXP_OP_LINE_START && machine.code[4] == 0));
     if (!state->phase) {
         state->phase = 1;
         state->start = match->start;
-        if (match->start > machine.length) return TA_REGEXP_FAILED;
+        if (match->start > machine.length || (anchored_start && match->start > 0)) return TA_REGEXP_FAILED;
         /* With u or v the input is code points: a start inside a pair is the pair's (22.2.7.2). */
         if (machine.unicode && state->start > 0 && state->start < machine.length) {
             uint32_t unit = ta_vm_input_unit(&machine, state->start), lead = ta_vm_input_unit(&machine, state->start - 1);
@@ -422,6 +478,7 @@ ta_regexp_status ta_regexp_run(const ta_regexp_match *match, ta_regexp_state *st
         }
         ta_vm_begin_attempt(&machine);
     }
+    bool single_start = match->sticky || anchored_start;
     for (;;) {
         if (!*fuel) return TA_REGEXP_PAUSED;
         --*fuel;
@@ -431,7 +488,7 @@ ta_regexp_status ta_regexp_run(const ta_regexp_match *match, ta_regexp_state *st
             case TA_STEP_SHORT: return TA_REGEXP_SHORT;
             case TA_STEP_FAIL:
                 if (ta_vm_backtrack(&machine, fuel)) continue;
-                if (!ta_vm_next_start(&machine, match->sticky)) return TA_REGEXP_FAILED;
+                if (!ta_vm_next_start(&machine, single_start)) return TA_REGEXP_FAILED;
                 continue;
         }
     }

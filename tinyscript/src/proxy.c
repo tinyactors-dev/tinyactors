@@ -33,13 +33,33 @@ bool ta_proxy_construct(ta_tinyscript_executor *state, ta_native_arguments args)
 }
 
 /* The handler's trap of the name: undefined when it has none (undefined or null), a TypeError when
- * it is not callable, refused when it is an accessor (a native calls no guest code). */
-typedef struct { ta_binary64 handler; const char *name; } ta_trap_name;
+ * it is not callable, refused when it is an accessor (a native calls no guest code). Static UTF-16
+ * keys avoid allocating a heap string on every proxy operation. */
+typedef enum {
+    TA_TRAP_KEY_GET = 0,
+    TA_TRAP_KEY_SET,
+    TA_TRAP_KEY_HAS,
+    TA_TRAP_KEY_DELETE,
+    TA_TRAP_KEY_GET_PROTOTYPE
+} ta_trap_name_id;
+
+typedef struct { ta_binary64 handler; ta_trap_name_id name; } ta_trap_name;
+
+static ta_key ta_static_trap_key(ta_trap_name_id id)
+{
+    static const struct { uint32_t length; const char *units; } names[] = {
+        {6, "g\0e\0t"},
+        {6, "s\0e\0t"},
+        {6, "h\0a\0s"},
+        {28, "d\0e\0l\0e\0t\0e\0P\0r\0o\0p\0e\0r\0t\0y"},
+        {28, "g\0e\0t\0P\0r\0o\0t\0o\0t\0y\0p\0e\0O\0f"}
+    };
+    return (ta_key){.type = TA_STRING, .tail = {(const uint8_t *)names[id].units, names[id].length}};
+}
 
 static bool ta_trap_of(ta_tinyscript_executor *state, ta_trap_name lookup, ta_binary64 *trap)
 {
-    ta_key key;
-    if (!ta_ascii_value(state, ta_text(lookup.name)) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+    ta_key key = ta_static_trap_key(lookup.name);
     uint64_t raw = ta_tag_prefix(TA_VOID);
     ta_chain_lookup(state, (ta_key_query){lookup.handler, &key}, &raw);
     uint8_t kind = ta_tag_kind(raw);
@@ -157,8 +177,9 @@ bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *requ
     uint32_t intrinsic = request->intrinsic;
     uint8_t mode = intrinsic == TA_INTRINSIC_PROPERTY_HAS ? TA_TRAP_HAS : intrinsic == TA_INTRINSIC_PROPERTY_WRITE ? TA_TRAP_SET : TA_TRAP_GET;
     ta_key property;
+    ta_trap_name_id trap_name = mode == TA_TRAP_HAS ? TA_TRAP_KEY_HAS : mode == TA_TRAP_SET ? TA_TRAP_KEY_SET : TA_TRAP_KEY_GET;
     if (!ta_property_key(state, request->name, &property) ||
-        !ta_trap_of(state, (ta_trap_name){parts[1], mode == TA_TRAP_HAS ? "has" : mode == TA_TRAP_SET ? "set" : "get"}, &trap)) return false;
+        !ta_trap_of(state, (ta_trap_name){parts[1], trap_name}, &trap)) return false;
     if (ta_tag_kind(trap.bits) == TA_VOID) { /* No trap: the target's own [[Get]], [[Set]] or [[HasProperty]]. */
         if (mode != TA_TRAP_HAS && !ta_forward_allowed(state, target, &property)) return false;
         bool pushed = mode == TA_TRAP_HAS ? ta_push_slot(state, request->name) && ta_push_slot(state, target) :
@@ -181,7 +202,7 @@ bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary
     ta_binary64 parts[2], trap, key;
     ta_key property;
     if (!ta_proxy_parts(state, proxy, parts) || !ta_property_key(state, name, &property) ||
-        !ta_trap_of(state, (ta_trap_name){parts[1], "deleteProperty"}, &trap)) return false;
+        !ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_DELETE}, &trap)) return false;
     if (ta_tag_kind(trap.bits) == TA_VOID) return ta_delete_property(state, (ta_property_query){parts[0], name}, true);
     bool fixed;
     if (!ta_trap_fixed(state, (ta_key_query){parts[0], &property}, &fixed) || !ta_trap_key(state, name, &key)) return false;
@@ -192,7 +213,8 @@ bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary
 bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
 {
     if (!state->module->dispatch) return ta_unsupported(state, "a Proxy trap in an image without a dispatch function");
-    const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
+    const ta_tinyscript_module *module = state->module;
+    const ta_prepared_function *fn = &module->functions[module->dispatch - 1];
     unsigned trap = call->trap & ~(unsigned)TA_TRAP_CHECKED;
     unsigned width = fn->type->count - 3u, count = trap == TA_TRAP_SET ? 4 : trap == TA_TRAP_GET ? 3 : trap == TA_RETURN_PROTOTYPE ? 1 : 2;
     ta_binary64 arguments[4];
@@ -202,10 +224,29 @@ bool ta_enter_trap(ta_tinyscript_executor *state, const ta_accessor_call *call)
     /* A checked trap's target and key, for ta_checked_trap_return. */
     if ((call->trap & TA_TRAP_CHECKED) && (!ta_push_slot(state, arguments[0]) || !ta_push_slot(state, arguments[1]))) return false;
     if (trap == TA_TRAP_SET && !ta_push_slot(state, arguments[2])) return false; /* The assignment's value, returned. */
-    if (!ta_push_slot(state, call->receiver) || !ta_push_slot(state, call->target)) return false;
-    for (unsigned i = 0; i < width; ++i)
-        if (!ta_push_slot(state, i < count ? arguments[i] : ta_pack_value(TA_VOID, 0))) return false;
-    if (!ta_push(state, count) || !ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    const ta_prepared_function *direct = NULL;
+    if (module->plain_dispatch && ta_tag_kind(call->target.bits) == TA_FUNCTION) {
+        uint32_t slot = ta_function_target(state, ta_unpack_scalar(call->target));
+        const ta_funcref_table *table = &module->tables[module->plain_dispatch->table_index];
+        if (slot >= TA_FIRST_GUEST_SLOT && slot < table->length && table->slots[slot]) {
+            uint32_t target = table->slots[slot] - 1;
+            if (target >= module->import_count && module->functions[target].dispatch_match)
+                direct = &module->functions[target];
+        }
+    }
+    if (direct) {
+        if (!ta_push_slot(state, call->receiver)) return false;
+        for (unsigned i = 0; i < width; ++i)
+            if (!ta_push_slot(state, i < count ? arguments[i] : ta_pack_value(TA_VOID, 0))) return false;
+        if (!ta_push_slot(state, call->target) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
+            !ta_push(state, count) || !ta_start_frame(state, direct))
+            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    } else {
+        if (!ta_push_slot(state, call->receiver) || !ta_push_slot(state, call->target)) return false;
+        for (unsigned i = 0; i < width; ++i)
+            if (!ta_push_slot(state, i < count ? arguments[i] : ta_pack_value(TA_VOID, 0))) return false;
+        if (!ta_push(state, count) || !ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
     ta_frame *frame = ta_frame_top(state);
     frame->return_mode = call->trap == TA_TRAP_GET ? TA_RETURN_PLAIN : call->trap; /* A set's mode returns the saved value. */
     return true;
@@ -298,7 +339,7 @@ bool ta_proxy_prototype(ta_tinyscript_executor *state, ta_proxy_answer answer)
 {
     ta_binary64 parts[2], trap;
     *answer.started = false;
-    if (!ta_proxy_parts(state, *answer.object, parts) || !ta_trap_of(state, (ta_trap_name){parts[1], "getPrototypeOf"}, &trap)) return false;
+    if (!ta_proxy_parts(state, *answer.object, parts) || !ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_GET_PROTOTYPE}, &trap)) return false;
     *answer.object = parts[0];
     if (ta_tag_kind(trap.bits) == TA_VOID) return true;
     *answer.started = true;
@@ -345,7 +386,7 @@ bool ta_proxy_tag(ta_tinyscript_executor *state, ta_proxy_answer answer)
 {
     ta_binary64 parts[2], trap, proxy = *answer.object;
     *answer.started = false;
-    if (!ta_proxy_parts(state, proxy, parts) || !ta_trap_of(state, (ta_trap_name){parts[1], "get"}, &trap)) return false;
+    if (!ta_proxy_parts(state, proxy, parts) || !ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_GET}, &trap)) return false;
     ta_binary64 target = parts[0], key = ta_pack_value(TA_SYMBOL, TA_WELL_KNOWN_TOSTRINGTAG);
     ta_key property = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     /* The builtin tag never names the target's brand (a Date's, an Error's): a proxy has none. */

@@ -874,7 +874,10 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             if (!ta_proxy_listing_call(state, &(ta_listing_route){frame, count, base, truth_result, kind}, &started)) return false;
             if (started) return true;
         }
-        return ta_native_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}, construct);
+        if (!ta_native_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}, construct)) return false;
+        ta_binary64 result = state->hot.values[state->hot.value_count - 1];
+        state->hot.value_count = base;
+        return ta_push_slot(state, result) && (!truth_result || ta_boolean_result(state));
     }
     ta_accessor_call access = {0};
     if (!construct && id == TA_NATIVE_OBJECT_REST)

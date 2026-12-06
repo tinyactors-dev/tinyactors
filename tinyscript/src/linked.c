@@ -430,6 +430,7 @@ static bool ta_linked_supported(const ta_tinyscript_module *module)
 /* The frame imports a linked image calls take its bridge; closure_new makes its closures. */
 static void ta_link_imports(ta_tinyscript_module *module)
 {
+    module->plain_native_dispatch = false;
     for (uint32_t i = 0; i < module->import_count; ++i) {
         unsigned intrinsic = module->imports[i];
         if (intrinsic == TA_INTRINSIC_CLOSURE_NEW) module->imports[i] = TA_INTRINSIC_LINKED_FUNCTION;

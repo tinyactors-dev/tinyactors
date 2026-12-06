@@ -116,6 +116,25 @@ void ta_release_frames(ta_tinyscript_executor *state)
     state->regexp_stack_words = 0;
 }
 
+/* A call of the plain dispatch whose callee is a non-hooked TA_NATIVE: invokes ta_call_native
+ * directly on the dispatch's operand window, skipping both the dispatch frame and the native
+ * trampoline frame. Sets *handled when it ran the call (returning ta_call_native's status). */
+static bool ta_dispatch_native(ta_tinyscript_executor *state, uint32_t callee, bool *handled)
+{
+    const ta_tinyscript_module *module = state->module;
+    if (!module->plain_native_dispatch) return true;
+    uint32_t width = module->functions[callee].type->count, arity = width - 3;
+    if (state->hot.value_count < width) return true;
+    ta_binary64 function = state->hot.values[state->hot.value_count - width + 1];
+    if (ta_tag_kind(function.bits) != TA_NATIVE) return true;
+    uint32_t id = (uint32_t)function.bits;
+    if (id == 0 || id >= TA_NATIVE_COUNT) return true;
+    for (uint8_t i = 0; i < module->dispatch_hook_count; ++i)
+        if (module->dispatch_hook_natives[i] == id) return true;
+    *handled = true;
+    return ta_call_native(state, (ta_native_frame){arity, true, false, false});
+}
+
 /* A call of the plain dispatch (ta_plain_dispatch) whose callee is a guest function: the operands
  * rearranged as the dispatch passes them (receiver, arguments, callee, undefined, count) and callee
  * set to the function its indirect call would start, so no frame is made for the dispatch. False,
@@ -1763,6 +1782,9 @@ static bool ta_step(ta_tinyscript_executor *invocation, ta_frame *frame, const t
         case TA_OP_UNREACHABLE: return ta_unreachable(invocation, operation);
         case TA_OP_DISPATCH_CALL: {
             uint32_t callee = operation->argument;
+            bool handled = false;
+            if (!ta_dispatch_native(invocation, callee, &handled)) return false;
+            if (handled) break;
             ta_dispatch_direct(invocation, &callee);
             if (!ta_start_frame(invocation, &invocation->module->functions[callee])) {
                 invocation->hot.status = TA_TINYSCRIPT_LIMIT;

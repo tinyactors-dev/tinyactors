@@ -167,6 +167,22 @@ static bool ta_regexp_set_last_index(ta_tinyscript_executor *state, ta_binary64 
 
 static bool ta_regexp_set_index(ta_tinyscript_executor *state, ta_binary64 regexp, uint32_t index)
 {
+    if (ta_tag_kind(regexp.bits) == TA_RECORD) {
+        double handle = ta_unpack_scalar(regexp);
+        if (handle >= 0) {
+            ta_record *record = ta_new_record_at(state, handle);
+            if (record && record->field_count > 0 && record->field_count < TA_RECORD_TABLE &&
+                record->fields[0].key.type == TA_STRING && record->fields[0].key.value == (double)TA_FIELD_LAST_INDEX &&
+                !record->fields[0].key.read_only && ta_tag_kind(record->fields[0].value) != TA_ACCESSOR) {
+                record->fields[0].value = ta_pack_value(TA_NUMBER, index).bits;
+                uint32_t id = (uint32_t)handle;
+                ta_hot_state *hot = ta_hot(state);
+                for (unsigned i = 0; i < TA_FIELD_CACHE_SIZE; ++i)
+                    if (hot->fields[i].object == id) hot->fields[i].object = 0;
+                return true;
+            }
+        }
+    }
     return ta_regexp_set_last_index(state, regexp, ta_pack_value(TA_NUMBER, index));
 }
 
@@ -179,6 +195,19 @@ static bool ta_regexp_array(ta_tinyscript_executor *state, uint32_t count)
     for (uint32_t index = 0; index < count; ++index) values[index] = ta_pack_value(TA_VOID, 0).bits;
     *array = (ta_array){.length = count, .elements = {.dense = true, .mapped = true,
         .used = count, .size = count, .capacity = count, .values = values}};
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array})) return false;
+    return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
+}
+
+/* A fresh RegExp match array pre-sized for captures plus named fields (index, input, groups,
+ * optional indices), avoiding dense->hash materialization and rehashing. */
+static bool ta_regexp_match_array(ta_tinyscript_executor *state, uint32_t count, uint32_t extra)
+{
+    ta_array *array = ta_allocate(ta_heap_arena(state), sizeof *array, _Alignof(ta_array));
+    if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *array = (ta_array){.length = count};
+    if (!ta_map_prepare_indexed(&array->elements, (ta_indexed_table_spec){count, extra}, ta_heap_arena(state)))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array})) return false;
     return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
 }
@@ -788,9 +817,22 @@ typedef struct {
  * lastIndex written under g or y. *matched says whether the engine's slots hold a match. */
 static bool ta_regexp_step(ta_tinyscript_executor *state, ta_regexp_subject *subject, bool *matched)
 {
-    if (!ta_regexp_get(state, subject->regexp, TA_FIELD_LAST_INDEX) ||
-        !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
-    double number = ta_pop(state);
+    double number = 0;
+    bool fast_index = false;
+    if (ta_tag_kind(subject->regexp.bits) == TA_RECORD) {
+        const ta_record *record = ta_record_at(state, ta_unpack_scalar(subject->regexp));
+        if (record && record->field_count > 0 && record->field_count < TA_RECORD_TABLE &&
+            record->fields[0].key.type == TA_STRING && record->fields[0].key.value == (double)TA_FIELD_LAST_INDEX &&
+            ta_tag_kind(record->fields[0].value) == TA_NUMBER) {
+            number = (ta_binary64){.bits = record->fields[0].value}.number;
+            fast_index = true;
+        }
+    }
+    if (!fast_index) {
+        if (!ta_regexp_get(state, subject->regexp, TA_FIELD_LAST_INDEX) ||
+            !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
+        number = ta_pop(state);
+    }
     /* ToLength, then a start past any string's length stays past it. */
     double last_index = !(number > 0) ? 0 : number > 9007199254740991.0 ? 9007199254740991.0 : (double)(uint64_t)number;
     if (!ta_regexp_load(state, ta_regexp_descriptor(state, subject->regexp), &subject->engine)) return false;
@@ -813,13 +855,15 @@ static bool ta_regexp_builtin_exec(ta_tinyscript_executor *state, ta_binary64 re
         return ta_push_slot(state, ta_pack_value(TA_NULL, 0));
     }
     ta_regexp_found found = {subject.engine.program, subject.engine.slots, subject.input};
+    bool has_indices = (subject.engine.flags & TA_REGEXP_HAS_INDICES) != 0;
     /* The stack holds the input; the result array goes above it. */
-    if (!ta_regexp_array(state, found.program.captures) || !ta_regexp_elements(state, &found, ta_regexp_capture)) return false;
+    if (!ta_regexp_match_array(state, found.program.captures, has_indices ? 4u : 3u) ||
+        !ta_regexp_elements(state, &found, ta_regexp_capture)) return false;
     if (!ta_push_slot(state, ta_pack_value(TA_NUMBER, found.slots[0])) || !ta_regexp_array_field(state, TA_FIELD_INDEX) ||
         !ta_push_slot(state, ta_pack_value(TA_STRING, found.input)) || !ta_regexp_array_field(state, TA_FIELD_INPUT) ||
         !ta_regexp_groups(state, &found, ta_regexp_capture)) return false;
-    if (subject.engine.flags & TA_REGEXP_HAS_INDICES) {
-        if (!ta_regexp_array(state, found.program.captures) || !ta_regexp_elements(state, &found, ta_regexp_pair) ||
+    if (has_indices) {
+        if (!ta_regexp_match_array(state, found.program.captures, 1u) || !ta_regexp_elements(state, &found, ta_regexp_pair) ||
             !ta_regexp_groups(state, &found, ta_regexp_pair) ||
             !ta_regexp_array_field(state, TA_FIELD_INDICES)) return false;
     }
@@ -831,6 +875,7 @@ static bool ta_regexp_builtin_exec(ta_tinyscript_executor *state, ta_binary64 re
 /* ToString of argument, pushed as a string value. */
 static bool ta_regexp_input(ta_tinyscript_executor *state, ta_binary64 argument)
 {
+    if (ta_tag_kind(argument.bits) == TA_STRING) return ta_push_slot(state, argument);
     return ta_push_slot(state, argument) && ta_regexp_text(state) &&
            ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
 }

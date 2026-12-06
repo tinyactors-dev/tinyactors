@@ -43,7 +43,12 @@ typedef struct { ta_key key; uint64_t value; } ta_map_pair;
 
 typedef struct { uint64_t after; uint32_t hint; } ta_table_cursor;
 
+typedef struct { uint32_t indexed, extra; } ta_indexed_table_spec;
+
 bool ta_table_observe(ta_ordered_table *table, ta_arena *arena);
+/* Pre-allocates a non-dense mapped table with keys 0..spec.indexed-1 (values undefined) and room
+ * for spec.extra additional keys, avoiding dense->table materialization and rehashing. */
+bool ta_map_prepare_indexed(ta_ordered_table *map, ta_indexed_table_spec spec, ta_arena *arena);
 /* One-based slot. Zero means the cursor reached the end. */
 uint32_t ta_table_advance(const ta_ordered_table *table, ta_table_cursor *cursor);
 /* Define storage and attributes together. Ordinary writes preserve the

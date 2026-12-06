@@ -212,6 +212,26 @@ static bool ta_dense_append(ta_ordered_table *map, uint64_t value, ta_arena *are
     return true;
 }
 
+bool ta_map_prepare_indexed(ta_ordered_table *map, ta_indexed_table_spec spec, ta_arena *arena)
+{
+    uint32_t need = spec.indexed;
+    if (spec.extra > UINT32_MAX - need) return false;
+    need += spec.extra;
+    uint32_t capacity = 8;
+    while (capacity < need) {
+        if (capacity > UINT32_MAX / 2) return false;
+        capacity *= 2;
+    }
+    *map = (ta_ordered_table){.mapped = true};
+    if (!ta_set_allocate(map, capacity, arena)) return false;
+    for (uint32_t i = 0; i < spec.indexed; ++i) {
+        ta_key key = {.type = TA_NUMBER, .value = i, .bits = (ta_binary64){.number = i}.bits};
+        ta_link_key(map, (ta_key_entry){.key = key, .hash = ta_key_hash(&key)});
+        map->values[i] = UINT64_C(0x7ff8000000000000);
+    }
+    return true;
+}
+
 bool ta_map_put(ta_ordered_table *map, const ta_map_pair *pair, ta_arena *arena)
 {
     if (map->dense) {

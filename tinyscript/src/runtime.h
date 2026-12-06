@@ -222,6 +222,9 @@ struct ta_tinyscript_module {
     /* The dispatch's indirect call when the dispatch is plain (ta_plain_dispatch): a call of the
      * dispatch then starts a guest callee's frame itself, without the dispatch's. */
     const ta_instruction *plain_dispatch;
+    uint32_t dispatch_hook_natives[4];
+    uint8_t dispatch_hook_count;
+    bool plain_native_dispatch;
     bool explicit_abi;
     bool scalar_abi;
     bool input_memory;
@@ -555,7 +558,13 @@ static const size_t TA_HEAP_CEILING = UINT32_MAX - 4095;
  * TA_HEAP_PACKED_OVERFLOW bytes, and that park moves only the payloads outside its pinned ones,
  * until the pinned block's dead bytes pass max(held / 8, TA_HEAP_PINNED_DEAD_MINIMUM)
  * (ta_pack_parked, d-pinned-main). */
-enum { TA_HEAP_PACK_MINIMUM = 256, TA_HEAP_PACKED_OVERFLOW = 16384, TA_HEAP_PINNED_DEAD_MINIMUM = 64 };
+enum {
+    TA_HEAP_PACK_MINIMUM = 256,
+    TA_HEAP_PACKED_OVERFLOW = 16384,
+    TA_HEAP_PINNED_DEAD_MINIMUM = 64,
+    TA_HEAP_PACK_HEADROOM_MIN = 8192,
+    TA_HEAP_PACK_ACTIVE_GAP = 16384
+};
 
 /* At a safe point (no built-in holds a pointer into the heap): settle a heap from the allocator whose
  * gap fell below its threshold or that took overflow blocks. */

@@ -289,8 +289,10 @@ static void ta_pack_parked(ta_tinyscript_executor *executor)
     size_t memory = executor->module->memory_writable ? (size_t)executor->pages * TA_PAGE_BYTES : 0;
     size_t held = heap->used + executor->hot.object_count * sizeof(ta_object) + memory;
     size_t gap = heap->spill->main_bytes > held ? heap->spill->main_bytes - held : 0;
-    size_t bound = held / 4 > TA_HEAP_PACK_MINIMUM ? held / 4 : TA_HEAP_PACK_MINIMUM;
-    if (ta_heap_packed(executor) && gap <= bound) return;
+    size_t bound = held < TA_HEAP_PACK_HEADROOM_MIN
+        ? (held / 4 > TA_HEAP_PACK_MINIMUM ? held / 4 : TA_HEAP_PACK_MINIMUM)
+        : (held / 4 > TA_HEAP_PACK_ACTIVE_GAP ? held / 4 : TA_HEAP_PACK_ACTIVE_GAP);
+    if (ta_heap_packed(executor) && !heap->spill->pressed && gap <= bound) return;
     executor->packing = true;
     ta_heap_settle(executor);
     executor->packing = false;
@@ -349,11 +351,14 @@ static bool ta_park(ta_tinyscript_executor *executor)
     return true;
 }
 
-/* The caches name one session's handles, layouts and image: they start empty for the next. */
-static void ta_clear_caches(ta_tinyscript_executor *executor)
+/* The caches name one session's handles, layouts and image: they start empty for the next.
+ * Image keys belong to the immutable module image, so switching between sessions of the same
+ * module keeps them warm. */
+static void ta_clear_caches(ta_tinyscript_executor *executor, bool same_module)
 {
     ta_invalidate_fields(executor);
-    for (unsigned i = 0; i < TA_IMAGE_KEY_CACHE; ++i) executor->hot.image_keys[i].name = -1;
+    if (!same_module)
+        for (unsigned i = 0; i < TA_IMAGE_KEY_CACHE; ++i) executor->hot.image_keys[i].name = -1;
     ta_zero(executor->layout_fields, sizeof executor->layout_fields);
     executor->layouts_indexed = false;
 }
@@ -363,6 +368,7 @@ ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session)
     ta_tinyscript_executor *executor = session->executor;
     /* The current session stays as it is: parking it would collect its heap under the caches. */
     if (executor->current == session) return executor;
+    const ta_tinyscript_module *previous = executor->module;
     if (executor->current && !ta_park(executor)) return NULL;
     if (session->parked) {
         const uint8_t *parked = session->parked_at;
@@ -396,7 +402,7 @@ ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session)
     ta_copy(executor->hot.well_known, image->well_known, sizeof executor->hot.well_known);
     for (uint32_t i = 0; i < image->session_well_known_count; ++i)
         executor->hot.well_known[image->session_well_known[i]] = session->well_known[i];
-    ta_clear_caches(executor);
+    ta_clear_caches(executor, previous != NULL && previous == executor->module);
     executor->current = session;
     return executor;
 }
@@ -406,6 +412,8 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
     ta_tinyscript_executor *executor = ta_allocate(arena, sizeof *executor, _Alignof(ta_tinyscript_executor));
     if (executor) {
         executor->current = NULL;
+        executor->module = NULL;
+        for (unsigned i = 0; i < TA_IMAGE_KEY_CACHE; ++i) executor->hot.image_keys[i].name = -1;
         executor->thrown.owner = NULL; /* no throw recorded yet: ta_unwind compares it */
         executor->thrown.bits = 0;
         executor->thrown.below[0].function = NULL;
@@ -2027,26 +2035,42 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     /* At rest or parked, an oversized block waits for a second collection that finds it so, since a
      * session alternating between two sizes would otherwise move its block at every collection
      * (d-heap-sizing-small); after a run that grew it under pressure it shrinks at once (d-heap-gap). */
-    bool resize = state->overflow.blocks || total < live + least || (oversized && (spill->oversized || spill->pressed));
+    bool was_pressed = spill->pressed;
+    bool resize = state->overflow.blocks || total < live + least || (oversized && (spill->oversized || was_pressed));
     spill->oversized = oversized && !resize;
     spill->pressed = state->pressure;
     if (resize) {
         total = live > SIZE_MAX / 2 ? SIZE_MAX : live + spare;
         if (total <= SIZE_MAX - TA_HEAP_ROUND) total = (total + TA_HEAP_ROUND - 1) / TA_HEAP_ROUND * TA_HEAP_ROUND;
     }
-    if (state->packing) { /* Live bytes and one handle, no gap. */
-        total = (live + sizeof(ta_object) + 7) & ~(size_t)7;
+    bool pin_pack = state->packing && (live < TA_HEAP_PACK_HEADROOM_MIN || (was_pressed && spill->main_bytes / 3 >= live));
+    if (state->packing) {
+        if (pin_pack) { /* Small idle sessions pack to live bytes with no gap (g-memory). */
+            total = (live + sizeof(ta_object) + 7) & ~(size_t)7;
+        } else {
+            /* Larger active sessions keep max(live / 4, TA_HEAP_PACK_ACTIVE_GAP) headroom inside
+             * ta_pack_parked's bound so subsequent events allocate into main without overflowing
+             * or collecting on every park, while a session that dropped a large spike still shrinks. */
+            size_t headroom = live / 4 > TA_HEAP_PACK_ACTIVE_GAP ? live / 4 : TA_HEAP_PACK_ACTIVE_GAP;
+            size_t target = live > SIZE_MAX - headroom ? SIZE_MAX : (live + headroom) & ~(size_t)7;
+            if (!state->overflow.blocks && spill->main_bytes >= live + headroom / 2 + sizeof(ta_object) &&
+                spill->main_bytes <= target)
+                total = spill->main_bytes;
+            else
+                total = target;
+        }
         spill->oversized = false;
+        spill->pressed = false;
     }
-    state->packed = state->packing;
-    if (state->packing && trace->live_bytes <= UINT32_MAX) {
+    state->packed = pin_pack;
+    if (pin_pack && trace->live_bytes <= UINT32_MAX) {
         spill->pinned_used = (uint32_t)trace->live_bytes;
         spill->pinned_main = true;
     }
     if (total > room) total = room - room % 8;
     if (total < live + sizeof(ta_object)) return state->overflow.blocks ? false : ta_collect_in_place(&state->overflow, trace);
     size_t gap = total - live;
-    state->collect_below = state->packing ? 0 : state->pressure ? TA_HEAP_MINIMUM_FREE : least < gap ? least : gap / 2;
+    state->collect_below = pin_pack ? 0 : state->packing || state->pressure ? TA_HEAP_MINIMUM_FREE : least < gap ? least : gap / 2;
     if (!state->overflow.blocks && total == spill->main_bytes) return ta_collect_in_place(&state->overflow, trace);
     uint8_t *block = ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, total, 8);
     if (!block) return state->overflow.blocks ? false : ta_collect_in_place(&state->overflow, trace);
