@@ -4,6 +4,13 @@
 
 bool ta_borrowed_tag(ta_tinyscript_executor *state, ta_binary64 receiver)
 {
+    if (ta_tag_kind(receiver.bits) == TA_FUNCTION) {
+        uint8_t callable = ta_function_info(state, receiver).callable_kind;
+        if (callable == TA_JS_GENERATOR || callable == TA_JS_ASYNC || callable == TA_JS_ASYNC_GENERATOR) {
+            ta_binary64 properties = receiver;
+            if (!ta_function_properties(state, &properties)) return false;
+        }
+    }
     ta_arena *arena = ta_heap_arena(state);
     ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
     if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

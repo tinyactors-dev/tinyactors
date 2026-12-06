@@ -2079,6 +2079,7 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
         ta_spill_allocator(spill)->release(ta_spill_allocator(spill)->context, block, total);
         return false;
     }
+    if (pin_pack && trace->live_bytes <= UINT32_MAX) spill->pinned_used = (uint32_t)trace->live_bytes;
     uint32_t high = trace->heap.count;
     ta_object *objects = (ta_object *)(void *)(block + total - memory);
     ta_copy(objects - high, old_objects - high, (size_t)high * sizeof(ta_object));
@@ -2159,7 +2160,8 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
         ta_binary64 terminal = ta_terminal_value(state);
         if (ta_tag_kind(terminal.bits) != TA_NUMBER) ta_heap_root(&trace, terminal);
     }
-    if (!ta_heap_plan(&trace) || !ta_collect_place(state, &trace)) return false;
+    bool use_linear = !(spill && state->packing && spill->pinned_used);
+    if (!(use_linear ? ta_heap_plan_linear(&trace) : ta_heap_plan(&trace)) || !ta_collect_place(state, &trace)) return false;
     state->layouts_indexed = true;
     ta_zero(state->layout_buckets, sizeof state->layout_buckets);
     if (state->has_layouts) {
@@ -2199,18 +2201,23 @@ bool ta_heap_settle(ta_tinyscript_executor *state)
     size_t count = state->hot.object_count;
     uint32_t blocks = 0;
     for (const ta_overflow *block = state->overflow.blocks; block; block = block->next) ++blocks;
+    bool use_linear = !(state->packing && spill->pinned_used);
+    size_t extra = !use_linear ? (count * 5 + 8) * sizeof(ta_heap_range)
+        : !state->overflow.blocks ? state->hot.managed.used + count * 8 + 64 : 0;
     size_t bytes = 256 + count * (1 + sizeof(uint32_t) + 2 * sizeof(void *) + 16) +
-        (count * 5 + 8) * sizeof(ta_heap_range) + blocks * sizeof(ta_heap_block);
+        extra + blocks * sizeof(ta_heap_block);
     uintptr_t aligned = ((uintptr_t)state->rest_top + 7u) & ~(uintptr_t)7u;
-    bool borrowed = state->rest_top != NULL && aligned <= (uintptr_t)state->rest_end &&
-        bytes <= (uintptr_t)state->rest_end - aligned;
+    size_t tail = (state->rest_top != NULL && aligned <= (uintptr_t)state->rest_end)
+        ? (uintptr_t)state->rest_end - aligned : 0;
+    bool borrowed = bytes <= tail;
+    size_t capacity = borrowed ? tail : bytes;
     uint8_t *scratch = borrowed ? (uint8_t *)aligned
-        : ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, bytes, 8);
+        : ta_spill_allocator(spill)->allocate(ta_spill_allocator(spill)->context, capacity, 8);
     bool settled = false;
     if (scratch) {
         ta_tinyscript_collection result;
-        settled = ta_collect_paused(state, (ta_buffer){scratch, bytes, 0}, &result);
-        if (!borrowed) ta_spill_allocator(spill)->release(ta_spill_allocator(spill)->context, scratch, bytes);
+        settled = ta_collect_paused(state, (ta_buffer){scratch, capacity, 0}, &result);
+        if (!borrowed) ta_spill_allocator(spill)->release(ta_spill_allocator(spill)->context, scratch, capacity);
     }
     /* Unsettled, the heap goes on in its blocks; try again once the gap has halved. */
     if (!settled) state->collect_below = (state->hot.managed.capacity - state->hot.managed.used) / 2;

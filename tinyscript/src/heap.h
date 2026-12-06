@@ -60,6 +60,7 @@ typedef struct {
     size_t live_bytes;   /* The live payloads, packed: known after ta_heap_plan. */
     uint32_t live_high;  /* The highest live handle: handles above it are dropped. */
     size_t pinned_live;  /* The live payloads in heap.pinned: known after ta_heap_plan. */
+    bool linear;         /* Planned without ranges[] for linear out-of-place copying. */
 } ta_heap_trace;
 
 /* Zero denotes an image-resident identity or an empty weak reference. */
@@ -77,6 +78,10 @@ void ta_heap_root(ta_heap_trace *trace, ta_binary64 word);
 /* Marks from the roots and plans every live payload's place: false when the scratch runs out,
  * with nothing changed. */
 bool ta_heap_plan(ta_heap_trace *trace);
+/* Marks from the roots and bounds live_bytes linearly without collecting or sorting ranges[],
+ * for out-of-place copying into a fresh destination block (falling back to ranges[] if applied
+ * in place). */
+bool ta_heap_plan_linear(ta_heap_trace *trace);
 /* Moves the planned payloads to destination (NULL: down within the main block), sweeps the dead
  * handles and fixes every reference. trace->heap.payload then describes the destination: its
  * capacity is the caller's to set when the payloads left the main block. */

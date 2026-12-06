@@ -511,11 +511,9 @@ static void ta_sweep_weak(const ta_heap_trace *trace, ta_ordered_table *table)
     }
 }
 
-bool ta_heap_plan(ta_heap_trace *trace)
+static bool ta_heap_build_ranges(ta_heap_trace *trace)
 {
     ta_heap *heap = &trace->heap;
-    ta_mark_table(trace, heap->symbols);
-    if (!ta_trace_reachable(trace)) return false;
     ta_move_plan p = {.begin = (uintptr_t)heap->payload.data, .end = (uintptr_t)(heap->payload.data + heap->payload.used),
         .blocks = heap->overflow, .block_count = heap->overflow_count, .base = (uintptr_t)heap->payload.data};
     p.ranges = ta_allocate(&trace->scratch, 0, _Alignof(ta_heap_range));
@@ -533,15 +531,366 @@ bool ta_heap_plan(ta_heap_trace *trace)
     if (heap->pinned.bytes)
         for (size_t i = 0; i < p.count; ++i)
             if (p.ranges[i].old - pinned < heap->pinned.bytes) trace->pinned_live += p.ranges[i].bytes;
+    trace->plan = p;
+    trace->linear = false;
+    return true;
+}
+
+bool ta_heap_plan(ta_heap_trace *trace)
+{
+    ta_heap *heap = &trace->heap;
+    ta_mark_table(trace, heap->symbols);
+    if (!ta_trace_reachable(trace)) return false;
     uint32_t high = heap->count;
     while (high && !trace->marked[high - 1]) --high;
     trace->live_high = high;
-    trace->plan = p;
+    return ta_heap_build_ranges(trace);
+}
+
+typedef struct {
+    size_t bytes;
+    unsigned align;
+} ta_copy_span;
+
+static inline size_t ta_align_size(size_t used, ta_copy_span span)
+{
+    if (!span.bytes) return used;
+    size_t aligned = (used + span.align - 1u) & ~(size_t)(span.align - 1u);
+    return aligned + span.bytes;
+}
+
+static size_t ta_table_bound(size_t used, const ta_ordered_table *table)
+{
+    size_t n = table->capacity;
+    if (table->values) used = ta_align_size(used, (ta_copy_span){n * sizeof *table->values, _Alignof(uint64_t)});
+    if (table->entries) used = ta_align_size(used, (ta_copy_span){n * sizeof *table->entries, _Alignof(ta_key_entry)});
+    if (table->buckets) used = ta_align_size(used, (ta_copy_span){n * sizeof *table->buckets, _Alignof(uint32_t)});
+    if (table->ordinals) used = ta_align_size(used, (ta_copy_span){n * sizeof *table->ordinals, _Alignof(uint64_t)});
+    return used;
+}
+
+static size_t ta_object_bound(size_t used, const ta_object *obj)
+{
+    switch (obj->kind) {
+        case TA_OBJECT_BIGINT: {
+            const ta_bigint *b = obj->value.bigint;
+            return ta_align_size(used, (ta_copy_span){sizeof *b + b->count * sizeof *b->limbs, _Alignof(ta_bigint)});
+        }
+        case TA_OBJECT_STRING: {
+            const ta_buffer *b = obj->value.string.storage;
+            used = ta_align_size(used, (ta_copy_span){sizeof *b, _Alignof(ta_buffer)});
+            return ta_align_size(used, (ta_copy_span){b->length, 1});
+        }
+        case TA_OBJECT_LAYOUT: {
+            const ta_record_shape *shape = obj->value.shape;
+            return ta_align_size(used, (ta_copy_span){sizeof *shape + shape->count * sizeof *shape->keys, _Alignof(ta_record_shape)});
+        }
+        case TA_OBJECT_RECORD: {
+            unsigned align = obj->value.ordinary.boxed ? _Alignof(ta_boxed_record) :
+                obj->value.ordinary.brand == TA_BRAND_GENERATOR ? _Alignof(ta_generator_record) : _Alignof(ta_record);
+            used = ta_align_size(used, (ta_copy_span){ta_record_size(obj), align});
+            const ta_record *rec = obj->value.ordinary.record;
+            if (obj->value.ordinary.brand == TA_BRAND_GENERATOR) {
+                const ta_generator_record *gen = (const ta_generator_record *)rec;
+                if (gen->async_state) used = ta_align_size(used, (ta_copy_span){sizeof *gen->async_state, _Alignof(ta_async_generator_state)});
+                if (gen->frame) used = ta_align_size(used, (ta_copy_span){sizeof *gen->frame + gen->frame->capacity * sizeof *gen->frame->slots, _Alignof(ta_generator_frame)});
+            }
+            if (rec->field_count == TA_RECORD_TABLE) used = ta_table_bound(used, &rec->properties);
+            else if (rec->field_count == TA_RECORD_SHAPED && rec->compact.shape->count > TA_SHAPE_INLINE)
+                used = ta_align_size(used, (ta_copy_span){ta_overflow_capacity(rec->compact.shape->count) * sizeof(uint64_t), _Alignof(uint64_t)});
+            return used;
+        }
+        case TA_OBJECT_ARRAY:
+            used = ta_align_size(used, (ta_copy_span){sizeof(ta_array), _Alignof(ta_array)});
+            return ta_table_bound(used, &obj->value.array->elements);
+        case TA_OBJECT_TABLE:
+            used = ta_align_size(used, (ta_copy_span){sizeof(ta_ordered_table), _Alignof(ta_ordered_table)});
+            return ta_table_bound(used, obj->value.table);
+        case TA_OBJECT_BOUND_FUNCTION: {
+            const ta_bound_function *f = obj->value.bound;
+            return ta_align_size(used, (ta_copy_span){sizeof *f + f->count * sizeof *f->arguments, _Alignof(ta_bound_function)});
+        }
+        case TA_OBJECT_CLOSURE: {
+            const ta_closure *c = obj->value.closure;
+            return ta_align_size(used, (ta_copy_span){sizeof *c + c->capacity * sizeof *c->cells, _Alignof(ta_closure)});
+        }
+        case TA_OBJECT_ITERATOR:
+            return ta_align_size(used, (ta_copy_span){sizeof(ta_iterator), _Alignof(ta_iterator)});
+        case TA_OBJECT_SYMBOL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_CELL: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE:
+        case TA_OBJECT_NAMESPACE: case TA_OBJECT_PROXY: return used;
+    }
+    return used;
+}
+
+bool ta_heap_plan_linear(ta_heap_trace *trace)
+{
+    ta_heap *heap = &trace->heap;
+    ta_mark_table(trace, heap->symbols);
+    if (!ta_trace_reachable(trace)) return false;
+    size_t used = 0;
+    if (heap->symbols) {
+        used = ta_align_size(used, (ta_copy_span){sizeof *heap->symbols, _Alignof(ta_ordered_table)});
+        used = ta_table_bound(used, heap->symbols);
+    }
+    for (uint32_t i = 0; i < trace->count; ++i)
+        used = ta_object_bound(used, &heap->end[-(ptrdiff_t)trace->live[i]]);
+    uint32_t high = heap->count;
+    while (high && !trace->marked[high - 1]) --high;
+    trace->live_bytes = used;
+    trace->live_high = high;
+    trace->pinned_live = 0;
+    trace->linear = true;
+    return true;
+}
+
+typedef struct {
+    uint8_t *write;
+    uint8_t *target;
+    size_t used;
+} ta_copy_cursor;
+
+typedef struct {
+    void *write;
+    void *target;
+} ta_copy_slot;
+
+static inline ta_copy_slot ta_copy_bump(ta_copy_cursor *cursor, const void *source, ta_copy_span span)
+{
+    if (!span.bytes || !source) return (ta_copy_slot){NULL, NULL};
+    size_t aligned = (cursor->used + span.align - 1u) & ~(size_t)(span.align - 1u);
+    void *write = cursor->write + aligned;
+    ta_copy(write, source, span.bytes);
+    cursor->used = aligned + span.bytes;
+    return (ta_copy_slot){write, cursor->target + aligned};
+}
+
+static void ta_copy_table_buffers(ta_copy_cursor *cursor, ta_ordered_table *table)
+{
+    size_t n = table->capacity;
+    if (table->values) table->values = ta_copy_bump(cursor, table->values, (ta_copy_span){n * sizeof *table->values, _Alignof(uint64_t)}).target;
+    if (table->entries) table->entries = ta_copy_bump(cursor, table->entries, (ta_copy_span){n * sizeof *table->entries, _Alignof(ta_key_entry)}).target;
+    if (table->buckets) table->buckets = ta_copy_bump(cursor, table->buckets, (ta_copy_span){n * sizeof *table->buckets, _Alignof(uint32_t)}).target;
+    if (table->ordinals) table->ordinals = ta_copy_bump(cursor, table->ordinals, (ta_copy_span){n * sizeof *table->ordinals, _Alignof(uint64_t)}).target;
+}
+
+static void ta_copy_live_object(ta_copy_cursor *cursor, ta_object *o)
+{
+    switch (o->kind) {
+        case TA_OBJECT_BIGINT: {
+            const ta_bigint *b = o->value.bigint;
+            o->value.bigint = ta_copy_bump(cursor, b, (ta_copy_span){sizeof *b + b->count * sizeof *b->limbs, _Alignof(ta_bigint)}).target;
+            break;
+        }
+        case TA_OBJECT_STRING: {
+            ta_buffer *old_buffer = o->value.string.storage;
+            if (old_buffer->capacity == SIZE_MAX) {
+                o->value.string.storage = (ta_buffer *)(void *)old_buffer->data;
+            } else {
+                ta_copy_slot buf_slot = ta_copy_bump(cursor, old_buffer, (ta_copy_span){sizeof *old_buffer, _Alignof(ta_buffer)});
+                uint8_t *next_data = old_buffer->length
+                    ? ta_copy_bump(cursor, old_buffer->data, (ta_copy_span){old_buffer->length, 1}).target : NULL;
+                *(ta_buffer *)buf_slot.write = (ta_buffer){next_data, old_buffer->length, old_buffer->length};
+                old_buffer->capacity = SIZE_MAX;
+                old_buffer->data = (uint8_t *)buf_slot.target;
+                o->value.string.storage = buf_slot.target;
+            }
+            break;
+        }
+        case TA_OBJECT_LAYOUT: {
+            const ta_record_shape *shape = o->value.shape;
+            o->value.shape = ta_copy_bump(cursor, shape, (ta_copy_span){sizeof *shape + shape->count * sizeof *shape->keys, _Alignof(ta_record_shape)}).target;
+            break;
+        }
+        case TA_OBJECT_BOUND_FUNCTION: {
+            const ta_bound_function *f = o->value.bound;
+            o->value.bound = ta_copy_bump(cursor, f, (ta_copy_span){sizeof *f + f->count * sizeof *f->arguments, _Alignof(ta_bound_function)}).target;
+            break;
+        }
+        case TA_OBJECT_CLOSURE: {
+            const ta_closure *c = o->value.closure;
+            o->value.closure = ta_copy_bump(cursor, c, (ta_copy_span){sizeof *c + c->capacity * sizeof *c->cells, _Alignof(ta_closure)}).target;
+            break;
+        }
+        case TA_OBJECT_ITERATOR:
+            o->value.iterator = ta_copy_bump(cursor, o->value.iterator, (ta_copy_span){sizeof(ta_iterator), _Alignof(ta_iterator)}).target;
+            break;
+        case TA_OBJECT_ARRAY: {
+            ta_copy_slot slot = ta_copy_bump(cursor, o->value.array, (ta_copy_span){sizeof(ta_array), _Alignof(ta_array)});
+            o->value.array = slot.target;
+            ta_copy_table_buffers(cursor, &((ta_array *)slot.write)->elements);
+            break;
+        }
+        case TA_OBJECT_TABLE: {
+            ta_copy_slot slot = ta_copy_bump(cursor, o->value.table, (ta_copy_span){sizeof(ta_ordered_table), _Alignof(ta_ordered_table)});
+            o->value.table = slot.target;
+            ta_copy_table_buffers(cursor, slot.write);
+            break;
+        }
+        case TA_OBJECT_RECORD: {
+            ta_record *old_record = o->value.ordinary.record;
+            unsigned align = o->value.ordinary.boxed ? _Alignof(ta_boxed_record) :
+                o->value.ordinary.brand == TA_BRAND_GENERATOR ? _Alignof(ta_generator_record) : _Alignof(ta_record);
+            ta_copy_slot slot = ta_copy_bump(cursor, old_record, (ta_copy_span){ta_record_size(o), align});
+            ta_record *staged = slot.write;
+            o->value.ordinary.record = slot.target;
+            if (o->value.ordinary.brand == TA_BRAND_GENERATOR) {
+                ta_generator_record *gen = (ta_generator_record *)staged;
+                if (gen->async_state)
+                    gen->async_state = ta_copy_bump(cursor, gen->async_state, (ta_copy_span){sizeof *gen->async_state, _Alignof(ta_async_generator_state)}).target;
+                if (gen->frame)
+                    gen->frame = ta_copy_bump(cursor, gen->frame, (ta_copy_span){sizeof *gen->frame + gen->frame->capacity * sizeof *gen->frame->slots, _Alignof(ta_generator_frame)}).target;
+            }
+            if (staged->indices == TA_INDICES_STRING) {
+                const ta_string_box *old_box = (const ta_string_box *)old_record;
+                ta_string_box *staged_box = (ta_string_box *)staged;
+                ta_string_box *target_box = (ta_string_box *)slot.target;
+                if (old_box->units.data == old_box->immediate) staged_box->units.data = target_box->immediate;
+            }
+            if (staged->field_count == TA_RECORD_TABLE) ta_copy_table_buffers(cursor, &staged->properties);
+            else if (staged->field_count == TA_RECORD_SHAPED && staged->compact.shape->count > TA_SHAPE_INLINE)
+                staged->compact.overflow = ta_copy_bump(cursor, staged->compact.overflow,
+                    (ta_copy_span){ta_overflow_capacity(staged->compact.shape->count) * sizeof(uint64_t), _Alignof(uint64_t)}).target;
+            break;
+        }
+        case TA_OBJECT_SYMBOL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_CELL: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE:
+        case TA_OBJECT_NAMESPACE: case TA_OBJECT_PROXY: break;
+    }
+}
+
+typedef struct {
+    const ta_heap *heap;
+    ptrdiff_t bias;
+} ta_relocate_state;
+
+static inline void *ta_staged_ptr(const ta_relocate_state *state, const void *target)
+{
+    return (void *)((uint8_t *)(uintptr_t)target + state->bias);
+}
+
+static inline const uint8_t *ta_relocated_string_data(const ta_relocate_state *state, uint32_t id)
+{
+    const ta_object *entry = state->heap->end - id;
+    if (entry->kind != TA_OBJECT_STRING) return NULL;
+    return ((const ta_buffer *)ta_staged_ptr(state, entry->value.string.storage))->data;
+}
+
+static inline void ta_relocate_key(const ta_relocate_state *state, ta_key *key)
+{
+    if (!key->type || !key->tail.length) return;
+    if (key->type == TA_STRING && key->value < 0 && -key->value <= (double)state->heap->count) {
+        const uint8_t *data = ta_relocated_string_data(state, (uint32_t)(-(int32_t)key->value));
+        if (data) key->tail.data = data;
+    } else if (key->type == TA_BIGINT && key->value >= 1 && key->value <= (double)state->heap->count) {
+        const ta_object *entry = state->heap->end - (uint32_t)key->value;
+        if (entry->kind == TA_OBJECT_BIGINT)
+            key->tail.data = (const uint8_t *)entry->value.bigint + offsetof(ta_bigint, limbs);
+    }
+}
+
+static void ta_relocate_table(const ta_relocate_state *state, ta_ordered_table *table)
+{
+    if (table->dense || !table->entries) return;
+    ta_key_entry *entries = ta_staged_ptr(state, table->entries);
+    for (uint32_t i = 0; i < table->used; ++i) ta_relocate_key(state, &entries[i].key);
+}
+
+static void ta_relocate_object(const ta_relocate_state *state, ta_object *o)
+{
+    const ta_heap *heap = state->heap;
+    switch (o->kind) {
+        case TA_OBJECT_ARRAY:
+            ta_relocate_table(state, &((ta_array *)ta_staged_ptr(state, o->value.array))->elements);
+            break;
+        case TA_OBJECT_TABLE:
+            ta_relocate_table(state, ta_staged_ptr(state, o->value.table));
+            break;
+        case TA_OBJECT_RECORD: {
+            ta_record *record = ta_staged_ptr(state, o->value.ordinary.record);
+            if (record->indices == TA_INDICES_STRING) {
+                ta_string_box *box = (ta_string_box *)record;
+                const ta_string_box *target_box = (const ta_string_box *)o->value.ordinary.record;
+                if (box->units.data != target_box->immediate && ta_tag_kind(box->boxed.primitive.bits) == TA_STRING) {
+                    int32_t ref = (int32_t)(uint32_t)box->boxed.primitive.bits;
+                    if (ref < 0 && (uint32_t)(-ref) <= heap->count) {
+                        const uint8_t *data = ta_relocated_string_data(state, (uint32_t)(-ref));
+                        if (data) box->units.data = data;
+                    }
+                }
+            } else if (ta_typed_indices(record)) {
+                ta_byte_box *bytes = (ta_byte_box *)record;
+                if (bytes->bytes.length && bytes->store && bytes->store <= heap->count) {
+                    const uint8_t *data = ta_relocated_string_data(state, bytes->store);
+                    if (data) bytes->bytes.data = data + bytes->offset;
+                }
+            }
+            if (record->field_count == TA_RECORD_SHAPED) {
+                uint32_t shape_id = record->compact.shape->identity;
+                if (shape_id && shape_id <= heap->count)
+                    record->compact.shape = heap->end[-(ptrdiff_t)shape_id].value.shape;
+            } else if (record->field_count == TA_RECORD_TABLE) ta_relocate_table(state, &record->properties);
+            else for (uint32_t i = 0; i < record->field_count; ++i) ta_relocate_key(state, &record->fields[i].key);
+            break;
+        }
+        default: break;
+    }
+}
+
+static bool ta_heap_copy_out(ta_heap_trace *trace, uint8_t *write, uint8_t *target)
+{
+    ta_heap *heap = &trace->heap;
+    for (uint32_t i = 0; i < trace->count; ++i) {
+        ta_object *object = heap->end - trace->live[i];
+        if (object->kind == TA_OBJECT_TABLE && object->value.table->weak) ta_sweep_weak(trace, object->value.table);
+        if (object->kind == TA_OBJECT_WEAK_REF) {
+            uint64_t target_bits = object->value.weak_target;
+            uint32_t id = ta_weak_id(ta_tag_kind(target_bits), (int32_t)(uint32_t)target_bits);
+            if (id && id <= heap->count && !trace->marked[id - 1]) object->value.weak_target = ta_tag_prefix(TA_VOID);
+        }
+    }
+    ta_copy_cursor cursor = {write, target, 0};
+    if (heap->symbols) {
+        ta_copy_slot slot = ta_copy_bump(&cursor, heap->symbols, (ta_copy_span){sizeof *heap->symbols, _Alignof(ta_ordered_table)});
+        heap->symbols = slot.target;
+        ta_copy_table_buffers(&cursor, slot.write);
+    }
+    for (uint32_t i = 0; i < trace->count; ++i)
+        ta_copy_live_object(&cursor, heap->end - trace->live[i]);
+    if (heap->root && heap->root->identity && heap->root->identity <= heap->count)
+        heap->root = heap->end[-(ptrdiff_t)heap->root->identity].value.ordinary.record;
+    ta_relocate_state relocate = {heap, write - target};
+    if (heap->symbols) ta_relocate_table(&relocate, ta_staged_ptr(&relocate, heap->symbols));
+    uint32_t high = trace->live_high;
+    heap->free_head = 0;
+    for (uint32_t i = high; i > 0; --i) {
+        ta_object *o = heap->end - i;
+        if (trace->marked[i - 1]) ta_relocate_object(&relocate, o);
+        else {
+            *o = (ta_object){.kind = TA_OBJECT_FREE, .value.next_free = heap->free_head};
+            heap->free_head = i;
+        }
+    }
+    if (write != target) ta_copy(target, write, cursor.used);
+    heap->payload.data = target;
+    heap->count = high;
+    heap->payload.used = cursor.used;
+    trace->live_bytes = cursor.used;
+    heap->overflow = NULL;
+    heap->overflow_count = 0;
     return true;
 }
 
 bool ta_heap_apply(ta_heap_trace *trace, uint8_t *destination)
 {
+    if (trace->linear) {
+        if (destination) return ta_heap_copy_out(trace, destination, destination);
+        uint8_t *staging = trace->live_bytes ? ta_allocate(&trace->scratch, trace->live_bytes, 8) : trace->heap.payload.data;
+        if (staging) {
+            if (!ta_heap_copy_out(trace, staging, trace->heap.payload.data)) return false;
+            trace->heap.payload.capacity = (size_t)((uint8_t *)(trace->heap.end - trace->heap.count) - trace->heap.payload.data);
+            return true;
+        }
+        if (!ta_heap_build_ranges(trace)) return false;
+    }
     ta_heap *heap = &trace->heap;
     ta_move_plan *p = &trace->plan;
     if (!destination && p->block_count) return false;
