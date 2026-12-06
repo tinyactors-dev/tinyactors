@@ -998,6 +998,19 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
             .value = ta_tree_generator_result(lowering, statements)});
         statements = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {&value, 1}});
     }
+    if (lowering->derived_exit != 0) {
+        /* A derived constructor whose returns in a catching try leave its body (ta_tree_derived_return):
+         * the body in the block they leave, then the one return of what they kept, undefined when the
+         * body ran off its end, whose check ta_tree_class_returns makes outside every try. */
+        uint32_t kept = lowering->derived_kept - 1;
+        ta_ir_attach(ir, lowering->derived_exit, statements);
+        uint32_t steps[3] = {
+            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = kept, .variable = TA_DYNAMIC,
+                .value = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})}),
+            lowering->derived_exit,
+            ta_ir_return(ir, (ta_ir_return_fields){.value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept, .type = TA_DYNAMIC})})};
+        statements = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER, .body = {steps, 3}});
+    }
     /* The result: an annotation's, or what the returns gave (d-summaries: a callee compiled before
      * its callers settles it). A body that can end without a return gives undefined. */
     bool ends = ir->nodes[ir->nodes[statements].last].kind == TA_IR_RETURN || ir->nodes[statements].type == TA_IR_NEVER;

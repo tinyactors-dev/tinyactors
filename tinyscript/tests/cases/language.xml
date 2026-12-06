@@ -1220,17 +1220,22 @@ console.log(made(() =&gt; class Payment extends Payment {}), made(() =&gt; class
     <command args="run heritage.js"><stdout>ReferenceError ReferenceError Order</stdout></command>
   </case>
   <case id="derived-return-in-catching-try">
-    <description>A derived constructor checks its result once its body has ended, so no catch in it can catch the TypeError: a return in a try with a catch clause is refused by name until the check moves past the catch. A base class's is not refused.</description>
+    <description>A derived constructor checks its result once its body has ended, so no catch of its catches the TypeError: a return in a try with a catch clause leaves the body, through any finally, to the one check after it. A base class's return is not checked.</description>
     <file name="derived.js">
-class Base {}
-class Order extends Base { constructor() { super(); try { return 0; } catch (e) { return; } } }
-console.log(typeof new Order());
+class Base { constructor() { this.kind = "order"; } }
+class Order extends Base { constructor() { super(); try { return 0; } catch (e) { return { caught: true }; } } }
+class Refund extends Base { constructor() { super(); try { try { return 5; } finally { this.closed = 1; } } catch (e) { this.caught = 1; } } }
+class Payment extends Base { constructor(id) { super(); try { if (id) return { id }; } catch (e) {} this.open = true; } }
+for (const K of [Order, Refund]) { try { new K(); console.log("no error"); } catch (e) { console.log(K.name, e.constructor.name); } }
+console.log(JSON.stringify(new Payment(7)), JSON.stringify(new Payment(0)));
 </file>
     <file name="base.js">
 class Payment { constructor() { try { return 0; } catch (e) {} } }
 console.log(typeof new Payment());
 </file>
-    <command args="run derived.js"><exit>failure</exit><contains stream="output">a return in a derived constructor's try with a catch clause</contains></command>
+    <command args="run derived.js"><stdout>Order TypeError
+Refund TypeError
+{"id":7} {"kind":"order","open":true}</stdout></command>
     <command args="run base.js"><stdout>object</stdout></command>
   </case>
   <case id="wide-spread-guest-callee">

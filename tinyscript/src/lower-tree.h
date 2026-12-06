@@ -161,6 +161,10 @@ struct ta_tree_lowering {
     uint8_t reference_use;
     uint32_t reference_receiver;
     uint32_t this_cell; /* A derived constructor's or an arrow's this cell: its local + 1, or 0 (lower-tree-class.c). */
+    /* A derived constructor with a return inside a try that catches (ta_tree_derived_return): the
+     * block its body runs in, which such a return leaves with its value in derived_kept (its local +
+     * 1), and after which its one return makes the check; 0 for none. */
+    uint32_t derived_exit, derived_kept;
     uint32_t new_target_cell; /* An arrow's new.target: its cell's local + 1, or 0 (lower-tree-function.c). */
     uint32_t arguments_cell; /* An arrow's arguments, its function's object: its cell's local + 1, or 0. */
     uint32_t home_cell; /* An arrow's super: its method's home object cell, the local holding it + 1, or 0. */

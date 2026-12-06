@@ -504,14 +504,42 @@ static bool ta_tree_return_caught(const ta_tree_lowering *lowering)
     return false;
 }
 
+/* A return in a derived constructor's try that catches: a derived constructor checks what it
+ * returns once its body has ended (10.2.2 [[Construct]] step 10), so no catch of its may catch the
+ * TypeError. Every other return makes the check where it is (ta_tree_class_returns); this one keeps
+ * its value and leaves the block the body runs in, through any finally on the way (ta_tree_jump),
+ * to the body's one return after it (ta_tree_build). */
+static bool ta_tree_derived_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    ta_ir *ir = &lowering->ir;
+    ta_ir_children values = ta_tree_values(lowering, frame);
+    if (values.count > 1) return false;
+    uint32_t site = ta_tree_site(lowering, &frame->node);
+    uint32_t value = values.count ? values.nodes[0] : ta_tree_undefined(ir);
+    if (value == 0) return false;
+    if (ir->nodes[value].type == TA_IR_NEVER) return ta_tree_push(lowering, value);
+    if (ir->nodes[value].type == TA_VOID)
+        value = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){value, ta_tree_undefined(ir)}, 2}});
+    if (lowering->derived_exit == 0) {
+        ta_function *function = lowering->body->function;
+        uint32_t slot = function->parameter_count + function->local_count;
+        if (!ta_append_local_type(lowering->program->scratch, function, TA_DYNAMIC)) return ta_tree_frame_full(lowering), false;
+        lowering->derived_kept = slot + 1;
+        lowering->derived_exit = ta_ir_block(ir, (ta_ir_block_fields){.type = TA_VOID, .site = site});
+    }
+    lowering->returns = TA_DYNAMIC;
+    uint32_t keep = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = lowering->derived_kept - 1, .variable = TA_DYNAMIC,
+        .value = ta_ir_box(ir, value, site)});
+    uint32_t jump = ta_tree_jump(lowering, &(ta_tree_exit){.floor = UINT32_MAX, .label = lowering->derived_exit, .site = site});
+    return jump != 0 && ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER,
+        .body = {(uint32_t[]){keep, jump}, 2}}));
+}
+
 static bool ta_tree_return(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    /* A derived constructor checks what it returns once its body has ended (10.2.2 [[Construct]]
-     * step 10), so a catch around the return cannot catch the TypeError; the check is made at the
-     * return (ta_tree_class_returns), inside the try, which a catch would wrongly catch. */
     if (lowering->this_cell != 0 && !(lowering->body->lexical != NULL && lowering->body->lexical->arrow) &&
         ta_tree_return_caught(lowering))
-        return ta_tree_unsupported(lowering, &frame->node, "a return in a derived constructor's try with a catch clause");
+        return ta_tree_derived_return(lowering, frame);
     /* A Script or a Module holds no return (ECMA-262 16.1.1, 16.2.1.1: [~Return]). */
     if (lowering->function == TA_RESOLVE_NONE || ta_tree_eval_code(lowering, false))
         return ta_tree_early_error(lowering, &frame->node, "return outside a function");
