@@ -961,11 +961,9 @@ ta_binary64 ta_typed_constructor(const ta_tinyscript_executor *state, ta_binary6
     return box ? ta_pack_value(TA_NATIVE, ta_element_constructors[box->type]) : ta_pack_value(TA_VOID, 0);
 }
 
-bool ta_typed_create(ta_tinyscript_executor *state, ta_binary64 exemplar, double length)
+bool ta_typed_create(ta_tinyscript_executor *state, const ta_typed_shape *shape)
 {
-    const ta_byte_box *box = ta_byte_array_at(state, exemplar);
-    if (!box) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    return ta_new_typed(state, (ta_array_shape){length, box->type, ta_pack_value(TA_VOID, 0)}) != NULL;
+    return ta_new_typed(state, (ta_array_shape){shape->length, shape->type, ta_pack_value(TA_VOID, 0)}) != NULL;
 }
 
 bool ta_typed_species_result(ta_tinyscript_executor *state, const ta_typed_species *species)
@@ -978,6 +976,18 @@ bool ta_typed_species_result(ta_tinyscript_executor *state, const ta_typed_speci
     if (exemplar && ta_bigint_type(made->type) != ta_bigint_type(exemplar->type))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot mix BigInt and other types, use explicit conversions");
     return true;
+}
+
+bool ta_typed_iterates(ta_tinyscript_executor *state, ta_binary64 source)
+{
+    return ta_object_type(ta_tag_kind(source.bits)) && !ta_byte_array_at(state, source) && !ta_buffer_at(state, source) &&
+        ta_other_iterable(state, source);
+}
+
+bool ta_typed_from_list(ta_tinyscript_executor *state, const ta_typed_list *list)
+{
+    ta_byte_fill fill = {.source = list->values, .prototype = list->prototype, .type = list->type};
+    return ta_fill_from_array_like(state, &fill);
 }
 
 /* BYTES_PER_ELEMENT (23.2.6.1, 23.2.7.1) of the constructor's type, read-only and permanent. */

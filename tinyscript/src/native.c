@@ -742,6 +742,13 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             return ta_push_slot(state, text) && (!truth_result || ta_boolean_result(state));
         }
     }
+    if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_FROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+        ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+        bool driven;
+        if (!ta_visit_from_start(state, &(ta_typed_from){frame[0], count ? frame[2] : undef, count > 1 ? frame[3] : undef,
+                count > 2 ? frame[4] : undef, base, truth_result}, &driven)) return false;
+        if (driven) return true;
+    }
     unsigned typed_mode = !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE ? ta_visit_typed_mode(id) : 0;
     if (typed_mode) {
         /* %TypedArray%.prototype's callback methods run on the visit driver (visit.c). */
@@ -958,6 +965,27 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         /* A subclass's new target would give the function its own prototype: not built yet. */
         if (construct && frame[0].bits != frame[1].bits) return ta_unsupported(state, "constructing a subclass of Function");
         return ta_dynamic_function(state, &(ta_dynamic_call){args, base, ta_dynamic_kind(id), truth_result});
+    }
+    if (construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && count) {
+        /* A collection or a typed array made from an iterable runs the iteration driver (builtin-iterator.c). */
+        ta_native_invocation construction = {frame[0], frame[1], args};
+        ta_binary64 undef = ta_pack_value(TA_VOID, 0), source = args.values[0];
+        int type = ta_typedarray_type(id);
+        if (type >= 0 && ta_typed_iterates(state, source)) {
+            ta_binary64 prototype = undef;
+            if (frame[0].bits != frame[1].bits && !ta_constructor_prototype(state, frame[0], &prototype)) return false;
+            state->hot.value_count = base;
+            return ta_iterate_start(state, &(ta_iterate_request){.iterable = source, .method = undef, .target = undef,
+                .prototype = prototype, .mode = TA_ITERATE_TYPED, .type = type, .truth_result = truth_result});
+        }
+        if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKSET && ta_collection_iterates(state, &construction)) {
+            if (!ta_invoke_native_constructor(state, &(ta_native_invocation){frame[0], frame[1], {NULL, 0}})) return false;
+            ta_binary64 collection = ta_pop_slot(state);
+            state->hot.value_count = base;
+            bool map = id == TA_NATIVE_GLOBAL_MAP || id == TA_NATIVE_GLOBAL_WEAKMAP;
+            return ta_iterate_start(state, &(ta_iterate_request){.iterable = source, .method = undef, .target = collection,
+                .prototype = undef, .mode = map ? TA_ITERATE_MAP : TA_ITERATE_SET, .truth_result = truth_result});
+        }
     }
     if (construct && id == TA_NATIVE_GLOBAL_PROMISE)
         return ta_promise_native(state, &(ta_promise_native_call){id, frame[0], args, base, truth_result});

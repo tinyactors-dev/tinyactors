@@ -203,6 +203,28 @@ bool ta_construct_table(ta_tinyscript_executor *state, uint32_t intrinsic)
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = set});
 }
 
+bool ta_collection_iterates(ta_tinyscript_executor *state, const ta_native_invocation *construction)
+{
+    uint32_t id = (uint32_t)construction->method.bits;
+    ta_binary64 source = construction->args.count ? construction->args.values[0] : ta_pack_value(TA_VOID, 0);
+    uint8_t kind = ta_tag_kind(source.bits);
+    if (kind == TA_VOID || kind == TA_NULL) return false;
+    bool map = id == TA_NATIVE_GLOBAL_MAP || id == TA_NATIVE_GLOBAL_WEAKMAP;
+    bool native = kind == TA_ARRAY || (id == TA_NATIVE_GLOBAL_MAP && kind == TA_MAP) || (id == TA_NATIVE_GLOBAL_SET && kind == TA_SET) ||
+        (id == TA_NATIVE_GLOBAL_SET && kind == TA_STRING);
+    if (!native) return true;
+    /* The adder the collection's prototype gives: another than the intrinsic one is called per value. */
+    ta_binary64 prototype;
+    if (!ta_constructor_prototype(state, construction->receiver, &prototype)) return false;
+    if (!ta_object_type(ta_tag_kind(prototype.bits)) && !ta_constructor_prototype(state, construction->method, &prototype)) return false;
+    ta_key key = map ? ta_fixed_key(TA_FIELD_SET) : ta_native_key(TA_NATIVE_SET_ADD);
+    uint64_t adder = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, (ta_key_query){prototype, &key}, &adder);
+    uint32_t intrinsic = id == TA_NATIVE_GLOBAL_MAP ? TA_NATIVE_MAP_SET : id == TA_NATIVE_GLOBAL_SET ? TA_NATIVE_SET_ADD :
+        id == TA_NATIVE_GLOBAL_WEAKMAP ? TA_NATIVE_WEAK_MAP_SET : TA_NATIVE_WEAK_SET_ADD;
+    return adder != ta_pack_value(TA_NATIVE, intrinsic).bits;
+}
+
 bool ta_identity_valid(const ta_tinyscript_executor *state, uint8_t kind, double scalar)
 {
     switch (kind) {

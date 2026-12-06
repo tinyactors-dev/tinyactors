@@ -939,6 +939,10 @@ bool ta_bigint_width(ta_tinyscript_executor *state, bool signed_result);
 
 /* builtin-collection.c */
 bool ta_table_consume(ta_tinyscript_executor *state, ta_ordered_table *table, ta_binary64 element);
+/* Whether new Map, Set, WeakMap or WeakSet (the construction's method, its receiver the new target)
+ * of its first argument runs the iteration driver: an iterable other than those ta_construct_table
+ * takes, or an adder on the collection's prototype other than the intrinsic one. */
+bool ta_collection_iterates(ta_tinyscript_executor *state, const ta_native_invocation *construction);
 bool ta_construct_table(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_identity_valid(const ta_tinyscript_executor *state, uint8_t kind, double scalar);
 bool ta_set_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
@@ -1140,7 +1144,7 @@ bool ta_push_element(ta_tinyscript_executor *state, const ta_byte_box *box, size
  * ta_typed_read: Get of an index, undefined out of bounds or detached (a BigInt allocates).
  * ta_typed_write: TypedArraySetElement of an index (10.4.5.16). ta_typed_constructor: the
  * exemplar's intrinsic constructor, the default of TypedArraySpeciesCreate (23.2.4.1).
- * ta_typed_create: a new typed array of the exemplar's type and length elements, pushed.
+ * ta_typed_create: a new typed array of the type and length elements, with its type's prototype, pushed.
  * ta_typed_species_result: a species constructor's result checked (TypedArrayCreateFromConstructor,
  * 23.2.4.2, and the content type): a TypeError unless it is a typed array, not detached, of at least
  * length elements and of the exemplar's content type. */
@@ -1151,8 +1155,16 @@ double ta_typed_length(const ta_tinyscript_executor *state, ta_binary64 value);
 bool ta_typed_read(ta_tinyscript_executor *state, const ta_typed_slot *slot, ta_binary64 *value);
 bool ta_typed_write(ta_tinyscript_executor *state, const ta_typed_slot *slot);
 ta_binary64 ta_typed_constructor(const ta_tinyscript_executor *state, ta_binary64 exemplar);
-bool ta_typed_create(ta_tinyscript_executor *state, ta_binary64 exemplar, double length);
+typedef struct { uint8_t type; double length; } ta_typed_shape;
+bool ta_typed_create(ta_tinyscript_executor *state, const ta_typed_shape *shape);
 bool ta_typed_species_result(ta_tinyscript_executor *state, const ta_typed_species *species);
+/* Whether new TA(source) iterates source (23.2.5.1.4): an object that is no typed array and no
+ * ArrayBuffer, with an @@iterator on its chain, other than an Array (whose values the array-like path
+ * reads as its iterator would). ta_typed_from_list: a new typed array of the type and prototype (the
+ * type's own when it is no object) holding the values of an array, pushed. */
+typedef struct { ta_binary64 values, prototype; uint8_t type; } ta_typed_list;
+bool ta_typed_iterates(ta_tinyscript_executor *state, ta_binary64 source);
+bool ta_typed_from_list(ta_tinyscript_executor *state, const ta_typed_list *list);
 /* A BigInt of an element's 64 bits, read as two's complement for BigInt64 (type), pushed. */
 bool ta_push_bigint_bits(ta_tinyscript_executor *state, uint64_t bits, uint8_t type);
 /* The Uint8Array a value is, or NULL. */

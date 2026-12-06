@@ -253,6 +253,10 @@ setter entered
   <description>tests/typedarray-callbacks.js runs and prints what it should: %TypedArray%.prototype's callback methods on the visit driver.</description>
   <command args="run tests/typedarray-callbacks.js"><stdout>0</stdout></command>
   </case>
+  <case id="iterable-construction">
+  <description>tests/iterable-construction.js runs and prints what it should: Set, Map, WeakSet, WeakMap and typed arrays made from iterables on the iteration driver, and %TypedArray%.from with a mapping function.</description>
+  <command args="run tests/iterable-construction.js"><stdout>0</stdout></command>
+  </case>
   <case id="bigint-typedarray-console">
     <description>console.log prints a BigInt64Array's and a BigUint64Array's elements as BigInts, as Node does: each element read makes a BigInt.</description>
     <file name="bigint-console.js">const ledger = new BigInt64Array([-1n, 2n ** 62n]); console.log(ledger, new BigUint64Array(ledger.buffer), { ...ledger });</file>

@@ -194,6 +194,59 @@ The loop, the element reads and the result's writes are C. Each element is one s
 
 A callback that throws throws out of the method.
 
+## Typed arrays' callback methods
+
+%TypedArray%.prototype's `every`, `filter`, `find`, `findIndex`, `findLast`, `findLastIndex`,
+`forEach`, `map`, `reduce`, `reduceRight` and `some` run on the same kind, `TA_DRIVER_VISIT`, with
+the same operands; the receiver being a typed array selects their semantics (Array's methods never
+drive one). The receiver is validated first (a TypeError for another value or a detached buffer),
+then the callback. Every index below the length read at the start is visited, and its Get is
+undefined once the buffer is detached. `map` makes its result before the loop and `filter` after it,
+with the kept elements' count, by TypedArraySpeciesCreate as steps: the constructor's read, its
+`@@species`' read and a species constructor's construction are requests when they are guest code;
+the intrinsic `%TypedArray%[@@species]` answers in C, and the default constructor makes the result
+in C. The result of a species constructor must be a typed array, not detached, at least as long as
+asked, and of the receiver's content type. A mapped value is stored with the element type's
+conversion; one whose conversion needs guest code is refused.
+
+`%TypedArray%.from(source, mapfn, thisArg)` is the mode `TA_VISIT_FROM` of the kind: it reads
+`source[@@iterator]` (a getter is a request), collects an iterable's values with the iteration
+driver below as a request (a dense array or a typed array whose iteration is the intrinsic one is
+read in place), or takes an array-like source as it is; makes the target with `this`, in C for an
+intrinsic constructor and by a construction request otherwise; then calls `mapfn(value, index)`
+per element and stores each result. With no `mapfn`, an intrinsic constructor and a source that is
+no other iterable, the native copies it at once.
+
+## The iteration driver
+
+The kind `TA_DRIVER_ITERATE` (`src/visit.c`) is GetIterator, IteratorStepValue and IteratorClose as
+steps, for a built-in that takes an iterable. Its modes:
+
+- `COLLECT` returns an array of the values (IteratorToList), for a driver that asks for it as a
+  request (`%TypedArray%.from`);
+- `TYPED` makes a typed array of the values with the element type and prototype it was given:
+  `new Int8Array(iterable)` and the others, for an object with an `@@iterator` other than an array,
+  a typed array or an ArrayBuffer;
+- `SET` and `MAP` read the target's `add` or `set` and call it per value, or per entry with the
+  entry's `0` and `1`: `new Set`, `new Map`, `new WeakSet` and `new WeakMap` of an iterable the
+  native construction does not take (anything but an array, a collection of the same kind or a
+  string for a Set), or when the collection's prototype has an adder of its own (a subclass's
+  `add`, a patched `Map.prototype.set`). The collection is made first, empty, as the native makes it.
+
+Each property read (`@@iterator`, `next`, `done`, `value`, an entry's `0` and `1`, `return`, the
+adder) is a plain read in C when the object is an ordinary one and the property is data, a getter's
+call when it is an accessor, and `Reflect.get` for a proxy or an exotic object (`ta_driver_get`);
+the calls of the iterator method, `next` and the adder are requests. Each value costs at least
+`next`'s call, so no step loops over the iterable. What the adder throws, an entry that is not an
+object and what reading an entry throws close the iterator: its `return` is read and called, what
+either throws is dropped, and the original exception is thrown. What the iterator's own methods
+throw is thrown as it is.
+
+The operands: the iterable, then the iterator; the next method (before the start, an iterator
+method the caller already read); the target (the list or the collection); the adder (`TYPED`: the
+element type); the iteration result, then the entry; the entry's key (`TYPED`: the prototype); and
+the exception a close rethrows.
+
 ## What a new driver needs
 
 1. A kind in `ta_driver_kind` and its steps in `ta_driver_kinds`.

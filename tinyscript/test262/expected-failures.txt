@@ -1742,14 +1742,13 @@ built-ins/JSON/stringify/value-array-abrupt.js
 built-ins/JSON/stringify/value-array-proxy.js
 built-ins/JSON/stringify/value-object-proxy.js
 
-# built-ins/Map: 7 failing (timeout 2, runtime-error 5); most often uncaught exception: Error: Expected a Test262Error to be thrown but no exception was thrown at all
+# built-ins/Map: 6 failing (runtime-error 4, timeout 2); most often uncaught exception: Error: `Map.prototype.set` called twice. Expected SameValue(«0», «2») to be true
 built-ins/Map/get-set-method-failure.js
 built-ins/Map/iterable-calls-set.js
 built-ins/Map/iterator-close-after-set-failure.js
 built-ins/Map/iterator-close-failure-after-set-failure.js
 built-ins/Map/iterator-items-are-not-object.js
 built-ins/Map/map-iterable-throws-when-set-is-not-callable.js
-built-ins/Map/valid-keys.js
 
 # built-ins/NativeErrors: 1 failing (runtime-error 1); most often execution trapped or output failed
 built-ins/NativeErrors/nativeerror-tostring-message-throws-toprimitive.js
@@ -2641,19 +2640,11 @@ built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec.js
 built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
 built-ins/RegExpStringIteratorPrototype/next/regexp-tolength-lastindex-throws.js
 
-# built-ins/Set: 12 failing (timeout 1, unsupported 7, runtime-error 4); most often test: outside the supported profile: not lowered yet: spread_element
-built-ins/Set/prototype/difference/subclass-receiver-methods.js
-built-ins/Set/prototype/intersection/subclass-receiver-methods.js
-built-ins/Set/prototype/isDisjointFrom/subclass-receiver-methods.js
-built-ins/Set/prototype/isSubsetOf/subclass-receiver-methods.js
-built-ins/Set/prototype/isSupersetOf/subclass-receiver-methods.js
-built-ins/Set/prototype/symmetricDifference/subclass-receiver-methods.js
-built-ins/Set/prototype/union/subclass-receiver-methods.js
+# built-ins/Set: 4 failing (runtime-error 3, timeout 1); most often instruction budget exhausted
 built-ins/Set/set-get-add-method-failure.js
 built-ins/Set/set-iterable-calls-add.js
 built-ins/Set/set-iterable-throws-when-add-is-not-callable.js
 built-ins/Set/set-iterator-close-after-add-failure.js
-built-ins/Set/valid-values.js
 
 # built-ins/String: 38 failing (timeout 1, unsupported 3, runtime-error 34); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/String/S15.5.1.1_A1_T8.js
@@ -2720,19 +2711,12 @@ built-ins/ThrowTypeError/length.js
 built-ins/ThrowTypeError/name.js
 built-ins/ThrowTypeError/unique-per-realm-function-proto.js
 
-# built-ins/TypedArray: 1072 failing (431 run now: runtime-error 431; 641 not run); most often unsupported runtime operation: a typed array made from an iterable other than an Array or a typed array
+# built-ins/TypedArray: 1065 failing (runtime-error 1065); most often unsupported runtime operation: a resizable ArrayBuffer (maxByteLength)
 built-ins/TypedArray/from/arylk-get-length-error.js
 built-ins/TypedArray/from/arylk-to-length-error.js
-built-ins/TypedArray/from/from-array-mapper-detaches-result.js
 built-ins/TypedArray/from/from-array-mapper-makes-result-out-of-bounds.js
-built-ins/TypedArray/from/from-typedarray-into-itself-mapper-detaches-result.js
 built-ins/TypedArray/from/from-typedarray-into-itself-mapper-makes-result-out-of-bounds.js
-built-ins/TypedArray/from/from-typedarray-mapper-detaches-result.js
 built-ins/TypedArray/from/from-typedarray-mapper-makes-result-out-of-bounds.js
-built-ins/TypedArray/from/iter-access-error.js
-built-ins/TypedArray/from/iter-invoke-error.js
-built-ins/TypedArray/from/iter-next-error.js
-built-ins/TypedArray/from/iter-next-value-error.js
 built-ins/TypedArray/from/iterated-array-changed-by-tonumber.js
 built-ins/TypedArray/of/resized-with-out-of-bounds-and-in-bounds-indices.js
 built-ins/TypedArray/out-of-bounds-behaves-like-detached.js
@@ -3794,7 +3778,7 @@ built-ins/TypedArray/prototype/with/value-throw-completion.js
 built-ins/TypedArray/resizable-buffer-length-tracking-1.js
 built-ins/TypedArray/resizable-buffer-length-tracking-2.js
 
-# built-ins/TypedArrayConstructors: 284 failing (runtime-error 284); most often unsupported runtime operation: a typed array made from an iterable other than an Array or a typed array
+# built-ins/TypedArrayConstructors: 243 failing (runtime-error 243); most often unsupported runtime operation: a resizable ArrayBuffer (maxByteLength)
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/byteoffset-to-number-detachbuffer.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/byteoffset-to-number-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/custom-proto-access-throws.js
@@ -3809,18 +3793,12 @@ built-ins/TypedArrayConstructors/ctors-bigint/length-arg/returns-object.js
 built-ins/TypedArrayConstructors/ctors-bigint/length-arg/undefined-newtarget-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/no-args/custom-proto-access-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/as-array-returns.js
-built-ins/TypedArrayConstructors/ctors-bigint/object-arg/as-generator-iterable-returns.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/boolean-tobigint.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/custom-proto-access-throws.js
-built-ins/TypedArrayConstructors/ctors-bigint/object-arg/iterating-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/iterator-not-callable-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/iterator-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/length-throws.js
-built-ins/TypedArrayConstructors/ctors-bigint/object-arg/null-tobigint.js
-built-ins/TypedArrayConstructors/ctors-bigint/object-arg/number-tobigint.js
-built-ins/TypedArrayConstructors/ctors-bigint/object-arg/string-nan-tobigint.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/string-tobigint.js
-built-ins/TypedArrayConstructors/ctors-bigint/object-arg/symbol-tobigint.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/throws-from-property.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/throws-setting-obj-to-primitive-typeerror.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/throws-setting-obj-to-primitive.js
@@ -3829,7 +3807,6 @@ built-ins/TypedArrayConstructors/ctors-bigint/object-arg/throws-setting-obj-valu
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/throws-setting-obj-valueof.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/throws-setting-property.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/undefined-newtarget-throws.js
-built-ins/TypedArrayConstructors/ctors-bigint/object-arg/undefined-tobigint.js
 built-ins/TypedArrayConstructors/ctors-bigint/typedarray-arg/custom-proto-access-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/typedarray-arg/same-ctor-buffer-ctor-species-null.js
 built-ins/TypedArrayConstructors/ctors-bigint/typedarray-arg/same-ctor-buffer-ctor-species-undefined.js
@@ -3851,11 +3828,9 @@ built-ins/TypedArrayConstructors/ctors/length-arg/new-instance-extensibility.js
 built-ins/TypedArrayConstructors/ctors/length-arg/returns-object.js
 built-ins/TypedArrayConstructors/ctors/length-arg/undefined-newtarget-throws.js
 built-ins/TypedArrayConstructors/ctors/no-args/custom-proto-access-throws.js
-built-ins/TypedArrayConstructors/ctors/object-arg/as-generator-iterable-returns.js
 built-ins/TypedArrayConstructors/ctors/object-arg/custom-proto-access-throws.js
 built-ins/TypedArrayConstructors/ctors/object-arg/iterated-array-changed-by-tonumber.js
 built-ins/TypedArrayConstructors/ctors/object-arg/iterated-array-with-modified-array-iterator.js
-built-ins/TypedArrayConstructors/ctors/object-arg/iterating-throws.js
 built-ins/TypedArrayConstructors/ctors/object-arg/iterator-not-callable-throws.js
 built-ins/TypedArrayConstructors/ctors/object-arg/iterator-throws.js
 built-ins/TypedArrayConstructors/ctors/object-arg/length-throws.js
@@ -3876,38 +3851,14 @@ built-ins/TypedArrayConstructors/ctors/typedarray-arg/src-typedarray-resizable-b
 built-ins/TypedArrayConstructors/ctors/typedarray-arg/undefined-newtarget-throws.js
 built-ins/TypedArrayConstructors/from/BigInt/arylk-get-length-error.js
 built-ins/TypedArrayConstructors/from/BigInt/arylk-to-length-error.js
-built-ins/TypedArrayConstructors/from/BigInt/custom-ctor-does-not-instantiate-ta-throws.js
 built-ins/TypedArrayConstructors/from/BigInt/custom-ctor-returns-other-instance.js
 built-ins/TypedArrayConstructors/from/BigInt/custom-ctor-returns-smaller-instance-throws.js
-built-ins/TypedArrayConstructors/from/BigInt/custom-ctor.js
-built-ins/TypedArrayConstructors/from/BigInt/iter-access-error.js
-built-ins/TypedArrayConstructors/from/BigInt/iter-invoke-error.js
-built-ins/TypedArrayConstructors/from/BigInt/iter-next-error.js
-built-ins/TypedArrayConstructors/from/BigInt/iter-next-value-error.js
-built-ins/TypedArrayConstructors/from/BigInt/mapfn-abrupt-completion.js
-built-ins/TypedArrayConstructors/from/BigInt/mapfn-arguments.js
-built-ins/TypedArrayConstructors/from/BigInt/mapfn-this-with-thisarg.js
-built-ins/TypedArrayConstructors/from/BigInt/mapfn-this-without-thisarg-strict.js
-built-ins/TypedArrayConstructors/from/BigInt/new-instance-using-custom-ctor.js
-built-ins/TypedArrayConstructors/from/BigInt/new-instance-with-mapfn.js
 built-ins/TypedArrayConstructors/from/BigInt/property-abrupt-completion.js
 built-ins/TypedArrayConstructors/from/BigInt/set-value-abrupt-completion.js
 built-ins/TypedArrayConstructors/from/arylk-get-length-error.js
 built-ins/TypedArrayConstructors/from/arylk-to-length-error.js
-built-ins/TypedArrayConstructors/from/custom-ctor-does-not-instantiate-ta-throws.js
 built-ins/TypedArrayConstructors/from/custom-ctor-returns-other-instance.js
 built-ins/TypedArrayConstructors/from/custom-ctor-returns-smaller-instance-throws.js
-built-ins/TypedArrayConstructors/from/custom-ctor.js
-built-ins/TypedArrayConstructors/from/iter-access-error.js
-built-ins/TypedArrayConstructors/from/iter-invoke-error.js
-built-ins/TypedArrayConstructors/from/iter-next-error.js
-built-ins/TypedArrayConstructors/from/iter-next-value-error.js
-built-ins/TypedArrayConstructors/from/mapfn-abrupt-completion.js
-built-ins/TypedArrayConstructors/from/mapfn-arguments.js
-built-ins/TypedArrayConstructors/from/mapfn-this-with-thisarg.js
-built-ins/TypedArrayConstructors/from/mapfn-this-without-thisarg-strict.js
-built-ins/TypedArrayConstructors/from/new-instance-using-custom-ctor.js
-built-ins/TypedArrayConstructors/from/new-instance-with-mapfn.js
 built-ins/TypedArrayConstructors/from/property-abrupt-completion.js
 built-ins/TypedArrayConstructors/from/set-value-abrupt-completion.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/desc-value-throws.js
@@ -3915,7 +3866,6 @@ built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/detached-buf
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/key-is-greater-than-last-index.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/key-is-lower-than-zero.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/key-is-minus-zero.js
-built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/key-is-not-canonical-index.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/key-is-not-integer.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/key-is-not-numeric-index-throws.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/key-is-not-numeric-index.js
@@ -3929,10 +3879,7 @@ built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/key-is-numer
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/key-is-numericindex-desc-not-writable.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/key-is-numericindex.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/key-is-symbol.js
-built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/non-extensible-new-key.js
-built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/non-extensible-redefine-key.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/set-value.js
-built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/this-is-not-extensible.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/tonumber-value-detached-buffer.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/conversion-operation-consistent-nan.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/desc-value-throws.js
@@ -3940,7 +3887,6 @@ built-ins/TypedArrayConstructors/internals/DefineOwnProperty/detached-buffer-thr
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/key-is-greater-than-last-index.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/key-is-lower-than-zero.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/key-is-minus-zero.js
-built-ins/TypedArrayConstructors/internals/DefineOwnProperty/key-is-not-canonical-index.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/key-is-not-integer.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/key-is-not-numeric-index-throws.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/key-is-not-numeric-index.js
@@ -3954,10 +3900,7 @@ built-ins/TypedArrayConstructors/internals/DefineOwnProperty/key-is-numericindex
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/key-is-numericindex-desc-not-writable.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/key-is-numericindex.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/key-is-symbol.js
-built-ins/TypedArrayConstructors/internals/DefineOwnProperty/non-extensible-new-key.js
-built-ins/TypedArrayConstructors/internals/DefineOwnProperty/non-extensible-redefine-key.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/set-value.js
-built-ins/TypedArrayConstructors/internals/DefineOwnProperty/this-is-not-extensible.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/tonumber-value-detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/indexed-value-ab-strict.js
 built-ins/TypedArrayConstructors/internals/Delete/BigInt/key-is-not-minus-zero-strict.js
@@ -4178,7 +4121,7 @@ built-ins/WeakMap/set-not-callable-throws.js
 built-ins/WeakRef/prototype-from-newtarget-abrupt.js
 built-ins/WeakRef/prototype-from-newtarget-custom.js
 
-# built-ins/WeakSet: 5 failing (runtime-error 5); most often uncaught exception: Error: Expected a Test262Error but got a TypeError
+# built-ins/WeakSet: 5 failing (runtime-error 5); most often uncaught exception: Error: Called WeakSet#add for each object Expected SameValue(«0», «2») to be true
 built-ins/WeakSet/add-not-callable-throws.js
 built-ins/WeakSet/get-add-method-failure.js
 built-ins/WeakSet/iterable-with-object-values.js

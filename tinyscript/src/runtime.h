@@ -888,7 +888,7 @@ bool ta_value_update(ta_tinyscript_executor *state);
 enum { TA_DRIVER_SLOTS = 8 };
 typedef enum {
     TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_VISIT, TA_DRIVER_ASYNC, TA_DRIVER_ASSIGN,
-    TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_KINDS
+    TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
 /* How a driver resumes: its step, and the value its request returned or threw. */
@@ -939,6 +939,27 @@ typedef struct { ta_binary64 list, callback, option; unsigned mode; uint32_t bas
 bool ta_visit_start(ta_tinyscript_executor *state, const ta_visit_request *request, bool *started);
 /* The visitor mode of one of %TypedArray%.prototype's callback methods, or 0 for another native. */
 unsigned ta_visit_typed_mode(uint32_t id);
+/* %TypedArray%.from(source, mapfn, thisArg) with this as its constructor: on the visit driver unless
+ * the native copies it (an intrinsic constructor, no mapfn, a source that is not an iterable other
+ * than an array or a typed array). A constructor that is no constructor and a mapfn that is not
+ * callable are TypeErrors before either. */
+typedef struct { ta_binary64 constructor, source, mapfn, option; uint32_t base; bool truth_result; } ta_typed_from;
+bool ta_visit_from_start(ta_tinyscript_executor *state, const ta_typed_from *from, bool *started);
+
+/* visit.c: the iteration driver, TA_DRIVER_ITERATE. COLLECT returns an array of an
+ * iterable's values (IteratorToList), TYPED a typed array of the type and prototype made of them, SET
+ * and MAP add each value or entry to the target with its add or set (AddEntriesFromIterable). method
+ * is an iterator method already read (GetIteratorFromMethod), or undefined for GetIterator. */
+typedef enum { TA_ITERATE_COLLECT = 1, TA_ITERATE_TYPED, TA_ITERATE_SET, TA_ITERATE_MAP, TA_ITERATE_MODES } ta_iterate_mode;
+typedef struct { ta_binary64 iterable, method, target, prototype; unsigned mode; double type; bool truth_result; } ta_iterate_request;
+bool ta_iterate_start(ta_tinyscript_executor *state, const ta_iterate_request *request);
+bool ta_iterate_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+/* Get(object, key) in a driver's step: a plain property is read in C (VALUE, into *value); a getter
+ * is called and a proxy or an exotic object is read through Reflect.get, each a request whose
+ * outcome step takes (REQUESTED); FAILED with an error pending. */
+typedef enum { TA_DRIVER_GET_FAILED, TA_DRIVER_GET_VALUE, TA_DRIVER_GET_REQUESTED } ta_driver_got;
+typedef struct { ta_binary64 object, key; uint32_t step; ta_binary64 *value; } ta_driver_read;
+ta_driver_got ta_driver_get(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_read *read);
 
 /* native.c */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked);
