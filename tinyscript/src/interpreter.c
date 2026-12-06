@@ -2634,6 +2634,23 @@ static __attribute__((noinline)) bool ta_bc_string_to_uint(const ta_tinyscript_e
     return true;
 }
 
+static __attribute__((noinline)) bool ta_bc_array_push_grow(ta_tinyscript_executor *invocation, ta_array *array, uint64_t value)
+{
+    ta_arena *arena = &invocation->hot.managed;
+    if (array->elements.capacity > UINT32_MAX / 2) return false;
+    uint32_t capacity = array->elements.capacity ? array->elements.capacity * 2u : 8u;
+    if (capacity > ta_arena_room(arena) / sizeof *array->elements.values) return false;
+    uint64_t *values = ta_allocate(arena, (size_t)capacity * sizeof *values, _Alignof(uint64_t));
+    if (values == NULL) return false;
+    if (array->elements.size != 0)
+        ta_copy(values, array->elements.values, (size_t)array->elements.size * sizeof *values);
+    array->elements.values = values;
+    array->elements.capacity = capacity;
+    values[array->length] = value;
+    array->elements.used = array->elements.size = ++array->length;
+    return true;
+}
+
 static __attribute__((noinline)) bool ta_bc_string_length(const ta_tinyscript_executor *invocation, ta_binary64 receiver, double *out)
 {
     ta_string_view view;
@@ -3535,6 +3552,49 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 return;
             }
             case TA_BC_CALL_GUEST: {
+                const ta_prepared_function *target_fn = &invocation->module->functions[ip->aux];
+                if (__builtin_expect(target_fn->bc != NULL, 1)) {
+                    const ta_bc_meta info = fn->bc_meta[(uint32_t)(ip - bc)];
+                    uint32_t base = frame->value_base;
+                    if (__builtin_expect(base + info.base_depth <= TA_VALUE_DEPTH, 1)) {
+                        ta_frame *next = ta_push_frame(invocation, target_fn->frame_width);
+                        if (next != NULL) {
+                            if (info.base_depth != 0)
+                                ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
+                            invocation->hot.value_count = base + info.base_depth;
+                            frame->position = (uint32_t)info.wasm_pc + (uint32_t)cost;
+                            next->function = target_fn;
+                            next->position = 0;
+                            next->generator = 0;
+                            next->truth_result = false;
+                            next->in_bc = false;
+                            next->return_mode = TA_RETURN_PLAIN;
+                            next->value_base = base + info.base_depth;
+                            ta_binary64 *next_locals = next->locals;
+                            uint32_t argc = ip->c & 0x7fu;
+                            if (argc > 2u) {
+                                const uint8_t *regs = fn->bc_args + ip->a;
+                                for (uint32_t k = 0; k < argc; ++k) next_locals[k] = locals[regs[k]];
+                            } else {
+                                if (argc >= 1u) next_locals[0] = locals[ip->a];
+                                if (argc >= 2u) next_locals[1] = locals[ip->b];
+                            }
+                            for (uint32_t k = argc; k < target_fn->root_count; ++k) next_locals[k].bits = 0;
+                            if (target_fn->constant_count != 0) {
+                                ta_binary64 *cdst = next_locals + target_fn->const_base;
+                                const double *csrc = target_fn->constants;
+                                for (uint32_t k = 0; k < target_fn->constant_count; ++k) cdst[k].number = csrc[k];
+                            }
+                            remaining -= cost;
+                            frame = next;
+                            fn = target_fn;
+                            bc = target_fn->bc;
+                            locals = next_locals;
+                            ip = bc;
+                            continue;
+                        }
+                    }
+                }
                 ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
                 ta_bc_step_result res = ta_bc_guest_slow(invocation, &step);
                 remaining = step.remaining;
@@ -3547,7 +3607,8 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 const uint8_t *regs = fn->bc_args + ip->c;
                 ta_binary64 callee = locals[regs[1]];
                 uint32_t supplied = ip->a;
-                if (ta_tag_kind(callee.bits) == TA_FUNCTION && invocation->module->plain_dispatch != NULL) {
+                uint8_t ckind = ta_tag_kind(callee.bits);
+                if (ckind == TA_FUNCTION && invocation->module->plain_dispatch != NULL) {
                     const ta_tinyscript_module *module = invocation->module;
                     int32_t raw = (int32_t)callee.bits;
                     uint32_t slot = 0;
@@ -3579,39 +3640,98 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                         continue;
                                     }
                                 }
-                                if (target_fn->bc != NULL && fn->bc_meta[(uint32_t)(ip - bc)].base_depth == 0) {
-                                    ta_frame *next = ta_push_frame(invocation, target_fn->frame_width);
-                                    if (next != NULL) {
-                                        const ta_bc_meta info = fn->bc_meta[(uint32_t)(ip - bc)];
-                                        frame->position = (uint32_t)info.wasm_pc + (uint32_t)cost;
-                                        uint32_t arity = module->functions[ip->aux].type->count - 3u;
-                                        next->function = target_fn;
-                                        next->position = 0;
-                                        next->generator = 0;
-                                        next->truth_result = false;
-                                        next->in_bc = false;
-                                        next->return_mode = TA_RETURN_PLAIN;
-                                        next->value_base = frame->value_base;
-                                        ta_binary64 *next_locals = next->locals;
-                                        ta_binary64 undef = ta_pack_value(TA_VOID, 0);
-                                        next_locals[0] = locals[regs[0]];
-                                        for (uint32_t k = 0; k < supplied; ++k) next_locals[1u + k] = locals[regs[2u + k]];
-                                        for (uint32_t k = supplied; k < arity; ++k) next_locals[1u + k] = undef;
-                                        next_locals[arity + 1u] = callee;
-                                        next_locals[arity + 2u] = undef;
-                                        next_locals[arity + 3u].number = (double)supplied;
-                                        for (uint32_t k = arity + 4u; k < target_fn->root_count; ++k) next_locals[k].bits = 0;
-                                        if (target_fn->constant_count != 0) {
-                                            ta_binary64 *cdst = next_locals + target_fn->const_base;
-                                            const double *csrc = target_fn->constants;
-                                            for (uint32_t k = 0; k < target_fn->constant_count; ++k) cdst[k].number = csrc[k];
+                                if (target_fn->bc != NULL) {
+                                    const ta_bc_meta info = fn->bc_meta[(uint32_t)(ip - bc)];
+                                    uint32_t base = frame->value_base;
+                                    if (__builtin_expect(base + info.base_depth <= TA_VALUE_DEPTH, 1)) {
+                                        ta_frame *next = ta_push_frame(invocation, target_fn->frame_width);
+                                        if (next != NULL) {
+                                            if (info.base_depth != 0)
+                                                ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
+                                            invocation->hot.value_count = base + info.base_depth;
+                                            frame->position = (uint32_t)info.wasm_pc + (uint32_t)cost;
+                                            uint32_t arity = module->functions[ip->aux].type->count - 3u;
+                                            next->function = target_fn;
+                                            next->position = 0;
+                                            next->generator = 0;
+                                            next->truth_result = false;
+                                            next->in_bc = false;
+                                            next->return_mode = TA_RETURN_PLAIN;
+                                            next->value_base = base + info.base_depth;
+                                            ta_binary64 *next_locals = next->locals;
+                                            ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+                                            next_locals[0] = locals[regs[0]];
+                                            for (uint32_t k = 0; k < supplied; ++k) next_locals[1u + k] = locals[regs[2u + k]];
+                                            for (uint32_t k = supplied; k < arity; ++k) next_locals[1u + k] = undef;
+                                            next_locals[arity + 1u] = callee;
+                                            next_locals[arity + 2u] = undef;
+                                            next_locals[arity + 3u].number = (double)supplied;
+                                            for (uint32_t k = arity + 4u; k < target_fn->root_count; ++k) next_locals[k].bits = 0;
+                                            if (target_fn->constant_count != 0) {
+                                                ta_binary64 *cdst = next_locals + target_fn->const_base;
+                                                const double *csrc = target_fn->constants;
+                                                for (uint32_t k = 0; k < target_fn->constant_count; ++k) cdst[k].number = csrc[k];
+                                            }
+                                            remaining -= cost;
+                                            frame = next;
+                                            fn = target_fn;
+                                            bc = target_fn->bc;
+                                            locals = next_locals;
+                                            ip = bc;
+                                            continue;
                                         }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (ckind == TA_NATIVE && invocation->module->plain_native_dispatch &&
+                           invocation->module->dispatch_hook_count == 0) {
+                    uint32_t nid = (uint32_t)callee.bits;
+                    if (nid == TA_NATIVE_STATIC_MATH_IMUL && supplied >= 2u &&
+                        ta_tag_kind(locals[regs[2]].bits) == TA_NUMBER &&
+                        ta_tag_kind(locals[regs[3]].bits) == TA_NUMBER) {
+                        uint32_t prod = ta_number_word(locals[regs[2]].number) * ta_number_word(locals[regs[3]].number);
+                        locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)(int32_t)prod);
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                    if (nid == TA_NATIVE_STATIC_MATH_FLOOR && supplied >= 1u &&
+                        ta_tag_kind(locals[regs[2]].bits) == TA_NUMBER) {
+                        double x = locals[regs[2]].number;
+                        if (x >= -2147483648.0 && x < 2147483648.0) {
+                            int32_t iv = (int32_t)x;
+                            if (x != 0.0) {
+                                locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)(x < (double)iv ? iv - 1 : iv));
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                        }
+                    }
+                    if (nid == TA_NATIVE_ARRAY_APPEND && supplied == 1u &&
+                        ta_tag_kind(locals[regs[0]].bits) == TA_ARRAY &&
+                        !invocation->hot.has_guest_accessors && !invocation->hot.has_read_only_fields) {
+                        uint32_t ref = (uint32_t)locals[regs[0]].bits;
+                        if (ref - 1u < invocation->hot.object_count) {
+                            const ta_object *obj = invocation->hot.objects - ref;
+                            if (obj->kind == TA_OBJECT_ARRAY) {
+                                ta_array *array = obj->value.array;
+                                if (array->elements.dense && !array->nonextensible && !array->length_read_only &&
+                                    !array->has_own_accessors && array->length == array->elements.size) {
+                                    if (array->length < array->elements.capacity) {
+                                        array->elements.values[array->length] = locals[regs[2]].bits;
+                                        array->elements.used = array->elements.size = ++array->length;
+                                        locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)array->length);
                                         remaining -= cost;
-                                        frame = next;
-                                        fn = target_fn;
-                                        bc = target_fn->bc;
-                                        locals = next_locals;
-                                        ip = bc;
+                                        ++ip;
+                                        continue;
+                                    }
+                                    if (ta_bc_array_push_grow(invocation, array, locals[regs[2]].bits)) {
+                                        locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)array->length);
+                                        remaining -= cost;
+                                        ++ip;
                                         continue;
                                     }
                                 }

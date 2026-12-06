@@ -1466,8 +1466,7 @@ static inline ta_binary64 ta_pack_value(uint8_t kind, double scalar)
 static inline double ta_unpack_scalar(ta_binary64 word)
 {
     if (ta_tag_kind(word.bits) == TA_NUMBER) return word.number;
-    uint32_t bits = (uint32_t)word.bits;
-    return bits <= INT32_MAX ? (double)bits : (double)bits - 4294967296.0;
+    return (double)(int32_t)(uint32_t)word.bits;
 }
 
 static inline ta_ordered_table *ta_table_at(const ta_tinyscript_executor *state, double ref, uint8_t type)
