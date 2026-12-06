@@ -3145,7 +3145,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             }
                         }
                     }
-                    const ta_field_read *cached = &invocation->hot.fields[(ref ^ (uint32_t)name) % TA_FIELD_CACHE_SIZE];
+                    const ta_field_read *cached = &invocation->hot.fields[ta_field_cache_index(ref, name)];
                     if (ref != 0 && cached->object == ref && cached->name == name &&
                         __builtin_expect(ta_tag_kind(cached->value) != TA_ACCESSOR, 1)) {
                         locals[ip->dst].bits = cached->value;
@@ -3208,7 +3208,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         }
                     }
                 }
-                const ta_field_read *cached = &invocation->hot.fields[(ref ^ (uint32_t)name) % TA_FIELD_CACHE_SIZE];
+                const ta_field_read *cached = &invocation->hot.fields[ta_field_cache_index(ref, name)];
                 if (ref != 0 && cached->object == ref && cached->name == name &&
                     __builtin_expect(ta_tag_kind(cached->value) != TA_ACCESSOR, 1)) {
                     locals[ip->dst].bits = cached->value;
@@ -3251,7 +3251,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         uint64_t *field = record != NULL ? ta_guarded_writable_slot(record, slot, name) : NULL;
                         if (field != NULL) {
                             *field = value.bits;
-                            ta_invalidate_fields(invocation);
+                            ta_invalidate_record_fields(invocation, record);
                             locals[ip->dst] = value;
                             remaining -= cost;
                             ++ip;
@@ -3623,7 +3623,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     hot->managed.used += pad + sizeof(ta_record);
                     record->prototype = ta_record_ref(hot->root);
                     record->indices = TA_INDICES_NONE;
-                    record->nonextensible = record->has_own_accessors = record->builtin_namespace = false;
+                    record->nonextensible = record->has_own_accessors = record->builtin_namespace = record->is_prototype = false;
                     record->field_count = 0;
                     uint32_t id = hot->free_head;
                     if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
@@ -3654,7 +3654,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         hot->managed.used += pad + sizeof(ta_record);
                         record->prototype = ta_record_ref(hot->root);
                         record->indices = TA_INDICES_NONE;
-                        record->nonextensible = record->has_own_accessors = record->builtin_namespace = false;
+                        record->nonextensible = record->has_own_accessors = record->builtin_namespace = record->is_prototype = false;
                         if (count <= TA_INLINE_FIELDS) {
                             for (uint32_t k = 0; k < count; ++k)
                                 record->fields[k] = (ta_map_pair){.key = shape->keys[k], .value = locals[regs[1u + k]].bits};
@@ -4393,7 +4393,7 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
                                 }
                             }
                         }
-                        const ta_field_read *cached = &invocation->hot.fields[(ref ^ (uint32_t)name) % TA_FIELD_CACHE_SIZE];
+                        const ta_field_read *cached = &invocation->hot.fields[ta_field_cache_index(ref, name)];
                         if (ref != 0 && cached->object == ref && cached->name == name &&
                             __builtin_expect(ta_tag_kind(cached->value) != TA_ACCESSOR, 1)) {
                             values[sp - 2].bits = cached->value;
@@ -4426,7 +4426,7 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
                             }
                         }
                     }
-                    const ta_field_read *cached = &invocation->hot.fields[(ref ^ (uint32_t)name) % TA_FIELD_CACHE_SIZE];
+                    const ta_field_read *cached = &invocation->hot.fields[ta_field_cache_index(ref, name)];
                     if (ref != 0 && cached->object == ref && cached->name == name &&
                         __builtin_expect(ta_tag_kind(cached->value) != TA_ACCESSOR, 1)) {
                         values[sp - 2].bits = cached->value;

@@ -106,6 +106,7 @@ __attribute__((noinline)) ta_record *ta_writable_image_record(ta_tinyscript_exec
     ta_record *copy = ta_allocate(arena, bytes, _Alignof(ta_boxed_record));
     if (!copy) return NULL;
     ta_copy(copy, record, bytes);
+    copy->is_prototype = true;
     if (copy->field_count == TA_RECORD_TABLE && !ta_copy_table(&copy->properties, arena)) return NULL;
     if (copy->field_count == TA_RECORD_SHAPED && copy->compact.shape->count > TA_SHAPE_INLINE) {
         size_t overflow = ta_overflow_capacity(copy->compact.shape->count) * sizeof(uint64_t);

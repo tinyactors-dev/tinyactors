@@ -175,10 +175,6 @@ static bool ta_regexp_set_index(ta_tinyscript_executor *state, ta_binary64 regex
                 record->fields[0].key.type == TA_STRING && record->fields[0].key.value == (double)TA_FIELD_LAST_INDEX &&
                 !record->fields[0].key.read_only && ta_tag_kind(record->fields[0].value) != TA_ACCESSOR) {
                 record->fields[0].value = ta_pack_value(TA_NUMBER, index).bits;
-                uint32_t id = (uint32_t)handle;
-                ta_hot_state *hot = ta_hot(state);
-                for (unsigned i = 0; i < TA_FIELD_CACHE_SIZE; ++i)
-                    if (hot->fields[i].object == id) hot->fields[i].object = 0;
                 return true;
             }
         }

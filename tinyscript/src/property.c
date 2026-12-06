@@ -83,6 +83,7 @@ bool ta_try_change_parent(ta_tinyscript_executor *state, ta_parent_change *chang
         change->rejection = "Object.prototype has an immutable prototype";
     else if (ta_ancestor(state, object, parent)) change->rejection = "Cyclic prototype";
     if (change->rejection) return true;
+    ta_mark_prototype(state, parent);
     if (record) {
         ta_record *writable = ta_writable_record(state, record);
         if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -273,7 +274,7 @@ bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_
 
 bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
 {
-    ta_field_read *cached = &state->hot.fields[(read->object ^ (uint32_t)read->name) % TA_FIELD_CACHE_SIZE];
+    ta_field_read *cached = &state->hot.fields[ta_field_cache_index(read->object, read->name)];
     if (read->object && cached->object == read->object && cached->name == read->name) {
         read->value = cached->value;
         return true;
@@ -322,7 +323,8 @@ bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
     /* Named writes invalidate this cache regardless of which ancestor owns
      * the property. Typed Array writes can change indices and length without
      * a named write; always read those two forms from their backing store. */
-    if (key.type == TA_STRING && !ta_equals_ascii(key.tail, ta_text("length"))) *cached = *read;
+    if (key.type == TA_STRING && !ta_equals_ascii(key.tail, ta_text("length")) &&
+        !ta_equals_ascii(key.tail, ta_text("lastIndex"))) *cached = *read;
     return true;
 }
 
@@ -805,7 +807,7 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
             ta_record *writable = ta_writable_record(state, record);
             if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             if (!ta_put_data_field(state, writable, &pair)) return false;
-            ta_invalidate_fields(state);
+            ta_invalidate_record_fields(state, writable);
         } else {
             if (__builtin_expect(ta_typed_indices(record), 0) && ta_numeric_key(&pair.key)) /* Its own answer, never its chain's. */
                 return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key});

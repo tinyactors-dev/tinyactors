@@ -635,8 +635,9 @@ static ta_record *ta_record_storage(ta_tinyscript_executor *state, const ta_reco
     ta_record *obj = ta_allocate(&state->hot.managed, sizeof *obj, _Alignof(ta_record));
     if (!obj) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
     obj->prototype = ta_record_ref(proto);
+    if (proto && proto != state->hot.root) ta_mark_prototype(state, obj->prototype);
     obj->indices = TA_INDICES_NONE;
-    obj->nonextensible = obj->has_own_accessors = obj->builtin_namespace = false;
+    obj->nonextensible = obj->has_own_accessors = obj->builtin_namespace = obj->is_prototype = false;
     return obj;
 }
 
@@ -655,6 +656,7 @@ bool ta_new_boxed_record(ta_tinyscript_executor *state, const ta_record *proto, 
     ta_boxed_record *box = ta_allocate(&state->hot.managed, string ? sizeof(ta_string_box) : sizeof *box, _Alignof(ta_boxed_record));
     if (!box) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *box = (ta_boxed_record){.ordinary.prototype = ta_record_ref(proto), .primitive = primitive};
+    if (proto && proto != state->hot.root) ta_mark_prototype(state, box->ordinary.prototype);
     if (string) {
         ta_string_box *wrapper = (ta_string_box *)box;
         ta_string_view text;
@@ -695,6 +697,7 @@ bool ta_ensure_root(ta_tinyscript_executor *state)
     ta_map_pair locale = {.key = ta_native_key(TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING).bits};
     locale.key.hidden = true;
     if (!ta_record_put(root, &locale, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    root->is_prototype = true;
     state->hot.root = root;
     return true;
 }

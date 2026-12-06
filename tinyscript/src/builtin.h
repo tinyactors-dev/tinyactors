@@ -115,7 +115,7 @@ typedef struct ta_record {
     uint32_t identity;
     uint8_t field_count;
     uint8_t indices; /* TA_INDICES_*: the exotic integer indices of a String or a typed array object. */
-    bool nonextensible : 1, has_own_accessors : 1, builtin_namespace : 1;
+    bool nonextensible : 1, has_own_accessors : 1, builtin_namespace : 1, is_prototype : 1;
 } ta_record;
 
 /* BYTES: a typed array of Numbers; BIGINT: one of BigInts (BigInt64Array, BigUint64Array), whose
@@ -455,7 +455,7 @@ enum {
 /* A cached data property can only change on a write or prototype change.
  * Keep both hits and misses per invocation; clear them on either mutation. */
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
-enum { TA_FIELD_CACHE_SIZE = 8, TA_IMAGE_KEY_CACHE = 128, TA_LAYOUT_CACHE_SIZE = 256 };
+enum { TA_FIELD_CACHE_SIZE = 32, TA_IMAGE_KEY_CACHE = 128, TA_LAYOUT_CACHE_SIZE = 256 };
 
 /* The part of the executor the inline helpers below reach, its first member, so a helper finds
  * it from the opaque pointer: first the running session's own fields (up to fields), then the
@@ -1715,10 +1715,35 @@ static inline bool ta_has_native_setters(const ta_tinyscript_executor *state)
     return ta_hot_view(state)->well_known[TA_WELL_KNOWN_CONSTRUCTOR + ta_constructor_slots[TA_NATIVE_GLOBAL_URL]] != 0;
 }
 
+static inline uint32_t ta_field_cache_index(uint32_t object, int32_t name)
+{
+    return ((object * UINT32_C(2654435761)) ^ (uint32_t)name) & (TA_FIELD_CACHE_SIZE - 1u);
+}
+
 static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
 {
     ta_hot_state *hot = ta_hot(state);
     for (unsigned i = 0; i < TA_FIELD_CACHE_SIZE; ++i) hot->fields[i].object = 0;
+}
+
+static inline void ta_invalidate_record_fields(ta_tinyscript_executor *state, const ta_record *record)
+{
+    if (!record || record->is_prototype) { ta_invalidate_fields(state); return; }
+    ta_hot_state *hot = ta_hot(state);
+    uint32_t id = record->identity;
+    for (unsigned i = 0; i < TA_FIELD_CACHE_SIZE; ++i)
+        if (hot->fields[i].object == id) hot->fields[i].object = 0;
+}
+
+static inline void ta_mark_prototype(ta_tinyscript_executor *state, ta_binary64 parent)
+{
+    if (ta_tag_kind(parent.bits) != TA_RECORD) return;
+    ta_hot_state *hot = ta_hot(state);
+    uint32_t ref = (uint32_t)parent.bits;
+    if (ref - 1u < hot->object_count) {
+        ta_object *slot = hot->objects - ref;
+        if (slot->kind == TA_OBJECT_RECORD) slot->value.ordinary.record->is_prototype = true;
+    }
 }
 
 /* Keys and strings. */

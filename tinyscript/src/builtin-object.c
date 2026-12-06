@@ -859,6 +859,7 @@ bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
         ta_binary64 canonical = parent;
         if (!ta_function_properties(state, &canonical) || !ta_new_record(state, NULL, NULL)) return false;
         ta_new_record_at(state, ta_peek(state, 0)->number)->prototype = parent;
+        ta_mark_prototype(state, parent);
         if (arg.bits == ta_tag_prefix(TA_VOID)) return true;
         double id = ta_pop(state);
         return ta_begin_definitions(state, (ta_definitions){ta_pack_value(TA_RECORD, id), arg}, (ta_binary64){.number = id});

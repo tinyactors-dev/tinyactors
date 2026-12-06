@@ -668,6 +668,7 @@ static bool ta_new_with_prototype(ta_tinyscript_executor *state, ta_binary64 pro
     if (!ta_new_record(state, NULL, NULL)) return false;
     ta_record *instance = ta_new_record_at(state, ta_pop(state));
     instance->prototype = ta_object_type(kind) ? prototype : ta_record_ref(ta_object_prototype(state));
+    ta_mark_prototype(state, instance->prototype);
     return ta_push_slot(state, ta_record_ref(instance));
 }
 
@@ -697,7 +698,9 @@ bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_tar
     /* A getter would run guest code, which a native does not: refused rather than read as no prototype. */
     if (ta_tag_kind(prototype->bits) == TA_ACCESSOR) return ta_unsupported(state, "a new target whose prototype is an accessor (a native calls no guest code)");
     ta_binary64 backing = *prototype;
-    return ta_function_properties(state, &backing);
+    if (!ta_function_properties(state, &backing)) return false;
+    ta_mark_prototype(state, *prototype);
+    return true;
 }
 
 /* The prototype of a generator object a call of callee makes: callee.prototype when it is an
@@ -952,7 +955,11 @@ bool ta_link_class(ta_tinyscript_executor *state)
     ta_record *constructor = ta_tag_kind(parent.bits) != TA_NULL ? ta_writable_record(state, ta_record_at(state, ta_unpack_scalar(ctor))) : NULL;
     if (!prototype || (ta_tag_kind(parent.bits) != TA_NULL && !constructor)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     prototype->prototype = inherited;
-    if (constructor) constructor->prototype = parent;
+    ta_mark_prototype(state, inherited);
+    if (constructor) {
+        constructor->prototype = parent;
+        ta_mark_prototype(state, parent);
+    }
     ta_invalidate_fields(state);
     return ta_push(state, ref);
 }
