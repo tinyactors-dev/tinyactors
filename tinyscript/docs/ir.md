@@ -1,62 +1,29 @@
 # The intermediate representation, optimizer, and dual backends
 
-This document describes Tinyscript's mid-level intermediate representation
-(`ta_ir`), its type-driven optimization pipeline, and the separation of code
-generation into two independent backends: **Register Bytecode** (for
-Tinyscript's native freestanding C11 interpreter) and **WebAssembly** (for
-external JIT-compiling WebAssembly hosts and inspection).
+Tinyscript compiles strict JavaScript and erasable TypeScript through one
+typed, optimized mid-level intermediate representation (`ta_ir`) into **two
+independent backends**:
+
+- **Backend A — Register Bytecode (`src/emit-bc.c` → `ta_run_bc`):** the
+  blessed internal execution engine for Tinyscript's freestanding C11 runtime.
+  It runs with zero JIT everywhere—servers, CLI, Node-API, CPython, Swift/iOS,
+  Android, SCXML hosts, and browsers via `@tinyactors/wasm`—while preserving
+  exact fuel `YIELD`, resumable host `EFFECT`s, generators, and ~1 KB session
+  parking.
+- **Backend B — Standard WebAssembly (`src/emit.c`):** the portable
+  compilation and interchange target for external JIT-compiling WebAssembly
+  hosts (browsers, Node.js, Workers, Wasmtime), standard inspection tools
+  (`tinyscript disassemble`, `wasm-tools`), and optional build-time AOT
+  compilation for non-suspending compute modules. WebAssembly is **not** the
+  internal ISA of Tinyscript's own interpreter.
 
 Read [`docs/compiler.md`](compiler.md) first for the front end (parsing,
 scanning, name resolution, object shapes, and lowering from the syntax tree).
-Together, `compiler.md` and this document give the complete design—both how
-the compiler works today and the exact architecture being implemented.
 
-## Why this layer exists: fixing the WASM round-trip inversion
+## Architecture: one optimized IR, two clean backends
 
-Today, Tinyscript compiles every function through one path:
-
-```text
-syntax tree → resolve → lower-tree*.c → ta_ir → ta_ir_represent → emit.c (.wasm)
-                                                                       │
-                                           ┌───────────────────────────┘
-                                           ▼
-                       wasm.c (decode .wasm + pattern matchers)
-                         → prepare.c (leaf regions + return tables)
-                         → bytecode.c (stack-to-register re-lifter)
-                         → interpreter.c (ta_run_bc + ta_executor_run fallback)
-```
-
-That creates four concrete problems:
-
-1. **Inverted pipeline.** Lowering already builds a typed tree (`ta_ir`),
-   then `src/emit.c` immediately flattens it into stack-based WebAssembly
-   bytes. Moments later, `ta_tinyscript_prepare` (`src/wasm.c`) decodes those
-   exact LEB128 bytes back into flat stack instructions and runs three
-   overlapping C pattern matchers—`wasm.c` (`packs_word`, `dispatch_pad`,
-   `TA_REG_DISPATCH_1`), `src/prepare.c` (`ta_prepare_regions`,
-   `ta_return_table`), and `src/bytecode.c` (`ta_compile_bytecode`)—to
-   reconstruct 8-byte register bytecode (`ta_bc_op`) for `ta_run_bc`.
-2. **No single place for optimizations.** `ta_ir` today has only one pass
-   (`ta_ir_represent` in `src/ir.c`), which inserts box/unbox/drop wrappers
-   and performs no folding, dead-code elimination, or type specialization.
-   Every optimization either leaks into lowering (`src/lower-tree*.c`) or
-   becomes a brittle reverse-engineering matcher over flattened WASM in
-   `prepare`.
-3. **Bloated WASM output.** Because lowering emits unoptimized glue directly,
-   compiled `.wasm` modules contain patterns that hurt both cold compile and
-   external WASM JITs: compile-time numeric constants boxed at run time via
-   `call value_number`, compile-time handle constants packed with 4-op
-   `i64.extend_i32_u` + `i64.or` sequences, 16-argument call-padding words,
-   in-loop `module_initialized` TDZ checks, and `Math.imul` global lookups.
-4. **Two interpreters in lockstep.** Because `ta_compile_bytecode` only lifts
-   patterns it recognizes from stack WASM, `src/interpreter.c` maintains two
-   execution engines (`ta_run_bc` and the stack VM `ta_executor_run`) plus a
-   stack-materialization bailout bridge (`ta_bc_materialize`).
-
-## Target architecture: one optimized IR, two clean backends
-
-In the target design, lowering stops at a **typed, optimized `ta_ir`** and
-branches cleanly into two independent backends:
+Lowering stops at a **typed, optimized `ta_ir`** and forks into two
+independent emitters:
 
 ```text
 syntax tree (.js, .ts)
@@ -77,49 +44,61 @@ IR Optimizer (runs per function on ta_ir, arena-allocated)
 Backend A: Register Bytecode    Backend B: Clean WebAssembly    Shared metadata
   src/emit-bc.c                   src/emit.c + ta_ir_emit         tinyscript.* sections
   IR → ta_bc_op directly          IR → compact .wasm              (ABI, shapes, regexps,
-  (zero decode / re-lift)         (imports shared runtime mem)     positions, namespaces)
+  (blessed embedded VM ISA)       (external WASM host / AOT)       positions, namespaces)
      │                               │
      ▼                               ▼
 Native C11 Register VM          External WASM Host (V8 / Wasmtime)
-  ta_run_bc (single VM)           user .wasm ↔ tinyscript-runtime.wasm
-  calls freestanding C runtime    (freestanding C runtime compiled to wasm32)
+  ta_run_bc + native C drivers    user .wasm ↔ tinyscript-runtime.wasm
+  (zero JIT; runs everywhere)     (own suspension & GC-root ABI)
 ```
 
-### Why two backends
+### Why two backends (and why WebAssembly is not the internal VM ISA)
 
-- **Backend A (Register Bytecode)** exists because Tinyscript runs natively
-  as an embedded C11 library (Node-API, CPython, Swift, Android, SCXML hosts)
-  where there is no external WASM JIT and where hundreds of thousands of
-  sessions share one compiled image at ~1 KB/session. Emitting `ta_bc_op`
-  directly from `ta_ir` eliminates WASM decode, stack-to-register re-lifting,
-  and duplicate stack-VM overhead while keeping register execution fast.
-- **Backend B (WebAssembly)** exists for environments that already ship a
-  JIT-compiling WASM engine (browsers, Node.js, Workers, Wasmtime) and for
-  standard inspection (`tinyscript disassemble`, `wasm-tools`). Feeding
-  `emit.c` from the same optimized `ta_ir` removes constant-boxing calls,
-  tag-pack noise, and redundant guards so a host WASM JIT can register-allocate
-  and inline hot loops directly into host machine code.
+- **Backend A (Register Bytecode)** is the primary runtime engine. An
+  embedded JS/TS interpreter needs domain-specific superinstructions
+  (`SHAPE_READ`, `PROP_READ`, `VAL_ADD`, `PACK_WORD`, `DISPATCH_CALL`,
+  `JMP_I32_CMP`) over flat 8-byte register ops (`ta_bc_op`) rather than a
+  low-level stack machine. Emitting `ta_bc_op` directly from optimized `ta_ir`
+  eliminates the WASM encode→decode→re-lift round-trip, avoids per-op stack
+  traffic and import-call overhead, needs zero JIT (so it runs on iOS and
+  locked-down hosts), and beats QuickJS-ng on warm execution while keeping
+  session parking around 1 KB.
+- **Backend B (WebAssembly)** serves environments that already ship a
+  battle-tested JIT-compiling WebAssembly engine (browsers, Node.js, Workers,
+  Wasmtime), standard inspection tooling, and build-time AOT (`wasm2c` /
+  Cranelift) for bundled, non-suspending compute modules. Driving `emit.c`
+  from the same optimized `ta_ir` strips out constant-boxing calls, tag-pack
+  noise, and redundant guards so host WASM JITs compile hot loops cleanly into
+  native machine code without Tinyscript maintaining a custom JIT.
 
 ### How built-ins fit both backends (and why freestanding C stays)
 
 Tinyscript's runtime (`src/builtin-*.c`, `src/native.c`, `src/object.c`,
 `src/property.c`, `src/heap.c`, `src/promise.c`, `src/regexp-vm.c`,
-`src/json.c`) is compiled with `-std=c11 -ffreestanding -fno-builtin` with
-zero libc and caller-owned linear buffers. That allows one built-in strategy
-across both backends:
+`src/json.c`) is freestanding C11 (`-std=c11 -ffreestanding -fno-builtin`, zero
+libc, caller-owned buffers). Native C code never calls arbitrary guest code
+synchronously (`d-native-reentry`): a C stack frame below a guest frame would
+break mid-call fuel `YIELD`, host `EFFECT` suspension, `ta_park`, and moving
+GC (`d-heap-moves`). Instead, built-ins split cleanly across four layers:
 
-| Built-in category | Implementation | Native C VM | External WASM host |
+| Built-in category | Implementation | Backend A (Native C11 VM) | Backend B (External WASM host) |
 |---|---|---|---|
-| **Fine-grained per-expression glue** (`value_number`, tag-pack, `Math.imul`, TDZ checks, call pads) | Eliminated in `ta_ir` optimizer | Inline register ops | Inline WASM ops (zero import calls) |
-| **Pure-compute / leaf built-ins** (`Math`, `Number`, `BigInt`, `Date`, `URL`, `TypedArray`, `RegExp` VM, `JSON.parse`, `String`, packed `Array` fast paths) | Freestanding C11 (`src/builtin-*.c`) | Direct native C call | Compiled once to `tinyscript-runtime.wasm`, linked WASM↔WASM over shared linear memory (zero JS/FFI crossing; `wasm-ld` can inline hot helpers) |
-| **Hot callback-taking built-ins** (`Array.map`/`filter`/`sort`, `Promise` jobs, `async`/generators) | Resumable C state machines (`src/driver.c`) | Same C state machine | Same C state machine compiled to `wasm32` |
-| **Cold / spec-heavy reentrant built-ins** (getters, `Proxy` traps, `Symbol.toPrimitive`, `array-visitors`, `Iterator` helpers, `Array.fromAsync`) | AOT-compiled shared read-only bytecode (0 B/session, 0 ms runtime parse) | Runs in `ta_run_bc` | Runs in the same linked runtime |
+| **Per-expression glue** (`value_number`, tag-pack, `Math.imul`, TDZ checks, call pads) | Eliminated in `ta_ir` optimizer | Inline register ops | Inline WASM ops (zero import calls) |
+| **Pure-compute / leaf built-ins** (`Math`, `Number`, `BigInt`, `Date`, `URL`, `TypedArray`, `RegExp` VM, `JSON.parse`, `String`, packed `Array` fast paths) | Freestanding C11 (`src/builtin-*.c`) | Direct native C call | Compiled once to `tinyscript-runtime.wasm`, linked WASM↔WASM over shared linear memory |
+| **Hot callback-taking built-ins** (`Array.map`/`filter`/`reduce`/`sort`, `TypedArray` callbacks, `Promise` jobs, `async`/generators, `URLSearchParams.forEach`) | Resumable C state machines (`src/driver.c`, [`docs/native-drivers.md`](native-drivers.md)) + transactional fast paths (`ta_visit_fast` for loop-free `fast_entry` callbacks with undo rollback) | Runs on `ta_run_bc`'s explicit `ta_frame` stack (fuel-, effect-, park-, and GC-safe) | Requires the external WASM host's own ABI: WASM `try_table` + `call_indirect` driver runner, shadow GC root stack, and an explicit suspension policy (run-to-completion / JSPI for async effects, or Asyncify / IR state-machine lowering for generators/`YIELD`/`ta_park`) |
+| **Cold / spec-heavy reentrant built-ins** (exotic receivers, `Proxy` traps, `Symbol.toPrimitive` fallbacks, rare set/collection helpers) | Guest bytecode (shared/precompiled read-only library image so cold code costs 0 B/session and 0 ms runtime parse) | Runs in `ta_run_bc` | Emitted via Backend B or runs under the linked runtime's chosen ABI |
 
-For external WASM host linking, Backend B (`src/emit.c`) needs one ABI option
-beyond today's default: importing linear `memory` and `tinyscript.exception`
-from the `tinyscript` runtime module instead of defining private memory and
-tag sections inside every compiled user `.wasm` module, so the `wasm32` C
-runtime can read string and shape data directly with zero copies.
+Compiling C built-ins to WebAssembly and interpreting them inside Tinyscript's
+own interpreter is explicitly rejected (`d-dual-backends`): it slows hot C
+runtime paths by an order of magnitude (and causes double interpretation inside
+`@tinyactors/wasm`), triggers `memory_writable = true` (+64 KiB per session for
+clang's linear-memory `__stack_pointer` shadow stack), and still leaves spilled
+handles and compacted heap pointers untraced across callbacks.
+
+External WebAssembly host linking is tracked as its own work packet
+(`p4-wasm-host`), which settles the shared `memory` / `tinyscript.exception`
+import ABI, shadow GC rooting across `call_indirect`, and the target's
+suspension policy before productionizing Backend B on V8/Wasmtime.
 
 ## The Intermediate Representation (`ta_ir`)
 
@@ -364,33 +343,36 @@ module writer in `src/emit.c`), now driven by the **optimized `ta_ir`** tree.
   a linked `tinyscript-runtime.wasm` instance rather than defining private
   memory and exception sections inside each user `.wasm` module.
 
-## Phased implementation plan
+## Roadmap and work packets
 
-Each step is self-contained, verified against `cases`, `embedding-test`,
-`datamodel`, `tests/ir.c`, and `bench/profiles/orders.js`, and landed
-independently:
+The dual-backend architecture is tracked directly in `spec/tinyscript.xml`'s
+`<plan>` (`d-dual-backends`):
 
-1. **Documentation** (`docs/ir.md`, `docs/compiler.md`) — lock in this design.
-2. **Spec-driven IR rewrite generator** — add `<rewrites>` to
-   `spec/tinyscript.xsd`, `spec/validate.xq`, and `spec/tinyscript.xml` (via
-   `mise run spec:update`), write `spec/ir-rewrite.xsl` →
-   `build/ir-rewrite.inc`, wire into `Makefile`, and test in `tests/ir.c`.
-3. **IR optimizer (`src/ir-opt.c`)** — wire `ta_ir_optimize` (C analysis +
-   generated `ta_ir_rewrite_node` fixpoint + post-`ta_ir_represent` cleanup)
-   into all IR emission sites (`lower-tree.c`, `lower-tree-module.c`,
-   `protocol.c`, `spec/ir.xsl` drivers). Verify cleaner `.wasm` output,
-   passing tests, and maintained/improved `orders.js` speed.
-4. **Type-driven analysis & IR passes** — feed TS annotations, immutable
-   captures, constant propagation, and TDZ-check hoisting into `src/ir-opt.c`
-   and extend `<rewrites>` in `spec/tinyscript.xml`.
-5. **Direct Register Bytecode backend (`src/emit-bc.c`) & backend separation**
-   — emit `ta_bc_op` directly from optimized `ta_ir` into `tinyscript.bc`,
-   add backend target selection on `ta_tinyscript_compile_request` and CLI,
-   load `tinyscript.bc` directly in `ta_tinyscript_prepare` skipping
-   `ta_compile_bytecode` / `ta_prepare_regions`, and verify cold compile,
-   warm speed, and full conformance.
-6. **Take stock & benchmark** — compare `orders.js` (`once`, `repeated`,
-   `sessions`), `bench` (18/18 vs QuickJS-ng), WASM size/WAT quality, and
-   prepare time, then decide on next steps (100% `emit-bc.c` coverage to
-   retire `ta_executor_run`, AOT precompiled `array-visitors`, and the
-   `wasm32` runtime linking prototype).
+1. **Foundation (landed):** `docs/ir.md`, `spec/ir-rewrite.xsl` →
+   `build/ir-rewrite.inc`, `src/ir-opt.c` (`ta_ir_optimize`, constant
+   propagation, dominated TDZ elimination, dead-branch folding), direct
+   register bytecode emission (`src/emit-bc.c` → `tinyscript.bc` /
+   `tinyscript.bc-positions`), `ta_tinyscript_target` selection, and direct
+   prepare loading (`ta_load_bc_section`).
+2. **`p2-bytecode-backend` — 100% Backend A coverage and single-VM retirement:**
+   extend `src/emit-bc.c` to cover `try_table` exception handlers,
+   `call_indirect`, linear-memory loads, generators/async, and wide
+   frames/calls; wire `ta_driver_function` (`src/driver.c`) and `linked.c`'s
+   module bridge directly into `ta_run_bc`; then retire `src/bytecode.c`'s
+   WASM re-lifter, `ta_bc_materialize`, and `ta_executor_run`.
+3. **`p2-native-builtins` — native C drivers for hot and everyday callbacks:**
+   move remaining hot/everyday callback built-ins (`Array.sort`/`toSorted`/
+   `flatMap`/`from`, `%TypedArray%` callbacks, `URLSearchParams.forEach`,
+   custom iterables, `JSON` reviver/replacer, `String.replace` callback) onto
+   `src/driver.c` (with `ta_visit_fast`-style transactional fast paths where
+   hot) and stop linking dead guest visitors when `TA_DRIVER_VISIT` handles
+   the call.
+4. **`p4-compiler-refactor` — IR optimization & typehint specialization:**
+   expand `src/ir-opt.c` and `<rewrites>` with semantic JS IR nodes, guarded
+   unboxed shape/array specialization, loop-invariant hoisting, and
+   non-padded calling conventions.
+5. **`p4-wasm-host` — external WASM host ABI & prototype:** add shared
+   `memory` / `tinyscript.exception` import mode to `src/emit.c`, compile the
+   freestanding C11 runtime to `tinyscript-runtime.wasm`, and settle the
+   external WASM host ABI (shadow GC root stack, WASM `try_table` +
+   `call_indirect` driver runner, and suspension policy).

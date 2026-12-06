@@ -1,7 +1,19 @@
 # Tinyscript
 
-Compile a restricted JavaScript and erasable TypeScript profile to standard
-WebAssembly. Run it with the standalone C library or with the hosted CLI.
+Compile strict JavaScript and erasable TypeScript through one typed,
+optimized intermediate representation into **two backends**:
+
+- **Register bytecode (primary embedded engine):** compact 8-byte register
+  bytecode (`ta_bc_op`) executed by Tinyscript's freestanding C11 interpreter
+  (`ta_run_bc`) and resumable C native drivers. Zero JIT—runs everywhere
+  including iOS, servers, CLI, Node/Python bindings, SCXML hosts, and browsers
+  via WebAssembly—while preserving exact fuel `YIELD`, resumable host
+  `EFFECT`s, generators, and ~1 KB session parking.
+- **Standard WebAssembly (`--target wasm`):** clean standard WebAssembly
+  modules for external JIT-compiling WebAssembly hosts (browsers, Node.js,
+  Workers, Wasmtime), inspection tools, and optional build-time AOT.
+
+Run compiled images with the standalone C library or with the hosted CLI.
 
 ## Build and run
 
@@ -237,7 +249,10 @@ run `node tests/wasm-numeric.mjs` from the built tinyscript directory.
 
 ## Implementation and scope
 
-[docs/compiler.md](docs/compiler.md) explains how the compiler works, from source text to the image the interpreter runs, and the design it is being rebuilt to (phase p1c of the plan).
+[docs/compiler.md](docs/compiler.md) and [docs/ir.md](docs/ir.md) explain
+how the compiler works, from source text through the typed `ta_ir` optimizer
+to its two backends: internal register bytecode (the primary embedded engine)
+and standard WebAssembly (for external WASM hosts and inspection).
 
 [The checked specification](spec/tinyscript.xml) inventories the source tree,
 dependencies, C API, language features, and standard WASM instructions. It
@@ -557,6 +572,7 @@ the plan, so update both in one commit):
 | p2-record-size | todo | A smaller ordinary object record |
 | p2-library-ahead | todo | A compile parses each source once, and fast |
 | p2-native-builtins | todo | Built-ins in C: native drivers for the ones that call guest code |
+| p2-bytecode-backend | todo | Complete Backend A register bytecode and retire the stack WASM interpreter |
 | p2-strings | done (0b2a2636) | Strings and templates complete |
 | p2-collections | done (255cb4c4) | Array, Object and JSON complete |
 | p2-classes | done (1affed2c) | Classes and errors complete |
@@ -572,6 +588,7 @@ the plan, so update both in one commit):
 | p3-sessions | todo | Sessions after the datamodel: what p3-datamodel measured and left |
 | p3-conformance-page | todo | A conformance section on the website: every test262 test browsable, run live in four engines, compared and timed |
 | p4-compiler-refactor | todo | Ruthless compiler refactor for optimization and typehint-driven speed |
+| p4-wasm-host | todo | External WebAssembly host backend (Backend B) and runtime linking ABI |
 | p4-release | later | Release artifacts and a release repository |
 | p4-debug | later | Debug info as WebAssembly DWARF, and images that carry their sources |
 | p4-resumable-compile | todo | The compiler resolves imports through the host protocol, resumably |

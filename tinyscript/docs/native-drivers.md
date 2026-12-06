@@ -1,12 +1,18 @@
 # Native drivers
 
-A built-in that has to call guest code (a promise reaction's handler, an array callback, a getter,
-a reviver) cannot call it from C and continue. Guest code runs in the interpreter's run loop, which
+A built-in that has to call arbitrary guest code (a promise reaction's handler, an array callback, a getter,
+a reviver) cannot call it from C and continue (`d-native-reentry`). Guest code runs in the interpreter's run loop, which
 returns to the host whenever a run's fuel is spent, an effect needs the host, or a generator
 yields, and no C frame may stay below a guest frame across those returns. A native driver is how
-such a built-in is written in C anyway: a state machine whose state is a frame's locals. A step
-returns to the interpreter with the request it needs, and the interpreter resumes the driver with
-the request's result or exception at a later step of its run loop.
+such a built-in is written in C anyway: a state machine whose state is a frame's locals on the
+interpreter's explicit `ta_frame` stack. A step returns to the interpreter with the request it
+needs, and the interpreter resumes the driver with the request's result or exception at a later
+step of its run loop.
+
+For hot callback loops whose guest callback is a simple loop-free `fast_entry` function, a driver
+may also pair a transactional fast path (`ta_visit_fast` in `src/visit.c`) that executes the
+callback synchronously with `ta_cell_undo_log` rollback and bails cleanly to the resumable driver
+at the exact same index on throw, fuel exhaustion, or bailout.
 
 The mechanism is in `src/driver.c`; its first user is the promise job loop (`ta_promise_jobs` in
 `src/promise.c`).

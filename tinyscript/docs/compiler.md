@@ -1,22 +1,33 @@
 # How the Tinyscript compiler works
 
 Tinyscript runs JavaScript and TypeScript inside an application, for example
-the expressions and scripts of a statechart. Its compiler turns source text
-into a WebAssembly module, which this document calls an *image*, and
-Tinyscript's interpreter runs that image. The compiler is the only way code
-reaches the interpreter: there is no second evaluator that reads source or
-walks a syntax tree. It is part of the library: an application calls it
-before it runs anything, and a program reaches it again at run time when it
-builds code with `new Function`.
+the expressions and scripts of a statechart. Its compiler lowers source text
+into a typed, optimized intermediate representation (`ta_ir`) and emits **two
+independent backends**:
 
-This document explains how the compiler works today, from the source text to
-the image the interpreter runs, and where it contrasts with the target
-dual-backend architecture. The mid-level IR, declarative rewrite optimizer,
-and clean separation between the Register Bytecode and WebAssembly backends
-are specified in full in [`docs/ir.md`](ir.md). It assumes you know
-JavaScript and have a rough idea of what a compiler does. It does not assume
-you know WebAssembly or Tinyscript's code. Code names such as
-`ta_compile_module` refer to functions in `tinyscript/src/`.
+- **Backend A — Register Bytecode (`src/emit-bc.c`):** compact 8-byte
+  register bytecode (`ta_bc_op`) for Tinyscript's built-in freestanding C11
+  interpreter (`ta_run_bc`). This is the primary embedded engine: zero JIT,
+  runs everywhere including iOS, preserves fuel `YIELD`, host `EFFECT`s,
+  generators, and ~1 KB session parking.
+- **Backend B — Standard WebAssembly (`src/emit.c`):** clean standard
+  WebAssembly modules for external JIT-compiling WebAssembly hosts (browsers,
+  Node.js, Workers, Wasmtime), standard inspection tools, and optional
+  build-time AOT compilation.
+
+The compiler is the only way code reaches the interpreter: there is no second
+evaluator that reads source or walks a syntax tree. It is part of the
+library: an application calls it before it runs anything, and a program
+reaches it again at run time when it builds code with `eval` or
+`new Function`.
+
+This document explains the compiler end to end, from source text through
+lowering, shapes, and image linking. The mid-level IR optimizer, declarative
+rewrite rules, and dual-backend emission are specified in full in
+[`docs/ir.md`](ir.md). It assumes you know JavaScript and have a rough idea
+of what a compiler does. It does not assume you know WebAssembly or
+Tinyscript's code. Code names such as `ta_compile_module` refer to functions
+in `tinyscript/src/`.
 
 ## Goals
 
@@ -49,9 +60,9 @@ The compiler exists to serve five concrete goals:
 
 ## The whole path in one picture
 
-**Today**, the compiler lowers every function through `ta_ir` directly into
-WebAssembly bytes, and preparation decodes those bytes right back out into
-register bytecode:
+The compiler lowers every function to a typed `ta_ir`, optimizes it once
+(C dataflow/type analysis in `src/ir-opt.c` plus spec-generated rewrite rules
+in `build/ir-rewrite.inc`), and emits either or both backends:
 
 ```
  source text (.js, .ts)
@@ -63,34 +74,26 @@ register bytecode:
       ▼
  side tables, keyed by the start byte of a tree node
       │  for each function, callees first:
-      │    walk its tree → build the IR → place conversions → write .wasm bytes
+      │    walk its tree → build ta_ir → optimize (ir-opt.c + ir-rewrite.inc)
+      │                                → place conversions (ta_ir_represent)
       ▼
- function bodies in WebAssembly, with a summary for each function
-      │  link direct calls, add the generated drivers, write the sections
-      ▼
- image (a WebAssembly module with Tinyscript's custom sections)
-      │  prepare: validate, decode .wasm, re-lift to register bytecode (bytecode.c)
-      │           and leaf register blocks (prepare.c)
-      ▼
- prepared image ── run by ta_run_bc with ta_executor_run fallback, one realm per session
+ optimized ta_ir, with a summary for each function
+      ├─────────────────────────────────────────┐
+      ▼                                         ▼
+ Backend A: Register Bytecode (src/emit-bc.c)   Backend B: WebAssembly (src/emit.c)
+   ta_bc_op directly (tinyscript.bc)              clean standard .wasm module
+      │                                         │
+      ▼                                         ▼
+ Native C11 Register VM (ta_run_bc)             External WASM host / inspection / AOT
+   zero JIT, runs everywhere (incl. iOS)          V8, Wasmtime, wasm-tools, disassemble
+   + native C drivers (src/driver.c)
 ```
 
-**Target** (detailed in [`docs/ir.md`](ir.md)): lowering stops at a typed,
-optimized `ta_ir`—combining C type/dataflow analysis (`src/ir-opt.c`) with
-spec-generated rewrite rules (`build/ir-rewrite.inc`)—and forks cleanly into
-two independent backends:
-
-- **Backend A (Register Bytecode, `src/emit-bc.c`):** emits `ta_bc_op`
-  directly from optimized `ta_ir` for Tinyscript's native C11 interpreter,
-  eliminating the `.wasm` decode, stack-to-register re-lifting, and duplicate
-  stack VM fallback.
-- **Backend B (Clean WebAssembly, `src/emit.c`):** emits optimized `.wasm`
-  from the same `ta_ir` for external JIT-compiling WebAssembly hosts (linked
-  WASM-to-WASM against Tinyscript's freestanding C11 runtime compiled to
-  `wasm32`) and inspection tools.
-
 Each stage hands the next one a data structure: the tree, the side tables,
-the IR. Only the backend step of a function writes bytes.
+the optimized IR. Only the chosen backend writes bytes. See
+[`docs/ir.md`](ir.md) for the IR optimizer, rewrite rules, and the transition
+packets completing 100% Backend A coverage (`p2-bytecode-backend`) and
+external WASM host linking (`p4-wasm-host`).
 
 ## What goes in and what comes out
 
@@ -894,16 +897,15 @@ that modest edge into a large, consistent performance lead over
 `quickjs-wasi` (and native QuickJS-ng) on real-world JavaScript and
 TypeScript once conformance crosses 99% (`p4-compiler-refactor`):
 
-1. **A compact freestanding SSA/register mid-level IR.** Today `ta_ir`
-   mirrors stack-based WebAssembly over mutable locals with no dataflow or
-   liveness, forcing `prepare.c` to reverse-engineer 8-operation register
-   windows out of flat stack bytecode. Introducing a flat, arena-allocated
-   SSA/CFG IR unlocks sparse conditional constant propagation, global value
-   numbering, loop-invariant code motion (hoisting property, length, and
-   type guards out of loops), redundant box/unbox cancellation, small-leaf
-   inlining, and linear-scan register allocation. Emitting Tinyscript's
-   register bytecode directly removes `prepare.c`'s 8-operation window
-   ceiling while keeping a clean WebAssembly module backend.
+1. **Register bytecode as the blessed internal VM ISA (`p2-bytecode-backend`, `p4-compiler-refactor`).**
+   Backend A (`src/emit-bc.c`) emits compact 8-byte register bytecode
+   (`ta_bc_op`) directly from optimized `ta_ir` for `ta_run_bc`. Extending
+   `emit-bc.c` to 100% of IR constructs (`try_table`, `call_indirect`,
+   linear-memory loads, generators/async, wide frames/calls) and wiring
+   `src/driver.c` directly into `ta_run_bc` retires `src/bytecode.c`'s WASM
+   re-lifter and `ta_executor_run`, while richer `ta_ir` passes (SCCP, GVN,
+   LICM, box/unbox cancellation, small-leaf inlining, and register allocation)
+   widen the native interpreter's speed lead without adding any JIT.
 2. **Typehint-driven specialization with guarded unboxing.** Today object
    shapes predict only slot ordinals (dropping primitive field types),
    `TA_INTRINSIC_SHAPE_READ` is omitted from `wasm.c`'s register-block
@@ -933,13 +935,12 @@ TypeScript once conformance crosses 99% (`p4-compiler-refactor`):
    binding types before emission eliminates whole-function retry-by-relowering;
    and reusing temporary locals prevents real-world functions from hitting
    `TA_MAX_LOCALS` or starving `prepare.c`'s register-block constant pool.
-5. **Direct host WebAssembly execution.** In environments that already ship
-   a JIT-compiling WebAssembly engine—the exact Node.js and browser hosts
-   where `quickjs-wasi` runs—executing Tinyscript's typed WebAssembly
-   modules directly on the host WebAssembly runtime eliminates interpreter
-   dispatch altogether. Where `quickjs-wasi` interprets dynamic bytecode
-   inside WebAssembly, type-specialized Tinyscript functions compile down
-   to host machine code.
+5. **External WebAssembly host execution (`p4-wasm-host`).** In environments
+   that already ship a JIT-compiling WebAssembly engine—browsers, Node.js,
+   Workers, Wasmtime—Backend B (`src/emit.c`) exports clean standard `.wasm`
+   modules from the same optimized `ta_ir`, linked against the freestanding
+   C11 runtime compiled to `tinyscript-runtime.wasm` under an explicit
+   external-host ABI (shadow GC roots and suspension policy).
 
 ## Audits
 
@@ -967,9 +968,11 @@ Common audit commands (powered by `sxml`, run from `tinyscript/`):
 
 ## Words used here
 
-- **image**: a compiled program, a WebAssembly module with Tinyscript's
-  custom sections.
-- **lowering**: turning a function's syntax tree into IR.
+- **image**: a compiled program—carrying direct register bytecode
+  (`tinyscript.bc`) for Tinyscript's native C11 interpreter, standard
+  WebAssembly (Backend B) for external WASM hosts and inspection, and shared
+  `tinyscript.*` metadata sections.
+- **lowering**: turning a function's syntax tree into `ta_ir`.
 - **case**: a grammar symbol and the steps that lower its node; the cases
   of all families are also the coverage check.
 - **representation**: how a value is stored: number, boolean, handle,
@@ -980,8 +983,9 @@ Common audit commands (powered by `sxml`, run from `tinyscript/`):
   its function again.
 - **intrinsic**: a function of the Tinyscript library that compiled code
   imports and calls, such as reading a property.
-- **driver**: a function the compiler adds to every image that needs it,
-  implementing a protocol that calls back into the program.
+- **driver**: either a protocol function the compiler adds to an image, or a
+  resumable C state machine (`src/driver.c`) that runs a built-in across
+  guest callbacks without holding a C stack frame below guest code.
 - **fragment**: a short, fixed instruction sequence declared once and
   generated.
 - **summary**: what a function's callers need from it: its parameters'
@@ -991,5 +995,6 @@ Common audit commands (powered by `sxml`, run from `tinyscript/`):
 - **shape**: the order of an object's fields as the compiler predicts it; the
   run time checks each prediction.
 - **realm**: a session's globals and heap.
-- **register block**: a stretch of numeric code that preparation turns
-  into a faster form.
+- **register bytecode**: Tinyscript's primary 8-byte internal instruction
+  stream (`ta_bc_op`), emitted directly from optimized `ta_ir` by Backend A
+  (`src/emit-bc.c`) and executed by `ta_run_bc`.

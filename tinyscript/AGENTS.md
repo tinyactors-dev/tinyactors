@@ -1,7 +1,10 @@
 # AGENTS.md: tinyscript
 
-Tinyscript compiles strict JavaScript and erasable TypeScript to
-WebAssembly and runs it on its own freestanding C interpreter. The
+Tinyscript compiles strict JavaScript and erasable TypeScript through one
+typed, optimized IR (`ta_ir`) into two backends: **register bytecode**
+(`src/emit-bc.c` → `ta_run_bc`, the primary zero-JIT freestanding C11
+interpreter) and **standard WebAssembly** (`src/emit.c`, for external WASM
+hosts and inspection). See `docs/compiler.md` and `docs/ir.md`. The
 repository root's `AGENTS.md` applies too; this file adds the project's
 rules and how its plan is executed.
 
