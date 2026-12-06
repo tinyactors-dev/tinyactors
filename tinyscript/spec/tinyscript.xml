@@ -1851,14 +1851,14 @@ return -1;</body></method>
     <module path="build/array-visitors.inc" layer="compiler" needs="spec/array-visitors.xsl spec/tinyscript.xml">Embedded private standard-library sources and their result representations.</module>
     <module path="src/compiler.c" layer="compiler" needs="src/compiler-internal.h src/binding.c src/common.c src/emit.c src/source.c src/string.c src/lower-tree.h src/lower-tree.c">Compilation driver: programs and initializers, layout checks and the public compile entry points.</module>
     <module path="src/compiler-internal.h" layer="compiler" needs="src/internal.h src/bigint.h src/number.h src/resolve.h build/instructions.inc build/array-visitors.inc">Private compiler interface: the reader, programs, function bodies, expressions and the functions compiler modules share.</module>
-    <module path="spec/ir.xsl" layer="tool" uses="sxml">SXML transform for the intermediate representation: the node kinds’ enum, their emission steps and child rules as tables, the instructions’ operand and result representations, a builder per node kind and per fragment.</module>
-    <module path="build/ir.inc" layer="generated" needs="spec/tinyscript.xml spec/tinyscript.xsd spec/validate.xq spec/ir.xsl" uses="sxml">SXML-generated IR node kinds, emission and child-rule tables, and builders.</module>
+    <module path="spec/ir.xsl" layer="tool" uses="sxml">SXML transform for the intermediate representation: the node kinds’ enum, their emission steps and child rules as tables, the instructions’ operand and result representations, a builder per node kind and per fragment.</module><module path="spec/ir-rewrite.xsl" layer="tool" uses="sxml">SXML transform generating build/ir-rewrite.inc from /tinyscript/ir/rewrites.</module>
+    <module path="build/ir.inc" layer="generated" needs="spec/tinyscript.xml spec/tinyscript.xsd spec/validate.xq spec/ir.xsl" uses="sxml">SXML-generated IR node kinds, emission and child-rule tables, and builders.</module><module path="build/ir-rewrite.inc" layer="generated" needs="spec/tinyscript.xml spec/tinyscript.xsd spec/validate.xq spec/ir-rewrite.xsl" uses="sxml">SXML-generated bottom-up IR rewrite pass.</module>
     <module path="spec/estree.xq" layer="tool" needs="spec/tinyscript.xml build/grammar-symbols.h" uses="sxml">SXML query for the ESTree projection: each map's variants and properties as tables, a rule per grammar symbol and per named map, every symbol and field checked against the grammars.</module>
     <module path="build/estree.inc" layer="generated" needs="spec/tinyscript.xml spec/tinyscript.xsd spec/validate.xq spec/estree.xq build/grammar-symbols.h" uses="sxml">SXML-generated tables of the ESTree projection.</module>
     <module path="src/estree.h" layer="compiler" needs="src/internal.h build/grammar-symbols.h" uses="tinyparse">The ESTree projection's entry, and the parse it starts from.</module>
     <module path="src/estree.c" layer="compiler" needs="src/estree.h build/estree.inc src/source.c src/common.c" uses="tinyparse">The ESTree projection: a walk of a tree with a stack of tasks, read from the generated tables, that writes ESTree JSON.</module>
     <module path="src/ir.h" layer="compiler" needs="src/compiler-internal.h build/ir.inc">The intermediate representation: nodes in a flat array of the compilation’s arena, the calls that add and link them, the representation pass, the emitter and the printer.</module>
-    <module path="src/ir.c" layer="compiler" needs="src/ir.h src/compiler.c src/common.c">The IR’s array, the representation pass, the emitter that writes a tree’s bytes from the generated steps, and the printer for tests.</module><module path="src/lower-tree.h" layer="compiler" needs="src/ir.h src/resolve.h" uses="tinyparse">The lowering from the tree: the case a grammar symbol has (enter, leave, how coverage reads it), the walk's frames and values, names from the resolve pass, and the per-function choice between it and the token compiler.</module><module path="src/lower-tree.c" layer="compiler" needs="src/lower-tree.h src/ir.c src/resolve.c src/binding.c src/source.c" uses="tinyparse">The frame the lowering families share: the case table their rows make, coverage and the scan's survey, the walk with an explicit stack, locals and calls from the resolve pass, and a function's code from its tree.</module><module path="src/lower-tree-expression.c" layer="compiler" needs="src/lower-tree.h src/number.h src/regexp.h src/lower-tree.c src/regex.c" uses="tinyparse">The expressions the lowering from the tree covers.</module><module path="src/lower-tree-statement.c" layer="compiler" needs="src/lower-tree.h src/lower-tree.c" uses="tinyparse">The statements the lowering from the tree covers.</module><module path="src/lower-tree-pattern.c" layer="compiler" needs="src/lower-tree.h src/lower-tree.c">The patterns the lowering from the tree covers.</module><module path="src/lower-tree-function.c" layer="compiler" needs="src/lower-tree.h src/lower-tree.c">The functions the lowering from the tree covers.</module><module path="src/lower-tree-enum.c" layer="compiler" needs="src/lower-tree.h src/number.h src/lower-tree.c" uses="tinyparse">TypeScript enums: each source's enum declarations and their members' constant values (scanned with the resolve pass), the enum object a declaration builds, and member reads folded to their constants.</module>
+    <module path="src/ir.c" layer="compiler" needs="src/ir.h src/compiler.c src/common.c">The IR’s array, the representation pass, the emitter that writes a tree’s bytes from the generated steps, and the printer for tests.</module><module path="src/ir-opt.c" layer="compiler" needs="src/ir.h build/ir-rewrite.inc">Mid-level IR optimization: C analysis passes and spec-generated local rewrite rules.</module><module path="src/lower-tree.h" layer="compiler" needs="src/ir.h src/resolve.h" uses="tinyparse">The lowering from the tree: the case a grammar symbol has (enter, leave, how coverage reads it), the walk's frames and values, names from the resolve pass, and the per-function choice between it and the token compiler.</module><module path="src/lower-tree.c" layer="compiler" needs="src/lower-tree.h src/ir.c src/resolve.c src/binding.c src/source.c" uses="tinyparse">The frame the lowering families share: the case table their rows make, coverage and the scan's survey, the walk with an explicit stack, locals and calls from the resolve pass, and a function's code from its tree.</module><module path="src/lower-tree-expression.c" layer="compiler" needs="src/lower-tree.h src/number.h src/regexp.h src/lower-tree.c src/regex.c" uses="tinyparse">The expressions the lowering from the tree covers.</module><module path="src/lower-tree-statement.c" layer="compiler" needs="src/lower-tree.h src/lower-tree.c" uses="tinyparse">The statements the lowering from the tree covers.</module><module path="src/lower-tree-pattern.c" layer="compiler" needs="src/lower-tree.h src/lower-tree.c">The patterns the lowering from the tree covers.</module><module path="src/lower-tree-function.c" layer="compiler" needs="src/lower-tree.h src/lower-tree.c">The functions the lowering from the tree covers.</module><module path="src/lower-tree-enum.c" layer="compiler" needs="src/lower-tree.h src/number.h src/lower-tree.c" uses="tinyparse">TypeScript enums: each source's enum declarations and their members' constant values (scanned with the resolve pass), the enum object a declaration builds, and member reads folded to their constants.</module>
     
     <module path="src/place.c" layer="compiler" needs="src/compiler-internal.h src/common.c">Places in a source: diagnostics at a byte offset, the syntax tree's node helpers, reserved binding names and declared type names.</module><module path="src/code.c" layer="compiler" needs="src/compiler-internal.h src/common.c">Code the compiler writes outside the IR: instructions and constants, throw sites at byte offsets, intrinsic and definition calls.</module><module path="src/literal.c" layer="compiler" needs="src/compiler-internal.h src/regexp.h src/common.c">Literals in the image: strings, regular-expression matchers and programs, and module namespaces.</module><module path="src/protocol.c" layer="compiler" needs="src/lower-tree.h src/compiler-internal.h">Generated protocol drivers: dispatch, search, descriptor, own-value, iterable and coercion sequences.</module><module path="src/hints.c" layer="compiler" needs="src/compiler-internal.h src/common.c">Type and layout hints: TypeScript annotations, host record layouts, slot hints from shapes, function signatures.</module>
     <module path="src/imports.c" layer="compiler" needs="src/compiler-internal.h src/lower-tree.h src/common.c src/hints.c src/number.c">Modules: source resolution, imports, the host module and module bindings.</module><module path="src/discovery.c" layer="compiler" needs="src/compiler-internal.h src/wire.h">A compile that asks the host for its files: discovery rounds that find every file the compile reads through source.read requests, then the closed-world compile over the answers.</module><module path="src/commonjs.c" layer="compiler" needs="src/compiler-internal.h src/common.c">CommonJS modules as Node interoperates with them: which sources are CommonJS, found from tokens as Node's cjs-module-lexer finds them, and each one's text wrapped as an ES module that runs the original once in Node's function wrapper, with its literal requires as imports, module.exports as its default export and the names the lexer finds as named exports.</module>
@@ -3722,7 +3722,105 @@ return -1;</body></method>
         <unless parameter="table"><frame_call intrinsic="TA_INTRINSIC_CONSTRUCT_BOUND_FRAME" receiver="receiver" window="$window" count="$count" construct="true"/></unless>
       </call_intrinsic>
     </driver>
-  </ir>
+  <rewrites>
+    <rewrite name="fold-box-number-const">
+      <about>A compile-time f64 constant boxed via value_number becomes a canonical NaN-boxed i64 constant.</about>
+      <match kind="call_intrinsic" intrinsic="value_number">
+        <child kind="f64_const" bind="c"/>
+      </match>
+      <replace call="ta_ir_fold_box_number" args="c"/>
+    </rewrite>
+    <rewrite name="fold-pack-word-const">
+      <about>A compile-time i32 handle extended and ORed with a tag prefix becomes a single i64 constant.</about>
+      <match kind="binary" opcode="i64.or">
+        <child kind="unary" opcode="i64.extend_i32_u">
+          <child kind="i32_const" bind="k"/>
+        </child>
+        <child kind="i64_const" bind="tag"/>
+      </match>
+      <replace call="ta_ir_fold_pack_word" args="k tag"/>
+    </rewrite>
+    <rewrite name="fold-pack-word-const-comm">
+      <about>Commutative form of constant handle tag packing.</about>
+      <match kind="binary" opcode="i64.or">
+        <child kind="i64_const" bind="tag"/>
+        <child kind="unary" opcode="i64.extend_i32_u">
+          <child kind="i32_const" bind="k"/>
+        </child>
+      </match>
+      <replace call="ta_ir_fold_pack_word" args="k tag"/>
+    </rewrite>
+    <rewrite name="cancel-unbox-box-number">
+      <about>Reinterpreting a boxed f64 returns the original f64 directly.</about>
+      <match kind="unary" opcode="f64.reinterpret_i64">
+        <child kind="call_intrinsic" intrinsic="value_number">
+          <child bind="x" type="number"/>
+        </child>
+      </match>
+      <replace splice="x"/>
+    </rewrite>
+    <rewrite name="cancel-double-eqz">
+      <about>Double i32.eqz on a proven 0/1 boolean expression is the expression itself.</about>
+      <match kind="unary" opcode="i32.eqz">
+        <child kind="unary" opcode="i32.eqz">
+          <child bind="x"/>
+        </child>
+      </match>
+      <replace call="ta_ir_fold_double_eqz" args="x"/>
+    </rewrite>
+    <rewrite name="fold-eqz-const">
+      <about>i32.eqz of a constant folds to 0 or 1.</about>
+      <match kind="unary" opcode="i32.eqz">
+        <child kind="i32_const" bind="c"/>
+      </match>
+      <replace call="ta_ir_fold_i32_eqz" args="c"/>
+    </rewrite>
+    <rewrite name="fold-f64-neg-const">
+      <about>Negation of a constant f64 flips its IEEE-754 sign bit.</about>
+      <match kind="unary" opcode="f64.neg">
+        <child kind="f64_const" bind="c"/>
+      </match>
+      <replace call="ta_ir_fold_f64_neg" args="c"/>
+    </rewrite>
+    <rewrite name="fold-i32-binary-const">
+      <about>Constant i32 binary operations fold at compile time (excluding division by zero).</about>
+      <match kind="binary" bind="op">
+        <child kind="i32_const" bind="a"/>
+        <child kind="i32_const" bind="b"/>
+      </match>
+      <replace call="ta_ir_fold_i32_binary" args="op a b"/>
+    </rewrite>
+    <rewrite name="fold-i64-binary-const">
+      <about>Constant i64 equality and bitwise operations fold at compile time.</about>
+      <match kind="binary" bind="op">
+        <child kind="i64_const" bind="a"/>
+        <child kind="i64_const" bind="b"/>
+      </match>
+      <replace call="ta_ir_fold_i64_binary" args="op a b"/>
+    </rewrite>
+    <rewrite name="fold-f64-binary-const">
+      <about>Constant f64 arithmetic and comparisons fold with exact IEEE-754 semantics.</about>
+      <match kind="binary" bind="op">
+        <child kind="f64_const" bind="a"/>
+        <child kind="f64_const" bind="b"/>
+      </match>
+      <replace call="ta_ir_fold_f64_binary" args="op a b"/>
+    </rewrite>
+    <rewrite name="drop-pure-const">
+      <about>Dropping a pure constant or local read is a no-op.</about>
+      <match kind="drop">
+        <child bind="v" pure="true"/>
+      </match>
+      <replace call="ta_ir_fold_drop_pure" args="v"/>
+    </rewrite>
+    <rewrite name="local-tee-dropped">
+      <about>Dropping a local_tee turns it into a local_set.</about>
+      <match kind="drop">
+        <child kind="local_tee" bind="t"/>
+      </match>
+      <replace call="ta_ir_fold_drop_tee" args="t"/>
+    </rewrite>
+  </rewrites></ir>
   <estree>
       <about>The ESTree projection (d-estree, d-ir-generated): how each node of the JavaScript grammar's tree is written as ESTree JSON, acorn's shape (tools/estree-check.mjs compares the two over test262; mise run estree). A map names a grammar symbol (as the constant's spelling after TA_GRAMMAR_, so TOKEN_ASTERISK for *), or a rule another map refers to; its variants are tried in order, the first whose when- attributes hold applies. A variant writes an object of its type with its properties (node), one of its children (pass), a left-associative chain of binary operations (fold), a chain of member accesses, calls, new and tagged templates (chain), a template literal (template), the node by its own symbol's map (self), in a list its children in its place (splice), or, in a list, an object of its type alone after the node (follow: the semicolon after an export default's class or function). In a group of properties of one name, the first whose when- attributes hold is written. A leaf no map names is left out; a symbol under skip is never written, and a field the tree gave to one stands for the significant node after it. when-scope-lacks looks at the nearest function under scopes around the node, a method's key belonging to the function around the method: yield outside a generator is an identifier. A child is written in the expression mode unless the property's mode says pattern or inherit: in the pattern mode, an array, an object, an assignment and a spread are ESTree's patterns. An identifier's name (name) has its \u escapes decoded; a template's raw text reads CR LF and CR as LF. spec/estree.xq generates build/estree.inc, which src/estree.c reads, and checks every symbol and field against the grammars; validate.xq checks the types and their properties.</about>
       <type name="Program" properties="body sourceType"/>

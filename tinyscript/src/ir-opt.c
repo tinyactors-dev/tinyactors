@@ -1,0 +1,339 @@
+/* Mid-level IR optimizer (docs/ir.md): runs C analysis passes (dominating TDZ check elimination,
+ * unreachable tail trimming) and spec-generated bottom-up local rewrite rules (build/ir-rewrite.inc)
+ * over a function's flat ta_ir arena tree before either backend emits bytes. */
+#include "ir.h"
+
+enum {
+    TA_IR_OPT_MAX_PASSES = 8,
+    TA_IR_OPT_TDZ_SLOTS = 64,
+    TA_IR_OPT_STACK_LIMIT = 512,
+};
+
+typedef struct {
+    uint32_t nodes[4];
+    uint32_t count;
+} ta_ir_match;
+
+/* Pure leaf check: never traps, never reads mutable external state, never branches. */
+static bool ta_ir_is_pure(const ta_ir *ir, uint32_t node)
+{
+    if (node == 0 || node >= ir->count) return false;
+    switch (ir->nodes[node].kind) {
+    case TA_IR_I32_CONST:
+    case TA_IR_I64_CONST:
+    case TA_IR_F64_CONST:
+    case TA_IR_LOCAL_GET:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* True when a node is guaranteed to evaluate to 0 or 1 in its i32 lane. */
+static bool ta_ir_is_01_boolean(const ta_ir *ir, uint32_t node)
+{
+    if (node == 0 || node >= ir->count) return false;
+    const ta_ir_node *entry = &ir->nodes[node];
+    if (entry->kind == TA_IR_I32_CONST) {
+        uint32_t value = (uint32_t)entry->bits;
+        return value == 0u || value == 1u;
+    }
+    if (entry->kind == TA_IR_UNARY) return entry->opcode == TA_OP_I32_EQZ;
+    if (entry->kind == TA_IR_BINARY) {
+        switch (entry->opcode) {
+        case TA_OP_I32_EQ: case TA_OP_I32_NE:
+        case TA_OP_I32_LT_S: case TA_OP_I32_LT_U:
+        case TA_OP_I32_GT_S: case TA_OP_I32_GT_U:
+        case TA_OP_I32_LE_S: case TA_OP_I32_LE_U:
+        case TA_OP_I32_GE_S: case TA_OP_I32_GE_U:
+        case TA_OP_I64_EQ: case TA_OP_I64_NE:
+        case TA_OP_F64_EQ: case TA_OP_F64_NE:
+        case TA_OP_F64_LT: case TA_OP_F64_GT:
+        case TA_OP_F64_LE: case TA_OP_F64_GE:
+            return true;
+        default:
+            return false;
+        }
+    }
+    return false;
+}
+
+/* Replaces old_node in its parent's child list (or *root) with replacement. */
+static void ta_ir_replace_link(ta_ir *ir, uint32_t old_node, uint32_t replacement)
+{
+    ta_ir_node *nodes = ir->nodes;
+    uint32_t parent = nodes[old_node].parent;
+    uint32_t next = nodes[old_node].next;
+    nodes[replacement].parent = parent;
+    nodes[replacement].next = next;
+    nodes[old_node].parent = 0;
+    nodes[old_node].next = 0;
+    if (parent == 0) return;
+    if (nodes[parent].first == old_node) {
+        nodes[parent].first = replacement;
+    } else {
+        for (uint32_t prev = nodes[parent].first; prev != 0; prev = nodes[prev].next) {
+            if (nodes[prev].next == old_node) {
+                nodes[prev].next = replacement;
+                break;
+            }
+        }
+    }
+    if (nodes[parent].last == old_node) nodes[parent].last = replacement;
+}
+
+static uint32_t ta_ir_rewrite_splice(ta_ir *ir, uint32_t node, uint32_t child)
+{
+    if (child == 0 || child == node) return 0;
+    ir->nodes[child].parent = 0;
+    ir->nodes[child].next = 0;
+    return child;
+}
+
+/* Fold helpers invoked by build/ir-rewrite.inc (exact 3-parameter signature). */
+static uint32_t ta_ir_fold_box_number(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    (void)node;
+    ta_binary64 value = {.bits = ir->nodes[match->nodes[0]].bits};
+    uint64_t canonical = value.number == value.number ? value.bits : UINT64_C(0x7ff8000000000000);
+    return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = canonical, .type = TA_DYNAMIC});
+}
+
+static uint32_t ta_ir_fold_pack_word(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    uint32_t low = (uint32_t)ir->nodes[match->nodes[0]].bits;
+    uint64_t tag = ir->nodes[match->nodes[1]].bits;
+    uint8_t type = ir->nodes[node].type;
+    return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = tag | (uint64_t)low, .type = type});
+}
+
+static uint32_t ta_ir_fold_double_eqz(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    uint32_t inner = match->nodes[0];
+    if (!ta_ir_is_01_boolean(ir, inner)) return 0;
+    return ta_ir_rewrite_splice(ir, node, inner);
+}
+
+static uint32_t ta_ir_fold_i32_eqz(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    (void)node;
+    uint32_t value = (uint32_t)ir->nodes[match->nodes[0]].bits;
+    return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = value == 0u ? 1 : 0, .type = TA_BOOLEAN});
+}
+
+static uint32_t ta_ir_fold_f64_neg(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    (void)node;
+    uint64_t flipped = ir->nodes[match->nodes[0]].bits ^ (UINT64_C(1) << 63);
+    ta_binary64 result = {.bits = flipped};
+    return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = result.number});
+}
+
+static uint32_t ta_ir_fold_i32_binary(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    uint8_t opcode = ir->nodes[match->nodes[0]].opcode;
+    uint32_t left_u = (uint32_t)ir->nodes[match->nodes[1]].bits;
+    uint32_t right_u = (uint32_t)ir->nodes[match->nodes[2]].bits;
+    int32_t left_s = (int32_t)left_u;
+    int32_t right_s = (int32_t)right_u;
+    uint32_t out = 0;
+    switch (opcode) {
+    case TA_OP_I32_ADD: out = left_u + right_u; break;
+    case TA_OP_I32_SUB: out = left_u - right_u; break;
+    case TA_OP_I32_MUL: out = left_u * right_u; break;
+    case TA_OP_I32_AND: out = left_u & right_u; break;
+    case TA_OP_I32_OR: out = left_u | right_u; break;
+    case TA_OP_I32_XOR: out = left_u ^ right_u; break;
+    case TA_OP_I32_SHL: out = left_u << (right_u & 31u); break;
+    case TA_OP_I32_SHR_U: out = left_u >> (right_u & 31u); break;
+    case TA_OP_I32_SHR_S: out = (uint32_t)(left_s >> (right_u & 31u)); break;
+    case TA_OP_I32_EQ: out = left_u == right_u ? 1u : 0u; break;
+    case TA_OP_I32_NE: out = left_u != right_u ? 1u : 0u; break;
+    case TA_OP_I32_LT_S: out = left_s < right_s ? 1u : 0u; break;
+    case TA_OP_I32_LT_U: out = left_u < right_u ? 1u : 0u; break;
+    case TA_OP_I32_GT_S: out = left_s > right_s ? 1u : 0u; break;
+    case TA_OP_I32_GT_U: out = left_u > right_u ? 1u : 0u; break;
+    case TA_OP_I32_LE_S: out = left_s <= right_s ? 1u : 0u; break;
+    case TA_OP_I32_LE_U: out = left_u <= right_u ? 1u : 0u; break;
+    case TA_OP_I32_GE_S: out = left_s >= right_s ? 1u : 0u; break;
+    case TA_OP_I32_GE_U: out = left_u >= right_u ? 1u : 0u; break;
+    default: return 0;
+    }
+    uint8_t type = ir->nodes[node].type;
+    return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)out, .type = type});
+}
+
+static uint32_t ta_ir_fold_i64_binary(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    uint8_t opcode = ir->nodes[match->nodes[0]].opcode;
+    uint64_t left = ir->nodes[match->nodes[1]].bits;
+    uint64_t right = ir->nodes[match->nodes[2]].bits;
+    switch (opcode) {
+    case TA_OP_I64_EQ:
+        return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left == right ? 1 : 0, .type = TA_BOOLEAN});
+    case TA_OP_I64_NE:
+        return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left != right ? 1 : 0, .type = TA_BOOLEAN});
+    case TA_OP_I64_OR:
+        return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = left | right, .type = ir->nodes[node].type});
+    case TA_OP_I64_AND:
+        return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = left & right, .type = ir->nodes[node].type});
+    case TA_OP_I64_XOR:
+        return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = left ^ right, .type = ir->nodes[node].type});
+    default:
+        return 0;
+    }
+}
+
+static uint32_t ta_ir_fold_f64_binary(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    (void)node;
+    uint8_t opcode = ir->nodes[match->nodes[0]].opcode;
+    double left = ((ta_binary64){.bits = ir->nodes[match->nodes[1]].bits}).number;
+    double right = ((ta_binary64){.bits = ir->nodes[match->nodes[2]].bits}).number;
+    switch (opcode) {
+    case TA_OP_F64_ADD: {
+        double value = left + right;
+        return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = value == value ? value : ta_binary64_nan()});
+    }
+    case TA_OP_F64_SUB: {
+        double value = left - right;
+        return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = value == value ? value : ta_binary64_nan()});
+    }
+    case TA_OP_F64_MUL: {
+        double value = left * right;
+        return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = value == value ? value : ta_binary64_nan()});
+    }
+    case TA_OP_F64_DIV: {
+        double value = left / right;
+        return ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = value == value ? value : ta_binary64_nan()});
+    }
+    case TA_OP_F64_EQ:
+        return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left == right ? 1 : 0, .type = TA_BOOLEAN});
+    case TA_OP_F64_NE:
+        return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left != right ? 1 : 0, .type = TA_BOOLEAN});
+    case TA_OP_F64_LT:
+        return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left < right ? 1 : 0, .type = TA_BOOLEAN});
+    case TA_OP_F64_GT:
+        return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left > right ? 1 : 0, .type = TA_BOOLEAN});
+    case TA_OP_F64_LE:
+        return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left <= right ? 1 : 0, .type = TA_BOOLEAN});
+    case TA_OP_F64_GE:
+        return ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = left >= right ? 1 : 0, .type = TA_BOOLEAN});
+    default:
+        return 0;
+    }
+}
+
+static uint32_t ta_ir_fold_drop_pure(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    (void)node;
+    (void)match;
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+}
+
+static uint32_t ta_ir_fold_drop_tee(ta_ir *ir, uint32_t node, const ta_ir_match *match)
+{
+    (void)node;
+    uint32_t tee = match->nodes[0];
+    uint32_t value = ir->nodes[tee].first;
+    if (value == 0) return 0;
+    uint32_t slot = ir->nodes[tee].index;
+    uint8_t variable = ir->nodes[tee].variable;
+    uint32_t site = ir->nodes[tee].site;
+    ir->nodes[value].parent = 0;
+    ir->nodes[value].next = 0;
+    return ta_ir_local_set(ir, (ta_ir_local_set_fields){
+        .local = slot, .variable = variable, .site = site, .value = value});
+}
+
+#include "ir-rewrite.inc"
+
+/* Iterative post-order bottom-up rewrite pass over root; zero C recursion. */
+bool ta_ir_rewrite(ta_ir *ir, uint32_t *root)
+{
+    if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return !ir->failed;
+    uint32_t current = *root;
+    ir->nodes[current].cursor = ir->nodes[current].first;
+    while (!ir->failed) {
+        uint32_t child = ir->nodes[current].cursor;
+        if (child != 0) {
+            ir->nodes[current].cursor = ir->nodes[child].next;
+            ir->nodes[child].cursor = ir->nodes[child].first;
+            current = child;
+            continue;
+        }
+        uint32_t parent = ir->nodes[current].parent;
+        uint32_t passes = 0;
+        while (!ir->failed && passes < TA_IR_OPT_MAX_PASSES) {
+            uint32_t replacement = ta_ir_rewrite_node(ir, current);
+            if (replacement == 0 || replacement == current) break;
+            ta_ir_replace_link(ir, current, replacement);
+            if (current == *root) *root = replacement;
+            current = replacement;
+            ++passes;
+        }
+        if (parent == 0) break;
+        current = parent;
+    }
+    return !ir->failed;
+}
+
+typedef struct {
+    uint32_t node;
+    uint32_t child;
+    uint32_t saved_checked;
+} ta_ir_tdz_frame;
+
+/* Eliminates dominated duplicate TA_INTRINSIC_MODULE_INITIALIZED checks.
+ * A module TDZ flag transitions monotonically 0 -> 1, so once a check succeeds on a dominating
+ * path outside a try_table, any dominated check of the same flag cannot throw. */
+static void ta_ir_eliminate_tdz(ta_ir *ir, uint32_t root)
+{
+    uint32_t checked[TA_IR_OPT_TDZ_SLOTS];
+    uint32_t checked_count = 0;
+    ta_ir_tdz_frame stack[TA_IR_OPT_STACK_LIMIT];
+    uint32_t depth = 0;
+    stack[depth++] = (ta_ir_tdz_frame){.node = root, .child = ir->nodes[root].first, .saved_checked = 0};
+    while (depth > 0 && !ir->failed) {
+        ta_ir_tdz_frame *frame = &stack[depth - 1];
+        uint32_t child = frame->child;
+        if (child == 0) {
+            uint8_t kind = ir->nodes[frame->node].kind;
+            if (kind == TA_IR_THEN || kind == TA_IR_ELSE || kind == TA_IR_LOOP ||
+                kind == TA_IR_TRY_TABLE || kind == TA_IR_BLOCK)
+                checked_count = frame->saved_checked;
+            --depth;
+            continue;
+        }
+        frame->child = ir->nodes[child].next;
+        const ta_ir_node *entry = &ir->nodes[child];
+        if (entry->kind == TA_IR_CALL_INTRINSIC && entry->index == TA_INTRINSIC_MODULE_INITIALIZED &&
+            entry->first != 0 && ir->nodes[entry->first].kind == TA_IR_GLOBAL_GET &&
+            ir->nodes[entry->first].next == 0) {
+            uint32_t flag = ir->nodes[entry->first].index;
+            bool seen = false;
+            for (uint32_t i = 0; i < checked_count; ++i) {
+                if (checked[i] == flag) { seen = true; break; }
+            }
+            if (seen) {
+                uint32_t empty = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+                if (empty != 0) ta_ir_replace_link(ir, child, empty);
+                continue;
+            }
+            if (checked_count < TA_IR_OPT_TDZ_SLOTS) checked[checked_count++] = flag;
+            continue;
+        }
+        if (entry->first != 0 && depth < TA_IR_OPT_STACK_LIMIT) {
+            stack[depth++] = (ta_ir_tdz_frame){
+                .node = child, .child = entry->first, .saved_checked = checked_count};
+        }
+    }
+}
+
+bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
+{
+    if (ir->failed || root == NULL || *root == 0 || *root >= ir->count) return !ir->failed;
+    if (!ta_ir_rewrite(ir, root)) return false;
+    ta_ir_eliminate_tdz(ir, *root);
+    return !ir->failed;
+}

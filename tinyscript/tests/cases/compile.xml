@@ -87,7 +87,7 @@ export function main() { const p = JSON.parse, s = JSON["stringify"];
     <command args="compile --out build/ constant-number.js"/>
     <command args="disassemble build/constant-number.wasm">
       <contains>constructor_original</contains>
-      <contains>f64.const bits=0x405f400000000000</contains>
+      <contains>i64.const bits=0x405f400000000000</contains>
     </command>
     <command args="run build/constant-number.wasm"><stdout>125</stdout></command>
   </case>

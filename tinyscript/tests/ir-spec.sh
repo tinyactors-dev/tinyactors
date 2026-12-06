@@ -56,4 +56,9 @@ refuses 'a driver statement that leaves a value' "$driver" \
     "insert node <local_get local='0'/> before /tinyscript/ir/driver[@name = 'descriptor']/call_intrinsic"
 refuses 'a driver sized by an undeclared parameter' "$driver_parameter" \
     "replace value of node /tinyscript/ir/driver[@name = 'descriptor']/@parameters with '\$count'"
+rewrite='An IR rewrite rule is malformed'
+refuses 'a rewrite matching an undeclared node kind' "$rewrite" \
+    "replace value of node /tinyscript/ir/rewrites/rewrite[@name = 'fold-eqz-const']/match/@kind with 'bogus'"
+refuses 'a rewrite replacing with an unbound variable' "$rewrite" \
+    "replace value of node /tinyscript/ir/rewrites/rewrite[@name = 'cancel-unbox-box-number']/replace/@splice with 'missing'"
 echo 'ir-spec: validate.xq refuses each malformed declaration'

@@ -387,6 +387,102 @@ static bool ta_test_depth(ta_test_pair *pair)
     return true;
 }
 
+/* Mid-level IR optimizer (src/ir-opt.c, build/ir-rewrite.inc): verifies constant box folding,
+ * handle tag-pack folding, chained arithmetic folds, double-eqz cancellation, drop cleanup,
+ * and dominated TDZ check elimination. */
+static bool ta_test_optimize(ta_test_pair *pair)
+{
+    bool passed = true;
+
+    /* Chained fold: f64.neg(f64.add(2.0, 3.0)) boxed via value_number -> single i64.const(-5.0). */
+    ta_test_begin(pair);
+    ta_ir *ir = &pair->ir;
+    uint32_t sum = ta_ir_binary(ir, (ta_ir_binary_fields){
+        .opcode = TA_OP_F64_ADD,
+        .left = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 2.0}),
+        .right = ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 3.0}),
+    });
+    uint32_t neg = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_NEG, .operand = sum});
+    uint32_t root = ta_ir_box_number(ir, (ta_ir_box_number_parameters){.value = neg});
+    if (!ta_ir_optimize(ir, &root) || ir->nodes[root].kind != TA_IR_I64_CONST ||
+        ir->nodes[root].bits != ((ta_binary64){.number = -5.0}).bits) {
+        fprintf(stderr, "ir-test: chained f64 constant box fold failed\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
+
+    /* Constant handle tag-pack folds 4 ops into one i64.const. */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    uint32_t handle = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 42, .type = TA_STRING});
+    root = ta_ir_box_handle(ir, (ta_ir_box_handle_parameters){.value = handle, .kind = TA_STRING});
+    if (!ta_ir_optimize(ir, &root) || ir->nodes[root].kind != TA_IR_I64_CONST ||
+        ir->nodes[root].bits != (ta_tag_prefix(TA_STRING) | UINT64_C(42))) {
+        fprintf(stderr, "ir-test: constant handle pack fold failed\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
+
+    /* Double i32.eqz cancels on a comparison (0/1) but stays on an arbitrary i32 local. */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    uint32_t cmp = ta_ir_binary(ir, (ta_ir_binary_fields){
+        .opcode = TA_OP_I32_EQ,
+        .left = ta_test_local(ir, 0, TA_BOOLEAN),
+        .right = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN}),
+    });
+    uint32_t e1 = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = cmp});
+    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = e1});
+    if (!ta_ir_optimize(ir, &root) || root != cmp) {
+        fprintf(stderr, "ir-test: double eqz cancellation on comparison failed\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
+
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    uint32_t raw = ta_test_local(ir, 0, TA_BOOLEAN);
+    uint32_t r1 = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = raw});
+    root = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .operand = r1});
+    if (!ta_ir_optimize(ir, &root) || root == raw) {
+        fprintf(stderr, "ir-test: double eqz wrongly cancelled non-0/1 local\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
+
+    /* Dominated duplicate module_initialized check is removed; first stays. */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    uint32_t flag1 = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = 3, .type = TA_BOOLEAN});
+    uint32_t check1 = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+        .intrinsic = TA_INTRINSIC_MODULE_INITIALIZED, .type = TA_VOID, .arguments = {&flag1, 1}});
+    uint32_t flag2 = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = 3, .type = TA_BOOLEAN});
+    uint32_t check2 = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+        .intrinsic = TA_INTRINSIC_MODULE_INITIALIZED, .type = TA_VOID, .arguments = {&flag2, 1}});
+    uint32_t steps[] = {check1, check2};
+    root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, 2}});
+    if (!ta_ir_optimize(ir, &root) || ir->nodes[root].first != check1 ||
+        ir->nodes[ir->nodes[check1].next].kind != TA_IR_SEQUENCE) {
+        fprintf(stderr, "ir-test: dominated module_initialized check was not eliminated\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
+
+    /* drop(local_tee(L, v)) -> local_set(L, v). */
+    ta_test_begin(pair);
+    ir = &pair->ir;
+    uint32_t tee = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){
+        .local = 2, .variable = TA_NUMBER, .value = ta_test_local(ir, 0, TA_NUMBER)});
+    root = ta_ir_drop(ir, (ta_ir_drop_fields){.value = tee});
+    if (!ta_ir_optimize(ir, &root) || ir->nodes[root].kind != TA_IR_LOCAL_SET || ir->nodes[root].index != 2) {
+        fprintf(stderr, "ir-test: drop(local_tee) rewrite failed\n");
+        passed = false;
+    }
+    ta_ir_end(ir);
+
+    return passed;
+}
+
 int main(void)
 {
     ta_test_pair *pair = calloc(1, sizeof *pair);
@@ -398,6 +494,7 @@ int main(void)
     passed &= ta_test_printer(pair);
     passed &= ta_test_representation(pair);
     passed &= ta_test_depth(pair);
+    passed &= ta_test_optimize(pair);
     free(pair);
     if (!passed) return 1;
     printf("ir-test: the IR writes what the code helpers write\n");

@@ -1206,7 +1206,9 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     if (root != 0 && (lowering->math_name_count != 0 || lowering->math_number))
         root = ta_tree_math_guard(lowering, (ta_tree_math_bodies){&start, declaration, root});
     if (root != 0) ta_tree_inline_keep(lowering, root);
-    bool written = root != 0 && ta_ir_represent(&lowering->ir) && ta_ir_emit(&lowering->ir, body, root);
+    bool written = root != 0 && ta_ir_optimize(&lowering->ir, &root) &&
+        ta_ir_represent(&lowering->ir) && ta_ir_rewrite(&lowering->ir, &root) &&
+        ta_ir_emit(&lowering->ir, body, root);
     if (written) ta_write_byte(&body->writer, TA_OP_END);
     written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
     if (!written) body->function->inline_nodes = NULL;

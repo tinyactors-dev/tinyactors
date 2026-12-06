@@ -651,7 +651,9 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
     const ta_place *saved = body->place;
     body->place = lowering->place;
     uint32_t root = ta_module_build(lowering, program, script);
-    bool written = root != 0 && ta_ir_represent(&lowering->ir) && ta_ir_emit(&lowering->ir, body, root);
+    bool written = root != 0 && ta_ir_optimize(&lowering->ir, &root) &&
+        ta_ir_represent(&lowering->ir) && ta_ir_rewrite(&lowering->ir, &root) &&
+        ta_ir_emit(&lowering->ir, body, root);
     if (written && script) ta_write_byte(&body->writer, TA_OP_END);
     written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
     lowering->image_full = body->writer.failed;

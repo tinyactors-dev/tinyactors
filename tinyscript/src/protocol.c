@@ -393,7 +393,8 @@ static bool ta_build_coercion_adapter(ta_program *program, unsigned id, const ta
         ta_ir_attach(ir, call, mask & (1u << index) ? ta_adapter_argument(ir, (ta_adapter_place){fn, id, index}, adapter) :
             ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = index, .type = type == TA_I64 ? TA_DYNAMIC : type}));
     }
-    bool emitted = ta_ir_represent(ir) && ta_ir_emit(ir, &body, call);
+    bool emitted = ta_ir_optimize(ir, &call) && ta_ir_represent(ir) &&
+        ta_ir_rewrite(ir, &call) && ta_ir_emit(ir, &body, call);
     ta_ir_end(ir);
     ta_write_byte(&body.writer, TA_OP_END);
     fn->code = (ta_bytes){program->code.data + start, program->code.length - start};

@@ -114,6 +114,10 @@ void ta_ir_attach(ta_ir *ir, uint32_t parent, uint32_t child);
 void ta_ir_attach_all(ta_ir *ir, uint32_t parent, ta_ir_children children);
 /* A value boxed into a tagged word by its type (ta_box_value): the box fragment it needs. */
 uint32_t ta_ir_box(ta_ir *ir, uint32_t value, uint32_t site);
+/* Mid-level IR optimization (src/ir-opt.c, build/ir-rewrite.inc): analysis plus spec-generated
+ * bottom-up rewrite rules. ta_ir_rewrite runs the generated local rewrite pass alone. */
+bool ta_ir_optimize(ta_ir *ir, uint32_t *root);
+bool ta_ir_rewrite(ta_ir *ir, uint32_t *root);
 /* The representation pass: a conversion wherever a child's type differs from what its parent
  * expects (d-ir-conversions); false when one cannot be made. */
 bool ta_ir_represent(ta_ir *ir);

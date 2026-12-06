@@ -207,7 +207,24 @@ declare function local:ir-errors($root) as xs:string* {
     (for $container in ($ir/fragment, $ir/driver)
      let $bad := local:ir-tree-errors($container, $root)
      where exists($bad)
-     return 'An IR ' || (if ($container/self::driver) then 'driver''s' else 'fragment''s') || ' tree does not match its node kinds: ' || $container/@name || ' (' || local-name($bad[1]) || ')')
+     return 'An IR ' || (if ($container/self::driver) then 'driver''s' else 'fragment''s') || ' tree does not match its node kinds: ' || $container/@name || ' (' || local-name($bad[1]) || ')'),
+    (for $rw in $ir/rewrites/rewrite
+     let $patterns := $rw/match/descendant-or-self::*
+     let $binds := $patterns/@bind ! string(.)
+     let $rep := $rw/replace
+     let $args := tokenize(normalize-space(string($rep/@args)), ' ')[. != '']
+     where count($ir/rewrites/rewrite[@name = $rw/@name]) gt 1
+        or not($rw/match/@kind = $kind-names)
+        or exists($patterns[@kind and not(@kind = $kind-names)])
+        or exists($patterns[@opcode and not(@opcode = $instructions/@name)])
+        or exists($patterns[@intrinsic and not(@intrinsic = $root/wasm-intrinsics/intrinsic/@name)])
+        or exists($patterns[@type and not(@type = ($valued, $types))])
+        or count($binds) ne count(distinct-values($binds))
+        or (not($rep/@splice) and not($rep/@call))
+        or ($rep/@splice and $rep/@call)
+        or ($rep/@splice and not($rep/@splice = $binds))
+        or ($rep/@call and (count($args) gt 4 or not(every $a in $args satisfies $a = $binds)))
+     return 'An IR rewrite rule is malformed: ' || $rw/@name)
   )
 };
 
@@ -496,3 +513,4 @@ return
   else if (exists(local:operator-errors($root))) then error((), local:operator-errors($root)[1])
   else if (exists(local:estree-errors($root))) then error((), local:estree-errors($root)[1])
   else 'Tinyscript specification valid'
+

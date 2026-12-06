@@ -2971,7 +2971,7 @@ static int literal_images(regions memory)
     size_t fields = image_pattern(code.image, section) + section.length;
     static const uint8_t signature[] = {0x60, 4, 0x7f, 0x7e, 0x7e, 0x7e, 1, 0x7f};
     size_t type = image_pattern(code.image, (ta_bytes){signature, sizeof signature});
-    static const uint8_t first_value[] = {0x41, 0, 0x44}; /* descriptor; first f64.const */
+    static const uint8_t first_value[] = {0x41, 0, 0x42}; /* descriptor; first folded i64.const */
     size_t ordinal = image_pattern(code.image, (ta_bytes){first_value, sizeof first_value});
     if (!check(fields + 6 <= code.image.length && type < code.image.length && ordinal < code.image.length &&
                code.image.data[fields] == 1 && code.image.data[fields + 1] == 1 &&

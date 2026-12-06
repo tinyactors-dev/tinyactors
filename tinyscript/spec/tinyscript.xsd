@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?><xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <xs:element name="tinyscript">
     <xs:complexType>
       <xs:sequence>
@@ -180,7 +180,29 @@
             </xs:complexType></xs:element>
             <xs:any processContents="skip" maxOccurs="unbounded"/>
           </xs:sequence><xs:attribute name="name" use="required"/><xs:attribute name="parameters" use="required"/><xs:attribute name="result" use="required"/><xs:attribute name="replaces"/></xs:complexType></xs:element>
-        </xs:sequence></xs:complexType></xs:element>
+        <xs:element name="rewrites" minOccurs="0">
+    <xs:annotation><xs:documentation>Declarative local IR rewrite rules (docs/ir.md): matched bottom-up over ta_ir and compiled by spec/ir-rewrite.xsl into build/ir-rewrite.inc.</xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="rewrite" minOccurs="0" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="about" type="xs:string"/>
+              <xs:element name="match" type="ir-rewrite-match"/>
+              <xs:element name="replace">
+                <xs:complexType>
+                  <xs:attribute name="call" type="xs:string"/>
+                  <xs:attribute name="args" type="xs:string"/>
+                  <xs:attribute name="splice" type="xs:string"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="name" type="xs:string" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element></xs:sequence></xs:complexType></xs:element>
         <xs:element name="estree"><xs:annotation><xs:documentation>The ESTree projection (d-estree, d-ir-generated): the ESTree types with their properties, and for each grammar symbol or named rule a map of variants, each writing its node as an object of a type with properties drawn from the tree. spec/estree.xq generates build/estree.inc from it and checks its symbols and fields against the grammars; validate.xq checks its types, properties and rules.</xs:documentation></xs:annotation><xs:complexType><xs:sequence>
           <xs:element name="about" type="xs:string"/>
           <xs:element name="type" maxOccurs="unbounded"><xs:complexType><xs:attribute name="name" use="required"/><xs:attribute name="properties" use="required"/></xs:complexType></xs:element>
@@ -295,4 +317,14 @@
     <xs:attributeGroup ref="estree-condition"/>
   </xs:complexType>
   <xs:complexType name="named-text"><xs:simpleContent><xs:extension base="xs:string"><xs:attribute name="name" use="required"/></xs:extension></xs:simpleContent></xs:complexType>
-</xs:schema>
+<xs:complexType name="ir-rewrite-match">
+    <xs:sequence>
+      <xs:element name="child" type="ir-rewrite-match" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="kind" type="xs:string"/>
+    <xs:attribute name="opcode" type="xs:string"/>
+    <xs:attribute name="intrinsic" type="xs:string"/>
+    <xs:attribute name="type" type="xs:string"/>
+    <xs:attribute name="pure" type="xs:boolean"/>
+    <xs:attribute name="bind" type="xs:string"/>
+  </xs:complexType></xs:schema>
