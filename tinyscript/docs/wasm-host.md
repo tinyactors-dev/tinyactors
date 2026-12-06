@@ -32,3 +32,90 @@ the runtime prepares: its own memory, data segment and tag in place of
 the imports, plain import names. `tinyscript run` does this for any
 `--target wasm-host` module, so the native engine runs it as a check of
 the conversion.
+
+## The runtime (`tinyscript-runtime.wasm`)
+
+`mise run wasm-host:build` builds `build/tinyscript-runtime.wasm`: the
+library compiled for `wasm32-freestanding` with the pinned zig cc, and
+the glue in `tools/wasm-runtime/`. It exports:
+
+- `memory`, `exception` (the tag, `tools/wasm-runtime/throw.s`) and
+  `__indirect_function_table`;
+- one function per intrinsic, under the name the module imports and with
+  its WebAssembly type (`wasm-runtime-exports.inc`, written by
+  `tools/wasm-runtime/generate.c` from the intrinsic table; `name/N` for
+  each width of a variable-width one);
+- the host calls `ta_wasm_host_*`: `allocate` (room for the module's
+  bytes), `open` (converts, prepares and opens a realm on an executor
+  whose allocator grows the instance's memory), `save_slot`,
+  `load_slot` and `bind` (the module's globals functions, below),
+  `enter` (before each call of an export), `export_result` and `box`
+  (an export's typed result as a value), `result` (a value as CBOR, as
+  `ta_tinyscript_read_result_cbor` gives it), `describe` (a thrown value
+  as text), `status` and `reason` (why the last trap stopped a run).
+
+It imports one function, `tinyscript_host.service`, which answers a host
+request or notification (`console.write`, `clock.now`, `random.next`, a
+`tinyscript:host` request) synchronously with the reply frame.
+
+A host (`tests/wasm-host/host.mjs` for Node.js) instantiates the
+runtime, copies the module's bytes into it, calls `ta_wasm_host_open`,
+instantiates the module with `{tinyscript: runtime.exports}`, sets the
+two table entries `save_slot` and `load_slot` to the module's
+`tinyscript.save_globals` and `tinyscript.load_globals`, calls
+`ta_wasm_host_bind`, then calls `tinyscript.start` (the module's top
+level) and its exports.
+
+## How an intrinsic runs
+
+Each exported intrinsic pushes a host frame (a synthetic frame like the
+linked bridge's: a catch-all around an instruction that ends a run), its
+operands, and runs the intrinsic with `ta_step_intrinsic`, as the run
+loop does. Most return at once; the result is popped and returned to the
+engine.
+
+- **A thrown value** (from the intrinsic, or a pending error it left,
+  thrown as the run loop throws one) is caught by the host frame and
+  thrown to the engine as the `exception` tag with the value's bits; the
+  module's `try_table` catches it as it catches its own throws.
+- **A guest frame the intrinsic starts** (a getter, a coercion, a sort
+  comparator, a callback a native driver calls, a host request's
+  continuation) runs on the runtime's own run loop until it returns to
+  the host frame: the runtime interprets the module's code from its
+  prepared image, which the engine's module and the runtime share
+  function for function. Before that run the runtime copies the module's
+  globals in (`tinyscript.save_globals`, through the function table) and
+  after it copies them back (`tinyscript.load_globals`), so both see one
+  set of module bindings.
+- **A host request** stops the run with `EFFECT` or `NOTIFY`; the runtime
+  calls `tinyscript_host.service`, gives the reply to the realm, and runs
+  on.
+
+The engine never runs below a frame of the runtime's run loop: a nested
+run interprets every frame it starts, so nothing re-enters the engine.
+
+## Collection
+
+Values the engine holds (in locals, on its operand stack, in globals
+between syncs) are invisible to the collector. The realm's heap is
+therefore a fixed 256 MiB workspace, and nothing collects while a module
+runs: a heap from the allocator settles at the next safe point after an
+overflow, which a nested run reaches. A program that outgrows the heap
+ends with `LIMIT`. Collecting at the boundary between two calls of
+exports, with the module's globals as roots, is the next step.
+
+## What does not run yet
+
+`mise run wasm-host:test --all` runs every `tests/*.js` and `tests/*.ts`:
+240 of the 299 that `tinyscript run` runs give the same output on
+Node.js. The rest:
+
+- **suspension** (generators, async functions, `for await`, `using` with
+  async disposal, 25 programs): a generator saves the run loop's running
+  frame (`ta_generator_save`), which the engine's frames are not.
+- **the library image** (JSON's replacer and reviver, the wide visitors,
+  28 programs): it is compiled at run time from TypeScript, and the
+  generated TypeScript parser does not compile to wasm32 within the build
+  machine's memory, so `tools/wasm-runtime/no-typescript.c` refuses it.
+- regular expressions matched by a load table are refused at compile
+  time.

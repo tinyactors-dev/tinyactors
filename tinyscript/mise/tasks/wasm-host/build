@@ -1,0 +1,16 @@
+#!/usr/bin/env ruby
+#MISE description="Build tinyscript-runtime.wasm, the runtime a --target wasm-host module links against on an external WebAssembly engine (docs/wasm-host.md)"
+#MISE depends=["tools"]
+#USAGE flag "--build <dir>" help="the build directory (default build)"
+# vim:ft=ruby
+
+require 'shellwords'
+require_relative '../../lib/tinyscript'
+
+# The pinned zig cc compiles for wasm32-freestanding, as the release builds a wasm module; the pinned
+# clang assembles the exception tag.
+build = Tinyscript.build_directory
+wasm = Toolchain::Target.release('wasm32-freestanding')
+Tinyscript.make("WASM_CC=#{wasm.compile_command.shelljoin}",
+                "WASM_AS=#{Toolchain::Tool[:clang].command('-target', 'wasm32').shelljoin}",
+                'all', "#{build}/tinyscript-runtime.wasm", build: build)

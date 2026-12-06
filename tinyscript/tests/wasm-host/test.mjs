@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+// mise run wasm-host:test: each program compiled with --target wasm-host runs on Node.js's WebAssembly
+// engine against tinyscript-runtime.wasm, and must print what tinyscript run prints for it (its
+// console output, then main's result as JSON). A program listed in expected-failures.txt must fail,
+// with the reason given there; one that passes fails the run until its line goes.
+//
+//   node tests/wasm-host/test.mjs --tinyscript build/tinyscript --runtime build/tinyscript-runtime.wasm [--all] [file...]
+//
+// The default programs are tests/wasm-host/ladder/; --all adds every tests/*.js and tests/*.ts, whose
+// failures are reported but do not fail the run.
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Runtime, resultText } from './host.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const options = { files: [], all: false };
+for (let i = 2; i < process.argv.length; i++) {
+    const argument = process.argv[i];
+    if (argument === '--tinyscript') options.tinyscript = process.argv[++i];
+    else if (argument === '--runtime') options.runtime = process.argv[++i];
+    else if (argument === '--all') options.all = true;
+    else options.files.push(argument);
+}
+if (!options.tinyscript || !options.runtime) {
+    console.error('usage: test.mjs --tinyscript BIN --runtime WASM [--all] [file...]');
+    process.exit(2);
+}
+
+const ladder = readdirSync(join(here, 'ladder')).sort().map((name) => join(here, 'ladder', name));
+const required = options.files.length ? options.files : ladder;
+const tests = join(here, '..');
+const reported = options.all ? readdirSync(tests).filter((name) => /\.(js|ts)$/.test(name)).sort().map((name) => join(tests, name)) : [];
+const expected = new Map(readFileSync(join(here, 'expected-failures.txt'), 'utf8').split('\n')
+    .filter((line) => line.trim() && !line.startsWith('#')).map((line) => {
+        const [name, ...reason] = line.split(' ');
+        return [name, reason.join(' ')];
+    }));
+
+const runtimeModule = await WebAssembly.compile(readFileSync(options.runtime));
+const scratch = mkdtempSync(join(tmpdir(), 'wasm-host-'));
+
+// What the engine prints for the program, as tinyscript run would print it; or why it failed.
+async function hosted(file) {
+    const image = join(scratch, `${basename(file)}.wasm`);
+    const compiled = spawnSync(options.tinyscript, ['compile', '--target', 'wasm-host', '--out', image, file], { encoding: 'utf8' });
+    if (compiled.status !== 0) return { error: `compile: ${compiled.stderr.trim()}` };
+    const runtime = await Runtime.load(runtimeModule);
+    let output = '';
+    runtime.onOutput = (text) => { output += text; };
+    try {
+        await runtime.open(readFileSync(image));
+        if (runtime.program.main) {
+            const text = resultText(runtime.call('main'));
+            if (text) output += `${text}\n`;
+        }
+        return { output };
+    } catch (error) {
+        return { output, error: error.message };
+    }
+}
+
+function native(file) {
+    const run = spawnSync(options.tinyscript, ['run', file], { encoding: 'utf8' });
+    return run.status === 0 ? { output: run.stdout } : { error: run.stderr.trim() || `exit ${run.status}` };
+}
+
+let failed = 0;
+const summary = { passed: 0, failed: 0, skipped: 0 };
+for (const file of [...required, ...reported.filter((file) => !required.includes(file))]) {
+    const counts = required.includes(file);
+    const name = counts ? basename(file) : `tests/${basename(file)}`;
+    const want = native(file);
+    if (want.error) {
+        summary.skipped++;
+        continue;
+    }
+    const got = await hosted(file);
+    const passed = !got.error && got.output === want.output;
+    const reason = expected.get(basename(file));
+    if (passed) summary.passed++;
+    else summary.failed++;
+    if (!counts) {
+        if (!passed) console.log(`  ${name}: ${got.error ?? 'output differs'}`);
+        continue;
+    }
+    if (passed && reason === undefined) {
+        console.log(`ok ${name}`);
+    } else if (!passed && reason !== undefined) {
+        console.log(`known ${name}: ${reason}`);
+    } else if (passed) {
+        failed++;
+        console.log(`FIXED ${name}: passes now; remove its line from expected-failures.txt`);
+    } else {
+        failed++;
+        console.log(`FAIL ${name}: ${got.error ?? 'output differs'}`);
+        if (!got.error) console.log(`  expected: ${JSON.stringify(want.output)}\n  actual:   ${JSON.stringify(got.output)}`);
+    }
+}
+rmSync(scratch, { recursive: true, force: true });
+if (options.all) console.log(`all: ${summary.passed} passed, ${summary.failed} failed, ${summary.skipped} not run (tinyscript run fails)`);
+process.exit(failed ? 1 : 0);

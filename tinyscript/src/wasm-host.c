@@ -8,7 +8,7 @@
 #include "runtime.h"
 
 enum {
-    TA_SECTION_CUSTOM = 0, TA_SECTION_IMPORT = 2, TA_SECTION_MEMORY = 5, TA_SECTION_EXPORT = 7,
+    TA_SECTION_CUSTOM = 0, TA_SECTION_IMPORT = 2, TA_SECTION_MEMORY = 5, TA_SECTION_EXPORT = 7, TA_SECTION_START = 8,
     TA_SECTION_CODE = 10, TA_SECTION_DATA = 11, TA_SECTION_TAG = 13,
     TA_EXTERNAL_FUNCTION = 0, TA_EXTERNAL_MEMORY = 2, TA_EXTERNAL_TAG = 4,
     TA_ORDER_TAG = 6, /* Tags sit between the memory and global sections. */
@@ -18,6 +18,7 @@ enum {
 typedef struct {
     bool tag_imported, memory_exported;
     uint32_t tag_type;
+    uint32_t start; /* The function the module exports as tinyscript.start, plus one; or 0. */
     ta_bytes data;
     bool memory_written, data_written;
 } ta_host_parts;
@@ -84,11 +85,20 @@ static bool ta_host_imports(ta_input *section, ta_writer *body, ta_host_parts *p
     return true;
 }
 
-/* The export section with the tag and the memory exported as an image exports them. */
-static bool ta_host_exports(ta_input *section, ta_writer *body, const ta_host_parts *parts)
+/* The export section with the tag and the memory exported as an image exports them, and without
+ * tinyscript.start, whose function is the image's start function. */
+static bool ta_host_exports(ta_input *section, ta_writer *body, ta_host_parts *parts)
 {
     uint32_t count = ta_unsigned(section);
-    ta_write_unsigned(body, count + parts->tag_imported + parts->memory_exported);
+    ta_input entries = *section;
+    for (uint32_t i = 0; i < count && !entries.failed; ++i) {
+        ta_bytes name = ta_read_name(&entries);
+        uint8_t kind = ta_byte(&entries);
+        uint32_t index = ta_unsigned(&entries);
+        if (kind == TA_EXTERNAL_FUNCTION && ta_equal(name, ta_text("tinyscript.start"))) parts->start = index + 1;
+    }
+    if (entries.failed) return false;
+    ta_write_unsigned(body, count - (parts->start != 0) + parts->tag_imported + parts->memory_exported);
     if (parts->tag_imported) {
         ta_host_name(body, ta_text("tinyscript.exception"));
         ta_write_byte(body, TA_EXTERNAL_TAG);
@@ -99,7 +109,15 @@ static bool ta_host_exports(ta_input *section, ta_writer *body, const ta_host_pa
         ta_write_byte(body, TA_EXTERNAL_MEMORY);
         ta_write_unsigned(body, 0);
     }
-    ta_write(body, (ta_bytes){section->bytes.data + section->position, section->bytes.length - section->position});
+    for (uint32_t i = 0; i < count && !section->failed; ++i) {
+        ta_bytes name = ta_read_name(section);
+        uint8_t kind = ta_byte(section);
+        uint32_t index = ta_unsigned(section);
+        if (kind == TA_EXTERNAL_FUNCTION && ta_equal(name, ta_text("tinyscript.start"))) continue;
+        ta_host_name(body, name);
+        ta_write_byte(body, kind);
+        ta_write_unsigned(body, index);
+    }
     return !section->failed;
 }
 
@@ -108,7 +126,7 @@ static void ta_host_memory(ta_writer *out, ta_writer *body, ta_host_parts *parts
 {
     if (parts->memory_written) return;
     parts->memory_written = true;
-    if (parts->data.length || parts->memory_exported) {
+    { /* Always: the module's globals functions (tinyscript.save_globals) address it. */
         ta_write_byte(body, 1);
         ta_write_byte(body, 0);
         ta_write_unsigned(body, (uint32_t)((parts->data.length + TA_PAGE_BYTES - 1) / TA_PAGE_BYTES));
@@ -139,6 +157,7 @@ static void ta_host_data(ta_writer *out, ta_writer *body, ta_host_parts *parts)
 static bool ta_host_find_data(ta_bytes module, ta_host_parts *parts)
 {
     ta_input input = {module, 8, false};
+    bool host = false;
     while (input.position < module.length && !input.failed) {
         uint8_t kind = ta_byte(&input);
         ta_input section = {ta_slice(&input, ta_unsigned(&input)), 0, false};
@@ -155,6 +174,7 @@ static bool ta_host_find_data(ta_bytes module, ta_host_parts *parts)
                 else if (!memory) return false;
             }
             if (!memory) return false; /* Not a wasm-host module. */
+            host = true;
         }
         if (kind != TA_SECTION_CUSTOM || !ta_equal(ta_read_name(&section), ta_text("tinyscript.data"))) continue;
         if (ta_byte(&section) != 1) return false;
@@ -162,7 +182,7 @@ static bool ta_host_find_data(ta_bytes module, ta_host_parts *parts)
         parts->data = ta_slice(&section, section.bytes.length - section.position);
         if (section.failed) return false;
     }
-    return !input.failed;
+    return host && !input.failed;
 }
 
 ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_image_request *request, ta_tinyscript_buffer *image)
@@ -198,6 +218,10 @@ ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_ima
         } else if (kind == TA_SECTION_EXPORT) {
             if (!ta_host_exports(&section, &body, &parts)) return TA_TINYSCRIPT_INVALID;
             ta_host_section(&out, kind, &body);
+            if (parts.start) {
+                ta_write_unsigned(&body, parts.start - 1);
+                ta_host_section(&out, TA_SECTION_START, &body);
+            }
         } else {
             ta_write_byte(&out, kind);
             ta_write_unsigned(&out, (uint32_t)section.bytes.length);

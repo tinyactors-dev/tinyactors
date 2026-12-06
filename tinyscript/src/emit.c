@@ -29,6 +29,21 @@ static void ta_type(ta_writer *writer, ta_bytes arguments, uint8_t result)
     if (result != TA_VOID) ta_write_byte(writer, ta_wasm_type(result));
 }
 
+static bool ta_host_abi(const ta_image *image)
+{
+    return image->target == TA_TINYSCRIPT_TARGET_WASM_HOST;
+}
+
+/* A wasm-host module's two functions past its own, which copy its globals to and from the runtime's
+ * memory, eight bytes each at its index, in the run loop's lanes (an i32 as a number): the runtime
+ * calls them around a run of its own (docs/wasm-host.md, globals). Their type follows every other. */
+enum { TA_HOST_GLOBAL_FUNCTIONS = 2 };
+
+static uint32_t ta_host_functions(const ta_image *image)
+{
+    return ta_host_abi(image) ? TA_HOST_GLOBAL_FUNCTIONS : 0;
+}
+
 typedef struct {
     uint16_t signatures[TA_ALL_SIGNATURES + TA_LITERAL_FIELDS];
     uint16_t slots[TA_ALL_SIGNATURES + TA_LITERAL_FIELDS];
@@ -50,7 +65,7 @@ static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *
         types->signatures[types->count++] = (uint16_t)signature;
         types->slots[signature] = (uint16_t)types->count;
     }
-    ta_write_unsigned(writer, image->count + types->count + (image->table_count != 0) + image->exception_tag);
+    ta_write_unsigned(writer, image->count + types->count + (image->table_count != 0) + image->exception_tag + (ta_host_abi(image) ? 1u : 0u));
     uint8_t frame[TA_MAX_PARAMETERS];
     for (uint32_t i = 0; i < image->call_arity; ++i) frame[i] = TA_DYNAMIC;
     if (image->table_count) {
@@ -84,11 +99,10 @@ static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *
         const uint8_t payload = TA_DYNAMIC;
         ta_type(writer, (ta_bytes){&payload, 1}, TA_VOID);
     }
-}
-
-static bool ta_host_abi(const ta_image *image)
-{
-    return image->target == TA_TINYSCRIPT_TARGET_WASM_HOST;
+    if (ta_host_abi(image)) {
+        const uint8_t address = TA_BOOLEAN;
+        ta_type(writer, (ta_bytes){&address, 1}, TA_VOID);
+    }
 }
 
 /* An import whose WASM type follows the image (a frame's lanes follow its call arity, a literal's its
@@ -153,7 +167,20 @@ static void ta_exports(ta_writer *writer, const ta_image *image)
         if (ta_visible_export(image, &image->functions[index]))
             ++count;
     if (ta_host_abi(image)) {
-        ta_write_unsigned(writer, count);
+        /* The start function is the host's to call, once it has given the runtime the globals
+         * functions a run of the runtime's own needs (docs/wasm-host.md). */
+        ta_write_unsigned(writer, count + TA_HOST_GLOBAL_FUNCTIONS + (image->start_function != 0));
+        if (image->start_function) {
+            ta_name(writer, ta_text("tinyscript.start"));
+            ta_write_byte(writer, 0);
+            ta_write_unsigned(writer, image->start_function - 1 + image->import_count);
+        }
+        static const char *const names[TA_HOST_GLOBAL_FUNCTIONS] = {"tinyscript.save_globals", "tinyscript.load_globals"};
+        for (uint32_t i = 0; i < TA_HOST_GLOBAL_FUNCTIONS; ++i) {
+            ta_name(writer, ta_text(names[i]));
+            ta_write_byte(writer, 0);
+            ta_write_unsigned(writer, image->import_count + image->count + i);
+        }
     } else {
         ta_write_unsigned(writer, count + image->export_memory + image->exception_tag);
     }
@@ -185,12 +212,67 @@ static void ta_locals(ta_writer *writer, const ta_function *function)
     }
 }
 
-static void ta_bodies(ta_writer *writer, const ta_image *image)
+/* The global's lane: a binding's, or a TDZ flag's i32. */
+static uint8_t ta_global_lane(const ta_image *image, uint32_t index, bool *writable)
+{
+    uint32_t i = 0;
+    for (const ta_module_binding *b = image->bindings; b; b = b->next, ++i)
+        if (i == index) {
+            *writable = image->start_function || b->writable;
+            return ta_wasm_type(b->type);
+        }
+    *writable = true;
+    return TA_BOOLEAN;
+}
+
+static void ta_memory_operation(ta_writer *body, uint8_t opcode, uint32_t offset)
+{
+    ta_write_byte(body, opcode);
+    ta_write_unsigned(body, 3); /* Eight-byte alignment. */
+    ta_write_unsigned(body, offset);
+}
+
+/* tinyscript.save_globals (store) and tinyscript.load_globals: each global's eight bytes at its index,
+ * written in scratch, then as a body. */
+typedef struct { bool store; ta_buffer *scratch; } ta_globals_copy;
+
+static void ta_host_globals(ta_writer *writer, const ta_image *image, ta_globals_copy copy)
+{
+    bool store = copy.store;
+    ta_buffer *scratch = copy.scratch;
+    ta_writer body = {scratch, false};
+    scratch->length = 0;
+    ta_write_unsigned(&body, 0);
+    for (uint32_t g = 0; g < image->binding_count + image->flag_count; ++g) {
+        bool writable;
+        uint8_t lane = ta_global_lane(image, g, &writable);
+        if (!store && !writable) continue;
+        ta_write_byte(&body, TA_OP_LOCAL_GET);
+        ta_write_unsigned(&body, 0);
+        if (store) {
+            ta_write_byte(&body, TA_OP_GLOBAL_GET);
+            ta_write_unsigned(&body, g);
+            if (lane == TA_BOOLEAN) ta_write_byte(&body, TA_OP_F64_CONVERT_I32_S);
+            ta_memory_operation(&body, lane == TA_I64 ? TA_OP_I64_STORE : TA_OP_F64_STORE, 8 * g);
+        } else {
+            ta_memory_operation(&body, lane == TA_I64 ? TA_OP_I64_LOAD : TA_OP_F64_LOAD, 8 * g);
+            if (lane == TA_BOOLEAN) ta_write_byte(&body, TA_OP_I32_TRUNC_F64_S);
+            ta_write_byte(&body, TA_OP_GLOBAL_SET);
+            ta_write_unsigned(&body, g);
+        }
+    }
+    ta_write_byte(&body, TA_OP_END);
+    if (body.failed) writer->failed = true;
+    ta_write_unsigned(writer, (uint32_t)scratch->length);
+    ta_write(writer, (ta_bytes){scratch->data, scratch->length});
+}
+
+static void ta_bodies(ta_writer *writer, const ta_image *image, ta_buffer *scratch)
 {
     uint8_t local_bytes[TA_MAX_LOCALS * 2 + 5];
     ta_buffer local_output = {local_bytes, sizeof local_bytes, 0};
     ta_writer locals = {&local_output, false};
-    ta_write_unsigned(writer, image->count);
+    ta_write_unsigned(writer, image->count + ta_host_functions(image));
     for (uint32_t index = 0; index < image->count; ++index) {
         const ta_function *function = &image->functions[index];
         ta_locals(&locals, function);
@@ -198,6 +280,10 @@ static void ta_bodies(ta_writer *writer, const ta_image *image)
         ta_write(writer, (ta_bytes){local_bytes, local_output.length});
         ta_write(writer, function->code);
         local_output.length = 0;
+    }
+    if (ta_host_abi(image)) {
+        ta_host_globals(writer, image, (ta_globals_copy){true, scratch});
+        ta_host_globals(writer, image, (ta_globals_copy){false, scratch});
     }
 }
 
@@ -293,7 +379,7 @@ static void ta_debug_sources(ta_writer *module, ta_writer *body, const ta_image 
 bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
 {
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
-    size_t available = (arena->capacity - arena->used) / (image->debug ? 2u : 1u);
+    size_t available = (arena->capacity - arena->used) / (1u + (image->debug ? 1u : 0u) + (ta_host_abi(image) ? 1u : 0u));
     size_t capacity = available < output->capacity ? available : output->capacity;
     uint8_t *storage = ta_allocate(arena, capacity, 1);
     if (storage == NULL) return false;
@@ -386,9 +472,11 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_imports(&body, image, &types);
         ta_section(&module, 2, &body);
     }
-    ta_write_unsigned(&body, image->count);
+    ta_write_unsigned(&body, image->count + ta_host_functions(image));
     for (uint32_t index = 0; index < image->count; ++index)
         ta_write_unsigned(&body, index + types.count + (image->table_count != 0));
+    for (uint32_t index = 0; index < ta_host_functions(image); ++index)
+        ta_write_unsigned(&body, image->count + types.count + (image->table_count != 0) + image->exception_tag);
     ta_section(&module, 3, &body);
     if (image->table_count) {
         ta_write_byte(&body, 1);
@@ -437,7 +525,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     }
     ta_exports(&body, image);
     ta_section(&module, 7, &body);
-    if (image->start_function) {
+    if (image->start_function && !ta_host_abi(image)) {
         ta_write_unsigned(&body, image->start_function - 1 + image->import_count);
         ta_section(&module, 8, &body);
     }
@@ -457,7 +545,15 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         }
         ta_section(&module, 9, &body);
     }
-    ta_bodies(&body, image);
+    if (ta_host_abi(image)) {
+        /* The globals' functions are written in the arena's other half, beside the code section. */
+        uint8_t *globals = ta_allocate(arena, capacity, 1);
+        if (globals == NULL) return false;
+        ta_buffer scratch = {globals, capacity, 0};
+        ta_bodies(&body, image, &scratch);
+    } else {
+        ta_bodies(&body, image, NULL);
+    }
     ta_section(&module, 10, &body);
     if ((image->data.length != 0 || image->export_memory) && ta_host_abi(image)) {
         /* The literals stay with the image for the runtime, which reads them from its prepared copy;

@@ -319,3 +319,49 @@ scxml-conform: $(BUILD)/scxml-conform
 
 scxml-survey: $(BUILD)/scxml-test
 	sh tests/scxml-suite.sh ./$(BUILD)/scxml-test "$(W3C_ECMASCRIPT)"
+
+# tinyscript-runtime.wasm (docs/wasm-host.md): the library compiled for wasm32 with the glue that
+# exports its intrinsics to a --target wasm-host module, built by mise run wasm-host:build, which
+# passes WASM_CC (the pinned zig cc for wasm32-freestanding) and WASM_AS (the pinned clang for wasm32).
+# The TypeScript parser stays out (tools/wasm-runtime/no-typescript.c says why).
+WASM_CC ?= false
+WASM_AS ?= false
+WASM := $(BUILD)/wasm32
+WASM_FLAGS := -O2 -std=c11 -ffreestanding -fno-builtin -mbulk-memory -fvisibility=hidden
+WASM_OBJ := $(patsubst src/%.c,$(WASM)/%.o,$(wildcard src/*.c)) \
+	$(patsubst ../tinyparse/src/%.c,$(WASM)/parse/%.o,$(PARSE_SRC)) \
+	$(WASM)/javascript-parser.o $(WASM)/no-typescript.o $(WASM)/runtime.o $(WASM)/throw.o
+
+$(WASM)/%.o: src/%.c | $(WASM) $(GENERATED)
+	$(WASM_CC) $(CPPFLAGS) $(WASM_FLAGS) -MMD -MP -c $< -o $@
+
+$(WASM)/parse/%.o: ../tinyparse/src/%.c | $(WASM)/parse
+	$(WASM_CC) $(CPPFLAGS) $(WASM_FLAGS) -MMD -MP -c $< -o $@
+
+$(WASM)/javascript-parser.o: $(BUILD)/javascript-parser.c | $(WASM)
+	$(WASM_CC) -I../tinyparse/src -isystem tools/wasm-runtime/include $(CPPFLAGS) $(WASM_FLAGS) -c $< -o $@
+
+$(WASM)/no-typescript.o: tools/wasm-runtime/no-typescript.c | $(WASM)
+	$(WASM_CC) $(CPPFLAGS) $(WASM_FLAGS) $(WARN) -c $< -o $@
+
+$(WASM)/generate: tools/wasm-runtime/generate.c | $(WASM) $(GENERATED)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $< -o $@
+
+$(WASM)/wasm-runtime-exports.inc: $(WASM)/generate
+	./$(WASM)/generate > $@.tmp
+	mv $@.tmp $@
+
+$(WASM)/runtime.o: tools/wasm-runtime/runtime.c $(WASM)/wasm-runtime-exports.inc | $(GENERATED)
+	$(WASM_CC) -I$(WASM) $(CPPFLAGS) $(WASM_FLAGS) $(WARN) -MMD -MP -c $< -o $@
+
+$(WASM)/throw.o: tools/wasm-runtime/throw.s | $(WASM)
+	$(WASM_AS) -mexception-handling -c $< -o $@
+
+$(BUILD)/tinyscript-runtime.wasm: $(WASM_OBJ)
+	$(WASM_CC) -Wl,--no-entry -Wl,--export-table -Wl,--export=exception -Wl,--gc-sections -Wl,--strip-debug \
+	  -Wl,-z,stack-size=1048576 $^ -o $@
+
+$(WASM) $(WASM)/parse:
+	mkdir -p $@
+
+-include $(wildcard $(WASM)/*.d $(WASM)/parse/*.d)
