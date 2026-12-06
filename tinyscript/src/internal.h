@@ -277,8 +277,8 @@ typedef struct ta_literal_site {
  * prototype has native setters; since version 5). TA_FAMILIES_KNOWN[v] is
  * the bits version v knows: an image of an older version builds the families it could not name. */
 enum { TA_FAMILY_TYPED = 1u, TA_FAMILY_PROXY = 2u, TA_FAMILY_COLLECTIONS = 4u, TA_FAMILY_DATE = 8u, TA_FAMILY_WEB = 16u,
-       TA_FAMILY_URL = 32u, TA_FAMILY_ALL = 63u, TA_FAMILIES_VERSION = 5 };
-static const uint8_t TA_FAMILIES_KNOWN[TA_FAMILIES_VERSION + 1] = {0, 3u, 7u, 15u, 31u, 63u};
+       TA_FAMILY_URL = 32u, TA_FAMILY_TEMPORAL = 64u, TA_FAMILY_INTL = 128u, TA_FAMILY_ALL = 255u, TA_FAMILIES_VERSION = 6 };
+static const uint8_t TA_FAMILIES_KNOWN[TA_FAMILIES_VERSION + 1] = {0, 3u, 7u, 15u, 31u, 63u, 255u};
 
 typedef struct {
     ta_ts_declaration *type_names;

@@ -420,6 +420,11 @@ static void ta_note_families(const ta_leaf_list *list, uint32_t j, ta_source_fac
     static const char *const collections[] = {"Map", "Set", "WeakMap", "WeakSet", "WeakRef"};
     for (size_t i = 0; i < sizeof collections / sizeof collections[0]; ++i)
         if (ta_text_is(text, collections[i])) facts->families |= TA_FAMILY_COLLECTIONS;
+    if (ta_text_is(text, "Temporal")) facts->families |= TA_FAMILY_TEMPORAL;
+    static const char *const intl[] = {"Intl", "toLocaleString", "toLocaleDateString", "toLocaleTimeString",
+        "toLocaleLowerCase", "toLocaleUpperCase", "localeCompare"};
+    for (size_t i = 0; i < sizeof intl / sizeof intl[0]; ++i)
+        if (ta_text_is(text, intl[i])) facts->families |= TA_FAMILY_INTL;
     if (ta_text_is(text, "this") && !member) facts->this_value = true;
     bool method = ta_leaf_is(list, j + 1, "(") && !(j && (ta_leaf_is(list, j - 1, ".") || ta_leaf_is(list, j - 1, "?.")));
     if (ta_text_is(text, "eval") || ta_text_is(text, "Function") || ta_text_is(text, "tinyscript:compiler") ||
