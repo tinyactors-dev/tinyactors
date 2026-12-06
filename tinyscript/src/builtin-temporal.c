@@ -821,6 +821,14 @@ bool ta_temporal_from_clock(ta_tinyscript_executor *state, unsigned form)
 
 /* --- Dispatch ------------------------------------------------------------------------------------- */
 
+bool ta_temporal_primitive(ta_tinyscript_executor *state, const ta_primitive_call *call)
+{
+    ta_binary64 receiver = ta_pack_value(TA_RECORD, call->record->identity);
+    if (!ta_temporal_method(state, &(ta_temporal_call){(uint32_t)call->method, receiver, {NULL, 0}})) return false;
+    *call->result = ta_pop_slot(state);
+    return true;
+}
+
 bool ta_temporal_method(ta_tinyscript_executor *state, const ta_temporal_call *call)
 {
     if (ta_temporal_constructor(call->id)) return ta_temporal_type_error(state, "A Temporal constructor requires 'new'");

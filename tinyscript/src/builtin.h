@@ -1172,6 +1172,8 @@ bool ta_temporal_constructor_properties(ta_tinyscript_executor *state, ta_record
 bool ta_temporal_build(ta_tinyscript_executor *state);
 /* Temporal.Now's result from the clock's reply on top of the stack (form TA_DATE_TEMPORAL and up). */
 bool ta_temporal_from_clock(ta_tinyscript_executor *state, unsigned form);
+/* ToPrimitive by a Temporal toString, toJSON, toLocaleString or valueOf found on the record. */
+bool ta_temporal_primitive(ta_tinyscript_executor *state, const ta_primitive_call *call);
 
 /* builtin-typedarray.c */
 /* A typed array constructor's prototype over %TypedArray%.prototype (native is the constructor), its

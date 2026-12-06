@@ -204,7 +204,9 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_
                 *result = ta_pack_value(TA_BOOLEAN, stored && ((uint32_t)method != TA_NATIVE_PROPERTYISENUMERABLE || !stored->hidden));
                 return true;
             }
-            default: return false;
+            default:
+                if (ta_temporal_native((uint32_t)method)) return ta_temporal_primitive(state, &(ta_primitive_call){record, hint, method, result});
+                return false;
         }
     }
     return false;

@@ -216,10 +216,14 @@ static bool ta_month_code(ta_tinyscript_executor *state, ta_binary64 value, doub
     if (ta_tag_kind(value.bits) != TA_STRING) return ta_temporal_type_error(state, "monthCode must be a string");
     ta_bytes units;
     if (!ta_temporal_units(state, value, &units)) return false;
-    if (units.length != 6 || units.data[0] != 'M' || units.data[1] || units.data[3] || units.data[5] || units.data[2] < '0' ||
+    /* ParseMonthCode: M01 to M99, a leap month with L; whether the calendar has it is checked
+     * when the fields resolve, after the TypeErrors of missing fields. A leap month is 100 more. */
+    bool leap = units.length == 8 && units.data[6] == 'L' && !units.data[7];
+    if ((units.length != 6 && !leap) || units.data[0] != 'M' || units.data[1] || units.data[3] || units.data[5] || units.data[2] < '0' ||
         units.data[2] > '9' || units.data[4] < '0' || units.data[4] > '9') return ta_temporal_range_error(state, "Invalid monthCode");
     *month = (units.data[2] - '0') * 10 + (units.data[4] - '0');
-    if (*month < 1 || *month > 12) return ta_temporal_range_error(state, "Invalid monthCode for the iso8601 calendar");
+    if (*month == 0 && !leap) return ta_temporal_range_error(state, "Invalid monthCode");
+    if (leap) *month += 100;
     return true;
 }
 
@@ -344,14 +348,15 @@ static bool ta_resolve_bag(ta_tinyscript_executor *state, ta_resolution resoluti
     ta_overflow overflow = resolution.overflow;
     bool year = ta_bag_has(bag, TA_BAG_YEAR), month = ta_bag_has(bag, TA_BAG_MONTH), code = ta_bag_has(bag, TA_BAG_MONTH_CODE);
     if (resolve != TA_RESOLVE_MONTH_DAY && !year) return ta_temporal_type_error(state, "year is required");
-    if (resolve == TA_RESOLVE_MONTH_DAY && month && !code && !year) return ta_temporal_type_error(state, "year is required with month");
     if (!month && !code) return ta_temporal_type_error(state, "month or monthCode is required");
     if (resolve != TA_RESOLVE_YEAR_MONTH && !ta_bag_has(bag, TA_BAG_DAY)) return ta_temporal_type_error(state, "day is required");
     double month_value = code ? bag->value[TA_BAG_MONTH_CODE] : bag->value[TA_BAG_MONTH];
+    if (code && month_value > 12) return ta_temporal_range_error(state, "Invalid monthCode for the iso8601 calendar");
     if (code && month && bag->value[TA_BAG_MONTH] != month_value) return ta_temporal_range_error(state, "month and monthCode disagree");
     double day = resolve == TA_RESOLVE_YEAR_MONTH ? 1 : bag->value[TA_BAG_DAY];
     if (resolve == TA_RESOLVE_MONTH_DAY) {
-        if (year && !code) {
+        /* The year, when given, applies the overflow (a 29 February in a common year). */
+        if (year) {
             ta_iso_date checked;
             if (!ta_regulate_fields((ta_fields){bag->value[TA_BAG_YEAR], month_value, day}, overflow, &checked))
                 return ta_temporal_range_error(state, "Invalid date");
@@ -591,6 +596,9 @@ static bool ta_interpret_offset(ta_tinyscript_executor *state, const ta_offset_r
         return ta_valid_epoch(state, *epoch);
     }
     if (request->behaviour == TA_BEHAVIOUR_OPTION && request->option != TA_OFFSET_IGNORE) {
+        /* CheckISODaysRange on the wall-clock date, before the offset is matched. */
+        int64_t days = ta_iso_epoch_days(request->local.date);
+        if (days < -100000000 || days > 100000000) return ta_temporal_range_error(state, "Date-time out of range");
         int64_t rounded = (zone >= 0 ? zone + 30000000000 : zone - 30000000000) / 60000000000 * 60000000000;
         bool matches = zone == request->offset || (request->match_minutes && rounded == request->offset);
         if (!matches && request->option == TA_OFFSET_REJECT) return ta_temporal_range_error(state, "Offset does not match the time zone");

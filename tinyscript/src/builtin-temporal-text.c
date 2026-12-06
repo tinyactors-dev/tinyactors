@@ -151,7 +151,7 @@ static bool ta_scan_offset(ta_iso_scan *scan, bool sub_minute, ta_scanned_offset
     if (sign != '+' && sign != '-') return false;
     ++scan->at;
     int64_t hour, minute = 0, second = 0, fraction = 0;
-    bool present = false, extended;
+    bool present = false, extended, seconds = false;
     if (!ta_scan_digits(scan, 2, &hour) || hour > 23) return false;
     extended = ta_take(scan, ':');
     if (extended || ta_digit(ta_peek_char(scan))) {
@@ -159,12 +159,16 @@ static bool ta_scan_offset(ta_iso_scan *scan, bool sub_minute, ta_scanned_offset
         bool more = extended ? ta_peek_char(scan) == ':' : ta_digit(ta_peek_char(scan));
         if (more) {
             if (!sub_minute) return false;
+            seconds = true;
             if (extended) ++scan->at;
             if (!ta_scan_digits(scan, 2, &second) || second > 59 || !ta_scan_fraction(scan, &fraction, &present)) return false;
         }
     } else if (extended) return false;
     int64_t total = ((hour * 60 + minute) * 60 + second) * 1000000000 + fraction;
-    *offset = (ta_scanned_offset){sign == '-' ? -total : total, second || present};
+    /* A seconds part, even :00, is sub-minute precision: such an offset names no time zone and
+     * must match exactly. */
+    (void)present;
+    *offset = (ta_scanned_offset){sign == '-' ? -total : total, seconds};
     return true;
 }
 
@@ -245,7 +249,7 @@ static bool ta_scan_annotations(ta_iso_scan *scan, ta_iso_parse *out)
                 ++scan->at;
                 ++count;
             }
-            if (count < 3 || count > 8) return false;
+            if (count < 1) return false;
             if (!ta_take(scan, '-')) break;
         }
         uint32_t value_length = scan->at - value;
@@ -306,7 +310,8 @@ static bool ta_time_ambiguous(ta_bytes units, uint32_t start, uint32_t end)
     if (scan.at == 1) return false;
     if (ta_scan_month(&scan, &date.month)) {
         ta_take(&scan, '-');
-        if (ta_scan_day(&scan, &date.day) && ta_at_end(&scan)) return true;
+        /* A month-day must exist in some year: 1972 is a leap year. */
+        if (ta_scan_day(&scan, &date.day) && ta_at_end(&scan) && date.day <= ta_iso_days_in_month(1972, date.month)) return true;
     }
     scan.at = 0;
     if (!ta_scan_year(&scan, &date.year)) return false;
