@@ -235,13 +235,24 @@ module Tinyscript
       work = pin_dir.join('wasm-build')
       FileUtils.mkdir_p(work)
 
-      # tinyparse's generated parsers include unused <stdio.h>/<stdlib.h>; strip them
-      # for wasm32-freestanding without touching the checked-in parser generator.
-      parsers = %w[javascript-parser.c typescript-parser.c].map do |name|
-        target_file = work.join(name)
-        text = gen.join(name).read.gsub(/^#include <std(?:io|lib)\.h>\n/, '')
-        target_file.write(text) unless target_file.file? && target_file.read == text
-        target_file.to_s
+      # tinyparse's generated JavaScript parser includes unused <stdio.h>/<stdlib.h>;
+      # strip them for wasm32-freestanding without touching the checked-in generator.
+      # TypeScript uses tinyscript's own scheme-based VM driver (typescript-vm.c)
+      # because the generated single-switch TypeScript C parser exceeds wasm32 memory limits.
+      js_parser = work.join('javascript-parser.c')
+      text = gen.join('javascript-parser.c').read.gsub(/^#include <std(?:io|lib)\.h>\n/, '')
+      js_parser.write(text) unless js_parser.file? && js_parser.read == text
+
+      ts_schemes = work.join('typescript-grammar.c')
+      unless ts_schemes.file?
+        schemes_out, ok = capture(
+          gen.join('generate-parser').to_s, '--schemes',
+          tp.join('grammars/std/javascript/grammar.scm').to_s,
+          tp.join('grammars/std/typescript/grammar.scm').to_s,
+          ts.join('grammar/typescript.scm').to_s
+        )
+        fail!("generate-parser --schemes failed:\n#{schemes_out}") unless ok
+        ts_schemes.write(schemes_out)
       end
 
       target = Toolchain::Target.release('wasm32-freestanding')
@@ -251,7 +262,9 @@ module Tinyscript
       sources = [
         *Dir[ts.join('src/*.c').to_s].sort.map { |file| [file, own, 'ts'] },
         *Dir[tp.join('src/*.c').to_s].sort.reject { |file| File.basename(file) == 'cli.c' }.map { |file| [file, parse, 'tp'] },
-        *parsers.map { |file| [file, parse, 'gen'] },
+        [js_parser.to_s, parse, 'gen'],
+        [ts_schemes.to_s, own, 'gen'],
+        [ts.join('tools/wasm-runtime/typescript-vm.c').to_s, own, 'gen'],
         [playground_wasm_source.to_s, [ts.join('include')], 'entry']
       ]
       objects = sources.map do |source, includes, kind|

@@ -457,6 +457,54 @@ const DECODERS = {
     }
     return { columns: ['function', 'instruction', 'source'], rows };
   },
+  'tinyscript.bc'(r, ctx) {
+    r.byte('version');
+    const rows = [];
+    for (let n = r.u('functions'), i = 0; i < n; i++) {
+      const def = r.u(`entry ${i}: defined function`, (v) => functionName(ctx, ctx.imports + v));
+      const roots = r.u(`entry ${i}: root registers`);
+      const consts = r.u(`entry ${i}: constants`);
+      const ops = r.u(`entry ${i}: register ops`);
+      const args = r.u(`entry ${i}: arg bytes`);
+      const handlers = r.u(`entry ${i}: catch handlers`);
+      if (consts > 0) r.skip(consts * 8, `entry ${i}: constant pool`, `${consts} × 8 bytes`);
+      if (ops > 0) r.skip(ops * 8, `entry ${i}: register instructions`, `${ops} × 8 bytes`);
+      if (args > 0) r.skip(args, `entry ${i}: call argument indices`, `${args} bytes`);
+      for (let h = 0; h < handlers; h++) {
+        r.u(`entry ${i} handler ${h}: start`);
+        r.u(`entry ${i} handler ${h}: end`);
+        r.u(`entry ${i} handler ${h}: target`);
+        r.byte(`entry ${i} handler ${h}: destination`);
+        r.byte(`entry ${i} handler ${h}: tag`);
+      }
+      rows.push([functionName(ctx, ctx.imports + def), roots, consts, ops, handlers]);
+    }
+    return { columns: ['function', 'roots', 'constants', 'ops', 'handlers'], rows };
+  },
+  'tinyscript.bc-positions'(r, ctx) {
+    return DECODERS['tinyscript.positions'](r, ctx);
+  },
+  'tinyscript.data'(r) {
+    r.byte('version');
+    const flags = r.byte('flags', (v) => (v & 1 ? 'exports memory' : 'internal'));
+    const bytes = r.end - r.at;
+    if (bytes > 0) r.skip(bytes, 'literals', `${bytes} bytes`);
+    return { columns: ['flags', 'bytes'], rows: [[flags & 1 ? 'exports memory' : 'internal', bytes]] };
+  },
+  'tinyscript.interpreted'(r, ctx) {
+    r.byte('version');
+    const rows = [];
+    for (let n = r.u('widths'), i = 0; i < n; i++) {
+      const width = r.u(`width ${i}: parameter count`);
+      const slot = r.u(`width ${i}: table slot`);
+      rows.push([`run_interpreted/${width}`, `slot ${slot}`]);
+    }
+    for (let n = r.u('functions'), i = 0; i < n; i++) {
+      const fn = r.u(`interpreted ${i}`, (v) => functionName(ctx, ctx.imports + v));
+      rows.push(['function', functionName(ctx, ctx.imports + fn)]);
+    }
+    return { columns: ['entry', 'target'], rows };
+  },
   'tinyscript.layouts'(r, ctx) {
     r.byte('version');
     const rows = [];

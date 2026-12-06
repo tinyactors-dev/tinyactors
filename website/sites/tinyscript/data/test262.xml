@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run progress from tinyscript's sources: do not edit. -->
 <progress xmlns="https://www.tinyactors.dev/ns/bars">
-  <about>test262 at 44cb9212bee64bec2775f53af2c988662818eb66 in strict mode, less tinyscript's expected failures at 0224cd436ad37fc01d3f9e9fbe73d59aa164df80</about>
-  <row id="all" label="All of test262, in strict mode" done="35163" of="49767"/>
-  <row id="language" label="Language syntax and semantics" done="21254" of="22259"/>
-  <row id="built-ins" label="Built-in objects" done="13691" of="23692"/>
-  <row id="annexB" label="Annex B, web compatibility" done="107" of="293"/>
+  <about>test262 at 44cb9212bee64bec2775f53af2c988662818eb66 in strict mode, less tinyscript's expected failures at 741d0cc373ba62a3deaeea67a5320deb63c8aa35</about>
+  <row id="all" label="All of test262, in strict mode" done="41343" of="49767"/>
+  <row id="language" label="Language syntax and semantics" done="21333" of="22259"/>
+  <row id="built-ins" label="Built-in objects" done="19791" of="23692"/>
+  <row id="annexB" label="Annex B, web compatibility" done="108" of="293"/>
   <row id="intl402" label="Internationalization (ECMA-402)" done="0" of="3406"/>
 </progress>

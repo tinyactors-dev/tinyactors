@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 7af520bd of 2026-12-06, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit db74c8c8 of 2026-12-06, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -496,7 +496,7 @@
       <field label="Decisions">d-grammar-upstream, d-behavior-not-bytes</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/0e255a73ae033088f74b0cedc1750f83426974ee">0e255a73</link>
     </card>
-    <card id="p1-grammar-census" status="doing">
+    <card id="p1-grammar-census" status="todo">
       <title>The grammar gaps census 2 found, closed in tinyparse's standard grammars</title>
       <field label="Now">Census 2 (877211e3) finds programs the standard grammars refuse: INVALID "unsupported token or invalid source" (270 programs, 263 alone), "unexpected token in supported syntax" (16 alone) and "expected identifier" (16 alone).</field>
       <field label="Then">Each gap is a change to tinyparse/grammars/std with a test there, or routed to the compiler's packet when the refusal is the compiler's.</field>
@@ -661,7 +661,7 @@
       <field label="Gates">g-test262, g-corpus, g-w3c</field>
       <field label="Decisions">d-tree-input, d-typed-ir, d-old-compiler-oracle, d-behavior-not-bytes, d-parallel-lowering</field>
     </card>
-    <card id="p1-lower-modules" status="doing">
+    <card id="p1-lower-modules" status="todo">
       <title>Modules and the entry's host forms lowered from the tree</title>
       <field label="Now">Imports, exports and the entry's exported host forms are lowered from tokens; an exported async generator is refused in any module.</field>
       <field label="Then">Every function of every module lowers from the tree; the old lowering is reached by no gate source.</field>
@@ -688,7 +688,7 @@
       <field label="Gates">g-test262, g-corpus, g-w3c, g-real-code</field>
       <field label="Decisions">d-tree-input, d-typed-ir, d-old-compiler-oracle, d-behavior-not-bytes</field>
     </card>
-    <card id="p1-code-quality" status="doing">
+    <card id="p1-code-quality" status="todo">
       <title>The lowering stays generated and data-driven, without arbitrary limits, and agents are told how</title>
       <field label="Now">Dispatch is data-driven (ta_tree_case rows per grammar symbol, enums and fragments generated from the spec and the grammars), but eight sessions widening coverage at once wrote the row handlers by hand: about 194 hand-assembled ta_ir_call_intrinsic sequences, repeated message building (the undeclared-global and dead-zone throws), duplicated helpers (two yield checks landed side by side and broke the build; super properties exist in two shapes), and about 40 comparisons of names as strings in the lowering, among them a hand list of globals (Number, BigInt, String, Object) on the global-read path. Fixed limits remain (d-no-arbitrary-limits), and the CLI has its own: 256 sources, a 2 MiB file or image, a 16 MiB workspace.</field>
       <field label="Then">Every limit is the arena's or the format's and says so; repeated IR shapes are fragments generated from the spec; names the lowering treats specially come from the spec's data; one helper does each thing; and a skill and comments in the code tell an agent where each part is generated from and how to add a lowering, so the next wave does not drift.</field>
@@ -815,7 +815,7 @@
       <field label="Decisions">d-for-in-lowering</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/159bb009">159bb009</link>
     </card>
-    <card id="p2-modules" status="doing">
+    <card id="p2-modules" status="todo">
       <title>Modules as published packages write them</title>
       <field label="Now">The compiler accepts only "./x" specifiers (imports.c, ta_import_source): "../core/index.js", bare package names and .mjs files are refused, so no published library compiles unmodified; an exported async generator is refused in any module ("an exported async generator has no host form").</field>
       <field label="Then">A module graph of published packages compiles as written: relative specifiers up and down, bare specifiers resolved by the embedder's import map or package resolution, .mjs and .js alike; an async generator exported by a module that is not the entry is an ordinary export.</field>
@@ -836,7 +836,7 @@
       <field label="Gates">g-real-code, g-test262</field>
       <field label="Decisions">d-real-code-probe</field>
     </card>
-    <card id="p2-compiler-scale" status="doing">
+    <card id="p2-compiler-scale" status="todo">
       <title>The compiler takes real files</title>
       <field label="Now">The parser takes about 400 to 800 bytes per source byte, so the CLI's 16 MB workspace refuses 20 KB of dense code and every real entry ends with LIMIT; the replay driver's 64 MB refuses xstate's createActor (279 KB) and acorn (234 KB); a graph that includes zod ends with LIMIT and no diagnostic; whole-graph diagnostics name the wrong module or line.</field>
       <field label="Then">The compiler compiles a library's published files in memory proportional to their size and well below a CLI's default workspace, and every refusal names its module, line and column.</field>
@@ -917,7 +917,7 @@
       <field label="Decisions">d-corpus-erasable</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/7363b1db">7363b1db</link>
     </card>
-    <card id="p2-typescript" status="doing">
+    <card id="p2-typescript" status="todo">
       <title>Erasable TypeScript as libraries write it</title>
       <field label="Now">Optional parameters (a?: number), contextual keywords as type members ({ override?: number }), class type-parameter defaults (class C&lt;T = unknown&gt;), infer A extends string, and value imports of type-only names when the import map points at published JavaScript are refused; 11 zod3 programs, about 20 xstate programs and pi-schema-index stop on them.</field>
       <field label="Then">Every erasable TypeScript construct the corpus's sources use is erased; type-only names imported from published JavaScript are dropped as types.</field>
@@ -1111,7 +1111,7 @@
       <ref label="After" card="p1-baseline"/>
       <field label="Gates">g-memory, g-instructions</field>
     </card>
-    <card id="p2-record-size" status="doing">
+    <card id="p2-record-size" status="todo">
       <title>A smaller ordinary object record</title>
       <field label="Now">sizeof(ta_record) is 112 B; a promise record is 128 B plus a 24 B handle, so a pending promise holds 203 B against QuickJS's 193 B, and an unstarted async generator 485 B against 326 B (p2-async-memory's probe at e94efe5fe). No change to the drivers can bring them under QuickJS while the ordinary record is this size.</field>
       <field label="Then">The ordinary record is smaller (fields that most objects leave empty moved out of line or packed), so every object, a promise and a generator included, costs less per instance, measured with bench/memory on every chart and on the probe of 10,000 values.</field>
@@ -1168,7 +1168,7 @@
       <field label="Gates">g-instructions, g-memory, g-test262, g-real-code</field>
       <field label="Decisions">d-native-builtins, d-native-reentry, d-dual-backends</field>
     </card>
-    <card id="p2-bytecode-backend" status="todo">
+    <card id="p2-bytecode-backend" status="doing">
       <title>Complete Backend A register bytecode and retire the stack WASM interpreter</title>
       <field label="Now">src/emit-bc.c emits direct 8-byte register bytecode (tinyscript.bc) for ordinary functions without exceptions, call_indirect, linear-memory loads, generators/async, or wide frames/calls (21 of 47 functions in orders.js). Remaining functions still fall back to src/bytecode.c's WASM re-lifter and ta_executor_run, ta_driver_function has bc = NULL so native drivers bounce out of ta_run_bc, and orders.js still compiles dead ta_dynamic_visitors fallback code.</field>
       <field label="Then">Backend A (src/emit-bc.c) covers 100% of ta_ir constructs, ta_driver_function and linked.c's module bridge dispatch directly inside ta_run_bc, dead guest visitor fallbacks are not compiled into programs handled by native drivers, and the legacy WASM re-lifter (src/bytecode.c), prepare.c register-block reverse-engineering, ta_bc_materialize, and ta_executor_run are retired—leaving ta_run_bc as the single zero-JIT embedded VM.</field>
@@ -1300,7 +1300,7 @@
       <field label="Decisions">d-regexp-engine, d-native-fuel, d-native-reentry, d-image-sections</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/7a729a08">7a729a08</link>
     </card>
-    <card id="p2-host-protocol" status="doing">
+    <card id="p2-host-protocol" status="todo">
       <title>Redesigned host protocol: API versioning, notifications, async pipelining and binary payloads</title>
       <field label="Now">Host protocol v1 overloads frame slot 0 between protocol version (1) and TA_WIRE_THROWN (2), has no C API version query, forces a pointless [1, id, null] reply round-trip on every console.write, supports only 1 in-flight synchronous blocking request (blocking concurrent fetch, Promise.all, Promise.race, AbortController cancellation and timers), rejects Uint8Array/CBOR major-2 bytes in structured values, cannot reconstruct branded DOMException from thrown replies, leaves outcome.request = 0 on built-in effects, leaves a dangling effect.message after ta_tinyscript_collect, and disqualifies any realm with host buffers from ta_at_rest compact parking.</field>
       <field label="Then">The engine implements the normative protocol defined in spec/host-protocol-v2.xml (validated by protocol/harness.mjs against both engine and host adapters) before fetch lands, then reversions the spec and TA_HOST_PROTOCOL_VERSION back to version 1 as the sole public host protocol across all five release targets.</field>
@@ -1499,7 +1499,7 @@
     </card>
   </group>
   <group id="p4" title="Release">
-    <card id="p4-compiler-refactor" status="todo">
+    <card id="p4-compiler-refactor" status="doing">
       <title>Ruthless compiler refactor for optimization and typehint-driven speed</title>
       <field label="Now">Audited at d1169c6c (docs/audits/compiler-d1169c6c.xml): the compiler has strong freestanding arena discipline, a clean unboxed-scalar plus NaN-boxed-dynamic value ABI, and spec-generated tables, but ta_ir is a WASM-shaped tree over mutable locals with no dataflow or liveness, forcing prepare.c to reverse-engineer 8-operation register windows out of stack bytecode. TypeScript annotations specialize only direct top-level scalar calls; shapes predict slot ordinals without field types and drop out of register blocks on SHAPE_READ; closures, methods, and indirect calls flatten into fixed-width dynamic frames; and legacy ta_token[] machinery still causes double-parsing, global arity inflation, retry-by-relowering, leaked temporary locals, and unchecked raw unbox conversions in ta_ir_represent.</field>
       <field label="Then">Once strict test262 coverage has crossed 99% and every in-scope language feature works, the compiler is refactored end-to-end against that test net: ta_token[] and double-parsing are gone, a compact freestanding SSA/register mid-level IR runs real optimizations (SCCP, GVN, LICM, box/unbox elimination, inlining, linear-scan register allocation), typehints drive guarded unboxed shape/array/return/local specialization, closures and methods have typed fast entries with slice varargs, and Tinyscript widens its speed lead significantly over quickjs-wasi and native QuickJS-ng while holding g-memory and strict conformance.</field>
@@ -1525,7 +1525,7 @@
       <field label="Gates">g-instructions, g-memory, g-test262, g-w3c, g-corpus, g-real-code</field>
       <field label="Decisions">d-typed-ir, d-dual-backends, d-summaries, d-shape-facts, d-shapes-timing, d-tree-input, d-runtime-compiler</field>
     </card>
-    <card id="p4-wasm-host" status="todo">
+    <card id="p4-wasm-host" status="doing">
       <title>External WebAssembly host backend (Backend B) and runtime linking ABI</title>
       <field label="Now">Backend B (src/emit.c) emits optimized standard WebAssembly modules with private per-module memory and exception sections and 16-argument padded generic dispatch. Pure numeric modules instantiate in standard WebAssembly engines, but general JavaScript programs have no linked tinyscript-runtime.wasm build or settled external-host ABI for GC rooting, driver callbacks, and suspension.</field>
       <field label="Then">Backend B exports clean standard WebAssembly modules linking directly against the freestanding C11 runtime compiled to tinyscript-runtime.wasm on external JIT-compiling WebAssembly hosts (Node.js, browsers, Workers, Wasmtime), with a documented and verified ABI for shared linear memory, GC rooting across call_indirect, callback drivers, and host suspension.</field>
@@ -1543,6 +1543,42 @@
       <ref label="After" card="p4-compiler-refactor"/>
       <field label="Gates">g-instructions, g-test262</field>
       <field label="Decisions">d-dual-backends, d-native-reentry, d-suspension</field>
+    </card>
+    <card id="p4-wasm-host-perf" status="doing">
+      <title>Eliminate wasm-host dispatch shim and interpreter-inside-WASM fallback</title>
+      <field label="Now">In the p4-wasm-host v1 prototype (1b2112aa), module-resident loops run 10-140x faster than quickjs-wasi on Node's V8 WASM engine, but intrinsic- and callback-heavy workloads (callbacks, closures, requests) are 3-4x slower than native ta_run_bc because every intrinsic import marshals operands through ta_host_run and state-&gt;hot.values[] into the 256-way ta_step_intrinsic switch, known-shape and TypedArray accesses cross the module import boundary instead of loading shared linear memory directly, and native driver callbacks plus dynamic closure calls fall back to Tinyscript's interpreter compiled to WASM.</field>
+      <field label="Then">Hot intrinsics export direct C entry points without ta_host_run operand marshaling or the 256-way switch; Backend B (src/emit.c) emits guarded direct linear-memory loads and stores for known-shape fields, closure captures, and TypedArray elements; and native drivers invoke JIT-compiled user callbacks via call_indirect so callback- and closure-heavy workloads run at V8/Wasmtime JIT speed.</field>
+      <list label="Work">
+        <item>Add direct specialized C exports in tinyscript-runtime.wasm (tools/wasm-runtime/runtime.c) for the hottest intrinsics (shape_get, shape_set, array_get, array_set, array_push, closure_call, string_concat, typed-array element access), bypassing ta_host_run, state-&gt;hot.values[] marshaling, and the 256-way ta_step_intrinsic switch.</item>
+        <item>Emit guarded direct shared linear-memory i32.load / i32.store / f64.load sequences in Backend B (src/emit.c) for known-shape field accesses, immutable closure capture reads, and TypedArray indexing against the fixed C heap layouts, falling back to the runtime export only on guard miss.</item>
+        <item>Implement call_indirect callback dispatch from native drivers (src/driver.c / tools/wasm-runtime/runtime.c) back into the user module's WebAssembly function table so Array/TypedArray callbacks and dynamic closures execute as JIT-compiled WASM instead of interpreting inside tinyscript-runtime.wasm, while preserving exception propagation (try_table) and documenting the suspension/reentrancy boundary.</item>
+        <item>Benchmark callbacks, closures, requests, and orders.js on Node.js and Wasmtime before and after each step and update the speed table in docs/wasm-host.md.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: All tests passing on p4-wasm-host continue to match Backend A identically on Node.js and Wasmtime, including exception and GC stress cases.</item>
+        <item>measure: callbacks, closures, and requests on wasm-host close the gap to or beat native ta_run_bc on Node.js and widen the lead over quickjs-wasi in docs/wasm-host.md.</item>
+      </list>
+      <ref label="After" card="p4-wasm-host"/>
+      <field label="Gates">g-instructions, g-test262</field>
+      <field label="Decisions">d-dual-backends, d-wasm-aot-merge</field>
+    </card>
+    <card id="p4-wasm-merge" status="doing">
+      <title>Freestanding C11 single-module WebAssembly AOT merger (no wasm-merge or wasm-ld)</title>
+      <field label="Now">A --target wasm-host program ships as two separate WebAssembly modules (the user .wasm module and tinyscript-runtime.wasm) sharing linear memory and an exception tag. Cross-module import calls prevent V8/TurboFan and Wasmtime/Cranelift from inlining runtime helpers into user loops, incur instance-context switching on every import call, and ship the entire runtime binary even when a small module uses only a handful of built-ins.</field>
+      <field label="Then">Tinyscript includes its own freestanding, zero-dependency C11 WebAssembly module merger (built on ta_input and ta_writer, with no external dependency on wasm-merge or wasm-ld) that links a --target wasm-host user module and tinyscript-runtime.wasm into one standalone .wasm module with unified sections, remapped indices, direct internal calls between user and runtime functions, and dead-function elimination stripping unreachable runtime built-ins.</field>
+      <list label="Work">
+        <item>Write a design note for the freestanding C11 WASM merger (built on ta_input/ta_writer in the style of src/wasm-host.c): how type, import (retaining only external host effect imports), function, table, memory, global, tag, export, start, element, code, and data sections unify; index remapping across instruction streams (call, call_indirect, global.get/set, table/elem/data/tag operands, branch/block type indices); and how the user module's tinyscript.* imports resolve directly to runtime function indices.</item>
+        <item>Implement the freestanding C11 merger (zero external tools: never shell out to wasm-merge or wasm-ld) and expose it through the CLI / public API so an AOT build emits one self-contained .wasm binary.</item>
+        <item>Add reachability analysis and dead-function / dead-data elimination during the merge so unused runtime built-ins, drivers, and unreachable tables are omitted from the linked .wasm output.</item>
+        <item>Verify the merged single-module .wasm on Node.js and Wasmtime across tests/wasm-host/ and benchmark warm speed and binary size against the split two-module wasm-host build, native ta_run_bc, and quickjs-wasi; record the results in docs/wasm-host.md.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: Single-module merged .wasm binaries validate cleanly (no wasm-merge/wasm-ld used) and pass the full tests/wasm-host/ suite on Node.js and Wasmtime with identical output to Backend A.</item>
+        <item>measure: Cross-module import calls to runtime helpers are zero, V8/Wasmtime can inline runtime helpers into user loops, unused runtime code is pruned, and warm latency and binary size improvements are recorded in docs/wasm-host.md.</item>
+      </list>
+      <ref label="After" card="p4-wasm-host"/>
+      <field label="Gates">g-instructions, g-test262</field>
+      <field label="Decisions">d-dual-backends, d-wasm-aot-merge</field>
     </card>
     <card id="p4-release" status="later">
       <title>Release artifacts and a release repository</title>
@@ -1593,7 +1629,7 @@
       </list>
       <field label="Decisions">d-imports-through-protocol</field>
     </card>
-    <card id="p4-temporal" status="todo">
+    <card id="p4-temporal" status="doing">
       <title>Temporal, on the clock effect and host-supplied time-zone data</title>
       <field label="Now">Temporal does not exist; its 5,196 test262 tests are listed as failures (skipped by feature once p2-test262-scope lands).</field>
       <field label="Then">The Temporal namespace as ECMA-262's Temporal proposal at stage 4 (or test262's current), an intrinsic family built only when a program names Temporal; Now reads the clock effect; time zones come from the host's injected table (d-date-policy), UTC alone without one; calendars iso8601 first.</field>
@@ -1611,12 +1647,13 @@
       <field label="Gates">g-test262, g-memory</field>
       <field label="Decisions">d-test262-scope, d-date-policy, d-intrinsic-families</field>
     </card>
-    <card id="p4-intl" status="todo">
+    <card id="p4-intl" status="doing">
       <title>Intl, built only when used, with host-supplied locale data, "en" without it</title>
       <field label="Now">Intl does not exist; intl402 (1,079 failing tests) is skipped by feature once p2-test262-scope lands; toLocaleString methods behave as without Intl.</field>
       <field label="Then">An Intl family linked only when a program names Intl or a toLocale* method that takes locales; locale data from the host (a capability like the time-zone table), and without it every service behaves as a single-locale implementation in "en", as ECMA-402 allows.</field>
       <list label="Work">
         <item>Design note: the locale data interface (what the host supplies, in what format, CLDR-derived), the "en" fallback data compiled into the library image, which services come first (NumberFormat, DateTimeFormat, Collator, PluralRules, then the rest), the cost per instance; refuted by a fresh agent before code.</item>
+        <item>Host request for loading additional locale data on demand (e.g. intl.localeData over host protocol v2, cached per realm/executor), falling back cleanly to the built-in "en" data when the host provides none.</item>
         <item>Intl.getCanonicalLocales, Locale, supportedLocalesOf and the locale negotiation over the host's data.</item>
         <item>NumberFormat and PluralRules; then DateTimeFormat with Temporal's and Date's time zones; Collator; then ListFormat, RelativeTimeFormat, Segmenter, DisplayNames, DurationFormat.</item>
         <item>Unskip intl402 in the skip table, with tests needing locales the host does not supply skipped by reason.</item>

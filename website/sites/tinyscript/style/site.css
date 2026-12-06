@@ -38,6 +38,80 @@
 
 @media (prefers-reduced-motion: reduce) { .float-nav__button { transition: none; } }
 
+/* ---------------------------------------------------- animated progress & comparison bars
+   Uses tinyactors-design tokens and exponential ease-out motion so compliance
+   and benchmark bars sweep cleanly into view without layout shift. Without JS
+   or under prefers-reduced-motion, bars remain immediately at final width. */
+
+.progress__row--lead .progress__fill {
+  background: var(--accent);
+}
+.progress__row:not(.progress__row--lead) .progress__fill {
+  background: color-mix(in srgb, var(--accent) 42%, var(--surface-1));
+}
+
+.progress[data-bars-animate="pending"] .progress__fill,
+.comparison[data-bars-animate="pending"] .comparison__bar {
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+.progress[data-bars-animate="visible"] .progress__fill {
+  transform: scaleX(1);
+  transform-origin: left center;
+  transition: transform 760ms cubic-bezier(0.16, 1, 0.3, 1) var(--bar-delay, 0ms);
+}
+.progress[data-bars-animate="visible"] .progress__row--lead .progress__fill {
+  transition-duration: 900ms;
+}
+
+.comparison[data-bars-animate="visible"] .comparison__bar {
+  transform: scaleX(1);
+  transform-origin: left center;
+  transition: transform 680ms cubic-bezier(0.16, 1, 0.3, 1) var(--bar-delay, 0ms);
+}
+.comparison[data-bars-animate="visible"] .comparison__bar--2 {
+  transition-delay: calc(var(--bar-delay, 0ms) + 45ms);
+}
+.comparison[data-bars-animate="visible"] .comparison__bar--3 {
+  transition-delay: calc(var(--bar-delay, 0ms) + 90ms);
+}
+.comparison[data-bars-animate="visible"] .comparison__bar--4 {
+  transition-delay: calc(var(--bar-delay, 0ms) + 135ms);
+}
+
+.comparison[data-bars-animate="pending"] .comparison__verdict {
+  opacity: 0;
+  transform: translateX(-4px);
+}
+.comparison[data-bars-animate="visible"] .comparison__verdict {
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity 320ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--bar-delay, 0ms) + 160ms),
+    transform 320ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--bar-delay, 0ms) + 160ms);
+}
+
+.comparison__row {
+  padding: var(--space-1) var(--space-2);
+  margin: calc(var(--space-1) * -1) calc(var(--space-2) * -1);
+  border-radius: var(--radius-2);
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+.comparison__row:hover {
+  background: var(--surface-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress[data-bars-animate] .progress__fill,
+  .comparison[data-bars-animate] .comparison__bar,
+  .comparison[data-bars-animate] .comparison__verdict,
+  .comparison__row {
+    transform: none;
+    opacity: 1;
+    transition: none;
+  }
+}
+
 /* The reference's area tables (four columns): a feature's notes are sentences, so its column
    wraps in body text; the kit's cells are measurements, set in one line. */
 .reference .table td:nth-child(3):nth-last-child(2) { white-space: normal; font-family: var(--font-sans); font-size: var(--fs-14); min-width: 36ch; line-height: 1.5; }

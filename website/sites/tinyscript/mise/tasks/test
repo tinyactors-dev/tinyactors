@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Test the site: the refusals its schema must make, then the build and what every site's test checks of it (links, the site for agents, purposes, published URLs, sitemap dates, security.txt), and that the reference lists every feature of the specification"
-#MISE sources=["content/**/*", "data/**/*", "research/**/*", "../../../tinyscript/spec/host-protocol.{xml,xsd}", "../../../tinyscript/spec/host-protocol-v2.xml", "schema/**/*", "render/**/*", "style/**/*", "test/**/*", "package.json", "package-lock.json", "examples/**/*.{mjs,json,txt,xml,wasm,ts,c}", "published-urls.txt", "mise.toml", "mise/site.rb", "mise/tasks/*", "../../kit/**/*"]
+#MISE sources=["content/**/*", "components/**/*", "data/**/*", "research/**/*", "../../../tinyscript/spec/host-protocol.{xml,xsd}", "../../../tinyscript/spec/host-protocol-v2.xml", "schema/**/*", "render/**/*", "style/**/*", "test/**/*", "package.json", "package-lock.json", "examples/**/*.{mjs,json,txt,xml,wasm,ts,c}", "published-urls.txt", "mise.toml", "mise/site.rb", "mise/tasks/*", "../../kit/**/*"]
 #MISE depends=["validate"]
 #MISE outputs={auto=true}
 # vim:ft=ruby

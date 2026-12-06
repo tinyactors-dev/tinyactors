@@ -39,7 +39,7 @@
     <problem>Refusing to embed a JavaScript interpreter keeps binaries tiny, yet rules out nearly every dynamic JavaScript program people already write.</problem>
     <passage>The core split is an explicit non-goal. AssemblyScript's FAQ states that supporting full TypeScript's dynamic JavaScript semantics would require an interpreter mode, which it rejects by design. It calls itself part a subset, part a superset — a separate language.</passage>
     <passage>At v0.28.21, AssemblyScript still omits any, undefined, general unions, capturing closures, try/catch (throw calls env.abort), iterators, Promises, async/await, dynamic objects, prototypes, JSON and RegExp. It deliberately waits on future WebAssembly proposals rather than inventing custom ABIs, so existing JavaScript, npm packages and model-written scripts do not compile.</passage>
-    <passage>tinyscript targets strict JavaScript as written — dynamic objects, closures, generators, try/catch and Promises — using TypeScript annotations purely as optimization hints. Mid-rebuild it passes <metric src="../../data/test262.xml" row="all"/> of strict-mode test262, and unmodified npm packages are its release gate. Pure numeric modules already instantiate in standard WebAssembly engines today, while general dynamic JavaScript runs on tinyscript's built-in C11 interpreter.</passage>
+    <passage>tinyscript targets strict JavaScript as written — dynamic objects, closures, generators, try/catch and Promises — using TypeScript annotations purely as optimization hints. Mid-rebuild it passes <metric src="../../data/test262.xml" row="all"/> of strict-mode test262, and unmodified npm packages are its release gate. With <code>--target wasm-host --link</code>, real JS and TS programs compile ahead of time into one standalone <code>.wasm</code> module running on Node.js and Wasmtime (312 of 313 test programs matching native output).</passage>
     <passage>The runtime tradeoffs split cleanly as well. AssemblyScript's FAQ notes it is not always faster than JavaScript on managed-object-heavy code (paying linear-memory GC and a 32 KiB shadow stack) or frequent JS-to-WASM string copies. It caps linear memory at compile time (--maximumMemory), leaves CPU bounding, multi-instance density and future async stack switching to the host engine, and explicitly objects to WASI.</passage>
     <passage>tinyscript ships the execution environment inside one freestanding C11 library: exact resumable fuel and 811 to 1,740 bytes resident per session at 10,000 sessions. Idle sessions hibernate as pure values at zero engine bytes, while suspended generators and async functions use image-tied frame saves.</passage>
     <table>
@@ -48,10 +48,10 @@
       <row><cell>Language</cell><cell>No JS/npm compat</cell><cell><metric src="../../data/test262.xml" row="all"/> strict test262</cell></row>
       <row><cell>Closures/async</cell><cell>No closures or Promises</cell><cell>Closures, async, gen.</cell></row>
       <row><cell>Exceptions</cell><cell>No try/catch (aborts)</cell><cell>try/catch/finally</cell></row>
-      <row><cell>Speed</cell><cell>Direct WASM/SIMD</cell><cell>C11 VM; numeric .wasm</cell></row>
+      <row><cell>Speed</cell><cell>Direct WASM/SIMD</cell><cell>C11 VM or AOT .wasm</cell></row>
       <row><cell>Bounding</cell><cell>Memory cap; host CPU</cell><cell>Exact resumable fuel</cell></row>
       <row><cell>Snapshots</cell><cell>None (needs stacks)</cell><cell>Pure values; frame saves</cell></row>
-      <row><cell>Hosts today</cell><cell>Any WASM (no WASI)</cell><cell>C11; WASM/Node next</cell></row>
+      <row><cell>Hosts today</cell><cell>Any WASM (no WASI)</cell><cell>C11, Node.js, Wasmtime</cell></row>
     </table>
     <claims>
       <claim>

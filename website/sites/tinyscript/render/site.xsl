@@ -562,6 +562,7 @@ node protocol/harness.mjs --side=engine \
       </div>
     </div>
     <script type="module" src="/assets/components/float-nav.mjs?v={$version}"/>
+    <xsl:if test=".//s:progress or .//s:comparison"><script type="module" src="/assets/components/bars.mjs?v={$version}"/></xsl:if>
     <xsl:for-each select="$site/s:analytics">
       <script defer="" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon="{{&quot;token&quot;: &quot;{@token}&quot;}}"/>
     </xsl:for-each>

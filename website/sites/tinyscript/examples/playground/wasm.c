@@ -33,6 +33,7 @@ enum {
 extern unsigned char __heap_base;
 
 static uintptr_t heap_next;
+static uintptr_t heap_limit;
 static void *free_lists[CLASSES];
 
 static unsigned size_class(size_t size, size_t alignment)
@@ -50,14 +51,23 @@ static void *carve(unsigned index)
 {
     size_t size = class_size(index);
     size_t align = size < WASM_PAGE ? size : WASM_PAGE;
-    if (heap_next == 0u) heap_next = (uintptr_t)&__heap_base;
+    if (heap_next == 0u) {
+        heap_next = (uintptr_t)&__heap_base;
+        heap_limit = (uintptr_t)__builtin_wasm_memory_size(0) * WASM_PAGE;
+    }
     uintptr_t start = (heap_next + (align - 1u)) & ~(uintptr_t)(align - 1u);
     uintptr_t end = start + size;
     if (end < start) return NULL;
-    uintptr_t limit = (uintptr_t)__builtin_wasm_memory_size(0) * WASM_PAGE;
-    if (end > limit) {
-        size_t pages = (size_t)((end - limit + WASM_PAGE - 1u) / WASM_PAGE);
-        if (__builtin_wasm_memory_grow(0, pages) == (size_t)-1) return NULL;
+    if (end > heap_limit) {
+        /* Another subsystem (typescript-vm.c) may also call memory.grow;
+         * never claim pages grown past our own heap_limit. */
+        size_t pages = (size + WASM_PAGE - 1u) / WASM_PAGE;
+        size_t old_pages = __builtin_wasm_memory_grow(0, pages);
+        if (old_pages == (size_t)-1) return NULL;
+        start = (uintptr_t)old_pages * WASM_PAGE;
+        end = start + size;
+        if (end < start) return NULL;
+        heap_limit = start + pages * WASM_PAGE;
     }
     heap_next = end;
     return (void *)start;

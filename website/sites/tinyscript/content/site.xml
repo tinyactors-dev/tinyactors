@@ -1,6 +1,6 @@
 <site xmlns="https://www.tinyactors.dev/ns/site" origin="https://tinyscript.tinyactors.dev" source="https://github.com/tinyactors-dev/tinyscript">
   <name>tinyscript</name>
-  <tagline>QuickJS, but faster and deterministic: JavaScript and TypeScript compiled to bytecode and run in a buffer your application owns, with fuel so it never freezes.</tagline>
+  <tagline>QuickJS, but faster and deterministic: compile JavaScript and TypeScript ahead of time to register bytecode for your process or standard WebAssembly that runs everywhere.</tagline>
 
   <!-- Who reads the site, from the maintainer's position (2026-12-05):
        the use cases QuickJS is not a great fit for. Pages name them in
@@ -262,5 +262,5 @@
 
   <!-- The specification the reference is made from, at a commit of main,
        where tinyscript is developed. -->
-  <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="main" commit="0224cd436ad37fc01d3f9e9fbe73d59aa164df80" src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
+  <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="main" commit="741d0cc373ba62a3deaeea67a5320deb63c8aa35" src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
 </site>
