@@ -121,9 +121,27 @@ try {
     const batch = document.querySelector(".compat__batch");
     const batchHidden = batch && getComputedStyle(batch).display === "none";
     const hasTree = Boolean(document.querySelector("[role='tree'] [role='treeitem']"));
-    return { batchHidden, hasTree };
+    const runAllText = document.querySelector(".compat__run-all-btn")?.textContent?.trim() || "";
+    return { batchHidden, hasTree, runAllText };
   })()`);
   if (!uiChecks.batchHidden) throw new Error('Hidden .compat__batch element is still visible');
+  if (!/Run all \d[\d,]* tests/.test(uiChecks.runAllText)) {
+    throw new Error(`Expected Run all tests button, got ${JSON.stringify(uiChecks.runAllText)}`);
+  }
+
+  // 3b. Click "Run all tests", verify streaming execution across 4 engines, then stop cleanly
+  ab('scrollintoview', '.compat__run-all-btn');
+  ab('click', '.compat__run-all-btn');
+  ab('wait', '--fn', `(() => {
+    const nums = Array.from(document.querySelectorAll(".compat__batch-nums")).map((el) => el.textContent);
+    const meta = document.querySelector(".compat__batch-meta")?.textContent || "";
+    return nums.length === 4 && nums.some((t) => !t.startsWith("0/")) && meta.includes("Shard 1/437");
+  })()`);
+  ab('scrollintoview', '.compat__batch');
+  ab('click', '.compat__batch-stop');
+  ab('wait', '--fn', `(document.querySelector(".compat__batch-status")?.textContent || "").startsWith("Stopped ")`);
+  // Dismiss batch panel before mobile checks
+  ab('click', '.compat__batch-dismiss');
 
   // 4. Verify prefers-reduced-motion disables bar transitions
   ab('set', 'media', 'light', 'reduced-motion');

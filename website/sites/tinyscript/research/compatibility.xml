@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run test262-index from the pinned test262 checkout and skips.xml: do not edit. -->
-<compatibility xmlns="https://tinyscript.tinyactors.dev/ns/compatibility" test262-repository="https://github.com/tc39/test262" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66" tinyscript-commit="0224cd436ad37fc01d3f9e9fbe73d59aa164df80" shard-count="437" index-sha256="b34c626ec872a19d">
+<compatibility xmlns="https://tinyscript.tinyactors.dev/ns/compatibility" test262-repository="https://github.com/tc39/test262" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66" tinyscript-commit="0224cd436ad37fc01d3f9e9fbe73d59aa164df80" shard-count="437" index-sha256="d8673dabde37bf06">
   <summary total="52338" pass="35163" fail="5141" skip="12034" planned="8040" stage3="787" out-of-scope="3207"/>
   <engines>
     <engine id="tinyscript" name="tinyscript" version="0224cd43" runtime="wasm32-freestanding" separates-compile="true">Compiles strict JavaScript to WebAssembly bytecode at run time inside a dedicated Web Worker.</engine>

@@ -5,7 +5,7 @@
 
 import { assembleTest, classifyOutcome, parseErrorHeader, RUNS_DEFAULT, summarizeTimes } from './harness-util.mjs';
 
-const engineId = new URL(import.meta.url).searchParams.get('engine') || 'tinyscript';
+const engineID = new URL(import.meta.url).searchParams.get('engine') || 'tinyscript';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -92,7 +92,7 @@ async function fetchBytes(path) {
 async function getRunner() {
   if (cachedRunner) return cachedRunner;
 
-  if (engineId === 'tinyscript') {
+  if (engineID === 'tinyscript') {
     const bytes = await fetchBytes('/examples/playground/tinyscript.wasm');
     const { instance } = await WebAssembly.instantiate(bytes);
     const ex = instance.exports;
@@ -287,7 +287,7 @@ async function getRunner() {
     return cachedRunner;
   }
 
-  if (engineId === 'quickjs-wasi') {
+  if (engineID === 'quickjs-wasi') {
     const [{ QuickJS: QuickJSWASI, EvalFlags }, bytes] = await Promise.all([
       import(new URL('/vendor/quickjs-wasi/dist/index.js', self.location.origin).href),
       fetchBytes('/vendor/quickjs-wasi/quickjs.wasm'),
@@ -441,7 +441,7 @@ async function getRunner() {
     return cachedRunner;
   }
 
-  if (engineId === 'djs') {
+  if (engineID === 'djs') {
     const [{ Sandbox }, bytes] = await Promise.all([
       import(new URL('/vendor/djs/dist/core.js', self.location.origin).href),
       fetchBytes('/vendor/djs/wasm/djs.wasm'),
@@ -524,7 +524,7 @@ async function getRunner() {
     return cachedRunner;
   }
 
-  if (engineId === 'psychoscript') {
+  if (engineID === 'psychoscript') {
     const { Host, Runtime } = await import(new URL('/vendor/psychoscript/dist/index.js', self.location.origin).href);
 
     cachedRunner = {
@@ -637,7 +637,7 @@ async function getRunner() {
     return cachedRunner;
   }
 
-  throw new Error(`Unknown engine: ${engineId}`);
+  throw new Error(`Unknown engine: ${engineID}`);
 }
 
 self.addEventListener('message', async (event) => {
@@ -645,7 +645,7 @@ self.addEventListener('message', async (event) => {
   if (!msg || !msg.type) return;
 
   if (msg.type === 'run-test') {
-    const { reqId, test, fixtures, harness, runs = RUNS_DEFAULT, timeoutMs = 4000 } = msg;
+    const { reqID, test, fixtures, harness, runs = RUNS_DEFAULT, timeoutMs = 4000 } = msg;
     try {
       const runner = await getRunner();
       // Warm-up run
@@ -654,8 +654,8 @@ self.addEventListener('message', async (event) => {
         if (warm.cleanup) warm.cleanup();
         self.postMessage({
           type: 'done',
-          reqId,
-          engine: engineId,
+          reqID,
+          engine: engineID,
           verdict: warm.verdict,
           detail: warm.detail,
           separatesCompile: runner.separatesCompile,
@@ -678,8 +678,8 @@ self.addEventListener('message', async (event) => {
           detail = step.outcome.detail;
           self.postMessage({
             type: 'progress',
-            reqId,
-            engine: engineId,
+            reqID,
+            engine: engineID,
             completed: i + 1,
             total: runs,
             verdict,
@@ -696,8 +696,8 @@ self.addEventListener('message', async (event) => {
 
       self.postMessage({
         type: 'done',
-        reqId,
-        engine: engineId,
+        reqID,
+        engine: engineID,
         verdict,
         detail,
         separatesCompile: runner.separatesCompile,
@@ -709,11 +709,11 @@ self.addEventListener('message', async (event) => {
     } catch (err) {
       self.postMessage({
         type: 'done',
-        reqId,
-        engine: engineId,
+        reqID,
+        engine: engineID,
         verdict: 'fail',
         detail: err?.message || String(err),
-        separatesCompile: engineId !== 'djs',
+        separatesCompile: engineID !== 'djs',
         compileMs: null,
         stats: summarizeTimes([]),
         completed: 0,
@@ -724,15 +724,15 @@ self.addEventListener('message', async (event) => {
   }
 
   if (msg.type === 'run-one') {
-    const { reqId, test, fixtures, harness, timeoutMs = 2500 } = msg;
+    const { reqID, test, fixtures, harness, timeoutMs = 2500 } = msg;
     try {
       const runner = await getRunner();
       const res = await runner.executeOnce(test, fixtures, harness, timeoutMs);
       if (res.cleanup) res.cleanup();
       self.postMessage({
         type: 'one-done',
-        reqId,
-        engine: engineId,
+        reqID,
+        engine: engineID,
         path: test.p,
         verdict: res.verdict,
         detail: res.detail,
@@ -742,8 +742,8 @@ self.addEventListener('message', async (event) => {
     } catch (err) {
       self.postMessage({
         type: 'one-done',
-        reqId,
-        engine: engineId,
+        reqID,
+        engine: engineID,
         path: test.p,
         verdict: 'fail',
         detail: err?.message || String(err),

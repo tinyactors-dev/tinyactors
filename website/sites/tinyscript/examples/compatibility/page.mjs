@@ -49,20 +49,20 @@ class EngineWorkerPool {
     this.reqCounter = 0;
   }
 
-  getWorker(engineId) {
-    let worker = this.workers.get(engineId);
+  getWorker(engineID) {
+    let worker = this.workers.get(engineID);
     if (!worker) {
-      worker = new Worker(`${WORKER_URL}?engine=${encodeURIComponent(engineId)}`, { type: 'module' });
-      this.workers.set(engineId, worker);
+      worker = new Worker(`${WORKER_URL}?engine=${encodeURIComponent(engineID)}`, { type: 'module' });
+      this.workers.set(engineID, worker);
     }
     return worker;
   }
 
-  terminate(engineId) {
-    const worker = this.workers.get(engineId);
+  terminate(engineID) {
+    const worker = this.workers.get(engineID);
     if (worker) {
       worker.terminate();
-      this.workers.delete(engineId);
+      this.workers.delete(engineID);
     }
   }
 
@@ -70,11 +70,11 @@ class EngineWorkerPool {
     for (const id of [...this.workers.keys()]) this.terminate(id);
   }
 
-  runTest(engineId, { test, fixtures, harness, runs = RUNS_DEFAULT, timeoutMs = SINGLE_TEST_TIMEOUT_MS, onProgress, signal }) {
-    const reqId = ++this.reqCounter;
+  runTest(engineID, { test, fixtures, harness, runs = RUNS_DEFAULT, timeoutMs = SINGLE_TEST_TIMEOUT_MS, onProgress, signal }) {
+    const reqID = ++this.reqCounter;
     return new Promise((resolve) => {
       let settled = false;
-      const worker = this.getWorker(engineId);
+      const worker = this.getWorker(engineID);
 
       const finish = (result) => {
         if (settled) return;
@@ -87,18 +87,18 @@ class EngineWorkerPool {
       };
 
       const onAbort = () => {
-        this.terminate(engineId);
-        finish({ engine: engineId, verdict: 'cancelled', detail: 'cancelled', stats: { median: null, min: null, max: null, samples: [] } });
+        this.terminate(engineID);
+        finish({ engine: engineID, verdict: 'cancelled', detail: 'cancelled', stats: { median: null, min: null, max: null, samples: [] } });
       };
 
       const onError = (err) => {
-        this.terminate(engineId);
+        this.terminate(engineID);
         finish({
-          engine: engineId,
+          engine: engineID,
           verdict: 'fail',
           detail: err?.message || 'worker error',
           compileMs: null,
-          separatesCompile: engineId !== 'djs',
+          separatesCompile: engineID !== 'djs',
           stats: { median: null, min: null, max: null, samples: [] },
           completed: 0,
           total: runs,
@@ -107,7 +107,7 @@ class EngineWorkerPool {
 
       const onMessage = (event) => {
         const data = event.data;
-        if (!data || data.reqId !== reqId) return;
+        if (!data || data.reqID !== reqID) return;
         if (data.type === 'progress') {
           if (onProgress) onProgress(data);
         } else if (data.type === 'done') {
@@ -117,13 +117,13 @@ class EngineWorkerPool {
 
       const hardTimeoutMs = Math.max(timeoutMs * 2 + 4000, 12000);
       const timer = setTimeout(() => {
-        this.terminate(engineId);
+        this.terminate(engineID);
         finish({
-          engine: engineId,
+          engine: engineID,
           verdict: 'timeout',
           detail: `worker terminated after ${Math.round(hardTimeoutMs / 1000)} s timeout`,
           compileMs: null,
-          separatesCompile: engineId !== 'djs',
+          separatesCompile: engineID !== 'djs',
           stats: { median: null, min: null, max: null, samples: [] },
           completed: 0,
           total: runs,
@@ -136,15 +136,15 @@ class EngineWorkerPool {
         if (signal.aborted) return onAbort();
         signal.addEventListener('abort', onAbort, { once: true });
       }
-      worker.postMessage({ type: 'run-test', reqId, test, fixtures, harness, runs, timeoutMs });
+      worker.postMessage({ type: 'run-test', reqID, test, fixtures, harness, runs, timeoutMs });
     });
   }
 
-  runOne(engineId, { test, fixtures, harness, timeoutMs = BATCH_TEST_TIMEOUT_MS, signal }) {
-    const reqId = ++this.reqCounter;
+  runOne(engineID, { test, fixtures, harness, timeoutMs = BATCH_TEST_TIMEOUT_MS, signal }) {
+    const reqID = ++this.reqCounter;
     return new Promise((resolve) => {
       let settled = false;
-      const worker = this.getWorker(engineId);
+      const worker = this.getWorker(engineID);
 
       const finish = (result) => {
         if (settled) return;
@@ -157,25 +157,25 @@ class EngineWorkerPool {
       };
 
       const onAbort = () => {
-        this.terminate(engineId);
-        finish({ engine: engineId, path: test.p, verdict: 'cancelled', detail: 'cancelled' });
+        this.terminate(engineID);
+        finish({ engine: engineID, path: test.p, verdict: 'cancelled', detail: 'cancelled' });
       };
 
       const onError = (err) => {
-        this.terminate(engineId);
-        finish({ engine: engineId, path: test.p, verdict: 'fail', detail: err?.message || 'worker error' });
+        this.terminate(engineID);
+        finish({ engine: engineID, path: test.p, verdict: 'fail', detail: err?.message || 'worker error' });
       };
 
       const onMessage = (event) => {
         const data = event.data;
-        if (!data || data.reqId !== reqId) return;
+        if (!data || data.reqID !== reqID) return;
         if (data.type === 'one-done') finish(data);
       };
 
       const hardTimeoutMs = Math.max(timeoutMs + 2500, 5000);
       const timer = setTimeout(() => {
-        this.terminate(engineId);
-        finish({ engine: engineId, path: test.p, verdict: 'timeout', detail: 'worker terminated after timeout' });
+        this.terminate(engineID);
+        finish({ engine: engineID, path: test.p, verdict: 'timeout', detail: 'worker terminated after timeout' });
       }, hardTimeoutMs);
 
       worker.addEventListener('message', onMessage);
@@ -184,7 +184,7 @@ class EngineWorkerPool {
         if (signal.aborted) return onAbort();
         signal.addEventListener('abort', onAbort, { once: true });
       }
-      worker.postMessage({ type: 'run-one', reqId, test, fixtures, harness, timeoutMs });
+      worker.postMessage({ type: 'run-one', reqID, test, fixtures, harness, timeoutMs });
     });
   }
 }
@@ -260,13 +260,13 @@ export async function mount(root) {
     return harnessPromise;
   };
 
-  const loadShard = async (shardId) => {
-    if (shardCache.has(shardId)) return shardCache.get(shardId);
-    const promise = fetch(`${DATA_BASE}/shards/${encodeURIComponent(shardId)}.json`).then((r) => {
-      if (!r.ok) throw new Error(`HTTP ${r.status} loading shard ${shardId}`);
+  const loadShard = async (shardID, { cache = true } = {}) => {
+    if (shardCache.has(shardID)) return shardCache.get(shardID);
+    const promise = fetch(`${DATA_BASE}/shards/${encodeURIComponent(shardID)}.json`).then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status} loading shard ${shardID}`);
       return r.json();
     });
-    shardCache.set(shardId, promise);
+    if (cache) shardCache.set(shardID, promise);
     return promise;
   };
 
@@ -510,9 +510,27 @@ export async function mount(root) {
     sourceSection,
   );
 
+  const runAllTestsBtn = el('button', {
+    type: 'button',
+    class: 'ta-btn ta-btn--secondary compat__run-all-btn',
+    text: `Run all ${fmtInt(s.total)} tests`,
+    onClick: () => {
+      const allShards = collectShards(treeData.tree);
+      runShardBatch('All test262', allShards, {
+        pathPrefix: '',
+        totalCount: s.total,
+      });
+    },
+  });
+
+  const suiteBar = el('div', { class: 'compat__suite-bar' },
+    runAllTestsBtn,
+    el('span', { class: 'compat__suite-note', text: `Streams ${fmtInt(collectShards(treeData.tree).length)} static shards across 4 Web Workers · cancellable anytime` }),
+  );
+
   const layout = el('div', { class: 'compat__layout' }, leftPane, rightPane);
   root.dataset.mobileView = mobileView;
-  root.replaceChildren(summaryBar, mobileTabs, layout);
+  root.replaceChildren(summaryBar, suiteBar, mobileTabs, layout);
 
   // ------------------------------------------------------------------ Card rendering & animation
   function updateAllCards() {
@@ -726,21 +744,21 @@ export async function mount(root) {
   });
 
   // ------------------------------------------------------------------ Select a test
-  async function selectTestByPath(path, shardIdHint, { autoRun = true, scrollOnMobile = false } = {}) {
+  async function selectTestByPath(path, shardIDHint, { autoRun = true, scrollOnMobile = false } = {}) {
     if (scrollOnMobile && isMobileViewport()) {
       setMobileView('test', { scroll: true });
     }
     if (autoRun) {
       runStatus.textContent = 'Loading test…';
     }
-    let shardId = shardIdHint;
-    if (!shardId) {
+    let shardID = shardIDHint;
+    if (!shardID) {
       const search = await loadSearch();
       const idx = search.paths.indexOf(path);
       if (idx === -1) return;
-      shardId = search.shards[search.s[idx]];
+      shardID = search.shards[search.s[idx]];
     }
-    const shard = await loadShard(shardId);
+    const shard = await loadShard(shardID);
     const entry = shard.tests.find((t) => t.p === path);
     if (!entry) return;
 
@@ -806,9 +824,9 @@ export async function mount(root) {
 
     sourcePre.querySelector('code').textContent = entry.src || '';
 
-    if (autoRun) {
+    if (autoRun && !batchAbort) {
       runActiveTest();
-    } else {
+    } else if (!batchAbort) {
       for (const id of ENGINE_IDS) {
         cardState[id] = { status: 'idle', verdict: null, detail: '', completed: 0, total: RUNS_DEFAULT, compileMs: null, separatesCompile: id !== 'djs', stats: { median: null, min: null, max: null, samples: [] } };
       }
@@ -817,8 +835,8 @@ export async function mount(root) {
     }
   }
 
-  // ------------------------------------------------------------------ Folder batch runner
-  async function runFolderBatch(folderPath, tests) {
+  // ------------------------------------------------------------------ Streaming folder / full-suite batch runner
+  async function runShardBatch(label, shardIDs, { pathPrefix = '', totalCount = 0 } = {}) {
     if (activeRunAbort) {
       activeRunAbort.abort();
       activeRunAbort = null;
@@ -832,15 +850,18 @@ export async function mount(root) {
     const controller = new AbortController();
     batchAbort = controller;
 
-    const total = tests.length;
+    const total = totalCount;
+    const startedAt = performance.now();
+    let currentTestPath = '';
+    let shardsDone = 0;
     const tally = Object.fromEntries(
       ENGINE_IDS.map((id) => [id, { done: 0, pass: 0, fail: 0, refused: 0, timeout: 0 }]),
     );
 
     const stopBatchBtn = el('button', {
       type: 'button',
-      class: 'ta-btn ta-btn--secondary',
-      text: 'Cancel folder run',
+      class: 'ta-btn ta-btn--secondary compat__batch-stop',
+      text: 'Stop run',
       onClick: () => {
         controller.abort();
         batchAbort = null;
@@ -848,35 +869,60 @@ export async function mount(root) {
     });
     const closeBatchBtn = el('button', {
       type: 'button',
-      class: 'ta-btn ta-btn--secondary',
+      class: 'ta-btn ta-btn--secondary compat__batch-dismiss',
       text: 'Dismiss',
       hidden: true,
       onClick: () => { batchBox.hidden = true; },
     });
-    const batchStatus = el('p', { class: 'compat__batch-status', role: 'status', 'aria-live': 'polite', text: `Running ${fmtInt(total)} tests in ${folderPath} across 4 engines…` });
+    const batchStatus = el('p', {
+      class: 'compat__batch-status',
+      role: 'status',
+      'aria-live': 'polite',
+      text: `Starting ${label} across 4 engines…`,
+    });
+    const batchMeta = el('p', { class: 'compat__batch-meta', text: '' });
     const batchRows = el('div', { class: 'compat__batch-rows' });
 
-    const renderBatch = () => {
+    let rafID = 0;
+    const drawBatch = () => {
+      rafID = 0;
+      const elapsedSec = Math.max(0.001, (performance.now() - startedAt) / 1000);
+      const minDone = Math.min(...ENGINE_IDS.map((id) => tally[id].done));
+      const maxDone = Math.max(...ENGINE_IDS.map((id) => tally[id].done));
+      const ratePerSec = (maxDone / elapsedSec).toFixed(1);
+      batchMeta.textContent = currentTestPath
+        ? `Shard ${shardsDone}/${shardIDs.length} · ${ratePerSec} tests/s · ${currentTestPath}`
+        : `Shard ${shardsDone}/${shardIDs.length}`;
+
       batchRows.replaceChildren(
         ...ENGINE_IDS.map((id) => {
           const t = tally[id];
-          const passPct = total > 0 ? (t.pass / total) * 100 : 0;
-          const failPct = total > 0 ? (t.fail / total) * 100 : 0;
-          const refPct = total > 0 ? ((t.refused + t.timeout) / total) * 100 : 0;
+          const denom = total > 0 ? total : Math.max(1, t.done);
+          const passPct = (t.pass / denom) * 100;
+          const failPct = (t.fail / denom) * 100;
+          const refPct = ((t.refused + t.timeout) / denom) * 100;
           const rate = t.done > 0 ? `${Math.round((t.pass / t.done) * 100)}% pass` : '0%';
           return el('div', { class: 'compat__batch-row' },
             el('div', { class: 'compat__batch-head' },
               el('strong', { text: enginesMeta[id].name }),
-              el('span', { class: 'compat__batch-nums', text: `${t.done}/${total} · ${t.pass} pass · ${t.fail} fail · ${t.refused} refused${t.timeout ? ` · ${t.timeout} timeout` : ''} (${rate})` }),
+              el('span', { class: 'compat__batch-nums', text: `${fmtInt(t.done)}/${fmtInt(total)} · ${fmtInt(t.pass)} pass · ${fmtInt(t.fail)} fail · ${fmtInt(t.refused)} refused${t.timeout ? ` · ${fmtInt(t.timeout)} timeout` : ''} (${rate})` }),
             ),
             el('div', { class: 'compat__batch-track' },
-              el('span', { class: 'compat__batch-seg compat__batch-seg--pass', style: `width: ${passPct.toFixed(1)}%` }),
-              el('span', { class: 'compat__batch-seg compat__batch-seg--fail', style: `width: ${failPct.toFixed(1)}%` }),
-              el('span', { class: 'compat__batch-seg compat__batch-seg--refused', style: `width: ${refPct.toFixed(1)}%` }),
+              el('span', { class: 'compat__batch-seg compat__batch-seg--pass', style: `width: ${passPct.toFixed(2)}%` }),
+              el('span', { class: 'compat__batch-seg compat__batch-seg--fail', style: `width: ${failPct.toFixed(2)}%` }),
+              el('span', { class: 'compat__batch-seg compat__batch-seg--refused', style: `width: ${refPct.toFixed(2)}%` }),
             ),
           );
         }),
       );
+      if (!controller.signal.aborted && minDone < total) {
+        batchStatus.textContent = `Running ${fmtInt(total)} tests · ${fmtInt(maxDone)} landed across 4 engines…`;
+      }
+    };
+
+    const scheduleRender = () => {
+      if (rafID) return;
+      rafID = requestAnimationFrame(drawBatch);
     };
 
     batchBox.hidden = false;
@@ -884,54 +930,82 @@ export async function mount(root) {
     batchBox.replaceChildren(
       el('div', { class: 'compat__batch-top' },
         el('div', {},
-          el('h3', { class: 'compat__batch-title', text: `Folder run: ${folderPath}` }),
+          el('h3', { class: 'compat__batch-title', text: label }),
           batchStatus,
+          batchMeta,
         ),
         el('div', { class: 'compat__batch-actions' }, stopBatchBtn, closeBatchBtn),
       ),
       batchRows,
     );
-    renderBatch();
+    drawBatch();
 
     const harness = await loadHarness();
     if (controller.signal.aborted) {
-      batchStatus.textContent = 'Folder run cancelled.';
+      batchStatus.textContent = `Stopped ${label}.`;
       stopBatchBtn.hidden = true;
       closeBatchBtn.hidden = false;
       return;
     }
 
-    // Run each engine's worker sequentially over the folder's tests, in parallel across the 4 engines.
-    await Promise.all(
-      ENGINE_IDS.map(async (id) => {
-        for (const item of tests) {
-          if (controller.signal.aborted) break;
-          const res = await pool.runOne(id, {
-            test: item.entry,
-            fixtures: item.fixtures,
-            harness,
-            timeoutMs: BATCH_TEST_TIMEOUT_MS,
-            signal: controller.signal,
-          });
-          if (controller.signal.aborted) break;
-          const t = tally[id];
-          t.done += 1;
-          if (res.verdict === 'pass') t.pass += 1;
-          else if (res.verdict === 'refused') t.refused += 1;
-          else if (res.verdict === 'timeout') t.timeout += 1;
-          else t.fail += 1;
-          renderBatch();
-        }
-      }),
-    );
+    // Stream one shard at a time so even running all 52,338 tests keeps browser memory flat.
+    const cacheShards = shardIDs.length <= 6;
+    for (const sid of shardIDs) {
+      if (controller.signal.aborted) break;
+      shardsDone += 1;
+      let data;
+      try {
+        data = await loadShard(sid, { cache: cacheShards });
+      } catch {
+        continue;
+      }
+      if (controller.signal.aborted) break;
 
+      const items = [];
+      for (const entry of data.tests) {
+        if (pathPrefix && !entry.p.startsWith(pathPrefix)) continue;
+        const dir = entry.p.includes('/') ? entry.p.slice(0, entry.p.lastIndexOf('/')) : '';
+        items.push({ entry, fixtures: (data.fixtures && data.fixtures[dir]) || null });
+      }
+      if (items.length === 0) continue;
+
+      await Promise.all(
+        ENGINE_IDS.map(async (id) => {
+          for (const item of items) {
+            if (controller.signal.aborted) break;
+            currentTestPath = item.entry.p;
+            const res = await pool.runOne(id, {
+              test: item.entry,
+              fixtures: item.fixtures,
+              harness,
+              timeoutMs: BATCH_TEST_TIMEOUT_MS,
+              signal: controller.signal,
+            });
+            if (controller.signal.aborted) break;
+            const t = tally[id];
+            t.done += 1;
+            if (res.verdict === 'pass') t.pass += 1;
+            else if (res.verdict === 'refused') t.refused += 1;
+            else if (res.verdict === 'timeout') t.timeout += 1;
+            else t.fail += 1;
+            scheduleRender();
+          }
+        }),
+      );
+    }
+
+    if (rafID) {
+      cancelAnimationFrame(rafID);
+      rafID = 0;
+    }
+    drawBatch();
     stopBatchBtn.hidden = true;
     closeBatchBtn.hidden = false;
     if (controller.signal.aborted) {
-      batchStatus.textContent = `Cancelled after partial run of ${folderPath}.`;
+      batchStatus.textContent = `Stopped ${label}.`;
     } else {
       batchAbort = null;
-      batchStatus.textContent = `Finished ${fmtInt(total)} tests in ${folderPath}.`;
+      batchStatus.textContent = `Finished ${label}.`;
     }
   }
 
@@ -946,7 +1020,7 @@ export async function mount(root) {
       item.setAttribute('aria-selected', item.dataset.path === folderPath ? 'true' : 'false');
     }
 
-    const shardIds = collectShards(node);
+    const shardIDs = collectShards(node);
     const maxPreviewShards = 6;
     folderPanel.replaceChildren(
       el('div', { class: 'compat__folder-head' },
@@ -956,7 +1030,7 @@ export async function mount(root) {
       el('p', { class: 'compat__folder-loading', text: 'Loading tests…' }),
     );
 
-    const shardsToLoad = shardIds.slice(0, maxPreviewShards);
+    const shardsToLoad = shardIDs.slice(0, maxPreviewShards);
     const loaded = await Promise.all(shardsToLoad.map((sid) => loadShard(sid).then((data) => ({ sid, data }))));
     const prefix = `${folderPath}/`;
     const folderItems = [];
@@ -973,10 +1047,11 @@ export async function mount(root) {
     const runFolderBtn = el('button', {
       type: 'button',
       class: 'ta-btn ta-btn--secondary compat__folder-run',
-      text: shardIds.length > maxPreviewShards
-        ? `Run first ${folderItems.length} in folder`
-        : `Run all ${folderItems.length} in folder`,
-      onClick: () => runFolderBatch(folderPath, folderItems),
+      text: `Run all ${fmtInt(node.c[0])} in folder`,
+      onClick: () => runShardBatch(`Folder run: ${folderPath}`, shardIDs, {
+        pathPrefix: `${folderPath}/`,
+        totalCount: node.c[0],
+      }),
     });
 
     const listEl = el('ul', { class: 'compat__test-list', role: 'list' },
@@ -999,7 +1074,7 @@ export async function mount(root) {
 
     const moreNote = folderItems.length > 120
       ? el('p', { class: 'compat__folder-note', text: `Showing 120 of ${fmtInt(node.c[0])} tests. Open a subfolder or use search to narrow.` })
-      : (shardIds.length > maxPreviewShards
+      : (shardIDs.length > maxPreviewShards
         ? el('p', { class: 'compat__folder-note', text: `Open a subfolder for the full list of ${fmtInt(node.c[0])} tests.` })
         : null);
 
@@ -1017,7 +1092,7 @@ export async function mount(root) {
       ].filter(Boolean),
     );
 
-    renderMobileDrill(node, folderItems, shardIds.length > maxPreviewShards);
+    renderMobileDrill(node, folderItems, shardIDs.length > maxPreviewShards);
   }
 
   // Mobile-friendly single-list breadcrumb drill-down (no double nested scrollboxes).
@@ -1060,12 +1135,19 @@ export async function mount(root) {
       ? folderItems.filter(({ entry }) => !entry.p.slice(directPrefix.length).includes('/'))
       : folderItems;
 
-    const runBtn = folderItems.length > 0 && node.p
+    const runBtn = node.c[0] > 0
       ? el('button', {
         type: 'button',
         class: 'ta-btn ta-btn--secondary compat__drill-run',
-        text: isTruncated ? `Run first ${folderItems.length}` : `Run all ${folderItems.length} in folder`,
-        onClick: () => runFolderBatch(node.p, folderItems),
+        text: node.p ? `Run all ${fmtInt(node.c[0])} in folder` : `Run all ${fmtInt(node.c[0])} tests`,
+        onClick: () => {
+          const allNodeShards = collectShards(node);
+          runShardBatch(
+            node.p ? `Folder run: ${node.p}` : 'All test262',
+            allNodeShards,
+            { pathPrefix: node.p ? `${node.p}/` : '', totalCount: node.c[0] },
+          );
+        },
       })
       : null;
 

@@ -484,7 +484,7 @@ module Tinyscript
                      ['built-ins', 'Built-in objects', 'built-ins'], ['annexB', 'Annex B, web compatibility', 'annexB'],
                      ['intl402', 'Internationalization (ECMA-402)', 'intl402']].freeze
     TEST262_SKIPPED = %w[noStrict raw CanBlockIsTrue].freeze
-    TEST262_INDEX_FORMAT = 2
+    TEST262_INDEX_FORMAT = 3
 
     # Query skips.xml with sxml as structured JSON so both test262 progress
     # and the Compatibility catalogue apply the exact skip rules run-one.sh does.
@@ -840,7 +840,7 @@ module Tinyscript
       shard_of_test = {}
       shards.each { |shard_id, list| list.each { |e| shard_of_test[e[:p]] = shard_id } }
 
-      tree_root = { name: 'test', path: '', counts: [0, 0, 0, 0], children: {}, shards: Set.new }
+      tree_root = { name: 'test', path: '', counts: [0, 0, 0, 0], children: {}, shards: Set.new, own_shards: Set.new }
       search_paths = []
       search_shards = []
       search_statuses = [] # 0=pass, 1=fail, 2=skip
@@ -868,12 +868,13 @@ module Tinyscript
         prefix = +''
         dirs.each do |segment|
           prefix = prefix.empty? ? segment : "#{prefix}/#{segment}"
-          child = (node[:children][segment] ||= { name: segment, path: prefix, counts: [0, 0, 0, 0], children: {}, shards: Set.new })
+          child = (node[:children][segment] ||= { name: segment, path: prefix, counts: [0, 0, 0, 0], children: {}, shards: Set.new, own_shards: Set.new })
           child[:counts][0] += 1
           child[:counts][st + 1] += 1
           child[:shards] << sid
           node = child
         end
+        node[:own_shards] << sid
       end
 
       serialize_node = lambda do |node|
@@ -882,7 +883,11 @@ module Tinyscript
           p: node[:path],
           c: node[:counts] # [total, pass, fail, skip]
         }
-        out_node[:s] = node[:shards].to_a.sort if node[:children].empty? || node[:shards].size <= 8
+        if node[:children].empty? || node[:shards].size <= 8
+          out_node[:s] = node[:shards].to_a.sort
+        elsif !node[:own_shards].empty?
+          out_node[:s] = node[:own_shards].to_a.sort
+        end
         out_node[:ch] = node[:children].keys.sort.map { |k| serialize_node.call(node[:children][k]) } unless node[:children].empty?
         out_node
       end

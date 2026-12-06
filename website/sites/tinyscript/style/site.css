@@ -312,6 +312,16 @@
 .compat__stat-value { font: 600 var(--fs-24)/1.15 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--fg-1); }
 .compat__stat-meta { font: var(--type-body-sm); font-size: var(--fs-12); color: var(--fg-2); font-variant-numeric: tabular-nums; }
 
+.compat__suite-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--space-3); padding: var(--space-3) var(--space-4);
+  background: var(--surface-1); border: 1px solid var(--border-1); border-radius: var(--radius-2);
+  scroll-margin-top: 84px;
+}
+.compat__run-all-btn, .compat__batch-stop, .compat__batch-dismiss { scroll-margin-top: 84px; }
+.compat__run-all-btn { white-space: nowrap; }
+.compat__suite-note { font: var(--type-body-sm); font-size: var(--fs-13); color: var(--fg-2); }
+
 .compat__layout {
   display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: var(--space-4); align-items: start; min-width: 0;
 }
@@ -400,10 +410,17 @@
   display: grid; gap: var(--space-3); padding: var(--space-4);
   background: var(--surface-1); border: 1px solid var(--border-2); border-left: 3px solid var(--accent);
   border-radius: var(--radius-2);
+  scroll-margin-top: 84px;
 }
 .compat__batch-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .compat__batch-title { margin: 0; font: 600 var(--fs-16)/1.3 var(--font-mono); color: var(--fg-1); }
 .compat__batch-status { margin: 2px 0 0; font: var(--type-body-sm); color: var(--fg-2); }
+.compat__batch-meta {
+  margin: 2px 0 0;
+  font: 400 var(--fs-12)/1.4 var(--font-mono);
+  color: var(--fg-3);
+  overflow-wrap: anywhere;
+}
 .compat__batch-actions { display: flex; gap: var(--space-2); }
 .compat__batch-rows { display: grid; gap: var(--space-2); }
 .compat__batch-row { display: grid; gap: 4px; }
@@ -522,6 +539,9 @@
   .compat__stat { padding: var(--space-2) var(--space-3); }
   .compat__stat-value { font-size: var(--fs-20, 1.25rem); }
   .compat__stat-meta { font-size: 11px; line-height: 1.3; }
+  .compat__suite-bar { gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+  .compat__run-all-btn { width: 100%; }
+  .compat__suite-note { font-size: 11px; line-height: 1.3; }
 
   .compat__mobile-tabs {
     position: sticky; top: 56px; z-index: 8;
