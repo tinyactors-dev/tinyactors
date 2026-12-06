@@ -166,7 +166,8 @@ bool ta_exception_from_reply(ta_tinyscript_executor *state, ta_binary64 data, ta
     ta_own_source fields = {0};
     if (!ta_own_source_for(state, data, &fields)) return false;
     for (uint32_t i = 0; i < fields.named + fields.slots; ++i) {
-        ta_map_pair pair = ta_own_slot(&fields, i);
+        ta_map_pair pair;
+        if (!ta_own_slot_value(state, (ta_own_position){&fields, i}, &pair)) return false;
         if (!pair.key.type || pair.key.hidden) continue;
         if (!ta_record_put(ta_new_record_at(state, made), &pair, ta_heap_arena(state)))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

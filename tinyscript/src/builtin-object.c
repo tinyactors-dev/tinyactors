@@ -144,6 +144,12 @@ bool ta_integrity_level(ta_tinyscript_executor *state, ta_binary64 argument, uin
         if (kind == TA_NAMESPACE) return ta_module_namespace_integrity(state, target, method);
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
+    /* A typed array's elements are configurable and writable, and a definition that changes either
+     * fails (10.4.5.3): sealing or freezing one with elements throws, and it is neither sealed nor frozen. */
+    if (source.byte_indices && source.indices) {
+        if (!modify) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot freeze or seal a typed array with elements");
+    }
     ta_record *record = NULL;
     ta_array *array = NULL;
     const ta_record *source_record = modify && kind == TA_RECORD ? ta_record_at(state, (uint32_t)target.bits) : NULL;
@@ -229,9 +235,10 @@ static bool ta_set_descriptor(ta_tinyscript_executor *state, ta_key_query site, 
     if (own == TA_PROPERTY_INVALID) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     lookup->found = own != TA_PROPERTY_ABSENT;
     if (lookup->found && (kind == TA_RECORD || kind == TA_ARRAY)) {
-        uint64_t value;
-        bool read = kind == TA_RECORD ? ta_record_own(ta_record_at(state, (uint32_t)owner.bits), key, &value) :
-                                        ta_array_own(ta_array_at(state, (uint32_t)owner.bits), key, &value);
+        uint64_t value = ta_tag_prefix(TA_VOID);
+        const ta_record *record = kind == TA_RECORD ? ta_record_at(state, (uint32_t)owner.bits) : NULL;
+        bool element = record && ta_typed_indices(record) && ta_numeric_key(key); /* A typed array's element is data. */
+        bool read = element || (record ? ta_record_own(record, key, &value) : ta_array_own(ta_array_at(state, (uint32_t)owner.bits), key, &value));
         if (!read) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         ta_accessor_descriptor accessor;
         if (ta_accessor_pair(state, value, &accessor)) {
@@ -255,6 +262,23 @@ static bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request req
     for (;;) {
         if (!ta_function_properties(state, &holder)) return false;
         if (ta_tag_kind(holder.bits) == TA_NAMESPACE) return true; /* A namespace's [[Set]] is false. */
+        const ta_record *typed = ta_tag_kind(holder.bits) == TA_RECORD ? ta_record_at(state, (uint32_t)holder.bits) : NULL;
+        if (typed && ta_typed_indices(typed) && ta_numeric_key(&property->key)) {
+            /* A typed array's [[Set]] of a numeric key (10.4.5.5): its element when it is the receiver;
+             * else nothing for an index that is not valid, and an ordinary set on the receiver for one that is. */
+            if (holder.bits == owner.bits) {
+                ta_record *element = ta_writable_record(state, typed);
+                if (!element) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                if (!ta_typedarray_store(state, element, property)) return false;
+                *result = ta_pack_value(TA_BOOLEAN, 1);
+                return true;
+            }
+            *result = ta_pack_value(TA_BOOLEAN, 1);
+            if (!ta_typed_valid_index(typed, &property->key)) return true;
+            *result = ta_pack_value(TA_VOID, 0);
+            found = true;
+            break;
+        }
         ta_set_lookup lookup = {.setter = *result};
         if (!ta_set_descriptor(state, (ta_key_query){holder, &property->key}, &lookup)) return false;
         found = lookup.found;
@@ -397,8 +421,13 @@ static bool ta_descriptor_for(ta_tinyscript_executor *state, ta_binary64 receive
     if (attributes == TA_PROPERTY_INVALID) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (attributes == TA_PROPERTY_ABSENT) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     ta_binary64 value;
-    if (ta_tag_kind(receiver.bits) == TA_RECORD) {
-        if (!ta_record_own(ta_record_at(state, (uint32_t)receiver.bits), key, &value.bits))
+    const ta_record *owner = ta_tag_kind(receiver.bits) == TA_RECORD ? ta_record_at(state, (uint32_t)receiver.bits) : NULL;
+    bool element = owner && ta_typed_indices(owner) && ta_numeric_key(key);
+    if (element) { /* A typed array's element (10.4.5.1): writable, enumerable and configurable. */
+        if (!ta_typed_get(state, (ta_typed_element){owner, key}, &value.bits)) return false;
+        flags.permanent = false;
+    } else if (owner) {
+        if (!ta_record_own(owner, key, &value.bits))
             return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     } else if (ta_tag_kind(receiver.bits) == TA_ARRAY) {
         if (!ta_array_own(ta_array_at(state, (uint32_t)receiver.bits), key, &value.bits))
@@ -578,6 +607,18 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition
     bool enumerable = attributes == TA_PROPERTY_ENUMERABLE;
     bool data = ta_desc_has(&input, TA_DESC_VALUE) || ta_desc_has(&input, TA_DESC_WRITABLE);
     bool accessor = ta_desc_has(&input, TA_DESC_GET) || ta_desc_has(&input, TA_DESC_SET);
+    if (record && __builtin_expect(ta_typed_indices(record), 0) && ta_numeric_key(&key)) {
+        /* A typed array's numeric key (10.4.5.3): only a valid index, kept configurable, enumerable,
+         * writable and data; a value is stored as [[Set]] stores it. */
+        bool accepted = ta_typed_valid_index(record, &key) && ta_desc_bool(&input, TA_DESC_CONFIGURABLE, true) &&
+            ta_desc_bool(&input, TA_DESC_ENUMERABLE, true) && !accessor && ta_desc_bool(&input, TA_DESC_WRITABLE, true);
+        if (accepted && ta_desc_has(&input, TA_DESC_VALUE)) {
+            ta_record *element = ta_writable_record(state, record);
+            if (!element) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (!ta_typedarray_store(state, element, &(ta_map_pair){.key = key, .value = input.values[TA_DESC_VALUE].bits})) return false;
+        }
+        return ta_definition_result(state, (ta_definition_answer){method, target, accepted});
+    }
     ta_binary64 prior = undef;
     ta_accessor_descriptor methods = {undef, undef};
     bool was_accessor = false;

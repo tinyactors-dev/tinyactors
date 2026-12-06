@@ -162,7 +162,7 @@ bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, u
         *length = ta_native_method_at(id)->arity;
     } else {
         const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : ta_object_prototype(state);
-        if (record && record->indices == TA_INDICES_BYTES) { /* A typed array: its length, as TypedArrayLength reads it. */
+        if (record && ta_typed_indices(record)) { /* A typed array: its length, as TypedArrayLength reads it. */
             const ta_byte_box *box = (const ta_byte_box *)record;
             *length = box->bytes.length / ta_element_size(box->type);
             return true;
@@ -197,7 +197,9 @@ bool ta_array_like_index(ta_tinyscript_executor *state, ta_index_read read, uint
         const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ref) : ta_object_prototype(state);
         ta_key key = ta_index_key((double)index);
         *out = ta_tag_prefix(TA_VOID);
-        ta_record_lookup(state, (ta_record_key){record, &key}, out);
+        if (record && ta_typed_indices(record)) { /* A typed array's element, never its chain's (10.4.5.4). */
+            if (!ta_typed_get(state, (ta_typed_element){record, &key}, out)) return false;
+        } else ta_record_lookup(state, (ta_record_key){record, &key}, out);
     }
     if (!read.getter && ta_tag_kind(*out) == TA_ACCESSOR) return ta_unsupported(state, "a built-in reading an index getter");
     return true;
@@ -288,7 +290,7 @@ static bool ta_shadowed_index(ta_tinyscript_executor *state, ta_chain_walk walk,
     while (receiver.bits != owner.bits) {
         uint8_t kind = ta_tag_kind(receiver.bits);
         if (kind == TA_ARRAY && ta_set_has(&ta_array_at(state, ta_unpack_scalar(receiver))->elements, key)) return true;
-        if (kind == TA_RECORD && ta_record_own(ta_record_at(state, ta_unpack_scalar(receiver)), key, &(uint64_t){0})) return true;
+        if (kind == TA_RECORD && ta_own_key(ta_record_at(state, ta_unpack_scalar(receiver)), key)) return true;
         receiver = ta_data_parent(state, receiver);
     }
     return false;
@@ -331,7 +333,8 @@ static bool ta_array_search(ta_tinyscript_executor *state, const ta_array_call *
         uint64_t low = ordered ? first : 0, high = ordered ? (end < data.slots ? end : data.slots) : (uint64_t)data.named + data.slots;
         for (uint64_t i = low; i < high; ++i) {
             uint64_t cursor = reverse && ordered ? high - 1 - (i - low) : i;
-            ta_map_pair item = ta_own_slot(&data, (uint32_t)(ordered ? cursor + data.named : cursor));
+            ta_map_pair item;
+            if (!ta_own_slot_value(state, (ta_own_position){&data, (uint32_t)(ordered ? cursor + data.named : cursor)}, &item)) return false;
             double key = item.key.value;
             if (item.key.type != TA_NUMBER || !(key >= (double)first && key < (double)end) || (double)(uint64_t)key != key) continue;
             if (ta_shadowed_index(state, (ta_chain_walk){.receiver = receiver, .owner = owner}, &item.key)) continue;
@@ -450,6 +453,11 @@ bool ta_list_read(ta_tinyscript_executor *state, ta_list_item *item)
         }
     } else if (kind != TA_RECORD) return true;
     ta_key key = ta_index_key(item->index);
+    const ta_record *record = kind == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : NULL;
+    if (record && ta_typed_indices(record)) { /* A typed array's element, never its chain's (10.4.5.4). */
+        item->present = ta_typed_valid_index(record, &key);
+        return ta_typed_get(state, (ta_typed_element){record, &key}, &item->value.bits);
+    }
     uint64_t raw;
     if (!ta_chain_lookup(state, (ta_key_query){receiver, &key}, &raw)) return true;
     if (ta_tag_kind(raw) == TA_ACCESSOR || ta_tag_kind(raw) == 0) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
@@ -1161,7 +1169,7 @@ static bool ta_concat_next(ta_tinyscript_executor *state, ta_binary64 item, ta_c
             source.slots = array->elements.size;
         } else if (kind == TA_RECORD) {
             const ta_record *record = ta_record_at(state, ta_unpack_scalar(owner));
-            if (!record || record->indices == TA_INDICES_STRING || record->indices == TA_INDICES_BYTES) return false;
+            if (!record || record->indices != TA_INDICES_NONE) return false;
             ta_record_own_source(record, &source);
         } else return false;
         if (source.table && source.table->dense) {

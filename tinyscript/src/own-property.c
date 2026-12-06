@@ -35,11 +35,12 @@ bool ta_own_source_for(ta_tinyscript_executor *state, ta_binary64 receiver, ta_o
             if (record->indices == TA_INDICES_STRING) {
                 source->string.units = ((const ta_string_box *)record)->units;
                 source->indices = (uint32_t)(source->string.units.length / 2);
-            } else if (record->indices == TA_INDICES_BYTES) {
+            } else if (ta_typed_indices(record)) {
                 const ta_byte_box *box = (const ta_byte_box *)record;
                 source->string.units = box->bytes;
                 source->indices = (uint32_t)(box->bytes.length / ta_element_size(box->type));
                 source->byte_indices = true;
+                source->bigint_indices = record->indices == TA_INDICES_BIGINT;
                 source->element_type = box->type;
             }
             ta_record_own_source(record, source);
@@ -82,7 +83,7 @@ ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot)
     if (slot < s->named) return s->fixed[slot];
     uint32_t i = slot - s->named;
     if (i < s->indices)
-        return (ta_map_pair){.key = ta_index_key(i), .value = s->byte_indices ?
+        return (ta_map_pair){.key = ta_index_key(i), .value = s->bigint_indices ? ta_pack_value(TA_VOID, 0).bits : s->byte_indices ?
             ta_pack_value(TA_NUMBER, ta_element_number(s->string.units.data + i * ta_element_size(s->element_type), s->element_type)).bits :
             ta_unit_value(s->string.units, i).bits};
     i -= s->indices;
@@ -92,6 +93,18 @@ ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot)
         return (ta_map_pair){.key = key, .value = s->table->values[i]};
     }
     return (ta_map_pair){0};
+}
+
+bool ta_own_slot_value(ta_tinyscript_executor *state, ta_own_position position, ta_map_pair *pair)
+{
+    const ta_own_source *s = position.source;
+    *pair = ta_own_slot(s, position.slot);
+    if (!s->bigint_indices || position.slot < s->named || position.slot - s->named >= s->indices) return true;
+    /* Nothing moves between safe points: the source's bytes stay good across the allocation. */
+    if (!ta_push_bigint_bits(state, ta_element_bits(s->string.units.data + (size_t)(position.slot - s->named) * 8, 8), s->element_type))
+        return false;
+    pair->value = ta_pop_slot(state).bits;
+    return true;
 }
 
 /* With data descriptors the reads have no effects. Copy storage directly;
@@ -157,7 +170,8 @@ bool ta_object_spread(ta_tinyscript_executor *state)
     ta_record *writable = ta_writable_record(state, target);
     if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     for (uint32_t slot = 0; slot < source.named + source.slots; ++slot) {
-        ta_map_pair property = ta_own_slot(&source, slot);
+        ta_map_pair property;
+        if (!ta_own_slot_value(state, (ta_own_position){&source, slot}, &property)) return false;
         if (!property.key.type || property.key.hidden) continue;
         if (ta_tag_kind(property.value) == TA_ACCESSOR) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         property.key.read_only = property.key.permanent = property.key.host_owned = false;
@@ -353,7 +367,8 @@ bool ta_concat_item(ta_tinyscript_executor *state)
         ta_own_source source = {0};
         if (!ta_own_source_for(state, item, &source)) return ta_own_source_refused(state, item, "Array.prototype.concat of a module namespace object");
         for (uint32_t i = 0; i < source.slots + source.named; ++i) {
-            ta_map_pair p = ta_own_slot(&source, i);
+            ta_map_pair p;
+            if (!ta_own_slot_value(state, (ta_own_position){&source, i}, &p)) return false;
             if (ta_own_group(&p.key, TA_INTRINSIC_REFLECT_KEYS) != TA_INDEX_KEY || p.key.value >= (double)length) continue;
             p.key = ta_index_key((double)base + p.key.value);
             if (inherited && ta_set_has(&out->elements, &p.key)) continue;
@@ -428,9 +443,14 @@ bool ta_order_properties(ta_tinyscript_executor *state, ta_own_listing listing, 
     return true;
 }
 
+uint32_t ta_ordered_slot(const ta_own_source *source, const ta_property_order *order, uint32_t i)
+{
+    return i < order->consecutive ? i + source->named : (uint32_t)order->slots[i];
+}
+
 ta_map_pair ta_ordered_own_slot(const ta_own_source *source, const ta_property_order *order, uint32_t i)
 {
-    return ta_own_slot(source, i < order->consecutive ? i + source->named : (uint32_t)order->slots[i]);
+    return ta_own_slot(source, ta_ordered_slot(source, order, i));
 }
 
 bool ta_enumerate(ta_tinyscript_executor *state, uint32_t op)
@@ -453,7 +473,8 @@ bool ta_enumerate(ta_tinyscript_executor *state, uint32_t op)
     uint64_t *output = order.slots;
     uint32_t count = order.count;
     for (uint32_t i = 0; i < count; ++i) {
-        ta_map_pair p = ta_ordered_own_slot(&source, &order, i);
+        ta_map_pair p;
+        if (!ta_own_slot_value(state, (ta_own_position){&source, ta_ordered_slot(&source, &order, i)}, &p)) return false;
         if ((op == TA_INTRINSIC_OBJECT_VALUES || op == TA_INTRINSIC_OBJECT_ENTRIES) && ta_tag_kind(p.value) == TA_ACCESSOR)
             return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         if (op == TA_INTRINSIC_OBJECT_VALUES) { output[i] = p.value; continue; }

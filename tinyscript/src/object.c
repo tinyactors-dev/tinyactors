@@ -172,7 +172,7 @@ static __attribute__((noinline)) bool ta_exotic_index(const ta_record *r, const 
         return true;
     }
     const ta_byte_box *box = (const ta_byte_box *)r;
-    if (!ta_byte_index(box, key)) return false;
+    if (r->indices == TA_INDICES_BIGINT || !ta_byte_index(box, key)) return false; /* A BigInt allocates: the caller claims it. */
     *value = ta_pack_value(TA_NUMBER, ta_element_number(box->bytes.data + (size_t)key->value * ta_element_size(box->type), box->type)).bits;
     return true;
 }
@@ -269,7 +269,7 @@ static bool ta_layout_field(const ta_key *key)
 bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair)
 {
     if (__builtin_expect((record->indices | record->nonextensible) != 0, 0)) { /* One test for both. */
-        if (record->indices == TA_INDICES_BYTES && pair->key.type == TA_NUMBER) return ta_typedarray_store(state, record, pair);
+        if (ta_typed_indices(record) && ta_numeric_key(&pair->key)) return ta_typedarray_store(state, record, pair);
         if (record->nonextensible && !ta_own_key(record, &pair->key))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a property to a non-extensible object");
     }

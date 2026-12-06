@@ -30,8 +30,13 @@ bool ta_table_consume(ta_tinyscript_executor *state, ta_ordered_table *table, ta
             if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             ta_key zero = ta_index_key(0), one = ta_index_key(1);
             element.bits = pair.value = ta_tag_prefix(TA_VOID);
-            ta_record_lookup(state, (ta_record_key){record, &zero}, &element.bits);
-            ta_record_lookup(state, (ta_record_key){record, &one}, &pair.value);
+            if (ta_typed_indices(record)) { /* A typed array entry: its elements, a BigInt made for a BigInt type. */
+                if (!ta_typed_get(state, (ta_typed_element){record, &zero}, &element.bits) || !ta_typed_get(state, (ta_typed_element){ta_record_at(state, ref), &one}, &pair.value))
+                    return false;
+            } else {
+                ta_record_lookup(state, (ta_record_key){record, &zero}, &element.bits);
+                ta_record_lookup(state, (ta_record_key){record, &one}, &pair.value);
+            }
             if (ta_tag_kind(element.bits) == TA_ACCESSOR || ta_tag_kind(pair.value) == TA_ACCESSOR)
                 return ta_unsupported(state, "a Map entry with an index getter");
         } else {

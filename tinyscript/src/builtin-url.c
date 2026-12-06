@@ -1674,7 +1674,8 @@ static bool ta_params_from_record(ta_url_context *context, ta_binary64 init, ta_
     if (!ta_own_source_for(state, init, &own) || !ta_order_properties(state, (ta_own_listing){&own, TA_INTRINSIC_REFLECT_KEYS}, &order))
         return ta_unsupported(state, "a URLSearchParams made from this kind of object");
     for (uint32_t i = 0; i < order.count; ++i) {
-        ta_map_pair slot = ta_ordered_own_slot(&own, &order, i);
+        ta_map_pair slot;
+        if (!ta_own_slot_value(state, (ta_own_position){&own, ta_ordered_slot(&own, &order, i)}, &slot)) return false;
         unsigned group = ta_own_group(&slot.key, TA_INTRINSIC_REFLECT_KEYS);
         if (slot.key.hidden || (group != TA_INDEX_KEY && group != TA_TEXT_KEY)) continue;
         ta_accessor_descriptor accessor;

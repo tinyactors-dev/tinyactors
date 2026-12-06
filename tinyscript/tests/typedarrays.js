@@ -85,5 +85,35 @@ export function main() {
       Object.getPrototypeOf(Uint8Array) !== TypedArray || Int8Array.from !== TypedArray.from || Object.hasOwn(Int8Array, "of") ||
       TypedArray[Symbol.species] !== TypedArray || Int16Array[Symbol.species] !== Int16Array || abstract !== "TypeErrorTypeErrorTypeError" ||
       typeof globalThis.TypedArray !== "undefined" || Int8Array.of(1, 2).join() !== "1,2") return 24;
+  // BigInt64Array and BigUint64Array: elements are BigInts, a write keeps the low 64 bits (ToBigInt64,
+  // ToBigUint64), and one buffer reads as signed or unsigned.
+  const signed = new BigInt64Array([-1n, 2n ** 63n, 2n ** 64n + 5n]);
+  const unsigned = new BigUint64Array(signed.buffer);
+  if (typeof signed[0] !== "bigint" || signed[0] !== -1n || signed[1] !== -(2n ** 63n) || signed[2] !== 5n ||
+      unsigned[0] !== 2n ** 64n - 1n || unsigned[1] !== 2n ** 63n || BigInt64Array.BYTES_PER_ELEMENT !== 8 ||
+      Object.getPrototypeOf(BigUint64Array) !== TypedArray || BigInt64Array.length !== 3) return 25;
+  let content = "";
+  try { signed[0] = 1; } catch (error) { content += error.name; }
+  try { new BigInt64Array(new Int8Array(1)); } catch (error) { content += error.name; }
+  try { new Float64Array(signed); } catch (error) { content += error.name; }
+  try { signed.set(new Uint8Array(1)); } catch (error) { content += error.name; }
+  signed[0] = "12";
+  signed.set([3n], 1);
+  if (content !== "TypeErrorTypeErrorTypeErrorTypeError" || signed[0] !== 12n || signed[1] !== 3n ||
+      [...unsigned].join() !== "12,3,5" || Object.values(signed).join() !== "12,3,5" || BigUint64Array.of(1n, 2n)[1] !== 2n ||
+      Object.getOwnPropertyDescriptor(signed, "2").value !== 5n || signed.subarray(2)[0] !== 5n ||
+      new BigUint64Array(new BigInt64Array([-2n]))[0] !== 2n ** 64n - 2n) return 26;
+  // Every typed array answers a numeric key itself (10.4.5): an index out of range, a fraction and
+  // "-0" are no property, never the prototype's, and a write to one is dropped.
+  Object.prototype[7] = "inherited";
+  Object.prototype["-0"] = "inherited";
+  const keyed = new Float64Array(2);
+  keyed["-0"] = 1;
+  keyed[1.5] = 1;
+  const numeric = keyed[7] === undefined && keyed["-0"] === undefined && keyed[1.5] === undefined && !(7 in keyed) &&
+      !("-0" in keyed) && signed[7] === undefined && Object.keys(keyed).join() === "0,1";
+  delete Object.prototype[7];
+  delete Object.prototype["-0"];
+  if (!numeric) return 27;
   return 0;
 }

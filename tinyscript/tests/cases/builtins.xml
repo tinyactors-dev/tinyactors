@@ -240,6 +240,19 @@ setter entered
   <description>tests/typedarrays.js runs and prints what it should.</description>
   <command args="run tests/typedarrays.js"><stdout>0</stdout></command>
   </case>
+  <case id="bigint-typedarray-console">
+    <description>console.log prints a BigInt64Array's and a BigUint64Array's elements as BigInts, as Node does: each element read makes a BigInt.</description>
+    <file name="bigint-console.js">const ledger = new BigInt64Array([-1n, 2n ** 62n]); console.log(ledger, new BigUint64Array(ledger.buffer), { ...ledger });</file>
+    <command args="run bigint-console.js"><stdout>BigInt64Array(2) [ -1n, 4611686018427387904n ] BigUint64Array(2) [ 18446744073709551615n, 4611686018427387904n ] { '0': -1n, '1': 4611686018427387904n }</stdout></command>
+  </case>
+  <case id="bigint-typedarray-method-refused">
+    <description>A %TypedArray% method that reads elements as Numbers (at, join, includes, indexOf, lastIndexOf, fill, sort, toSorted, with, toString) is refused on a BigInt64Array by name, not answered with Numbers.</description>
+    <file name="bigint-method.js">const balances = new BigInt64Array([5n]); console.log(balances.at(0));</file>
+    <command args="run bigint-method.js">
+      <exit>failure</exit>
+      <contains stream="stderr" line="true">tinyscript: unsupported runtime operation: this method of a BigInt64Array or BigUint64Array</contains>
+    </command>
+  </case>
   <case id="dataview">
   <description>tests/dataview.js runs and prints what it should.</description>
   <command args="run tests/dataview.js"><stdout>0</stdout></command>

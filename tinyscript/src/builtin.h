@@ -111,11 +111,27 @@ typedef struct ta_record {
     };
     uint32_t identity;
     uint8_t field_count;
-    uint8_t indices; /* TA_INDICES_*: the exotic integer indices of a String or a Uint8Array object. */
+    uint8_t indices; /* TA_INDICES_*: the exotic integer indices of a String or a typed array object. */
     bool nonextensible, has_own_accessors;
 } ta_record;
 
-enum { TA_INDICES_NONE, TA_INDICES_STRING, TA_INDICES_BYTES };
+/* BYTES: a typed array of Numbers; BIGINT: one of BigInts (BigInt64Array, BigUint64Array), whose
+ * element read makes a BigInt, so only a reader that may allocate claims it (ta_exotic_index does not). */
+enum { TA_INDICES_NONE, TA_INDICES_STRING, TA_INDICES_BYTES, TA_INDICES_BIGINT };
+
+/* Whether a record is a typed array, of either content type. */
+static inline bool ta_typed_indices(const ta_record *r)
+{
+    return r->indices >= TA_INDICES_BYTES;
+}
+
+/* Whether a key is a CanonicalNumericIndexString's (7.1.21): a Number key, which ToPropertyKey made of
+ * a canonical numeric string, or the string "-0". A typed array answers such a key itself. */
+static inline bool ta_numeric_key(const ta_key *key)
+{
+    return key->type == TA_NUMBER || (key->type == TA_STRING && !key->tail.length &&
+        key->bits == ((uint64_t)4 << 32 | (uint64_t)'0' << 16 | '-'));
+}
 
 /* Slots beyond the inline prefix share one geometrically grown allocation.
  * The layout determines the capacity so an instance needs no length header. */
@@ -206,8 +222,8 @@ typedef struct {
 
 /* A typed array's element type (ECMA-262 23.2, Table 71), kept in its ta_byte_box; Uint8 is 0, so a
  * box made before the others existed reads as a Uint8Array. Elements are stored little-endian.
- * BigInt64 and BigUint64 hold BigInts: DataView reads and writes them; no typed array has them yet,
- * since an element read gives a Number and cannot allocate. */
+ * BigInt64 and BigUint64 hold BigInts (content type BigInt): their arrays' indices are
+ * TA_INDICES_BIGINT, and a read makes a BigInt (ta_push_bigint_bits). */
 enum {
     TA_ELEMENT_UINT8, TA_ELEMENT_INT8, TA_ELEMENT_UINT8CLAMPED, TA_ELEMENT_INT16, TA_ELEMENT_UINT16,
     TA_ELEMENT_INT32, TA_ELEMENT_UINT32, TA_ELEMENT_FLOAT32, TA_ELEMENT_FLOAT64, TA_ELEMENT_FLOAT16,
@@ -532,6 +548,7 @@ typedef struct {
     ta_string_view string;
     uint32_t slots, named, indices;
     bool byte_indices; /* The indices read string.units as elements of element_type, a typed array's. */
+    bool bigint_indices; /* Its elements are BigInts, which ta_own_slot_value makes. */
     uint8_t element_type;
     ta_map_pair fixed[TA_INLINE_FIELDS];
 } ta_own_source;
@@ -716,11 +733,18 @@ bool ta_property_access(ta_tinyscript_executor *state, uint32_t intrinsic);
 /* own-property.c */
 bool ta_own_source_for(ta_tinyscript_executor *state, ta_binary64 receiver, ta_own_source *source);
 void ta_record_own_source(const ta_record *record, ta_own_source *source);
+/* An own slot's key and value; a BigInt typed array's element reads as undefined here, since its
+ * BigInt allocates: a caller that uses values reads them with ta_own_slot_value. */
 ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot);
+/* An own slot's key and value, a BigInt typed array's element made; false when that fails. */
+typedef struct { const ta_own_source *source; uint32_t slot; } ta_own_position;
+bool ta_own_slot_value(ta_tinyscript_executor *state, ta_own_position position, ta_map_pair *pair);
 unsigned ta_own_group(const ta_key *key, uint32_t op);
 /* An object's own properties and the operation that lists them (TA_INTRINSIC_OBJECT_KEYS, ...). */
 typedef struct { const ta_own_source *source; uint32_t op; } ta_own_listing;
 bool ta_order_properties(ta_tinyscript_executor *state, ta_own_listing listing, ta_property_order *order);
+/* The slot of the i-th property in the order, and its key and value as ta_own_slot reads them. */
+uint32_t ta_ordered_slot(const ta_own_source *source, const ta_property_order *order, uint32_t i);
 ta_map_pair ta_ordered_own_slot(const ta_own_source *source, const ta_property_order *order, uint32_t i);
 bool ta_enumerate(ta_tinyscript_executor *state, uint32_t op);
 /* Object.defineProperties' target and its descriptors object. */
@@ -1038,9 +1062,27 @@ int ta_typedarray_type(uint32_t native);
 /* A typed array's [[TypedArrayName]]. */
 const char *ta_typedarray_name(const ta_record *record);
 bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_call *call);
-/* [[Set]] of an integer index on a Uint8Array (10.4.5.5): the value converted to a byte and stored
- * when the index is in range, ignored when it is not. */
+/* [[Set]] of a numeric key on a typed array (10.4.5.5, TypedArraySetElement): the value converted by
+ * ToNumber, or ToBigInt for a BigInt type, and stored when the key is a valid integer index; ignored
+ * when it is not. */
 bool ta_typedarray_store(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair);
+/* [[Get]], [[HasProperty]] or [[Set]] (the intrinsic) of a numeric key on a typed array (10.4.5.2,
+ * 10.4.5.4, 10.4.5.5): its element, undefined or false for an index that is not valid, never the
+ * prototype chain's; target is [[Set]]'s receiver. The result, or the value written, pushed. */
+typedef struct { uint32_t intrinsic; ta_binary64 receiver, target, value; const ta_key *key; } ta_typed_access;
+bool ta_typedarray_access(ta_tinyscript_executor *state, const ta_typed_access *access);
+/* Whether a numeric key is a valid integer index of a typed array's record (IsValidIntegerIndex,
+ * 10.4.5.14): an integer below its length; never "-0". */
+bool ta_typed_valid_index(const ta_record *record, const ta_key *key);
+/* [[Get]] of a numeric key (ta_numeric_key) on a typed array's record: its element, a BigInt made
+ * for a BigInt type, or undefined for an index that is not valid. */
+typedef struct { const ta_record *record; const ta_key *key; } ta_typed_element;
+bool ta_typed_get(ta_tinyscript_executor *state, ta_typed_element element, uint64_t *value);
+/* A typed array's element at an index below its length, pushed: a Number, or a BigInt for a BigInt
+ * type, which allocates. */
+bool ta_push_element(ta_tinyscript_executor *state, const ta_byte_box *box, size_t index);
+/* A BigInt of an element's 64 bits, read as two's complement for BigInt64 (type), pushed. */
+bool ta_push_bigint_bits(ta_tinyscript_executor *state, uint64_t bits, uint8_t type);
 /* The Uint8Array a value is, or NULL. */
 ta_byte_box *ta_byte_array_at(const ta_tinyscript_executor *state, ta_binary64 value);
 /* Whether a value is a typed array whose ArrayBuffer is detached, and the TypeError reading or

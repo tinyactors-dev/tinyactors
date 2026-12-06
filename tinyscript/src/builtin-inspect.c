@@ -441,7 +441,8 @@ static bool ta_inspect_elements(ta_inspect *inspect, ta_inspect_entries *entries
     double index = 0;
     uint32_t slot = 0;
     for (; slot < array->order->count && entries->count < TA_INSPECT_ARRAY_MAX; ++slot) {
-        ta_map_pair pair = ta_ordered_own_slot(array->own, array->order, slot);
+        ta_map_pair pair;
+        if (!ta_own_slot_value(inspect->state, (ta_own_position){array->own, ta_ordered_slot(array->own, array->order, slot)}, &pair)) return false;
         if (ta_own_group(&pair.key, TA_INTRINSIC_REFLECT_KEYS) != TA_INDEX_KEY) break;
         if (pair.key.value != index) {
             array->numbers = false;

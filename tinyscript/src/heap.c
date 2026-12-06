@@ -423,7 +423,7 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
             if (o->value.ordinary.record->indices == TA_INDICES_STRING) {
                 ta_string_box *string = (ta_string_box *)o->value.ordinary.record;
                 string->units.data = ta_moved(p, string->units.data);
-            } else if (o->value.ordinary.record->indices == TA_INDICES_BYTES) {
+            } else if (ta_typed_indices(o->value.ordinary.record)) {
                 ta_byte_box *bytes = (ta_byte_box *)o->value.ordinary.record;
                 if (bytes->bytes.length) bytes->bytes.data = ta_moved(p, bytes->bytes.data); /* Inside its store. */
             }

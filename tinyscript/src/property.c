@@ -278,6 +278,8 @@ bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
     }
     ta_key key;
     if (!ta_property_key(state, ta_pack_value(TA_STRING, read->name), &key)) return false;
+    /* A typed array answers a numeric name ("1", "-0") itself, and its elements change without a named write. */
+    if (__builtin_expect(ta_typed_indices(record), 0) && ta_numeric_key(&key)) return ta_typed_get(state, (ta_typed_element){record, &key}, &read->value);
     if (record->field_count == TA_RECORD_SHAPED) {
         const ta_record_shape *shape = record->compact.shape;
         uint32_t slot = ta_shape_find(shape, &key);
@@ -742,18 +744,24 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
     if (!ta_property_key(state, name, &pair.key)) return false;
     if (pair.key.type == TA_SYMBOL && ta_private_reference(state, intrinsic, name))
         return ta_private_access(state, &(ta_private_request){intrinsic, original, name, value}, call);
+    /* A typed array answers a numeric key itself (10.4.5), never an accessor or a read-only property of
+     * its chain: each is claimed once found, and a plain write reaches ta_put_data_field, which claims
+     * it with the test it makes anyway. */
     if (write) {
         if (state->hot.has_guest_accessors) {
             uint64_t raw;
             if (ta_chain_lookup(state, (ta_key_query){receiver, &pair.key}, &raw) && ta_tag_kind(raw) == TA_ACCESSOR) {
+                if (record && ta_typed_indices(record) && ta_numeric_key(&pair.key)) return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key});
                 ta_accessor_descriptor accessor;
                 if (!ta_accessor_pair(state, raw, &accessor)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
                 if (!ta_callable(accessor.set)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Property has no setter");
                 return ta_set_plan(state, call, (ta_accessor_call){.receiver = actual ? *actual : original, .target = accessor.set, .argument = value, .result = value});
             }
         }
-        if (ta_readonly_property(state, receiver, &pair.key))
+        if (ta_readonly_property(state, receiver, &pair.key)) {
+            if (record && ta_typed_indices(record) && ta_numeric_key(&pair.key)) return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key});
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only property");
+        }
         uint64_t inherited;
         if (pair.key.type == TA_STRING && ta_equal(pair.key.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name}) &&
             ta_chain_lookup(state, (ta_key_query){receiver, &pair.key}, &inherited) && inherited == ta_tag_prefix(0)) {
@@ -766,11 +774,15 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
     }
     if (record) {
         if (write) {
+            if (__builtin_expect(actual != NULL, 0) && ta_typed_indices(record) && ta_numeric_key(&pair.key)) /* Another receiver. */
+                return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key});
             ta_record *writable = ta_writable_record(state, record);
             if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             if (!ta_put_data_field(state, writable, &pair)) return false;
             ta_invalidate_fields(state);
         } else {
+            if (__builtin_expect(ta_typed_indices(record), 0) && ta_numeric_key(&pair.key)) /* Its own answer, never its chain's. */
+                return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key});
             bool found = ta_record_lookup(state, (ta_record_key){record, &pair.key}, &value.bits);
             if (has) return ta_push(state, found);
             if (!ta_read_getter(state, actual ? *actual : receiver, &value.bits)) return false;

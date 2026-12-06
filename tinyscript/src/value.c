@@ -190,7 +190,7 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_
             case TA_NATIVE_PROTO_DATE_TOSTRING: case TA_NATIVE_PROTO_DATE_VALUEOF:
                 return ta_date_primitive(state, &(ta_primitive_call){record, hint, method, result});
             case TA_NATIVE_PROTO_ARRAY_TOSTRING: /* %TypedArray%.prototype.toString is Array.prototype.toString. */
-                if (record->indices != TA_INDICES_BYTES || !ta_typedarray_text(state, record)) return false;
+                if (!ta_typed_indices(record) || !ta_typedarray_text(state, record)) return false;
                 *result = ta_pop_slot(state);
                 return true;
             case TA_NATIVE_ISPROTOTYPEOF: *result = ta_pack_value(TA_BOOLEAN, 0); return true;

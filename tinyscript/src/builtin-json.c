@@ -263,16 +263,21 @@ static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_contai
     return true;
 }
 
-/* The replacer's property list (NULL: the frame's own keys) and the member's index in it. */
-typedef struct { const ta_ordered_table *keys; uint32_t index; } ta_json_position;
+/* The replacer's property list (NULL: the frame's own keys), the member's index in it, and where its
+ * key and value go. */
+typedef struct { const ta_ordered_table *keys; uint32_t index; ta_map_pair *member; } ta_json_position;
 
-static ta_map_pair ta_json_select(const ta_tinyscript_executor *state, const ta_json_container *frame, ta_json_position position)
+/* A member's key and value; false when making the value (a BigInt typed array's element) failed. */
+static bool ta_json_select(ta_tinyscript_executor *state, const ta_json_container *frame, ta_json_position position)
 {
     const ta_ordered_table *keys = position.keys;
     uint32_t i = position.index;
-    if (!keys) return ta_ordered_own_slot(&frame->members->own, &frame->members->order, i);
+    const ta_own_source *own = &frame->members->own;
+    if (!keys) return ta_own_slot_value(state, (ta_own_position){own, ta_ordered_slot(own, &frame->members->order, i)}, position.member);
     ta_map_pair p = {.key = keys->entries[i].key, .value = ta_tag_prefix(TA_VOID)};
-    if (frame->record) {
+    if (frame->record && ta_typed_indices(frame->record) && ta_numeric_key(&p.key)) {
+        if (!ta_typed_get(state, (ta_typed_element){frame->record, &p.key}, &p.value)) return false;
+    } else if (frame->record) {
         ta_record_lookup(state, (ta_record_key){frame->record, &p.key}, &p.value);
         if (p.value == ta_tag_prefix(0)) p.value = frame->record->prototype.bits;
     } else {
@@ -286,7 +291,8 @@ static ta_map_pair ta_json_select(const ta_tinyscript_executor *state, const ta_
             }
         }
     }
-    return p;
+    *position.member = p;
+    return true;
 }
 
 static bool ta_json_key_text(ta_tinyscript_executor *state, ta_json_output *out, const ta_key *key)
@@ -400,7 +406,7 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
             ta_map_pair field = {0};
             if (frame->array) value.bits = ta_array_element(state, frame->array, i);
             else {
-                field = ta_json_select(state, frame, (ta_json_position){keys, i});
+                if (!ta_json_select(state, frame, (ta_json_position){keys, i, &field})) return false;
                 value.bits = field.value;
                 if (ta_json_omitted(ta_tag_kind(value.bits))) continue;
             }
