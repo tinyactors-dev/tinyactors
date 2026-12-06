@@ -1617,6 +1617,15 @@ static inline void ta_note_guest_accessor(ta_tinyscript_executor *state)
     ta_hot(state)->has_guest_accessors = true;
 }
 
+/* Whether a built-in prototype with native setters is built: URL.prototype, which exists once URL is
+ * (the url family, built only for a program that names URL or URLSearchParams). A write then looks
+ * for a setter on the chain, as it does once guest code defines an accessor, but no other path
+ * leaves its fast arm: has_guest_accessors means guest code can run on a property access only. */
+static inline bool ta_has_native_setters(const ta_tinyscript_executor *state)
+{
+    return ta_hot_view(state)->well_known[TA_WELL_KNOWN_CONSTRUCTOR + ta_constructor_slots[TA_NATIVE_GLOBAL_URL]] != 0;
+}
+
 static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
 {
     ta_hot_state *hot = ta_hot(state);

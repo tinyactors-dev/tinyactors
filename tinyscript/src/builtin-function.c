@@ -471,6 +471,7 @@ unsigned ta_well_known_family(unsigned id)
     if (native == TA_NATIVE_GLOBAL_PROXY) return TA_FAMILY_PROXY;
     if (native == TA_NATIVE_GLOBAL_DATE) return TA_FAMILY_DATE;
     if (native == TA_NATIVE_GLOBAL_DOMEXCEPTION) return TA_FAMILY_WEB;
+    if (native == TA_NATIVE_GLOBAL_URL || native == TA_NATIVE_GLOBAL_URLSEARCHPARAMS) return TA_FAMILY_URL;
     if (kind == TA_MAP || kind == TA_SET || kind == TA_WEAK_MAP || kind == TA_WEAK_SET || kind == TA_WEAK_REF) return TA_FAMILY_COLLECTIONS;
     return ta_typedarray_type(native) >= 0 || native == TA_NATIVE_GLOBAL_TYPEDARRAY || native == TA_NATIVE_GLOBAL_ARRAYBUFFER ||
         native == TA_NATIVE_GLOBAL_DATAVIEW || native == TA_NATIVE_GLOBAL_TEXTENCODER || native == TA_NATIVE_GLOBAL_TEXTDECODER ?

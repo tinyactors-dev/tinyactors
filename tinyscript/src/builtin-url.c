@@ -1890,9 +1890,6 @@ bool ta_url_prototype(ta_tinyscript_executor *state, uint32_t native)
     double handle = ta_pop(state);
     if (!ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, native)}))
         return false;
-    /* URL's setters are the first of a built-in prototype: a write finds an accessor on the chain
-     * only once the session notes one (as a guest accessor does), so the prototype notes it. */
-    if (url) ta_note_guest_accessor(state);
     for (size_t index = url ? 0 : TA_URL_PARAMS_FIRST; index < (url ? TA_URL_PARAMS_FIRST : TA_URL_MEMBER_COUNT); ++index) {
         const ta_url_member_entry *member = &ta_url_members[index];
         ta_key key;

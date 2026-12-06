@@ -258,12 +258,13 @@ typedef struct ta_literal_site {
 /* The families of intrinsics an image builds only when its program can reach them, as the bits of
  * tinyscript.intrinsics (d-intrinsic-families): typed (ArrayBuffer, DataView, %TypedArray%, the typed
  * arrays, TextEncoder and TextDecoder), proxy (Proxy), collections (Map, Set, WeakMap, WeakSet and
- * WeakRef; since the section's version 2), date (Date; since version 3) and web (DOMException, which atob,
- * btoa and a host's reply can throw; since version 4). TA_FAMILIES_KNOWN[v] is
+ * WeakRef; since the section's version 2), date (Date; since version 3), web (DOMException, which atob,
+ * btoa and a host's reply can throw; since version 4) and url (URL and URLSearchParams, whose
+ * prototype has native setters; since version 5). TA_FAMILIES_KNOWN[v] is
  * the bits version v knows: an image of an older version builds the families it could not name. */
 enum { TA_FAMILY_TYPED = 1u, TA_FAMILY_PROXY = 2u, TA_FAMILY_COLLECTIONS = 4u, TA_FAMILY_DATE = 8u, TA_FAMILY_WEB = 16u,
-       TA_FAMILY_ALL = 31u, TA_FAMILIES_VERSION = 4 };
-static const uint8_t TA_FAMILIES_KNOWN[TA_FAMILIES_VERSION + 1] = {0, 3u, 7u, 15u, 31u};
+       TA_FAMILY_URL = 32u, TA_FAMILY_ALL = 63u, TA_FAMILIES_VERSION = 5 };
+static const uint8_t TA_FAMILIES_KNOWN[TA_FAMILIES_VERSION + 1] = {0, 3u, 7u, 15u, 31u, 63u};
 
 typedef struct {
     ta_ts_declaration *type_names;
