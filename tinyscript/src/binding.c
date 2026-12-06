@@ -360,8 +360,12 @@ static void ta_note_visitors(ta_program *program, const ta_leaf_list *list, ta_s
         if (ta_text_is(text, ".")) {
             ta_bytes field = ta_leaf_text(list, j + 1);
             unsigned numeric = 0;
+            /* An array's callback method runs as a native driver (TA_DRIVER_VISIT); what the driver
+             * declines (a species, a map past 2^32 - 1 elements) runs in the library image's visitor,
+             * compiled at run time, so naming one links no guest visitor, but in code compiled at run
+             * time, the library image's own among it. */
             bool visitor = ta_visitor_name(field, &numeric);
-            if (visitor) asks = true;
+            if (visitor && program->linked) asks = true;
             if (ta_text_is(field, "apply") || ta_text_is(field, "bind")) program->scan_arity = TA_SOURCE_PARAMETERS;
             if (j && ta_leaf_is(list, j - 1, "Math") && (ta_text_is(field, "max") || ta_text_is(field, "min") ||
                                                           ta_text_is(field, "hypot"))) asks = true;
