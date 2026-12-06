@@ -1951,6 +1951,19 @@ enum {
     TP_STACKLESS_SAVE_SEG_MASK   = 255
 };
 
+typedef struct tp_lazy_wrap {
+    tp_vm_sink *sink;
+    uint32_t    start;
+    uint32_t    kind;
+    uint32_t    field;
+    uint32_t    start_byte;
+} tp_lazy_wrap;
+
+/* ** Materialize a wrapper node for a lazy-hidden rule call whose body emitted
+** 0 or >= 2 children directly into its parent sink. Shared by both the bytecode
+** VM and the stackless generated C parser. */
+int tp_vm_wrap_lazy_hidden(tp_vm_state *state, const tp_lazy_wrap *wrap);
+
 typedef struct tp_stackless_frame {
     tp_vm_sink *sink;
     tp_vm_sink *children;
@@ -1965,6 +1978,7 @@ typedef struct tp_stackless_frame {
     uint32_t    saved_pos;
     uint32_t    saved_sink;
     uint32_t    saved_content;
+    uint32_t    start_byte;
     uint8_t     flags;
 } tp_stackless_frame;
 
@@ -2101,6 +2115,15 @@ static inline int tp_stackless_enter(tp_vm_state *state,
             tp_vm_trace_symbol(state, "rule.enter", kind);
         return 1;
     }
+    if ((marks & TP_RULE_HIDDEN) && sink != 0) {
+        frame->children   = sink;
+        frame->node       = sink->count;
+        frame->start_byte = state->content_end;
+        frame->flags      = (uint8_t)(marks | (1u << 2));
+        if (state->parser->engine->plug_count != 0)
+            tp_vm_trace_symbol(state, "rule.enter", kind);
+        return 1;
+    }
     frame->children = &frame->children_storage;
     {
         uint32_t start = state->content_end;
@@ -2133,6 +2156,23 @@ static inline int tp_stackless_exit(tp_vm_state *state,
         tp_vm_held_reset(state, frame->saved_held);
         state->content_end = frame->saved_content;
         return TP_VM_FAIL;
+    }
+    if (frame->flags & (1u << 2)) {
+        if (state->parser->engine->plug_count != 0)
+            tp_vm_trace_symbol(state, "rule.exit", frame->kind);
+        if (sink->count - frame->node == 1u) {
+            state->parser->builder.nodes[sink->items[frame->node]].field = frame->field;
+            return TP_VM_MATCH_OK;
+        }
+        {
+            tp_lazy_wrap wrap;
+            wrap.sink       = sink;
+            wrap.start      = frame->node;
+            wrap.kind       = frame->kind;
+            wrap.field      = frame->field;
+            wrap.start_byte = frame->start_byte;
+            return tp_vm_wrap_lazy_hidden(state, &wrap) ? TP_VM_MATCH_OK : TP_VM_OOM;
+        }
     }
     if (frame->flags & TP_RULE_TRANSPARENT_ALWAYS) {
         if (sink && sink->count > frame->node)

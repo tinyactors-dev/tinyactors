@@ -897,7 +897,8 @@ static int tp_vm_terminal(tp_vm_state *state, const tp_ir *pattern, uint32_t kin
         return -1;
     state->position = end;
     state->content_end = end; /* a real token leaf is materialized content */
-    tp_vm_trace_symbol(state, "token", emit_kind);
+    if (state->parser->engine->plug_count != 0)
+        tp_vm_trace_symbol(state, "token", emit_kind);
     if (sink && !tp_vm_sink_push(&state->parser->builder, state->parser->arena, sink, node))
         return -1;
     return 1;
@@ -964,7 +965,8 @@ int tp_vm_terminal_baked(tp_vm_state *state, tp_ir *pattern, uint32_t kind,
         return -1;
     state->position = end;
     state->content_end = end; /* a real token leaf is materialized content */
-    tp_vm_trace_symbol(state, "token", emit_kind);
+    if (state->parser->engine->plug_count != 0)
+        tp_vm_trace_symbol(state, "token", emit_kind);
     if (sink && !tp_vm_sink_push(&state->parser->builder, state->parser->arena, sink, node))
         return -1;
     return 1;
@@ -1689,15 +1691,15 @@ static inline int tp_vm_first_rejects(const tp_vm_state *state,
 /* ** Materialize a wrapper node for a lazy-hidden rule call whose body emitted
 ** 0 or >= 2 children directly into its parent sink. Reparents those children
 ** under the new node and replaces their slice in the parent sink with it. */
-static int tp_vm_wrap_hidden_children(tp_vm_state *state,
-                                      const tp_vm_call_frame *cf)
+int tp_vm_wrap_lazy_hidden(tp_vm_state *state, const tp_lazy_wrap *wrap)
 {
     tp_tree_builder *builder = &state->parser->builder;
-    tp_vm_sink      *sink    = cf->sink;
-    uint32_t         start   = cf->node;
+    tp_vm_sink      *sink    = wrap->sink;
+    uint32_t         start   = wrap->start;
     uint32_t         added   = sink->count - start;
     uint32_t         node    = tp_tree_builder_push(
-        builder, cf->kind, cf->field, cf->memo_pos, cf->memo_pos, TP_NO_INDEX);
+        builder, wrap->kind, wrap->field, wrap->start_byte, wrap->start_byte,
+        TP_NO_INDEX);
     tp_node         *parent;
     if (node == TP_NO_INDEX)
         return 0;
@@ -2044,8 +2046,15 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
             if ((cf->flags & TP_CALL_HIDDEN_LAZY) != 0) {
                 if (parent_sink->count - cf->node == 1u) {
                     state->parser->builder.nodes[parent_sink->items[cf->node]].field = cf->field;
-                } else if (!tp_vm_wrap_hidden_children(state, cf)) {
-                    return TP_VM_OOM;
+                } else {
+                    tp_lazy_wrap wrap;
+                    wrap.sink       = parent_sink;
+                    wrap.start      = cf->node;
+                    wrap.kind       = cf->kind;
+                    wrap.field      = cf->field;
+                    wrap.start_byte = cf->memo_pos;
+                    if (!tp_vm_wrap_lazy_hidden(state, &wrap))
+                        return TP_VM_OOM;
                 }
             } else if ((cf->flags & TP_CALL_TRANSPARENT) != 0) {
                 if (parent_sink != 0 && parent_sink->count > cf->node)
