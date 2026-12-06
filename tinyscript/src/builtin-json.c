@@ -159,7 +159,7 @@ typedef struct ta_json_container {
     const ta_record *record;
     ta_json_object_members *members;
     uint32_t handle, index, length;
-    bool wrote;
+    bool wrote, fast_shaped, fast_inline, on_stack;
 } ta_json_container;
 
 static bool ta_json_omitted(uint8_t kind)
@@ -229,9 +229,23 @@ static bool ta_json_primitive(ta_tinyscript_executor *state, ta_json_output *out
         if (!ta_string_view_at(state, ta_unpack_scalar(value), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         ok = ta_json_quote(out, text.units);
     } else if (kind == TA_NUMBER && (value.bits >> 52 & 0x7ffu) != 0x7ffu) {
-        uint8_t digits[32];
-        size_t length = ta_number_ascii(value.number, digits);
-        ok = ta_json_ascii(out, (ta_bytes){digits, length});
+        double number = value.number;
+        if (number >= -2147483648.0 && number <= 2147483647.0 && (double)(int32_t)number == number) {
+            int32_t iv = (int32_t)number;
+            uint8_t reversed[12];
+            size_t count = 0;
+            uint32_t magnitude = iv < 0 ? (uint32_t)(-(int64_t)iv) : (uint32_t)iv;
+            do { reversed[count++] = (uint8_t)('0' + (magnitude % 10u)); magnitude /= 10u; } while (magnitude != 0);
+            uint8_t digits[16];
+            size_t length = 0;
+            if (iv < 0) digits[length++] = '-';
+            while (count > 0) digits[length++] = reversed[--count];
+            ok = ta_json_ascii(out, (ta_bytes){digits, length});
+        } else {
+            uint8_t digits[32];
+            size_t length = ta_number_ascii(number, digits);
+            ok = ta_json_ascii(out, (ta_bytes){digits, length});
+        }
     } else if (kind == TA_BOOLEAN) {
         ok = ta_json_ascii(out, ta_text(ta_unpack_scalar(value) != 0 ? "true" : "false"));
     } else if (kind == TA_NULL || kind == TA_NUMBER || ta_json_omitted(kind)) {
@@ -241,19 +255,54 @@ static bool ta_json_primitive(ta_tinyscript_executor *state, ta_json_output *out
     return ok || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
+typedef struct {
+    ta_key hook;
+    bool root_has_tojson;
+    bool root_plain;
+} ta_json_guest_cache;
+
+static ta_json_guest_cache ta_json_init_guest_cache(const ta_tinyscript_executor *state)
+{
+    static const uint8_t name[] = "t\0o\0J\0S\0O\0N";
+    ta_json_guest_cache cache = {.hook = {.type = TA_STRING, .tail = {name, sizeof name}}};
+    cache.hook.hash = ta_key_hash_compute(&cache.hook);
+    const ta_record *root = ta_object_prototype(state);
+    if (!root) {
+        cache.root_plain = true;
+        cache.root_has_tojson = false;
+    } else if (ta_tag_kind(root->prototype.bits) == TA_NULL) {
+        uint64_t ignored = 0;
+        cache.root_plain = true;
+        cache.root_has_tojson = ta_record_own(root, &cache.hook, &ignored);
+    }
+    return cache;
+}
+
 /* SerializeJSONProperty's first steps (25.5.2.2): a value that is an object or a BigInt is the
  * guest's when its toJSON, own or inherited, is callable or an accessor. An object of a kind whose
  * properties this serializer does not read is the guest's too. */
-static bool ta_json_needs_guest(const ta_tinyscript_executor *state, ta_binary64 value)
+static bool ta_json_needs_guest(const ta_tinyscript_executor *state, ta_binary64 value, const ta_json_guest_cache *cache)
 {
-    static const uint8_t name[] = "t\0o\0J\0S\0O\0N";
-    const ta_key hook = {.type = TA_STRING, .tail = {name, sizeof name}};
     uint8_t kind = ta_tag_kind(value.bits);
     if (kind == TA_ACCESSOR || kind == TA_BIGINT) return true;
     if (!ta_object_type(kind)) return false;
     if (kind != TA_RECORD && kind != TA_ARRAY && kind != TA_FUNCTION && kind != TA_NATIVE) return true;
+    if (kind == TA_RECORD && cache->root_plain && !cache->root_has_tojson) {
+        const ta_record *record = ta_record_at(state, ta_unpack_scalar(value));
+        if (record != NULL) {
+            const ta_record *root = ta_object_prototype(state);
+            bool plain_proto = ta_tag_kind(record->prototype.bits) == TA_NULL ||
+                record->prototype.bits == ta_pack_value(TA_RECORD, 0).bits ||
+                (root != NULL && record->prototype.bits == ta_record_ref(root).bits);
+            if (plain_proto) {
+                uint64_t method = ta_tag_prefix(TA_VOID);
+                if (!ta_record_own(record, &cache->hook, &method)) return false;
+                return ta_callable((ta_binary64){.bits = method}) || ta_tag_kind(method) == TA_ACCESSOR;
+            }
+        }
+    }
     uint64_t method = ta_tag_prefix(TA_VOID);
-    if (!ta_chain_lookup(state, (ta_key_query){value, &hook}, &method)) return false;
+    if (!ta_chain_lookup(state, (ta_key_query){value, &cache->hook}, &method)) return false;
     return ta_callable((ta_binary64){.bits = method}) || ta_tag_kind(method) == TA_ACCESSOR;
 }
 
@@ -273,6 +322,34 @@ static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_contai
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     } else {
         frame->record = ta_tag_kind(value.bits) == TA_RECORD ? ta_record_at(state, ref) : NULL;
+        if (!keys && frame->record != NULL && frame->record->indices == TA_INDICES_NONE) {
+            if (frame->record->field_count == TA_RECORD_SHAPED) {
+                const ta_record_shape *shape = frame->record->compact.shape;
+                bool simple = true;
+                for (uint32_t i = 0; i < shape->count; ++i) {
+                    const ta_key *k = &shape->keys[i];
+                    if (k->type != TA_STRING || k->hidden || k->private_name) { simple = false; break; }
+                }
+                if (simple) {
+                    frame->fast_shaped = true;
+                    frame->length = shape->count;
+                    frame->handle = ta_handle_index(state, ref);
+                    return frame->handle != 0 || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                }
+            } else if (frame->record->field_count < TA_RECORD_TABLE) {
+                bool simple = true;
+                for (uint32_t i = 0; i < frame->record->field_count; ++i) {
+                    const ta_key *k = &frame->record->fields[i].key;
+                    if (k->type != TA_STRING || k->hidden || k->private_name) { simple = false; break; }
+                }
+                if (simple) {
+                    frame->fast_inline = true;
+                    frame->length = frame->record->field_count;
+                    frame->handle = ta_handle_index(state, ref);
+                    return frame->handle != 0 || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                }
+            }
+        }
         if (!frame->members) frame->members = ta_allocate(ta_heap_arena(state), sizeof *frame->members, _Alignof(ta_json_object_members));
         if (!frame->members) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         *frame->members = (ta_json_object_members){0};
@@ -297,6 +374,14 @@ static bool ta_json_select(ta_tinyscript_executor *state, const ta_json_containe
 {
     const ta_ordered_table *keys = position.keys;
     uint32_t i = position.index;
+    if (frame->fast_shaped) {
+        *position.member = (ta_map_pair){.key = frame->record->compact.shape->keys[i], .value = ta_field_value(frame->record, i)};
+        return true;
+    }
+    if (frame->fast_inline) {
+        *position.member = frame->record->fields[i];
+        return true;
+    }
     const ta_own_source *own = &frame->members->own;
     if (!keys) return ta_own_slot_value(state, (ta_own_position){own, ta_ordered_slot(own, &frame->members->order, i)}, position.member);
     ta_map_pair p = {.key = keys->entries[i].key, .value = ta_tag_prefix(TA_VOID)};
@@ -347,7 +432,8 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
         ta_json_step step = ta_json_property_list(state, replacer, &list);
         if (step != TA_JSON_DONE) return step == TA_JSON_GUEST ? ta_json_guest(state) : false;
     }
-    if (ta_json_needs_guest(state, value)) return ta_json_guest(state);
+    ta_json_guest_cache guest_cache = ta_json_init_guest_cache(state);
+    if (ta_json_needs_guest(state, value, &guest_cache)) return ta_json_guest(state);
     if (ta_json_omitted(ta_tag_kind(value.bits))) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     static const uint8_t spaces[] = " \0 \0 \0 \0 \0 \0 \0 \0 \0 ";
     const ta_binary64 *boxed_space = ta_boxed_primitive(state, space);
@@ -367,13 +453,16 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
         if (!ta_string_view_at(state, ta_unpack_scalar(space), &indent)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (indent.units.length > 20) indent.units.length = 20;
     }
+    enum { TA_JSON_STACK_DEPTH = 16 };
+    ta_json_container stack_frames[TA_JSON_STACK_DEPTH];
+    uint32_t active_stack[TA_JSON_STACK_DEPTH];
     ta_json_output out = {.arena = ta_heap_arena(state)};
     ta_json_container *frame = NULL, *spare = NULL;
     uint32_t depth = 0;
     uint8_t *active = NULL;
     size_t active_bytes = 0;
     for (;;) {
-        if (depth && ta_json_needs_guest(state, value)) return ta_json_guest(state);
+        if (depth && ta_json_needs_guest(state, value, &guest_cache)) return ta_json_guest(state);
         const ta_binary64 *boxed = ta_boxed_primitive(state, value);
         if (boxed && ta_tag_kind(boxed->bits) == TA_NUMBER) {
             double n;
@@ -394,23 +483,41 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
                 return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             if (!ta_json_units(&out, units.units)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         } else if (ta_object_type(kind) && !ta_json_omitted(kind)) {
-            ta_json_container *next = spare;
-            ta_json_object_members *members = next ? next->members : NULL;
-            if (next) spare = next->previous;
-            else next = ta_allocate(ta_heap_arena(state), sizeof *next, _Alignof(ta_json_container));
-            if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            *next = (ta_json_container){.previous = frame, .members = members};
-            if (!ta_json_open_container(state, next, (ta_json_source){value, keys})) return false;
-            if (!active) {
-                active_bytes = (size_t)ta_handle_bound(state) / 8 + 1;
-                active = ta_allocate(ta_heap_arena(state), active_bytes, 1);
-                if (!active) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-                ta_zero(active, active_bytes);
+            ta_json_container *next;
+            ta_json_object_members *members = NULL;
+            bool on_stack = depth < TA_JSON_STACK_DEPTH;
+            if (on_stack) {
+                next = &stack_frames[depth];
+            } else {
+                next = spare;
+                members = next ? next->members : NULL;
+                if (next) spare = next->previous;
+                else next = ta_allocate(ta_heap_arena(state), sizeof *next, _Alignof(ta_json_container));
+                if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             }
-            if (next->handle / 8 >= active_bytes) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-            uint8_t bit = (uint8_t)(1u << (next->handle % 8));
-            if (active[next->handle / 8] & bit) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot serialize a circular structure");
-            active[next->handle / 8] |= bit;
+            *next = (ta_json_container){.previous = frame, .members = members, .on_stack = on_stack};
+            if (!ta_json_open_container(state, next, (ta_json_source){value, keys})) return false;
+            if (!active && depth < TA_JSON_STACK_DEPTH) {
+                for (uint32_t j = 0; j < depth; ++j)
+                    if (active_stack[j] == next->handle)
+                        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot serialize a circular structure");
+                active_stack[depth] = next->handle;
+            } else {
+                if (!active) {
+                    active_bytes = (size_t)ta_handle_bound(state) / 8 + 1;
+                    active = ta_allocate(ta_heap_arena(state), active_bytes, 1);
+                    if (!active) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                    ta_zero(active, active_bytes);
+                    for (uint32_t j = 0; j < depth; ++j) {
+                        if (active_stack[j] / 8 >= active_bytes) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                        active[active_stack[j] / 8] |= (uint8_t)(1u << (active_stack[j] % 8));
+                    }
+                }
+                if (next->handle / 8 >= active_bytes) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                uint8_t bit = (uint8_t)(1u << (next->handle % 8));
+                if (active[next->handle / 8] & bit) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot serialize a circular structure");
+                active[next->handle / 8] |= bit;
+            }
             frame = next;
             ++depth;
             if (!ta_json_ascii(&out, ta_text(frame->array ? "[" : "{"))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -420,11 +527,13 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
                 --depth;
                 if ((frame->wrote && !ta_json_indent(&out, indent.units, depth)) ||
                     !ta_json_ascii(&out, ta_text(frame->array ? "]" : "}"))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-                active[frame->handle / 8] &= (uint8_t)~(1u << (frame->handle % 8));
+                if (active) active[frame->handle / 8] &= (uint8_t)~(1u << (frame->handle % 8));
                 ta_json_container *finished = frame;
                 frame = frame->previous;
-                finished->previous = spare;
-                spare = finished;
+                if (!finished->on_stack) {
+                    finished->previous = spare;
+                    spare = finished;
+                }
                 continue;
             }
             uint32_t i = frame->index++;

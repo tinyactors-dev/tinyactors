@@ -127,7 +127,7 @@ static bool ta_json_reserve(ta_json_output *out, size_t bytes)
     size_t needed = buffer->length + bytes;
     size_t room = ta_arena_room(out->arena);
     if (needed > room || needed / 2 > INT32_MAX) return false;
-    size_t capacity = buffer->capacity ? buffer->capacity : 64;
+    size_t capacity = buffer->capacity ? buffer->capacity : 256;
     while (capacity < needed && capacity <= room / 2) capacity *= 2;
     if (capacity < needed || capacity > room) capacity = needed;
     uint8_t *storage = ta_allocate(out->arena, capacity, 1);
@@ -159,6 +159,24 @@ bool ta_json_ascii(ta_json_output *out, ta_bytes text)
 
 bool ta_json_quote(ta_json_output *out, ta_bytes text)
 {
+    const uint8_t *data = text.data;
+    size_t bytes = text.length;
+    size_t scan = 0;
+    for (; scan + 1 < bytes; scan += 2) {
+        uint32_t unit = (uint32_t)data[scan] | ((uint32_t)data[scan + 1] << 8);
+        if (__builtin_expect(unit < 32u || unit == '"' || unit == '\\' || (unit >= 0xd800u && unit <= 0xdfffu), 0)) break;
+    }
+    if (__builtin_expect(scan >= bytes, 1)) {
+        if (bytes > SIZE_MAX - 4u || !ta_json_reserve(out, bytes + 4u)) return false;
+        uint8_t *dst = out->text.data + out->text.length;
+        dst[0] = '"';
+        dst[1] = 0;
+        if (bytes) ta_copy(dst + 2, data, bytes);
+        dst[bytes + 2] = '"';
+        dst[bytes + 3] = 0;
+        out->text.length += bytes + 4u;
+        return true;
+    }
     const ta_bytes quote = ta_text("\"");
     if (!ta_json_ascii(out, quote)) return false;
     size_t start = 0;
