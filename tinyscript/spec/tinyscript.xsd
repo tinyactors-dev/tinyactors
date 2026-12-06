@@ -81,7 +81,7 @@
             <xs:attribute name="source" use="required"/><xs:attribute name="spec" type="xs:anyURI" use="required"/>
           </xs:complexType></xs:element>
           <xs:element name="intrinsic-object" minOccurs="0" maxOccurs="unbounded"><xs:complexType>
-            <xs:attribute name="name" use="required"/><xs:attribute name="spec" type="xs:anyURI" use="required"/>
+            <xs:attribute name="name" use="required"/><xs:attribute name="spec" type="xs:anyURI" use="required"/><xs:attribute name="function-name" type="xs:string" use="required"/><xs:attribute name="length" type="xs:unsignedByte" use="required"/><xs:attribute name="result-kind" type="xs:string"/><xs:attribute name="owner" type="xs:string"/>
           </xs:complexType></xs:element>
         </xs:sequence></xs:complexType></xs:element>
         <xs:element name="native-abi"><xs:complexType><xs:sequence>

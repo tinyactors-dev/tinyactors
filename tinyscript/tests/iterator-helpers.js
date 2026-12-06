@@ -56,6 +56,8 @@ function main() {
   helper = [1].values().map(() => helper.next());
   if (!throws(TypeError, () => helper.next())) return 15;
   if (typeof Iterator.prototype.map !== "function" || Iterator.prototype.toArray.length !== 0 || Iterator.prototype.flatMap.name !== "flatMap") return 16;
+  const helperProto = Object.getPrototypeOf([1].values().map((x) => x));
+  if (helperProto.next.name !== "next" || helperProto.next.length !== 0 || helperProto.return.name !== "return" || helperProto.return.length !== 0) return 17;
   return 0;
 }
 

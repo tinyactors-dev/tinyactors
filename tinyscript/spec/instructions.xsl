@@ -22,7 +22,7 @@
   <xsl:function name="wasm:symbol" as="xs:string">
     <!-- An operator's grammar symbol, spelled as tools/grammar-symbols.xq spells it: a word as the grammar's keyword, division as Div (the token the grammar tells from a regular expression), punctuation as TOKEN_ and a word per character. -->
     <xsl:param name="text" as="xs:string"/>
-    <xsl:variable name="words" select="map { '=': 'EQUALS', '+': 'PLUS', '-': 'MINUS', '*': 'ASTERISK', '/': 'SLASH', '%': 'PERCENT', '!': 'EXCLAMATION', '~': 'TILDE', '?': 'QUESTION', '&amp;': 'AMPERSAND', '|': 'BAR', '^': 'CARET', '&lt;': 'LESS', '&gt;': 'GREATER' }"/>
+    <xsl:variable name="words" select="map { '=': 'EQUALS', '+': 'PLUS', '-': 'MINUS', '*': 'ASTERISK', '/': 'SLASH', '%': 'PERCENT', '!': 'EXCLAMATION', '~': 'TILDE', '?': 'QUESTION', '&amp;': 'AMPERSAND', '|': 'BAR', '^': 'CARET', '&lt;': 'LESS', '>': 'GREATER' }"/>
     <xsl:sequence select="if ($text = '/') then 'TA_GRAMMAR_Div' else if (matches($text, '^[a-z]+$')) then 'TA_GRAMMAR_kw_' || $text else 'TA_GRAMMAR_TOKEN_' || string-join(string-to-codepoints($text) ! $words(codepoints-to-string(.)), '_')"/>
   </xsl:function>
   <xsl:output method="text"/>
@@ -134,7 +134,7 @@ static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text
  * owner. Only native.c reads the table: another file calls ta_native_method_at, so the table, static
  * in this header, is in native.o alone. */
 typedef struct { const char *name; uint8_t length; uint8_t units[</xsl:text>
-    <xsl:value-of select="2 * max(($accessors ! string-length(.), object-prototype/method/@name ! string-length(.), $callable-methods/@member ! string-length(wasm:member-name(.)), $global-functions/@name ! string-length(.), ($static-functions, $prototype-functions)/@path ! string-length(wasm:member-name(.))))"/>
+    <xsl:value-of select="2 * max(($accessors ! string-length(.), object-prototype/method/@name ! string-length(.), $callable-methods/@member ! string-length(wasm:member-name(.)), $global-functions/@name ! string-length(.), ($static-functions, $prototype-functions)/@path ! string-length(wasm:member-name(.)), native-methods/intrinsic-object/@function-name ! string-length(.)))"/>
     <xsl:text>]; uint8_t arity, intrinsic, result; uint16_t owner; } ta_native_method;
 const ta_native_method *ta_native_method_at(uint32_t id); /* native.c */
 static const ta_native_method ta_native_methods[TA_NATIVE_COUNT] = {
@@ -165,14 +165,11 @@ static const ta_native_method ta_native_methods[TA_NATIVE_COUNT] = {
       <xsl:value-of select="'    [TA_NATIVE_' || (if ($get) then 'GET_' else 'SET_') || upper-case(translate(../@path, '.@', '_')) || '] = { &quot;' || . || '&quot;, ' || (2 * string-length(.)) || ', {' || string-join(string-to-codepoints(.) ! (string(.) || ', 0'), ', ') || '}, ' || (if ($get) then '0' else '1') || ', 0, 0, 0 },&#xA;'"/>
     </xsl:for-each>
     <xsl:text>    [TA_NATIVE_PROTO_FUNCTION_PROTOTYPE] = { "", 0, {0}, 0, 0, 0, TA_FUNCTION },
-    [TA_NATIVE_PROMISE_RESOLVE_FUNCTION] = { "", 0, {0}, 1, 0, TA_DYNAMIC, TA_PROMISE },
-    [TA_NATIVE_PROMISE_REJECT_FUNCTION] = { "", 0, {0}, 1, 0, TA_DYNAMIC, TA_PROMISE },
 </xsl:text>
-    <xsl:text>    [TA_NATIVE_ERROR_TOSTRING] = { "toString", 16, {'t',0,'o',0,'S',0,'t',0,'r',0,'i',0,'n',0,'g',0}, 0, 0, 0, TA_RECORD },
+    <xsl:for-each select="native-methods/intrinsic-object"><xsl:variable name="name" select="string(@function-name)"/><xsl:variable name="units" select="if (string-length($name) gt 0) then string-join(string-to-codepoints($name) ! (string(.) || ', 0'), ', ') else '0'"/><xsl:variable name="result" select="if (@result-kind) then 'TA_' || upper-case(@result-kind) else '0'"/><xsl:variable name="owner" select="if (@owner) then 'TA_' || upper-case(@owner) else '0'"/><xsl:value-of select="'    [TA_NATIVE_' || @name || '] = { &quot;' || $name || '&quot;, ' || (2 * string-length($name)) || ', {' || $units || '}, ' || @length || ', 0, ' || $result || ', ' || $owner || ' },&#xA;'"/></xsl:for-each><xsl:text>    [TA_NATIVE_ERROR_TOSTRING] = { "toString", 16, {'t',0,'o',0,'S',0,'t',0,'r',0,'i',0,'n',0,'g',0}, 0, 0, 0, TA_RECORD },
     [TA_NATIVE_CONSOLE_LOG] = { "log", 6, {'l',0,'o',0,'g',0}, 0, 0, 0, 0 },
     [TA_NATIVE_CONSOLE_WARN] = { "warn", 8, {'w',0,'a',0,'r',0,'n',0}, 0, 0, 0, 0 },
     [TA_NATIVE_CONSOLE_ERROR] = { "error", 10, {'e',0,'r',0,'r',0,'o',0,'r',0}, 0, 0, 0, 0 },
-    [TA_NATIVE_GET_TYPEDARRAY_TOSTRINGTAG] = { "get [Symbol.toStringTag]", 48, {'g',0,'e',0,'t',0,' ',0,'[',0,'S',0,'y',0,'m',0,'b',0,'o',0,'l',0,'.',0,'t',0,'o',0,'S',0,'t',0,'r',0,'i',0,'n',0,'g',0,'T',0,'a',0,'g',0,']',0}, 0, 0, 0, 0 },
 };
 </xsl:text>
     <!-- The methods of each owner after Object.prototype's, by id, so a member lookup reads only its owner's. -->
