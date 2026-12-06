@@ -432,7 +432,7 @@ bool ta_clock_effect(ta_tinyscript_executor *state, enum ta_date_form form)
  * handler as this and the target, the receiver and an array of the arguments; or to its construct
  * trap, called likewise with the target, the array and the new target, whose result must be an
  * object (mode TA_TRAP_CONSTRUCT); or to its target when the handler has no such trap. */
-typedef struct { ta_binary64 *frame; uint32_t *count; uint32_t width; bool *construct; uint8_t *mode; ta_binary64 *receiver; } ta_proxy_call_frame;
+typedef struct { ta_binary64 *frame; uint32_t *count; bool *construct; uint8_t *mode; ta_binary64 *receiver; } ta_proxy_call_frame;
 
 static bool ta_proxy_call(ta_tinyscript_executor *state, const ta_proxy_call_frame *call)
 {
@@ -464,7 +464,9 @@ static bool ta_proxy_call(ta_tinyscript_executor *state, const ta_proxy_call_fra
     }
     ta_binary64 trap = {.bits = raw};
     if (!ta_callable(trap)) return ta_language_error(state, TA_ERROR_TYPEERROR, "A Proxy handler's trap is not a function");
-    if (call->width < 3) return ta_unsupported(state, "a Proxy apply trap with more arguments than the program's widest call");
+    /* The trap takes three arguments: past a narrower window they follow it on the value stack, as
+     * the arguments past a window's width do (ta_overflow_window). */
+    if ((size_t)(frame - state->hot.values) + 5u > TA_VALUE_DEPTH) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     if (!ta_array_from_arguments(state, (ta_native_arguments){frame + 2, *call->count}, false)) return false;
     ta_binary64 list = ta_pop_slot(state), receiver = frame[0];
     frame[0] = handler;
@@ -473,6 +475,8 @@ static bool ta_proxy_call(ta_tinyscript_executor *state, const ta_proxy_call_fra
     frame[3] = construct ? list : receiver;
     frame[4] = construct ? receiver : list;
     *call->count = 3;
+    if ((uint32_t)(frame + 5 - state->hot.values) > state->hot.value_count)
+        state->hot.value_count = (uint32_t)(frame + 5 - state->hot.values);
     if (construct) { /* The trap is called, not constructed; its frame checks the result. */
         if (ta_tag_kind(trap.bits) != TA_FUNCTION) return ta_unsupported(state, "a Proxy construct trap that is a built-in");
         *call->construct = false;
@@ -640,7 +644,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         const ta_object *proxy = ta_proxy_object(state, frame[1]);
         if (proxy) { /* A callable Proxy's [[Call]] and [[Construct]] (10.5.12, 10.5.13): a trap, or its target. */
             if (++forwards > TA_FRAME_INLINE) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            if (!ta_proxy_call(state, &(ta_proxy_call_frame){frame, &count, width, &construct, &trap_mode, &receiver})) return false;
+            if (!ta_proxy_call(state, &(ta_proxy_call_frame){frame, &count, &construct, &trap_mode, &receiver})) return false;
             continue;
         }
         if (construct || ta_tag_kind(frame[1].bits) != TA_NATIVE) break;
