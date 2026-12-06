@@ -1717,7 +1717,7 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
 {
     if (ir == NULL || ir->failed || root == 0 || root >= ir->count) return false;
     ta_program *program = body->program;
-    if (program->target >= TA_TINYSCRIPT_TARGET_WASM) return false;
+    if (program->target == TA_TINYSCRIPT_TARGET_WASM) return false;
     ta_function *function = body->function;
     if (function == NULL) return false;
     uint32_t total_locals = function->parameter_count + function->local_count;
