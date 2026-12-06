@@ -7,6 +7,7 @@
 import { engines } from './engines.mjs';
 import { demos } from './demos.mjs';
 import { median } from './bench.mjs';
+import { decode as decodeWASM } from '../anatomy/image.mjs';
 
 const DEFAULT_RUNS = 20;
 const DEADLINE = 10000;
@@ -423,13 +424,126 @@ export async function mount(root) {
 
   const editor = element('textarea', { class: 'bench__editor', spellcheck: 'false', 'aria-label': 'Program', rows: '16' });
   const run = element('button', { class: 'ta-btn ta-btn--primary', type: 'button' });
+  const inspectWASM = element('button', { class: 'ta-btn ta-btn--secondary', type: 'button' }, 'Inspect WebAssembly (--target wasm-host)');
   const reset = element('button', { class: 'ta-btn', type: 'button' }, 'Reset program');
   const note = element('span', { class: 'bench__note' });
   const results = element('tbody');
   const status = element('p', { class: 'bench__status', role: 'status' });
   const loaders = element('div', { class: 'bench__loaders', 'aria-live': 'polite' });
   const preview = element('div', { class: 'bench__preview' });
+  const wasmView = element('div', { class: 'bench__wasm' });
   const live = element('div', { class: 'bench__live' });
+  let downloadURL = null;
+
+  function clearWASMView() {
+    if (downloadURL) {
+      URL.revokeObjectURL(downloadURL);
+      downloadURL = null;
+    }
+    wasmView.replaceChildren();
+  }
+
+  function renderWASMView(bytes, ms) {
+    clearWASMView();
+    const valid = typeof WebAssembly !== 'undefined' && typeof WebAssembly.validate === 'function'
+      ? WebAssembly.validate(bytes)
+      : true;
+    const decoded = decodeWASM(bytes);
+    const sections = decoded.sections.map((section) => ({
+      name: section.name,
+      bytes: section.end - section.start,
+      rows: section.rows || [],
+    }));
+    const codeSection = sections.find((s) => s.name === 'code');
+    const importSection = sections.find((s) => s.name === 'import');
+    const exportSection = sections.find((s) => s.name === 'export');
+    const functionSection = sections.find((s) => s.name === 'function');
+
+    const imports = (importSection?.rows ?? []).map((r) => String(r[1]));
+    const exports = (exportSection?.rows ?? []).map((r) => `${r[0]} (${r[1]})`);
+    const fileStem = edited() ? 'program' : current().id;
+    downloadURL = URL.createObjectURL(new Blob([bytes], { type: 'application/wasm' }));
+
+    const download = element('a', {
+      class: 'ta-btn ta-btn--secondary bench__wasm-download',
+      href: downloadURL,
+      download: `${fileStem}.wasm`,
+    }, `Download ${fileStem}.wasm (${formatBytes(bytes.length)})`);
+
+    const stats = element('dl', { class: 'bench__wasm-stats' },
+      ...[
+        ['Module size', `${bytes.length.toLocaleString('en-US')} B (${formatBytes(bytes.length)})`],
+        ['Code section', codeSection ? `${codeSection.bytes.toLocaleString('en-US')} B (${Math.round((codeSection.bytes / bytes.length) * 100)}%)` : '0 B'],
+        ['Functions', String(functionSection?.rows?.length ?? 0)],
+        ['Imports / Exports', `${imports.length} / ${exports.length}`],
+      ].map(([k, v]) => element('div', { class: 'bench__wasm-stat' },
+        element('dt', {}, k),
+        element('dd', {}, v))));
+
+    const ranked = [...sections].sort((a, b) => b.bytes - a.bytes);
+    const shownSections = ranked.slice(0, 8);
+    const otherSections = ranked.slice(8);
+    if (otherSections.length) {
+      shownSections.push({
+        name: `${otherSections.length} other sections`,
+        bytes: otherSections.reduce((sum, s) => sum + s.bytes, 0),
+        rows: [],
+      });
+    }
+    const maxBytes = Math.max(...shownSections.map((s) => s.bytes), 1);
+    const sectionRows = element('ul', { class: 'bench__wasm-sections', role: 'list' },
+      ...shownSections.map((section) => {
+        const pct = Math.max((section.bytes / maxBytes) * 100, 1.5);
+        const share = ((section.bytes / bytes.length) * 100).toFixed(1);
+        const barClass = section.name === 'code'
+          ? 'bench__wasm-bar bench__wasm-bar--code'
+          : section.name.startsWith('tinyscript.')
+            ? 'bench__wasm-bar bench__wasm-bar--meta'
+            : 'bench__wasm-bar';
+        return element('li', { class: 'bench__wasm-section' },
+          element('span', { class: 'bench__wasm-section-name' }, section.name),
+          element('span', { class: 'bench__wasm-section-track' },
+            element('span', { class: barClass, style: `width: ${pct.toFixed(2)}%` })),
+          element('span', { class: 'bench__wasm-section-size' }, `${section.bytes.toLocaleString('en-US')} B (${share}%)`));
+      }));
+
+    const chipList = (title, items, limit = 8) => {
+      if (!items.length) return null;
+      const shown = items.slice(0, limit);
+      const extra = items.length - shown.length;
+      return element('div', { class: 'bench__wasm-group' },
+        element('h4', { class: 'bench__wasm-group-title' }, `${title} (${items.length})`),
+        element('ul', { class: 'bench__wasm-chips', role: 'list' },
+          ...shown.map((label) => element('li', { class: 'bench__wasm-chip' }, label)),
+          ...(extra > 0 ? [element('li', { class: 'bench__wasm-chip bench__wasm-chip--more' }, `+${extra} more`)] : [])));
+    };
+
+    const groups = [chipList('Exports', exports, 8), chipList('Runtime imports', imports, 8)].filter(Boolean);
+    const cliFull = `tinyscript compile --target wasm-host --link tinyscript-runtime.wasm ${fileStem}.ts --out ${fileStem}.wasm`;
+    const cliCore = `tinyscript compile --target wasm-host --link tinyscript-runtime-core.wasm ${fileStem}.ts --out ${fileStem}.wasm`;
+
+    wasmView.append(
+      element('section', { class: 'bench__wasm-card', 'aria-label': 'Compiled WebAssembly inspection' },
+        element('header', { class: 'bench__wasm-head' },
+          element('div', {},
+            element('h3', { class: 'bench__wasm-title' }, 'Compiled WebAssembly module'),
+            element('p', { class: 'bench__wasm-sub' },
+              `${valid ? 'Valid WebAssembly 1.0 binary' : 'WebAssembly binary'} · compiled in ${milliseconds.format(ms)} ms with `,
+              element('code', {}, '--target wasm-host'))),
+          download),
+        stats,
+        sectionRows,
+        ...(groups.length ? [element('div', { class: 'bench__wasm-groups' }, ...groups)] : []),
+        element('p', { class: 'bench__wasm-cli' },
+          'Link as one standalone module — full runtime with ',
+          element('code', {}, 'eval'),
+          '/',
+          element('code', {}, 'new Function'),
+          ': ',
+          element('code', {}, cliFull),
+          ' · or half-size compiler-free runtime: ',
+          element('code', {}, cliCore))));
+  }
 
   const demoRuns = () => current().runs ?? DEFAULT_RUNS;
   const runLabel = (count) => `${count} ${count === 1 ? 'run' : 'runs'}`;
@@ -463,19 +577,56 @@ export async function mount(root) {
     results.replaceChildren();
     loaders.replaceChildren();
     preview.replaceChildren();
+    clearWASMView();
     live.replaceChildren();
     status.textContent = '';
     updateNote();
   }
 
   reset.addEventListener('click', () => {
-    if (!run.disabled) choose();
+    if (!run.disabled && !inspectWASM.disabled) choose();
+  });
+
+  inspectWASM.addEventListener('click', async () => {
+    const source = editor.value;
+    run.disabled = true;
+    inspectWASM.disabled = true;
+    reset.disabled = true;
+    for (const button of tileButtons.values()) button.disabled = true;
+    clearWASMView();
+
+    try {
+      const tsSpec = engines.find((spec) => spec.id === 'tinyscript');
+      if (!made.has('tinyscript')) {
+        loaders.replaceChildren();
+        const loaderRow = createLoaderRow(tsSpec, ASSETS.tinyscript, manifest.tinyscript?.bytes ?? 0);
+        loaders.append(loaderRow.node);
+        status.textContent = 'Loading tinyscript compiler…';
+        await nextFrame();
+        await loadEngine(tsSpec, loaderRow);
+        updateNote();
+      }
+      status.textContent = 'Compiling ahead of time with --target wasm-host…';
+      await nextFrame();
+      const instance = await loadEngine(tsSpec);
+      const { bytes, ms } = instance.compileWASMHost(source);
+      renderWASMView(bytes, ms);
+      status.textContent = `Compiled ${bytes.length.toLocaleString('en-US')} bytes of standard WebAssembly in ${milliseconds.format(ms)} ms.`;
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : String(error);
+    } finally {
+      run.disabled = false;
+      inspectWASM.disabled = false;
+      reset.disabled = false;
+      for (const button of tileButtons.values()) button.disabled = false;
+    }
   });
 
   run.addEventListener('click', async () => {
     const source = editor.value;
     const runs = demoRuns();
     run.disabled = true;
+    inspectWASM.disabled = true;
     for (const button of tileButtons.values()) button.disabled = true;
     reset.disabled = true;
     results.replaceChildren();
@@ -566,16 +717,18 @@ export async function mount(root) {
     }
 
     run.disabled = false;
+    inspectWASM.disabled = false;
     for (const button of tileButtons.values()) button.disabled = false;
     reset.disabled = false;
   });
 
   const bench = element('div', { class: 'bench' },
     tiles,
-    element('div', { class: 'bench__controls' }, run, reset, note),
+    element('div', { class: 'bench__controls' }, run, inspectWASM, reset, note),
     editor,
     status,
     loaders,
+    wasmView,
     preview,
     element('div', { class: 'table bench__results' }, element('div', { class: 'table__scroll' },
       element('table', {}, element('thead', {}, element('tr', {}, ...['Engine', 'Result', 'Median', 'Runs'].map((name) => element('th', { scope: 'col' }, name)))), results))),

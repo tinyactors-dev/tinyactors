@@ -192,6 +192,14 @@ export const engines = [
             ex.tinyscript_close();
           }
         },
+        compileWASMHost(source, { debug = false } = {}) {
+          const encoded = encoder.encode(moduleSource(source));
+          const started = performance.now();
+          const status = writeAndCall(encoded, (ptr, len) => ex.tinyscript_compile_wasm_host(ptr, len, debug ? 1 : 0));
+          const elapsed = performance.now() - started;
+          if (status !== TS_OK) throw new Error(readOutputText() || `compilation failed (status ${status})`);
+          return { bytes: new Uint8Array(readOutputBytes()), ms: elapsed };
+        },
       };
     },
   },

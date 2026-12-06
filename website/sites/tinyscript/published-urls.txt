@@ -30,3 +30,4 @@
 /docs/protocol/
 /docs/anatomy/
 /wip/
+/news/aot-wasm-register-bytecode-temporal/

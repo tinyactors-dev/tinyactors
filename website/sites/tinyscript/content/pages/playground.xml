@@ -14,7 +14,7 @@
 
   <section id="run">
     <heading>Run a workload in your browser</heading>
-    <p>Tap a workload tile or edit the program below, then run it across all five engines for 20 runs each. Each engine enforces its own execution bound so runaway code cannot hang the page.</p>
+    <p>Tap a workload tile or edit the program below, then run it across all five engines for 20 runs each. Click Inspect WebAssembly to compile your code ahead of time with --target wasm-host, inspect every section, and download the .wasm module.</p>
     <playground src="../../examples/playground/page.mjs">
       <description>Three workload tiles (Order book, Ant raytracer, Invoice index), an editor with the program's source, a button that compares tinyscript, quickjs-ng, quickjs-wasi, djs, and Psychoscript across 20 runs each, a live canvas for raytraced output, a table, and live comparison bars.</description>
     </playground>

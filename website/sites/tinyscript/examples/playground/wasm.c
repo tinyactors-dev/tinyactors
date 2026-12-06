@@ -27,7 +27,8 @@ enum {
     MODE_MODULE = 2u,
     OUTPUT_NONE = 0u,
     OUTPUT_CBOR = 1u,
-    OUTPUT_TEXT = 2u
+    OUTPUT_TEXT = 2u,
+    OUTPUT_WASM = 3u
 };
 
 extern unsigned char __heap_base;
@@ -123,6 +124,7 @@ static ta_tinyscript_executor *shared_executor;
 static ta_tinyscript_module *active_module;
 static ta_tinyscript_invocation *active_realm;
 static ta_tinyscript_outcome last_outcome;
+static const uint8_t *output_pointer;
 static size_t output_length;
 static uint32_t output_kind;
 static ta_tinyscript_source fixture_files[MAX_FIXTURE_FILES];
@@ -212,6 +214,7 @@ static void set_text(const char *message)
             index++;
         }
     }
+    output_pointer = result_storage;
     output_length = index;
     output_kind = OUTPUT_TEXT;
 }
@@ -220,6 +223,7 @@ static void copy_output(ta_tinyscript_bytes bytes, uint32_t kind)
 {
     size_t count = bytes.length < RESULT_BYTES ? bytes.length : RESULT_BYTES;
     for (size_t index = 0; index < count; ++index) result_storage[index] = bytes.data[index];
+    output_pointer = result_storage;
     output_length = count;
     output_kind = kind;
 }
@@ -230,6 +234,7 @@ static void read_done_output(void)
     ta_tinyscript_buffer scratch = {cbor_scratch, SCRATCH_BYTES, 0};
     ta_tinyscript_status read_status = ta_tinyscript_read_result_cbor(active_realm, scratch, &output);
     if (read_status == TA_TINYSCRIPT_OK) {
+        output_pointer = result_storage;
         output_length = output.length;
         output_kind = OUTPUT_CBOR;
         return;
@@ -238,6 +243,7 @@ static void read_done_output(void)
         set_text("result cannot be represented as data");
         return;
     }
+    output_pointer = result_storage;
     output_length = 0;
     output_kind = OUTPUT_NONE;
 }
@@ -269,6 +275,7 @@ static void read_thrown_output(void)
         set_text("uncaught exception");
         return;
     }
+    output_pointer = result_storage;
     output_length = position;
     output_kind = OUTPUT_TEXT;
 }
@@ -450,6 +457,38 @@ uint32_t tinyscript_reply(const uint8_t *message, size_t length)
     return (uint32_t)ta_tinyscript_reply(active_realm, (ta_tinyscript_bytes){message, length});
 }
 
-const uint8_t *tinyscript_output_data(void) { return result_storage; }
+uint32_t tinyscript_compile_wasm_host(const uint8_t *source, size_t length, uint32_t debug)
+{
+    if (!ensure_buffers()) {
+        set_text("out of WebAssembly memory");
+        return (uint32_t)TA_TINYSCRIPT_LIMIT;
+    }
+    static const uint8_t program_name[] = "program.ts";
+    ta_tinyscript_source input = {
+        .name = {program_name, sizeof program_name - 1u},
+        .text = {source, length},
+    };
+    ta_tinyscript_compile_request request = {
+        .sources = &input,
+        .source_count = 1u,
+        .debug = debug ? 1u : 0u,
+        .workspace = {compile_scratch, COMPILE_SCRATCH_BYTES, 0},
+        .target = (uint32_t)TA_TINYSCRIPT_TARGET_WASM_HOST,
+    };
+    ta_tinyscript_compile_result compiled = {
+        .image = {image_storage, IMAGE_BYTES, 0},
+    };
+    ta_tinyscript_status status = ta_tinyscript_compile(&request, &compiled);
+    if (status != TA_TINYSCRIPT_OK) {
+        set_text(compiled.diagnostic.message != NULL ? compiled.diagnostic.message : "compilation failed");
+        return (uint32_t)status;
+    }
+    output_pointer = image_storage;
+    output_length = compiled.image.length;
+    output_kind = OUTPUT_WASM;
+    return (uint32_t)TA_TINYSCRIPT_OK;
+}
+
+const uint8_t *tinyscript_output_data(void) { return output_pointer != NULL ? output_pointer : result_storage; }
 size_t tinyscript_output_length(void) { return output_length; }
 uint32_t tinyscript_output_kind(void) { return output_kind; }

@@ -274,10 +274,10 @@ module Tinyscript
         end
         object
       end
-      exports = %w[wasm_alloc wasm_free tinyscript_compile tinyscript_start tinyscript_step
-                   tinyscript_reply tinyscript_close tinyscript_output_data tinyscript_output_length
-                   tinyscript_output_kind tinyscript_clear_files tinyscript_add_file
-                   tinyscript_set_file_body]
+      exports = %w[wasm_alloc wasm_free tinyscript_compile tinyscript_compile_wasm_host tinyscript_start
+                   tinyscript_step tinyscript_reply tinyscript_close tinyscript_output_data
+                   tinyscript_output_length tinyscript_output_kind tinyscript_clear_files
+                   tinyscript_add_file tinyscript_set_file_body]
       target.wasm_module(objects, into: playground_wasm_file, exports: exports,
                                   flags: %w[-Wl,--gc-sections -Wl,--strip-all])
       imports, = CRelease.wasm_interface(playground_wasm_file)
