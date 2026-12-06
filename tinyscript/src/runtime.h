@@ -190,6 +190,8 @@ typedef enum {
     TA_BC_ITER_STEP,
     TA_BC_ARRAY_READ,
     TA_BC_ARRAY_WRITE,
+    TA_BC_STRING_EQUAL,
+    TA_BC_VALUE_TYPEOF,
     TA_BC_CALL_INTRINSIC,
     TA_BC_CALL_GUEST,
     TA_BC_DISPATCH_CALL,
@@ -374,6 +376,7 @@ struct ta_tinyscript_module {
     uint32_t layout_count;
     const uint32_t *literal_index; /* Open-addressed offset+1 table over module->data UTF-16 literals. */
     uint32_t literal_mask;
+    int32_t length_offset; /* Offset of literal "length" in module->data, or -1 when absent. */
     uint32_t array_visitor;
     uint8_t unbuilt_families; /* The intrinsic families its image leaves unbuilt (tinyscript.intrinsics). */
     bool families_known; /* It had a tinyscript.intrinsics section. */
@@ -512,6 +515,7 @@ struct ta_tinyscript_executor {
      * writes change its value and compaction invalidates recycled layout IDs. */
     struct { uint32_t layout, slot, epoch; int32_t name; } layout_fields[TA_LAYOUT_CACHE_SIZE];
     uint32_t layout_epoch;
+    struct { uint32_t native; int32_t name; uint64_t value; } native_fields[64];
     /* The current session's layouts by parent and last key: weak links, rebuilt from its live
      * layouts after a collection, and at its first new layout after it is swapped in. */
     uint32_t layout_buckets[TA_LAYOUT_BUCKETS];

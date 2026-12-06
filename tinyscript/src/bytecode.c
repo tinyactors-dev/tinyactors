@@ -430,6 +430,8 @@ static uint32_t ta_bc_emit_intrinsic(ta_bc_builder *builder, uint32_t pc, uint32
         case TA_INTRINSIC_ITER_STEP: bc_op = TA_BC_ITER_STEP; can_fuse_set = true; break;
         case TA_INTRINSIC_ARRAY_READ: bc_op = TA_BC_ARRAY_READ; can_fuse_set = true; break;
         case TA_INTRINSIC_ARRAY_WRITE: bc_op = TA_BC_ARRAY_WRITE; can_fuse_set = true; break;
+        case TA_INTRINSIC_STRING_EQUAL: bc_op = TA_BC_STRING_EQUAL; can_fuse_set = true; break;
+        case TA_INTRINSIC_VALUE_TYPEOF: bc_op = TA_BC_VALUE_TYPEOF; can_fuse_set = true; break;
         default: break;
     }
     uint32_t base = ta_bc_prepare_op(builder, pc, argc);
