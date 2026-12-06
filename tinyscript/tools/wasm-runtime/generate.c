@@ -76,7 +76,8 @@ static int ta_write_export(const ta_export *e)
         printf("    ta_host_run(&(ta_host_call){%u, %u, %s, %u, false, 0});\n}\n\n", e->intrinsic, e->width,
                e->count ? "operands" : "NULL", e->count);
     else
-        printf("    return ta_host_to_%s(ta_host_run(&(ta_host_call){%u, %u, %s, %u, true, 0}));\n}\n\n", ta_lane_name(e->result),
+        printf("    return ta_host_to_%s(%s(&(ta_host_call){%u, %u, %s, %u, true, 0}));\n}\n\n", ta_lane_name(e->result),
+               e->intrinsic == TA_INTRINSIC_SHAPE_LITERAL ? "ta_host_literal" : "ta_host_run",
                e->intrinsic, e->width, e->count ? "operands" : "NULL", e->count);
     return 1;
 }

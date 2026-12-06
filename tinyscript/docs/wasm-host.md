@@ -261,8 +261,14 @@ the native interpreter. The hottest intrinsics (`value_add`,
 captures, `read_intrinsic_binding`, `call_unary`, `dispatch_slot`,
 `value_read_field`, `array_read`) have direct exports
 (`tools/wasm-runtime/runtime.c`): a fast path in C that needs no run
-loop, and the general form (`ta_host_run`) only when it misses. Code
-whose work is in other intrinsics (object literals, property writes
-that add a field, collections, strings) pays a call through
-`ta_host_run` per intrinsic and lands between the native interpreter
-and quickjs-wasi.
+loop, and the general form (`ta_host_run`) only when it misses. An
+object literal (`shape_literal/N`) makes its record without the run
+loop's import lookup and dispatch (`ta_host_literal`): `requests` is
+about 5% faster for it, measured as both runtimes called alternately in
+one Node.js process (400 calls each, three runs). Code whose work is in
+other intrinsics (property writes that add a field, collections,
+strings) pays a call through `ta_host_run` per intrinsic and lands
+between the native interpreter and quickjs-wasi: in `requests`, adding
+a field runs the general property plan, the same C as natively but
+compiled to wasm32, and a faster path would repeat the property rules
+outside the core.

@@ -458,6 +458,23 @@ static ta_binary64 ta_host_run(const ta_host_call *call)
     return ta_host_settle(call, ok);
 }
 
+/* shape_literal/N: the literal's record, made from its descriptor and field values without the run
+ * loop's import lookup and dispatch (ta_step_intrinsic); a limit or trap settles as ta_host_run's. */
+static ta_binary64 ta_host_literal(const ta_host_call *call)
+{
+    ta_tinyscript_executor *state = ta_host.executor;
+    state->collect_below = 0;
+    for (uint32_t i = 0; i < call->count; ++i)
+        if (!ta_push_slot(state, call->operands[i])) ta_host_stopped(state);
+    bool ok = ta_construct_literal(state, call->count - 1);
+    if (__builtin_expect(ok && state->frame_count == 1, 1)) {
+        ta_binary64 result = state->hot.values[state->hot.value_count - 1];
+        state->hot.value_count = 0;
+        return result;
+    }
+    return ta_host_settle(call, ok);
+}
+
 /* What an intrinsic left (a guest frame it started, a thrown value, a host request), run on the
  * runtime's run loop until it returns to the host frame. */
 static ta_binary64 ta_host_settle(const ta_host_call *call, bool ok)
