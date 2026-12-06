@@ -2756,6 +2756,16 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
                         }
                     }
                     goto run_intrinsic;
+                case TA_FAST_STATIC_ORIGINAL:
+                    if (__builtin_expect(!invocation->hot.builtins_patched, 1)) {
+                        uint32_t index = (uint32_t)(int32_t)values[sp - 1].number;
+                        if (__builtin_expect(index != 0 && index < sizeof ta_static_functions / sizeof ta_static_functions[0], 1)) {
+                            values[sp - 1].number = 1.0;
+                            ++spent;
+                            continue;
+                        }
+                    }
+                    goto run_intrinsic;
                 case TA_FAST_RESUME_KIND:
                     if (__builtin_expect(sp < TA_VALUE_DEPTH, 1)) {
                         values[sp++].number = (double)invocation->resume_kind;

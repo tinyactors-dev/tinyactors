@@ -8,7 +8,7 @@
 /* A member_or_call frame's state[1]: a direct call of a top-level function, a chain of a value, or
  * a call of one of the library's names (lower-tree-library.c), or a call of a Math method or of Number. */
 enum { TA_TREE_CHAIN_DIRECT = 1, TA_TREE_CHAIN_VALUE = 2, TA_TREE_CHAIN_LIBRARY = 3,
-    TA_TREE_CHAIN_MATH = 4 };
+    TA_TREE_CHAIN_MATH = 4, TA_TREE_CHAIN_STATIC = 5 };
 
 /* What a chain's state[0] holds besides a pending member's key, an IR node (whose index never reaches
  * these bits): a collection method's row + 1 (ta_tree_collection_call), or the local an optional
@@ -25,7 +25,8 @@ static bool ta_tree_settled_call(const ta_tree_lowering *lowering)
     if (lowering->frame_count < 2) return false;
     const ta_tree_frame *chain = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
     return chain->symbol == TA_GRAMMAR_member_or_call &&
-        (chain->state[1] == TA_TREE_CHAIN_DIRECT || chain->state[1] == TA_TREE_CHAIN_LIBRARY);
+        (chain->state[1] == TA_TREE_CHAIN_DIRECT || chain->state[1] == TA_TREE_CHAIN_LIBRARY ||
+         chain->state[1] == TA_TREE_CHAIN_STATIC);
 }
 
 /* Whether the frame below the walk's top is a chain of a Math method or of Number. */
@@ -2406,6 +2407,85 @@ static bool ta_tree_math_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
     return false;
 }
 
+/* A call of a static method on Reflect, JSON, or Date (Reflect.get(...), JSON.stringify(...),
+ * Date.now(...)): guards with TA_INTRINSIC_STATIC_ORIGINAL and calls the native directly without
+ * materializing globalThis, falling back to the ordinary global lookup when builtins are patched. */
+static bool ta_tree_static_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
+{
+    if (lowering->body->library || lowering->compilation->wrapped.direct) return false;
+    tinyparse_tree_cursor_storage head = frame->node, tail = frame->node;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier ||
+        ta_tree_resolve(lowering, &head).kind != TA_TREE_NAME_NONE) return false;
+    ta_bytes owner = ta_tree_text(lowering, &head);
+    if (!(ta_equal(owner, ta_text("Reflect")) || ta_equal(owner, ta_text("JSON")) || ta_equal(owner, ta_text("Date"))))
+        return false;
+    if (ta_tree_session_name(lowering, owner).kind == TA_TREE_NAME_SESSION ||
+        ta_module_name(lowering->program, lowering->place->source_index, owner) != NULL ||
+        ta_callable(lowering->program, lowering->place->source_index, owner) != UINT32_MAX) return false;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&tail;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_call_tail)
+        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+    tinyparse_tree_cursor_storage first = tail, property = tail;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&first) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_TOKEN_DOT ||
+        !ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&property) != TA_GRAMMAR_identifier_name) return false;
+    tinyparse_tree_cursor_storage call = tail;
+    do {
+        if (!tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&call)) return false;
+    } while (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&call) != TA_GRAMMAR_call_tail);
+    tinyparse_tree_cursor_storage opening = call;
+    if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&opening) ||
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&opening) != TA_GRAMMAR_arguments) return false;
+    ta_bytes member = ta_tree_text(lowering, &property);
+    for (uint32_t i = 1; i < (uint32_t)(sizeof ta_static_functions / sizeof ta_static_functions[0]); ++i) {
+        if (ta_equal(owner, ta_text(ta_static_functions[i].owner)) &&
+            ta_equal(member, ta_text(ta_static_functions[i].member))) {
+            frame->state[0] = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool ta_tree_static_leave(ta_tree_lowering *lowering, const ta_tree_frame *frame, uint32_t index)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t site = ta_tree_site(lowering, &frame->node);
+    uint32_t receiver_local = ta_tree_temporary(lowering, TA_DYNAMIC);
+    uint32_t callee_local = ta_tree_temporary(lowering, TA_DYNAMIC);
+    if (receiver_local == UINT32_MAX || callee_local == UINT32_MAX) return false;
+    uint32_t key;
+    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body},
+            (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = ta_text(ta_static_functions[index].member)}},
+            &key)) return false;
+    uint32_t guard = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_STATIC_ORIGINAL,
+        .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){ta_tree_word(ir, (int32_t)index)}, 1}});
+    uint32_t fast_body[2] = {
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = receiver_local, .variable = TA_DYNAMIC, .value = ta_tree_undefined(ir)}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = callee_local, .variable = TA_DYNAMIC,
+            .value = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | ta_static_functions[index].id,
+                .type = TA_DYNAMIC})})
+    };
+    uint32_t owner_value = ta_tree_global_read(lowering, ta_text(ta_static_functions[index].owner), site);
+    if (owner_value == 0) return false;
+    uint32_t slow_receiver = ta_ir_local_tee(ir, (ta_ir_local_tee_fields){.local = receiver_local, .variable = TA_DYNAMIC,
+        .value = owner_value});
+    uint32_t slow_callee = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_READ_FIELD,
+        .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){slow_receiver, ta_tree_word(ir, (int32_t)key)}, 2}});
+    uint32_t slow_set = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = callee_local, .variable = TA_DYNAMIC, .value = slow_callee});
+    uint32_t resolved = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = site, .condition = guard,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {fast_body, 2}}),
+        .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {(uint32_t[]){slow_set}, 1}})});
+    uint32_t receiver = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){resolved,
+        ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = receiver_local, .type = TA_DYNAMIC})}, 2}});
+    uint32_t callee = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = callee_local, .type = TA_DYNAMIC});
+    uint32_t dispatched = ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){receiver, callee, site});
+    return dispatched != 0 && ta_tree_push(lowering, dispatched);
+}
+
 /* A Math chain's tails: .m reads nothing, the call walks its arguments. */
 static bool ta_tree_math_tail(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
@@ -3235,6 +3315,10 @@ static bool ta_tree_tail_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
             tinyparse_tree_cursor_storage arguments = frame->node;
             if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments)) return values.count == 0;
             if (!ta_tree_library_call(lowering, frame, direct->state[0])) return false;
+        } else if (direct->state[1] == TA_TREE_CHAIN_STATIC) {
+            tinyparse_tree_cursor_storage arguments = frame->node;
+            if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments)) return values.count == 0;
+            if (!ta_tree_static_leave(lowering, frame, direct->state[0])) return false;
         } else if (direct->state[1] != TA_TREE_CHAIN_DIRECT || !ta_tree_call_leave(lowering, frame, direct->state[0])) return false;
         direct->state[0] = 0;
         direct->state[1] = TA_TREE_CHAIN_VALUE;
@@ -3443,6 +3527,10 @@ static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     }
     if (ta_tree_library_callee(lowering, frame)) {
         frame->state[1] = TA_TREE_CHAIN_LIBRARY;
+        return true;
+    }
+    if (ta_tree_static_enter(lowering, frame)) {
+        frame->state[1] = TA_TREE_CHAIN_STATIC;
         return true;
     }
     if (ta_tree_math_enter(lowering, frame)) {

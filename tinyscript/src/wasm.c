@@ -1265,6 +1265,7 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
                             case TA_INTRINSIC_CELL_WRITE: op->fast_op = TA_FAST_CELL_WRITE; break;
                             case TA_INTRINSIC_MODULE_INITIALIZED: op->fast_op = TA_FAST_MODULE_INITIALIZED; break;
                             case TA_INTRINSIC_READ_INTRINSIC_BINDING: op->fast_op = TA_FAST_READ_INTRINSIC_BINDING; break;
+                            case TA_INTRINSIC_STATIC_ORIGINAL: op->fast_op = TA_FAST_STATIC_ORIGINAL; break;
                             case TA_INTRINSIC_RESUME_KIND: op->fast_op = TA_FAST_RESUME_KIND; break;
                             case TA_INTRINSIC_VALUE_EQUAL: op->fast_op = TA_FAST_VALUE_EQUAL; break;
                             case TA_INTRINSIC_VALUE_TRUTH: op->fast_op = TA_FAST_VALUE_TRUTH; break;
