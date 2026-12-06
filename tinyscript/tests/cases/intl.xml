@@ -13,6 +13,12 @@
 "1,2 Mio." de
 "0,5" de
 de-AT,en-US,ja
+"5 Kilometer pro Stunde"
+"2,5 l"
+"21°C"
+other,one,other,other,other other other one,other de
+one,one,other,one,many one other one,many,other fr
+other,other,other,other,other other other other ja
 0</stdout></command>
     <command args="run tests/intl-host.js"><stdout>"1,234.5" en
 "-€1,234.50" en
@@ -22,7 +28,17 @@ de-AT,en-US,ja
 "1.2M" en
 "0.5" en
 en-US
+"5 kilometers per hour"
+"2.5 L"
+"21°C"
+other,one,other,other,other one other one,other en
+other,one,other,other,other one other one,other en
+other,one,other,other,other one other one,other en
 0</stdout></command>
+  </case>
+  <case id="intl-plural">
+    <description>tests/intl-plural.js runs and prints what it should: Intl.PluralRules over the built-in "en" data, cardinal and ordinal, every expected category ICU's.</description>
+    <command args="run tests/intl-plural.js"><stdout>0</stdout></command>
   </case>
 </cases>
 

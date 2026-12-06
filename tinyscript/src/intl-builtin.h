@@ -68,15 +68,39 @@ bool ta_intl_supported_locales(ta_tinyscript_executor *state, const ta_intl_call
 /* A value of a locale's data: its section and key ("number", "pattern.decimal"), the host's map's
  * when it has a String there, else the built-in "en" value: UTF-16 units in the heap arena, empty
  * when neither has it. */
-typedef struct { ta_binary64 data; ta_bytes section, key; } ta_intl_data_key;
+/* With whole set, a section the host gives is taken whole: a key it leaves out has no value, as a
+ * plural category a language lacks. */
+typedef struct { ta_binary64 data; ta_bytes section, key; bool whole; } ta_intl_data_key;
 bool ta_intl_data_text(ta_tinyscript_executor *state, const ta_intl_data_key *key, ta_bytes *units);
 /* An ISO 4217 code's minor digits (2 unless CLDR says otherwise). */
 uint32_t ta_intl_currency_digits(ta_bytes code);
 /* Pushes a String of UTF-16 units. */
 bool ta_intl_units_value(ta_tinyscript_executor *state, ta_bytes units);
 
-/* builtin-intl-number.c: Intl.NumberFormat. */
+/* builtin-intl-number.c: Intl.NumberFormat, and the digit options it shares with PluralRules:
+ * SetNumberFormatDigitOptions' result as an Intl object keeps it, in TA_INTL_DIGIT_SLOTS
+ * consecutive slots (choices as indexes into the tables below), and the rounding they make. */
+enum {
+    TA_INTL_DIGIT_MODE, TA_INTL_DIGIT_TYPE, TA_INTL_DIGIT_PRIORITY, TA_INTL_DIGIT_INCREMENT, TA_INTL_DIGIT_TRAILING,
+    TA_INTL_DIGIT_MIN_INTEGER, TA_INTL_DIGIT_MIN_FRACTION, TA_INTL_DIGIT_MAX_FRACTION, TA_INTL_DIGIT_MIN_SIGNIFICANT,
+    TA_INTL_DIGIT_MAX_SIGNIFICANT, TA_INTL_DIGIT_SLOTS
+};
+extern const char *const ta_intl_rounding_modes[];
+extern const char *const ta_intl_rounding_priorities[];
+extern const char *const ta_intl_trailing_zeros[];
+typedef struct { ta_binary64 options; int32_t min_fraction_default, max_fraction_default; bool compact; } ta_intl_digit_request;
+bool ta_intl_digit_options(ta_tinyscript_executor *state, const ta_intl_digit_request *request, double *digits);
+ta_intl_rounding ta_intl_rounding_of(const uint64_t *digits);
+/* ToIntlMathematicalValue (15.5.16): a Number, a BigInt or a decimal String, as a decimal. */
+bool ta_intl_numeric_value(ta_tinyscript_executor *state, ta_binary64 value, ta_intl_decimal *out);
 bool ta_intl_number_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
 bool ta_intl_number_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+
+/* builtin-intl-plural.c: Intl.PluralRules, and the plural category of a formatted number in a
+ * locale's rules (cardinal or ordinal), which NumberFormat's compact and currency names take. */
+typedef struct { ta_binary64 data; const ta_intl_rounded *number; int32_t exponent; bool ordinal; } ta_intl_plural_query;
+bool ta_intl_plural_category(ta_tinyscript_executor *state, const ta_intl_plural_query *query, const char **category);
+bool ta_intl_plural_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
+bool ta_intl_plural_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 
 #endif

@@ -165,4 +165,10 @@ typedef struct {
 } ta_intl_number_parts;
 void ta_intl_format_number(ta_intl_output *out, const ta_intl_number_parts *parts);
 
+/* A CLDR plural rule (UTS 35, part 3, 5.1), ASCII and without its samples, against the operands of
+ * a formatted number: its integer and visible fraction digits and its compact exponent (c, e). An
+ * empty rule matches nothing. */
+typedef struct { ta_bytes integer, fraction; int32_t exponent; } ta_intl_plural_operands;
+bool ta_intl_plural_matches(ta_bytes rule, const ta_intl_plural_operands *operands);
+
 #endif

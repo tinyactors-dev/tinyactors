@@ -440,3 +440,92 @@ void ta_intl_format_number(ta_intl_output *out, const ta_intl_number_parts *part
     }
     ta_intl_emit_affix(out, suffix, &local);
 }
+
+/* ---- Plural rules ---- */
+
+/* A rule's reader: the text and the position of its next token. */
+typedef struct { ta_bytes text; size_t at; } ta_intl_rule_reader;
+
+static void ta_intl_rule_space(ta_intl_rule_reader *reader)
+{
+    while (reader->at < reader->text.length && reader->text.data[reader->at] == ' ') ++reader->at;
+}
+
+/* Takes the word or symbol if it comes next. */
+static bool ta_intl_rule_take(ta_intl_rule_reader *reader, const char *word)
+{
+    ta_intl_rule_space(reader);
+    ta_bytes expected = ta_text(word);
+    if (reader->at + expected.length > reader->text.length) return false;
+    for (size_t i = 0; i < expected.length; ++i)
+        if (reader->text.data[reader->at + i] != expected.data[i]) return false;
+    reader->at += expected.length;
+    return true;
+}
+
+static uint64_t ta_intl_rule_number(ta_intl_rule_reader *reader)
+{
+    ta_intl_rule_space(reader);
+    uint64_t value = 0;
+    while (reader->at < reader->text.length && reader->text.data[reader->at] >= '0' && reader->text.data[reader->at] <= '9')
+        value = value * 10 + (uint64_t)(reader->text.data[reader->at++] - '0');
+    return value;
+}
+
+/* Digits as an integer modulo m (saturated, for m 0). */
+static uint64_t ta_intl_digits_value(ta_bytes digits, uint64_t modulus)
+{
+    uint64_t value = 0;
+    for (size_t i = 0; i < digits.length; ++i) {
+        uint64_t digit = (uint64_t)(digits.data[i] - '0');
+        if (modulus) value = (value * 10 + digit) % modulus;
+        else value = value > (UINT64_MAX - 9) / 10 ? UINT64_MAX : value * 10 + digit;
+    }
+    return value;
+}
+
+/* relation = operand ('%' value)? ('=' | '!=') range_list. */
+static bool ta_intl_rule_relation(ta_intl_rule_reader *reader, const ta_intl_plural_operands *operands)
+{
+    ta_intl_rule_space(reader);
+    uint8_t operand = reader->at < reader->text.length ? reader->text.data[reader->at++] : 0;
+    uint64_t modulus = ta_intl_rule_take(reader, "%") ? ta_intl_rule_number(reader) : 0;
+    bool negated = ta_intl_rule_take(reader, "!=");
+    if (!negated) ta_intl_rule_take(reader, "=");
+    ta_bytes fraction = operands->fraction, trimmed = fraction;
+    while (trimmed.length && trimmed.data[trimmed.length - 1] == '0') --trimmed.length;
+    bool integral = true;
+    uint64_t value = 0;
+    switch (operand) {
+        case 'n': integral = trimmed.length == 0; value = ta_intl_digits_value(operands->integer, modulus); break;
+        case 'i': value = ta_intl_digits_value(operands->integer, modulus); break;
+        case 'v': value = fraction.length; break;
+        case 'w': value = trimmed.length; break;
+        case 'f': value = ta_intl_digits_value(fraction, modulus); break;
+        case 't': value = ta_intl_digits_value(trimmed, modulus); break;
+        case 'c': case 'e': value = operands->exponent > 0 ? (uint64_t)operands->exponent : 0; break;
+        default: integral = false;
+    }
+    if (modulus && (operand == 'v' || operand == 'w' || operand == 'c' || operand == 'e')) value %= modulus;
+    bool found = false;
+    do {
+        uint64_t low = ta_intl_rule_number(reader), high = ta_intl_rule_take(reader, "..") ? ta_intl_rule_number(reader) : low;
+        found = found || (integral && value >= low && value <= high);
+    } while (ta_intl_rule_take(reader, ","));
+    return negated ? !found : found;
+}
+
+bool ta_intl_plural_matches(ta_bytes rule, const ta_intl_plural_operands *operands)
+{
+    ta_intl_rule_reader reader = {rule, 0};
+    ta_intl_rule_space(&reader);
+    if (reader.at == rule.length) return false;
+    bool any = false;
+    do {
+        bool all = true;
+        do all = ta_intl_rule_relation(&reader, operands) && all;
+        while (ta_intl_rule_take(&reader, "and"));
+        any = any || all;
+    } while (ta_intl_rule_take(&reader, "or"));
+    return any;
+}

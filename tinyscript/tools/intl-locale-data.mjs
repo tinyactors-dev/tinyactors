@@ -75,8 +75,40 @@ for (const [type, file, table] of [['cardinal', 'plurals.json', 'plurals-type-ca
     plural[`${type}.${category}`] = rule.split('@')[0].trim();
   }
 }
+// Plural ranges: plural.range.<start category>.<end category>, the range's category; a pair it does
+// not list is "other", as in ICU.
+const ranges = read('cldr-core', 'supplemental/pluralRanges.json').supplemental.plurals;
+for (const [key, category] of Object.entries(ranges[locale] || ranges[language] || {})) {
+  const match = /^pluralRange-start-(\w+)-end-(\w+)$/.exec(key);
+  if (match) plural[`range.${match[1]}.${match[2]}`] = category;
+}
 
-const data = { locale, number, plural };
+// Unit patterns for Intl.NumberFormat's unit style: unit.<long|short|narrow>.<unit>.<category>, the
+// unit's perUnitPattern as .per, and each width's compoundUnitPattern as unit.<width>.per. Only
+// the units ECMA-402 sanctions (6.6.2), and the X-per-Y units CLDR has whole.
+const sanctioned = new Set(['acre', 'bit', 'byte', 'celsius', 'centimeter', 'day', 'degree', 'fahrenheit', 'fluid-ounce', 'foot', 'gallon',
+  'gigabit', 'gigabyte', 'gram', 'hectare', 'hour', 'inch', 'kilobit', 'kilobyte', 'kilogram', 'kilometer', 'liter', 'megabit', 'megabyte',
+  'meter', 'microsecond', 'mile', 'mile-scandinavian', 'milliliter', 'millimeter', 'millisecond', 'minute', 'month', 'nanosecond', 'ounce',
+  'percent', 'petabyte', 'pound', 'second', 'stone', 'terabit', 'terabyte', 'week', 'yard', 'year']);
+const unit = {};
+const units = main('cldr-units-full', 'units.json').units;
+for (const width of ['long', 'short', 'narrow']) {
+  const table = units[width];
+  if (table.per && table.per.compoundUnitPattern) unit[`${width}.per`] = table.per.compoundUnitPattern;
+  for (const [key, entry] of Object.entries(table)) {
+    // A CLDR unit's key is its category, then its identifier: "length-kilometer", "speed-kilometer-per-hour".
+    const id = key.replace(/^[a-z]+-/, '');
+    const parts = id.split('-per-');
+    if (!(sanctioned.has(id) || (parts.length === 2 && sanctioned.has(parts[0]) && sanctioned.has(parts[1])))) continue;
+    for (const [field, pattern] of Object.entries(entry)) {
+      const match = /^unitPattern-count-(\w+)$/.exec(field);
+      if (match) unit[`${width}.${id}.${match[1]}`] = pattern;
+      if (field === 'perUnitPattern') unit[`${width}.${id}.per`] = pattern;
+    }
+  }
+}
+
+const data = { locale, number, plural, unit };
 if (mode !== '--c') {
   process.stdout.write(JSON.stringify(data, null, 1) + '\n');
   process.exit(0);

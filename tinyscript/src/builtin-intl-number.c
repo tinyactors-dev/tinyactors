@@ -5,13 +5,12 @@
 #include "intl-builtin.h"
 #include "number.h"
 
-/* A NumberFormat's slots after the kind and the locale. Choices are the indexes of their values in
- * the option tables below. */
+/* A NumberFormat's slots after the kind and the locale: choices are the indexes of their values in
+ * the option tables below; then the digit options (TA_INTL_DIGIT_*) and the bound format. */
 enum {
     TA_NF_DATA = TA_INTL_SLOT_LOCALE + 1, TA_NF_STYLE, TA_NF_CURRENCY, TA_NF_CURRENCY_DISPLAY, TA_NF_CURRENCY_SIGN, TA_NF_UNIT,
-    TA_NF_UNIT_DISPLAY, TA_NF_NOTATION, TA_NF_COMPACT_DISPLAY, TA_NF_SIGN_DISPLAY, TA_NF_GROUPING, TA_NF_ROUNDING_MODE,
-    TA_NF_ROUNDING_TYPE, TA_NF_ROUNDING_PRIORITY, TA_NF_INCREMENT, TA_NF_TRAILING_ZEROS, TA_NF_MIN_INTEGER, TA_NF_MIN_FRACTION,
-    TA_NF_MAX_FRACTION, TA_NF_MIN_SIGNIFICANT, TA_NF_MAX_SIGNIFICANT, TA_NF_BOUND_FORMAT, TA_NF_SLOTS
+    TA_NF_UNIT_DISPLAY, TA_NF_NOTATION, TA_NF_COMPACT_DISPLAY, TA_NF_SIGN_DISPLAY, TA_NF_GROUPING, TA_NF_DIGITS,
+    TA_NF_BOUND_FORMAT = TA_NF_DIGITS + TA_INTL_DIGIT_SLOTS, TA_NF_SLOTS
 };
 
 static const char *const ta_nf_styles[] = {"decimal", "percent", "currency", "unit", NULL};
@@ -29,9 +28,9 @@ enum { TA_NF_SIGN_AUTO, TA_NF_SIGN_NEVER, TA_NF_SIGN_ALWAYS, TA_NF_SIGN_EXCEPT_Z
 static const char *const ta_nf_groupings[] = {"false", "min2", "auto", "always", NULL};
 enum { TA_NF_GROUP_NONE, TA_NF_GROUP_MIN2, TA_NF_GROUP_AUTO, TA_NF_GROUP_ALWAYS };
 /* In ta_intl_rounding_mode's order. */
-static const char *const ta_nf_rounding_modes[] = {"ceil", "floor", "expand", "trunc", "halfCeil", "halfFloor", "halfExpand", "halfTrunc", "halfEven", NULL};
-static const char *const ta_nf_rounding_priorities[] = {"auto", "morePrecision", "lessPrecision", NULL};
-static const char *const ta_nf_trailing_zeros[] = {"auto", "stripIfInteger", NULL};
+const char *const ta_intl_rounding_modes[] = {"ceil", "floor", "expand", "trunc", "halfCeil", "halfFloor", "halfExpand", "halfTrunc", "halfEven", NULL};
+const char *const ta_intl_rounding_priorities[] = {"auto", "morePrecision", "lessPrecision", NULL};
+const char *const ta_intl_trailing_zeros[] = {"auto", "stripIfInteger", NULL};
 static const char *const ta_nf_matchers[] = {"lookup", "best fit", NULL};
 static const uint16_t ta_nf_increments[] = {1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000};
 
@@ -78,10 +77,8 @@ static bool ta_nf_default_number(ta_tinyscript_executor *state, const ta_nf_defa
     return true;
 }
 
-/* SetNumberFormatDigitOptions (15.1.3) into the slots it fills. */
-typedef struct { ta_binary64 options; int32_t min_fraction_default, max_fraction_default; bool compact; } ta_nf_digit_request;
-
-static bool ta_nf_digit_options(ta_tinyscript_executor *state, const ta_nf_digit_request *request, double *slots)
+/* SetNumberFormatDigitOptions (15.1.3). */
+bool ta_intl_digit_options(ta_tinyscript_executor *state, const ta_intl_digit_request *request, double *digits)
 {
     ta_binary64 options = request->options;
     int32_t min_integer;
@@ -97,9 +94,9 @@ static bool ta_nf_digit_options(ta_tinyscript_executor *state, const ta_nf_digit
     for (size_t i = 0; i < sizeof ta_nf_increments / sizeof ta_nf_increments[0]; ++i) allowed = allowed || ta_nf_increments[i] == increment;
     if (!allowed) return ta_language_error(state, TA_ERROR_RANGEERROR, "roundingIncrement value is out of range");
     unsigned mode, priority, trailing;
-    if (!ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "roundingMode", ta_nf_rounding_modes}, TA_INTL_ROUND_HALF_EXPAND}, &mode) ||
-        !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "roundingPriority", ta_nf_rounding_priorities}, 0}, &priority) ||
-        !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "trailingZeroDisplay", ta_nf_trailing_zeros}, 0}, &trailing))
+    if (!ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "roundingMode", ta_intl_rounding_modes}, TA_INTL_ROUND_HALF_EXPAND}, &mode) ||
+        !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "roundingPriority", ta_intl_rounding_priorities}, 0}, &priority) ||
+        !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "trailingZeroDisplay", ta_intl_trailing_zeros}, 0}, &trailing))
         return false;
     int32_t min_fraction_default = request->min_fraction_default, max_fraction_default = request->max_fraction_default;
     if (increment != 1) max_fraction_default = min_fraction_default;
@@ -135,16 +132,16 @@ static bool ta_nf_digit_options(ta_tinyscript_executor *state, const ta_nf_digit
         if (type != TA_INTL_ROUND_FRACTION) return ta_language_error(state, TA_ERROR_TYPEERROR, "roundingIncrement requires fraction digit rounding");
         if (max_fraction != min_fraction) return ta_language_error(state, TA_ERROR_RANGEERROR, "roundingIncrement requires equal fraction digits");
     }
-    slots[TA_NF_ROUNDING_MODE] = mode;
-    slots[TA_NF_ROUNDING_TYPE] = type;
-    slots[TA_NF_ROUNDING_PRIORITY] = priority;
-    slots[TA_NF_INCREMENT] = increment;
-    slots[TA_NF_TRAILING_ZEROS] = trailing;
-    slots[TA_NF_MIN_INTEGER] = min_integer;
-    slots[TA_NF_MIN_FRACTION] = min_fraction;
-    slots[TA_NF_MAX_FRACTION] = max_fraction;
-    slots[TA_NF_MIN_SIGNIFICANT] = min_significant;
-    slots[TA_NF_MAX_SIGNIFICANT] = max_significant;
+    digits[TA_INTL_DIGIT_MODE] = mode;
+    digits[TA_INTL_DIGIT_TYPE] = type;
+    digits[TA_INTL_DIGIT_PRIORITY] = priority;
+    digits[TA_INTL_DIGIT_INCREMENT] = increment;
+    digits[TA_INTL_DIGIT_TRAILING] = trailing;
+    digits[TA_INTL_DIGIT_MIN_INTEGER] = min_integer;
+    digits[TA_INTL_DIGIT_MIN_FRACTION] = min_fraction;
+    digits[TA_INTL_DIGIT_MAX_FRACTION] = max_fraction;
+    digits[TA_INTL_DIGIT_MIN_SIGNIFICANT] = min_significant;
+    digits[TA_INTL_DIGIT_MAX_SIGNIFICANT] = max_significant;
     return true;
 }
 
@@ -253,7 +250,7 @@ bool ta_intl_number_construct(ta_tinyscript_executor *state, const ta_intl_call 
         min_fraction_default = max_fraction_default = (int32_t)ta_intl_currency_digits(ta_intl_bytes(&code));
     }
     bool compact = (unsigned)slots[TA_NF_NOTATION] == TA_NF_COMPACT;
-    if (!ta_nf_digit_options(state, &(ta_nf_digit_request){options, min_fraction_default, max_fraction_default, compact}, slots) ||
+    if (!ta_intl_digit_options(state, &(ta_intl_digit_request){options, min_fraction_default, max_fraction_default, compact}, slots + TA_NF_DIGITS) ||
         !ta_nf_choose(state, &(ta_nf_choice){options, "compactDisplay", ta_nf_compact_displays, 0}, &slots[TA_NF_COMPACT_DISPLAY])) return false;
     unsigned grouping = compact ? TA_NF_GROUP_MIN2 : TA_NF_GROUP_AUTO;
     if (!ta_nf_grouping(state, options, &grouping) ||
@@ -282,7 +279,7 @@ static double ta_nf_slot(const ta_nf *format, unsigned slot)
 }
 
 /* ToIntlMathematicalValue (15.5.16): a Number, a BigInt or a decimal String, as a decimal. */
-static bool ta_nf_value(ta_tinyscript_executor *state, ta_binary64 value, ta_intl_decimal *out)
+bool ta_intl_numeric_value(ta_tinyscript_executor *state, ta_binary64 value, ta_intl_decimal *out)
 {
     ta_arena *arena = ta_heap_arena(state);
     uint8_t kind = ta_tag_kind(value.bits);
@@ -315,7 +312,7 @@ typedef struct { const ta_nf *format; ta_bytes key; } ta_nf_lookup;
 
 static bool ta_nf_text(ta_tinyscript_executor *state, const ta_nf_lookup *lookup, ta_bytes *units)
 {
-    return ta_intl_data_text(state, &(ta_intl_data_key){lookup->format->data, ta_text("number"), lookup->key}, units);
+    return ta_intl_data_text(state, &(ta_intl_data_key){lookup->format->data, ta_text("number"), lookup->key, false}, units);
 }
 
 static ta_bytes ta_nf_ascii_units(ta_tinyscript_executor *state, ta_bytes ascii)
@@ -336,11 +333,13 @@ static ta_bytes ta_nf_key(ta_tinyscript_executor *state, const ta_bytes *parts, 
     return ta_intl_bytes(&text);
 }
 
-/* The plural category of a formatted number in English's rules: "one" for 1 with no visible
- * fraction digits, else "other" (PluralRules will give the locale's own). */
-static ta_bytes ta_nf_plural(const ta_intl_rounded *rounded)
+/* The plural category of a formatted number in the locale's cardinal rules. */
+static bool ta_nf_plural(ta_tinyscript_executor *state, const ta_intl_plural_query *query, ta_bytes *category)
 {
-    return ta_equal(rounded->integer, ta_text("1")) && !rounded->fraction.length ? ta_text("one") : ta_text("other");
+    const char *name;
+    if (!ta_intl_plural_category(state, query, &name)) return false;
+    *category = ta_text(name);
+    return true;
 }
 
 typedef struct { const ta_nf *format; ta_intl_decimal value; } ta_nf_job;
@@ -372,15 +371,21 @@ static bool ta_nf_currency(ta_tinyscript_executor *state, const ta_nf *format, t
     return ta_nf_text(state, &(ta_nf_lookup){format, ta_text(key)}, &out->pattern);
 }
 
+ta_intl_rounding ta_intl_rounding_of(const uint64_t *digits)
+{
+    double values[TA_INTL_DIGIT_SLOTS];
+    for (unsigned i = 0; i < TA_INTL_DIGIT_SLOTS; ++i) values[i] = ta_unpack_scalar((ta_binary64){.bits = digits[i]});
+    return (ta_intl_rounding){
+        .type = (uint8_t)values[TA_INTL_DIGIT_TYPE], .mode = (uint8_t)values[TA_INTL_DIGIT_MODE], .min_integer = (uint8_t)values[TA_INTL_DIGIT_MIN_INTEGER],
+        .min_fraction = (uint8_t)values[TA_INTL_DIGIT_MIN_FRACTION], .max_fraction = (uint8_t)values[TA_INTL_DIGIT_MAX_FRACTION],
+        .min_significant = (uint8_t)values[TA_INTL_DIGIT_MIN_SIGNIFICANT], .max_significant = (uint8_t)values[TA_INTL_DIGIT_MAX_SIGNIFICANT],
+        .strip_if_integer = values[TA_INTL_DIGIT_TRAILING] == 1, .increment = (uint16_t)values[TA_INTL_DIGIT_INCREMENT],
+    };
+}
+
 static bool ta_nf_round(ta_tinyscript_executor *state, const ta_nf_job *job, ta_intl_rounded *out)
 {
-    ta_intl_rounding rounding = {
-        .type = (uint8_t)ta_nf_slot(job->format, TA_NF_ROUNDING_TYPE), .mode = (uint8_t)ta_nf_slot(job->format, TA_NF_ROUNDING_MODE),
-        .min_integer = (uint8_t)ta_nf_slot(job->format, TA_NF_MIN_INTEGER), .min_fraction = (uint8_t)ta_nf_slot(job->format, TA_NF_MIN_FRACTION),
-        .max_fraction = (uint8_t)ta_nf_slot(job->format, TA_NF_MAX_FRACTION), .min_significant = (uint8_t)ta_nf_slot(job->format, TA_NF_MIN_SIGNIFICANT),
-        .max_significant = (uint8_t)ta_nf_slot(job->format, TA_NF_MAX_SIGNIFICANT), .strip_if_integer = ta_nf_slot(job->format, TA_NF_TRAILING_ZEROS) == 1,
-        .increment = (uint16_t)ta_nf_slot(job->format, TA_NF_INCREMENT),
-    };
+    ta_intl_rounding rounding = ta_intl_rounding_of(job->format->slots + TA_NF_DIGITS);
     return ta_intl_round(ta_heap_arena(state), &(ta_intl_round_input){&job->value, &rounding}, out) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
@@ -391,6 +396,126 @@ static int32_t ta_nf_integer_digits(const ta_intl_rounded *rounded)
     size_t i = 0;
     while (i + 1 < rounded->integer.length && rounded->integer.data[i] == '0') ++i;
     return (int32_t)(rounded->integer.length - i);
+}
+
+/* The byte offset of "{0}" in a pattern's units, or its length when it has none. */
+static size_t ta_nf_placeholder(ta_bytes units)
+{
+    static const uint8_t placeholder[] = {'{', 0, '0', 0, '}', 0};
+    for (size_t i = 0; i + sizeof placeholder <= units.length; i += 2)
+        if (ta_equal((ta_bytes){units.data + i, sizeof placeholder}, (ta_bytes){placeholder, sizeof placeholder})) return i;
+    return units.length;
+}
+
+static bool ta_nf_space(uint32_t unit) { return unit == ' ' || unit == 0xa0 || unit == 0x202f; }
+
+/* A pattern's text beside the number: the spaces at its ends literal, the rest one span of the type ("liters per kilometer"). */
+static void ta_nf_emit_pattern(ta_intl_output *out, ta_bytes units, uint32_t type)
+{
+    size_t start = 0, end = units.length;
+    while (start < end && ta_nf_space(units.data[start] | (uint32_t)units.data[start + 1] << 8)) start += 2;
+    while (end > start && ta_nf_space(units.data[end - 2] | (uint32_t)units.data[end - 1] << 8)) end -= 2;
+    if (start) ta_intl_emit(out, TA_INTL_SPAN_LITERAL, (ta_bytes){units.data, start});
+    if (end > start) ta_intl_emit(out, type, (ta_bytes){units.data + start, end - start});
+    if (units.length > end) ta_intl_emit(out, TA_INTL_SPAN_LITERAL, (ta_bytes){units.data + end, units.length - end});
+}
+
+/* A pattern with its "{0}" replaced by text, in the heap arena. */
+typedef struct { ta_bytes pattern, text; } ta_nf_substitution;
+
+static ta_bytes ta_nf_substitute(ta_tinyscript_executor *state, const ta_nf_substitution *substitution)
+{
+    ta_bytes pattern = substitution->pattern;
+    size_t at = ta_nf_placeholder(pattern);
+    ta_intl_text text = ta_intl_new_text(state);
+    ta_intl_append(&text, (ta_bytes){pattern.data, at});
+    ta_intl_append(&text, substitution->text);
+    if (at + 6 <= pattern.length) ta_intl_append(&text, (ta_bytes){pattern.data + at + 6, pattern.length - at - 6});
+    return ta_intl_bytes(&text);
+}
+
+/* A unit's or a currency name's pattern: its width (unit display), name or unit, and category. */
+typedef struct { const ta_nf *format; bool name; ta_bytes category; } ta_nf_unit_request;
+
+/* A simple unit's pattern for a category ("other" when it has none of its own), empty for none. */
+typedef struct { const ta_nf *format; ta_bytes width, unit, category; } ta_nf_unit_key;
+
+static bool ta_nf_unit_text(ta_tinyscript_executor *state, const ta_nf_unit_key *key, ta_bytes *units)
+{
+    ta_bytes parts[] = {key->width, key->unit, key->category};
+    ta_binary64 data = key->format->data;
+    if (!ta_intl_data_text(state, &(ta_intl_data_key){data, ta_text("unit"), ta_nf_key(state, parts, 3), false}, units)) return false;
+    if (units->length || ta_equal(key->category, ta_text("other"))) return true;
+    parts[2] = ta_text("other");
+    return ta_intl_data_text(state, &(ta_intl_data_key){data, ta_text("unit"), ta_nf_key(state, parts, 3), false}, units);
+}
+
+static bool ta_nf_around(ta_tinyscript_executor *state, const ta_nf_unit_request *request, ta_bytes *pattern)
+{
+    const ta_nf *format = request->format;
+    ta_intl_text code = ta_intl_new_text(state);
+    if (!ta_intl_ascii(state, (ta_binary64){.bits = format->slots[request->name ? TA_NF_CURRENCY : TA_NF_UNIT]}, &code)) return false;
+    ta_bytes id = ta_intl_bytes(&code), text = {0};
+    if (request->name) {
+        /* "{0} " and the currency's plural name: "1.00 US dollars". */
+        ta_bytes parts[] = {ta_text("currency"), id, ta_text("name"), request->category};
+        if (!ta_nf_text(state, &(ta_nf_lookup){format, ta_nf_key(state, parts, 4)}, &text)) return false;
+        parts[3] = ta_text("other");
+        if (!text.length && !ta_nf_text(state, &(ta_nf_lookup){format, ta_nf_key(state, parts, 4)}, &text)) return false;
+        if (!text.length) text = ta_nf_ascii_units(state, id);
+        ta_intl_text whole = ta_intl_new_text(state);
+        ta_intl_append(&whole, ta_nf_ascii_units(state, ta_text("{0} ")));
+        ta_intl_append(&whole, text);
+        *pattern = ta_intl_bytes(&whole);
+        return true;
+    }
+    static const char *const widths[] = {"short", "narrow", "long"};
+    ta_bytes width = ta_text(widths[(unsigned)ta_nf_slot(format, TA_NF_UNIT_DISPLAY)]);
+    if (!ta_nf_unit_text(state, &(ta_nf_unit_key){format, width, id, request->category}, pattern)) return false;
+    if (pattern->length) return true;
+    /* X-per-Y without a pattern of its own: Y's per-unit pattern around X's, or the compound
+     * pattern "{0}/{1}" with Y's name (its singular pattern without the number). */
+    size_t per = 0;
+    while (per + 5 <= id.length && !ta_equal((ta_bytes){id.data + per, 5}, ta_text("-per-"))) ++per;
+    if (per + 5 <= id.length) {
+        ta_bytes numerator, denominator = {id.data + per + 5, id.length - per - 5}, per_pattern, compound;
+        if (!ta_nf_unit_text(state, &(ta_nf_unit_key){format, width, {id.data, per}, request->category}, &numerator)) return false;
+        ta_bytes parts[] = {width, denominator, ta_text("per")};
+        if (!ta_intl_data_text(state, &(ta_intl_data_key){format->data, ta_text("unit"), ta_nf_key(state, parts, 3), false}, &per_pattern)) return false;
+        if (numerator.length && per_pattern.length) {
+            *pattern = ta_nf_substitute(state, &(ta_nf_substitution){per_pattern, numerator});
+            return true;
+        }
+        ta_bytes compound_key[] = {width, ta_text("per")}, single;
+        if (!ta_intl_data_text(state, &(ta_intl_data_key){format->data, ta_text("unit"), ta_nf_key(state, compound_key, 2), false}, &compound) ||
+            !ta_nf_unit_text(state, &(ta_nf_unit_key){format, width, denominator, ta_text("one")}, &single)) return false;
+        if (numerator.length && compound.length && single.length) {
+            /* Y's name: its singular pattern without "{0}" and the spaces beside it. */
+            size_t at = ta_nf_placeholder(single);
+            ta_intl_text name_text = ta_intl_new_text(state);
+            ta_intl_append(&name_text, (ta_bytes){single.data, at});
+            if (at + 6 <= single.length) ta_intl_append(&name_text, (ta_bytes){single.data + at + 6, single.length - at - 6});
+            ta_bytes name_units = ta_intl_bytes(&name_text);
+            while (name_units.length >= 2 && ta_nf_space(name_units.data[0] | (uint32_t)name_units.data[1] << 8)) name_units.data += 2, name_units.length -= 2;
+            while (name_units.length >= 2 && ta_nf_space(name_units.data[name_units.length - 2] | (uint32_t)name_units.data[name_units.length - 1] << 8))
+                name_units.length -= 2;
+            /* "{0}/{1}": {1} first, as the numerator brings its own "{0}". */
+            static const uint8_t second[] = {'{', 0, '1', 0, '}', 0};
+            size_t at_second = 0;
+            while (at_second + 6 <= compound.length && !ta_equal((ta_bytes){compound.data + at_second, 6}, (ta_bytes){second, 6})) at_second += 2;
+            ta_intl_text joined = ta_intl_new_text(state);
+            ta_intl_append(&joined, (ta_bytes){compound.data, at_second});
+            ta_intl_append(&joined, name_units);
+            if (at_second + 6 <= compound.length) ta_intl_append(&joined, (ta_bytes){compound.data + at_second + 6, compound.length - at_second - 6});
+            *pattern = ta_nf_substitute(state, &(ta_nf_substitution){ta_intl_bytes(&joined), numerator});
+            return true;
+        }
+    }
+    ta_intl_text fallback = ta_intl_new_text(state);
+    ta_intl_append(&fallback, ta_nf_ascii_units(state, ta_text("{0} ")));
+    ta_intl_append(&fallback, ta_nf_ascii_units(state, id));
+    *pattern = ta_intl_bytes(&fallback);
+    return true;
 }
 
 /* PartitionNumberPattern (15.5.4): the value's spans into out. */
@@ -467,7 +592,8 @@ static bool ta_nf_spans(ta_tinyscript_executor *state, const ta_nf_job *job, ta_
             for (int32_t i = 1; i <= capped; ++i) power[i] = '0';
             bool long_display = ta_nf_slot(format, TA_NF_COMPACT_DISPLAY) == 1;
             ta_bytes kind = style == TA_NF_CURRENCY_STYLE ? ta_text("currency") : long_display ? ta_text("long") : ta_text("short");
-            ta_bytes parts[] = {ta_text("compact"), kind, {power, (size_t)capped + 1}, ta_nf_plural(&rounded)};
+            ta_bytes parts[] = {ta_text("compact"), kind, {power, (size_t)capped + 1}, {0}};
+            if (!ta_nf_plural(state, &(ta_intl_plural_query){format->data, &rounded, exponent, false}, &parts[3])) return false;
             ta_bytes compact_units;
             if (!ta_nf_text(state, &(ta_nf_lookup){format, ta_nf_key(state, parts, 4)}, &compact_units)) return false;
             if (compact_units.length) ta_intl_pattern_read(compact_units, &affixes);
@@ -493,27 +619,22 @@ static bool ta_nf_spans(ta_tinyscript_executor *state, const ta_nf_job *job, ta_
         if (!ta_nf_text(state, &(ta_nf_lookup){format, ta_text("minimumGroupingDigits")}, &minimum)) return false;
         if (minimum.length == 2 && minimum.data[0] >= '1' && minimum.data[0] <= '4') minimum_grouping = (uint8_t)(minimum.data[0] - '0');
     }
+    /* A unit's or a currency name's pattern around the number ("{0} km", "{0} US dollars"). */
+    ta_bytes around = {0};
     bool name = style == TA_NF_CURRENCY_STYLE && (unsigned)ta_nf_slot(format, TA_NF_CURRENCY_DISPLAY) == TA_NF_NAME;
+    if (name || style == TA_NF_UNIT_STYLE) {
+        ta_bytes category = ta_text("other");
+        if (value.special == TA_INTL_FINITE && !ta_nf_plural(state, &(ta_intl_plural_query){format->data, &rounded, 0, false}, &category)) return false;
+        if (!ta_nf_around(state, &(ta_nf_unit_request){format, name, category}, &around)) return false;
+    }
+    size_t split = ta_nf_placeholder(around);
+    uint32_t around_type = name ? TA_INTL_SPAN_CURRENCY : TA_INTL_SPAN_UNIT;
+    ta_nf_emit_pattern(out, (ta_bytes){around.data, split}, around_type);
     ta_intl_format_number(out, &(ta_intl_number_parts){
         .symbols = &symbols, .affixes = &affixes, .number = &rounded, .primary = pattern.primary, .secondary = pattern.secondary,
         .minimum_grouping = minimum_grouping, .sign = sign, .affix_span = compact && exponent ? TA_INTL_SPAN_COMPACT : TA_INTL_SPAN_LITERAL,
         .special = value.special, .scientific = notation == TA_NF_SCIENTIFIC || notation == TA_NF_ENGINEERING, .exponent = exponent});
-    if (name || style == TA_NF_UNIT_STYLE) {
-        /* "1.00 US dollars": the number, a space, the currency's plural name; a unit, as yet, by its
-         * identifier. */
-        ta_bytes text = {0};
-        ta_intl_text code = ta_intl_new_text(state);
-        if (!ta_intl_ascii(state, (ta_binary64){.bits = format->slots[name ? TA_NF_CURRENCY : TA_NF_UNIT]}, &code)) return false;
-        if (name) {
-            ta_bytes parts[] = {ta_text("currency"), ta_intl_bytes(&code), ta_text("name"), ta_nf_plural(&rounded)};
-            if (!ta_nf_text(state, &(ta_nf_lookup){format, ta_nf_key(state, parts, 4)}, &text)) return false;
-            parts[3] = ta_text("other");
-            if (!text.length && !ta_nf_text(state, &(ta_nf_lookup){format, ta_nf_key(state, parts, 4)}, &text)) return false;
-        }
-        if (!text.length) text = ta_nf_ascii_units(state, ta_intl_bytes(&code));
-        ta_intl_emit(out, TA_INTL_SPAN_LITERAL, ta_nf_ascii_units(state, ta_text(" ")));
-        ta_intl_emit(out, name ? TA_INTL_SPAN_CURRENCY : TA_INTL_SPAN_UNIT, text);
-    }
+    if (around.length) ta_nf_emit_pattern(out, (ta_bytes){around.data + split + 6, around.length - split - 6}, around_type);
     return !out->units.failed || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
@@ -561,7 +682,7 @@ typedef struct { const ta_nf *format; ta_native_arguments args; bool parts; } ta
 static bool ta_nf_format(ta_tinyscript_executor *state, const ta_nf_request *request)
 {
     ta_nf_job job = {request->format, {0}};
-    if (!ta_nf_value(state, request->args.count ? request->args.values[0] : ta_pack_value(TA_VOID, 0), &job.value)) return false;
+    if (!ta_intl_numeric_value(state, request->args.count ? request->args.values[0] : ta_pack_value(TA_VOID, 0), &job.value)) return false;
     ta_intl_output out = {.units = ta_intl_new_text(state)};
     if (!ta_nf_spans(state, &job, &out)) return false;
     return request->parts ? ta_nf_push_parts(state, &out, false) : ta_intl_units_value(state, ta_intl_bytes(&out.units));
@@ -578,7 +699,7 @@ static bool ta_nf_format_range(ta_tinyscript_executor *state, const ta_nf_reques
     if (ta_tag_kind(start.bits) == TA_VOID || ta_tag_kind(end.bits) == TA_VOID)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "start and end are required in formatRange");
     ta_nf_job first = {format, {0}}, second = {format, {0}};
-    if (!ta_nf_value(state, start, &first.value) || !ta_nf_value(state, end, &second.value)) return false;
+    if (!ta_intl_numeric_value(state, start, &first.value) || !ta_intl_numeric_value(state, end, &second.value)) return false;
     if (first.value.special == TA_INTL_NAN || second.value.special == TA_INTL_NAN)
         return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid number in formatRange");
     ta_intl_output left = {.units = ta_intl_new_text(state), .source = 1}, right = {.units = ta_intl_new_text(state), .source = 2};
@@ -633,7 +754,7 @@ static bool ta_nf_resolved_options(ta_tinyscript_executor *state, const ta_nf *f
 {
     if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     double handle = ta_pop(state);
-    unsigned style = (unsigned)ta_nf_slot(format, TA_NF_STYLE), type = (unsigned)ta_nf_slot(format, TA_NF_ROUNDING_TYPE);
+    unsigned style = (unsigned)ta_nf_slot(format, TA_NF_STYLE), type = (unsigned)ta_nf_slot(format, TA_NF_DIGITS + TA_INTL_DIGIT_TYPE);
     bool fraction = type != TA_INTL_ROUND_SIGNIFICANT, significant = type != TA_INTL_ROUND_FRACTION;
     unsigned grouping = (unsigned)ta_nf_slot(format, TA_NF_GROUPING);
     typedef struct { const char *name; unsigned slot; const char *const *values; bool shown; } ta_nf_field;
@@ -643,14 +764,14 @@ static bool ta_nf_resolved_options(ta_tinyscript_executor *state, const ta_nf *f
         {"currencyDisplay", TA_NF_CURRENCY_DISPLAY, ta_nf_currency_displays, style == TA_NF_CURRENCY_STYLE},
         {"currencySign", TA_NF_CURRENCY_SIGN, ta_nf_currency_signs, style == TA_NF_CURRENCY_STYLE},
         {"unit", TA_NF_UNIT, NULL, style == TA_NF_UNIT_STYLE}, {"unitDisplay", TA_NF_UNIT_DISPLAY, ta_nf_unit_displays, style == TA_NF_UNIT_STYLE},
-        {"minimumIntegerDigits", TA_NF_MIN_INTEGER, NULL, true}, {"minimumFractionDigits", TA_NF_MIN_FRACTION, NULL, fraction},
-        {"maximumFractionDigits", TA_NF_MAX_FRACTION, NULL, fraction}, {"minimumSignificantDigits", TA_NF_MIN_SIGNIFICANT, NULL, significant},
-        {"maximumSignificantDigits", TA_NF_MAX_SIGNIFICANT, NULL, significant}, {"useGrouping", TA_NF_GROUPING, ta_nf_groupings, true},
+        {"minimumIntegerDigits", TA_NF_DIGITS + TA_INTL_DIGIT_MIN_INTEGER, NULL, true}, {"minimumFractionDigits", TA_NF_DIGITS + TA_INTL_DIGIT_MIN_FRACTION, NULL, fraction},
+        {"maximumFractionDigits", TA_NF_DIGITS + TA_INTL_DIGIT_MAX_FRACTION, NULL, fraction}, {"minimumSignificantDigits", TA_NF_DIGITS + TA_INTL_DIGIT_MIN_SIGNIFICANT, NULL, significant},
+        {"maximumSignificantDigits", TA_NF_DIGITS + TA_INTL_DIGIT_MAX_SIGNIFICANT, NULL, significant}, {"useGrouping", TA_NF_GROUPING, ta_nf_groupings, true},
         {"notation", TA_NF_NOTATION, ta_nf_notations, true},
         {"compactDisplay", TA_NF_COMPACT_DISPLAY, ta_nf_compact_displays, (unsigned)ta_nf_slot(format, TA_NF_NOTATION) == TA_NF_COMPACT},
-        {"signDisplay", TA_NF_SIGN_DISPLAY, ta_nf_sign_displays, true}, {"roundingIncrement", TA_NF_INCREMENT, NULL, true},
-        {"roundingMode", TA_NF_ROUNDING_MODE, ta_nf_rounding_modes, true}, {"roundingPriority", TA_NF_ROUNDING_PRIORITY, ta_nf_rounding_priorities, true},
-        {"trailingZeroDisplay", TA_NF_TRAILING_ZEROS, ta_nf_trailing_zeros, true},
+        {"signDisplay", TA_NF_SIGN_DISPLAY, ta_nf_sign_displays, true}, {"roundingIncrement", TA_NF_DIGITS + TA_INTL_DIGIT_INCREMENT, NULL, true},
+        {"roundingMode", TA_NF_DIGITS + TA_INTL_DIGIT_MODE, ta_intl_rounding_modes, true}, {"roundingPriority", TA_NF_DIGITS + TA_INTL_DIGIT_PRIORITY, ta_intl_rounding_priorities, true},
+        {"trailingZeroDisplay", TA_NF_DIGITS + TA_INTL_DIGIT_TRAILING, ta_intl_trailing_zeros, true},
     };
     for (size_t i = 0; i < sizeof fields / sizeof fields[0]; ++i) {
         const ta_nf_field *field = &fields[i];

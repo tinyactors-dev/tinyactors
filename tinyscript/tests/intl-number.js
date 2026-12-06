@@ -24,6 +24,10 @@ const cases = [
   [{ roundingPriority: "lessPrecision", maximumSignificantDigits: 2, maximumFractionDigits: 2 }, 1.234, "1.2"],
   [{ roundingPriority: "morePrecision", maximumSignificantDigits: 2, maximumFractionDigits: 2 }, 1.234, "1.23"],
   [{}, 0.000001234, "0"], [{}, 1e21, "1,000,000,000,000,000,000,000"],
+  [{ style: "unit", unit: "kilometer-per-hour" }, 5, "5 km/h"], [{ style: "unit", unit: "kilometer", unitDisplay: "long" }, 1, "1 kilometer"],
+  [{ style: "unit", unit: "kilometer", unitDisplay: "long" }, 2, "2 kilometers"], [{ style: "unit", unit: "celsius", unitDisplay: "narrow" }, 21, "21°C"],
+  [{ style: "unit", unit: "liter-per-kilometer", unitDisplay: "long" }, 2, "2 liters per kilometer"],
+  [{ style: "unit", unit: "gallon-per-week" }, 2, "2 gal/w"], [{ style: "unit", unit: "percent" }, 50, "50%"],
 ];
 
 function throws(kind, run) {
@@ -38,6 +42,10 @@ export function main() {
   if (format.format !== format.format || format.format.name !== "" || [1234, 5].map(format.format).join(";") !== "1,234;5") return 2;
   const parts = format.formatToParts(-1234.5).map((part) => part.type + ":" + part.value).join(" ");
   if (parts !== "minusSign:- integer:1 group:, integer:234 decimal:. fraction:5") return 3;
+  const unit = new Intl.NumberFormat("en", { style: "unit", unit: "foot-per-hour", unitDisplay: "long" }).formatToParts(1);
+  if (unit.map((part) => part.type + ":" + part.value).join("|") !== "integer:1|literal: |unit:foot per hour") return 11;
+  const name = new Intl.NumberFormat("en", { style: "currency", currency: "EUR", currencyDisplay: "name" }).formatToParts(2);
+  if (name.map((part) => part.type + ":" + part.value).join("|") !== "integer:2|decimal:.|fraction:00|literal: |currency:euros") return 12;
   if (format.formatRange(3, 5) !== "3–5" || format.formatRange(3, 3.0001) !== "~3") return 4;
   const range = format.formatRangeToParts(1, 2).map((part) => part.source).join();
   if (range !== "startRange,shared,endRange") return 5;

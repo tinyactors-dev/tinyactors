@@ -12,5 +12,13 @@ export function main() {
     console.log(JSON.stringify(format.format(value)), format.resolvedOptions().locale);
   }
   console.log(Intl.NumberFormat.supportedLocalesOf(["de-AT", "xx", "en-US", "ja"]).join());
+  for (const [locale, unit, unitDisplay, value] of [["de", "kilometer-per-hour", "long", 5], ["fr", "liter", "short", 2.5], ["ja", "celsius", "narrow", 21]])
+    console.log(JSON.stringify(new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay }).format(value)));
+  for (const locale of ["de-DE", "fr", "ja"]) {
+    const cardinal = new Intl.PluralRules(locale), ordinal = new Intl.PluralRules(locale, { type: "ordinal" });
+    const categories = [0, 1, 2, 1.5, 1000000].map((value) => cardinal.select(value)).join();
+    const resolved = cardinal.resolvedOptions();
+    console.log(categories, ordinal.select(1), cardinal.selectRange(1, 2), resolved.pluralCategories.join(), resolved.locale);
+  }
   return 0;
 }
