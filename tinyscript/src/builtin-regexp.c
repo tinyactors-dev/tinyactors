@@ -516,12 +516,12 @@ static bool ta_regexp_elements(ta_tinyscript_executor *state, const ta_regexp_fo
     return true;
 }
 
-/* Give the array on top its groups: undefined when the pattern names none, else an object of null
- * prototype with each name's value, where a duplicate name takes the group that participated
- * (22.2.7.2 steps 30 to 33, 22.2.7.8). */
-static bool ta_regexp_groups(ta_tinyscript_executor *state, const ta_regexp_found *found, ta_regexp_value make)
+/* A match's groups, pushed: undefined when the pattern names none, else an object of null prototype
+ * with each name's value, where a duplicate name takes the group that participated (22.2.7.2 steps
+ * 30 to 33, 22.2.7.8). ta_regexp_groups gives them to the array on top. */
+static bool ta_regexp_group_object(ta_tinyscript_executor *state, const ta_regexp_found *found, ta_regexp_value make)
 {
-    if (!found->program.names) return ta_push_slot(state, ta_pack_value(TA_VOID, 0)) && ta_regexp_array_field(state, TA_FIELD_GROUPS);
+    if (!found->program.names) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     if (!ta_new_record(state, NULL, NULL)) return false;
     double groups = ta_pop(state);
     if (!ta_push_slot(state, ta_pack_value(TA_RECORD, groups))) return false;
@@ -544,7 +544,12 @@ static bool ta_regexp_groups(ta_tinyscript_executor *state, const ta_regexp_foun
             !ta_put_data_field(state, ta_new_record_at(state, groups), &pair)) return false;
         ta_drop(state, 1);
     }
-    return ta_regexp_array_field(state, TA_FIELD_GROUPS);
+    return true;
+}
+
+static bool ta_regexp_groups(ta_tinyscript_executor *state, const ta_regexp_found *found, ta_regexp_value make)
+{
+    return ta_regexp_group_object(state, found, make) && ta_regexp_array_field(state, TA_FIELD_GROUPS);
 }
 
 /* A RegExp's program, its flags and the engine's workspace: two slots a capture, then the registers,
@@ -1252,6 +1257,83 @@ static bool ta_regexp_replace(ta_tinyscript_executor *state, const ta_method_cal
     ta_binary64 result = ta_pack_value(TA_STRING, ta_pop(state));
     ta_drop(state, 2);
     return ta_push_slot(state, result);
+}
+
+/* Whether R is a RegExp whose exec and flags are the built-in ones, so its @@replace runs no guest
+ * code but a replacement function. */
+static bool ta_regexp_plain(ta_tinyscript_executor *state, ta_binary64 regexp)
+{
+    ta_key exec = ta_native_key(TA_NATIVE_PROTO_REGEXP_EXEC), flags = ta_fixed_key(TA_FIELD_REGEX_FLAGS);
+    uint64_t method = ta_tag_prefix(TA_VOID), getter = ta_tag_prefix(TA_VOID);
+    ta_accessor_descriptor pair;
+    return ta_regexp_descriptor(state, regexp) && ta_chain_lookup(state, (ta_key_query){regexp, &exec}, &method) &&
+        method == ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_EXEC).bits &&
+        ta_chain_lookup(state, (ta_key_query){regexp, &flags}, &getter) && ta_accessor_pair(state, getter, &pair) &&
+        pair.get.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GET_REGEXP_FLAGS).bits;
+}
+
+/* Appends value to an internal array. */
+static bool ta_regexp_append(ta_tinyscript_executor *state, ta_binary64 list, ta_binary64 value)
+{
+    const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
+    if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_push_slot(state, list) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, array->length)) || !ta_push_slot(state, value) ||
+        !ta_define_array_result(state)) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
+/* One match's arguments for the replacement function: the matched text, the captures, the position,
+ * S and, when the pattern names groups, the groups object; appended to calls. */
+static bool ta_regexp_call_arguments(ta_tinyscript_executor *state, const ta_regexp_found *found, ta_binary64 calls)
+{
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    ta_binary64 arguments = ta_pack_value(TA_ARRAY, ta_pop(state));
+    if (!ta_push_slot(state, arguments)) return false;
+    for (uint32_t group = 0; group < found->program.captures; ++group) {
+        if (!ta_regexp_capture(state, found, group) || !ta_regexp_append(state, arguments, ta_pop_slot(state))) return false;
+    }
+    if (!ta_regexp_append(state, arguments, ta_pack_value(TA_NUMBER, found->slots[0])) ||
+        !ta_regexp_append(state, arguments, ta_pack_value(TA_STRING, found->input))) return false;
+    if (found->program.names && (!ta_regexp_group_object(state, found, ta_regexp_capture) ||
+        !ta_regexp_append(state, arguments, ta_pop_slot(state)))) return false;
+    if (!ta_regexp_append(state, calls, arguments)) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
+bool ta_regexp_replace_matches(ta_tinyscript_executor *state, ta_binary64 regexp, ta_replace_matches *matches)
+{
+    matches->started = false;
+    if (ta_tag_kind(matches->text.bits) != TA_STRING || !ta_regexp_plain(state, regexp)) return true;
+    uint32_t flags;
+    if (!ta_regexp_flags(state, regexp, &flags)) return false;
+    if (matches->all && (flags & TA_REGEX_FLAGS_NULLISH))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.replaceAll requires the RegExp's flags");
+    if (matches->all && !(flags & TA_REGEXP_GLOBAL))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.replaceAll requires a global RegExp");
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    matches->calls = ta_pack_value(TA_ARRAY, ta_pop(state));
+    if (!ta_push_slot(state, matches->text) || !ta_push_slot(state, matches->calls)) return false;
+    ta_regexp_scan scan = {.input = ta_unpack_scalar(matches->text),
+                           .full_unicode = (flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) != 0};
+    bool global = (flags & TA_REGEXP_GLOBAL) != 0, matched;
+    if (global) {
+        if (!ta_regexp_scan_begin(state, regexp, &scan) || !ta_regexp_scan_next(state, &scan, &matched)) return false;
+    } else {
+        ta_regexp_subject subject = {.regexp = regexp, .input = scan.input};
+        if (!ta_regexp_step(state, &subject, &matched)) return false;
+        scan.engine = subject.engine;
+    }
+    matches->position_at = scan.engine.program.captures;
+    while (matched) {
+        ta_regexp_found found = {scan.engine.program, scan.engine.slots, scan.input};
+        if (!ta_regexp_call_arguments(state, &found, matches->calls)) return false;
+        matched = false;
+        if (global && !ta_regexp_scan_next(state, &scan, &matched)) return false;
+    }
+    matches->started = true;
+    return true;
 }
 
 /* A property of an object or function for SpeciesConstructor, undefined when absent. A guest getter

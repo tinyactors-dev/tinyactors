@@ -755,6 +755,12 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
                 count > 2 ? frame[4] : undefined, base, truth_result}, &driven)) return false;
         if (driven) return true;
     }
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && count > 1 && ta_callable(frame[3]) &&
+        (id == TA_NATIVE_PROTO_STRING_REPLACE || id == TA_NATIVE_PROTO_STRING_REPLACEALL || id == TA_NATIVE_PROTO_REGEXP_REPLACE)) {
+        bool driven; /* A replacement function runs on the replace driver (visit.c). */
+        if (!ta_replace_start(state, &(ta_replace_request){id, frame, count, base, truth_result}, &driven)) return false;
+        if (driven) return true;
+    }
     if (!construct && id == TA_NATIVE_STATIC_JSON_PARSE && ta_tag_kind(frame[1].bits) == TA_NATIVE && count > 1 && ta_callable(frame[3]))
         return ta_json_revive_start(state, &(ta_json_revive){frame[2], frame[3], base, truth_result}); /* visit.c */
     if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_FROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {

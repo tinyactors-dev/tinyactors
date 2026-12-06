@@ -899,7 +899,7 @@ bool ta_value_update(ta_tinyscript_executor *state);
 enum { TA_DRIVER_SLOTS = 8 };
 typedef enum {
     TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_VISIT, TA_DRIVER_ASYNC, TA_DRIVER_ASSIGN,
-    TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_SORT, TA_DRIVER_JSON, TA_DRIVER_KINDS
+    TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_SORT, TA_DRIVER_JSON, TA_DRIVER_REPLACE, TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
 /* How a driver resumes: its step, and the value its request returned or threw. */
@@ -1021,6 +1021,14 @@ bool ta_json_revive_steps(ta_tinyscript_executor *state, ta_frame *driver, const
  * elements, which the guest body converts. */
 typedef struct { ta_binary64 value, replacer, space; uint32_t base; bool truth_result; } ta_json_stringify;
 bool ta_json_stringify_start(ta_tinyscript_executor *state, const ta_json_stringify *request, bool *started);
+
+/* visit.c: String.prototype.replace and replaceAll and RegExp.prototype[@@replace] whose replacement
+ * is callable, on the replace driver, TA_DRIVER_REPLACE: the native's id, its frame (receiver,
+ * callee, arguments) and count, the call's base and truth conversion. Not started (*started false)
+ * where guest code would find the matches (ta_replace_matches). */
+typedef struct { uint32_t id; const ta_binary64 *frame; uint32_t count, base; bool truth_result; } ta_replace_request;
+bool ta_replace_start(ta_tinyscript_executor *state, const ta_replace_request *request, bool *started);
+bool ta_replace_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
 /* native.c */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked);

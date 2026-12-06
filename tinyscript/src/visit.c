@@ -2638,3 +2638,137 @@ bool ta_json_stringify_start(ta_tinyscript_executor *state, const ta_json_string
     *started = true;
     return true;
 }
+
+/* String.prototype.replace and replaceAll and RegExp.prototype[@@replace] with a replacement function
+ * on the replace driver (TA_DRIVER_REPLACE): the matches are found in C first (builtin-string.c,
+ * builtin-regexp.c), as @@replace collects its results before it calls anything; then each call is a
+ * request through Function.prototype.apply, its value converted by ToString (String for an object,
+ * a request), and the text is composed in C once every replacement is known. */
+enum { TA_REPLACE_FUNCTION = 1, TA_REPLACE_TEXT, TA_REPLACE_CALLS, TA_REPLACE_RESULTS, TA_REPLACE_INDEX, TA_REPLACE_POSITION };
+typedef enum { TA_REPLACE_CALL = 1, TA_REPLACE_CALLED, TA_REPLACE_CONVERTED } ta_replace_step;
+
+static ta_binary64 ta_replace_element(ta_tinyscript_executor *state, ta_binary64 list, uint32_t index)
+{
+    const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
+    return (ta_binary64){.bits = array ? ta_array_element(state, array, index) : ta_tag_prefix(TA_VOID)};
+}
+
+static uint32_t ta_replace_count(ta_tinyscript_executor *state, ta_binary64 list)
+{
+    const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
+    return array ? array->length : 0;
+}
+
+static void ta_replace_write(ta_tinyscript_executor *state, const ta_frame *driver, ta_writer *out)
+{
+    ta_string_view text;
+    if (!ta_string_view_at(state, ta_unpack_scalar(driver->locals[TA_REPLACE_TEXT]), &text)) {
+        out->failed = true;
+        return;
+    }
+    size_t length = text.units.length / 2, next = 0;
+    uint32_t count = ta_replace_count(state, driver->locals[TA_REPLACE_CALLS]);
+    uint32_t at = (uint32_t)driver->locals[TA_REPLACE_POSITION].number;
+    for (uint32_t i = 0; i < count; ++i) {
+        ta_binary64 arguments = ta_replace_element(state, driver->locals[TA_REPLACE_CALLS], i);
+        ta_string_view matched, replacement;
+        double position = ta_replace_element(state, arguments, at).number;
+        if (!ta_string_view_at(state, ta_unpack_scalar(ta_replace_element(state, arguments, 0)), &matched) ||
+            !ta_string_view_at(state, ta_unpack_scalar(ta_replace_element(state, driver->locals[TA_REPLACE_RESULTS], i)), &replacement)) {
+            out->failed = true;
+            return;
+        }
+        size_t first = position > (double)length ? length : (size_t)position;
+        if (first < next) continue;
+        ta_write(out, (ta_bytes){text.units.data + 2 * next, 2 * (first - next)});
+        ta_write(out, replacement.units);
+        next = first + matched.units.length / 2;
+    }
+    if (next < length) ta_write(out, (ta_bytes){text.units.data + 2 * next, 2 * (length - next)});
+}
+
+/* The result: S with each match replaced, as a string. */
+static bool ta_replace_finish(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_arena *arena = ta_heap_arena(state);
+    size_t before = arena->used;
+    ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
+    if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    size_t room = arena->capacity - arena->used;
+    *storage = (ta_buffer){arena->data + arena->used, room, 0};
+    for (;;) {
+        ta_writer out = {storage, false};
+        ta_replace_write(state, driver, &out);
+        if (!out.failed) break;
+        *storage = (ta_buffer){storage->data, room, 0};
+        if (!ta_heap_room_grow(arena, storage)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        room = storage->capacity;
+        storage->length = 0;
+    }
+    if (!ta_finish_string(state, storage, before)) return false;
+    return ta_driver_return(state, driver, ta_pack_value(TA_STRING, ta_pop(state)));
+}
+
+/* The next call, or the result once every replacement is known. */
+static bool ta_replace_call(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    uint32_t index = (uint32_t)driver->locals[TA_REPLACE_INDEX].number;
+    if (index >= ta_replace_count(state, driver->locals[TA_REPLACE_CALLS])) return ta_replace_finish(state, driver);
+    const ta_binary64 arguments[2] = {ta_pack_value(TA_VOID, 0), ta_replace_element(state, driver->locals[TA_REPLACE_CALLS], index)};
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_FUNCTION_APPLY),
+        driver->locals[TA_REPLACE_FUNCTION], arguments, 2, TA_REPLACE_CALLED});
+}
+
+/* A replacement, a string: kept, and the next call. */
+static bool ta_replace_keep(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 text)
+{
+    ta_binary64 results = driver->locals[TA_REPLACE_RESULTS];
+    if (!ta_push_slot(state, results) || !ta_push_slot(state, (ta_binary64){.number = ta_replace_count(state, results)}) ||
+        !ta_push_slot(state, text) || !ta_define_array_result(state)) return false;
+    ta_drop(state, 1);
+    driver->locals[TA_REPLACE_INDEX].number += 1;
+    return ta_replace_call(state, driver);
+}
+
+bool ta_replace_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
+{
+    if (input->how == TA_DRIVER_INPUT_THREW) return ta_driver_throw(state, driver, input->value);
+    ta_binary64 value = input->value;
+    uint8_t kind = ta_tag_kind(value.bits);
+    switch ((ta_replace_step)input->step) {
+        case TA_REPLACE_CALL: return ta_replace_call(state, driver);
+        case TA_REPLACE_CALLED:
+            if (kind == TA_STRING) return ta_replace_keep(state, driver, value);
+            if (kind == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+            if (ta_object_type(kind)) /* ToString of an object: its own toString may be guest code. */
+                return ta_json_native(state, driver, &(ta_json_request){TA_NATIVE_GLOBAL_STRING, &value, 1, TA_REPLACE_CONVERTED});
+            if (!ta_value_string(state, value)) return false;
+            return ta_replace_keep(state, driver, ta_pack_value(TA_STRING, ta_pop(state)));
+        case TA_REPLACE_CONVERTED: return ta_replace_keep(state, driver, value);
+    }
+    return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+}
+
+bool ta_replace_start(ta_tinyscript_executor *state, const ta_replace_request *request, bool *started)
+{
+    const ta_binary64 *frame = request->frame;
+    ta_binary64 replace = frame[3];
+    ta_replace_matches matches = {.text = frame[2], .all = request->id == TA_NATIVE_PROTO_STRING_REPLACEALL};
+    *started = false; /* The call's frame stays on the stack, rooted, while the matches are found above it. */
+    if (request->id == TA_NATIVE_PROTO_REGEXP_REPLACE) {
+        if (!ta_regexp_replace_matches(state, frame[0], &matches)) return false;
+    } else if (!ta_string_replace_matches(state, &(ta_method_call){request->id, frame[0], frame[2], replace}, &matches)) return false;
+    if (!matches.started) return true;
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
+        [TA_REPLACE_FUNCTION - 1] = replace, [TA_REPLACE_TEXT - 1] = matches.text, [TA_REPLACE_CALLS - 1] = matches.calls,
+        [TA_REPLACE_RESULTS - 1] = ta_pack_value(TA_ARRAY, ta_pop(state)), [TA_REPLACE_INDEX - 1] = {.number = 0},
+        [TA_REPLACE_POSITION - 1] = {.number = matches.position_at},
+    };
+    state->hot.value_count = request->base;
+    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_REPLACE, .operands = operands,
+            .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;
+    ta_driver_continue(ta_frame_top(state), TA_REPLACE_CALL);
+    *started = true;
+    return true;
+}

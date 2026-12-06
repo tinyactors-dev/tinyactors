@@ -1301,6 +1301,15 @@ bool ta_regexp_construct(ta_tinyscript_executor *state, const ta_regexp_construc
 bool ta_regexp_create(ta_tinyscript_executor *state, ta_binary64 pattern, ta_binary64 flags);
 /* A RegExp method by native id, and String.prototype.search. */
 bool ta_regexp_method(ta_tinyscript_executor *state, const ta_method_call *call);
+/* A replace with a replacement function, for the replace driver (visit.c): the text S (a string,
+ * given) and an internal array of each call's arguments, found in C and both left on the stack;
+ * position_at is the position's index among a call's arguments. all is replaceAll's. Not started
+ * (nothing pushed) where guest code would find the matches: a receiver that is no string, a pattern
+ * that is a Symbol or an object other than a RegExp with its built-in exec, flags and @@replace. */
+typedef struct { ta_binary64 text, calls; uint32_t position_at; bool all, started; } ta_replace_matches;
+bool ta_regexp_replace_matches(ta_tinyscript_executor *state, ta_binary64 regexp, ta_replace_matches *matches);
+/* String.prototype.replace and replaceAll: call's receiver and argument (the pattern). */
+bool ta_string_replace_matches(ta_tinyscript_executor *state, const ta_method_call *call, ta_replace_matches *matches);
 bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op);
 /* The kinds of a resume object (hot.pending): its first field. */
 enum { TA_PENDING_REGEXP = 1 };

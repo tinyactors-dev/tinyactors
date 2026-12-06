@@ -331,6 +331,22 @@ replacer or a replacer array with an object or an accessor among its elements ke
 Its operands: the replacer function, the property list, the gap, the frames (frame 0 holds the key
 `"toJSON"`, the frame past the top the value in flight), the depth, the holder and the key.
 
+## The replace driver
+
+The kind `TA_DRIVER_REPLACE` (`src/visit.c`) is `String.prototype.replace` and `replaceAll` and
+`RegExp.prototype[@@replace]` with a callable replacement over a string. The matches are found in C
+first, as @@replace collects its results before it calls anything: a string pattern's positions
+(`ta_string_replace_matches`, `builtin-string.c`), or a RegExp's matches by its built-in exec
+(`ta_regexp_replace_matches`, `builtin-regexp.c`), each kept as the call's arguments (the match, its
+captures, the position, the string and, for named groups, the groups object). Each call is then a
+request through `Function.prototype.apply`, its value converted by ToString (`String` for an object,
+a request), and the text is composed in C once every replacement is known. A receiver that is no
+string, a Symbol pattern, or an object pattern other than a RegExp whose exec, flags and @@replace
+are the built-in ones keeps the guest body.
+
+Its operands: the function, the string, the calls' arguments, the replacements so far, the next call
+and the position's index among a call's arguments.
+
 ## What a new driver needs
 
 1. A kind in `ta_driver_kind` and its steps in `ta_driver_kinds`.

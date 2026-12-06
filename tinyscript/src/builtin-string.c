@@ -756,6 +756,56 @@ static bool ta_string_replace(ta_tinyscript_executor *state, const ta_text_argum
     return ta_end_text(state, &builder);
 }
 
+/* Appends value to an internal array. */
+static bool ta_text_append(ta_tinyscript_executor *state, ta_binary64 list, ta_binary64 value)
+{
+    const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
+    if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_push_slot(state, list) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, array->length)) || !ta_push_slot(state, value) ||
+        !ta_define_array_result(state)) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
+bool ta_string_replace_matches(ta_tinyscript_executor *state, const ta_method_call *call, ta_replace_matches *matches)
+{
+    matches->started = false;
+    matches->text = call->receiver;
+    uint8_t kind = ta_tag_kind(call->argument.bits);
+    if (ta_tag_kind(call->receiver.bits) != TA_STRING || kind == TA_SYMBOL) return true;
+    if (ta_object_type(kind)) { /* A RegExp's own @@replace; any other object stays with the guest body. */
+        ta_key key = ta_protocol_key(TA_WELL_KNOWN_REPLACE);
+        uint64_t method = ta_tag_prefix(TA_VOID);
+        ta_chain_lookup(state, (ta_key_query){call->argument, &key}, &method);
+        if (method != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_REPLACE).bits) return true;
+        return ta_regexp_replace_matches(state, call->argument, matches);
+    }
+    if (!ta_text_argument(state, call->argument)) return false;
+    ta_binary64 search = ta_pack_value(TA_STRING, ta_pop(state));
+    if (!ta_push_slot(state, search) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    matches->calls = ta_pack_value(TA_ARRAY, ta_pop(state));
+    matches->position_at = 1;
+    if (!ta_push_slot(state, matches->text) || !ta_push_slot(state, matches->calls)) return false;
+    ta_string_view views[2];
+    if (!ta_text_view(state, ta_unpack_scalar(matches->text), &views[0]) || !ta_text_view(state, ta_unpack_scalar(search), &views[1]))
+        return false;
+    size_t width = views[1].units.length / 2;
+    for (size_t position = ta_text_index(views[0].units, views[1].units, 0); position != SIZE_MAX;
+         position = matches->all ? ta_text_index(views[0].units, views[1].units, position + (width ? width : 1)) : SIZE_MAX) {
+        if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+        ta_binary64 arguments = ta_pack_value(TA_ARRAY, ta_pop(state));
+        if (!ta_push_slot(state, arguments) || !ta_text_append(state, arguments, search) ||
+            !ta_text_append(state, arguments, ta_pack_value(TA_NUMBER, (double)position)) ||
+            !ta_text_append(state, arguments, matches->text) || !ta_text_append(state, matches->calls, arguments)) return false;
+        ta_drop(state, 1);
+        /* Read again: the arrays' allocations may have moved the heap's strings. */
+        if (!ta_text_view(state, ta_unpack_scalar(matches->text), &views[0]) || !ta_text_view(state, ta_unpack_scalar(search), &views[1]))
+            return false;
+    }
+    matches->started = true;
+    return true;
+}
+
 /* String.prototype.match and matchAll (ECMA-262, 22.1.3.13 and 22.1.3.14): RegExp's @@match or
  * @@matchAll runs, on the pattern or on RegExpCreate(pattern, undefined or "g"). */
 static bool ta_string_match(ta_tinyscript_executor *state, const ta_text_arguments *call, bool all)
