@@ -36,6 +36,10 @@ typedef struct tp_lower {
     tp_inject_entry         *injects;
     uint32_t                 inject_count;
     uint32_t                 inject_capacity;
+    const tp_rule_def      **rule_def_by_sym;
+    const tp_token_def     **token_by_sym;
+    uint32_t                *work_by_sym;
+    uint32_t                 sym_table_size;
     int                      has_recover;
     int                      ok;
 } tp_lower;
@@ -216,13 +220,15 @@ static int tp_ir_is_single_insn(const tp_ir *ir)
     }
 }
 
-static const tp_token_def *tp_lower_find_token(const tinyparse_grammar *grammar,
+static const tp_token_def *tp_lower_find_token(const tp_lower *lower,
                                                uint32_t symbol)
 {
     uint32_t i;
-    for (i = 0; i < grammar->token_count; i++)
-        if (grammar->tokens[i].symbol == symbol)
-            return &grammar->tokens[i];
+    if (lower->token_by_sym != 0 && symbol < lower->sym_table_size)
+        return lower->token_by_sym[symbol];
+    for (i = 0; i < lower->grammar->token_count; i++)
+        if (lower->grammar->tokens[i].symbol == symbol)
+            return &lower->grammar->tokens[i];
     return 0;
 }
 
@@ -251,15 +257,21 @@ static uint32_t tp_lower_enqueue_rule(tp_lower *lower, uint32_t symbol)
 {
     uint32_t i;
     const tp_rule_def *def;
-    for (i = 0; i < lower->rule_count; i++)
-        if (lower->rules[i].symbol == symbol)
-            return i;
-    def = tp_lower_find_rule_def(lower->grammar, symbol);
+    if (lower->work_by_sym != 0 && symbol < lower->sym_table_size) {
+        if (lower->work_by_sym[symbol] != TP_NO_INDEX)
+            return lower->work_by_sym[symbol];
+        def = lower->rule_def_by_sym[symbol];
+    } else {
+        for (i = 0; i < lower->rule_count; i++)
+            if (lower->rules[i].symbol == symbol)
+                return i;
+        def = tp_lower_find_rule_def(lower->grammar, symbol);
+    }
     if (def == 0)
         return TP_NO_INDEX;
     if (lower->rule_count == lower->rule_capacity) {
         uint32_t nc = lower->rule_capacity == 0 ? 32u : lower->rule_capacity * 2u;
-        tp_rule_entry *grown = (tp_rule_entry *)tp_alloc(
+        tp_rule_entry *grown = (tp_rule_entry *)tp_alloc_raw(
             lower->program->arena, nc * sizeof *grown);
         if (grown == 0) { lower->ok = 0; return TP_NO_INDEX; }
         for (i = 0; i < lower->rule_count; i++)
@@ -271,6 +283,8 @@ static uint32_t tp_lower_enqueue_rule(tp_lower *lower, uint32_t symbol)
     lower->rules[i].symbol  = symbol;
     lower->rules[i].def     = def;
     lower->rules[i].body_pc = TP_NO_INDEX;
+    if (lower->work_by_sym != 0 && symbol < lower->sym_table_size)
+        lower->work_by_sym[symbol] = i;
     return i;
 }
 
@@ -320,23 +334,27 @@ static uint32_t tp_emit_rule_call(tp_lower *lower, uint32_t rule_index,
 }
 
 /* ** Build the O(1) first-byte bitmask dispatch table for `choice_index'
-** (masks8 for <= 8 alternatives, masks64 for <= 64). */
-static void tp_build_choice_masks(tp_lower *lower, uint32_t choice_index)
+** (masks8 for <= 8 alternatives, masks64 for <= 64). Called lazily on first
+** execution of a choice in a dynamic program so cold-start parses only pay
+** for choices actually reached. */
+void tp_vm_choice_build_masks(const tinyparse_grammar *grammar,
+                              tp_program *program, uint32_t choice_index)
 {
-    tp_program *program = lower->program;
     tp_vm_choice *ch = &program->choices[choice_index];
     uint32_t i, b;
     uint64_t eof_mask = 0;
-    if (ch->count == 0 || ch->count > 64u)
+    if (program->arena == 0 || ch->count == 0 || ch->count > 64u ||
+        ch->masks8 != 0 || ch->masks64 != 0)
         return;
     for (i = 0; i < ch->count; i++) {
         tp_ir *src = program->choice_sources[ch->alt_start + i];
         if (src != 0 && src->choice_first_state == 0)
-            tp_ir_cache_choice_first(lower->grammar, src);
+            tp_ir_cache_choice_first(grammar, src);
     }
     if (ch->count <= 8u) {
         uint8_t *masks = (uint8_t *)tp_alloc(program->arena, 256u);
-        if (masks == 0) { lower->ok = 0; return; }
+        if (masks == 0)
+            return;
         for (i = 0; i < ch->count; i++) {
             const tp_ir *src = program->choice_sources[ch->alt_start + i];
             uint8_t bit = (uint8_t)(1u << i);
@@ -345,16 +363,23 @@ static void tp_build_choice_masks(tp_lower *lower, uint32_t choice_index)
                 for (b = 0; b < 256u; b++)
                     masks[b] |= bit;
             } else {
-                for (b = 0; b < 256u; b++)
-                    if (((src->choice_first_set[b >> 3] >> (b & 7)) & 1u) != 0)
-                        masks[b] |= bit;
+                uint32_t bi;
+                for (bi = 0; bi < 32u; bi++) {
+                    uint8_t bits = src->choice_first_set[bi];
+                    if (bits == 0)
+                        continue;
+                    for (b = 0; b < 8u; b++)
+                        if ((bits & (uint8_t)(1u << b)) != 0)
+                            masks[(bi << 3) | b] |= bit;
+                }
             }
         }
         ch->masks8   = masks;
         ch->eof_mask = eof_mask;
     } else {
         uint64_t *masks = (uint64_t *)tp_alloc(program->arena, 256u * sizeof *masks);
-        if (masks == 0) { lower->ok = 0; return; }
+        if (masks == 0)
+            return;
         for (i = 0; i < ch->count; i++) {
             const tp_ir *src = program->choice_sources[ch->alt_start + i];
             uint64_t bit = 1ULL << i;
@@ -363,9 +388,15 @@ static void tp_build_choice_masks(tp_lower *lower, uint32_t choice_index)
                 for (b = 0; b < 256u; b++)
                     masks[b] |= bit;
             } else {
-                for (b = 0; b < 256u; b++)
-                    if (((src->choice_first_set[b >> 3] >> (b & 7)) & 1u) != 0)
-                        masks[b] |= bit;
+                uint32_t bi;
+                for (bi = 0; bi < 32u; bi++) {
+                    uint8_t bits = src->choice_first_set[bi];
+                    if (bits == 0)
+                        continue;
+                    for (b = 0; b < 8u; b++)
+                        if ((bits & (uint8_t)(1u << b)) != 0)
+                            masks[(bi << 3) | b] |= bit;
+                }
             }
         }
         ch->masks64  = masks;
@@ -397,7 +428,7 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
             tp_emit_rule_call(lower, r, ctx);
             return;
         }
-        token = tp_lower_find_token(lower->grammar, ir->symbol);
+        token = tp_lower_find_token(lower, ir->symbol);
         if (token != 0 && token->pattern != 0) {
             int redirect = tp_symbol_is_goal_trigger(lower->grammar, token->symbol);
             tp_vm_op op = (!redirect && token->pattern->op == TP_OP_LITERAL)
@@ -507,7 +538,6 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
             for (i = 0; i < ir->child_count; i++)
                 lower->program->instructions[commits[i]].target = join_pc;
         }
-        tp_build_choice_masks(lower, ch_idx);
         return;
     }
 
@@ -522,11 +552,8 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         save_pc = tp_emit(lower, TP_VM_SAVE_OPT);
         if (save_pc == TP_NO_INDEX) return;
         if (body != 0 && lower->grammar->param_goal_count == 0 &&
-            (lower->grammar->lex_goal_count == 0 || !tp_ir_subtree_has_goal(body))) {
-            tp_ir_cache_choice_first(lower->grammar, body);
-            if (!body->choice_first_open)
-                lower->program->instructions[save_pc].pattern = body;
-        }
+            (lower->grammar->lex_goal_count == 0 || !tp_ir_subtree_has_goal(body)))
+            lower->program->instructions[save_pc].pattern = body;
         tp_lower_ir(lower, body, child_ctx);
         if (!lower->ok) return;
         commit_pc = tp_emit(lower, TP_VM_COMMIT_OPT);
@@ -547,11 +574,8 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         child_ctx.in_tail  = 0u;
         child_ctx.seq_item = 0u;
         if (body != 0 && lower->grammar->param_goal_count == 0 &&
-            (lower->grammar->lex_goal_count == 0 || !tp_ir_subtree_has_goal(body))) {
-            tp_ir_cache_choice_first(lower->grammar, body);
-            if (!body->choice_first_open)
-                first_guard = body;
-        }
+            (lower->grammar->lex_goal_count == 0 || !tp_ir_subtree_has_goal(body)))
+            first_guard = body;
         begin_pc = tp_emit(lower, TP_VM_REPEAT_BEGIN);
         if (begin_pc == TP_NO_INDEX) return;
         lower->program->instructions[begin_pc].aux  = ir->min;
@@ -726,7 +750,7 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         }
         child0 = ir->children[0];
         if (child0->op == TP_OP_REF) {
-            const tp_token_def *tok = tp_lower_find_token(lower->grammar, child0->symbol);
+            const tp_token_def *tok = tp_lower_find_token(lower, child0->symbol);
             trigger = child0->symbol;
             base    = tok ? tok->pattern : 0;
         } else {
@@ -836,8 +860,33 @@ tp_program *tp_compile_program(tp_arena *arena,
     lower.injects         = 0;
     lower.inject_count    = 0;
     lower.inject_capacity = 0;
+    lower.rule_def_by_sym = 0;
+    lower.token_by_sym    = 0;
+    lower.work_by_sym     = 0;
+    lower.sym_table_size  = 0;
     lower.has_recover     = tp_grammar_has_recover(grammar);
     lower.ok              = 1;
+
+    if (grammar->interner.count > 0) {
+        uint32_t sz = grammar->interner.count;
+        const tp_rule_def  **r_tab = (const tp_rule_def **)tp_alloc(arena, sz * sizeof *r_tab);
+        const tp_token_def **t_tab = (const tp_token_def **)tp_alloc(arena, sz * sizeof *t_tab);
+        uint32_t            *w_tab = (uint32_t *)tp_alloc_raw(arena, sz * sizeof *w_tab);
+        if (r_tab != 0 && t_tab != 0 && w_tab != 0) {
+            for (i = 0; i < sz; i++)
+                w_tab[i] = TP_NO_INDEX;
+            for (i = 0; i < grammar->rule_count; i++)
+                if (grammar->rules[i].symbol < sz)
+                    r_tab[grammar->rules[i].symbol] = &grammar->rules[i];
+            for (i = 0; i < grammar->token_count; i++)
+                if (grammar->tokens[i].symbol < sz)
+                    t_tab[grammar->tokens[i].symbol] = &grammar->tokens[i];
+            lower.rule_def_by_sym = r_tab;
+            lower.token_by_sym    = t_tab;
+            lower.work_by_sym     = w_tab;
+            lower.sym_table_size  = sz;
+        }
+    }
 
     /* Lower the start rule body at pc 0, terminated by TP_VM_HALT. */
     program->start_program = 0;

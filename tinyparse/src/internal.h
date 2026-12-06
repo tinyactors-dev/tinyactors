@@ -557,6 +557,11 @@ tp_program *tp_compile_program(tp_arena *arena,
                                const tinyparse_grammar *grammar,
                                uint32_t start_symbol);
 
+/* ** Lazily populate masks8/masks64 on choice `choice_index' of `program' on
+** first execution (skipped for frozen static programs whose arena is NULL). */
+void tp_vm_choice_build_masks(const tinyparse_grammar *grammar,
+                              tp_program *program, uint32_t choice_index);
+
 /* ** Count a lowered program's rule CALLs and how many sit in TAIL position (the
 ** W14-6 tail-call analysis): a CALL whose signal becomes the enclosing rule's
 ** signal with no epilogue, set during lowering by tp_mark_tail_calls. Writes the

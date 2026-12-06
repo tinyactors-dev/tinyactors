@@ -803,10 +803,14 @@ static int tp_first_bytes(const tp_ir *ir, uint8_t out[32]);
 ** 256-entry test, so honour negation by probing each byte. */
 static void tp_first_bytes_class(const tp_class *cls, uint8_t out[32])
 {
-    uint32_t b;
-    for (b = 0; b < 256; b++)
-        if (tp_class_has(cls, (uint8_t)b))
-            out[b >> 3] |= (uint8_t)(1u << (b & 7));
+    uint32_t i;
+    if (cls->negated) {
+        for (i = 0; i < 32u; i++)
+            out[i] |= (uint8_t)(~cls->bits[i]);
+    } else {
+        for (i = 0; i < 32u; i++)
+            out[i] |= cls->bits[i];
+    }
 }
 
 /* ** Mark every byte as possible (pruning off). */
@@ -1011,55 +1015,117 @@ void tp_extras_lead_build(tinyparse_grammar *grammar)
 ** token is unresolved, hence open. With every uncertainty mapped to open, a
 ** closed set is exact: every byte that can begin a match is in it, so a lookahead
 ** byte outside it provably cannot start this alternative. */
-static int tp_first_set(const tinyparse_grammar *grammar, const tp_ir *ir,
-                        uint8_t out[32], const uint32_t *visiting,
-                        uint32_t visiting_count);
+typedef struct tp_first_ctx {
+    const tinyparse_grammar *grammar;
+    const uint32_t          *visiting;
+    uint32_t                 visiting_count;
+    int                      hit_cycle;
+} tp_first_ctx;
+
+static int tp_first_set(tp_first_ctx *ctx, const tp_ir *ir, uint8_t out[32]);
 
 /* ** Resolve a reference's FIRST set by expanding the named rule or token. The
 ** symbol is looked up among rules first, then tokens; an unresolved symbol is
-** open. A rule already on the `visiting' stack is a cycle -- open. */
-static int tp_first_set_ref(const tinyparse_grammar *grammar, uint32_t symbol,
-                            uint8_t out[32], const uint32_t *visiting,
-                            uint32_t visiting_count)
+** open. A rule already on the `visiting' stack is a cycle -- open. Non-cyclic
+** rule bodies cache their FIRST set onto `rule->body->choice_first_*' so each
+** rule in a DAG is walked at most once per grammar. */
+static int tp_first_set_ref(tp_first_ctx *ctx, uint32_t symbol, uint8_t out[32])
 {
+    const tinyparse_grammar *grammar = ctx->grammar;
     uint32_t i;
     const tp_rule_def  *rule  = 0;
     const tp_token_def *token = 0;
     for (i = 0; i < grammar->rule_count; i++)
         if (grammar->rules[i].symbol == symbol) { rule = &grammar->rules[i]; break; }
     if (rule != 0) {
-        uint32_t *stack;
-        uint32_t  n;
-        for (i = 0; i < visiting_count; i++)
-            if (visiting[i] == symbol)
+        tp_ir *body = rule->body;
+        if (body != 0 && body->choice_first_state != 0) {
+            if (body->choice_first_open) {
+                tp_first_bytes_all(out);
+                return 1;
+            }
+            for (i = 0; i < 32u; i++)
+                out[i] |= body->choice_first_set[i];
+            return 0;
+        }
+        for (i = 0; i < ctx->visiting_count; i++)
+            if (ctx->visiting[i] == symbol) {
+                ctx->hit_cycle = 1;
                 return 1; /* left recursion: cannot bound, stay open */
-        /* The visiting chain grows one symbol per resolved reference, so a deeply
-        ** nested grammar can chain arbitrarily deep before hitting left recursion.
-        ** Carve the extended chain from the grammar arena rather than a fixed
-        ** stack -- a fixed cap would silently fall back to "open" (no pruning) on a
-        ** deep grammar. The chain is bounded by the rule count (a symbol repeats
-        ** only on a cycle, which returns above), so the allocation is bounded; the
-        ** block is reclaimed with the arena. */
-        stack = (uint32_t *)tp_alloc(grammar->arena,
-                                     (visiting_count + 1) * sizeof *stack);
-        if (stack == 0)
-            return 1; /* arena exhausted: stay open, which is always sound */
-        for (n = 0; n < visiting_count; n++)
-            stack[n] = visiting[n];
-        stack[visiting_count] = symbol;
-        return tp_first_set(grammar, rule->body, out, stack, visiting_count + 1);
+            }
+        {
+            uint32_t *stack = (uint32_t *)tp_alloc_raw(
+                grammar->arena, (ctx->visiting_count + 1u) * sizeof *stack);
+            uint8_t local[32];
+            tp_first_ctx sub;
+            int open;
+            if (stack == 0)
+                return 1;
+            for (i = 0; i < ctx->visiting_count; i++)
+                stack[i] = ctx->visiting[i];
+            stack[ctx->visiting_count] = symbol;
+            for (i = 0; i < 32u; i++)
+                local[i] = 0;
+            sub.grammar        = grammar;
+            sub.visiting       = stack;
+            sub.visiting_count = ctx->visiting_count + 1u;
+            sub.hit_cycle      = 0;
+            open = tp_first_set(&sub, body, local);
+            if (sub.hit_cycle) {
+                ctx->hit_cycle = 1;
+            } else if (body != 0 && grammar->arena != 0) {
+                body->choice_first_open = (uint8_t)(open ? 1u : 0u);
+                if (!open) {
+                    for (i = 0; i < 32u; i++)
+                        body->choice_first_set[i] = local[i];
+                }
+                body->choice_first_state = 1u;
+            }
+            if (open) {
+                tp_first_bytes_all(out);
+                return 1;
+            }
+            for (i = 0; i < 32u; i++)
+                out[i] |= local[i];
+            return 0;
+        }
     }
-    for (i = 0; i < grammar->token_count; i++)
-        if (grammar->tokens[i].symbol == symbol) { token = &grammar->tokens[i]; break; }
-    if (token != 0)
-        return tp_first_set(grammar, token->pattern, out, visiting, visiting_count);
+    if (grammar->token_index != 0 && symbol < grammar->token_index_size) {
+        token = grammar->token_index[symbol];
+    } else {
+        for (i = 0; i < grammar->token_count; i++)
+            if (grammar->tokens[i].symbol == symbol) { token = &grammar->tokens[i]; break; }
+    }
+    if (token != 0) {
+        tp_ir *pat = token->pattern;
+        if (pat != 0 && pat->first_byte_state != 0) {
+            if (pat->first_byte_any) {
+                tp_first_bytes_all(out);
+                return 1;
+            }
+            for (i = 0; i < 32u; i++)
+                out[i] |= pat->first_byte_set[i];
+            return 0;
+        }
+        return tp_first_set(ctx, pat, out);
+    }
     return 1; /* names neither rule nor token: unresolved, open */
 }
 
-static int tp_first_set(const tinyparse_grammar *grammar, const tp_ir *ir,
-                        uint8_t out[32], const uint32_t *visiting,
-                        uint32_t visiting_count)
+static int tp_first_set(tp_first_ctx *ctx, const tp_ir *ir, uint8_t out[32])
 {
+    uint32_t i;
+    if (ir == 0)
+        return 1;
+    if (ir->choice_first_state != 0) {
+        if (ir->choice_first_open) {
+            tp_first_bytes_all(out);
+            return 1;
+        }
+        for (i = 0; i < 32u; i++)
+            out[i] |= ir->choice_first_set[i];
+        return 0;
+    }
     switch (ir->op) {
     case TP_OP_LITERAL:
         if (ir->text.length == 0)
@@ -1073,8 +1139,7 @@ static int tp_first_set(const tinyparse_grammar *grammar, const tp_ir *ir,
         return 0;
 
     case TP_OP_REF:
-        return tp_first_set_ref(grammar, ir->symbol, out, visiting,
-                                visiting_count);
+        return tp_first_set_ref(ctx, ir->symbol, out);
 
     case TP_OP_ANY:
     case TP_OP_CLASS_NAME:
@@ -1083,49 +1148,38 @@ static int tp_first_set(const tinyparse_grammar *grammar, const tp_ir *ir,
         return 1; /* lead byte cannot be pinned down: open */
 
     case TP_OP_NOT:
-        /* (not GUARD BODY) succeeds only when BODY matches at the same position,
-        ** so FIRST(BODY) soundly bounds its lead bytes (critical for keyword
-        ** tokens `(not (seq "kw" ...) "kw")` and ASI `(not guard body)`). */
         if (ir->child_count >= 2)
-            return tp_first_set(grammar, ir->children[1], out, visiting,
-                                visiting_count);
+            return tp_first_set(ctx, ir->children[1], out);
         tp_first_bytes_all(out);
         return 1;
 
-    case TP_OP_SEQ: {
-        uint32_t i;
+    case TP_OP_SEQ:
         for (i = 0; i < ir->child_count; i++)
-            if (!tp_first_set(grammar, ir->children[i], out, visiting,
-                              visiting_count))
+            if (!tp_first_set(ctx, ir->children[i], out))
                 return 0; /* first non-nullable child fixes the lead set */
         return 1; /* every child nullable: the seq is nullable, open */
-    }
 
     case TP_OP_CHOICE: {
-        uint32_t i;
         int open = 0;
         for (i = 0; i < ir->child_count; i++)
-            if (tp_first_set(grammar, ir->children[i], out, visiting,
-                             visiting_count))
+            if (tp_first_set(ctx, ir->children[i], out))
                 open = 1; /* a nullable branch makes the whole choice nullable */
         return open;
     }
 
     case TP_OP_REPEAT:
         if (ir->child_count >= 1)
-            tp_first_set(grammar, ir->children[0], out, visiting, visiting_count);
+            tp_first_set(ctx, ir->children[0], out);
         return ir->min == 0; /* min 0 can match nothing: open */
 
     case TP_OP_OPTIONAL:
         if (ir->child_count >= 1)
-            tp_first_set(grammar, ir->children[0], out, visiting, visiting_count);
+            tp_first_set(ctx, ir->children[0], out);
         return 1; /* matches zero bytes: open */
 
     case TP_OP_RECOVER:
-        /* The body may synthesize a missing terminal at end of input, so it is
-        ** effectively nullable there. Its lead set is the body's; nullable. */
         if (ir->child_count >= 1)
-            tp_first_set(grammar, ir->children[0], out, visiting, visiting_count);
+            tp_first_set(ctx, ir->children[0], out);
         return 1;
 
     case TP_OP_NOT_KEYWORD:
@@ -1134,11 +1188,8 @@ static int tp_first_set(const tinyparse_grammar *grammar, const tp_ir *ir,
     case TP_OP_ALIAS:
     case TP_OP_NO_EXTRAS:
     case TP_OP_INJECT:
-        /* INJECT begins by matching its REGION sub-pattern (child[0]), so its lead
-        ** set is the region's -- exactly like the other single-child wrappers. */
         if (ir->child_count >= 1)
-            return tp_first_set(grammar, ir->children[0], out, visiting,
-                                visiting_count);
+            return tp_first_set(ctx, ir->children[0], out);
         tp_first_bytes_all(out);
         return 1;
 
@@ -1148,23 +1199,21 @@ static int tp_first_set(const tinyparse_grammar *grammar, const tp_ir *ir,
     }
 }
 
-/* ** Decide whether the byte at `start' could begin a match of choice alternative
-** `ir', using the resolving FIRST set cached on the node (computed lazily on first
-** use). Returns 1 when the alternative might match (so the caller must try it), 0
-** only when its lead byte provably excludes the lookahead. An open alternative
-** (nullable or lead-unknown) always returns 1, so pruning is sound by
-** construction. `start' is the position AFTER extras have been consumed, so the
-** lookahead byte is the first significant byte the alternative would see. */
 void tp_ir_cache_choice_first(const tinyparse_grammar *grammar, tp_ir *ir)
 {
     uint8_t set[32];
     uint32_t i;
+    tp_first_ctx ctx;
     int open;
     if (ir->choice_first_state != 0)
         return;
     for (i = 0; i < 32; i++)
         set[i] = 0;
-    open = tp_first_set(grammar, ir, set, 0, 0);
+    ctx.grammar        = grammar;
+    ctx.visiting       = 0;
+    ctx.visiting_count = 0;
+    ctx.hit_cycle      = 0;
+    open = tp_first_set(&ctx, ir, set);
     if (open) {
         ir->choice_first_open = 1;
     } else {
@@ -1433,9 +1482,13 @@ static int tp_token_single_byte_class(const tp_ir *ir, uint8_t out[32])
         return 0;
     switch (ir->op) {
     case TP_OP_CLASS:
-        for (i = 0; i < 32u; i++)
-            out[i] = 0;
-        tp_first_bytes_class(&ir->cls, out);
+        if (ir->cls.negated) {
+            for (i = 0; i < 32u; i++)
+                out[i] = (uint8_t)(~ir->cls.bits[i]);
+        } else {
+            for (i = 0; i < 32u; i++)
+                out[i] = ir->cls.bits[i];
+        }
         return 1;
     case TP_OP_LITERAL:
         if (ir->text.length != 1u)

@@ -1667,6 +1667,13 @@ static inline int tp_vm_first_rejects(const tp_vm_state *state,
     const tinyparse_grammar *grammar = state->grammar;
     if (guard == 0 || state->active_goal != TP_NO_SYMBOL)
         return 0;
+    if (guard->choice_first_state == 0) {
+        if (state->program->arena == 0)
+            return 0;
+        tp_ir_cache_choice_first(grammar, (tp_ir *)guard);
+    }
+    if (guard->choice_first_open)
+        return 0;
     if (state->position >= state->length)
         return 1;
     {
@@ -2109,6 +2116,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                 state->recover = outer_recover;
                 return TP_VM_OOM;
             }
+        choice_dispatch:
             if (ch->masks8 != 0) {
                 uint8_t m = (state->position < state->length)
                                 ? ch->masks8[state->input[state->position]]
@@ -2192,6 +2200,12 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                     }
                 }
             } else {
+                if (program->arena != 0 && ch->count >= 1u && ch->count <= 64u) {
+                    tp_vm_choice_build_masks(state->grammar, (tp_program *)program, in->aux);
+                    if (ch->masks8 != 0 || ch->masks64 != 0)
+                        goto choice_dispatch;
+                }
+                {
                 uint32_t look = state->position;
                 uint32_t i = 0;
                 while (i < ch->count) {
@@ -2232,6 +2246,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                     sv->reps          = i;
                     pc = program->choice_alts[ch->alt_start + i];
                     continue;
+                }
                 }
             }
         }
