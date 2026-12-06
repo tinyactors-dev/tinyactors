@@ -2792,3 +2792,65 @@ tinyparse_result tp_parser_chunk_loop(
 
     return tp_vm_freeze_tree(parser, parser->bf_root);
 }
+
+/* ** Slow-path arena spill for the stackless call stack (depths >= 64). Each
+** segment is a fixed-size block of TP_STACKLESS_FRAME_SEG_SIZE frames allocated
+** from the parse arena, so existing frame addresses never relocate. */
+tp_stackless_frame *tp_stackless_frame_push_slow(tp_stackless_stack *stack)
+{
+    uint32_t offset  = stack->frame_depth - TP_STACKLESS_INLINE_FRAMES;
+    uint32_t segment = offset >> TP_STACKLESS_FRAME_SEG_SHIFT;
+    if (segment >= stack->frame_segment_count) {
+        tp_stackless_frame *block;
+        if (segment >= stack->frame_segment_capacity) {
+            uint32_t             next = stack->frame_segment_capacity
+                ? stack->frame_segment_capacity * 2u : 16u;
+            tp_stackless_frame **grown = (tp_stackless_frame **)tp_alloc_raw(
+                stack->state->parser->arena, next * sizeof *grown);
+            uint32_t i;
+            if (grown == 0)
+                return 0;
+            for (i = 0; i < stack->frame_segment_count; i++)
+                grown[i] = stack->frame_segments[i];
+            stack->frame_segments         = grown;
+            stack->frame_segment_capacity = next;
+        }
+        block = (tp_stackless_frame *)tp_alloc_raw(
+            stack->state->parser->arena, TP_STACKLESS_FRAME_SEG_SIZE * sizeof *block);
+        if (block == 0)
+            return 0;
+        stack->frame_segments[stack->frame_segment_count++] = block;
+    }
+    stack->frame_depth++;
+    return &stack->frame_segments[segment][offset & TP_STACKLESS_FRAME_SEG_MASK];
+}
+
+/* ** Slow-path arena spill for the stackless savepoint stack (depths >= 128). */
+tp_stackless_save *tp_stackless_save_push_slow(tp_stackless_stack *stack)
+{
+    uint32_t offset  = stack->save_depth - TP_STACKLESS_INLINE_SAVES;
+    uint32_t segment = offset >> TP_STACKLESS_SAVE_SEG_SHIFT;
+    if (segment >= stack->save_segment_count) {
+        tp_stackless_save *block;
+        if (segment >= stack->save_segment_capacity) {
+            uint32_t            next = stack->save_segment_capacity
+                ? stack->save_segment_capacity * 2u : 16u;
+            tp_stackless_save **grown = (tp_stackless_save **)tp_alloc_raw(
+                stack->state->parser->arena, next * sizeof *grown);
+            uint32_t i;
+            if (grown == 0)
+                return 0;
+            for (i = 0; i < stack->save_segment_count; i++)
+                grown[i] = stack->save_segments[i];
+            stack->save_segments         = grown;
+            stack->save_segment_capacity = next;
+        }
+        block = (tp_stackless_save *)tp_alloc_raw(
+            stack->state->parser->arena, TP_STACKLESS_SAVE_SEG_SIZE * sizeof *block);
+        if (block == 0)
+            return 0;
+        stack->save_segments[stack->save_segment_count++] = block;
+    }
+    stack->save_depth++;
+    return &stack->save_segments[segment][offset & TP_STACKLESS_SAVE_SEG_MASK];
+}

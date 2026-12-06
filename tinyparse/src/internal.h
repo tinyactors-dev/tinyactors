@@ -2006,6 +2006,240 @@ static inline int tp_vm_exit(tp_vm_state *state, tp_vm_frame *fr, tp_vm_sink *si
 }
 #endif /* TINYPARSE_AMALGAMATION */
 
+/* ** Stackless compiled-parser runtime primitives: explicit segmented call stack
+** and savepoint stack so generated parsers run with zero C recursion and no depth
+** limit. The first TP_STACKLESS_INLINE_FRAMES frames and TP_STACKLESS_INLINE_SAVES
+** savepoints live directly on the driver's C stack (zero arena allocations on
+** typical inputs); deeper nesting spills into fixed-size arena segments whose
+** addresses never move, so every frame's inline children_storage stays stable. */
+enum {
+    TP_STACKLESS_INLINE_FRAMES   = 64,
+    TP_STACKLESS_FRAME_SEG_SHIFT = 7,
+    TP_STACKLESS_FRAME_SEG_SIZE  = 128,
+    TP_STACKLESS_FRAME_SEG_MASK  = 127,
+    TP_STACKLESS_INLINE_SAVES    = 128,
+    TP_STACKLESS_SAVE_SEG_SHIFT  = 8,
+    TP_STACKLESS_SAVE_SEG_SIZE   = 256,
+    TP_STACKLESS_SAVE_SEG_MASK   = 255
+};
+
+typedef struct tp_stackless_frame {
+    tp_vm_sink *sink;
+    tp_vm_sink *children;
+    tp_vm_sink  children_storage;
+    uint64_t    saved_held;
+    uint32_t    pc;
+    uint32_t    field;
+    uint32_t    alias;
+    uint32_t    kind;
+    uint32_t    node;
+    uint32_t    saved_count;
+    uint32_t    saved_pos;
+    uint32_t    saved_sink;
+    uint32_t    saved_content;
+    uint8_t     flags;
+} tp_stackless_frame;
+
+typedef struct tp_stackless_save {
+    uint64_t    saved_held;
+    const void *saved_ptr;
+    uint32_t    saved_count;
+    uint32_t    saved_pos;
+    uint32_t    saved_sink;
+    uint32_t    saved_content;
+    uint32_t    aux;
+    uint32_t    saved_recover_start;
+    int         saved_recover_fired;
+} tp_stackless_save;
+
+typedef struct tp_stackless_stack {
+    tp_vm_state         *state;
+    tp_stackless_frame **frame_segments;
+    uint32_t             frame_segment_count;
+    uint32_t             frame_segment_capacity;
+    uint32_t             frame_depth;
+    tp_stackless_save  **save_segments;
+    uint32_t             save_segment_count;
+    uint32_t             save_segment_capacity;
+    uint32_t             save_depth;
+    tp_stackless_frame   inline_frames[TP_STACKLESS_INLINE_FRAMES];
+    tp_stackless_save    inline_saves[TP_STACKLESS_INLINE_SAVES];
+} tp_stackless_stack;
+
+tp_stackless_frame *tp_stackless_frame_push_slow(tp_stackless_stack *stack);
+tp_stackless_save  *tp_stackless_save_push_slow(tp_stackless_stack *stack);
+void tp_vm_trace_symbol(tp_vm_state *state, const char *event, uint32_t symbol);
+
+#ifndef TINYPARSE_AMALGAMATION
+static inline tp_stackless_frame *tp_stackless_init(tp_stackless_stack *stack,
+                                                    tp_vm_state *state,
+                                                    tp_vm_sink *root_children)
+{
+    tp_stackless_frame *root = &stack->inline_frames[0];
+    stack->state                  = state;
+    stack->frame_segments         = 0;
+    stack->frame_segment_count    = 0;
+    stack->frame_segment_capacity = 0;
+    stack->frame_depth            = 1u;
+    stack->save_segments          = 0;
+    stack->save_segment_count     = 0;
+    stack->save_segment_capacity  = 0;
+    stack->save_depth             = 0;
+    root->sink     = 0;
+    root->children = root_children;
+    root->pc       = 0;
+    root->field    = TP_NO_SYMBOL;
+    root->alias    = TP_NO_SYMBOL;
+    root->kind     = TP_NO_SYMBOL;
+    root->node     = TP_NO_INDEX;
+    root->flags    = 0;
+    return root;
+}
+
+static inline tp_stackless_frame *tp_stackless_frame_push(tp_stackless_stack *stack)
+{
+    uint32_t index = stack->frame_depth;
+    if (index < TP_STACKLESS_INLINE_FRAMES) {
+        stack->frame_depth = index + 1u;
+        return &stack->inline_frames[index];
+    }
+    return tp_stackless_frame_push_slow(stack);
+}
+
+static inline tp_stackless_frame *tp_stackless_frame_at(tp_stackless_stack *stack,
+                                                        uint32_t index)
+{
+    if (index < TP_STACKLESS_INLINE_FRAMES)
+        return &stack->inline_frames[index];
+    {
+        uint32_t offset = index - TP_STACKLESS_INLINE_FRAMES;
+        return &stack->frame_segments[offset >> TP_STACKLESS_FRAME_SEG_SHIFT]
+                                     [offset & TP_STACKLESS_FRAME_SEG_MASK];
+    }
+}
+
+static inline tp_stackless_save *tp_stackless_save_push(tp_stackless_stack *stack)
+{
+    uint32_t index = stack->save_depth;
+    if (index < TP_STACKLESS_INLINE_SAVES) {
+        stack->save_depth = index + 1u;
+        return &stack->inline_saves[index];
+    }
+    return tp_stackless_save_push_slow(stack);
+}
+
+static inline tp_stackless_save *tp_stackless_save_top(tp_stackless_stack *stack)
+{
+    uint32_t index = stack->save_depth - 1u;
+    if (index < TP_STACKLESS_INLINE_SAVES)
+        return &stack->inline_saves[index];
+    {
+        uint32_t offset = index - TP_STACKLESS_INLINE_SAVES;
+        return &stack->save_segments[offset >> TP_STACKLESS_SAVE_SEG_SHIFT]
+                                    [offset & TP_STACKLESS_SAVE_SEG_MASK];
+    }
+}
+
+static inline void tp_stackless_save_pop(tp_stackless_stack *stack)
+{
+    stack->save_depth--;
+}
+
+/* ** Stackless rule entry prologue. Caller sets frame->sink, frame->field,
+** frame->alias, and frame->flags (baked rule marks) before calling. Returns 1
+** to enter the rule body, or 0 on allocation failure. */
+static inline int tp_stackless_enter(tp_vm_state *state,
+                                     tp_stackless_frame *frame,
+                                     uint32_t symbol)
+{
+    tp_vm_sink *sink  = frame->sink;
+    uint32_t    field = frame->field;
+    uint32_t    alias = frame->alias;
+    uint32_t    kind  = (alias != TP_NO_SYMBOL) ? alias : symbol;
+    uint32_t    marks = (alias == TP_NO_SYMBOL) ? (uint32_t)frame->flags : 0u;
+    frame->kind          = kind;
+    frame->saved_count   = state->parser->builder.count;
+    frame->saved_pos     = state->position;
+    frame->saved_sink    = sink ? sink->count : 0u;
+    frame->saved_held    = tp_vm_held_mark(state);
+    frame->saved_content = state->content_end;
+    frame->flags         = (uint8_t)marks;
+    if (!tp_vm_extras(state, sink))
+        return 0;
+    if (marks & TP_RULE_TRANSPARENT_ALWAYS) {
+        frame->children = sink;
+        frame->node     = sink ? sink->count : 0u;
+        if (state->parser->engine->plug_count != 0)
+            tp_vm_trace_symbol(state, "rule.enter", kind);
+        return 1;
+    }
+    frame->children           = &frame->children_storage;
+    frame->children->items    = 0;
+    frame->children->count    = 0;
+    frame->children->capacity = 0;
+    {
+        uint32_t start = state->content_end;
+        uint32_t node  = tp_tree_builder_push(&state->parser->builder, kind, field,
+                                              start, start, TP_NO_INDEX);
+        if (node == TP_NO_INDEX)
+            return 0;
+        frame->node             = node;
+        frame->children->parent = node;
+    }
+    if (state->parser->engine->plug_count != 0)
+        tp_vm_trace_symbol(state, "rule.enter", kind);
+    return 1;
+}
+
+/* ** Stackless rule exit epilogue. Byte-identical to tp_vm_call_exit (with no
+** packrat memo, matching tp_vm_exit). */
+static inline int tp_stackless_exit(tp_vm_state *state,
+                                    tp_stackless_frame *frame,
+                                    int signal)
+{
+    tp_vm_sink *sink = frame->sink;
+    if (signal == TP_VM_OOM)
+        return TP_VM_OOM;
+    if (signal != TP_VM_MATCH_OK) {
+        state->parser->builder.count = frame->saved_count;
+        state->position              = frame->saved_pos;
+        if (sink)
+            sink->count = frame->saved_sink;
+        tp_vm_held_reset(state, frame->saved_held);
+        state->content_end = frame->saved_content;
+        return TP_VM_FAIL;
+    }
+    if (frame->flags & TP_RULE_TRANSPARENT_ALWAYS) {
+        if (sink && sink->count > frame->node)
+            state->parser->builder.nodes[sink->items[frame->node]].field = frame->field;
+        if (state->parser->engine->plug_count != 0)
+            tp_vm_trace_symbol(state, "rule.exit", frame->kind);
+        return TP_VM_MATCH_OK;
+    }
+    if ((frame->flags & TP_RULE_HIDDEN) && frame->children->count == 1u) {
+        tp_tree_builder *builder = &state->parser->builder;
+        uint32_t         child   = frame->children->items[0];
+        if (state->parser->engine->plug_count != 0)
+            tp_vm_trace_symbol(state, "rule.exit", frame->kind);
+        builder->nodes[child].field        = frame->field;
+        builder->nodes[child].parent       = TP_NO_INDEX;
+        builder->nodes[child].next_sibling = TP_NO_INDEX;
+        if (sink && !tp_vm_sink_push(builder, state->parser->arena, sink, child))
+            return TP_VM_OOM;
+        return TP_VM_MATCH_OK;
+    }
+    tp_vm_sink_close(&state->parser->builder, frame->node, frame->children);
+    if (state->content_end > state->parser->builder.nodes[frame->node].end_byte)
+        state->parser->builder.nodes[frame->node].end_byte = state->content_end;
+    if (state->parser->engine->plug_count != 0)
+        tp_vm_trace_symbol(state, "rule.exit", frame->kind);
+    if (sink && !tp_vm_sink_push(&state->parser->builder, state->parser->arena,
+                                 sink, frame->node))
+        return TP_VM_OOM;
+    return TP_VM_MATCH_OK;
+}
+#endif /* TINYPARSE_AMALGAMATION */
+
 /* ** Run one lowered program to completion on an explicit, arena-backed frame
 ** stack, building into `sink' with the given field/alias decoration (W14-6). This
 ** is the iterative driver -- there is NO C recursion across rule calls, so a
@@ -2034,9 +2268,6 @@ void tp_vm_link_children(tp_tree_builder *builder, uint32_t parent,
 /* ** Synthesize the active recover node's zero-width MISSING insert. Returns 0
 ** on allocation failure. */
 int tp_vm_recover_insert(tp_vm_state *state, tp_vm_sink *sink);
-
-/* ** Emit a rule/token trace event by symbol name (no-op without a trace plug). */
-void tp_vm_trace_symbol(tp_vm_state *state, const char *event, uint32_t symbol);
 
 /* ** Match a MATCH instruction's pattern (token/literal) at the cursor, applying
 ** the lexical-goal redirect, and emit a leaf. The pattern/kind are the IR node
