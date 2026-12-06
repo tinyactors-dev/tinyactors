@@ -217,6 +217,11 @@ intrinsic constructor and by a construction request otherwise; then calls `mapfn
 per element and stores each result. With no `mapfn`, an intrinsic constructor and a source that is
 no other iterable, the native copies it at once.
 
+`URLSearchParams.prototype.forEach(callback, thisArg)` is the mode `TA_VISIT_PARAMS` of the kind:
+it reads the URLSearchParams' list again at each index, so a pair appended during the loop is
+visited and one removed is not, and calls `callback(value, name, params)` with `thisArg` as a
+request per pair.
+
 ## The iteration driver
 
 The kind `TA_DRIVER_ITERATE` (`src/visit.c`) is GetIterator, IteratorStepValue and IteratorClose as
@@ -232,6 +237,9 @@ steps, for a built-in that takes an iterable. Its modes:
   native construction does not take (anything but an array, a collection of the same kind or a
   string for a Set), or when the collection's prototype has an adder of its own (a subclass's
   `add`, a patched `Map.prototype.set`). The collection is made first, empty, as the native makes it.
+- `PARAMS` collects the values as `COLLECT` does, then makes a URLSearchParams of the list with the
+  new target it was given: `new URLSearchParams(iterable)` for an object with an `@@iterator` other
+  than an array, a URL or a URLSearchParams. Each pair must be an array of two.
 
 Each property read (`@@iterator`, `next`, `done`, `value`, an entry's `0` and `1`, `return`, the
 adder) is a plain read in C when the object is an ordinary one and the property is data, a getter's

@@ -160,20 +160,10 @@ eval("2");
     <file name="weakref.js">const session = { id: 7 }; const ref = new WeakRef(session); ref.label = "session"; console.log(ref.label);</file>
     <command args="run --script weakref.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: an own property of a WeakRef</contains></command>
   </case>
-  <case id="url-search-params-foreach-refusal">
-    <description>URLSearchParams's forEach calls guest code, which a native does not: refused by name until it runs on the native driver (p2-native-builtins).</description>
-    <file name="for-each.js"><![CDATA[const filters = new URLSearchParams("status=open&tag=urgent"); filters.forEach((value, name) => console.log(name, value));]]></file>
-    <command args="run --script for-each.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: URLSearchParams's forEach, which calls guest code</contains></command>
-  </case>
   <case id="url-search-params-iterator-refusal">
     <description>URLSearchParams's entries, keys and values are refused by name until its iterators are built (p2-web-platform).</description>
     <file name="entries.js">const filters = new URLSearchParams("status=open"); console.log(filters.entries());</file>
     <command args="run --script entries.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: URLSearchParams's iterators</contains></command>
-  </case>
-  <case id="url-search-params-iterable-refusal">
-    <description>A URLSearchParams made from an iterable other than an array or a URLSearchParams (here a Map) is refused by name until the iterable is read on the native driver (p2-web-platform).</description>
-    <file name="iterable.js">const filters = new URLSearchParams(new Map([["status", "open"]])); console.log(filters.toString());</file>
-    <command args="run --script iterable.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: a URLSearchParams made from an iterable other than an array or a URLSearchParams</contains></command>
   </case>
   <case id="date-subclass-no-arguments">
     <description>A Date subclass constructed with no arguments is refused, naming why.</description>

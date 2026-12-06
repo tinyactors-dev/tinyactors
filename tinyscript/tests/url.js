@@ -58,5 +58,20 @@ export function main() {
   if (Object.prototype.toString.call(api) !== "[object URL]" || Object.prototype.toString.call(params) !== "[object URLSearchParams]") return 26;
   class Endpoint extends URL {}
   if (!(new Endpoint("https://api.example/v1") instanceof Endpoint) || new Endpoint("https://api.example/v1").pathname !== "/v1") return 27;
+  // forEach rereads the live list: a pair appended during the loop is visited, one removed is not.
+  const cart = new URLSearchParams("sku=a1&sku=b2&coupon=x");
+  const seen = [];
+  cart.forEach(function (value, name, owner) {
+    seen.push(name + ":" + value + ":" + (owner === cart) + ":" + (this === record));
+    if (value === "a1") { cart.delete("coupon"); cart.append("gift", "yes"); }
+  }, record);
+  if (seen.join(",") !== "sku:a1:true:true,sku:b2:true:true,gift:yes:true:true") return 28;
+  if (!throws(TypeError, () => cart.forEach(1)) || !throws(RangeError, () => cart.forEach(() => { throw new RangeError("stop"); }))) return 29;
+  // Any other iterable is read on the iteration driver: a Map, a generator, a custom iterator.
+  function* lines() { yield ["sku", "c3"]; yield ["qty", 2]; }
+  if (new URLSearchParams(new Map([["order", "17"]])).toString() !== "order=17" || new URLSearchParams(lines()).toString() !== "sku=c3&qty=2") return 30;
+  if (!throws(TypeError, () => new URLSearchParams(new Set([["only"]])))) return 31;
+  class Query extends URLSearchParams {}
+  if (!(new Query(new Set([["page", "2"]])) instanceof Query) || new Query(new Set([["page", "2"]])).get("page") !== "2") return 32;
   return 0;
 }

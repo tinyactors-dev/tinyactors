@@ -952,12 +952,15 @@ bool ta_visit_from_start(ta_tinyscript_executor *state, const ta_typed_from *fro
  * intrinsic constructor by plain reads; else *started is false and the native copies. */
 typedef struct { ta_binary64 receiver; ta_native_arguments args; uint32_t base; bool truth_result; } ta_typed_slice;
 bool ta_visit_slice_start(ta_tinyscript_executor *state, const ta_typed_slice *slice, bool *started);
+/* URLSearchParams.prototype.forEach(callback, thisArg) on the visit driver: the receiver's list is
+ * read again at each index, so pairs the callback adds or removes are seen. */
+bool ta_visit_params_start(ta_tinyscript_executor *state, const ta_visit_request *request);
 
 /* visit.c: the iteration driver, TA_DRIVER_ITERATE. COLLECT returns an array of an
  * iterable's values (IteratorToList), TYPED a typed array of the type and prototype made of them, SET
  * and MAP add each value or entry to the target with its add or set (AddEntriesFromIterable). method
  * is an iterator method already read (GetIteratorFromMethod), or undefined for GetIterator. */
-typedef enum { TA_ITERATE_COLLECT = 1, TA_ITERATE_TYPED, TA_ITERATE_SET, TA_ITERATE_MAP, TA_ITERATE_MODES } ta_iterate_mode;
+typedef enum { TA_ITERATE_COLLECT = 1, TA_ITERATE_TYPED, TA_ITERATE_SET, TA_ITERATE_MAP, TA_ITERATE_PARAMS, TA_ITERATE_MODES } ta_iterate_mode;
 typedef struct { ta_binary64 iterable, method, target, prototype; unsigned mode; double type; bool truth_result; } ta_iterate_request;
 bool ta_iterate_start(ta_tinyscript_executor *state, const ta_iterate_request *request);
 bool ta_iterate_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);

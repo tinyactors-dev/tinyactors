@@ -1688,7 +1688,18 @@ static bool ta_params_from_record(ta_url_context *context, ta_binary64 init, ta_
     return true;
 }
 
-/* new URLSearchParams(init) (URL standard 6.2). */
+bool ta_params_iterates(ta_tinyscript_executor *state, ta_binary64 init)
+{
+    uint8_t kind = ta_tag_kind(init.bits);
+    if (!ta_object_type(kind) || kind == TA_ARRAY || ta_params_at(state, init) || ta_url_at_value(state, init)) return false;
+    if (kind != TA_RECORD) return true;
+    ta_key iterator = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
+    uint64_t found;
+    return ta_chain_lookup(state, (ta_key_query){init, &iterator}, &found) && ta_tag_kind(found) != TA_VOID;
+}
+
+/* new URLSearchParams(init) (URL standard 6.2): an init that is an iterable other than an array or
+ * a URLSearchParams (ta_params_iterates) is collected into an array by the iteration driver first. */
 static bool ta_params_construct(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
@@ -1703,14 +1714,10 @@ static bool ta_params_construct(ta_tinyscript_executor *state, const ta_web_call
         if (!ta_params_list(&context, other, &list)) return false;
     } else if (kind == TA_ARRAY) {
         if (!ta_params_from_array(&context, init, &list)) return false;
+    } else if (ta_params_iterates(state, init)) {
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP); /* the iteration driver collects it first */
     } else if (kind == TA_RECORD && !ta_url_at_value(state, init)) {
-        ta_key iterator = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
-        uint64_t found;
-        if (ta_chain_lookup(state, (ta_key_query){init, &iterator}, &found) && ta_tag_kind(found) != TA_VOID)
-            return ta_unsupported(state, "a URLSearchParams made from an iterable other than an array or a URLSearchParams");
         if (!ta_params_from_record(&context, init, &list)) return false;
-    } else if (ta_object_type(kind) && kind != TA_RECORD) {
-        return ta_unsupported(state, "a URLSearchParams made from an iterable other than an array or a URLSearchParams");
     } else {
         ta_bytes units;
         if (!ta_url_argument(state, init, &units)) return false;
@@ -1722,6 +1729,23 @@ static bool ta_params_construct(ta_tinyscript_executor *state, const ta_web_call
     if (!box) return false;
     ta_binary64 made = ta_pop_slot(state);
     return ta_params_update(&context, ta_params_at(state, made), &list) && ta_push_slot(state, made);
+}
+
+bool ta_params_entry(ta_tinyscript_executor *state, ta_binary64 params, ta_params_pair *entry)
+{
+    ta_params_box *box = ta_params_at(state, params);
+    if (!box) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a URLSearchParams");
+    ta_url_context context = {state};
+    ta_url_list list;
+    if (!ta_params_list(&context, box, &list)) return false;
+    entry->present = entry->index < list.count;
+    if (!entry->present) return true;
+    ta_url_pair pair = list.pairs[entry->index];
+    if (!ta_url_push_units(state, pair.name)) return false;
+    entry->name = ta_pop_slot(state);
+    if (!ta_url_push_units(state, pair.value)) return false;
+    entry->value = ta_pop_slot(state);
+    return true;
 }
 
 static bool ta_url_same(ta_bytes a, ta_bytes b)
@@ -1744,7 +1768,6 @@ static bool ta_params_member(ta_tinyscript_executor *state, const ta_web_call *c
         ta_url_text text = {0};
         return ta_url_form_serialize(&context, &list, &text) && ta_url_push_text(state, ta_url_bytes(&text));
     }
-    if (id == TA_NATIVE_PROTO_URLSEARCHPARAMS_FOREACH) return ta_unsupported(state, "URLSearchParams's forEach, which calls guest code");
     if (id == TA_NATIVE_PROTO_URLSEARCHPARAMS_ENTRIES || id == TA_NATIVE_PROTO_URLSEARCHPARAMS_KEYS || id == TA_NATIVE_PROTO_URLSEARCHPARAMS_VALUES)
         return ta_unsupported(state, "URLSearchParams's iterators");
     if (id == TA_NATIVE_PROTO_URLSEARCHPARAMS_SORT) {

@@ -764,6 +764,11 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         if (!ta_visit_slice_start(state, &(ta_typed_slice){frame[0], {frame + 2, count}, base, truth_result}, &driven)) return false;
         if (driven) return true;
     }
+    if (!construct && id == TA_NATIVE_PROTO_URLSEARCHPARAMS_FOREACH && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+        ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+        return ta_visit_params_start(state, &(ta_visit_request){frame[0], count ? frame[2] : undef, count > 1 ? frame[3] : undef,
+            0, base, count > 1, truth_result, false});
+    }
     unsigned typed_mode = !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE ? ta_visit_typed_mode(id) : 0;
     if (typed_mode) {
         /* %TypedArray%.prototype's callback methods run on the visit driver (visit.c). */
@@ -992,6 +997,11 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             state->hot.value_count = base;
             return ta_iterate_start(state, &(ta_iterate_request){.iterable = source, .method = undef, .target = undef,
                 .prototype = prototype, .mode = TA_ITERATE_TYPED, .type = type, .truth_result = truth_result});
+        }
+        if (id == TA_NATIVE_GLOBAL_URLSEARCHPARAMS && ta_params_iterates(state, source)) {
+            state->hot.value_count = base;
+            return ta_iterate_start(state, &(ta_iterate_request){.iterable = source, .method = undef, .target = undef,
+                .prototype = frame[0], .mode = TA_ITERATE_PARAMS, .truth_result = truth_result});
         }
         if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKSET && ta_collection_iterates(state, &construction)) {
             if (!ta_invoke_native_constructor(state, &(ta_native_invocation){frame[0], frame[1], {NULL, 0}})) return false;

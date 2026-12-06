@@ -1095,6 +1095,13 @@ bool ta_encoding_method(ta_tinyscript_executor *state, const ta_web_call *call);
 bool ta_url_prototype(ta_tinyscript_executor *state, uint32_t native);
 /* new URL(url, base) and new URLSearchParams(init); the call's receiver is the new target. */
 bool ta_url_construct(ta_tinyscript_executor *state, const ta_web_call *call);
+/* Whether init is an iterable new URLSearchParams collects with the iteration driver: an object
+ * other than an array, a URL or a URLSearchParams that has an @@iterator, or an exotic object. */
+bool ta_params_iterates(ta_tinyscript_executor *state, ta_binary64 init);
+/* The pair at index of a URLSearchParams's list as it is now, its name and value strings made;
+ * present is false past its end. A TypeError for a value that is no URLSearchParams. */
+typedef struct { uint32_t index; bool present; ta_binary64 name, value; } ta_params_pair;
+bool ta_params_entry(ta_tinyscript_executor *state, ta_binary64 params, ta_params_pair *entry);
 /* URL's and URLSearchParams's methods, getters, setters and statics, and a call of either without new. */
 bool ta_url_method(ta_tinyscript_executor *state, const ta_web_call *call);
 

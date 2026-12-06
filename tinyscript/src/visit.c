@@ -20,6 +20,7 @@ enum {
     TA_VISIT_FINDINDEX, TA_VISIT_FINDLASTINDEX, TA_VISIT_REDUCE, TA_VISIT_REDUCERIGHT,
     TA_VISIT_FROM, /* %TypedArray%.from: no array-visitors.xsl method; its list's elements mapped into a typed array. */
     TA_VISIT_SLICE, /* %TypedArray%.prototype.slice with a species of its own: its result made, then copied into. */
+    TA_VISIT_PARAMS, /* URLSearchParams.prototype.forEach: (value, name, params) per pair of its live list. */
     TA_VISIT_MODES
 };
 /* A phase: the next index to visit, an index getter's result, a callback's result; a typed array's
@@ -369,6 +370,15 @@ static bool ta_visit_fast(ta_tinyscript_executor *state, ta_frame *driver, unsig
  * its own), then the callback's call; past the last index, the result. */
 static bool ta_visit_next(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
 {
+    if (mode == TA_VISIT_PARAMS) { /* The list is read again at each index: the callback may change it. */
+        ta_binary64 *locals = driver->locals;
+        ta_params_pair pair = {.index = (uint32_t)locals[TA_VISIT_INDEX].number};
+        if (!ta_params_entry(state, locals[TA_VISIT_LIST], &pair)) return false;
+        if (!pair.present) return ta_driver_return(state, driver, ta_pack_value(TA_VOID, 0));
+        ta_binary64 arguments[3] = {pair.value, pair.name, locals[TA_VISIT_LIST]};
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){locals[TA_VISIT_CALLBACK], locals[TA_VISIT_THIS], arguments, 3,
+            ta_visit_step(mode, TA_VISIT_CALLED)});
+    }
     if (ta_visit_fast(state, driver, mode)) return true;
     if (state->hot.status != TA_TINYSCRIPT_YIELD || state->hot.pending_error) return false;
     ta_binary64 *locals = driver->locals;
@@ -417,7 +427,7 @@ static bool ta_visit_called(ta_tinyscript_executor *state, const ta_visit *visit
     unsigned mode = visit->mode;
     ta_binary64 *locals = driver->locals;
     bool truth = false;
-    if (mode != TA_VISIT_FOREACH && mode != TA_VISIT_MAP && mode != TA_VISIT_FROM && !ta_visit_reduces(mode)) {
+    if (mode != TA_VISIT_FOREACH && mode != TA_VISIT_MAP && mode != TA_VISIT_FROM && mode != TA_VISIT_PARAMS && !ta_visit_reduces(mode)) {
         if (!ta_push_slot(state, value) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
         truth = ta_pop(state) != 0;
     }
@@ -634,7 +644,7 @@ bool ta_visit_start(ta_tinyscript_executor *state, const ta_visit_request *reque
  *
  * GetIterator, IteratorStepValue and IteratorClose (7.4) as driver steps, for a built-in that takes
  * an iterable: IteratorToList (COLLECT, which returns an array of the values, and TYPED, which makes
- * a typed array of them), and AddEntriesFromIterable and its Set form (MAP and SET, which call the
+ * a typed array of them, and PARAMS, which makes a URLSearchParams of them), and AddEntriesFromIterable and its Set form (MAP and SET, which call the
  * adder per value and close the iterator when the adder or an entry's read throws). Each value
  * costs at least the next method's call, a request, so no step loops over the iterable in C.
  *
@@ -734,6 +744,12 @@ static bool ta_iterate_finish(ta_tinyscript_executor *state, ta_frame *driver, u
     if (mode == TA_ITERATE_TYPED) {
         if (!ta_typed_from_list(state, &(ta_typed_list){locals[TA_ITERATE_TARGET], locals[TA_ITERATE_PROTOTYPE],
                 (uint8_t)locals[TA_ITERATE_TYPE].number})) return false;
+        return ta_driver_return(state, driver, ta_pop_slot(state));
+    }
+    if (mode == TA_ITERATE_PARAMS) {
+        /* new URLSearchParams(list), its new target kept in the prototype's slot. */
+        if (!ta_url_construct(state, &(ta_web_call){TA_NATIVE_GLOBAL_URLSEARCHPARAMS, locals[TA_ITERATE_PROTOTYPE],
+                {&locals[TA_ITERATE_TARGET], 1}})) return false;
         return ta_driver_return(state, driver, ta_pop_slot(state));
     }
     return ta_driver_return(state, driver, locals[TA_ITERATE_TARGET]);
@@ -873,7 +889,7 @@ bool ta_iterate_start(ta_tinyscript_executor *state, const ta_iterate_request *r
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0), target = request->target;
     unsigned phase = request->mode == TA_ITERATE_SET || request->mode == TA_ITERATE_MAP ? TA_ITERATE_ADDER_READ :
         ta_tag_kind(request->method.bits) != TA_VOID ? TA_ITERATE_METHOD : TA_ITERATE_START;
-    if (request->mode == TA_ITERATE_COLLECT || request->mode == TA_ITERATE_TYPED) {
+    if (request->mode == TA_ITERATE_COLLECT || request->mode == TA_ITERATE_TYPED || request->mode == TA_ITERATE_PARAMS) {
         if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
         target = ta_pack_value(TA_ARRAY, ta_pop(state));
     }
@@ -1203,5 +1219,23 @@ bool ta_visit_slice_start(ta_tinyscript_executor *state, const ta_typed_slice *s
             .count = TA_DRIVER_SLOTS - 1, .truth_result = slice->truth_result})) return false;
     ta_driver_continue(ta_frame_top(state), ta_visit_step(TA_VISIT_SLICE, TA_VISIT_CREATE));
     *started = true;
+    return true;
+}
+
+bool ta_visit_params_start(ta_tinyscript_executor *state, const ta_visit_request *request)
+{
+    ta_params_pair probe = {.index = UINT32_MAX};
+    if (!ta_params_entry(state, request->list, &probe)) return false; /* Its TypeError for another receiver. */
+    if (!ta_callable(request->callback)) return ta_language_error(state, TA_ERROR_TYPEERROR, "The callback is not a function");
+    state->hot.value_count = request->base;
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
+        [TA_VISIT_LIST - 1] = request->list, [TA_VISIT_CALLBACK - 1] = request->callback, [TA_VISIT_THIS - 1] = request->option,
+        [TA_VISIT_LENGTH - 1] = {.number = 0}, [TA_VISIT_INDEX - 1] = {.number = 0}, [TA_VISIT_RESULT - 1] = undefined,
+        [TA_VISIT_VALUE - 1] = undefined,
+    };
+    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_VISIT, .operands = operands,
+            .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;
+    ta_driver_continue(ta_frame_top(state), ta_visit_step(TA_VISIT_PARAMS, TA_VISIT_NEXT));
     return true;
 }
