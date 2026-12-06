@@ -2504,178 +2504,545 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
         ta_frame *frame = ta_frame_top(invocation);
         const ta_prepared_function *fn = frame->function;
         const ta_instruction *instructions = fn->instructions;
-        const ta_numeric_block *const *blocks = fn->blocks;
         ta_binary64 *locals = frame->locals;
         uint32_t pc = frame->position;
         ta_binary64 *values = invocation->hot.values;
         uint32_t sp = invocation->hot.value_count;
-        uint32_t fn_count = fn->count;
         for (; spent < fuel;) {
-            if (blocks != NULL && blocks[pc] != NULL && sp < TA_VALUE_DEPTH - TA_REGION_INSTRUCTIONS) {
-                frame->position = pc;
-                invocation->hot.value_count = sp;
-                uint32_t before_frames = invocation->frame_count;
-                spent += ta_run_blocks(invocation, frame, fuel - spent);
-                if (spent == fuel) goto loop_done;
-                if (invocation->frame_count != before_frames) {
-                    if (invocation->hot.status != TA_TINYSCRIPT_YIELD) goto loop_done;
-                    frame = ta_frame_top(invocation);
-                    fn = frame->function;
-                    instructions = fn->instructions;
-                    blocks = fn->blocks;
-                    locals = frame->locals;
-                    fn_count = fn->count;
-                    pc = frame->position;
-                    sp = invocation->hot.value_count;
-                    continue;
-                }
-                pc = frame->position;
-                sp = invocation->hot.value_count;
-            }
             const ta_instruction *operation = &instructions[pc++];
-            if (operation->dispatch_pad != 0) {
-                uint32_t pad = operation->dispatch_pad;
-                if (fuel - spent >= (uint64_t)pad + 2u) {
-                    uint32_t supplied = (uint32_t)(int32_t)operation[pad].number;
-                    uint64_t base_cost = (uint64_t)pad + 2u;
-                    pc += pad + 1u;
-                    frame->position = pc;
-                    invocation->hot.value_count = sp;
-                    spent += base_cost;
-                    ta_padded_dispatch call = {.remaining = fuel - spent + 1u, .spent = 0, .pad = pad, .supplied = supplied};
-                    bool ok = ta_dispatch_padded(invocation, &operation[pad + 1u], &call);
-                    spent += call.spent;
-                    if (!ok && (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, fuel))) goto loop_done;
-                    if (invocation->hot.status != TA_TINYSCRIPT_YIELD) goto loop_done;
-                    frame = ta_frame_top(invocation);
-                    fn = frame->function;
-                    instructions = fn->instructions;
-                    blocks = fn->blocks;
-                    locals = frame->locals;
-                    fn_count = fn->count;
-                    pc = frame->position;
-                    sp = invocation->hot.value_count;
-                    continue;
-                }
-            }
-            if (operation->packs_word && fuel - spent >= 4 && sp <= TA_VALUE_DEPTH - 2) {
-                double source = operation->opcode == TA_OP_LOCAL_GET ?
-                    locals[operation->argument].number : operation->number;
-                values[sp++].bits = ta_integer_bits(source) | operation[2].bits;
-                pc += 3;
-                spent += 4;
-                continue;
-            }
-            switch (operation->opcode) {
-                case TA_OP_LOCAL_GET:
+            switch (operation->fast_op) {
+                case TA_FAST_LOCAL_GET:
                     if (__builtin_expect(sp >= TA_VALUE_DEPTH, 0)) break;
                     values[sp++] = locals[operation->argument];
                     ++spent;
                     continue;
-                case TA_OP_I64_CONST:
+                case TA_FAST_I64_CONST:
                     if (__builtin_expect(sp >= TA_VALUE_DEPTH, 0)) break;
                     values[sp++].bits = operation->bits;
                     ++spent;
                     continue;
-                case TA_OP_I32_CONST:
-                case TA_OP_F64_CONST:
+                case TA_FAST_NUMBER_CONST:
                     if (__builtin_expect(sp >= TA_VALUE_DEPTH, 0)) break;
                     values[sp++].number = operation->number;
                     ++spent;
                     continue;
-                case TA_OP_LOCAL_TEE:
+                case TA_FAST_LOCAL_TEE:
                     locals[operation->argument] = values[sp - 1];
                     ++spent;
                     continue;
-                case TA_OP_LOCAL_SET:
+                case TA_FAST_LOCAL_SET:
                     locals[operation->argument] = values[--sp];
                     ++spent;
                     continue;
-                case TA_OP_GLOBAL_GET:
+                case TA_FAST_GLOBAL_GET:
                     if (__builtin_expect(sp >= TA_VALUE_DEPTH, 0)) break;
                     values[sp++] = operation->global_slot ? invocation->globals[operation->global_slot - 1]
                                                           : (ta_binary64){.bits = operation->bits};
                     ++spent;
                     continue;
-                case TA_OP_DROP:
+                case TA_FAST_GLOBAL_SET:
+                    invocation->globals[operation->global_slot - 1] = values[--sp];
+                    ++spent;
+                    continue;
+                case TA_FAST_DROP:
                     --sp;
                     ++spent;
                     continue;
-                case TA_OP_I32_EQZ:
+                case TA_FAST_I32_EQZ:
                     values[sp - 1].number = values[sp - 1].number == 0;
                     ++spent;
                     continue;
-                case TA_OP_I64_EXTEND_I32_U:
+                case TA_FAST_I32_EQ: {
+                    int32_t right = (int32_t)values[--sp].number;
+                    values[sp - 1].number = (int32_t)values[sp - 1].number == right;
+                    ++spent;
+                    continue;
+                }
+                case TA_FAST_I32_NE: {
+                    int32_t right = (int32_t)values[--sp].number;
+                    values[sp - 1].number = (int32_t)values[sp - 1].number != right;
+                    ++spent;
+                    continue;
+                }
+                case TA_FAST_I32_LT_S: {
+                    int32_t right = (int32_t)values[--sp].number;
+                    values[sp - 1].number = (int32_t)values[sp - 1].number < right;
+                    ++spent;
+                    continue;
+                }
+                case TA_FAST_I32_GT_S: {
+                    int32_t right = (int32_t)values[--sp].number;
+                    values[sp - 1].number = (int32_t)values[sp - 1].number > right;
+                    ++spent;
+                    continue;
+                }
+                case TA_FAST_I32_LE_S: {
+                    int32_t right = (int32_t)values[--sp].number;
+                    values[sp - 1].number = (int32_t)values[sp - 1].number <= right;
+                    ++spent;
+                    continue;
+                }
+                case TA_FAST_I32_GE_S: {
+                    int32_t right = (int32_t)values[--sp].number;
+                    values[sp - 1].number = (int32_t)values[sp - 1].number >= right;
+                    ++spent;
+                    continue;
+                }
+                case TA_FAST_I32_OR: {
+                    uint32_t right = ta_integer_bits(values[--sp].number);
+                    values[sp - 1].number = ta_integer_value(ta_integer_bits(values[sp - 1].number) | right);
+                    ++spent;
+                    continue;
+                }
+                case TA_FAST_I64_EXTEND_I32_U:
                     values[sp - 1].bits = ta_integer_bits(values[sp - 1].number);
                     ++spent;
                     continue;
-                case TA_OP_I64_OR: {
+                case TA_FAST_I64_OR: {
                     uint64_t right = values[--sp].bits;
                     values[sp - 1].bits |= right;
                     ++spent;
                     continue;
                 }
-                case TA_OP_I64_EQ: {
+                case TA_FAST_I64_EQ: {
                     uint64_t right = values[--sp].bits;
                     values[sp - 1].number = values[sp - 1].bits == right;
                     ++spent;
                     continue;
                 }
-                case TA_OP_IF:
+                case TA_FAST_I64_NE: {
+                    uint64_t right = values[--sp].bits;
+                    values[sp - 1].number = values[sp - 1].bits != right;
+                    ++spent;
+                    continue;
+                }
+                case TA_FAST_IF:
                     if (values[--sp].number == 0) pc = operation->target;
                     ++spent;
                     continue;
-                case TA_OP_ELSE:
+                case TA_FAST_ELSE:
+                case TA_FAST_BR_SIMPLE:
                     pc = operation->target;
                     ++spent;
                     continue;
-                case TA_OP_BLOCK:
-                case TA_OP_LOOP:
+                case TA_FAST_BR_IF_SIMPLE:
+                    if (values[--sp].number != 0) pc = operation->target;
                     ++spent;
                     continue;
-                case TA_OP_END:
-                    if (pc != fn_count) {
-                        ++spent;
+                case TA_FAST_NOP:
+                    ++spent;
+                    continue;
+                case TA_FAST_PACK_WORD:
+                run_pack_word:
+                    if (fuel - spent >= 4 && sp <= TA_VALUE_DEPTH - 2) {
+                        double source = operation->opcode == TA_OP_LOCAL_GET ?
+                            locals[operation->argument].number : operation->number;
+                        values[sp++].bits = ta_integer_bits(source) | operation[2].bits;
+                        pc += 3;
+                        spent += 4;
                         continue;
                     }
                     break;
-                case TA_OP_BR:
-                    if (operation->target != TA_NO_TARGET && !operation->trims_stack) {
-                        pc = operation->target;
+                case TA_FAST_DISPATCH_PAD:
+                run_dispatch_pad: {
+                    uint32_t pad = operation->dispatch_pad;
+                    if (fuel - spent >= (uint64_t)pad + 2u) {
+                        uint32_t supplied = (uint32_t)(int32_t)operation[pad].number;
+                        uint64_t base_cost = (uint64_t)pad + 2u;
+                        pc += pad + 1u;
+                        frame->position = pc;
+                        invocation->hot.value_count = sp;
+                        spent += base_cost;
+                        ta_padded_dispatch call = {.remaining = fuel - spent + 1u, .spent = 0, .pad = pad, .supplied = supplied};
+                        bool ok = ta_dispatch_padded(invocation, &operation[pad + 1u], &call);
+                        spent += call.spent;
+                        if (!ok && (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, fuel))) goto loop_done;
+                        if (invocation->hot.status != TA_TINYSCRIPT_YIELD) goto loop_done;
+                        goto reload_frame;
+                    }
+                    break;
+                }
+                case TA_FAST_DISPATCH_CALL:
+                run_dispatch_call: {
+                    frame->position = pc;
+                    invocation->hot.value_count = sp;
+                    uint64_t used = ta_try_fast_dispatch(invocation, operation->argument, fuel - spent);
+                    if (used) {
+                        spent += used;
+                        sp = invocation->hot.value_count;
+                        continue;
+                    }
+                    goto run_step_synced;
+                }
+                case TA_FAST_BLOCK: {
+                    uint32_t entry_pc = pc - 1u;
+                    if (sp < TA_VALUE_DEPTH - TA_REGION_INSTRUCTIONS) {
+                        frame->position = entry_pc;
+                        invocation->hot.value_count = sp;
+                        uint32_t before_frames = invocation->frame_count;
+                        uint64_t used = ta_run_blocks(invocation, frame, fuel - spent);
+                        spent += used;
+                        if (spent == fuel) goto loop_done;
+                        if (invocation->frame_count != before_frames || frame->function != fn || frame->locals != locals) {
+                            if (invocation->hot.status != TA_TINYSCRIPT_YIELD) goto loop_done;
+                            goto reload_frame;
+                        }
+                        pc = frame->position;
+                        sp = invocation->hot.value_count;
+                        if (used != 0) continue;
+                        ++pc;
+                    }
+                    if (operation->dispatch_pad != 0 && fuel - spent >= (uint64_t)operation->dispatch_pad + 2u) goto run_dispatch_pad;
+                    if (operation->packs_word && fuel - spent >= 4 && sp <= TA_VALUE_DEPTH - 2) goto run_pack_word;
+                    if (operation->opcode == TA_OP_DISPATCH_CALL) goto run_dispatch_call;
+                    break;
+                }
+                case TA_FAST_RETURN:
+                    if (invocation->frame_count > 1 && frame->return_mode == TA_RETURN_PLAIN &&
+                        !frame->truth_result && invocation->frame_count != invocation->initializing) {
+                        bool has_result = fn->type->result != TA_VOID;
+                        ta_binary64 value = has_result ? values[--sp] : (ta_binary64){0};
+                        sp = frame->value_base;
+                        if (!has_result || sp < TA_VALUE_DEPTH) {
+                            if (has_result) values[sp++] = value;
+                            ta_pop_frame(invocation);
+                            frame = ta_frame_top(invocation);
+                            fn = frame->function;
+                            instructions = fn->instructions;
+                            locals = frame->locals;
+                            pc = frame->position;
+                            ++spent;
+                            continue;
+                        }
+                    }
+                    break;
+                case TA_FAST_CALL_GUEST: {
+                    frame->position = pc;
+                    invocation->hot.value_count = sp;
+                    ++spent;
+                    if (!ta_start_frame(invocation, &invocation->module->functions[operation->argument])) {
+                        invocation->hot.status = TA_TINYSCRIPT_LIMIT;
+                        goto loop_done;
+                    }
+                    goto reload_frame;
+                }
+                case TA_FAST_VALUE_NUMBER:
+                    values[sp - 1] = ta_pack_value(TA_NUMBER, values[sp - 1].number);
+                    ++spent;
+                    continue;
+                case TA_FAST_GLOBAL_OBJECT: {
+                    uint32_t global_id = invocation->hot.well_known[TA_WELL_KNOWN_GLOBAL_OBJECT];
+                    if (__builtin_expect(global_id != 0 && sp < TA_VALUE_DEPTH, 1)) {
+                        values[sp++].number = (double)global_id;
                         ++spent;
                         continue;
                     }
-                    break;
-                case TA_OP_BR_IF:
-                    if (operation->target != TA_NO_TARGET && !operation->trims_stack) {
-                        if (values[--sp].number != 0) pc = operation->target;
+                    goto run_intrinsic;
+                }
+                case TA_FAST_MODULE_INITIALIZED:
+                    if (__builtin_expect(values[sp - 1].number != 0, 1)) {
+                        --sp;
                         ++spent;
                         continue;
                     }
-                    break;
+                    goto run_intrinsic;
+                case TA_FAST_READ_INTRINSIC_BINDING:
+                    if (__builtin_expect(!invocation->hot.builtins_patched, 1)) {
+                        uint32_t id = (uint32_t)(int32_t)values[sp - 1].number;
+                        if (__builtin_expect(id != 0 && id < TA_NATIVE_COUNT && ta_initial_binding[id], 1)) {
+                            values[sp - 1] = ta_pack_value(TA_NATIVE, (double)id);
+                            ++spent;
+                            continue;
+                        }
+                    }
+                    goto run_intrinsic;
+                case TA_FAST_RESUME_KIND:
+                    if (__builtin_expect(sp < TA_VALUE_DEPTH, 1)) {
+                        values[sp++].number = (double)invocation->resume_kind;
+                        ++spent;
+                        continue;
+                    }
+                    goto run_intrinsic;
+                case TA_FAST_NUMBER_INT32:
+                    values[sp - 1].number = (double)(int32_t)ta_number_word(values[sp - 1].number);
+                    ++spent;
+                    continue;
+                case TA_FAST_REQUIRE_OBJECT:
+                    if (__builtin_expect(ta_object_type(ta_tag_kind(values[sp - 1].bits)), 1)) {
+                        ++spent;
+                        continue;
+                    }
+                    goto run_intrinsic;
+                case TA_FAST_DISPATCH_SLOT: {
+                    ta_binary64 value = values[sp - 1];
+                    uint8_t kind = ta_tag_kind(value.bits);
+                    if (kind == TA_FUNCTION) {
+                        uint32_t target = ta_function_target(invocation, ta_unpack_scalar(value));
+                        if (target != 0) {
+                            values[sp - 1].number = (double)target;
+                            ++spent;
+                            continue;
+                        }
+                    } else if (kind == TA_NATIVE) {
+                        uint32_t slot = (uint32_t)value.bits;
+                        if (slot != 0 && slot < TA_NATIVE_COUNT) {
+                            values[sp - 1].number = 1.0;
+                            ++spent;
+                            continue;
+                        }
+                    }
+                    goto run_intrinsic;
+                }
+                case TA_FAST_CELL_READ: {
+                    const ta_object *cell = ta_session_object_at(invocation, (uint32_t)(int32_t)values[sp - 1].number, TA_OBJECT_CELL);
+                    if (__builtin_expect(cell != NULL && cell->value.cell != ta_tag_prefix(0), 1)) {
+                        values[sp - 1].bits = cell->value.cell;
+                        ++spent;
+                        continue;
+                    }
+                    goto run_intrinsic;
+                }
+                case TA_FAST_CELL_WRITE: {
+                    ta_object *cell = ta_session_object_at(invocation, (uint32_t)(int32_t)values[sp - 2].number, TA_OBJECT_CELL);
+                    if (__builtin_expect(cell != NULL && cell->value.cell != ta_tag_prefix(0), 1)) {
+                        cell->value.cell = values[sp - 1].bits;
+                        sp -= 2;
+                        ++spent;
+                        continue;
+                    }
+                    goto run_intrinsic;
+                }
+                case TA_FAST_VALUE_ADD:
+                    if (ta_tag_kind(values[sp - 2].bits) == TA_NUMBER && ta_tag_kind(values[sp - 1].bits) == TA_NUMBER) {
+                        double sum = values[sp - 2].number + values[sp - 1].number;
+                        --sp;
+                        values[sp - 1] = ta_pack_value(TA_NUMBER, sum);
+                        ++spent;
+                        continue;
+                    }
+                    goto run_intrinsic;
+                case TA_FAST_VALUE_ARITHMETIC:
+                    if (ta_tag_kind(values[sp - 3].bits) == TA_NUMBER && ta_tag_kind(values[sp - 2].bits) == TA_NUMBER) {
+                        int32_t sub = (int32_t)values[sp - 1].number;
+                        double left = values[sp - 3].number, right = values[sp - 2].number, out;
+                        if (sub == TA_OP_F64_SUB) out = left - right;
+                        else if (sub == TA_OP_F64_MUL) out = left * right;
+                        else if (sub == TA_OP_F64_DIV) out = left / right;
+                        else goto run_intrinsic;
+                        sp -= 2;
+                        values[sp - 1] = ta_pack_value(TA_NUMBER, out);
+                        ++spent;
+                        continue;
+                    }
+                    goto run_intrinsic;
+                case TA_FAST_VALUE_RELATIONAL:
+                    if (ta_tag_kind(values[sp - 3].bits) == TA_NUMBER && ta_tag_kind(values[sp - 2].bits) == TA_NUMBER) {
+                        int32_t sub = (int32_t)values[sp - 1].number;
+                        double left = values[sp - 3].number, right = values[sp - 2].number;
+                        bool res;
+                        if (sub == TA_OP_F64_LT) res = left < right;
+                        else if (sub == TA_OP_F64_GT) res = left > right;
+                        else if (sub == TA_OP_F64_LE) res = left <= right;
+                        else if (sub == TA_OP_F64_GE) res = left >= right;
+                        else goto run_intrinsic;
+                        sp -= 2;
+                        values[sp - 1].number = res;
+                        ++spent;
+                        continue;
+                    }
+                    goto run_intrinsic;
+                case TA_FAST_VALUE_EQUAL: {
+                    ta_binary64 left = values[sp - 2], right = values[sp - 1];
+                    uint8_t l_kind = ta_tag_kind(left.bits), r_kind = ta_tag_kind(right.bits);
+                    if (l_kind != r_kind) {
+                        --sp;
+                        values[sp - 1].number = 0;
+                        ++spent;
+                        continue;
+                    }
+                    if (l_kind == TA_NUMBER) {
+                        --sp;
+                        values[sp - 1].number = left.number == right.number;
+                        ++spent;
+                        continue;
+                    }
+                    if ((l_kind == TA_VOID || l_kind == TA_NULL) && (uint32_t)left.bits == 0 && (uint32_t)right.bits == 0) {
+                        --sp;
+                        values[sp - 1].number = 1;
+                        ++spent;
+                        continue;
+                    }
+                    if (l_kind == TA_BOOLEAN && (uint32_t)left.bits <= 1 && (uint32_t)right.bits <= 1) {
+                        --sp;
+                        values[sp - 1].number = left.bits == right.bits;
+                        ++spent;
+                        continue;
+                    }
+                    goto run_intrinsic;
+                }
+                case TA_FAST_VALUE_TRUTH: {
+                    ta_binary64 val = values[sp - 1];
+                    uint8_t kind = ta_tag_kind(val.bits);
+                    if (kind == TA_NUMBER) {
+                        values[sp - 1].number = val.number != 0 && val.number == val.number;
+                        ++spent;
+                        continue;
+                    }
+                    if (kind == TA_BOOLEAN && (uint32_t)val.bits <= 1) {
+                        values[sp - 1].number = (uint32_t)val.bits != 0;
+                        ++spent;
+                        continue;
+                    }
+                    if ((kind == TA_VOID || kind == TA_NULL) && (uint32_t)val.bits == 0) {
+                        values[sp - 1].number = 0;
+                        ++spent;
+                        continue;
+                    }
+                    if (kind == TA_RECORD && ta_session_object_at(invocation, (uint32_t)val.bits, TA_OBJECT_RECORD) != NULL) {
+                        values[sp - 1].number = 1;
+                        ++spent;
+                        continue;
+                    }
+                    goto run_intrinsic;
+                }
+                case TA_FAST_VALUE_READ_FIELD: {
+                    ta_binary64 receiver = values[sp - 2];
+                    if (ta_tag_kind(receiver.bits) == TA_RECORD) {
+                        uint32_t ref = (uint32_t)receiver.bits;
+                        int32_t name = (int32_t)values[sp - 1].number;
+                        const ta_object *obj = ta_session_object_at(invocation, ref, TA_OBJECT_RECORD);
+                        if (obj != NULL) {
+                            const ta_record *record = obj->value.ordinary.record;
+                            if (record->field_count == TA_RECORD_SHAPED) {
+                                uint32_t identity = record->compact.shape->identity;
+                                uint32_t slot_index = ((identity * UINT32_C(2654435761)) ^ ((uint32_t)name >> 1)) & (TA_LAYOUT_CACHE_SIZE - 1);
+                                if (invocation->layout_fields[slot_index].layout == identity &&
+                                    invocation->layout_fields[slot_index].name == name &&
+                                    ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
+                                    uint64_t val = ta_field_value(record, invocation->layout_fields[slot_index].slot);
+                                    if (__builtin_expect(ta_tag_kind(val) != TA_ACCESSOR, 1)) {
+                                        values[sp - 2].bits = val;
+                                        --sp;
+                                        ++spent;
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
+                        const ta_field_read *cached = &invocation->hot.fields[(ref ^ (uint32_t)name) % TA_FIELD_CACHE_SIZE];
+                        if (ref != 0 && cached->object == ref && cached->name == name &&
+                            __builtin_expect(ta_tag_kind(cached->value) != TA_ACCESSOR, 1)) {
+                            values[sp - 2].bits = cached->value;
+                            --sp;
+                            ++spent;
+                            continue;
+                        }
+                    }
+                    goto run_intrinsic;
+                }
+                case TA_FAST_OBJECT_READ_FIELD: {
+                    uint32_t ref = (uint32_t)(int32_t)values[sp - 2].number;
+                    int32_t name = (int32_t)values[sp - 1].number;
+                    const ta_object *obj = ta_session_object_at(invocation, ref, TA_OBJECT_RECORD);
+                    if (obj != NULL) {
+                        const ta_record *record = obj->value.ordinary.record;
+                        if (record->field_count == TA_RECORD_SHAPED) {
+                            uint32_t identity = record->compact.shape->identity;
+                            uint32_t slot_index = ((identity * UINT32_C(2654435761)) ^ ((uint32_t)name >> 1)) & (TA_LAYOUT_CACHE_SIZE - 1);
+                            if (invocation->layout_fields[slot_index].layout == identity &&
+                                invocation->layout_fields[slot_index].name == name &&
+                                ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch)) {
+                                uint64_t val = ta_field_value(record, invocation->layout_fields[slot_index].slot);
+                                if (__builtin_expect(ta_tag_kind(val) != TA_ACCESSOR, 1)) {
+                                    values[sp - 2].bits = val;
+                                    --sp;
+                                    ++spent;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    const ta_field_read *cached = &invocation->hot.fields[(ref ^ (uint32_t)name) % TA_FIELD_CACHE_SIZE];
+                    if (ref != 0 && cached->object == ref && cached->name == name &&
+                        __builtin_expect(ta_tag_kind(cached->value) != TA_ACCESSOR, 1)) {
+                        values[sp - 2].bits = cached->value;
+                        --sp;
+                        ++spent;
+                        continue;
+                    }
+                    goto run_intrinsic;
+                }
+                case TA_FAST_SHAPE_READ: {
+                    ta_binary64 receiver = values[sp - 3];
+                    if (ta_tag_kind(receiver.bits) == TA_RECORD) {
+                        uint32_t ref = (uint32_t)receiver.bits;
+                        int32_t name = (int32_t)values[sp - 2].number;
+                        uint32_t slot = (uint32_t)(int32_t)values[sp - 1].number;
+                        const ta_object *obj = ta_session_object_at(invocation, ref, TA_OBJECT_RECORD);
+                        if (obj != NULL) {
+                            const uint64_t *field = ta_guarded_own_slot(obj->value.ordinary.record, slot, name);
+                            if (field != NULL && __builtin_expect(ta_tag_kind(*field) != TA_ACCESSOR, 1)) {
+                                sp -= 2;
+                                values[sp - 1].bits = *field;
+                                ++spent;
+                                continue;
+                            }
+                        }
+                    }
+                    goto run_intrinsic;
+                }
+                case TA_FAST_SHAPE_WRITE: {
+                    ta_binary64 receiver = values[sp - 4];
+                    if (ta_tag_kind(receiver.bits) == TA_RECORD &&
+                        (uint32_t)receiver.bits != invocation->hot.well_known[TA_WELL_KNOWN_GLOBAL_OBJECT]) {
+                        const ta_object *obj = ta_session_object_at(invocation, (uint32_t)receiver.bits, TA_OBJECT_RECORD);
+                        if (obj != NULL) {
+                            int32_t name = (int32_t)values[sp - 3].number;
+                            uint32_t slot = (uint32_t)(int32_t)values[sp - 2].number;
+                            ta_binary64 value = values[sp - 1];
+                            ta_record *record = ta_writable_record(invocation, obj->value.ordinary.record);
+                            uint64_t *field = record != NULL ? ta_guarded_writable_slot(record, slot, name) : NULL;
+                            if (field != NULL) {
+                                *field = value.bits;
+                                ta_invalidate_fields(invocation);
+                                sp -= 3;
+                                values[sp - 1] = value;
+                                ++spent;
+                                continue;
+                            }
+                        }
+                    }
+                    goto run_intrinsic;
+                }
+                case TA_FAST_INTRINSIC:
+                run_intrinsic: {
+                    frame->position = pc;
+                    invocation->hot.value_count = sp;
+                    uint32_t before_frames = invocation->frame_count;
+                    ++spent;
+                    if (!ta_step_intrinsic(invocation, operation->argument) &&
+                        (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, fuel))) goto loop_done;
+                    if (invocation->hot.status != TA_TINYSCRIPT_YIELD) goto loop_done;
+                    if (__builtin_expect(invocation->frame_count != before_frames || frame->function != fn || frame->locals != locals, 0)) goto reload_frame;
+                    pc = frame->position;
+                    sp = invocation->hot.value_count;
+                    continue;
+                }
                 default:
                     break;
             }
             frame->position = pc;
             invocation->hot.value_count = sp;
-            if (operation->opcode == TA_OP_DISPATCH_CALL) {
-                uint64_t used = ta_try_fast_dispatch(invocation, operation->argument, fuel - spent);
-                if (used) {
-                    spent += used;
-                    sp = invocation->hot.value_count;
-                    continue;
-                }
-            }
+        run_step_synced:
             ++spent;
             if (!ta_step(invocation, frame, operation) &&
                 (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, fuel))) goto loop_done;
             if (invocation->hot.status != TA_TINYSCRIPT_YIELD) goto loop_done;
+        reload_frame:
             frame = ta_frame_top(invocation);
             fn = frame->function;
             instructions = fn->instructions;
-            blocks = fn->blocks;
             locals = frame->locals;
-            fn_count = fn->count;
             pc = frame->position;
             sp = invocation->hot.value_count;
         }

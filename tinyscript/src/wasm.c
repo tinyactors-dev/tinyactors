@@ -1207,6 +1207,78 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
             if (fused) fn->instructions[j - 1 - pad].dispatch_pad = (uint8_t)pad;
         }
     }
+    for (uint32_t i = module->import_count; i < module->function_count; ++i) {
+        ta_prepared_function *fn = &module->functions[i];
+        for (uint32_t j = 0; j < fn->count; ++j) {
+            ta_instruction *op = &fn->instructions[j];
+            if (fn->blocks != NULL && fn->blocks[j] != NULL) { op->fast_op = TA_FAST_BLOCK; continue; }
+            if (op->dispatch_pad != 0) { op->fast_op = TA_FAST_DISPATCH_PAD; continue; }
+            if (op->packs_word) { op->fast_op = TA_FAST_PACK_WORD; continue; }
+            switch (op->opcode) {
+                case TA_OP_DISPATCH_CALL: op->fast_op = TA_FAST_DISPATCH_CALL; break;
+                case TA_OP_LOCAL_GET: op->fast_op = TA_FAST_LOCAL_GET; break;
+                case TA_OP_I64_CONST: op->fast_op = TA_FAST_I64_CONST; break;
+                case TA_OP_I32_CONST: case TA_OP_F64_CONST: op->fast_op = TA_FAST_NUMBER_CONST; break;
+                case TA_OP_LOCAL_TEE: op->fast_op = TA_FAST_LOCAL_TEE; break;
+                case TA_OP_LOCAL_SET: op->fast_op = TA_FAST_LOCAL_SET; break;
+                case TA_OP_GLOBAL_GET: op->fast_op = TA_FAST_GLOBAL_GET; break;
+                case TA_OP_GLOBAL_SET: op->fast_op = TA_FAST_GLOBAL_SET; break;
+                case TA_OP_DROP: op->fast_op = TA_FAST_DROP; break;
+                case TA_OP_I32_EQZ: op->fast_op = TA_FAST_I32_EQZ; break;
+                case TA_OP_I32_EQ: op->fast_op = TA_FAST_I32_EQ; break;
+                case TA_OP_I32_NE: op->fast_op = TA_FAST_I32_NE; break;
+                case TA_OP_I32_LT_S: op->fast_op = TA_FAST_I32_LT_S; break;
+                case TA_OP_I32_GT_S: op->fast_op = TA_FAST_I32_GT_S; break;
+                case TA_OP_I32_LE_S: op->fast_op = TA_FAST_I32_LE_S; break;
+                case TA_OP_I32_GE_S: op->fast_op = TA_FAST_I32_GE_S; break;
+                case TA_OP_I32_OR: op->fast_op = TA_FAST_I32_OR; break;
+                case TA_OP_I64_EXTEND_I32_U: op->fast_op = TA_FAST_I64_EXTEND_I32_U; break;
+                case TA_OP_I64_OR: op->fast_op = TA_FAST_I64_OR; break;
+                case TA_OP_I64_EQ: op->fast_op = TA_FAST_I64_EQ; break;
+                case TA_OP_I64_NE: op->fast_op = TA_FAST_I64_NE; break;
+                case TA_OP_IF: op->fast_op = TA_FAST_IF; break;
+                case TA_OP_ELSE: op->fast_op = TA_FAST_ELSE; break;
+                case TA_OP_BLOCK: case TA_OP_LOOP: op->fast_op = TA_FAST_NOP; break;
+                case TA_OP_END: op->fast_op = j + 1 < fn->count ? TA_FAST_NOP : TA_FAST_RETURN; break;
+                case TA_OP_BR:
+                    op->fast_op = op->target != TA_NO_TARGET && !op->trims_stack ? TA_FAST_BR_SIMPLE : TA_FAST_STEP;
+                    break;
+                case TA_OP_BR_IF:
+                    op->fast_op = op->target != TA_NO_TARGET && !op->trims_stack ? TA_FAST_BR_IF_SIMPLE : TA_FAST_STEP;
+                    break;
+                case TA_OP_RETURN: op->fast_op = TA_FAST_RETURN; break;
+                case TA_OP_CALL:
+                    if (op->argument >= module->import_count) {
+                        op->fast_op = TA_FAST_CALL_GUEST;
+                    } else {
+                        switch (module->imports[op->argument]) {
+                            case TA_INTRINSIC_VALUE_NUMBER: op->fast_op = TA_FAST_VALUE_NUMBER; break;
+                            case TA_INTRINSIC_VALUE_READ_FIELD: op->fast_op = TA_FAST_VALUE_READ_FIELD; break;
+                            case TA_INTRINSIC_OBJECT_READ_FIELD: op->fast_op = TA_FAST_OBJECT_READ_FIELD; break;
+                            case TA_INTRINSIC_SHAPE_READ: op->fast_op = TA_FAST_SHAPE_READ; break;
+                            case TA_INTRINSIC_SHAPE_WRITE: op->fast_op = TA_FAST_SHAPE_WRITE; break;
+                            case TA_INTRINSIC_GLOBAL_OBJECT: op->fast_op = TA_FAST_GLOBAL_OBJECT; break;
+                            case TA_INTRINSIC_VALUE_ADD: op->fast_op = TA_FAST_VALUE_ADD; break;
+                            case TA_INTRINSIC_VALUE_ARITHMETIC: op->fast_op = TA_FAST_VALUE_ARITHMETIC; break;
+                            case TA_INTRINSIC_VALUE_RELATIONAL: op->fast_op = TA_FAST_VALUE_RELATIONAL; break;
+                            case TA_INTRINSIC_CELL_READ: op->fast_op = TA_FAST_CELL_READ; break;
+                            case TA_INTRINSIC_CELL_WRITE: op->fast_op = TA_FAST_CELL_WRITE; break;
+                            case TA_INTRINSIC_MODULE_INITIALIZED: op->fast_op = TA_FAST_MODULE_INITIALIZED; break;
+                            case TA_INTRINSIC_READ_INTRINSIC_BINDING: op->fast_op = TA_FAST_READ_INTRINSIC_BINDING; break;
+                            case TA_INTRINSIC_RESUME_KIND: op->fast_op = TA_FAST_RESUME_KIND; break;
+                            case TA_INTRINSIC_VALUE_EQUAL: op->fast_op = TA_FAST_VALUE_EQUAL; break;
+                            case TA_INTRINSIC_VALUE_TRUTH: op->fast_op = TA_FAST_VALUE_TRUTH; break;
+                            case TA_INTRINSIC_NUMBER_INT32: op->fast_op = TA_FAST_NUMBER_INT32; break;
+                            case TA_INTRINSIC_REQUIRE_OBJECT: op->fast_op = TA_FAST_REQUIRE_OBJECT; break;
+                            case TA_INTRINSIC_DISPATCH_SLOT: op->fast_op = TA_FAST_DISPATCH_SLOT; break;
+                            default: op->fast_op = TA_FAST_INTRINSIC; break;
+                        }
+                    }
+                    break;
+                default: op->fast_op = TA_FAST_STEP; break;
+            }
+        }
+    }
     if (!call->linked && !ta_build_image(module, &arena)) {
         result->diagnostic = (ta_tinyscript_diagnostic){"the prepare workspace is too small for this image", 0, 0, {0}};
         return TA_TINYSCRIPT_LIMIT;
