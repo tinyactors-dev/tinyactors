@@ -113,6 +113,16 @@ leaving out what nothing reaches saves little: a merged ladder program
 is about 3.0 MB against the runtime's 3.1 MB. Its data segments stay
 whole, since code reaches them by address.
 
+Speed of the merged module against the two modules, on the machine of
+the speed table below (median warm milliseconds, the least of five runs
+of 31): closures 0.34 → 0.27, backlog 0.69 → 0.58, dispatch 1.76 →
+1.47, recent 0.64 → 0.58; scalar, calls, callbacks, policy, requests,
+deduplicate, offsets, telemetry and fragments within noise; reduction
+0.59 → 0.70 (its callbacks run on the runtime's interpreter). Sizes:
+the runtime alone is 3,083,434 bytes (906,869 gzipped); a merged
+callbacks.js is 2,951,975 bytes (893,065 gzipped), its program alone
+6,565.
+
 ## Suspension
 
 A generator or an async function suspends by saving its frame into a
