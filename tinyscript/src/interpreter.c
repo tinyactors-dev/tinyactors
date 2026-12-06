@@ -1621,6 +1621,7 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
         return ta_weak_instruction(invocation, intrinsic);
     if (intrinsic >= TA_INTRINSIC_ERROR_NEW && intrinsic <= TA_INTRINSIC_ERROR_IS_ERROR)
         return ta_error_operation(invocation, intrinsic);
+    if (intrinsic == TA_INTRINSIC_LINKED_CALL_FRAME) invocation->linked_import = callee;
     return ta_effect(invocation, intrinsic);
 }
 
@@ -2416,7 +2417,8 @@ static bool ta_dispatch_padded(ta_tinyscript_executor *state, const ta_instructi
     uint32_t arity = width - 3u;
     uint32_t supplied = call->supplied;
     uint32_t used = supplied + 2u;
-    if (state->hot.value_count >= used && state->hot.value_count - used + arity + 4u <= TA_VALUE_DEPTH) {
+    bool plain = callee_index + 1u == module->dispatch && module->plain_dispatch != NULL;
+    if (plain && state->hot.value_count >= used && state->hot.value_count - used + arity + 4u <= TA_VALUE_DEPTH) {
         ta_binary64 *window = state->hot.values + state->hot.value_count - used;
         ta_binary64 function = window[1];
         uint8_t kind = ta_tag_kind(function.bits);
@@ -2461,7 +2463,13 @@ static bool ta_dispatch_padded(ta_tinyscript_executor *state, const ta_instructi
     for (uint32_t k = 0; k < call->pad; ++k)
         if (!ta_push_slot(state, undef)) return false;
     if (!ta_push(state, (double)supplied)) return false;
-    return ta_step(state, ta_frame_top(state), dispatch_op);
+    if (plain) return ta_step(state, ta_frame_top(state), dispatch_op);
+    /* The dispatch with a hook before it, or the native frame import a program without guest call
+     * targets calls in its place. */
+    if (callee_index < module->import_count) return ta_step_intrinsic(state, callee_index);
+    if (ta_start_frame(state, &module->functions[callee_index])) return true;
+    state->hot.status = TA_TINYSCRIPT_LIMIT;
+    return false;
 }
 
 /* The session's status and pending error as one word: a run that starts with a session to go on
@@ -2724,8 +2732,9 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
 
 static inline bool ta_bc_op_writes_dst(const ta_tinyscript_module *module, const ta_bc_op *op)
 {
-    if (op->opcode == TA_BC_DISPATCH_CALL) return true;
-    if (op->opcode == TA_BC_CALL_GUEST || op->opcode == TA_BC_CALL_INTRINSIC) return (op->c & 0x80u) != 0;
+    if (op->opcode == TA_BC_DISPATCH_CALL || op->opcode == TA_BC_SCALAR) return true;
+    if (op->opcode == TA_BC_CALL_GUEST || op->opcode == TA_BC_CALL_INTRINSIC || op->opcode == TA_BC_CALL_INDIRECT)
+        return (op->c & 0x80u) != 0;
     return op->opcode >= TA_BC_VALUE_NUMBER && op->opcode < TA_BC_CALL_INTRINSIC &&
            module->functions[op->aux].type->result != TA_VOID;
 }
@@ -2754,7 +2763,7 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_intrinsic_slow(ta_tinys
     ta_binary64 *dst_args = invocation->hot.values + base + base_depth;
     if (ip->opcode == TA_BC_SHAPE_WRITE || ip->opcode == TA_BC_SHAPE_LITERAL ||
         (ip->opcode == TA_BC_CALL_INTRINSIC && argc > 2u)) {
-        const uint8_t *regs = fn->bc_args + ip->a;
+        const uint8_t *regs = fn->bc_args + ta_bc_args_offset(ip);
         for (uint32_t k = 0; k < argc; ++k) dst_args[k] = locals[regs[k]];
     } else {
         if (argc >= 1u) dst_args[0] = locals[ip->a];
@@ -3043,7 +3052,7 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_guest_slow(ta_tinyscrip
     if (!direct) ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
     ta_binary64 *dst_args = invocation->hot.values + base + base_depth;
     if (argc > 2u) {
-        const uint8_t *regs = fn->bc_args + ip->a;
+        const uint8_t *regs = fn->bc_args + ta_bc_args_offset(ip);
         for (uint32_t k = 0; k < argc; ++k) dst_args[k] = locals[regs[k]];
     } else {
         if (argc >= 1u) dst_args[0] = locals[ip->a];
@@ -3077,14 +3086,15 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_dispatch_slow(ta_tinysc
     }
     if (!direct) ta_bc_push_below(invocation, frame, (ta_bc_stack_slice){info.base_depth, info.stack_map});
     ta_binary64 *dst_args = invocation->hot.values + base + base_depth;
-    const uint8_t *regs = fn->bc_args + ip->c;
+    const uint8_t *regs = fn->bc_args + ta_bc_args_offset(ip);
     for (uint32_t k = 0; k < used; ++k) dst_args[k] = locals[regs[k]];
     invocation->hot.value_count = base + base_depth + used;
     uint32_t expected_pc = direct ? rpc + 1u : (uint32_t)info.wasm_pc + (uint32_t)ip->cost;
     frame->position = expected_pc;
     uint32_t saved_frames = invocation->frame_count;
     step->remaining -= direct && step->remaining < ip->cost ? step->remaining : ip->cost;
-    ta_padded_dispatch call = {.remaining = step->remaining + 1u, .spent = 0, .pad = ip->b, .supplied = ip->a};
+    uint32_t pad = invocation->module->functions[ip->aux].type->count - 3u - (uint32_t)ip->a;
+    ta_padded_dispatch call = {.remaining = step->remaining + 1u, .spent = 0, .pad = pad, .supplied = ip->a};
     ta_instruction synthetic = {.opcode = TA_OP_DISPATCH_CALL, .argument = ip->aux};
     const ta_instruction *dispatch_op = direct ? &synthetic : &fn->instructions[(uint32_t)info.wasm_pc + (uint32_t)info.throw_delta];
     bool ok = ta_dispatch_padded(invocation, dispatch_op, &call);
@@ -3106,6 +3116,83 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_dispatch_slow(ta_tinysc
         return TA_BC_STEP_CONTINUE;
     }
     return TA_BC_STEP_RELOAD;
+}
+
+/* TA_BC_CALL_INDIRECT: the arguments and the slot onto the value stack, then the table call as
+ * WebAssembly's call_indirect makes it; a guest callee's frame returns its result to dst. */
+static ta_bc_step_result ta_bc_indirect_slow(ta_tinyscript_executor *invocation, ta_bc_step *step)
+{
+    ta_frame *frame = step->frame;
+    const ta_prepared_function *fn = frame->function;
+    const ta_bc_op *ip = step->ip;
+    uint32_t rpc = (uint32_t)(ip - fn->bc);
+    ta_binary64 *locals = frame->locals;
+    uint32_t argc = ip->c & 0x7fu;
+    uint32_t base = frame->value_base;
+    uint64_t step_cost = step->remaining < ip->cost ? step->remaining : (uint64_t)ip->cost;
+    if (__builtin_expect(base + argc > TA_VALUE_DEPTH, 0)) {
+        invocation->hot.status = TA_TINYSCRIPT_LIMIT;
+        return TA_BC_STEP_EXIT;
+    }
+    ta_binary64 *dst_args = invocation->hot.values + base;
+    if (argc > 2u) {
+        const uint8_t *regs = fn->bc_args + ta_bc_args_offset(ip);
+        for (uint32_t k = 0; k < argc; ++k) dst_args[k] = locals[regs[k]];
+    } else {
+        dst_args[0] = locals[ip->a];
+        if (argc >= 2u) dst_args[1] = locals[ip->b];
+    }
+    invocation->hot.value_count = base + argc;
+    frame->position = rpc + 1u;
+    uint32_t saved_frames = invocation->frame_count;
+    ta_instruction call = {.opcode = TA_OP_CALL_INDIRECT, .argument = ip->aux};
+    if (!ta_step(invocation, frame, &call)) {
+        uint64_t spent = step->fuel - step->remaining + step_cost;
+        if (!invocation->hot.pending_error || !ta_dispatch_error(invocation, &spent, step->fuel)) {
+            step->remaining = step->fuel - spent;
+            return TA_BC_STEP_EXIT;
+        }
+        step->remaining = step->fuel - spent;
+        return invocation->hot.status == TA_TINYSCRIPT_YIELD ? TA_BC_STEP_RELOAD : TA_BC_STEP_EXIT;
+    }
+    step->remaining -= step_cost;
+    if (invocation->hot.status != TA_TINYSCRIPT_YIELD) return TA_BC_STEP_EXIT;
+    if (invocation->frame_count != saved_frames || frame != ta_frame_top(invocation) ||
+        frame->locals != locals || frame->position != rpc + 1u) return TA_BC_STEP_RELOAD;
+    if (ip->c & 0x80u) locals[ip->dst] = invocation->hot.values[--invocation->hot.value_count];
+    invocation->hot.value_count = base;
+    return TA_BC_STEP_CONTINUE;
+}
+
+/* TA_BC_SCALAR: the operator as the stack machine's step runs it, on the operands' registers. False
+ * when it trapped. */
+static bool ta_bc_scalar(ta_tinyscript_executor *invocation, ta_frame *frame, const ta_bc_op *ip)
+{
+    uint32_t base = frame->value_base;
+    if (__builtin_expect(base + 2u > TA_VALUE_DEPTH, 0)) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
+    ta_binary64 *values = invocation->hot.values;
+    values[base] = frame->locals[ip->a];
+    if (ip->aux == 2u) values[base + 1u] = frame->locals[ip->b];
+    invocation->hot.value_count = base + ip->aux;
+    ta_instruction scalar = {.opcode = ip->c};
+    if (!ta_step(invocation, frame, &scalar)) return false;
+    frame->locals[ip->dst] = values[base];
+    invocation->hot.value_count = base;
+    return true;
+}
+
+/* The operators the register loop leaves to the stack machine's step, out of its way: TA_BC_SCALAR
+ * and TA_BC_CALL_INDIRECT. */
+static __attribute__((noinline)) ta_bc_step_result ta_bc_rare_slow(ta_tinyscript_executor *invocation, ta_bc_step *step)
+{
+    if (step->ip->opcode == TA_BC_CALL_INDIRECT) return ta_bc_indirect_slow(invocation, step);
+    ta_frame *frame = step->frame;
+    uint64_t step_cost = step->remaining < step->ip->cost ? step->remaining : (uint64_t)step->ip->cost;
+    step->remaining -= step_cost;
+    if (__builtin_expect(ta_bc_scalar(invocation, frame, step->ip), 1)) return TA_BC_STEP_CONTINUE;
+    frame->position = (uint32_t)(step->ip - frame->function->bc) + 1u;
+    invocation->hot.value_count = frame->value_base;
+    return TA_BC_STEP_EXIT;
 }
 
 /* Whole-function register bytecode loop: runs 8-byte register instructions directly on
@@ -3692,7 +3779,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 goto slow_intrinsic;
             }
             case TA_BC_SHAPE_WRITE: {
-                const uint8_t *regs = fn->bc_args + ip->a;
+                const uint8_t *regs = fn->bc_args + ta_bc_args_offset(ip);
                 ta_binary64 receiver = locals[regs[0]];
                 if (ta_tag_kind(receiver.bits) == TA_RECORD &&
                     (uint32_t)receiver.bits != invocation->hot.well_known[TA_WELL_KNOWN_GLOBAL_OBJECT]) {
@@ -4255,8 +4342,8 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 goto slow_intrinsic;
             }
             case TA_BC_SHAPE_LITERAL: {
-                const uint8_t *regs = fn->bc_args + ip->a;
-                uint32_t count = (uint32_t)ip->b - 1u;
+                const uint8_t *regs = fn->bc_args + ta_bc_args_offset(ip);
+                uint32_t count = (uint32_t)ip->a - 1u;
                 uint32_t descriptor = (uint32_t)(int32_t)locals[regs[0]].number;
                 ta_hot_state *hot = &invocation->hot;
                 if (__builtin_expect(count <= TA_SHAPE_INLINE && descriptor < invocation->module->layout_count &&
@@ -4331,7 +4418,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             ta_binary64 *next_locals = next->locals;
                             uint32_t argc = ip->c & 0x7fu;
                             if (argc > 2u) {
-                                const uint8_t *regs = fn->bc_args + ip->a;
+                                const uint8_t *regs = fn->bc_args + ta_bc_args_offset(ip);
                                 for (uint32_t k = 0; k < argc; ++k) next_locals[k] = locals[regs[k]];
                             } else {
                                 if (argc >= 1u) next_locals[0] = locals[ip->a];
@@ -4362,7 +4449,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 return;
             }
             case TA_BC_DISPATCH_CALL: {
-                const uint8_t *regs = fn->bc_args + ip->c;
+                const uint8_t *regs = fn->bc_args + ta_bc_args_offset(ip);
                 ta_binary64 callee = locals[regs[1]];
                 uint32_t supplied = ip->a;
                 uint8_t ckind = ta_tag_kind(callee.bits);
@@ -4446,7 +4533,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             }
                         }
                     }
-                } else if (ckind == TA_NATIVE && invocation->module->plain_native_dispatch) {
+                } else if (ckind == TA_NATIVE && invocation->module->plain_native_dispatch && !invocation->module->linked) {
                     const ta_tinyscript_module *module = invocation->module;
                     uint32_t nid = (uint32_t)callee.bits;
                     bool hooked = false;
@@ -4612,6 +4699,17 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 }
                 ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
                 ta_bc_step_result res = ta_bc_dispatch_slow(invocation, &step);
+                remaining = step.remaining;
+                if (res == TA_BC_STEP_CONTINUE) { ++ip; continue; }
+                if (res == TA_BC_STEP_RELOAD) goto reload_bc;
+                run->spent = fuel - remaining;
+                run->step_wasm = false;
+                return;
+            }
+            case TA_BC_SCALAR:
+            case TA_BC_CALL_INDIRECT: {
+                ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
+                ta_bc_step_result res = ta_bc_rare_slow(invocation, &step);
                 remaining = step.remaining;
                 if (res == TA_BC_STEP_CONTINUE) { ++ip; continue; }
                 if (res == TA_BC_STEP_RELOAD) goto reload_bc;

@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { COMPILE_BYTES = 16 * 1024 * 1024, IMAGE_BYTES = 65536, RUN_BYTES = 512 * 1024, MODULE_BYTES = 1024 * 1024 };
+enum { COMPILE_BYTES = 16 * 1024 * 1024, IMAGE_BYTES = 131072, RUN_BYTES = 512 * 1024, MODULE_BYTES = 1024 * 1024 };
 
 /* The one executor every realm of the tests runs on, as a host thread's would be. */
 /* The executor the suite's realms share; a new one for each pass of the suite (run_all), whose

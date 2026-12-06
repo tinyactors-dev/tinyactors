@@ -382,8 +382,7 @@ static bool ta_linked_closure_new(ta_tinyscript_executor *state)
  * the program's width. */
 static bool ta_linked_call_out(ta_tinyscript_executor *state)
 {
-    const ta_frame *top = ta_frame_top(state);
-    const ta_prepared_function *import = &state->module->functions[top->function->instructions[top->position - 1].argument];
+    const ta_prepared_function *import = &state->module->functions[state->linked_import];
     uint32_t original = import->name_offset;
     bool counted = original != TA_INTRINSIC_CALL_NATIVE && original != TA_INTRINSIC_CALL_NATIVE_PAIR;
     bool has_receiver = original == TA_INTRINSIC_CONSTRUCT_BOUND_FRAME;

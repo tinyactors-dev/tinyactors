@@ -14,11 +14,7 @@ enum {
     TA_BC_NO_REG = 0xffffu,
     TA_BC_MAX_FRAME = 255u,
     TA_BC_MAX_OPS = 0xfffeu,
-    TA_BC_MAX_ARGS = 256u,
-    TA_BC_STACK_LIMIT = 512u,
-    TA_BC_LABEL_LIMIT = 128u,
-    TA_BC_EVAL_LIMIT = 256u,
-    TA_BC_PATCH_LIMIT = 512u,
+    TA_BC_MAX_ARGS = 0xffffu,
     TA_BC_MAY_WRITE_LIMIT = 64u,
 };
 
@@ -80,6 +76,7 @@ typedef struct {
     uint32_t op_capacity;
     uint16_t *args;
     uint32_t arg_count;
+    uint32_t arg_capacity;
     uint64_t *constants;
     uint32_t constant_count;
     ta_bc_pending_call *calls;
@@ -88,11 +85,14 @@ typedef struct {
     ta_bc_pending_site *sites;
     uint32_t site_count;
     uint32_t site_capacity;
-    ta_bc_label labels[TA_BC_LABEL_LIMIT];
+    /* The walk's stacks: each holds at most one entry per IR node, so limit is the node count. */
+    uint32_t limit;
+    ta_bc_frame *stack;
+    ta_bc_label *labels;
     uint32_t label_count;
-    ta_bc_patch patches[TA_BC_PATCH_LIMIT];
+    ta_bc_patch *patches;
     uint32_t patch_count;
-    uint16_t eval_registers[TA_BC_EVAL_LIMIT];
+    uint16_t *eval_registers;
     uint32_t eval_count;
     uint32_t local_count;
     uint32_t temp_top;
@@ -220,13 +220,13 @@ static uint32_t ta_bc_emit_op(ta_bc_emitter *emitter, ta_bc_raw_op op)
     return index;
 }
 
-static uint8_t ta_bc_push_args(ta_bc_emitter *emitter, const uint16_t *registers, uint32_t count)
+static uint16_t ta_bc_push_args(ta_bc_emitter *emitter, const uint16_t *registers, uint32_t count)
 {
-    if (emitter->declined || emitter->arg_count + count > TA_BC_MAX_ARGS) {
+    if (emitter->declined || emitter->arg_count + count > emitter->arg_capacity) {
         emitter->declined = true;
         return 0;
     }
-    uint8_t start = (uint8_t)emitter->arg_count;
+    uint16_t start = (uint16_t)emitter->arg_count;
     for (uint32_t index = 0; index < count; ++index)
         emitter->args[emitter->arg_count++] = registers[index];
     return start;
@@ -269,7 +269,7 @@ static void ta_bc_record_call(ta_bc_emitter *emitter, uint32_t op_index, uint32_
 static void ta_bc_add_patch(ta_bc_emitter *emitter, uint32_t label_index, uint32_t op_index)
 {
     if (emitter->declined) return;
-    if (emitter->patch_count >= TA_BC_PATCH_LIMIT) {
+    if (emitter->patch_count >= emitter->limit) {
         emitter->declined = true;
         return;
     }
@@ -536,7 +536,7 @@ static uint16_t ta_bc_emit_intrinsic_node(ta_bc_emitter *emitter, const ta_ir_no
         });
     } else if ((opcode == TA_BC_SHAPE_WRITE && arg_count == 4u) ||
                (opcode == TA_BC_SHAPE_LITERAL && arg_count >= 2u)) {
-        uint8_t offset = ta_bc_push_args(emitter, operands, arg_count);
+        uint16_t offset = ta_bc_push_args(emitter, operands, arg_count);
         op_index = ta_bc_emit_op(emitter, (ta_bc_raw_op){
             .opcode = opcode,
             .cost = 1u,
@@ -579,7 +579,7 @@ static uint16_t ta_bc_emit_definition_node(ta_bc_emitter *emitter, uint32_t node
             return 0;
         }
         uint32_t base = emitter->eval_count - used;
-        uint8_t offset = ta_bc_push_args(emitter, emitter->eval_registers + base, used);
+        uint16_t offset = ta_bc_push_args(emitter, emitter->eval_registers + base, used);
         emitter->eval_count = base;
         uint16_t destination = ta_bc_choose_destination(emitter, hint);
         uint32_t op_index = ta_bc_emit_op(emitter, (ta_bc_raw_op){
@@ -626,6 +626,39 @@ static uint16_t ta_bc_emit_definition_node(ta_bc_emitter *emitter, uint32_t node
     return has_result ? destination : TA_BC_NO_REG;
 }
 
+/* A call through the function table: its arguments, the slot last, as an operand list. */
+static uint16_t ta_bc_emit_indirect_node(ta_bc_emitter *emitter, const ta_ir_node *node, uint16_t hint)
+{
+    uint32_t arg_count = 0;
+    for (uint32_t child = node->first; child != 0; child = emitter->ir->nodes[child].next) ++arg_count;
+    if (arg_count == 0 || arg_count > emitter->eval_count || arg_count > 127u) {
+        emitter->declined = true;
+        return 0;
+    }
+    uint32_t base = emitter->eval_count - arg_count;
+    const uint16_t *operands = emitter->eval_registers + base;
+    emitter->eval_count = base;
+    bool has_result = ta_bc_is_value_type(node->type);
+    uint16_t destination = has_result ? ta_bc_choose_destination(emitter, hint) : 0;
+    uint16_t first = operands[0];
+    uint16_t second = arg_count >= 2u ? operands[1] : 0;
+    if (arg_count > 2u) {
+        first = ta_bc_push_args(emitter, operands, arg_count);
+        second = 0;
+    }
+    uint32_t op_index = ta_bc_emit_op(emitter, (ta_bc_raw_op){
+        .opcode = TA_BC_CALL_INDIRECT,
+        .cost = 1u,
+        .destination = destination,
+        .first = first,
+        .second = second,
+        .third = (uint16_t)(arg_count | (has_result ? 0x80u : 0u)),
+        .auxiliary = 0, /* the generic signature, type 0 */
+    });
+    ta_bc_record_site(emitter, op_index, node->site);
+    return has_result ? destination : TA_BC_NO_REG;
+}
+
 static uint16_t ta_bc_emit_binary_node(ta_bc_emitter *emitter, const ta_ir_node *node, uint16_t hint)
 {
     if (emitter->eval_count < 2u) {
@@ -645,14 +678,11 @@ static uint16_t ta_bc_emit_binary_node(ta_bc_emitter *emitter, const ta_ir_node 
     else if (ta_bc_is_f64_cmp(node->opcode)) opcode = TA_BC_F64_CMP;
     else if (ta_bc_is_i32_arith(node->opcode)) opcode = TA_BC_I32_ARITH;
     else if (ta_bc_is_i32_cmp(node->opcode)) opcode = TA_BC_I32_CMP;
-    else {
-        emitter->declined = true;
-        return 0;
-    }
+    else opcode = TA_BC_SCALAR;
     uint16_t destination = ta_bc_choose_destination(emitter, hint);
     ta_bc_emit_op(emitter, (ta_bc_raw_op){
         .opcode = opcode, .cost = 1u, .destination = destination,
-        .first = left, .second = right, .third = node->opcode,
+        .first = left, .second = right, .third = node->opcode, .auxiliary = opcode == TA_BC_SCALAR ? 2u : 0u,
     });
     return destination;
 }
@@ -672,13 +702,11 @@ static uint16_t ta_bc_emit_unary_node(ta_bc_emitter *emitter, const ta_ir_node *
     else if (node->opcode == TA_OP_I32_WRAP_I64) opcode = TA_BC_I32_WRAP_I64;
     else if (node->opcode == TA_OP_F64_CONVERT_I32_S) opcode = TA_BC_F64_CONVERT_I32_S;
     else if (node->opcode == TA_OP_F64_NEG) opcode = TA_BC_F64_NEG;
-    else {
-        emitter->declined = true;
-        return 0;
-    }
+    else opcode = TA_BC_SCALAR;
     uint16_t destination = ta_bc_choose_destination(emitter, hint);
     ta_bc_emit_op(emitter, (ta_bc_raw_op){
         .opcode = opcode, .cost = 1u, .destination = destination, .first = source,
+        .third = opcode == TA_BC_SCALAR ? node->opcode : 0u, .auxiliary = opcode == TA_BC_SCALAR ? 1u : 0u,
     });
     return destination;
 }
@@ -692,7 +720,7 @@ static void ta_bc_push_frame(ta_bc_frame *stack, uint32_t *depth, ta_bc_frame fr
 static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
 {
     const ta_ir *ir = emitter->ir;
-    ta_bc_frame stack[TA_BC_STACK_LIMIT];
+    ta_bc_frame *stack = emitter->stack;
     uint32_t depth = 0;
     uint16_t last_result = TA_BC_NO_REG;
 
@@ -737,7 +765,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
             case TA_IR_LOCAL_TEE:
                 if (frame->phase == 0) {
                     if (node->index >= emitter->local_count || node->first == 0) { emitter->declined = true; break; }
-                    if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                    if (depth >= emitter->limit) { emitter->declined = true; break; }
                     frame->phase = 1u;
                     ta_bc_push_frame(stack, &depth, (ta_bc_frame){
                         .node = node->first, .hint = (uint16_t)node->index, .saved_temp = (uint16_t)emitter->temp_top,
@@ -757,7 +785,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
             case TA_IR_GLOBAL_SET:
                 if (frame->phase == 0) {
                     if (node->index > UINT16_MAX || node->first == 0) { emitter->declined = true; break; }
-                    if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                    if (depth >= emitter->limit) { emitter->declined = true; break; }
                     frame->phase = 1u;
                     ta_bc_push_frame(stack, &depth, (ta_bc_frame){
                         .node = node->first, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
@@ -776,7 +804,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
             case TA_IR_DROP:
                 if (frame->phase == 0) {
                     if (node->first == 0) { emitter->declined = true; break; }
-                    if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                    if (depth >= emitter->limit) { emitter->declined = true; break; }
                     frame->phase = 1u;
                     ta_bc_push_frame(stack, &depth, (ta_bc_frame){
                         .node = node->first, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
@@ -790,7 +818,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
             case TA_IR_RETURN:
                 if (frame->phase == 0) {
                     if (node->first != 0) {
-                        if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                        if (depth >= emitter->limit) { emitter->declined = true; break; }
                         frame->phase = 1u;
                         ta_bc_push_frame(stack, &depth, (ta_bc_frame){
                             .node = node->first, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
@@ -809,16 +837,37 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 last_result = TA_BC_NO_REG;
                 --depth;
                 break;
-            case TA_IR_UNARY:
+            case TA_IR_LOAD:
                 if (frame->phase == 0) {
                     if (node->first == 0) { emitter->declined = true; break; }
-                    if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                    if (depth >= emitter->limit) { emitter->declined = true; break; }
                     frame->phase = 1u;
                     ta_bc_push_frame(stack, &depth, (ta_bc_frame){
                         .node = node->first, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
                     });
                 } else {
-                    if (emitter->eval_count >= TA_BC_EVAL_LIMIT) { emitter->declined = true; break; }
+                    uint16_t address = last_result;
+                    emitter->temp_top = frame->saved_temp;
+                    uint16_t destination = ta_bc_choose_destination(emitter, frame->hint);
+                    uint32_t op_index = ta_bc_emit_op(emitter, (ta_bc_raw_op){
+                        .opcode = TA_BC_SCALAR, .cost = 1u, .destination = destination,
+                        .first = address, .third = node->opcode, .auxiliary = 1u,
+                    });
+                    ta_bc_record_site(emitter, op_index, node->site);
+                    last_result = destination;
+                    --depth;
+                }
+                break;
+            case TA_IR_UNARY:
+                if (frame->phase == 0) {
+                    if (node->first == 0) { emitter->declined = true; break; }
+                    if (depth >= emitter->limit) { emitter->declined = true; break; }
+                    frame->phase = 1u;
+                    ta_bc_push_frame(stack, &depth, (ta_bc_frame){
+                        .node = node->first, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
+                    });
+                } else {
+                    if (emitter->eval_count >= emitter->limit) { emitter->declined = true; break; }
                     emitter->eval_registers[emitter->eval_count++] = last_result;
                     emitter->temp_top = frame->saved_temp;
                     last_result = ta_bc_emit_unary_node(emitter, node, frame->hint);
@@ -832,7 +881,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     uint32_t left = is_pack ? pack.first : node->first;
                     uint32_t right = is_pack ? pack.second : (left ? ir->nodes[left].next : 0);
                     if (left == 0 || right == 0) { emitter->declined = true; break; }
-                    if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                    if (depth >= emitter->limit) { emitter->declined = true; break; }
                     frame->flags = is_pack ? 1u : 0u;
                     frame->child = right;
                     frame->phase = 1u;
@@ -840,16 +889,16 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                         .node = left, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
                     });
                 } else if (frame->phase == 1u) {
-                    if (emitter->eval_count >= TA_BC_EVAL_LIMIT) { emitter->declined = true; break; }
+                    if (emitter->eval_count >= emitter->limit) { emitter->declined = true; break; }
                     uint16_t left_reg = ta_bc_protect_local(emitter, last_result, frame->child);
                     emitter->eval_registers[emitter->eval_count++] = left_reg;
-                    if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                    if (depth >= emitter->limit) { emitter->declined = true; break; }
                     frame->phase = 2u;
                     ta_bc_push_frame(stack, &depth, (ta_bc_frame){
                         .node = frame->child, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
                     });
                 } else {
-                    if (emitter->eval_count >= TA_BC_EVAL_LIMIT) { emitter->declined = true; break; }
+                    if (emitter->eval_count >= emitter->limit) { emitter->declined = true; break; }
                     emitter->eval_registers[emitter->eval_count++] = last_result;
                     emitter->temp_top = frame->saved_temp;
                     if (frame->flags) {
@@ -869,7 +918,8 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 break;
             }
             case TA_IR_CALL_INTRINSIC:
-            case TA_IR_CALL_DEFINITION: {
+            case TA_IR_CALL_DEFINITION:
+            case TA_IR_CALL_INDIRECT: {
                 if (frame->phase == 0) {
                     ta_bc_pair dispatch = {0};
                     uint32_t limit = UINT32_MAX;
@@ -882,14 +932,14 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     frame->child = node->first;
                     frame->phase = 1u;
                 } else {
-                    if (emitter->eval_count >= TA_BC_EVAL_LIMIT) { emitter->declined = true; break; }
+                    if (emitter->eval_count >= emitter->limit) { emitter->declined = true; break; }
                     uint32_t next_child = frame->child;
                     uint16_t reg = ta_bc_protect_local(emitter, last_result, next_child);
                     emitter->eval_registers[emitter->eval_count++] = reg;
                 }
                 uint32_t evaluated = emitter->eval_count - frame->eval_base;
                 if (frame->child != 0 && (frame->eval_count == 0xffffu || evaluated < frame->eval_count)) {
-                    if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                    if (depth >= emitter->limit) { emitter->declined = true; break; }
                     uint32_t current = frame->child;
                     frame->child = ir->nodes[current].next;
                     ta_bc_push_frame(stack, &depth, (ta_bc_frame){
@@ -899,6 +949,8 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     emitter->temp_top = frame->saved_temp;
                     if (node->kind == TA_IR_CALL_INTRINSIC)
                         last_result = ta_bc_emit_intrinsic_node(emitter, node, frame->hint);
+                    else if (node->kind == TA_IR_CALL_INDIRECT)
+                        last_result = ta_bc_emit_indirect_node(emitter, node, frame->hint);
                     else
                         last_result = ta_bc_emit_definition_node(emitter, frame->node, frame->hint);
                     --depth;
@@ -935,7 +987,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     }
                     emitter->temp_top = frame->saved_temp;
                 }
-                if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                if (depth >= emitter->limit) { emitter->declined = true; break; }
                 {
                     uint32_t current = frame->child;
                     uint32_t next = ir->nodes[current].next;
@@ -949,7 +1001,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
             case TA_IR_BLOCK:
             case TA_IR_LOOP:
                 if (frame->phase == 0) {
-                    if (emitter->label_count >= TA_BC_LABEL_LIMIT) { emitter->declined = true; break; }
+                    if (emitter->label_count >= emitter->limit) { emitter->declined = true; break; }
                     bool has_result = ta_bc_is_value_type(node->type);
                     uint16_t result_reg = has_result ? ta_bc_alloc_temp(emitter) : TA_BC_NO_REG;
                     uint32_t label_index = emitter->label_count++;
@@ -992,7 +1044,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     }
                     emitter->temp_top = frame->saved_temp;
                 }
-                if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                if (depth >= emitter->limit) { emitter->declined = true; break; }
                 {
                     uint32_t current = frame->child;
                     uint32_t next = ir->nodes[current].next;
@@ -1010,7 +1062,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 uint32_t else_node = then_node ? ir->nodes[then_node].next : 0;
                 if (frame->phase == 0) {
                     if (cond_node == 0 || then_node == 0) { emitter->declined = true; break; }
-                    if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                    if (depth >= emitter->limit) { emitter->declined = true; break; }
                     const ta_ir_node *cond = &ir->nodes[cond_node];
                     if (cond->kind == TA_IR_BINARY && ta_bc_is_branch_cmp(cond->opcode) &&
                         cond->first != 0 && ir->nodes[cond->first].next != 0) {
@@ -1034,20 +1086,20 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                         });
                     }
                 } else if (frame->phase == 10u) {
-                    if (emitter->eval_count >= TA_BC_EVAL_LIMIT) { emitter->declined = true; break; }
+                    if (emitter->eval_count >= emitter->limit) { emitter->declined = true; break; }
                     uint16_t left_reg = ta_bc_protect_local(emitter, last_result, frame->child);
                     emitter->eval_registers[emitter->eval_count++] = left_reg;
-                    if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                    if (depth >= emitter->limit) { emitter->declined = true; break; }
                     frame->phase = 1u;
                     ta_bc_push_frame(stack, &depth, (ta_bc_frame){
                         .node = frame->child, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
                     });
                 } else if (frame->phase == 1u) {
-                    if (emitter->eval_count >= TA_BC_EVAL_LIMIT) { emitter->declined = true; break; }
+                    if (emitter->eval_count >= emitter->limit) { emitter->declined = true; break; }
                     emitter->eval_registers[emitter->eval_count++] = last_result;
                     emitter->temp_top = frame->saved_temp;
                     frame->else_jump = ta_bc_emit_condition_jump(emitter, cond_node, false);
-                    if (emitter->label_count >= TA_BC_LABEL_LIMIT) { emitter->declined = true; break; }
+                    if (emitter->label_count >= emitter->limit) { emitter->declined = true; break; }
                     bool has_result = ta_bc_is_value_type(node->type);
                     uint16_t result_reg = has_result ? ta_bc_alloc_temp(emitter) : TA_BC_NO_REG;
                     uint32_t label_index = emitter->label_count++;
@@ -1061,7 +1113,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     };
                     frame->label_index = (uint16_t)label_index;
                     frame->saved_temp = (uint16_t)emitter->temp_top;
-                    if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                    if (depth >= emitter->limit) { emitter->declined = true; break; }
                     frame->phase = 2u;
                     ta_bc_push_frame(stack, &depth, (ta_bc_frame){
                         .node = then_node, .hint = result_reg, .saved_temp = (uint16_t)emitter->temp_top,
@@ -1081,7 +1133,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                         ta_bc_add_patch(emitter, frame->label_index, end_jump);
                         if (emitter->op_count >= TA_BC_MAX_OPS) { emitter->declined = true; break; }
                         emitter->ops[frame->else_jump].auxiliary = (uint16_t)emitter->op_count;
-                        if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                        if (depth >= emitter->limit) { emitter->declined = true; break; }
                         frame->phase = 3u;
                         ta_bc_push_frame(stack, &depth, (ta_bc_frame){
                             .node = else_node, .hint = label->result_register, .saved_temp = (uint16_t)emitter->temp_top,
@@ -1119,7 +1171,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     if (label_index == UINT32_MAX) { emitter->declined = true; break; }
                     frame->label_index = (uint16_t)label_index;
                     if (node->first != 0) {
-                        if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                        if (depth >= emitter->limit) { emitter->declined = true; break; }
                         frame->phase = 1u;
                         const ta_bc_label *label = &emitter->labels[label_index];
                         uint16_t value_hint = (!label->is_loop && label->has_result) ? label->result_register : TA_BC_NO_REG;
@@ -1155,7 +1207,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     uint32_t label_index = ta_bc_find_label(emitter, node->target);
                     if (label_index == UINT32_MAX || cond_node == 0) { emitter->declined = true; break; }
                     frame->label_index = (uint16_t)label_index;
-                    if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                    if (depth >= emitter->limit) { emitter->declined = true; break; }
                     const ta_ir_node *cond = &ir->nodes[cond_node];
                     if (cond->kind == TA_IR_BINARY && ta_bc_is_branch_cmp(cond->opcode) &&
                         cond->first != 0 && ir->nodes[cond->first].next != 0) {
@@ -1176,16 +1228,16 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                         });
                     }
                 } else if (frame->phase == 10u) {
-                    if (emitter->eval_count >= TA_BC_EVAL_LIMIT) { emitter->declined = true; break; }
+                    if (emitter->eval_count >= emitter->limit) { emitter->declined = true; break; }
                     uint16_t left_reg = ta_bc_protect_local(emitter, last_result, frame->child);
                     emitter->eval_registers[emitter->eval_count++] = left_reg;
-                    if (depth >= TA_BC_STACK_LIMIT) { emitter->declined = true; break; }
+                    if (depth >= emitter->limit) { emitter->declined = true; break; }
                     frame->phase = 1u;
                     ta_bc_push_frame(stack, &depth, (ta_bc_frame){
                         .node = frame->child, .hint = TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
                     });
                 } else {
-                    if (emitter->eval_count >= TA_BC_EVAL_LIMIT) { emitter->declined = true; break; }
+                    if (emitter->eval_count >= emitter->limit) { emitter->declined = true; break; }
                     emitter->eval_registers[emitter->eval_count++] = last_result;
                     emitter->temp_top = frame->saved_temp;
                     const ta_bc_label *label = &emitter->labels[frame->label_index];
@@ -1215,7 +1267,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 if (frame->phase == 0) {
                     if (node->index > UINT16_MAX) { emitter->declined = true; break; }
                     if (node->first != 0) {
-                        if (ir->nodes[node->first].next != 0 || depth >= TA_BC_STACK_LIMIT) {
+                        if (ir->nodes[node->first].next != 0 || depth >= emitter->limit) {
                             emitter->declined = true;
                             break;
                         }
@@ -1245,7 +1297,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 if (frame->phase == 0) {
                     uint32_t index_node = node->first;
                     uint32_t first_case = index_node ? ir->nodes[index_node].next : 0;
-                    if (index_node == 0 || first_case == 0 || depth >= TA_BC_STACK_LIMIT) {
+                    if (index_node == 0 || first_case == 0 || depth >= emitter->limit) {
                         emitter->declined = true;
                         break;
                     }
@@ -1298,7 +1350,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 }
                 break;
             default:
-                /* TA_IR_TRY_TABLE, TA_IR_CALL_INDIRECT, TA_IR_LOAD: decline cleanly for fallback. */
+                /* TA_IR_TRY_TABLE: decline cleanly for fallback. */
                 emitter->declined = true;
                 break;
         }
@@ -1398,23 +1450,31 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, uint32_t const_base, ta_bc_o
         case TA_BC_SHAPE_WRITE:
         case TA_BC_SHAPE_LITERAL:
             dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
-            a = (uint8_t)raw->first;  /* bc_args offset */
-            b = (uint8_t)raw->second; /* arg count */
-            c = (uint8_t)raw->third;  /* 1 */
+            a = (uint8_t)raw->second; /* arg count */
+            b = (uint8_t)(raw->first & 0xffu); /* bc_args offset */
+            c = (uint8_t)(raw->first >> 8);
             break;
         case TA_BC_DISPATCH_CALL:
             dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
-            a = (uint8_t)raw->first;  /* supplied */
-            b = (uint8_t)raw->second; /* pad */
-            c = (uint8_t)raw->third;  /* bc_args offset */
+            a = (uint8_t)raw->first; /* supplied; the pad is the dispatch's arity less it */
+            b = (uint8_t)(raw->third & 0xffu); /* bc_args offset */
+            c = (uint8_t)(raw->third >> 8);
+            break;
+        case TA_BC_SCALAR:
+            dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
+            a = ta_bc_remap_register(raw->first, const_base, &overflow);
+            if (raw->auxiliary == 2u) b = ta_bc_remap_register(raw->second, const_base, &overflow);
+            c = (uint8_t)raw->third; /* WASM opcode */
             break;
         case TA_BC_CALL_INTRINSIC:
-        case TA_BC_CALL_GUEST: {
+        case TA_BC_CALL_GUEST:
+        case TA_BC_CALL_INDIRECT: {
             uint32_t argc = raw->third & 0x7fu;
             bool has_result = (raw->third & 0x80u) != 0;
             if (has_result) dst = ta_bc_remap_register(raw->destination, const_base, &overflow);
             if (argc > 2u) {
-                a = (uint8_t)raw->first; /* bc_args offset */
+                a = (uint8_t)(raw->first & 0xffu); /* bc_args offset */
+                b = (uint8_t)(raw->first >> 8);
             } else {
                 if (argc >= 1u) a = ta_bc_remap_register(raw->first, const_base, &overflow);
                 if (argc >= 2u) b = ta_bc_remap_register(raw->second, const_base, &overflow);
@@ -1454,52 +1514,15 @@ static void ta_bc_write_u64_le(ta_writer *writer, uint64_t value)
         ta_write_byte(writer, (uint8_t)((value >> shift) & 0xffu));
 }
 
-/* Emits Backend A register bytecode directly from an optimized, representation-checked ta_ir tree.
- * Returns true if fn->bc_code was populated; false if the function declined cleanly for fallback. */
-bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
+/* Writes the function's payload and its call and position sites from the emitter's walk of root,
+ * at the bottom of the scratch arena; false, with the bottom as it was, if the function declined. */
+static bool ta_bc_finish(ta_bc_emitter *walk, uint32_t root)
 {
-    if (ir == NULL || ir->failed || root == 0 || root >= ir->count) return false;
-    ta_program *program = body->program;
-    if (program->target == TA_TINYSCRIPT_TARGET_WASM) return false;
-    ta_function *function = body->function;
-    uint32_t total_locals = function->parameter_count + function->local_count;
-    if (function == NULL || function->generator || function->async || function->async_generator ||
-        body->generator != 0 || total_locals >= 224u)
-        return false;
-
+    ta_bc_emitter emitter = *walk;
+    const ta_ir *ir = emitter.ir;
+    ta_program *program = emitter.body->program;
+    ta_function *function = emitter.body->function;
     size_t mark = program->scratch->used;
-    uint32_t op_capacity = ir->count * 2u + 8u;
-    if (op_capacity > TA_BC_MAX_OPS) op_capacity = TA_BC_MAX_OPS;
-    uint32_t call_capacity = ir->count / 2u + 8u;
-    uint32_t site_capacity = ir->count + 8u;
-
-    ta_bc_raw_op *ops = ta_allocate(program->scratch, op_capacity * sizeof *ops, _Alignof(ta_bc_raw_op));
-    uint16_t *args = ta_allocate(program->scratch, TA_BC_MAX_ARGS * sizeof *args, _Alignof(uint16_t));
-    uint64_t *constants = ta_allocate(program->scratch, TA_BC_MAX_FRAME * sizeof *constants, _Alignof(uint64_t));
-    ta_bc_pending_call *calls = ta_allocate(program->scratch, call_capacity * sizeof *calls, _Alignof(ta_bc_pending_call));
-    ta_bc_pending_site *sites = ta_allocate(program->scratch, site_capacity * sizeof *sites, _Alignof(ta_bc_pending_site));
-    if (!ops || !args || !constants || !calls || !sites) {
-        program->scratch->used = mark;
-        return false;
-    }
-
-    ta_bc_emitter emitter = {
-        .ir = ir,
-        .body = body,
-        .arena = program->scratch,
-        .ops = ops,
-        .op_capacity = op_capacity,
-        .args = args,
-        .constants = constants,
-        .calls = calls,
-        .call_capacity = call_capacity,
-        .sites = sites,
-        .site_capacity = site_capacity,
-        .local_count = total_locals,
-        .temp_top = total_locals,
-        .max_temp = total_locals,
-    };
-
     uint16_t result_reg = ta_bc_walk(&emitter, root);
     if (!emitter.declined) {
         bool has_end_jump = false;
@@ -1620,6 +1643,70 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     return true;
 }
 
+/* Emits Backend A register bytecode directly from an optimized, representation-checked ta_ir tree.
+ * Returns true if fn->bc_code was populated; false if the function declined cleanly for fallback.
+ * The walk's working memory comes from the top of the scratch arena and goes back there. */
+bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
+{
+    if (ir == NULL || ir->failed || root == 0 || root >= ir->count) return false;
+    ta_program *program = body->program;
+    if (program->target >= TA_TINYSCRIPT_TARGET_WASM) return false;
+    ta_function *function = body->function;
+    if (function == NULL) return false;
+    uint32_t total_locals = function->parameter_count + function->local_count;
+    if (function->generator || function->async || function->async_generator ||
+        body->generator != 0 || total_locals >= 224u)
+        return false;
+
+    uint32_t limit = ir->count + 8u;
+    uint32_t op_capacity = ir->count * 2u + 8u;
+    if (op_capacity > TA_BC_MAX_OPS) op_capacity = TA_BC_MAX_OPS;
+    uint32_t arg_capacity = limit < TA_BC_MAX_ARGS ? limit : TA_BC_MAX_ARGS;
+    uint32_t call_capacity = ir->count / 2u + 8u;
+    uint32_t site_capacity = limit;
+    size_t sizes[] = {
+        op_capacity * sizeof(ta_bc_raw_op), arg_capacity * sizeof(uint16_t), TA_BC_MAX_FRAME * sizeof(uint64_t),
+        call_capacity * sizeof(ta_bc_pending_call), site_capacity * sizeof(ta_bc_pending_site),
+        limit * sizeof(ta_bc_frame), limit * sizeof(ta_bc_label), limit * sizeof(ta_bc_patch), limit * sizeof(uint16_t),
+    };
+    enum { TA_BC_BUFFERS = sizeof sizes / sizeof sizes[0] };
+    size_t total = 0;
+    for (uint32_t index = 0; index < TA_BC_BUFFERS; ++index) total += (sizes[index] + 7u) & ~(size_t)7u;
+    size_t top = program->scratch->capacity;
+    uint8_t *block = ta_take_top(program->scratch, total);
+    if (block == NULL) return false;
+    void *buffers[TA_BC_BUFFERS];
+    for (uint32_t index = 0; index < TA_BC_BUFFERS; ++index) {
+        buffers[index] = block;
+        block += (sizes[index] + 7u) & ~(size_t)7u;
+    }
+    ta_bc_emitter emitter = {
+        .ir = ir,
+        .body = body,
+        .arena = program->scratch,
+        .ops = buffers[0],
+        .op_capacity = op_capacity,
+        .args = buffers[1],
+        .arg_capacity = arg_capacity,
+        .constants = buffers[2],
+        .calls = buffers[3],
+        .call_capacity = call_capacity,
+        .sites = buffers[4],
+        .site_capacity = site_capacity,
+        .limit = limit,
+        .stack = buffers[5],
+        .labels = buffers[6],
+        .patches = buffers[7],
+        .eval_registers = buffers[8],
+        .local_count = total_locals,
+        .temp_top = total_locals,
+        .max_temp = total_locals,
+    };
+    bool emitted = ta_bc_finish(&emitter, root);
+    program->scratch->capacity = top;
+    return emitted;
+}
+
 /* Patches Backend A call aux fields once program->intrinsic_count and program->dispatch settle. */
 bool ta_bc_link(ta_program *program)
 {
@@ -1629,16 +1716,25 @@ bool ta_bc_link(ta_program *program)
         if (owner->bc_code.data == NULL || call->op_offset + 2u > owner->bc_code.length) continue;
         uint32_t target = call->function;
         if (target == TA_CALL_DISPATCH) {
-            if (!program->dispatch || (!program->table_count && !program->regex_objects)) {
-                /* Direct native-frame dispatch is not a plain guest dispatch; decline this body. */
+            if (!program->table_count && !program->regex_objects) {
+                /* No guest call targets: the call goes to the native frame import, as the WASM body's;
+                 * a plain call of it is an intrinsic call. */
+                target = program->intrinsic_slots[TA_INTRINSIC_CALL_NATIVE_FRAME] - 1u;
+                uint8_t *opcode = (uint8_t *)owner->bc_code.data + call->op_offset - 6u;
+                if (*opcode == TA_BC_CALL_GUEST) *opcode = TA_BC_CALL_INTRINSIC;
+            } else if (!program->dispatch) {
                 owner->bc_code = (ta_bytes){0};
                 continue;
+            } else {
+                target = program->dispatch + program->intrinsic_count;
             }
-            target = program->dispatch + program->intrinsic_count;
         } else if (target == UINT32_MAX) {
             target = program->construct + program->intrinsic_count;
-        } else {
+        } else if (target < program->function_count) {
             target += program->intrinsic_count;
+        } else {
+            owner->bc_code = (ta_bytes){0};
+            continue;
         }
         if (target > UINT16_MAX) {
             owner->bc_code = (ta_bytes){0};

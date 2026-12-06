@@ -482,6 +482,11 @@ typedef enum {
     TA_BC_DISPATCH_CALL,
     TA_BC_THROW,
     TA_BC_TRAP,
+    /* dst = scalar operator c (a WebAssembly opcode: unary, binary or load) of a (and b); aux is
+     * its operand count. Rare operators the specialized instructions above leave out. */
+    TA_BC_SCALAR,
+    /* A call through function table 0 of type aux; its last argument is the slot. */
+    TA_BC_CALL_INDIRECT,
     TA_BC_FALLBACK
 } ta_bc_opcode;
 
@@ -496,6 +501,18 @@ typedef struct {
 } ta_bc_op;
 
 _Static_assert(sizeof(ta_bc_op) == 8, "ta_bc_op is 8 bytes");
+
+/* Where an instruction's operand list starts in its function's bc_args: a call with more than two
+ * arguments and a shape write or literal keep it in a (low byte) and b or c (high byte), a dispatch
+ * call in c and b. */
+static inline uint32_t ta_bc_args_offset(const ta_bc_op *op)
+{
+    switch (op->opcode) {
+        case TA_BC_SHAPE_WRITE: case TA_BC_SHAPE_LITERAL: case TA_BC_DISPATCH_CALL:
+            return (uint32_t)op->b | (uint32_t)op->c << 8;
+        default: return (uint32_t)op->a | (uint32_t)op->b << 8;
+    }
+}
 
 /* A compilation (compiler.c). A linked one is code compiled at run time (d-linked-images): its
  * literal references start at literal_base, it has no literal layouts, its calls of an unknown

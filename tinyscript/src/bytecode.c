@@ -572,7 +572,7 @@ static uint32_t ta_bc_emit_intrinsic(ta_bc_builder *builder, uint32_t pc, uint32
         if (fuse != TA_BC_FUSE_NONE) ++next_pc;
         ta_bc_op emitted = {
             .opcode = bc_op, .cost = (uint8_t)(next_pc - builder->pending_start),
-            .dst = dst, .a = offset, .b = (uint8_t)argc, .c = 1u, .aux = (uint16_t)op->argument,
+            .dst = dst, .a = (uint8_t)argc, .b = offset, .c = 0, .aux = (uint16_t)op->argument,
         };
         ta_bc_meta info = ta_bc_meta_at(builder, pc, base);
         ta_bc_emit(builder, emitted, info);
@@ -597,7 +597,10 @@ static uint32_t ta_bc_emit_intrinsic(ta_bc_builder *builder, uint32_t pc, uint32
     uint8_t arg_a = argc >= 1 ? regs[0] : 0;
     uint8_t arg_b = argc >= 2 ? regs[1] : 0;
     uint8_t flags = (uint8_t)(argc | (has_result ? 0x80u : 0u));
-    if (argc > 2u) arg_a = ta_bc_push_args(builder, regs, argc);
+    if (argc > 2u) {
+        arg_a = ta_bc_push_args(builder, regs, argc);
+        arg_b = 0;
+    }
     ta_bc_fuse fuse = (has_result && can_fuse) ? ta_bc_check_fuse(builder, next_pc, true) : TA_BC_FUSE_NONE;
     uint8_t dst = (fuse == TA_BC_FUSE_SET || fuse == TA_BC_FUSE_TEE)
         ? (uint8_t)fn->instructions[next_pc].argument :
@@ -874,7 +877,7 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
                 uint8_t dst = (uint8_t)(builder.temp_base + base);
                 ta_bc_op call = {
                     .opcode = TA_BC_DISPATCH_CALL, .cost = (uint8_t)(next_pc - builder.pending_start),
-                    .dst = dst, .a = (uint8_t)supplied, .b = (uint8_t)pad, .c = offset,
+                    .dst = dst, .a = (uint8_t)supplied, .b = offset, .c = 0,
                     .aux = (uint16_t)dispatch_op->argument,
                 };
                 ta_bc_meta info = ta_bc_meta_at(&builder, pc + pad + 1u, base);
@@ -1320,7 +1323,7 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
                         uint8_t dst = (uint8_t)(builder.temp_base + base);
                         ta_bc_op call = {
                             .opcode = TA_BC_DISPATCH_CALL, .cost = (uint8_t)(next_pc - builder.pending_start),
-                            .dst = dst, .a = (uint8_t)supplied, .b = (uint8_t)(arity - supplied), .c = offset,
+                            .dst = dst, .a = (uint8_t)supplied, .b = offset, .c = 0,
                             .aux = (uint16_t)op->argument,
                         };
                         ta_bc_meta info = ta_bc_meta_at(&builder, pc, base);
@@ -1351,7 +1354,10 @@ void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_functio
             for (uint32_t i = 0; i < argc; ++i) regs[i] = builder.stack[base + i].reg;
             uint8_t arg_a = argc >= 1 ? regs[0] : 0;
             uint8_t arg_b = argc >= 2 ? regs[1] : 0;
-            if (argc > 2u) arg_a = ta_bc_push_args(&builder, regs, argc);
+            if (argc > 2u) {
+                arg_a = ta_bc_push_args(&builder, regs, argc);
+                arg_b = 0;
+            }
             uint8_t dst = has_res ? (uint8_t)(builder.temp_base + base) : 0;
             ta_bc_op call = {
                 .opcode = TA_BC_CALL_GUEST, .cost = (uint8_t)(pc + 1u - builder.pending_start),

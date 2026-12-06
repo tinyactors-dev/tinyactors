@@ -1165,6 +1165,24 @@ static uint64_t ta_read_u64_le(ta_input *input)
     return value;
 }
 
+/* The operands a WebAssembly scalar operator takes, as TA_BC_SCALAR runs it: 1 for a load or a
+ * unary operator, 2 for a binary one, 0 for anything else. */
+static uint32_t ta_bc_scalar_arity(uint8_t opcode)
+{
+    if (opcode >= TA_OP_I32_LOAD && opcode <= TA_OP_I64_LOAD32_U) return 1;
+    if (opcode < TA_OP_I32_EQZ || opcode > TA_OP_I64_EXTEND32_S) return 0;
+    if (opcode == TA_OP_I32_EQZ || opcode == TA_OP_I64_EQZ || (opcode >= TA_OP_I32_CLZ && opcode <= TA_OP_I32_POPCNT) ||
+        (opcode >= TA_OP_I64_CLZ && opcode <= TA_OP_I64_POPCNT) || (opcode >= TA_OP_F32_ABS && opcode <= TA_OP_F32_SQRT) ||
+        (opcode >= TA_OP_F64_ABS && opcode <= TA_OP_F64_SQRT) || opcode >= TA_OP_I32_WRAP_I64) return 1;
+    return 2;
+}
+
+/* A call's operand list: count registers at its offset, inside the function's list. */
+static bool ta_bc_valid_args(const ta_bc_load_state *state, const ta_bc_op *op, uint32_t count)
+{
+    return ta_bc_args_offset(op) + count <= state->arg_count;
+}
+
 static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_state *state, ta_bc_op *op)
 {
     uint32_t width = state->root_count + state->constant_count;
@@ -1236,16 +1254,31 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
         case TA_BC_SHAPE_WRITE:
         case TA_BC_SHAPE_LITERAL:
             if (op->dst >= width || op->aux >= module->import_count) return false;
-            return (uint32_t)op->a + (uint32_t)op->b <= state->arg_count &&
-                   op->b == module->functions[op->aux].type->count;
-        case TA_BC_DISPATCH_CALL:
-            if (op->dst >= width) return false;
-            if (!module->plain_dispatch || op->aux + 1u != module->dispatch) {
-                state->usable = false;
-                return true;
-            }
-            return (uint32_t)op->a + (uint32_t)op->b == state->dispatch_arity &&
-                   (uint32_t)op->c + (uint32_t)op->a + 2u <= state->arg_count;
+            return ta_bc_valid_args(state, op, op->a) && op->a == module->functions[op->aux].type->count;
+        case TA_BC_DISPATCH_CALL: {
+            /* The dispatch, or the native frame import in its place, of the generic call's signature. */
+            if (op->dst >= width || op->aux >= module->function_count) return false;
+            const ta_type *type = module->functions[op->aux].type;
+            if (op->aux < module->import_count && (op->aux >= TA_ALL_INTRINSICS + TA_LITERAL_FIELDS ||
+                module->imports[op->aux] != TA_INTRINSIC_CALL_NATIVE_FRAME)) return false;
+            if (op->aux >= module->import_count && op->aux + 1u != module->dispatch) return false;
+            return type->count >= 3u && op->a <= type->count - 3u && type->result != TA_VOID &&
+                   ta_bc_valid_args(state, op, (uint32_t)op->a + 2u);
+        }
+        case TA_BC_SCALAR: {
+            uint32_t arity = ta_bc_scalar_arity(op->c);
+            return arity != 0 && op->aux == arity && op->dst < width && op->a < width && (arity < 2u || op->b < width);
+        }
+        case TA_BC_CALL_INDIRECT: {
+            if (module->table_count == 0 || op->aux >= module->type_count) return false;
+            const ta_type *type = &module->types[op->aux];
+            uint32_t argc = op->c & 0x7fu;
+            bool has_result = (op->c & 0x80u) != 0;
+            if (argc != type->count + 1u || has_result != (type->result != TA_VOID)) return false;
+            if (has_result && op->dst >= width) return false;
+            if (argc > 2u) return ta_bc_valid_args(state, op, argc);
+            return op->a < width && (argc < 2u || op->b < width);
+        }
         case TA_BC_CALL_GUEST: {
             if (op->aux < module->import_count || op->aux >= module->function_count) return false;
             const ta_type *type = module->functions[op->aux].type;
@@ -1253,7 +1286,7 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
             bool has_result = (op->c & 0x80u) != 0;
             if (argc != type->count || has_result != (type->result != TA_VOID)) return false;
             if (has_result && op->dst >= width) return false;
-            if (argc > 2u) return (uint32_t)op->a + argc <= state->arg_count;
+            if (argc > 2u) return ta_bc_valid_args(state, op, argc);
             return (argc < 1u || op->a < width) && (argc < 2u || op->b < width);
         }
         case TA_BC_THROW:
@@ -1269,7 +1302,7 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
             bool has_result = (op->c & 0x80u) != 0;
             if (argc != type->count || has_result != (type->result != TA_VOID)) return false;
             if (has_result && op->dst >= width) return false;
-            if (argc > 2u) return (uint32_t)op->a + argc <= state->arg_count;
+            if (argc > 2u) return ta_bc_valid_args(state, op, argc);
             return (argc < 1u || op->a < width) && (argc < 2u || op->b < width);
         }
         default: {
@@ -1298,7 +1331,7 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         uint32_t const_count = ta_unsigned(&input);
         uint32_t op_count = ta_unsigned(&input);
         uint32_t arg_count = ta_unsigned(&input);
-        if (input.failed || def_index >= defined_count || op_count == 0 || op_count >= 0xffffu || arg_count > 256u)
+        if (input.failed || def_index >= defined_count || op_count == 0 || op_count >= 0xffffu || arg_count > 0xffffu)
             return false;
         ta_prepared_function *fn = &module->functions[module->import_count + def_index];
         if (fn->bc_direct || root_count < fn->local_count || root_count + const_count > 255u)

@@ -412,6 +412,9 @@ struct ta_tinyscript_executor {
     ta_ordered_table *symbols;
     uint32_t nonextensible_natives; /* A set handle: the native ids made non-extensible, once one was. */
     uint32_t pending_intrinsic;
+    /* The import a linked image's linked_call_frame call came through, which says what it stands in
+     * for (ta_linked_call_out): set by the intrinsic step just before that call. */
+    uint32_t linked_import;
     /* A call's arguments past its frame's width (d-call-overflow): an array handle, from where a
      * call makes it to the frame that takes it, with no guest code between. A spread call's list sets
      * it for the dispatch or a direct call's callee; the dispatch sets it for a guest callee that

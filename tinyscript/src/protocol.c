@@ -734,6 +734,13 @@ bool ta_build_visitors(const ta_tree_unit *unit, ta_program *p)
         const char *code = reducer ? ta_array_visitors[method].numeric : ta_array_visitors[method].source;
         if (!ta_compile_visitor(unit, p, (ta_visitor_code){code, reducer})) return false;
     }
+    /* Each register bytecode call of a visitor names the definition its WebAssembly twin now names. */
+    for (ta_bc_call_site *site = p->bc_calls; site; site = site->previous) {
+        if (site->function < TA_CALL_VISITOR || site->function == UINT32_MAX) continue;
+        uint32_t entry = 0;
+        while (entry < count && entries[entry].key != site->function) ++entry;
+        site->function = entry < count ? entries[entry].index : UINT32_MAX - 1u;
+    }
     if (p->dispatch && p->dynamic_visitors) {
         /* The wider visitor only where the program names one of its members: elsewhere
          * the program compiles exactly the visitor it did before. */
