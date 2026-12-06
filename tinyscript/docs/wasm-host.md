@@ -173,6 +173,12 @@ engine.
   calls `tinyscript_host.service`, gives the reply to the realm, and runs
   on.
 
+- **A regular expression's automaton** is not the module's to run: its
+  tables are at image addresses, which name the prepared image's data,
+  not the memory the module shares with the runtime. `regexp_descriptor`
+  answers that a RegExp has none, so the module's search protocol calls
+  the built-in `exec`, which matches in the runtime.
+
 The engine never runs below a frame of the runtime's run loop: a nested
 run interprets every frame it starts, so nothing re-enters the engine.
 
@@ -198,7 +204,7 @@ export.
 ## What does not run yet
 
 `mise run wasm-host:test --all` runs every `tests/*.js` and `tests/*.ts`:
-266 of the 300 that `tinyscript run` runs give the same output on
+279 of the 311 that `tinyscript run` runs give the same output on
 Node.js. The rest:
 
 - **the library image** (JSON's replacer and reviver, the wide visitors,
@@ -208,9 +214,8 @@ Node.js. The rest:
 - regular expressions matched by a load table are refused at compile
   time;
 - a module whose top level awaits and disposes of resources
-  (`using-module.js`), the call-depth limit (`call-depth.js`: the engine's
-  stack runs out first), and a regular expression's `lastIndex` after a
-  search (three programs).
+  (`using-module.js`), and the call-depth limit (`call-depth.js`: the
+  engine's stack runs out first).
 
 ## Speed
 

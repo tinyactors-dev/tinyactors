@@ -556,7 +556,9 @@ static ta_binary64 ta_host_f64(double value) { return (ta_binary64){.number = va
 static ta_binary64 ta_host_i32(int32_t value) { return (ta_binary64){.number = value}; }
 static int64_t ta_host_to_i64(ta_binary64 value) { return (int64_t)value.bits; }
 static double ta_host_to_f64(ta_binary64 value) { return value.number; }
-static int32_t ta_host_to_i32(ta_binary64 value) { return (int32_t)value.number; }
+/* An i32 result may be a number of either sign's range (a RegExp's descriptor sets bit 31): its low
+ * 32 bits, as the register code's ta_integer_bits would mean but without the saturating conversion. */
+static int32_t ta_host_to_i32(ta_binary64 value) { return (int32_t)(uint32_t)(int64_t)value.number; }
 
 #include "wasm-runtime-exports.inc"
 
@@ -678,6 +680,27 @@ __attribute__((export_name("shape_read"))) int64_t ta_direct_shape_read(int64_t 
         if (field) return (int64_t)*field;
     }
     return ta_general_shape_read(receiver, name, slot);
+}
+
+/* A RegExp's automaton: none, always. The search protocol's DFA would read the descriptor and its
+ * tables at image addresses, which name the prepared module's data, not this instance's memory
+ * that the module shares, so the protocol dispatches the built-in exec instead, which runs here.
+ * Any other receiver takes the general form, which throws the TypeError. */
+__attribute__((export_name("regexp_descriptor"))) int32_t ta_direct_regexp_descriptor(int64_t receiver)
+{
+    ta_binary64 value = {.bits = (uint64_t)receiver};
+    const ta_object *entry = ta_tag_kind(value.bits) == TA_RECORD ?
+        ta_object_at(ta_host.executor, ta_unpack_scalar(value), TA_OBJECT_RECORD) : NULL;
+    if (entry && entry->kind == TA_OBJECT_RECORD && entry->value.ordinary.regexp) return 0;
+    return ta_general_regexp_descriptor(receiver);
+}
+
+/* A RegExp for a descriptor, which the runtime reads as an unsigned number: one made at run time
+ * sets bit 31, which the general form's signed i32 lane would turn negative. */
+__attribute__((export_name("regexp_new"))) int32_t ta_direct_regexp_new(int32_t descriptor)
+{
+    const ta_binary64 operands[] = {{.number = (uint32_t)descriptor}};
+    return ta_host_to_i32(ta_host_run(&(ta_host_call){TA_INTRINSIC_REGEXP_NEW, 0, operands, 1, true, 0}));
 }
 
 /* The table slot of a program's function: what a call through the dispatch then calls. */
