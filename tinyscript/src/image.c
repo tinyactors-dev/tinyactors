@@ -30,7 +30,7 @@ static uint32_t ta_override_of(const ta_tinyscript_executor *state, uint32_t id)
     return ta_map_get(map->value.table, &key, &value) ? (uint32_t)value : 0;
 }
 
-__attribute__((cold)) ta_object *ta_image_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind)
+ta_object *ta_image_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind)
 {
     ta_object *slot = ta_image_slot(state, id);
     if (!slot) return NULL;
@@ -61,6 +61,7 @@ static bool ta_add_override(ta_tinyscript_executor *state, uint32_t id, ta_binar
         *map = (ta_ordered_table){.mapped = true};
         if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = map})) return false;
         state->overrides = (uint32_t)ta_pop(state);
+        state->hot.has_overrides = true;
     }
     ta_map_pair pair = {.key = ta_index_key(id), .value = copy.bits};
     if (!ta_map_put(ta_handle_slot(state, state->overrides)->value.table, &pair, arena)) return false;

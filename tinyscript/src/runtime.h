@@ -585,6 +585,7 @@ typedef struct {
     bool parked_block : 1; /* The full state lies in a block of the allocator's (parked_at). */
     bool protocol_v2 : 1; /* The session speaks host protocol version 2. */
     bool builtins_patched : 1; /* A global or built-in namespace record was written. */
+    bool has_proxies : 1; /* At least one Proxy has been constructed in this session. */
 } ta_session_kept;
 
 /* A session: what of the executor's state it owns, kept here while another session runs. A session

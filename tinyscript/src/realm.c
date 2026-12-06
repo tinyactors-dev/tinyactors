@@ -212,7 +212,8 @@ static void ta_keep(const ta_tinyscript_executor *executor, ta_tinyscript_invoca
             (executor->effect.has_result ? TA_KEPT_RESULT : 0) | (hot->managed.spill ? 0 : TA_KEPT_WORKSPACE) |
             (executor->packed ? TA_KEPT_PACKED : 0)),
         .protocol_v2 = executor->protocol == 2,
-        .builtins_patched = hot->builtins_patched};
+        .builtins_patched = hot->builtins_patched,
+        .has_proxies = hot->has_proxies};
 }
 
 /* The executor's session part from a session at rest. */
@@ -235,6 +236,10 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
     hot->has_read_only_fields = kept->flags & TA_KEPT_READ_ONLY_FIELDS;
     hot->has_guest_accessors = kept->flags & TA_KEPT_GUEST_ACCESSORS;
     hot->builtins_patched = kept->builtins_patched;
+    hot->has_proxies = kept->has_proxies;
+    hot->has_overrides = kept->overrides != 0;
+    hot->image_top = module->image.top;
+    hot->image_count = module->image.count;
     hot->root = kept->root;
     hot->managed = (ta_arena){main, kept->capacity, kept->used, workspace ? NULL : &session->spill};
     if (!workspace) executor->overflow.blocks = session->spill.tail;
@@ -528,6 +533,8 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_realm_request *req
     ta_copy(state->hot.well_known, module->image.well_known, sizeof state->hot.well_known);
     state->hot.root = module->image.root;
     state->hot.has_guest_accessors = module->image.has_guest_accessors;
+    state->hot.image_top = module->image.top;
+    state->hot.image_count = module->image.count;
     if (module->table_count) {
         state->hot.image_slots = module->tables[0].slots;
         state->hot.image_slot_count = module->tables[0].length;

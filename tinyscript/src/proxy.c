@@ -28,6 +28,7 @@ bool ta_proxy_construct(ta_tinyscript_executor *state, ta_native_arguments args)
     if (!callable && kind != TA_RECORD && kind != TA_ARRAY)
         return ta_unsupported(state, "a Proxy whose target is not an ordinary object, an array or a function (not built yet)");
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_PROXY, .value.proxy = {target, handler}})) return false;
+    state->hot.has_proxies = true;
     double handle = ta_pop(state);
     return ta_push_slot(state, callable ? ta_pack_value(TA_FUNCTION, -handle) : ta_pack_value(TA_PROXY, handle));
 }

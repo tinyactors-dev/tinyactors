@@ -469,11 +469,13 @@ typedef struct {
     const char *error_message;
     ta_object *objects;
     uint32_t object_count, free_head;
-    bool importing_data, has_read_only_fields, has_guest_accessors, builtins_patched;
+    bool importing_data, has_read_only_fields, has_guest_accessors, builtins_patched, has_overrides, has_proxies;
     const ta_record *root; /* Object.prototype: changed only through ta_writable_record. */
     ta_arena managed;
     const uint32_t *image_slots; /* The image's first function table, by slot. */
     uint32_t image_slot_count;
+    const ta_object *image_top; /* The image heap's object table top (handle TA_IMAGE_BASE + k at image_top - k). */
+    uint32_t image_count;
     ta_field_read fields[TA_FIELD_CACHE_SIZE];
     /* The image's, swapped in with the session's own entries over them (ta_image_heap). */
     uint32_t well_known[TA_WELL_KNOWN_COUNT];
@@ -1376,7 +1378,7 @@ enum { TA_LINKED_BASE = 0x60000000, TA_LINKED_RANGE_END = 0x7F000000 }; /* The r
 /* An image handle (the session's copy, once it made one), or an id that names no object. */
 /* The image's own record of an image handle, ignoring the session's copy; NULL for any other id. */
 const ta_record *ta_image_original_record(const ta_tinyscript_executor *state, uint32_t id);
-__attribute__((cold)) ta_object *ta_image_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind);
+ta_object *ta_image_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind);
 
 static inline ta_object *ta_session_object_at(const ta_tinyscript_executor *state, uint32_t id, ta_object_kind kind)
 {
@@ -1385,16 +1387,30 @@ static inline ta_object *ta_session_object_at(const ta_tinyscript_executor *stat
         const ta_object *slot = hot->objects - id;
         return slot->kind == kind ? (ta_object *)(uintptr_t)slot : NULL;
     }
+    if (__builtin_expect(!hot->has_overrides && id > TA_IMAGE_BASE && id - TA_IMAGE_BASE <= hot->image_count, 1)) {
+        const ta_object *slot = hot->image_top - (id - TA_IMAGE_BASE);
+        return slot->kind == kind ? (ta_object *)(uintptr_t)slot : NULL;
+    }
     return ta_image_object_at(state, (double)id, kind);
 }
 
 static inline ta_object *ta_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind)
 {
     const ta_hot_state *hot = ta_hot_view(state);
-    const ta_object *slot;
-    if (id >= 1 && id <= hot->object_count && (uint32_t)id == id) slot = hot->objects - (uint32_t)id;
-    else return ta_image_object_at(state, id, kind);
-    return slot->kind == kind ? (ta_object *)(uintptr_t)slot : NULL;
+    if (__builtin_expect(id >= 1 && id <= (double)UINT32_MAX, 1)) {
+        uint32_t integer = (uint32_t)id;
+        if (__builtin_expect((double)integer == id, 1)) {
+            if (__builtin_expect(integer <= hot->object_count, 1)) {
+                const ta_object *slot = hot->objects - integer;
+                return slot->kind == kind ? (ta_object *)(uintptr_t)slot : NULL;
+            }
+            if (__builtin_expect(!hot->has_overrides && integer > TA_IMAGE_BASE && integer - TA_IMAGE_BASE <= hot->image_count, 1)) {
+                const ta_object *slot = hot->image_top - (integer - TA_IMAGE_BASE);
+                return slot->kind == kind ? (ta_object *)(uintptr_t)slot : NULL;
+            }
+        }
+    }
+    return ta_image_object_at(state, id, kind);
 }
 
 /* The slot of a session handle the caller has checked (at most object_count), of any kind. */
@@ -1569,6 +1585,7 @@ static inline ta_closure *ta_closure_at(const ta_tinyscript_executor *state, dou
  * negative reference names a TA_OBJECT_PROXY as a bound function's names its record; else NULL. */
 static inline const ta_object *ta_proxy_object(const ta_tinyscript_executor *state, ta_binary64 value)
 {
+    if (__builtin_expect(!ta_hot_view(state)->has_proxies, 1)) return NULL;
     uint8_t kind = ta_tag_kind(value.bits);
     if (kind == TA_PROXY) return ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_PROXY);
     if (kind != TA_FUNCTION || (int32_t)value.bits >= 0) return NULL;
