@@ -1255,15 +1255,15 @@ carries; `TINYPARSE_INVALID` when an argument is `NULL`.
 
 **Notes:**
 
-- The grammar is static const data in the file, in the engine's own layout,
-  with every table the engine would otherwise build at the first parse
-  already filled. `P_load` decodes and allocates nothing, and the grammar
-  needs no grant: it is shared by every engine and every parse in the
-  process, and is never freed.
-- The grammar is read-only. A parse from another start rule than the
-  grammar's compiles that rule's program into the parser's memory, each
-  time, where a loaded grammar would keep it.
-- Create parsers for `P_run` and `P_run_chunk` from this grammar only.
+- The grammar is static const data in the file, in the engine's own layout.
+  When the generated parser bakes every rule, token, literal, extra, and
+  lexical-goal redirect, `P_load` carries only minimal metadata (symbol names,
+  extras policies, and lead-byte bitsets); grammars that use recovery,
+  injections, or parametrized goals carry the full static tables. `P_load`
+  decodes and allocates nothing, and the grammar needs no grant: it is shared
+  by every engine and every parse in the process, and is never freed.
+- The grammar is read-only. Create parsers for `P_run` and `P_run_chunk` from
+  this grammar only.
 
 ### P_run
 
@@ -1278,10 +1278,9 @@ returned, with its input pushed.
 - Use it in place of `tinyparse_finish`; it builds the same tree and the same
   diagnostics as the VM.
 - Call it once per parser. A second call parses again.
-- Each rule call is a C function call. After 1,000 nested rule calls the parse
-  fails with `TINYPARSE_SYNTAX_ERROR` and a `parse.syntax` diagnostic instead
-  of exhausting the C stack. sexpr nests two rules per list level, so its
-  generated parser accepts 500 nested lists and rejects 501.
+- Rule calls run stacklessly on an explicit segmented frame stack (64 inline
+  frames on the C stack, spilling into the parser's arena), so nesting depth is
+  bounded only by the parser's memory grant, not the host C stack.
 - A generated parser has no rule memo; it sends the `rule.enter`, `rule.exit`
   and `token` [trace messages](#trace-messages).
 
