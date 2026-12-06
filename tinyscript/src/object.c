@@ -346,6 +346,10 @@ ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 objec
         return ta_pack_value(TA_ARRAY, state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE]);
     }
     if (ta_collection_type(kind) || ta_weak_collection_type(kind) || kind == TA_WEAK_REF) {
+        if (ta_collection_type(kind) || ta_weak_collection_type(kind)) {
+            const ta_ordered_table *table = ta_table_at(state, ref, kind);
+            if (table && table->properties) return ta_record_at(state, table->properties)->prototype;
+        }
         /* A collection's parent is its constructor's prototype, built with the image heap. */
         for (unsigned slot = 1; slot < TA_CTOR_COUNT; ++slot) {
             if (ta_constructors[slot].kind != kind || !state->hot.well_known[TA_WELL_KNOWN_CONSTRUCTOR + slot]) continue;
@@ -398,8 +402,13 @@ static bool ta_chain_find(const ta_tinyscript_executor *state, ta_key_query quer
         } else if (ta_callable(object)) {
             const ta_record *storage = ta_cached_function_record(state, object);
             found = storage && ta_record_own(storage, key, value);
-        } else if (id) found = ta_record_own(ta_record_at(state, id), key, value);
-        else if (key->type == TA_STRING && ta_equal(key->tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name})) {
+        } else if (ta_collection_type(ta_tag_kind(object.bits)) || ta_weak_collection_type(ta_tag_kind(object.bits))) {
+            const ta_ordered_table *table = ta_table_at(state, id, ta_tag_kind(object.bits));
+            found = table && table->properties && ta_record_own(ta_record_at(state, table->properties), key, value);
+        } else if (id) {
+            const ta_record *record = ta_record_at(state, id);
+            found = record && ta_record_own(record, key, value);
+        } else if (key->type == TA_STRING && ta_equal(key->tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name})) {
             *value = ta_tag_prefix(0);
             found = true;
         } else {
