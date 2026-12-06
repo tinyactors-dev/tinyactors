@@ -2,7 +2,9 @@
 
 Packet p4-resumable-compile, decision d-imports-through-protocol. Status: revised after a fresh
 agent's refutation of the first draft (347beb6a); what that review found, and what changed, is at
-the end.
+the end. Landed so far: the lookup table and request files (step 1), and discovery with
+`compile_begin`, `_run`, `_reply` and `_close` and the WAITING status (step 2, `src/discovery.c`,
+tested by `resumable_compile` in `tests/embedding.c`). Next: the callers move off `resolve` (step 3).
 
 ## Whom it serves, and who pays
 

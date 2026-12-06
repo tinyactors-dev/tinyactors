@@ -222,6 +222,8 @@ typedef struct {
     ta_arena *arena; /* Where new entries and their names go. */
     bool recording;
     bool blocked;
+    bool full; /* An asked name found no room: discovery cannot go on. */
+    uint32_t strays; /* Names a compile over the table asked that discovery never did. */
 } ta_lookup_table;
 
 struct ta_tree_trees;
@@ -412,7 +414,10 @@ typedef struct {
     uint32_t arity; /* The least frame width: a linked image's program's, whose calls it takes. */
     bool linked;
     ta_wrapped_function wrapped;
+    ta_lookup_table *lookup; /* A resumable compile's answers (d-compile-rounds), or NULL. */
 } ta_compile_call;
+/* A compile of the call's request over its lookup table: what ta_tinyscript_compile does. */
+ta_tinyscript_status ta_compile_resolved(const ta_compile_call *call);
 ta_tinyscript_status ta_compile_linked(const ta_compile_call *call);
 /* The library image's body (d-linked-images), in UTF-16 code units of its one parameter x: it names
  * every member of the wider visitor, so its compilation links the visitor with each lowered body.

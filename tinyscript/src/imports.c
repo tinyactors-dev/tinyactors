@@ -2178,12 +2178,16 @@ ta_tinyscript_status ta_read_file(ta_compilation *compilation, ta_bytes name, ta
         return TA_TINYSCRIPT_OK;
     }
     if (entry != NULL && entry->state == TA_LOOKUP_MISSING) return TA_TINYSCRIPT_INVALID;
-    if (!table->recording) return TA_TINYSCRIPT_INVALID;
+    if (!table->recording) {
+        /* A compile over the table asked what discovery did not: they disagree (an internal error). */
+        if (entry == NULL) ++table->strays;
+        return TA_TINYSCRIPT_INVALID;
+    }
     /* Asked now, or asked before and not answered yet: the resolution that wanted it is blocked. */
     table->blocked = true;
     if (entry == NULL) {
         ta_tinyscript_status status = ta_lookup_ask(table, name);
-        if (status != TA_TINYSCRIPT_OK) return status;
+        if (status != TA_TINYSCRIPT_OK) return table->full = true, status;
     }
     return TA_TINYSCRIPT_INVALID;
 }

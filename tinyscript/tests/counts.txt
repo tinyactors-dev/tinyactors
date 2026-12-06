@@ -2,9 +2,9 @@
 # Written by land (mise/lib/tinyscript/checks.rb): a .failures count may not rise, any other may not fall.
 cli.failures 0
 datamodel.passed 57
-embedding.passed 2041
+embedding.passed 2205
 fixtures.passed 6
-real.passed 128
-t262.passed 716
+real.passed 132
+t262.passed 721
 transcripts.passed 11
 w3c.passed 191

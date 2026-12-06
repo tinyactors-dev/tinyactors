@@ -608,7 +608,7 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
     ta_compilation compilation = {
         .request = request, .trees = trees, .source_count = request->source_count, .diagnostic = &result->diagnostic,
         .arena = {.data = request->workspace.data, .capacity = request->workspace.capacity},
-        .wrapped = compile->wrapped,
+        .wrapped = compile->wrapped, .lookup = compile->lookup,
     };
     ta_program *program = ta_allocate(&compilation.arena, sizeof *program, _Alignof(ta_program));
     if (program == NULL) return TA_TINYSCRIPT_LIMIT;
@@ -781,6 +781,11 @@ ta_tinyscript_status ta_tinyscript_compile(const ta_tinyscript_compile_request *
                                           ta_tinyscript_compile_result *result)
 {
     return ta_compile_module(&(ta_compile_call){.request = request, .result = result});
+}
+
+ta_tinyscript_status ta_compile_resolved(const ta_compile_call *compile)
+{
+    return ta_compile_module(compile);
 }
 
 ta_tinyscript_status ta_compile_linked(const ta_compile_call *compile)

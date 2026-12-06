@@ -22,6 +22,9 @@ typedef enum {
      * 0) or an async request's frame (outcome.request its id). Read or copy outcome.message and run
      * again; no reply answers it. */
     TA_TINYSCRIPT_NOTIFY,
+    /* A resumable compile (ta_tinyscript_compile_run) handed out every request of its round and waits
+     * for answers: give them with ta_tinyscript_compile_reply, then run again. */
+    TA_TINYSCRIPT_WAITING,
 } ta_tinyscript_status;
 
 typedef struct {
@@ -233,6 +236,33 @@ ta_tinyscript_status ta_tinyscript_compile_with(ta_tinyscript_compiler *compiler
                                                 ta_tinyscript_compile_result *result);
 ta_tinyscript_status ta_tinyscript_compile(const ta_tinyscript_compile_request *request,
                                           ta_tinyscript_compile_result *result);
+/* A compile that asks the host for the files its imports read (d-compile-rounds), through host
+ * protocol version 2: it discovers them round by round, each round's requests
+ * [1, id, "source.read", [name]] answered by [2, id, bytes] or [3, id, {"name": "NotFoundError"}],
+ * then compiles the request as ta_tinyscript_compile does over the request's files and the answers.
+ * The request (without resolve) and the workspace, discovery's own (the answers' table, each
+ * file's imports, its parser when no compiler is given), are borrowed until compile_close; so is
+ * every reply frame, whose bytes the compile reads in place. */
+typedef struct ta_tinyscript_compilation ta_tinyscript_compilation;
+typedef struct {
+    const ta_tinyscript_compile_request *request;
+    ta_tinyscript_buffer workspace;
+} ta_tinyscript_compile_start;
+/* compiler: NULL, or one the compilation holds until compile_close. */
+ta_tinyscript_status ta_tinyscript_compile_begin(ta_tinyscript_compiler *compiler,
+                                                const ta_tinyscript_compile_start *start,
+                                                ta_tinyscript_compilation **compilation);
+/* Go on: NOTIFY with each request (outcome->request its id, outcome->message the frame, borrowed
+ * until the next call); WAITING while a request of the round has no answer; DONE with the image in
+ * result; INVALID, LIMIT or UNSUPPORTED with result's diagnostic, as a compile fails. */
+ta_tinyscript_status ta_tinyscript_compile_run(ta_tinyscript_compilation *compilation,
+                                              ta_tinyscript_compile_result *result,
+                                              ta_tinyscript_outcome *outcome);
+/* An answer to a request in flight. INVALID, with nothing taken, while paused on NOTIFY (run first),
+ * for an id not in flight, or for a frame that is no reply. */
+ta_tinyscript_status ta_tinyscript_compile_reply(ta_tinyscript_compilation *compilation,
+                                                ta_tinyscript_bytes frame);
+void ta_tinyscript_compile_close(ta_tinyscript_compilation *compilation);
 ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *request,
                                           ta_tinyscript_prepare_result *result);
 /* Evaluate the entry module, then call request.name if it is exported.

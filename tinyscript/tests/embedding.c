@@ -2442,6 +2442,136 @@ static int request_files(regions memory)
     return ok;
 }
 
+/* A compile that asks for its files (d-compile-rounds): each source.read request is an async
+ * request frame, and the answers come back in any order, a file's bytes or NotFoundError. The image
+ * is the one the same files compile to as a closed world. */
+typedef struct { const ta_tinyscript_source *files; uint32_t count; } file_table;
+
+/* The answer to a source.read request in output: the file's bytes, or NotFoundError. */
+static size_t source_reply(file_table table, const ta_wire_frame *frame, ta_buffer *output)
+{
+    ta_bytes arguments = frame->arguments, name;
+    uint64_t count;
+    if (!ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &count) || count != 1 || !ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &name))
+        return 0;
+    ta_writer writer = {output, false};
+    for (uint32_t i = 0; i < table.count; ++i) {
+        if (!ta_equal(table.files[i].name, name)) continue;
+        ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame->id});
+        ta_cbor_head(&writer, TA_CBOR_BYTES, table.files[i].text.length);
+        ta_write(&writer, table.files[i].text);
+        return writer.failed ? 0 : output->length;
+    }
+    ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_THROWN_REPLY, frame->id});
+    ta_cbor_head(&writer, TA_CBOR_MAP, 1);
+    ta_cbor_head(&writer, TA_CBOR_TEXT, 4);
+    ta_write(&writer, ta_text("name"));
+    ta_cbor_head(&writer, TA_CBOR_TEXT, 13);
+    ta_write(&writer, ta_text("NotFoundError"));
+    return writer.failed ? 0 : output->length;
+}
+
+static int resumable_compile(regions memory)
+{
+    static const char main_text[] =
+        "import { rate } from './tax';\n"
+        "import { format } from 'receipts';\n"
+        "import { total } from './cart/total.ts';\n"
+        "export async function main(): Promise<string> {\n"
+        "  let missing = 'loaded';\n"
+        "  try { await import('./absent.js'); } catch (e) { missing = 'rejected'; }\n"
+        "  return format(total([40, 60]) * rate) + ' ' + missing;\n"
+        "}\n";
+    const ta_tinyscript_source sources[] = {{ta_text("main.ts"), ta_text(main_text)}};
+    const ta_tinyscript_source files[] = {
+        {ta_text("tax.js"), ta_text("export const rate = 0.25;")},
+        {ta_text("cart/total.ts"), ta_text("import { sum } from '../lines/sum';\nexport function total(xs: number[]): number { return sum(xs); }")},
+        {ta_text("lines/sum.ts"), ta_text("export function sum(xs: number[]): number { let s = 0; for (const x of xs) s += x; return s; }")},
+        {ta_text("node_modules/receipts/package.json"), ta_text("{\"name\": \"receipts\", \"type\": \"module\", \"exports\": \"./index.js\"}")},
+        {ta_text("node_modules/receipts/index.js"), ta_text("export function format(n) { return n.toFixed(2) + ' EUR'; }")},
+    };
+    const file_table table = {files, sizeof files / sizeof files[0]};
+    enum { FILES_IMAGE_BYTES = 1 << 20, DISCOVERY_BYTES = 8 << 20, FRAME_BYTES = 512, MOST_REQUESTS = 64 };
+    static uint8_t closed[FILES_IMAGE_BYTES], asked[FILES_IMAGE_BYTES], discovery[DISCOVERY_BYTES];
+    static uint8_t replies[MOST_REQUESTS][FRAME_BYTES];
+    ta_tinyscript_compile_request request = {
+        .sources = sources, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
+        .files = files, .file_count = table.count,
+    };
+    ta_tinyscript_compile_result closed_result = {.image = {closed, sizeof closed, 0}};
+    if (!check(ta_tinyscript_compile(&request, &closed_result) == TA_TINYSCRIPT_OK, "compile the files as a closed world")) return 0;
+    request.files = NULL;
+    request.file_count = 0;
+    ta_tinyscript_compilation *compilation;
+    ta_tinyscript_compile_start start = {&request, {discovery, sizeof discovery, 0}};
+    if (!check(ta_tinyscript_compile_begin(NULL, &start, &compilation) == TA_TINYSCRIPT_OK, "begin a compile that asks for its files"))
+        return 0;
+    ta_tinyscript_compile_result result = {.image = {asked, sizeof asked, 0}};
+    ta_tinyscript_outcome outcome;
+    ta_tinyscript_status status;
+    uint32_t rounds = 0, requests = 0;
+    int ok = 1;
+    while ((status = ta_tinyscript_compile_run(compilation, &result, &outcome)) == TA_TINYSCRIPT_NOTIFY ||
+           status == TA_TINYSCRIPT_WAITING) {
+        ta_bytes reply_frames[MOST_REQUESTS];
+        uint32_t pending = 0;
+        /* A round: every request the compile hands out until it waits, then the answers, last first. */
+        while (status == TA_TINYSCRIPT_NOTIFY) {
+            ta_wire_frame frame;
+            ok = ok && check(ta_wire_read_frame(outcome.message, &frame) && frame.kind == TA_WIRE_ASYNC_REQUEST &&
+                             frame.id == outcome.request && ta_equal(frame.method, ta_text("source.read")) &&
+                             requests < MOST_REQUESTS, "a source.read request is an async request frame");
+            if (!ok) break;
+            ta_buffer reply = {replies[requests], FRAME_BYTES, 0};
+            size_t length = source_reply(table, &frame, &reply);
+            ok = ok && check(length != 0, "the request names one file");
+            if (!ok) break;
+            /* An answer while the compile is paused on its request is refused: run it first. */
+            ok = ok && check(ta_tinyscript_compile_reply(compilation, (ta_bytes){replies[requests], length}) == TA_TINYSCRIPT_INVALID,
+                             "a reply during NOTIFY is refused");
+            reply_frames[pending++] = (ta_bytes){replies[requests++], length};
+            status = ta_tinyscript_compile_run(compilation, &result, &outcome);
+        }
+        if (!ok || !check(status == TA_TINYSCRIPT_WAITING && pending != 0, "a round ends waiting for its answers")) { ok = 0; break; }
+        ++rounds;
+        while (pending != 0) {
+            ta_bytes reply = reply_frames[--pending];
+            ok = ok && check(ta_tinyscript_compile_reply(compilation, reply) == TA_TINYSCRIPT_OK, "an answer is taken in any order") &&
+                 check(ta_tinyscript_compile_reply(compilation, reply) == TA_TINYSCRIPT_INVALID, "an answered request takes no second answer");
+        }
+        if (!ok) break;
+    }
+    ok = ok && check(status == TA_TINYSCRIPT_DONE, "the compile ends once every file is answered") &&
+         check(rounds >= 2 && requests >= 6, "dependent lookups take more than one round") &&
+         check(ta_equal((ta_bytes){asked, result.image.length}, (ta_bytes){closed, closed_result.image.length}),
+               "the image is the closed world's, byte for byte");
+    if (!ok) fprintf(stderr, "embedding: resumable compile: status %d after %u rounds and %u requests: %s\n", status, rounds, requests,
+                     result.diagnostic.message ? result.diagnostic.message : "");
+    ta_tinyscript_compile_close(compilation);
+    ta_tinyscript_compile_start small = {&request, {discovery, 1024, 0}};
+    ok = ok && check(ta_tinyscript_compile_begin(NULL, &small, &compilation) == TA_TINYSCRIPT_LIMIT && compilation == NULL,
+                     "a discovery workspace too small to begin is a limit");
+    if (!ok) return 0;
+    /* A host error other than NotFoundError ends the compile with its message; an unknown id is refused. */
+    static const uint8_t failed[] = {0x83,3,1,0xa2,0x64,'n','a','m','e',0x65,'E','r','r','o','r',
+        0x67,'m','e','s','s','a','g','e',0x6c,'d','i','s','k',' ','o','f','f','l','i','n','e'};
+    static const uint8_t unknown[] = {0x83,2,99,0x40};
+    start.workspace.length = 0;
+    result = (ta_tinyscript_compile_result){.image = {asked, sizeof asked, 0}};
+    ok = check(ta_tinyscript_compile_begin(NULL, &start, &compilation) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_compile_run(compilation, &result, &outcome) == TA_TINYSCRIPT_NOTIFY && outcome.request == 1,
+               "a compile's first request has id 1");
+    while (ok && (status = ta_tinyscript_compile_run(compilation, &result, &outcome)) == TA_TINYSCRIPT_NOTIFY) {}
+    ok = ok && check(status == TA_TINYSCRIPT_WAITING &&
+               ta_tinyscript_compile_reply(compilation, (ta_bytes){unknown, sizeof unknown}) == TA_TINYSCRIPT_INVALID &&
+               ta_tinyscript_compile_reply(compilation, (ta_bytes){failed, sizeof failed}) == TA_TINYSCRIPT_OK, "a host error is an answer");
+    while (ok && (status = ta_tinyscript_compile_run(compilation, &result, &outcome)) == TA_TINYSCRIPT_NOTIFY) {}
+    ok = ok && check(status == TA_TINYSCRIPT_INVALID && result.diagnostic.message != NULL &&
+                     strcmp(result.diagnostic.message, "disk offline") == 0, "a host error ends the compile with its message");
+    ta_tinyscript_compile_close(compilation);
+    return ok;
+}
+
 static int host_request(regions memory)
 {
     const ta_tinyscript_module *module = prepare_fixture(memory, "tests/host-request.ts");
@@ -3532,7 +3662,7 @@ static int run_all(void)
     if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &second) == TA_TINYSCRIPT_OK, "start second")) return 1;
     if (!(host_protocol == 2 ? clock_sequence_v2(first, second) : clock_sequence_v1(first, second))) return 1;
     regions memory = {compilation, image, module, frames, other_frames, compiler};
-    if (!uri_workspace() || !unicode_boundary() || !unzeroed_executor(memory) || !growing_heap(memory) || !growing_invocation(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !small_image_module(memory) || !lowering_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !call_depth(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !paced_jobs(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !library_ignores_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !request_files(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_arguments(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
+    if (!uri_workspace() || !unicode_boundary() || !unzeroed_executor(memory) || !growing_heap(memory) || !growing_invocation(memory) || !runtime_compiler(memory) || !library_image(memory) || !library_stub(memory) || !small_compile_workspace(memory) || !small_image_module(memory) || !lowering_workspace(memory) || !alternating_heap(memory) || !layouts_across_swaps(memory) || !string_room(memory) || !packed_at_park(memory) || !call_depth(memory) || !current_session_calls(memory) || !closed_while_current(memory) || !next_driven_generators(memory) || !paused_matches(memory) || !paced_jobs(memory) || !pinned_and_young(memory) || !number_text_in_packed_heap(memory) || !kept_well_known_roots(memory) || !global_environment(memory) || !image_isolation(memory) || !boxed_roots(memory) || !host_globals(memory) || !supplied_layouts(memory) || !effect_natives(memory) || !date_policies(memory) || !function_property_roots(memory) || !retained_session_records(memory, "sessions", "inspect") || !retained_session_records(memory, "connections", "inspectConnections") || !script_units(memory) || !session_variables(memory) || !compiled_session_variables(memory) || !library_ignores_session_variables(memory) || !native_extensible(memory) || !unsupported_reason(memory) || !script_lexicals(memory) || !stored_globals(memory) || !host_request(memory) || !request_files(memory) || !resumable_compile(memory) || !aggregate_effects(memory) || !collection(memory) || !weak_collection(memory) || !weak_reference_jobs(memory) || !structured_slots(memory) || !retained_realm(memory) || !module_binding_roots(memory) || !module_evaluation(memory) || !indirect_calls(memory) || !wasm_start(memory) || !many_functions(memory) || !wasm_globals(memory) || !image_sections(memory) || !module_namespace(memory) || !wasm_memory(memory) || !wasm_numbers(memory) || !exact_wasm_words(memory) || !literal_images(memory) || !typed_exports(memory) || !generator(memory) || !generator_arguments(memory) || !generator_cleanup(memory) || !fuel(memory) || !abandoned_runs(memory)) return 1;
     free(compiler);
     free(other_frames);
     free(frames);
