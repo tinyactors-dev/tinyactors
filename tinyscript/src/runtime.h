@@ -822,6 +822,9 @@ typedef struct { uint32_t intrinsic; ta_binary64 proxy, name, value, receiver; }
 bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *request, ta_accessor_call *call);
 /* delete of a Proxy's property in guest code: the deleteProperty trap, or the target's. */
 bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 name);
+/* Whether the proxy's handler has no get trap, so that ToPrimitive reads @@toPrimitive, toString
+ * and valueOf as its target would: false when it has one; a TypeError once revoked. */
+bool ta_proxy_untrapped_get(ta_tinyscript_executor *state, ta_binary64 proxy, bool *untrapped);
 /* Whether the key is a proxy's own property (mode TA_RETURN_OWNED or _VALUE) or its own enumerable one
  * (TA_RETURN_ENUMERABLE or _VALUE), by Object.getOwnPropertyDescriptor through its trap: answered on
  * the stack, or by the frame it starts. */

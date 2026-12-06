@@ -183,5 +183,11 @@ export function main() {
   for (const key in ticket) enumerated.push(key);
   if (enumerated.join() !== "id" || !Object.hasOwn(ticket, "status") || !ticket.hasOwnProperty("id") || ticket.hasOwnProperty("missing") ||
       Object.prototype.propertyIsEnumerable.call(ticket, "status") || asked.join() !== "id,status,status,id,missing,status") return 27;
+  // A callable proxy without a get trap converts by its target's Function.prototype.toString: NativeFunction text.
+  const handler = new Proxy(function onPayment(order) { return order; }, { apply: (t, c, args) => t(...args) });
+  if ("" + handler !== "function () { [native code] }" || String(handler) !== "function () { [native code] }") return 28;
+  const revocable = Proxy.revocable(() => 0, {});
+  revocable.revoke();
+  try { "" + revocable.proxy; return 29; } catch (error) { if (!(error instanceof TypeError)) return 29; }
   return 0;
 }

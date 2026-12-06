@@ -129,6 +129,17 @@ static bool ta_proxy_parts(ta_tinyscript_executor *state, ta_binary64 proxy, ta_
         ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform an operation on a proxy that has been revoked");
 }
 
+bool ta_proxy_untrapped_get(ta_tinyscript_executor *state, ta_binary64 proxy, bool *untrapped)
+{
+    ta_binary64 parts[2], trap;
+    *untrapped = false;
+    if (!ta_proxy_parts(state, proxy, parts)) return false;
+    if (ta_proxy_at(state, parts[1])) return true; /* A proxy handler's get is read through its own trap. */
+    if (!ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_GET}, &trap)) return false;
+    *untrapped = ta_tag_kind(trap.bits) == TA_VOID;
+    return true;
+}
+
 /* Proxy.revocable(target, handler) (28.2.2.1): { proxy, revoke }. revoke is a bound function over the
  * hidden native PROXY_REVOKE with the proxy as its bound argument, which ta_make_bound names "" and
  * gives length 0 as CreateBuiltinFunction(..., 0, "") does: no guest code. The proxy and the revoker

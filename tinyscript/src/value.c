@@ -457,12 +457,16 @@ static bool ta_number_string(ta_tinyscript_executor *state, double number)
 }
 
 /* ToPrimitive of a proxy reads @@toPrimitive, toString and valueOf through its traps, which run as
- * guest code that no conversion here can call: refused, where its tag would otherwise answer. */
+ * guest code that no conversion here can call: refused, where its tag would otherwise answer. A
+ * callable proxy without a get trap reads its function target's methods, and Function.prototype
+ * .toString of a proxy is NativeFunction text, which its tag answers. */
 static bool ta_proxy_converted(ta_tinyscript_executor *state, ta_binary64 value)
 {
     uint8_t kind = ta_tag_kind(value.bits);
-    return (kind == TA_PROXY || kind == TA_FUNCTION) && ta_proxy_object(state, value) &&
-        !ta_unsupported(state, "converting a Proxy to a primitive (its methods are read through its traps)");
+    if ((kind != TA_PROXY && kind != TA_FUNCTION) || !ta_proxy_object(state, value)) return false;
+    bool untrapped = false;
+    if (kind == TA_FUNCTION && !ta_proxy_untrapped_get(state, value, &untrapped)) return true;
+    return !untrapped && !ta_unsupported(state, "converting a Proxy to a primitive (its methods are read through its traps)");
 }
 
 /* Write UTF-16 once into the free arena. Array traversal frames grow
