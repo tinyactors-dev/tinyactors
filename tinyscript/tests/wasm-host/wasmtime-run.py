@@ -2,6 +2,7 @@
 # uv run --with wasmtime tests/wasm-host/wasmtime-run.py RUNTIME.wasm MODULE.wasm: runs a --target
 # wasm-host module's main on Wasmtime against tinyscript-runtime.wasm, as tests/wasm-host/run.mjs runs
 # it on Node.js (docs/wasm-host.md): console output, then main's result as tinyscript run prints it.
+import decimal
 import json
 import math
 import random
@@ -102,11 +103,21 @@ def encode_cbor(value):
 
 
 def number_text(value):
-    if math.isnan(value) or math.isinf(value):
-        return 'null'
+    """String(value) for a number, as JavaScript writes it."""
+    if math.isnan(value):
+        return 'NaN'
+    if math.isinf(value):
+        return 'Infinity' if value > 0 else '-Infinity'
     if value == int(value) and abs(value) < 1e21:
         return str(int(value))
-    return repr(value)
+    text = repr(value)
+    if 'e' not in text:
+        return text
+    mantissa, exponent = text.split('e')
+    power = int(exponent)
+    if -7 < power < 21:
+        return format(decimal.Decimal(text), 'f')
+    return f"{mantissa}e{'+' if power > 0 else '-'}{abs(power)}"
 
 
 def result_text(value):
@@ -122,7 +133,7 @@ def result_text(value):
     if isinstance(value, int):
         return str(value)
     if isinstance(value, float):
-        return number_text(value)
+        return 'null' if math.isnan(value) or math.isinf(value) else number_text(value)
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, list):
@@ -196,7 +207,7 @@ class Host:
             sys.stdout.write(f'{value}\n')
         if kind == 4:
             return
-        reply_value = time.time() * 1000 if method == 'clock.now' else random.random() if method == 'random.next' else None
+        reply_value = time.time_ns() // 1000000 if method == 'clock.now' else random.random() if method == 'random.next' else None
         reply = encode_cbor([2, identifier, reply_value])
         if len(reply) > fields[3]:
             raise RuntimeError('reply too large')
