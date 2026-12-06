@@ -221,8 +221,8 @@ static bool ta_pattern_mark(ta_pattern_walk *walk, const tinyparse_tree_cursor_s
         ta_pattern_frame *frame = &walk->frames[i];
         if (!frame->array) continue;
         if (frame->cleanup == 0 && (frame->cleanup = ta_tree_open_cleanup(lowering)) == 0) return false;
-        if (lowering->frame_count == lowering->frame_capacity) return false;
-        lowering->frames[lowering->frame_count++] = (ta_tree_frame){.node = *node, .values = lowering->value_count,
+        if (!ta_tree_frame_room(lowering)) return false;
+        (*ta_tree_frame_at(lowering, lowering->frame_count++)) = (ta_tree_frame){.node = *node, .values = lowering->value_count,
             .state = {0, 0, frame->cleanup}, .symbol = TA_GRAMMAR_array_pattern, .leaving = true};
         ++*pushed;
     }

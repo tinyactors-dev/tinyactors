@@ -23,7 +23,7 @@ enum { TA_TREE_REFERENCE_DELETE = 1, TA_TREE_REFERENCE_METHOD = 2 };
 static bool ta_tree_settled_call(const ta_tree_lowering *lowering)
 {
     if (lowering->frame_count < 2) return false;
-    const ta_tree_frame *chain = &lowering->frames[lowering->frame_count - 2];
+    const ta_tree_frame *chain = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
     return chain->symbol == TA_GRAMMAR_member_or_call &&
         (chain->state[1] == TA_TREE_CHAIN_DIRECT || chain->state[1] == TA_TREE_CHAIN_LIBRARY);
 }
@@ -31,8 +31,8 @@ static bool ta_tree_settled_call(const ta_tree_lowering *lowering)
 /* Whether the frame below the walk's top is a chain of a Math method or of Number. */
 static bool ta_tree_math_chain(const ta_tree_lowering *lowering)
 {
-    return lowering->frame_count >= 2 && lowering->frames[lowering->frame_count - 2].symbol == TA_GRAMMAR_member_or_call &&
-        lowering->frames[lowering->frame_count - 2].state[1] == TA_TREE_CHAIN_MATH;
+    return lowering->frame_count >= 2 && (*ta_tree_frame_at(lowering, lowering->frame_count - 2)).symbol == TA_GRAMMAR_member_or_call &&
+        (*ta_tree_frame_at(lowering, lowering->frame_count - 2)).state[1] == TA_TREE_CHAIN_MATH;
 }
 
 /* A literal as written at the node: a number, a string (quoted) or a regular expression; false
@@ -656,7 +656,7 @@ static bool ta_tree_writable(ta_tree_lowering *lowering, const tinyparse_tree_cu
  * unless it is eval code's completion value (ta_tree_completion_write). */
 static bool ta_tree_discarded(const ta_tree_lowering *lowering)
 {
-    return lowering->frame_count > 1 && lowering->frames[lowering->frame_count - 2].symbol == TA_GRAMMAR_expression_statement &&
+    return lowering->frame_count > 1 && (*ta_tree_frame_at(lowering, lowering->frame_count - 2)).symbol == TA_GRAMMAR_expression_statement &&
         !lowering->completes;
 }
 
@@ -2145,7 +2145,7 @@ static bool ta_tree_call_tail(ta_tree_lowering *lowering, ta_tree_frame *frame)
 static ta_tree_frame *ta_tree_chain(ta_tree_lowering *lowering)
 {
     if (lowering->frame_count < 2) return NULL;
-    ta_tree_frame *chain = &lowering->frames[lowering->frame_count - 2];
+    ta_tree_frame *chain = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
     return chain->symbol == TA_GRAMMAR_member_or_call && chain->state[1] == TA_TREE_CHAIN_VALUE ? chain : NULL;
 }
 
@@ -2179,7 +2179,7 @@ static bool ta_tree_reference_tail(const ta_tree_lowering *lowering, const ta_tr
                                    const tinyparse_tree_cursor_storage *node)
 {
     if (lowering->reference_end == 0 || lowering->reference_frame >= lowering->frame_count ||
-        chain != &lowering->frames[lowering->reference_frame]) return false;
+        chain != &(*ta_tree_frame_at(lowering, lowering->reference_frame))) return false;
     tinyparse_tree_cursor_storage next = *node;
     while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&next))
         if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&next) == TA_GRAMMAR_call_tail) return false;
@@ -2500,7 +2500,7 @@ static bool ta_tree_number_call(ta_tree_lowering *lowering, const ta_tree_number
         .type = TA_BOOLEAN}), converted, call, site});
     if (choice == 0) return false;
     statements[count++] = choice;
-    ta_tree_frame *chain = &lowering->frames[lowering->frame_count - 2];
+    ta_tree_frame *chain = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
     chain->state[0] = 0;
     chain->state[1] = TA_TREE_CHAIN_VALUE;
     return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {statements, count}}));
@@ -2511,7 +2511,7 @@ static bool ta_tree_number_call(ta_tree_lowering *lowering, const ta_tree_number
  * read, the arguments go to temporaries first, so no conversion runs before a later argument. */
 static bool ta_tree_math_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
-    ta_tree_frame *chain = &lowering->frames[lowering->frame_count - 2];
+    ta_tree_frame *chain = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
     if (frame->state[0] == 0) return ta_tree_values(lowering, frame).count == 0;
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = ta_tree_values(lowering, frame);
@@ -2666,7 +2666,7 @@ static bool ta_tree_optional_tag(ta_tree_lowering *lowering, const ta_tree_frame
     tinyparse_tree_cursor_storage first = frame->node, tail;
     if (lowering->frame_count < 2 || !ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_template_string) return false;
-    tail = lowering->frames[lowering->frame_count - 2].node;
+    tail = (*ta_tree_frame_at(lowering, lowering->frame_count - 2)).node;
     uint32_t start = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
     if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&tail)) return false;
     do {
@@ -2688,7 +2688,7 @@ static bool ta_tree_optional_new(ta_tree_lowering *lowering, const ta_tree_frame
     tinyparse_tree_cursor_storage first = frame->node, head, arguments;
     if (lowering->frame_count < 2 || !ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_TOKEN_QUESTION_DOT) return false;
-    head = lowering->frames[lowering->frame_count - 2].node;
+    head = (*ta_tree_frame_at(lowering, lowering->frame_count - 2)).node;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_new_expression) return false;
     arguments = head;
@@ -3186,11 +3186,11 @@ static bool ta_tree_tail_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_ir_children values = ta_tree_values(lowering, frame);
     ta_tree_frame *chain = ta_tree_chain(lowering);
-    if (chain == NULL && lowering->frames[lowering->frame_count - 2].state[1] == TA_TREE_CHAIN_MATH)
+    if (chain == NULL && (*ta_tree_frame_at(lowering, lowering->frame_count - 2)).state[1] == TA_TREE_CHAIN_MATH)
         return ta_tree_math_leave(lowering, frame);
     if (chain == NULL) {
         /* A direct call's tail: the call, made here; the chain reads its value from now on. */
-        ta_tree_frame *direct = &lowering->frames[lowering->frame_count - 2];
+        ta_tree_frame *direct = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
         if (direct->state[1] == TA_TREE_CHAIN_LIBRARY) {
             /* A library call's member tail (JSON.parse's .parse): its call is the next tail. */
             tinyparse_tree_cursor_storage arguments = frame->node;
@@ -3464,13 +3464,13 @@ static bool ta_tree_chain_leave(ta_tree_lowering *lowering, ta_tree_frame *frame
 {
     /* A member target's chain (ta_tree_reference_tail): its object and its last key, both left. */
     if (frame->state[0] != 0 && frame->state[2] == 0 && lowering->reference_end != 0 && lowering->reference_use == 0 &&
-        frame == &lowering->frames[lowering->reference_frame] && lowering->value_count == frame->values + 1) {
+        frame == &(*ta_tree_frame_at(lowering, lowering->reference_frame)) && lowering->value_count == frame->values + 1) {
         uint32_t object = lowering->values[frame->values], key = frame->state[0];
         frame->state[0] = 0;
         return object != 0 && ta_tree_push(lowering, object) && ta_tree_push(lowering, key);
     }
     if (lowering->reference_use != 0 && frame->state[0] != 0 && (frame->state[0] & TA_TREE_FLAGS) == 0 &&
-        lowering->reference_end != 0 && frame == &lowering->frames[lowering->reference_frame] &&
+        lowering->reference_end != 0 && frame == &(*ta_tree_frame_at(lowering, lowering->reference_frame)) &&
         lowering->value_count == frame->values + 1) {
         /* The target used where its chain ends, inside the chain's block, which a short circuit
          * leaves with undefined: delete a?.b deletes, (a?.b)() reads the method and keeps a. */
@@ -3702,7 +3702,7 @@ static uint32_t ta_tree_tagged_string(ta_tree_lowering *lowering, ta_literal lit
 static bool ta_tree_tagged_template(const ta_tree_lowering *lowering)
 {
     if (lowering->frame_count < 2) return false;
-    const ta_tree_frame *tail = &lowering->frames[lowering->frame_count - 2];
+    const ta_tree_frame *tail = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
     return tail->symbol == TA_GRAMMAR_call_tail && tail->field == TA_GRAMMAR_FIELD_template;
 }
 
@@ -4112,17 +4112,17 @@ static bool ta_tree_object_member_enter(ta_tree_lowering *lowering, ta_tree_fram
     member = frame->node;
     if (!ta_tree_member_node(lowering, &member) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&member) != TA_GRAMMAR_method_definition) return true;
-    ta_tree_frame *object = &lowering->frames[lowering->frame_count - 2];
+    ta_tree_frame *object = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
     frame->state[0] = 1;
     frame->visit = TA_TREE_NONE;
-    return object->symbol == TA_GRAMMAR_object && ta_tree_object_method(lowering, &lowering->frames[lowering->frame_count - 2], &member);
+    return object->symbol == TA_GRAMMAR_object && ta_tree_object_method(lowering, &(*ta_tree_frame_at(lowering, lowering->frame_count - 2)), &member);
 }
 
 /* One member of an object literal, defined on the object its literal's frame keeps. */
 static bool ta_tree_object_member(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
-    ta_tree_frame *object = &lowering->frames[lowering->frame_count - 2];
+    ta_tree_frame *object = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
     ta_ir_children values = ta_tree_values(lowering, frame);
     if (frame->state[0] == 1) return values.count == 0; /* A method, defined on entering. */
     uint32_t site = ta_tree_site(lowering, &frame->node), key = 0, value;
@@ -4184,16 +4184,16 @@ static bool ta_tree_spread_enter(ta_tree_lowering *lowering, ta_tree_frame *fram
 {
     (void)frame;
     if (lowering->frame_count < 2) return false;
-    uint16_t parent = lowering->frames[lowering->frame_count - 2].symbol;
+    uint16_t parent = (*ta_tree_frame_at(lowering, lowering->frame_count - 2)).symbol;
     if (parent == TA_GRAMMAR_array_element || parent == TA_GRAMMAR_object_member) return true;
     /* An argument: only of a call that builds its argument list (ta_tree_spread_dispatch): a
      * construction other than a collection's, a call of a value or of a top-level function; a
      * library call, a Math method's and a collection method's take their arguments one by one. */
     if (parent != TA_GRAMMAR_arguments || lowering->frame_count < 3) return false;
-    const ta_tree_frame *owner = &lowering->frames[lowering->frame_count - 3];
+    const ta_tree_frame *owner = &(*ta_tree_frame_at(lowering, lowering->frame_count - 3));
     if (owner->symbol == TA_GRAMMAR_new_expression) return owner->state[0] == 0;
     if (owner->symbol != TA_GRAMMAR_call_tail || lowering->frame_count < 4) return false;
-    const ta_tree_frame *chain = &lowering->frames[lowering->frame_count - 4];
+    const ta_tree_frame *chain = &(*ta_tree_frame_at(lowering, lowering->frame_count - 4));
     return chain->symbol == TA_GRAMMAR_member_or_call &&
         (chain->state[1] == TA_TREE_CHAIN_VALUE || chain->state[1] == TA_TREE_CHAIN_DIRECT);
 }

@@ -86,9 +86,9 @@ console.log(a as Foo &lt; b);
     <command args="compile --out build/ expected.js"><exit>failure</exit><matches stream="stderr" pattern="expected.js:1:22: syntax error: expected .*`\)` here"/></command>
   </case>
   <case id="too-deep">
-    <description>Nesting deeper than the parsers take (20,000 parentheses) is a limit at its position, never a syntax error.</description>
+    <description>Nesting as deep as 20,000 parentheses compiles and runs: the parser's stack and the lowering's frames grow with the workspace, with no depth of their own.</description>
     <file name="too-deep.js">export function main() { return <repeat count="20000">(</repeat>1<repeat count="20000">)</repeat>; }</file>
-    <command args="compile --out build/ too-deep.js"><exit>failure</exit><matches stream="stderr" pattern="too-deep.js:1:[0-9]*: nesting deeper than"/></command>
+    <command args="run too-deep.js"><stdout>1</stdout></command>
   </case>
   <case id="invalid-private-undeclared">
     <description>A private name read that its class does not declare is an early error.</description>

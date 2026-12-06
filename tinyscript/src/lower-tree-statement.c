@@ -244,8 +244,8 @@ static bool ta_tree_loop(uint16_t symbol)
  * and then a thrown value; the dispatch is the node made right after the entry. */
 static uint32_t ta_tree_cleanup_entry(const ta_tree_lowering *lowering, uint32_t frame)
 {
-    const ta_tree_frame *at = &lowering->frames[frame];
-    uint16_t above = frame + 1 < lowering->frame_count ? lowering->frames[frame + 1].symbol : 0;
+    const ta_tree_frame *at = &(*ta_tree_frame_at(lowering, frame));
+    uint16_t above = frame + 1 < lowering->frame_count ? (*ta_tree_frame_at(lowering, frame + 1)).symbol : 0;
     if (at->symbol == TA_GRAMMAR_try_statement) return above == TA_GRAMMAR_finally_clause ? 0 : at->state[0];
     if (at->symbol == TA_GRAMMAR_for_statement) return above == TA_GRAMMAR_for_in_of ? 0 : at->state[2];
     if (at->symbol == TA_GRAMMAR_statement_block) return at->state[2];
@@ -354,16 +354,16 @@ static bool ta_tree_branch(ta_tree_lowering *lowering, ta_tree_frame *frame)
     ta_bytes name = ta_tree_label(lowering, &frame->node);
     uint32_t target = UINT32_MAX;
     for (uint32_t at = lowering->frame_count - 1; at-- > 0;) {
-        uint16_t symbol = lowering->frames[at].symbol;
+        uint16_t symbol = (*ta_tree_frame_at(lowering, at)).symbol;
         if (name.length) {
-            if (symbol != TA_GRAMMAR_labeled_statement || !ta_equal(ta_tree_label(lowering, &lowering->frames[at].node), name)) continue;
+            if (symbol != TA_GRAMMAR_labeled_statement || !ta_equal(ta_tree_label(lowering, &(*ta_tree_frame_at(lowering, at)).node), name)) continue;
             if (!continues) {
                 target = at;
                 break;
             }
             uint32_t loop = at + 1;
-            while (loop < lowering->frame_count && lowering->frames[loop].symbol == TA_GRAMMAR_labeled_statement) ++loop;
-            if (loop < lowering->frame_count && ta_tree_loop(lowering->frames[loop].symbol)) target = loop;
+            while (loop < lowering->frame_count && (*ta_tree_frame_at(lowering, loop)).symbol == TA_GRAMMAR_labeled_statement) ++loop;
+            if (loop < lowering->frame_count && ta_tree_loop((*ta_tree_frame_at(lowering, loop)).symbol)) target = loop;
             break;
         }
         if (ta_tree_loop(symbol) || (!continues && symbol == TA_GRAMMAR_switch_statement)) {
@@ -374,7 +374,7 @@ static bool ta_tree_branch(ta_tree_lowering *lowering, ta_tree_frame *frame)
     /* No such label or loop is an early error (ECMA-262 14.15.1, 14.16.1). */
     if (target == UINT32_MAX)
         return ta_tree_early_error(lowering, &frame->node, name.length ? (continues ? "continue to a label that names no loop" : "undefined label") : continues ? "continue outside a loop" : "break outside a loop or switch");
-    uint32_t label = lowering->frames[target].state[continues ? 1 : 0];
+    uint32_t label = (*ta_tree_frame_at(lowering, target)).state[continues ? 1 : 0];
     /* A for-of's own break closes its iterator: it leaves through the for-of's cleanup too. */
     uint32_t floor = !continues && ta_tree_cleanup(lowering, target) ? target - 1 : target;
     frame->visit = TA_TREE_NONE;
@@ -385,7 +385,7 @@ static bool ta_tree_branch(ta_tree_lowering *lowering, ta_tree_frame *frame)
      * target's level, the one outside the outermost finally it leaves. */
     uint32_t outside = UINT32_MAX;
     for (uint32_t at = lowering->frame_count; lowering->completes && at-- > target + 1;)
-        if (lowering->frames[at].symbol == TA_GRAMMAR_finally_clause) outside = lowering->frames[at].state[0];
+        if ((*ta_tree_frame_at(lowering, at)).symbol == TA_GRAMMAR_finally_clause) outside = (*ta_tree_frame_at(lowering, at)).state[0];
     if (outside != UINT32_MAX && jump) {
         ta_ir *ir = &lowering->ir;
         uint32_t value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->completion, .type = TA_DYNAMIC});
@@ -415,7 +415,7 @@ static bool ta_tree_early_reads(ta_tree_lowering *lowering)
         bool listed = false;
         for (uint32_t j = 0; j < lowering->dead_read_count; ++j) listed = listed || lowering->dead_reads[j] == reference->start;
         if (listed) continue;
-        if (lowering->dead_read_count == TA_TREE_DEAD_READS) return ta_tree_unsupported(lowering, &lowering->frames[0].node, "too many reads in a dead zone");
+        if (lowering->dead_read_count == TA_TREE_DEAD_READS) return ta_tree_unsupported(lowering, &(*ta_tree_frame_at(lowering, 0)).node, "too many reads in a dead zone");
         lowering->dead_reads[lowering->dead_read_count++] = reference->start;
     }
     return true;
@@ -493,9 +493,9 @@ static bool ta_tree_expression_statement(ta_tree_lowering *lowering, ta_tree_fra
 static bool ta_tree_return_caught(const ta_tree_lowering *lowering)
 {
     for (uint32_t at = lowering->frame_count - 1; at-- > 0;) {
-        if (lowering->frames[at].symbol != TA_GRAMMAR_try_statement ||
-            lowering->frames[at + 1].symbol != TA_GRAMMAR_statement_block) continue;
-        tinyparse_tree_cursor_storage child = lowering->frames[at].node;
+        if ((*ta_tree_frame_at(lowering, at)).symbol != TA_GRAMMAR_try_statement ||
+            (*ta_tree_frame_at(lowering, at + 1)).symbol != TA_GRAMMAR_statement_block) continue;
+        tinyparse_tree_cursor_storage child = (*ta_tree_frame_at(lowering, at)).node;
         tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
         if (!tinyparse_tree_cursor_goto_first_child(cursor)) continue;
         do if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_catch_clause) return true;
@@ -641,7 +641,7 @@ static bool ta_tree_declarator_leave(ta_tree_lowering *lowering, ta_tree_frame *
 {
     ta_ir_children values = ta_tree_values(lowering, frame);
     if (values.count > 1) return false;
-    tinyparse_tree_cursor_storage kind = lowering->frames[lowering->frame_count - 2].node;
+    tinyparse_tree_cursor_storage kind = (*ta_tree_frame_at(lowering, lowering->frame_count - 2)).node;
     if (ta_tree_using_form(lowering, &kind) != 0) return ta_tree_using_declarator(lowering, frame);
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_kind, &kind)) return false;
     ta_grammar_symbol symbol = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&kind);
@@ -854,8 +854,8 @@ static bool ta_tree_labeled_enter(ta_tree_lowering *lowering, ta_tree_frame *fra
     /* A label inside a statement of the same label is an early error (14.13.1, ContainsDuplicateLabels). */
     ta_bytes name = ta_tree_label(lowering, &frame->node);
     for (uint32_t at = 0; at + 1 < lowering->frame_count; ++at)
-        if (lowering->frames[at].symbol == TA_GRAMMAR_labeled_statement &&
-            ta_equal(ta_tree_label(lowering, &lowering->frames[at].node), name))
+        if ((*ta_tree_frame_at(lowering, at)).symbol == TA_GRAMMAR_labeled_statement &&
+            ta_equal(ta_tree_label(lowering, &(*ta_tree_frame_at(lowering, at)).node), name))
             return ta_tree_early_error(lowering, &frame->node, "a label inside a statement of the same label");
     frame->state[0] = ta_ir_block(&lowering->ir, (ta_ir_block_fields){.type = TA_VOID});
     frame->visit = TA_TREE_FIELD;
@@ -884,7 +884,7 @@ static bool ta_tree_switch_enter(ta_tree_lowering *lowering, ta_tree_frame *fram
 static bool ta_tree_switch_body_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     if (lowering->frame_count < 2) return false;
-    const ta_tree_frame *statement = &lowering->frames[lowering->frame_count - 2];
+    const ta_tree_frame *statement = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
     if (statement->symbol != TA_GRAMMAR_switch_statement) return false;
     return ta_tree_block_cells(lowering, &frame->node, statement->state[0]);
 }
@@ -1087,7 +1087,7 @@ static bool ta_tree_try_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 static bool ta_tree_catch_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
-    ta_tree_frame *owner = &lowering->frames[lowering->frame_count - 2];
+    ta_tree_frame *owner = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
     frame->visit = TA_TREE_FIELD;
     frame->field = TA_GRAMMAR_FIELD_body;
     uint32_t caught = ta_tree_temporary(lowering, TA_DYNAMIC);
@@ -1532,7 +1532,7 @@ static bool ta_tree_head_bind(ta_tree_lowering *lowering, const tinyparse_tree_c
      * the body's first resource (ta_tree_scope_enter). Neither is allowed in a for-in (14.7.5.1). */
     if (using && ta_tree_for_in(lowering, head)) return ta_tree_early_error(lowering, head, "using in a for-in head");
     if (using) {
-        const ta_tree_frame *loop = &lowering->frames[lowering->frame_count - 2];
+        const ta_tree_frame *loop = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
         tinyparse_tree_cursor_storage body = loop->node, left = *head;
         if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_body, &body) ||
             ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&body) != TA_GRAMMAR_statement_block)
@@ -1591,7 +1591,7 @@ static bool ta_tree_head_dead_zone(ta_tree_lowering *lowering, const tinyparse_t
 static bool ta_tree_in_of(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
-    const ta_tree_frame *owner = &lowering->frames[lowering->frame_count - 2];
+    const ta_tree_frame *owner = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
     frame->visit = TA_TREE_NONE;
     tinyparse_tree_cursor_storage right = frame->node;
     uint32_t mark = lowering->value_count;
@@ -1779,7 +1779,7 @@ static uint32_t ta_tree_using_count(const ta_tree_lowering *lowering, const tiny
 static uint32_t ta_tree_using_head(const ta_tree_lowering *lowering, const ta_tree_frame *frame)
 {
     if (lowering->frame_count < 2) return 0;
-    const ta_tree_frame *loop = &lowering->frames[lowering->frame_count - 2];
+    const ta_tree_frame *loop = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
     tinyparse_tree_cursor_storage head, body = loop->node;
     if (loop->symbol != TA_GRAMMAR_for_statement || loop->state[2] == 0 ||
         !ta_tree_child(lowering, TA_GRAMMAR_FIELD_body, &body) ||
@@ -1868,7 +1868,7 @@ static bool ta_tree_scope_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     if (!ta_tree_using_open(lowering, frame, count)) return false;
     if (head == 0) return true;
     ta_ir *ir = &lowering->ir;
-    const ta_tree_frame *loop = &lowering->frames[lowering->frame_count - 2];
+    const ta_tree_frame *loop = &(*ta_tree_frame_at(lowering, lowering->frame_count - 2));
     uint32_t value = ir->nodes[loop->state[2]].index + TA_TREE_OF_VALUE;
     return ta_tree_push(lowering, ta_tree_using_add(lowering, frame, &(ta_ir_local_set_fields){
         .value = ta_tree_get(ir, value, TA_DYNAMIC), .variable = head == 2}));
@@ -1884,13 +1884,13 @@ static bool ta_tree_using_declarator(ta_tree_lowering *lowering, ta_tree_frame *
 {
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = ta_tree_values(lowering, frame);
-    ta_tree_frame *owner = lowering->frame_count >= 3 ? &lowering->frames[lowering->frame_count - 3] : NULL;
+    ta_tree_frame *owner = lowering->frame_count >= 3 ? &(*ta_tree_frame_at(lowering, lowering->frame_count - 3)) : NULL;
     /* A module's top level: its resources are held by the module steps' scope (lower-tree-module.c). */
     if (lowering->frame_count == 2 && lowering->top_using != NULL) owner = lowering->top_using;
     else if (owner == NULL || owner->symbol != TA_GRAMMAR_statement_block || owner->state[2] == 0) owner = NULL;
     if (owner == NULL) return ta_tree_unsupported(lowering, &frame->node, "a using declaration outside a block");
     if (values.count != 1) return false;
-    bool awaits = ta_tree_using_form(lowering, &lowering->frames[lowering->frame_count - 2].node) == 2;
+    bool awaits = ta_tree_using_form(lowering, &(*ta_tree_frame_at(lowering, lowering->frame_count - 2)).node) == 2;
     uint32_t site = ta_tree_site(lowering, &frame->node);
     uint32_t kept = ta_tree_using_slot(owner, owner->state[1]);
     uint32_t added = ta_tree_using_add(lowering, owner, &(ta_ir_local_set_fields){.value = ta_ir_box(ir, values.nodes[0], site), .variable = awaits});

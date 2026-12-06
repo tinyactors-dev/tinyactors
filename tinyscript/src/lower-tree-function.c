@@ -394,7 +394,7 @@ static bool ta_tree_nested_declaration(ta_tree_lowering *lowering, ta_tree_frame
     (void)frame;
     /* Made where its block begins: the function's body by the prologue, any other block by
      * ta_tree_block_functions. */
-    return lowering->frame_count >= 2 && lowering->frames[lowering->frame_count - 2].symbol == TA_GRAMMAR_statement_block;
+    return lowering->frame_count >= 2 && (*ta_tree_frame_at(lowering, lowering->frame_count - 2)).symbol == TA_GRAMMAR_statement_block;
 }
 
 /* The block scope that opens at node, or TA_RESOLVE_NONE (a function's body, a catch clause's). */
@@ -998,8 +998,8 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
 static bool ta_tree_guarded(const ta_tree_lowering *lowering)
 {
     for (uint32_t frame = 0; frame + 1 < lowering->frame_count; ++frame)
-        if (lowering->frames[frame].symbol == TA_GRAMMAR_try_statement &&
-            lowering->frames[frame + 1].symbol != TA_GRAMMAR_finally_clause) return true;
+        if ((*ta_tree_frame_at(lowering, frame)).symbol == TA_GRAMMAR_try_statement &&
+            (*ta_tree_frame_at(lowering, frame + 1)).symbol != TA_GRAMMAR_finally_clause) return true;
     return false;
 }
 

@@ -4,13 +4,10 @@
  * yet: <construct>". */
 #include "lower-tree.h"
 
-/* The walk's stacks, taken once from the arena's top before the IR: a function deeper or wider than
- * this is not lowered yet. */
-/* The walk's stacks, per function lowered (transient, from the top of the arena): deep enough for
- * nesting far past what people write (4096 syntax nodes, about 1000 parenthesized levels); deeper
- * nesting is a LIMIT at its node (ta_tree_open). */
-/* The walk's frames, at most; its values to begin with, as many again each time they fill. */
-enum { TA_TREE_FRAMES = 4096, TA_TREE_VALUES = 256 };
+/* The walk's stacks, per function lowered, from the arena's top: they begin small and grow as the
+ * function needs (ta_tree_frame_room, ta_tree_push), so neither depth nor width has a bound of its
+ * own; a workspace too small for them is a LIMIT. The values to begin with: */
+enum { TA_TREE_VALUES = 256 };
 
 /* The frame's own rows: what holds code together without being code. */
 static const ta_tree_case ta_tree_frame_rows[] = {
@@ -277,6 +274,33 @@ static void *ta_tree_grow_table(ta_tree_lowering *lowering, ta_tree_table table)
     *table.capacity = capacity;
     lowering->grown_low = arena->capacity;
     return grown;
+}
+
+void ta_tree_frames(ta_tree_lowering *lowering, uint8_t *bytes)
+{
+    lowering->frame_chunks = (ta_tree_frame **)(bytes + TA_TREE_FRAME_CHUNK * sizeof(ta_tree_frame));
+    lowering->frame_chunks[0] = (ta_tree_frame *)bytes;
+    lowering->frame_capacity = TA_TREE_FRAME_CHUNK;
+    lowering->frame_chunk_capacity = TA_TREE_FIRST_FRAME_CHUNKS;
+}
+
+bool ta_tree_frame_room(ta_tree_lowering *lowering)
+{
+    if (lowering->frame_count < lowering->frame_capacity) return true;
+    uint32_t chunks = lowering->frame_capacity / TA_TREE_FRAME_CHUNK;
+    if (chunks == lowering->frame_chunk_capacity) {
+        ta_tree_frame **table = ta_tree_grow_table(lowering, (ta_tree_table){lowering->frame_chunks, chunks,
+            &lowering->frame_chunk_capacity, sizeof *table});
+        if (table == NULL) return false;
+        lowering->frame_chunks = table;
+    }
+    ta_arena *arena = lowering->program->scratch;
+    ta_tree_frame *chunk = ta_take_top(arena, TA_TREE_FRAME_CHUNK * sizeof *chunk);
+    if (chunk == NULL) return lowering->ir.failed = lowering->ir.exhausted = true, false; /* LIMIT, never "not lowered yet". */
+    lowering->grown_low = arena->capacity;
+    lowering->frame_chunks[chunks] = chunk;
+    lowering->frame_capacity += TA_TREE_FRAME_CHUNK;
+    return true;
 }
 
 bool ta_tree_add_entry(ta_tree_lowering *lowering, ta_tree_local entry)
@@ -593,7 +617,7 @@ bool ta_tree_report(const ta_place *reader, const ta_tree_lowering *lowering)
 
 uint32_t ta_tree_frame_full(ta_tree_lowering *lowering)
 {
-    if (lowering->frame_count && ta_tree_message(lowering, &lowering->frames[lowering->frame_count - 1].node,
+    if (lowering->frame_count && ta_tree_message(lowering, &(*ta_tree_frame_at(lowering, lowering->frame_count - 1)).node,
             TA_TREE_FRAME_FULL))
         lowering->early_status = TA_TINYSCRIPT_LIMIT;
     return UINT32_MAX;
@@ -657,9 +681,9 @@ bool ta_tree_keeps_resources(const ta_tree_lowering *lowering, const tinyparse_t
 static bool ta_tree_statement_scoped(const ta_tree_lowering *lowering)
 {
     if (lowering->frame_count < 2) return false;
-    const ta_tree_frame *frame = &lowering->frames[lowering->frame_count - 1];
+    const ta_tree_frame *frame = &(*ta_tree_frame_at(lowering, lowering->frame_count - 1));
     uint16_t symbol = frame->symbol;
-    uint16_t parent = lowering->frames[lowering->frame_count - 2].symbol;
+    uint16_t parent = (*ta_tree_frame_at(lowering, lowering->frame_count - 2)).symbol;
     bool declaration = (symbol == TA_GRAMMAR_lexical_declaration || symbol == TA_GRAMMAR_variable_declaration) &&
         !ta_tree_keeps_resources(lowering, &frame->node);
     /* An export of a declaration or a value at a module's top: the same, its bindings module bindings. */
@@ -682,14 +706,9 @@ static bool ta_tree_open(ta_tree_lowering *lowering, const tinyparse_tree_cursor
     const tinyparse_tree_cursor *cursor = (const tinyparse_tree_cursor *)node;
     ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
     const ta_tree_case *entry = symbol < TA_GRAMMAR_SYMBOL_COUNT ? lowering->cases[symbol] : NULL;
-    if (lowering->frame_count == lowering->frame_capacity) {
-        ta_fail(lowering->compilation, TA_TINYSCRIPT_LIMIT, (ta_tinyscript_diagnostic){
-            "nesting deeper than the compiler's 4096 syntax nodes", lowering->place->source_index,
-            tinyparse_tree_cursor_start_byte(cursor), {0}});
-        return false;
-    }
+    if (!ta_tree_frame_room(lowering)) return false;
     if (entry == NULL) return ta_tree_refuse(lowering, node);
-    ta_tree_frame *frame = &lowering->frames[lowering->frame_count++];
+    ta_tree_frame *frame = &(*ta_tree_frame_at(lowering, lowering->frame_count++));
     *frame = (ta_tree_frame){.node = *node, .values = lowering->value_count, .symbol = (uint16_t)symbol,
         .visit = entry->coverage == TA_TREE_OPAQUE ? TA_TREE_NONE : TA_TREE_CHILDREN, .taken = lowering->taken_count};
     return entry->enter == NULL || entry->enter(lowering, frame) || ta_tree_refuse(lowering, node);
@@ -734,15 +753,15 @@ static void ta_tree_release_scope(ta_tree_lowering *lowering, const ta_tree_fram
 /* Leaves the frame on top: its case's leave, whose values replace its children's. */
 static bool ta_tree_close(ta_tree_lowering *lowering)
 {
-    ta_tree_frame *frame = &lowering->frames[lowering->frame_count - 1];
+    ta_tree_frame *frame = &(*ta_tree_frame_at(lowering, lowering->frame_count - 1));
     const ta_tree_case *entry = lowering->cases[frame->symbol];
     if (entry->leave == NULL) {
         if (ta_tree_block_scope(frame->symbol)) ta_tree_release_scope(lowering, frame);
         return true;
     }
     uint32_t children = lowering->value_count;
-    if (!entry->leave(lowering, frame)) return ta_tree_refuse(lowering, &lowering->frames[lowering->frame_count - 1].node);
-    frame = &lowering->frames[lowering->frame_count - 1];
+    if (!entry->leave(lowering, frame)) return ta_tree_refuse(lowering, &(*ta_tree_frame_at(lowering, lowering->frame_count - 1)).node);
+    frame = &(*ta_tree_frame_at(lowering, lowering->frame_count - 1));
     uint32_t made = lowering->value_count - children;
     for (uint32_t i = 0; i < made; ++i) lowering->values[frame->values + i] = lowering->values[children + i];
     lowering->value_count = frame->values + made;
@@ -775,7 +794,7 @@ bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_stora
     uint32_t base = lowering->frame_count;
     if (!ta_tree_open(lowering, node)) return false;
     while (lowering->frame_count > base) {
-        ta_tree_frame *frame = &lowering->frames[lowering->frame_count - 1];
+        ta_tree_frame *frame = &(*ta_tree_frame_at(lowering, lowering->frame_count - 1));
         if (!frame->leaving) {
             frame->leaving = true;
             tinyparse_tree_cursor_storage child = frame->node;
@@ -788,9 +807,9 @@ bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_stora
             }
         }
         if (!ta_tree_close(lowering)) return false;
-        tinyparse_tree_cursor_storage next = lowering->frames[--lowering->frame_count].node;
+        tinyparse_tree_cursor_storage next = (*ta_tree_frame_at(lowering, --lowering->frame_count)).node;
         if (lowering->frame_count == base) break;
-        const ta_tree_frame *parent = &lowering->frames[lowering->frame_count - 1];
+        const ta_tree_frame *parent = &(*ta_tree_frame_at(lowering, lowering->frame_count - 1));
         if (parent->visit == TA_TREE_CHILDREN && tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&next) &&
             !ta_tree_open(lowering, &next)) return false;
     }
@@ -1179,13 +1198,12 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     ta_arena *arena = body->program->scratch;
     size_t top = arena->capacity;
     /* Not cleared: each stack and table writes an entry before it reads it, below its count. */
-    uint8_t *stacks = ta_take_top(arena, TA_TREE_FRAMES * sizeof(ta_tree_frame) + TA_TREE_TABLE_BYTES +
-        TA_TREE_VALUES * sizeof(uint32_t));
+    uint8_t *stacks = ta_take_top(arena, TA_TREE_FRAME_BYTES + TA_TREE_TABLE_BYTES + TA_TREE_VALUES * sizeof(uint32_t));
     if (stacks == NULL) return lowering->ir.exhausted = true, false; /* LIMIT, never "not lowered yet". */
     size_t bottom = arena->capacity;
-    lowering->frames = (ta_tree_frame *)stacks;
-    ta_tree_tables(lowering, stacks + TA_TREE_FRAMES * sizeof(ta_tree_frame));
-    lowering->values = (uint32_t *)(stacks + TA_TREE_FRAMES * sizeof(ta_tree_frame) + TA_TREE_TABLE_BYTES);
+    ta_tree_frames(lowering, stacks);
+    ta_tree_tables(lowering, stacks + TA_TREE_FRAME_BYTES);
+    lowering->values = (uint32_t *)(stacks + TA_TREE_FRAME_BYTES + TA_TREE_TABLE_BYTES);
     ta_ir_begin(&lowering->ir, arena);
     const ta_place *saved = body->place;
     body->place = lowering->place;
@@ -1253,7 +1271,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         *reader = entered;
         lowering = (ta_tree_lowering){.compilation = compilation, .program = body->program, .body = body, .place = reader,
             .syntax = &held->syntax, .resolved = &facts->tree_facts->resolved, .text = {compilation->sources[source->source].text.data,
-            compilation->sources[source->source].text.length}, .cases = cases, .frame_capacity = TA_TREE_FRAMES,
+            compilation->sources[source->source].text.length}, .cases = cases,
             .value_capacity = TA_TREE_VALUES, .widening = &widening, .generic = &generic};
         widening.asked = false;
         generic.asked = false;

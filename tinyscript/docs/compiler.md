@@ -737,10 +737,10 @@ LIMIT that says so. Its first 256 locals' types are kept in the function,
 the rest in a block of the arena taken when it first needs one, and a
 prepared function keeps exactly its own. A function with 248 locals or more
 runs without numeric blocks: a block's registers are bytes, for its
-function's locals, eight temporaries and its constants. A function nested deeper than 4096 frames of the walk is `not lowered
-yet`. The values its expressions and statements leave on the walk's
-stack have no such bound: the stack starts at 256 and doubles at the
-top as it fills, given back with the rest when the function is done.
+function's locals, eight temporaries and its constants. The walk's frames and the values its expressions and statements leave
+have no bound of their own: the frames come in chunks of 64 that never
+move, the values in a stack that starts at 256 and doubles, both at the
+top, given back with the rest when the function is done.
 
 ### What a tree costs
 

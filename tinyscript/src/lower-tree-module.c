@@ -15,7 +15,7 @@
 #include "lower-tree.h"
 
 /* The walk's stacks, as a function's (lower-tree.c). */
-enum { TA_MODULE_FRAMES = 4096, TA_MODULE_VALUES = 256 }; /* As TA_TREE_FRAMES and TA_TREE_VALUES (lower-tree.c). */
+enum { TA_MODULE_VALUES = 256 }; /* As TA_TREE_VALUES (lower-tree.c). */
 
 /* ---- A classic Script's top level (ECMA-262 16.1.7, GlobalDeclarationInstantiation). Its
  * top-level bindings live in the realm: a var or a function is a property of the global object, a
@@ -638,13 +638,12 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
     ta_arena *arena = body->program->scratch;
     size_t top = arena->capacity;
     /* Not cleared, as ta_tree_attempt's: each entry is written before it is read. */
-    uint8_t *stacks = ta_take_top(arena, TA_MODULE_FRAMES * sizeof(ta_tree_frame) + TA_TREE_TABLE_BYTES +
-        TA_MODULE_VALUES * sizeof(uint32_t));
+    uint8_t *stacks = ta_take_top(arena, TA_TREE_FRAME_BYTES + TA_TREE_TABLE_BYTES + TA_MODULE_VALUES * sizeof(uint32_t));
     if (stacks == NULL) return lowering->ir.exhausted = true, false; /* LIMIT, never "not lowered yet". */
     size_t bottom = arena->capacity;
-    lowering->frames = (ta_tree_frame *)stacks;
-    ta_tree_tables(lowering, stacks + TA_MODULE_FRAMES * sizeof(ta_tree_frame));
-    lowering->values = (uint32_t *)(stacks + TA_MODULE_FRAMES * sizeof(ta_tree_frame) + TA_TREE_TABLE_BYTES);
+    ta_tree_frames(lowering, stacks);
+    ta_tree_tables(lowering, stacks + TA_TREE_FRAME_BYTES);
+    lowering->values = (uint32_t *)(stacks + TA_TREE_FRAME_BYTES + TA_TREE_TABLE_BYTES);
     ta_ir_begin(&lowering->ir, arena);
     const ta_place *saved = body->place;
     body->place = lowering->place;
@@ -690,7 +689,7 @@ static bool ta_module_lower(const ta_tree_unit *unit, const ta_module_target *ta
         lowering = (ta_tree_lowering){.compilation = compilation, .program = body->program, .body = body, .place = reader,
             .syntax = &held->syntax, .resolved = &facts->tree_facts->resolved, .function = TA_RESOLVE_NONE,
             .text = {compilation->sources[source].text.data, compilation->sources[source].text.length}, .cases = cases,
-            .frame_capacity = TA_MODULE_FRAMES, .value_capacity = TA_MODULE_VALUES, .widening = &widening};
+            .value_capacity = TA_MODULE_VALUES, .widening = &widening};
         /* The slots the modules lowered before this one took: their top levels ran to their end
          * before this one starts, and what outlives them is in globals and cells, not slots. */
         for (uint32_t i = 0; i < body->module_spare_count && lowering.spare_count < TA_TREE_SPARE; ++i)

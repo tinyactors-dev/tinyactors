@@ -133,8 +133,10 @@ struct ta_tree_lowering {
     ta_bytes text; /* The source's text. */
     const ta_tree_case *const *cases; /* By symbol. */
     ta_ir ir;
-    ta_tree_frame *frames;
-    uint32_t frame_count, frame_capacity;
+    /* The walk's frames, in chunks of TA_TREE_FRAME_CHUNK from the arena's top that never move, so a
+     * frame stays where it is while the walk goes deeper (ta_tree_frame_at, ta_tree_push_frame). */
+    ta_tree_frame **frame_chunks;
+    uint32_t frame_count, frame_capacity, frame_chunk_capacity;
     uint32_t *values;
     uint32_t value_count, value_capacity;
     /* Where the arena's top was after the value stack or a table last grew (ta_tree_push,
@@ -208,6 +210,21 @@ struct ta_tree_lowering {
     uint32_t math_name_count;
     bool math_number; /* The first body converts with Number(x) by its operation: Number is guarded too. */
 };
+
+/* A frame of the walk by its depth (ta_tree_lowering's frame_chunks). */
+enum { TA_TREE_FRAME_CHUNK = 64, TA_TREE_FIRST_FRAME_CHUNKS = 8 };
+static inline ta_tree_frame *ta_tree_frame_at(const ta_tree_lowering *lowering, uint32_t depth)
+{
+    return &lowering->frame_chunks[depth / TA_TREE_FRAME_CHUNK][depth % TA_TREE_FRAME_CHUNK];
+}
+
+/* What an attempt takes at the top for its first frames: a chunk and the table of chunks. */
+enum { TA_TREE_FRAME_BYTES = TA_TREE_FRAME_CHUNK * sizeof(ta_tree_frame) + TA_TREE_FIRST_FRAME_CHUNKS * sizeof(ta_tree_frame *) };
+/* Points the lowering's frames at their first chunk and table at bytes. */
+void ta_tree_frames(ta_tree_lowering *lowering, uint8_t *bytes);
+/* Room for one more frame, a chunk more when they are full; false when the workspace has none (a
+ * LIMIT, never "not lowered yet"). */
+bool ta_tree_frame_room(ta_tree_lowering *lowering);
 
 /* Moves node to its child under field; false when it has none (node is then undefined). */
 bool ta_tree_child(const ta_tree_lowering *lowering, ta_grammar_field field, tinyparse_tree_cursor_storage *node);
