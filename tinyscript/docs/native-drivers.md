@@ -237,6 +237,22 @@ steps, for a built-in that takes an iterable. Its modes:
   native construction does not take (anything but an array, a collection of the same kind or a
   string for a Set), or when the collection's prototype has an adder of its own (a subclass's
   `add`, a patched `Map.prototype.set`). The collection is made first, empty, as the native makes it.
+- `FOREACH`, `SOME`, `EVERY`, `FIND` and `REDUCE` are Iterator.prototype's eager methods, and
+  `toArray` is `COLLECT`: they start from the receiver as an iterator record (GetIteratorDirect,
+  which reads its `next` once), call the callback with each value and a counter, and close the
+  iterator with a normal completion when `some`, `every` or `find` answers early (its `return`'s
+  throw is thrown, and a result that is not an object is a TypeError);
+- `HELPER_MAKE` is `map`, `filter`, `take`, `drop` and `flatMap`: it reads `next` and makes an
+  iterator helper, a boxed record over %IteratorHelperPrototype% whose primitive is an array of
+  its state (the underlying iterator and next method, the callback or the limit, the counter, the
+  kind, the generator state, and a `flatMap`'s inner iterator). The helper's `next` and `return`
+  run the `HELPER_*` modes from the state: one value yielded per call, `take` closing the
+  underlying iterator at its limit, `flatMap` stepping its inner iterator (GetIteratorFlattenable,
+  primitives rejected) before the underlying one, and `return` closing the inner iterator, then the
+  underlying one. A helper is running while its step runs (a `next` then is a TypeError), and
+  completed once it is done or anything in it throws;
+- an argument that is refused (a callback that is not callable, a limit that is NaN or negative)
+  starts the driver at a phase that closes the receiver with the error, before `next` is read;
 - `PARAMS` collects the values as `COLLECT` does, then makes a URLSearchParams of the list with the
   new target it was given: `new URLSearchParams(iterable)` for an object with an `@@iterator` other
   than an array, a URL or a URLSearchParams. Each pair must be an array of two.

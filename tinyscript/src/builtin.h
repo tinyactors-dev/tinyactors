@@ -210,8 +210,10 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * record is a ta_exception_box. A TA_BRAND_TEXTENCODER record is a plain ta_record, a
  * TA_BRAND_TEXTDECODER record a ta_decoder_box; neither holds a reference. A TA_BRAND_FINALIZATION
  * record is a boxed record whose primitive is the WeakMap of its unregister tokens. A TA_BRAND_URL
- * record is a ta_url_box, a TA_BRAND_URLSEARCHPARAMS record a ta_params_box; each holds two values. */
-enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
+ * record is a ta_url_box, a TA_BRAND_URLSEARCHPARAMS record a ta_params_box; each holds two values.
+ * A TA_BRAND_ITERATOR_HELPER record is a boxed record whose primitive is the array of its state
+ * (ta_iterator_helper_slots), traced as any box's primitive is. */
+enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_ITERATOR_HELPER, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
        TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
        TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION, TA_BRAND_URL, TA_BRAND_URLSEARCHPARAMS };
 
@@ -452,6 +454,7 @@ enum {
     TA_WELL_KNOWN_SYMBOL_PROTOTYPE,
     TA_WELL_KNOWN_REGEXP_PROTOTYPE,
     TA_WELL_KNOWN_REGEXP_CACHE, /* The programs of the last RegExps made at run time (builtin-regexp.c). */
+    TA_WELL_KNOWN_ITERATOR_HELPER_PROTOTYPE, /* %IteratorHelperPrototype% (builtin-iterator.c). */
     TA_WELL_KNOWN_ERROR_PROTOTYPE, /* One per error kind, TA_ERROR_COUNT in all. */
     TA_WELL_KNOWN_CONSTRUCTOR = TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_COUNT, /* A constructor's
                                                                                  * properties, by slot. */
@@ -985,6 +988,20 @@ unsigned ta_iterator_family(const ta_iterator *it);
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);
 bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family);
 bool ta_iteration_result(ta_tinyscript_executor *state, ta_binary64 value, bool done);
+
+/* An iterator helper (Iterator.prototype.map, filter, take, drop and flatMap, 27.1.2.1): a boxed
+ * record over %IteratorHelperPrototype% whose primitive is an array of its state, never handed out.
+ * The state: the underlying iterator and its next method, the mapper or predicate (take and drop:
+ * the number of values left), the counter, the kind, the generator state, and a flatMap's inner
+ * iterator and its next method (undefined when there is none). The iteration driver (visit.c) runs
+ * its next and return. ta_iterator_helper_make pushes a new helper of the state given;
+ * ta_iterator_helper_slots is a helper's state, or NULL for another value. */
+enum { TA_HELPER_UNDERLYING, TA_HELPER_NEXT, TA_HELPER_CALLBACK, TA_HELPER_COUNTER, TA_HELPER_KIND, TA_HELPER_STATE,
+       TA_HELPER_INNER, TA_HELPER_INNER_NEXT, TA_HELPER_SLOTS };
+enum { TA_HELPER_MAP = 1, TA_HELPER_FILTER, TA_HELPER_TAKE, TA_HELPER_DROP, TA_HELPER_FLATMAP };
+enum { TA_HELPER_SUSPENDED_START, TA_HELPER_SUSPENDED_YIELD, TA_HELPER_RUNNING, TA_HELPER_COMPLETED };
+bool ta_iterator_helper_make(ta_tinyscript_executor *state, const ta_binary64 *slots);
+uint64_t *ta_iterator_helper_slots(ta_tinyscript_executor *state, ta_binary64 value);
 bool ta_generator_prototype(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 *prototype);
 /* Generator.prototype.next, return and throw (method: their native id) on receiver with value. */
 typedef struct { ta_binary64 receiver, value; uint32_t method; bool truth_result; uint8_t return_mode; } ta_generator_call;

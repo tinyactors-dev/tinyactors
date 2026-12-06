@@ -269,6 +269,15 @@ bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family)
         if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
         ta_record *base = ta_new_record_at(state, ta_pop(state));
         if (!ta_hidden_field(state, base, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ITERATOR_ITERATOR)})) return false;
+        /* The iterator helpers' methods (27.1.4), run by the iteration driver (visit.c). */
+        static const uint32_t helpers[] = {
+            TA_NATIVE_PROTO_ITERATOR_MAP, TA_NATIVE_PROTO_ITERATOR_FILTER, TA_NATIVE_PROTO_ITERATOR_TAKE, TA_NATIVE_PROTO_ITERATOR_DROP,
+            TA_NATIVE_PROTO_ITERATOR_FLATMAP, TA_NATIVE_PROTO_ITERATOR_REDUCE, TA_NATIVE_PROTO_ITERATOR_TOARRAY,
+            TA_NATIVE_PROTO_ITERATOR_FOREACH, TA_NATIVE_PROTO_ITERATOR_SOME, TA_NATIVE_PROTO_ITERATOR_EVERY, TA_NATIVE_PROTO_ITERATOR_FIND,
+        };
+        for (size_t i = 0; i < sizeof helpers / sizeof helpers[0]; ++i)
+            if (!ta_hidden_field(state, base, (ta_property_entry){.key = ta_native_key(helpers[i]), .value = ta_pack_value(TA_NATIVE, helpers[i])}))
+                return false;
         ta_set_well_known(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE, base->identity);
     }
     if (ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES + family)) return true;
@@ -298,4 +307,50 @@ bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver
     }
     *receiver = ta_pack_value(TA_RECORD, it->properties);
     return true;
+}
+
+/* %IteratorHelperPrototype% (27.1.2.1), over %IteratorPrototype%: next, return and @@toStringTag;
+ * made once. Its handle in *handle. */
+static bool ta_iterator_helper_prototype(ta_tinyscript_executor *state, uint32_t *handle)
+{
+    *handle = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_HELPER_PROTOTYPE);
+    if (*handle) return true;
+    if (!ta_ensure_iterator_species(state, 0) ||
+        !ta_new_record(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE)), NULL)) return false;
+    ta_record *prototype = ta_new_record_at(state, ta_pop(state));
+    ta_key next = ta_fixed_key(TA_FIELD_NEXT), close;
+    if (!ta_property_key(state, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + TA_NATIVE_GENERATOR_RETURN), &close) ||
+        !ta_hidden_field(state, prototype, (ta_property_entry){.key = next, .value = ta_pack_value(TA_NATIVE, TA_NATIVE_ITERATOR_HELPER_NEXT)}) ||
+        !ta_hidden_field(state, ta_new_record_at(state, prototype->identity), (ta_property_entry){.key = close,
+            .value = ta_pack_value(TA_NATIVE, TA_NATIVE_ITERATOR_HELPER_RETURN)})) return false;
+    if (!ta_ascii_value(state, ta_text("Iterator Helper"))) return false;
+    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag.read_only = true;
+    if (!ta_hidden_field(state, prototype, (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
+    *handle = prototype->identity;
+    ta_set_well_known(state, TA_WELL_KNOWN_ITERATOR_HELPER_PROTOTYPE, *handle);
+    return true;
+}
+
+bool ta_iterator_helper_make(ta_tinyscript_executor *state, const ta_binary64 *slots)
+{
+    uint32_t prototype;
+    if (!ta_iterator_helper_prototype(state, &prototype) ||
+        !ta_array_from_arguments(state, (ta_native_arguments){slots, TA_HELPER_SLOTS}, false)) return false;
+    ta_binary64 list = ta_pop_slot(state);
+    if (!ta_new_boxed_record(state, ta_record_at(state, prototype), list)) return false;
+    double handle = ta_pop(state);
+    ta_handle_slot(state, (uint32_t)handle)->value.ordinary.brand = TA_BRAND_ITERATOR_HELPER;
+    return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
+}
+
+uint64_t *ta_iterator_helper_slots(ta_tinyscript_executor *state, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) != TA_RECORD) return NULL;
+    const ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
+    if (!object || object->value.ordinary.brand != TA_BRAND_ITERATOR_HELPER) return NULL;
+    ta_binary64 list = ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
+    ta_array *array = ta_writable_array(state, ta_array_at(state, ta_unpack_scalar(list)), ta_unpack_scalar(list));
+    if (!array || !array->elements.dense || array->elements.size != TA_HELPER_SLOTS) return NULL;
+    return array->elements.values;
 }
