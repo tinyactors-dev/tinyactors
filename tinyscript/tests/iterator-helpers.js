@@ -58,6 +58,20 @@ function main() {
   if (typeof Iterator.prototype.map !== "function" || Iterator.prototype.toArray.length !== 0 || Iterator.prototype.flatMap.name !== "flatMap") return 16;
   const helperProto = Object.getPrototypeOf([1].values().map((x) => x));
   if (helperProto.next.name !== "next" || helperProto.next.length !== 0 || helperProto.return.name !== "return" || helperProto.return.length !== 0) return 17;
+  // Iterator.from: an Iterator is returned as it is, any other iterator is wrapped, a string iterates.
+  const plain = { i: 0, next() { return this.i < 2 ? { value: this.i++, done: false } : { value: undefined, done: true }; } };
+  const wrapped = Iterator.from(plain);
+  const generator = lines();
+  if (Iterator.from(generator) !== generator || !(wrapped instanceof Iterator) || wrapped.map((v) => v * 10).toArray().join() !== "0,10") return 17;
+  if (Iterator.from("ab").toArray().join() !== "a,b" || !throws(TypeError, () => Iterator.from(5))) return 18;
+  if (!wrapped.return().done || Iterator.prototype.next !== undefined) return 19;
+  // Iterator.concat: each item in turn; return closes the current one.
+  if (Iterator.concat([1, 2], new Set([3]), lines().map((line) => line.sku)).toArray().join() !== "1,2,3,a1,b2,c3") return 20;
+  const current = ledger([1, 2]);
+  const joined = Iterator.concat([0], { [Symbol.iterator]() { return current.iterator; } });
+  joined.next(); joined.next();
+  if (!joined.return().done || current.log.returned !== 1 || !joined.next().done) return 21;
+  if (!throws(TypeError, () => Iterator.concat(1)) || !throws(TypeError, () => Iterator.concat({}))) return 22;
   return 0;
 }
 

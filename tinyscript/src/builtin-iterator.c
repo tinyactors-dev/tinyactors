@@ -332,10 +332,30 @@ static bool ta_iterator_helper_prototype(ta_tinyscript_executor *state, uint32_t
     return true;
 }
 
+/* %WrapForValidIteratorPrototype% (27.1.3.2.1.1), over %IteratorPrototype%: next and return; made
+ * once. Its handle in *handle. */
+static bool ta_wrap_iterator_prototype(ta_tinyscript_executor *state, uint32_t *handle)
+{
+    *handle = ta_well_known_id(state, TA_WELL_KNOWN_WRAP_ITERATOR_PROTOTYPE);
+    if (*handle) return true;
+    if (!ta_ensure_iterator_species(state, 0) ||
+        !ta_new_record(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE)), NULL)) return false;
+    ta_record *prototype = ta_new_record_at(state, ta_pop(state));
+    ta_key next = ta_fixed_key(TA_FIELD_NEXT), close;
+    if (!ta_property_key(state, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + TA_NATIVE_GENERATOR_RETURN), &close) ||
+        !ta_hidden_field(state, prototype, (ta_property_entry){.key = next, .value = ta_pack_value(TA_NATIVE, TA_NATIVE_ITERATOR_WRAP_NEXT)}) ||
+        !ta_hidden_field(state, ta_new_record_at(state, prototype->identity), (ta_property_entry){.key = close,
+            .value = ta_pack_value(TA_NATIVE, TA_NATIVE_ITERATOR_WRAP_RETURN)})) return false;
+    *handle = prototype->identity;
+    ta_set_well_known(state, TA_WELL_KNOWN_WRAP_ITERATOR_PROTOTYPE, *handle);
+    return true;
+}
+
 bool ta_iterator_helper_make(ta_tinyscript_executor *state, const ta_binary64 *slots)
 {
     uint32_t prototype;
-    if (!ta_iterator_helper_prototype(state, &prototype) ||
+    bool wrap = (unsigned)slots[TA_HELPER_KIND].number == TA_HELPER_WRAP;
+    if (!(wrap ? ta_wrap_iterator_prototype(state, &prototype) : ta_iterator_helper_prototype(state, &prototype)) ||
         !ta_array_from_arguments(state, (ta_native_arguments){slots, TA_HELPER_SLOTS}, false)) return false;
     ta_binary64 list = ta_pop_slot(state);
     if (!ta_new_boxed_record(state, ta_record_at(state, prototype), list)) return false;

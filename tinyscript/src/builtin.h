@@ -455,6 +455,7 @@ enum {
     TA_WELL_KNOWN_REGEXP_PROTOTYPE,
     TA_WELL_KNOWN_REGEXP_CACHE, /* The programs of the last RegExps made at run time (builtin-regexp.c). */
     TA_WELL_KNOWN_ITERATOR_HELPER_PROTOTYPE, /* %IteratorHelperPrototype% (builtin-iterator.c). */
+    TA_WELL_KNOWN_WRAP_ITERATOR_PROTOTYPE, /* %WrapForValidIteratorPrototype% (builtin-iterator.c). */
     TA_WELL_KNOWN_ERROR_PROTOTYPE, /* One per error kind, TA_ERROR_COUNT in all. */
     TA_WELL_KNOWN_CONSTRUCTOR = TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_COUNT, /* A constructor's
                                                                                  * properties, by slot. */
@@ -998,7 +999,10 @@ bool ta_iteration_result(ta_tinyscript_executor *state, ta_binary64 value, bool 
  * ta_iterator_helper_slots is a helper's state, or NULL for another value. */
 enum { TA_HELPER_UNDERLYING, TA_HELPER_NEXT, TA_HELPER_CALLBACK, TA_HELPER_COUNTER, TA_HELPER_KIND, TA_HELPER_STATE,
        TA_HELPER_INNER, TA_HELPER_INNER_NEXT, TA_HELPER_SLOTS };
-enum { TA_HELPER_MAP = 1, TA_HELPER_FILTER, TA_HELPER_TAKE, TA_HELPER_DROP, TA_HELPER_FLATMAP };
+/* The kinds: the helpers Iterator.prototype makes, Iterator.concat's (whose callback is the array
+ * of its items and their @@iterator methods, two by two), and Iterator.from's wrapper over
+ * %WrapForValidIteratorPrototype%, which has no generator state. */
+enum { TA_HELPER_MAP = 1, TA_HELPER_FILTER, TA_HELPER_TAKE, TA_HELPER_DROP, TA_HELPER_FLATMAP, TA_HELPER_CONCAT, TA_HELPER_WRAP };
 enum { TA_HELPER_SUSPENDED_START, TA_HELPER_SUSPENDED_YIELD, TA_HELPER_RUNNING, TA_HELPER_COMPLETED };
 bool ta_iterator_helper_make(ta_tinyscript_executor *state, const ta_binary64 *slots);
 uint64_t *ta_iterator_helper_slots(ta_tinyscript_executor *state, ta_binary64 value);

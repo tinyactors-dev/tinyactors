@@ -251,6 +251,14 @@ steps, for a built-in that takes an iterable. Its modes:
   primitives rejected) before the underlying one, and `return` closing the inner iterator, then the
   underlying one. A helper is running while its step runs (a `next` then is a TypeError), and
   completed once it is done or anything in it throws;
+- `FROM` is `Iterator.from`: GetIteratorFlattenable (an object without `@@iterator` is its own
+  iterator), then the iterator itself when it inherits from `Iterator.prototype`, or a wrapper over
+  %WrapForValidIteratorPrototype% (a helper record of the kind `WRAP`), whose `next` and `return`
+  run `WRAP_NEXT` and `WRAP_RETURN`: the iterator's `next` called and its result returned as it is,
+  and its `return` called, or `{ value: undefined, done: true }` when it has none;
+- `Iterator.concat` reads each item's `@@iterator` at once and makes a helper of the kind `CONCAT`
+  with no underlying iterator: its `next` steps each item's iterator in turn with the `flatMap`
+  inner-iterator phases, and its `return` closes the current one;
 - an argument that is refused (a callback that is not callable, a limit that is NaN or negative)
   starts the driver at a phase that closes the receiver with the error, before `next` is read;
 - `PARAMS` collects the values as `COLLECT` does, then makes a URLSearchParams of the list with the
