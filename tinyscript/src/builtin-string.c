@@ -463,6 +463,75 @@ bool ta_string_operation(ta_tinyscript_executor *invocation, uint32_t intrinsic)
     return ta_string_concat(invocation, left, right.units);
 }
 
+static size_t ta_int32_utf16(int32_t value, uint8_t *units)
+{
+    uint8_t reversed[12];
+    size_t digits = 0;
+    uint32_t magnitude = value < 0 ? (uint32_t)(-(int64_t)value) : (uint32_t)value;
+    do {
+        reversed[digits++] = (uint8_t)('0' + (magnitude % 10u));
+        magnitude /= 10u;
+    } while (magnitude != 0);
+    size_t pos = 0;
+    if (value < 0) {
+        units[pos++] = '-';
+        units[pos++] = 0;
+    }
+    while (digits > 0) {
+        units[pos++] = reversed[--digits];
+        units[pos++] = 0;
+    }
+    return pos;
+}
+
+int ta_bc_string_add(ta_tinyscript_executor *state, ta_bc_binary_op *op)
+{
+    ta_arena *arena = ta_heap_arena(state);
+    size_t room = arena->capacity - arena->used;
+    uint8_t left_kind = ta_tag_kind(op->left.bits), right_kind = ta_tag_kind(op->right.bits);
+    if (left_kind == TA_STRING && right_kind == TA_STRING) {
+        double left_ref = ta_unpack_scalar(op->left), right_ref = ta_unpack_scalar(op->right);
+        ta_string_view left, right;
+        if (!ta_string_view_at(state, left_ref, &left) || !ta_string_view_at(state, right_ref, &right)) return 0;
+        if (right.units.length == 0) { op->result = op->left; return 1; }
+        if (left.units.length == 0) { op->result = op->right; return 1; }
+        if (left.units.length + right.units.length + sizeof(ta_buffer) + sizeof(ta_object) + 64u > room) return 0;
+        if (!ta_string_concat(state, left, right.units)) return -1;
+        op->result = ta_pack_value(TA_STRING, ta_pop(state));
+        return 1;
+    }
+    if (left_kind == TA_STRING && right_kind == TA_NUMBER) {
+        double number = op->right.number;
+        if (!(number >= -2147483648.0 && number <= 2147483647.0)) return 0;
+        int32_t iv = (int32_t)number;
+        if ((double)iv != number) return 0;
+        ta_string_view left;
+        if (!ta_string_view_at(state, ta_unpack_scalar(op->left), &left)) return 0;
+        uint8_t units[24];
+        size_t bytes = ta_int32_utf16(iv, units);
+        if (left.units.length + bytes + sizeof(ta_buffer) + sizeof(ta_object) + 64u > room) return 0;
+        if (!ta_string_concat(state, left, (ta_bytes){units, bytes})) return -1;
+        op->result = ta_pack_value(TA_STRING, ta_pop(state));
+        return 1;
+    }
+    if (left_kind == TA_NUMBER && right_kind == TA_STRING) {
+        double number = op->left.number;
+        if (!(number >= -2147483648.0 && number <= 2147483647.0)) return 0;
+        int32_t iv = (int32_t)number;
+        if ((double)iv != number) return 0;
+        ta_string_view right;
+        if (!ta_string_view_at(state, ta_unpack_scalar(op->right), &right)) return 0;
+        uint8_t units[24];
+        size_t bytes = ta_int32_utf16(iv, units);
+        if (bytes + right.units.length + sizeof(ta_buffer) + sizeof(ta_object) + 64u > room) return 0;
+        ta_string_view left = {.units = {units, bytes}, .storage = NULL};
+        if (!ta_string_concat(state, left, right.units)) return -1;
+        op->result = ta_pack_value(TA_STRING, ta_pop(state));
+        return 1;
+    }
+    return 0;
+}
+
 /* String patterns: split, replace, replaceAll, match and matchAll take a string pattern here. An
  * object pattern's Symbol method is a guest call, which native code cannot make, unless it is
  * RegExp's own (builtin, by native id: found is set and the caller runs it). Any other method, and a

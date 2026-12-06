@@ -2970,14 +2970,35 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 remaining -= cost;
                 ++ip;
                 continue;
-            case TA_BC_VALUE_ADD:
-                if (ta_tag_kind(locals[ip->a].bits) == TA_NUMBER && ta_tag_kind(locals[ip->b].bits) == TA_NUMBER) {
-                    locals[ip->dst] = ta_pack_value(TA_NUMBER, locals[ip->a].number + locals[ip->b].number);
+            case TA_BC_VALUE_ADD: {
+                ta_binary64 left = locals[ip->a], right = locals[ip->b];
+                uint8_t lkind = ta_tag_kind(left.bits), rkind = ta_tag_kind(right.bits);
+                if (lkind == TA_NUMBER && rkind == TA_NUMBER) {
+                    locals[ip->dst] = ta_pack_value(TA_NUMBER, left.number + right.number);
                     remaining -= cost;
                     ++ip;
                     continue;
                 }
+                if ((lkind == TA_STRING || rkind == TA_STRING) &&
+                    !(invocation->hot.managed.spill != NULL &&
+                      invocation->hot.managed.capacity - invocation->hot.managed.used < invocation->collect_below) &&
+                    !invocation->hot.importing_data && invocation->hot.value_count < TA_VALUE_DEPTH) {
+                    ta_bc_binary_op add_op = {.left = left, .right = right};
+                    int done = ta_bc_string_add(invocation, &add_op);
+                    if (done > 0) {
+                        locals[ip->dst] = add_op.result;
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                    if (done < 0) {
+                        run->spent = fuel - remaining;
+                        run->step_wasm = false;
+                        return;
+                    }
+                }
                 goto slow_intrinsic;
+            }
             case TA_BC_VALUE_ARITH:
                 if (ta_tag_kind(locals[ip->a].bits) == TA_NUMBER && ta_tag_kind(locals[ip->b].bits) == TA_NUMBER) {
                     int32_t sub = (int32_t)locals[ip->c].number;
@@ -3382,9 +3403,13 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     if (obj != NULL) {
                         const ta_array *array = obj->value.array;
                         double d = key.number;
-                        if (array->elements.dense && d >= 0 && d < (double)array->elements.size) {
+                        if (d >= 0 && d < (double)array->elements.used) {
                             uint32_t element_index = (uint32_t)d;
-                            if ((double)element_index == d) {
+                            if ((double)element_index == d &&
+                                (array->elements.dense
+                                    ? element_index < array->elements.size
+                                    : (array->elements.entries[element_index].key.type == TA_NUMBER &&
+                                       array->elements.entries[element_index].key.value == d))) {
                                 uint64_t val = array->elements.values[element_index];
                                 if (__builtin_expect(ta_tag_kind(val) != TA_ACCESSOR, 1)) {
                                     locals[ip->dst].bits = val;
