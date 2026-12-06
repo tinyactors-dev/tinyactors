@@ -435,8 +435,7 @@ built-ins/ArrayBuffer/prototype/transferToFixedLength/new-length-non-number.js
 built-ins/ArrayBuffer/return-abrupt-from-length.js
 built-ins/ArrayBuffer/toindex-length.js
 
-# built-ins/ArrayIteratorPrototype: 3 failing (runtime-error 3); most often unsupported runtime operation
-built-ins/ArrayIteratorPrototype/next/detach-typedarray-in-progress.js
+# built-ins/ArrayIteratorPrototype: 2 failing (runtime-error 2); most often unsupported runtime operation
 built-ins/ArrayIteratorPrototype/next/next-reads-index-before-length.js
 built-ins/ArrayIteratorPrototype/next/non-own-slots.js
 
@@ -1201,7 +1200,7 @@ built-ins/Iterator/zipKeyed/suspended-start-iterator-close-calls-return.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-next.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-return.js
 
-# built-ins/JSON: 24 failing (runtime-error 24); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/JSON: 23 failing (runtime-error 23); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/JSON/parse/revived-proxy.js
 built-ins/JSON/parse/reviver-array-define-prop-err.js
 built-ins/JSON/parse/reviver-array-delete-err.js
@@ -1221,7 +1220,6 @@ built-ins/JSON/stringify/replacer-array-proxy-revoked.js
 built-ins/JSON/stringify/replacer-array-proxy.js
 built-ins/JSON/stringify/replacer-array-string-object.js
 built-ins/JSON/stringify/replacer-array-wrong-type.js
-built-ins/JSON/stringify/replacer-function-wrapper.js
 built-ins/JSON/stringify/space-number-object.js
 built-ins/JSON/stringify/space-string-object.js
 built-ins/JSON/stringify/value-array-proxy.js

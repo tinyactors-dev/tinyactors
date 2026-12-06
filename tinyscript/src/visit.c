@@ -2079,9 +2079,12 @@ static bool ta_json_length(ta_tinyscript_executor *state, ta_frame *driver, ta_b
     return true;
 }
 
+static bool ta_stringify_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+
 bool ta_json_revive_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
 {
     if (input->how == TA_DRIVER_INPUT_THREW) return ta_driver_throw(state, driver, input->value);
+    if (input->step > TA_JSON_REVIVED) return ta_stringify_steps(state, driver, input);
     ta_binary64 value = input->value;
     switch ((ta_json_revive_step)input->step) {
         case TA_JSON_READ: {
@@ -2139,5 +2142,499 @@ bool ta_json_revive_start(ta_tinyscript_executor *state, const ta_json_revive *r
     if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_JSON, .operands = operands,
             .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;
     ta_driver_continue(ta_frame_top(state), TA_JSON_READ);
+    return true;
+}
+
+/* JSON.stringify with a replacer function, a toJSON or an accessor on the JSON driver (TA_DRIVER_JSON,
+ * the stringify steps): SerializeJSONProperty as an explicit walk, each Get, toJSON, replacer and
+ * conversion that can be guest code a request. A frame per open object or array holds the node, its
+ * keys (null for an array), how many and the next, the texts of its members so far and the key it
+ * was reached by; the next unused frame's node is the value in flight. A child that needs no guest
+ * code is serialized whole by the native serializer, its newlines indented to its depth. */
+enum { TA_STRINGIFY_REPLACER = 1, TA_STRINGIFY_LIST, TA_STRINGIFY_GAP, TA_STRINGIFY_FRAMES, TA_STRINGIFY_DEPTH,
+       TA_STRINGIFY_HOLDER, TA_STRINGIFY_KEY };
+enum { TA_STRINGIFY_NODE, TA_STRINGIFY_KEYS, TA_STRINGIFY_EXTENT, TA_STRINGIFY_POSITION, TA_STRINGIFY_PARTS, TA_STRINGIFY_REACHED,
+       TA_STRINGIFY_FIELDS };
+/* The stringify steps follow the reviver's in the same kind. */
+typedef enum {
+    TA_STRINGIFY_GET = TA_JSON_REVIVED + 1, TA_STRINGIFY_GOT, TA_STRINGIFY_TOJSON, TA_STRINGIFY_REPLACE, TA_STRINGIFY_UNBOX,
+    TA_STRINGIFY_SERIALIZE, TA_STRINGIFY_ISARRAY, TA_STRINGIFY_LENGTH, TA_STRINGIFY_KEYED, TA_STRINGIFY_LOOP
+} ta_stringify_step;
+typedef enum { TA_COMPOSE_MEMBER, TA_COMPOSE_ARRAY, TA_COMPOSE_OBJECT, TA_COMPOSE_INDENT, TA_COMPOSE_LITERAL, TA_COMPOSE_PREFIX } ta_compose_kind;
+/* A text made of others: a member (a: the quoted key, b: the value's text), an array's or an object's
+ * text (a: its members' texts) closed at depth, a text (a) whose newlines are indented to depth, an
+ * ASCII literal, or a text's (a) first depth units. */
+typedef struct { ta_compose_kind kind; ta_binary64 a, b, gap; uint32_t depth; ta_bytes literal; } ta_json_compose;
+
+static uint32_t ta_stringify_depth(const ta_frame *driver)
+{
+    return (uint32_t)driver->locals[TA_STRINGIFY_DEPTH].number;
+}
+
+/* A field of frame at: frame 0 holds the key "toJSON" (its node), frames 1 to depth the open
+ * objects, and frame depth + 1's node the value in flight. */
+typedef struct { uint32_t frame; unsigned field; } ta_stringify_at;
+
+static ta_binary64 ta_stringify_field(ta_tinyscript_executor *state, const ta_frame *driver, ta_stringify_at at)
+{
+    const ta_array *frames = ta_array_at(state, ta_unpack_scalar(driver->locals[TA_STRINGIFY_FRAMES]));
+    return (ta_binary64){.bits = frames ? ta_array_element(state, frames, at.frame * TA_STRINGIFY_FIELDS + at.field) : ta_tag_prefix(TA_VOID)};
+}
+
+static ta_binary64 ta_stringify_top(ta_tinyscript_executor *state, const ta_frame *driver, unsigned field)
+{
+    return ta_stringify_field(state, driver, (ta_stringify_at){ta_stringify_depth(driver), field});
+}
+
+static bool ta_stringify_set(ta_tinyscript_executor *state, const ta_frame *driver, ta_json_slot slot)
+{
+    double at = (double)slot.frame * (double)TA_STRINGIFY_FIELDS + (double)slot.field;
+    if (!ta_push_slot(state, driver->locals[TA_STRINGIFY_FRAMES]) || !ta_push_slot(state, (ta_binary64){.number = at}) ||
+        !ta_push_slot(state, slot.value) || !ta_define_array_result(state)) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
+/* The value in flight: kept in the next unused frame's node. */
+static bool ta_stringify_keep(ta_tinyscript_executor *state, const ta_frame *driver, ta_binary64 item)
+{
+    return ta_stringify_set(state, driver, (ta_json_slot){ta_stringify_depth(driver) + 1, TA_STRINGIFY_NODE, item});
+}
+
+static ta_binary64 ta_stringify_item(ta_tinyscript_executor *state, const ta_frame *driver)
+{
+    return ta_stringify_field(state, driver, (ta_stringify_at){ta_stringify_depth(driver) + 1, TA_STRINGIFY_NODE});
+}
+
+static void ta_stringify_text(ta_tinyscript_executor *state, ta_writer *out, ta_binary64 text)
+{
+    ta_string_view view;
+    if (ta_string_view_at(state, ta_unpack_scalar(text), &view)) ta_write(out, view.units);
+    else out->failed = true;
+}
+
+static void ta_stringify_indent(ta_tinyscript_executor *state, ta_writer *out, const ta_json_compose *compose)
+{
+    ta_write(out, (ta_bytes){(const uint8_t *)"\n\0", 2});
+    for (uint32_t i = 0; i < compose->depth; ++i) ta_stringify_text(state, out, compose->gap);
+}
+
+static void ta_stringify_write(ta_tinyscript_executor *state, ta_writer *out, const ta_json_compose *compose)
+{
+    bool gap = ta_unpack_scalar(compose->gap) != (double)INT32_MIN;
+    if (compose->kind == TA_COMPOSE_MEMBER) {
+        ta_stringify_text(state, out, compose->a);
+        ta_write_ascii_units(out, ta_text(gap ? ": " : ":"));
+        ta_stringify_text(state, out, compose->b);
+        return;
+    }
+    if (compose->kind == TA_COMPOSE_LITERAL) {
+        ta_write_ascii_units(out, compose->literal);
+        return;
+    }
+    if (compose->kind == TA_COMPOSE_PREFIX) {
+        ta_string_view view;
+        if (!ta_string_view_at(state, ta_unpack_scalar(compose->a), &view)) out->failed = true;
+        else ta_write(out, (ta_bytes){view.units.data, view.units.length < 2u * compose->depth ? view.units.length : 2u * compose->depth});
+        return;
+    }
+    if (compose->kind == TA_COMPOSE_INDENT) {
+        ta_string_view view;
+        if (!ta_string_view_at(state, ta_unpack_scalar(compose->a), &view)) {
+            out->failed = true;
+            return;
+        }
+        size_t copied = 0;
+        for (size_t at = 0; at < view.units.length; at += 2) {
+            if (view.units.data[at] != '\n' || view.units.data[at + 1] != 0) continue;
+            ta_write(out, (ta_bytes){view.units.data + copied, at - copied});
+            ta_stringify_indent(state, out, compose);
+            copied = at + 2;
+        }
+        ta_write(out, (ta_bytes){view.units.data + copied, view.units.length - copied});
+        return;
+    }
+    bool array = compose->kind == TA_COMPOSE_ARRAY;
+    const ta_array *parts = ta_array_at(state, ta_unpack_scalar(compose->a));
+    uint32_t count = parts ? parts->length : 0;
+    ta_write_ascii_units(out, ta_text(array ? "[" : "{"));
+    ta_json_compose inner = *compose, outer = *compose;
+    outer.depth = compose->depth - 1;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (i) ta_write_ascii_units(out, ta_text(","));
+        if (gap) ta_stringify_indent(state, out, &inner);
+        ta_stringify_text(state, out, (ta_binary64){.bits = ta_array_element(state, parts, i)});
+    }
+    if (count && gap) ta_stringify_indent(state, out, &outer);
+    ta_write_ascii_units(out, ta_text(array ? "]" : "}"));
+}
+
+/* Pushes the composed text, a string. */
+static bool ta_stringify_compose(ta_tinyscript_executor *state, const ta_json_compose *compose)
+{
+    ta_arena *arena = ta_heap_arena(state);
+    size_t before = arena->used;
+    ta_buffer *storage = ta_allocate(arena, sizeof *storage, _Alignof(ta_buffer));
+    if (!storage) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    size_t room = arena->capacity - arena->used;
+    *storage = (ta_buffer){arena->data + arena->used, room, 0};
+    for (;;) {
+        ta_writer out = {storage, false};
+        ta_stringify_write(state, &out, compose);
+        if (!out.failed) break;
+        *storage = (ta_buffer){storage->data, room, 0};
+        if (!ta_heap_room_grow(arena, storage)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        room = storage->capacity;
+        storage->length = 0;
+    }
+    if (!ta_finish_string(state, storage, before)) return false;
+    return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+}
+
+/* The native serializer's text for value with the list and the gap: null of payload 1 when it needs guest code. */
+static bool ta_stringify_native(ta_tinyscript_executor *state, const ta_frame *driver, ta_binary64 value)
+{
+    ta_binary64 list = driver->locals[TA_STRINGIFY_LIST], gap = driver->locals[TA_STRINGIFY_GAP];
+    return ta_push_slot(state, value) && ta_push_slot(state, list) && ta_push_slot(state, gap) && ta_stringify_json(state);
+}
+
+static bool ta_stringify_request(ta_tinyscript_executor *state, ta_frame *driver, const ta_json_request *request)
+{
+    return ta_json_native(state, driver, request);
+}
+
+static bool ta_stringify_done(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 text);
+
+/* An object to serialize: whole by the native serializer when it needs no guest code, else a frame. */
+static bool ta_stringify_open(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 node)
+{
+    uint32_t depth = ta_stringify_depth(driver);
+    if (!ta_callable(driver->locals[TA_STRINGIFY_REPLACER])) {
+        if (!ta_stringify_native(state, driver, node)) return false;
+        ta_binary64 text = ta_pop_slot(state);
+        if (text.bits != ta_pack_value(TA_NULL, 1).bits) {
+            if (depth && ta_unpack_scalar(driver->locals[TA_STRINGIFY_GAP]) != (double)INT32_MIN) {
+                if (!ta_push_slot(state, text) || !ta_stringify_compose(state, &(ta_json_compose){TA_COMPOSE_INDENT, text, {0},
+                        driver->locals[TA_STRINGIFY_GAP], depth, {0}})) return false;
+                text = ta_pop_slot(state);
+                ta_drop(state, 1);
+            }
+            return ta_stringify_done(state, driver, text);
+        }
+    }
+    for (uint32_t i = 1; i <= depth; ++i)
+        if (ta_stringify_field(state, driver, (ta_stringify_at){i, TA_STRINGIFY_NODE}).bits == node.bits)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot serialize a circular structure");
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    ta_binary64 parts = ta_pack_value(TA_ARRAY, ta_pop(state));
+    ++depth; /* The node, in flight at this frame, opens it. */
+    if (!ta_stringify_set(state, driver, (ta_json_slot){depth, TA_STRINGIFY_PARTS, parts}) ||
+        !ta_stringify_set(state, driver, (ta_json_slot){depth, TA_STRINGIFY_NODE, node}) ||
+        !ta_stringify_set(state, driver, (ta_json_slot){depth, TA_STRINGIFY_KEYS, ta_pack_value(TA_NULL, 0)}) ||
+        !ta_stringify_set(state, driver, (ta_json_slot){depth, TA_STRINGIFY_EXTENT, {.number = 0}}) ||
+        !ta_stringify_set(state, driver, (ta_json_slot){depth, TA_STRINGIFY_POSITION, {.number = 0}}) ||
+        !ta_stringify_set(state, driver, (ta_json_slot){depth, TA_STRINGIFY_REACHED, driver->locals[TA_STRINGIFY_KEY]})) return false;
+    driver->locals[TA_STRINGIFY_DEPTH].number = depth;
+    if (ta_proxy_object(state, node))
+        return ta_stringify_request(state, driver, &(ta_json_request){TA_NATIVE_STATIC_ARRAY_ISARRAY, &node, 1, TA_STRINGIFY_ISARRAY});
+    if (ta_tag_kind(node.bits) == TA_ARRAY) {
+        const ta_array *array = ta_array_at(state, ta_unpack_scalar(node));
+        if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_stringify_set(state, driver, (ta_json_slot){depth, TA_STRINGIFY_EXTENT, {.number = array->length}})) return false;
+        ta_driver_continue(driver, TA_STRINGIFY_LOOP);
+        return true;
+    }
+    ta_binary64 list = driver->locals[TA_STRINGIFY_LIST];
+    if (ta_tag_kind(list.bits) != TA_ARRAY && !ta_json_plain(state, node))
+        return ta_stringify_request(state, driver, &(ta_json_request){TA_NATIVE_STATIC_OBJECT_KEYS, &node, 1, TA_STRINGIFY_KEYED});
+    if (ta_tag_kind(list.bits) != TA_ARRAY) {
+        if (!ta_push_slot(state, node) || !ta_enumerate(state, TA_INTRINSIC_OBJECT_KEYS)) return false;
+        list = ta_pack_value(TA_ARRAY, ta_pop(state));
+    }
+    const ta_array *keys = ta_array_at(state, ta_unpack_scalar(list));
+    if (!keys) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_stringify_set(state, driver, (ta_json_slot){depth, TA_STRINGIFY_KEYS, list}) ||
+        !ta_stringify_set(state, driver, (ta_json_slot){depth, TA_STRINGIFY_EXTENT, {.number = keys->length}})) return false;
+    ta_driver_continue(driver, TA_STRINGIFY_LOOP);
+    return true;
+}
+
+/* SerializeJSONProperty's last steps, the value converted: a primitive's text, or an object opened. */
+static bool ta_stringify_serialize(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 item)
+{
+    uint8_t kind = ta_tag_kind(item.bits);
+    if (ta_object_type(kind) && !ta_callable(item)) {
+        if (!ta_json_raw(state, TA_NATIVE_STATIC_JSON_ISRAWJSON, item)) return false;
+        if (ta_unpack_scalar(ta_pop_slot(state)) == 0) return ta_stringify_open(state, driver, item);
+    }
+    if (kind == TA_BIGINT) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot serialize a BigInt to JSON");
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    if (!ta_push_slot(state, item) || !ta_push_slot(state, undefined) || !ta_push_slot(state, undefined) || !ta_stringify_json(state))
+        return false;
+    return ta_stringify_done(state, driver, ta_pop_slot(state));
+}
+
+/* A child's text (undefined when it is omitted) for the top frame, or the result at the root. */
+static bool ta_stringify_done(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 text)
+{
+    uint32_t depth = ta_stringify_depth(driver);
+    if (!depth) return ta_driver_return(state, driver, text);
+    bool array = ta_tag_kind(ta_stringify_top(state, driver, TA_STRINGIFY_KEYS).bits) != TA_ARRAY;
+    if (!array && ta_tag_kind(text.bits) == TA_VOID) {
+        ta_driver_continue(driver, TA_STRINGIFY_LOOP);
+        return true;
+    }
+    if (array && ta_tag_kind(text.bits) == TA_VOID) {
+        if (!ta_stringify_compose(state, &(ta_json_compose){.kind = TA_COMPOSE_LITERAL, .literal = ta_text("null")})) return false;
+        text = ta_pop_slot(state);
+    }
+    if (!array) {
+        ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+        if (!ta_push_slot(state, text) || !ta_push_slot(state, driver->locals[TA_STRINGIFY_KEY]) || !ta_push_slot(state, undefined) ||
+            !ta_push_slot(state, undefined) || !ta_stringify_json(state)) return false;
+        ta_binary64 quoted = state->hot.values[state->hot.value_count - 1];
+        if (!ta_stringify_compose(state, &(ta_json_compose){TA_COMPOSE_MEMBER, quoted, text, driver->locals[TA_STRINGIFY_GAP], 0, {0}}))
+            return false;
+        text = ta_pop_slot(state);
+        ta_drop(state, 2);
+    }
+    ta_binary64 parts = ta_stringify_top(state, driver, TA_STRINGIFY_PARTS);
+    const ta_array *list = ta_array_at(state, ta_unpack_scalar(parts));
+    if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_push_slot(state, parts) || !ta_push_slot(state, (ta_binary64){.number = list->length}) || !ta_push_slot(state, text) ||
+        !ta_define_array_result(state)) return false;
+    ta_drop(state, 1);
+    ta_driver_continue(driver, TA_STRINGIFY_LOOP);
+    return true;
+}
+
+/* The top frame's next member, or its text once there is none. */
+static bool ta_stringify_loop(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    uint32_t depth = ta_stringify_depth(driver);
+    double position = ta_stringify_top(state, driver, TA_STRINGIFY_POSITION).number;
+    ta_binary64 keys = ta_stringify_top(state, driver, TA_STRINGIFY_KEYS);
+    if (position < ta_stringify_top(state, driver, TA_STRINGIFY_EXTENT).number) {
+        ta_binary64 key;
+        if (ta_tag_kind(keys.bits) == TA_ARRAY) {
+            const ta_array *list = ta_array_at(state, ta_unpack_scalar(keys));
+            if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            key.bits = ta_array_element(state, list, (uint32_t)position);
+        } else {
+            if (!ta_value_string(state, (ta_binary64){.number = position})) return false;
+            key = ta_pack_value(TA_STRING, ta_pop(state));
+        }
+        if (!ta_stringify_set(state, driver, (ta_json_slot){depth, TA_STRINGIFY_POSITION, {.number = position + 1}})) return false;
+        driver->locals[TA_STRINGIFY_HOLDER] = ta_stringify_top(state, driver, TA_STRINGIFY_NODE);
+        driver->locals[TA_STRINGIFY_KEY] = key;
+        ta_driver_continue(driver, TA_STRINGIFY_GET);
+        return true;
+    }
+    ta_compose_kind kind = ta_tag_kind(keys.bits) == TA_ARRAY ? TA_COMPOSE_OBJECT : TA_COMPOSE_ARRAY;
+    if (!ta_stringify_compose(state, &(ta_json_compose){kind, ta_stringify_top(state, driver, TA_STRINGIFY_PARTS), {0},
+            driver->locals[TA_STRINGIFY_GAP], depth, {0}})) return false;
+    ta_binary64 text = ta_pop_slot(state);
+    if (!ta_push_slot(state, text)) return false;
+    driver->locals[TA_STRINGIFY_KEY] = ta_stringify_top(state, driver, TA_STRINGIFY_REACHED);
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    if (!ta_stringify_set(state, driver, (ta_json_slot){depth, TA_STRINGIFY_NODE, undefined}) ||
+        !ta_stringify_set(state, driver, (ta_json_slot){depth, TA_STRINGIFY_PARTS, undefined}) ||
+        !ta_stringify_set(state, driver, (ta_json_slot){depth, TA_STRINGIFY_KEYS, undefined})) return false;
+    driver->locals[TA_STRINGIFY_DEPTH].number = depth - 1;
+    ta_drop(state, 1);
+    return ta_stringify_done(state, driver, text);
+}
+
+/* The value after toJSON and the replacer: a Number, String, Boolean or BigInt object unwrapped. */
+static bool ta_stringify_unbox(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 item)
+{
+    const ta_binary64 *boxed = ta_object_type(ta_tag_kind(item.bits)) ? ta_boxed_primitive(state, item) : NULL;
+    uint8_t kind = boxed ? ta_tag_kind(boxed->bits) : TA_VOID;
+    if (kind == TA_NUMBER || kind == TA_STRING) { /* ToNumber or ToString: its own valueOf or toString may be guest code. */
+        if (!ta_stringify_keep(state, driver, item)) return false;
+        return ta_stringify_request(state, driver, &(ta_json_request){kind == TA_NUMBER ? TA_NATIVE_GLOBAL_NUMBER : TA_NATIVE_GLOBAL_STRING,
+            &item, 1, TA_STRINGIFY_SERIALIZE});
+    }
+    return ta_stringify_serialize(state, driver, kind == TA_BOOLEAN || kind == TA_BIGINT ? *boxed : item);
+}
+
+/* The value after toJSON: the replacer's call with the holder as this, if there is one. */
+static bool ta_stringify_replace(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 item)
+{
+    ta_binary64 replacer = driver->locals[TA_STRINGIFY_REPLACER];
+    if (!ta_callable(replacer)) return ta_stringify_unbox(state, driver, item);
+    if (!ta_stringify_keep(state, driver, item)) return false;
+    const ta_binary64 arguments[2] = {driver->locals[TA_STRINGIFY_KEY], item};
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){replacer, driver->locals[TA_STRINGIFY_HOLDER], arguments, 2, TA_STRINGIFY_UNBOX});
+}
+
+/* The value read: its toJSON read when it is an object or a BigInt. */
+static bool ta_stringify_got(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 item)
+{
+    uint8_t kind = ta_tag_kind(item.bits);
+    if (!ta_object_type(kind) && kind != TA_BIGINT) return ta_stringify_replace(state, driver, item);
+    if (!ta_stringify_keep(state, driver, item)) return false;
+    ta_binary64 key = ta_stringify_field(state, driver, (ta_stringify_at){0, TA_STRINGIFY_NODE}), method = ta_pack_value(TA_VOID, 0);
+    ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){item, key, TA_STRINGIFY_TOJSON, &method});
+    if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+    if (!ta_callable(method)) return ta_stringify_replace(state, driver, item);
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){method, item, &driver->locals[TA_STRINGIFY_KEY], 1, TA_STRINGIFY_REPLACE});
+}
+
+static bool ta_stringify_length(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) != TA_NUMBER)
+        return ta_stringify_request(state, driver, &(ta_json_request){TA_NATIVE_GLOBAL_NUMBER, &value, 1, TA_STRINGIFY_LENGTH});
+    double size = value.number > 0 ? value.number : 0;
+    if (size > 9007199254740991.0) size = 9007199254740991.0;
+    if (!ta_stringify_set(state, driver, (ta_json_slot){ta_stringify_depth(driver), TA_STRINGIFY_EXTENT, {.number = (double)(uint64_t)size}}))
+        return false;
+    ta_driver_continue(driver, TA_STRINGIFY_LOOP);
+    return true;
+}
+
+static bool ta_stringify_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
+{
+    ta_binary64 value = input->value;
+    switch ((ta_stringify_step)input->step) {
+        case TA_STRINGIFY_GET: {
+            ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){driver->locals[TA_STRINGIFY_HOLDER],
+                driver->locals[TA_STRINGIFY_KEY], TA_STRINGIFY_GOT, &value});
+            if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+            return ta_stringify_got(state, driver, value);
+        }
+        case TA_STRINGIFY_GOT: return ta_stringify_got(state, driver, value);
+        case TA_STRINGIFY_TOJSON: {
+            ta_binary64 item = ta_stringify_item(state, driver);
+            if (!ta_callable(value)) return ta_stringify_replace(state, driver, item);
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){value, item, &driver->locals[TA_STRINGIFY_KEY], 1, TA_STRINGIFY_REPLACE});
+        }
+        case TA_STRINGIFY_REPLACE: return ta_stringify_replace(state, driver, value);
+        case TA_STRINGIFY_UNBOX: return ta_stringify_unbox(state, driver, value);
+        case TA_STRINGIFY_SERIALIZE: return ta_stringify_serialize(state, driver, value);
+        case TA_STRINGIFY_ISARRAY: {
+            ta_binary64 node = ta_stringify_top(state, driver, TA_STRINGIFY_NODE);
+            if (ta_tag_kind(value.bits) == TA_BOOLEAN && ta_unpack_scalar(value) != 0) {
+                ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){node, ta_pack_value(TA_STRING, TA_FIELD_LENGTH),
+                    TA_STRINGIFY_LENGTH, &value});
+                if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+                return ta_stringify_length(state, driver, value);
+            }
+            ta_binary64 list = driver->locals[TA_STRINGIFY_LIST];
+            if (ta_tag_kind(list.bits) == TA_ARRAY) {
+                value = list;
+                break;
+            }
+            return ta_stringify_request(state, driver, &(ta_json_request){TA_NATIVE_STATIC_OBJECT_KEYS, &node, 1, TA_STRINGIFY_KEYED});
+        }
+        case TA_STRINGIFY_LENGTH: return ta_stringify_length(state, driver, value);
+        case TA_STRINGIFY_KEYED: break;
+        case TA_STRINGIFY_LOOP: return ta_stringify_loop(state, driver);
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+    /* KEYED: the keys of the top frame's object. */
+    const ta_array *list = ta_tag_kind(value.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(value)) : NULL;
+    if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint32_t top = ta_stringify_depth(driver);
+    if (!ta_stringify_set(state, driver, (ta_json_slot){top, TA_STRINGIFY_KEYS, value}) ||
+        !ta_stringify_set(state, driver, (ta_json_slot){top, TA_STRINGIFY_EXTENT, {.number = list->length}})) return false;
+    ta_driver_continue(driver, TA_STRINGIFY_LOOP);
+    return true;
+}
+
+/* The replacer's property list (an array of distinct strings) when it is a plain array of strings
+ * and numbers; false in *plain for any other array (an object among its elements, an accessor). */
+static bool ta_stringify_list(ta_tinyscript_executor *state, ta_binary64 replacer, bool *plain)
+{
+    const ta_array *source = ta_array_at(state, ta_unpack_scalar(replacer));
+    *plain = source && !ta_proxy_object(state, replacer);
+    if (!*plain) return true;
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    ta_binary64 list = ta_pack_value(TA_ARRAY, ta_pop(state));
+    if (!ta_push_slot(state, list)) return false;
+    for (double at = 0; at < source->length; ++at) {
+        ta_visit_element element = ta_visit_read(state, replacer, at);
+        ta_binary64 entry = {.bits = element.present ? element.raw : ta_tag_prefix(TA_VOID)};
+        uint8_t kind = ta_tag_kind(entry.bits);
+        if (ta_object_type(kind) || kind == TA_ACCESSOR) {
+            *plain = false;
+            return true;
+        }
+        if (kind != TA_STRING && kind != TA_NUMBER) continue;
+        if (!ta_value_string(state, entry)) return false;
+        ta_binary64 item = ta_pack_value(TA_STRING, ta_pop(state));
+        ta_string_view text, other;
+        const ta_array *made = ta_array_at(state, ta_unpack_scalar(list));
+        if (!made || !ta_string_view_at(state, ta_unpack_scalar(item), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        bool seen = false;
+        for (uint32_t i = 0; i < made->length && !seen; ++i)
+            seen = ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = ta_array_element(state, made, i)}), &other) &&
+                ta_equal(text.units, other.units);
+        if (seen) continue;
+        if (!ta_push_slot(state, list) || !ta_push_slot(state, (ta_binary64){.number = made->length}) || !ta_push_slot(state, item) ||
+            !ta_define_array_result(state)) return false;
+        ta_drop(state, 1);
+    }
+    return true;
+}
+
+bool ta_json_stringify_start(ta_tinyscript_executor *state, const ta_json_stringify *request, bool *started)
+{
+    *started = false;
+    ta_binary64 replacer = request->replacer, space = request->space, undefined = ta_pack_value(TA_VOID, 0);
+    uint8_t space_kind = ta_tag_kind(space.bits);
+    if (ta_object_type(space_kind) || ta_proxy_object(state, replacer)) return true; /* The guest body converts them. */
+    state->hot.value_count = request->base;
+    ta_binary64 list = undefined;
+    if (!ta_callable(replacer) && ta_tag_kind(replacer.bits) == TA_ARRAY) {
+        bool plain;
+        if (!ta_stringify_list(state, replacer, &plain)) return false;
+        if (!plain) {
+            state->hot.value_count = request->base;
+            return true;
+        }
+        list = state->hot.values[request->base];
+    }
+    /* The gap: up to ten spaces or the first ten units of a string; the empty string for none. */
+    ta_json_compose gap = {.kind = TA_COMPOSE_LITERAL, .literal = ta_text("")};
+    ta_binary64 text = ta_pack_value(TA_STRING, (double)INT32_MIN);
+    if (space_kind == TA_NUMBER) {
+        double width = space.number >= 10 ? 10 : space.number >= 1 ? (double)(uint32_t)space.number : 0;
+        gap.literal = (ta_bytes){(const uint8_t *)"          ", (size_t)width};
+    }
+    if (gap.literal.length && !ta_stringify_compose(state, &gap)) return false;
+    if (gap.literal.length) text = ta_pop_slot(state);
+    if (space_kind == TA_STRING) {
+        ta_string_view view;
+        if (!ta_string_view_at(state, ta_unpack_scalar(space), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        text = space;
+        if (view.units.length > 20) {
+            if (!ta_stringify_compose(state, &(ta_json_compose){.kind = TA_COMPOSE_PREFIX, .a = space, .depth = 10})) return false;
+            text = ta_pop_slot(state);
+        }
+    }
+    if (!ta_push_slot(state, text)) return false;
+    /* The root holder { "": value }, and frame 0 with the key "toJSON". */
+    if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    ta_binary64 holder = ta_pack_value(TA_RECORD, ta_pop(state)), empty = ta_pack_value(TA_STRING, (double)INT32_MIN);
+    ta_key key;
+    if (!ta_push_slot(state, holder) || !ta_property_key(state, empty, &key) ||
+        !ta_json_define(state, &(ta_json_entry){holder, key, request->value})) return false;
+    if (!ta_stringify_compose(state, &(ta_json_compose){.kind = TA_COMPOSE_LITERAL, .literal = ta_text("toJSON")})) return false;
+    ta_binary64 hook = ta_pop_slot(state);
+    if (!ta_push_slot(state, hook) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    ta_binary64 frames = ta_pack_value(TA_ARRAY, ta_pop(state));
+    if (!ta_push_slot(state, frames) || !ta_push_slot(state, frames) || !ta_push_slot(state, (ta_binary64){.number = TA_STRINGIFY_NODE}) ||
+        !ta_push_slot(state, hook) || !ta_define_array_result(state)) return false;
+    ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
+        [TA_STRINGIFY_REPLACER - 1] = ta_callable(replacer) ? replacer : undefined, [TA_STRINGIFY_LIST - 1] = list,
+        [TA_STRINGIFY_GAP - 1] = text, [TA_STRINGIFY_FRAMES - 1] = frames, [TA_STRINGIFY_DEPTH - 1] = {.number = 0},
+        [TA_STRINGIFY_HOLDER - 1] = holder, [TA_STRINGIFY_KEY - 1] = empty,
+    };
+    state->hot.value_count = request->base;
+    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_JSON, .operands = operands,
+            .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;
+    ta_driver_continue(ta_frame_top(state), TA_STRINGIFY_GET);
+    *started = true;
     return true;
 }

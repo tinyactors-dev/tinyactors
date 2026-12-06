@@ -45,5 +45,17 @@ export function main() {
     if (JSON.stringify({f() {}, s: Symbol("x"), raw: JSON.rawJSON("1e3")}, (k, v) => v) !== '{"raw":1e3}') return 27;
     if (JSON.stringify(" \ud800", (k, v) => v) !== '" \\ud800"') return 28;
     if (JSON.stringify([NaN, -0, Infinity], (k, v) => v) !== "[null,0,null]") return 29;
+    // An order with a toJSON beside plain parts: the plain parts serialized whole, indented to their depth.
+    const placed = {toJSON(key) { return "at:" + key; }};
+    const invoice = {id: 3, placed, lines: [{sku: "a", qty: [1, 2]}], customer: {name: "n", address: {city: "c"}}};
+    if (JSON.stringify(invoice, null, 2) !==
+        '{\n  "id": 3,\n  "placed": "at:placed",\n  "lines": [\n    {\n      "sku": "a",\n      "qty": [\n        1,\n        2\n      ]\n    }\n  ],\n  "customer": {\n    "name": "n",\n    "address": {\n      "city": "c"\n    }\n  }\n}') return 30;
+    const steps = [];
+    JSON.stringify({total: {get amount() { steps.push("get"); return 1; }, toJSON() { steps.push("toJSON"); return this; }}},
+        (k, v) => { steps.push("replace:" + k); return v; });
+    if (steps.join() !== "replace:,toJSON,replace:total,get,replace:amount,replace:toJSON") return 31;
+    const back = {again: null}, loop = {toJSON() { return back; }};
+    back.again = loop;
+    try { JSON.stringify({loop}); return 32; } catch (e) { if (!(e instanceof TypeError)) return 32; }
     return 0;
 }

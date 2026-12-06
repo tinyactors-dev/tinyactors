@@ -1015,6 +1015,12 @@ bool ta_sort_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_dri
 typedef struct { ta_binary64 text, reviver; uint32_t base; bool truth_result; } ta_json_revive;
 bool ta_json_revive_start(ta_tinyscript_executor *state, const ta_json_revive *request);
 bool ta_json_revive_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+/* JSON.stringify(value, replacer, space) on the same driver once the native serializer met guest code
+ * (a replacer function, a toJSON, an accessor, a proxy): not started (*started false) for a space
+ * that is an object, a proxy replacer or a replacer array with an object or an accessor among its
+ * elements, which the guest body converts. */
+typedef struct { ta_binary64 value, replacer, space; uint32_t base; bool truth_result; } ta_json_stringify;
+bool ta_json_stringify_start(ta_tinyscript_executor *state, const ta_json_stringify *request, bool *started);
 
 /* native.c */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked);
