@@ -161,21 +161,30 @@ bool ta_json_quote(ta_json_output *out, ta_bytes text)
 {
     const uint8_t *data = text.data;
     size_t bytes = text.length;
-    size_t scan = 0;
-    for (; scan + 1 < bytes; scan += 2) {
-        uint32_t unit = (uint32_t)data[scan] | ((uint32_t)data[scan + 1] << 8);
-        if (__builtin_expect(unit < 32u || unit == '"' || unit == '\\' || (unit >= 0xd800u && unit <= 0xdfffu), 0)) break;
-    }
-    if (__builtin_expect(scan >= bytes, 1)) {
-        if (bytes > SIZE_MAX - 4u || !ta_json_reserve(out, bytes + 4u)) return false;
+    if (bytes <= SIZE_MAX - 4u && ta_json_reserve(out, bytes + 4u)) {
         uint8_t *dst = out->text.data + out->text.length;
         dst[0] = '"';
         dst[1] = 0;
-        if (bytes) ta_copy(dst + 2, data, bytes);
-        dst[bytes + 2] = '"';
-        dst[bytes + 3] = 0;
-        out->text.length += bytes + 4u;
-        return true;
+        size_t at = 0;
+        for (; at + 1u < bytes; at += 2u) {
+            uint8_t low = data[at], high = data[at + 1u];
+            if (__builtin_expect(high == 0u && low >= 32u && low != '"' && low != '\\', 1)) {
+                dst[2u + at] = low;
+                dst[3u + at] = 0;
+                continue;
+            }
+            uint32_t unit = (uint32_t)low | ((uint32_t)high << 8);
+            if (__builtin_expect(unit < 32u || unit == '"' || unit == '\\' || (unit >= 0xd800u && unit <= 0xdfffu), 0))
+                break;
+            dst[2u + at] = low;
+            dst[3u + at] = high;
+        }
+        if (__builtin_expect(at >= bytes, 1)) {
+            dst[bytes + 2u] = '"';
+            dst[bytes + 3u] = 0;
+            out->text.length += bytes + 4u;
+            return true;
+        }
     }
     const ta_bytes quote = ta_text("\"");
     if (!ta_json_ascii(out, quote)) return false;

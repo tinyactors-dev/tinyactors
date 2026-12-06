@@ -220,6 +220,18 @@ static ta_json_step ta_json_property_list(ta_tinyscript_executor *state, ta_bina
     return TA_JSON_DONE;
 }
 
+static size_t ta_json_format_int32(int32_t integer, uint8_t *digits)
+{
+    uint8_t reversed[12];
+    size_t count = 0;
+    uint32_t magnitude = integer < 0 ? (uint32_t)(-(int64_t)integer) : (uint32_t)integer;
+    do { reversed[count++] = (uint8_t)('0' + (magnitude % 10u)); magnitude /= 10u; } while (magnitude != 0u);
+    size_t length = 0;
+    if (integer < 0) digits[length++] = '-';
+    while (count > 0u) digits[length++] = reversed[--count];
+    return length;
+}
+
 static bool ta_json_primitive(ta_tinyscript_executor *state, ta_json_output *out, ta_binary64 value)
 {
     uint8_t kind = ta_tag_kind(value.bits);
@@ -231,15 +243,8 @@ static bool ta_json_primitive(ta_tinyscript_executor *state, ta_json_output *out
     } else if (kind == TA_NUMBER && (value.bits >> 52 & 0x7ffu) != 0x7ffu) {
         double number = value.number;
         if (number >= -2147483648.0 && number <= 2147483647.0 && (double)(int32_t)number == number) {
-            int32_t iv = (int32_t)number;
-            uint8_t reversed[12];
-            size_t count = 0;
-            uint32_t magnitude = iv < 0 ? (uint32_t)(-(int64_t)iv) : (uint32_t)iv;
-            do { reversed[count++] = (uint8_t)('0' + (magnitude % 10u)); magnitude /= 10u; } while (magnitude != 0);
             uint8_t digits[16];
-            size_t length = 0;
-            if (iv < 0) digits[length++] = '-';
-            while (count > 0) digits[length++] = reversed[--count];
+            size_t length = ta_json_format_int32((int32_t)number, digits);
             ok = ta_json_ascii(out, (ta_bytes){digits, length});
         } else {
             uint8_t digits[32];
@@ -560,6 +565,139 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
     *storage = out.text;
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)storage->length, 0}})) return false;
     return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+}
+
+bool ta_bc_json_stringify(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 *result)
+{
+    ta_hot_state *hot = ta_hot(state);
+    if (hot->managed.capacity - hot->managed.used < 2048u) return false;
+    ta_json_guest_cache guest_cache = ta_json_init_guest_cache(state);
+    if (ta_json_needs_guest(state, value, &guest_cache)) return false;
+    if (ta_json_omitted(ta_tag_kind(value.bits))) {
+        *result = ta_pack_value(TA_VOID, 0);
+        return true;
+    }
+    enum { TA_JSON_FAST_DEPTH = 16 };
+    ta_json_container stack_frames[TA_JSON_FAST_DEPTH];
+    uint32_t active_stack[TA_JSON_FAST_DEPTH];
+    ta_json_output out = {.arena = &hot->managed};
+    ta_json_container *frame = NULL;
+    uint32_t depth = 0;
+    for (;;) {
+        if (depth && ta_json_needs_guest(state, value, &guest_cache)) return false;
+        if (ta_boxed_primitive(state, value) != NULL) return false;
+        uint8_t kind = ta_tag_kind(value.bits);
+        if (kind == TA_BIGINT) return false;
+        if (kind == TA_RECORD && ta_json_raw_record(state, value) != NULL) return false;
+        if (ta_object_type(kind) && !ta_json_omitted(kind)) {
+            if (depth >= TA_JSON_FAST_DEPTH) return false;
+            if (kind == TA_RECORD) {
+                const ta_record *record = ta_record_at(state, ta_unpack_scalar(value));
+                if (!record || record->field_count == TA_RECORD_TABLE || ta_typed_indices(record)) return false;
+                uint32_t handle = record->identity;
+                for (uint32_t j = 0; j < depth; ++j)
+                    if (active_stack[j] == handle) return false;
+                active_stack[depth] = handle;
+                ta_json_container *next = &stack_frames[depth];
+                *next = (ta_json_container){
+                    .previous = frame, .handle = handle, .record = record, .on_stack = true,
+                    .length = record->field_count == TA_RECORD_SHAPED ? record->compact.shape->count : record->field_count,
+                };
+                frame = next;
+            } else if (kind == TA_ARRAY) {
+                const ta_array *array = ta_array_at(state, ta_unpack_scalar(value));
+                if (!array) return false;
+                uint32_t handle = (uint32_t)ta_unpack_scalar(value);
+                for (uint32_t j = 0; j < depth; ++j)
+                    if (active_stack[j] == handle) return false;
+                active_stack[depth] = handle;
+                ta_json_container *next = &stack_frames[depth];
+                *next = (ta_json_container){
+                    .previous = frame, .handle = handle, .array = array, .length = array->length, .on_stack = true,
+                };
+                frame = next;
+            } else {
+                return false;
+            }
+            ++depth;
+            if (hot->managed.capacity - hot->managed.used < 512u ||
+                !ta_json_ascii(&out, ta_text(frame->array ? "[" : "{"))) return false;
+        } else {
+            if (hot->managed.capacity - hot->managed.used < 512u) return false;
+            if (kind == TA_STRING) {
+                ta_string_view text;
+                if (!ta_string_view_at(state, ta_unpack_scalar(value), &text)) return false;
+                if (hot->managed.capacity - hot->managed.used < text.units.length * 3u + 512u) return false;
+                if (!ta_json_quote(&out, text.units)) return false;
+            } else if (kind == TA_NUMBER) {
+                if ((value.bits >> 52 & 0x7ffu) == 0x7ffu) {
+                    if (!ta_json_ascii(&out, ta_text("null"))) return false;
+                } else {
+                    double number = value.number;
+                    uint8_t digits[32];
+                    size_t count = (number >= -2147483648.0 && number <= 2147483647.0 && (double)(int32_t)number == number)
+                        ? ta_json_format_int32((int32_t)number, digits)
+                        : ta_number_ascii(number, digits);
+                    if (!ta_json_ascii(&out, (ta_bytes){digits, count})) return false;
+                }
+            } else if (kind == TA_BOOLEAN) {
+                if (!ta_json_ascii(&out, value.bits == ta_pack_value(TA_BOOLEAN, 1).bits ? ta_text("true") : ta_text("false")))
+                    return false;
+            } else {
+                if (!ta_json_ascii(&out, ta_text("null"))) return false;
+            }
+        }
+        while (frame) {
+            if (frame->index == frame->length) {
+                --depth;
+                if (hot->managed.capacity - hot->managed.used < 512u ||
+                    !ta_json_ascii(&out, ta_text(frame->array ? "]" : "}"))) return false;
+                frame = frame->previous;
+                continue;
+            }
+            uint32_t i = frame->index++;
+            ta_map_pair field = {0};
+            if (frame->array) {
+                value.bits = ta_array_element(state, frame->array, i);
+            } else {
+                const ta_record *record = frame->record;
+                if (record->field_count == TA_RECORD_SHAPED) {
+                    const ta_key *key = &record->compact.shape->keys[i];
+                    if (key->type == TA_NUMBER) return false;
+                    if (key->type != TA_STRING || key->hidden) continue;
+                    field.key = *key;
+                    field.value = ta_field_value(record, i);
+                } else {
+                    field = record->fields[i];
+                    if (field.key.type == TA_NUMBER) return false;
+                    if (field.key.type != TA_STRING || field.key.hidden) continue;
+                }
+                value.bits = field.value;
+                if (ta_json_omitted(ta_tag_kind(value.bits))) continue;
+            }
+            if (hot->managed.capacity - hot->managed.used < 512u) return false;
+            if (frame->wrote && !ta_json_ascii(&out, ta_text(","))) return false;
+            frame->wrote = true;
+            if (!frame->array) {
+                ta_string_view key_text;
+                if (!ta_string_view_at(state, field.key.value, &key_text)) return false;
+                if (hot->managed.capacity - hot->managed.used < key_text.units.length * 3u + 512u) return false;
+                if (!ta_json_quote(&out, key_text.units) || !ta_json_ascii(&out, ta_text(":"))) return false;
+            }
+            break;
+        }
+        if (!frame) break;
+    }
+    if (hot->managed.capacity - hot->managed.used < sizeof(ta_buffer) + sizeof(ta_object) + 64u) return false;
+    ta_buffer *storage = ta_allocate(&hot->managed, sizeof *storage, _Alignof(ta_buffer));
+    if (!storage) return false;
+    *storage = out.text;
+    uint32_t id = hot->free_head;
+    if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
+    else { hot->managed.capacity -= sizeof(ta_object); id = ++hot->object_count; }
+    hot->objects[-(ptrdiff_t)id] = (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)storage->length, 0}};
+    *result = ta_pack_value(TA_STRING, -(double)id);
+    return true;
 }
 
 /* JSON.rawJSON (25.5.3) and JSON.isRawJSON (25.5.2). A raw JSON object is a frozen object of

@@ -4395,14 +4395,51 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         if (nid == TA_NATIVE_STATIC_MATH_FLOOR && supplied >= 1u &&
                             ta_tag_kind(locals[regs[2]].bits) == TA_NUMBER) {
                             double x = locals[regs[2]].number;
+                            if (x == 0.0) {
+                                locals[ip->dst] = locals[regs[2]];
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
                             if (x >= -2147483648.0 && x < 2147483648.0) {
                                 int32_t iv = (int32_t)x;
-                                if (x != 0.0) {
-                                    locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)(x < (double)iv ? iv - 1 : iv));
-                                    remaining -= cost;
-                                    ++ip;
-                                    continue;
-                                }
+                                locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)(x < (double)iv ? iv - 1 : iv));
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                        }
+                        if (nid == TA_NATIVE_ASYNC_ITERATOR) {
+                            locals[ip->dst] = locals[regs[0]];
+                            remaining -= cost;
+                            ++ip;
+                            continue;
+                        }
+                        if (nid == TA_NATIVE_PROTO_ARRAY_JOIN && supplied <= 1u &&
+                            ta_tag_kind(locals[regs[0]].bits) == TA_ARRAY &&
+                            !(invocation->hot.managed.spill != NULL &&
+                              invocation->hot.managed.capacity - invocation->hot.managed.used < invocation->collect_below)) {
+                            ta_bc_binary_op op = {
+                                .left = locals[regs[0]],
+                                .right = supplied == 1u ? locals[regs[2]] : ta_pack_value(TA_VOID, 0),
+                            };
+                            if (ta_bc_array_join(invocation, &op)) {
+                                locals[ip->dst] = op.result;
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                        }
+                        if (nid == TA_NATIVE_STATIC_JSON_STRINGIFY && supplied == 1u &&
+                            !invocation->hot.builtins_patched &&
+                            !(invocation->hot.managed.spill != NULL &&
+                              invocation->hot.managed.capacity - invocation->hot.managed.used < invocation->collect_below)) {
+                            ta_binary64 out = {0};
+                            if (ta_bc_json_stringify(invocation, locals[regs[2]], &out)) {
+                                locals[ip->dst] = out;
+                                remaining -= cost;
+                                ++ip;
+                                continue;
                             }
                         }
                         if (nid == TA_NATIVE_ARRAY_APPEND && supplied == 1u &&

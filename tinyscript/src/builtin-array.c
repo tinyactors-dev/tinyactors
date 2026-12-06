@@ -1545,3 +1545,84 @@ bool ta_array_from(ta_tinyscript_executor *state, const ta_array_call *call)
     return ta_list_finish(state, list, length);
 }
 
+bool ta_bc_array_join(ta_tinyscript_executor *state, ta_bc_binary_op *op)
+{
+    const ta_array *array = ta_array_at(state, (double)(uint32_t)op->left.bits);
+    if (!array || !array->elements.dense || array->length != array->elements.size || array->has_own_accessors)
+        return false;
+    uint32_t count = array->length;
+    if (count == 0u) {
+        op->result = ta_pack_value(TA_STRING, (double)INT32_MIN);
+        return true;
+    }
+    static const uint8_t comma_units[2] = {',', 0};
+    ta_bytes separator = {comma_units, sizeof comma_units};
+    ta_string_view sep_view;
+    uint8_t sep_kind = ta_tag_kind(op->right.bits);
+    if (sep_kind == TA_STRING) {
+        if (!ta_string_view_at(state, ta_unpack_scalar(op->right), &sep_view)) return false;
+        separator = sep_view.units;
+    } else if (sep_kind != TA_VOID) {
+        return false;
+    }
+    const uint64_t *values = array->elements.values;
+    if (count == 1u) {
+        uint8_t first_kind = ta_tag_kind(values[0]);
+        if (first_kind == TA_STRING) { op->result.bits = values[0]; return true; }
+        if (first_kind == TA_VOID || first_kind == TA_NULL) {
+            op->result = ta_pack_value(TA_STRING, (double)INT32_MIN);
+            return true;
+        }
+        return false;
+    }
+    size_t total = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (i > 0u) {
+            if (separator.length > SIZE_MAX - total) return false;
+            total += separator.length;
+        }
+        uint8_t kind = ta_tag_kind(values[i]);
+        if (kind == TA_STRING) {
+            ta_string_view view;
+            if (!ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = values[i]}), &view)) return false;
+            if (view.units.length > SIZE_MAX - total) return false;
+            total += view.units.length;
+        } else if (kind != TA_VOID && kind != TA_NULL) {
+            return false;
+        }
+    }
+    if (total == 0u) {
+        op->result = ta_pack_value(TA_STRING, (double)INT32_MIN);
+        return true;
+    }
+    if (total > UINT32_MAX) return false;
+    ta_hot_state *hot = ta_hot(state);
+    size_t needed = sizeof(ta_buffer) + total + sizeof(ta_object) + 128u;
+    if (hot->managed.capacity - hot->managed.used < needed) return false;
+    ta_buffer *storage = ta_allocate(&hot->managed, sizeof *storage, _Alignof(ta_buffer));
+    uint8_t *units = ta_allocate(&hot->managed, total, 1);
+    if (!storage || !units) return false;
+    size_t cursor = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (i > 0u && separator.length > 0u) {
+            ta_copy(units + cursor, separator.data, separator.length);
+            cursor += separator.length;
+        }
+        if (ta_tag_kind(values[i]) == TA_STRING) {
+            ta_string_view view;
+            if (!ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = values[i]}), &view)) return false;
+            if (view.units.length > 0u) {
+                ta_copy(units + cursor, view.units.data, view.units.length);
+                cursor += view.units.length;
+            }
+        }
+    }
+    *storage = (ta_buffer){units, total, total};
+    uint32_t id = hot->free_head;
+    if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
+    else { hot->managed.capacity -= sizeof(ta_object); id = ++hot->object_count; }
+    hot->objects[-(ptrdiff_t)id] = (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)total, 0}};
+    op->result = ta_pack_value(TA_STRING, -(double)id);
+    return true;
+}
+
