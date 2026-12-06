@@ -128,7 +128,9 @@ is a module namespace. Its requests are `Reflect.ownKeys`, then per key
 `Object.getOwnPropertyDescriptor` and, for an enumerable property, `Reflect.get`, so a proxy's
 traps and a getter run as guest calls in the order ECMA-262 gives. A rest's excluded keys are
 skipped before either request. The operands are the source, the target, the excluded keys, the
-listed keys, the next index and the key being copied. A spread's driver returns with
+listed keys, the next index and the key being copied. Object.assign with a proxy among its sources runs
+the same steps as the kind `TA_DRIVER_ASSIGN`: its third operand holds the sources and its seventh the
+next one, and it writes each value with `Reflect.set`, a TypeError where that answers false. A spread's driver returns with
 `TA_RETURN_SPREAD`, which leaves the target below it as the intrinsic's result.
 
 ## Array's callback methods

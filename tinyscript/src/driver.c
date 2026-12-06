@@ -39,6 +39,7 @@ static const ta_driver_steps ta_driver_kinds[TA_DRIVER_KINDS] = {
     [TA_DRIVER_JOBS] = ta_promise_jobs,
     [TA_DRIVER_RESOLVE] = ta_promise_resolve_steps,
     [TA_DRIVER_COPY] = ta_copy_steps,
+    [TA_DRIVER_ASSIGN] = ta_copy_steps,
     [TA_DRIVER_VISIT] = ta_visit_steps,
     [TA_DRIVER_ASYNC] = ta_promise_async_steps,
 };

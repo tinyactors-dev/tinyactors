@@ -856,6 +856,18 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
                 return ta_proxy_own_test(state, &(ta_own_route){proxy, name, mode});
             }
         }
+        if (!construct && id == TA_NATIVE_STATIC_OBJECT_ASSIGN && ta_tag_kind(frame[1].bits) == TA_NATIVE && count && !ta_proxy_object(state, args.values[0])) {
+            /* Object.assign with a proxy among its sources: the copy driver reads each source through its traps. */
+            uint8_t kind = ta_tag_kind(args.values[0].bits);
+            if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign properties to null or undefined");
+            if (!ta_box_object(state, args.values[0], TA_BOX_TO_OBJECT)) return false;
+            ta_binary64 target = ta_pop_slot(state);
+            if (!ta_array_from_arguments(state, (ta_native_arguments){args.values + 1, count - 1}, false)) return false;
+            ta_binary64 operands[] = {ta_pack_value(TA_VOID, 0), target, ta_pop_slot(state), ta_pack_value(TA_VOID, 0),
+                                      (ta_binary64){.number = 0}, ta_pack_value(TA_VOID, 0), (ta_binary64){.number = 0}};
+            state->hot.value_count = base;
+            return ta_driver_start(state, &(ta_driver_start_spec){TA_DRIVER_ASSIGN, operands, 7, truth_result, TA_RETURN_PLAIN});
+        }
         int kind = construct || !count || ta_tag_kind(frame[1].bits) != TA_NATIVE ? -1 : ta_listing_kind(id);
         if (kind >= 0 && ta_proxy_object(state, args.values[0])) {
             bool started;

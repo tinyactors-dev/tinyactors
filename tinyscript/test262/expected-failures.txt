@@ -1758,12 +1758,7 @@ built-ins/NativeErrors/nativeerror-tostring-message-throws-toprimitive.js
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 149 failing (10 run now: runtime-error 10; 139 not run); most often uncaught exception: TypeError: Cannot convert object to a property key
-built-ins/Object/assign/source-own-prop-desc-missing.js
-built-ins/Object/assign/source-own-prop-error.js
-built-ins/Object/assign/source-own-prop-keys-error.js
-built-ins/Object/assign/strings-and-symbol-order-proxy.js
-built-ins/Object/assign/target-Array.js
+# built-ins/Object: 144 failing (0 run now: none; 144 not run)
 built-ins/Object/defineProperties/15.2.3.7-6-a-142.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-143.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-144.js
