@@ -655,6 +655,7 @@ static bool ta_linked_syntax_error(ta_tinyscript_executor *state, const char *me
 static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_linked_source *source)
 {
     ta_linked_cache *cache = state->linked;
+    enum { TA_LINKED_COMPILER_BYTES = 2u << 20, TA_LINKED_SCRATCH_BYTES = 2u << 20, TA_LINKED_DIRECT_IMAGE_MAX = 16384u };
     bool other_kind = source->kind >= TA_LINKED_KIND_ASYNC && source->kind <= TA_LINKED_KIND_ASYNC_GENERATOR;
     ta_bytes head = other_kind ? ta_text(ta_linked_kind_heads[source->kind - TA_LINKED_KIND_ASYNC]) :
         (ta_bytes){(const uint8_t *)ta_linked_head, sizeof ta_linked_head - 1};
@@ -663,11 +664,36 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
     size_t text_bytes = head.length + 1 + sizeof ta_linked_middle + sizeof ta_linked_tail + sizeof ta_eval_head + sizeof ta_eval_tail +
         sizeof ta_direct_head + sizeof ta_direct_middle + sizeof ta_direct_tail +
         (source->parameters.length + source->body.length) / 2 * 3 + (direct ? source->parameters.length / 2 * 24 : 0);
-    for (unsigned attempt = 0; attempt < sizeof ta_linked_workspaces / sizeof ta_linked_workspaces[0]; ++attempt) {
-        size_t bytes = ta_linked_workspaces[attempt];
+    bool use_cached = state->compile_cache_bytes >= (2u << 20) && source->kind != TA_LINKED_KIND_LIBRARY &&
+        text_bytes <= TA_LINKED_SCRATCH_BYTES / 8;
+    for (unsigned attempt = use_cached ? 0u : 1u; attempt <= sizeof ta_linked_workspaces / sizeof ta_linked_workspaces[0]; ++attempt) {
+        bool cached_attempt = attempt == 0u;
+        size_t bytes = cached_attempt ? TA_LINKED_SCRATCH_BYTES : ta_linked_workspaces[attempt - 1u];
         if (text_bytes > bytes / 8) continue;
-        uint8_t *scratch = ta_linked_allocate(state, bytes);
-        if (!scratch) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
+        ta_tinyscript_compiler *compiler = NULL;
+        uint8_t *scratch = NULL;
+        if (cached_attempt) {
+            if (!cache->compiler) {
+                cache->compiler_space = ta_linked_allocate(state, TA_LINKED_COMPILER_BYTES);
+                if (cache->compiler_space) {
+                    cache->compiler_bytes = TA_LINKED_COMPILER_BYTES;
+                    if (ta_tinyscript_compiler_init((ta_tinyscript_buffer){cache->compiler_space, TA_LINKED_COMPILER_BYTES, 0},
+                                                    &cache->compiler) != TA_TINYSCRIPT_OK) {
+                        ta_linked_release(state, cache->compiler_space, cache->compiler_bytes);
+                        cache->compiler_space = NULL;
+                        cache->compiler_bytes = 0;
+                        cache->compiler = NULL;
+                    }
+                }
+            }
+            if (!cache->compiler) continue;
+            compiler = cache->compiler;
+            scratch = ta_linked_allocate(state, bytes);
+            if (!scratch) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
+        } else {
+            scratch = ta_linked_allocate(state, bytes);
+            if (!scratch) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
+        }
         ta_buffer text = {scratch, text_bytes, 0};
         ta_buffer part;
         ta_wrapped_function wrapped = {.function_start = TA_LINKED_FUNCTION_START};
@@ -746,6 +772,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         const ta_tinyscript_source unit = {ta_text("anonymous"), {text.data, text.length}};
         ta_tinyscript_compile_result compiled = {.image = image};
         ta_tinyscript_status status = !encoded ? TA_TINYSCRIPT_INVALID : ta_compile_linked(&(ta_compile_call){
+            .compiler = compiler,
             .request = &(ta_tinyscript_compile_request){.sources = &unit, .source_count = 1, .debug = source->debug,
                 .workspace = {(uint8_t *)workspace.data, workspace.length, 0},
                 .session_variables = variables, .session_variable_count = variable_count,
@@ -768,46 +795,90 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             if (status == TA_TINYSCRIPT_UNSUPPORTED) ta_unsupported(state, reason);
             return NULL;
         }
-        /* Prepared once in the scratch's rest to learn its size, then again in the entry's block. */
-        ta_prepare_call trial = {.request = &(ta_tinyscript_prepare_request){
-            .image = {compiled.image.data, compiled.image.length}, .workspace = {(uint8_t *)workspace.data, workspace.length, 0}},
-            .result = &(ta_tinyscript_prepare_result){0}, .linked = true};
-        status = ta_prepare_module(&trial);
-        const ta_tinyscript_module *module = trial.result->module;
-        if (status != TA_TINYSCRIPT_OK || !ta_linked_supported(module) ||
-            !ta_find_export(module, ta_text("main")) || ta_find_export(module, ta_text("main"))->type->count != 0 ||
-            (!eval && !script && ta_find_export(module, ta_text("main"))->type->result != TA_LINKED_HANDLE_RESULT) ||
-            cache->next_base >= TA_LINKED_RANGE_END || module->data.length > TA_LINKED_RANGE_END - cache->next_base) {
-            ta_linked_release(state, scratch, bytes);
-            if (status == TA_TINYSCRIPT_LIMIT) continue;
-            ta_unsupported(state, "the source uses what compiling at run time does not support");
-            return NULL;
-        }
         size_t header = (sizeof(ta_linked_entry) + 7u) & ~(size_t)7u;
-        size_t total = header + ((source->key.length + 7u) & ~(size_t)7u) + ((compiled.image.length + 7u) & ~(size_t)7u) +
-            trial.used + ta_linked_decoding_room((ta_bytes){compiled.image.data, compiled.image.length}) + TA_LINKED_PREPARE_SLACK;
-        ta_linked_trim(state, total);
-        ta_linked_entry *entry = ta_linked_reserve_range(state) ? ta_linked_allocate(state, total) : NULL;
+        size_t prefix = header + ((source->key.length + 7u) & ~(size_t)7u) + ((compiled.image.length + 7u) & ~(size_t)7u);
+        ta_linked_entry *entry = NULL;
+        size_t total = 0;
+        ta_bytes key = {0};
+        ta_tinyscript_module *prepared = NULL;
+        if (cached_attempt && compiled.image.length <= TA_LINKED_DIRECT_IMAGE_MAX) {
+            size_t estimate = (compiled.image.length * 16u + 16384u + 7u) & ~(size_t)7u;
+            total = prefix + estimate + ta_linked_decoding_room((ta_bytes){compiled.image.data, compiled.image.length}) + TA_LINKED_PREPARE_SLACK;
+            ta_linked_trim(state, total);
+            entry = ta_linked_reserve_range(state) ? ta_linked_allocate(state, total) : NULL;
+            if (entry) {
+                uint8_t *place = (uint8_t *)entry + header;
+                key = ta_carve(&place, source->key.length);
+                ta_copy((uint8_t *)key.data, source->key.data, key.length);
+                ta_bytes kept = ta_carve(&place, compiled.image.length);
+                ta_copy((uint8_t *)kept.data, compiled.image.data, kept.length);
+                ta_prepare_call direct_prepare = {.request = &(ta_tinyscript_prepare_request){
+                    .image = {kept.data, kept.length}, .workspace = {place, total - (size_t)(place - (uint8_t *)entry), 0}},
+                    .result = &(ta_tinyscript_prepare_result){0}, .linked = true};
+                ta_tinyscript_status prep_status = ta_prepare_module(&direct_prepare);
+                if (prep_status == TA_TINYSCRIPT_OK) {
+                    prepared = direct_prepare.result->module;
+                    if (!ta_linked_supported(prepared) || !ta_find_export(prepared, ta_text("main")) ||
+                        ta_find_export(prepared, ta_text("main"))->type->count != 0 ||
+                        (!eval && !script && ta_find_export(prepared, ta_text("main"))->type->result != TA_LINKED_HANDLE_RESULT) ||
+                        cache->next_base >= TA_LINKED_RANGE_END || prepared->data.length > TA_LINKED_RANGE_END - cache->next_base) {
+                        ta_linked_release(state, entry, total);
+                        ta_linked_release(state, scratch, bytes);
+                        ta_unsupported(state, "the source uses what compiling at run time does not support");
+                        return NULL;
+                    }
+                    ta_linked_release(state, scratch, bytes);
+                } else {
+                    ta_linked_release(state, entry, total);
+                    entry = NULL;
+                    if (prep_status != TA_TINYSCRIPT_LIMIT) {
+                        ta_linked_release(state, scratch, bytes);
+                        ta_unsupported(state, "the source uses what compiling at run time does not support");
+                        return NULL;
+                    }
+                }
+            }
+        }
         if (!entry) {
+            /* Prepared once in the scratch's rest to learn its size, then again in the entry's block. */
+            ta_prepare_call trial = {.request = &(ta_tinyscript_prepare_request){
+                .image = {compiled.image.data, compiled.image.length}, .workspace = {(uint8_t *)workspace.data, workspace.length, 0}},
+                .result = &(ta_tinyscript_prepare_result){0}, .linked = true};
+            status = ta_prepare_module(&trial);
+            const ta_tinyscript_module *module = trial.result->module;
+            if (status != TA_TINYSCRIPT_OK || !ta_linked_supported(module) ||
+                !ta_find_export(module, ta_text("main")) || ta_find_export(module, ta_text("main"))->type->count != 0 ||
+                (!eval && !script && ta_find_export(module, ta_text("main"))->type->result != TA_LINKED_HANDLE_RESULT) ||
+                cache->next_base >= TA_LINKED_RANGE_END || module->data.length > TA_LINKED_RANGE_END - cache->next_base) {
+                ta_linked_release(state, scratch, bytes);
+                if (status == TA_TINYSCRIPT_LIMIT) continue;
+                ta_unsupported(state, "the source uses what compiling at run time does not support");
+                return NULL;
+            }
+            total = prefix + trial.used + ta_linked_decoding_room((ta_bytes){compiled.image.data, compiled.image.length}) + TA_LINKED_PREPARE_SLACK;
+            ta_linked_trim(state, total);
+            entry = ta_linked_reserve_range(state) ? ta_linked_allocate(state, total) : NULL;
+            if (!entry) {
+                ta_linked_release(state, scratch, bytes);
+                ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                return NULL;
+            }
+            uint8_t *place = (uint8_t *)entry + header;
+            key = ta_carve(&place, source->key.length);
+            ta_copy((uint8_t *)key.data, source->key.data, key.length);
+            ta_bytes kept = ta_carve(&place, compiled.image.length);
+            ta_copy((uint8_t *)kept.data, compiled.image.data, kept.length);
             ta_linked_release(state, scratch, bytes);
-            ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            return NULL;
+            ta_prepare_call final = {.request = &(ta_tinyscript_prepare_request){
+                .image = {kept.data, kept.length}, .workspace = {place, total - (size_t)(place - (uint8_t *)entry), 0}},
+                .result = &(ta_tinyscript_prepare_result){0}, .linked = true};
+            if (ta_prepare_module(&final) != TA_TINYSCRIPT_OK) {
+                ta_linked_release(state, entry, total);
+                ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                return NULL;
+            }
+            prepared = final.result->module;
         }
-        uint8_t *place = (uint8_t *)entry + header;
-        ta_bytes key = ta_carve(&place, source->key.length);
-        ta_copy((uint8_t *)key.data, source->key.data, key.length);
-        ta_bytes kept = ta_carve(&place, compiled.image.length);
-        ta_copy((uint8_t *)kept.data, compiled.image.data, kept.length);
-        ta_linked_release(state, scratch, bytes);
-        ta_prepare_call final = {.request = &(ta_tinyscript_prepare_request){
-            .image = {kept.data, kept.length}, .workspace = {place, total - (size_t)(place - (uint8_t *)entry), 0}},
-            .result = &(ta_tinyscript_prepare_result){0}, .linked = true};
-        if (ta_prepare_module(&final) != TA_TINYSCRIPT_OK) {
-            ta_linked_release(state, entry, total);
-            ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            return NULL;
-        }
-        ta_tinyscript_module *prepared = final.result->module;
         ta_link_imports(prepared);
         *entry = (ta_linked_entry){.next = cache->entries, .bytes = total, .key = key, .module = prepared,
             .main = ta_find_export(prepared, ta_text("main")), .literal_base = cache->next_base,
@@ -1229,6 +1300,7 @@ void ta_linked_close(ta_tinyscript_executor *executor)
         cache->entries = entry->next;
         ta_linked_release(executor, entry, entry->bytes);
     }
+    if (cache->compiler_space) ta_linked_release(executor, cache->compiler_space, cache->compiler_bytes);
     executor->linked = NULL;
     ta_linked_release(executor, cache, sizeof *cache);
 }

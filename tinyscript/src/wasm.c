@@ -194,12 +194,24 @@ static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module, ta_
     module->import_count = ta_unsigned(input);
     if (module->import_count > TA_ALL_INTRINSICS + TA_LITERAL_FIELDS ||
         !ta_reserve_functions(module, module->import_count, arena)) return false;
+    uint32_t hint = 0;
     for (uint32_t index = 0; index < module->import_count; ++index) {
         if (!ta_equal(ta_read_name(input), ta_text("tinyscript"))) return false;
         ta_bytes name = ta_read_name(input);
-        uint32_t intrinsic = 0;
-        while (intrinsic < TA_ALL_INTRINSICS && !ta_equal(name, ta_text(ta_intrinsics[intrinsic].name)))
-            ++intrinsic;
+        uint32_t intrinsic = TA_ALL_INTRINSICS;
+        if (name.length > 0) {
+            uint8_t first = name.data[0];
+            for (uint32_t step = 0; step < TA_ALL_INTRINSICS; ++step) {
+                uint32_t candidate = hint + step;
+                if (candidate >= TA_ALL_INTRINSICS) candidate -= TA_ALL_INTRINSICS;
+                if ((uint8_t)ta_intrinsics[candidate].name[0] == first &&
+                    ta_equal(name, ta_text(ta_intrinsics[candidate].name))) {
+                    intrinsic = candidate;
+                    hint = candidate + 1u < TA_ALL_INTRINSICS ? candidate + 1u : 0u;
+                    break;
+                }
+            }
+        }
         if (intrinsic == TA_ALL_INTRINSICS || ta_byte(input) != 0) return false;
         module->imports[index] = (uint8_t)intrinsic;
         uint32_t type_index = ta_unsigned(input);
@@ -1176,7 +1188,31 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
                 }
             }
         }
-        ta_prepare_regions(fn, &arena);
+        fn->root_count = fn->local_count;
+        fn->frame_width = fn->local_count;
+        for (uint32_t j = 0; j < fn->count; ++j) {
+            ta_instruction *op = &fn->instructions[j];
+            if (op->opcode == TA_OP_BR_TABLE)
+                for (uint32_t k = 0; k <= op->argument; ++k) fn->instructions[op->jumps[k].target].block_entry = true;
+            if (op->opcode == TA_OP_IF || op->opcode == TA_OP_ELSE || op->opcode == TA_OP_BR || op->opcode == TA_OP_BR_IF)
+                fn->instructions[op->target].block_entry = true;
+            if ((op->opcode == TA_OP_IF || op->opcode == TA_OP_BR_IF) && j + 1 < fn->count)
+                fn->instructions[j + 1].block_entry = true;
+            if (((op->opcode == TA_OP_BR && op->carries_value && !op->trims_stack) || op->opcode == TA_OP_ELSE) &&
+                op->target < fn->count && fn->instructions[op->target].opcode == TA_OP_LOCAL_SET)
+                fn->instructions[op->target + 1].block_entry = true;
+        }
+        if (fn->count <= 80 && fn->local_count <= 24 && fn->type->count >= 4) {
+            size_t before = arena.used;
+            ta_prepare_regions(fn, &arena);
+            if (!fn->fast_entry) {
+                arena.used = before;
+                fn->blocks = NULL;
+                fn->constants = NULL;
+                fn->constant_count = 0;
+                fn->frame_width = fn->local_count;
+            }
+        }
     }
     /* After the regions, which read calls as calls: the plain dispatch's calls get their opcode. */
     uint32_t dispatch_arity = module->plain_dispatch ? module->functions[module->dispatch - 1].type->count - 3u : 0;
@@ -1212,6 +1248,7 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
     for (uint32_t i = module->import_count; i < module->function_count; ++i) {
         ta_prepared_function *fn = &module->functions[i];
         ta_compile_bytecode(module, fn, &arena);
+        if (!fn->bc && !fn->fast_entry) ta_prepare_regions(fn, &arena);
         for (uint32_t j = 0; j < fn->count; ++j) {
             ta_instruction *op = &fn->instructions[j];
             if (fn->blocks != NULL && fn->blocks[j] != NULL) { op->fast_op = TA_FAST_BLOCK; continue; }

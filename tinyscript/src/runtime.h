@@ -417,6 +417,9 @@ typedef struct {
     ta_heap_literal_range *ranges;
     uint32_t range_count, range_capacity;
     ta_linked_entry *library; /* The library image (ta_linked_library), while the cache keeps it. */
+    ta_tinyscript_compiler *compiler;
+    uint8_t *compiler_space;
+    size_t compiler_bytes;
     /* The bridge frame's function: it restores the module in its local 0 on return (instruction
      * 2) or rethrows there (3, its catch-all's target). */
     ta_prepared_function bridge;
