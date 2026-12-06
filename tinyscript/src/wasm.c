@@ -1317,6 +1317,40 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
     }
 }
 
+/* Whether a bc_direct function can run as a transactional fast call (ta_run_fast_function): a
+ * generic entry, few registers, loop-free, and only instructions whose fast paths read or write a
+ * cell. */
+static bool ta_bc_fast_shape(const ta_prepared_function *fn)
+{
+    enum { TA_BC_FAST_OPS = 96 };
+    if (fn->type->count < 4 || fn->type->result != TA_I64 || fn->frame_width > TA_FAST_REGISTERS ||
+        fn->bc_count > TA_BC_FAST_OPS) return false;
+    for (uint32_t k = 0; k < fn->bc_count; ++k) {
+        const ta_bc_op *op = &fn->bc[k];
+        switch (op->opcode) {
+            case TA_BC_JMP: case TA_BC_JMP_FALSE: case TA_BC_JMP_TRUE:
+            case TA_BC_JMP_I64_CMP: case TA_BC_JMP_F64_CMP: case TA_BC_JMP_I32_CMP:
+                if (op->aux <= k) return false;
+                break;
+            case TA_BC_NOP: case TA_BC_MOV: case TA_BC_PACK_WORD: case TA_BC_GLOBAL_GET: case TA_BC_GLOBAL_INIT_GET:
+            case TA_BC_MODULE_INITIALIZED: case TA_BC_F64_ADD: case TA_BC_F64_SUB: case TA_BC_F64_MUL: case TA_BC_F64_DIV:
+            case TA_BC_F64_NEG: case TA_BC_F64_CMP: case TA_BC_I32_ARITH: case TA_BC_I32_CMP: case TA_BC_I32_EQZ:
+            case TA_BC_I64_EQ: case TA_BC_I64_NE: case TA_BC_I64_OR: case TA_BC_I64_EXTEND_I32_U: case TA_BC_I32_WRAP_I64:
+            case TA_BC_F64_CONVERT_I32_S: case TA_BC_RETURN: case TA_BC_VALUE_NUMBER: case TA_BC_NUMBER_INT32:
+            case TA_BC_VALUE_ADD: case TA_BC_VALUE_ARITH: case TA_BC_VALUE_REL: case TA_BC_VALUE_EQUAL:
+            case TA_BC_STRING_EQUAL: case TA_BC_VALUE_TRUTH: case TA_BC_VALUE_TYPEOF: case TA_BC_VALUE_READ_FIELD:
+            case TA_BC_OBJECT_READ_FIELD: case TA_BC_SHAPE_READ: case TA_BC_CELL_READ: case TA_BC_CELL_WRITE:
+            case TA_BC_CLOSURE_CELL: case TA_BC_INTRINSIC_BINDING: case TA_BC_REQUIRE_OBJECT: case TA_BC_CASE_INDEX:
+            case TA_BC_REMAINDER: case TA_BC_DEFAULT: case TA_BC_TO_NUMBER: case TA_BC_MAP_GET: case TA_BC_MAP_HAS:
+            case TA_BC_ARRAY_READ: case TA_BC_DISPATCH_CALL:
+                break;
+            default:
+                return false;
+        }
+    }
+    return true;
+}
+
 /* Validates and loads Backend A register bytecode directly from tinyscript.bc, bypassing
  * prepare-time WASM-to-register re-lifting for every function carried in the section. */
 static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, uint32_t dispatch_arity)
@@ -1396,7 +1430,7 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
             .op_count = op_count,
             .arg_count = arg_count,
             .dispatch_arity = dispatch_arity,
-            .usable = !fn->fast_entry,
+            .usable = true,
         };
         for (uint32_t k = 0; k < op_count; ++k)
             if (!ta_bc_validate_op(module, &state, &ops[k])) return false;
@@ -1418,6 +1452,8 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         fn->const_base = root_count;
         fn->frame_width = root_count + state.constant_count;
         fn->bc_direct = true;
+        fn->blocks = NULL; /* Its register code replaces the blocks the regions made of its WebAssembly. */
+        fn->fast_entry = ta_bc_fast_shape(fn);
     }
     return !input.failed && input.position == input.bytes.length;
 }
