@@ -73,5 +73,25 @@ export function main() {
   // A new length truncates or pads with zeros.
   const shorter = moved.transfer(2), longer = shorter.transferToFixedLength(3);
   if (shorter.byteLength !== 0 || longer.byteLength !== 3 || new Uint8Array(longer).join() !== "1,2,0") return 21;
+  // A resizable buffer: a length-tracking view follows it, a fixed one goes out of bounds and back.
+  const ledger = new ArrayBuffer(4, { maxByteLength: 8 });
+  const entries = new Uint8Array(ledger), window = new Uint8Array(ledger, 2, 2), rest = new DataView(ledger, 1);
+  entries.set([1, 2, 3, 4]);
+  if (!ledger.resizable || ledger.maxByteLength !== 8 || longer.resizable || longer.maxByteLength !== 3) return 22;
+  ledger.resize(8);
+  if (entries.length !== 8 || window.length !== 2 || rest.byteLength !== 7 || entries.join() !== "1,2,3,4,0,0,0,0") return 23;
+  entries[7] = 9;
+  ledger.resize(3);
+  if (entries.join() !== "1,2,3" || window.length !== 0 || window.byteOffset !== 0 || rest.byteLength !== 2) return 24;
+  thrown = "";
+  try { window.fill(0); } catch (error) { thrown += error.name; }
+  try { ledger.resize(9); } catch (error) { thrown += error.name; }
+  try { new ArrayBuffer(5, { maxByteLength: 4 }); } catch (error) { thrown += error.name; }
+  try { longer.resize(1); } catch (error) { thrown += error.name; }
+  if (thrown !== "TypeErrorRangeErrorRangeErrorTypeError") return 25;
+  ledger.resize(6);
+  if (window.join() !== "3,0" || entries.join() !== "1,2,3,0,0,0" || entries.subarray(4).length !== 2) return 26;
+  const kept = ledger.transfer();
+  if (!ledger.detached || entries.length !== 0 || !kept.resizable || kept.maxByteLength !== 8 || kept.transferToFixedLength().resizable) return 27;
   return 0;
 }

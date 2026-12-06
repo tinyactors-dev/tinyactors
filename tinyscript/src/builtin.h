@@ -297,22 +297,28 @@ typedef struct {
     ta_bytes bytes;
     uint32_t store, offset; /* The store's handle (0 for none) and where the view starts in it. */
     uint32_t buffer; /* The ArrayBuffer's handle, 0 until it is first read: views that share a store share it. */
+    uint32_t declared; /* The byte length it was made with; a resizable ArrayBuffer's resize measures a fixed-length view by it. */
     uint8_t type; /* The element type (TA_ELEMENT_UINT8 to TA_ELEMENT_FLOAT64); bytes.length is a multiple of its size. */
     bool detached; /* Its ArrayBuffer was detached: no store, no bytes (ta_detach_store). */
+    bool tracking; /* It views a resizable ArrayBuffer from its offset to the end, whatever the length (length-tracking). */
+    bool out_of_bounds; /* A resize left it outside its ArrayBuffer: no bytes until a resize brings it back (IsTypedArrayOutOfBounds). */
 } ta_byte_box;
 
 /* An ArrayBuffer (ECMA-262 25.1): an ordinary record and the store of its bytes (0 for none), the
- * same store the typed arrays made from it view; a detached one has neither store nor length. */
+ * same store the typed arrays made from it view; a detached one has neither store nor length. A
+ * resizable one has its maximum length; a resize gives it a new store of the new length. */
 typedef struct {
     ta_record ordinary;
-    uint32_t store, length;
-    bool detached;
+    uint32_t store, length, max_length;
+    bool detached, resizable;
 } ta_buffer_box;
 
-/* A DataView (25.3): an ordinary record, the handle of its ArrayBuffer and the stretch it views. */
+/* A DataView (25.3): an ordinary record, the handle of its ArrayBuffer and the stretch it views;
+ * a tracking one views a resizable ArrayBuffer from its offset to the end, whatever the length. */
 typedef struct {
     ta_record ordinary;
     uint32_t buffer, offset, length;
+    bool tracking;
 } ta_data_view_box;
 
 /* A DOMException (WebIDL 3.14.1): an error record and its name and message, both strings; its code
