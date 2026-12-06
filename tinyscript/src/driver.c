@@ -42,6 +42,8 @@ static const ta_driver_steps ta_driver_kinds[TA_DRIVER_KINDS] = {
     [TA_DRIVER_ASSIGN] = ta_copy_steps,
     [TA_DRIVER_VISIT] = ta_visit_steps,
     [TA_DRIVER_ASYNC] = ta_promise_async_steps,
+    [TA_DRIVER_AWAIT] = ta_promise_await_steps,
+    [TA_DRIVER_ASYNC_GENERATOR] = ta_promise_async_generator_steps,
 };
 
 bool ta_driver_start(ta_tinyscript_executor *state, const ta_driver_start_spec *spec)

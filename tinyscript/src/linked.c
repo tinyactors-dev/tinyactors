@@ -229,13 +229,13 @@ const ta_tinyscript_module *ta_linked_closure_module(const ta_tinyscript_executo
     return instance ? &instance->module : NULL;
 }
 
-const ta_tinyscript_module *ta_linked_driver(const ta_tinyscript_executor *state, bool async_generator)
+const ta_tinyscript_module *ta_linked_driver(const ta_tinyscript_executor *state)
 {
     const ta_linked_cache *cache = state->linked;
     for (uint32_t i = 0; cache && i < cache->link_count; ++i) {
         if (cache->links[i].session != state->current) continue;
         const ta_tinyscript_module *module = &cache->links[i].instance->module;
-        if (async_generator ? module->async_generator_driver : module->promise_driver) return module;
+        if (module->promise_driver) return module;
     }
     return NULL;
 }
@@ -883,10 +883,9 @@ static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state,
         module->definition_driver = code->definition_driver;
         module->own_value_driver = code->own_value_driver;
         module->iterable_driver = code->iterable_driver;
-        /* Its own promise drivers, compiled in when its source is async or names Promise: they run its
-         * async functions and generators on its module; a resume brings each frame's module back. */
+        /* Its own promise driver, compiled in when its source is async or names Promise: it runs its
+         * promise built-ins on its module. */
         module->promise_driver = code->promise_driver;
-        module->async_generator_driver = code->async_generator_driver;
         module->array_visitor = code->array_visitor;
         module->array_visitor_version = code->array_visitor_version;
         module->literal_layouts = NULL;

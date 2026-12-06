@@ -547,9 +547,8 @@ bool ta_finish_abi(ta_tinyscript_module *module)
         if (signature->result != TA_I64 || signature->count != sizeof args - 2u + module->array_visitor_version ||
             !ta_equal((ta_bytes){args, signature->count}, (ta_bytes){signature->arguments, signature->count})) return false;
     }
-    for (unsigned driver = 0; driver < 2; ++driver) { /* (list, callback, option) -> value, all three dynamic. */
-        uint32_t i = driver ? module->async_generator_driver : module->promise_driver;
-        if (!i--) continue;
+    if (module->promise_driver) { /* (list, callback, option) -> value, all three dynamic. */
+        uint32_t i = module->promise_driver - 1;
         if (i < module->import_count || i >= module->function_count) return false;
         const ta_type *signature = module->functions[i].type;
         if (signature->result != TA_I64 || signature->count != 3) return false;

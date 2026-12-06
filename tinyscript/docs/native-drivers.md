@@ -87,7 +87,8 @@ takes one job:
 - A thenable job calls the thenable's then with the promise's resolving functions, then calls
   reject with what then throws.
 - An async function's job (its handlers are its promise) starts the async kind, which resumes the
-  body with the job's argument.
+  body with the job's argument; an async generator's (its handlers are the generator) starts the
+  async generator kind at its reaction.
 
 ## Resolving functions
 
@@ -95,12 +96,21 @@ A promise's resolve and reject are natives (`PROMISE_RESOLVE_FUNCTION`, `PROMISE
 each a bound function over its native with length 1 and the name "", as `CreateBuiltinFunction`
 makes them. Both are bound to one array, `[promise]`, which the first call of either empties: an
 empty array is the shared alreadyResolved flag. A rejection, a fulfilment with a primitive and a
-promise resolved with itself settle in C. Resolving with an object starts the driver kind
-`TA_DRIVER_RESOLVE`, which reads the object's then through `Reflect.get` (a getter or a proxy's
+promise resolved with itself settle in C, and so does an object whose then a plain read gives: a
+data property on an ordinary record's chain, or none, which makes it no thenable. Otherwise
+resolving with an object starts the driver kind `TA_DRIVER_RESOLVE`, which reads the object's then through `Reflect.get` (a getter or a proxy's
 trap may run), then queues a thenable job when it is callable, fulfils with the object when it is
-not, and rejects with what the read threw. A then or a constructor that is a data property of an
-ordinary record's chain is read in C without the call; an accessor, a proxy or another kind of
-object goes through `Reflect.get`.
+not, and rejects with what the read threw. An accessor, a proxy or another kind of object on the
+chain leaves a read to `Reflect.get`.
+
+## Awaits
+
+An await (of an async function or an async generator) makes its value a promise, PromiseResolve:
+the value itself when it is a promise whose constructor is `Promise`, otherwise a new promise
+resolved with it; then it gives that promise the awaiting body's reaction. When the constructor and
+the then are plain reads this happens in C at once (`ta_promise_await_now`); otherwise the awaiting
+driver starts the kind `TA_DRIVER_AWAIT` as its request, which reads them through `Reflect.get`
+and returns, or throws what reading the constructor threw.
 
 ## Async functions
 
@@ -110,14 +120,29 @@ throw for a rejection:
 
 - a throw rejects the promise; a return resolves it, through the resolve kind when the value is an
   object;
-- an await makes its value a promise (PromiseResolve: the value itself when it is a promise whose
-  constructor is `Promise`, read as above, otherwise a new promise resolved with it) and gives it
-  the reaction `[generator, promise, promise]`, whose job the job loop runs as this kind again;
-- a constructor read that throws resumes the body with throw at once.
+- an await gives its promise the reaction `[generator, promise, promise]`, whose job the job loop
+  runs as this kind again;
+- an await that throws before it waits (a constructor's getter) resumes the body with throw.
 
-Its operands: the generator, the promise, whether to resume with throw, the value, whether this run
-is the call (whose result is the promise), and the promise an awaited value becomes while it is
-resolved. A resolve the driver needs is a nested driver of the resolve kind, a request like a call.
+Its operands: the generator, the promise, whether to resume with throw, the value, and whether this
+run is the call, whose result is the promise. A resolve or an await that needs guest code is a
+nested driver, a request like a call.
+
+## Async generators
+
+An async generator's next, throw and return queue a request with a new promise, the call's result,
+and start the kind `TA_DRIVER_ASYNC_GENERATOR` unless a run is under way. Its state is a guest
+array its generator record names: whether a run is under way, whether the body has completed, the
+queue's head, whether the body has started, what the pending await is for, and the inner iterator
+of a `yield*`, then the queue, three slots a request (its kind, value and promise). A run takes the
+head request: it resumes the body, or forwards the request to the inner iterator of a `yield*`, or
+settles it at once when the body has completed. The body gives back a yield, a `yield*`, an await
+or its end; a yield and a return await their value first. An await's reaction has the generator as
+its capability and handlers, and its job starts the kind again at the reaction, which goes on with
+what the await was for. Settling a request's promise resumes the queue, until the body awaits or
+the queue is empty. A `yield*` reads the iterable's `@@asyncIterator`, or its `@@iterator` for a
+sync iterator, and the iterator's next once, then forwards each request with calls and reads
+through `Reflect.get`.
 
 ## CopyDataProperties
 

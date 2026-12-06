@@ -286,7 +286,6 @@ typedef struct {
     bool this_value; /* It uses this other than as this.name: in a Script, the global object as a value. */
     bool names_proxy; /* It names Proxy, whose traps take up to four arguments (target, key, value, receiver). */
     uint8_t families; /* The intrinsic families its text can reach (TA_FAMILY_*). */
-    bool async_generator; /* It has an async generator: async function* or an async * method. */
     /* One past where it first names requestAsync (tinyscript:host's, whose promise needs the promise
      * driver); 0 for none. The host wrapper's own naming does not count (ta_link_promise). */
     uint32_t request_async;
@@ -377,7 +376,6 @@ typedef struct {
     uint32_t entry_source;
     uint32_t array_visitor; /* One-based definition index for dynamic Array method calls. */
     uint32_t promise_driver; /* One-based definition index of the promise driver, or zero. */
-    uint32_t async_generator_driver; /* One-based definition index of the async generator driver, or zero. */
     bool wide_visitor; /* The visitor takes the wide form: its section is version 2. */
     const uint32_t *table_functions; /* Zero denotes null; other entries are definition index + 1. */
     uint32_t table_count;

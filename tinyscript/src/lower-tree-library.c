@@ -68,7 +68,6 @@ static bool ta_library_body(const ta_tree_lowering *lowering)
     uint32_t source = lowering->place->source_index + 1;
     const uint8_t *text = ta_library_text(lowering);
     return lowering->body->library || (program->promise_source != 0 && source == program->promise_source) ||
-        (program->async_generator_source != 0 && source == program->async_generator_source) ||
         text == ta_host_source || text == ta_compiler_source;
 }
 

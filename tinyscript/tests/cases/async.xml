@@ -271,4 +271,60 @@ checkout o1 charged,declined o2,o3 charged
 0
 </stdout></command>
   </case>
+  <case id="async-generator-native-driver">
+  <description>The native async generator driver: yield of an awaited value, a throw from the body, for await, yield* of an async generator (its return value), of an array and of a sync iterator, requests queued before the first settles, return and throw requests, return before the start, an inner iterator whose next gives no object, a method on another receiver, and a sync inner iterator whose yielded promise rejects, which is closed first (the current specification; node 22 does not close it).</description>
+  <file name="shipments.js">
+async function* batches(orders) {
+    for (const order of orders) {
+        if (order === "o3") throw new RangeError("declined " + order);
+        yield await Promise.resolve(order + " packed");
+    }
+    return "all packed";
+}
+async function* shipments() {
+    const from = yield* batches(["o1", "o2"]);
+    yield "after " + from;
+    yield* ["label a", "label b"];
+    const sync = { [Symbol.iterator]() { let n = 0; return { next: () =&gt; ({ value: "parcel " + n, done: n++ &gt;= 2 }), return: () =&gt; { console.log("sync closed"); return {}; } }; } };
+    yield* sync;
+}
+export function main() {
+    (async () =&gt; {
+        const seen = [];
+        for await (const step of shipments()) seen.push(step);
+        console.log(seen.join(" | "));
+        try { for await (const step of batches(["o1", "o3"])) console.log("got", step); } catch (e) { console.log("caught", e.message); }
+        const g = batches(["o1", "o2", "o4"]);
+        const first = g.next(), second = g.next(), ended = g.return("stopped"), after = g.next();
+        console.log(JSON.stringify(await Promise.all([first, second, ended, after])));
+        const t = batches(["o1"]);
+        console.log(JSON.stringify(await t.next()));
+        try { await t.throw(new Error("cancelled")); } catch (e) { console.log("thrown", e.message, JSON.stringify(await t.next())); }
+        const early = shipments();
+        console.log(JSON.stringify(await early.return("early")), JSON.stringify(await early.next()));
+        const bad = (async function* () { yield* { [Symbol.asyncIterator]() { return { next() { return 5; } }; } }; })();
+        try { await bad.next(); } catch (e) { console.log("bad", e.constructor.name); }
+        const wrong = { next: (async function* () {})().next };
+        try { await wrong.next(); } catch (e) { console.log("receiver", e.constructor.name); }
+        const leaky = (async function* () { yield* { [Symbol.iterator]() { return { next: () =&gt; ({ value: Promise.reject(new Error("lost parcel")), done: false }), return: () =&gt; { console.log("closed on reject"); return {}; } }; } }; })();
+        try { await leaky.next(); } catch (e) { console.log("leaky", e.message); }
+    })();
+    return 0;
+}
+  </file>
+  <command args="run shipments.js"><stdout>
+o1 packed | o2 packed | after all packed | label a | label b | parcel 0 | parcel 1
+got o1 packed
+caught declined o3
+[{"value":"o1 packed","done":false},{"value":"o2 packed","done":false},{"value":"stopped","done":true},{"done":true}]
+{"value":"o1 packed","done":false}
+thrown cancelled {"done":true}
+{"value":"early","done":true} {"done":true}
+bad TypeError
+receiver TypeError
+closed on reject
+leaky lost parcel
+0
+</stdout></command>
+  </case>
 </cases>

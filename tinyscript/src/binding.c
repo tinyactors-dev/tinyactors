@@ -458,8 +458,7 @@ static bool ta_note_patterns(ta_compilation *compilation, const ta_leaf_list *li
     return true;
 }
 
-/* Whether the source names Promise or async (the promise driver's cause) and has an async generator:
- * async function* or an async * method. */
+/* Whether the source names Promise, async or requestAsync (the promise driver's cause). */
 static void ta_note_async(const ta_leaf_list *list, ta_source_facts *facts)
 {
     for (uint32_t j = 0; j < list->count; ++j) {
@@ -468,8 +467,6 @@ static void ta_note_async(const ta_leaf_list *list, ta_source_facts *facts)
             facts->promise = list->leaves[j].start + 1;
         if (!facts->request_async && list->leaves[j].symbol == TA_GRAMMAR_identifier && ta_leaf_is(list, j, "requestAsync"))
             facts->request_async = list->leaves[j].start + 1;
-        if (async && (ta_leaf_is(list, j + 1, "*") || (ta_leaf_is(list, j + 1, "function") && ta_leaf_is(list, j + 2, "*"))))
-            facts->async_generator = true;
     }
 }
 
@@ -1327,7 +1324,6 @@ static bool ta_inventory_module(const ta_module_inventory *module)
  * the generated text's TypeScript first line is replaced by this one, whose initializers keep the
  * parameters dynamic, as the any of the TypeScript line did. */
 static const char ta_promise_header[] = "function promiseJob(list = undefined, callback = undefined, option = undefined) {";
-static const char ta_async_generator_header[] = "function asyncGeneratorJob(list = undefined, callback = undefined, option = undefined) {";
 
 /* One driver's library body: its lowered text, the header that replaces its first line, and its
  * source's names. */
@@ -1384,11 +1380,9 @@ static bool ta_link_library(ta_compilation *compilation, ta_program *program, co
     return ta_inventory_module(&(ta_module_inventory){compilation, program, link->scanner, index});
 }
 
-/* The promise driver is linked when a source names Promise or async, or a module's top level awaits;
- * the async generator driver, a sibling library body, when a source has an async generator. */
+/* The promise driver is linked when a source names Promise or async, or a module's top level awaits. */
 static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta_tinyscript_compiler *scanner)
 {
-    bool generators = false;
     program->promise_cause = (ta_tinyscript_diagnostic){.source = compilation->request->entry_source};
     for (uint32_t index = 0; index < compilation->source_count; ++index) {
         if (!program->wanted[index]) continue;
@@ -1400,16 +1394,11 @@ static bool ta_link_promise(ta_compilation *compilation, ta_program *program, ta
             program->uses_promise = true;
             program->promise_cause = (ta_tinyscript_diagnostic){.source = index, .offset = cause - 1};
         }
-        generators = generators || (program->uses_promise && source->async_generator);
     }
     if (!program->uses_promise) return true;
     if (!ta_link_library(compilation, program, &(ta_library_link){scanner, TA_LOWERED_PROMISEJOB, ta_promise_header,
             "tinyscript:promise.ts", "tinyscript:promise.js"})) return false;
     program->promise_source = compilation->source_count;
-    if (!generators) return true;
-    if (!ta_link_library(compilation, program, &(ta_library_link){scanner, TA_LOWERED_ASYNCGENERATORJOB, ta_async_generator_header,
-            "tinyscript:async-generator.ts", "tinyscript:async-generator.js"})) return false;
-    program->async_generator_source = compilation->source_count;
     return true;
 }
 

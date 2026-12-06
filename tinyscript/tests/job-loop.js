@@ -15,6 +15,7 @@ export function check() {
     }
     chain.then((total) => log.push(total));
     settleAll();
+    readStream();
     return 0;
 }
 
@@ -40,4 +41,20 @@ async function settleLater(i) {
 function settleAll() {
     for (let i = 0; i < 60; i++) settle(i).then((total) => log.push(total), (error) => log.push(error.message.length));
     return 0;
+}
+
+// And the native async generator driver: a stream of orders read with for await, each step awaited,
+// one of them rejected and caught by the reader.
+async function* stream(count) {
+    for (let i = 0; i < count; i++) {
+        const order = await Promise.resolve(i);
+        if (order === 7) yield Promise.reject(new RangeError("skipped " + order)).catch((e) => e.message.length);
+        else yield order * 3;
+    }
+    return count;
+}
+async function readStream() {
+    let total = 0;
+    for await (const value of stream(30)) total += value;
+    log.push(total);
 }

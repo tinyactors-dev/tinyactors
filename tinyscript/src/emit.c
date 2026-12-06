@@ -264,11 +264,10 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_write_unsigned(&body, image->import_count + image->array_visitor - 1);
         ta_section(&module, 0, &body);
     }
-    if (image->promise_driver) { /* Version 2 names the async generator driver too, its sibling. */
+    if (image->promise_driver) {
         ta_name(&body, ta_text("tinyscript.promise"));
-        ta_write_byte(&body, image->async_generator_driver ? 2 : 1);
+        ta_write_byte(&body, 1);
         ta_write_unsigned(&body, image->import_count + image->promise_driver - 1);
-        if (image->async_generator_driver) ta_write_unsigned(&body, image->import_count + image->async_generator_driver - 1);
         ta_section(&module, 0, &body);
     }
     if (image->dispatch) {
