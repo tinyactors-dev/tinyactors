@@ -175,6 +175,12 @@ enum { TA_EVAL_FRAME_THIS, TA_EVAL_FRAME_NEW_TARGET, TA_EVAL_FRAME_ARGUMENTS, TA
 static const char *const ta_eval_frame_names[TA_EVAL_FRAME_NAMES] = {"this", "new.target", "arguments", "super.home",
     "super.callee", "class.fields"};
 
+/* The refusals a compile at run time reports by their own reason: the compiler's message, matched by
+ * its text before the compile's scratch is released (linked.c); any other refusal is reported as
+ * the generic "the source uses what compiling at run time does not support". */
+static const char *const ta_linked_refusals[] = {"super() in eval code of a constructor whose class has instance fields or parameter properties"};
+enum { TA_LINKED_REFUSALS = sizeof ta_linked_refusals / sizeof *ta_linked_refusals };
+
 /* A module binding a direct eval's code names (d-eval-module-bindings): a dynamic value read and
  * written through SESSION_READ and SESSION_WRITE with operand (TA_SESSION_MODULE), read-only or not. */
 typedef struct {

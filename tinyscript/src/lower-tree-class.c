@@ -607,7 +607,7 @@ static uint32_t ta_class_super_call(ta_tree_lowering *lowering, const tinyparse_
         constructor->source.callable_kind != TA_JS_DERIVED))
         return (void)ta_tree_early_error(lowering, arguments, "super() is only valid in a derived class constructor"), 0;
     if (eval_code && lowering->compilation->wrapped.frame_records[TA_EVAL_FRAME_CLASS_FIELDS] != 0)
-        return (void)ta_tree_unsupported(lowering, arguments, "super() in a direct eval's code, where it defines the class's fields"), 0;
+        return (void)ta_tree_unsupported(lowering, arguments, ta_linked_refusals[0]), 0;
     /* tsc's emit assigns parameter properties after a super(...); statement of the body itself; it
      * places them before any other super() call, which then throws, so that form is refused. */
     ta_class_properties counted = {0};

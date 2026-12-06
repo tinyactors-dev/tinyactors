@@ -216,7 +216,7 @@ plain SyntaxError
 free SyntaxError
 0</stdout></command>
   <command args="run eval-fields.js"><exit>failure</exit><stderr>
-tinyscript: unsupported runtime operation: the source uses what compiling at run time does not support
+tinyscript: unsupported runtime operation: super() in eval code of a constructor whose class has instance fields or parameter properties
 </stderr></command>
   <command args="run eval-initializer.js"><stdout>5 6 undefined order
 0</stdout></command>

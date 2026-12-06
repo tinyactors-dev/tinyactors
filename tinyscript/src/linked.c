@@ -768,10 +768,14 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             continue;
         }
         if (status != TA_TINYSCRIPT_OK) {
-            /* The SyntaxError is made while the scratch still holds the compiler's message. */
+            /* The SyntaxError is made, and a refusal's reason found, while the scratch still holds the
+             * compiler's message. */
             if (status != TA_TINYSCRIPT_UNSUPPORTED) ta_linked_syntax_error(state, compiled.diagnostic.message);
+            const char *reason = "the source uses what compiling at run time does not support";
+            for (uint32_t i = 0; i < TA_LINKED_REFUSALS && compiled.diagnostic.message != NULL; ++i)
+                if (ta_equal(ta_text(compiled.diagnostic.message), ta_text(ta_linked_refusals[i]))) reason = ta_linked_refusals[i];
             ta_linked_release(state, scratch, bytes);
-            if (status == TA_TINYSCRIPT_UNSUPPORTED) ta_unsupported(state, "the source uses what compiling at run time does not support");
+            if (status == TA_TINYSCRIPT_UNSUPPORTED) ta_unsupported(state, reason);
             return NULL;
         }
         /* Prepared once in the scratch's rest to learn its size, then again in the entry's block. */
