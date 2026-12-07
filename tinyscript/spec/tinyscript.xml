@@ -1547,15 +1547,15 @@ return -1;</body></method>
     <entry id="52" name="ARRAY_WITH" restartable="true"/>
     <entry id="53" name="ARRAY_TO_REVERSED" restartable="true"/>
     <entry id="54" name="GLOBAL_ARRAY"/>
-    <entry id="55" name="GLOBAL_DECODEURI"/>
-    <entry id="56" name="GLOBAL_DECODEURICOMPONENT"/>
-    <entry id="57" name="GLOBAL_ENCODEURI"/>
-    <entry id="58" name="GLOBAL_ENCODEURICOMPONENT"/>
+    <entry id="55" name="GLOBAL_DECODEURI" restartable="true"/>
+    <entry id="56" name="GLOBAL_DECODEURICOMPONENT" restartable="true"/>
+    <entry id="57" name="GLOBAL_ENCODEURI" restartable="true"/>
+    <entry id="58" name="GLOBAL_ENCODEURICOMPONENT" restartable="true"/>
     <entry id="59" name="GLOBAL_ESCAPE" restartable="true"/>
     <entry id="60" name="GLOBAL_ISFINITE" restartable="true"/>
     <entry id="61" name="GLOBAL_ISNAN" restartable="true"/>
-    <entry id="62" name="GLOBAL_PARSEFLOAT"/>
-    <entry id="63" name="GLOBAL_PARSEINT"/>
+    <entry id="62" name="GLOBAL_PARSEFLOAT" restartable="true"/>
+    <entry id="63" name="GLOBAL_PARSEINT" restartable="true"/>
     <entry id="64" name="GLOBAL_UNESCAPE" restartable="true"/>
     <entry id="65" name="STATIC_NUMBER_ISFINITE"/>
     <entry id="66" name="STATIC_NUMBER_ISNAN"/>
