@@ -274,10 +274,11 @@ module Tinyscript
         end
         object
       end
-      exports = %w[wasm_alloc wasm_free tinyscript_compile tinyscript_compile_wasm_host tinyscript_start
-                   tinyscript_step tinyscript_reply tinyscript_close tinyscript_output_data
-                   tinyscript_output_length tinyscript_output_kind tinyscript_clear_files
-                   tinyscript_add_file tinyscript_set_file_body]
+      exports = %w[wasm_alloc wasm_free tinyscript_compile tinyscript_compile_wasm_host tinyscript_load_image
+                   tinyscript_start tinyscript_step tinyscript_reply tinyscript_close
+                   tinyscript_last_instructions tinyscript_collect_bytes
+                   tinyscript_output_data tinyscript_output_length tinyscript_output_kind
+                   tinyscript_clear_files tinyscript_add_file tinyscript_set_file_body]
       target.wasm_module(objects, into: playground_wasm_file, exports: exports,
                                   flags: %w[-Wl,--gc-sections -Wl,--strip-all])
       imports, = CRelease.wasm_interface(playground_wasm_file)
@@ -336,6 +337,31 @@ module Tinyscript
           FileUtils.cp(shard, data_out.join('shards', shard.basename))
         end
       end
+      # Interactive hot-seat chess exhibit: bundle and precompile the unmodified
+      # XState v6 + hono/jsx + Valibot program once with the pinned tinyscript
+      # compiler so browsers prepare and run it in milliseconds.
+      chess_dir = examples.join('chess')
+      chess_entry = chess_dir.join('app.js')
+      chess_core = chess_dir.join('chess-core.mjs')
+      if chess_entry.file? && chess_core.file?
+        esbuild = chess_dir.join('node_modules/.bin/esbuild')
+        run('npm', 'ci', '--no-audit', '--no-fund', chdir: chess_dir.to_s) unless esbuild.file?
+        chess_bundle = pin_dir.join('chess-bundle.mjs')
+        chess_cached = pin_dir.join('chess.tsb')
+        newest = [chess_entry.mtime, chess_core.mtime].max
+        unless chess_cached.file? && chess_cached.mtime >= newest
+          FileUtils.mkdir_p(pin_dir)
+          run(esbuild.to_s, chess_entry.to_s, '--bundle', '--format=esm',
+              '--external:tinyscript:host', "--outfile=#{chess_bundle}")
+          out_text, ok = capture(compiler!.to_s, 'compile', '--out', chess_cached.to_s, chess_bundle.to_s)
+          fail!("tinyscript compile chess-bundle.mjs:\n#{out_text}") unless ok
+        end
+        chess_out = out.join('examples/chess')
+        FileUtils.mkdir_p(chess_out)
+        FileUtils.cp(chess_cached, chess_out.join('chess.tsb'))
+        FileUtils.cp(chess_entry, chess_out.join('app.js'))
+        FileUtils.cp(chess_core, chess_out.join('chess-core.mjs'))
+      end
     end
 
     # Cache vendored playground engines aggressively while keeping Cloudflare's
@@ -358,6 +384,8 @@ module Tinyscript
         /vendor/quickjs-ffi-types/*
           Cache-Control: public, max-age=86400, stale-while-revalidate=604800
         /examples/playground/tinyscript.wasm
+          Cache-Control: public, max-age=300, stale-while-revalidate=86400
+        /examples/chess/*
           Cache-Control: public, max-age=300, stale-while-revalidate=86400
         /examples/compatibility/data/*
           Cache-Control: public, max-age=86400, stale-while-revalidate=604800

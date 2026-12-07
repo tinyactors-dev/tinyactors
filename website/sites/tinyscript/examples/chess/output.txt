@@ -1,0 +1,17 @@
+{
+  "invalidRejected": true,
+  "squares": 64,
+  "mateState": "checkmate",
+  "winner": "w",
+  "moves": [
+    "e4",
+    "e5",
+    "Bc4",
+    "Nc6",
+    "Qh5",
+    "Nf6",
+    "Qxf7#"
+  ],
+  "afterUndoState": "playing",
+  "presetMateState": "checkmate"
+}

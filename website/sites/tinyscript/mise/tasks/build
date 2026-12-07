@@ -1,6 +1,6 @@
 #!/usr/bin/env ruby
 #MISE description="Build the site into build/site (after mise run validate): the pages, the reference from tinyscript's specification, sitemap.xml, llms.txt and assets"
-#MISE sources=["content/**/*", "components/**/*", "data/**/*", "research/**/*", "../../../tinyscript/spec/host-protocol.{xml,xsd}", "../../../tinyscript/spec/host-protocol-v2.xml", "schema/**/*", "render/**/*", "style/**/*", "brand/**/*", "examples/**/*.{mjs,json,c}", "package.json", "package-lock.json", "published-urls.txt", "mise.toml", "mise/site.rb", "mise/tasks/build", "../../kit/**/*", "../../../copywriter/src/**/*", "../../../copywriter/site/**/*", "../../../.agents/skills/tinyactors-design/tokens/**/*", "../../../.agents/skills/tinyactors-design/components/components.css", "../../../.agents/skills/tinyactors-design/assets/**/*"]
+#MISE sources=["content/**/*", "components/**/*", "data/**/*", "research/**/*", "../../../tinyscript/spec/host-protocol.{xml,xsd}", "../../../tinyscript/spec/host-protocol-v2.xml", "schema/**/*", "render/**/*", "style/**/*", "brand/**/*", "examples/**/*.{mjs,js,json,c}", "package.json", "package-lock.json", "published-urls.txt", "mise.toml", "mise/site.rb", "mise/tasks/build", "../../kit/**/*", "../../../copywriter/src/**/*", "../../../copywriter/site/**/*", "../../../.agents/skills/tinyactors-design/tokens/**/*", "../../../.agents/skills/tinyactors-design/components/components.css", "../../../.agents/skills/tinyactors-design/assets/**/*"]
 #MISE depends=["validate"]
 #MISE outputs=["build/site/index.html"]
 # vim:ft=ruby

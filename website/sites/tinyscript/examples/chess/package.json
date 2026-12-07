@@ -1,0 +1,11 @@
+{
+  "name": "tinyscript-example-chess",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "dependencies": {
+    "esbuild": "^0.25.0",
+    "hono": "^4.12.12",
+    "valibot": "^1.3.1"
+  }
+}

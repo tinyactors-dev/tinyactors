@@ -13,8 +13,8 @@ enum {
     MIN_SHIFT = 4u,
     CLASSES = 27u,
     COMPILE_SCRATCH_BYTES = 16u * 1024u * 1024u,
-    IMAGE_BYTES = 2u * 1024u * 1024u,
-    MODULE_BYTES = 4u * 1024u * 1024u,
+    IMAGE_BYTES = 4u * 1024u * 1024u,
+    MODULE_BYTES = 8u * 1024u * 1024u,
     EXECUTOR_BYTES = 2u * 1024u * 1024u,
     COMPILE_CACHE_BYTES = 4u * 1024u * 1024u,
     HOST_BUFFER_BYTES = 64u * 1024u,
@@ -487,6 +487,51 @@ uint32_t tinyscript_compile_wasm_host(const uint8_t *source, size_t length, uint
     output_length = compiled.image.length;
     output_kind = OUTPUT_WASM;
     return (uint32_t)TA_TINYSCRIPT_OK;
+}
+
+uint32_t tinyscript_load_image(const uint8_t *image, size_t length)
+{
+    if (!ensure_buffers()) {
+        set_text("out of WebAssembly memory");
+        return (uint32_t)TA_TINYSCRIPT_LIMIT;
+    }
+    if (image == NULL || length == 0u || length > IMAGE_BYTES) {
+        set_text("precompiled image exceeds buffer limit");
+        return (uint32_t)TA_TINYSCRIPT_LIMIT;
+    }
+    tinyscript_close();
+    for (size_t index = 0; index < length; ++index) image_storage[index] = image[index];
+    ta_tinyscript_prepare_request prepare = {
+        .image = {image_storage, length},
+        .workspace = {module_storage, MODULE_BYTES, 0},
+    };
+    ta_tinyscript_prepare_result prepared = {0};
+    ta_tinyscript_status status = ta_tinyscript_prepare(&prepare, &prepared);
+    if (status != TA_TINYSCRIPT_OK) {
+        set_text(prepared.diagnostic.message != NULL ? prepared.diagnostic.message : "prepare failed");
+        return (uint32_t)status;
+    }
+    active_module = prepared.module;
+    uint32_t opened = open_realm_for_module();
+    if (opened != (uint32_t)TA_TINYSCRIPT_OK) {
+        active_module = NULL;
+        return opened;
+    }
+    output_length = 0;
+    output_kind = OUTPUT_NONE;
+    return (uint32_t)TA_TINYSCRIPT_OK;
+}
+
+uint64_t tinyscript_last_instructions(void) { return last_outcome.instructions; }
+
+size_t tinyscript_collect_bytes(void)
+{
+    if (active_realm == NULL || cbor_scratch == NULL) return 0u;
+    ta_tinyscript_collection stats = {0};
+    ta_tinyscript_status status = ta_tinyscript_collect(
+        active_realm, (ta_tinyscript_buffer){cbor_scratch, SCRATCH_BYTES, 0}, &stats);
+    if (status != TA_TINYSCRIPT_OK) return 0u;
+    return stats.after_bytes;
 }
 
 const uint8_t *tinyscript_output_data(void) { return output_pointer != NULL ? output_pointer : result_storage; }
