@@ -1294,10 +1294,14 @@ static bool ta_text_protocol_method(ta_tinyscript_executor *state, uint32_t id, 
             ta_native_journal_end(state);
             return ok;
         }
-        case TA_NATIVE_PROTO_STRING_TOLOWERCASE: case TA_NATIVE_PROTO_STRING_TOLOCALELOWERCASE:
-            return ta_string_case(state, call->receiver, false);
-        case TA_NATIVE_PROTO_STRING_TOUPPERCASE: case TA_NATIVE_PROTO_STRING_TOLOCALEUPPERCASE:
-            return ta_string_case(state, call->receiver, true);
+        case TA_NATIVE_PROTO_STRING_TOLOWERCASE: return ta_string_case(state, call->receiver, false);
+        case TA_NATIVE_PROTO_STRING_TOUPPERCASE: return ta_string_case(state, call->receiver, true);
+        case TA_NATIVE_PROTO_STRING_TOLOCALELOWERCASE: case TA_NATIVE_PROTO_STRING_TOLOCALEUPPERCASE: {
+            bool upper = id == TA_NATIVE_PROTO_STRING_TOLOCALEUPPERCASE;
+            ta_binary64 text = call->receiver;
+            if (!(ta_unbuilt_families(state) & TA_FAMILY_INTL) && !ta_intl_case_text(state, &(ta_intl_case){text, call->first, upper}, &text)) return false;
+            return ta_string_case(state, text, upper);
+        }
         case TA_NATIVE_PROTO_STRING_LOCALECOMPARE: return ta_string_locale_compare(state, call);
         case TA_NATIVE_PROTO_STRING_NORMALIZE: return ta_string_normalize(state, call);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

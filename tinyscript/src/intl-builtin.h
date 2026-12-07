@@ -23,9 +23,6 @@ uint64_t *ta_intl_slots(ta_tinyscript_executor *state, ta_binary64 value, ta_int
 bool ta_intl_array_of(ta_tinyscript_executor *state, uint32_t count);
 /* A new Intl object over prototype, its slots the top count values, which it replaces. */
 bool ta_intl_object(ta_tinyscript_executor *state, ta_binary64 prototype, uint32_t count);
-/* The prototype of an Intl object constructed with new_target, the constructor's own for a
- * new_target whose prototype is no object. */
-bool ta_intl_prototype(ta_tinyscript_executor *state, const ta_native_invocation *invocation, ta_binary64 *prototype);
 
 /* An option of an options bag: its name, and its allowed values (a NULL-terminated list; NULL for
  * any). */
@@ -53,9 +50,25 @@ bool ta_intl_locale_list(ta_tinyscript_executor *state, ta_binary64 locales, ta_
 /* Pushes an array of a list's tags. */
 bool ta_intl_push_list(ta_tinyscript_executor *state, const ta_intl_list *list);
 
+/* ToDateTimeOptions' required and defaults (ECMA-402 11.1.2): Intl.DateTimeFormat's "any" and
+ * "date", Date.prototype.toLocaleString's "any" and "all", toLocaleDateString's "date" and
+ * toLocaleTimeString's "time". */
+typedef enum { TA_INTL_DATES_ANY, TA_INTL_DATES_ALL, TA_INTL_DATES_DATE, TA_INTL_DATES_TIME } ta_intl_dates;
 /* A native call that needs locale data: the invocation, which is parked and made again once the
- * host has answered for a locale not cached, and whether it is a construction. */
-typedef struct { const ta_native_invocation *invocation; bool construct; } ta_intl_call;
+ * host has answered for a locale not cached, and whether it is a construction. A constructor
+ * reads locales and options from args; a locale-sensitive method of another built-in
+ * (localeCompare, toLocaleString) constructs with constructor set, the Intl constructor whose
+ * prototype the object takes, and dates set for a DateTimeFormat. */
+typedef struct {
+    const ta_native_invocation *invocation;
+    bool construct;
+    ta_native_arguments args;
+    uint32_t constructor;
+    ta_intl_dates dates;
+} ta_intl_call;
+/* The prototype of an Intl object constructed with new_target, the constructor's own for a
+ * new_target whose prototype is no object, or for a call with constructor set. */
+bool ta_intl_prototype(ta_tinyscript_executor *state, const ta_intl_call *call, ta_binary64 *prototype);
 /* ResolveLocale's result (ECMA-402 9.2.7) with LookupMatcher: the locale, as ASCII, and its data,
  * a host's map, or null for the built-in "en"; and the requested tag it matched, its u extension's
  * keywords with it (empty when none matched). */

@@ -10,7 +10,7 @@ export function main() {
       d.toDateString() !== "Sat Feb 29 2020" || d.toTimeString() !== "12:30:15 GMT+0000" ||
       d.toUTCString() !== "Sat, 29 Feb 2020 12:30:15 GMT" || d.toGMTString() !== d.toUTCString() ||
       d.toISOString() !== "2020-02-29T12:30:15.250Z" || d.toJSON() !== d.toISOString() ||
-      d.toLocaleString() !== d.toString()) return 3;
+      d.toLocaleString() !== "2/29/2020, 12:30:15 PM") return 3;
   if (d + 1 !== "Sat Feb 29 2020 12:30:15 GMT+00001" || d - 250 !== 1582979415000) return 4;
   if (Date.prototype.toGMTString !== Date.prototype.toUTCString || Date.length !== 7 || Date.UTC.length !== 7 ||
       Date.prototype.setHours.length !== 4 || Object.getPrototypeOf(d) !== Date.prototype ||

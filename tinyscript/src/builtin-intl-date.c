@@ -920,10 +920,9 @@ static bool ta_dtf_style_skeleton(ta_tinyscript_executor *state, const ta_dtf_st
 /* new Intl.DateTimeFormat(locales, options) (11.1.2, CreateDateTimeFormat). */
 bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *call)
 {
-    const ta_native_invocation *invocation = call->invocation;
-    ta_native_arguments args = invocation->args;
+    ta_native_arguments args = call->args;
     ta_binary64 prototype;
-    if (!ta_intl_prototype(state, invocation, &prototype)) return false;
+    if (!ta_intl_prototype(state, call, &prototype)) return false;
     ta_intl_list requested;
     if (!ta_intl_locale_list(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &requested)) return false;
     ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher, hour12_value;
@@ -971,6 +970,8 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
         !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "timeStyle", ta_dtf_styles}, TA_DTF_UNSET}, &time_style)) return false;
     bool styled = date_style != TA_DTF_UNSET || time_style != TA_DTF_UNSET;
     if (styled && any) return ta_language_error(state, TA_ERROR_TYPEERROR, "Can't set option with dateStyle or timeStyle");
+    if ((call->dates == TA_INTL_DATES_DATE && time_style != TA_DTF_UNSET) || (call->dates == TA_INTL_DATES_TIME && date_style != TA_DTF_UNSET))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, call->dates == TA_INTL_DATES_DATE ? "Invalid option : timeStyle" : "Invalid option : dateStyle");
     /* The hour cycle: hour12's from the data, else hourCycle, else the locale's. */
     ta_binary64 data = resolved.data;
     uint8_t hour;
@@ -1013,11 +1014,16 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
             }
         }
     } else {
-        /* ToDateTimeOptions' defaults: year, month and day when no date or time component is set. */
+        /* ToDateTimeOptions' defaults when no component of those required is set: numeric year,
+         * month and day, and hour, minute and second. */
         bool needed = true;
-        for (unsigned i = TA_DTF_WEEKDAY; i <= TA_DTF_FRACTION; ++i)
+        unsigned first = call->dates == TA_INTL_DATES_TIME ? TA_DTF_DAY_PERIOD : TA_DTF_WEEKDAY;
+        unsigned last = call->dates == TA_INTL_DATES_DATE ? TA_DTF_DAY : TA_DTF_FRACTION;
+        for (unsigned i = first; i <= last; ++i)
             if (i != TA_DTF_ERA && chosen[i] != TA_DTF_UNSET) needed = false;
-        if (needed) chosen[TA_DTF_YEAR] = chosen[TA_DTF_MONTH] = chosen[TA_DTF_DAY] = 1;
+        if (needed && call->dates != TA_INTL_DATES_TIME) chosen[TA_DTF_YEAR] = chosen[TA_DTF_MONTH] = chosen[TA_DTF_DAY] = 1;
+        if (needed && (call->dates == TA_INTL_DATES_ALL || call->dates == TA_INTL_DATES_TIME))
+            chosen[TA_DTF_HOUR] = chosen[TA_DTF_MINUTE] = chosen[TA_DTF_SECOND] = 1;
         /* A 24-hour clock shows no day period (as ICU's patterns have none). */
         if (chosen[TA_DTF_HOUR] != TA_DTF_UNSET && (hour == 'H' || hour == 'k')) chosen[TA_DTF_DAY_PERIOD] = TA_DTF_UNSET;
         ta_dtf_skeleton skeleton = {0};

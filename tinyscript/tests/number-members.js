@@ -4,7 +4,7 @@ export function main() {
   const local = Number.prototype.toLocaleString;
   if (typeof local !== "function" || local.length !== 0 || local.name !== "toLocaleString" ||
       !Object.prototype.hasOwnProperty.call(Number.prototype, "toLocaleString")) return 1;
-  if ((1234.5).toLocaleString() !== "1234.5" || local.call(new Number(-0)) !== "0" ||
+  if ((1234.5).toLocaleString() !== "1,234.5" || local.call(new Number(-0)) !== "-0" ||
       (255).toLocaleString(16) !== "255") return 2;
   try {
     local.call("1");

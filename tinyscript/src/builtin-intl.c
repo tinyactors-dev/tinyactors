@@ -210,8 +210,10 @@ bool ta_intl_options_object(ta_tinyscript_executor *state, ta_binary64 *options,
     return ta_language_error(state, TA_ERROR_TYPEERROR, "Options must be an object");
 }
 
-bool ta_intl_prototype(ta_tinyscript_executor *state, const ta_native_invocation *invocation, ta_binary64 *prototype)
+bool ta_intl_prototype(ta_tinyscript_executor *state, const ta_intl_call *call, ta_binary64 *prototype)
 {
+    if (call->constructor) return ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, call->constructor), prototype);
+    const ta_native_invocation *invocation = call->invocation;
     if (!ta_constructor_prototype(state, invocation->receiver, prototype)) return false;
     return ta_object_type(ta_tag_kind(prototype->bits)) || ta_constructor_prototype(state, invocation->method, prototype);
 }
@@ -826,7 +828,7 @@ bool ta_intl_function_statics(ta_tinyscript_executor *state, uint32_t native, ta
 
 bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation *invocation)
 {
-    ta_intl_call call = {invocation, true};
+    ta_intl_call call = {invocation, true, invocation->args, 0, TA_INTL_DATES_ANY};
     switch ((uint32_t)invocation->method.bits) {
         case TA_NATIVE_INTL_LOCALE: return ta_intl_locale_construct(state, invocation);
         case TA_NATIVE_INTL_NUMBERFORMAT: return ta_intl_number_construct(state, &call);
@@ -862,6 +864,77 @@ static bool ta_intl_supported_values(ta_tinyscript_executor *state, ta_binary64 
     return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid key for Intl.supportedValuesOf");
 }
 
+bool ta_intl_case_text(ta_tinyscript_executor *state, const ta_intl_case *request, ta_binary64 *text)
+{
+    ta_intl_list list;
+    if (!ta_intl_to_string(state, request->text, text) || !ta_intl_locale_list(state, request->locales, &list)) return false;
+    ta_bytes tag = list.count ? list.tags[0] : ta_text("en");
+    size_t language = 0;
+    while (language < tag.length && tag.data[language] != '-') ++language;
+    tag.length = language;
+    if (!ta_equal(tag, ta_text("tr")) && !ta_equal(tag, ta_text("az"))) return true;
+    ta_string_view view;
+    if (!ta_string_view_at(state, ta_unpack_scalar(*text), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    /* Lowercase: I is ı, İ (and I with a combining dot above) is i. Uppercase: i is İ. */
+    ta_intl_text units = ta_intl_new_text(state);
+    size_t count = view.units.length / 2;
+    for (size_t i = 0; i < count; ++i) {
+        uint32_t unit = view.units.data[2 * i] | (uint32_t)view.units.data[2 * i + 1] << 8;
+        uint32_t next = i + 1 < count ? (view.units.data[2 * i + 2] | (uint32_t)view.units.data[2 * i + 3] << 8) : 0;
+        if (request->upper && unit == 'i') unit = 0x130;
+        else if (!request->upper && unit == 0x130) unit = 'i';
+        else if (!request->upper && unit == 'I' && next == 0x307) unit = 'i', ++i;
+        else if (!request->upper && unit == 'I') unit = 0x131;
+        ta_intl_put_unit(&units, unit);
+    }
+    if (units.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!ta_intl_units_value(state, ta_intl_bytes(&units))) return false;
+    *text = ta_pop_slot(state);
+    return true;
+}
+
+/* String.prototype.localeCompare (ECMA-402 19.1.1), Number.prototype.toLocaleString (20.2.1) and
+ * Date.prototype.toLocaleString, toLocaleDateString and toLocaleTimeString (21.4.1 to 21.4.3): an
+ * Intl object made for the call from its locales and options, then used once. */
+static bool ta_intl_locale_sensitive(ta_tinyscript_executor *state, const ta_native_invocation *invocation)
+{
+    uint32_t id = (uint32_t)invocation->method.bits;
+    ta_native_arguments args = invocation->args;
+    ta_binary64 subject[2];
+    uint32_t count = 1, constructor = TA_NATIVE_INTL_DATETIMEFORMAT, method = TA_NATIVE_INTL_DATETIMEFORMAT_BOUNDFORMAT;
+    ta_intl_dates dates = id == TA_NATIVE_PROTO_DATE_TOLOCALEDATESTRING ? TA_INTL_DATES_DATE :
+                          id == TA_NATIVE_PROTO_DATE_TOLOCALETIMESTRING ? TA_INTL_DATES_TIME : TA_INTL_DATES_ALL;
+    if (id == TA_NATIVE_PROTO_STRING_LOCALECOMPARE) {
+        uint8_t kind = ta_tag_kind(invocation->receiver.bits);
+        if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.localeCompare called on null or undefined");
+        if (!ta_intl_to_string(state, invocation->receiver, &subject[0]) ||
+            !ta_intl_to_string(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &subject[1])) return false;
+        count = 2, constructor = TA_NATIVE_INTL_COLLATOR, method = TA_NATIVE_INTL_COLLATOR_BOUNDCOMPARE;
+        args = args.count > 1 ? (ta_native_arguments){args.values + 1, args.count - 1} : (ta_native_arguments){0};
+    } else if (id == TA_NATIVE_PROTO_NUMBER_TOLOCALESTRING) {
+        subject[0] = invocation->receiver;
+        if (!ta_primitive_receiver(state, &subject[0], TA_NUMBER)) return false;
+        constructor = TA_NATIVE_INTL_NUMBERFORMAT, method = TA_NATIVE_INTL_NUMBERFORMAT_BOUNDFORMAT;
+    } else {
+        /* thisTimeValue; NaN is "Invalid Date" before the locales are read. */
+        ta_binary64 receiver = invocation->receiver;
+        const ta_object *object = ta_tag_kind(receiver.bits) == TA_RECORD ? ta_object_at(state, ta_unpack_scalar(receiver), TA_OBJECT_RECORD) : NULL;
+        if (!object || object->value.ordinary.brand != TA_BRAND_DATE) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a Date object.");
+        subject[0] = ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
+        if (subject[0].number != subject[0].number) return ta_ascii_value(state, ta_text("Invalid Date"));
+    }
+    ta_intl_call call = {invocation, false, args, constructor, dates};
+    bool made = constructor == TA_NATIVE_INTL_COLLATOR ? ta_intl_collator_construct(state, &call) :
+                constructor == TA_NATIVE_INTL_NUMBERFORMAT ? ta_intl_number_construct(state, &call) : ta_intl_date_construct(state, &call);
+    if (!made) return false;
+    /* The object stays on the stack while it is used. */
+    ta_binary64 object = *ta_stack_at(state, ta_stack_depth(state) - 1);
+    if (!ta_intl_method(state, &(ta_native_invocation){object, ta_pack_value(TA_NATIVE, method), {subject, count}})) return false;
+    ta_binary64 result = ta_pop_slot(state);
+    ta_pop_slot(state);
+    return ta_push_slot(state, result);
+}
+
 bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation)
 {
     uint32_t id = (uint32_t)invocation->method.bits;
@@ -877,7 +950,7 @@ bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *i
     switch (id) {
         case TA_NATIVE_INTL_NUMBERFORMAT_SUPPORTEDLOCALESOF: case TA_NATIVE_INTL_PLURALRULES_SUPPORTEDLOCALESOF:
         case TA_NATIVE_INTL_DATETIMEFORMAT_SUPPORTEDLOCALESOF: case TA_NATIVE_INTL_COLLATOR_SUPPORTEDLOCALESOF:
-            return ta_intl_supported_locales(state, &(ta_intl_call){invocation, false});
+            return ta_intl_supported_locales(state, &(ta_intl_call){invocation, false, invocation->args, 0, TA_INTL_DATES_ANY});
         case TA_NATIVE_INTL_GETCANONICALLOCALES: {
             ta_intl_list list;
             return ta_intl_locale_list(state, first, &list) && ta_intl_push_list(state, &list);
@@ -890,5 +963,6 @@ bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *i
     if (id >= TA_NATIVE_INTL_PLURALRULES_SELECT && id <= TA_NATIVE_INTL_PLURALRULES_RESOLVEDOPTIONS) return ta_intl_plural_method(state, invocation);
     if (id >= TA_NATIVE_INTL_DATETIMEFORMAT_FORMAT && id <= TA_NATIVE_INTL_DATETIMEFORMAT_BOUNDFORMAT) return ta_intl_date_method(state, invocation);
     if (id >= TA_NATIVE_INTL_COLLATOR_COMPARE && id <= TA_NATIVE_INTL_COLLATOR_BOUNDCOMPARE) return ta_intl_collator_method(state, invocation);
+    if (ta_intl_routed(id)) return ta_intl_locale_sensitive(state, invocation);
     return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }

@@ -205,10 +205,9 @@ static bool ta_nf_code(ta_tinyscript_executor *state, const ta_nf_code_option *o
 /* new Intl.NumberFormat(locales, options) (15.1.1, InitializeNumberFormat). */
 bool ta_intl_number_construct(ta_tinyscript_executor *state, const ta_intl_call *call)
 {
-    const ta_native_invocation *invocation = call->invocation;
-    ta_native_arguments args = invocation->args;
+    ta_native_arguments args = call->args;
     ta_binary64 prototype;
-    if (!ta_intl_prototype(state, invocation, &prototype)) return false;
+    if (!ta_intl_prototype(state, call, &prototype)) return false;
     ta_intl_list requested;
     if (!ta_intl_locale_list(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &requested)) return false;
     ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), value;

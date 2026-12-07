@@ -287,10 +287,9 @@ static bool ta_col_locale(ta_tinyscript_executor *state, const ta_col_keywords *
 /* new Intl.Collator(locales, options) (10.1.1, InitializeCollator). */
 bool ta_intl_collator_construct(ta_tinyscript_executor *state, const ta_intl_call *call)
 {
-    const ta_native_invocation *invocation = call->invocation;
-    ta_native_arguments args = invocation->args;
+    ta_native_arguments args = call->args;
     ta_binary64 prototype;
-    if (!ta_intl_prototype(state, invocation, &prototype)) return false;
+    if (!ta_intl_prototype(state, call, &prototype)) return false;
     ta_intl_list requested;
     if (!ta_intl_locale_list(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &requested)) return false;
     ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher, collation;
@@ -332,12 +331,16 @@ bool ta_intl_collator_construct(ta_tinyscript_executor *state, const ta_intl_cal
 
 static unsigned ta_col_slot(const uint64_t *slots, unsigned slot) { return (unsigned)ta_unpack_scalar((ta_binary64){.bits = slots[slot]}); }
 
-/* A value made a String's units (ToString), copied into the heap arena. */
+/* A value made a String's units (ToString) in NFD, so that canonically equivalent strings compare
+ * equal, copied into the heap arena. */
 static bool ta_col_units(ta_tinyscript_executor *state, ta_binary64 value, ta_bytes *units)
 {
     ta_binary64 string;
     ta_string_view view;
-    if (!ta_intl_to_string(state, value, &string)) return false;
+    if (!ta_intl_to_string(state, value, &string) || !ta_ascii_value(state, ta_text("NFD"))) return false;
+    ta_binary64 form = ta_pop_slot(state);
+    if (!ta_invoke_text_method(state, &(ta_method_call){TA_NATIVE_PROTO_STRING_NORMALIZE, string, form, ta_pack_value(TA_VOID, 0)})) return false;
+    string = ta_pop_slot(state);
     if (!ta_string_view_at(state, ta_unpack_scalar(string), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_intl_text copy = ta_intl_new_text(state);
     ta_intl_append(&copy, view.units);

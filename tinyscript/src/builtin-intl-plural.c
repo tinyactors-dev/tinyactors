@@ -51,10 +51,9 @@ bool ta_intl_plural_category(ta_tinyscript_executor *state, const ta_intl_plural
 /* new Intl.PluralRules(locales, options) (17.1.1, InitializePluralRules). */
 bool ta_intl_plural_construct(ta_tinyscript_executor *state, const ta_intl_call *call)
 {
-    const ta_native_invocation *invocation = call->invocation;
-    ta_native_arguments args = invocation->args;
+    ta_native_arguments args = call->args;
     ta_binary64 prototype;
-    if (!ta_intl_prototype(state, invocation, &prototype)) return false;
+    if (!ta_intl_prototype(state, call, &prototype)) return false;
     ta_intl_list requested;
     if (!ta_intl_locale_list(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &requested)) return false;
     ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher;

@@ -1211,6 +1211,18 @@ bool ta_intl_function_record(ta_tinyscript_executor *state, uint32_t native, ta_
 bool ta_intl_function_statics(ta_tinyscript_executor *state, uint32_t native, ta_record *function);
 bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+/* The locale-sensitive methods of other built-ins that ta_intl_method answers when the image
+ * builds Intl: localeCompare and Number's and Date's toLocaleString methods. */
+static inline bool ta_intl_routed(uint32_t id)
+{
+    return id == TA_NATIVE_PROTO_STRING_LOCALECOMPARE || id == TA_NATIVE_PROTO_NUMBER_TOLOCALESTRING ||
+        id == TA_NATIVE_PROTO_DATE_TOLOCALESTRING || id == TA_NATIVE_PROTO_DATE_TOLOCALEDATESTRING ||
+        id == TA_NATIVE_PROTO_DATE_TOLOCALETIMESTRING;
+}
+/* toLocaleLowerCase and toLocaleUpperCase's locale (ECMA-402 19.1.2, TransformCase): the text, made
+ * a String, with Turkish and Azeri's dotted and dotless i mapped for the case conversion after. */
+typedef struct { ta_binary64 text, locales; bool upper; } ta_intl_case;
+bool ta_intl_case_text(ta_tinyscript_executor *state, const ta_intl_case *request, ta_binary64 *text);
 /* A locale's data from the host (intl-host.c): asks with intl.localeData, parking the call (false,
  * EFFECT), or true at once when the session's protocol has no requests (version 1, or no host
  * packet). The reply comes back through ta_intl_reply, which hands it to ta_intl_resume: the data
