@@ -274,6 +274,9 @@ encoding, decoding, and stack re-lifting.
    - Slots `local_count .. root_count - 1`: temporary virtual registers
      allocated on a simple bump stack during the bottom-up walk of `ta_ir`
      (reused across sibling statements and released after each expression).
+     A suspended generator's frame keeps slots `0 .. suspended_width - 1`:
+     its locals and the temporaries live at any of its suspension points
+     (a start, `yield`, `yield*` or an async start); its resume clears the rest.
    - Slots `const_base .. frame_width - 1`: immutable constant pool values
      (`double` / `i64` / `i32` constants) loaded once on frame entry or
      referenced via `const_base + idx`, bounded by `TA_MAX_LOCALS`.
@@ -300,7 +303,7 @@ encoding, decoding, and stack re-lifting.
      parallel to `program->calls` and patched in one pass during linking.
 3. **Image transport (`tinyscript.bc` custom section) and `prepare`:**
    - The compiler serializes Backend A's per-function register streams
-     (`bc_ops`, `bc_args`, `constants`, `root_count`, `const_base`, `frame_width`,
+     (`bc_ops`, `bc_args`, `constants`, `root_count`, `suspended_width`, `const_base`, `frame_width`,
      and source-site / handler metadata) into a compact **`tinyscript.bc`**
      section in the image.
    - Backend A emits every function, including `try_table` handlers, fuel

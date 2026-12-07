@@ -137,6 +137,9 @@ typedef struct {
     uint32_t total_locals; /* All of them: the ones past local_count are wide slots. */
     uint32_t temp_top;
     uint32_t max_temp;
+    /* The most temporaries live where the function suspends (a generator's start, yield or yield*,
+     * an async function's start): its saved frame keeps its locals and that many. */
+    uint32_t suspended_temps;
     /* The registers the constants leave for temporaries: TA_BC_TEMP_RESERVE, or what an earlier
      * walk of the function found it needs (ta_ir_emit_bc). */
     uint32_t temp_reserve;
@@ -688,6 +691,10 @@ static uint16_t ta_bc_emit_intrinsic_node(ta_bc_emitter *emitter, const ta_ir_no
     bool has_result = ta_bc_is_value_type(node->type);
     uint8_t opcode = ta_bc_intrinsic_opcode(node->index);
     uint16_t destination = has_result ? ta_bc_choose_destination(emitter, hint) : 0;
+    if ((node->index == TA_INTRINSIC_GENERATOR_START || node->index == TA_INTRINSIC_GENERATOR_YIELD ||
+         node->index == TA_INTRINSIC_GENERATOR_DELEGATE || node->index == TA_INTRINSIC_ASYNC_START) &&
+        emitter->temp_top - TA_BC_TEMP_BASE > emitter->suspended_temps)
+        emitter->suspended_temps = emitter->temp_top - TA_BC_TEMP_BASE;
     uint32_t op_index = 0;
     if (opcode != 0 && opcode != TA_BC_SHAPE_LITERAL && arg_count <= 3u) {
         op_index = ta_bc_emit_op(emitter, (ta_bc_raw_op){
@@ -1852,7 +1859,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
 
     /* Serialize the function's portable payload (header + constants + 8-byte ops + args) into
      * program->scratch, keeping exact op_offset values for call fixups in ta_bc_link. */
-    size_t max_bytes = 35u + (size_t)emitter.constant_count * 8u + (size_t)emitter.pool_count * 8u +
+    size_t max_bytes = 40u + (size_t)emitter.constant_count * 8u + (size_t)emitter.pool_count * 8u +
                        (size_t)emitter.op_count * 8u + (size_t)emitter.arg_count + (size_t)emitter.handler_count * 17u;
     uint8_t *payload = ta_allocate(program->scratch, max_bytes, 1);
     if (payload == NULL) {
@@ -1867,6 +1874,8 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     ta_write_unsigned(&writer, emitter.arg_count);
     ta_write_unsigned(&writer, emitter.handler_count);
     ta_write_unsigned(&writer, emitter.pool_count);
+    /* The slots a suspended frame keeps; a function with wide slots keeps them all. */
+    ta_write_unsigned(&writer, total_locals > registers ? root_count : registers + emitter.suspended_temps);
     for (uint32_t index = 0; index < emitter.constant_count; ++index)
         ta_bc_write_u64_le(&writer, emitter.constants[index]);
     for (uint32_t index = 0; index < emitter.pool_count; ++index)

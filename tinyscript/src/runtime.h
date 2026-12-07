@@ -82,6 +82,8 @@ typedef struct {
     uint32_t count;
     uint32_t local_count;
     uint32_t root_count; /* Locals plus register-bytecode temporaries to zero, save, and root for GC. */
+    uint32_t suspended_width; /* Register code's slots a suspended generator's frame keeps: its locals
+                               * and the temporaries live where it suspends (the rest are dead there). */
     uint32_t const_base; /* First constant slot in frame->locals[]. */
     const ta_bc_op *bc;
     const uint8_t *bc_args;
