@@ -1286,6 +1286,10 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
         }
         case TA_BC_CONST:
             return op->dst < width && op->aux < state->pool_count;
+        case TA_BC_WIDE_GET:
+            return op->dst < width && op->aux >= 255u && op->aux < state->root_count;
+        case TA_BC_WIDE_SET:
+            return op->a < width && op->aux >= 255u && op->aux < state->root_count;
         case TA_BC_PACK_WORD:
         case TA_BC_F64_ADD: case TA_BC_F64_SUB: case TA_BC_F64_MUL: case TA_BC_F64_DIV:
         case TA_BC_I64_EQ: case TA_BC_I64_NE: case TA_BC_I64_OR:
@@ -1425,12 +1429,17 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
             handler_count > op_count || pool_count > op_count)
             return false;
         ta_prepared_function *fn = &module->functions[module->import_count + def_index];
-        if (fn->bc != NULL || root_count < fn->local_count || root_count + const_count > 255u)
+        /* A root count past the register window: a function with wide slots, whose window ends with its
+         * constants and whose slots from 255 on are roots too (emit-bc.c). */
+        bool wide = root_count > 255u;
+        if (fn->bc != NULL || root_count < fn->local_count || const_count > 255u || root_count > 0xffffu ||
+            (!wide && root_count + const_count > 255u))
             return false;
         size_t payload_bytes = ((size_t)const_count + pool_count) * 8u + (size_t)op_count * 8u + (size_t)arg_count;
         if (input.position + payload_bytes > input.bytes.length) return false;
         uint32_t constant_capacity = const_count + 16u;
-        if (root_count + constant_capacity > 255u) constant_capacity = 255u - root_count;
+        if (wide) constant_capacity = const_count;
+        else if (root_count + constant_capacity > 255u) constant_capacity = 255u - root_count;
         size_t before = arena->used;
         double *constants = constant_capacity ? ta_allocate(arena, constant_capacity * sizeof *constants, _Alignof(double)) : NULL;
         /* Room for the value of each global its GLOBAL_GETs read, should the registers' room run out:
@@ -1517,8 +1526,8 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         fn->pool = pool;
         fn->pool_count = state.pool_count;
         fn->root_count = root_count;
-        fn->const_base = root_count;
-        fn->frame_width = root_count + state.constant_count;
+        fn->const_base = wide ? 255u - const_count : root_count;
+        fn->frame_width = wide ? root_count : root_count + state.constant_count;
         fn->fast_entry = ta_bc_fast_shape(fn);
     }
     return !input.failed && input.position == input.bytes.length;
@@ -1754,7 +1763,7 @@ static const char *const ta_bc_names[TA_BC_OPCODE_COUNT] = {
     [TA_BC_OBJECT_LITERAL] = "object_literal", [TA_BC_STRING_EQUAL] = "string_equal", [TA_BC_VALUE_TYPEOF] = "value_typeof",
     [TA_BC_CALL_INTRINSIC] = "call_intrinsic", [TA_BC_CALL_GUEST] = "call_guest", [TA_BC_DISPATCH_CALL] = "dispatch_call",
     [TA_BC_THROW] = "throw", [TA_BC_TRAP] = "trap", [TA_BC_SCALAR] = "scalar", [TA_BC_CALL_INDIRECT] = "call_indirect",
-    [TA_BC_CONST] = "const",
+    [TA_BC_CONST] = "const", [TA_BC_WIDE_GET] = "wide_get", [TA_BC_WIDE_SET] = "wide_set",
 };
 
 /* A function's register code, as prepare loaded it: its constants by register, its catches, then

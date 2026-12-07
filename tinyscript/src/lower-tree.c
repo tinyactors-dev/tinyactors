@@ -1266,9 +1266,12 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
     const ta_function *source = body->generic_source ? body->generic_source : function;
     const ta_lexical *lexical = body->lexical;
     if (source->evaluator) return ta_tree_evaluator(unit, reader, body);
-    /* A module that does not link is never evaluated, and nothing outside its import()s reaches it. */
+    /* A module that does not link is never evaluated, and nothing outside its import()s reaches it: its
+     * functions trap, with register code as every function has. */
     if (source->source < body->program->source_capacity && body->program->plans[source->source].link_error) {
-        ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
+        ta_start_tree tree;
+        ta_ir *ir = ta_start_begin(&tree, body, function->result_type);
+        if (!ta_start_write(&tree, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}))) return false;
         ta_write_byte(&body->writer, TA_OP_END);
         return !body->writer.failed;
     }

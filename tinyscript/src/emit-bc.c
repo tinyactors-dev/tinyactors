@@ -25,6 +25,11 @@ enum {
      * pooled (TA_BC_CONST). */
     TA_BC_TEMP_RESERVE = 32u,
     TA_BC_MAX_POOL = 0x10000u,
+    /* A function's locals past the first TA_BC_WIDE_LOCALS are wide slots: past the 8-bit register
+     * window, read and written by TA_BC_WIDE_GET and TA_BC_WIDE_SET (16-bit aux). The window then ends
+     * with the constants, and the wide slots start at TA_BC_MAX_FRAME. */
+    TA_BC_WIDE_LOCALS = 224u,
+    TA_BC_MAX_WIDE_FRAME = 0xffffu,
 };
 
 typedef struct {
@@ -120,7 +125,8 @@ typedef struct {
     uint32_t handler_count;
     uint16_t *eval_registers;
     uint32_t eval_count;
-    uint32_t local_count;
+    uint32_t local_count; /* The locals in registers: at most TA_BC_WIDE_LOCALS. */
+    uint32_t total_locals; /* All of them: the ones past local_count are wide slots. */
     uint32_t temp_top;
     uint32_t max_temp;
     bool declined;
@@ -191,12 +197,15 @@ static __attribute__((noinline)) uint16_t ta_bc_pool_constant(ta_bc_emitter *emi
 }
 
 /* A constant's register: one of the frame's while the function's locals leave room for it and
- * TA_BC_TEMP_RESERVE temporaries, else a pooled one's temporary. */
+ * TA_BC_TEMP_RESERVE temporaries, else a pooled one's temporary. A function written as several
+ * trees (ta_bc_series) can take locals until its last tree, up to a window of TA_BC_WIDE_LOCALS: its
+ * constants are pooled. */
 static uint16_t ta_bc_add_constant(ta_bc_emitter *emitter, uint64_t bits)
 {
     for (uint32_t index = 0; index < emitter->constant_count; ++index)
         if (emitter->constants[index] == bits) return (uint16_t)(TA_BC_CONST_TAG | index);
-    if (emitter->local_count + TA_BC_TEMP_RESERVE + emitter->constant_count >= TA_BC_MAX_FRAME)
+    uint32_t locals = emitter->body->bc_series ? TA_BC_WIDE_LOCALS : emitter->local_count;
+    if (locals + TA_BC_TEMP_RESERVE + emitter->constant_count >= TA_BC_MAX_FRAME)
         return ta_bc_pool_constant(emitter, bits);
     uint32_t index = emitter->constant_count++;
     emitter->constants[index] = bits;
@@ -209,6 +218,8 @@ static uint8_t ta_bc_op_cost(const ta_bc_raw_op *op)
         case TA_BC_NOP:
             return 1u;
         case TA_BC_MOV:
+        case TA_BC_WIDE_GET:
+        case TA_BC_WIDE_SET:
         case TA_BC_CONST:
         case TA_BC_GLOBAL_GET:
         case TA_BC_GLOBAL_SET:
@@ -273,8 +284,14 @@ static uint16_t ta_bc_push_args(ta_bc_emitter *emitter, const uint16_t *register
         return 0;
     }
     uint16_t start = (uint16_t)emitter->arg_count;
-    for (uint32_t index = 0; index < count; ++index)
-        emitter->args[emitter->arg_count++] = registers[index];
+    uint16_t dead = TA_BC_NO_REG;
+    for (uint32_t index = 0; index < count; ++index) {
+        uint16_t reg = registers[index];
+        /* No value: an operand that never completes (it throws), so the instruction never runs; a
+         * register nothing writes stands in for it. */
+        if (reg == TA_BC_NO_REG) reg = dead = dead == TA_BC_NO_REG ? ta_bc_alloc_temp(emitter) : dead;
+        emitter->args[emitter->arg_count++] = reg;
+    }
     return start;
 }
 
@@ -833,8 +850,13 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 --depth;
                 break;
             case TA_IR_LOCAL_GET:
-                if (node->index >= emitter->local_count) { emitter->declined = true; break; }
+                if (node->index >= emitter->total_locals) { emitter->declined = true; break; }
                 last_result = (uint16_t)node->index;
+                if (node->index >= emitter->local_count) { /* A wide slot: read into a register. */
+                    last_result = ta_bc_choose_destination(emitter, frame->hint);
+                    ta_bc_emit_op(emitter, (ta_bc_raw_op){.opcode = TA_BC_WIDE_GET, .destination = last_result,
+                        .auxiliary = (uint16_t)node->index});
+                }
                 --depth;
                 break;
             case TA_IR_GLOBAL_GET: {
@@ -852,12 +874,25 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
             case TA_IR_LOCAL_SET:
             case TA_IR_LOCAL_TEE:
                 if (frame->phase == 0) {
-                    if (node->index >= emitter->local_count || node->first == 0) { emitter->declined = true; break; }
+                    if (node->index >= emitter->total_locals || node->first == 0) { emitter->declined = true; break; }
                     if (depth >= emitter->limit) { emitter->declined = true; break; }
                     frame->phase = 1u;
                     ta_bc_push_frame(stack, &depth, (ta_bc_frame){
-                        .node = node->first, .hint = (uint16_t)node->index, .saved_temp = (uint16_t)emitter->temp_top,
+                        .node = node->first, .hint = node->index < emitter->local_count ? (uint16_t)node->index : TA_BC_NO_REG, .saved_temp = (uint16_t)emitter->temp_top,
                     });
+                } else if (node->index >= emitter->local_count) { /* A wide slot: written from a register. */
+                    if (last_result != TA_BC_NO_REG)
+                        ta_bc_emit_op(emitter, (ta_bc_raw_op){.opcode = TA_BC_WIDE_SET, .first = last_result,
+                            .auxiliary = (uint16_t)node->index});
+                    emitter->temp_top = frame->saved_temp;
+                    if (node->kind == TA_IR_LOCAL_TEE && last_result != TA_BC_NO_REG) {
+                        /* The value stays in a register of the parent's: the first one the set gave back. */
+                        uint16_t kept = ta_bc_alloc_temp(emitter);
+                        if (kept != last_result)
+                            ta_bc_emit_op(emitter, (ta_bc_raw_op){.opcode = TA_BC_MOV, .destination = kept, .first = last_result});
+                        last_result = kept;
+                    } else last_result = TA_BC_NO_REG;
+                    --depth;
                 } else {
                     if (last_result != (uint16_t)node->index && last_result != TA_BC_NO_REG) {
                         ta_bc_emit_op(emitter, (ta_bc_raw_op){
@@ -1493,6 +1528,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
 typedef struct {
     uint32_t locals;
     uint32_t constants;
+    uint32_t registers; /* The locals in registers; a wide slot past them is at TA_BC_MAX_FRAME on. */
 } ta_bc_layout;
 
 static uint8_t ta_bc_remap_register(const ta_bc_layout *layout, uint16_t raw, bool *overflow)
@@ -1522,6 +1558,12 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, const ta_bc_layout *layout, 
             dst = ta_bc_remap_register(layout, raw->destination, &overflow);
             break;
         case TA_BC_GLOBAL_SET:
+            a = ta_bc_remap_register(layout, raw->first, &overflow);
+            break;
+        case TA_BC_WIDE_GET:
+            dst = ta_bc_remap_register(layout, raw->destination, &overflow);
+            break;
+        case TA_BC_WIDE_SET:
             a = ta_bc_remap_register(layout, raw->first, &overflow);
             break;
         case TA_BC_GLOBAL_INIT_GET:
@@ -1638,6 +1680,8 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, const ta_bc_layout *layout, 
         .c = c,
         .aux = raw->auxiliary,
     };
+    if (raw->opcode == TA_BC_WIDE_GET || raw->opcode == TA_BC_WIDE_SET)
+        out->aux = (uint16_t)(TA_BC_MAX_FRAME + raw->auxiliary - layout->registers);
 }
 
 static void ta_bc_write_u16_le(ta_writer *writer, uint16_t value)
@@ -1672,7 +1716,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     ta_bc_position_site *positions_mark = program->bc_positions;
     uint16_t result_reg = result.value;
     uint32_t total_locals = function->parameter_count + function->local_count;
-    if (total_locals >= 224u) return false;
+    if (total_locals > TA_BC_MAX_WIDE_FRAME - TA_BC_MAX_FRAME + TA_BC_WIDE_LOCALS) return false;
     if (!emitter.declined) {
         bool has_end_jump = false;
         for (uint32_t index = 0; index < emitter.op_count; ++index) {
@@ -1708,9 +1752,17 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
         }
     }
 
-    uint32_t root_count = total_locals + (emitter.max_temp - TA_BC_TEMP_BASE);
+    /* The registers: the locals, the temporaries, then the constants. A function with wide slots
+     * ends the window with its constants and has its wide slots after it, all of them roots (the
+     * loader reads the shape from a root count past the window). */
+    uint32_t registers = total_locals < TA_BC_WIDE_LOCALS ? total_locals : TA_BC_WIDE_LOCALS;
+    uint32_t root_count = registers + (emitter.max_temp - TA_BC_TEMP_BASE);
     uint32_t frame_width = root_count + emitter.constant_count;
-    ta_bc_layout layout = {total_locals, root_count};
+    ta_bc_layout layout = {registers, root_count, registers};
+    if (total_locals > registers) {
+        layout.constants = TA_BC_MAX_FRAME - emitter.constant_count;
+        root_count = TA_BC_MAX_FRAME + (total_locals - registers);
+    }
     if (emitter.declined || emitter.op_count == 0 || frame_width > TA_BC_MAX_FRAME) {
         program->scratch->used = mark;
         return false;
@@ -1913,7 +1965,7 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     ta_function *function = body->function;
     if (function == NULL) return false;
     uint32_t total_locals = function->parameter_count + function->local_count;
-    if (total_locals >= 224u || (series && (series->emitter.declined || !ta_bc_series_reserve(series, ir->count)))) {
+    if (total_locals > TA_BC_MAX_WIDE_FRAME - TA_BC_MAX_FRAME + TA_BC_WIDE_LOCALS || (series && (series->emitter.declined || !ta_bc_series_reserve(series, ir->count)))) {
         if (series) series->emitter.declined = true;
         return false;
     }
@@ -1972,7 +2024,8 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     emitter.patch_count = 0;
     emitter.eval_registers = buffers[3];
     emitter.eval_count = 0;
-    emitter.local_count = total_locals;
+    emitter.local_count = total_locals < TA_BC_WIDE_LOCALS ? total_locals : TA_BC_WIDE_LOCALS;
+    emitter.total_locals = total_locals;
     emitter.temp_top = TA_BC_TEMP_BASE;
     uint16_t value = ta_bc_walk(&emitter, root);
     bool emitted;

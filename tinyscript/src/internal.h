@@ -500,6 +500,10 @@ typedef enum {
     TA_BC_CALL_INDIRECT,
     /* dst = the function's pooled constant aux: one of the constants past its register window. */
     TA_BC_CONST,
+    /* dst = the function's wide slot aux, and slot aux = a: a local past the register window, in a
+     * function of more locals than it holds (frame_width past 255). */
+    TA_BC_WIDE_GET,
+    TA_BC_WIDE_SET,
     TA_BC_OPCODE_COUNT /* Past the last: the loader refuses it and above. */
 } ta_bc_opcode;
 

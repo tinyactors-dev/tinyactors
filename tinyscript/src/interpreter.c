@@ -3066,6 +3066,16 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 remaining -= cost;
                 ++ip;
                 continue;
+            case TA_BC_WIDE_GET:
+                locals[ip->dst] = locals[ip->aux];
+                remaining -= cost;
+                ++ip;
+                continue;
+            case TA_BC_WIDE_SET:
+                locals[ip->aux] = locals[ip->a];
+                remaining -= cost;
+                ++ip;
+                continue;
             case TA_BC_PACK_WORD:
                 locals[ip->dst].bits = ta_integer_bits(locals[ip->a].number) | locals[ip->b].bits;
                 remaining -= cost;

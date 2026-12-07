@@ -57,6 +57,17 @@ export function main() { return new Order29().total() + new Payment29().total();
     </file>
     <command args="run module-slots/index.js"><stdout>78</stdout></command>
   </case>
+  <case id="wide-slots">
+    <description>A function of more locals than the register window holds keeps the rest in wide slots: chained assignments, reads and writes in a loop see the slots' values.</description>
+    <file name="ledger.js">function ledger(t) {
+<repeat count="240">let x<i/> = t + <i/>;
+</repeat>let total = 0;
+for (let k = 0; k &lt; 3; k++) { total += x239 = x238 + k; x0 = x239; }
+return [x0, x238, x239, total].join(" "); }
+console.log(ledger(1));
+</file>
+    <command args="run ledger.js"><stdout>241 239 241 720</stdout></command>
+  </case>
   <case id="many-sources">
     <description>A program of more than 256 sources compiles: the CLI's source list grows as the compiler asks.</description>
     <files name="many-sources/m{i}.js" count="300" from="1">export const v<i/> = <i/>;</files>
