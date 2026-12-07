@@ -1678,12 +1678,18 @@ bool ta_typed_species_result(ta_tinyscript_executor *state, const ta_typed_speci
  * array's TypedArraySpeciesCreate is its intrinsic constructor by plain reads: its constructor and
  * that constructor's @@species, %TypedArray%'s getter (the native's case). */
 typedef struct { double start, count; } ta_typed_range;
+/* Asks the restartable native's caller to run a slice's species constructor and copy on the visit
+ * driver, from range (ta_visit_slice_run); false outside a restartable native. */
+bool ta_replay_slice(ta_tinyscript_executor *state, ta_typed_range range);
 bool ta_typed_slice_range(ta_tinyscript_executor *state, const ta_typedarray_call *call, ta_typed_range *range);
 bool ta_typed_default_species(ta_tinyscript_executor *state, ta_binary64 exemplar);
 /* rest: set (requested) when an element is an object, whose conversion the caller's driver awaits
  * on the fill driver (ta_typed_fill_start); the new typed array is pushed either way. */
 typedef struct { ta_binary64 values, prototype; uint8_t type; ta_typed_fill *rest; } ta_typed_list;
 bool ta_typed_iterates(ta_tinyscript_executor *state, ta_binary64 source);
+/* visit.c: whether iterating source with method reads its elements in order as the array-like
+ * path does (a dense array or a typed array with the intrinsic @@iterator and next). */
+bool ta_visit_plain_iteration(const ta_tinyscript_executor *state, ta_binary64 source, ta_binary64 method);
 bool ta_typed_from_list(ta_tinyscript_executor *state, const ta_typed_list *list);
 /* A BigInt of an element's 64 bits, read as two's complement for BigInt64 (type), pushed. */
 bool ta_push_bigint_bits(ta_tinyscript_executor *state, uint64_t bits, uint8_t type);

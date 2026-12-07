@@ -429,18 +429,19 @@ static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill 
     return true;
 }
 
-/* An object's @@iterator, own or on its chain, as GetMethod finds it: undefined (for null too)
- * for an array, whose values the array-like path reads as its iterator would, and for a typed
- * array; true for a Map, a Set or an iterator. */
+/* An object's @@iterator, own or on its chain, as GetMethod finds it: undefined (for null too),
+ * and for an array whose iteration the array-like path reads as its iterator would (the intrinsic
+ * @@iterator and %ArrayIteratorPrototype%.next) and a typed array; true for a Map, a Set or an
+ * iterator. */
 static uint64_t ta_iterator_method(ta_tinyscript_executor *state, ta_binary64 object)
 {
     uint8_t kind = ta_tag_kind(object.bits);
     uint64_t method = ta_tag_prefix(TA_VOID);
-    if (kind == TA_ARRAY) return method;
-    if (kind != TA_RECORD && !ta_callable(object))
+    if (kind != TA_RECORD && kind != TA_ARRAY && !ta_callable(object))
         return kind == TA_MAP || kind == TA_SET || kind == TA_ITERATOR ? ta_pack_value(TA_BOOLEAN, 1).bits : method;
     ta_key key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
     ta_chain_lookup(state, (ta_key_query){object, &key}, &method);
+    if (kind == TA_ARRAY && ta_visit_plain_iteration(state, object, (ta_binary64){.bits = method})) return ta_tag_prefix(TA_VOID);
     return ta_tag_kind(method) == TA_NULL ? ta_tag_prefix(TA_VOID) : method;
 }
 
@@ -923,6 +924,14 @@ static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_c
             if (!ta_relative_argument(state, first, (ta_relative_index){length, &start}) || !ta_relative_argument(state, second, (ta_relative_index){length, &end})) return false;
             size_t count = end > start ? end - start : 0;
             if (id == TA_NATIVE_PROTO_TYPEDARRAY_SLICE) {
+                /* A species constructor other than the default is read after the conversions (23.2.3.27
+                 * step 13) and may be guest code: the rest runs on the visit driver; with no driver to
+                 * hand it to, one is refused, never replaced by the default. */
+                if (!ta_typed_default_species(state, receiver)) {
+                    if (ta_replay_slice(state, (ta_typed_range){(double)start, (double)count}))
+                        return ta_unsupported(state, "a typed array sliced with a species constructor other than the default");
+                    if (!ta_default_species(state, receiver, ta_pack_value(TA_NATIVE, ta_element_constructors[box->type]))) return false;
+                }
                 /* The new array has count elements; after the conversions the receiver is checked
                  * again and only what it still holds is copied (23.2.3.27 step 14). */
                 ta_byte_box *copy = ta_new_typed(state, (ta_array_shape){(double)count, box->type, undefined});

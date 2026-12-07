@@ -973,7 +973,7 @@ static bool ta_visit_length(ta_tinyscript_executor *state, ta_binary64 list, dou
 
 /* Whether an array's iteration reads its elements in order as the array-like path does: a dense
  * array or a typed array whose @@iterator and %ArrayIteratorPrototype%.next are the intrinsic ones. */
-static bool ta_visit_plain_iteration(const ta_tinyscript_executor *state, ta_binary64 source, ta_binary64 method)
+bool ta_visit_plain_iteration(const ta_tinyscript_executor *state, ta_binary64 source, ta_binary64 method)
 {
     if (ta_byte_array_at(state, source)) {
         if (method.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_TYPEDARRAY_VALUES).bits) return false;
@@ -3502,6 +3502,12 @@ bool ta_visit_slice_start(ta_tinyscript_executor *state, const ta_typed_slice *s
     if (!ta_typed_slice_range(state, &(ta_typedarray_call){TA_NATIVE_PROTO_TYPEDARRAY_SLICE, slice->receiver, slice->args}, &range))
         return false;
     if (ta_typed_default_species(state, slice->receiver)) return true; /* The native copies the bytes. */
+    *started = true;
+    return ta_visit_slice_run(state, slice, range);
+}
+
+bool ta_visit_slice_run(ta_tinyscript_executor *state, const ta_typed_slice *slice, ta_typed_range range)
+{
     state->hot.value_count = slice->base;
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
@@ -3512,7 +3518,6 @@ bool ta_visit_slice_start(ta_tinyscript_executor *state, const ta_typed_slice *s
     if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_VISIT, .operands = operands,
             .count = TA_DRIVER_SLOTS - 1, .truth_result = slice->truth_result})) return false;
     ta_driver_continue(ta_frame_top(state), ta_visit_step(TA_VISIT_SLICE, TA_VISIT_CREATE));
-    *started = true;
     return true;
 }
 

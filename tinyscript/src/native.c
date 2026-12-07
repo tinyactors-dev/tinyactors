@@ -873,6 +873,14 @@ static bool ta_replay_push_snapshots(ta_tinyscript_executor *state, const ta_rep
     return true;
 }
 
+bool ta_replay_slice(ta_tinyscript_executor *state, ta_typed_range range)
+{
+    if (state->replay == NULL) return false;
+    state->replay->slice = range;
+    state->replay->slice_requested = true;
+    return true;
+}
+
 bool ta_replay_fill(ta_tinyscript_executor *state, const ta_typed_fill *fill)
 {
     if (state->replay == NULL) return false;
@@ -2060,6 +2068,12 @@ invoke:;
             state->hot.status = running;
             state->hot.value_count = base;
             return ta_typed_fill_start(state, &(ta_typed_fill_request){&replay.fill, truth_result});
+        }
+        /* A slice whose arguments converted here and whose species is not the default: the rest on
+         * the visit driver, which reads the species after the conversions (23.2.3.27 step 13). */
+        if (!ok && replay.slice_requested && state->hot.status == TA_TINYSCRIPT_UNSUPPORTED && !state->hot.pending_error) {
+            state->hot.status = running;
+            return ta_visit_slice_run(state, &(ta_typed_slice){frame[0], args, base, truth_result}, replay.slice);
         }
         if (!ok && replay.requested && state->hot.status == TA_TINYSCRIPT_UNSUPPORTED && !state->hot.pending_error) {
             state->hot.status = running;

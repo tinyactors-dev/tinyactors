@@ -296,6 +296,10 @@ typedef struct {
     uint8_t snapshot_count, snapshot_stored, snapshot_cursor;
     double snapshots[TA_REPLAY_SNAPSHOTS];
     ta_typed_fill fill;
+    /* A slice whose species is not the intrinsic constructor: its range, converted, for the visit
+     * driver (ta_replay_slice), when slice_requested. */
+    ta_typed_range slice;
+    bool slice_requested;
 } ta_replay;
 
 /* The executor: the state the run loop and the built-ins work on. One per host thread; the sessions
@@ -970,6 +974,9 @@ bool ta_visit_from_start(ta_tinyscript_executor *state, const ta_typed_from *fro
  * intrinsic constructor by plain reads; else *started is false and the native copies. */
 typedef struct { ta_binary64 receiver; ta_native_arguments args; uint32_t base; bool truth_result; } ta_typed_slice;
 bool ta_visit_slice_start(ta_tinyscript_executor *state, const ta_typed_slice *slice, bool *started);
+/* The same driver from a range the native already converted (ta_replay_slice): its species
+ * constructor is read, called and checked, and the elements copied. */
+bool ta_visit_slice_run(ta_tinyscript_executor *state, const ta_typed_slice *slice, ta_typed_range range);
 /* URLSearchParams.prototype.forEach(callback, thisArg) on the visit driver: the receiver's list is
  * read again at each index, so pairs the callback adds or removes are seen. */
 bool ta_visit_params_start(ta_tinyscript_executor *state, const ta_visit_request *request);
