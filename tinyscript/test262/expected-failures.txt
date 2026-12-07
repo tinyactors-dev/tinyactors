@@ -1161,9 +1161,8 @@ intl402/Collator/prototype/resolvedOptions/ignorePunctuation-default.js
 intl402/Collator/prototype/resolvedOptions/resolved-collation-unicode-extensions-and-options.js
 intl402/Collator/usage-de.js
 
-# intl402/DateTimeFormat: 36 failing (runtime-error 36); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
+# intl402/DateTimeFormat: 35 failing (runtime-error 35); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
 intl402/DateTimeFormat/canonicalize-calendar.js
-intl402/DateTimeFormat/constructor-options-order.js
 intl402/DateTimeFormat/intl-legacy-constructed-symbol-on-unwrap.js
 intl402/DateTimeFormat/prototype/format/numbering-system.js
 intl402/DateTimeFormat/prototype/format/related-year-zh.js
@@ -1203,16 +1202,11 @@ intl402/DateTimeFormat/prototype/formatToParts/temporal-plainyearmonth-formattin
 intl402/DisplayNames/ctor-custom-get-prototype-poison-throws.js
 intl402/DisplayNames/locales-symbol-length.js
 
-# intl402/DurationFormat: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
-intl402/DurationFormat/constructor-options-order.js
-
 # intl402/FallbackSymbol: 1 failing (runtime-error 1); most often uncaught exception: TypeError: Value is not callable
 intl402/FallbackSymbol/per-realm.js
 
-# intl402/Intl: 3 failing (runtime-error 3); most often uncaught exception: Error: ADP supported but not returned by supportedValuesOf
+# intl402/Intl: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 intl402/Intl/getCanonicalLocales/has-property.js
-intl402/Intl/supportedValuesOf/currencies-accepted-by-DisplayNames.js
-intl402/Intl/supportedValuesOf/units-accepted-by-NumberFormat.js
 
 # intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js

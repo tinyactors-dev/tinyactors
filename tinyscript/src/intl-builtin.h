@@ -143,6 +143,8 @@ ta_intl_rounding ta_intl_rounding_of(const uint64_t *digits);
 /* ToIntlMathematicalValue (15.5.16): a Number, a BigInt or a decimal String, as a decimal. */
 bool ta_intl_numeric_value(ta_tinyscript_executor *state, ta_binary64 value, ta_intl_decimal *out);
 bool ta_intl_number_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
+/* The sanctioned simple units NumberFormat takes (6.6.2), sorted, ending with NULL. */
+extern const char *const ta_intl_units[];
 /* ComputeExponent (15.5.6) for a notation (0 standard, 1 scientific, 2 engineering, 3 compact, in
  * the locale data's compact patterns of kind: "short", "long" or "currency"), and the finite value
  * rounded by the digit options at that exponent; PluralRules' notation takes it too. */

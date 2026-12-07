@@ -61,6 +61,49 @@ bool ta_intl_object(ta_tinyscript_executor *state, ta_binary64 prototype, uint32
     return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
 }
 
+bool ta_intl_takes_proxy(const ta_tinyscript_executor *state, const ta_native_invocation *invocation)
+{
+    static const uint32_t takers[] = {
+        TA_NATIVE_INTL_NUMBERFORMAT, TA_NATIVE_INTL_PLURALRULES, TA_NATIVE_INTL_DATETIMEFORMAT, TA_NATIVE_INTL_COLLATOR,
+        TA_NATIVE_INTL_LISTFORMAT, TA_NATIVE_INTL_RELATIVETIMEFORMAT, TA_NATIVE_INTL_DISPLAYNAMES, TA_NATIVE_INTL_DURATIONFORMAT,
+        TA_NATIVE_INTL_SEGMENTER, TA_NATIVE_INTL_COLLATOR_SUPPORTEDLOCALESOF, TA_NATIVE_INTL_DATETIMEFORMAT_SUPPORTEDLOCALESOF,
+        TA_NATIVE_INTL_DISPLAYNAMES_SUPPORTEDLOCALESOF, TA_NATIVE_INTL_DURATIONFORMAT_SUPPORTEDLOCALESOF,
+        TA_NATIVE_INTL_LISTFORMAT_SUPPORTEDLOCALESOF, TA_NATIVE_INTL_NUMBERFORMAT_SUPPORTEDLOCALESOF,
+        TA_NATIVE_INTL_PLURALRULES_SUPPORTEDLOCALESOF, TA_NATIVE_INTL_RELATIVETIMEFORMAT_SUPPORTEDLOCALESOF,
+        TA_NATIVE_INTL_SEGMENTER_SUPPORTEDLOCALESOF,
+    };
+    uint32_t id = (uint32_t)invocation->method.bits;
+    bool taker = false;
+    for (size_t i = 0; i < sizeof takers / sizeof takers[0]; ++i) taker = taker || takers[i] == id;
+    if (!taker || ta_proxy_object(state, invocation->receiver)) return false;
+    for (uint32_t i = 0; i < invocation->args.count; ++i)
+        if (i != 1 && ta_proxy_object(state, invocation->args.values[i])) return false;
+    return true;
+}
+
+/* An option of a Proxy: its get trap's answer, which the replay journal keeps. */
+static bool ta_intl_proxy_get(ta_tinyscript_executor *state, const ta_intl_option *option, ta_binary64 *value)
+{
+    static const char reason[] = "an Intl option read through a Proxy trap or a getter (a native calls no guest code)";
+    ta_accessor_call call = {0};
+    if (!ta_push_slot(state, option->options) || !ta_ascii_value(state, ta_text(option->name)) ||
+        !ta_property_access_plan(state, (ta_property_access_request){TA_INTRINSIC_PROPERTY_READ, NULL}, &call)) return false;
+    if (call.target.bits) {
+        (void)ta_pop_slot(state); /* the plan's placeholder */
+        if (call.trap) {
+            /* The trap's arguments: the target, the key and the proxy whose handler has the trap. */
+            ta_binary64 proxy = ta_pop_slot(state), key = ta_pop_slot(state);
+            (void)ta_pop_slot(state);
+            if (call.trap != TA_TRAP_GET || !ta_proxy_object(state, proxy)) return ta_unsupported(state, reason);
+            return ta_replay_trap_get(state, &(ta_trap_read){proxy, key, reason}, value);
+        }
+        if (ta_tag_kind(call.target.bits) == TA_NATIVE || !ta_callable(call.target)) return ta_unsupported(state, reason);
+        return ta_replay_invoke(state, &(ta_replay_invocation){call.target, call.receiver, reason}, value);
+    }
+    *value = ta_pop_slot(state);
+    return true;
+}
+
 bool ta_intl_get(ta_tinyscript_executor *state, const ta_intl_option *option, ta_binary64 *value)
 {
     ta_binary64 object = option->options;
@@ -68,6 +111,7 @@ bool ta_intl_get(ta_tinyscript_executor *state, const ta_intl_option *option, ta
     *value = ta_pack_value(TA_VOID, 0);
     uint8_t kind = ta_tag_kind(object.bits);
     if (kind == TA_VOID || kind == TA_NULL) return true;
+    if (ta_proxy_object(state, object)) return ta_intl_proxy_get(state, option, value);
     ta_key key;
     if (!ta_ascii_value(state, ta_text(name)) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
     ta_binary64 holder = object;
@@ -1015,7 +1059,7 @@ static bool ta_intl_supported_values(ta_tinyscript_executor *state, ta_binary64 
         "Etc/GMT-2",  "Etc/GMT-3",  "Etc/GMT-4",  "Etc/GMT-5",  "Etc/GMT-6",  "Etc/GMT-7",  "Etc/GMT-8",  "Etc/GMT-9",  "UTC",
         NULL};
     static const struct { const char *key; const char *const *values; } keys[] = {
-        {"calendar", calendars}, {"collation", collations}, {"currency", collations}, {"timeZone", zones}, {"unit", collations},
+        {"calendar", calendars}, {"collation", collations}, {"timeZone", zones}, {"unit", ta_intl_units},
     };
     ta_binary64 string;
     if (!ta_intl_to_string(state, key, &string)) return false;
@@ -1025,6 +1069,19 @@ static bool ta_intl_supported_values(ta_tinyscript_executor *state, ta_binary64 
         uint32_t count = 0;
         for (const ta_intl_numbering *system; (system = ta_intl_numbering_at(count)); ++count)
             if (!ta_ascii_value(state, ta_text(system->name))) return false;
+        return ta_intl_array_of(state, count);
+    }
+    if (ta_equals_ascii(view.units, ta_text("currency"))) {
+        /* The currencies DisplayNames names: those the built-in data has a name for, sorted as it is. */
+        static const char prefix[] = "number.currency.", suffix[] = ".name";
+        uint32_t count = 0;
+        for (size_t i = 0; i < sizeof ta_intl_en_data / sizeof ta_intl_en_data[0]; ++i) {
+            ta_bytes from = ta_text(ta_intl_en_data[i].from);
+            if (from.length != sizeof prefix - 1 + 3 + sizeof suffix - 1 || !ta_equal((ta_bytes){from.data, sizeof prefix - 1}, ta_text(prefix)) ||
+                !ta_equal((ta_bytes){from.data + sizeof prefix - 1 + 3, sizeof suffix - 1}, ta_text(suffix))) continue;
+            if (!ta_ascii_value(state, (ta_bytes){from.data + sizeof prefix - 1, 3})) return false;
+            ++count;
+        }
         return ta_intl_array_of(state, count);
     }
     for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {

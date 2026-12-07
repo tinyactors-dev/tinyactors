@@ -36,7 +36,7 @@ static const char *const ta_nf_matchers[] = {"lookup", "best fit", NULL};
 static const uint16_t ta_nf_increments[] = {1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000};
 
 /* IsSanctionedSingleUnitIdentifier (ECMA-402 6.6.2). */
-static const char *const ta_nf_units[] = {
+const char *const ta_intl_units[] = {
     "acre", "bit", "byte", "celsius", "centimeter", "day", "degree", "fahrenheit", "fluid-ounce", "foot", "gallon", "gigabit",
     "gigabyte", "gram", "hectare", "hour", "inch", "kilobit", "kilobyte", "kilogram", "kilometer", "liter", "megabit", "megabyte",
     "meter", "microsecond", "mile", "mile-scandinavian", "milliliter", "millimeter", "millisecond", "minute", "month", "nanosecond",
@@ -45,8 +45,8 @@ static const char *const ta_nf_units[] = {
 
 static bool ta_nf_single_unit(ta_bytes unit)
 {
-    for (size_t i = 0; ta_nf_units[i]; ++i)
-        if (ta_equal(unit, ta_text(ta_nf_units[i]))) return true;
+    for (size_t i = 0; ta_intl_units[i]; ++i)
+        if (ta_equal(unit, ta_text(ta_intl_units[i]))) return true;
     return false;
 }
 

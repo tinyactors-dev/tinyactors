@@ -91,5 +91,11 @@ export function main() {
       Object.getOwnPropertySymbols(Intl.DateTimeFormat.call(Object.create(Intl.DateTimeFormat.prototype)))[0] ||
       !throws(TypeError, () => Intl.NumberFormat.call(Object.freeze(Object.create(Intl.NumberFormat.prototype)))))
     return 16;
+  // Options given as a Proxy: read through its get trap, in the specification's order.
+  const read = [];
+  const options = new Proxy({ style: "percent" }, { get(target, key) { read.push(key); return target[key]; } });
+  if (new Intl.NumberFormat("en", options).format(0.25) !== "25%" || read.slice(0, 3).join() !== "localeMatcher,numberingSystem,style" ||
+      Intl.supportedValuesOf("unit").indexOf("kilometer") < 0 || Intl.supportedValuesOf("currency").indexOf("EUR") < 0)
+    return 17;
   return 0;
 }

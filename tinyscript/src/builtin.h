@@ -1343,6 +1343,10 @@ static inline bool ta_intl_native(uint32_t id)
 {
     return id >= TA_INTL_NATIVE_FIRST && id <= TA_INTL_NATIVE_LAST && id != TA_NATIVE_PROTO_BIGINT_TOLOCALESTRING;
 }
+/* Whether an Intl native may run with the Proxies it was given (d-proxy-slice): a constructor or a
+ * supportedLocalesOf whose only Proxy is its options, which ta_intl_get reads through the
+ * journaled get trap. builtin-intl.c. */
+bool ta_intl_takes_proxy(const ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 bool ta_intl_constructor(uint32_t native);
 bool ta_intl_namespace(ta_tinyscript_executor *state, ta_record *global);
 bool ta_intl_function_record(ta_tinyscript_executor *state, uint32_t native, ta_binary64 *prototype);

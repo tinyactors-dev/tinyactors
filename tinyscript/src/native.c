@@ -1329,7 +1329,8 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
     /* Temporal's natives read a Proxy only through ta_temporal_get, which journals its get trap. */
     if (__builtin_expect(ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}), 0) &&
         !(id == TA_NATIVE_STATIC_REFLECT_GET && count && !ta_proxy_object(state, args.values[0]) && !construct) &&
-        !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_temporal_native(id))) {
+        !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_temporal_native(id)) &&
+        !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_intl_native(id) && ta_intl_takes_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}))) {
         if (id == TA_NATIVE_STATIC_REFLECT_GET && !construct && !truth_result && count && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
             ta_proxy_object(state, args.values[0]) && (count < 3 || args.values[2].bits == args.values[0].bits)) {
             /* Reflect.get(proxy, key) with the proxy as its receiver: the property read, whose get trap runs on
