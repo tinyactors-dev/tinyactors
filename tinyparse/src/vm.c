@@ -728,6 +728,116 @@ int tp_vm_consume_extras(tp_vm_state *state, tp_vm_sink *sink)
             state->extras_memo.marks[start] = 1;
         return 1;
     }
+    if (state->extras_plan != 0 && state->extras_plan->lead_closed) {
+        const tp_extras_plan *plan = state->extras_plan;
+        while (progress) {
+            uint32_t pos = state->position;
+            uint32_t e;
+            uint8_t b;
+            if (pos >= state->length)
+                break;
+            b = state->input[pos];
+            if (((plan->lead_bits[b >> 3] >> (b & 7)) & 1u) == 0u)
+                break;
+            progress = 0;
+
+            /* Fast in-place scan for extras[0] leading single-byte whitespace class. */
+            if (plan->has_space_fast && plan->space_rest_closed &&
+                (plan->entries[0].policy == (uint8_t)TP_EXTRA_SKIP ||
+                 (plan->entries[0].policy == (uint8_t)TP_EXTRA_TRIVIA &&
+                  plan->entries[0].attach != (uint8_t)TP_EXTRA_ATTACH_LEADING &&
+                  tp_vm_held_pending(state) == 0))) {
+                if (plan->space_fast_bytes[b]) {
+                    uint32_t end = pos + 1u;
+                    while (end < state->length && plan->space_fast_bytes[state->input[end]])
+                        end++;
+                    if (plan->has_space_rest && end < state->length &&
+                        plan->space_rest_bytes[state->input[end]]) {
+                        uint32_t ti = plan->entries[0].token_index;
+                        if (ti == TP_NO_INDEX ||
+                            !tp_token_match_memo(state->parser->engine,
+                                                 grammar->tokens[ti].pattern,
+                                                 state->input, state->length,
+                                                 pos, state->active_goal, 0, &end) ||
+                            end <= pos)
+                            end = pos;
+                    }
+                    if (end > pos) {
+                        if (plan->entries[0].policy != (uint8_t)TP_EXTRA_SKIP) {
+                            uint32_t node = tp_tree_builder_push(
+                                &state->parser->builder, plan->entries[0].token_symbol,
+                                TP_NO_SYMBOL, pos, end, TP_NO_INDEX);
+                            if (node == TP_NO_INDEX)
+                                return 0;
+                            if (sink != 0 &&
+                                !tp_vm_sink_push(&state->parser->builder,
+                                                 state->parser->arena, sink, node))
+                                return 0;
+                        }
+                        state->content_end = end;
+                        state->position    = end;
+                        progress           = 1;
+                        continue;
+                    }
+                }
+            }
+
+            for (e = 0; e < plan->count; e++) {
+                const tp_extra_entry_plan *ep = &plan->entries[e];
+                uint32_t end;
+                if (ep->token_index == TP_NO_INDEX)
+                    continue;
+                if (ep->has_prefix2) {
+                    if (b != ep->prefix2[0] || pos + 1u >= state->length ||
+                        state->input[pos + 1u] != ep->prefix2[1])
+                        continue;
+                } else if (ep->has_first_mask) {
+                    if (ep->first_popcount == 1u) {
+                        if (b != ep->single_byte)
+                            continue;
+                    } else if (((ep->first_mask[b >> 3] >> (b & 7)) & 1u) == 0u) {
+                        continue;
+                    }
+                }
+                if (!tp_token_match_memo(state->parser->engine,
+                                         grammar->tokens[ep->token_index].pattern,
+                                         state->input, state->length, pos,
+                                         state->active_goal, 0, &end))
+                    continue;
+                if (end == pos)
+                    continue;
+                if (ep->policy == (uint8_t)TP_EXTRA_TRIVIA &&
+                    (ep->attach == (uint8_t)TP_EXTRA_ATTACH_LEADING ||
+                     tp_vm_held_pending(state) != 0)) {
+                    if (!tp_vm_hold_extra(state, ep->token_symbol, pos, end))
+                        return 0;
+                } else {
+                    if (ep->policy != (uint8_t)TP_EXTRA_SKIP) {
+                        uint32_t node = tp_tree_builder_push(
+                            &state->parser->builder, ep->token_symbol, TP_NO_SYMBOL,
+                            pos, end, TP_NO_INDEX);
+                        if (node == TP_NO_INDEX)
+                            return 0;
+                        if (sink != 0 &&
+                            !tp_vm_sink_push(&state->parser->builder,
+                                             state->parser->arena, sink, node))
+                            return 0;
+                        if (ep->policy == (uint8_t)TP_EXTRA_ERROR)
+                            tp_diag_error(&state->parser->diagnostics, "extra.error",
+                                          "error: unexpected input",
+                                          pos, end, "unexpected here");
+                    }
+                    state->content_end = end;
+                }
+                state->position = end;
+                progress        = 1;
+                break;
+            }
+        }
+        if (memoable && state->position == start)
+            state->extras_memo.marks[start] = 1;
+        return 1;
+    }
     while (progress) {
         uint32_t e;
         if (!grammar->extras_lead_open && grammar->extras_lead_state) {
@@ -2918,6 +3028,7 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     state->children_inline = 0;
     state->fast_peek       = 0;
     state->has_plugs       = (parser->engine != 0 && parser->engine->plug_count != 0) ? 1u : 0u;
+    state->extras_plan     = 0;
     /* The baked extras scanner is OFF by default (the VM keeps its generic, goal-aware
     ** extras loop). The generated parser sets it after init (W17-2). */
     state->extras_match = 0;
@@ -2960,6 +3071,23 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     ** the tables are read-only. */
     if (parser->grammar->arena != 0)
         tp_grammar_build_caches(parser->grammar);
+    if (program != 0) {
+        if (program->extras_plan != 0) {
+            state->extras_plan = program->extras_plan;
+        } else if (program->arena != 0 && parser->grammar->extra_count > 0) {
+            tp_extras_plan *built = (tp_extras_plan *)tp_alloc(
+                program->arena, sizeof *built);
+            if (built != 0 &&
+                tp_plan_build_extras(program->arena,
+                                     (tp_extras_plan_spec){
+                                         parser->grammar, -1, -1
+                                     },
+                                     built)) {
+                ((tp_program *)program)->extras_plan = built;
+                state->extras_plan = built;
+            }
+        }
+    }
 
     /* The rule memo (W67) bounds PEG backtracking; scoped to this parse. It is
     ** dormant until the parse goes super-linear (see tp_vm_state), so a clean parse

@@ -285,10 +285,9 @@ typedef struct tp_parser_emit {
     int                        extras_fast;
     /* Single-byte fast class table for grammar->extras[0] (e.g. ASCII Space)
     ** used by pure lookahead in <prefix>_first_rejects_*, or TP_NO_INDEX. */
+    tp_extras_plan             extras_plan;
     uint32_t                   space_fast_class_id;
     uint32_t                   space_rest_class_id;
-    int                        space_rest_closed;
-    uint8_t                    space_fast_bytes[256];
     /* Non-zero immediately after <prefix>_enter at a rule body root (before any
     ** input can be consumed), so a leading CHOICE/LITERAL skips a duplicate
     ** <prefix>_extras call. */
@@ -404,69 +403,6 @@ static uint32_t tp_parser_intern_class(tp_parser_emit *context, const tp_class *
     return tp_parser_intern_byte_table(context, expanded);
 }
 
-typedef struct tp_parser_lex_choice {
-    uint32_t lead_count;
-    int      rest_closed;
-    uint8_t  fast_bytes[256];
-    uint8_t  rest_bytes[256];
-} tp_parser_lex_choice;
-
-/* ** Unwrap single-child TP_OP_SEQ wrappers produced by regex lowering. */
-static const tp_ir *tp_parser_unwrap_single_seq(const tp_ir *ir)
-{
-    while (ir != 0 && ir->op == TP_OP_SEQ && ir->child_count == 1u)
-        ir = ir->children[0];
-    return ir;
-}
-
-/* ** Partition a lexer TP_OP_CHOICE into its leading single-byte alternatives
-** (TP_OP_CLASS or 1-byte TP_OP_LITERAL, merged into fast_bytes[256]) and the
-** remaining alternatives (with their union FIRST table in rest_bytes[256] when
-** every remaining alternative has a closed first_byte_set). */
-static void tp_parser_split_lex_choice(const tp_ir *ir, tp_parser_lex_choice *out)
-{
-    uint32_t k, b;
-    out->lead_count  = 0;
-    out->rest_closed = 1;
-    for (b = 0; b < 256u; b++) {
-        out->fast_bytes[b] = 0;
-        out->rest_bytes[b] = 0;
-    }
-    if (ir == 0 || ir->op != TP_OP_CHOICE) {
-        out->rest_closed = 0;
-        return;
-    }
-    for (k = 0; k < ir->child_count; k++) {
-        const tp_ir *alt = tp_parser_unwrap_single_seq(ir->children[k]);
-        if (alt != 0 && alt->op == TP_OP_CLASS) {
-            for (b = 0; b < 256u; b++) {
-                int present = ((alt->cls.bits[b >> 3] >> (b & 7)) & 1) ? 1 : 0;
-                if (alt->cls.negated)
-                    present = !present;
-                if (present)
-                    out->fast_bytes[b] = 1;
-            }
-            out->lead_count++;
-        } else if (alt != 0 && alt->op == TP_OP_LITERAL && alt->text.length == 1u) {
-            out->fast_bytes[alt->text.pointer[0]] = 1;
-            out->lead_count++;
-        } else {
-            break;
-        }
-    }
-    for (k = out->lead_count; k < ir->child_count; k++) {
-        const tp_ir *alt = tp_parser_unwrap_single_seq(ir->children[k]);
-        if (alt == 0 || !alt->first_byte_state || alt->first_byte_any) {
-            out->rest_closed = 0;
-            break;
-        }
-        for (b = 0; b < 256u; b++) {
-            if (((alt->first_byte_set[b >> 3] >> (b & 7)) & 1u) != 0u)
-                out->rest_bytes[b] = 1;
-        }
-    }
-}
-
 /* ** Register every TP_OP_CLASS and merged lexer-choice table in a token pattern. */
 static void tp_parser_collect_classes(tp_parser_emit *context, const tp_ir *ir)
 {
@@ -478,8 +414,8 @@ static void tp_parser_collect_classes(tp_parser_emit *context, const tp_ir *ir)
         return;
     }
     if (ir->op == TP_OP_CHOICE) {
-        tp_parser_lex_choice split;
-        tp_parser_split_lex_choice(ir, &split);
+        tp_lex_choice_split split;
+        tp_plan_split_lex_choice(ir, &split);
         if (split.lead_count > 0u) {
             tp_parser_intern_byte_table(context, split.fast_bytes);
             if (split.rest_closed && split.lead_count < ir->child_count)
@@ -491,22 +427,6 @@ static void tp_parser_collect_classes(tp_parser_emit *context, const tp_ir *ir)
     }
     for (i = 0; i < ir->child_count; i++)
         tp_parser_collect_classes(context, ir->children[i]);
-}
-
-/* ** Count the set bits in a 32-byte first-set mask; when exactly one bit is
-** set, write that byte value into `single_byte'. */
-static uint32_t tp_parser_mask_popcount(const uint8_t *bits, uint32_t *single_byte)
-{
-    uint32_t count = 0;
-    uint32_t byte;
-    for (byte = 0; byte < 256; byte++) {
-        if ((bits[byte >> 3] >> (byte & 7)) & 1) {
-            if (single_byte != 0)
-                *single_byte = byte;
-            count++;
-        }
-    }
-    return count;
 }
 
 /* ** Intern a 32-byte choice_first bitset, deduplicated by content. */
@@ -668,7 +588,7 @@ static void tp_parser_collect_choice_masks(tp_parser_emit *context, const tp_ir 
             for (i = 0; i < ir->child_count; i++) {
                 const tp_ir *child = ir->children[i];
                 if (child != 0 && child->choice_first_state && !child->choice_first_open &&
-                    tp_parser_mask_popcount(child->choice_first_set, 0) > 1u)
+                    tp_plan_mask_popcount(child->choice_first_set, 0) > 1u)
                     tp_parser_intern_choice_mask(context, child->choice_first_set);
             }
         }
@@ -676,7 +596,7 @@ static void tp_parser_collect_choice_masks(tp_parser_emit *context, const tp_ir 
                ir->child_count >= 1) {
         const tp_ir *child = ir->children[0];
         if (child != 0 && child->choice_first_state && !child->choice_first_open &&
-            tp_parser_mask_popcount(child->choice_first_set, 0) > 1u)
+            tp_plan_mask_popcount(child->choice_first_set, 0) > 1u)
             tp_parser_intern_choice_mask(context, child->choice_first_set);
     }
     for (i = 0; i < ir->child_count; i++)
@@ -855,7 +775,7 @@ static int tp_parser_emit_cf_guard(tp_parser_emit *ctx, tp_parser_cf_guard guard
     uint32_t bit_count;
     if (guard.alt == 0 || !guard.alt->choice_first_state || guard.alt->choice_first_open)
         return 0;
-    bit_count = tp_parser_mask_popcount(guard.alt->choice_first_set, &single_byte);
+    bit_count = tp_plan_mask_popcount(guard.alt->choice_first_set, &single_byte);
     if (bit_count == 0u)
         return -1;
     if (bit_count == 1u) {
@@ -893,23 +813,17 @@ static int tp_parser_has_first_reject(const tp_ir *child)
 {
     if (child == 0 || !child->choice_first_state || child->choice_first_open)
         return 0;
-    return tp_parser_mask_popcount(child->choice_first_set, 0) > 0u;
+    return tp_plan_mask_popcount(child->choice_first_set, 0) > 0u;
 }
 
 /* ** True when the 256-bit FIRST mask `bits' has zero overlap with the
-** single-byte fast whitespace class `ctx->space_fast_bytes'. */
+** single-byte fast whitespace class `ctx->extras_plan.space_fast_bytes'. */
 static int tp_parser_mask_disjoint_space(const tp_parser_emit *ctx,
                                          const uint8_t bits[32])
 {
-    uint32_t b;
     if (ctx->space_fast_class_id == TP_NO_INDEX)
         return 0;
-    for (b = 0; b < 256u; b++) {
-        if (ctx->space_fast_bytes[b] != 0 &&
-            ((bits[b >> 3] >> (b & 7)) & 1u) != 0u)
-            return 0;
-    }
-    return 1;
+    return tp_plan_mask_disjoint_bytes(bits, ctx->extras_plan.space_fast_bytes);
 }
 
 /* ** Emit the boolean expression testing whether `child's closed FIRST set
@@ -919,10 +833,10 @@ static void tp_parser_emit_first_reject(tp_parser_emit *ctx, const tp_ir *child)
 {
     tp_parser_cursor *c = ctx->cursor;
     uint32_t single_byte = 0;
-    uint32_t bit_count = tp_parser_mask_popcount(child->choice_first_set, &single_byte);
+    uint32_t bit_count = tp_plan_mask_popcount(child->choice_first_set, &single_byte);
     if (bit_count == 1u) {
         if (ctx->space_fast_class_id != TP_NO_INDEX &&
-            ctx->space_fast_bytes[single_byte] == 0) {
+            ctx->extras_plan.space_fast_bytes[single_byte] == 0) {
             tp_parser_name(c, ctx->prefix, "tp_parser_first_rejects_byte", "first_rejects_byte");
             tp_parser_text(c, "(state, ");
         } else {
@@ -2780,7 +2694,7 @@ static void tp_parser_emit_match(tp_parser_lex *lex, const tp_ir *ir,
 
     case TP_OP_REPEAT: {
         uint32_t my = lex->label++;
-        const tp_ir *child = tp_parser_unwrap_single_seq(ir->children[0]);
+        const tp_ir *child = tp_plan_unwrap_single_seq(ir->children[0]);
         if (ir->max == 0 && child != 0 && child->op == TP_OP_CLASS) {
             uint32_t id = tp_parser_intern_class(lex->ctx, &child->cls);
             if (ir->min != 0) {
@@ -2809,8 +2723,8 @@ static void tp_parser_emit_match(tp_parser_lex *lex, const tp_ir *ir,
             break;
         }
         if (ir->max == 0 && child != 0 && child->op == TP_OP_CHOICE) {
-            tp_parser_lex_choice split;
-            tp_parser_split_lex_choice(child, &split);
+            tp_lex_choice_split split;
+            tp_plan_split_lex_choice(child, &split);
             if (split.lead_count > 0u) {
                 uint32_t fast_id = tp_parser_intern_byte_table(lex->ctx, split.fast_bytes);
                 if (split.lead_count == child->child_count) {
@@ -2948,8 +2862,8 @@ static void tp_parser_emit_match(tp_parser_lex *lex, const tp_ir *ir,
     case TP_OP_CHOICE: {
         uint32_t my = lex->label++;
         uint32_t k;
-        tp_parser_lex_choice split;
-        tp_parser_split_lex_choice(ir, &split);
+        tp_lex_choice_split split;
+        tp_plan_split_lex_choice(ir, &split);
         if (split.lead_count > 0u) {
             uint32_t fast_id = tp_parser_intern_byte_table(lex->ctx, split.fast_bytes);
             if (split.lead_count == ir->child_count) {
@@ -3321,18 +3235,6 @@ static void tp_parser_register_injects_ir(tp_parser_emit *ctx, const tp_ir *ir)
 ** emitted as reachable scan_ tokens are emitted here first. */
 /* ** If a lexer pattern unconditionally starts with a literal of length >= 2
 ** (e.g. line/block/HTML comment openers), write its first two bytes to `out'. */
-static int tp_parser_extra_prefix2(const tp_ir *ir, uint8_t out[2])
-{
-    while (ir != 0 && ir->op == TP_OP_SEQ && ir->child_count >= 1u)
-        ir = ir->children[0];
-    if (ir != 0 && ir->op == TP_OP_LITERAL && ir->text.length >= 2u) {
-        out[0] = ir->text.pointer[0];
-        out[1] = ir->text.pointer[1];
-        return 1;
-    }
-    return 0;
-}
-
 static void tp_parser_emit_extras_scanner(tp_parser_emit *ctx,
                                           const tp_parser_reach *reach)
 {
@@ -3416,21 +3318,17 @@ static void tp_parser_emit_extras_scanner(tp_parser_emit *ctx,
         tp_parser_name(c, ctx->prefix, "tp_parser_extras_lead", "extras_lead");
         tp_parser_text(c, "[b >> 3] >> (b & 7)) & 1u) == 0u)\n"
             "            return 1;\n");
-        for (e = 0; e < grammar->extra_count; e++) {
-            uint32_t sym = grammar->extras[e].token_symbol;
-            uint32_t ti = tp_parser_token_index(grammar, sym);
-            const tp_ir *pat = ti != TP_NO_INDEX ? grammar->tokens[ti].pattern : 0;
-            uint32_t single_byte = 0;
-            uint32_t bit_count = 0;
-            uint8_t pfx2[2];
+        for (e = 0; e < ctx->extras_plan.count; e++) {
+            const tp_extra_entry_plan *ep = &ctx->extras_plan.entries[e];
+            uint32_t sym = ep->token_symbol;
 
             /* Fast in-place scan for extras[0] when its leading class is known
             ** (e.g. ASCII Space), avoiding a function call on every whitespace span. */
             if (e == 0u && ctx->space_fast_class_id != TP_NO_INDEX &&
-                ctx->space_rest_closed &&
-                (grammar->extras[0].policy == TP_EXTRA_SKIP ||
-                 (grammar->extras[0].policy == TP_EXTRA_TRIVIA &&
-                  grammar->extras[0].attach != TP_EXTRA_ATTACH_LEADING))) {
+                ctx->extras_plan.space_rest_closed &&
+                (ep->policy == (uint8_t)TP_EXTRA_SKIP ||
+                 (ep->policy == (uint8_t)TP_EXTRA_TRIVIA &&
+                  ep->attach != (uint8_t)TP_EXTRA_ATTACH_LEADING))) {
                 tp_parser_text(c, "        if (");
                 tp_parser_name(c, ctx->prefix, "tp_parser_class", "class");
                 tp_parser_byte(c, '_');
@@ -3455,7 +3353,7 @@ static void tp_parser_emit_extras_scanner(tp_parser_emit *ctx,
                         "            }\n");
                 }
                 tp_parser_text(c, "            if (end > pos) {\n");
-                if (grammar->extras[0].policy == TP_EXTRA_SKIP) {
+                if (ep->policy == (uint8_t)TP_EXTRA_SKIP) {
                     tp_parser_text(c,
                         "                state->content_end = end;\n"
                         "                state->position = end;\n"
@@ -3478,20 +3376,19 @@ static void tp_parser_emit_extras_scanner(tp_parser_emit *ctx,
             }
 
             tp_parser_text(c, "        if (");
-            if (tp_parser_extra_prefix2(pat, pfx2)) {
+            if (ep->has_prefix2) {
                 tp_parser_text(c, "b == ");
-                tp_parser_u32(c, (uint32_t)pfx2[0]);
+                tp_parser_u32(c, (uint32_t)ep->prefix2[0]);
                 tp_parser_text(c, "u && pos + 1u < state->length && state->input[pos + 1u] == ");
-                tp_parser_u32(c, (uint32_t)pfx2[1]);
+                tp_parser_u32(c, (uint32_t)ep->prefix2[1]);
                 tp_parser_text(c, "u && ");
-            } else if (pat != 0 && pat->first_byte_state != 0 && !pat->first_byte_any) {
-                bit_count = tp_parser_mask_popcount(pat->first_byte_set, &single_byte);
-                if (bit_count == 1u) {
+            } else if (ep->has_first_mask) {
+                if (ep->first_popcount == 1u) {
                     tp_parser_text(c, "b == ");
-                    tp_parser_u32(c, single_byte);
+                    tp_parser_u32(c, (uint32_t)ep->single_byte);
                     tp_parser_text(c, "u && ");
-                } else if (bit_count > 1u) {
-                    uint32_t mask_id = tp_parser_intern_choice_mask(ctx, pat->first_byte_set);
+                } else if (ep->first_popcount > 1u) {
+                    uint32_t mask_id = tp_parser_intern_choice_mask(ctx, ep->first_mask);
                     tp_parser_text(c, "((");
                     tp_parser_name(c, ctx->prefix, "tp_parser_choice_mask", "choice_mask");
                     tp_parser_byte(c, '_');
@@ -4365,54 +4262,22 @@ static void tp_parser_emit_body(tp_parser_emit *ctx, uint32_t start_symbol,
                 const tp_ir *pat = grammar->tokens[ti].pattern;
                 tp_parser_collect_classes(ctx, pat);
                 if (pat != 0 && pat->first_byte_state != 0 && !pat->first_byte_any &&
-                    tp_parser_mask_popcount(pat->first_byte_set, 0) > 1u)
+                    tp_plan_mask_popcount(pat->first_byte_set, 0) > 1u)
                     tp_parser_intern_choice_mask(ctx, pat->first_byte_set);
             }
-            if (grammar->extras_lead_state && !grammar->extras_lead_open) {
+            if (tp_plan_build_extras(grammar->arena,
+                                     (tp_extras_plan_spec){
+                                         grammar, ctx->uses_recover, ctx->uses_slots
+                                     },
+                                     &ctx->extras_plan) &&
+                ctx->extras_plan.lead_closed) {
                 ctx->extras_fast = 1;
-                if (!ctx->uses_recover && !ctx->uses_slots && grammar->extra_count > 0) {
-                    int has_error_extra = 0;
-                    for (i = 0; i < grammar->extra_count; i++)
-                        if (grammar->extras[i].policy == TP_EXTRA_ERROR)
-                            has_error_extra = 1;
-                    if (!has_error_extra) {
-                        uint32_t ti0 = tp_parser_token_index(grammar, grammar->extras[0].token_symbol);
-                        const tp_ir *pat0 = (ti0 != TP_NO_INDEX)
-                            ? tp_parser_unwrap_single_seq(grammar->tokens[ti0].pattern) : 0;
-                        if (pat0 != 0 && pat0->op == TP_OP_REPEAT &&
-                            pat0->min >= 1u && pat0->max == 0u && pat0->child_count >= 1u) {
-                            const tp_ir *elem0 = tp_parser_unwrap_single_seq(pat0->children[0]);
-                            if (elem0 != 0 && elem0->op == TP_OP_CLASS) {
-                                uint32_t b;
-                                for (b = 0; b < 256u; b++) {
-                                    int present = ((elem0->cls.bits[b >> 3] >> (b & 7)) & 1) ? 1 : 0;
-                                    if (elem0->cls.negated)
-                                        present = !present;
-                                    ctx->space_fast_bytes[b] = (uint8_t)present;
-                                }
-                                ctx->space_fast_class_id = tp_parser_intern_byte_table(
-                                    ctx, ctx->space_fast_bytes);
-                                ctx->space_rest_class_id = TP_NO_INDEX;
-                                ctx->space_rest_closed   = (pat0->min == 1u);
-                            } else if (elem0 != 0 && elem0->op == TP_OP_CHOICE) {
-                                tp_parser_lex_choice split;
-                                tp_parser_split_lex_choice(elem0, &split);
-                                if (split.lead_count > 0u) {
-                                    uint32_t b;
-                                    for (b = 0; b < 256u; b++)
-                                        ctx->space_fast_bytes[b] = split.fast_bytes[b];
-                                    ctx->space_fast_class_id = tp_parser_intern_byte_table(
-                                        ctx, ctx->space_fast_bytes);
-                                    if (pat0->min == 1u && split.rest_closed) {
-                                        ctx->space_rest_closed = 1;
-                                        if (split.lead_count < elem0->child_count) {
-                                            ctx->space_rest_class_id = tp_parser_intern_byte_table(
-                                                ctx, split.rest_bytes);
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                if (ctx->extras_plan.has_space_fast) {
+                    ctx->space_fast_class_id = tp_parser_intern_byte_table(
+                        ctx, ctx->extras_plan.space_fast_bytes);
+                    if (ctx->extras_plan.has_space_rest) {
+                        ctx->space_rest_class_id = tp_parser_intern_byte_table(
+                            ctx, ctx->extras_plan.space_rest_bytes);
                     }
                 }
             }
@@ -4948,15 +4813,16 @@ static void tp_parser_emit_all(tp_parser_cursor *cursor, const char *prefix,
     ctx.ladder_count          = 0;
     ctx.extras_baked          = 0;
     ctx.extras_fast           = 0;
+    ctx.extras_plan.entries   = 0;
+    ctx.extras_plan.count     = 0;
+    ctx.extras_plan.lead_closed = 0;
+    ctx.extras_plan.fast_peek_eligible = 0;
+    ctx.extras_plan.has_space_fast = 0;
+    ctx.extras_plan.space_rest_closed = 0;
+    ctx.extras_plan.has_space_rest = 0;
     ctx.space_fast_class_id   = TP_NO_INDEX;
     ctx.space_rest_class_id   = TP_NO_INDEX;
-    ctx.space_rest_closed     = 0;
     ctx.at_rule_root          = 0;
-    {
-        uint32_t sb;
-        for (sb = 0; sb < 256u; sb++)
-            ctx.space_fast_bytes[sb] = 0;
-    }
     ctx.chunk_loop      = 0;
     ctx.chunk_has_eof   = 0;
     ctx.chunk_min       = 0;

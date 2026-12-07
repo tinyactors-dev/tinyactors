@@ -530,6 +530,55 @@ typedef struct tp_vm_choice {
     const uint64_t *masks64;   /* 256-entry bitmask when 9..64 alts, else NULL  */
 } tp_vm_choice;
 
+/* ** Tier 1 shared grammar analyses (plan.c).
+** Target-independent analyses computed once from tinyparse_grammar and shared
+** across the runtime VM, generated C parser, and future zero-FFI backends. */
+typedef struct tp_lex_choice_split {
+    uint32_t lead_count;
+    int      rest_closed;
+    uint8_t  fast_bytes[256];
+    uint8_t  rest_bytes[256];
+} tp_lex_choice_split;
+
+typedef struct tp_extra_entry_plan {
+    uint32_t token_index;
+    uint32_t token_symbol;
+    uint8_t  policy;
+    uint8_t  attach;
+    uint8_t  has_prefix2;
+    uint8_t  prefix2[2];
+    uint8_t  has_first_mask;
+    uint8_t  single_byte;
+    uint32_t first_popcount;
+    uint8_t  first_mask[32];
+} tp_extra_entry_plan;
+
+typedef struct tp_extras_plan_spec {
+    const tinyparse_grammar *grammar;
+    int                      uses_recover; /* < 0: scan grammar rules */
+    int                      uses_slots;   /* < 0: scan grammar rules */
+} tp_extras_plan_spec;
+
+typedef struct tp_extras_plan {
+    tp_extra_entry_plan *entries;
+    uint32_t             count;
+    uint8_t              lead_closed;
+    uint8_t              lead_bits[32];
+    uint8_t              fast_peek_eligible;
+    uint8_t              has_space_fast;
+    uint8_t              space_rest_closed;
+    uint8_t              has_space_rest;
+    uint8_t              space_fast_bytes[256];
+    uint8_t              space_rest_bytes[256];
+} tp_extras_plan;
+
+const tp_ir *tp_plan_unwrap_single_seq(const tp_ir *ir);
+uint32_t tp_plan_mask_popcount(const uint8_t *bits, uint32_t *single_byte);
+int tp_plan_mask_disjoint_bytes(const uint8_t *mask, const uint8_t *bytes256);
+void tp_plan_split_lex_choice(const tp_ir *ir, tp_lex_choice_split *out);
+int tp_plan_build_extras(tp_arena *arena, tp_extras_plan_spec spec,
+                         tp_extras_plan *out);
+
 /* ** A lowered grammar: flat linear instruction stream plus choice dispatch
 ** tables, all arena-allocated and read-only during dispatch. */
 typedef struct tp_program {
@@ -546,6 +595,7 @@ typedef struct tp_program {
     uint32_t        choice_alt_capacity;
     uint32_t        start_program;     /* entry pc for the start rule body      */
     const tinyparse_grammar *grammar;
+    tp_extras_plan *extras_plan;       /* lazily built for VM (NULL when frozen)*/
 } tp_program;
 
 /* ** Lower a compiled grammar's start rule (and everything it reaches) to a flat
@@ -1690,6 +1740,7 @@ typedef struct tp_vm_state {
     /* Cached (parser->engine->plug_count != 0) so hot enter/exit/leaf checks
     ** avoid three dependent pointer dereferences per call. */
     uint8_t              has_plugs;
+    const tp_extras_plan *extras_plan;
     /* W17-2 baked extras scanner. tp_vm_consume_extras matches the trivia tokens
     ** (whitespace, comments) by looping tp_token_match_memo over the extras table --
     ** the generic token VM, the last large token-VM slice once the per-token leaf

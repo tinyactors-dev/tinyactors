@@ -141,6 +141,7 @@ Around the pipeline:
 | [`nodetypes.c`](../../src/nodetypes.c) | renders a compiled grammar's node kinds and fields as JSON |
 | [`emit.c`](../../src/emit.c) | writes a generated module: the packed grammar as a C array |
 | [`emitparser.c`](../../src/emitparser.c) | writes a generated parser |
+| [`plan.c`](../../src/plan.c) | Tier 1 shared grammar analyses (extras, lex-choice splits, choice/FIRST masks, tail-call and ladder plans) |
 | [`tables.c`](../../src/tables.c) | freezes a loaded grammar and writes it into a generated parser as static const tables |
 | [`version.c`](../../src/version.c) | the version string |
 
