@@ -807,7 +807,8 @@ bool ta_tree_script(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
 /* ---- import()'s bodies (ta_plan_dynamic_imports). */
 
 /* The link error of a module in the graph an evaluator evaluates (the module, and what it imports that
- * the start leaves), or NULL. */
+ * the start leaves, and the module a deferred module defers, which is linked though not evaluated),
+ * or NULL. */
 static const char *ta_tree_graph_link_error(const ta_program *program, uint32_t module)
 {
     uint32_t sources = program->source_capacity;
@@ -821,6 +822,7 @@ static const char *ta_tree_graph_link_error(const ta_program *program, uint32_t 
     while (pending) {
         const ta_module_plan *plan = &program->plans[work[--pending]];
         if (plan->link_error) return plan->link_error;
+        if (plan->deferred && !seen[plan->deferred - 1]) { seen[plan->deferred - 1] = true; work[pending++] = plan->deferred - 1; }
         for (const ta_dependency *d = plan->dependency; d; d = d->next)
             if (!seen[d->source] && program->plans[d->source].evaluated) { seen[d->source] = true; work[pending++] = d->source; }
     }

@@ -1304,7 +1304,10 @@ static const char ta_import_helper_text[] =
     "    throw found ? new SyntaxError(\"a source text module has no source phase\") :\n"
     "      new TypeError(\"import.source() names a module that does not exist\");\n"
     "  })();\n"
-    "}\n"
+    "}\n";
+
+/* The rest of the import helper (one literal would exceed what C requires a compiler to accept). */
+static const char ta_import_helper_defer[] =
     "export function deferredNamespace(evaluate: any, shape: any): any {\n"
     "  let state = 0, real: any;\n"
     "  const t = Object.create(null);\n"
@@ -1316,7 +1319,13 @@ static const char ta_import_helper_text[] =
     "    if (typeof k === \"symbol\" || k === \"then\") return t;\n"
     "    if (state === 2) throw real;\n"
     "    if (state === 0) {\n"
-    "      try { real = evaluate(); } catch (e) { state = 2; real = e; throw e; }\n"
+    "      if (evaluate.failed) { state = 2; real = evaluate.error; throw real; }\n"
+    "      try { real = evaluate(); } catch (e) {\n"
+    "        state = 2; real = e;\n"
+    "        evaluate.failed = true; evaluate.error = e; dynamicImport.failed = true;\n"
+    "        throw e;\n"
+    "      }\n"
+    "      evaluate.done = true;\n"
     "      state = 1;\n"
     "    }\n"
     "    return real;\n"
@@ -1361,9 +1370,13 @@ static bool ta_import_helper(const ta_module_reader *reader)
     if (program->import_helper) return true;
     ta_place place = ta_reader_place(reader, reader->offset);
     if (!ta_reserve_sources(compilation, program, compilation->source_count + 1)) return ta_error(&place, "too many modules");
+    size_t first = sizeof ta_import_helper_text - 1, second = sizeof ta_import_helper_defer - 1;
+    uint8_t *text = ta_allocate(program->scratch, first + second, 1);
+    if (!text) return ta_limit(&place, "modules exceed compilation workspace");
+    ta_copy(text, ta_import_helper_text, first);
+    ta_copy(text + first, ta_import_helper_defer, second);
     uint32_t index = compilation->source_count++;
-    compilation->sources[index] = (ta_tinyscript_source){ta_text(ta_import_helper_name),
-        {(const uint8_t *)ta_import_helper_text, sizeof ta_import_helper_text - 1}};
+    compilation->sources[index] = (ta_tinyscript_source){ta_text(ta_import_helper_name), {text, first + second}};
     program->import_helper = index + 1;
     ta_include_module(program, index);
     return true;

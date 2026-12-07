@@ -539,6 +539,33 @@ export async function main() {
     <command args="run defer-computed/main.js"><stdout>["settled","order evaluated",41,true,true,"TypeError"]</stdout></command>
     <command args="run --target wasm-host defer-computed/main.js"><stdout>["settled","order evaluated",41,true,true,"TypeError"]</stdout></command>
   </case>
+  <case id="import-defer-evaluation-error">
+    <description>A deferred namespace of a module whose evaluation threw, for an import() of it, throws that same error when a key is read; a deferred module whose graph does not link makes an import() of its importer reject with a SyntaxError and evaluate nothing.</description>
+    <file name="defer-throws/payment.js">globalThis.events.push("payment evaluated");
+throw new Error("card declined");
+export const amount = 1;</file>
+    <file name="defer-throws/main.js">import defer * as payment from "./payment.js";
+globalThis.events = [];
+export async function main() {
+  let first, second;
+  await import("./payment.js").catch((e) =&gt; { first = e; });
+  try { payment.amount; } catch (e) { second = e; }
+  events.push(first.message, first === second);
+  return events;
+}</file>
+    <file name="defer-throws/broken.js">import defer * as refund from "./refund.js";
+globalThis.events.push("broken evaluated");</file>
+    <file name="defer-throws/refund.js">import  from "./missing.js";</file>
+    <file name="defer-throws/checkout.js">globalThis.events = [];
+export async function main() {
+  await import("./broken.js").catch((e) =&gt; { events.push(e.constructor.name); });
+  return events;
+}</file>
+    <command args="run defer-throws/main.js"><stdout>["payment evaluated","card declined",true]</stdout></command>
+    <command args="run --target wasm-host defer-throws/main.js"><stdout>["payment evaluated","card declined",true]</stdout></command>
+    <command args="run defer-throws/checkout.js"><stdout>["SyntaxError"]</stdout></command>
+    <command args="run --target wasm-host defer-throws/checkout.js"><stdout>["SyntaxError"]</stdout></command>
+  </case>
   <case id="dynamic-import-candidates">
     <description>--import-candidates DIR adds DIR's modules to what a computed import() can name, though no import reaches them: each evaluates when an import() names it, its own imports first. One whose imports do not link rejects with a SyntaxError and evaluates nothing, so a later import() of a module it imports still evaluates; one with a top-level await, and a name outside the candidates, reject with a TypeError, as for a module the program lacks. Without the flag only the program's modules count.</description>
     <file name="candidates/main.js">const settle = (p) =&gt; p.then((ns) =&gt; Object.keys(ns).sort().join("+"), (e) =&gt; e.constructor.name);

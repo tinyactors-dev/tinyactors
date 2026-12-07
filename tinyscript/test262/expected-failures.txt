@@ -1010,7 +1010,7 @@ language/identifiers/start-unicode-8.0.0-class.js
 language/identifiers/start-unicode-9.0.0-class-escaped.js
 language/identifiers/start-unicode-9.0.0-class.js
 
-# language/import: 47 failing (wrong-output 2, runtime-error 35, unsupported 10); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# language/import: 45 failing (runtime-error 35, unsupported 10); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 language/import/dup-bound-names.js
 language/import/import-defer/deferred-namespace-object/identity.js
 language/import/import-defer/errors/get-other-while-dep-evaluating-async/main.js
@@ -1020,8 +1020,6 @@ language/import/import-defer/errors/get-other-while-evaluating/main.js
 language/import/import-defer/errors/get-self-while-evaluating-async/main.js
 language/import/import-defer/errors/get-self-while-evaluating.js
 language/import/import-defer/errors/module-throws/defer-import-after-evaluation.js
-language/import/import-defer/errors/module-throws/third-party-evaluation-after-defer-import.js
-language/import/import-defer/errors/resolution-error/import-defer-of-missing-module-fails.js
 language/import/import-defer/evaluation-top-level-await/async-cycle-dependency-of-deferred-module/main.js
 language/import/import-defer/evaluation-top-level-await/flattening-order/main.js
 language/import/import-defer/evaluation-top-level-await/import-defer-async-module/main.js
