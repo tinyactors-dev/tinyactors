@@ -885,8 +885,15 @@ bool ta_tagged_yield(const ta_tinyscript_executor *state);
 bool ta_record_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint);
 /* Whether ToPrimitive of an array or a function calls a method of the program's (a Symbol.toPrimitive,
  * or a valueOf, toString or join that is not the built-in one): an operator then converts it on the
- * coercion driver's guest frame, as it does an ordinary object. */
+ * coercion driver's guest frame, as it does an ordinary object. An array's is too when one of its
+ * elements' ToString is (ta_text_guest): its join, run on the element driver, converts it. */
 bool ta_guest_conversion(const ta_tinyscript_executor *state, ta_binary64 value);
+/* Whether ToString of a value can run guest code, looked at one level deep: a Proxy, an object whose
+ * @@toPrimitive, toString or valueOf is the program's, an array or a function whose conversion
+ * methods are, or an array that holds an object (its own join then decides for its elements). */
+bool ta_text_guest(const ta_tinyscript_executor *state, ta_binary64 value);
+/* Whether a dense array holds an element whose ToString can run guest code (ta_text_guest). */
+bool ta_elements_text_guest(const ta_tinyscript_executor *state, const ta_array *array);
 bool ta_loose_equal(ta_tinyscript_executor *state);
 bool ta_value_relational(ta_tinyscript_executor *state);
 bool ta_value_bits(ta_tinyscript_executor *state, ta_operands operands, uint8_t opcode);
@@ -937,6 +944,8 @@ void ta_driver_await(ta_frame *driver, uint32_t step);
 void ta_driver_continue(ta_frame *driver, uint32_t step);
 /* The kind a driver was started with, which its steps keep. */
 ta_driver_kind ta_driver_kind_of(const ta_frame *driver);
+/* A frame's driver step, the one it resumes at; false when the frame is no driver's. */
+bool ta_driver_step_of(const ta_frame *frame, uint32_t *step);
 bool ta_driver_call(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_call_spec *call);
 bool ta_driver_construct(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_call_spec *call);
 /* A step's end: the driver's value, as a frame's return (ta_leave_frame), or its throw. */

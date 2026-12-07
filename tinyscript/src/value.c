@@ -151,10 +151,15 @@ static bool ta_chain_native(const ta_tinyscript_executor *state, ta_binary64 val
  * tries it first otherwise), the built-in toString, and for an array the built-in join that its toString
  * calls. The operators run a method of the program's on a guest frame (ta_guest_conversion); a native
  * that meets one refuses it (ta_builtin_conversion): a native calls no guest code. */
-static bool ta_conversion_builtin(const ta_tinyscript_executor *state, ta_binary64 value, ta_primitive_hint hint)
+static bool ta_conversion_methods(const ta_tinyscript_executor *state, ta_binary64 value, ta_primitive_hint hint)
 {
     bool array = ta_tag_kind(value.bits) == TA_ARRAY;
     if ((!array && !ta_callable(value)) || ta_proxy_object(state, value)) return true; /* A Proxy: ta_proxy_converted. */
+    const ta_array *elements = array ? ta_array_at(state, ta_unpack_scalar(value)) : NULL;
+    const ta_hot_state *hot = ta_hot_view(state);
+    if (elements && elements->elements.dense && !elements->elements.properties && hot->array_methods.epoch == hot->field_epoch &&
+        hot->array_methods.parent == ta_array_parent(state, elements))
+        return hint == TA_HINT_STRING ? hot->array_methods.string : hot->array_methods.other;
     ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
     uint64_t exotic = ta_tag_prefix(TA_VOID);
     ta_chain_lookup(state, (ta_key_query){value, &special}, &exotic);
@@ -162,6 +167,51 @@ static bool ta_conversion_builtin(const ta_tinyscript_executor *state, ta_binary
         (hint == TA_HINT_STRING || ta_chain_native(state, value, TA_NATIVE_VALUEOF)) &&
         ta_chain_native(state, value, array ? TA_NATIVE_PROTO_ARRAY_TOSTRING : TA_NATIVE_PROTO_FUNCTION_TOSTRING) &&
         (!array || ta_chain_native(state, value, TA_NATIVE_PROTO_ARRAY_JOIN));
+}
+
+/* Whether the method of the key found on value's chain is guest code: a function or an accessor (a
+ * Proxy met on the chain is one). */
+static bool ta_chain_guest(const ta_tinyscript_executor *state, ta_binary64 value, ta_key key)
+{
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, (ta_key_query){value, &key}, &raw);
+    return ta_tag_kind(raw) == TA_FUNCTION || ta_tag_kind(raw) == TA_ACCESSOR;
+}
+
+bool ta_text_guest(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (!ta_object_type(kind)) return false;
+    if (ta_proxy_object(state, value)) return true;
+    if (kind == TA_ARRAY || ta_callable(value)) {
+        if (!ta_conversion_methods(state, value, TA_HINT_STRING)) return true;
+        const ta_array *array = kind == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(value)) : NULL;
+        for (uint32_t i = 0; array && array->elements.dense && i < array->elements.size && i < array->length; ++i)
+            if (ta_object_type(ta_tag_kind(array->elements.values[i]))) return true;
+        return false;
+    }
+    return ta_chain_guest(state, value, ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE)) ||
+        ta_chain_guest(state, value, ta_native_key(TA_NATIVE_TOSTRING)) || ta_chain_guest(state, value, ta_native_key(TA_NATIVE_VALUEOF));
+}
+
+bool ta_elements_text_guest(const ta_tinyscript_executor *state, const ta_array *array)
+{
+    if (!array || !array->elements.dense) return false;
+    const uint64_t *values = array->elements.values;
+    uint32_t count = array->elements.size < array->length ? array->elements.size : array->length;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint8_t kind = ta_tag_kind(values[i]);
+        if (kind != TA_STRING && kind != TA_NUMBER && ta_text_guest(state, (ta_binary64){.bits = values[i]})) return true;
+    }
+    return false;
+}
+
+/* ta_conversion_methods, and for an array no element whose ToString in its join is guest code. */
+static bool ta_conversion_builtin(const ta_tinyscript_executor *state, ta_binary64 value, ta_primitive_hint hint)
+{
+    if (!ta_conversion_methods(state, value, hint)) return false;
+    if (ta_tag_kind(value.bits) != TA_ARRAY || ta_proxy_object(state, value)) return true;
+    return !ta_elements_text_guest(state, ta_array_at(state, ta_unpack_scalar(value)));
 }
 
 bool ta_guest_conversion(const ta_tinyscript_executor *state, ta_binary64 value)
@@ -209,6 +259,18 @@ static bool ta_primitive_replayed(ta_tinyscript_executor *state, const ta_replay
  * caller's text; one that runs guest code is replayed as a record's is, *value then its primitive. */
 static bool ta_builtin_conversion(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint)
 {
+    const ta_array *array = ta_tag_kind(value->bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(*value)) : NULL;
+    ta_hot_state *hot = ta_hot(state);
+    if (array && array->elements.dense && !array->elements.properties && !ta_proxy_object(state, *value) &&
+        (hot->array_methods.epoch != hot->field_epoch || hot->array_methods.parent != ta_array_parent(state, array))) {
+        /* Its prototype's conversion methods, remembered for the arrays that inherit from it. */
+        hot->array_methods.epoch = 0;
+        bool string = ta_conversion_methods(state, *value, TA_HINT_STRING), other = ta_conversion_methods(state, *value, TA_HINT_DEFAULT);
+        hot->array_methods.string = string;
+        hot->array_methods.other = other;
+        hot->array_methods.parent = ta_array_parent(state, array);
+        hot->array_methods.epoch = hot->field_epoch;
+    }
     if (ta_conversion_builtin(state, *value, hint)) return true;
     ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
     uint64_t exotic = ta_tag_prefix(TA_VOID);

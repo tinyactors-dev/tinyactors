@@ -1356,6 +1356,7 @@ static const uint16_t ta_window_routes[] = {
     TA_NATIVE_PROTO_ARRAY_REVERSE, TA_NATIVE_ARRAY_TO_REVERSED, TA_NATIVE_ARRAY_WITH, TA_NATIVE_PROTO_ARRAY_TOSPLICED,
     TA_NATIVE_PROTO_ARRAY_COPYWITHIN, TA_NATIVE_PROTO_ARRAY_FILL, TA_NATIVE_PROTO_ARRAY_UNSHIFT, TA_NATIVE_PROTO_ARRAY_SHIFT,
     TA_NATIVE_ARRAY_APPEND, TA_NATIVE_ARRAY_INCLUDES, TA_NATIVE_ARRAY_INDEX_OF, TA_NATIVE_ARRAY_LAST_INDEX_OF,
+    TA_NATIVE_PROTO_ARRAY_JOIN, TA_NATIVE_PROTO_ARRAY_TOSTRING,
 };
 
 /* hot.native_routes: a bit for each native ta_call_window routes, by the ids it names and the tables
@@ -1718,9 +1719,10 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         if (!ta_species_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}, &driven)) return false;
         if (driven) return true;
     }
-    if (__builtin_expect(state->hot.has_proxies || state->hot.has_guest_accessors, 0) && !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
-        !ta_elements_plain(state, frame[0])) {
-        bool driven; /* A Proxy receiver or an index accessor runs on the element driver (elements.c). */
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && (id == TA_NATIVE_PROTO_ARRAY_JOIN || id == TA_NATIVE_PROTO_ARRAY_TOSTRING ||
+        (__builtin_expect(state->hot.has_proxies || state->hot.has_guest_accessors, 0) && !ta_elements_plain(state, frame[0])))) {
+        /* A Proxy receiver, an index accessor or join's guest ToString runs on the element driver (elements.c). */
+        bool driven;
         if (!ta_elements_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}, &driven)) return false;
         if (driven) return true;
     }
@@ -2226,7 +2228,11 @@ invoke:;
             state->hot.status = running;
             return ta_replay_start(state, &(ta_replay_request){&replay, frame, count, base, shape, truth_result});
         }
-        if (!ok && id == TA_NATIVE_PROTO_ARRAY_JOIN && replay.closed && state->hot.status == TA_TINYSCRIPT_UNSUPPORTED && !state->hot.pending_error) {
+        /* join or toString that met guest code ta_elements_start did not foresee (an element of a nested
+         * array that is not dense, say) runs again on the element driver, but only when its replay ran
+         * no guest code yet: the driver would run that again. */
+        if (!ok && (id == TA_NATIVE_PROTO_ARRAY_JOIN || id == TA_NATIVE_PROTO_ARRAY_TOSTRING) && replay.logged == 0 &&
+            state->hot.status == TA_TINYSCRIPT_UNSUPPORTED && !state->hot.pending_error) {
             state->hot.status = running;
             return ta_elements_join_start(state, &(ta_iterator_method){id, frame, count, base, truth_result});
         }

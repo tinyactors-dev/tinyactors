@@ -23,8 +23,6 @@ built-ins/Array/prototype/flat/target-array-with-non-configurable-property.js
 built-ins/Array/prototype/flat/target-array-with-non-writable-property.js
 built-ins/Array/prototype/reverse/length-exceeding-integer-limit-with-proxy.js
 built-ins/Array/prototype/splice/property-traps-order-with-species.js
-built-ins/Array/prototype/toString/S15.4.4.2_A1_T4.js
-built-ins/Array/prototype/toString/non-callable-join-string-tag.js
 
 # built-ins/ArrayIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in reading a length getter
 built-ins/ArrayIteratorPrototype/next/next-reads-index-before-length.js

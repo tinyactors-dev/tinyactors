@@ -633,6 +633,10 @@ typedef struct {
      * written since (field_epoch): an array that inherits from it and has no accessor of its own
      * runs Array.prototype's element methods in the native (ta_elements_plain). */
     struct { uint64_t parent; uint32_t epoch; } plain_chain;
+    /* A prototype whose chain gives an array that holds only elements the built-in conversion
+     * methods, for a string hint and for the others, while no prototype has been written since
+     * (field_epoch): ta_conversion_methods reads it, ta_builtin_conversion fills it. */
+    struct { uint64_t parent; uint32_t epoch; bool string, other; } array_methods;
     /* A read a record of the layout with the prototype finds on its chain, not on itself (the layout
      * holds no such key), while no prototype has been written since (field_epoch). */
     ta_inherited_read inherited[TA_INHERITED_CACHE_SIZE];
@@ -2542,6 +2546,7 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
         hot->keyless.prototype = 0;
         hot->regexp_exec_epoch = 0;
         hot->plain_chain.parent = 0;
+        hot->array_methods.parent = 0;
         hot->field_epoch = 1;
     }
 }

@@ -7,14 +7,17 @@
  * DeletePropertyOrThrow. Each Get is ta_driver_get; HasProperty and DeletePropertyOrThrow are answered
  * in C unless their object is a Proxy, then a request of Reflect's; a Set is answered in C unless it
  * meets a setter or a Proxy, then a request of Reflect.set, whose false is a TypeError. A step answers
- * what it can in C and makes at most one request. */
+ * what it can in C and makes at most one request. join and toString run here once their native has
+ * refused guest code (ta_elements_join_start): join converts each element in order, an object's
+ * ToString a request, and an array met again inside its own join as ""; toString calls Get(O, "join")
+ * or, when that is not callable, Object.prototype.toString. */
 #include "runtime.h"
 
 /* The modes, one per method. */
 enum {
     TA_ELEMENTS_REVERSE, TA_ELEMENTS_TO_REVERSED, TA_ELEMENTS_WITH, TA_ELEMENTS_TO_SPLICED, TA_ELEMENTS_COPY_WITHIN,
     TA_ELEMENTS_FILL, TA_ELEMENTS_UNSHIFT, TA_ELEMENTS_SHIFT, TA_ELEMENTS_PUSH, TA_ELEMENTS_INCLUDES, TA_ELEMENTS_INDEX_OF,
-    TA_ELEMENTS_LAST_INDEX_OF, TA_ELEMENTS_JOIN, TA_ELEMENTS_LOCALES, TA_ELEMENTS_MODES
+    TA_ELEMENTS_LAST_INDEX_OF, TA_ELEMENTS_JOIN, TA_ELEMENTS_LOCALES, TA_ELEMENTS_TO_STRING, TA_ELEMENTS_MODES
 };
 /* The operands: O, the record, A (the array made, or reverse's upper value), k (the index read),
  * a value kept across requests, the index written (or a loop's end), and a count (or reverse's
@@ -34,7 +37,7 @@ enum {
     TA_ELEMENTS_PAIR, TA_ELEMENTS_LOWER_HAS, TA_ELEMENTS_LOWER_GOT, TA_ELEMENTS_UPPER_HAS, TA_ELEMENTS_UPPER_GOT,
     TA_ELEMENTS_PAIR_WRITTEN, TA_ELEMENTS_SHIFT_FIRST, TA_ELEMENTS_LENGTH_WRITTEN,
     TA_ELEMENTS_JOIN_SEP, TA_ELEMENTS_JOIN_SEP_GOT, TA_ELEMENTS_JOIN_NEXT, TA_ELEMENTS_JOIN_GOT, TA_ELEMENTS_JOIN_STR, TA_ELEMENTS_JOIN_DONE,
-    TA_ELEMENTS_LOCALE_NEXT, TA_ELEMENTS_LOCALE_HAS, TA_ELEMENTS_LOCALE_GOT,
+    TA_ELEMENTS_LOCALE_NEXT, TA_ELEMENTS_LOCALE_HAS, TA_ELEMENTS_LOCALE_GOT, TA_ELEMENTS_METHOD_GOT,
     TA_ELEMENTS_PHASES
 };
 /* Reverse's flags: lowerExists, upperExists, and its writes done (two bits). */
@@ -370,6 +373,38 @@ static bool ta_elements_prepare(ta_tinyscript_executor *state, ta_frame *driver,
     }
 }
 
+/* Whether a join below is joining list, whose ToString is then "" as engines answer a cycle (the
+ * specification's recursion would exhaust the stack). */
+static bool ta_elements_joining(ta_tinyscript_executor *state, ta_binary64 list)
+{
+    for (uint32_t i = 0; i < state->frame_count; ++i) {
+        const ta_frame *frame = ta_frame_at(state, i);
+        uint32_t step;
+        if (ta_driver_step_of(frame, &step) && ta_driver_kind_of(frame) == TA_DRIVER_ELEMENTS &&
+            step / TA_ELEMENTS_PHASES == TA_ELEMENTS_JOIN && frame->locals[TA_ELEMENTS_OBJECT].bits == list.bits) return true;
+    }
+    return false;
+}
+
+/* join's result: A's strings with the separator between them, joined here, not by a call of join,
+ * which A's chain could send back to this driver. */
+static bool ta_elements_joined(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 *locals = driver->locals;
+    uint32_t first = ta_stack_depth(state);
+    ta_join_levels levels = {0};
+    for (double i = 0;; ++i) {
+        const ta_array *parts = ta_array_at(state, ta_unpack_scalar(locals[TA_ELEMENTS_RESULT]));
+        if (!parts) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (i >= parts->length) break;
+        uint32_t before = ta_stack_depth(state);
+        if ((i > 0 && !ta_push(state, ta_unpack_scalar(locals[TA_ELEMENTS_HELD]))) ||
+            !ta_push(state, ta_unpack_scalar((ta_binary64){.bits = ta_array_element(state, parts, i)})) ||
+            !ta_join_levels_settle(state, &levels, ta_stack_depth(state) - before)) return false;
+    }
+    return ta_join_text_parts(state, first) && ta_driver_return(state, driver, ta_pop_slot(state));
+}
+
 /* A step's answer that is not a value ends the step: a request made (true), or an error (false). */
 static bool ta_elements_ended(ta_driver_got got)
 {
@@ -393,6 +428,13 @@ static bool ta_elements_run(ta_tinyscript_executor *state, ta_frame *driver, ta_
         double k = locals[TA_ELEMENTS_INDEX].number;
         switch (at.phase) {
             case TA_ELEMENTS_START:
+                if (mode == TA_ELEMENTS_TO_STRING) { /* toString: Get(O, "join"). */
+                    got = ta_driver_get(state, driver, &(ta_driver_read){locals[TA_ELEMENTS_OBJECT],
+                        ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + TA_NATIVE_PROTO_ARRAY_JOIN), ta_elements_step(mode, TA_ELEMENTS_METHOD_GOT), &at.value});
+                    if (got != TA_DRIVER_GET_VALUE) return ta_elements_ended(got);
+                    at.phase = TA_ELEMENTS_METHOD_GOT;
+                    continue;
+                }
                 got = ta_driver_get(state, driver, &(ta_driver_read){locals[TA_ELEMENTS_OBJECT], ta_pack_value(TA_STRING, TA_FIELD_LENGTH),
                     ta_elements_step(mode, TA_ELEMENTS_LENGTH_GOT), &at.value});
                 if (got != TA_DRIVER_GET_VALUE) return ta_elements_ended(got);
@@ -665,10 +707,7 @@ static bool ta_elements_run(ta_tinyscript_executor *state, ta_frame *driver, ta_
                 continue;
             case TA_ELEMENTS_JOIN_NEXT: {
                 double length = ta_elements_count(state, driver, TA_ELEMENTS_LENGTH);
-                if (k >= length) {
-                    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ARRAY_JOIN),
-                        locals[TA_ELEMENTS_RESULT], &locals[TA_ELEMENTS_HELD], 1, ta_elements_step(mode, TA_ELEMENTS_JOIN_DONE)});
-                }
+                if (k >= length) return ta_elements_joined(state, driver);
                 got = ta_driver_get(state, driver, &(ta_driver_read){locals[TA_ELEMENTS_OBJECT], ta_elements_number(k),
                     ta_elements_step(mode, TA_ELEMENTS_JOIN_GOT), &at.value});
                 if (got != TA_DRIVER_GET_VALUE) return ta_elements_ended(got);
@@ -676,7 +715,7 @@ static bool ta_elements_run(ta_tinyscript_executor *state, ta_frame *driver, ta_
             /* fall through */
             case TA_ELEMENTS_JOIN_GOT: {
                 uint8_t kind = ta_tag_kind(at.value.bits);
-                if (kind == TA_VOID || kind == TA_NULL) {
+                if (kind == TA_VOID || kind == TA_NULL || (kind == TA_ARRAY && ta_elements_joining(state, at.value))) {
                     at.value = ta_pack_value(TA_STRING, (double)INT32_MIN);
                 } else if (kind == TA_SYMBOL) {
                     return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
@@ -694,6 +733,10 @@ static bool ta_elements_run(ta_tinyscript_executor *state, ta_frame *driver, ta_
                 locals[TA_ELEMENTS_INDEX] = ta_elements_number(k + 1);
                 at.phase = TA_ELEMENTS_JOIN_NEXT;
                 continue;
+            case TA_ELEMENTS_METHOD_GOT: /* toString: Call(join, O), or Object.prototype.toString when join is not callable. */
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){
+                    ta_callable(at.value) ? at.value : ta_pack_value(TA_NATIVE, TA_NATIVE_TOSTRING), locals[TA_ELEMENTS_OBJECT], NULL, 0,
+                    ta_elements_step(mode, TA_ELEMENTS_JOIN_DONE)});
             case TA_ELEMENTS_LOCALE_NEXT: {
                 double length = ta_elements_count(state, driver, TA_ELEMENTS_LENGTH);
                 if (k >= length) {
@@ -757,7 +800,7 @@ static unsigned ta_elements_mode(uint32_t id)
         [TA_ELEMENTS_UNSHIFT] = TA_NATIVE_PROTO_ARRAY_UNSHIFT, [TA_ELEMENTS_SHIFT] = TA_NATIVE_PROTO_ARRAY_SHIFT,
         [TA_ELEMENTS_PUSH] = TA_NATIVE_ARRAY_APPEND, [TA_ELEMENTS_INCLUDES] = TA_NATIVE_ARRAY_INCLUDES,
         [TA_ELEMENTS_INDEX_OF] = TA_NATIVE_ARRAY_INDEX_OF, [TA_ELEMENTS_LAST_INDEX_OF] = TA_NATIVE_ARRAY_LAST_INDEX_OF,
-        [TA_ELEMENTS_JOIN] = TA_NATIVE_PROTO_ARRAY_JOIN,
+        [TA_ELEMENTS_JOIN] = TA_NATIVE_PROTO_ARRAY_JOIN, [TA_ELEMENTS_TO_STRING] = TA_NATIVE_PROTO_ARRAY_TOSTRING,
     };
     unsigned mode = 0;
     while (mode < TA_ELEMENTS_MODES && natives[mode] != id) ++mode;
@@ -807,19 +850,21 @@ static bool ta_elements_chain_of(ta_tinyscript_executor *state, ta_binary64 pare
     return true;
 }
 
-/* Whether a step of the method on receiver can run guest code the array native refuses: a Proxy
- * receiver, a length getter, or an index accessor on the receiver or its chain (push reads only its
- * chain's: the indices it writes are past the receiver's). Looked for only once the program has
- * defined an accessor. An object that inherits from a Proxy stays the native's, which refuses it. */
-static bool ta_elements_guest(ta_tinyscript_executor *state, const ta_iterator_method *call, bool *guest)
+/* A method's mode and the record or array it runs on. */
+typedef struct { unsigned mode; ta_binary64 receiver; } ta_elements_on;
+
+/* Whether a step of the method can meet a getter: a length getter, or an index accessor on the
+ * receiver or its chain (push reads only its chain's: the indices it writes are past the
+ * receiver's). Looked for only once the program has defined an accessor. An object that inherits
+ * from a Proxy stays the native's, which refuses it. */
+static bool ta_elements_accessors(ta_tinyscript_executor *state, ta_elements_on on, bool *guest)
 {
-    unsigned mode = ta_elements_mode(call->id);
-    ta_binary64 receiver = call->frame[0];
+    ta_binary64 receiver = on.receiver;
     uint8_t kind = ta_tag_kind(receiver.bits);
-    *guest = ta_proxy_object(state, receiver) != NULL;
-    if (*guest || !state->hot.has_guest_accessors || (kind != TA_RECORD && kind != TA_ARRAY)) return true;
+    *guest = false;
+    if (!state->hot.has_guest_accessors) return true;
     bool own = false;
-    if (!(mode == TA_ELEMENTS_PUSH && kind == TA_ARRAY) && (uint32_t)receiver.bits && !ta_elements_index_accessor(state, receiver, &own))
+    if (!(on.mode == TA_ELEMENTS_PUSH && kind == TA_ARRAY) && (uint32_t)receiver.bits && !ta_elements_index_accessor(state, receiver, &own))
         return false;
     ta_elements_chain chain;
     if (!ta_elements_chain_of(state, ta_parent_ref(state, receiver), &chain)) return false;
@@ -830,6 +875,48 @@ static bool ta_elements_guest(ta_tinyscript_executor *state, const ta_iterator_m
     uint64_t raw = ta_tag_prefix(TA_VOID);
     ta_chain_lookup(state, (ta_key_query){receiver, &length}, &raw);
     *guest = ta_tag_kind(raw) == TA_ACCESSOR;
+    return true;
+}
+
+/* Whether join meets an element whose ToString can run guest code, or a getter. */
+static bool ta_elements_join_guest(ta_tinyscript_executor *state, ta_binary64 receiver, bool *guest)
+{
+    if (!ta_elements_accessors(state, (ta_elements_on){TA_ELEMENTS_JOIN, receiver}, guest)) return false;
+    if (*guest) return true;
+    const ta_array *array = ta_tag_kind(receiver.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(receiver)) : NULL;
+    if (array && array->elements.dense) {
+        *guest = ta_elements_text_guest(state, array);
+        return true;
+    }
+    ta_own_source data = {0};
+    if (!ta_own_source_for(state, receiver, &data)) return false;
+    for (uint32_t slot = 0; slot < data.named + data.slots && !*guest; ++slot) {
+        ta_map_pair item;
+        if (!ta_own_slot_value(state, (ta_own_position){&data, slot}, &item)) return false;
+        *guest = item.key.type == TA_NUMBER && ta_text_guest(state, (ta_binary64){.bits = item.value});
+    }
+    return true;
+}
+
+/* Whether a call of the method on receiver runs guest code the array native refuses, so that it runs
+ * here from its start, before the native could run any (its replay would, and running it again
+ * here would repeat it): a Proxy receiver, a getter it meets, join's element whose ToString is
+ * guest code, or toString's join that is a getter, a function of the program's, or the built-in
+ * join that would run here. */
+static bool ta_elements_guest(ta_tinyscript_executor *state, const ta_iterator_method *call, bool *guest)
+{
+    unsigned mode = ta_elements_mode(call->id);
+    ta_binary64 receiver = call->frame[0];
+    uint8_t kind = ta_tag_kind(receiver.bits);
+    *guest = ta_proxy_object(state, receiver) != NULL;
+    if (*guest || (kind != TA_RECORD && kind != TA_ARRAY)) return true;
+    if (mode == TA_ELEMENTS_JOIN) return ta_elements_join_guest(state, receiver, guest);
+    if (mode != TA_ELEMENTS_TO_STRING) return ta_elements_accessors(state, (ta_elements_on){mode, receiver}, guest);
+    ta_key key = ta_native_key(TA_NATIVE_PROTO_ARRAY_JOIN);
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, (ta_key_query){receiver, &key}, &raw);
+    if (raw == ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ARRAY_JOIN).bits) return ta_elements_join_guest(state, receiver, guest);
+    *guest = ta_tag_kind(raw) == TA_ACCESSOR || ta_tag_kind(raw) == TA_FUNCTION;
     return true;
 }
 
@@ -854,7 +941,7 @@ static bool ta_elements_launch(ta_tinyscript_executor *state, const ta_iterator_
 
 bool ta_elements_join_start(ta_tinyscript_executor *state, const ta_iterator_method *call)
 {
-    return ta_elements_launch(state, call, TA_ELEMENTS_JOIN);
+    return ta_elements_launch(state, call, call->id == TA_NATIVE_PROTO_ARRAY_TOSTRING ? TA_ELEMENTS_TO_STRING : TA_ELEMENTS_JOIN);
 }
 
 bool ta_elements_locales_start(ta_tinyscript_executor *state, const ta_locales_request *request)
