@@ -2688,6 +2688,21 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
     return true;
 }
 
+/* HasProperty of an ordinary record (the in operator) for a string or symbol key, by the lookup a
+ * record read makes: 1 or 0, or -1 for the general path. That path answers while any Proxy exists
+ * (a chain may reach its has trap), and for a record with exotic indices or a global's bindings. */
+static __attribute__((noinline)) int ta_bc_record_has(ta_tinyscript_executor *invocation, ta_binary64 receiver, ta_binary64 key_value)
+{
+    uint8_t kind = ta_tag_kind(key_value.bits);
+    if ((kind != TA_STRING && kind != TA_SYMBOL) || invocation->hot.has_proxies) return -1;
+    const ta_record *record = ta_record_at(invocation, (double)(uint32_t)receiver.bits);
+    ta_key key;
+    if (record == NULL || record->indices != TA_INDICES_NONE || record->builtin_namespace ||
+        !ta_property_key(invocation, key_value, &key) || (kind == TA_SYMBOL && ta_private_symbol(invocation, key_value))) return -1;
+    uint64_t value;
+    return ta_record_lookup(invocation, (ta_record_key){record, &key}, &value) ? 1 : 0;
+}
+
 /* A named field read on a module namespace (read's first, its second the name): the export's live
  * value, as its module reads it. False for the general path: a name that is no export, or a binding
  * still uninitialized. */
@@ -4699,6 +4714,15 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                 continue;
                             }
                         }
+                    }
+                }
+                if (ta_tag_kind(receiver.bits) == TA_RECORD) {
+                    int has = ta_bc_record_has(invocation, receiver, key);
+                    if (has >= 0) {
+                        locals[ip->dst].number = has;
+                        remaining -= cost;
+                        ++ip;
+                        continue;
                     }
                 }
                 goto slow_intrinsic;
