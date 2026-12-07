@@ -430,11 +430,6 @@ bool ta_tree_widen(ta_tree_lowering *lowering, uint32_t binding)
 {
     ta_tree_widening *widening = lowering->widening;
     if (binding == TA_RESOLVE_NONE || ta_tree_widened(lowering, binding) || widening->count == TA_TREE_WIDENED) return false;
-    /* An annotated parameter keeps its annotation: the refusal stands. */
-    ta_function *function = lowering->body->function;
-    for (uint32_t i = 0; i < lowering->local_count; ++i)
-        if (lowering->locals[i].binding == binding && lowering->locals[i].slot < function->parameter_count &&
-            !(function->inferred_parameters & (1u << lowering->locals[i].slot))) return false;
     widening->bindings[widening->count++] = binding;
     widening->asked = true;
     return false;
@@ -981,6 +976,7 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
      * start: that function's parameters are its own, and the initializer creates its closure. */
     const ta_lexical *lexical = lowering->body->lexical;
     bool initializer = lexical != NULL && lexical->initializer && !lexical->static_block;
+    uint32_t copied = 0; /* The copies of annotated parameters whose bindings are tagged locals. */
     for (uint32_t binding = initializer ? TA_RESOLVE_NONE : resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE;
          binding = resolved->bindings[binding].next) {
         const ta_resolved_binding *entry = &resolved->bindings[binding];
@@ -995,7 +991,20 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
         while (index < source->parameter_count && !ta_equal(source->parameters[index], entry->name)) ++index;
         if (index == source->parameter_count) return 0;
         if (ta_tree_parameter_form(source, index)) continue;
-        /* A generic entry's parameters are tagged already; a definition's inferred one may be widened. */
+        /* A generic entry's parameters are tagged already; a definition's inferred one may be widened.
+         * An annotated one keeps its representation, which its callers pass: its binding moves to a
+         * tagged local the body fills from it first. */
+        if (!base && ta_tree_widened(lowering, binding) && function->parameter_types[index] != TA_DYNAMIC &&
+            !(function->inferred_parameters & (1u << index))) {
+            uint8_t type = function->parameter_types[index];
+            uint32_t slot = ta_tree_declare_binding(lowering, binding, TA_DYNAMIC);
+            if (slot == UINT32_MAX) return 0;
+            uint32_t copy = ta_ir_local_set(&lowering->ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC,
+                .value = ta_ir_box(&lowering->ir, ta_ir_local_get(&lowering->ir, (ta_ir_local_get_fields){.local = index, .type = type}), 0)});
+            uint32_t steps[2] = {copied, copy};
+            copied = copied == 0 ? copy : ta_ir_sequence(&lowering->ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, 2}});
+            continue;
+        }
         if (!base && ta_tree_widened(lowering, binding)) function->parameter_types[index] = TA_DYNAMIC;
         if (!ta_tree_add_entry(lowering, (ta_tree_local){binding, index + base,
             base ? TA_DYNAMIC : function->parameter_types[index], false})) return 0;
@@ -1074,6 +1083,7 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
     ir->result = function->result_type;
     uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER});
     ta_ir_attach(ir, root, prologue);
+    if (copied != 0) ta_ir_attach(ir, root, copied);
     if (lowering->completes)
         ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = lowering->completion, .variable = TA_DYNAMIC,
             .value = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})}));

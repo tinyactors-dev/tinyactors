@@ -421,4 +421,14 @@ const o: any = {};
 ({k: ((o.y satisfies unknown))} = {k: 5});
 console.log(a, o.x, o.y);</file><command args="run asserted.ts"><stdout>2 4 5</stdout></command></case><case id="asserted-pattern-target"><description>An asserted pattern is no assignment target: an early error, as tsc gives one.</description><file name="pattern.ts">let a: any;
 [([a] as any)] = [[1]];</file><command args="compile --out build/ pattern.ts"><exit>failure</exit><contains stream="output">syntax error: Invalid destructuring assignment target</contains></command></case>
+  <case id="annotated-parameter-written">
+    <description>An annotated number parameter that is assigned a value of any type keeps taking a number from its callers; its binding is a tagged local the body fills from it first, so the assignment's string or number result reads right on both targets.</description>
+    <file name="written.ts">function add(total: number, e: any): number { total += e; return total; }
+function field(total: number, e: { lines: number }): number { total += e.lines; return total; }
+const arrow = (a: number, e: any) =&gt; (a = a + e, a);
+export function main() { return [add(1, 2), add(1, "x"), field(1, { lines: 2 }), arrow(2, 3), arrow(2, "y")].join(","); }
+</file>
+    <command args="run written.ts"><stdout>"3,1x,3,5,2y"</stdout></command>
+    <command args="run --target wasm written.ts"><stdout>"3,1x,3,5,2y"</stdout></command>
+  </case>
 </cases>
