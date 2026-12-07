@@ -973,22 +973,21 @@ static uint32_t ta_point_before(ta_bytes text, size_t index, size_t *width)
 }
 
 /* Final_Sigma (Unicode 3.13, Table 3-17): a cased letter and then case-ignorable ones before the
- * sigma at index, and not case-ignorable ones and then a cased letter after it. */
+ * sigma at index, and not case-ignorable ones and then a cased letter after it. A letter both cased
+ * and case-ignorable (U+0345) is skipped as case-ignorable, as ICU does and test262 expects. */
 static bool ta_final_sigma(ta_bytes text, size_t index)
 {
     size_t width, position = index;
     bool before = false;
     while (position) {
         uint32_t point = ta_point_before(text, position, &width);
-        if (ta_cased(point)) { before = true; break; }
-        if (!ta_case_ignorable(point)) break;
+        if (!ta_case_ignorable(point)) { before = ta_cased(point); break; }
         position -= width;
     }
     if (!before) return false;
     for (position = index + 1; position < text.length / 2; position += width) {
         uint32_t point = ta_point_at(text, position, &width);
-        if (ta_cased(point)) return false;
-        if (!ta_case_ignorable(point)) break;
+        if (!ta_case_ignorable(point)) return !ta_cased(point);
     }
     return true;
 }

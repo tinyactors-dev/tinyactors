@@ -306,7 +306,9 @@ static uint32_t ta_search_string(const ta_search_tree *tree)
     ta_ir_attach(ir, known, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = descriptor, .variable = TA_BOOLEAN, .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_REGEXP_UNCOMPILED, .type = TA_BOOLEAN, .arguments = (ta_ir_children){&source_value, 1}})}));
     uint32_t steps[] = {
         ta_search_refuse(tree, ta_search_nullish(ir, 0), "String.search requires a receiver"),
-        ta_search_when(ir, ta_search_not(ir, ta_search_nullish(ir, 2)), (ta_ir_children){searcher, 2}),
+        /* Only an object's @@search is read (22.1.3.22 step 2): a primitive pattern's prototype is not. */
+        ta_search_when(ir, ta_search_binary(ir, TA_OP_I32_AND, (uint32_t[]){ta_search_not(ir, ta_search_nullish(ir, 2)),
+            ta_search_not(ir, ta_search_not_object(ir, 2))}), (ta_ir_children){searcher, 2}),
         ta_search_refuse_symbol(tree, 0),
         ta_search_refuse_symbol(tree, 2),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = text, .variable = TA_STRING, .value = ta_search_to_string(ir, 0)}),

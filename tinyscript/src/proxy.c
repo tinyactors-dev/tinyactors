@@ -43,7 +43,8 @@ typedef enum {
     TA_TRAP_KEY_DELETE,
     TA_TRAP_KEY_GET_PROTOTYPE,
     TA_TRAP_KEY_GET_OWN_PROPERTY,
-    TA_TRAP_KEY_DEFINE_PROPERTY
+    TA_TRAP_KEY_DEFINE_PROPERTY,
+    TA_TRAP_KEY_SET_PROTOTYPE
 } ta_trap_name_id;
 
 typedef struct { ta_binary64 handler; ta_trap_name_id name; } ta_trap_name;
@@ -57,7 +58,8 @@ static ta_key ta_static_trap_key(ta_trap_name_id id)
         {28, "d\0e\0l\0e\0t\0e\0P\0r\0o\0p\0e\0r\0t\0y"},
         {28, "g\0e\0t\0P\0r\0o\0t\0o\0t\0y\0p\0e\0O\0f"},
         {48, "g\0e\0t\0O\0w\0n\0P\0r\0o\0p\0e\0r\0t\0y\0D\0e\0s\0c\0r\0i\0p\0t\0o\0r"},
-        {28, "d\0e\0f\0i\0n\0e\0P\0r\0o\0p\0e\0r\0t\0y"}
+        {28, "d\0e\0f\0i\0n\0e\0P\0r\0o\0p\0e\0r\0t\0y"},
+        {28, "s\0e\0t\0P\0r\0o\0t\0o\0t\0y\0p\0e\0O\0f"}
     };
     return (ta_key){.type = TA_STRING, .tail = {(const uint8_t *)names[id].units, names[id].length}};
 }
@@ -206,6 +208,16 @@ bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *requ
                 !ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_DEFINE_PROPERTY}, &define)) return false;
             if (ta_tag_kind(own.bits) != TA_VOID || ta_tag_kind(define.bits) != TA_VOID)
                 return ta_unsupported(state, "a Proxy with no set trap but a getOwnPropertyDescriptor or defineProperty trap (not built yet)");
+            /* A setter on the target's chain is called with the proxy as this, which forwarding to the
+             * target would not do: __proto__'s reaches the handler's setPrototypeOf trap. */
+            uint64_t found = ta_tag_prefix(TA_VOID);
+            ta_chain_lookup(state, (ta_key_query){target, &property}, &found);
+            bool proto = found == ta_tag_prefix(0) && property.type == TA_STRING &&
+                ta_equal(property.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name});
+            ta_binary64 reparent = ta_pack_value(TA_VOID, 0);
+            if (proto && !ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_SET_PROTOTYPE}, &reparent)) return false;
+            if (ta_tag_kind(found) == TA_ACCESSOR || ta_tag_kind(reparent.bits) != TA_VOID)
+                return ta_unsupported(state, "a Proxy with no set trap whose target's chain has a setter for the key (it would run with the proxy as this)");
         }
         bool pushed = mode == TA_TRAP_HAS ? ta_push_slot(state, request->name) && ta_push_slot(state, target) :
             ta_push_slot(state, target) && ta_push_slot(state, request->name) && (mode != TA_TRAP_SET || ta_push_slot(state, request->value));

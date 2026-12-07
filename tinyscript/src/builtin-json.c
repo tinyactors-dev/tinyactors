@@ -207,7 +207,11 @@ static ta_json_step ta_json_property_list(ta_tinyscript_executor *state, ta_bina
         ta_binary64 item = {.bits = p.value};
         if (ta_tag_kind(item.bits) == TA_ACCESSOR) return TA_JSON_GUEST;
         const ta_binary64 *box = ta_boxed_primitive(state, item);
-        if (box) item = *box;
+        if (box && (ta_tag_kind(box->bits) == TA_NUMBER || ta_tag_kind(box->bits) == TA_STRING)) {
+            /* ToString(item) (25.5.2.1 step 4.b.ii.4): its toString, refused when the program's. */
+            if (!ta_value_string(state, item)) return TA_JSON_FAILED;
+            item = ta_pack_value(TA_STRING, ta_pop(state));
+        }
         uint8_t kind = ta_tag_kind(item.bits);
         if (kind != TA_NUMBER && kind != TA_STRING) continue;
         ta_key key;

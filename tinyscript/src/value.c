@@ -137,6 +137,34 @@ static bool ta_regexp_record_text(ta_tinyscript_executor *state, const ta_record
     return true;
 }
 
+/* Whether the method of the key found on value's chain is the native id. */
+static bool ta_chain_native(ta_tinyscript_executor *state, ta_binary64 value, unsigned id)
+{
+    ta_key key = ta_native_key(id);
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, (ta_key_query){value, &key}, &raw);
+    return raw == ta_pack_value(TA_NATIVE, id).bits;
+}
+
+/* Whether ToPrimitive of an array or a function runs only the built-in methods this file answers
+ * for: no @@toPrimitive on its chain, the built-in valueOf unless the hint is string (OrdinaryToPrimitive
+ * tries it first otherwise), the built-in toString, and for an array the built-in join that its toString
+ * calls. A method of the program's is refused: a native calls no guest code. */
+static bool ta_builtin_conversion(ta_tinyscript_executor *state, ta_binary64 value, ta_primitive_hint hint)
+{
+    bool array = ta_tag_kind(value.bits) == TA_ARRAY;
+    if ((!array && !ta_callable(value)) || ta_proxy_object(state, value)) return true; /* A Proxy: ta_proxy_converted. */
+    ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
+    uint64_t exotic = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, (ta_key_query){value, &special}, &exotic);
+    bool builtin = (ta_tag_kind(exotic) == TA_VOID || ta_tag_kind(exotic) == TA_NULL) &&
+        (hint == TA_HINT_STRING || ta_chain_native(state, value, TA_NATIVE_VALUEOF)) &&
+        ta_chain_native(state, value, array ? TA_NATIVE_PROTO_ARRAY_TOSTRING : TA_NATIVE_PROTO_FUNCTION_TOSTRING) &&
+        (!array || ta_chain_native(state, value, TA_NATIVE_PROTO_ARRAY_JOIN));
+    return builtin || ta_unsupported(state, "converting an array or a function whose Symbol.toPrimitive, valueOf, toString or join "
+        "is not the built-in one (a native calls no guest code)");
+}
+
 /* A failed ta_record_primitive traps, unless it refused a guest conversion method by name or a
  * native method threw (Date.prototype.valueOf on an object that is no Date). */
 static bool ta_primitive_refused(ta_tinyscript_executor *state)
@@ -545,6 +573,9 @@ again:;
                 arena->used = before;
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
             }
+        } else if ((kind == TA_ARRAY || ta_callable(value)) && !ta_builtin_conversion(state, value, TA_HINT_STRING)) {
+            arena->used = before;
+            return false;
         }
         if (kind == TA_ARRAY || kind == TA_ERROR_TEXT) {
             const ta_array *array = NULL;
@@ -593,6 +624,10 @@ again:;
                 if (storage->length > frame->start) ta_write_ascii_units(&writer, ta_text(": "));
                 value = ta_error_field(state, frame->error, (ta_error_part){TA_FIELD_MESSAGE, INT32_MIN});
             }
+            if (ta_tag_kind(value.bits) == TA_ACCESSOR) { /* A getter of the program's (20.5.3.4 steps 3, 5). */
+                arena->used = before;
+                return ta_unsupported(state, "an error's name or message getter (a native calls no guest code)");
+            }
         } else {
             if (frame->next) ta_write(&writer, (ta_bytes){(const uint8_t *)",\0", 2});
             value.bits = ta_array_element(state, frame->array, frame->next++);
@@ -637,7 +672,7 @@ bool ta_value_convert(ta_tinyscript_executor *state, uint32_t intrinsic)
         scalar = ta_unpack_scalar(value);
     }
     if (kind == TA_ARRAY || kind == TA_ERROR_TEXT || kind == TA_BOXED_PRIMITIVE_TEXT) {
-        if (!ta_value_string(state, value)) return false;
+        if (!ta_builtin_conversion(state, value, TA_HINT_NUMBER) || !ta_value_string(state, value)) return false;
         scalar = ta_pop(state);
         kind = TA_STRING;
     }
@@ -699,7 +734,7 @@ bool ta_binary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_p
         if (!ta_record_primitive(state, value, hint)) return ta_primitive_refused(state);
         if (ta_tag_kind(value->bits) != TA_OBJECT_TAG_TEXT && ta_tag_kind(value->bits) != TA_ERROR_TEXT &&
             ta_tag_kind(value->bits) != TA_BOXED_PRIMITIVE_TEXT) return true;
-    }
+    } else if (!ta_builtin_conversion(state, *value, hint)) return false;
     if (!ta_value_string(state, *value)) return false;
     *value = ta_pack_value(TA_STRING, ta_pop(state));
     return true;
