@@ -1355,7 +1355,7 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
         case TA_BC_SHAPE_LITERAL:
             if (op->dst >= width || op->aux >= module->import_count) return false;
             return ta_bc_valid_args(state, op, op->a) && op->a == module->functions[op->aux].type->count;
-        case TA_BC_DISPATCH_CALL: case TA_BC_TAIL_CALL: {
+        case TA_BC_DISPATCH_CALL: {
             /* The dispatch, or the native frame import in its place, of the generic call's signature. */
             if (op->dst >= width || op->aux >= module->function_count) return false;
             const ta_type *type = module->functions[op->aux].type;
@@ -1379,7 +1379,7 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
             if (argc > 2u) return ta_bc_valid_args(state, op, argc);
             return op->a < width && (argc < 2u || op->b < width);
         }
-        case TA_BC_CALL_GUEST: case TA_BC_TAIL_GUEST: {
+        case TA_BC_CALL_GUEST: {
             if (op->aux < module->import_count || op->aux >= module->function_count) return false;
             const ta_type *type = module->functions[op->aux].type;
             uint32_t argc = op->c & 0x7fu;
@@ -1700,7 +1700,6 @@ static const char *const ta_bc_names[TA_BC_OPCODE_COUNT] = {
     [TA_BC_CELL_NEW] = "cell_new", [TA_BC_CELL_INIT] = "cell_init", [TA_BC_CLOSURE_NEW] = "closure_new",
     [TA_BC_CLOSURE_CAPTURE] = "closure_capture", [TA_BC_OBJECT_DEFINE] = "object_define",
     [TA_BC_CALL_INTRINSIC] = "call_intrinsic", [TA_BC_CALL_GUEST] = "call_guest", [TA_BC_DISPATCH_CALL] = "dispatch_call",
-    [TA_BC_TAIL_CALL] = "tail_call", [TA_BC_TAIL_GUEST] = "tail_guest",
     [TA_BC_THROW] = "throw", [TA_BC_TRAP] = "trap", [TA_BC_SCALAR] = "scalar", [TA_BC_CALL_INDIRECT] = "call_indirect",
     [TA_BC_CONST] = "const", [TA_BC_WIDE_GET] = "wide_get", [TA_BC_WIDE_SET] = "wide_set",
     [TA_BC_JMP_FAR] = "jmp_far", [TA_BC_JMP_FALSE_FAR] = "jmp_false_far", [TA_BC_JMP_TRUE_FAR] = "jmp_true_far",
