@@ -1029,6 +1029,27 @@ export const total = 1;</file>
     <command args="run defer-async/main.js"><stdout>["TypeError",1]</stdout></command>
     <command args="run --target wasm-host defer-async/main.js"><stdout>["TypeError",1]</stdout></command>
   </case>
+  <case id="import-defer-top-level-await-graph">
+    <description>import.defer() of a module that imports one with a top-level await: the promise settles once that one is evaluated, and the first read evaluates the module synchronously, its closures made by its steps.</description>
+    <file name="defer-tla/main.js">export async function main() {
+  globalThis.log = [];
+  const order = await import.defer("./order.js");
+  globalThis.log.push("resolved");
+  const total = order.total();
+  return [...globalThis.log, total];
+}</file>
+    <file name="defer-tla/order.js">import { rate } from "./rates.js";
+globalThis.log.push("order");
+const discounts = [];
+for (let i = 1; i &lt;= 2; ++i) discounts.push(() =&gt; i);
+export const total = () =&gt; (2 + 3) * rate - discounts[1]();</file>
+    <file name="defer-tla/rates.js">globalThis.log.push("rates start");
+await Promise.resolve(0);
+export const rate = 10;
+globalThis.log.push("rates end");</file>
+    <command args="run defer-tla/main.js"><stdout>["rates start","rates end","resolved","order",48]</stdout></command>
+    <command args="run --target wasm-host defer-tla/main.js"><stdout>["rates start","rates end","resolved","order",48]</stdout></command>
+  </case>
   <case id="script-imports-itself">
     <description>A Script whose import() names its own file gets a module of the same text, evaluated once as a module of its own: the text runs twice, as the Script and as the module, and the module's import() of itself gets its own namespace.</description>
     <file name="script-self/checkout.js">console.log("checkout ran");

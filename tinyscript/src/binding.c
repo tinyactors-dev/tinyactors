@@ -1664,6 +1664,47 @@ static bool ta_evaluator_edge(const ta_program *program, uint32_t source)
     return program->plans[source].evaluator && program->plans[source].evaluated;
 }
 
+/* A deferred namespace is read synchronously, once the modules with a top-level await its graph
+ * reaches are evaluated (import defer and import.defer() evaluate them first, and the namespace's
+ * ready function refuses a read before then): each module of that graph whose evaluator is async
+ * only because of them gets a synchronous evaluator too, which skips them, and its steps move to a
+ * function of their own, which both evaluators call and which makes its closures. */
+static bool ta_deferred_evaluators(ta_compilation *compilation, ta_program *program)
+{
+    uint32_t sources = compilation->source_count, *work = NULL;
+    bool *seen = NULL;
+    for (uint32_t s = 0; s < sources; ++s) {
+        uint32_t deferred = program->plans[s].deferred;
+        uint32_t namespace = deferred && program->namespace_module ? program->namespace_module[deferred - 1] : 0;
+        if (!namespace || !ta_evaluator_edge(program, namespace - 1)) continue;
+        ta_place place = {compilation, program->sources[deferred - 1], deferred - 1, 0};
+        if (!work && (!(work = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *work, _Alignof(uint32_t))) ||
+            !(seen = ta_allocate(program->scratch, (size_t)sources + 1, _Alignof(bool)))))
+            return ta_limit(&place, "imports exceed compilation workspace");
+        ta_zero(seen, sources);
+        uint32_t pending = 0;
+        work[pending++] = namespace - 1;
+        seen[namespace - 1] = true;
+        while (pending) {
+            uint32_t source = work[--pending];
+            ta_module_plan *plan = &program->plans[source];
+            if (plan->awaits || plan->eager || !program->functions[plan->evaluator - 1].async) continue;
+            if (plan->synchronous) continue;
+            if (!ta_reserve_functions(program, program->function_count + 2)) return ta_limit(&place, "functions exceed compilation workspace");
+            uint32_t end = (uint32_t)compilation->sources[source].text.length;
+            for (uint32_t i = 0; i < 2; ++i)
+                program->functions[program->function_count++] = (ta_function){.source = source, .name = ta_text("import"),
+                    .result_type = TA_DYNAMIC, .evaluator = TA_EVALUATOR_MODULE, .callable_kind = TA_JS_CALLABLE,
+                    .end = end, .text_end = end};
+            plan->synchronous = program->function_count - 1;
+            plan->steps = program->function_count;
+            for (const ta_dependency *d = plan->dependency; d; d = d->next)
+                if (ta_evaluator_edge(program, d->source) && !seen[d->source]) { seen[d->source] = true; work[pending++] = d->source; }
+        }
+    }
+    return true;
+}
+
 /* An evaluator whose graph reaches a module with a top-level await is an async function: its
  * module's steps await, and so does its call of each such dependency's evaluator, through the
  * import helper's asyncEvaluate, which evaluates once and hands every caller the same promise.
@@ -1687,21 +1728,13 @@ static bool ta_async_evaluators(ta_compilation *compilation, ta_program *program
             fn->async = fn->generator = changed = true;
         }
     }
-    for (uint32_t s = 0; s < sources; ++s) {
-        uint32_t deferred = program->plans[s].deferred;
-        uint32_t namespace = deferred && program->namespace_module ? program->namespace_module[deferred - 1] : 0;
-        uint32_t evaluator = namespace ? program->plans[namespace - 1].evaluator : 0;
-        if (evaluator && program->functions[evaluator - 1].async) {
-            ta_place at = {compilation, program->sources[deferred - 1], deferred - 1, 0};
-            return ta_error(&at, "import defer of a module with top-level await is not supported");
-        }
-    }
     /* A cycle: an edge back to a module still on the walk's path, whose evaluator awaits. */
     uint8_t *color = ta_allocate(program->scratch, (size_t)sources + 1, 1);
     struct ta_visit { uint32_t source; const ta_dependency *next; } *stack =
         ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *stack, _Alignof(struct ta_visit));
     ta_place place = {compilation, program->sources[compilation->request->entry_source], compilation->request->entry_source, 0};
     if (!color || !stack) return ta_limit(&place, "imports exceed compilation workspace");
+    if (!ta_deferred_evaluators(compilation, program)) return false;
     ta_zero(color, sources);
     for (uint32_t s = 0; s < sources; ++s) {
         if (color[s] || !ta_evaluator_edge(program, s) || !program->functions[program->plans[s].evaluator - 1].async) continue;
@@ -2006,6 +2039,16 @@ static bool ta_defer_async_dependencies(ta_compilation *compilation, ta_program 
             if (program->plans[next].awaits) found[count++] = next;
             else stack[depth++] = (struct ta_visit){next, program->plans[next].dependency};
         }
+        /* An import.defer() of it waits for them as an importer would: they are the deferred
+         * module's dependencies, so the promise its evaluator makes settles after theirs. */
+        const ta_dynamic_import *entry = program->dynamic_imports;
+        while (entry && entry->namespace != d) entry = entry->next;
+        for (uint32_t i = 0; entry && i < count; ++i) {
+            ta_dependency *added = ta_allocate(program->scratch, sizeof *added, _Alignof(ta_dependency));
+            if (!added) return ta_limit(&place, "imports exceed compilation workspace");
+            *added = (ta_dependency){.next = program->plans[d].dependency, .source = found[count - 1 - i]};
+            program->plans[d].dependency = added;
+        }
         for (uint32_t importer = 0; count && importer < sources; ++importer) {
             ta_module_plan *plan = &program->plans[importer];
             for (ta_dependency *previous = NULL, *edge = plan->dependency; edge; previous = edge, edge = edge->next) {
@@ -2114,13 +2157,14 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program, ta_tinyscrip
 bool ta_inventory_closures(ta_compilation *compilation, ta_program *program)
 {
     program->definitions = program->function_count;
-    /* A module's top-level closures are made by what evaluates it: an import()'s evaluator, else the start. */
+    /* A module's top-level closures are made by what evaluates it: an import()'s evaluator (its steps'
+     * function when it has one, ta_deferred_evaluators), else the start. */
     for (uint32_t source = 0; source < compilation->source_count; ++source) {
         const ta_module_plan *plan = &program->plans[source];
         const ta_source_facts *facts = program->sources[source];
         if (!plan->evaluated || !facts) continue;
         for (uint32_t i = facts->closure_first; i < facts->closure_last && i < program->closure_count; ++i)
-            if (program->closures[i]->owner == TA_OWNER_MODULE) program->closures[i]->owner = plan->evaluator - 1;
+            if (program->closures[i]->owner == TA_OWNER_MODULE) program->closures[i]->owner = (plan->steps ? plan->steps : plan->evaluator) - 1;
     }
     for (uint32_t i = 0; i < program->closure_count; ++i) {
         ta_lexical *fn = program->closures[i];

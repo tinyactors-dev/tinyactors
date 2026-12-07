@@ -1309,7 +1309,7 @@ static const char ta_import_helper_text[] =
     "    await undefined;\n"
     "    if (missing === 2) {\n"
     "      if (evaluate.promise === undefined) evaluate.promise = evaluate();\n"
-    "      return evaluate.promise;\n"
+    "      return await evaluate.promise;\n"
     "    }\n"
     "    if (evaluate.failed) throw evaluate.error;\n"
     "    if (dynamicImport.failed && !evaluate.done) refuse();\n"

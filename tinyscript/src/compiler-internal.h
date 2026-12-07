@@ -153,6 +153,11 @@ typedef struct {
      * which ReadyForSyncExecution reads; and for the deferred module itself, one-based, the function
      * that answers it (TA_EVALUATOR_READY). 0 elsewhere. */
     uint32_t entered, finished, ready;
+    /* A module in a deferred namespace's graph whose evaluator is async only because what it imports
+     * awaits: one-based, the evaluator a read of the namespace calls, which runs it synchronously,
+     * those awaiting ones being settled by then, and the function holding its steps, which both
+     * evaluators call (ta_deferred_evaluators). 0 elsewhere. */
+    uint32_t synchronous, steps;
     bool eager; /* The start evaluates it: the entry's imports reach it (ta_plan_async_start). */
     /* An eager one's place in the start's order (one-based, post-order) and the module its import
      * cycle was entered at (one-based; itself outside a cycle), whose evaluation ends the cycle's. */

@@ -244,7 +244,9 @@ static uint32_t ta_tree_deferred_new(ta_tree_lowering *lowering, const tinyparse
     uint32_t site = ta_tree_site(lowering, node);
     uint32_t index = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)plan->index, .type = TA_BOOLEAN});
     uint32_t ready = program->plans[target].ready;
-    uint32_t arguments[3] = {ta_tree_definition_value(lowering, program->plans[module].evaluator - 1, site),
+    /* A namespace module whose evaluator awaits has a synchronous one, which the read calls. */
+    uint32_t evaluator = program->plans[module].synchronous ? program->plans[module].synchronous : program->plans[module].evaluator;
+    uint32_t arguments[3] = {ta_tree_definition_value(lowering, evaluator - 1, site),
         ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NAMESPACE_NEW, .type = TA_DYNAMIC,
             .site = site, .arguments = {&index, 1}}),
         ready ? ta_tree_definition_value(lowering, ready - 1, site) :
@@ -1152,7 +1154,16 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
                 return false;
             ir = ta_start_begin(&tree, body, TA_DYNAMIC);
         }
-        if (plan->evaluated) {
+        uint32_t self = (uint32_t)(source - program->functions) + 1;
+        bool synchronous = plan->synchronous == self;
+        if (plan->steps == self) {
+            /* The steps' function (ta_deferred_evaluators): the steps alone, which both evaluators call. */
+            ta_place place = {reader->compilation, program->sources[module], module, 0};
+            ta_ir_end(ir);
+            if (plan->first && !ta_module_lower(unit, &(ta_module_target){&place, body, false})) return false;
+            ir = ta_start_begin(&tree, body, TA_DYNAMIC);
+            namespace = NULL;
+        } else if (plan->evaluated) {
             /* Evaluated already: it returns at once; else it marks itself, then runs its dependencies. */
             uint32_t value = !namespace ?
                 ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}) :
@@ -1174,6 +1185,15 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
                 if (!program->plans[d->source].evaluated) continue;
                 uint32_t evaluator = program->plans[d->source].evaluator;
                 const ta_module_plan *dependency = &program->plans[d->source];
+                if (synchronous) {
+                    /* A synchronous evaluator's: one that awaits is settled before a deferred
+                     * namespace's read may evaluate this, and one awaiting it has a synchronous one. */
+                    if (dependency->awaits || dependency->eager) continue;
+                    uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+                        .definition = (dependency->synchronous ? dependency->synchronous : evaluator) - 1, .type = TA_DYNAMIC});
+                    ta_ir_attach(ir, block, ta_ir_drop(ir, (ta_ir_drop_fields){.value = call}));
+                    continue;
+                }
                 /* In an import cycle the start evaluates, an edge back to a module entered before this
                  * one is not waited for: the cycle's own order runs it (InnerModuleEvaluation). */
                 if (plan->eager && dependency->eager && dependency->cycle == plan->cycle && dependency->order >= plan->order) continue;
@@ -1206,7 +1226,11 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
                     ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = first_started + i, .type = TA_DYNAMIC}))}));
             if (!ta_start_write(&tree, block)) return false;
             ta_place place = {reader->compilation, program->sources[module], module, 0};
-            if (plan->first && !ta_module_lower(unit, &(ta_module_target){&place, body, false})) return false;
+            if (plan->steps) {
+                ir = ta_start_begin(&tree, body, TA_VOID);
+                uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = plan->steps - 1, .type = TA_DYNAMIC});
+                if (!ta_start_write(&tree, ta_ir_drop(ir, (ta_ir_drop_fields){.value = call}))) return false;
+            } else if (plan->first && !ta_module_lower(unit, &(ta_module_target){&place, body, false})) return false;
             if (plan->finished) {
                 ir = ta_start_begin(&tree, body, TA_VOID);
                 if (!ta_start_write(&tree, ta_tree_flag_set(ir, plan->finished))) return false;
