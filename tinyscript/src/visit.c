@@ -275,8 +275,9 @@ static bool ta_visit_call(ta_tinyscript_executor *state, ta_frame *driver, unsig
         ta_visit_step(mode, TA_VISIT_CALLED)});
 }
 
-/* The callback's prepared function when it is a single pure returning register block, which a
- * visit runs without leaving the driver (ta_run_fast_function); NULL otherwise. */
+/* The callback's prepared function when a visit or a sort runs it without leaving the driver
+ * (ta_visit_run_fast): a single pure returning register block; or, on a host that runs the module's
+ * functions itself (state->external_call), any of the module's functions. NULL otherwise. */
 static const ta_prepared_function *ta_visit_fast_function(const ta_tinyscript_executor *state, ta_binary64 callback)
 {
     if (ta_tag_kind(callback.bits) != TA_FUNCTION) return NULL;
@@ -285,7 +286,39 @@ static const ta_prepared_function *ta_visit_fast_function(const ta_tinyscript_ex
         slot >= state->module->tables[0].length || state->module->tables[0].slots[slot] == 0)
         return NULL;
     const ta_prepared_function *fn = &state->module->functions[state->module->tables[0].slots[slot] - 1];
+    if (__builtin_expect(state->external_call != NULL, 0))
+        return ta_bound_at(state, callback) || ta_proxy_object(state, callback) ? NULL : fn;
     return fn->fast_entry ? fn : NULL;
+}
+
+/* A fast loop's call of its callback (ta_visit_fast_function): transactional, undone when it bails
+ * (ta_run_fast_function); or the host runs it to its end (external_call), the generic entry's window
+ * laid out as ta_call_native lays it out. The callback may then change the list, grow the heap or
+ * throw, so a loop reads its list again after each call. False with nothing done when it bails or the
+ * host declines, or with the error pending (a thrown value on the stack's top) when it failed. */
+static bool ta_visit_run_fast(ta_tinyscript_executor *state, const ta_prepared_function *fn, ta_fast_call *call)
+{
+    if (__builtin_expect(state->external_call == NULL, 1)) return ta_run_fast_function(state, fn, call);
+    uint32_t wanted = fn->type->count - 4u, count = call->count;
+    /* More than it takes, to a function that reads only its formals: those (d-call-overflow). */
+    if (count > wanted && fn->argument_reach && fn->argument_reach - 1u <= wanted) count = fn->argument_reach - 1u;
+    uint32_t base = state->hot.value_count;
+    if (count > wanted || base + wanted + 4u > TA_VALUE_DEPTH) return false;
+    state->hot.values[base] = call->receiver;
+    for (uint32_t i = 0; i < wanted; ++i) state->hot.values[base + 1 + i] = i < count ? call->arguments[i] : ta_pack_value(TA_VOID, 0);
+    state->hot.value_count = base + wanted + 1;
+    if (!ta_push_slot(state, call->callee) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) || !ta_push(state, count))
+        return false;
+    if (!state->external_call(state, (uint32_t)(fn - state->module->functions))) {
+        state->hot.value_count = base;
+        return false;
+    }
+    if (state->hot.pending_error || state->hot.status != TA_TINYSCRIPT_YIELD) return false;
+    if (state->hot.value_count <= base) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    call->result = state->hot.values[state->hot.value_count - 1];
+    call->cost = 0;
+    state->hot.value_count = base;
+    return true;
 }
 
 /* Map's and Set's forEach from the cursor (len, k): the next live entry's callback(value, key,
@@ -311,7 +344,7 @@ static bool ta_visit_entry(ta_tinyscript_executor *state, ta_frame *driver)
             uint32_t limit = state->native.journal.fuel - 2 > UINT32_MAX ? UINT32_MAX : (uint32_t)(state->native.journal.fuel - 2);
             ta_fast_call call = {.callee = locals[TA_VISIT_CALLBACK], .receiver = locals[TA_VISIT_THIS], .arguments = arguments,
                 .count = 3, .budget = limit, .undo = &undo};
-            if (ta_run_fast_function(state, fn, &call)) {
+            if (ta_visit_run_fast(state, fn, &call)) {
                 state->native.journal.fuel -= (uint64_t)call.cost + 2;
                 locals[TA_VISIT_INDEX].number = (double)cursor.after;
                 locals[TA_VISIT_LENGTH].number = cursor.hint;
@@ -348,6 +381,10 @@ static bool ta_visit_fast(ta_tinyscript_executor *state, ta_frame *driver, unsig
         double k = locals[TA_VISIT_INDEX].number;
         if (reverse ? k < 0 : k >= length) return ta_visit_finish(state, driver, mode);
         if (state->native.journal.fuel < 4) return false;
+        if (__builtin_expect(state->external_call != NULL, 0)) { /* The last callback may have changed the list. */
+            if (typed ? ta_detached_view(state, list) : !(array = ta_array_at(state, ta_unpack_scalar(list))) || !array->elements.dense)
+                return false;
+        }
         ta_binary64 element;
         if (typed) {
             if (!ta_typed_read(state, &(ta_typed_slot){.array = list, .index = k}, &element)) return false;
@@ -380,7 +417,7 @@ static bool ta_visit_fast(ta_tinyscript_executor *state, ta_frame *driver, unsig
             call.receiver = locals[TA_VISIT_THIS];
             call.count = 3;
         }
-        if (!ta_run_fast_function(state, fn, &call)) return false;
+        if (!ta_visit_run_fast(state, fn, &call)) return false;
         state->native.journal.fuel -= (uint64_t)call.cost + 2;
         ta_binary64 value = call.result;
         if (reduces) {
@@ -2057,17 +2094,6 @@ static uint32_t ta_sort_step(unsigned mode, unsigned phase)
     return mode * TA_SORT_PHASES + phase;
 }
 
-/* The fast_entry function a callee runs, or NULL. */
-static const ta_prepared_function *ta_fast_callee(const ta_tinyscript_executor *state, ta_binary64 callee)
-{
-    if (ta_tag_kind(callee.bits) != TA_FUNCTION) return NULL;
-    uint32_t slot = ta_function_target(state, ta_unpack_scalar(callee));
-    if (slot < TA_FIRST_GUEST_SLOT || !state->module->table_count ||
-        slot >= state->module->tables[0].length || state->module->tables[0].slots[slot] == 0) return NULL;
-    const ta_prepared_function *fn = &state->module->functions[state->module->tables[0].slots[slot] - 1];
-    return fn->fast_entry ? fn : NULL;
-}
-
 /* An element of a dense array the driver made, written in place. */
 typedef struct { ta_binary64 array; uint32_t index; ta_binary64 value; } ta_sort_slot;
 
@@ -2155,7 +2181,7 @@ static bool ta_sort_answer(ta_tinyscript_executor *state, ta_binary64 value, boo
 static bool ta_sort_merge(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
 {
     ta_binary64 *locals = driver->locals;
-    const ta_prepared_function *fast = ta_fast_callee(state, locals[TA_SORT_COMPARE]);
+    const ta_prepared_function *fast = ta_visit_fast_function(state, locals[TA_SORT_COMPARE]);
     uint32_t count = ta_sort_count(state, locals[TA_SORT_FROM]);
     for (unsigned copies = 0;; ++copies) {
         double width = locals[TA_SORT_WIDTH].number;
@@ -2174,14 +2200,14 @@ static bool ta_sort_merge(ta_tinyscript_executor *state, ta_frame *driver, unsig
                 uint32_t limit = state->native.journal.fuel - 2 > UINT32_MAX ? UINT32_MAX : (uint32_t)(state->native.journal.fuel - 2);
                 ta_fast_call call = {.callee = locals[TA_SORT_COMPARE], .receiver = ta_pack_value(TA_VOID, 0), .arguments = arguments,
                     .count = 2, .budget = limit, .undo = &undo};
-                if (ta_run_fast_function(state, fast, &call)) {
+                if (ta_visit_run_fast(state, fast, &call)) {
                     state->native.journal.fuel -= (uint64_t)call.cost + 2;
                     bool later;
                     if (!ta_sort_answer(state, call.result, &later) || !ta_sort_take(state, driver, later)) return false;
                     copies = 0;
                     continue;
                 }
-                if (state->hot.pending_error) return false;
+                if (state->hot.status != TA_TINYSCRIPT_YIELD || state->hot.pending_error) return false;
             }
             return ta_driver_call(state, driver, &(ta_driver_call_spec){locals[TA_SORT_COMPARE], ta_pack_value(TA_VOID, 0), arguments, 2,
                 ta_sort_step(mode, TA_SORT_COMPARED)});

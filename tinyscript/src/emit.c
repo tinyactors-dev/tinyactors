@@ -39,13 +39,16 @@ static bool ta_host_abi(const ta_image *image)
  * calls them around a run of its own (docs/wasm-host.md, globals). Their type follows every other. */
 enum { TA_HOST_GLOBAL_FUNCTIONS = 2 };
 
-/* A wasm-host module with guest callables has a third, tinyscript.call(slot, window): the runtime
- * calls it when a native calls one of the module's functions (state->external_call), so the
+/* A wasm-host module with guest callables has a third, tinyscript.call(slot, window, globals): the
+ * runtime calls it when a native calls one of the module's functions (state->external_call), so the
  * function runs as the engine's code rather than on the runtime's run loop. It reads the generic
  * entry's window from the runtime's memory (receiver, arguments, callee, new.target: eight bytes
  * each; the count as a number), calls the table slot, and writes the result's bits over the
  * receiver; a value thrown out of the call is caught and written there instead, and the call
- * answers 1 for it (0 for a return). Its type follows the globals functions'. */
+ * answers 1 for it (0 for a return). When globals is not 0, a run of the runtime's held the
+ * module's globals: the call loads them from there first and stores them back after, as the globals
+ * functions do, which saves the runtime two calls into the module per callback. Its type follows the
+ * globals functions'. */
 static bool ta_host_call(const ta_image *image)
 {
     return ta_host_abi(image) && image->table_count != 0;
@@ -185,8 +188,8 @@ static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *
         const uint8_t address = TA_BOOLEAN;
         ta_type(writer, (ta_bytes){&address, 1}, TA_VOID);
     }
-    if (ta_host_call(image)) { /* tinyscript.call(slot, window) -> thrown. */
-        static const uint8_t operands[] = {TA_BOOLEAN, TA_BOOLEAN};
+    if (ta_host_call(image)) { /* tinyscript.call(slot, window, globals) -> thrown. */
+        static const uint8_t operands[] = {TA_BOOLEAN, TA_BOOLEAN, TA_BOOLEAN};
         ta_type(writer, (ta_bytes){operands, sizeof operands}, TA_BOOLEAN);
     }
     /* run_interpreted/N: the function's index, then its N arguments' bits. */
@@ -371,14 +374,31 @@ static void ta_host_globals(ta_writer *writer, const ta_image *image, ta_globals
     ta_write(writer, (ta_bytes){scratch->data, scratch->length});
 }
 
-/* tinyscript.call(slot, window): the window's lanes, call_indirect, and its result or what it threw
- * stored over the receiver (ta_host_call). Local 2 is the answer, 1 when the catch ran. */
+/* In tinyscript.call, when its globals operand is not 0: the globals function at index function of
+ * the module's (0 stores, 1 loads) on that address. */
+static void ta_host_call_globals(ta_writer *body, const ta_image *image, uint32_t function)
+{
+    ta_write_byte(body, TA_OP_LOCAL_GET);
+    ta_write_unsigned(body, 2);
+    ta_write_byte(body, TA_OP_IF);
+    ta_write_byte(body, TA_VOID);
+    ta_write_byte(body, TA_OP_LOCAL_GET);
+    ta_write_unsigned(body, 2);
+    ta_write_byte(body, TA_OP_CALL);
+    ta_write_unsigned(body, image->import_count + image->count + function);
+    ta_write_byte(body, TA_OP_END);
+}
+
+/* tinyscript.call(slot, window, globals): the globals loaded, the window's lanes, call_indirect, its
+ * result or what it threw stored over the receiver, and the globals stored (ta_host_call). Local 3
+ * is the answer, 1 when the catch ran. */
 static void ta_host_call_body(ta_writer *writer, const ta_image *image, ta_buffer *scratch)
 {
     ta_writer body = {scratch, false};
     scratch->length = 0;
     static const uint8_t answer[] = {1, 1, TA_BOOLEAN};
     ta_write(&body, (ta_bytes){answer, sizeof answer});
+    ta_host_call_globals(&body, image, 1);
     ta_write_byte(&body, TA_OP_LOCAL_GET);
     ta_write_unsigned(&body, 1);
     ta_write_byte(&body, TA_OP_BLOCK);
@@ -410,11 +430,12 @@ static void ta_host_call_body(ta_writer *writer, const ta_image *image, ta_buffe
     ta_write_byte(&body, TA_OP_I32_CONST);
     ta_write_signed(&body, 1);
     ta_write_byte(&body, TA_OP_LOCAL_SET);
-    ta_write_unsigned(&body, 2);
+    ta_write_unsigned(&body, 3);
     ta_write_byte(&body, TA_OP_END);
     ta_memory_operation(&body, TA_OP_I64_STORE, 0);
+    ta_host_call_globals(&body, image, 0);
     ta_write_byte(&body, TA_OP_LOCAL_GET);
-    ta_write_unsigned(&body, 2);
+    ta_write_unsigned(&body, 3);
     ta_write_byte(&body, TA_OP_END);
     if (body.failed) writer->failed = true;
     ta_write_unsigned(writer, (uint32_t)scratch->length);

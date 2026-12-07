@@ -231,7 +231,7 @@ calls, `call` and `apply`, a JSON replacer), the executor asks its
 `external_call` hook first, with the generic entry's window laid out on
 the value stack: receiver, arguments up to the width, callee,
 `new.target`, count. The runtime's hook runs the function on the engine,
-through the module's export `tinyscript.call(slot, window)`, which the
+through the module's export `tinyscript.call(slot, window, globals)`, which the
 host puts in a slot of the runtime's function table
 (`ta_wasm_host_call_slot`) as it puts the globals functions. A
 `--target wasm-host` module with guest callables has it, and imports the
@@ -263,14 +263,23 @@ the runtime keeps one host frame per entry from the engine:
   calls `run_interpreted/N`, which starts it on the run loop above the
   callback's host frame, as for any other caller.
 
-A callback that is a single pure register block never reaches the
-hook: the visit driver and sort run it inline, on the runtime's
-interpreter (`ta_run_fast_function`), without the driver's round trip
-per element. With that inline path turned off on the wasm host,
-`callbacks` goes from 0.46 to 0.25 ms and `closures` from 0.82 to
-0.39 ms, while `reduction` goes from 0.71 to about 1.0 ms. Its
-callback is trivial, so the driver's per-element round trip outweighs
-what the engine saves.
+The loops that call a callback element after element (`forEach`, `map`,
+`filter`, `reduce` and the other dense-array and typed-array visits, a
+Map's and a Set's `forEach`, and `sort`'s comparator) call the hook
+themselves, without the driver's round trip per element: natively they
+run a single pure register block inline on the interpreter
+(`ta_run_fast_function`), and on the wasm host they run any of the
+module's functions on the engine that way, except a bound function or a
+Proxy. The callback may change the list, grow the heap or throw, so the
+loop reads its array again after each call (and leaves to the general
+path when it is no longer a dense array, or a typed array's buffer was
+detached), and a throw leaves the loop as any other throw does.
+
+When a run of the runtime's holds the module's globals (a callback of a
+native the engine called through `ta_host_run`), `tinyscript.call`
+loads them from the runtime's memory before the call and stores them
+back after it, so a callback costs one call from the runtime into the
+module rather than three.
 
 ## Collection
 
@@ -353,32 +362,42 @@ module's globals.
 ## Speed
 
 Median warm milliseconds of one call of `main` (11 runs), on
-2026-12-07 (`main` at 4b7480ab), an Intel Xeon at 2.60 GHz (4 CPUs, an
-Amp orb), Node.js 26.13.1: `tinyscript run` and QuickJS-ng natively
+2026-12-07 (`main` at 1dbbaff8 with the callback loops calling the
+engine), an Intel Xeon at 2.60 GHz (4 CPUs, an Amp orb), Node.js
+26.13.1: `tinyscript run` and QuickJS-ng natively
 (`build/benchmark/engines`), the `--target wasm-host` module with
-`tinyscript-runtime.wasm` on Node.js (`tests/wasm-host/bench.mjs`), and
-quickjs-wasi on Node.js (`bench/quickjs-wasi/run.mjs`).
+`tinyscript-runtime.wasm` on Node.js (`tests/wasm-host/bench.mjs`), the
+same program merged with the runtime (`compile --link`, `bench.mjs
+--merged`), and quickjs-wasi on Node.js (`bench/quickjs-wasi/run.mjs`).
 
-| Workload | tinyscript (native) | QuickJS-ng (native) | wasm-host (Node.js) | quickjs-wasi (Node.js) |
-|---|---:|---:|---:|---:|
-| scalar | 1.80 | 7.96 | 0.19 | 15.1 |
-| checksum | 0.27 | 0.58 | 0.51 | 1.98 |
-| calls | 2.21 | 16.0 | 0.27 | 25.0 |
-| reconnect | 9.63 | 38.4 | 0.68 | 48.1 |
-| deadline | 2.14 | 7.24 | 0.15 | 10.5 |
-| collector | 0.40 | 1.69 | (an exported generator) | (differs) |
-| fragments | 0.08 | 0.20 | 0.36 | 0.97 |
-| deduplicate | 1.25 | 6.65 | 1.42 | 8.48 |
-| offsets | 0.29 | 2.35 | 0.73 | 5.92 |
-| recent | 0.24 | 0.96 | 0.56 | 3.04 |
-| backlog | 0.39 | 0.65 | 0.87 | 2.20 |
-| policy | 0.36 | 0.78 | 0.33 | 2.02 |
-| callbacks | 0.41 | 0.89 | 0.46 | 3.37 |
-| closures | 0.61 | 0.96 | 0.82 | 3.91 |
-| reduction | 0.14 | 0.28 | 0.71 | 0.72 |
-| requests | 1.04 | 3.13 | 1.96 | 4.32 |
-| telemetry | 0.05 | 0.12 | 0.34 | 0.88 |
-| dispatch | 3.56 | 11.9 | 1.96 | 16.3 |
+| Workload | tinyscript (native) | QuickJS-ng (native) | wasm-host (Node.js) | merged (Node.js) | quickjs-wasi (Node.js) |
+|---|---:|---:|---:|---:|---:|
+| scalar | 1.92 | 8.14 | 0.20 | 0.22 | 11.5 |
+| checksum | 0.22 | 0.47 | 0.52 | 0.45 | 2.00 |
+| calls | 2.27 | 15.1 | 0.22 | 0.22 | 20.2 |
+| reconnect | 7.95 | 28.8 | 0.60 | 0.61 | 53.9 |
+| deadline | 2.21 | 7.50 | 0.16 | 0.12 | 10.4 |
+| collector | 0.35 | 1.51 | (an exported generator) | (an exported generator) | (differs) |
+| fragments | 0.07 | 0.21 | 0.26 | 0.26 | 0.59 |
+| deduplicate | 1.22 | 6.38 | 1.40 | 1.35 | 9.84 |
+| offsets | 0.36 | 2.86 | 0.73 | 0.77 | 5.78 |
+| recent | 0.26 | 1.00 | 0.51 | 0.34 | 2.44 |
+| backlog | 0.32 | 0.51 | 0.70 | 1.13 | 1.55 |
+| policy | 0.32 | 0.71 | 0.36 | 0.24 | 2.01 |
+| callbacks | 0.30 | 0.65 | 0.35 | 0.28 | 2.43 |
+| closures | 0.63 | 0.94 | 0.45 | 0.30 | 3.40 |
+| reduction | 0.15 | 0.29 | 0.88 | 0.91 | 0.55 |
+| requests | 0.98 | 3.00 | 1.60 | 1.97 | 4.12 |
+| telemetry | 0.06 | 0.14 | 0.44 | 0.36 | 0.64 |
+| dispatch | 2.87 | 9.33 | 1.92 | 1.43 | 17.9 |
+
+The medians of the short workloads move between runs as V8 tiers the
+code up: five medians of 31 runs each, split and merged, gave
+`reduction` 0.55 to 1.07 and 0.74 to 1.06 ms, `backlog` 0.69 to 0.83
+and 0.64 to 0.92, `callbacks` 0.21 to 0.26 and 0.22 to 0.24, `closures`
+0.29 to 0.39 and 0.27 to 0.35. Before the callback loops called the
+engine (the table of 4b7480ab), `callbacks` was 0.46 and `closures`
+0.82 ms.
 
 Code that stays in the module (numbers, calls, shapes the compiler
 resolved) runs 10 to 100 times faster than quickjs-wasi and faster than
