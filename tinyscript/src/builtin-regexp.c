@@ -712,12 +712,14 @@ static bool ta_regexp_load(ta_tinyscript_executor *state, uint32_t regexp, ta_re
     return true;
 }
 
-/* One run of the engine from start, at start only when sticky; nothing it does is observable. */
+/* One run of the engine from start, at start only when sticky; nothing it does is observable. A match
+ * that begins at before or past it, when before is not zero, is none. */
 typedef struct {
     const ta_regexp_engine *engine;
     double input;
     uint32_t start;
     bool sticky;
+    uint32_t before;
 } ta_regexp_attempt;
 
 /* A successful match of the attempt's engine, kept for the legacy features (UpdateLegacyRegExpStaticProperties). */
@@ -948,6 +950,7 @@ static bool ta_regexp_try(ta_tinyscript_executor *state, const ta_regexp_attempt
         if (status != TA_REGEXP_MATCHED && status != TA_REGEXP_FAILED) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         *matched = status == TA_REGEXP_MATCHED;
     }
+    if (*matched && attempt->before && engine->slots[0] >= attempt->before) *matched = false;
     if (*matched) ta_regexp_legacy_note(state, attempt);
     return true;
 }
@@ -991,7 +994,7 @@ static bool ta_regexp_step(ta_tinyscript_executor *state, ta_regexp_subject *sub
     if (!ta_regexp_load(state, ta_regexp_descriptor(state, subject->regexp), &subject->engine)) return false;
     bool global = (subject->engine.flags & TA_REGEXP_GLOBAL) != 0, sticky = (subject->engine.flags & TA_REGEXP_STICKY) != 0;
     uint32_t start = !global && !sticky ? 0 : last_index > (double)UINT32_MAX ? UINT32_MAX : (uint32_t)last_index;
-    if (!ta_regexp_try(state, &(ta_regexp_attempt){&subject->engine, subject->input, start, sticky}, matched)) return false;
+    if (!ta_regexp_try(state, &(ta_regexp_attempt){&subject->engine, subject->input, start, sticky, 0}, matched)) return false;
     if (!global && !sticky) return true;
     return ta_regexp_set_index(state, subject->regexp, *matched ? subject->engine.slots[1] : 0);
 }
@@ -1063,7 +1066,7 @@ bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op)
         if (status != TA_REGEXP_MATCHED && status != TA_REGEXP_FAILED) return false;
         journal->fuel = fuel;
         matched = status == TA_REGEXP_MATCHED;
-        if (matched) ta_regexp_legacy_note(state, &(ta_regexp_attempt){&engine, input_ref, start, sticky});
+        if (matched) ta_regexp_legacy_note(state, &(ta_regexp_attempt){&engine, input_ref, start, sticky, 0});
     }
     if (global || sticky)
         ta_record_pairs(record)[0].value = ta_pack_value(TA_NUMBER, matched ? engine.slots[1] : 0).bits;
@@ -1221,7 +1224,7 @@ typedef struct {
 static bool ta_regexp_scan_next(ta_tinyscript_executor *state, ta_regexp_scan *scan, bool *matched)
 {
     bool global = (scan->engine.flags & TA_REGEXP_GLOBAL) != 0, sticky = (scan->engine.flags & TA_REGEXP_STICKY) != 0;
-    if (!ta_regexp_try(state, &(ta_regexp_attempt){&scan->engine, scan->input, global || sticky ? scan->last : 0, sticky}, matched))
+    if (!ta_regexp_try(state, &(ta_regexp_attempt){&scan->engine, scan->input, global || sticky ? scan->last : 0, sticky, 0}, matched))
         return false;
     if (!*matched) {
         scan->last = 0;
@@ -1563,14 +1566,19 @@ static bool ta_regexp_split_pass(ta_tinyscript_executor *state, ta_regexp_splitt
     bool matched;
     splitter->count = 0;
     if (!size) {
-        if (!ta_regexp_try(state, &(ta_regexp_attempt){&splitter->engine, splitter->input, 0, true}, &matched)) return false;
+        if (!ta_regexp_try(state, &(ta_regexp_attempt){&splitter->engine, splitter->input, 0, true, 0}, &matched)) return false;
         return matched || ta_regexp_split_piece(state, splitter, &(ta_regexp_range){splitter->input, 0, 0});
     }
+    /* The steps try the splitter, sticky, at each position until it matches: one search from the
+     * position finds that first match, as the engine tries the same starts in the same order. */
     while (position < size) {
-        if (!ta_regexp_try(state, &(ta_regexp_attempt){&splitter->engine, splitter->input, position, true}, &matched)) return false;
-        uint32_t end = matched ? splitter->engine.slots[1] : 0;
+        if (!ta_regexp_try(state, &(ta_regexp_attempt){&splitter->engine, splitter->input, position, false, size}, &matched))
+            return false;
+        if (!matched) break;
+        position = splitter->engine.slots[0];
+        uint32_t end = splitter->engine.slots[1];
         if (end > size) end = size;
-        if (!matched || end == previous) {
+        if (end == previous) {
             if (!ta_string_view_at(state, splitter->input, &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             position = ta_regexp_advance(view.units, position, splitter->full_unicode);
             continue;
@@ -1684,6 +1692,25 @@ bool ta_regexp_string_iterator(ta_tinyscript_executor *state, const ta_regexp_it
     return ta_push_slot(state, ta_pack_value(TA_ITERATOR, ta_pop(state)));
 }
 
+/* A flag getter's name as a key to look up, its units in units (every name is longer than the two
+ * units a key holds in place): no string is made. */
+typedef struct {
+    uint8_t units[2 * 12];
+    ta_key key;
+} ta_regexp_flag_name;
+
+static void ta_regexp_flag_key(uint32_t bit, ta_regexp_flag_name *name)
+{
+    const char *text = ta_regexp_flag_names[bit];
+    size_t length = 0;
+    for (; text[length]; ++length) {
+        name->units[2 * length] = (uint8_t)text[length];
+        name->units[2 * length + 1] = 0;
+    }
+    name->key = (ta_key){.type = TA_STRING, .tail = {name->units, 2 * length}};
+    name->key.hash = ta_key_hash_compute(&name->key);
+}
+
 /* Whether a property of an object is a guest accessor on its chain (a built-in getter is none). */
 static bool ta_regexp_guest_field(ta_tinyscript_executor *state, ta_binary64 object, const ta_key *key)
 {
@@ -1750,8 +1777,9 @@ bool ta_regexp_protocol_plain(ta_tinyscript_executor *state, const ta_method_cal
         key = ta_protocol_key(TA_WELL_KNOWN_MATCH);
         if (ta_regexp_guest_field(state, receiver, &key)) return true;
         for (uint32_t bit = 0; bit < TA_REGEX_FLAG_GETTERS; ++bit) {
-            if (!ta_ascii_value(state, ta_text(ta_regexp_flag_names[bit])) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
-            if (ta_regexp_guest_field(state, receiver, &key)) return true;
+            ta_regexp_flag_name name;
+            ta_regexp_flag_key(bit, &name);
+            if (ta_regexp_guest_field(state, receiver, &name.key)) return true;
         }
     }
     /* split's limit converts after its splitter is constructed: one that runs guest code may recompile R. */
