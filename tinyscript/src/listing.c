@@ -23,7 +23,7 @@ enum {
     TA_LISTING_ALL_KEYS, TA_LISTING_ALL_DESCRIPTOR, TA_LISTING_ALL_VALUE, TA_LISTING_KEY_CONVERT, TA_LISTING_KEY_CONVERTED,
     TA_LISTING_FORWARDED, TA_LISTING_INTEGRITY_EXT, TA_LISTING_INTEGRITY_DEFINED, TA_LISTING_DEFINE_APPLY, TA_LISTING_COMMIT_NEXT,
     TA_LISTING_PROTO_BOOL, TA_LISTING_LOOKUP_DESC, TA_LISTING_LOOKUP_PROTO, TA_LISTING_ISPROTO_GOT, TA_LISTING_SET_IGNORE_DESC,
-    TA_LISTING_INSTANCEOF_PROTO,
+    TA_LISTING_INSTANCEOF_PROTO, TA_LISTING_ALL_GET_TRAP,
 };
 /* ToPropertyDescriptor's fields in the order it reads them; the fields array holds, per field,
  * whether it is present and its value. */
@@ -454,6 +454,22 @@ static bool ta_listing_all_next(ta_tinyscript_executor *state, ta_frame *driver)
     }
 }
 
+static bool ta_listing_all_get_trap(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 trap)
+{
+    const ta_object *proxy = ta_listing_proxy(state, driver);
+    if (!proxy) return false;
+    ta_binary64 target = proxy->value.proxy.target, handler = proxy->value.proxy.handler;
+    uint8_t tk = ta_tag_kind(trap.bits);
+    if (tk == TA_VOID || tk == TA_NULL) {
+        const ta_binary64 arguments[3] = {target, driver->locals[TA_LISTING_KEY], driver->locals[TA_LISTING_PROXY]};
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GET),
+            ta_pack_value(TA_VOID, 0), arguments, 3, TA_LISTING_ALL_VALUE});
+    }
+    if (!ta_callable(trap)) return ta_language_error(state, TA_ERROR_TYPEERROR, "A Proxy's get trap must be a function");
+    const ta_binary64 arguments[3] = {target, driver->locals[TA_LISTING_KEY], driver->locals[TA_LISTING_PROXY]};
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){trap, handler, arguments, 3, TA_LISTING_ALL_VALUE});
+}
+
 static bool ta_listing_all_descriptor(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 descriptor)
 {
     ta_binary64 *locals = driver->locals, key = locals[TA_LISTING_KEY];
@@ -496,6 +512,14 @@ static bool ta_listing_all_descriptor(ta_tinyscript_executor *state, ta_frame *d
     }
     if (!enumerable) return ta_listing_all_next(state, driver);
     if (kind == TA_LISTING_KEYS) return ta_listing_append(state, locals[TA_LISTING_RESULT], key) && ta_listing_all_next(state, driver);
+    const ta_object *proxy = ta_proxy_object(state, locals[TA_LISTING_PROXY]);
+    if (proxy && ta_proxy_object(state, proxy->value.proxy.handler)) {
+        ta_binary64 trap;
+        ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){proxy->value.proxy.handler,
+            ta_pack_value(TA_STRING, TA_FIELD_GET), TA_LISTING_ALL_GET_TRAP, &trap});
+        if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+        return ta_listing_all_get_trap(state, driver, trap);
+    }
     const ta_binary64 arguments[3] = {locals[TA_LISTING_PROXY], key, locals[TA_LISTING_PROXY]};
     return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GET),
         ta_pack_value(TA_VOID, 0), arguments, 3, TA_LISTING_ALL_VALUE});
@@ -766,6 +790,7 @@ bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
             return ta_listing_all_next(state, driver);
         }
         case TA_LISTING_ALL_DESCRIPTOR: return ta_listing_all_descriptor(state, driver, value);
+        case TA_LISTING_ALL_GET_TRAP: return ta_listing_all_get_trap(state, driver, value);
         case TA_LISTING_ALL_VALUE: return ta_listing_all_value(state, driver, value);
         case TA_LISTING_DEFINE_APPLY: return ta_listing_define_apply(state, driver);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

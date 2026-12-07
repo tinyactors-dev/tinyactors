@@ -21,7 +21,6 @@ bool ta_proxy_construct(ta_tinyscript_executor *state, ta_native_arguments args)
     ta_binary64 target = args.count ? args.values[0] : undefined, handler = args.count > 1 ? args.values[1] : undefined;
     if (!ta_object_type(ta_tag_kind(target.bits)) || !ta_object_type(ta_tag_kind(handler.bits)))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot create proxy with a non-object as target or handler");
-    if (ta_tag_kind(handler.bits) == TA_PROXY) return ta_unsupported(state, "a Proxy whose handler is a Proxy (not built yet)");
     uint8_t kind = ta_tag_kind(target.bits);
     bool callable = kind == TA_FUNCTION || kind == TA_NATIVE;
     if (!callable && kind != TA_RECORD && kind != TA_ARRAY && kind != TA_PROXY)
@@ -69,6 +68,8 @@ static ta_key ta_static_trap_key(ta_trap_name_id id)
 
 static bool ta_trap_of(ta_tinyscript_executor *state, ta_trap_name lookup, ta_binary64 *trap)
 {
+    if (ta_proxy_object(state, lookup.handler))
+        return ta_unsupported(state, "a Proxy whose handler is a Proxy (not built yet)");
     ta_key key = ta_static_trap_key(lookup.name);
     uint64_t raw = ta_tag_prefix(TA_VOID);
     ta_chain_lookup(state, (ta_key_query){lookup.handler, &key}, &raw);

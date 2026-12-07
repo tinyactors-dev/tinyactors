@@ -57,14 +57,9 @@ built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/GeneratorFunction/proto-from-ctor-realm.js
 
 # built-ins/Object: 4 failing (runtime-error 4); most often unsupported runtime operation: a Proxy whose handler is a Proxy (not built yet)
-built-ins/Object/entries/observable-operations.js
-built-ins/Object/getOwnPropertyDescriptors/observable-operations.js
-built-ins/Object/keys/property-traps-order-with-proxied-array.js
-built-ins/Object/values/observable-operations.js
 
 # built-ins/Proxy: 23 failing (runtime-error 23); most often unsupported runtime operation: a Proxy with no set trap but a getOwnPropertyDescriptor or defineProperty trap (not built yet)
 built-ins/Proxy/construct/arguments-realm.js
-built-ins/Proxy/create-handler-is-revoked-proxy.js
 built-ins/Proxy/defineProperty/desc-realm.js
 built-ins/Proxy/defineProperty/targetdesc-undefined-target-is-not-extensible-realm.js
 built-ins/Proxy/deleteProperty/targetdesc-is-configurable-target-is-not-extensible.js
@@ -77,7 +72,6 @@ built-ins/Proxy/getPrototypeOf/instanceof-custom-return-accepted.js
 built-ins/Proxy/getPrototypeOf/instanceof-target-not-extensible-not-same-proto-throws.js
 built-ins/Proxy/has/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/preventExtensions/trap-is-undefined-target-is-proxy.js
-built-ins/Proxy/revocable/handler-is-revoked-proxy.js
 built-ins/Proxy/set/trap-is-missing-receiver-multiple-calls-index.js
 built-ins/Proxy/set/trap-is-missing-receiver-multiple-calls.js
 built-ins/Proxy/set/trap-is-undefined-target-is-proxy.js
