@@ -126,8 +126,11 @@
 
 /* ---------------------------------------------------- Bun-style 2-column home hero
    Left: clear identity, tight 2-line explanation, tabbed CLI/WASM/C11 command block,
-   and two clear CTAs. Right: one compact tabbed proof card (WASM Speed, Native Speed,
-   Session Memory, test262) driven live from data/*.xml with Replay + Reproduce links. */
+   and two clear CTAs. Right: prominent tilted Tinyscript logo perched above a compact
+   tabbed proof card (WASM Speed, Native Speed, Session Memory, test262) driven live
+   from data/*.xml with Replay + Reproduce links. */
+.hero--split { padding-top: var(--space-12); }
+.hero--split .ta-sheet__frame { overflow: visible; }
 .hero--split .hero__body.hero__split {
   display: grid;
   grid-template-columns: minmax(0, 1.04fr) minmax(350px, 0.96fr);
@@ -145,6 +148,27 @@
   margin: 0; font-size: var(--fs-16); line-height: 1.5; max-width: 48ch; color: var(--fg-2);
 }
 .hero--split .actions { margin: 0; }
+
+/* Prominent Tinyscript logo mark above the proof card — same sticker treatment as
+   the comparison hero (.hero-vs__logo--left), scaled up for first-screen presence. */
+.hero__proof {
+  position: relative; display: grid; align-content: start; min-width: 0;
+}
+.hero-mark {
+  position: relative; z-index: 4; justify-self: center;
+  margin: -72px 0 14px; pointer-events: none;
+}
+.hero-mark__logo {
+  display: block; width: 136px; height: 136px; object-fit: contain;
+  transform: rotate(-8deg);
+  filter: drop-shadow(0 16px 26px rgba(18, 15, 11, 0.34));
+  animation: hero-mark-float 4.8s ease-in-out infinite;
+  will-change: transform;
+}
+@keyframes hero-mark-float {
+  0%, 100% { transform: translateY(0) rotate(-8deg); }
+  50% { transform: translateY(-7px) rotate(-10deg); }
+}
 
 /* Tabbed copyable build/run command block inside the home hero */
 .hero-cmd {
@@ -197,9 +221,8 @@
 .hero-cmd__btn:hover { border-color: var(--border-2); color: var(--fg-1); background: var(--surface-1); }
 .hero-cmd__copy[data-copied="true"] .hero-cmd__btn { border-color: var(--accent); color: var(--accent); }
 
-.hero__proof { min-width: 0; }
 .proof-card {
-  display: grid; min-width: 0;
+  position: relative; z-index: 2; display: grid; min-width: 0;
   background: var(--bg-app);
   border: 1px solid var(--border-2); border-top: 2px solid var(--accent);
   border-radius: var(--radius-2); overflow: hidden;
@@ -307,23 +330,153 @@
 .proof-card__link:hover { color: var(--accent); }
 
 @media (max-width: 980px) {
+  .hero--split { padding-top: var(--space-8); }
   .hero--split .hero__body.hero__split {
     grid-template-columns: minmax(0, 1fr);
-    padding: var(--space-6) var(--space-5);
+    padding: var(--space-8) var(--space-5);
     gap: var(--space-5);
   }
+  .hero-mark { margin: 4px auto 14px; }
+  .hero-mark__logo { width: 92px; height: 92px; }
 }
 @media (max-width: 560px) {
   .hero--split .hero__body.hero__split { padding: var(--space-8) var(--space-5); }
+  .hero-mark__logo { width: 84px; height: 84px; }
   .proof-panel { padding: var(--space-3); }
   .proof-card__tab { font-size: 11px; padding: 5px 6px; }
   .proof-row__label { white-space: normal; overflow: visible; text-overflow: clip; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .hero-mark__logo { animation: none; transform: rotate(-8deg); }
   .proof-panel[data-bars-animate="pending"] .proof-bar,
   .proof-panel[data-bars-animate="visible"] .proof-bar {
     transform: none; transition: none;
   }
+}
+
+/* ---------------------------------------------------- Two-column homepage sections
+   Eliminate single-column horizontal voids on desktop (1280px+) by pairing prose
+   with its claim card, comparison chart, or animated progress bars side-by-side,
+   pairing grid-band headings with intro copy, and laying FAQs out in two columns. */
+.home-section .section__head { margin-bottom: 0; }
+.home-section .section__head h2 { text-wrap: balance; }
+
+/* 1. Split prose + proof/exhibit (wasm-aot, effects, fuel, typescript, real-code, conformance) */
+.home-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-6) var(--space-8);
+}
+.home-section--chart .home-split,
+.home-split:has(.progress) {
+  align-items: start;
+}
+.home-split__copy {
+  display: grid; gap: var(--space-4); align-content: start; min-width: 0;
+}
+.home-split__copy .prose { max-width: none; margin: 0; }
+.home-split__copy .actions { margin-top: var(--space-2); }
+.home-split__copy .claims { grid-template-columns: minmax(0, 1fr); }
+.home-split__media {
+  display: grid; gap: var(--space-5); align-content: start; min-width: 0;
+}
+.home-split__media .claims {
+  grid-template-columns: minmax(0, 1fr);
+}
+.home-split__media .progress {
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--space-5);
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+}
+.home-split__media .comparison {
+  padding: var(--space-5);
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-2);
+}
+.home-split__media .comparison__row {
+  grid-template-columns: 1fr auto;
+}
+.home-split__media .comparison__bars {
+  grid-column: 1 / -1;
+}
+
+/* 2. Grid-band sections (use-cases, instructions, compare) */
+.home-band__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: var(--space-4) var(--space-8);
+  margin-bottom: var(--space-6);
+}
+.home-band__intro {
+  display: grid; gap: var(--space-3); align-content: end; min-width: 0;
+}
+.home-band__intro .prose { max-width: none; margin: 0; color: var(--fg-2); }
+.home-band__intro .actions { margin: 0; }
+
+/* 3. Editorial text-only section (strict) */
+.home-editorial {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  align-items: start;
+  gap: var(--space-5) var(--space-8);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border-1);
+}
+.home-editorial__head { display: grid; gap: var(--space-4); align-content: start; min-width: 0; }
+.home-editorial__head .actions { margin: 0; }
+.home-editorial__copy { display: grid; gap: var(--space-4); align-content: start; min-width: 0; }
+.home-editorial__copy .prose { max-width: none; margin: 0; }
+
+/* 4. Two-column FAQ accordion grid (questions) */
+.home-section--faq .section__head { margin-bottom: var(--space-6); }
+.home-section--faq .questions {
+  max-width: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0 var(--space-8);
+  border-top: 0;
+}
+.home-section--faq .question {
+  border-top: 1px solid var(--border-1);
+  border-bottom: 0;
+}
+
+/* 5. Closing CTA band (start) */
+.home-closing {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-6) var(--space-8);
+  padding: var(--space-8) var(--space-8);
+  background: var(--surface-1);
+  border: 1px solid var(--border-2);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-2);
+}
+.home-closing__copy { display: grid; gap: var(--space-3); min-width: 0; }
+.home-closing__copy h2 { font: var(--type-h1); letter-spacing: var(--tracking-display); margin: 0; }
+.home-closing__copy .prose { max-width: 56ch; margin: 0; color: var(--fg-2); }
+.home-closing__actions .actions { margin: 0; }
+
+@media (max-width: 900px) {
+  .home-split,
+  .home-band__head,
+  .home-editorial,
+  .home-closing {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+  }
+  .home-section--faq .questions {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .home-closing { padding: var(--space-6) var(--space-5); }
 }
 
 @media (prefers-reduced-motion: reduce) {

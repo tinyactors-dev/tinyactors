@@ -1049,11 +1049,20 @@ module Tinyscript
 
     def wasm_host_file = root.join('data/wasm-host.xml')
 
+    def git_show_pinned(path)
+      commit = spec['commit']
+      text, ok = capture('git', 'show', "#{commit}:#{path}", chdir: Kit::REPO)
+      fail!("reading #{path} at #{commit} failed:\n#{text}") unless ok
+      text
+    end
+
     def wasm_host_xml
-      md_path = Kit::REPO.join('tinyscript/docs/wasm-host.md')
-      md = md_path.read
-      wl_path = Kit::REPO.join('tinyscript/bench/workloads.xml')
-      labels_json, ok = capture('sxml', 'xquery', "--context-item=#{wl_path}", '--method=json', "--expression=#{WORKLOAD_LABELS_QUERY}")
+      commit = spec['commit']
+      md = git_show_pinned('tinyscript/docs/wasm-host.md')
+      wl_tmp = build.join('workloads.xml')
+      wl_tmp.dirname.mkpath
+      wl_tmp.write(git_show_pinned('tinyscript/bench/workloads.xml'))
+      labels_json, ok = capture('sxml', 'xquery', "--context-item=#{wl_tmp}", '--method=json', "--expression=#{WORKLOAD_LABELS_QUERY}")
       fail!("reading bench/workloads.xml with sxml failed:\n#{labels_json}") unless ok
       labels = JSON.parse(labels_json)
 
@@ -1086,14 +1095,14 @@ module Tinyscript
         <competitor>QuickJS-ng (native)</competitor>
         #{rows.join}
       XML
-      about = "#{meta_line} — from tinyscript/docs/wasm-host.md at #{tinyscript_head_commit[0, 8]}"
+      about = "#{meta_line} — from tinyscript/docs/wasm-host.md at #{commit[0, 8]}"
       bars_xml('comparison', ' better="lower" measure="time"', about, body, 'progress')
     end
 
     # Live parity & spec implementation counts (data/parity.xml, bars.xsd),
     # derived directly from tinyscript/docs/wasm-host.md,
     # tinyscript/tests/wasm-host/t262-divergences.txt, and
-    # tinyscript/spec/tinyscript.xml via sxml.
+    # tinyscript/spec/tinyscript.xml via sxml at spec['commit'].
     SPEC_FEATURES_QUERY = <<~XQUERY
       let $features := //feature
       return map {
@@ -1104,25 +1113,21 @@ module Tinyscript
 
     def parity_file = root.join('data/parity.xml')
 
-    def tinyscript_head_commit
-      out, ok = capture('git', 'log', '-1', '--format=%H', 'HEAD', '--', 'tinyscript', chdir: Kit::REPO)
-      ok && !out.strip.empty? ? out.strip : spec['commit']
-    end
-
     def parity_xml
-      md = Kit::REPO.join('tinyscript/docs/wasm-host.md').read
+      commit = spec['commit']
+      md = git_show_pinned('tinyscript/docs/wasm-host.md')
       ladder = md.match(/(\d+) of the (\d+) that `tinyscript run` runs/) or fail!('docs/wasm-host.md has no ladder parity count')
       t262_native = md.match(/\|\s*`tinyscript run`\s*\|\s*([\d,]+)\s*\|/) or fail!('docs/wasm-host.md has no test262 parity table')
       native_pass = Integer(t262_native[1].delete(','))
-      divergences = Kit::REPO.join('tinyscript/tests/wasm-host/t262-divergences.txt')
-                             .readlines(chomp: true)
-                             .map(&:strip)
-                             .reject { |line| line.empty? || line.start_with?('#') }
-                             .size
+      divergences = git_show_pinned('tinyscript/tests/wasm-host/t262-divergences.txt')
+                    .lines(chomp: true)
+                    .map(&:strip)
+                    .reject { |line| line.empty? || line.start_with?('#') }
+                    .size
       parity_pass = [native_pass - divergences, 0].max
 
-      spec_path = Kit::REPO.join('tinyscript/spec/tinyscript.xml')
-      feat_json, ok = capture('sxml', 'xquery', "--context-item=#{spec_path}", '--method=json', "--expression=#{SPEC_FEATURES_QUERY}")
+      spec!
+      feat_json, ok = capture('sxml', 'xquery', "--context-item=#{spec_file}", '--method=json', "--expression=#{SPEC_FEATURES_QUERY}")
       fail!("reading spec/tinyscript.xml with sxml failed:\n#{feat_json}") unless ok
       feat = JSON.parse(feat_json)
 
@@ -1131,7 +1136,7 @@ module Tinyscript
         { id: 'test262-parity', label: 'test262 passes matching native on Node.js', done: parity_pass, of: native_pass },
         { id: 'features', label: 'Specification features implemented', done: feat['implemented'], of: feat['total'] }
       ]
-      about = "Live wasm-host parity (docs/wasm-host.md, t262-divergences.txt: #{divergences} divergences) and spec features at #{tinyscript_head_commit[0, 8]}"
+      about = "Live wasm-host parity (docs/wasm-host.md, t262-divergences.txt: #{divergences} divergences) and spec features at #{commit[0, 8]}"
       progress_xml({ rows: rows }, about)
     end
 
@@ -1159,7 +1164,6 @@ module Tinyscript
     def sources
       spec!
       @wip ||= wip! || true
-      @live_data ||= sync_live_data! || true
       super.merge(
         spec_schema => [spec_file],
         research_schema => [research_file],
