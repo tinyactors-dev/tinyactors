@@ -469,10 +469,19 @@ static uint32_t ta_tree_global_read(ta_tree_lowering *lowering, ta_bytes name, u
     /* A session variable (a chart's datamodel), before the global environment. */
     ta_tree_name session = ta_tree_session_name(lowering, name);
     if (session.kind == TA_TREE_NAME_SESSION) return ta_tree_session_read(lowering, &session);
-    for (size_t i = 1; i < sizeof ta_initial_globals / sizeof ta_initial_globals[0]; ++i)
-        if (ta_equal(name, ta_text(ta_native_method_at(ta_initial_globals[i])->name)))
-            return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_READ_INTRINSIC_BINDING,
-                .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){ta_tree_word(ir, (int32_t)ta_initial_globals[i])}, 1}});
+    for (size_t i = 1; i < sizeof ta_initial_globals / sizeof ta_initial_globals[0]; ++i) {
+        if (!ta_equal(name, ta_text(ta_native_method_at(ta_initial_globals[i])->name))) continue;
+        /* A built-in's source reads the realm's own, whatever the program wrote (d-patched-builtins). */
+        if (lowering->program->builtins)
+            return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NATIVE) | ta_initial_globals[i], .type = TA_DYNAMIC});
+        return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_READ_INTRINSIC_BINDING,
+            .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){ta_tree_word(ir, (int32_t)ta_initial_globals[i])}, 1}});
+    }
+    /* Nor does it read the global object, which a program may have changed (d-bc-builtins). */
+    if (lowering->program->builtins) {
+        ta_error(lowering->place, "a built-in's source reads a global that is not one of the realm's own built-ins");
+        return 0;
+    }
     uint32_t key;
     if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = name}}, &key)) return 0;
     for (size_t i = 0; i < sizeof ta_planned_globals / sizeof ta_planned_globals[0]; ++i)
@@ -1026,6 +1035,10 @@ static uint32_t ta_tree_typeof_global(ta_tree_lowering *lowering, const tinypars
     if (ta_equal(name, ta_text("undefined")) || ta_equal(name, ta_text("NaN")) || ta_equal(name, ta_text("Infinity")) ||
         ta_equal(name, ta_text("Number")) || ta_equal(name, ta_text("BigInt")) || ta_equal(name, ta_text("String")) ||
         ta_equal(name, ta_text("Object"))) return 0;
+    if (lowering->program->builtins) { /* No built-in's source reads the global object (d-bc-builtins). */
+        ta_error(lowering->place, "a built-in's source reads a global that is not one of the realm's own built-ins");
+        return 0;
+    }
     uint32_t key;
     if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = name}}, &key)) return 0;
     ta_ir *ir = &lowering->ir;

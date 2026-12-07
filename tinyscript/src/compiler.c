@@ -285,7 +285,7 @@ static bool ta_compile_functions(ta_compilation *compilation, ta_program *progra
             }
             ta_widen_parameters(compilation, program, function);
             ta_place reader = {compilation, program->sources[function->source], function->source, function->body};
-            ta_body body = {.function = function, .owner = entry->index, .program = program, .writer = {&program->code, false}};
+            ta_body body = {.function = function, .owner = entry->index, .program = program, .library = program->builtins, .writer = {&program->code, false}};
             size_t start = program->code.length;
             if (function->generator && function->result_type == TA_VOID) {
                 /* A host generator's return at a yield completes with the number it resumed with. */
@@ -443,7 +443,7 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
 {
     if (!p->start_function) return true;
     ta_function *fn = &p->functions[ta_module_steps(p) - 1];
-    ta_body body = {.function = fn, .owner = ta_module_steps(p) - 1, .program = p, .writer = {&p->code, false}};
+    ta_body body = {.function = fn, .owner = ta_module_steps(p) - 1, .program = p, .library = p->builtins, .writer = {&p->code, false}};
     size_t start = p->code.length;
     if (!ta_bc_series_open(&body, &compilation->arena)) return false;
     if (p->module_body) {
@@ -518,7 +518,7 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
         fn->code = (ta_bytes){p->code.data + start, p->code.length - start};
         (void)ta_bc_series_close(&body);
         fn = &p->functions[p->start_function - 1];
-        body = (ta_body){.function = fn, .owner = p->start_function - 1, .program = p, .writer = {&p->code, body.writer.failed}};
+        body = (ta_body){.function = fn, .owner = p->start_function - 1, .program = p, .library = p->builtins, .writer = {&p->code, body.writer.failed}};
         start = p->code.length;
         /* The start calls the body, runs the jobs, then settles on the body's promise (d-tla-settle). */
         p->exception_tag = true;
@@ -893,6 +893,7 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
     program->scratch = &compilation.arena;
     program->literal_base = compile->literal_base;
     program->linked = compile->linked;
+    program->builtins = compile->builtins;
     program->exception_tag = compile->linked;
     program->target = request->target;
     /* The host module, namespace modules and resolved imports join the

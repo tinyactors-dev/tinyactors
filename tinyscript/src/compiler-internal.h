@@ -310,6 +310,9 @@ typedef struct {
     uint32_t literal_base; /* Added to every literal reference: nonzero in a linked compilation. */
     uint32_t template_site_count; /* Dense index for linked tagged-template sites ($tinyscript$templates[i]). */
     bool linked; /* Code compiled at run time (ta_compile_call). */
+    /* The built-ins' sources (builtins/NAME.ts, ta_compile_call): every body is the library's, a body may
+     * call a privileged intrinsic by its name, and none reads the global object (d-bc-builtins). */
+    bool builtins;
     const ta_image_layout *layouts, *layout_buckets[64];
     ta_buffer data;
     ta_buffer code;

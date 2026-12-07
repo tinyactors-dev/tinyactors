@@ -43,6 +43,15 @@ static bool ta_make_error(ta_tinyscript_executor *state, ta_binary64 prototype, 
     return true;
 }
 
+bool ta_type_error_intrinsic(ta_tinyscript_executor *state)
+{
+    ta_binary64 message = ta_pop_slot(state);
+    if (!ta_ensure_error_prototype(state, TA_ERROR_TYPEERROR) ||
+        !ta_make_error(state, ta_pack_value(TA_RECORD, ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_TYPEERROR)), message))
+        return false;
+    return ta_throw_pending(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+}
+
 /* A native data field can be copied immediately. For an accessor, install
  * the ordinary hidden destination and let the WASM continuation call Get on
  * the original options object before it requests the first iterator value. */

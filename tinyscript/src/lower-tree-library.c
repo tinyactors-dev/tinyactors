@@ -102,6 +102,12 @@ static bool ta_library_find(const ta_tree_lowering *lowering, ta_bytes name, uin
         *found = TA_LIBRARY_CALLS + member;
         return true;
     }
+    /* A privileged intrinsic, by its name, only in a built-in's source (d-bc-builtins). */
+    for (uint32_t index = 0; lowering->program->builtins && index < TA_PRIVILEGED_INTRINSICS; ++index) {
+        if (!ta_equal(name, ta_text(ta_intrinsics[ta_privileged_intrinsics[index]].name))) continue;
+        *found = TA_LIBRARY_CALLS + TA_LOWERED_COUNT + index;
+        return true;
+    }
     return false;
 }
 
@@ -291,6 +297,17 @@ bool ta_tree_library_call(ta_tree_lowering *lowering, const ta_tree_frame *frame
     uint32_t site = ta_tree_site(lowering, &frame->node);
     uint32_t tagged[TA_MAX_OPERANDS + 3];
     if (values.count > TA_MAX_OPERANDS) return false;
+    if (row >= TA_LIBRARY_CALLS + TA_LOWERED_COUNT) { /* A privileged intrinsic: its signature's values, each tagged. */
+        uint32_t intrinsic = ta_privileged_intrinsics[row - TA_LIBRARY_CALLS - TA_LOWERED_COUNT];
+        uint8_t signature = ta_intrinsics[intrinsic].type, result = ta_signatures[signature].result;
+        if (ta_signatures[signature].frame || ta_signatures[signature].repeat_last || values.count != ta_signatures[signature].count)
+            return false;
+        for (uint32_t index = 0; index < values.count; ++index)
+            if (ta_signatures[signature].arguments[index] != TA_I64) return false; /* Only tagged values so far. */
+        if (!ta_library_tagged(ir, &(ta_library_values){values, site}, tagged)) return false;
+        return ta_tree_push(lowering, ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = intrinsic,
+            .type = result == TA_I64 ? TA_DYNAMIC : result, .site = site, .arguments = {tagged, values.count}}));
+    }
     if (row >= TA_LIBRARY_CALLS) { /* The wider visitor's lowered member: (list, callback, option), tagged. */
         if (values.count != 3 || !ta_library_tagged(ir, &(ta_library_values){values, site}, tagged)) return false;
         return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){

@@ -182,6 +182,9 @@ typedef struct {
     int32_t linked;
     ta_binary64 slots[];
 } ta_generator_frame;
+/* A ta_generator_frame's linked when its function is the built-ins' bytecode's (d-bc-builtins): no
+ * closure reference is this, and the static module needs no closure to keep it. */
+enum { TA_GENERATOR_BUILTINS = INT32_MAX };
 _Static_assert(sizeof(ta_generator_frame) == 24, "a generator frame's linked closure fits in its padding");
 
 /* An async generator's state and 1-slot fast request queue (27.6.3): the common 1-in-flight case
@@ -1388,6 +1391,9 @@ bool ta_error_cause(ta_tinyscript_executor *state, ta_error_options given, ta_bi
 /* An error constructor's kind, its arguments and the prototype (not an object: the kind's own). */
 typedef struct { unsigned kind; ta_native_arguments args; ta_binary64 prototype; } ta_error_construction;
 bool ta_invoke_error(ta_tinyscript_executor *state, const ta_error_construction *construction);
+/* type_error(message), a privileged intrinsic of the built-ins' bytecode (d-bc-builtins): throws a
+ * TypeError of the current realm with message, a string. */
+bool ta_type_error_intrinsic(ta_tinyscript_executor *state);
 /* Where an error is made, recorded for its uncaught report (interpreter.c). */
 void ta_error_site(ta_tinyscript_executor *state, uint64_t bits);
 bool ta_error_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
@@ -2131,6 +2137,13 @@ enum { TA_IMAGE_BASE = 1u << 30 };
  * every image handle (an image heap stays below TA_LINKED_BASE - TA_IMAGE_BASE objects), so the
  * program's literals, its image heap and its linked images' literals never meet. */
 enum { TA_LINKED_BASE = 0x60000000, TA_LINKED_RANGE_END = 0x7F000000 }; /* The range ends below every other reference. */
+/* The built-ins' literals (builtins.c, d-bc-builtins) take the rest, up to INT32_MAX: no session ever
+ * holds them alive, since the built-ins' module is static. */
+enum { TA_BUILTINS_LITERAL_BASE = TA_LINKED_RANGE_END };
+/* The built-ins' data from reference on, and the UTF-16 units of the literal at reference; false for a
+ * reference below TA_BUILTINS_LITERAL_BASE or past their data. */
+bool ta_builtins_data(uint32_t reference, ta_bytes *data);
+bool ta_builtins_literal(uint32_t reference, ta_bytes *units);
 
 /* An image handle (the session's copy, once it made one), or an id that names no object. */
 /* The image's own record of an image handle, ignoring the session's copy; NULL for any other id. */

@@ -327,6 +327,14 @@ static bool ta_generator_save(ta_tinyscript_executor *state, double handle)
     return true;
 }
 
+/* Which module a saved frame's function belongs to, when it is not the program's: a function compiled
+ * at run time keeps its closure, whose image holds it; a built-in's the static built-ins' module. */
+static void ta_generator_frame_owner(ta_tinyscript_executor *state, double handle, ta_binary64 callee)
+{
+    if (state->module->linked) ta_generator_at(state, handle)->frame->linked = (int32_t)ta_unpack_scalar(callee);
+    else if (__builtin_expect(state->module == &ta_builtins_module, 0)) ta_generator_at(state, handle)->frame->linked = TA_GENERATOR_BUILTINS;
+}
+
 /* generator_start(callee): after the parameters are bound, the call returns the generator object
  * (27.5.3.1, 15.5.2); its first next resumes here with the object's handle as this call's result. */
 static bool ta_generator_start(ta_tinyscript_executor *state)
@@ -353,7 +361,7 @@ static bool ta_generator_start(ta_tinyscript_executor *state)
     }
     if (!ta_generator_save(state, handle)) return false;
     /* Compiled at run time: the frame's function is its image's, which the closure keeps. */
-    if (state->module->linked) ta_generator_at(state, handle)->frame->linked = (int32_t)ta_unpack_scalar(callee);
+    ta_generator_frame_owner(state, handle, callee);
     return ta_generator_leave(state, ta_pack_value(TA_RECORD, handle));
 }
 
@@ -370,7 +378,7 @@ static bool ta_async_start(ta_tinyscript_executor *state)
             .value.ordinary = {.record = &generator->ordinary, .brand = TA_BRAND_GENERATOR}})) return false;
     double handle = ta_pop(state);
     if (!ta_generator_save(state, handle)) return false;
-    if (state->module->linked) ta_generator_at(state, handle)->frame->linked = (int32_t)ta_unpack_scalar(callee); /* As generator_start's. */
+    ta_generator_frame_owner(state, handle, callee); /* As generator_start's. */
     const ta_frame *frame = ta_pop_frame(state);
     state->hot.value_count = frame->value_base;
     return ta_promise_async(state, ta_pack_value(TA_RECORD, handle), frame->truth_result);
@@ -478,7 +486,13 @@ bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call 
     /* A program generator runs in the program's guest realm, a linked one in its instance's. */
     if (__builtin_expect(saved->linked != 0 || module != state->program || state->guest_realm != 0, 0)) {
         uint32_t realm = 0;
-        module = saved->linked ? ta_linked_closure_module(state, ta_pack_value(TA_FUNCTION, saved->linked), &realm) : state->program;
+        /* A built-in's frame runs in the realm that resumes it, as its intrinsics read that realm's. */
+        if (saved->linked == TA_GENERATOR_BUILTINS) {
+            module = &ta_builtins_module;
+            realm = state->guest_realm;
+        } else
+            module = saved->linked ? ta_linked_closure_module(state, ta_pack_value(TA_FUNCTION, saved->linked), &realm) :
+                state->program;
         if (module == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         bridged = module != state->module || realm != state->guest_realm;
         if (bridged && !ta_linked_bridge(state, state->hot.value_count, call->truth_result)) return false;
@@ -1604,6 +1618,7 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     case TA_INTRINSIC_ARRAY_DEFAULT_SPECIES:
         return ta_push(invocation, ta_default_array_species(invocation, invocation->hot.values[--invocation->hot.value_count]));
     case TA_INTRINSIC_EMPTY_REDUCE: return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Reduce of empty array with no initial value");
+    case TA_INTRINSIC_TYPE_ERROR: return ta_type_error_intrinsic(invocation);
     case TA_INTRINSIC_BUILTIN_FUNCTION: {
         ta_string_view path;
         if (!ta_string_view_at(invocation, ta_pop(invocation), &path)) return false;

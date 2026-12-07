@@ -344,6 +344,19 @@ static const struct { uint8_t arguments[</xsl:text><xsl:value-of select="max(was
       <xsl:value-of select="'    TA_INTRINSIC_' || upper-case(@name) || ' = ' || @id || ',&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
+/* The privileged intrinsics (d-bc-builtins): only the built-ins' bytecode imports them, a body of a
+ * built-in's source (builtins/NAME.ts) calls one by its name, a user module's import of one is
+ * refused at prepare, and the wasm-host runtime exports none. */
+</xsl:text>
+    <xsl:variable name="privileged" select="wasm-intrinsics/intrinsic[@privileged = 'true']"/>
+    <xsl:value-of select="'enum { TA_PRIVILEGED_INTRINSICS = ' || count($privileged) || ' };&#xA;'"/>
+    <xsl:text>static const uint16_t ta_privileged_intrinsics[TA_PRIVILEGED_INTRINSICS + 1] = {
+</xsl:text>
+    <xsl:for-each select="$privileged">
+      <xsl:value-of select="'    TA_INTRINSIC_' || upper-case(@name) || ',&#xA;'"/>
+    </xsl:for-each>
+    <xsl:text>    UINT16_MAX,
+};
 </xsl:text>
     <xsl:text>static const uint16_t ta_static_intrinsics[TA_NATIVE_COUNT] = {
 </xsl:text>

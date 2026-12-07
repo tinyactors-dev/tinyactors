@@ -150,7 +150,7 @@ static bool ta_decode_types(ta_input *input, ta_tinyscript_module *module, ta_ar
     module->types = ta_allocate(arena, module->type_count * sizeof *module->types, _Alignof(ta_type));
     if (module->type_count && !module->types) return false;
     for (uint32_t index = 0; index < module->type_count; ++index) {
-        ta_type *type = &module->types[index];
+        ta_type *type = &ta_preparing_types(module)[index];
         if (ta_byte(input) != 0x60) return false;
         uint32_t count = ta_unsigned(input);
         if (count > TA_LITERAL_FIELDS + 1) return false;
@@ -176,7 +176,7 @@ static bool ta_reserve_functions(ta_tinyscript_module *module, uint32_t count, t
     size_t bytes = (size_t)count * sizeof *module->functions;
     /* A declaration of a byte takes a whole record. */
     if (bytes > module->decoding_need) module->decoding_need = bytes;
-    ta_prepared_function *table = module->functions;
+    ta_prepared_function *table = ta_preparing_functions(module);
     uint32_t kept = module->function_count;
     if (table && (const uint8_t *)(table + kept) == arena->data + arena->used) {
         if (count - kept > (arena->capacity - arena->used) / sizeof *table) return false;
@@ -238,8 +238,8 @@ static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module, ta_
             !ta_equal((ta_bytes){type->arguments, type->count},
                       (ta_bytes){ta_signatures[expected].arguments, ta_signatures[expected].count}))
             return false;
-        module->functions[index].type = type;
-        module->functions[index].name = name;
+        ta_preparing_functions(module)[index].type = type;
+        ta_preparing_functions(module)[index].name = name;
     }
     module->function_count = module->import_count;
     return true;
@@ -256,7 +256,7 @@ static bool ta_decode_functions(ta_input *input, ta_tinyscript_module *module, t
     for (uint32_t index = module->import_count; index < module->function_count; ++index) {
         uint32_t type = ta_unsigned(input);
         if (type >= module->type_count || module->types[type].count > TA_MAX_PARAMETERS) return false;
-        module->functions[index].type = &module->types[type];
+        ta_preparing_functions(module)[index].type = &module->types[type];
     }
     return true;
 }
@@ -276,13 +276,14 @@ static bool ta_decode_tables(ta_input *input, ta_tinyscript_module *module, ta_a
         uint32_t size = ta_unsigned(input);
         if (limits > 1 || (limits == 1 && ta_unsigned(input) < size) || input->failed ||
             size > (arena->capacity - arena->used) / sizeof(uint32_t)) return false;
-        ta_funcref_table *table = &module->tables[i];
+        ta_funcref_table *table = &ta_preparing_tables(module)[i];
         table->length = size;
         table->slots = NULL;
         if (size) {
-            table->slots = ta_allocate(arena, (size_t)size * sizeof(uint32_t), _Alignof(uint32_t));
-            if (table->slots == NULL) return false;
-            ta_zero(table->slots, (size_t)size * sizeof(uint32_t));
+            uint32_t *slots = ta_allocate(arena, (size_t)size * sizeof(uint32_t), _Alignof(uint32_t));
+            if (slots == NULL) return false;
+            ta_zero(slots, (size_t)size * sizeof(uint32_t));
+            table->slots = slots;
         }
     }
     return true;
@@ -300,7 +301,7 @@ static bool ta_decode_elements(ta_input *input, ta_tinyscript_module *module)
         if (ta_byte(input) != TA_OP_END) return false;
         if ((flags & 2) && ta_byte(input) != (flags == 2 ? 0 : 0x70)) return false;
         uint32_t count = ta_unsigned(input);
-        ta_funcref_table *table = &module->tables[index];
+        ta_funcref_table *table = &ta_preparing_tables(module)[index];
         if (offset > table->length || count > table->length - offset) return false;
         for (uint32_t j = 0; j < count; ++j) {
             uint8_t opcode = flags & 4 ? ta_byte(input) : 0xd2;
@@ -312,7 +313,7 @@ static bool ta_decode_elements(ta_input *input, ta_tinyscript_module *module)
             } else if (opcode != 0xd0 || ta_byte(input) != 0x70) return false;
             if ((flags & 4) && ta_byte(input) != TA_OP_END) return false;
             if (input->failed) return false;
-            table->slots[offset + j] = slot;
+            ((uint32_t *)(uintptr_t)table->slots)[offset + j] = slot; /* Its slots, which ta_decode_tables allocated. */
         }
     }
     return !input->failed;
@@ -344,7 +345,7 @@ static bool ta_decode_exports(ta_input *input, ta_tinyscript_module *module)
             return false;
         if (index < module->import_count || index >= module->function_count ||
             module->functions[index].name.length != 0) return false;
-        module->functions[index].name = name;
+        ta_preparing_functions(module)[index].name = name;
     }
     return true;
 }
@@ -743,8 +744,8 @@ static bool ta_decode_code(ta_input *input, ta_tinyscript_module *module, ta_are
         uint32_t length = ta_unsigned(input);
         ta_input body = {ta_slice(input, length), 0, false};
         module->decoding_need = (size_t)length + TA_MAX_LOCALS; /* A run's count can name thousands in a few bytes. */
-        if (input->failed || !ta_decode_locals(&body, &module->functions[index], arena)) return false;
-        module->bodies[index - module->import_count] = (ta_bytes){body.bytes.data + body.position, length - body.position};
+        if (input->failed || !ta_decode_locals(&body, &ta_preparing_functions(module)[index], arena)) return false;
+        ta_preparing_bodies(module)[index - module->import_count] = (ta_bytes){body.bytes.data + body.position, length - body.position};
     }
     return true;
 }
@@ -752,10 +753,10 @@ static bool ta_decode_code(ta_input *input, ta_tinyscript_module *module, ta_are
 /* A function's instructions, decoded and validated on first need; nothing for one already decoded. */
 static bool ta_decode_pending(ta_tinyscript_module *module, uint32_t index, ta_arena *arena)
 {
-    ta_bytes *pending = &module->bodies[index - module->import_count];
+    ta_bytes *pending = &ta_preparing_bodies(module)[index - module->import_count];
     if (pending->data == NULL) return true;
     ta_input body = {*pending, 0, false};
-    ta_validation state = {.module = module, .function = &module->functions[index]};
+    ta_validation state = {.module = module, .function = &ta_preparing_functions(module)[index]};
     module->decoding_need = (pending->length + 1) * sizeof(ta_instruction);
     if (!ta_decode_body(&body, &state, arena)) return false;
     module->memory_writable |= state.writes_memory;
@@ -996,7 +997,7 @@ static bool ta_decode_globals(ta_input *input, ta_tinyscript_module *module, ta_
             default: return false;
         }
         if (ta_byte(input) != TA_OP_END || input->failed) return false;
-        module->globals[i] = (ta_global){value, writable ? ++module->mutable_globals : 0, type};
+        ta_preparing_globals(module)[i] = (ta_global){value, writable ? ++module->mutable_globals : 0, type};
     }
     return !input->failed;
 }
@@ -1043,13 +1044,14 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
                 if (count > (section.bytes.length - section.position) / 2 ||
                     count > (arena->capacity - arena->used) / sizeof *module->tags) return false;
                 module->tag_count = count;
-                module->tags = ta_allocate(arena, count * sizeof *module->tags, _Alignof(const ta_type *));
-                if (count && !module->tags) return false;
+                const ta_type **tags = ta_allocate(arena, count * sizeof *tags, _Alignof(const ta_type *));
+                if (count && !tags) return false;
+                module->tags = tags;
                 for (uint32_t i = 0; i < count; ++i) {
                     if (ta_byte(&section) != 0) return false;
                     uint32_t type = ta_unsigned(&section);
                     if (type >= module->type_count || module->types[type].result != TA_VOID) return false;
-                    module->tags[i] = &module->types[type];
+                    tags[i] = &module->types[type];
                 }
                 break;
             }
@@ -1471,7 +1473,7 @@ static ta_tinyscript_status ta_load_bc_section(ta_tinyscript_module *module, ta_
         if (input.failed || def_index >= defined_count || op_count == 0 || arg_count > 0xffffu ||
             handler_count > op_count || pool_count > op_count)
             return TA_TINYSCRIPT_INVALID;
-        ta_prepared_function *fn = &module->functions[module->import_count + def_index];
+        ta_prepared_function *fn = &ta_preparing_functions(module)[module->import_count + def_index];
         /* A root count past the register window: a function with wide slots, whose window ends with its
          * constants and whose slots from 255 on are roots too (emit-bc.c). */
         bool wide = root_count > 255u;
@@ -1608,6 +1610,13 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         result->diagnostic = (ta_tinyscript_diagnostic){ta_refusal(module, &arena), 0, (uint32_t)image.position, {0}};
         return TA_TINYSCRIPT_INVALID;
     }
+    /* A privileged intrinsic is the built-ins' own (d-bc-builtins): no other image imports one. */
+    for (uint32_t i = 0; !call->builtins && i < module->import_count; ++i)
+        for (uint32_t k = 0; k < TA_PRIVILEGED_INTRINSICS; ++k)
+            if (module->imports[i] == ta_privileged_intrinsics[k]) {
+                result->diagnostic = (ta_tinyscript_diagnostic){"the image imports an intrinsic only the built-ins may import", 0, 0, {0}};
+                return TA_TINYSCRIPT_INVALID;
+            }
     if (!ta_index_regexps(module, &arena)) {
         result->diagnostic = (ta_tinyscript_diagnostic){"invalid regular expression program in the image", 0, 0, {0}};
         return TA_TINYSCRIPT_INVALID;
@@ -1640,19 +1649,19 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
     }
     ta_prepare_literal_index(module, &arena);
     for (uint32_t i = module->import_count; i < module->function_count; ++i) {
-        ta_prepared_function *fn = &module->functions[i];
+        ta_prepared_function *fn = &ta_preparing_functions(module)[i];
         if (fn->bc != NULL) continue;
         fn->root_count = fn->local_count;
         fn->frame_width = fn->local_count;
     }
     /* The plain dispatch's calls get their opcode. */
     for (uint32_t i = module->import_count; module->plain_dispatch && i < module->function_count; ++i) {
-        ta_prepared_function *fn = &module->functions[i];
+        ta_prepared_function *fn = &ta_preparing_functions(module)[i];
         const ta_type *actual = fn->type, *expected = &module->types[module->plain_dispatch->argument];
         fn->dispatch_match = actual == expected || (actual->result == expected->result &&
             ta_equal((ta_bytes){actual->arguments, actual->count}, (ta_bytes){expected->arguments, expected->count}));
         for (uint32_t j = 0; j < fn->count; ++j) {
-            ta_instruction *op = &fn->instructions[j];
+            ta_instruction *op = &ta_preparing_instructions(fn)[j];
             if (op->opcode != TA_OP_CALL || op->argument + 1 != module->dispatch) continue;
             op->opcode = TA_OP_DISPATCH_CALL;
         }

@@ -10,7 +10,7 @@ static bool ta_bind_coercion_records(ta_tinyscript_module *module)
         uint32_t slot = ta_unsigned(&records), target = ta_unsigned(&records);
         if (records.failed || slot >= module->import_count || target <= module->import_count || target > module->function_count)
             return false;
-        ta_prepared_function *import = &module->functions[slot];
+        ta_prepared_function *import = &ta_preparing_functions(module)[slot];
         const ta_type *type = module->functions[target - 1].type;
         if (import->coercion || !ta_intrinsics[module->imports[slot]].coerce_mask || type->result != import->type->result ||
             !ta_equal((ta_bytes){type->arguments, type->count}, (ta_bytes){import->type->arguments, import->type->count}))
@@ -33,7 +33,7 @@ static bool ta_bind_abi_records(ta_tinyscript_module *module)
     for (uint32_t i = 0; i < count; ++i) {
         uint32_t index = ta_unsigned(&records);
         if (index < module->import_count || index >= module->function_count) return false;
-        ta_prepared_function *fn = &module->functions[index];
+        ta_prepared_function *fn = &ta_preparing_functions(module)[index];
         ta_bytes signature = ta_slice(&records, 1u + fn->type->count);
         if (records.failed || fn->source_signature != NULL || fn->name.length == 0 ||
             ta_export_carriers[signature.data[0]] != fn->type->result) return false;
@@ -64,7 +64,7 @@ static bool ta_bind_callables(ta_tinyscript_module *module)
         uint32_t ref = module->tables[0].slots[slot];
         if (units > (module->data.length - offset - 4) / 2 || ref <= module->import_count ||
             ref > module->function_count || module->functions[ref - 1].callable_kind) return false;
-        ta_prepared_function *fn = &module->functions[ref - 1];
+        ta_prepared_function *fn = &ta_preparing_functions(module)[ref - 1];
         fn->callable_kind = kind;
         fn->source_arity = (uint8_t)arity;
         fn->name_offset = offset;
@@ -81,7 +81,7 @@ bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena)
     if (table->length > (arena->capacity - arena->used) / sizeof(ta_bytes)) return false;
     module->source_text = ta_allocate(arena, table->length * sizeof(ta_bytes), _Alignof(ta_bytes));
     if (!module->source_text) return false;
-    ta_zero(module->source_text, table->length * sizeof(ta_bytes));
+    ta_zero(ta_preparing_source_text(module), table->length * sizeof(ta_bytes));
     ta_input entries = {module->source_records, 0, false};
     while (entries.position < entries.bytes.length) {
         ta_bytes source = ta_read_name(&entries);
@@ -93,7 +93,7 @@ bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena)
                 !module->functions[table->slots[slot]-1].callable_kind || module->source_text[slot].data ||
                 end <= start || end > source.length || (source.data[start] & 0xc0) == 0x80 ||
                 (end < source.length && (source.data[end] & 0xc0) == 0x80)) return false;
-            module->source_text[slot] = (ta_bytes){source.data + start, end - start};
+            ta_preparing_source_text(module)[slot] = (ta_bytes){source.data + start, end - start};
         }
     }
     return !entries.failed;
@@ -412,8 +412,9 @@ bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
     uint32_t total = ta_unsigned(&input);
     if (!total || total > (input.bytes.length - input.position) / 2 ||
         total > INT32_MAX || total > (arena->capacity - arena->used) / sizeof *module->literal_layouts) return false;
-    module->literal_layouts = ta_allocate(arena, total * sizeof *module->literal_layouts, _Alignof(const ta_record_shape *));
-    if (!module->literal_layouts) return false;
+    const ta_record_shape **layouts = ta_allocate(arena, total * sizeof *layouts, _Alignof(const ta_record_shape *));
+    if (!layouts) return false;
+    module->literal_layouts = layouts;
     module->layout_count = total;
     while (total) {
         uint32_t count = ta_unsigned(&input);
@@ -422,7 +423,7 @@ bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
         ta_record_shape *shape = ta_allocate(arena, bytes, _Alignof(ta_record_shape));
         if (!shape) return false;
         *shape = (ta_record_shape){.identity = UINT32_C(0x80000000) | --total};
-        module->literal_layouts[total] = shape;
+        layouts[total] = shape;
         for (unsigned i = 0; i < count; ++i) {
             uint32_t ref = ta_unsigned(&input);
             ta_bytes name;

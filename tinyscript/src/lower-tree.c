@@ -1327,7 +1327,7 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         lexical && !member && (lexical->fields || lexical->initializer || lexical->static_block) ? "class field or static block" :
         lexical && !member && lexical->implicit_derived ? "derived class constructor" :
         body->generic_source && !member && source->callable_kind >= TA_JS_CLASS ? "class used as a value" :
-        body->generic_source && body->library ? "library function used as a value" : NULL;
+        body->generic_source && body->library && !body->program->builtins ? "library function used as a value" : NULL;
     if (error.what) return ta_tree_unlowered_at(&error, &declaration);
     const ta_tree_case *cases[TA_GRAMMAR_SYMBOL_COUNT];
     ta_tree_case_table(cases);

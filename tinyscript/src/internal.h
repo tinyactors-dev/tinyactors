@@ -598,6 +598,7 @@ typedef struct {
     uint32_t literal_base;
     uint32_t arity; /* The least frame width: a linked image's program's, whose calls it takes. */
     bool linked;
+    bool builtins; /* The built-ins' sources, compiled by tools/compile-builtins.c (d-bc-builtins). */
     ta_wrapped_function wrapped;
     ta_lookup_table *lookup; /* A resumable compile's answers (d-compile-rounds), or NULL. */
 } ta_compile_call;

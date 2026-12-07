@@ -6,9 +6,11 @@ static bool ta_bigint_constant(ta_tinyscript_executor *invocation)
     double count = ta_pop(invocation);
     double offset = ta_pop(invocation);
     ta_bytes data = ta_module_data(invocation);
-    /* Code compiled at run time names its own data above its literal base (ta_linked_data). */
-    if (offset >= (double)TA_LINKED_BASE && offset < (double)TA_LINKED_RANGE_END) {
-        if (!ta_linked_data(invocation, (uint32_t)offset, &data)) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+    /* Code compiled at run time names its own data above its literal base (ta_linked_data), and the
+     * built-ins' bytecode its own above theirs (ta_builtins_data). */
+    if (offset >= (double)TA_LINKED_BASE && offset <= (double)INT32_MAX) {
+        if (offset < (double)TA_LINKED_RANGE_END ? !ta_linked_data(invocation, (uint32_t)offset, &data) :
+            !ta_builtins_data((uint32_t)offset, &data)) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
         offset = 0;
     }
     if (offset < 0 || count < 0 || offset > (double)data.length || count > (double)data.length - offset)

@@ -91,6 +91,10 @@ int main(void)
     uint8_t lanes[TA_MAX_PARAMETERS + TA_LITERAL_FIELDS + 2];
     for (unsigned id = 0; id < TA_ALL_INTRINSICS; ++id) {
         if (!ta_intrinsics[id].name || !ta_intrinsics[id].name[0]) continue;
+        /* A privileged intrinsic is the built-ins' own (d-bc-builtins): a module never imports one. */
+        bool privileged = false;
+        for (unsigned k = 0; k < TA_PRIVILEGED_INTRINSICS; ++k) privileged |= ta_privileged_intrinsics[k] == id;
+        if (privileged) continue;
         unsigned signature = ta_intrinsics[id].type;
         if (id == TA_INTRINSIC_SHAPE_LITERAL) {
             /* A literal of k fields: its layout ordinal, then the k values. */

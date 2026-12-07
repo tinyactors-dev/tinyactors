@@ -443,6 +443,8 @@ uint32_t ta_function_realm(const ta_tinyscript_executor *state, ta_binary64 func
         uint32_t slot;
         const ta_linked_instance *instance = ta_linked_closure(state, function, &slot);
         if (instance) return instance->guest_realm;
+        ta_builtins_closure_info builtin;
+        if (ta_builtins_closure(state, function, &builtin)) return builtin.realm; /* The realm that made it. */
         return ta_tag_kind(function.bits) == TA_NATIVE || proxy ? state->guest_realm : 0;
     }
     return state->guest_realm;
@@ -571,7 +573,7 @@ static void ta_link_imports(ta_tinyscript_module *module)
             intrinsic == TA_INTRINSIC_CONSTRUCT_BOUND_FRAME || intrinsic == TA_INTRINSIC_CALL_NATIVE ||
             intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR) {
             module->imports[i] = TA_INTRINSIC_LINKED_CALL_FRAME;
-            module->functions[i].name_offset = intrinsic;
+            ta_preparing_functions(module)[i].name_offset = intrinsic;
         }
     }
 }

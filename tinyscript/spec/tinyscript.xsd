@@ -127,7 +127,7 @@
         <xs:element name="wasm-intrinsics"><xs:complexType><xs:sequence>
           <xs:element name="intrinsic" maxOccurs="unbounded"><xs:complexType>
             <xs:attribute name="coerce-hint"/><xs:attribute name="coerce-mask" type="xs:unsignedByte"/>
-            <xs:attribute name="preserves-intrinsics" type="xs:boolean"/><xs:attribute name="id" type="xs:unsignedShort" use="required"/>
+            <xs:attribute name="preserves-intrinsics" type="xs:boolean"/><xs:attribute name="privileged" type="xs:boolean"/><xs:attribute name="id" type="xs:unsignedShort" use="required"/>
             <xs:attribute name="name" use="required"/>
             <xs:attribute name="method"/>
             <xs:attribute name="member"/><xs:attribute name="result-kind"/><xs:attribute name="function-length" type="xs:nonNegativeInteger"/>

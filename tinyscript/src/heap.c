@@ -11,9 +11,11 @@ static void ta_mark_id(ta_heap_trace *trace, double candidate)
     trace->live[trace->count++] = id;
 }
 
-/* A reference past the program's literals names a literal of code compiled at run time. */
+/* A reference past the program's literals names a literal of code compiled at run time, or of the
+ * built-ins' bytecode, which is static and never collected. */
 static __attribute__((noinline, cold)) void ta_mark_literal(ta_heap_trace *trace, double reference)
 {
+    if (reference >= (double)TA_BUILTINS_LITERAL_BASE) return;
     ta_heap_literal_range *ranges = trace->heap.literals;
     uint32_t low = 0, high = trace->heap.literal_count;
     while (low < high) {
@@ -160,7 +162,7 @@ static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const
         if (ag->queue) ta_mark_id(trace, ag->queue);
     }
     const ta_generator_frame *frame = generator->frame;
-    if (frame && frame->linked) ta_mark_word(trace, ta_pack_value(TA_FUNCTION, frame->linked).bits);
+    if (frame && frame->linked && frame->linked != TA_GENERATOR_BUILTINS) ta_mark_word(trace, ta_pack_value(TA_FUNCTION, frame->linked).bits);
     if (frame) for (uint32_t i = 0; i < frame->local_count + frame->value_count; ++i) ta_heap_root(trace, frame->slots[i]);
 }
 

@@ -64,7 +64,7 @@ typedef struct { uint32_t opening, tag, target, base; } ta_handler;
 typedef struct { uint32_t start, end, target; uint8_t destination, tag; } ta_bc_handler;
 typedef struct {
     const ta_type *type;
-    ta_handler *handlers;
+    const ta_handler *handlers;
     uint32_t handler_count;
     uint32_t coercion; /* One-based, signature-checked WASM adapter for this import. */
     const uint8_t *source_signature; /* result followed by parameter types */
@@ -78,7 +78,7 @@ typedef struct {
     /* The adapter's arguments start coercion_depth values below the top: bit 0 of coercion_mask that
      * value, bit 1 the next. */
     uint8_t coercion_depth, coercion_mask;
-    ta_instruction *instructions;
+    const ta_instruction *instructions;
     uint32_t count;
     uint32_t local_count;
     uint32_t root_count; /* Locals plus register-bytecode temporaries to zero, save, and root for GC. */
@@ -101,11 +101,11 @@ typedef struct {
      * registers, at most cell writes (ta_bc_fast_shape). */
     bool fast_entry;
     bool dispatch_match; /* Signature matches module->plain_dispatch's expected call_indirect type. */
-    uint8_t *local_types; /* local_count of them, in the module's memory. */
+    const uint8_t *local_types; /* local_count of them, in the module's memory. */
 } ta_prepared_function;
 
 /* Tables in an image contain only immutable function references. A zero slot is null. */
-typedef struct { uint32_t *slots; uint32_t length; } ta_funcref_table;
+typedef struct { const uint32_t *slots; uint32_t length; } ta_funcref_table;
 
 typedef struct { uint32_t offset; ta_bytes bytes; } ta_data_segment;
 
@@ -149,14 +149,14 @@ typedef struct {
 typedef struct { const ta_namespace_entry *exports; uint32_t count; } ta_namespace_descriptor;
 
 struct ta_tinyscript_module {
-    ta_global *globals;
+    const ta_global *globals;
     uint32_t global_count, mutable_globals;
-    ta_funcref_table *tables;
+    const ta_funcref_table *tables;
     uint32_t table_count;
-    ta_type *types;
-    ta_prepared_function *functions; /* Imports, then defined functions: sized from the image at prepare. */
+    const ta_type *types;
+    const ta_prepared_function *functions; /* Imports, then defined functions: sized from the image at prepare. */
     ta_bytes data;
-    const ta_type **tags;
+    const ta_type *const *tags;
     uint32_t tag_count, exception_tag; /* Exported JS tag, one-based. */
     uint32_t start_function; /* One-based, defined () -> (). */
     uint32_t type_count;
@@ -188,8 +188,8 @@ struct ta_tinyscript_module {
     size_t decoding_need;
     /* Each defined function's instructions in the image while undecoded: a function with register
      * code is never decoded. */
-    ta_bytes *bodies;
-    const ta_record_shape **literal_layouts;
+    const ta_bytes *bodies;
+    const ta_record_shape *const *literal_layouts;
     uint32_t layout_count;
     const uint32_t *literal_index; /* Open-addressed offset+1 table over module->data UTF-16 literals. */
     uint32_t literal_mask;
@@ -197,7 +197,7 @@ struct ta_tinyscript_module {
     uint32_t array_visitor;
     uint8_t unbuilt_families; /* The intrinsic families its image leaves unbuilt (tinyscript.intrinsics). */
     bool families_known; /* It had a tinyscript.intrinsics section. */
-    ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
+    const ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
     uint32_t dispatch, definition_driver, own_value_driver, iterable_driver;
     /* The dispatch's indirect call when the dispatch is plain (ta_plain_dispatch): a call of the
      * dispatch then starts a guest callee's frame itself, without the dispatch's. */
@@ -215,6 +215,28 @@ struct ta_tinyscript_module {
     const ta_prepared_function *slot_functions;
     bool linked; /* The first member of a ta_linked_instance (d-linked-images). */
 };
+
+/* A prepared module's arrays are read-only to the run (a static const module, the built-ins', has
+ * them in read-only memory); preparation writes the ones it just allocated through these. */
+static inline ta_prepared_function *ta_preparing_functions(ta_tinyscript_module *module)
+{
+    return (ta_prepared_function *)(uintptr_t)module->functions;
+}
+static inline ta_type *ta_preparing_types(ta_tinyscript_module *module) { return (ta_type *)(uintptr_t)module->types; }
+static inline ta_funcref_table *ta_preparing_tables(ta_tinyscript_module *module)
+{
+    return (ta_funcref_table *)(uintptr_t)module->tables;
+}
+static inline ta_global *ta_preparing_globals(ta_tinyscript_module *module) { return (ta_global *)(uintptr_t)module->globals; }
+static inline ta_bytes *ta_preparing_bodies(ta_tinyscript_module *module) { return (ta_bytes *)(uintptr_t)module->bodies; }
+static inline ta_bytes *ta_preparing_source_text(ta_tinyscript_module *module)
+{
+    return (ta_bytes *)(uintptr_t)module->source_text;
+}
+static inline ta_instruction *ta_preparing_instructions(ta_prepared_function *function)
+{
+    return (ta_instruction *)(uintptr_t)function->instructions;
+}
 
 /* Code compiled at run time (linked.c, d-linked-images). An entry is one compiled source, prepared
  * once per executor; an instance is its module beside one program, for that program's sessions;
@@ -244,6 +266,16 @@ typedef struct {
 extern const ta_prepared_function ta_bridge_function;
 /* A native driver's frame's function (driver.c), likewise shared. */
 extern const ta_prepared_function ta_driver_function;
+/* The built-ins' bytecode (builtins.c, d-bc-builtins): the module state->module is while a built-in's
+ * frame runs, read-only and the same for every executor. */
+extern const ta_tinyscript_module ta_builtins_module;
+/* A closure of a built-in's function (builtins.c): its slot in the built-ins' table and how many cells
+ * it captures; it records the running guest realm as its own. */
+typedef struct { uint32_t slot, count; } ta_builtins_closure_spec;
+bool ta_builtins_closure_new(ta_tinyscript_executor *state, const ta_builtins_closure_spec *spec);
+/* Whether value is a built-in's closure; then its slot and the guest realm that made it in *found (may be NULL). */
+typedef struct { uint32_t slot, realm; } ta_builtins_closure_info;
+bool ta_builtins_closure(const ta_tinyscript_executor *state, ta_binary64 value, ta_builtins_closure_info *found);
 
 typedef struct {
     const ta_prepared_function *function;
@@ -663,6 +695,7 @@ typedef struct {
     const ta_tinyscript_prepare_request *request;
     ta_tinyscript_prepare_result *result;
     bool linked;
+    bool builtins; /* The built-ins' image (tools/compile-builtins.c): it may import privileged intrinsics. */
     size_t used;
 } ta_prepare_call;
 ta_tinyscript_status ta_prepare_module(ta_prepare_call *call);

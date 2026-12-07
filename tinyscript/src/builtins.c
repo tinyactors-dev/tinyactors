@@ -1,0 +1,45 @@
+/* The built-ins' bytecode (d-bc-builtins): the read-only module of the reentrant built-ins written in
+ * builtins/NAME.ts, compiled ahead of time; and its literals, whose references start at
+ * TA_BUILTINS_LITERAL_BASE, above every other. */
+#include "runtime.h"
+
+/* No source is compiled yet: a module without code or data. */
+const ta_tinyscript_module ta_builtins_module = {.length_offset = -1};
+
+/* A built-in's closure: its function is a slot of the built-ins' table with TA_BUILTINS_FLAG, which
+ * TA_LINKED_FLAG (linked.c) never is, and its one cell past count holds the guest realm that made it
+ * (GetFunctionRealm); count stays below capacity, so no program slot names it (ta_function_target). */
+static const uint32_t TA_BUILTINS_FLAG = 1u << 30;
+
+bool ta_builtins_closure_new(ta_tinyscript_executor *state, const ta_builtins_closure_spec *spec)
+{
+    if (spec->count > TA_MAX_LOCALS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_closure *closure = ta_allocate(ta_heap_arena(state), sizeof *closure + (spec->count + 1) * sizeof(uint32_t), _Alignof(ta_closure));
+    if (!closure) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *closure = (ta_closure){.function = spec->slot | TA_BUILTINS_FLAG, .capacity = spec->count + 1};
+    closure->cells[spec->count] = state->guest_realm;
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_CLOSURE, .value.closure = closure});
+}
+
+bool ta_builtins_closure(const ta_tinyscript_executor *state, ta_binary64 value, ta_builtins_closure_info *found)
+{
+    if (ta_tag_kind(value.bits) != TA_FUNCTION) return false;
+    const ta_closure *closure = ta_closure_at(state, ta_unpack_scalar(value));
+    if (!closure || (closure->function & (TA_BUILTINS_FLAG | 0x80000000u)) != TA_BUILTINS_FLAG || closure->capacity < 1) return false;
+    if (found) *found = (ta_builtins_closure_info){closure->function & ~TA_BUILTINS_FLAG, closure->cells[closure->capacity - 1]};
+    return true;
+}
+
+bool ta_builtins_data(uint32_t reference, ta_bytes *data)
+{
+    uint32_t offset = reference - TA_BUILTINS_LITERAL_BASE;
+    if (reference < TA_BUILTINS_LITERAL_BASE || offset >= ta_builtins_module.data.length) return false;
+    *data = (ta_bytes){ta_builtins_module.data.data + offset, ta_builtins_module.data.length - offset};
+    return true;
+}
+
+bool ta_builtins_literal(uint32_t reference, ta_bytes *units)
+{
+    return reference >= TA_BUILTINS_LITERAL_BASE &&
+        ta_literal_utf16_at(ta_builtins_module.data, reference - TA_BUILTINS_LITERAL_BASE, units);
+}
