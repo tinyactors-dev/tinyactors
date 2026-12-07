@@ -1,0 +1,8 @@
+{
+  "version": "acme-broken",
+  "discount": ["const tiers = [[20000, 0.1];", "return subtotal *;"],
+  "eligible": "true",
+  "minimum": "0",
+  "loyalty": ["globalThis.acmeLoyalty = function (cents) { return 0; };"],
+  "tax": ["(region, cents) => 0"]
+}

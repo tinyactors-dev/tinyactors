@@ -1203,6 +1203,38 @@ static int time_zone_data(ta_bytes name, ta_buffer *output)
     return !writer.failed;
 }
 
+/* --host-replies DIR: the directory whose files answer a tinyscript:host request, DIR/METHOD/NAME.json. */
+static const char *host_replies_directory;
+
+/* Whether part names one entry of a directory: not empty, no '/', and not "." or "..". */
+static bool host_reply_part(ta_bytes part)
+{
+    if (!part.length || ta_equal(part, text(".")) || ta_equal(part, text(".."))) return false;
+    for (size_t i = 0; i < part.length; ++i)
+        if (part.data[i] == '/' || part.data[i] == 0) return false;
+    return true;
+}
+
+/* A tinyscript:host request's answer from --host-replies: DIR/METHOD/NAME.json as CBOR, NAME the
+ * request's first argument, a string; null when there is no such file or argument. */
+typedef struct { ta_bytes method, arguments; uint64_t count; } host_reply_request;
+
+static int host_reply_data(const host_reply_request *request, ta_buffer *output)
+{
+    ta_writer writer = {output, false};
+    ta_bytes arguments = request->arguments, name = {0};
+    if (request->count >= 1 && ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &name) && host_reply_part(request->method) &&
+        host_reply_part(name)) {
+        char path[4096];
+        snprintf(path, sizeof path, "%s/%.*s/%.*s.json", host_replies_directory, (int)request->method.length,
+                 (const char *)request->method.data, (int)name.length, (const char *)name.data);
+        int found = json_file_cbor(path, &writer);
+        if (found >= 0) return found;
+    }
+    ta_write(&writer, (ta_bytes){(const uint8_t[]){TA_CBOR_NULL}, 1});
+    return !writer.failed;
+}
+
 /* The timers this thread's program set (timer.set), each with its deadline on the monotonic clock
  * in milliseconds, in the order they were set: the first of the earliest deadline fires first. A
  * timer's reply is undefined. Each agent's thread has its own. */
@@ -1277,7 +1309,7 @@ static int timer_frame(const ta_wire_frame *frame, ta_bytes arguments, uint64_t 
 
 /* Host protocol version 2: a console.write notification is written out; a clock.now or random.next
  * request is answered with [2, id, value], an intl.localeData request with the locale's data, an
- * intl.timeZone request with the zone's rules, and
+ * intl.timeZone request with the zone's rules, another request, with --host-replies, from its file, and
  * a console.write request (a tinyscript:host request() of it) with [2, id, null]. */
 static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
 {
@@ -1311,6 +1343,16 @@ static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
         ta_writer writer = {&reply, false};
         ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
         int good = reply.data && !writer.failed && (zone ? time_zone_data(tag, &reply) : calendar ? calendar_data(tag, &reply) : locale_data(tag, &reply)) &&
+            ta_tinyscript_reply(invocation, (ta_bytes){reply.data, reply.length}) == TA_TINYSCRIPT_OK;
+        free(reply.data);
+        return good;
+    }
+    if (host_replies_directory && !ta_equal(frame.method, text("console.write")) && !ta_equal(frame.method, text("clock.now")) &&
+        !ta_equal(frame.method, text("random.next"))) {
+        ta_buffer reply = {malloc(1 << 22), 1 << 22, 0};
+        ta_writer writer = {&reply, false};
+        ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
+        int good = reply.data && !writer.failed && host_reply_data(&(host_reply_request){frame.method, arguments, count}, &reply) &&
             ta_tinyscript_reply(invocation, (ta_bytes){reply.data, reply.length}) == TA_TINYSCRIPT_OK;
         free(reply.data);
         return good;
@@ -2047,6 +2089,7 @@ static int run_action(command *options)
     if (options->flags.cannot_block) agents_cannot_block();
     locale_directory = options->flags.locale_data;
     time_zone_directory = options->flags.time_zone_data;
+    host_replies_directory = options->flags.host_replies;
     char *wrapped = NULL;
     ta_tinyscript_bytes input = {0};
     if (options->flags.print != NULL) {

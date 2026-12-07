@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-# uv run --with wasmtime tests/wasm-host/wasmtime-run.py RUNTIME.wasm MODULE.wasm (or MERGED.wasm, which
+# uv run --with wasmtime tests/wasm-host/wasmtime-run.py [--host-replies DIR] RUNTIME.wasm MODULE.wasm (or MERGED.wasm, which
 # tinyscript compile --link wrote): runs a --target
 # wasm-host module's main on Wasmtime against tinyscript-runtime.wasm, as tests/wasm-host/run.mjs runs
 # it on Node.js (docs/wasm-host.md): console output, then main's result as tinyscript run prints it.
 import decimal
 import json
 import math
+import os
 import random
 import struct
 import sys
@@ -73,7 +74,8 @@ class Undefined:
 
 
 def encode_cbor(value):
-    """The CBOR of a reply: [2, id, value], value a number or null."""
+    """The CBOR of a reply: [2, id, value], value null, a boolean, a number, text, an array or a map
+    (a JSON file's, its keys in the file's order)."""
     out = bytearray()
 
     def head(major, n):
@@ -89,12 +91,25 @@ def encode_cbor(value):
     def item(v):
         if v is None:
             out.append(0xf6)
+        elif v is True or v is False:
+            out.append(0xf5 if v else 0xf4)
+        elif isinstance(v, str):
+            encoded = v.encode()
+            head(3, len(encoded))
+            out.extend(encoded)
         elif isinstance(v, list):
             head(4, len(v))
             for element in v:
                 item(element)
+        elif isinstance(v, dict):
+            head(5, len(v))
+            for key, element in v.items():
+                item(key)
+                item(element)
         elif isinstance(v, int) and v >= 0:
             head(0, v)
+        elif isinstance(v, int) and v >= -(2 ** 53):
+            head(1, -1 - v)
         else:
             out.append(0xfb)
             out.extend(struct.pack('>d', float(v)))
@@ -173,8 +188,23 @@ def custom_section(module, name):
     return None
 
 
+def host_reply(directory, method, name):
+    """A tinyscript:host request's answer, as tinyscript run --host-replies gives it:
+    DIR/METHOD/NAME.json, NAME the request's first argument; None when there is no such file."""
+    def part(text):
+        return isinstance(text, str) and text not in ('', '.', '..') and '/' not in text and '\0' not in text
+    if directory is None or not part(method) or not part(name):
+        return None
+    try:
+        with open(os.path.join(directory, method, f'{name}.json'), encoding='utf-8') as reply_file:
+            return json.load(reply_file)
+    except FileNotFoundError:
+        return None
+
+
 class Host:
-    def __init__(self, runtime_path):
+    def __init__(self, runtime_path, replies=None):
+        self.replies = replies
         config = wasmtime.Config()
         config.wasm_exceptions = True
         config.wasm_bulk_memory = True
@@ -211,7 +241,12 @@ class Host:
             sys.stdout.write(f'{value}\n')
         if kind == 4:
             return
-        reply_value = time.time_ns() // 1000000 if method == 'clock.now' else random.random() if method == 'random.next' else None
+        if method == 'clock.now':
+            reply_value = time.time_ns() // 1000000
+        elif method == 'random.next':
+            reply_value = random.random()
+        else:
+            reply_value = host_reply(self.replies, method, args[0] if args else None)
         reply = encode_cbor([2, identifier, reply_value])
         if len(reply) > fields[3]:
             raise RuntimeError('reply too large')
@@ -276,7 +311,9 @@ class Host:
             self.call_runtime('ta_wasm_host_drain')
         except wasmtime.Trap as trap:
             status = self.call_runtime('ta_wasm_host_status')
-            raise RuntimeError(f'{trap.message.splitlines()[0]} [runtime status {STATUS[status] if status < len(STATUS) else status}]')
+            length = self.call_runtime('ta_wasm_host_reason_length')
+            reason = f': {self.read(self.call_runtime("ta_wasm_host_reason"), length).decode()}' if length else ''
+            raise RuntimeError(f'{trap.message.splitlines()[0]} [runtime status {STATUS[status] if status < len(STATUS) else status}{reason}]')
         if result is None:
             return Undefined
         bits = result if self.types[name].results[0] == wasmtime.ValType.i64() else \
@@ -289,8 +326,12 @@ class Host:
 
 
 def main():
-    runtime_path, module_path = (sys.argv[1:3] + [None])[:2]
-    host = Host(runtime_path)
+    arguments = sys.argv[1:]
+    replies = None
+    if arguments[:1] == ['--host-replies']:
+        replies, arguments = arguments[1], arguments[2:]
+    runtime_path, module_path = (arguments[:2] + [None])[:2]
+    host = Host(runtime_path, replies)
     try:
         if module_path is None:
             host.open_merged()

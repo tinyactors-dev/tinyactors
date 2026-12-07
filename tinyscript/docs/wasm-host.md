@@ -93,8 +93,23 @@ or `compile --link` takes either one, and the tests run on both.
 
 `mise run wasm-host:test` runs the ladder on the full runtime, and
 `--core` runs it on the core runtime, split, merged (`--merged`) and on
-Wasmtime (`--wasmtime`). With `--all`, the full runtime fails only
-`call-depth.js`. The core runtime fails that test and the tests that
+Wasmtime (`--wasmtime`). It also runs `tests/wasm-host/dynamic/`,
+programs that compile code their host gives them at run time.
+`order-pricing.ts` is an order pricing engine built ahead of time. It
+loads each version of a tenant's pricing rules as source text, through
+a `tinyscript:host` request of `rules.load`. It then compiles the
+discount with `tinyscript:compiler`'s `compile`, the eligibility test
+with `new Function`, the minimum with `eval` and the loyalty programme
+with `evaluateScript`, and evaluates the tax table in a `ShadowRealm`. It
+prices orders with v1, reloads v2 in the same instance and prices them
+again. A rule that does not parse, one that throws and one that does not
+exist each end as an error the program catches. The hosts answer
+`rules.load` from `dynamic/replies/rules.load/NAME.json`, as
+`tinyscript run --host-replies DIR` does from `DIR/METHOD/NAME.json`.
+On the full runtime it prints what `tinyscript run` prints. On the core
+runtime it must end with the refusal above.
+
+With `--all`, the full runtime fails only `call-depth.js`. The core runtime fails that test and the tests that
 compile at run time, each with the refusal above. Neither runtime is
 chosen for a program automatically: a computed name can reach `eval`, so
 the program's code cannot prove that it never compiles at run time.
@@ -405,19 +420,27 @@ task fails on an unlisted divergence and on a listed test that now
 agrees. With `--core`, the core runtime's refusals to compile at run time
 are counted apart.
 
-On 2026-12-07 (`main` at acd5ccfc), every directory run.sh runs, each
-program merged with the full runtime, on Node.js 26.13.1 with four
-workers (an hour):
+On 2026-12-07 (`main` at 43a756f30, the harness preparing tests as
+run-one.sh does), every directory run.sh runs, each program merged with
+the full runtime, on Node.js 26.13.1 with three workers:
 
 | | pass | fail | skipped |
 |---|---:|---:|---:|
-| `tinyscript run` | 42,145 | 2,615 | 7,578 |
-| wasm-host, merged | 42,145 | 2,615 | 7,578 |
+| `tinyscript run` | 46,512 | 1,053 | 4,773 |
+| wasm-host, merged | 46,514 | 1,051 | 4,773 |
 
-All 42,145 of `tinyscript run`'s passes pass merged, no test passes on
-only one side, and the list of divergences is empty. The split run of
-the same day (`main` at 86107c21) agreed the same way: all 41,533 of
-that day's `tinyscript run` passes passed on the engine.
+All but one of `tinyscript run`'s passes passed merged. The exception was
+`built-ins/ShadowRealm/prototype/evaluate/throws-syntaxerror-on-bad-syntax.js`,
+which is now fixed. The runtime began with no native fuel until its
+first nested run, so the first source compiled at run time paused and
+finished in the next run. That was after ShadowRealm's evaluate had
+passed its failure branch, so the SyntaxError reached the evaluate as a
+throw, and it became a TypeError. `built-ins/ShadowRealm`, rerun split
+and merged after the fix, has no divergence, and the list of
+divergences is empty. Three tests pass only on the engine:
+`order-of-operations.js` of Temporal's `Duration.prototype.round`,
+`Instant.prototype.since` and `Instant.prototype.until`, which also fail
+under `mise run t262`.
 
 The tests of SharedArrayBuffer, Atomics and `$262.agent` are the one
 listed category, `shared-memory`: `tinyscript-runtime.wasm` lends its executors

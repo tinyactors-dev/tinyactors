@@ -1,0 +1,8 @@
+{
+  "version": "acme-throwing",
+  "discount": ["if (order.region === 'FR') throw new RangeError('no discount table for ' + order.region);", "return 0;"],
+  "eligible": "true",
+  "minimum": "0",
+  "loyalty": ["globalThis.acmeLoyalty = function (cents) { return 0; };"],
+  "tax": ["(region, cents) => { if (region === 'US') throw new RangeError('tax service down for ' + region); return 0; }"]
+}

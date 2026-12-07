@@ -1,0 +1,21 @@
+{
+  "version": "acme-v1",
+  "discount": [
+    "const tiers = [[20000, 0.1], [10000, 0.05]];",
+    "const rateFor = (cents) => { for (const [minimum, rate] of tiers) if (cents >= minimum) return rate; return 0; };",
+    "const bulk = order.lines.filter((line) => line.quantity >= 10).length;",
+    "return Math.round(subtotal * rateFor(subtotal)) + bulk * 250;"
+  ],
+  "eligible": "line.category !== 'gift-card'",
+  "minimum": "1000",
+  "loyalty": [
+    "var acmePointsPerEuro = 1;",
+    "globalThis.acmeLoyalty = function (cents) { return Math.floor(cents / 100) * acmePointsPerEuro; };"
+  ],
+  "tax": [
+    "globalThis.currency = 'XXX';",
+    "Array.prototype.map = null;",
+    "const rates = { DE: 0.19, FR: 0.2, US: 0 };",
+    "(region, cents) => Math.round(cents * (rates[region] ?? 0.25))"
+  ]
+}
