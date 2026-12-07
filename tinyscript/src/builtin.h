@@ -581,25 +581,25 @@ static inline const ta_hot_state *ta_hot_view(const ta_tinyscript_executor *invo
 static const uint8_t ta_proto_name[] = "_\0_\0p\0r\0o\0t\0o\0_\0_";
 enum { TA_MATH_NAME_REFERENCE = TA_ERROR_NAME_REFERENCE + TA_ERROR_COUNT };
 static const struct { uint8_t length; uint8_t units[24]; uint32_t hash; } ta_field_names[] = {
-    {12, "l\0e\0n\0g\0t\0h", UINT32_C(0x0d4ab5d6)}, {8, "n\0a\0m\0e", UINT32_C(0x82d7f7ee)},
-    {10, "v\0a\0l\0u\0e", UINT32_C(0x3dbe6ac3)}, {8, "d\0o\0n\0e", UINT32_C(0xb6676347)},
-    {14, "m\0e\0s\0s\0a\0g\0e", UINT32_C(0x9b990669)}, {10, "c\0a\0u\0s\0e", UINT32_C(0x00d952e8)},
-    {20, "g\0l\0o\0b\0a\0l\0T\0h\0i\0s", UINT32_C(0x5aa9e087)},
-    {18, "p\0r\0o\0t\0o\0t\0y\0p\0e", UINT32_C(0x45469b70)}, {22, "c\0o\0n\0s\0t\0r\0u\0c\0t\0o\0r", UINT32_C(0xab1b75ab)},
-    {8, "M\0a\0t\0h", UINT32_C(0xf94a2179)},
-    {18, "l\0a\0s\0t\0I\0n\0d\0e\0x", UINT32_C(0xa671a8c1)}, {12, "s\0o\0u\0r\0c\0e", UINT32_C(0x9c383737)},
-    {10, "f\0l\0a\0g\0s", UINT32_C(0x15c39f7d)}, {8, "(\0?\0:\0)", UINT32_C(0x1e2effd6)},
-    {16, "w\0r\0i\0t\0a\0b\0l\0e", UINT32_C(0x32140c7d)}, {20, "e\0n\0u\0m\0e\0r\0a\0b\0l\0e", UINT32_C(0x421d450f)},
-    {24, "c\0o\0n\0f\0i\0g\0u\0r\0a\0b\0l\0e", UINT32_C(0xf402e4c4)},
-    {6, "g\0e\0t", UINT32_C(0x338af51b)}, {6, "s\0e\0t", UINT32_C(0x4ba108c4)},
-    {10, "e\0r\0r\0o\0r", UINT32_C(0xbab69091)}, {20, "s\0u\0p\0p\0r\0e\0s\0s\0e\0d", UINT32_C(0xbc4fee82)},
-    {12, "e\0r\0r\0o\0r\0s", UINT32_C(0x9e02915d)}, {8, "n\0e\0x\0t", UINT32_C(0xb44ac916)}, {12, "c\0a\0l\0l\0e\0e", UINT32_C(0x1aaf9eef)},
-    {10, "i\0n\0d\0e\0x", UINT32_C(0x966a161d)}, {10, "i\0n\0p\0u\0t", UINT32_C(0xdc69bb16)},
-    {12, "g\0r\0o\0u\0p\0s", UINT32_C(0x0c761bf4)}, {14, "i\0n\0d\0i\0c\0e\0s", UINT32_C(0x61858cca)},
-    {8, "J\0S\0O\0N", UINT32_C(0x2e9ea981)}, {14, "R\0e\0f\0l\0e\0c\0t", UINT32_C(0x3e94c783)}, {14, "c\0o\0n\0s\0o\0l\0e", UINT32_C(0x4da89ffd)},
-    {12, "M\0o\0d\0u\0l\0e", UINT32_C(0x913d4b42)},
-    {22, "p\0e\0r\0f\0o\0r\0m\0a\0n\0c\0e", UINT32_C(0x0af15948)}, {22, "P\0e\0r\0f\0o\0r\0m\0a\0n\0c\0e", UINT32_C(0xe985e35c)},
-    {20, "t\0i\0m\0e\0O\0r\0i\0g\0i\0n", UINT32_C(0xe245de79)},
+    {12, "l\0e\0n\0g\0t\0h", UINT32_C(0xf32c6ca2)}, {8, "n\0a\0m\0e", UINT32_C(0x701c68f7)},
+    {10, "v\0a\0l\0u\0e", UINT32_C(0xa2895e96)}, {8, "d\0o\0n\0e", UINT32_C(0x0cdc594e)},
+    {14, "m\0e\0s\0s\0a\0g\0e", UINT32_C(0x7f7aa088)}, {10, "c\0a\0u\0s\0e", UINT32_C(0x39e6eef5)},
+    {20, "g\0l\0o\0b\0a\0l\0T\0h\0i\0s", UINT32_C(0x14311e2d)},
+    {18, "p\0r\0o\0t\0o\0t\0y\0p\0e", UINT32_C(0x6d3f0feb)}, {22, "c\0o\0n\0s\0t\0r\0u\0c\0t\0o\0r", UINT32_C(0x95d9adcb)},
+    {8, "M\0a\0t\0h", UINT32_C(0x2c000081)},
+    {18, "l\0a\0s\0t\0I\0n\0d\0e\0x", UINT32_C(0x86a62914)}, {12, "s\0o\0u\0r\0c\0e", UINT32_C(0x76ec0031)},
+    {10, "f\0l\0a\0g\0s", UINT32_C(0x1a0600ba)}, {8, "(\0?\0:\0)", UINT32_C(0xf968d522)},
+    {16, "w\0r\0i\0t\0a\0b\0l\0e", UINT32_C(0xec2bf3d0)}, {20, "e\0n\0u\0m\0e\0r\0a\0b\0l\0e", UINT32_C(0x18f229b2)},
+    {24, "c\0o\0n\0f\0i\0g\0u\0r\0a\0b\0l\0e", UINT32_C(0xb20abf5e)},
+    {6, "g\0e\0t", UINT32_C(0xbad25dc1)}, {6, "s\0e\0t", UINT32_C(0x91d965de)},
+    {10, "e\0r\0r\0o\0r", UINT32_C(0xce169e93)}, {20, "s\0u\0p\0p\0r\0e\0s\0s\0e\0d", UINT32_C(0xbb91d90e)},
+    {12, "e\0r\0r\0o\0r\0s", UINT32_C(0x9811c8bc)}, {8, "n\0e\0x\0t", UINT32_C(0xba6f5081)}, {12, "c\0a\0l\0l\0e\0e", UINT32_C(0x8ef5a6a7)},
+    {10, "i\0n\0d\0e\0x", UINT32_C(0x8c2a579f)}, {10, "i\0n\0p\0u\0t", UINT32_C(0x15b38e2e)},
+    {12, "g\0r\0o\0u\0p\0s", UINT32_C(0x2289e9f9)}, {14, "i\0n\0d\0i\0c\0e\0s", UINT32_C(0xcc63578e)},
+    {8, "J\0S\0O\0N", UINT32_C(0x5f7bdcb6)}, {14, "R\0e\0f\0l\0e\0c\0t", UINT32_C(0x056a60bf)}, {14, "c\0o\0n\0s\0o\0l\0e", UINT32_C(0x2c01dcf6)},
+    {12, "M\0o\0d\0u\0l\0e", UINT32_C(0x53c459c9)},
+    {22, "p\0e\0r\0f\0o\0r\0m\0a\0n\0c\0e", UINT32_C(0x76c31618)}, {22, "P\0e\0r\0f\0o\0r\0m\0a\0n\0c\0e", UINT32_C(0xe027999c)},
+    {20, "t\0i\0m\0e\0O\0r\0i\0g\0i\0n", UINT32_C(0x6856f6b8)},
 };
 
 typedef struct {
@@ -1029,6 +1029,11 @@ bool ta_bigint_width(ta_tinyscript_executor *state, bool signed_result);
 bool ta_table_consume(ta_tinyscript_executor *state, ta_ordered_table *table, ta_binary64 element);
 /* CanBeHeldWeakly (9.13): an object, or a symbol not in the registry. */
 bool ta_can_be_held_weakly(ta_tinyscript_executor *state, const ta_key *key);
+/* Set.prototype's union, intersection, difference, symmetricDifference, isSubsetOf, isSupersetOf and
+ * isDisjointFrom (the call's argument the set-like) in C, the result pushed and *done set, when the
+ * set-like is a Set whose size, has and keys C reads as the intrinsic ones with no guest code; else
+ * nothing is pushed and the guest body runs. */
+bool ta_set_operation(ta_tinyscript_executor *state, const ta_method_call *call, bool *done);
 /* Whether new Map, Set, WeakMap or WeakSet (the construction's method, its receiver the new target)
  * of its first argument runs the iteration driver: an iterable other than those ta_construct_table
  * takes, or an adder on the collection's prototype other than the intrinsic one. */

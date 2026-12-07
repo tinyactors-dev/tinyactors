@@ -417,6 +417,110 @@ bool ta_map_get_or_insert(ta_tinyscript_executor *state, const ta_method_call *c
     return ta_push_slot(state, (ta_binary64){.bits = pair.value});
 }
 
+/* The set-like's member read in C (GetSetRecord's Get), with the stack left as it was. */
+typedef struct { ta_binary64 set_like; const char *name; } ta_set_record_member;
+
+static bool ta_set_record_read(ta_tinyscript_executor *state, const ta_set_record_member *member, ta_binary64 *value)
+{
+    if (!ta_push_slot(state, member->set_like) || !ta_ascii_value(state, ta_text(member->name)) ||
+        !ta_property_access(state, TA_INTRINSIC_PROPERTY_READ))
+        return false;
+    *value = ta_pop_slot(state);
+    return true;
+}
+
+/* A Set's element at index (dense: the number index), or a key of type 0 for a deleted entry. */
+static ta_key ta_set_element(const ta_tinyscript_executor *state, const ta_ordered_table *set, uint32_t index)
+{
+    if (!set->dense) return set->entries[index].key;
+    ta_key key = {.type = TA_NUMBER, .value = index};
+    ta_make_key(state, &key); /* A number is always a key. */
+    return key;
+}
+
+static uint32_t ta_set_span(const ta_ordered_table *set)
+{
+    return set->dense ? set->size : set->used;
+}
+
+typedef struct { const ta_ordered_table *walked, *excluded; ta_ordered_table *result; bool present; } ta_set_filter;
+
+/* Adds to the result each element of walked that is (present) or is not in excluded, in order. */
+static bool ta_set_filter_into(ta_tinyscript_executor *state, const ta_set_filter *filter)
+{
+    for (uint32_t i = 0, span = ta_set_span(filter->walked); i < span; ++i) {
+        ta_key key = ta_set_element(state, filter->walked, i);
+        if (key.type != 0 && ta_set_has(filter->excluded, &key) == filter->present &&
+            !ta_set_add(filter->result, &key, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    return true;
+}
+
+/* Whether some element of walked is (present) or is not in excluded; the filter's result unused. */
+static bool ta_set_any(const ta_tinyscript_executor *state, const ta_set_filter *filter)
+{
+    for (uint32_t i = 0, span = ta_set_span(filter->walked); i < span; ++i) {
+        ta_key key = ta_set_element(state, filter->walked, i);
+        if (key.type != 0 && ta_set_has(filter->excluded, &key) == filter->present) return true;
+    }
+    return false;
+}
+
+bool ta_set_operation(ta_tinyscript_executor *state, const ta_method_call *call, bool *done)
+{
+    *done = false;
+    ta_binary64 receiver = ta_collection_value(state, call->receiver), other = call->argument;
+    /* A plain Set: a subclass's instance or one with own properties reads them as the guest body does. */
+    if (ta_tag_kind(receiver.bits) != TA_SET || ta_tag_kind(other.bits) != TA_SET || ta_has_guest_accessors(state)) return true;
+    const ta_ordered_table *self = ta_table_at(state, ta_unpack_scalar(receiver), TA_SET);
+    const ta_ordered_table *argument = ta_table_at(state, ta_unpack_scalar(other), TA_SET);
+    if (!self || !argument) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (argument->properties) return true;
+    ta_binary64 size, has, keys;
+    if (!ta_set_record_read(state, &(ta_set_record_member){other, "size"}, &size) ||
+        !ta_set_record_read(state, &(ta_set_record_member){other, "has"}, &has) ||
+        !ta_set_record_read(state, &(ta_set_record_member){other, "keys"}, &keys)) return false;
+    /* Calling the intrinsic has and keys reads other's [[SetData]], unobservably. */
+    if (ta_tag_kind(size.bits) != TA_NUMBER || size.number != argument->size ||
+        has.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_SET_HAS).bits || keys.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_SET_VALUES).bits)
+        return true;
+    *done = true;
+    bool smaller = self->size <= argument->size;
+    switch (call->id) {
+        case TA_NATIVE_PROTO_SET_ISSUBSETOF:
+            return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, smaller && !ta_set_any(state, &(ta_set_filter){self, argument, NULL, false})));
+        case TA_NATIVE_PROTO_SET_ISSUPERSETOF:
+            return ta_push_slot(state, ta_pack_value(TA_BOOLEAN,
+                self->size >= argument->size && !ta_set_any(state, &(ta_set_filter){argument, self, NULL, false})));
+        case TA_NATIVE_PROTO_SET_ISDISJOINTFROM:
+            return ta_push_slot(state, ta_pack_value(TA_BOOLEAN,
+                !ta_set_any(state, &(ta_set_filter){smaller ? self : argument, smaller ? argument : self, NULL, true})));
+        default: break;
+    }
+    if (!ta_construct_table(state, TA_INTRINSIC_SET_NEW)) return false;
+    double handle = ta_pop(state);
+    ta_ordered_table *result = ta_table_at(state, handle, TA_SET);
+    if (!result) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    bool ok = true;
+    switch (call->id) {
+        case TA_NATIVE_PROTO_SET_UNION: /* This set's elements, then other's it lacks, in other's order. */
+            ok = ta_set_copy(result, self, ta_heap_arena(state)) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            ok = ok && ta_set_filter_into(state, &(ta_set_filter){argument, self, result, false});
+            break;
+        case TA_NATIVE_PROTO_SET_INTERSECTION: /* In the order of the set walked: this one when it is not larger. */
+            ok = ta_set_filter_into(state, &(ta_set_filter){smaller ? self : argument, smaller ? argument : self, result, true});
+            break;
+        case TA_NATIVE_PROTO_SET_DIFFERENCE:
+            ok = ta_set_filter_into(state, &(ta_set_filter){self, argument, result, false});
+            break;
+        default: /* TA_NATIVE_PROTO_SET_SYMMETRICDIFFERENCE: this set's elements other lacks, then other's this lacks. */
+            ok = ta_set_filter_into(state, &(ta_set_filter){self, argument, result, false}) &&
+                ta_set_filter_into(state, &(ta_set_filter){argument, self, result, false});
+            break;
+    }
+    return ok && ta_push_slot(state, ta_pack_value(TA_SET, handle));
+}
+
 /* The size getters of Map.prototype and Set.prototype: a receiver of the getter's own kind only. */
 bool ta_collection_size(ta_tinyscript_executor *state, uint32_t id, ta_binary64 receiver)
 {

@@ -46,6 +46,11 @@ export function main() {
     let closed = 0;
     const endless = { size: 1, has: () => false, keys: () => ({ next: () => ({ done: false, value: 2 }), return: () => { closed++; return {}; } }) };
     if (set.isDisjointFrom(endless) || closed !== 1) { return 24; }
+    const sparse = new Set([5, "x", 1, 2, 3]), other = new Set([3, 9, "x", 7, 5]);
+    sparse.delete(1); other.delete(9);
+    if (list(sparse.intersection(other)) !== "5,x,3," || list(new Set([0, 1, 2, 3]).intersection(new Set([2, 0]))) !== "2,0,") { return 32; }
+    if (list(sparse.symmetricDifference(other)) !== "2,7," || list(new Set([0, 1]).union(sparse)) !== "0,1,5,x,2,3,") { return 33; }
+    if (list(sparse.difference(other)) !== "2," || !new Set([3, "x"]).isSubsetOf(other) || other.isSupersetOf(sparse) || sparse.isDisjointFrom(other)) { return 34; }
 
     if (Set.prototype.keys !== Set.prototype.values) { return 25; }
     const size = Object.getOwnPropertyDescriptor(Map.prototype, "size");
