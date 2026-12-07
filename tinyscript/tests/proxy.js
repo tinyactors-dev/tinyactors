@@ -291,5 +291,20 @@ export function main() {
   const account = new Account(), viewed = new Proxy(account, {});
   if (account.balance() !== 7 || Account.holds(viewed) || !Account.holds(account)) return 63;
   try { viewed.balance(); return 64; } catch (error) { if (!(error instanceof TypeError)) return 64; }
+  // Array.of with a constructor that makes a proxy defines each item and sets the length through its
+  // traps; a trap's throw, or a false the operation needs true, ends it.
+  const packed = [];
+  function Shipment() {
+    return new Proxy({}, {
+      defineProperty(t, k, d) { packed.push(k + "=" + d.value); return Reflect.defineProperty(t, k, d); },
+      set(t, k, v) { packed.push(k + ":" + v); return Reflect.set(t, k, v); },
+    });
+  }
+  const shipment = Array.of.call(Shipment, "box", "crate");
+  if (packed.join() !== "0=box,1=crate,length:2" || shipment[1] !== "crate" || shipment.length !== 2) return 65;
+  function Closed() { return new Proxy({}, {set() { return false; }}); }
+  try { Array.of.call(Closed, "box"); return 66; } catch (error) { if (!(error instanceof TypeError)) return 66; }
+  function Failing() { return new Proxy({}, {defineProperty() { throw new RangeError("full"); }}); }
+  try { Array.of.call(Failing, "box"); return 67; } catch (error) { if (!(error instanceof RangeError)) return 67; }
   return 0;
 }

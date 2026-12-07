@@ -332,6 +332,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_GET_DISPOSABLESTACK_DISPOSED: case TA_NATIVE_GET_ASYNCDISPOSABLESTACK_DISPOSED:
             return ta_disposable_method(state, &(ta_registry_call){id, receiver, args});
         case TA_NATIVE_TYPEDARRAY_SET_ELEMENT: return ta_typed_set_element(state, args);
+        case TA_NATIVE_ARRAY_SET_LENGTH: return ta_array_set_length_native(state, receiver, arg);
         case TA_NATIVE_GLOBAL_TYPEDARRAY: return ta_language_error(state, TA_ERROR_TYPEERROR, "Abstract class TypedArray not directly constructable");
         case TA_NATIVE_GLOBAL_DATAVIEW: case TA_NATIVE_GET_DATAVIEW_BUFFER: case TA_NATIVE_GET_DATAVIEW_BYTELENGTH:
         case TA_NATIVE_GET_DATAVIEW_BYTEOFFSET:
@@ -1906,9 +1907,9 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             truth_result});
     }
     if (!construct && id == TA_NATIVE_ARRAY_ITERATOR_NEXT && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_tag_kind(frame[0].bits) == TA_ITERATOR) {
-        /* An array iterator over a Proxy reads its length and element by its traps, on a driver (array-step.c). */
+        /* An array iterator over a Proxy or a length getter reads its length and element by Get, on a driver (array-step.c). */
         const ta_object *object = ta_iterator_object(state, ta_unpack_scalar(frame[0]));
-        if (object && ta_iterator_next_id(object->value.iterator) == id && ta_array_step_over_proxy(state, object->value.iterator)) {
+        if (object && ta_iterator_next_id(object->value.iterator) == id && ta_array_step_by_driver(state, object->value.iterator)) {
             state->hot.value_count = base;
             return ta_array_step_start(state, &(ta_array_step){frame[0], TA_ARRAY_STEP_RESULT, truth_result, TA_RETURN_PLAIN});
         }

@@ -8,16 +8,10 @@ annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
 
-# built-ins/Array: 17 failing (runtime-error 17); most often unsupported runtime operation
-built-ins/Array/length/S15.4.5.1_A1.3_T2.js
-built-ins/Array/length/define-own-prop-length-coercion-order-set.js
-built-ins/Array/of/return-abrupt-from-data-property-using-proxy.js
+# built-ins/Array: 3 failing (runtime-error 3); most often unsupported runtime operation
 built-ins/Array/prototype/fill/typed-array-resize.js
 built-ins/Array/prototype/reverse/length-exceeding-integer-limit-with-proxy.js
 built-ins/Array/prototype/splice/property-traps-order-with-species.js
-
-# built-ins/ArrayIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in reading a length getter
-built-ins/ArrayIteratorPrototype/next/next-reads-index-before-length.js
 
 # built-ins/AsyncFunction: 1 failing (runtime-error 1); most often uncaught exception: Error: newTarget.prototype is undefined Expected SameValue(«[object AsyncFunction]», «[object AsyncFunction]») to be true
 built-ins/AsyncFunction/proto-from-ctor-realm.js

@@ -1,12 +1,15 @@
-/* %ArrayIteratorPrototype%.next (ECMA-262 23.1.5.1) over a Proxy, on the driver TA_DRIVER_ARRAY_STEP
- * (docs/native-drivers.md): the iterator made by Array.prototype's keys, values, entries or
- * @@iterator of a proxy reads its length and its element by Get, each a request of Reflect.get (the
- * proxy's traps), the length's ToLength of an object a request of Number. A native next() call
- * answers the iteration result; a for-of's step answers the value, or the done marker. */
+/* %ArrayIteratorPrototype%.next (ECMA-262 23.1.5.1) over a Proxy or an array-like whose length is an
+ * accessor, on the driver TA_DRIVER_ARRAY_STEP (docs/native-drivers.md): the iterator made by
+ * Array.prototype's keys, values, entries or @@iterator of one reads its length and its element by
+ * Get, each a request of Reflect.get (the proxy's traps, the getters), the length's ToLength of an
+ * object a request of Number. The index is read before the length and set to the next before the
+ * element is read, so a next() the getters call sees them as the spec orders them. A native next()
+ * call answers the iteration result; a for-of's step answers the value, or the done marker. */
 #include "runtime.h"
 
-/* The operands: the iterator, and what its answer is (TA_ARRAY_STEP_RESULT or TA_ARRAY_STEP_VALUE). */
-enum { TA_ARRAY_STEP_ITERATOR = 1, TA_ARRAY_STEP_ANSWER };
+/* The operands: the iterator, what its answer is (TA_ARRAY_STEP_RESULT or TA_ARRAY_STEP_VALUE), and
+ * the index the step read at its start (step 6). */
+enum { TA_ARRAY_STEP_ITERATOR = 1, TA_ARRAY_STEP_ANSWER, TA_ARRAY_STEP_INDEX };
 /* The phases: the start, the length read (then its ToLength), the element read. */
 enum { TA_ARRAY_STEP_START = 1, TA_ARRAY_STEP_LENGTH, TA_ARRAY_STEP_GOT };
 
@@ -39,6 +42,7 @@ bool ta_array_step_steps(ta_tinyscript_executor *state, ta_frame *driver, const 
     ta_iterator *it = ta_array_step_iterator(state, driver);
     if (!it) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_binary64 source = ta_pack_value(it->source, it->receiver), value = input->value;
+    double index = driver->locals[TA_ARRAY_STEP_INDEX].number;
     switch (input->step) {
         case TA_ARRAY_STEP_START:
             return ta_array_step_get(state, driver, &(ta_driver_read){source, ta_pack_value(TA_STRING, TA_FIELD_LENGTH),
@@ -48,22 +52,22 @@ bool ta_array_step_steps(ta_tinyscript_executor *state, ta_frame *driver, const 
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_NUMBER),
                     ta_pack_value(TA_VOID, 0), &value, 1, TA_ARRAY_STEP_LENGTH});
             double length = value.number > 0 ? value.number : 0; /* ToLength: NaN and negatives are 0. */
-            if ((double)it->index >= length) {
+            if (index >= length) {
                 it->done = true;
                 it->current = ta_tag_prefix(TA_VOID);
                 return ta_array_step_answer(state, driver, it);
             }
+            it->index = (uint64_t)index + 1;
             if (it->mode == TA_ITER_KEYS) {
-                it->current = (ta_binary64){.number = (double)it->index++}.bits;
+                it->current = (ta_binary64){.number = index}.bits;
                 return ta_array_step_answer(state, driver, it);
             }
-            ta_binary64 key = (ta_binary64){.number = (double)it->index};
+            ta_binary64 key = (ta_binary64){.number = index};
             if (!ta_value_string(state, key)) return false;
             key = ta_pack_value(TA_STRING, ta_pop(state));
             return ta_array_step_get(state, driver, &(ta_driver_read){source, key, TA_ARRAY_STEP_GOT, &value});
         }
         case TA_ARRAY_STEP_GOT: {
-            double index = (double)it->index++;
             if (it->mode == TA_ITER_ENTRIES) {
                 if (!ta_iterator_pair(state, (ta_binary64){.number = index}.bits, value.bits)) return false;
                 it->current = ta_pack_value(TA_ARRAY, ta_pop(state)).bits;
@@ -76,14 +80,25 @@ bool ta_array_step_steps(ta_tinyscript_executor *state, ta_frame *driver, const 
 
 bool ta_array_step_start(ta_tinyscript_executor *state, const ta_array_step *request)
 {
-    const ta_binary64 operands[] = {request->iterator, {.number = request->answer}};
-    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_ARRAY_STEP, .operands = operands, .count = 2,
+    const ta_object *object = ta_iterator_object(state, ta_unpack_scalar(request->iterator));
+    if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    const ta_binary64 operands[] = {request->iterator, {.number = request->answer}, {.number = (double)object->value.iterator->index}};
+    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_ARRAY_STEP, .operands = operands, .count = 3,
             .truth_result = request->truth_result, .return_mode = request->return_mode})) return false;
     ta_driver_continue(ta_frame_top(state), TA_ARRAY_STEP_START);
     return true;
 }
 
-bool ta_array_step_over_proxy(const ta_tinyscript_executor *state, const ta_iterator *it)
+bool ta_array_step_by_driver(const ta_tinyscript_executor *state, const ta_iterator *it)
 {
-    return it->array_like && !it->done && it->source != TA_REGEXPSTRING && ta_proxy_object(state, ta_pack_value(it->source, it->receiver));
+    if (!it->array_like || it->done || it->source == TA_REGEXPSTRING) return false;
+    ta_binary64 source = ta_pack_value(it->source, it->receiver);
+    if (ta_proxy_object(state, source)) return true;
+    /* A length getter is guest code; a typed array's length is TypedArrayLength, never a Get. */
+    if (it->source != TA_RECORD || !ta_has_guest_accessors(state)) return false;
+    const ta_record *record = ta_record_at(state, it->receiver);
+    ta_key key = ta_fixed_key(TA_FIELD_LENGTH);
+    uint64_t raw;
+    return record && !ta_typed_indices(record) && ta_chain_lookup(state, (ta_key_query){source, &key}, &raw) &&
+        ta_tag_kind(raw) == TA_ACCESSOR;
 }

@@ -322,6 +322,15 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
         ta_set_lookup lookup = {.setter = *result};
         if (!ta_set_descriptor(state, (ta_key_query){holder, &property->key}, &lookup)) return false;
         found = lookup.found;
+        /* An array's length set to an object: a restartable native's rerun keeps whether the length
+         * was writable before the conversions, which may have locked it (ArraySetLength step 12). */
+        if (same && found && ta_tag_kind(holder.bits) == TA_ARRAY &&
+            ta_object_type(ta_tag_kind(property->value)) && property->key.type == TA_STRING &&
+            ta_equals_ascii(property->key.tail, ta_text("length"))) {
+            double read_only = lookup.flags.read_only;
+            if (!ta_replay_snapshot(state, &read_only)) return false;
+            lookup.flags.read_only = read_only != 0;
+        }
         *result = lookup.setter;
         if (found) {
             if (lookup.flags.read_only || ta_callable(*result)) return true;
@@ -392,6 +401,16 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
     else return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     *result = ta_pack_value(TA_BOOLEAN, 1);
     return true;
+}
+
+bool ta_array_set_length_native(ta_tinyscript_executor *state, ta_binary64 array, ta_binary64 value)
+{
+    ta_map_pair property = {.value = value.bits};
+    ta_binary64 result;
+    if (!ta_property_key(state, ta_pack_value(TA_STRING, TA_FIELD_LENGTH), &property.key) ||
+        !ta_set_property_on(state, (ta_set_request){array, array, &property}, &result)) return false;
+    if (result.bits != ta_pack_value(TA_BOOLEAN, 1).bits) return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only property");
+    return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
 }
 
 bool ta_reflect_property(ta_tinyscript_executor *state, ta_reflect_call reflect, ta_accessor_call *call)

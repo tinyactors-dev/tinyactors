@@ -979,6 +979,11 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
     if (pair.key.type == TA_STRING && ta_equals_ascii(pair.key.tail, ta_text("length"))) {
         if (has) return ta_push(state, 1);
         if (!write) return ta_push_slot(state, ta_pack_value(TA_NUMBER, array->length));
+        /* An object's two conversions (ArraySetLength) can be guest code: the restartable native
+         * ARRAY_SET_LENGTH runs them as the array's setter, which replays them. */
+        if (call && ta_object_type(ta_tag_kind(value.bits)))
+            return ta_set_plan(state, call, (ta_accessor_call){.receiver = receiver, .target = ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_SET_LENGTH),
+                .argument = value, .result = value});
         if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
         ta_array *writable = ta_writable_array(state, array, ta_unpack_scalar(receiver));
         if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

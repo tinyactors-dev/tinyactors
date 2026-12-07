@@ -1210,7 +1210,7 @@ bool ta_iterator_make(ta_tinyscript_executor *state);
 bool ta_iterator_pair(ta_tinyscript_executor *state, uint64_t key, uint64_t value);
 unsigned ta_iterator_next_id(const ta_iterator *it);
 /* A step in C: false on an error, at an index getter (ta_iterator_getter), or for an array iterator
- * over a Proxy (ta_array_step_over_proxy), whose step runs on the driver. */
+ * over a Proxy or a length getter (ta_array_step_by_driver), whose step runs on the driver. */
 bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it);
 /* Whether a step that answered false stopped before an index getter, not on an error. */
 bool ta_iterator_getter(const ta_iterator *it);
@@ -1230,7 +1230,9 @@ bool ta_iterator_call_getter(ta_tinyscript_executor *state, const ta_iterator *i
 enum { TA_ARRAY_STEP_RESULT = 1, TA_ARRAY_STEP_VALUE };
 typedef struct { ta_binary64 iterator; uint8_t answer; bool truth_result; uint8_t return_mode; } ta_array_step;
 bool ta_array_step_start(ta_tinyscript_executor *state, const ta_array_step *request);
-bool ta_array_step_over_proxy(const ta_tinyscript_executor *state, const ta_iterator *it);
+/* Whether the iterator's next step runs on the driver: an array-like that is a Proxy, or whose length
+ * is an accessor (not a typed array's). */
+bool ta_array_step_by_driver(const ta_tinyscript_executor *state, const ta_iterator *it);
 bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 unsigned ta_iterator_family(const ta_iterator *it);
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);
@@ -1662,6 +1664,10 @@ bool ta_typedarray_store(ta_tinyscript_executor *state, ta_record *record, const
  * or the setter to call (builtin-object.c). */
 typedef struct { ta_binary64 target, receiver; const ta_map_pair *property; } ta_set_request;
 bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, ta_binary64 *result);
+/* The restartable native ARRAY_SET_LENGTH: an array's [[Set]] of length to an object (ArraySetLength,
+ * 10.4.2.4), which an assignment plans as its setter so that both conversions can run guest code;
+ * a TypeError when the set fails, else undefined pushed. */
+bool ta_array_set_length_native(ta_tinyscript_executor *state, ta_binary64 array, ta_binary64 value);
 /* OrdinarySet's define on a Proxy receiver (10.1.9.2 steps 2.c-e, proxy.c): with no
  * getOwnPropertyDescriptor or defineProperty trap at any level it is its last target's, which
  * *receiver becomes; a handler with either is refused (not built), a revoked one a TypeError. */

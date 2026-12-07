@@ -557,7 +557,7 @@ warnerrorlog
   <command args="run tests/reflect-construct.js"><stdout>0</stdout></command>
   </case>
   <case id="reflect-properties">
-  <description>tests/reflect-properties.js runs and prints what it should: among the rest, Reflect.get converting a key object through its toString and passing on its throw, Reflect.apply and apply reading a list that is no array through its length getter once, and an array's new length converted twice (ToUint32, then ToNumber) before the definition checks that the length is still writable.</description>
+  <description>tests/reflect-properties.js runs and prints what it should: among the rest, Reflect.get converting a key object through its toString and passing on its throw, Reflect.apply and apply reading a list that is no array through its length getter once, an array's new length converted twice (ToUint32, then ToNumber) before the definition checks that the length is still writable, by defineProperty, an assignment and Reflect.set alike, and an array iterator over a list with a length getter reading its index before the length.</description>
   <command args="run tests/reflect-properties.js"><stdout>0</stdout></command>
   </case>
   <case id="reflect-set">

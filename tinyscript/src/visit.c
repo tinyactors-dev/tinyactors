@@ -2501,6 +2501,18 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
             }
             /* fall through */
             case TA_ITERATE_AF_LIKE_MAPPED: {
+                if (__builtin_expect(ta_proxy_object(state, locals[TA_ITERATE_TARGET]) != NULL, 0)) {
+                    /* A proxy's [[DefineOwnProperty]] is its trap: Object.defineProperty, which throws
+                     * where CreateDataPropertyOrThrow does, as a request; then the next index. */
+                    ta_binary64 yes = ta_pack_value(TA_BOOLEAN, 1);
+                    if (!ta_descriptor_object(state, &(ta_descriptor_input){.fields = 1u << TA_DESC_VALUE | 1u << TA_DESC_WRITABLE |
+                            1u << TA_DESC_ENUMERABLE | 1u << TA_DESC_CONFIGURABLE, .values = {[TA_DESC_VALUE] = at.value,
+                            [TA_DESC_WRITABLE] = yes, [TA_DESC_ENUMERABLE] = yes, [TA_DESC_CONFIGURABLE] = yes}})) return false;
+                    const ta_binary64 arguments[3] = {locals[TA_ITERATE_TARGET], locals[TA_ITERATE_KEY], ta_pop_slot(state)};
+                    locals[TA_ITERATE_KEY].number += 1;
+                    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY),
+                        ta_pack_value(TA_VOID, 0), arguments, 3, ta_iterate_step(at.mode, TA_ITERATE_AF_LIKE_GET)});
+                }
                 ta_from_element element = {at.value, false};
                 if (!ta_from_define(state, driver, &element)) return false;
                 if (!element.accepted) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot define the array's element");
@@ -2515,13 +2527,20 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
                     !ta_push_slot(state, length) ||
                     !ta_property_access_plan(state, (ta_property_access_request){TA_INTRINSIC_PROPERTY_WRITE, NULL}, &plan)) return false;
                 state->hot.value_count = depth;
-                if (plan.trap) return ta_unsupported(state, "Array.from with a constructor that makes a proxy");
+                /* A proxy's [[Set]]: Reflect.set as a request, whose false is a TypeError at LENGTH_SET. */
+                if (plan.trap) {
+                    const ta_binary64 arguments[3] = {locals[TA_ITERATE_TARGET], ta_iterate_key(TA_FIELD_LENGTH), length};
+                    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_SET),
+                        ta_pack_value(TA_VOID, 0), arguments, 3, ta_iterate_step(at.mode, TA_ITERATE_AF_LENGTH_SET)});
+                }
                 if (plan.setter && ta_callable(plan.target))
                     return ta_driver_call(state, driver, &(ta_driver_call_spec){plan.target, locals[TA_ITERATE_TARGET], &length, 1,
                         ta_iterate_step(at.mode, TA_ITERATE_AF_LENGTH_SET)});
             }
             /* fall through */
             case TA_ITERATE_AF_LENGTH_SET:
+                if (ta_proxy_object(state, locals[TA_ITERATE_TARGET]) && at.value.bits == ta_pack_value(TA_BOOLEAN, 0).bits)
+                    return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot set the array's length");
                 return ta_driver_return(state, driver, locals[TA_ITERATE_TARGET]);
             default: /* TA_ITERATE_FLAT_CLOSED */
                 if (!ta_object_type(ta_tag_kind(at.value.bits)))

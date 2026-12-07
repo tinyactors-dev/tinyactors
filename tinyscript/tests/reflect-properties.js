@@ -51,5 +51,22 @@ export function main() {
     let drifts = 0;
     const drifting = { valueOf() { return ++drifts; } };
     try { Reflect.defineProperty([], "length", { value: drifting }); return 38; } catch (e) { if (e.name !== "RangeError" || drifts !== 2) return 39; }
+    // An assignment and Reflect.set convert it the same way, on guest frames; a length the first
+    // conversion locks fails the set, a TypeError for the assignment.
+    basket = ["b1", "b2", "b3"]; conversions = 0;
+    try { basket.length = shrinking; return 40; } catch (e) { if (e.name !== "TypeError" || conversions !== 2 || basket.length !== 3) return 41; }
+    basket = ["b1", "b2", "b3"]; conversions = 0;
+    if (Reflect.set(basket, "length", shrinking) !== false || conversions !== 2 || basket.length !== 3) return 42;
+    const cartLines = ["tea", "milk", "bread"];
+    if ((cartLines.length = { valueOf() { return 1; } }).valueOf() !== 1 || cartLines.length !== 1) return 43;
+    // An array iterator over a list whose length is a getter reads its index first (a next() the
+    // getter calls sees it unchanged) and sets the next before the element.
+    let order, nesting = false, nested;
+    const items = { get length() { if (!nesting) { nesting = true; nested = order.next().value; } return 2; } };
+    order = Array.prototype.keys.call(items);
+    if (order.next().value !== 0 || nested !== 0 || order.next().value !== 1 || !order.next().done) return 44;
+    let seen = "";
+    for (const line of Array.prototype.values.call({ get length() { return 2; }, 0: "tea", 1: "milk" })) seen += line;
+    if (seen !== "teamilk") return 45;
     return 0;
 }
