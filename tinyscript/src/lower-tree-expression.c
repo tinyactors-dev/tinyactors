@@ -3254,6 +3254,19 @@ static bool ta_tree_private_binding(const ta_resolved_binding *binding)
  * native's, with the caller's this as its receiver and, after the source, the environment: a
  * closure holding the cells of the bindings in scope (the function keeps them all in cells,
  * ta_tree_eval_zones) and the records naming them. Otherwise the callee is called as any value. */
+/* Whether a block at the top level around the node declares a binding. */
+static bool ta_tree_block_bindings(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t offset = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node);
+    for (uint32_t i = 0; i < resolved->scope_count; ++i) {
+        const ta_resolved_scope *scope = &resolved->scopes[i];
+        if (scope->function == TA_RESOLVE_NONE && scope->kind != TA_SCOPE_MODULE && scope->first_binding != TA_RESOLVE_NONE &&
+            scope->start <= offset && offset < scope->end) return true;
+    }
+    return false;
+}
+
 static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tree_frame *frame, uint32_t callee)
 {
     ta_ir *ir = &lowering->ir;
@@ -3536,6 +3549,9 @@ static uint32_t ta_tree_value_call(ta_tree_lowering *lowering, ta_tree_frame *ch
             if (!script)
                 return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PLANNED_GLOBAL,
                     .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){ta_tree_word(ir, TA_PLANNED_DIRECT_EVAL)}, 1}});
+            /* Inside a block, the block's bindings are in scope too: the code gets them as a
+             * function's (ta_tree_eval_zones kept them in cells). */
+            if (ta_tree_block_bindings(lowering, &frame->node)) return ta_tree_direct_eval_call(lowering, frame, target.callee);
         }
     }
     return ta_tree_dispatch(lowering, frame, target);

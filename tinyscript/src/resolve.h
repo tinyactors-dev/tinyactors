@@ -53,6 +53,7 @@ typedef struct {
     uint32_t start, end;
     uint16_t symbol;
     uint8_t kind; /* ta_scope_kind */
+    bool sees_eval; /* A block at the top level around a direct eval: its bindings stay in their cells. */
     uint32_t parent; /* TA_RESOLVE_NONE for the module's. */
     uint32_t function; /* The function whose frame holds the scope's bindings; TA_RESOLVE_NONE at the top level. */
     uint32_t first_binding; /* The scope's bindings are a list through ta_resolved_binding.next. */

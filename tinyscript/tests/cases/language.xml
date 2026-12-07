@@ -192,7 +192,17 @@ console.log(eval("try { 'captured' } finally { 'logged' }"));</file><command arg
 0 2
 undefined
 refunded
-captured</stdout></command></case>
+captured</stdout></command></case><case id="direct-eval-script-block"><description>A direct eval at a Script's top level inside a block sees the block's bindings, strict code or not, and its assignment to one is seen after it; outside the block it sees the Script's own.</description><file name="eval-block.js">let status = "draft";
+let seen, total, after;
+{
+  let status = "paid";
+  const amount = 2;
+  seen = eval("status");
+  total = eval('"use strict"; status + amount');
+  eval('status = "refunded"');
+  after = status;
+}
+console.log(seen, total, after, eval("status"));</file><command args="run --script eval-block.js"><stdout>paid paid2 refunded draft</stdout></command><command args="run --target wasm-host --script eval-block.js"><stdout>paid paid2 refunded draft</stdout></command></case>
   <case id="escaped-names">
     <description>tests/escaped-names.js prints what it should.</description>
     <command args="run tests/escaped-names.js"><stdout>

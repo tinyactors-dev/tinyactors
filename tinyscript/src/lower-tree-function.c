@@ -132,7 +132,7 @@ static uint32_t ta_tree_shadow(ta_tree_lowering *lowering, ta_tree_local *local,
     uint8_t type = lowering->ir.nodes[value].type;
     if ((entry->kind != TA_BIND_CONST && (entry->kind != TA_BIND_LET || entry->assigned)) ||
         scope->symbol == TA_GRAMMAR_switch_body || scope->function != lowering->function ||
-        (scope->function != TA_RESOLVE_NONE && resolved->functions[scope->function].sees_eval) ||
+        (scope->function != TA_RESOLVE_NONE && resolved->functions[scope->function].sees_eval) || scope->sees_eval ||
         type == TA_VOID || type == TA_IR_NEVER) return value;
     ta_function *function = lowering->body->function;
     if (local->shadow == 0 || local->shadow_type != type) {

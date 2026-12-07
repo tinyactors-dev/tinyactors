@@ -116,11 +116,21 @@ static void ta_tree_eval_zones(ta_bytes text, ta_resolved_source *resolved)
     for (uint32_t i = 0; i < resolved->reference_count; ++i) {
         const ta_resolved_reference *reference = &resolved->references[i];
         size_t at = reference->start;
-        if (reference->binding != TA_RESOLVE_NONE || reference->function == TA_RESOLVE_NONE || at + 4 > text.length ||
+        if (reference->binding != TA_RESOLVE_NONE || at + 4 > text.length ||
             !ta_equal((ta_bytes){text.data + at, 4}, ta_text("eval"))) continue;
         at += 4;
         while (at < text.length && (text.data[at] == ' ' || text.data[at] == '\t' || text.data[at] == '\n' || text.data[at] == '\r')) ++at;
         if (at >= text.length || text.data[at] != '(') continue;
+        /* At the top level, the blocks around the call: their bindings, not the realm's. */
+        if (reference->function == TA_RESOLVE_NONE) {
+            for (uint32_t binding = 0; binding < resolved->binding_count; ++binding) {
+                ta_resolved_scope *scope = &resolved->scopes[resolved->bindings[binding].scope];
+                if (scope->function == TA_RESOLVE_NONE && scope->kind != TA_SCOPE_MODULE &&
+                    scope->start <= reference->start && reference->start < scope->end)
+                    resolved->bindings[binding].captured = scope->sees_eval = true;
+            }
+            continue;
+        }
         /* The function and those around it: each keeps its bindings in cells, and each closure on the
          * way captures every name in scope (ta_tree_capture), so the eval reaches them all. */
         for (uint32_t function = reference->function; function != TA_RESOLVE_NONE; function = resolved->functions[function].parent)
@@ -1288,8 +1298,16 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
         ta_write_byte(&body->writer, TA_OP_END);
         return !body->writer.failed;
     }
-    /* A Script's entry is its top level, lowered as a module's is (lower-tree-module.c). */
+    /* A Script's entry is its top level, lowered as a module's is (lower-tree-module.c). Its generic
+     * entry is only the code slot of a direct eval's environment closure there, never called. */
     if (source->script && !body->generic_source) return ta_tree_script(unit, reader, body);
+    if (source->script && !source->evaluator) {
+        ta_start_tree tree;
+        ta_ir *ir = ta_start_begin(&tree, body, function->result_type);
+        if (!ta_start_write(&tree, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}))) return false;
+        ta_write_byte(&body->writer, TA_OP_END);
+        return !body->writer.failed;
+    }
     const ta_source_facts *facts = reader->source;
     if (facts->tree_facts == NULL || !ta_tree_hold(unit, source->source))
         return reader->compilation->status != TA_TINYSCRIPT_OK ? false : ta_error(reader, "not lowered yet: a source the parser refuses");
