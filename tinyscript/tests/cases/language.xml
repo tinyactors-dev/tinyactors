@@ -1161,6 +1161,12 @@ export function main() {
     <command args="run auto-accessor.js"><stdout>[7,"paid",10,2,0,"get total","set total",1,false,true,"TypeError"]</stdout></command>
     <command args="run --target wasm-host auto-accessor.js"><stdout>[7,"paid",10,2,0,"get total","set total",1,false,true,"TypeError"]</stdout></command>
   </case>
+  <case id="symbol-metadata">
+    <description>Symbol.metadata (decorator metadata) is a well-known symbol: one identity, no registry key, an immutable and nonenumerable property of Symbol.</description>
+    <file name="symbol-metadata.js">const d = Object.getOwnPropertyDescriptor(Symbol, "metadata");
+console.log(typeof Symbol.metadata, Symbol.metadata.description, d.writable, d.enumerable, d.configurable, Symbol.keyFor(Symbol.metadata));</file>
+    <command args="run symbol-metadata.js"><stdout>symbol Symbol.metadata false false false undefined</stdout></command>
+  </case>
   <case id="delete">
   <description>tests/delete.js runs and prints what it should.</description>
   <command args="run tests/delete.js"><stdout>0</stdout></command>

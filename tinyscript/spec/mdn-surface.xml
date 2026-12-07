@@ -826,6 +826,7 @@
     <item path="Symbol.keyFor" standard="true" mdn="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Symbol/keyFor" spec="https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-symbol.keyfor"/>
     <item path="Symbol.match" standard="true" mdn="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Symbol/match" spec="https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-symbol.match"/>
     <item path="Symbol.matchAll" standard="true" mdn="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Symbol/matchAll" spec="https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-symbol.matchall"/>
+    <item path="Symbol.metadata" standard="false" spec="https://tc39.es/proposal-decorator-metadata/"/>
     <item path="Symbol.replace" standard="true" mdn="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Symbol/replace" spec="https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-symbol.replace"/>
     <item path="Symbol.search" standard="true" mdn="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Symbol/search" spec="https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-symbol.search"/>
     <item path="Symbol.species" standard="true" mdn="https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/Symbol/species" spec="https://tc39.es/ecma262/multipage/fundamental-objects.html#sec-symbol.species"/>
