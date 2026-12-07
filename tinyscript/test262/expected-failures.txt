@@ -184,9 +184,6 @@ language/eval-code/direct/lex-env-heritage.js
 
 # language/expressions: 21 failing (9 run now: unsupported 7, runtime-error 2; 12 not run); most often imports-tla_FIXTURE.js: outside the supported profile: import defer of a module with top-level await is not supported
 language/expressions/async-arrow-function/prototype.js
-language/expressions/call/eval-spread-empty-leading.js
-language/expressions/call/eval-spread-empty-trailing.js
-language/expressions/call/eval-spread.js
 language/expressions/class/subclass-builtins/subclass-Function.js
 language/expressions/dynamic-import/custom-primitive.js
 language/expressions/dynamic-import/import-attributes/2nd-param-await-ident.js
