@@ -467,6 +467,7 @@ static bool ta_bytes_of_buffer(ta_tinyscript_executor *state, const ta_buffer_vi
         return ta_language_error(state, TA_ERROR_RANGEERROR, "start offset of the typed array should be a multiple of its element size");
     bool rest = args.count < 3 || ta_tag_kind(args.values[2].bits) == TA_VOID;
     if (!rest && !ta_index_of(state, args.values[2], &length)) return false;
+    ta_replay_close(state);
     const ta_buffer_box *buffer = ta_buffer_at(state, view->buffer);
     if (buffer->detached) return ta_detached_error(state);
     double bytes = buffer->length;
@@ -500,6 +501,7 @@ bool ta_typedarray_construct(ta_tinyscript_executor *state, const ta_typedarray_
     if (call->receiver.bits != ta_pack_value(TA_NATIVE, call->id).bits &&
         !ta_constructor_prototype(state, call->receiver, &prototype)) return false;
     if (ta_buffer_at(state, first)) return ta_bytes_of_buffer(state, &(ta_buffer_view){first, prototype, args, (uint8_t)type});
+    ta_replay_close(state); /* An object's elements are converted in turn: a retry would read the earlier ones again. */
     if (object) return ta_bytes_from_object(state, &(ta_byte_fill){.source = first, .prototype = prototype, .type = (uint8_t)type});
     return ta_new_typed(state, (ta_array_shape){length, (uint8_t)type, prototype}) != NULL;
 }
@@ -1641,8 +1643,11 @@ bool ta_dataview_construct(ta_tinyscript_executor *state, const ta_typedarray_ca
     if (!ta_buffer_at(state, buffer)) return ta_language_error(state, TA_ERROR_TYPEERROR, "First argument to DataView constructor must be an ArrayBuffer");
     double offset, length = 0;
     if (!ta_index_of(state, args.count > 1 ? args.values[1] : undefined, &offset)) return false;
-    if (ta_buffer_at(state, buffer)->detached) return ta_detached_error(state);
-    double size = ta_buffer_at(state, buffer)->length;
+    /* The buffer's length as read before byteLength's conversion, -1 when detached: a retry after
+     * that conversion detached or resized it reads it as the first attempt did (steps 4 and 5). */
+    double size = ta_buffer_at(state, buffer)->detached ? -1 : (double)ta_buffer_at(state, buffer)->length;
+    if (!ta_replay_snapshot(state, &size)) return false;
+    if (size < 0) return ta_detached_error(state);
     if (offset > size) return ta_language_error(state, TA_ERROR_RANGEERROR, "Start offset is outside the bounds of the buffer");
     bool rest = args.count < 3 || ta_tag_kind(args.values[2].bits) == TA_VOID;
     bool tracking = rest && ta_buffer_at(state, buffer)->resizable;
@@ -1653,8 +1658,14 @@ bool ta_dataview_construct(ta_tinyscript_executor *state, const ta_typedarray_ca
     }
     ta_binary64 prototype = undefined;
     if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
+    ta_replay_close(state);
     if (!ta_object_type(ta_tag_kind(prototype.bits)) &&
         !ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DATAVIEW), &prototype)) return false;
+    /* The conversions and the prototype's getter may have detached or shrunk the buffer (steps 11 to 14). */
+    const ta_buffer_box *now = ta_buffer_at(state, buffer);
+    if (now->detached) return ta_detached_error(state);
+    if (offset > now->length) return ta_language_error(state, TA_ERROR_RANGEERROR, "Start offset is outside the bounds of the buffer");
+    if (!rest && offset + length > now->length) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid DataView length");
     ta_data_view_box *box = ta_allocate(ta_heap_arena(state), sizeof *box, _Alignof(ta_data_view_box));
     if (!box) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     *box = (ta_data_view_box){.ordinary = {.prototype = prototype, .indices = TA_INDICES_NONE},

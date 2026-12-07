@@ -112,19 +112,6 @@ built-ins/BigInt/prototype/toString/length.js
 built-ins/BigInt/tostring-throws.js
 built-ins/BigInt/valueof-throws.js
 
-# built-ins/DataView: 11 failing (runtime-error 11); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
-built-ins/DataView/custom-proto-access-detaches-buffer.js
-built-ins/DataView/custom-proto-access-resizes-buffer-invalid-by-length.js
-built-ins/DataView/custom-proto-access-resizes-buffer-invalid-by-offset.js
-built-ins/DataView/custom-proto-access-resizes-buffer-valid-by-length.js
-built-ins/DataView/custom-proto-access-resizes-buffer-valid-by-offset.js
-built-ins/DataView/custom-proto-access-throws.js
-built-ins/DataView/detached-buffer.js
-built-ins/DataView/return-abrupt-tonumber-bytelength.js
-built-ins/DataView/return-abrupt-tonumber-byteoffset.js
-built-ins/DataView/toindex-bytelength.js
-built-ins/DataView/toindex-byteoffset.js
-
 # built-ins/Date: 6 failing (runtime-error 6); most often unsupported runtime operation: Date.prototype.toJSON calling a toISOString of the program's
 built-ins/Date/prototype/toJSON/invoke-abrupt.js
 built-ins/Date/prototype/toJSON/invoke-arguments.js
@@ -417,17 +404,7 @@ built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor-thro
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species.js
 
-# built-ins/TypedArrayConstructors: 80 failing (runtime-error 80); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
-built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/byteoffset-to-number-detachbuffer.js
-built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/byteoffset-to-number-throws.js
-built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/custom-proto-access-throws.js
-built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/length-access-throws.js
-built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/length-to-number-detachbuffer.js
-built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/toindex-bytelength.js
-built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/toindex-byteoffset.js
-built-ins/TypedArrayConstructors/ctors-bigint/length-arg/custom-proto-access-throws.js
-built-ins/TypedArrayConstructors/ctors-bigint/no-args/custom-proto-access-throws.js
-built-ins/TypedArrayConstructors/ctors-bigint/object-arg/custom-proto-access-throws.js
+# built-ins/TypedArrayConstructors: 58 failing (runtime-error 58); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/length-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/throws-from-property.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/throws-setting-obj-to-primitive-typeerror.js
@@ -436,17 +413,6 @@ built-ins/TypedArrayConstructors/ctors-bigint/object-arg/throws-setting-obj-tost
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/throws-setting-obj-valueof-typeerror.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/throws-setting-obj-valueof.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/throws-setting-property.js
-built-ins/TypedArrayConstructors/ctors-bigint/typedarray-arg/custom-proto-access-throws.js
-built-ins/TypedArrayConstructors/ctors/buffer-arg/byteoffset-to-number-detachbuffer.js
-built-ins/TypedArrayConstructors/ctors/buffer-arg/byteoffset-to-number-throws.js
-built-ins/TypedArrayConstructors/ctors/buffer-arg/custom-proto-access-throws.js
-built-ins/TypedArrayConstructors/ctors/buffer-arg/length-access-throws.js
-built-ins/TypedArrayConstructors/ctors/buffer-arg/length-to-number-detachbuffer.js
-built-ins/TypedArrayConstructors/ctors/buffer-arg/toindex-bytelength.js
-built-ins/TypedArrayConstructors/ctors/buffer-arg/toindex-byteoffset.js
-built-ins/TypedArrayConstructors/ctors/length-arg/custom-proto-access-throws.js
-built-ins/TypedArrayConstructors/ctors/no-args/custom-proto-access-throws.js
-built-ins/TypedArrayConstructors/ctors/object-arg/custom-proto-access-throws.js
 built-ins/TypedArrayConstructors/ctors/object-arg/iterated-array-changed-by-tonumber.js
 built-ins/TypedArrayConstructors/ctors/object-arg/iterated-array-with-modified-array-iterator.js
 built-ins/TypedArrayConstructors/ctors/object-arg/length-throws.js
@@ -457,7 +423,6 @@ built-ins/TypedArrayConstructors/ctors/object-arg/throws-setting-obj-tostring.js
 built-ins/TypedArrayConstructors/ctors/object-arg/throws-setting-obj-valueof-typeerror.js
 built-ins/TypedArrayConstructors/ctors/object-arg/throws-setting-obj-valueof.js
 built-ins/TypedArrayConstructors/ctors/object-arg/throws-setting-property.js
-built-ins/TypedArrayConstructors/ctors/typedarray-arg/custom-proto-access-throws.js
 built-ins/TypedArrayConstructors/from/BigInt/arylk-get-length-error.js
 built-ins/TypedArrayConstructors/from/BigInt/arylk-to-length-error.js
 built-ins/TypedArrayConstructors/from/BigInt/property-abrupt-completion.js
