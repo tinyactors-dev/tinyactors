@@ -1493,7 +1493,7 @@ return -1;</body></method>
   <!-- These integers are part of the compiled-image ABI. Append new entries
        and preserve published assignments across feature or method reordering. -->
   <native-abi>
-    <entry id="1" name="TOSTRING"/>
+    <entry id="1" name="TOSTRING" restartable="true"/>
     <entry id="2" name="VALUEOF"/>
     <entry id="3" name="HASOWNPROPERTY" restartable="true"/>
     <entry id="4" name="ISPROTOTYPEOF"/>

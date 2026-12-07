@@ -189,13 +189,6 @@ built-ins/Object/prototype/__proto__/get-abrupt.js
 built-ins/Object/prototype/__proto__/set-abrupt.js
 built-ins/Object/prototype/__proto__/set-cycle-shadowed.js
 built-ins/Object/prototype/isPrototypeOf/arg-is-proxy.js
-built-ins/Object/prototype/toString/get-symbol-tag-err.js
-built-ins/Object/prototype/toString/proxy-function-async.js
-built-ins/Object/prototype/toString/proxy-function.js
-built-ins/Object/prototype/toString/symbol-tag-generators-builtin.js
-built-ins/Object/prototype/toString/symbol-tag-map-builtin.js
-built-ins/Object/prototype/toString/symbol-tag-set-builtin.js
-built-ins/Object/prototype/toString/symbol-tag-string-builtin.js
 built-ins/Object/seal/abrupt-completion.js
 built-ins/Object/seal/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/seal/proxy-with-defineProperty-handler.js

@@ -515,8 +515,14 @@ bool ta_proxy_tag(ta_tinyscript_executor *state, ta_proxy_answer answer)
     }
     if (ta_tag_kind(trap.bits) == TA_VOID) { /* The target's [[Get]] with the proxy as receiver: the same value but for an accessor. */
         if (!ta_forward_allowed(state, target, &property)) return false;
+        ta_binary64 lookup = target;
+        if (ta_tag_kind(target.bits) == TA_FUNCTION) {
+            uint8_t callable = ta_function_info(state, target).callable_kind;
+            if ((callable == TA_JS_GENERATOR || callable == TA_JS_ASYNC || callable == TA_JS_ASYNC_GENERATOR) &&
+                !ta_function_properties(state, &lookup)) return false;
+        }
         uint64_t custom = ta_tag_prefix(TA_VOID);
-        ta_chain_lookup(state, (ta_key_query){target, &property}, &custom);
+        ta_chain_lookup(state, (ta_key_query){lookup, &property}, &custom);
         return ta_tag_return(state, (ta_binary64){.bits = custom});
     }
     bool fixed;
