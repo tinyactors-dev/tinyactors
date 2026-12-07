@@ -486,6 +486,19 @@ static size_t ta_int32_utf16(int32_t value, uint8_t *units)
     return pos;
 }
 
+bool ta_string_units(ta_tinyscript_executor *state, double reference, ta_bytes *units)
+{
+    ta_string_view view;
+    if (!ta_string_view_at(state, reference, &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    *units = view.units;
+    if (view.units.data != view.single) return true;
+    uint8_t *copy = ta_allocate(ta_heap_arena(state), sizeof view.single, _Alignof(uint16_t));
+    if (!copy) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_copy(copy, view.single, view.units.length);
+    *units = (ta_bytes){copy, view.units.length};
+    return true;
+}
+
 int ta_bc_string_add(ta_tinyscript_executor *state, ta_bc_binary_op *op)
 {
     ta_arena *arena = ta_heap_arena(state);

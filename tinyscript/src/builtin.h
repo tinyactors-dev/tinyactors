@@ -1088,6 +1088,9 @@ bool ta_native_iterator_step(ta_tinyscript_executor *state, ta_binary64 iterator
 bool ta_array_mutate(ta_tinyscript_executor *state, const ta_array_call *call);
 
 /* builtin-string.c */
+/* A string's UTF-16 units, which last as long as a string's in the heap do: a one-character
+ * string's, which a ta_string_view holds in itself, are copied to the heap arena. */
+bool ta_string_units(ta_tinyscript_executor *state, double reference, ta_bytes *units);
 bool ta_join_text_parts(ta_tinyscript_executor *state, uint32_t first);
 /* A join's parts gather on the value stack in levels: TA_JOIN_BATCH parts collapse into one string of
  * level 1, TA_JOIN_BATCH of those into one of level 2, and so on, so the stack stays bounded and each

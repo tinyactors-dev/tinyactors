@@ -260,11 +260,7 @@ static bool ta_encoder_is(const ta_tinyscript_executor *state, ta_binary64 value
 static bool ta_text_units(ta_tinyscript_executor *state, ta_binary64 argument, ta_bytes *units)
 {
     if (ta_tag_kind(argument.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol value to a string");
-    if (!ta_value_string(state, argument)) return false;
-    ta_string_view view;
-    if (!ta_string_view_at(state, ta_pop(state), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    *units = view.units;
-    return true;
+    return ta_value_string(state, argument) && ta_string_units(state, ta_pop(state), units);
 }
 
 static uint32_t ta_text_unit(ta_bytes units, size_t index)

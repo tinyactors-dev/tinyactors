@@ -2264,17 +2264,18 @@ static ta_tinyscript_status ta_executor_read_result(const ta_tinyscript_executor
     return ta_read_word(invocation, &(ta_result_word){kind, invocation->effect.number, invocation->result_bits, storage, value});
 }
 
-/* The string a thrown object has, or inherits, under a fixed key: its UTF-16 units, empty when none. */
-static ta_bytes ta_exception_text(const ta_tinyscript_executor *state, ta_binary64 thrown, int32_t field)
+/* The string a thrown object has, or inherits, under a fixed key, in the caller's view (a
+ * one-character string's units are in the view itself): its UTF-16 units, empty when none. */
+typedef struct { ta_binary64 thrown; int32_t field; } ta_exception_part;
+
+static void ta_exception_text(const ta_tinyscript_executor *state, ta_exception_part part, ta_string_view *view)
 {
-    ta_key key = ta_fixed_key(field);
+    ta_key key = ta_fixed_key(part.field);
     ta_binary64 value;
-    ta_string_view view;
-    if (ta_tag_kind(thrown.bits) != TA_RECORD || !ta_chain_lookup(state, (ta_key_query){thrown, &key}, &value.bits)) return (ta_bytes){0};
-    if (ta_tag_kind(value.bits) == TA_ACCESSOR) ta_exception_field(state, thrown, &value); /* A DOMException's. */
-    if (ta_tag_kind(value.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(value), &view))
-        return (ta_bytes){0};
-    return view.units;
+    *view = (ta_string_view){0};
+    if (ta_tag_kind(part.thrown.bits) != TA_RECORD || !ta_chain_lookup(state, (ta_key_query){part.thrown, &key}, &value.bits)) return;
+    if (ta_tag_kind(value.bits) == TA_ACCESSOR) ta_exception_field(state, part.thrown, &value); /* A DOMException's. */
+    if (ta_tag_kind(value.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(value), view)) *view = (ta_string_view){0};
 }
 /* The source position of a frame's instruction, in the module or in code compiled at run time;
  * false (and line 0) when it has none, as a driver's instructions have none. */
@@ -2301,8 +2302,10 @@ static ta_tinyscript_status ta_executor_read_exception(const ta_tinyscript_invoc
     storage->length = 0;
     ta_binary64 thrown = {.bits = state->result_bits};
     if (state->result_type == TA_DYNAMIC && state->effect.has_result) {
-        ta_bytes name = ta_exception_text(state, thrown, TA_FIELD_NAME);
-        ta_bytes message = ta_exception_text(state, thrown, TA_FIELD_MESSAGE);
+        ta_string_view name_view, message_view;
+        ta_exception_text(state, (ta_exception_part){thrown, TA_FIELD_NAME}, &name_view);
+        ta_exception_text(state, (ta_exception_part){thrown, TA_FIELD_MESSAGE}, &message_view);
+        ta_bytes name = name_view.units, message = message_view.units;
         storage->length = name.length + message.length;
         if (storage->length > storage->capacity) return TA_TINYSCRIPT_LIMIT;
         if (name.length) ta_copy(storage->data, name.data, name.length);
@@ -2344,8 +2347,10 @@ static ta_tinyscript_status ta_executor_read_settled(const ta_tinyscript_executo
     settled->state = settlement.state;
     if (settlement.state == TA_TINYSCRIPT_PROMISE_REJECTED) {
         /* The reason's name and message, as an uncaught exception's, before its value. */
-        ta_bytes name = ta_exception_text(state, settlement.result, TA_FIELD_NAME);
-        ta_bytes message = ta_exception_text(state, settlement.result, TA_FIELD_MESSAGE);
+        ta_string_view name_view, message_view;
+        ta_exception_text(state, (ta_exception_part){settlement.result, TA_FIELD_NAME}, &name_view);
+        ta_exception_text(state, (ta_exception_part){settlement.result, TA_FIELD_MESSAGE}, &message_view);
+        ta_bytes name = name_view.units, message = message_view.units;
         size_t text = name.length + message.length;
         if (text > storage->capacity) {
             storage->length = text;

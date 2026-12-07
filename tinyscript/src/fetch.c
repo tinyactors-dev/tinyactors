@@ -101,23 +101,16 @@ static bool ta_fetch_string(ta_tinyscript_executor *state, ta_binary64 value, ta
     return true;
 }
 
-static bool ta_fetch_units(const ta_tinyscript_executor *state, ta_binary64 string, ta_bytes *units)
-{
-    ta_string_view view;
-    if (!ta_string_view_at(state, ta_unpack_scalar(string), &view)) return false;
-    *units = view.units;
-    return true;
-}
-
 /* Whether the string's units are the ASCII text, compared ASCII case-insensitively when folded. */
 typedef struct { ta_binary64 string; const char *text; bool folded; } ta_fetch_match;
 
 static bool ta_fetch_matches(const ta_tinyscript_executor *state, const ta_fetch_match *match)
 {
-    ta_bytes units;
+    ta_string_view view;
     size_t length = 0;
     while (match->text[length]) ++length;
-    if (!ta_fetch_units(state, match->string, &units) || units.length != 2 * length) return false;
+    if (!ta_string_view_at(state, ta_unpack_scalar(match->string), &view) || view.units.length != 2 * length) return false;
+    ta_bytes units = view.units;
     for (size_t i = 0; i < length; ++i) {
         uint16_t unit = (uint16_t)(units.data[2 * i] | units.data[2 * i + 1] << 8);
         if (match->folded && unit >= 'a' && unit <= 'z') unit = (uint16_t)(unit - 32);
@@ -355,8 +348,9 @@ static bool ta_method_unit(uint16_t unit)
 static bool ta_request_method(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 *method)
 {
     ta_binary64 string;
-    ta_bytes units;
-    if (!ta_fetch_string(state, value, &string) || !ta_fetch_units(state, string, &units)) return false;
+    ta_string_view view;
+    if (!ta_fetch_string(state, value, &string) || !ta_string_view_at(state, ta_unpack_scalar(string), &view)) return false;
+    ta_bytes units = view.units;
     bool token = units.length != 0;
     for (size_t i = 0; token && i < units.length / 2; ++i) token = ta_method_unit((uint16_t)(units.data[2 * i] | units.data[2 * i + 1] << 8));
     if (!token) return ta_language_error(state, TA_ERROR_TYPEERROR, "The method is not a valid HTTP method");
@@ -383,9 +377,9 @@ static bool ta_parse_fetch_url(ta_tinyscript_executor *state, const ta_fetch_url
     if (request->credentials) {
         static const uint32_t parts[] = {TA_NATIVE_GET_URL_USERNAME, TA_NATIVE_GET_URL_PASSWORD};
         for (size_t i = 0; i < sizeof parts / sizeof parts[0]; ++i) {
-            ta_bytes units;
-            if (!ta_url_method(state, &(ta_web_call){parts[i], url, {NULL, 0}}) || !ta_fetch_units(state, ta_pop_slot(state), &units)) return false;
-            if (units.length) return ta_language_error(state, TA_ERROR_TYPEERROR, "Request cannot be constructed from a URL that includes credentials");
+            ta_string_view view;
+            if (!ta_url_method(state, &(ta_web_call){parts[i], url, {NULL, 0}}) || !ta_string_view_at(state, ta_unpack_scalar(ta_pop_slot(state)), &view)) return false;
+            if (view.units.length) return ta_language_error(state, TA_ERROR_TYPEERROR, "Request cannot be constructed from a URL that includes credentials");
         }
     }
     if (!ta_url_method(state, &(ta_web_call){TA_NATIVE_GET_URL_HREF, url, {NULL, 0}})) return false;
@@ -561,8 +555,9 @@ static bool ta_response_initialize(ta_tinyscript_executor *state, const ta_respo
     if (ta_tag_kind(value.bits) == TA_VOID) {
         if (!ta_fetch_text(state, "", &parts.status_text)) return false;
     } else {
-        ta_bytes units;
-        if (!ta_fetch_string(state, value, &parts.status_text) || !ta_fetch_units(state, parts.status_text, &units)) return false;
+        ta_string_view view;
+        if (!ta_fetch_string(state, value, &parts.status_text) || !ta_string_view_at(state, ta_unpack_scalar(parts.status_text), &view)) return false;
+        ta_bytes units = view.units;
         for (size_t i = 0; i < units.length / 2; ++i) {
             uint16_t unit = (uint16_t)(units.data[2 * i] | units.data[2 * i + 1] << 8);
             if (unit > 0xFF || unit == '\r' || unit == '\n' || (unit < 0x20 && unit != '\t') || unit == 0x7F)

@@ -278,10 +278,7 @@ bool ta_temporal_string(ta_tinyscript_executor *state, ta_binary64 value, ta_bin
 
 bool ta_temporal_units(ta_tinyscript_executor *state, ta_binary64 string, ta_bytes *units)
 {
-    ta_string_view view;
-    if (!ta_string_view_at(state, ta_unpack_scalar(string), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    *units = view.units;
-    return true;
+    return ta_string_units(state, ta_unpack_scalar(string), units);
 }
 
 /* Whether a string's units are the ASCII text. */
