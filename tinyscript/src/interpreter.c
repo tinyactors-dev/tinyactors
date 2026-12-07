@@ -3223,7 +3223,8 @@ static __attribute__((noinline)) bool ta_bc_reflect_get(ta_tinyscript_executor *
     if (!ta_property_key(invocation, op->right, &key)) return false;
     uint64_t val = 0;
     if (ta_record_own(record, &key, &val)) {
-        if (ta_tag_kind(val) == TA_ACCESSOR) return false;
+        /* Kind 0 is a built-in's getter (RegExp.prototype.source, __proto__), which the native calls. */
+        if (ta_tag_kind(val) == TA_ACCESSOR || ta_tag_kind(val) == 0) return false;
         op->result.bits = val;
         return true;
     }
@@ -5266,6 +5267,26 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             ++ip;
                             continue;
                         }
+                        if ((nid == TA_NATIVE_STATIC_MATH_MIN || nid == TA_NATIVE_STATIC_MATH_MAX) && supplied <= 4u) {
+                            /* Of numbers only, whose ToNumber runs no guest code: NaN if any is, and -0
+                             * below +0 (21.3.2.24, 21.3.2.25). */
+                            bool min = nid == TA_NATIVE_STATIC_MATH_MIN, numbers = true;
+                            double result = min ? __builtin_inf() : -__builtin_inf();
+                            for (uint32_t k = 0; k < supplied && numbers; ++k) {
+                                ta_binary64 value = locals[regs[2u + k]];
+                                numbers = ta_tag_kind(value.bits) == TA_NUMBER;
+                                double x = value.number;
+                                if (x != x || result != result) result = x != x ? x : result;
+                                else if (min ? (x < result || (x == result && __builtin_signbit(x))) :
+                                               (x > result || (x == result && !__builtin_signbit(x)))) result = x;
+                            }
+                            if (numbers) {
+                                locals[ip->dst] = ta_pack_value(TA_NUMBER, result);
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                        }
                         if (nid == TA_NATIVE_STATIC_MATH_FLOOR && supplied >= 1u &&
                             ta_tag_kind(locals[regs[2]].bits) == TA_NUMBER) {
                             double x = locals[regs[2]].number;
@@ -5365,7 +5386,8 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                 continue;
                             }
                         }
-                        if (nid == TA_NATIVE_STATIC_REFLECT_GET && supplied == 2u &&
+                        /* A receiver (super.x's this) matters only to a getter, which ta_bc_reflect_get leaves to the native. */
+                        if (nid == TA_NATIVE_STATIC_REFLECT_GET && (supplied == 2u || supplied == 3u) &&
                             ta_tag_kind(locals[regs[2]].bits) == TA_RECORD &&
                             ta_tag_kind(locals[regs[3]].bits) == TA_STRING) {
                             ta_bc_binary_op op = {.left = locals[regs[2]], .right = locals[regs[3]]};
