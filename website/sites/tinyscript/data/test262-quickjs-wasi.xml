@@ -1,0 +1,9 @@
+<progress xmlns="https://www.tinyactors.dev/ns/bars">
+  <about>QuickJS-ng v0.18.0 (d7215b0a, bundled in quickjs-wasi 3.7.1) evaluated on test262 at 44cb9212 in strict mode (49,767 tests) using its upstream test262.conf skips and test262_errors.txt</about>
+  <row id="all" label="All of test262, in strict mode (incl. Stage-3 &amp; skipped)" done="40904" of="49767"/>
+  <row id="language" label="Language syntax and semantics" done="21732" of="22259"/>
+  <row id="built-ins" label="Built-in objects" done="18788" of="23692"/>
+  <row id="annexB" label="Annex B, web compatibility" done="267" of="293"/>
+  <row id="intl402" label="Internationalization (ECMA-402)" done="0" of="3406"/>
+  <row id="active" label="Own active subset (no Temporal or Intl)" done="40904" of="40923"/>
+</progress>
