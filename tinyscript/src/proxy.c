@@ -41,7 +41,9 @@ typedef enum {
     TA_TRAP_KEY_SET,
     TA_TRAP_KEY_HAS,
     TA_TRAP_KEY_DELETE,
-    TA_TRAP_KEY_GET_PROTOTYPE
+    TA_TRAP_KEY_GET_PROTOTYPE,
+    TA_TRAP_KEY_GET_OWN_PROPERTY,
+    TA_TRAP_KEY_DEFINE_PROPERTY
 } ta_trap_name_id;
 
 typedef struct { ta_binary64 handler; ta_trap_name_id name; } ta_trap_name;
@@ -53,7 +55,9 @@ static ta_key ta_static_trap_key(ta_trap_name_id id)
         {6, "s\0e\0t"},
         {6, "h\0a\0s"},
         {28, "d\0e\0l\0e\0t\0e\0P\0r\0o\0p\0e\0r\0t\0y"},
-        {28, "g\0e\0t\0P\0r\0o\0t\0o\0t\0y\0p\0e\0O\0f"}
+        {28, "g\0e\0t\0P\0r\0o\0t\0o\0t\0y\0p\0e\0O\0f"},
+        {48, "g\0e\0t\0O\0w\0n\0P\0r\0o\0p\0e\0r\0t\0y\0D\0e\0s\0c\0r\0i\0p\0t\0o\0r"},
+        {28, "d\0e\0f\0i\0n\0e\0P\0r\0o\0p\0e\0r\0t\0y"}
     };
     return (ta_key){.type = TA_STRING, .tail = {(const uint8_t *)names[id].units, names[id].length}};
 }
@@ -194,6 +198,15 @@ bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *requ
         !ta_trap_of(state, (ta_trap_name){parts[1], trap_name}, &trap)) return false;
     if (ta_tag_kind(trap.bits) == TA_VOID) { /* No trap: the target's own [[Get]], [[Set]] or [[HasProperty]]. */
         if (mode != TA_TRAP_HAS && !ta_forward_allowed(state, target, &property)) return false;
+        if (mode == TA_TRAP_SET) {
+            /* OrdinarySet with the proxy as its receiver reads and defines the property through the
+             * receiver: the handler's getOwnPropertyDescriptor and defineProperty traps, not built. */
+            ta_binary64 own, define;
+            if (!ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_GET_OWN_PROPERTY}, &own) ||
+                !ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_DEFINE_PROPERTY}, &define)) return false;
+            if (ta_tag_kind(own.bits) != TA_VOID || ta_tag_kind(define.bits) != TA_VOID)
+                return ta_unsupported(state, "a Proxy with no set trap but a getOwnPropertyDescriptor or defineProperty trap (not built yet)");
+        }
         bool pushed = mode == TA_TRAP_HAS ? ta_push_slot(state, request->name) && ta_push_slot(state, target) :
             ta_push_slot(state, target) && ta_push_slot(state, request->name) && (mode != TA_TRAP_SET || ta_push_slot(state, request->value));
         return pushed && ta_property_access_plan(state, (ta_property_access_request){intrinsic, NULL}, call);
