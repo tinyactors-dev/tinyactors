@@ -2653,7 +2653,11 @@ static __attribute__((noinline)) bool ta_bc_instance_method(const ta_tinyscript_
     if ((kind != TA_FUNCTION && kind != TA_NATIVE) || invocation->hot.has_proxies || ta_bound_at(invocation, target)) return false;
     ta_key key = ta_protocol_key(TA_WELL_KNOWN_HASINSTANCE);
     uint64_t found = ta_tag_prefix(TA_VOID);
-    ta_chain_lookup(invocation, (ta_key_query){target, &key}, &found);
+    /* Function.prototype's @@hasInstance is neither writable nor configurable: under it, the callable's
+     * own property is the only other one the chain can hold. */
+    const ta_record *own = ta_cached_function_record(invocation, target);
+    if (own && own->prototype.bits == ta_function_proto_ref().bits) ta_record_own(own, &key, &found);
+    else ta_chain_lookup(invocation, (ta_key_query){target, &key}, &found);
     uint8_t found_kind = ta_tag_kind(found);
     if (found_kind == TA_ACCESSOR) return false;
     bool ordinary = found == ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_FUNCTION_HASINSTANCE).bits;
