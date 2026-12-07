@@ -702,6 +702,42 @@ console.log(μ, Object.keys(ns).join(","));
     </file>
     <command args="run chain/unescaped.js"><stdout>5 rate,μ</stdout></command>
   </case>
+  <case id="export-name-string-escapes">
+    <description>A string ModuleExportName's escapes are decoded (\u0020, \u{1F319}, a surrogate pair) and name the same export however it is spelled; one with a lone surrogate, and a string local name in an export without from, are early SyntaxErrors.</description>
+    <file name="export-strings/lib.js">const total = 42;
+export { total as "order\u0020total", total as "\u{1F319}moon" };</file>
+    <file name="export-strings/main.js">import { "order total" as t, "\uD83C\uDF19moon" as m } from "./lib.js";
+import * as ns from "./lib.js";
+export function main() { return [t, m, Object.keys(ns)]; }</file>
+    <file name="export-strings/lone.js">function refund() {}
+export { refund as "\uD83C" };</file>
+    <file name="export-strings/local.js">function refund() {}
+export { "refund" as "credit" };</file>
+    <command args="run export-strings/main.js"><stdout>[42,42,["order total","🌙moon"]]</stdout></command>
+    <command args="run --target wasm-host export-strings/main.js"><stdout>[42,42,["order total","🌙moon"]]</stdout></command>
+    <command args="check export-strings/lone.js"><exit>failure</exit><contains stream="stderr">not well-formed Unicode</contains></command>
+    <command args="check export-strings/local.js"><exit>failure</exit><contains stream="stderr">names no local binding</contains></command>
+  </case>
+  <case id="export-default-anonymous-hoisted">
+    <description>export default function ()  and function* ()  are hoistable declarations: the module's code reads them, through its own import too, before their statement, and they are named default; a parenthesized function is an expression, which is not.</description>
+    <file name="default-hoisted/fee.js">import fee from "./fee.js";
+export const early = [fee(), fee.name];
+export default function () { return 23; }</file>
+    <file name="default-hoisted/lines.js">import lines from "./lines.js";
+export const early = [[...lines()].length, lines.name];
+export default function* () { yield 1; yield 2; }</file>
+    <file name="default-hoisted/late.js">import late from "./late.js";
+let seen;
+try { late(); } catch (e) { seen = e.constructor.name; }
+export { seen };
+export default (function () { return 1; });</file>
+    <file name="default-hoisted/main.js">import { early as fee } from "./fee.js";
+import { early as lines } from "./lines.js";
+import { seen } from "./late.js";
+export function main() { return [fee, lines, seen]; }</file>
+    <command args="run default-hoisted/main.js"><stdout>[[23,"default"],[2,"default"],"ReferenceError"]</stdout></command>
+    <command args="run --target wasm-host default-hoisted/main.js"><stdout>[[23,"default"],[2,"default"],"ReferenceError"]</stdout></command>
+  </case>
   <case id="module-function-rebound">
     <description>A module function whose name is written is a mutable binding, set before any module runs: an importer in a cycle calls it before its module's top level has run (Node's output).</description>
     <file name="rebound/fixture.js">

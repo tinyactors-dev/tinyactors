@@ -613,17 +613,8 @@ language/literals/regexp/S7.8.5_A1.4_T2.js
 language/literals/regexp/S7.8.5_A2.1_T2.js
 language/literals/regexp/S7.8.5_A2.4_T2.js
 
-# language/module-code: 22 failing (unreadable-import 2, runtime-error 3, unsupported 17); most often test: outside the supported profile: import() of a module with top-level await is not supported
-language/module-code/early-dup-export-star-as-dflt.js
-language/module-code/early-export-ill-formed-string.js
-language/module-code/export-expname-from-as-unpaired-surrogate.js
-language/module-code/export-expname-from-unpaired-surrogate.js
-language/module-code/export-expname-import-unpaired-surrogate.js
-language/module-code/export-expname-string-binding.js
-language/module-code/export-expname-unpaired-surrogate.js
+# language/module-code: 13 failing (unreadable-import 1, runtime-error 1, unsupported 11); most often test: outside the supported profile: import() of a module with top-level await is not supported
 language/module-code/instn-iee-err-circular-as.js
-language/module-code/instn-named-bndng-dflt-fun-anon.js
-language/module-code/instn-named-bndng-dflt-gen-anon.js
 language/module-code/source-phase-import/import-source.js
 language/module-code/top-level-await/async-module-does-not-block-sibling-modules.js
 language/module-code/top-level-await/await-dynamic-import-rejection.js

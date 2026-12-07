@@ -336,8 +336,28 @@ static bool ta_decoded_identifier(ta_arena *arena, ta_bytes text, ta_bytes *name
     return true;
 }
 
+/* A string literal's ModuleExportName, its escapes decoded, as UTF-8 in the compilation's arena; one
+ * that is not well-formed Unicode (a lone surrogate) is an early error (16.2.1.1). */
+static bool ta_export_string(const ta_module_reader *reader, ta_bytes literal, ta_bytes *name)
+{
+    ta_place place = ta_reader_place(reader, reader->offset);
+    ta_arena *arena = &reader->compilation->arena;
+    ta_buffer units = {ta_allocate(arena, literal.length * 2 + 2, 2), literal.length * 2 + 2, 0};
+    if (!units.data) return ta_limit(&place, "export names exceed compilation workspace");
+    if (!ta_string_decode(literal, &units)) return ta_early_error(&place, "invalid string in a module export name");
+    for (size_t at = 0; at < units.length;) {
+        uint32_t point = ta_next_codepoint((ta_bytes){units.data, units.length}, &at);
+        if (point >= 0xd800 && point <= 0xdfff) return ta_early_error(&place, "a module export name is not well-formed Unicode");
+    }
+    ta_buffer bytes = {ta_allocate(arena, units.length * 2 + 1, 1), units.length * 2 + 1, 0};
+    if (!bytes.data || !ta_string_utf8((ta_bytes){units.data, units.length}, &bytes))
+        return ta_limit(&place, "export names exceed compilation workspace");
+    *name = (ta_bytes){bytes.data, bytes.length};
+    return true;
+}
+
 /* An export or import name (an import_name node): an IdentifierName, reserved words included, its
- * escapes decoded, or a string literal without escapes. */
+ * escapes decoded, or a string literal, its escapes decoded (ta_export_string). */
 static bool ta_export_name(const ta_module_reader *reader, const ta_syntax_node *node, ta_bytes *name)
 {
     ta_syntax_node inner = *node;
@@ -345,9 +365,11 @@ static bool ta_export_name(const ta_module_reader *reader, const ta_syntax_node 
     if (!ta_node_first(&inner)) return ta_error(&place, "expected an export name");
     ta_bytes text = ta_node_text(reader->tree, &inner);
     if (ta_node_symbol(&inner) == TA_GRAMMAR_string && text.length >= 2) {
+        for (size_t i = 1; i + 1 < text.length; ++i)
+            if (text.data[i] == '\\' || text.data[i] == '"')
+                return ta_export_string(&(ta_module_reader){reader->compilation, reader->tree, reader->program, ta_node_start(node)},
+                    text, name);
         text = (ta_bytes){text.data + 1, text.length - 2};
-        for (size_t i = 0; i < text.length; ++i)
-            if (text.data[i] == '\\' || text.data[i] == '"') return ta_error(&place, "unsupported escaped module export name");
     } else if (!text.length) return ta_error(&place, "expected an export name");
     else
         for (size_t i = 0; i < text.length; ++i)
@@ -1993,6 +2015,15 @@ bool ta_exports(const ta_module_reader *reader, const ta_syntax_node *statement,
     }
     uint32_t source = UINT32_MAX;
     ta_place place = ta_reader_place(reader, ta_node_start(statement));
+    /* export * as N of a name an earlier export of the module has: an early error (16.2.1.1), found
+     * before the module it names is read. */
+    if (namespace_export && !type_only) {
+        const ta_module_binding *own = ta_own_binding(reader->program, reader->tree->source, namespace_name);
+        bool twice = own != NULL && own->exported;
+        for (const ta_export_entry *e = reader->program->exports; e && !twice; e = e->next)
+            twice = e->source == reader->tree->source && !e->type && e->name.length && ta_equal(e->name, namespace_name);
+        if (twice) return ta_early_error(&place, "duplicate export name");
+    }
     if (from) {
         if (!ta_node_field(&specifier, TA_GRAMMAR_FIELD_source)) return ta_error(&place, "expected a module specifier");
         if (!type_only) {
@@ -2021,7 +2052,12 @@ bool ta_exports(const ta_module_reader *reader, const ta_syntax_node *statement,
         if (source == UINT32_MAX && !entries[i].type) {
             ta_syntax_node inner = locals[i];
             ta_bytes local;
-            if (!ta_node_first(&inner) || !ta_binding_name(reader, &inner, &local)) return false;
+            if (!ta_node_first(&inner)) return false;
+            if (ta_node_symbol(&inner) == TA_GRAMMAR_string) { /* export { "a" } names no binding (16.2.3.1). */
+                ta_place at = ta_reader_place(reader, ta_node_start(&inner));
+                return ta_early_error(&at, "a string names no local binding in an export without from");
+            }
+            if (!ta_binding_name(reader, &inner, &local)) return false;
         }
         if (!ta_add_export(reader, entries[i])) return false;
     }

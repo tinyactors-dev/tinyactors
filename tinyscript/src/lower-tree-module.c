@@ -663,6 +663,22 @@ static uint32_t ta_module_build(ta_tree_lowering *lowering, const tinyparse_tree
     return outer;
 }
 
+/* Whether a module statement is export default of a function expression, not parenthesized: an
+ * anonymous function declaration, which is hoisted. */
+static bool ta_module_hoisted_default(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) != TA_GRAMMAR_export_statement) return false;
+    tinyparse_tree_cursor_storage child = *node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    bool deflt = false;
+    for (bool more = tinyparse_tree_cursor_goto_first_child(cursor); more; more = tinyparse_tree_cursor_goto_next_sibling(cursor)) {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (symbol == TA_GRAMMAR_kw_default) deflt = true;
+        else if (deflt && !ta_trivia_symbol(symbol)) return symbol == TA_GRAMMAR_function_expression;
+    }
+    return false;
+}
+
 /* The module's or script's statements, in order, into the walk's root; 0 refuses. */
 static uint32_t ta_module_walk_steps(ta_module_walk *walk_at, const tinyparse_tree_cursor_storage *program)
 {
@@ -672,8 +688,18 @@ static uint32_t ta_module_walk_steps(ta_module_walk *walk_at, const tinyparse_tr
     tinyparse_tree_cursor_storage child = *program;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return walk.root;
+    /* export default function () {} is a hoistable declaration (16.2.3.7): its function is the
+     * default's value before the module's first statement runs. */
+    for (bool more = !script; more; more = tinyparse_tree_cursor_goto_next_sibling(cursor))
+        if (ta_module_hoisted_default(lowering, &child) && !ta_module_export(&walk, &child)) {
+            if (!lowering->has_refused) lowering->refused = child, lowering->has_refused = true;
+            return 0;
+        }
+    child = *program;
+    (void)tinyparse_tree_cursor_goto_first_child(cursor);
     do {
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (!script && ta_module_hoisted_default(lowering, &child)) continue;
         /* A Script's StatementList holds no ImportDeclaration or ExportDeclaration (16.1). */
         if (script && (symbol == TA_GRAMMAR_import_statement || symbol == TA_GRAMMAR_export_statement)) {
             ta_tree_early_error(lowering, &child, "import and export declarations belong to modules");
