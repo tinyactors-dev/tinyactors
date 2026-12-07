@@ -1032,14 +1032,23 @@ bool ta_record_write_plain(ta_tinyscript_executor *state, ta_record_write *write
         uint64_t raw;
         uint32_t parent = ta_tag_kind(record->prototype.bits) == TA_RECORD ? (uint32_t)record->prototype.bits : 0;
         int32_t name = (int32_t)write->name.bits;
-        ta_plain_add *add = parent && !ta_record_own(record, &pair.key, &raw) ?
-            &state->hot.plain_adds[ta_layout_cache_index(parent, name) & (TA_PLAIN_ADD_CACHE_SIZE - 1u)] : NULL;
-        if (!add || add->prototype != parent || add->name != name || add->epoch != state->hot.field_epoch) {
+        bool own = ta_record_own(record, &pair.key, &raw);
+        /* An own data property shadows the whole chain: only its own attributes can stop the write. */
+        const ta_key *stored = own && ta_tag_kind(raw) != TA_ACCESSOR ? ta_own_key(record, &pair.key) : NULL;
+        if (stored && (stored->read_only || stored->host_owned)) return true;
+        /* Two ways a set, the newest first: two names of one prototype that hash alike both stay. */
+        ta_plain_add *add = parent && !own ?
+            &state->hot.plain_adds[ta_layout_cache_index(parent, name) & (TA_PLAIN_ADD_CACHE_SIZE - 2u)] : NULL;
+        ta_plain_add wanted = {parent, state->hot.field_epoch, name};
+        bool found = false;
+        for (unsigned way = 0; add && way < 2 && !found; ++way)
+            found = add[way].prototype == parent && add[way].name == name && add[way].epoch == wanted.epoch;
+        if (!stored && !found) {
             if (readonly && ta_readonly_property(state, write->receiver, &pair.key)) return true;
             /* A setter on the chain runs instead (the general path's set plan). */
             if (setter && ta_chain_lookup(state, (ta_key_query){write->receiver, &pair.key}, &raw) && ta_tag_kind(raw) == TA_ACCESSOR)
                 return true;
-            if (add) *add = (ta_plain_add){parent, state->hot.field_epoch, name};
+            if (add) { add[1] = add[0]; add[0] = wanted; }
         }
     }
     write->done = true;
