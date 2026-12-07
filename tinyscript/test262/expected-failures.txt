@@ -1528,7 +1528,7 @@ built-ins/Reflect/preventExtensions/return-boolean-from-proxy-object.js
 built-ins/Reflect/set/return-abrupt-from-property-key.js
 built-ins/Reflect/setPrototypeOf/return-abrupt-from-result.js
 
-# built-ins/RegExp: 557 failing (runtime-error 557); most often execution resource limit exceeded
+# built-ins/RegExp: 545 failing (runtime-error 545); most often execution resource limit exceeded
 built-ins/RegExp/CharacterClassEscapes/character-class-digit-class-escape-negative-cases.js
 built-ins/RegExp/CharacterClassEscapes/character-class-non-digit-class-escape-positive-cases.js
 built-ins/RegExp/CharacterClassEscapes/character-class-non-whitespace-class-escape-positive-cases.js
@@ -1989,9 +1989,7 @@ built-ins/RegExp/property-escapes/generated/Variation_Selector.js
 built-ins/RegExp/property-escapes/generated/White_Space.js
 built-ins/RegExp/property-escapes/generated/XID_Continue.js
 built-ins/RegExp/property-escapes/generated/XID_Start.js
-built-ins/RegExp/prototype/Symbol.match/builtin-success-g-set-lastindex.js
 built-ins/RegExp/prototype/Symbol.match/builtin-y-coerce-lastindex-err.js
-built-ins/RegExp/prototype/Symbol.match/coerce-global.js
 built-ins/RegExp/prototype/Symbol.match/flags-tostring-error.js
 built-ins/RegExp/prototype/Symbol.match/get-flags-err.js
 built-ins/RegExp/prototype/Symbol.match/get-global-err.js
@@ -2012,8 +2010,6 @@ built-ins/RegExp/prototype/Symbol.matchAll/this-lastindex-cached.js
 built-ins/RegExp/prototype/Symbol.matchAll/this-tolength-lastindex-throws.js
 built-ins/RegExp/prototype/Symbol.matchAll/this-tostring-flags-throws.js
 built-ins/RegExp/prototype/Symbol.matchAll/this-tostring-flags.js
-built-ins/RegExp/prototype/Symbol.replace/coerce-global.js
-built-ins/RegExp/prototype/Symbol.replace/coerce-unicode.js
 built-ins/RegExp/prototype/Symbol.replace/flags-tostring-error.js
 built-ins/RegExp/prototype/Symbol.replace/get-flags-err.js
 built-ins/RegExp/prototype/Symbol.replace/get-global-err.js
@@ -2067,13 +2063,6 @@ built-ins/RegExp/prototype/exec/failure-g-lastindex-reset.js
 built-ins/RegExp/prototype/exec/failure-lastindex-access.js
 built-ins/RegExp/prototype/exec/success-g-lastindex-no-access.js
 built-ins/RegExp/prototype/exec/success-lastindex-access.js
-built-ins/RegExp/prototype/flags/coercion-dotall.js
-built-ins/RegExp/prototype/flags/coercion-global.js
-built-ins/RegExp/prototype/flags/coercion-hasIndices.js
-built-ins/RegExp/prototype/flags/coercion-ignoreCase.js
-built-ins/RegExp/prototype/flags/coercion-multiline.js
-built-ins/RegExp/prototype/flags/coercion-sticky.js
-built-ins/RegExp/prototype/flags/coercion-unicode.js
 built-ins/RegExp/prototype/flags/get-order.js
 built-ins/RegExp/prototype/flags/rethrow.js
 built-ins/RegExp/prototype/source/value-empty.js
@@ -2085,7 +2074,6 @@ built-ins/RegExp/prototype/test/S15.10.6.3_A1_T12.js
 built-ins/RegExp/prototype/test/S15.10.6.3_A1_T15.js
 built-ins/RegExp/prototype/test/S15.10.6.3_A1_T4.js
 built-ins/RegExp/prototype/test/S15.10.6.3_A1_T5.js
-built-ins/RegExp/unicode_full_case_folding.js
 
 # built-ins/RegExpStringIteratorPrototype: 8 failing (runtime-error 8); most often unsupported runtime operation
 built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec-call-throws.js

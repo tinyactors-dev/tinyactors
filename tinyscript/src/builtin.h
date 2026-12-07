@@ -1309,6 +1309,9 @@ enum ta_regexp_fact { TA_REGEXP_FACT_SOURCE, TA_REGEXP_FACT_FLAGS, TA_REGEXP_FAC
 uint64_t ta_regexp_fact(const ta_tinyscript_executor *state, uint32_t regexp, enum ta_regexp_fact fact);
 /* The image descriptor of a RegExp whose program has a DFA (its classes), else 0. */
 uint32_t ta_regexp_automaton(const ta_tinyscript_executor *state, uint32_t regexp);
+/* get RegExp.prototype.flags on an object that is no RegExp (22.2.6.4): the letters of its flag
+ * properties that are true, each read with Get; a getter or a Proxy trap among them is refused. */
+bool ta_regexp_object_flags(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *bits);
 bool ta_regexp_prototype(ta_tinyscript_executor *state);
 bool ta_regexp_object(ta_tinyscript_executor *state);
 /* RegExpCreate(pattern, undefined) of the string on top of the stack, compiled at run time through the

@@ -260,6 +260,14 @@ bool ta_read_getter(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_
         return true;
     }
     const ta_object *entry = ta_object_at(state, ta_unpack_scalar(receiver), TA_OBJECT_RECORD);
+    if (entry && getter == TA_REGEX_FLAGS_GETTER) {
+        /* A RegExp with no own property but its lastIndex, on %RegExp.prototype%, has its own flags;
+         * any other object's are read one property at a time. */
+        const ta_record *record = ta_record_at(state, ta_unpack_scalar(receiver));
+        if (!entry->value.ordinary.regexp || !record || record->field_count != 1 ||
+            record->prototype.bits != ta_pack_value(TA_RECORD, state->hot.well_known[TA_WELL_KNOWN_REGEXP_PROTOTYPE]).bits)
+            return ta_regexp_object_flags(state, receiver, bits);
+    }
     if (!entry || !entry->value.ordinary.regexp)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected a RegExp receiver");
     uint32_t regexp = entry->value.ordinary.regexp;

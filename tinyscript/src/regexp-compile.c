@@ -46,7 +46,13 @@ uint32_t ta_regexp_canonicalize(uint32_t point, bool unicode)
 {
     if (point < 128) return unicode ? (point >= 'A' && point <= 'Z' ? point + 32 : point) :
         (point >= 'a' && point <= 'z' ? point - 32 : point);
-    if (unicode) return ta_unicode_simple_case(ta_unicode_simple_case(point, true), false);
+    if (unicode) {
+        /* The simple foldings (CaseFolding.txt status S) that no simple case mapping joins. */
+        if (point == 0x1FD3) return 0x0390;
+        if (point == 0x1FE3) return 0x03B0;
+        if (point == 0xFB05) return 0xFB06;
+        return ta_unicode_simple_case(ta_unicode_simple_case(point, true), false);
+    }
     if (point > 0xFFFF || ta_unicode_special_upper(point)) return point;
     uint32_t upper = ta_unicode_simple_case(point, true);
     return upper < 128 || upper > 0xFFFF ? point : upper;

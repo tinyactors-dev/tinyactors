@@ -70,6 +70,30 @@ uint32_t ta_regexp_automaton(const ta_tinyscript_executor *state, uint32_t regex
     return (regexp & TA_REGEXP_RUNTIME) || !ta_descriptor_word(state, regexp, TA_DESCRIPTOR_CLASSES) ? 0 : regexp;
 }
 
+/* The flag accessors of RegExp.prototype in the order the flags getter reads them (22.2.6.4), with
+ * the letter each gives. */
+static const char *const ta_regexp_flag_names[TA_REGEX_FLAG_GETTERS] = {"hasIndices", "global", "ignoreCase", "multiline",
+                                                                       "dotAll", "unicode", "unicodeSets", "sticky"};
+static const uint8_t ta_regexp_flag_letters[TA_REGEX_FLAG_GETTERS] = {'d', 'g', 'i', 'm', 's', 'u', 'v', 'y'};
+
+bool ta_regexp_object_flags(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *bits)
+{
+    uint8_t text[TA_REGEX_FLAG_GETTERS];
+    size_t length = 0;
+    for (uint32_t bit = 0; bit < TA_REGEX_FLAG_GETTERS; ++bit) {
+        ta_accessor_call call = {0};
+        if (!ta_push_slot(state, receiver) || !ta_ascii_value(state, ta_text(ta_regexp_flag_names[bit])) ||
+            !ta_property_access_plan(state, (ta_property_access_request){TA_INTRINSIC_PROPERTY_READ, NULL}, &call)) return false;
+        if (call.target.bits)
+            return ta_unsupported(state, "the flags getter on an object whose flag property is a getter or a Proxy trap (a native calls no guest code)");
+        if (!ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
+        if (ta_pop(state) != 0) text[length++] = ta_regexp_flag_letters[bit];
+    }
+    if (!ta_ascii_value(state, (ta_bytes){text, length})) return false;
+    *bits = ta_pop_slot(state).bits;
+    return true;
+}
+
 bool ta_regexp_prototype(ta_tinyscript_executor *state)
 {
     if (ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_PROTOTYPE)) return ta_push(state, ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_PROTOTYPE));
@@ -90,11 +114,9 @@ bool ta_regexp_prototype(ta_tinyscript_executor *state)
     flags.read_only = true;
     if (!ta_hidden_field(state, proto, (ta_property_entry){.key = source, .value = (ta_binary64){.bits = ta_tag_prefix(0) | TA_REGEX_SOURCE_GETTER}}) ||
         !ta_hidden_field(state, proto, (ta_property_entry){.key = flags, .value = (ta_binary64){.bits = ta_tag_prefix(0) | TA_REGEX_FLAGS_GETTER}})) return false;
-    static const char *const flag_names[TA_REGEX_FLAG_GETTERS] = {"hasIndices", "global", "ignoreCase", "multiline",
-                                                                 "dotAll", "unicode", "unicodeSets", "sticky"};
     for (uint32_t bit = 0; bit < TA_REGEX_FLAG_GETTERS; ++bit) {
         ta_key key;
-        if (!ta_ascii_value(state, ta_text(flag_names[bit])) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+        if (!ta_ascii_value(state, ta_text(ta_regexp_flag_names[bit])) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
         key.read_only = true;
         if (!ta_hidden_field(state, proto, (ta_property_entry){.key = key, .value = (ta_binary64){.bits = ta_tag_prefix(0) | (TA_REGEX_FLAG_GETTER + bit)}})) return false;
     }
