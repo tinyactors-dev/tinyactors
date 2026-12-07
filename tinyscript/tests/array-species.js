@@ -47,5 +47,18 @@ export function main() {
     const custom = [2].filter(v=>v>0);
     Object.defineProperty(Array, key, desc);
     if (!(custom instanceof Result) || custom[0] !== 2 || calls !== 1) return 16;
+    // flatMap's species; a constructor whose result is a primitive leaves its new object; a refusal
+    // mid-loop stops the loop there; map's ArrayCreate past 2^32 - 1 before any call.
+    const flat = Series.from([1, 2]).flatMap(v => [v, -v]);
+    if (!(flat instanceof Series) || flat.join() !== "1,-1,2,-2") return 17;
+    source.constructor = {[key]: function(n){ this.made = n; return 5; }};
+    const made = source.map(v => v + 1);
+    if (made.made !== 1 || made[0] !== 2) return 18;
+    source.constructor = {[key]: function(){ return Object.preventExtensions({}); }};
+    calls = 0;
+    try { [1, 2].concat().filter.call(Object.assign([1, 2], {constructor: source.constructor}), () => ++calls > 0); return 19; }
+    catch (e) { if (!(e instanceof TypeError) || calls !== 1) return 20; }
+    calls = 0;
+    try { Array.prototype.map.call({length: 2 ** 32}, () => ++calls); return 21; } catch (e) { if (!(e instanceof RangeError) || calls) return 22; }
     return 0;
 }

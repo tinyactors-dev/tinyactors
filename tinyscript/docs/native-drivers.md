@@ -172,11 +172,21 @@ next one, and it writes each value with `Reflect.set`, a TypeError where that an
 The driver kind `TA_DRIVER_VISIT` (`src/visit.c`) runs `forEach`, `map`, `filter`, `some`, `every`,
 `find`, `findLast`, `findIndex`, `findLastIndex`, `reduce` and `reduceRight` over an array receiver.
 `ta_call_native` starts it for a call of one of them on an array, or on an ordinary object whose
-`length` is a data property holding a primitive, read and converted in C. For `map` and `filter`,
-the species must also be `%Array%`. Every other receiver still runs the guest visitor: a Proxy, a
-typed array, a String object, a function, an object whose length is a getter or an object, and an
-array with a species of its own. Deciding reads nothing observable, so either path runs the
+`length` is a data property holding a primitive, read and converted in C. Every other receiver
+still runs the guest visitor: a Proxy, a typed array, a String object, a function, and an object
+whose length is a getter or an object. Deciding reads nothing observable, so either path runs the
 method from its start.
+
+`map`, `filter` and `flatMap` make their result by ArraySpeciesCreate. When the receiver is no
+array, or an array whose `constructor` and `%Array%[@@species]` are the built-in ones by plain
+reads, the result is an array made in C (`map` past 2^32 - 1 elements is a RangeError, after the
+callback's check). Otherwise the driver's first steps read `constructor` and its `@@species` with
+`ta_driver_get` (a getter or a proxy is a request, null species is undefined): undefined or
+`%Array%` makes the array in C, any other constructor is constructed with the length (`map`) or 0
+as a request, and a primitive result leaves its new object. That result A is kept in a species
+box, an internal array `[A, to]` with a null prototype, in the result operand: each write is
+CreateDataPropertyOrThrow on A in C, a refusal a TypeError, `filter` and `flatMap` appending at
+`to`, and a proxy A refused by name.
 
 Its operands are the receiver, the callback, `thisArg` (a reduce's accumulator), the length read
 once at the start, the index, the result (a reduce's flag for whether it has an accumulator) and
@@ -197,8 +207,8 @@ The loop, the element reads and the result's writes are C. Each element is one s
 
 A callback that throws throws out of the method.
 
-`flatMap` is the mode `TA_VISIT_FLATMAP` of the same kind, for the same receivers, with the species
-check `map` makes. Each callback result that is an array (IsArray, so a proxy of one too) is spread
+`flatMap` is the mode `TA_VISIT_FLATMAP` of the same kind, for the same receivers, with the
+ArraySpeciesCreate steps above. Each callback result that is an array (IsArray, so a proxy of one too) is spread
 into the result at depth one: a dense array without holes or accessors of at most 256 elements is
 copied in one step, any other is read an index per step, a hole's chain in C and a getter as a
 request. The value holds the spread array, its next index and its length, read once as a request when
