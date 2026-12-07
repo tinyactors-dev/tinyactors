@@ -62,5 +62,12 @@ export function main() {
   if (year.format() !== String(new Date().getUTCFullYear()) || year.formatToParts()[0].type !== "year" ||
       typeof new Intl.DateTimeFormat("en").format.call(undefined) !== "string")
     return 11;
+  // A range within a day of a date-time with seconds, which CLDR has no interval for: the date once,
+  // then the two times in the fallback pattern.
+  const seconds = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", year: "numeric", month: "numeric", day: "numeric",
+                                                     hour: "numeric", minute: "numeric", second: "numeric" });
+  if (seconds.formatRange(new Date(Date.UTC(2021, 7, 4, 0, 30, 45)), new Date(Date.UTC(2021, 7, 4, 23, 30, 45))) !==
+      "8/4/2021, 12:30:45 AM\u2009\u2013\u200911:30:45 PM")
+    return 12;
   return 0;
 }

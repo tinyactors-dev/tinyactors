@@ -1517,8 +1517,16 @@ static bool ta_dtf_emit_interval(ta_tinyscript_executor *state, const ta_dtf_int
     return true;
 }
 
-/* A glue or fallback pattern ("{0} – {1}") with each placeholder written by a callback's job. */
-typedef struct { const ta_dtf_setup *setup; ta_bytes glue; const ta_dtf_job *jobs[2]; const ta_dtf_interval *interval; uint8_t sources[2]; } ta_dtf_placed;
+/* A glue or fallback pattern ("{0} – {1}") with each placeholder written by a job; a placeholder
+ * without one is the interval, or else the inner pattern (the times' fallback in a date's glue). */
+typedef struct ta_dtf_placed {
+    const ta_dtf_setup *setup;
+    ta_bytes glue;
+    const ta_dtf_job *jobs[2];
+    const ta_dtf_interval *interval;
+    uint8_t sources[2];
+    const struct ta_dtf_placed *inner;
+} ta_dtf_placed;
 
 static bool ta_dtf_emit_placed(ta_tinyscript_executor *state, const ta_dtf_placed *placed, ta_intl_output *out)
 {
@@ -1534,7 +1542,9 @@ static bool ta_dtf_emit_placed(ta_tinyscript_executor *state, const ta_dtf_place
         out->source = placed->sources[which];
         if (placed->jobs[which]) {
             if (!ta_dtf_format_into(state, placed->jobs[which], out)) return false;
-        } else if (!ta_dtf_emit_interval(state, placed->interval, out)) return false;
+        } else if (placed->interval) {
+            if (!ta_dtf_emit_interval(state, placed->interval, out)) return false;
+        } else if (!ta_dtf_emit_placed(state, placed->inner, out)) return false;
         out->source = 0;
         i += 2;
         literal = i + 1;
@@ -1665,16 +1675,23 @@ static bool ta_dtf_format_range(ta_tinyscript_executor *state, const ta_dtf_requ
         ta_dtf_interval job = {&setup, ta_intl_bytes(&interval), start, end};
         if (interval.length && !time_only) {
             if (!ta_dtf_emit_interval(state, &job, &out)) return false;
-        } else if (interval.length) {
-            /* The date once, then the time's interval, joined as the pattern joins them. */
-            ta_dtf_skeleton date;
+        } else if (time_only) {
+            /* The date once, then the time's interval, joined as the pattern joins them; without an
+             * interval for the time (one with seconds), the two times in the fallback pattern. */
+            ta_dtf_skeleton date, time;
             ta_dtf_part_of(&skeleton, ta_dtf_mask(&skeleton) & ta_dtf_date_mask, &date);
-            ta_intl_text date_pattern = ta_intl_new_text(state);
-            ta_bytes ignored, glue;
+            ta_dtf_part_of(&skeleton, ta_dtf_mask(&skeleton) & ~ta_dtf_date_mask, &time);
+            ta_intl_text date_pattern = ta_intl_new_text(state), time_pattern = ta_intl_new_text(state);
+            ta_bytes ignored, glue, fallback;
             if (!ta_dtf_part_pattern(state, &(ta_dtf_build){setup.data, &date, decimal, &date_pattern, styled}, &ignored) ||
-                !ta_dtf_keyed(state, &(ta_dtf_key){setup.data, "dateTimeFormat", ta_text(ta_dtf_styles[plan.glue_style]), NULL}, &glue)) return false;
+                !ta_dtf_part_pattern(state, &(ta_dtf_build){setup.data, &time, decimal, &time_pattern, styled}, &ignored) ||
+                !ta_dtf_keyed(state, &(ta_dtf_key){setup.data, "dateTimeFormat", ta_text(ta_dtf_styles[plan.glue_style]), NULL}, &glue) ||
+                !ta_dtf_text(state, &(ta_dtf_lookup){setup.data, ta_text("interval.fallback")}, &fallback)) return false;
             ta_dtf_job date_job = {&setup, ta_intl_bytes(&date_pattern), start};
-            if (!ta_dtf_emit_placed(state, &(ta_dtf_placed){&setup, glue, {NULL, &date_job}, &job, {0, 0}}, &out)) return false;
+            ta_dtf_job time_start = {&setup, ta_intl_bytes(&time_pattern), start}, time_end = {&setup, ta_intl_bytes(&time_pattern), end};
+            ta_dtf_placed times = {&setup, fallback, {&time_start, &time_end}, NULL, {1, 2}, NULL};
+            if (!ta_dtf_emit_placed(state, &(ta_dtf_placed){&setup, glue, {NULL, &date_job}, interval.length ? &job : NULL, {0, 0}, &times}, &out))
+                return false;
         } else {
             /* Two whole dates: a time-only pattern gets the date's fields when the days differ. */
             if (difference <= TA_DTF_C_DAY && !(ta_dtf_mask(&skeleton) & ta_dtf_date_mask)) {
@@ -1687,7 +1704,7 @@ static bool ta_dtf_format_range(ta_tinyscript_executor *state, const ta_dtf_requ
             }
             ta_bytes fallback;
             if (!ta_dtf_text(state, &(ta_dtf_lookup){setup.data, ta_text("interval.fallback")}, &fallback)) return false;
-            if (!ta_dtf_emit_placed(state, &(ta_dtf_placed){&setup, fallback, {&start_job, &end_job}, NULL, {1, 2}}, &out)) return false;
+            if (!ta_dtf_emit_placed(state, &(ta_dtf_placed){&setup, fallback, {&start_job, &end_job}, NULL, {1, 2}, NULL}, &out)) return false;
         }
     }
     if (out.units.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
