@@ -28,6 +28,9 @@ a、b、c aまたはb
 gestern | in 3 Stunden | vor 1.234,5 Monaten
 hier | dans 3 heures | il y a 1 234,5 mois
 昨日 | 3 時間後 | 1,234.5 か月前
+Englisch (Vereinigtes Königreich) | Chinesisch (Traditionell, Taiwan) | Vereinigte Staaten | Euro | Wochentag
+anglais britannique | chinois (traditionnel, Taïwan) | États-Unis | euro | jour de la semaine
+イギリス英語 | 中国語 (繁体字、台湾) | アメリカ合衆国 | ユーロ | 曜日
 0</stdout></command>
     <command args="run tests/intl-host.js"><stdout>"1,234.5" en
 "-€1,234.50" en
@@ -52,6 +55,9 @@ a, b, and c a or b
 yesterday | in 3 hours | 1,234.5 months ago
 yesterday | in 3 hours | 1,234.5 months ago
 yesterday | in 3 hours | 1,234.5 months ago
+British English | Chinese (Traditional, Taiwan) | United States | Euro | day of the week
+British English | Chinese (Traditional, Taiwan) | United States | Euro | day of the week
+British English | Chinese (Traditional, Taiwan) | United States | Euro | day of the week
 0</stdout></command>
   </case>
   <case id="intl-plural">
@@ -222,6 +228,84 @@ RangeError
 RangeError
 RangeError
 RangeError
+0</stdout></command>
+  </case>
+  <case id="intl-display">
+    <description>tests/intl-display.js runs and prints what it should: Intl.DisplayNames over the built-in "en" data, every type, style and fallback, every expected string ICU's.</description>
+    <command args="run tests/intl-display.js"><stdout>en "English" "English" "English" "English"
+en-US "American English" "English (United States)" "US English" "American English"
+en-GB "British English" "English (United Kingdom)" "UK English" "British English"
+en-Latn-US "English (Latin, United States)" "English (Latin, United States)" "English (Latin, US)" "English (Latin, United States)"
+zh-Hant-TW "Chinese (Traditional, Taiwan)" "Chinese (Traditional, Taiwan)" "Chinese (Traditional, Taiwan)" "Chinese (Traditional, Taiwan)"
+zh-Hant "Traditional Chinese" "Chinese (Traditional)" "Traditional Chinese" "Traditional Chinese"
+sr-Latn "Serbian (Latin)" "Serbian (Latin)" "Serbian (Latin)" "Serbian (Latin)"
+xyz "xyz" "xyz" "xyz" 
+xyz-US "xyz (United States)" "xyz (United States)" "xyz (US)" 
+de-CH "Swiss High German" "German (Switzerland)" "Swiss High German" "Swiss High German"
+de-AT-1996 "Austrian German (German orthography of 1996)" "German (Austria, German orthography of 1996)" "Austrian German (German orthography of 1996)" "Austrian German (German orthography of 1996)"
+es-419 "Latin American Spanish" "Spanish (Latin America)" "Latin American Spanish" "Latin American Spanish"
+en-u-ca-gregory RangeError RangeError RangeError RangeError
+nds-NL "Low Saxon" "Low German (Netherlands)" "Low Saxon" "Low Saxon"
+az "Azerbaijani" "Azerbaijani" "Azeri" "Azerbaijani"
+az-Latn "Azerbaijani (Latin)" "Azerbaijani (Latin)" "Azeri (Latin)" "Azerbaijani (Latin)"
+fr-CA "Canadian French" "French (Canada)" "Canadian French" "Canadian French"
+pt-BR "Brazilian Portuguese" "Portuguese (Brazil)" "Brazilian Portuguese" "Brazilian Portuguese"
+en-ZZ "English (Unknown Region)" "English (Unknown Region)" "English (Unknown Region)" "English (Unknown Region)"
+root RangeError RangeError RangeError RangeError
+ZH-hant "Traditional Chinese" "Chinese (Traditional)" "Traditional Chinese" "Traditional Chinese"
+iw "Hebrew" "Hebrew" "Hebrew" "Hebrew"
+sh "Serbian (Latin)" "Serbian (Latin)" "Serbian (Latin)" "Serbian (Latin)"
+en-x-foo RangeError RangeError RangeError RangeError
+a RangeError RangeError RangeError RangeError
+US "United States" "US" "US" "United States"
+419 "Latin America" "Latin America" "Latin America" "Latin America"
+001 "world" "world" "world" "world"
+ZZ "Unknown Region" "Unknown Region" "Unknown Region" "Unknown Region"
+XK "Kosovo" "Kosovo" "Kosovo" "Kosovo"
+CD "Congo - Kinshasa" "Congo - Kinshasa" "Congo - Kinshasa" "Congo - Kinshasa"
+AA "AA" "AA" "AA" 
+1234 RangeError RangeError RangeError RangeError
+HK "Hong Kong SAR China" "Hong Kong" "Hong Kong" "Hong Kong SAR China"
+Latn "Latin" "Latin" "Latin"
+Zzzz "Unknown Script" "Unknown Script" "Unknown Script"
+Abcd "Abcd" "Abcd" 
+Arab "Arabic" "Arabic" "Arabic"
+USD "US Dollar" "US Dollar" "US Dollar"
+eur "Euro" "Euro" "Euro"
+XYZ "XYZ" "XYZ" 
+JPY "Japanese Yen" "Japanese Yen" "Japanese Yen"
+CNY "Chinese Yuan" "Chinese Yuan" "Chinese Yuan"
+gregory "Gregorian Calendar" "Gregorian Calendar"
+islamic-civil "Hijri Calendar (tabular, civil epoch)" "Hijri Calendar (tabular, civil epoch)"
+roc "Minguo Calendar" "Minguo Calendar"
+japanese "Japanese Calendar" "Japanese Calendar"
+xxx "xxx" 
+ethioaa "Ethiopic Amete Alem Calendar" "Ethiopic Amete Alem Calendar"
+iso8601 "Gregorian Calendar (ISO 8601 Weeks)" "Gregorian Calendar (ISO 8601 Weeks)"
+x RangeError RangeError
+era "era" "era" "era"
+year "year" "yr." "yr"
+quarter "quarter" "qtr." "qtr"
+month "month" "mo." "mo"
+weekOfYear "week" "wk." "wk"
+weekday "day of the week" "day of wk." "day of wk."
+day "day" "day" "day"
+dayPeriod "AM/PM" "AM/PM" "AM/PM"
+hour "hour" "hr." "hr"
+minute "minute" "min." "min"
+second "second" "sec." "sec"
+timeZoneName "time zone" "zone" "zone"
+week RangeError RangeError RangeError
+{"locale":"en","style":"long","type":"language","fallback":"code","languageDisplay":"dialect"}
+{"locale":"en","style":"short","type":"region","fallback":"none"}
+[object Intl.DisplayNames]
+2
+1
+TypeError
+TypeError
+TypeError
+RangeError
+TypeError
 0</stdout></command>
   </case>
 </cases>

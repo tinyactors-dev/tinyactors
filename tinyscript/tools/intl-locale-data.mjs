@@ -197,7 +197,34 @@ for (const name of ['year', 'quarter', 'month', 'week', 'day', 'hour', 'minute',
     }
   }
 
-const data = { locale, number, plural, unit, date, list, relative };
+// Display names for Intl.DisplayNames: names.<language|region|script>.<code>, with .short for
+// CLDR's short alternative; names.variant.<CODE>; names.calendar.<BCP 47 type>;
+// names.field.<dateTimeField>.<long|short|narrow>; and the patterns that join a language and its
+// qualifiers (names.pattern, "{0} ({1})") and the qualifiers (names.separator, "{0}, {1}").
+const names = {};
+const display = (file, table) => main('cldr-localenames-full', file).localeDisplayNames[table];
+for (const [type, file, table] of [['language', 'languages.json', 'languages'], ['region', 'territories.json', 'territories'],
+  ['script', 'scripts.json', 'scripts'], ['variant', 'variants.json', 'variants']])
+  for (const [code, name] of Object.entries(display(file, table))) {
+    const [base, alt] = code.split('-alt-');
+    if (!alt) names[`${type}.${base}`] = name;
+    else if (alt === 'short') names[`${type}.${base}.short`] = name;
+  }
+const calendarTypes = { gregorian: 'gregory', 'ethiopic-amete-alem': 'ethioaa' };
+for (const [type, name] of Object.entries(display('localeDisplayNames.json', 'types').calendar))
+  if (!type.includes('-alt-')) names[`calendar.${calendarTypes[type] || type}`] = name;
+for (const [field, cldrField] of [['era', 'era'], ['year', 'year'], ['quarter', 'quarter'], ['month', 'month'], ['weekOfYear', 'week'],
+  ['weekday', 'weekday'], ['day', 'day'], ['dayPeriod', 'dayperiod'], ['hour', 'hour'], ['minute', 'minute'], ['second', 'second'],
+  ['timeZoneName', 'zone']])
+  for (const [style, suffix] of [['long', ''], ['short', '-short'], ['narrow', '-narrow']]) {
+    const name = (fields[`${cldrField}${suffix}`] || fields[cldrField] || {}).displayName;
+    if (name) names[`field.${field}.${style}`] = name;
+  }
+const patterns = display('localeDisplayNames.json', 'localeDisplayPattern');
+names.pattern = patterns.localePattern;
+names.separator = patterns.localeSeparator;
+
+const data = { locale, number, plural, unit, date, list, relative, names };
 if (mode !== '--c') {
   fs.writeSync(1, JSON.stringify(data, null, 1) + '\n');
   process.exit(0);

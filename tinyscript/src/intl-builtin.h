@@ -7,7 +7,8 @@
 #include "intl.h"
 
 typedef enum { TA_INTL_KIND_LOCALE = 1, TA_INTL_KIND_NUMBERFORMAT, TA_INTL_KIND_PLURALRULES, TA_INTL_KIND_DATETIMEFORMAT,
-               TA_INTL_KIND_COLLATOR, TA_INTL_KIND_LISTFORMAT, TA_INTL_KIND_RELATIVETIMEFORMAT } ta_intl_kind;
+               TA_INTL_KIND_COLLATOR, TA_INTL_KIND_LISTFORMAT, TA_INTL_KIND_RELATIVETIMEFORMAT,
+               TA_INTL_KIND_DISPLAYNAMES } ta_intl_kind;
 /* Every Intl object's first slots: its kind, then its locale (a String). */
 enum { TA_INTL_SLOT_KIND, TA_INTL_SLOT_LOCALE };
 
@@ -146,6 +147,10 @@ bool ta_intl_list_method(ta_tinyscript_executor *state, const ta_native_invocati
 /* builtin-intl-relative.c: Intl.RelativeTimeFormat. */
 bool ta_intl_relative_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
 bool ta_intl_relative_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+
+/* builtin-intl-display.c: Intl.DisplayNames. */
+bool ta_intl_display_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
+bool ta_intl_display_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 
 /* builtin-intl-collator.c: Intl.Collator. */
 bool ta_intl_collator_construct(ta_tinyscript_executor *state, const ta_intl_call *call);

@@ -35,5 +35,10 @@ export function main() {
     const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
     console.log(relative.format(-1, "day"), "|", relative.format(3, "hours"), "|", relative.format(-1234.5, "month"));
   }
+  for (const locale of ["de-DE", "fr", "ja"]) {
+    const name = (type, code) => new Intl.DisplayNames(locale, { type }).of(code);
+    console.log(name("language", "en-GB"), "|", name("language", "zh-Hant-TW"), "|", name("region", "US"), "|", name("currency", "EUR"),
+      "|", name("dateTimeField", "weekday"));
+  }
   return 0;
 }
