@@ -508,7 +508,6 @@ void ta_box_value(ta_body *body, uint8_t type);
 ta_emission_mark ta_mark_emission(const ta_body *body);
 void ta_restore_emission(ta_body *body, const ta_emission_mark *mark);
 void ta_number_constant(ta_writer *writer, double value);
-bool ta_throw_error(ta_emitter at, uint32_t kind, ta_bytes message);
 
 
 /* literal.c */

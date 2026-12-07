@@ -763,63 +763,84 @@ static const char *ta_tree_graph_link_error(const ta_program *program, uint32_t 
     return NULL;
 }
 
+/* An evaluator's error, thrown: a TypeError for a module the request lacks, a SyntaxError for a
+ * graph that does not link. */
+typedef struct {
+    uint32_t kind;
+    const char *message;
+} ta_evaluator_error;
+
+static uint32_t ta_evaluator_throw(ta_emitter at, ta_ir *ir, ta_evaluator_error error)
+{
+    uint32_t offset;
+    if (!ta_intern_string(at, (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = ta_text(error.message)}}, &offset)) return 0;
+    at.body->program->exception_tag = true;
+    return ta_ir_throw_error(ir, (ta_ir_throw_error_parameters){.kind = (int32_t)error.kind, .message = (int32_t)offset});
+}
+
 /* An evaluator: unless its flag says the module is evaluated, it marks it so (before its
  * dependencies, which closes a cycle as InnerModuleEvaluation does), runs the evaluators of the
  * dependencies the start leaves, then the module's steps. Then it returns the namespace object when
- * the module is a namespace module, else undefined. The refusal traps. */
+ * the module is a namespace module, else undefined. The refusal traps. Each part is a tree of its
+ * own, so the evaluator has register code as every function has. */
 bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
 {
     const ta_function *source = body->generic_source ? body->generic_source : body->function;
-    ta_writer *writer = &body->writer;
-    if (source->evaluator == TA_EVALUATOR_MISSING) {
-        if (!ta_throw_error((ta_emitter){reader, body}, TA_ERROR_TYPEERROR, ta_text("import() names a module that does not exist"))) return false;
-        ta_write_byte(writer, TA_OP_END);
-        return !writer->failed;
-    }
-    if (source->evaluator == TA_EVALUATOR_REFUSAL) {
-        /* Twice: unreachable alone is the stub of a function only register code runs, which a
-         * register machine's loader refuses to run (ta_tree_attempt); this one has no register code. */
-        ta_write_byte(writer, TA_OP_UNREACHABLE);
-        ta_write_byte(writer, TA_OP_UNREACHABLE);
-        ta_write_byte(writer, TA_OP_END);
-        return !writer->failed;
-    }
     ta_program *program = body->program;
-    uint32_t module = source->source;
-    const ta_module_plan *plan = &program->plans[module];
-    const char *failure = ta_tree_graph_link_error(program, module);
-    if (failure) {
+    ta_emitter at = {reader, body};
+    if (!ta_bc_series_open(body, &unit->compilation->arena)) return false;
+    ta_start_tree tree;
+    ta_ir *ir = ta_start_begin(&tree, body, TA_DYNAMIC);
+    uint32_t root;
+    const char *failure = NULL;
+    if (source->evaluator == TA_EVALUATOR_MISSING) {
+        root = ta_evaluator_throw(at, ir, (ta_evaluator_error){TA_ERROR_TYPEERROR, "import() names a module that does not exist"});
+    } else if (source->evaluator == TA_EVALUATOR_REFUSAL) {
+        root = ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0});
+    } else if ((failure = ta_tree_graph_link_error(program, source->source)) != NULL) {
         /* Its graph does not link: the import() rejects before anything is evaluated. A namespace
          * module's descriptor still names its function exports' slots. */
         for (const ta_namespace_plan *named = program->namespaces; named; named = named->next)
-            if (named->module == module && !ta_tree_namespace_addresses(program, named)) return false;
-        if (!ta_throw_error((ta_emitter){reader, body}, TA_ERROR_SYNTAXERROR, ta_text(failure))) return false;
-        ta_write_byte(writer, TA_OP_END);
-        return !writer->failed;
-    }
-    if (plan->evaluated) {
-        ta_index_instruction(writer, TA_OP_GLOBAL_GET, plan->evaluated - 1);
-        ta_write_byte(writer, TA_OP_I32_EQZ);
-        ta_empty_block(writer, TA_OP_IF);
-        ta_integer(writer, 1);
-        ta_index_instruction(writer, TA_OP_GLOBAL_SET, plan->evaluated - 1);
-        for (const ta_dependency *d = plan->dependency; d; d = d->next) {
-            if (!program->plans[d->source].evaluated) continue;
-            ta_call_definition(body, program->plans[d->source].evaluator - 1);
-            ta_write_byte(writer, TA_OP_DROP);
+            if (named->module == source->source && !ta_tree_namespace_addresses(program, named)) return false;
+        root = ta_evaluator_throw(at, ir, (ta_evaluator_error){TA_ERROR_SYNTAXERROR, failure});
+    } else {
+        uint32_t module = source->source;
+        const ta_module_plan *plan = &program->plans[module];
+        const ta_module_binding *namespace = program->namespace_target[module] ?
+            ta_own_binding(program, module, ta_text("namespace")) : NULL;
+        if (plan->evaluated) {
+            /* Evaluated already: it returns at once; else it marks itself, then runs its dependencies. */
+            uint32_t value = !namespace ?
+                ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}) :
+                ta_ir_box(ir, ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = namespace->index, .type = namespace->type}), 0);
+            uint32_t returned = ta_ir_return(ir, (ta_ir_return_fields){.value = value});
+            uint32_t steps[2];
+            uint32_t count = 0;
+            steps[count++] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID,
+                .condition = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = plan->evaluated - 1, .type = TA_BOOLEAN}),
+                .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&returned, 1}})});
+            steps[count++] = ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = plan->evaluated - 1, .variable = TA_BOOLEAN,
+                .value = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN})});
+            uint32_t block = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, count}});
+            for (const ta_dependency *d = plan->dependency; d; d = d->next) {
+                if (!program->plans[d->source].evaluated) continue;
+                uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+                    .definition = program->plans[d->source].evaluator - 1, .type = TA_DYNAMIC});
+                ta_ir_attach(ir, block, ta_ir_drop(ir, (ta_ir_drop_fields){.value = call}));
+            }
+            if (!ta_start_write(&tree, block)) return false;
+            ta_place place = {reader->compilation, program->sources[module], module, 0};
+            if (plan->first && !ta_module_lower(unit, &(ta_module_target){&place, body, false})) return false;
+            ir = ta_start_begin(&tree, body, TA_DYNAMIC);
         }
-        ta_place at = {reader->compilation, program->sources[module], module, 0};
-        if (plan->first && !ta_module_lower(unit, &(ta_module_target){&at, body, false})) return false;
-        ta_write_byte(writer, TA_OP_END);
+        root = !namespace ?
+            ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}) :
+            ta_ir_box(ir, ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = namespace->index, .type = namespace->type}), 0);
     }
-    const ta_module_binding *namespace = program->namespace_target[module] ?
-        ta_own_binding(program, module, ta_text("namespace")) : NULL;
-    if (namespace) {
-        ta_index_instruction(writer, TA_OP_GLOBAL_GET, namespace->index);
-        if (namespace->type != TA_DYNAMIC) ta_box_value(body, namespace->type);
-    } else ta_dynamic_constant(writer, TA_VOID);
-    ta_write_byte(writer, TA_OP_END);
-    return !writer->failed;
+    if (!ta_start_write(&tree, root)) return false;
+    ta_write_byte(&body->writer, TA_OP_END);
+    (void)ta_bc_series_close(body);
+    return !body->writer.failed;
 }
 
 /* A definition as a value: its one closure (ta_tree_function_value's). */

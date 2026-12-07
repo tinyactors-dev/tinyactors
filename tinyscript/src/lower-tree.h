@@ -699,6 +699,15 @@ bool ta_tree_module(const ta_tree_unit *unit, ta_place *place, ta_body *body);
 bool ta_tree_script(const ta_tree_unit *unit, ta_place *place, ta_body *body);
 /* An import()'s generated body (ta_function.evaluator): a module's evaluator, or the refusal. */
 bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body);
+/* Code a generated body writes, built as a tree of its own: the start around its modules' top levels,
+ * an import()'s evaluator (compiler.c). Begin takes the tree's nodes from the scratch arena; write writes
+ * the tree as WebAssembly into the body, and appends it to the body's register code. */
+typedef struct {
+    ta_body *body;
+    ta_ir ir;
+} ta_start_tree;
+ta_ir *ta_start_begin(ta_start_tree *tree, ta_body *body, uint8_t result);
+bool ta_start_write(ta_start_tree *tree, uint32_t root);
 /* this (the frame's row of kw_this): a script's global object or a module's undefined at the top level, ta_tree_class_this in a function. */
 bool ta_tree_this(ta_tree_lowering *lowering, ta_tree_frame *frame);
 /* The value this has where the lowering is: a function's (ta_tree_class_this), or at the top level a

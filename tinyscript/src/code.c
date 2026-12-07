@@ -181,21 +181,6 @@ uint32_t ta_module_steps(const ta_program *program)
     return program->module_body ? program->module_body : program->start_function;
 }
 
-
-bool ta_throw_error(ta_emitter at, uint32_t kind, ta_bytes message)
-{
-    ta_body *body = at.body;
-    ta_integer(&body->writer, kind);
-    if (!ta_emit_string(at, (ta_literal){.kind = TA_WORD, .text = message})) return false;
-    ta_box_value(body, TA_STRING);
-    ta_box_value(body, TA_VOID);
-    ta_call_intrinsic(body, TA_INTRINSIC_ERROR_NEW);
-    ta_box_value(body, TA_RECORD);
-    body->program->exception_tag = true;
-    ta_index_instruction(&body->writer, TA_OP_THROW, 0);
-    return true;
-}
-
 /* Generic entries share a WASM signature. Arguments live in the WASM frame,
  * so selecting a callback at runtime requires no heap argument array. */
 ta_function *ta_generic_entry(ta_program *program, uint32_t parameters)

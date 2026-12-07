@@ -234,13 +234,7 @@ static bool ta_compile_functions(ta_compilation *compilation, ta_program *progra
 /* promise_operation's codes the start uses (promise.c): the body's settlement, the driver's run mode. */
 enum { TA_PROMISE_SETTLED = 10, TA_PROMISE_RUN_JOBS = 16 };
 
-/* Code the start writes around its modules' top levels, built as a tree of its own. */
-typedef struct {
-    ta_body *body;
-    ta_ir ir;
-} ta_start_tree;
-
-static ta_ir *ta_start_begin(ta_start_tree *tree, ta_body *body, uint8_t result)
+ta_ir *ta_start_begin(ta_start_tree *tree, ta_body *body, uint8_t result)
 {
     tree->body = body;
     ta_ir_begin(&tree->ir, body->program->scratch);
@@ -248,8 +242,7 @@ static ta_ir *ta_start_begin(ta_start_tree *tree, ta_body *body, uint8_t result)
     return &tree->ir;
 }
 
-/* Writes the tree at root as WebAssembly into the body, and appends it to the body's bytecode. */
-static bool ta_start_write(ta_start_tree *tree, uint32_t root)
+bool ta_start_write(ta_start_tree *tree, uint32_t root)
 {
     ta_ir *ir = &tree->ir;
     bool written = root != 0 && !ir->failed && ta_ir_represent(ir) && ta_ir_emit(ir, tree->body, root);

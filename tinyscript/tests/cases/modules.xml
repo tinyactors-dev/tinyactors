@@ -699,6 +699,12 @@ module.exports = require(name);
     <file name="dynamic/early.js">import("./refund-early.js").then(() =&gt; "fulfilled", (error) =&gt; error.name).then((outcome) =&gt; console.log(outcome));</file>
     <command args="run dynamic/early.js"><stdout>SyntaxError</stdout></command>
   </case>
+  <case id="dynamic-import-namespace-read">
+    <description>An import() whose namespace is read: the evaluators run on register code like every function, and the refusal is never mistaken for the stub of a register-only function.</description>
+    <file name="dynamic/order.js">export const total = 7; export function add(amount) { return amount + total; }</file>
+    <file name="dynamic/read.js">import("./order.js").then((order) =&gt; import("./order.js").then((again) =&gt; console.log(order.total, order.add(1), order === again)));</file>
+    <command args="run dynamic/read.js"><stdout>7 8 true</stdout></command>
+  </case>
   <case id="static-import-early-error">
     <description>A static import of a module with an early error is the program's SyntaxError.</description>
     <file name="dynamic/refund-early.js">var refund; function refund() {}</file>
