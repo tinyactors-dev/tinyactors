@@ -318,6 +318,37 @@ bool ta_iterator_tag(ta_tinyscript_executor *state, const ta_method_call *call)
         ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE), ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG)});
 }
 
+/* Set(this, p, v, true) on an own accessor of p whose setter is a setter that ignores prototype
+ * properties too: a realm's function object for one, or the shared native its realm's home object
+ * holds. It runs in its realm: on that realm's home object it refuses with that realm's TypeError; on
+ * any other it finds this same accessor again and calls itself without end, whose end is a RangeError.
+ * A guest setter runs guest code, which a native does not. */
+static bool ta_ignoring_accessor(ta_tinyscript_executor *state, const ta_ignoring_set *set, ta_binary64 setter)
+{
+    if (ta_tag_kind(setter.bits) == TA_VOID)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot set a property that has only a getter");
+    const ta_bound_function *bound = ta_bound_at(state, setter);
+    uint32_t owner = bound ? ta_realm_native(bound) : 0;
+    ta_binary64 native = owner ? bound->target : setter;
+    uint32_t id = ta_tag_kind(native.bits) == TA_NATIVE ? (uint32_t)ta_unpack_scalar(native) : 0;
+    if (id != TA_NATIVE_SET_ERROR_STACK && id != TA_NATIVE_SET_ITERATOR_TOSTRINGTAG)
+        return ta_unsupported(state, "a prototype's setter on an object whose own property is an accessor (a native calls no guest code)");
+    uint32_t home_id = id == TA_NATIVE_SET_ERROR_STACK ? TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_ERROR : TA_WELL_KNOWN_ITERATOR_PROTOTYPE;
+    uint32_t object = ta_tag_kind(set->object.bits) == TA_RECORD ? (uint32_t)ta_unpack_scalar(set->object) : 0;
+    uint32_t caller;
+    if (!ta_enter_realm(state, owner ? owner : ta_well_known_realm(state, home_id, object), &caller)) return false;
+    /* Made here, so its constructor is this realm's; a language error would be made after the return. */
+    bool home = object && object == ta_well_known_id(state, home_id);
+    bool made = ta_ascii_value(state, ta_text(home ? "Cannot assign to a read only property of a prototype" :
+        "Maximum call stack size exceeded"));
+    ta_binary64 message = made ? ta_pop_slot(state) : ta_pack_value(TA_VOID, 0);
+    made = made && ta_push(state, home ? TA_ERROR_TYPEERROR : TA_ERROR_RANGEERROR) && ta_push_slot(state, message) &&
+        ta_push_slot(state, ta_pack_value(TA_VOID, 0)) && ta_error_operation(state, TA_INTRINSIC_ERROR_NEW);
+    ta_binary64 error = made ? ta_pack_value(TA_RECORD, ta_pop(state)) : ta_pack_value(TA_VOID, 0);
+    if (!ta_leave_function_realm(state, caller) || !made) return false;
+    return ta_throw_pending(state, error);
+}
+
 /* SetterThatIgnoresPrototypeProperties (27.1.4.14.1): the receiver gets a property of its own, as a
  * data property of the home object would if writable; the home object itself refuses. */
 bool ta_set_ignoring_prototype(ta_tinyscript_executor *state, const ta_ignoring_set *set)
@@ -341,6 +372,9 @@ bool ta_set_ignoring_prototype(ta_tinyscript_executor *state, const ta_ignoring_
     } else { /* Set(this, p, v, true) on an own property: OrdinarySet writes its value. */
         uint64_t raw = 0;
         const ta_record *record = ta_tag_kind(holder.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(holder)) : NULL;
+        ta_accessor_descriptor pair;
+        if (record && ta_record_own(record, &key, &raw) && ta_tag_kind(raw) == TA_ACCESSOR && ta_accessor_pair(state, raw, &pair))
+            return ta_ignoring_accessor(state, set, pair.set);
         if (!record || !ta_record_own(record, &key, &raw) || ta_tag_kind(raw) == TA_ACCESSOR)
             return ta_unsupported(state, "a prototype's setter on an object whose own property is an accessor (a native calls no guest code)");
         if (flags.read_only) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign to a read only property");

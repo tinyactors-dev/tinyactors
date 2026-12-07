@@ -488,10 +488,29 @@ ta_binary64 ta_realm_intrinsic(ta_tinyscript_executor *state, uint32_t native, u
     return ta_tag_kind(word) == TA_FUNCTION ? (ta_binary64){.bits = word} : shared;
 }
 
-bool ta_enter_function_realm(ta_tinyscript_executor *state, ta_binary64 function, uint32_t *previous)
+uint32_t ta_well_known_realm(ta_tinyscript_executor *state, uint32_t id, uint32_t handle)
+{
+    if (handle && id < TA_WELL_KNOWN_COUNT && state->hot.well_known[id] == handle) return state->guest_realm;
+    uint32_t table = ta_guest_realm_table(state);
+    const ta_array *realms = handle && id < TA_WELL_KNOWN_COUNT && table ? ta_array_at(state, table) : NULL;
+    for (uint32_t realm = 0; realms && realms->elements.dense && realm < realms->elements.size; ++realm) {
+        if (realm == state->guest_realm) continue;
+        const ta_array *record = ta_guest_realm_record(state, (ta_guest_realm_query){realm, table});
+        if (record && (uint32_t)record->elements.values[id] == handle) return realm;
+    }
+    return state->guest_realm;
+}
+
+bool ta_enter_realm(ta_tinyscript_executor *state, uint32_t realm, uint32_t *previous)
 {
     *previous = state->guest_realm;
-    return !state->linked || ta_guest_realm_switch(state, ta_function_realm(state, function));
+    return ta_guest_realm_switch(state, realm);
+}
+
+bool ta_enter_function_realm(ta_tinyscript_executor *state, ta_binary64 function, uint32_t *previous)
+{
+    /* A guest realm's built-in is its own even in a session that never compiled code. */
+    return ta_enter_realm(state, ta_function_realm(state, function), previous);
 }
 
 bool ta_leave_function_realm(ta_tinyscript_executor *state, uint32_t previous)

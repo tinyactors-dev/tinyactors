@@ -328,8 +328,7 @@ built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
 # built-ins/Set: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected a MyError to be thrown but no exception was thrown at all
 built-ins/Set/set-get-add-method-failure.js
 
-# built-ins/ShadowRealm: 5 failing (runtime-error 5); most often unsupported runtime operation: ShadowRealm.prototype.importValue: importing a module into a realm
-built-ins/ShadowRealm/prototype/evaluate/no-conditional-strict-mode.js
+# built-ins/ShadowRealm: 4 failing (runtime-error 4); most often unsupported runtime operation: ShadowRealm.prototype.importValue: importing a module into a realm
 built-ins/ShadowRealm/prototype/importValue/import-value.js
 built-ins/ShadowRealm/prototype/importValue/throws-if-import-value-does-not-exist.js
 built-ins/ShadowRealm/prototype/importValue/throws-typeerror-import-syntax-error.js

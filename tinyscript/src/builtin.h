@@ -991,7 +991,11 @@ uint32_t ta_running_realm(const ta_tinyscript_executor *state);
 /* realm.c: a native as a guest realm holds it, its function object there (ta_realm_native); the
  * native itself in the program's realm (0), or where the realm holds none. */
 ta_binary64 ta_realm_intrinsic(ta_tinyscript_executor *state, uint32_t native, uint32_t realm);
-/* realm.c: a function's guest realm made the running one, *previous the one to give back after. */
+/* realm.c: the guest realm whose well-known id is handle (whose Error.prototype an object is), else
+ * the running one. */
+uint32_t ta_well_known_realm(ta_tinyscript_executor *state, uint32_t id, uint32_t handle);
+/* realm.c: a guest realm, or a function's, made the running one, *previous the one to give back after. */
+bool ta_enter_realm(ta_tinyscript_executor *state, uint32_t realm, uint32_t *previous);
 bool ta_enter_function_realm(ta_tinyscript_executor *state, ta_binary64 function, uint32_t *previous);
 bool ta_leave_function_realm(ta_tinyscript_executor *state, uint32_t previous);
 bool ta_closure_operation(ta_tinyscript_executor *state, uint32_t intrinsic);

@@ -13,6 +13,7 @@
   <skip feature="SharedArrayBuffer" reason="out-of-scope">Shared memory between agents; one thread per session by design.</skip>
   <skip feature="Atomics" reason="out-of-scope">Operations on shared memory between agents; one thread per session by design.</skip>
   <skip path="built-ins/SharedArrayBuffer" reason="out-of-scope">Shared memory between agents; one thread per session by design.</skip>
-  <skip path="built-ins/Atomics" reason="out-of-scope">Operations on shared memory between agents; one thread per session by design.</skip>
+  <skip path="built-ins/Atomics" reason="out-of-scope">Operations on shared memory between agents; one thread per session by design.</skip><skip path="built-ins/ShadowRealm/prototype/evaluate/no-conditional-strict-mode.js" reason="out-of-scope">Sloppy mode in a ShadowRealm's code (assigning arguments, public as a name): Tinyscript runs strict code only (d-strict).</skip>
+  <skip path="built-ins/ShadowRealm/prototype/evaluate/no-conditional-strict-mode.js" reason="out-of-scope">Sloppy mode in a ShadowRealm's code (assigning arguments, public as a name): Tinyscript runs strict code only (d-strict).</skip>
   <skip feature="Intl.Era-monthcode" reason="stage-3">Intl era and monthCode for Temporal calendars.</skip>
 </skips>
