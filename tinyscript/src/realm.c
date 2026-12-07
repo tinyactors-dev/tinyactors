@@ -2468,7 +2468,12 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     spill->tail = NULL; /* What follows moves every payload: none stays pinned. */
     spill->pinned_used = 0;
     spill->pinned_main = false;
-    size_t least = live / 4 > TA_HEAP_MINIMUM_FREE ? live / 4 : TA_HEAP_MINIMUM_FREE;
+    /* The gap is sized from what is live: payloads and the handles in use. The free handles below the
+     * highest live one stay in the block but are room already, which an allocation takes before the
+     * gap; sized from them, a pressed spare outgrew the free list, the newest value took a handle on
+     * top, and the table grew about 2.5 times at every collection (d-heap-gap-live). */
+    size_t used = trace->live_bytes + (size_t)trace->count * sizeof(ta_object) + memory;
+    size_t least = used / 4 > TA_HEAP_MINIMUM_FREE ? used / 4 : TA_HEAP_MINIMUM_FREE;
     /* What the ceiling leaves while every block is still held: the new block is taken before the old
      * ones go back, so the embedder's cap bounds the move's peak too. */
     size_t room = spill->ceiling - spill->total, held = spill->main_bytes;
@@ -2476,10 +2481,10 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     size_t total = spill->main_bytes;
     /* A running heap whose gap is spent grows to twice its live bytes and uses all of its next gap
      * (d-heap-gap); every other collection keeps d-heap-sizing-small's band of live / 2. */
-    size_t half = live / 2 > TA_HEAP_MINIMUM_FREE ? live / 2 : TA_HEAP_MINIMUM_FREE;
-    size_t pressed_spare = live >= 65536 && live <= SIZE_MAX / 3 ? live * 3
-        : live >= 8192 && live <= SIZE_MAX / 2 ? live * 2 : live;
-    if (live >= TA_HEAP_PACK_HEADROOM_MIN && pressed_spare < TA_HEAP_PACK_ACTIVE_GAP)
+    size_t half = used / 2 > TA_HEAP_MINIMUM_FREE ? used / 2 : TA_HEAP_MINIMUM_FREE;
+    size_t pressed_spare = used >= 65536 && used <= SIZE_MAX / 3 ? used * 3
+        : used >= 8192 && used <= SIZE_MAX / 2 ? used * 2 : used;
+    if (used >= TA_HEAP_PACK_HEADROOM_MIN && pressed_spare < TA_HEAP_PACK_ACTIVE_GAP)
         pressed_spare = TA_HEAP_PACK_ACTIVE_GAP;
     size_t spare = state->pressure && pressed_spare > half ? pressed_spare : half;
     bool oversized = !state->overflow.blocks && total >= live + least && total - live > spare + TA_HEAP_ROUND;
