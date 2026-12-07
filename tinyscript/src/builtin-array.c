@@ -619,7 +619,7 @@ static bool ta_species_field(ta_tinyscript_executor *state, ta_binary64 *object,
     if (ta_tag_kind(raw) == TA_ACCESSOR || ta_tag_kind(raw) == 0) {
         ta_accessor_descriptor accessor;
         if (!ta_accessor_pair(state, raw, &accessor) ||
-            accessor.get.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ARRAY_SPECIES).bits)
+            ta_running_native(state, accessor.get).bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ARRAY_SPECIES).bits)
             return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         return true; /* get [Symbol.species] returns this */
     }
@@ -637,13 +637,15 @@ static bool ta_species_list(ta_tinyscript_executor *state, ta_binary64 *list, do
     if (ta_tag_kind(receiver.bits) == TA_ARRAY) {
         ta_key name = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
         if (!ta_species_field(state, &constructor, &name)) return false;
+        if (ta_other_realm_array(state, constructor)) constructor = ta_pack_value(TA_VOID, 0);
         uint8_t kind = ta_tag_kind(constructor.bits);
         if (ta_object_type(kind)) {
             ta_key species = ta_protocol_key(TA_WELL_KNOWN_SPECIES);
             if (!ta_species_field(state, &constructor, &species)) return false;
             if (ta_tag_kind(constructor.bits) == TA_NULL) constructor = ta_pack_value(TA_VOID, 0);
         } else if (kind != TA_VOID) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array species constructor is not an object");
-        if (ta_tag_kind(constructor.bits) != TA_VOID && constructor.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits)
+        if (ta_tag_kind(constructor.bits) != TA_VOID &&
+            ta_running_native(state, constructor).bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits)
             return ta_require_constructor(state, constructor) && ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     }
     if (length > UINT32_MAX) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
@@ -1360,7 +1362,7 @@ bool ta_native_iterator(ta_tinyscript_executor *state, ta_binary64 iterable, ta_
     if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not iterable");
     if (!ta_push_slot(state, iterable) || !ta_push_slot(state, ta_pack_value(TA_SYMBOL, TA_WELL_KNOWN_ITERATOR)) ||
         !ta_property_access(state, TA_INTRINSIC_PROPERTY_READ)) return false;
-    ta_binary64 method = ta_pop_slot(state);
+    ta_binary64 method = ta_running_native(state, ta_pop_slot(state));
     uint8_t method_kind = ta_tag_kind(method.bits);
     if (method_kind == TA_VOID || method_kind == TA_NULL) return true;
     if (!ta_callable(method)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Symbol.iterator is not a function");

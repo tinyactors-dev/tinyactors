@@ -328,6 +328,27 @@ bool ta_linked_function(const ta_tinyscript_executor *state, ta_binary64 value, 
     return true;
 }
 
+/* GetFunctionRealm (ECMA-262 7.3.24): a realm's built-in's realm, a bound function's or a Proxy's
+ * target's, a function compiled at run time its instance's, the program's own 0, and a shared native
+ * the running realm's. */
+uint32_t ta_function_realm(const ta_tinyscript_executor *state, ta_binary64 function)
+{
+    for (unsigned depth = 0; depth < TA_FRAME_INLINE; ++depth) {
+        const ta_bound_function *bound = ta_bound_at(state, function);
+        const ta_object *proxy = bound ? NULL : ta_proxy_object(state, function);
+        if (bound && ta_realm_native(bound)) return ta_realm_native(bound);
+        if (bound || (proxy && ta_object_type(ta_tag_kind(proxy->value.proxy.target.bits)))) {
+            function = bound ? bound->target : proxy->value.proxy.target;
+            continue;
+        }
+        uint32_t slot;
+        const ta_linked_instance *instance = ta_linked_closure(state, function, &slot);
+        if (instance) return instance->guest_realm;
+        return ta_tag_kind(function.bits) == TA_NATIVE || proxy ? state->guest_realm : 0;
+    }
+    return state->guest_realm;
+}
+
 bool ta_linked_position(const ta_tinyscript_executor *state, const ta_prepared_function *function, ta_throw_position *position)
 {
     for (const ta_linked_entry *entry = state->linked ? state->linked->entries : NULL; entry; entry = entry->next) {

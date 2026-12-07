@@ -2328,4 +2328,5 @@ void ta_promise_drained(ta_tinyscript_executor *state, ta_promise_outcome *outco
     outcome->lane = (uint8_t)(kept / TA_PROMISE_KEPT_LANE);
     state->promise_draining = false;
     if (state->module->linked) state->module = ta_linked_program(state->module); /* A driver of code compiled at run time ran it. */
+    ta_guest_realm_home(state); /* And maybe in another guest realm (p4-realms). */
 }

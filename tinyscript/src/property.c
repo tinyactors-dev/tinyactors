@@ -453,10 +453,13 @@ bool ta_parent_of(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary
 {
     if (ta_tag_kind(receiver.bits) == TA_FUNCTION && !ta_cached_function_record(state, receiver)) {
         /* A generator function's parent is %GeneratorFunction.prototype%, an async function's
-         * %AsyncFunction.prototype%, made with its properties. */
+         * %AsyncFunction.prototype%, and another guest realm's function's that realm's
+         * Function.prototype (p4-realms), each made with its properties. */
         ta_binary64 properties = receiver;
         uint8_t kind = ta_function_info(state, receiver).callable_kind;
-        if ((unsigned)(kind - TA_JS_GENERATOR) <= TA_JS_ASYNC_GENERATOR - TA_JS_GENERATOR && !ta_function_properties(state, &properties)) return false;
+        bool made = (unsigned)(kind - TA_JS_GENERATOR) <= TA_JS_ASYNC_GENERATOR - TA_JS_GENERATOR ||
+            (state->linked && ta_function_realm(state, receiver) != 0);
+        if (made && !ta_function_properties(state, &properties)) return false;
     }
     if (ta_tag_kind(receiver.bits) == TA_ITERATOR && !ta_iterator_properties(state, &receiver)) return false;
     *parent = ta_parent_ref(state, receiver);

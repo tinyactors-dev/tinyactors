@@ -967,12 +967,25 @@ bool ta_guest_function_value(const ta_tinyscript_executor *state, double ref);
 /* linked.c: a function value compiled at run time (a linked image's closure): true, with what its
  * image says about it in info (may be NULL). */
 bool ta_linked_function(const ta_tinyscript_executor *state, ta_binary64 value, ta_guest_function *info);
+uint32_t ta_function_realm(const ta_tinyscript_executor *state, ta_binary64 function);
+/* realm.c (p4-realms): %Object.prototype% of a constructor's guest realm when that is not the running
+ * one (GetPrototypeFromConstructor step 4), else 0. */
+uint32_t ta_constructor_realm_root(ta_tinyscript_executor *state, ta_binary64 constructor);
+/* realm.c: the running guest realm, 0 for the program's. */
+uint32_t ta_running_realm(const ta_tinyscript_executor *state);
+/* realm.c: a native as the running guest realm holds it, its function object there (ta_realm_native);
+ * the native itself in the program's realm, or where the realm holds none. */
+ta_binary64 ta_realm_intrinsic(ta_tinyscript_executor *state, uint32_t native);
+/* realm.c: a function's guest realm made the running one, *previous the one to give back after. */
+bool ta_enter_function_realm(ta_tinyscript_executor *state, ta_binary64 function, uint32_t *previous);
+bool ta_leave_function_realm(ta_tinyscript_executor *state, uint32_t previous);
 bool ta_closure_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_make_bound(ta_tinyscript_executor *state, ta_binary64 target, ta_native_arguments args);
 /* A promise's resolving functions over the pair record [promise, alreadyResolved]: pushes resolve, then reject. */
 typedef struct { uint32_t native; ta_binary64 receiver; double length; } ta_promise_closure;
 bool ta_make_resolving_functions(ta_tinyscript_executor *state, ta_binary64 pair);
 bool ta_make_promise_closure(ta_tinyscript_executor *state, const ta_promise_closure *closure);
+bool ta_make_realm_native(ta_tinyscript_executor *state, uint32_t native, uint32_t realm);
 const ta_record *ta_cached_function_record(const ta_tinyscript_executor *state, ta_binary64 function);
 /* The session's function registry, made at its first use and writable: a native's record under index
  * -id, and records a built-in keeps under a native id of its own (builtin-intl.c's cache). */
@@ -2104,6 +2117,40 @@ static inline const ta_bound_function *ta_bound_at(const ta_tinyscript_executor 
     if (ta_tag_kind(value.bits) != TA_FUNCTION || (int32_t)value.bits >= 0) return NULL;
     const ta_object *o = ta_object_at(state, -ta_unpack_scalar(value), TA_OBJECT_BOUND_FUNCTION);
     return o ? o->value.bound : NULL;
+}
+
+/* A guest realm's own function object for a shared built-in (p4-realms): a bound function over the
+ * native whose receiver is this mark plus the realm, a word no guest holds, and whose record is the
+ * realm's record of the native. A call keeps its receiver and new.target and runs the native in that
+ * realm (ta_call_native). */
+static const uint32_t TA_REALM_NATIVE_MARK = 0x7fff0000u;
+
+/* The realm a bound function is a built-in of, or 0 for an ordinary bound function. */
+static inline uint32_t ta_realm_native(const ta_bound_function *bound)
+{
+    uint64_t base = ta_pack_value(TA_NATIVE, TA_REALM_NATIVE_MARK).bits;
+    uint64_t word = bound->receiver.bits;
+    return word > base && word - base <= UINT16_MAX ? (uint32_t)(word - base) : 0;
+}
+
+/* The running guest realm's function object for a native as that native, which a call runs in the
+ * same realm, for the identity tests of intrinsics (an iterator method, the species getter, %Array%);
+ * any other value as it is. */
+static inline ta_binary64 ta_running_native(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    const ta_bound_function *bound = ta_bound_at(state, value);
+    return bound && ta_realm_native(bound) && ta_realm_native(bound) == ta_running_realm(state) ? bound->target : value;
+}
+
+/* Whether a constructor is another guest realm's %Array%, which ArraySpeciesCreate takes as undefined
+ * (ECMA-262 10.4.2.3 step 5.c): the program's Array seen from a guest realm, or a guest realm's
+ * function object for Array seen from any other. */
+static inline bool ta_other_realm_array(const ta_tinyscript_executor *state, ta_binary64 constructor)
+{
+    if (constructor.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits) return ta_running_realm(state) != 0;
+    const ta_bound_function *bound = ta_bound_at(state, constructor);
+    return bound && ta_realm_native(bound) && ta_realm_native(bound) != ta_running_realm(state) &&
+           bound->target.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits;
 }
 
 static inline ta_object *ta_cell_at(ta_tinyscript_executor *state, double ref)

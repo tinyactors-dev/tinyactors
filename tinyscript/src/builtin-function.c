@@ -110,6 +110,19 @@ bool ta_make_promise_closure(ta_tinyscript_executor *state, const ta_promise_clo
     return ta_make_builtin_closure(state, &(ta_builtin_closure){closure->native, {&closure->receiver, 1}, closure->length});
 }
 
+/* A guest realm's function object for a native (ta_realm_native), made while that realm is current,
+ * so its record is the realm's. Pushes it. */
+bool ta_make_realm_native(ta_tinyscript_executor *state, uint32_t native, uint32_t realm)
+{
+    ta_binary64 target = ta_pack_value(TA_NATIVE, native), backing = target;
+    if (!ta_function_properties(state, &backing)) return false;
+    ta_bound_function *f = ta_allocate(ta_heap_arena(state), sizeof *f, _Alignof(ta_bound_function));
+    if (!f) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *f = (ta_bound_function){target, ta_pack_value(TA_NATIVE, TA_REALM_NATIVE_MARK + realm), (uint32_t)ta_unpack_scalar(backing), 0};
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_BOUND_FUNCTION, .value.bound = f})) return false;
+    return ta_push_slot(state, ta_pack_value(TA_FUNCTION, ta_pop(state)));
+}
+
 bool ta_make_bound(ta_tinyscript_executor *state, ta_binary64 target, ta_native_arguments args)
 {
     if (!ta_callable(target)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Bind requires a callable");
@@ -404,7 +417,7 @@ bool ta_install_home(ta_tinyscript_executor *state, ta_binary64 method, ta_binar
 /* Positive references are stable image table slots shared across calls in a
  * realm. A closure holds its own property record, so two evaluations of the
  * same source function never share writes or constructor prototypes. */
-static bool ta_guest_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver)
+static bool ta_guest_function_record(ta_tinyscript_executor *state, ta_binary64 *receiver)
 {
     double ref = ta_unpack_scalar(*receiver);
     if (!ta_guest_function_value(state, ref)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -413,7 +426,7 @@ static bool ta_guest_function_properties(ta_tinyscript_executor *state, ta_binar
     ta_closure *closure = ref < 0 ? ta_closure_at(state, ref) : NULL;
     if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     ta_record *record = ta_new_record_at(state, ta_pop(state));
-    record->prototype = ta_function_proto_ref();
+    record->prototype = ta_realm_intrinsic(state, TA_NATIVE_PROTO_FUNCTION_PROTOTYPE);
     if (!ta_function_header(state, record, (ta_function_label){.length = ta_pack_value(TA_NUMBER, function.source_arity), .name = ta_pack_value(TA_STRING, function.name)}))
         return false;
     if (function.callable_kind >= TA_JS_CONSTRUCTOR) {
@@ -451,6 +464,15 @@ static bool ta_guest_function_properties(ta_tinyscript_executor *state, ta_binar
     }
     *receiver = backing;
     return true;
+}
+
+/* A guest function's record is made in its realm (p4-realms): its prototypes are that realm's. */
+static bool ta_guest_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver)
+{
+    uint32_t caller;
+    if (!ta_enter_function_realm(state, *receiver, &caller)) return false;
+    bool made = ta_guest_function_record(state, receiver);
+    return ta_leave_function_realm(state, caller) && made;
 }
 
 /* A collection constructor's prototype (d-image-heap): an ordinary record over
@@ -711,15 +733,18 @@ bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver
     return true;
 }
 
-static bool ta_new_with_prototype(ta_tinyscript_executor *state, ta_binary64 prototype)
+/* OrdinaryCreateFromConstructor's object: of prototype, read from new_target, or, when that is no
+ * object, of %Object.prototype% of new_target's realm (GetPrototypeFromConstructor step 4). */
+static bool ta_new_with_prototype(ta_tinyscript_executor *state, ta_binary64 new_target, ta_binary64 prototype)
 {
     if (!ta_ensure_root(state)) return false;
     uint8_t kind = ta_tag_kind(prototype.bits);
     if (ta_object_type(kind) && kind != TA_RECORD && kind != TA_ARRAY && !ta_callable(prototype))
         return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    uint32_t root = ta_object_type(kind) ? 0 : ta_constructor_realm_root(state, new_target);
     if (!ta_new_record(state, NULL, NULL)) return false;
     ta_record *instance = ta_new_record_at(state, ta_pop(state));
-    instance->prototype = ta_object_type(kind) ? prototype : ta_record_ref(ta_object_prototype(state));
+    instance->prototype = ta_object_type(kind) ? prototype : root ? ta_pack_value(TA_RECORD, root) : ta_record_ref(ta_object_prototype(state));
     ta_mark_prototype(state, instance->prototype);
     return ta_push_slot(state, ta_record_ref(instance));
 }
@@ -767,8 +792,12 @@ bool ta_generator_prototype(ta_tinyscript_executor *state, ta_binary64 callee, t
 {
     if (!ta_constructor_prototype(state, callee, prototype)) return false;
     if (ta_object_type(ta_tag_kind(prototype->bits))) return true;
-    return ta_function_info(state, callee).callable_kind == TA_JS_ASYNC_GENERATOR ?
+    /* The default is the callee's realm's (GetPrototypeFromConstructor step 4): made there. */
+    uint32_t caller;
+    if (!ta_enter_function_realm(state, callee, &caller)) return false;
+    bool made = ta_function_info(state, callee).callable_kind == TA_JS_ASYNC_GENERATOR ?
         ta_async_generator_prototype_base(state, prototype) : ta_generator_prototype_base(state, prototype);
+    return ta_leave_function_realm(state, caller) && made;
 }
 
 /* Whether a Proxy's handler has the trap of the name (raw: a getter on the handler counts as one). */
@@ -808,7 +837,7 @@ bool ta_construct_receiver(ta_tinyscript_executor *state, ta_binary64 callee, ta
     if (ta_function_info(state, callee).callable_kind == TA_JS_DERIVED)
         return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     ta_binary64 prototype;
-    return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
+    return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, new_target, prototype);
 }
 
 /* A subclass's collection (OrdinaryCreateFromConstructor): the collection on the stack, boxed in a
@@ -870,6 +899,10 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
     ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
     if (id == TA_NATIVE_GLOBAL_ARRAY) {
         if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;
+        /* Another guest realm's array names its Array.prototype: read from the program, an implicit
+         * one would be the program's (p4-realms). */
+        if (!ta_object_type(ta_tag_kind(prototype.bits)) && __builtin_expect(ta_running_realm(state) != 0, 0))
+            prototype = ta_pack_value(TA_ARRAY, ta_well_known_id(state, TA_WELL_KNOWN_ARRAY_PROTOTYPE));
         if (!ta_array_from_arguments(state, args, true)) return false;
         if (ta_object_type(ta_tag_kind(prototype.bits))) {
             ta_new_array_at(state, ta_unpack_scalar(*ta_peek(state, 0)))->prototype = prototype;
@@ -878,7 +911,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
     }
     if (id == TA_NATIVE_GLOBAL_OBJECT) {
         if (!alternate) return ta_box_object(state, first, TA_BOX_TO_OBJECT);
-        return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
+        return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, new_target, prototype);
     }
     if (id == TA_NATIVE_GLOBAL_DATE) return ta_date_construct(state, new_target, args);
     if (ta_temporal_constructor(id)) return ta_temporal_construct(state, &(ta_temporal_call){id, new_target, args});
@@ -903,7 +936,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
             args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0)});
     if (id == TA_NATIVE_GLOBAL_ITERATOR) { /* Abstract: only a subclass constructs, an ordinary object. */
         if (!alternate) return ta_language_error(state, TA_ERROR_TYPEERROR, "Iterator cannot be constructed directly");
-        return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, prototype);
+        return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, new_target, prototype);
     }
     if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKREF) {
         if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;

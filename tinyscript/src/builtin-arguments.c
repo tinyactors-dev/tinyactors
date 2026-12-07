@@ -21,9 +21,9 @@ bool ta_arguments_from_array(ta_tinyscript_executor *state)
         if (!ta_put_data_field(state, record, &item)) return false;
     }
     if (!ta_hidden_field(state, record, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_LENGTH), .value = ta_pack_value(TA_NUMBER, count)}) ||
-        !ta_hidden_field(state, record, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_ARRAY_VALUES)}))
+        !ta_hidden_field(state, record, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), .value = ta_realm_intrinsic(state, TA_NATIVE_ARRAY_VALUES)}))
         return false;
-    ta_binary64 thrower = ta_pack_value(TA_NATIVE, TA_NATIVE_THROW_TYPE_ERROR);
+    ta_binary64 thrower = ta_realm_intrinsic(state, TA_NATIVE_THROW_TYPE_ERROR);
     ta_key callee = ta_fixed_key(TA_FIELD_CALLEE);
     callee.permanent = true;
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = {thrower, thrower}}) ||

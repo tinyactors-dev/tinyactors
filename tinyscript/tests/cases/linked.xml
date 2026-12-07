@@ -91,6 +91,32 @@ SyntaxError
 TypeError
 0</stdout></command>
   </case>
+  <case id="create-realm-builtins">
+    <description>tinyscript:compiler's createRealm makes a realm with built-ins of its own: other.Array is not Array, its prototype's constructor is other.Array, a getter of the realm throws its own TypeError, a constructor with another realm's new.target whose prototype is no object takes that realm's default prototype, another realm's Array is no species, and the realm's own code uses its built-ins.</description>
+    <file name="realm.js">import { createRealm } from "tinyscript:compiler";
+export function main() {
+  const other = createRealm(), g = other.global;
+  console.log(g.Array === Array, g.Array.prototype.constructor === g.Array, g.Symbol.for === Symbol.for);
+  const flags = g.Object.getOwnPropertyDescriptor(g.RegExp.prototype, "global").get;
+  try { flags.call(RegExp.prototype); } catch (e) { console.log(e instanceof g.TypeError, e instanceof TypeError); }
+  const target = new g.Function();
+  target.prototype = null;
+  console.log(Object.getPrototypeOf(Reflect.construct(Object, [], target)) === g.Object.prototype,
+    Object.getPrototypeOf(Reflect.construct(Array, [], target)) === g.Array.prototype);
+  const list = [1, 2];
+  list.constructor = g.Array;
+  console.log(Object.getPrototypeOf(list.slice()) === Array.prototype, Object.getPrototypeOf(list.map(x =&gt; x)) === Array.prototype);
+  other.evalScript("var made = Array.from('ab').concat([1, 2].map(x =&gt; x * 2)).join(); var own = Object.getPrototypeOf(function () {}) === Function.prototype;");
+  console.log(g.made, g.own);
+  return 0;
+}</file>
+    <command args="run realm.js"><stdout>false true false
+true false
+true true
+true true
+a,b,2,4 true
+0</stdout></command>
+  </case>
   <case id="run-global">
   <description>tinyscript run --script --global NAME=FILE#EXPORT binds the realm's global NAME to what the module FILE's EXPORT returns, before the Script runs: here a $262 whose evalScript runs a second script.</description>
   <file name="host.js">import { evaluateScript } from "tinyscript:compiler";

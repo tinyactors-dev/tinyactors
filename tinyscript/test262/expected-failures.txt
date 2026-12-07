@@ -16,7 +16,7 @@ built-ins/AggregateError/newtarget-proto-custom.js
 built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 
-# built-ins/Array: 219 failing (0 run now: none; 219 not run)
+# built-ins/Array: 221 failing (wrong-output 88, runtime-error 133); most often Test262:AsyncTestFailure:TypeError: Value is not callable
 built-ins/Array/fromAsync/async-iterable-async-mapped-awaits-once.js
 built-ins/Array/fromAsync/async-iterable-input-does-not-await-input.js
 built-ins/Array/fromAsync/async-iterable-input-iteration-err.js
@@ -116,6 +116,7 @@ built-ins/Array/length/define-own-prop-length-coercion-order.js
 built-ins/Array/of/construct-this-with-the-number-of-arguments.js
 built-ins/Array/of/does-not-use-prototype-properties.js
 built-ins/Array/of/does-not-use-set-for-indices.js
+built-ins/Array/of/proto-from-ctor-realm.js
 built-ins/Array/of/return-a-custom-instance.js
 built-ins/Array/of/return-a-new-array-object.js
 built-ins/Array/of/return-abrupt-from-contructor.js
@@ -132,6 +133,7 @@ built-ins/Array/prototype/concat/Array.prototype.concat_spreadable-getter-throws
 built-ins/Array/prototype/concat/arg-length-exceeding-integer-limit.js
 built-ins/Array/prototype/concat/arg-length-near-integer-limit.js
 built-ins/Array/prototype/concat/create-ctor-poisoned.js
+built-ins/Array/prototype/concat/create-proto-from-ctor-realm-non-array.js
 built-ins/Array/prototype/concat/create-proxy.js
 built-ins/Array/prototype/concat/create-revoked-proxy.js
 built-ins/Array/prototype/concat/create-species-abrupt.js
@@ -172,6 +174,7 @@ built-ins/Array/prototype/reverse/length-exceeding-integer-limit-with-proxy.js
 built-ins/Array/prototype/shift/set-length-array-is-frozen.js
 built-ins/Array/prototype/shift/set-length-array-length-is-non-writable.js
 built-ins/Array/prototype/slice/create-ctor-poisoned.js
+built-ins/Array/prototype/slice/create-proto-from-ctor-realm-non-array.js
 built-ins/Array/prototype/slice/create-proxied-array-invalid-len.js
 built-ins/Array/prototype/slice/create-proxy.js
 built-ins/Array/prototype/slice/create-revoked-proxy.js
@@ -184,9 +187,7 @@ built-ins/Array/prototype/slice/target-array-non-extensible.js
 built-ins/Array/prototype/slice/target-array-with-non-configurable-property.js
 built-ins/Array/prototype/slice/target-array-with-non-writable-property.js
 built-ins/Array/prototype/sort/S15.4.4.11_A2.1_T3.js
-built-ins/Array/prototype/sort/S15.4.4.11_A2.2_T3.js
 built-ins/Array/prototype/sort/S15.4.4.11_A3_T1.js
-built-ins/Array/prototype/sort/S15.4.4.11_A3_T2.js
 built-ins/Array/prototype/sort/bug_596_1.js
 built-ins/Array/prototype/sort/delete-holes.js
 built-ins/Array/prototype/sort/precise-getter-appends-elements.js
@@ -207,6 +208,7 @@ built-ins/Array/prototype/sort/precise-setter-pops-elements.js
 built-ins/Array/prototype/sort/precise-setter-sets-predecessor.js
 built-ins/Array/prototype/sort/precise-setter-sets-successor.js
 built-ins/Array/prototype/splice/create-ctor-poisoned.js
+built-ins/Array/prototype/splice/create-proto-from-ctor-realm-non-array.js
 built-ins/Array/prototype/splice/create-proxy.js
 built-ins/Array/prototype/splice/create-revoked-proxy.js
 built-ins/Array/prototype/splice/create-species-abrupt.js
@@ -265,13 +267,16 @@ built-ins/AsyncDisposableStack/prototype-from-newtarget-custom.js
 built-ins/AsyncFromSyncIteratorPrototype/next/for-await-iterator-next-rejected-promise-close.js
 built-ins/AsyncFromSyncIteratorPrototype/next/for-await-next-rejected-promise-close.js
 
-# built-ins/AsyncFunction: 2 failing (runtime-error 2); most often unsupported runtime operation: the source uses what compiling at run time does not support
+# built-ins/AsyncFunction: 3 failing (runtime-error 3); most often unsupported runtime operation: constructing a subclass of Function
 built-ins/AsyncFunction/AsyncFunction-is-subclass.js
 built-ins/AsyncFunction/is-a-constructor.js
+built-ins/AsyncFunction/proto-from-ctor-realm.js
 
-# built-ins/AsyncGeneratorFunction: 2 failing (runtime-error 2); most often uncaught exception: Error: AsyncGenerators created via AsyncGeneratorDeclaration syntax are proper instances of AsyncGeneratorFunction
+# built-ins/AsyncGeneratorFunction: 4 failing (runtime-error 4); most often unsupported runtime operation: constructing a subclass of Function
 built-ins/AsyncGeneratorFunction/has-instance.js
 built-ins/AsyncGeneratorFunction/is-a-constructor.js
+built-ins/AsyncGeneratorFunction/proto-from-ctor-realm-prototype.js
+built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js
 
 # built-ins/BigInt: 8 failing (runtime-error 8); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/BigInt/call-value-of-when-to-string-present.js
@@ -323,7 +328,7 @@ built-ins/Error/prototype/toString/tostring-get-throws.js
 built-ins/FinalizationRegistry/prototype-from-newtarget-abrupt.js
 built-ins/FinalizationRegistry/prototype-from-newtarget-custom.js
 
-# built-ins/Function: 40 failing (runtime-error 40); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/Function: 46 failing (runtime-error 46); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/Function/15.3.2.1-11-1.js
 built-ins/Function/15.3.2.1-11-2-s.js
 built-ins/Function/15.3.2.1-11-3.js
@@ -341,11 +346,16 @@ built-ins/Function/S15.3.2.1_A3_T1.js
 built-ins/Function/S15.3.2.1_A3_T10.js
 built-ins/Function/S15.3.2.1_A3_T2.js
 built-ins/Function/S15.3.2.1_A3_T3.js
+built-ins/Function/internals/Construct/base-ctor-revoked-proxy-realm.js
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy.js
+built-ins/Function/internals/Construct/derived-return-val-realm.js
+built-ins/Function/internals/Construct/derived-this-uninitialized-realm.js
 built-ins/Function/length/S15.3.5.1_A1_T3.js
 built-ins/Function/length/S15.3.5.1_A2_T3.js
 built-ins/Function/length/S15.3.5.1_A3_T3.js
 built-ins/Function/length/S15.3.5.1_A4_T3.js
+built-ins/Function/proto-from-ctor-realm-prototype.js
+built-ins/Function/proto-from-ctor-realm.js
 built-ins/Function/prototype/Symbol.hasInstance/this-val-poisoned-prototype.js
 built-ins/Function/prototype/Symbol.hasInstance/value-get-prototype-of-err.js
 built-ins/Function/prototype/apply/S15.3.4.3_A5_T1.js
@@ -355,6 +365,7 @@ built-ins/Function/prototype/apply/S15.3.4.3_A7_T4.js
 built-ins/Function/prototype/apply/get-index-abrupt.js
 built-ins/Function/prototype/apply/get-length-abrupt.js
 built-ins/Function/prototype/arguments/prop-desc.js
+built-ins/Function/prototype/bind/get-fn-realm.js
 built-ins/Function/prototype/bind/instance-name-error.js
 built-ins/Function/prototype/call/S15.3.4.4_A5_T1.js
 built-ins/Function/prototype/call/S15.3.4.4_A5_T2.js
@@ -365,15 +376,18 @@ built-ins/Function/prototype/toString/built-in-function-object.js
 built-ins/Function/prototype/toString/line-terminator-normalisation-CR.js
 built-ins/Function/prototype/toString/proxy-non-callable-throws.js
 
-# built-ins/GeneratorFunction: 2 failing (runtime-error 2); most often uncaught exception: Error: Generators created via GeneratorDeclaration syntax are proper instances of GeneratorFunction
+# built-ins/GeneratorFunction: 4 failing (runtime-error 4); most often unsupported runtime operation: constructing a subclass of Function
 built-ins/GeneratorFunction/has-instance.js
 built-ins/GeneratorFunction/is-a-constructor.js
+built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
+built-ins/GeneratorFunction/proto-from-ctor-realm.js
 
-# built-ins/Iterator: 17 failing (runtime-error 17); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/Iterator: 18 failing (runtime-error 18); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/Iterator/concat/arguments-checked-in-order.js
 built-ins/Iterator/concat/get-iterator-method-only-once.js
 built-ins/Iterator/concat/get-iterator-method-throws.js
 built-ins/Iterator/from/iterable-primitives.js
+built-ins/Iterator/proto-from-ctor-realm.js
 built-ins/Iterator/prototype/constructor/prop-desc.js
 built-ins/Iterator/prototype/constructor/weird-setter.js
 built-ins/Iterator/prototype/drop/argument-effect-order.js
@@ -453,9 +467,14 @@ built-ins/Object/values/observable-operations.js
 # built-ins/Promise: 1 failing (runtime-error 1); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
 built-ins/Promise/get-prototype-abrupt.js
 
-# built-ins/Proxy: 31 failing (runtime-error 31); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Proxy: 36 failing (runtime-error 36); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+built-ins/Proxy/construct/arguments-realm.js
 built-ins/Proxy/create-handler-is-revoked-proxy.js
+built-ins/Proxy/defineProperty/desc-realm.js
+built-ins/Proxy/defineProperty/targetdesc-undefined-target-is-not-extensible-realm.js
 built-ins/Proxy/deleteProperty/targetdesc-is-configurable-target-is-not-extensible.js
+built-ins/Proxy/get-fn-realm-recursive.js
+built-ins/Proxy/get-fn-realm.js
 built-ins/Proxy/get/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/get/trap-is-null-target-is-proxy.js
 built-ins/Proxy/get/trap-is-undefined-receiver.js
@@ -472,6 +491,7 @@ built-ins/Proxy/has/trap-is-null-target-is-proxy.js
 built-ins/Proxy/has/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/preventExtensions/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/revocable/handler-is-revoked-proxy.js
+built-ins/Proxy/revocable/tco-fn-realm.js
 built-ins/Proxy/set/call-parameters-prototype-dunder-proto.js
 built-ins/Proxy/set/call-parameters-prototype-index.js
 built-ins/Proxy/set/call-parameters-prototype.js
@@ -718,9 +738,7 @@ built-ins/parseFloat/S15.1.2.3_A1_T7.js
 built-ins/parseInt/S15.1.2.2_A1_T7.js
 built-ins/parseInt/S15.1.2.2_A3.1_T7.js
 
-# harness: 6 failing (wrong-output 1, runtime-error 5); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
-harness/assert-throws-same-realm.js
-harness/asyncHelpers-throwsAsync-same-realm.js
+# harness: 4 failing (runtime-error 4); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 harness/deepEqual-deep.js
 harness/deepEqual-mapset.js
 harness/deepEqual-object.js
@@ -769,7 +787,7 @@ intl402/DateTimeFormat/prototype/formatToParts/temporal-plainyearmonth-formattin
 intl402/DisplayNames/ctor-custom-get-prototype-poison-throws.js
 intl402/DisplayNames/locales-symbol-length.js
 
-# intl402/FallbackSymbol: 1 failing (runtime-error 1); most often uncaught exception: TypeError: Value is not callable
+# intl402/FallbackSymbol: 1 failing (runtime-error 1); most often uncaught exception: Error: %Intl%.[[FallbackSymbol]] should exist in new realm Expected SameValue(«undefined», «undefined») to be false
 intl402/FallbackSymbol/per-realm.js
 
 # intl402/Intl: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
@@ -1078,13 +1096,14 @@ language/comments/hashbang/eval-indirect.js
 language/comments/hashbang/eval.js
 language/comments/hashbang/no-line-separator.js
 
-# language/eval-code: 14 failing (runtime-error 14); most often uncaught exception: Error: Expected a TypeError to be thrown but no exception was thrown at all
+# language/eval-code: 15 failing (runtime-error 15); most often uncaught exception: Error: Expected a TypeError to be thrown but no exception was thrown at all
 language/eval-code/direct/global-env-rec-eval.js
 language/eval-code/direct/lex-env-heritage.js
 language/eval-code/indirect/always-non-strict.js
 language/eval-code/indirect/non-definable-global-function.js
 language/eval-code/indirect/non-definable-global-generator.js
 language/eval-code/indirect/non-definable-global-var.js
+language/eval-code/indirect/realm.js
 language/eval-code/indirect/var-env-func-init-global-new.js
 language/eval-code/indirect/var-env-func-init-global-update-configurable.js
 language/eval-code/indirect/var-env-func-init-multi.js
@@ -1094,7 +1113,7 @@ language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
-# language/expressions: 71 failing (26 run now: wrong-output 1, runtime-error 2, unsupported 23; 45 not run); most often test: outside the supported profile: import.defer() of a computed specifier is not supported
+# language/expressions: 72 failing (wrong-output 1, unsupported 26, runtime-error 44, compile-error 1); most often test: outside the supported profile: import.defer() of a computed specifier is not supported
 language/expressions/async-arrow-function/prototype.js
 language/expressions/call/eval-spread-empty-leading.js
 language/expressions/call/eval-spread-empty-trailing.js
@@ -1161,6 +1180,7 @@ language/expressions/tagged-template/cache-differing-expressions-new-function.js
 language/expressions/tagged-template/cache-eval-inner-function.js
 language/expressions/tagged-template/cache-identical-source-eval.js
 language/expressions/tagged-template/cache-identical-source-new-function.js
+language/expressions/tagged-template/cache-realm.js
 language/expressions/tagged-template/tco-call.js
 language/expressions/tagged-template/tco-member.js
 language/expressions/tco-pos.js
@@ -1345,6 +1365,7 @@ language/statements/variable/12.2.1-9-s.js
 language/statements/while/S12.6.2_A7.js
 language/statements/while/tco-body.js
 
-# language/types: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# language/types: 2 failing (runtime-error 2); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+language/types/reference/put-value-prop-base-primitive-realm.js
 language/types/reference/put-value-prop-base-primitive.js
 

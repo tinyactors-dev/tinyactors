@@ -296,6 +296,7 @@ static bool ta_array_species(ta_tinyscript_executor *state, const ta_visit *visi
         if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
         phase = TA_VISIT_ARRAY_CONSTRUCTOR;
     }
+    if (phase == TA_VISIT_ARRAY_CONSTRUCTOR && ta_other_realm_array(state, value)) value = undefined;
     if (phase == TA_VISIT_ARRAY_CONSTRUCTOR && ta_object_type(ta_tag_kind(value.bits))) {
         ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){value, ta_pack_value(TA_SYMBOL, TA_WELL_KNOWN_SPECIES),
             ta_visit_step(visit->mode, TA_VISIT_ARRAY_SPECIES), &value});

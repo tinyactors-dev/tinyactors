@@ -988,7 +988,51 @@ static bool ta_replay_start(ta_tinyscript_executor *state, const ta_replay_reque
     return true;
 }
 
+static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape);
+
+/* A built-in constructed with a new.target of another guest realm whose prototype property is no
+ * object takes its default prototype from that realm (GetPrototypeFromConstructor, ECMA-262 10.1.14
+ * step 4): it runs there, under a realm native's bridge (ta_call_native finishes it). A prototype
+ * that is an accessor stays the native's to read. */
+static bool ta_realm_prototype_bridge(ta_tinyscript_executor *state, ta_binary64 new_target, uint32_t base)
+{
+    uint32_t realm = ta_function_realm(state, new_target);
+    if (realm == state->guest_realm) return true;
+    ta_binary64 record = new_target;
+    if (!ta_function_properties(state, &record)) return false;
+    ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
+    uint64_t prototype = ta_tag_prefix(TA_VOID);
+    ta_record_lookup(state, (ta_record_key){ta_record_at(state, ta_unpack_scalar(record)), &key}, &prototype);
+    if (ta_object_type(ta_tag_kind(prototype)) || ta_tag_kind(prototype) == TA_ACCESSOR) return true;
+    if (!ta_linked_bridge(state, base, false)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_frame_top(state)->locals[1] = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_OBJECT); /* A realm native's bridge. */
+    return ta_guest_realm_switch(state, realm);
+}
+
+/* Whether the top frame is a bridge a guest realm's built-in pushed (ta_call_window): its callee is
+ * the native, where any other bridge's is a box or undefined. */
+static bool ta_realm_native_bridge(ta_tinyscript_executor *state, uint32_t below)
+{
+    if (state->frame_count <= below || !state->linked) return false;
+    const ta_frame *top = ta_frame_top(state);
+    return top->function == &state->linked->bridge && ta_tag_kind(top->locals[1].bits) == TA_NATIVE;
+}
+
 bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
+{
+    uint32_t frames = state->frame_count;
+    if (!ta_call_window(state, shape)) return false;
+    /* A realm's built-in that answered at once: its bridges come off, and the caller's realm is
+     * current again. One that started a frame leaves them, for that frame's return or throw. */
+    while (__builtin_expect(ta_realm_native_bridge(state, frames), 0)) {
+        uint32_t realm = ta_frame_top(state)->guest_realm;
+        ta_pop_frame(state);
+        if (!ta_guest_realm_switch(state, realm)) return false;
+    }
+    return true;
+}
+
+static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
 {
     uint32_t width = shape.width;
     bool counted = shape.counted, construct = shape.construct, has_receiver = shape.has_receiver;
@@ -1009,6 +1053,23 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
     bool constructed = false; /* Reflect.construct called through a value: its receiver saved below the window. */
     for (;;) {
         const ta_bound_function *bound = ta_bound_at(state, frame[1]);
+        if (bound && __builtin_expect(ta_realm_native(bound) != 0, 0)) {
+            /* A guest realm's built-in keeps its receiver and new.target, and its native runs in that
+             * realm under a bridge that gives the caller's back (ta_call_native finishes it). */
+            uint32_t realm = ta_realm_native(bound);
+            /* A receiver that is a built-in of the same realm is the native there, as Array.of's
+             * this is Array; new.target the callee is the native too. */
+            const ta_bound_function *own = construct ? NULL : ta_bound_at(state, frame[0]);
+            if (construct && frame[0].bits == frame[1].bits) frame[0] = bound->target;
+            else if (own && ta_realm_native(own) == realm) frame[0] = own->target;
+            frame[1] = bound->target;
+            if (realm != state->guest_realm) {
+                if (++forwards > TA_FRAME_INLINE || !ta_linked_bridge(state, base, false)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                ta_frame_top(state)->locals[1] = frame[1]; /* A realm native's bridge (ta_realm_native_bridge). */
+                if (!ta_guest_realm_switch(state, realm)) return false;
+            }
+            continue;
+        }
         if (bound) {
             if (bound->count > room - count) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             for (uint32_t i = count; i; --i) frame[1 + bound->count + i] = frame[1 + i];
@@ -1028,9 +1089,11 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
                 return ta_unsupported(state, "Reflect.construct called through a value on a Proxy with a construct trap");
             continue;
         }
+        if (construct && __builtin_expect(state->linked != NULL, 0) && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+            frame[0].bits != frame[1].bits && !ta_realm_prototype_bridge(state, frame[0], base)) return false;
         if (construct || ta_tag_kind(frame[1].bits) != TA_NATIVE) break;
         uint32_t method = (uint32_t)frame[1].bits;
-        if (method == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE && (bound = ta_bound_at(state, frame[0])) != NULL) {
+        if (method == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE && (bound = ta_bound_at(state, frame[0])) != NULL && !ta_realm_native(bound)) {
             /* OrdinaryHasInstance on a bound function invokes its target's
              * full instanceof protocol, including an overridden guest hook. */
             if (++forwards > TA_FRAME_INLINE) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

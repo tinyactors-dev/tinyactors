@@ -747,13 +747,14 @@ bool ta_default_array_species(const ta_tinyscript_executor *state, ta_binary64 l
     ta_key constructor = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
     uint64_t value;
     if (!ta_array_lookup(state, (ta_array_key){array, &constructor}, &value) || value == ta_pack_value(TA_VOID, 0).bits) return true;
-    if (value != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits) return false;
+    if (__builtin_expect(ta_other_realm_array(state, (ta_binary64){.bits = value}), 0)) return true;
+    if (ta_running_native(state, (ta_binary64){.bits = value}).bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAY).bits) return false;
     uint32_t id = ta_well_known_id(state, TA_WELL_KNOWN_CONSTRUCTOR + TA_CTOR_ARRAY);
     if (!id) return true;
     ta_key species = ta_protocol_key(TA_WELL_KNOWN_SPECIES);
     ta_accessor_descriptor getter;
     return ta_record_own(ta_record_at(state, id), &species, &value) && ta_accessor_pair(state, value, &getter) &&
-           getter.get.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ARRAY_SPECIES).bits;
+           ta_running_native(state, getter.get).bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ARRAY_SPECIES).bits;
 }
 
 bool ta_define_array_result(ta_tinyscript_executor *state)
