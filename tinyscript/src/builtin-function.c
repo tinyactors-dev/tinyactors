@@ -835,6 +835,15 @@ bool ta_prototype_from_constructor(ta_tinyscript_executor *state, const ta_proto
  * prototype is a data property, so reading it runs no guest code. */
 bool ta_generator_prototype(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 *prototype)
 {
+    /* A guest generator's prototype is its record's own data property, non-configurable (27.3.4.3),
+     * so never an accessor: once its record is made, an object there is the answer, without Get's
+     * proxy and accessor steps. */
+    const ta_record *own = ta_tag_kind(callee.bits) == TA_FUNCTION ? ta_cached_function_record(state, callee) : NULL;
+    ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
+    if (own && ta_record_lookup(state, (ta_record_key){own, &key}, &prototype->bits) && ta_tag_kind(prototype->bits) == TA_RECORD) {
+        ta_mark_prototype(state, *prototype);
+        return true;
+    }
     if (!ta_constructor_prototype(state, callee, prototype)) return false;
     if (ta_object_type(ta_tag_kind(prototype->bits))) return true;
     /* The default is the callee's realm's (GetPrototypeFromConstructor step 4): made there. */
