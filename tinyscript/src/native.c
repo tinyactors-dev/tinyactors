@@ -1298,6 +1298,16 @@ static bool ta_proxy_proto_native(ta_tinyscript_executor *state, const ta_proxy_
             .kind = id == TA_NATIVE_OBJECT_DEFINEGETTER ? TA_LISTING_DEFINE_GETTER : TA_LISTING_DEFINE_SETTER,
             .base = req->base, .truth_result = req->truth_result}, handled);
     }
+    if (id == TA_NATIVE_STATIC_REFLECT_SET && ta_proxy_object(state, call.args.values[3]) &&
+        ta_object_type(ta_tag_kind(a0.bits)) && !ta_proxy_reached(state, a0)) {
+        /* Reflect.set(target, key, value, proxy) whose proxy defines by a trap: OrdinarySet's
+         * descriptor read and define on the listing driver. */
+        ta_binary64 definer = call.args.values[3];
+        if (!ta_proxy_define_target(state, &definer)) return false;
+        if (ta_proxy_object(state, definer))
+            return ta_listing_start(state, &(ta_listing_request){.proxy = call.args.values[3], .key = a1, .value = call.args.values[2],
+                .target = a0, .kind = TA_LISTING_RECEIVER_SET, .base = req->base, .truth_result = req->truth_result}, handled);
+    }
     if (id == TA_NATIVE_SET_OBJECT_PROTO && ta_proxy_object(state, receiver))
         return ta_listing_start(state, &(ta_listing_request){.proxy = receiver, .key = a0, .kind = TA_LISTING_SET_PROTO,
             .base = req->base, .truth_result = req->truth_result}, handled);
@@ -1954,7 +1964,8 @@ invoke:;
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
         (id == TA_NATIVE_SET_ERROR_STACK || (__builtin_expect(state->hot.has_proxies, 0) &&
             (id == TA_NATIVE_ISPROTOTYPEOF || id == TA_NATIVE_OBJECT_LOOKUPGETTER || id == TA_NATIVE_OBJECT_LOOKUPSETTER ||
-             id == TA_NATIVE_OBJECT_DEFINEGETTER || id == TA_NATIVE_OBJECT_DEFINESETTER || id == TA_NATIVE_SET_OBJECT_PROTO)))) {
+             id == TA_NATIVE_OBJECT_DEFINEGETTER || id == TA_NATIVE_OBJECT_DEFINESETTER || id == TA_NATIVE_SET_OBJECT_PROTO ||
+             (id == TA_NATIVE_STATIC_REFLECT_SET && count > 3))))) {
         bool handled;
         if (!ta_proxy_proto_native(state, &(ta_proxy_proto_call){{frame[0], frame[1], args}, base, truth_result}, &handled)) return false;
         if (handled) return true;
@@ -2002,17 +2013,24 @@ invoke:;
             return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state) != 0)); /* The in operator's raw truth. */
         }
         if (id == TA_NATIVE_STATIC_REFLECT_SET && !construct && !truth_result && count && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
-            ta_proxy_object(state, args.values[0]) && (count < 4 || args.values[3].bits == args.values[0].bits)) {
-            /* Reflect.set(proxy, key, value) with the proxy as its receiver: the assignment, whose set trap
-             * runs on a guest frame that answers a boolean (sort's write-back of a proxy, visit.c). */
-            ta_binary64 proxy = args.values[0], undefined = ta_pack_value(TA_VOID, 0);
+            (count < 4 || args.values[3].bits == args.values[0].bits)) {
+            /* Reflect.set(target, key, value) with the target as its receiver, a proxy or one on its chain
+             * (OrdinarySet's walk reaches its [[Set]]): the assignment, whose set trap runs on a guest
+             * frame that answers a boolean (sort's write-back of a proxy, visit.c). */
+            ta_binary64 holder = args.values[0], undefined = ta_pack_value(TA_VOID, 0);
             ta_binary64 key = count > 1 ? args.values[1] : undefined, value = count > 2 ? args.values[2] : undefined;
-            ta_accessor_call call = {0};
-            state->hot.value_count = base;
-            if (!ta_proxy_access(state, &(ta_proxy_request){TA_INTRINSIC_PROPERTY_WRITE, proxy, key, value, proxy, true}, &call) ||
-                !ta_complete_access(state, &call)) return false;
-            if (call.trap) ta_frame_top(state)->return_mode = (uint8_t)(TA_RETURN_REFLECT_SET | (call.trap & TA_TRAP_CHECKED));
-            return true;
+            if (!ta_proxy_object(state, holder) && ta_object_type(ta_tag_kind(holder.bits)) && !ta_object_type(ta_tag_kind(key.bits))) {
+                ta_key property;
+                if (!ta_property_key(state, key, &property) || !ta_proxy_set_holder(state, &property, &holder)) return false;
+            }
+            if (ta_proxy_object(state, holder)) {
+                ta_accessor_call call = {0};
+                state->hot.value_count = base;
+                if (!ta_proxy_access(state, &(ta_proxy_request){TA_INTRINSIC_PROPERTY_WRITE, holder, key, value, args.values[0], true}, &call) ||
+                    !ta_complete_access(state, &call)) return false;
+                if (call.trap) ta_frame_top(state)->return_mode = (uint8_t)(TA_RETURN_REFLECT_SET | (call.trap & TA_TRAP_CHECKED));
+                return true;
+            }
         }
         if (id == TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY && !construct && !truth_result && count && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
             ta_proxy_object(state, args.values[0])) {

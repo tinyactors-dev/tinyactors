@@ -23,7 +23,7 @@ enum {
     TA_LISTING_ALL_KEYS, TA_LISTING_ALL_DESCRIPTOR, TA_LISTING_ALL_VALUE, TA_LISTING_KEY_CONVERT, TA_LISTING_KEY_CONVERTED,
     TA_LISTING_FORWARDED, TA_LISTING_INTEGRITY_EXT, TA_LISTING_INTEGRITY_DEFINED, TA_LISTING_DEFINE_APPLY, TA_LISTING_COMMIT_NEXT,
     TA_LISTING_PROTO_BOOL, TA_LISTING_LOOKUP_DESC, TA_LISTING_LOOKUP_PROTO, TA_LISTING_ISPROTO_GOT, TA_LISTING_SET_IGNORE_DESC,
-    TA_LISTING_INSTANCEOF_PROTO, TA_LISTING_ALL_GET_TRAP,
+    TA_LISTING_INSTANCEOF_PROTO, TA_LISTING_ALL_GET_TRAP, TA_LISTING_RECEIVER_DESC, TA_LISTING_RECEIVER_ANSWER, TA_LISTING_RECEIVER_SETTER,
 };
 /* ToPropertyDescriptor's fields in the order it reads them; the fields array holds, per field,
  * whether it is present and its value. */
@@ -540,6 +540,59 @@ static bool ta_listing_all_value(ta_tinyscript_executor *state, ta_frame *driver
     return ta_listing_append(state, locals[TA_LISTING_RESULT], value) && ta_listing_all_next(state, driver);
 }
 
+/* A data descriptor record of value: {value} alone, or CreateDataProperty's, also writable, enumerable
+ * and configurable. */
+typedef struct { ta_binary64 value; bool full; } ta_listing_data;
+
+static bool ta_listing_data_descriptor(ta_tinyscript_executor *state, ta_listing_data data, ta_binary64 *descriptor)
+{
+    static const int32_t flags[] = {TA_FIELD_WRITABLE, TA_FIELD_ENUMERABLE, TA_FIELD_CONFIGURABLE};
+    if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    *descriptor = ta_pack_value(TA_RECORD, ta_pop(state));
+    ta_record *record = ta_new_record_at(state, ta_unpack_scalar(*descriptor));
+    ta_map_pair pair = {.key = ta_fixed_key(TA_FIELD_VALUE), .value = data.value.bits};
+    if (!ta_record_put(record, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    for (unsigned i = 0; data.full && i < sizeof flags / sizeof *flags; ++i) {
+        pair = (ta_map_pair){.key = ta_fixed_key(flags[i]), .value = ta_pack_value(TA_BOOLEAN, 1).bits};
+        if (!ta_record_put(record, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    return true;
+}
+
+/* OrdinarySet's steps on the proxy receiver (10.1.9.2): the target's chain in C, which answers, or
+ * meets a setter called with the proxy as this, or reaches the receiver, whose descriptor is a request. */
+static bool ta_listing_receiver_set(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 *locals = driver->locals, result;
+    ta_map_pair pair = {.value = locals[TA_LISTING_ANSWER].bits};
+    if (!ta_property_key(state, locals[TA_LISTING_KEY], &pair.key) ||
+        !ta_set_property_on(state, (ta_set_request){locals[TA_LISTING_RESULT], locals[TA_LISTING_PROXY], &pair}, &result)) return false;
+    if (result.bits == ta_receiver_traps().bits) {
+        const ta_binary64 arguments[2] = {locals[TA_LISTING_PROXY], locals[TA_LISTING_KEY]};
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR),
+            ta_pack_value(TA_VOID, 0), arguments, 2, TA_LISTING_RECEIVER_DESC});
+    }
+    if (ta_callable(result))
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){result, locals[TA_LISTING_PROXY], &locals[TA_LISTING_ANSWER], 1,
+            TA_LISTING_RECEIVER_SETTER});
+    return ta_driver_return(state, driver, result);
+}
+
+/* The receiver's own descriptor (steps 2.c to 2.e): an accessor or a read-only property is false; an
+ * existing property is redefined with {value}, an absent one created; [[DefineOwnProperty]] answers. */
+static bool ta_listing_receiver_define(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 existing)
+{
+    ta_binary64 *locals = driver->locals, descriptor;
+    bool absent = ta_tag_kind(existing.bits) == TA_VOID;
+    if (!absent && (ta_listing_has_field(state, existing, TA_FIELD_GET) || ta_listing_has_field(state, existing, TA_FIELD_SET) ||
+            !ta_listing_flag(state, existing, TA_FIELD_WRITABLE)))
+        return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 0));
+    if (!ta_listing_data_descriptor(state, (ta_listing_data){locals[TA_LISTING_ANSWER], absent}, &descriptor)) return false;
+    const ta_binary64 arguments[3] = {locals[TA_LISTING_PROXY], locals[TA_LISTING_KEY], descriptor};
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY),
+        ta_pack_value(TA_VOID, 0), arguments, 3, TA_LISTING_RECEIVER_ANSWER});
+}
+
 static bool ta_listing_proto_step(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
 {
     ta_binary64 *locals = driver->locals, value = input->value;
@@ -572,6 +625,7 @@ static bool ta_listing_proto_step(ta_tinyscript_executor *state, ta_frame *drive
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY),
                     ta_pack_value(TA_VOID, 0), arguments, 3, TA_LISTING_PROTO_BOOL});
             }
+            if (kind == TA_LISTING_RECEIVER_SET) return ta_listing_receiver_set(state, driver);
             if (kind == TA_LISTING_SET_IGNORING_PROTO) {
                 const ta_binary64 arguments[2] = {locals[TA_LISTING_PROXY], locals[TA_LISTING_KEY]};
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR),
@@ -594,16 +648,8 @@ static bool ta_listing_proto_step(ta_tinyscript_executor *state, ta_frame *drive
             }
         case TA_LISTING_SET_IGNORE_DESC:
             if (ta_tag_kind(value.bits) == TA_VOID) {
-                if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
-                ta_binary64 desc = ta_pack_value(TA_RECORD, ta_pop(state)), yes = ta_pack_value(TA_BOOLEAN, 1);
-                ta_record *record = ta_new_record_at(state, ta_unpack_scalar(desc));
-                ta_map_pair val = {.key = ta_fixed_key(TA_FIELD_VALUE), .value = locals[TA_LISTING_ANSWER].bits};
-                ta_map_pair wr = {.key = ta_fixed_key(TA_FIELD_WRITABLE), .value = yes.bits};
-                ta_map_pair en = {.key = ta_fixed_key(TA_FIELD_ENUMERABLE), .value = yes.bits};
-                ta_map_pair cf = {.key = ta_fixed_key(TA_FIELD_CONFIGURABLE), .value = yes.bits};
-                if (!ta_record_put(record, &val, ta_heap_arena(state)) || !ta_record_put(record, &wr, ta_heap_arena(state)) ||
-                    !ta_record_put(record, &en, ta_heap_arena(state)) || !ta_record_put(record, &cf, ta_heap_arena(state)))
-                    return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+                ta_binary64 desc;
+                if (!ta_listing_data_descriptor(state, (ta_listing_data){locals[TA_LISTING_ANSWER], true}, &desc)) return false;
                 const ta_binary64 arguments[3] = {locals[TA_LISTING_PROXY], locals[TA_LISTING_KEY], desc};
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY),
                     ta_pack_value(TA_VOID, 0), arguments, 3, TA_LISTING_PROTO_BOOL});
@@ -613,6 +659,9 @@ static bool ta_listing_proto_step(ta_tinyscript_executor *state, ta_frame *drive
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_SET),
                     ta_pack_value(TA_VOID, 0), arguments, 4, TA_LISTING_PROTO_BOOL});
             }
+        case TA_LISTING_RECEIVER_DESC: return ta_listing_receiver_define(state, driver, value);
+        case TA_LISTING_RECEIVER_ANSWER: return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, value.bits == ta_pack_value(TA_BOOLEAN, 1).bits));
+        case TA_LISTING_RECEIVER_SETTER: return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 1));
         case TA_LISTING_PROTO_BOOL:
             if (value.bits != ta_pack_value(TA_BOOLEAN, 1).bits)
                 return ta_language_error(state, TA_ERROR_TYPEERROR, kind == TA_LISTING_SET_PROTO ?
@@ -818,7 +867,7 @@ bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *r
     if (!any_object && !ta_proxy_object(state, request->proxy)) return true;
     ta_binary64 key = request->key;
     uint8_t kind = ta_tag_kind(key.bits);
-    bool key_mode = request->kind == TA_LISTING_DESCRIPTOR ||
+    bool key_mode = request->kind == TA_LISTING_DESCRIPTOR || request->kind == TA_LISTING_RECEIVER_SET ||
         (request->kind >= TA_LISTING_DEFINE_GETTER && request->kind <= TA_LISTING_LOOKUP_SET);
     bool convert = key_mode && ta_object_type(kind); /* ToPropertyKey of an object: a step. */
     if (key_mode && !convert && kind != TA_STRING && kind != TA_SYMBOL) { /* ToPropertyKey of a primitive. */
@@ -830,8 +879,8 @@ bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *r
     ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
         [TA_LISTING_PROXY - 1] = request->proxy, [TA_LISTING_KEY - 1] = key, [TA_LISTING_KIND - 1] = {.number = request->kind},
         [TA_LISTING_ANSWER - 1] = request->kind == TA_LISTING_DEFINE_GETTER || request->kind == TA_LISTING_DEFINE_SETTER ||
-            request->kind == TA_LISTING_SET_IGNORING_PROTO ? request->value : undefined,
-        [TA_LISTING_INDEX - 1] = {.number = 0}, [TA_LISTING_RESULT - 1] = undefined,
+            request->kind == TA_LISTING_SET_IGNORING_PROTO || request->kind == TA_LISTING_RECEIVER_SET ? request->value : undefined,
+        [TA_LISTING_INDEX - 1] = {.number = 0}, [TA_LISTING_RESULT - 1] = request->kind == TA_LISTING_RECEIVER_SET ? request->target : undefined,
         [TA_LISTING_LENGTH - 1] = request->kind == TA_LISTING_DEFINE_PROPS ? request->key : (ta_binary64){.number = 0},
     };
     if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_LISTING, .operands = operands,

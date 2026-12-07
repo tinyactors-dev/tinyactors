@@ -217,23 +217,33 @@ bool ta_proxy_slots(ta_tinyscript_executor *state, ta_binary64 value)
         ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
 }
 
-/* OrdinarySet with a proxy as its receiver reads and defines the property through the receiver: a
- * handler with a getOwnPropertyDescriptor or defineProperty trap is refused (not built). */
-static bool ta_untrapped_write(ta_tinyscript_executor *state, ta_binary64 handler)
-{
-    ta_binary64 own, define;
-    if (!ta_trap_of(state, (ta_trap_name){handler, TA_TRAP_KEY_GET_OWN_PROPERTY}, &own) ||
-        !ta_trap_of(state, (ta_trap_name){handler, TA_TRAP_KEY_DEFINE_PROPERTY}, &define)) return false;
-    return (ta_tag_kind(own.bits) == TA_VOID && ta_tag_kind(define.bits) == TA_VOID) ||
-        ta_unsupported(state, "a Proxy with no set trap but a getOwnPropertyDescriptor or defineProperty trap (not built yet)");
-}
-
 bool ta_proxy_define_target(ta_tinyscript_executor *state, ta_binary64 *receiver)
 {
-    ta_binary64 parts[2];
+    ta_binary64 parts[2], own, define;
     while (ta_proxy_object(state, *receiver)) {
-        if (!ta_proxy_parts(state, *receiver, parts) || !ta_untrapped_write(state, parts[1])) return false;
+        if (!ta_proxy_parts(state, *receiver, parts) ||
+            !ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_GET_OWN_PROPERTY}, &own) ||
+            !ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_DEFINE_PROPERTY}, &define)) return false;
+        if (ta_tag_kind(own.bits) != TA_VOID || ta_tag_kind(define.bits) != TA_VOID) return true;
         *receiver = parts[0];
+    }
+    return true;
+}
+
+bool ta_proxy_set_holder(ta_tinyscript_executor *state, const ta_key *key, ta_binary64 *holder)
+{
+    ta_property_flags flags;
+    while (!ta_proxy_object(state, *holder)) {
+        if (!ta_function_properties(state, holder)) return false;
+        const ta_record *typed = ta_tag_kind(holder->bits) == TA_RECORD ? ta_record_at(state, (uint32_t)holder->bits) : NULL;
+        /* A typed array's [[Set]] of a numeric key ends the walk (10.4.5.5). */
+        if ((typed && ta_typed_indices(typed) && ta_numeric_key(key)) ||
+            ta_own_attributes_of(state, (ta_key_query){*holder, key}, &flags) != TA_PROPERTY_ABSENT) {
+            *holder = ta_pack_value(TA_VOID, 0);
+            return true;
+        }
+        if (!ta_parent_of(state, *holder, holder)) return false;
+        if (ta_tag_kind(holder->bits) == TA_NULL) return true;
     }
     return true;
 }
@@ -250,14 +260,12 @@ bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *requ
     if (!ta_property_key(state, request->name, &property) ||
         !ta_trap_of(state, (ta_trap_name){parts[1], trap_name}, &trap)) return false;
     bool proto_name = property.type == TA_STRING && ta_equal(property.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name});
-    if (mode == TA_TRAP_SET && ta_tag_kind(trap.bits) == TA_VOID && !ta_untrapped_write(state, parts[1])) return false;
     /* A write with no set trap over a proxy target is that target's [[Set]] with the same receiver: down
      * the chain, a loop. (__proto__'s setter would reach each level's setPrototypeOf trap.) */
     while (mode == TA_TRAP_SET && ta_tag_kind(trap.bits) == TA_VOID && ta_proxy_at(state, target)) {
         if (proto_name) return ta_unsupported(state, "a write of __proto__ through a chain of proxies with no set trap");
         if (!ta_proxy_parts(state, target, parts) || !ta_trap_of(state, (ta_trap_name){parts[1], trap_name}, &trap)) return false;
         target = parts[0];
-        if (ta_tag_kind(trap.bits) == TA_VOID && !ta_untrapped_write(state, parts[1])) return false;
     }
     if (ta_tag_kind(trap.bits) == TA_VOID) {
         /* No trap: the target's own [[Get]](P, Receiver), [[Set]](P, V, Receiver) or [[HasProperty]](P). The
@@ -273,6 +281,20 @@ bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *requ
                 return ta_set_plan(state, call, (ta_accessor_call){.receiver = request->receiver,
                     .target = ta_pack_value(TA_NATIVE, TA_NATIVE_SET_OBJECT_PROTO), .argument = request->value,
                     .result = request->reflect ? ta_pack_value(TA_BOOLEAN, 1) : request->value});
+            if (!proto && ta_proxy_object(state, request->receiver)) {
+                ta_binary64 definer = request->receiver;
+                if (!ta_proxy_define_target(state, &definer)) return false;
+                if (ta_proxy_object(state, definer)) {
+                    /* The receiver's [[GetOwnProperty]] or [[DefineOwnProperty]] is a trap: Reflect.set(target,
+                     * key, value, receiver) on a guest frame (the listing driver's RECEIVER_SET), planned as a
+                     * set trap is, so that a false answer is a TypeError of the assignment. */
+                    if (!call) return ta_unsupported(state, "a Proxy trap reached from a built-in (a native calls no guest code)");
+                    *call = (ta_accessor_call){.receiver = ta_pack_value(TA_VOID, 0),
+                        .target = ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_SET), .trap = TA_TRAP_SET, .arity = 4};
+                    return ta_push_slot(state, target) && ta_push_slot(state, request->name) && ta_push_slot(state, request->value) &&
+                        ta_push_slot(state, request->receiver) && ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+                }
+            }
             /* A data property is written on the target, as defining it on the proxy (no defineProperty
              * trap) would; only a setter is given the receiver. */
             if (ta_tag_kind(found) != TA_ACCESSOR && request->receiver.bits != request->proxy.bits && !request->reflect) {
@@ -288,9 +310,10 @@ bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *requ
                 return ta_push_slot(state, request->value);
             }
             if (ta_tag_kind(found) != TA_ACCESSOR) {
-                if (request->reflect) /* Reflect.set(target, key, value): false where the write fails. */
+                if (request->reflect) /* Reflect.set(target, key, value, receiver): false where the write fails. */
                     return ta_reflect_property(state, (ta_reflect_call){TA_NATIVE_STATIC_REFLECT_SET,
-                        {(const ta_binary64[]){target, request->name, request->value}, 3}}, call);
+                        {(const ta_binary64[]){target, request->name, request->value, request->receiver},
+                         request->receiver.bits == request->proxy.bits ? 3u : 4u}}, call);
                 return ta_push_slot(state, target) && ta_push_slot(state, request->name) && ta_push_slot(state, request->value) &&
                     ta_property_access_plan(state, (ta_property_access_request){intrinsic, NULL}, call);
             }

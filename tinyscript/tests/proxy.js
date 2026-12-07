@@ -314,5 +314,26 @@ export function main() {
   scale.set(weights, 1);
   if (scale.join() !== "0,5,6" || weighed.join() !== "length,0,1,v") return 68;
   try { new Uint8Array(1).set(weights, 1); return 69; } catch (error) { if (!(error instanceof RangeError)) return 69; }
+  // A write through a proxy with no set trap is OrdinarySet onto the proxy: its getOwnPropertyDescriptor
+  // trap reads the receiver's property, then defineProperty redefines its value, or creates it.
+  const journal = [];
+  const quote = new Proxy({status: "draft"}, {
+    getOwnPropertyDescriptor(t, k) { journal.push("own " + k); return Reflect.getOwnPropertyDescriptor(t, k); },
+    defineProperty(t, k, d) { journal.push("define " + k + " " + Object.keys(d).join("/")); return Reflect.defineProperty(t, k, d); },
+  });
+  quote.status = "sent";
+  quote.total = 40;
+  if (journal.join() !== "own status,define status value,own total,define total value/writable/enumerable/configurable" ||
+      quote.status !== "sent" || quote.total !== 40) return 70;
+  // A read-only property of the receiver: Reflect.set answers false, an assignment throws, and nothing is defined.
+  Object.defineProperty(quote, "number", {value: "INV-1", writable: false, configurable: true});
+  journal.length = 0;
+  if (Reflect.set({}, "number", "INV-2", quote) || journal.join() !== "own number") return 71;
+  try { quote.number = "INV-2"; return 72; } catch (error) { if (!(error instanceof TypeError) || quote.number !== "INV-1") return 72; }
+  // Reflect.set of an object whose chain holds a proxy reaches the proxy target's set trap, with the object as receiver.
+  const forwarded = [];
+  const register = new Proxy(new Proxy({}, {set(t, k, v, r) { forwarded.push(k + "=" + v + (r === posting)); return k === "amount"; }}), {});
+  const posting = Object.create(register);
+  if (!Reflect.set(posting, "amount", 12) || Reflect.set(posting, "memo", "x") || forwarded.join() !== "amount=12true,memo=xtrue") return 73;
   return 0;
 }

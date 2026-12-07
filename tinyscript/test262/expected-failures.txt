@@ -8,8 +8,7 @@ annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
 
-# built-ins/Array: 2 failing (runtime-error 2); most often unsupported runtime operation
-built-ins/Array/prototype/reverse/length-exceeding-integer-limit-with-proxy.js
+# built-ins/Array: 1 failing (runtime-error 1); most often unsupported runtime operation
 built-ins/Array/prototype/splice/property-traps-order-with-species.js
 
 # built-ins/AsyncFunction: 1 failing (runtime-error 1); most often uncaught exception: Error: newTarget.prototype is undefined Expected SameValue(«[object AsyncFunction]», «[object AsyncFunction]») to be true
@@ -28,10 +27,8 @@ built-ins/Function/prototype/Symbol.hasInstance/value-get-prototype-of-err.js
 built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/GeneratorFunction/proto-from-ctor-realm.js
 
-# built-ins/Proxy: 19 failing (runtime-error 19); most often unsupported runtime operation: a Proxy with no set trap but a getOwnPropertyDescriptor or defineProperty trap (not built yet)
+# built-ins/Proxy: 14 failing (runtime-error 14); most often unsupported runtime operation
 built-ins/Proxy/construct/arguments-realm.js
-built-ins/Proxy/defineProperty/desc-realm.js
-built-ins/Proxy/defineProperty/targetdesc-undefined-target-is-not-extensible-realm.js
 built-ins/Proxy/deleteProperty/targetdesc-is-configurable-target-is-not-extensible.js
 built-ins/Proxy/get-fn-realm-recursive.js
 built-ins/Proxy/get-fn-realm.js
@@ -40,22 +37,15 @@ built-ins/Proxy/getPrototypeOf/instanceof-custom-return-accepted.js
 built-ins/Proxy/getPrototypeOf/instanceof-target-not-extensible-not-same-proto-throws.js
 built-ins/Proxy/has/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/preventExtensions/trap-is-undefined-target-is-proxy.js
-built-ins/Proxy/set/trap-is-missing-receiver-multiple-calls-index.js
-built-ins/Proxy/set/trap-is-missing-receiver-multiple-calls.js
-built-ins/Proxy/set/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/setPrototypeOf/internals-call-order.js
 built-ins/Proxy/setPrototypeOf/return-abrupt-from-get-trap.js
 built-ins/Proxy/setPrototypeOf/return-abrupt-from-isextensible-target.js
 built-ins/Proxy/setPrototypeOf/return-abrupt-from-target-getprototypeof.js
 built-ins/Proxy/setPrototypeOf/toboolean-trap-result-true-target-is-extensible.js
 
-# built-ins/TypedArrayConstructors: 6 failing (runtime-error 6); most often unsupported runtime operation: a Proxy with no set trap but a getOwnPropertyDescriptor or defineProperty trap (not built yet)
+# built-ins/TypedArrayConstructors: 2 failing (runtime-error 2); most often unsupported runtime operation
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/abrupt-from-ordinary-has-parent-hasproperty.js
 built-ins/TypedArrayConstructors/internals/HasProperty/abrupt-from-ordinary-has-parent-hasproperty.js
-built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-canonical-invalid-index-prototype-chain-set.js
-built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-valid-index-prototype-chain-set.js
-built-ins/TypedArrayConstructors/internals/Set/key-is-canonical-invalid-index-prototype-chain-set.js
-built-ins/TypedArrayConstructors/internals/Set/key-is-valid-index-prototype-chain-set.js
 
 # intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js
@@ -74,22 +64,10 @@ language/expressions/dynamic-import/usage-from-eval.js
 language/identifiers/start-unicode-10.0.0-class-escaped.js
 language/identifiers/start-unicode-10.0.0-class.js
 
-# language/import: 19 failing (runtime-error 14, unsupported 5); most often unsupported runtime operation
+# language/import: 3 failing (runtime-error 2, unsupported 1); most often unsupported runtime operation
 language/import/dup-bound-names.js
 language/import/import-defer/errors/module-throws/defer-import-after-evaluation.js
-language/import/import-defer/evaluation-triggers/ignore-exported-then-super-property-define.js
-language/import/import-defer/evaluation-triggers/ignore-exported-then-super-property-set-exported.js
-language/import/import-defer/evaluation-triggers/ignore-not-exported-then-super-property-define.js
-language/import/import-defer/evaluation-triggers/ignore-not-exported-then-super-property-set-exported.js
 language/import/import-defer/evaluation-triggers/ignore-private-name-access.js
-language/import/import-defer/evaluation-triggers/ignore-symbol-other-super-property-define.js
-language/import/import-defer/evaluation-triggers/ignore-symbol-other-super-property-set-exported.js
-language/import/import-defer/evaluation-triggers/ignore-symbol-toStringTag-super-property-define.js
-language/import/import-defer/evaluation-triggers/ignore-symbol-toStringTag-super-property-set-exported.js
-language/import/import-defer/evaluation-triggers/trigger-exported-string-super-property-define.js
-language/import/import-defer/evaluation-triggers/trigger-exported-string-super-property-set-exported.js
-language/import/import-defer/evaluation-triggers/trigger-not-exported-string-super-property-define.js
-language/import/import-defer/evaluation-triggers/trigger-not-exported-string-super-property-set-exported.js
 
 # language/literals: 4 failing (timeout 4); most often instruction budget exhausted
 language/literals/regexp/S7.8.5_A1.1_T2.js

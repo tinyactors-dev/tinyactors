@@ -1121,6 +1121,8 @@ bool ta_typedarray_access(ta_tinyscript_executor *state, const ta_typed_access *
         ta_binary64 result;
         if (!ta_set_property_on(state, (ta_set_request){access->receiver, access->target,
                 &(ta_map_pair){.key = *access->key, .value = access->value.bits}}, &result)) return false;
+        if (result.bits == ta_receiver_traps().bits)
+            return ta_unsupported(state, "a typed array's element set onto a Proxy receiver whose traps define it, from a built-in");
         if (result.bits == ta_pack_value(TA_BOOLEAN, 0).bits)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign to this property of the receiver");
         return ta_push_slot(state, access->value);

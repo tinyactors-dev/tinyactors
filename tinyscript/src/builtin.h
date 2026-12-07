@@ -1671,17 +1671,22 @@ bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_cal
  * when it is not. */
 bool ta_typedarray_store(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair);
 /* OrdinarySet (10.1.9.2) of a property from target's chain onto receiver: *result is true or false,
- * or the setter to call (builtin-object.c). */
+ * or the setter to call (builtin-object.c), or ta_receiver_traps() when the receiver is a Proxy whose
+ * getOwnPropertyDescriptor or defineProperty trap would run (the listing driver's RECEIVER_SET). */
 typedef struct { ta_binary64 target, receiver; const ta_map_pair *property; } ta_set_request;
 bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, ta_binary64 *result);
+static inline ta_binary64 ta_receiver_traps(void);
 /* The restartable native ARRAY_SET_LENGTH: an array's [[Set]] of length to an object (ArraySetLength,
  * 10.4.2.4), which an assignment plans as its setter so that both conversions can run guest code;
  * a TypeError when the set fails, else undefined pushed. */
 bool ta_array_set_length_native(ta_tinyscript_executor *state, ta_binary64 array, ta_binary64 value);
-/* OrdinarySet's define on a Proxy receiver (10.1.9.2 steps 2.c-e, proxy.c): with no
- * getOwnPropertyDescriptor or defineProperty trap at any level it is its last target's, which
- * *receiver becomes; a handler with either is refused (not built), a revoked one a TypeError. */
+/* OrdinarySet's define on a Proxy receiver (10.1.9.2 steps 2.c-e, proxy.c): down the levels with no
+ * getOwnPropertyDescriptor or defineProperty trap, *receiver becomes the last target, or the first
+ * proxy whose handler has either (its traps run); a revoked one is a TypeError. */
 bool ta_proxy_define_target(ta_tinyscript_executor *state, ta_binary64 *receiver);
+/* OrdinarySet's walk of *holder's chain (10.1.9.2) for key: *holder becomes the first Proxy before an
+ * own property, whose [[Set]] the walk reaches, else null or undefined (the walk ends in C). */
+bool ta_proxy_set_holder(ta_tinyscript_executor *state, const ta_key *key, ta_binary64 *holder);
 /* [[Get]], [[HasProperty]] or [[Set]] (the intrinsic) of a numeric key on a typed array (10.4.5.2,
  * 10.4.5.4, 10.4.5.5): its element, undefined or false for an index that is not valid, never the
  * prototype chain's; target is [[Set]]'s receiver. The result, or the value written, pushed. */
@@ -2211,6 +2216,8 @@ static inline ta_binary64 ta_pack_value(uint8_t kind, double scalar)
         return (ta_binary64){.number = scalar == scalar ? scalar : ta_binary64_nan()};
     return (ta_binary64){.bits = ta_tag_prefix(kind) | (uint32_t)(int32_t)scalar};
 }
+
+static inline ta_binary64 ta_receiver_traps(void) { return ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_SET); }
 
 static inline double ta_unpack_scalar(ta_binary64 word)
 {

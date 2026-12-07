@@ -343,6 +343,10 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
     if (!ta_object_type(ta_tag_kind(owner.bits))) return true;
     if (__builtin_expect(ta_proxy_object(state, owner) != NULL, 0)) { /* A proxy receiver's define is its target's. */
         if (!ta_proxy_define_target(state, &owner)) return false;
+        if (ta_proxy_object(state, owner)) { /* Unless a trap reads or defines it: guest code. */
+            *result = ta_receiver_traps();
+            return true;
+        }
         same = false;
     }
     if (!ta_function_properties(state, &owner)) return false;
@@ -427,6 +431,8 @@ bool ta_reflect_property(ta_tinyscript_executor *state, ta_reflect_call reflect,
         ta_map_pair property = {.value = value.bits};
         ta_binary64 result;
         if (!ta_property_key(state, key, &property.key) || !ta_set_property_on(state, (ta_set_request){target, receiver, &property}, &result)) return false;
+        if (result.bits == ta_receiver_traps().bits) /* ta_call_native runs this one on the listing driver. */
+            return ta_unsupported(state, "Reflect.set onto a Proxy receiver whose traps define the property, from a built-in");
         if (result.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_SET_OBJECT_PROTO).bits) {
             if (!ta_legacy_set_parent(state, receiver, value)) return false;
             result = ta_pack_value(TA_BOOLEAN, 1);
