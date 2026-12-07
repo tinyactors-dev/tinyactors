@@ -866,59 +866,8 @@ for (let at = 0; at &lt; extent; at++) {
   } else defineResult(result, target++, element);
 }
 return result;</body></method>
-    <method name="sort" result="dynamic" direct="false"><body>const size = +list.length; const extent = size &gt; 0 ? (size &gt;= 9007199254740991 ? 9007199254740991 : size - size % 1) : 0;
-let items:any = []; let count = 0; let undefinedCount = 0;
-for (let at = 0; at &lt; extent; at++) {
-  if (!(at in list)) continue;
-  const item = list[at];
-  if (item === undefined) undefinedCount++; else defineResult(items, count++, item);
-}
-let spare:any = []; let width = 1;
-while (width &lt; count) {
-  let low = 0;
-  while (low &lt; count) {
-    const middle = low + width &lt; count ? low + width : count; const high = middle + width &lt; count ? middle + width : count;
-    let left = low; let right = middle; let place = low;
-    while (left &lt; middle &amp;&amp; right &lt; high) {
-      if (+invokeCallback(undefined, callback, items[left], items[right]) &gt; 0) defineResult(spare, place++, items[right++]);
-      else defineResult(spare, place++, items[left++]);
-    }
-    while (left &lt; middle) defineResult(spare, place++, items[left++]);
-    while (right &lt; high) defineResult(spare, place++, items[right++]);
-    low = high;
-  }
-  const swap = items; items = spare; spare = swap; width = width * 2;
-}
-for (let at = 0; at &lt; count; at++) list[at] = items[at];
-for (let at = count; at &lt; count + undefinedCount; at++) list[at] = undefined;
-for (let at = count + undefinedCount; at &lt; extent; at++) delete list[at];
-return list;</body></method>
-    <method name="toSorted" result="dynamic" direct="false"><body>const size = +list.length; const extent = size &gt; 0 ? (size &gt;= 9007199254740991 ? 9007199254740991 : size - size % 1) : 0;
-if (extent &gt; 4294967295) throw new RangeError("Invalid array length");
-let items:any = []; let count = 0; let undefinedCount = 0;
-for (let at = 0; at &lt; extent; at++) {
-  const item = list[at];
-  if (item === undefined) undefinedCount++; else defineResult(items, count++, item);
-}
-let spare:any = []; let width = 1;
-while (width &lt; count) {
-  let low = 0;
-  while (low &lt; count) {
-    const middle = low + width &lt; count ? low + width : count; const high = middle + width &lt; count ? middle + width : count;
-    let left = low; let right = middle; let place = low;
-    while (left &lt; middle &amp;&amp; right &lt; high) {
-      if (+invokeCallback(undefined, callback, items[left], items[right]) &gt; 0) defineResult(spare, place++, items[right++]);
-      else defineResult(spare, place++, items[left++]);
-    }
-    while (left &lt; middle) defineResult(spare, place++, items[left++]);
-    while (right &lt; high) defineResult(spare, place++, items[right++]);
-    low = high;
-  }
-  const swap = items; items = spare; spare = swap; width = width * 2;
-}
-for (let at = 0; at &lt; undefinedCount; at++) defineResult(items, count + at, undefined);
-items.length = extent;
-return items;</body></method>
+    
+    
     
     <method name="toLocaleString" result="dynamic" direct="false"><body>const size = +list.length; const extent = size &gt; 0 ? (size &gt;= 9007199254740991 ? 9007199254740991 : size - size % 1) : 0;
 let text = "";

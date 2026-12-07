@@ -600,17 +600,15 @@ built-ins/Iterator/zipKeyed/suspended-start-iterator-close-calls-return.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-next.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-return.js
 
-# built-ins/JSON: 15 failing (runtime-error 15); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/JSON: 13 failing (runtime-error 13); most often uncaught exception: TypeError: Cannot destructure undefined or null
 built-ins/JSON/parse/revived-proxy.js
 built-ins/JSON/parse/reviver-array-define-prop-err.js
-built-ins/JSON/parse/reviver-array-delete-err.js
 built-ins/JSON/parse/reviver-call-args-after-forward-modification.js
 built-ins/JSON/parse/reviver-context-source-array-literal.js
 built-ins/JSON/parse/reviver-context-source-object-literal.js
 built-ins/JSON/parse/reviver-context-source-primitive-literal.js
 built-ins/JSON/parse/reviver-forward-modifies-object.js
 built-ins/JSON/parse/reviver-object-define-prop-err.js
-built-ins/JSON/parse/reviver-object-delete-err.js
 built-ins/JSON/parse/text-object-abrupt.js
 built-ins/JSON/parse/text-object.js
 built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js
@@ -624,7 +622,7 @@ built-ins/Map/get-set-method-failure.js
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 63 failing (10 run now: runtime-error 10; 53 not run); most often unsupported runtime operation: a Proxy whose target is a Proxy (not built yet)
+# built-ins/Object: 63 failing (runtime-error 63); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Object/defineProperties/15.2.3.7-6-a-142.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-143.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-144.js
@@ -692,7 +690,7 @@ built-ins/Object/values/order-after-define-property.js
 # built-ins/Promise: 1 failing (runtime-error 1); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
 built-ins/Promise/get-prototype-abrupt.js
 
-# built-ins/Proxy: 111 failing (runtime-error 111); most often unsupported runtime operation: a Proxy whose target is a Proxy (not built yet)
+# built-ins/Proxy: 107 failing (runtime-error 107); most often unsupported runtime operation: a Proxy whose target is a Proxy (not built yet)
 built-ins/Proxy/apply/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/apply/trap-is-null-target-is-proxy.js
 built-ins/Proxy/apply/trap-is-null.js
@@ -724,13 +722,9 @@ built-ins/Proxy/defineProperty/trap-is-null-target-is-proxy.js
 built-ins/Proxy/defineProperty/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/defineProperty/trap-is-undefined.js
 built-ins/Proxy/defineProperty/trap-return-is-false.js
-built-ins/Proxy/deleteProperty/boolean-trap-result-boolean-false.js
-built-ins/Proxy/deleteProperty/boolean-trap-result-boolean-true.js
-built-ins/Proxy/deleteProperty/return-false-strict.js
 built-ins/Proxy/deleteProperty/targetdesc-is-configurable-target-is-not-extensible.js
 built-ins/Proxy/deleteProperty/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/deleteProperty/trap-is-null-target-is-proxy.js
-built-ins/Proxy/deleteProperty/trap-is-undefined-strict.js
 built-ins/Proxy/deleteProperty/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/get/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/get/trap-is-null-target-is-proxy.js
@@ -805,7 +799,7 @@ built-ins/Proxy/setPrototypeOf/trap-is-null-target-is-proxy.js
 built-ins/Proxy/setPrototypeOf/trap-is-undefined-or-null.js
 built-ins/Proxy/setPrototypeOf/trap-is-undefined-target-is-proxy.js
 
-# built-ins/Reflect: 15 failing (unsupported 3, runtime-error 12); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Reflect: 14 failing (unsupported 3, runtime-error 11); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Reflect/apply/arguments-list-is-not-array-like-but-still-valid.js
 built-ins/Reflect/apply/arguments-list-is-not-array-like.js
 built-ins/Reflect/construct/arguments-list-is-not-array-like.js
@@ -814,7 +808,6 @@ built-ins/Reflect/construct/length.js
 built-ins/Reflect/construct/name.js
 built-ins/Reflect/construct/not-a-constructor.js
 built-ins/Reflect/defineProperty/return-abrupt-from-result.js
-built-ins/Reflect/deleteProperty/return-abrupt-from-result.js
 built-ins/Reflect/get/return-abrupt-from-property-key.js
 built-ins/Reflect/isExtensible/return-abrupt-from-result.js
 built-ins/Reflect/preventExtensions/return-abrupt-from-result.js
@@ -940,7 +933,7 @@ built-ins/Symbol/for/description.js
 built-ins/Symbol/for/to-string-err.js
 built-ins/Symbol/prototype/description/this-val-non-symbol.js
 
-# built-ins/TypedArray: 74 failing (0 run now: none; 74 not run)
+# built-ins/TypedArray: 74 failing (runtime-error 74); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/TypedArray/from/arylk-get-length-error.js
 built-ins/TypedArray/from/arylk-to-length-error.js
 built-ins/TypedArray/from/iterated-array-changed-by-tonumber.js

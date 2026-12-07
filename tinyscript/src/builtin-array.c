@@ -1514,9 +1514,6 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
         case TA_NATIVE_STATIC_ARRAY_FROM: /* The iteration driver takes every call that needs guest code (native.c). */
             call->route = false;
             return true;
-        case TA_NATIVE_PROTO_ARRAY_SORT: case TA_NATIVE_PROTO_ARRAY_TOSORTED:
-            call->route = ta_callable(first);
-            break;
         default: break;
     }
     if (!call->route) return true;

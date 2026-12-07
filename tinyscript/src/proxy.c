@@ -494,18 +494,39 @@ bool ta_proxy_own_test(ta_tinyscript_executor *state, const ta_own_route *route)
     return ta_own_answer(state, route->mode, ta_pop_slot(state));
 }
 
-/* Reflect.set's set trap returned: false where it answered falsish (no invariant applies), else true,
- * a checked trap's invariant holding first. */
-static bool ta_reflect_set_return(ta_tinyscript_executor *state, bool checked, ta_binary64 value)
+/* Reflect.set's set trap or Reflect.deleteProperty's deleteProperty trap returned (the mode's trap,
+ * whether it is checked): false where it answered falsish (no invariant applies), else true, a checked
+ * trap's invariant holding first. */
+static bool ta_reflect_trap_return(ta_tinyscript_executor *state, unsigned mode, ta_binary64 value)
 {
+    bool checked = (mode & TA_TRAP_CHECKED) != 0, set = (mode & ~(unsigned)TA_TRAP_CHECKED) == TA_RETURN_REFLECT_SET;
     if (!ta_push_slot(state, value) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
     if (ta_pop(state) == 0) {
-        ta_drop(state, checked ? 3 : 1); /* The saved value, and a checked trap's target and key. */
+        ta_drop(state, (set ? 1u : 0u) + (checked ? 2u : 0u)); /* A set's value, and a checked trap's target and key. */
         return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
     }
-    if (checked && !ta_checked_trap_return(state, TA_TRAP_SET, value)) return false;
-    ta_drop(state, 1); /* The saved value, or the one the check answered. */
+    if (checked && !ta_checked_trap_return(state, set ? TA_TRAP_SET : TA_TRAP_DELETE, value)) return false;
+    if (set || checked) ta_drop(state, 1); /* The saved value, or the answer the check pushed. */
     return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 1));
+}
+
+bool ta_proxy_reflect_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 name)
+{
+    ta_binary64 parts[2], trap, key;
+    ta_key property;
+    if (!ta_proxy_parts(state, proxy, parts) || !ta_property_key(state, name, &property) ||
+        !ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_DELETE}, &trap)) return false;
+    if (ta_tag_kind(trap.bits) == TA_VOID) {
+        if (ta_proxy_at(state, parts[0])) return ta_unsupported(state, "Reflect.deleteProperty on a Proxy whose target is a Proxy");
+        return ta_reflect_property(state, (ta_reflect_call){TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY, {(const ta_binary64[]){parts[0], name}, 2}}, NULL);
+    }
+    bool fixed;
+    if (!ta_trap_fixed(state, (ta_key_query){parts[0], &property}, &fixed) || !ta_trap_key(state, name, &key)) return false;
+    unsigned checked = fixed ? TA_TRAP_CHECKED : 0;
+    if (!ta_push_slot(state, parts[0]) || !ta_push_slot(state, key) ||
+        !ta_enter_trap(state, &(ta_accessor_call){.receiver = parts[1], .target = trap, .trap = (uint8_t)(TA_TRAP_DELETE | checked)})) return false;
+    ta_frame_top(state)->return_mode = (uint8_t)(TA_RETURN_REFLECT_DELETE | checked);
+    return true;
 }
 
 __attribute__((noinline, cold)) bool ta_trap_return(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 value)
@@ -514,7 +535,8 @@ __attribute__((noinline, cold)) bool ta_trap_return(ta_tinyscript_executor *stat
     if (mode == TA_RETURN_PROTOTYPE) return ta_prototype_return(state, value);
     if (mode == TA_RETURN_TAG) return ta_tag_return(state, value);
     if (mode == TA_RETURN_SPREAD) return ta_tag_kind(value.bits) == TA_RECORD || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if ((mode & ~(unsigned)TA_TRAP_CHECKED) == TA_RETURN_REFLECT_SET) return ta_reflect_set_return(state, (mode & TA_TRAP_CHECKED) != 0, value);
+    unsigned unchecked = mode & ~(unsigned)TA_TRAP_CHECKED;
+    if (unchecked == TA_RETURN_REFLECT_SET || unchecked == TA_RETURN_REFLECT_DELETE) return ta_reflect_trap_return(state, mode, value);
     if (mode & TA_TRAP_CHECKED) return ta_checked_trap_return(state, mode & ~(unsigned)TA_TRAP_CHECKED, value);
     if (mode >= TA_RETURN_ITERATION && mode <= TA_RETURN_ENTRY_ITERATION) { /* An index getter an array iterator's step called. */
         if (mode != TA_RETURN_ITERATION) {

@@ -2663,6 +2663,26 @@ static bool ta_sort_answer(ta_tinyscript_executor *state, ta_binary64 value, boo
     return true;
 }
 
+/* SortCompare without a comparator (23.1.3.30.2): whether y's string orders before x's by UTF-16
+ * code units, the right one taken first then. A symbol is a TypeError; an object's string is its
+ * native conversion (a guest toString is refused). */
+static bool ta_sort_default(ta_tinyscript_executor *state, const ta_binary64 pair[2], bool *later)
+{
+    ta_string_view text[2];
+    for (unsigned i = 0; i < 2; ++i) {
+        if (ta_tag_kind(pair[i].bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+        if (!ta_value_string(state, pair[i])) return false;
+        if (!ta_string_view_at(state, ta_pop(state), &text[i])) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+    size_t common = text[0].units.length < text[1].units.length ? text[0].units.length : text[1].units.length;
+    for (size_t i = 0; i < common; i += 2) {
+        unsigned x = text[0].units.data[i] | (unsigned)text[0].units.data[i + 1] << 8, y = text[1].units.data[i] | (unsigned)text[1].units.data[i + 1] << 8;
+        if (x != y) { *later = y < x; return true; }
+    }
+    *later = text[1].units.length < text[0].units.length;
+    return true;
+}
+
 static bool ta_sort_merge(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
 {
     ta_binary64 *locals = driver->locals;
@@ -2680,6 +2700,12 @@ static bool ta_sort_merge(ta_tinyscript_executor *state, ta_frame *driver, unsig
         double middle = start + width < count ? start + width : count, end = start + 2 * width < count ? start + 2 * width : count;
         if (left < middle && right < end) {
             ta_binary64 arguments[2] = {ta_sort_at(state, locals[TA_SORT_FROM], (uint32_t)left), ta_sort_at(state, locals[TA_SORT_FROM], (uint32_t)right)};
+            if (!ta_callable(locals[TA_SORT_COMPARE])) {
+                bool later;
+                if (!ta_sort_default(state, arguments, &later) || !ta_sort_take(state, driver, later)) return false;
+                copies = 0;
+                continue;
+            }
             if (fast && state->native.journal.fuel >= 4) {
                 ta_cell_undo_log undo = {0};
                 uint32_t limit = state->native.journal.fuel - 2 > UINT32_MAX ? UINT32_MAX : (uint32_t)(state->native.journal.fuel - 2);
@@ -2882,7 +2908,9 @@ bool ta_sort_start(ta_tinyscript_executor *state, const ta_sort_request *request
     *started = false;
     ta_binary64 receiver = request->receiver, object = receiver;
     bool typed = request->mode == TA_SORT_TYPED || request->mode == TA_SORT_TYPED_COPY;
-    if (!ta_callable(request->compare)) return true;
+    /* Without a comparator only a proxy, whose reads and writes are its traps, takes the driver. */
+    bool ordered = ta_tag_kind(request->compare.bits) == TA_VOID && !typed && ta_proxy_object(state, receiver);
+    if (!ta_callable(request->compare) && !ordered) return true;
     double length = 0;
     if (typed) {
         length = ta_typed_length(state, receiver);
@@ -2890,8 +2918,8 @@ bool ta_sort_start(ta_tinyscript_executor *state, const ta_sort_request *request
         if (ta_detached_view(state, receiver)) return ta_detached_error(state);
     } else {
         /* A plain array whose elements and holes read no getter is read here; any other receiver is
-         * read as steps (ta_sort_length), sort's writes too. sort of a proxy stays with the guest
-         * body: no request writes it with Set(O, P, V, true). */
+         * read as steps (ta_sort_length), sort's writes too: a proxy's by Reflect.set and
+         * Reflect.deleteProperty requests, its traps, a false answer a TypeError. */
         uint8_t kind = ta_tag_kind(receiver.bits);
         if (kind == TA_NULL || kind == TA_VOID) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array method requires a receiver");
         if (!ta_object_type(kind)) {
@@ -2899,7 +2927,6 @@ bool ta_sort_start(ta_tinyscript_executor *state, const ta_sort_request *request
             receiver = ta_pop_slot(state);
         }
         bool proxy = ta_proxy_object(state, receiver) != NULL;
-        if (proxy && request->mode == TA_SORT_ARRAY) return true;
         const ta_array *array = kind == TA_ARRAY && !proxy ? ta_array_at(state, ta_unpack_scalar(receiver)) : NULL;
         bool plain = array && !array->length_read_only;
         length = plain ? array->length : 0;

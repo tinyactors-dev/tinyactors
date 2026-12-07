@@ -244,5 +244,15 @@ export function main() {
   if (!Reflect.set(audited, "balance", 2) || Reflect.set(audited, "closed", 1) || writes.join() !== "balancetrue,closedtrue") return 43;
   try { Reflect.set(new Proxy(ledger, {set() { return true; }}), "opened", 2022); return 44; } catch (error) { if (!(error instanceof TypeError)) return 44; }
   if (!Reflect.set(books, "due", 5) || ledger.balance !== 5) return 45;
+  // sort of a proxy writes back through its set and deleteProperty traps, holes last.
+  const queue = [3, 1, , 2], sortLog = [];
+  const ordered = new Proxy(queue, {
+    set(t, k, v) { sortLog.push("set " + k); return Reflect.set(t, k, v); },
+    deleteProperty(t, k) { sortLog.push("delete " + k); return Reflect.deleteProperty(t, k); },
+  });
+  if (ordered.sort() !== ordered || queue.length !== 4 || 3 in queue || [queue[0], queue[1], queue[2]].join() !== "1,2,3") return 46;
+  if (sortLog.join() !== "set 0,set 1,set 2,delete 3") return 47;
+  try { new Proxy([2, 1], {set() { return false; }}).sort((a, b) => a - b); return 48; } catch (error) { if (!(error instanceof TypeError)) return 48; }
+  if (Reflect.deleteProperty(new Proxy({id: 1}, {deleteProperty() { return 0; }}), "id")) return 49;
   return 0;
 }

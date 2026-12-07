@@ -1147,14 +1147,15 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
                 count > 2 ? frame[4] : undef, base, truth_result}, &driven)) return false;
         if (driven) return true;
     }
-    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && count &&
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && (count || ta_proxy_object(state, frame[0])) &&
         (id == TA_NATIVE_PROTO_TYPEDARRAY_SORT || id == TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED ||
          id == TA_NATIVE_PROTO_ARRAY_SORT || id == TA_NATIVE_PROTO_ARRAY_TOSORTED)) {
-        /* A comparator runs on the sort driver (visit.c). */
+        /* A comparator, or a proxy's traps, run on the sort driver (visit.c). */
         unsigned mode = id == TA_NATIVE_PROTO_TYPEDARRAY_SORT ? TA_SORT_TYPED : id == TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED ?
             TA_SORT_TYPED_COPY : id == TA_NATIVE_PROTO_ARRAY_SORT ? TA_SORT_ARRAY : TA_SORT_ARRAY_COPY;
         bool driven;
-        if (!ta_sort_start(state, &(ta_sort_request){frame[0], frame[2], mode, base, truth_result}, &driven)) return false;
+        if (!ta_sort_start(state, &(ta_sort_request){frame[0], count ? frame[2] : ta_pack_value(TA_VOID, 0), mode, base, truth_result}, &driven))
+            return false;
         if (driven) return true;
     }
     if (!construct && id == TA_NATIVE_PROTO_TYPEDARRAY_SLICE && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
@@ -1351,6 +1352,13 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
                 !ta_complete_access(state, &call)) return false;
             if (call.trap) ta_frame_top(state)->return_mode = (uint8_t)(TA_RETURN_REFLECT_SET | (call.trap & TA_TRAP_CHECKED));
             return true;
+        }
+        if (id == TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY && !construct && !truth_result && count && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+            ta_proxy_object(state, args.values[0])) {
+            /* Reflect.deleteProperty(proxy, key): its deleteProperty trap on a guest frame answering a boolean. */
+            ta_binary64 proxy = args.values[0], key = count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0);
+            state->hot.value_count = base;
+            return ta_proxy_reflect_delete(state, proxy, key);
         }
         bool prototype = id == TA_NATIVE_STATIC_OBJECT_GETPROTOTYPEOF || id == TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF;
         if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && ((prototype && count && ta_proxy_object(state, args.values[0])) ||
