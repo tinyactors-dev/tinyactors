@@ -1024,6 +1024,50 @@ static const ta_tree_case ta_tree_module_rows[] = {
 };
 const ta_tree_cases ta_tree_module_cases = {ta_tree_module_rows, sizeof ta_tree_module_rows / sizeof ta_tree_module_rows[0]};
 
+/* A string value of text, interned. */
+static uint32_t ta_tree_meta_string(ta_tree_lowering *lowering, ta_bytes text)
+{
+    uint32_t offset;
+    if (!ta_intern_string((ta_emitter){lowering->place, lowering->body},
+            (ta_string_request){.literal = (ta_literal){.kind = TA_WORD, .text = text}}, &offset)) return 0;
+    ta_ir *ir = &lowering->ir;
+    return ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)offset, .type = TA_STRING}), 0);
+}
+
+/* import.meta.url (HostGetImportMetaProperties): the module's source name as a file URL whose path
+ * is the name from the sources' root, each byte outside RFC 3986's unreserved set, "/" and
+ * ":@" percent-encoded; a name that is a URL already (scheme://) as it is. Made at compile time,
+ * so a module that never reads import.meta pays nothing. */
+static uint32_t ta_tree_meta_url(ta_tree_lowering *lowering)
+{
+    ta_bytes name = lowering->compilation->sources[lowering->place->source_index].name;
+    bool url = false;
+    for (size_t i = 0; i + 2 < name.length && !url; ++i) {
+        uint8_t c = name.data[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'))
+            url = c == ':' && i > 0 && name.data[i + 1] == '/' && name.data[i + 2] == '/';
+        if (!url && c == ':') break;
+    }
+    if (url) return ta_tree_meta_string(lowering, name);
+    size_t skip = 0;
+    while (skip < name.length && name.data[skip] == '/') ++skip;
+    uint8_t *text = ta_allocate(lowering->program->scratch, 8 + 3 * (name.length - skip), 1);
+    if (text == NULL) return 0;
+    static const char digits[] = "0123456789ABCDEF";
+    size_t length = 8;
+    ta_copy(text, "file:///", 8);
+    for (size_t i = skip; i < name.length; ++i) {
+        uint8_t c = name.data[i];
+        bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+            c == '-' || c == '.' || c == '_' || c == '~' || c == '/' || c == ':' || c == '@';
+        if (plain) { text[length++] = c; continue; }
+        text[length++] = '%';
+        text[length++] = (uint8_t)digits[c >> 4];
+        text[length++] = (uint8_t)digits[c & 15];
+    }
+    return ta_tree_meta_string(lowering, (ta_bytes){text, length});
+}
+
 uint32_t ta_tree_import_meta(ta_tree_lowering *lowering, uint32_t site)
 {
     ta_ir *ir = &lowering->ir;
@@ -1035,10 +1079,15 @@ uint32_t ta_tree_import_meta(ta_tree_lowering *lowering, uint32_t site)
     if (made == 0) return 0;
     uint32_t kept = ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = binding->index, .variable = TA_DYNAMIC, .site = site,
         .value = made});
+    uint32_t key = ta_tree_meta_string(lowering, ta_text("url")), url = ta_tree_meta_url(lowering);
+    if (key == 0 || url == 0) return 0;
+    uint32_t written = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+        .intrinsic = TA_INTRINSIC_PROPERTY_WRITE, .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){
+        ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->index, .type = TA_DYNAMIC}), key, url}, 3}})});
     uint32_t unmade = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
         .left = ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->index, .type = TA_DYNAMIC}), .right = undefined});
     uint32_t first = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = site, .condition = unmade,
-        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&kept, 1}})});
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){kept, written}, 2}})});
     return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .site = site, .body = {(uint32_t[]){first,
         ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = binding->index, .type = TA_DYNAMIC})}, 2}});
 }

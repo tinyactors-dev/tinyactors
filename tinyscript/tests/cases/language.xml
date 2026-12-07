@@ -819,7 +819,7 @@ console.log(JSON.stringify(b.m()), b.made, evaluated, o ?. f(), o ?. ["n"], o ?.
     <command args="run --script super-chains.js"><stdout>[null,3,null,"a",4,{"c":3},null] string 0 7 7 2</stdout></command>
   </case>
   <case id="import-meta">
-    <description>import.meta: one ordinary object per module, with a null prototype, made at its first read and the same in every function of the module; another module's is another.</description>
+    <description>import.meta: one ordinary object per module, with a null prototype and its url, made at its first read and the same in every function of the module; another module's is another.</description>
     <file name="meta/other.js">export const meta = import.meta;</file>
     <file name="meta/index.js">
 import { meta } from "./other.js";
@@ -831,7 +831,7 @@ export function main() {
         Object.isExtensible(first), read().order, Object.keys(meta).length].join(" ");
 }
 </file>
-    <command args="run --raw meta/index.js"><stdout>true true true true true 7 0</stdout></command>
+    <command args="run --raw meta/index.js"><stdout>true true true true true 7 1</stdout></command>
   </case>
   <case id="pattern-parameters">
     <description>Parameters in patterns with distinct names, and a default that is a closure, run.</description>

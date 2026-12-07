@@ -598,6 +598,15 @@ export async function main() {
     <command args="run sources/main.js"><stdout>[true,"TinyscriptModuleSource",true,"TypeError"]</stdout></command>
     <command args="run sources/text.js"><exit>failure</exit><contains stream="stderr">a source text module has no source phase</contains></command>
   </case>
+  <case id="import-meta-url">
+    <description>import.meta.url is the module's file URL from the sources' root, with bytes outside the unreserved set percent-encoded; each module has its own import.meta, with a null prototype, made once.</description>
+    <file name="orders/sub dir/totals.js">export const meta = import.meta;</file>
+    <file name="orders/main.js">import { meta } from "./sub dir/totals.js";
+export function main() {
+  return [import.meta.url, meta.url, Object.keys(import.meta), Object.getPrototypeOf(import.meta), meta === import.meta, import.meta === import.meta];
+}</file>
+    <command args="run orders/main.js"><stdout>["file:///main.js","file:///sub%20dir/totals.js",["url"],null,false,true]</stdout></command>
+  </case>
   <case id="import-source-call">
     <description>import.source() converts its specifier when it is called, then rejects: with a SyntaxError for a module of the program (a source text module has no source phase), with a TypeError for a specifier that names none, and with the conversion's own error when that throws.</description>
     <file name="phases/plugin.js">export const plugin = 1;</file>
