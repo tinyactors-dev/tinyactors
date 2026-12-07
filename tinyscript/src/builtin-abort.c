@@ -5,7 +5,7 @@
  * DOMException, so an aborted signal's reason is never undefined), and its source and dependent
  * signals. An AbortController is a boxed record of brand TA_BRAND_ABORTCONTROLLER whose primitive is
  * its signal. Aborting, dependent signals (AbortSignal.any) and the abort events are events.c's;
- * AbortSignal.timeout is refused by name: it needs the host's timers. */
+ * AbortSignal.timeout is timers.c's. */
 #include "builtin.h"
 
 static const ta_boxed_record *ta_abort_box(const ta_tinyscript_executor *state, ta_binary64 value, unsigned brand)
@@ -63,7 +63,7 @@ bool ta_abort_method(ta_tinyscript_executor *state, const ta_web_call *call)
         case TA_NATIVE_GLOBAL_ABORTSIGNAL: return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal constructor");
         case TA_NATIVE_STATIC_ABORTSIGNAL_ABORT:
             return ta_signal_new(state) && ta_signal_abort(state, &(ta_signal_abortion){*ta_peek(state, 0), first, NULL});
-        case TA_NATIVE_STATIC_ABORTSIGNAL_TIMEOUT: return ta_unsupported(state, "AbortSignal.timeout, which needs the host's timers");
+        case TA_NATIVE_STATIC_ABORTSIGNAL_TIMEOUT: return ta_signal_timeout(state, first);
         case TA_NATIVE_STATIC_ABORTSIGNAL_ANY: return ta_signal_any(state, call); /* events.c */
         case TA_NATIVE_GET_ABORTCONTROLLER_SIGNAL: case TA_NATIVE_PROTO_ABORTCONTROLLER_ABORT: {
             const ta_boxed_record *controller = ta_abort_box(state, call->receiver, TA_BRAND_ABORTCONTROLLER);

@@ -1,4 +1,5 @@
-/* The HTML standard's timers (8.6) over the host: setTimeout and clearTimeout.
+/* The HTML standard's timers (8.6) over the host: setTimeout and clearTimeout, and the DOM
+ * standard's AbortSignal.timeout, a timer whose handler aborts its signal.
  *
  * A timer is an async request of host protocol version 2, [1, id, "timer.set", [delay]], whose id
  * is the timer's handle; the host answers [2, id, undefined] once delay milliseconds have passed, on
@@ -36,6 +37,20 @@ static bool ta_timer_effect(ta_tinyscript_executor *state, uint32_t intrinsic, t
     return false;
 }
 
+/* A timer (the caller checks the protocol version): handler called once delay milliseconds passed,
+ * and the native ends with the timer.set request, its call's result result. */
+typedef struct { ta_binary64 handler; double delay; ta_binary64 result; } ta_timer_spec;
+
+static bool ta_timer_start(ta_tinyscript_executor *state, const ta_timer_spec *timer)
+{
+    if (state->next_request > UINT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!ta_push_slot(state, timer->handler)) return false; /* Held while the frame is made. */
+    const ta_binary64 settle[TA_TIMER_WIDTH] = {timer->handler, ta_timer_undefined(), ta_pack_value(TA_BOOLEAN, 1)};
+    if (!ta_timer_frame(state, "timer.set", ta_pack_value(TA_NUMBER, timer->delay)) ||
+        !ta_array_from_arguments(state, (ta_native_arguments){settle, TA_TIMER_WIDTH}, false)) return false;
+    return ta_timer_effect(state, TA_INTRINSIC_HOST_REQUEST_ASYNC, timer->result);
+}
+
 /* setTimeout(handler, timeout, ...arguments) (8.6, "timer initialization steps"): the timeout
  * converted to a number, 0 when it is not positive or NaN. */
 static bool ta_timer_set(ta_tinyscript_executor *state, ta_native_arguments args)
@@ -51,7 +66,6 @@ static bool ta_timer_set(ta_tinyscript_executor *state, ta_native_arguments args
     if (args.count > 1 && ta_tag_kind(args.values[1].bits) != TA_VOID && !ta_require_number(state, args.values[1], &delay))
         return false;
     if (!(delay > 0)) delay = 0;
-    if (state->next_request > UINT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     uint32_t base = ta_stack_depth(state);
     if (args.count > 2) {
         /* The extra arguments bound after an undefined this, as the timer's task passes them. */
@@ -62,12 +76,7 @@ static bool ta_timer_set(ta_tinyscript_executor *state, ta_native_arguments args
         handler = ta_pop_slot(state);
         state->hot.value_count = base;
     }
-    if (!ta_push_slot(state, handler)) return false; /* Held while the frame is made. */
-    double id = (double)state->next_request;
-    const ta_binary64 settle[TA_TIMER_WIDTH] = {handler, ta_timer_undefined(), ta_pack_value(TA_BOOLEAN, 1)};
-    if (!ta_timer_frame(state, "timer.set", ta_pack_value(TA_NUMBER, delay)) ||
-        !ta_array_from_arguments(state, (ta_native_arguments){settle, TA_TIMER_WIDTH}, false)) return false;
-    return ta_timer_effect(state, TA_INTRINSIC_HOST_REQUEST_ASYNC, ta_pack_value(TA_NUMBER, id));
+    return ta_timer_start(state, &(ta_timer_spec){handler, delay, ta_pack_value(TA_NUMBER, (double)state->next_request)});
 }
 
 /* clearTimeout(id): a pending timer's entry dropped and the host told; anything else is ignored. */
@@ -87,6 +96,35 @@ static bool ta_timer_clear(ta_tinyscript_executor *state, ta_native_arguments ar
     if (pending->size == 0) state->pending_requests = 0;
     return ta_timer_frame(state, "timer.cancel", handle) &&
         ta_timer_effect(state, TA_INTRINSIC_HOST_NOTIFY, ta_timer_undefined());
+}
+
+/* AbortSignal.timeout(milliseconds) (DOM 3.2): a new signal, and a timer whose handler is
+ * AbortController.prototype.abort bound to a controller of the signal, which no program sees, and
+ * a TimeoutError DOMException; it aborts the signal and dispatches the abort event as abort()
+ * does. milliseconds is WebIDL's [EnforceRange] unsigned long long. */
+bool ta_signal_timeout(ta_tinyscript_executor *state, ta_binary64 milliseconds)
+{
+    static const double largest = 9007199254740991.0; /* 2^53 - 1 */
+    double delay;
+    if (!ta_require_number(state, milliseconds, &delay)) return false;
+    if (!(delay > -1 && delay < largest + 1))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "AbortSignal.timeout: milliseconds is outside the range of an unsigned long long");
+    delay = delay < 1 ? 0 : (double)(uint64_t)delay;
+    if (state->protocol != 2) return ta_unsupported(state, "AbortSignal.timeout needs host protocol version 2");
+    uint32_t base = ta_stack_depth(state);
+    ta_binary64 prototype;
+    if (!ta_signal_new(state) ||
+        !ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ABORTCONTROLLER), &prototype) ||
+        !ta_new_boxed_record(state, ta_record_at(state, ta_unpack_scalar(prototype)), state->hot.values[base])) return false;
+    double controller = ta_pop(state);
+    ta_handle_slot(state, (uint32_t)controller)->value.ordinary.brand = TA_BRAND_ABORTCONTROLLER;
+    if (!ta_push_slot(state, ta_pack_value(TA_RECORD, controller)) ||
+        !ta_exception_new(state, "TimeoutError", "The operation was aborted due to timeout") ||
+        !ta_make_bound(state, ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ABORTCONTROLLER_ABORT),
+            (ta_native_arguments){&state->hot.values[base + 1], 2})) return false;
+    ta_binary64 handler = ta_pop_slot(state), signal = state->hot.values[base];
+    state->hot.value_count = base;
+    return ta_timer_start(state, &(ta_timer_spec){handler, delay, signal});
 }
 
 bool ta_timer_method(ta_tinyscript_executor *state, const ta_web_call *call)

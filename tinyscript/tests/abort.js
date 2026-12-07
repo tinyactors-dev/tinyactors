@@ -5,7 +5,7 @@ function typeError(make) {
   return false;
 }
 
-export function main() {
+export async function main() {
   // A checkout cancels its payment request: the signal starts live and aborts once.
   const checkout = new AbortController();
   const signal = checkout.signal;
@@ -57,5 +57,20 @@ export function main() {
   if (seen.join("|") !== "shutdown:true|request:restart|nested:restart" || request.reason !== "restart") return 21;
   if (AbortSignal.any([AbortSignal.abort("declined"), deadline.signal]).reason !== "declined" || AbortSignal.any([]).aborted) return 22;
   if (!typeError(() => AbortSignal.any([checkout])) || !typeError(() => AbortSignal.any(5))) return 23;
+  // AbortSignal.timeout aborts on a timer with a TimeoutError DOMException; a payment request's
+  // deadline aborts the signal that follows it too, and the abort event fires once.
+  const paymentDeadline = AbortSignal.timeout(5);
+  const paymentRequest = AbortSignal.any([paymentDeadline]);
+  const fired = [];
+  paymentDeadline.onabort = (event) => fired.push(`${event.type}:${event.isTrusted}`);
+  paymentRequest.addEventListener("abort", () => fired.push("request:" + paymentRequest.reason.name));
+  if (paymentDeadline.aborted || !(paymentDeadline instanceof AbortSignal)) return 24;
+  for (const milliseconds of [-1, NaN, Infinity, 2 ** 53]) {
+    try { AbortSignal.timeout(milliseconds); return 25; } catch { /* out of an unsigned long long's range */ }
+  }
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const reason = paymentDeadline.reason;
+  if (!(reason instanceof DOMException) || reason.name !== "TimeoutError" || reason.code !== 23 || paymentRequest.reason !== reason) return 26;
+  if (fired.join("|") !== "abort:true|request:TimeoutError") return 27;
   return 0;
 }

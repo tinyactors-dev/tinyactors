@@ -81,10 +81,10 @@ new Response({ items: 3 });</file>
     </command>
   </case>
   <case id="abort">
-    <description>tests/abort.js runs and prints what it should: a controller's signal aborted once, with a reason or an AbortError DOMException, throwIfAborted, AbortSignal.abort, a subclass, and TypeErrors for new AbortSignal() and other receivers.</description>
+    <description>tests/abort.js runs and prints what it should on every target: a controller's signal aborted once, with a reason or an AbortError DOMException, throwIfAborted, AbortSignal.abort, a subclass, TypeErrors for new AbortSignal() and other receivers, and AbortSignal.timeout aborting on a timer with a TimeoutError DOMException, its abort event and a dependent signal's.</description>
     <command args="run tests/abort.js">
       <stdout>0</stdout>
-    </command>
+    </command><command args="run --target bytecode tests/abort.js"><stdout>0</stdout></command><command args="run --target wasm tests/abort.js"><stdout>0</stdout></command>
   </case>
   <case id="abort-onabort">
     <description>An onabort handler, set through the prototype's native setter, is called with the abort event when the controller aborts, after the abort listeners added before it, and once only.</description>

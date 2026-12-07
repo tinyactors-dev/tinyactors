@@ -1274,6 +1274,8 @@ bool ta_signal_new(ta_tinyscript_executor *state);
 /* timers.c */
 /* setTimeout and clearTimeout, as host protocol version 2's timer.set request and timer.cancel notification. */
 bool ta_timer_method(ta_tinyscript_executor *state, const ta_web_call *call);
+/* AbortSignal.timeout(milliseconds): a new signal a timer aborts with a TimeoutError DOMException. */
+bool ta_signal_timeout(ta_tinyscript_executor *state, ta_binary64 milliseconds);
 
 /* events.c */
 /* EventTarget.prototype or Event.prototype (native is the constructor), pushed; Event's phase
