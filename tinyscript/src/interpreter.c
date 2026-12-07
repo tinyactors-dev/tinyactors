@@ -341,7 +341,9 @@ static bool ta_generator_start(ta_tinyscript_executor *state)
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD,
             .value.ordinary = {.record = &generator->ordinary, .brand = TA_BRAND_GENERATOR}})) return false;
     double handle = ta_pop(state);
-    if (ta_function_info(state, callee).callable_kind == TA_JS_ASYNC_GENERATOR) {
+    /* The body running generator_start is the callee's own (its generic entry), whose kind says
+     * whether it is an async generator. */
+    if (ta_frame_top(state)->function->callable_kind == TA_JS_ASYNC_GENERATOR) {
         /* An async generator's state and 1-slot fast request queue (27.6.3). */
         ta_async_generator_state *ag = ta_allocate(&state->hot.managed, sizeof *ag, _Alignof(ta_async_generator_state));
         if (!ag) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -413,6 +415,12 @@ static bool ta_generator_delegate(ta_tinyscript_executor *state)
     if (mode == TA_RETURN_GENERATOR_VALUE) {
         const ta_frame *frame = ta_pop_frame(state);
         state->hot.value_count = frame->value_base;
+        /* An inner generator's { value, done }, still in the layout it was made in: value is its
+         * first field, an own data property, so the read needs no lookup. */
+        const ta_record *own = ta_tag_kind(result.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(result)) : NULL;
+        if (own && own->field_count == TA_RECORD_SHAPED && state->iterator_result_layout &&
+            own->compact.shape == ta_iterator_result_layout(state) && ta_tag_kind(own->compact.values[0]) != TA_ACCESSOR)
+            return ta_push_slot(state, (ta_binary64){.bits = own->compact.values[0]});
         return ta_push_slot(state, result) && ta_push_slot(state, ta_pack_value(TA_STRING, TA_FIELD_VALUE)) &&
             ta_vm_property_on(state, TA_INTRINSIC_PROPERTY_READ, NULL);
     }
