@@ -68,6 +68,14 @@
     <command args="run build/shape-hints.wasm"><stdout>0</stdout></command>
     <command args="disassemble build/shape-hints.wasm"><calls to="shape_read" after="1"/><matches pattern="^func [0-9]+ value_read_field$"/></command>
   </case>
+  <case id="array-length">
+    <description>The length of a value the compiler knows is an array is read from it (array_length), in a loop's test and after push and a length write; another receiver's length is read by name.</description>
+    <file name="length.js">export function main() { const a = [1, 2, 3]; let s = 0; for (let i = 0; i &lt; a.length; i++) s += a[i]; a.push(4); const pushed = a.length; a.length = 2; return [s, pushed, a.length, [].length, "abcd".length]; }</file>
+    <command args="run length.js"><stdout>[6,4,2,0,4]</stdout></command>
+    <command args="compile --out build/ length.js"/>
+    <command args="run build/length.wasm"><stdout>[6,4,2,0,4]</stdout></command>
+    <command args="disassemble build/length.wasm"><calls in="main" to="array_length" min="3"/></command>
+  </case>
   <case id="union-narrowing">
     <description>Inside if (event.type === "paid") and case "shipped": of switch (event.type), a discriminated union's field reads take the slots of the variant the literal names; the discriminant itself, at different slots across variants, is read by name. Objects built in another field order still read right through the guarded slot.</description>
     <file name="narrow.ts">type Placed = { type: "placed"; order: number; lines: number };

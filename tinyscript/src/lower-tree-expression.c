@@ -2279,6 +2279,17 @@ static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_
             .arguments = {(uint32_t[]){receiver, key}, 2}});
         return lowering->values[chain->values] != 0;
     }
+    /* An array's length is its own data property, which nothing replaces: read from the array. */
+    tinyparse_tree_cursor_storage name = frame->node;
+    if (!ta_tree_called(lowering, &frame->node) && !ta_tree_reference_tail(lowering, chain, &frame->node) &&
+        lowering->ir.nodes[receiver].type == TA_ARRAY && lowering->ir.nodes[key].type == TA_STRING &&
+        ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &name) &&
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name) == TA_GRAMMAR_identifier_name &&
+        ta_equal(ta_tree_text(lowering, &name), ta_text("length"))) {
+        lowering->values[chain->values] = ta_tree_intrinsic(&lowering->ir, &(ta_ir_call_intrinsic_fields){
+            .intrinsic = TA_INTRINSIC_ARRAY_LENGTH, .type = TA_NUMBER, .arguments = {&receiver, 1}});
+        return lowering->values[chain->values] != 0;
+    }
     receiver = ta_ir_box(&lowering->ir, receiver, ta_tree_site(lowering, &frame->node));
     lowering->values[chain->values] = receiver;
     chain->state[0] = key;
