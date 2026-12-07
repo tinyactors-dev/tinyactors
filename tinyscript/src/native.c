@@ -690,9 +690,10 @@ static bool ta_wide_overflow(ta_tinyscript_executor *state, const ta_wide_apply 
  * whether the call constructs, the object to convert, how (its hint, plus TA_REPLAY_EXOTIC when its
  * @@toPrimitive is guest code), OrdinaryToPrimitive's attempt, and how many pairs the journal holds.
  * A getter's read (TA_REPLAY_GETTER) has the getter as its object and its receiver in the attempt's
- * slot, since it makes no attempts. */
+ * slot, since it makes no attempts; a Proxy's get trap (TA_REPLAY_GETTER | TA_REPLAY_TRAP) has the
+ * proxy as its object and the key there. */
 enum { TA_REPLAY_WINDOW = 1, TA_REPLAY_COUNT, TA_REPLAY_CONSTRUCT, TA_REPLAY_OBJECT, TA_REPLAY_HOW, TA_REPLAY_ATTEMPT, TA_REPLAY_LOGGED };
-enum { TA_REPLAY_EXOTIC = 4, TA_REPLAY_GETTER = 8, TA_REPLAY_RECEIVER = TA_REPLAY_ATTEMPT };
+enum { TA_REPLAY_EXOTIC = 4, TA_REPLAY_GETTER = 8, TA_REPLAY_TRAP = 16, TA_REPLAY_RECEIVER = TA_REPLAY_ATTEMPT };
 typedef enum { TA_REPLAY_CONVERT, TA_REPLAY_EXOTIC_METHOD, TA_REPLAY_METHOD, TA_REPLAY_CONVERTED, TA_REPLAY_FINISHED, TA_REPLAY_GOT } ta_replay_step;
 
 static uint32_t ta_replay_local(const ta_frame *driver, unsigned local)
@@ -738,6 +739,12 @@ bool ta_replay_invoke(ta_tinyscript_executor *state, const ta_replay_invocation 
     replay->object = call->callee;
     replay->receiver = call->receiver;
     return ta_unsupported(state, call->reason);
+}
+
+bool ta_replay_trap_get(ta_tinyscript_executor *state, const ta_trap_read *read, ta_binary64 *value)
+{
+    if (state->replay && state->replay->cursor >= state->replay->logged) state->replay->trap = true;
+    return ta_replay_invoke(state, &(ta_replay_invocation){read->proxy, read->key, read->reason}, value);
 }
 
 bool ta_replay_getter(ta_tinyscript_executor *state, const ta_getter_read *read, ta_binary64 *value)
@@ -870,6 +877,13 @@ bool ta_replay_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_d
     ta_binary64 value = input->value;
     switch ((ta_replay_step)input->step) {
         case TA_REPLAY_CONVERT: {
+            if (ta_replay_local(driver, TA_REPLAY_HOW) & TA_REPLAY_TRAP) {
+                ta_binary64 parts[3];
+                if (!ta_proxy_get_trap(state, driver->locals[TA_REPLAY_OBJECT], parts)) return false;
+                if (!ta_callable(parts[2])) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                ta_binary64 arguments[3] = {parts[0], driver->locals[TA_REPLAY_RECEIVER], driver->locals[TA_REPLAY_OBJECT]};
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){parts[2], parts[1], arguments, 3, TA_REPLAY_GOT});
+            }
             if (ta_replay_local(driver, TA_REPLAY_HOW) & TA_REPLAY_GETTER)
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){driver->locals[TA_REPLAY_OBJECT],
                     driver->locals[TA_REPLAY_RECEIVER], NULL, 0, TA_REPLAY_GOT});
@@ -909,7 +923,8 @@ typedef struct { const ta_replay *replay; const ta_binary64 *frame; uint32_t cou
 static bool ta_replay_start(ta_tinyscript_executor *state, const ta_replay_request *request)
 {
     const ta_replay *replay = request->replay;
-    ta_binary64 how = {.number = replay->getter ? TA_REPLAY_GETTER : replay->hint | (replay->exotic ? TA_REPLAY_EXOTIC : 0u)};
+    ta_binary64 how = {.number = replay->getter ? TA_REPLAY_GETTER | (replay->trap ? TA_REPLAY_TRAP : 0u) :
+                                                  replay->hint | (replay->exotic ? TA_REPLAY_EXOTIC : 0u)};
     ta_binary64 attempt = replay->getter ? replay->receiver : (ta_binary64){.number = 0};
     if (request->shape.replayed) {
         ta_frame *driver = ta_frame_top(state);
@@ -1287,8 +1302,10 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         return ta_generator_resume(state, &call);
     }
     ta_native_arguments args = {frame + 2, count};
+    /* Temporal's natives read a Proxy only through ta_temporal_get, which journals its get trap. */
     if (__builtin_expect(ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}), 0) &&
-        !(id == TA_NATIVE_STATIC_REFLECT_GET && count && !ta_proxy_object(state, args.values[0]) && !construct)) {
+        !(id == TA_NATIVE_STATIC_REFLECT_GET && count && !ta_proxy_object(state, args.values[0]) && !construct) &&
+        !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_temporal_native(id))) {
         if (id == TA_NATIVE_STATIC_REFLECT_GET && !construct && !truth_result && count && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
             ta_proxy_object(state, args.values[0]) && (count < 3 || args.values[2].bits == args.values[0].bits)) {
             /* Reflect.get(proxy, key) with the proxy as its receiver: the property read, whose get trap runs on

@@ -340,12 +340,14 @@ typedef struct {
  * native's later conversions interleave with reads a retry would repeat after them. */
 enum { TA_REPLAY_SNAPSHOTS = 4 };
 /* A getter that is guest code is journaled as a conversion is: its pair is (the getter, its value),
- * and a request for it names the getter (object) and its receiver, with getter set. */
+ * and a request for it names the getter (object) and its receiver, with getter set. A Proxy's get
+ * trap is too, with trap also set: its pair is (the proxy, the trap's value), and its request names
+ * the proxy (object) and the key (receiver). */
 typedef struct {
     uint32_t journal, first, logged, cursor;
     ta_binary64 object, receiver;
     uint8_t hint;
-    bool exotic, requested, getter, closed;
+    bool exotic, requested, getter, trap, closed;
     uint8_t snapshot_count, snapshot_stored, snapshot_cursor;
     double snapshots[TA_REPLAY_SNAPSHOTS];
 } ta_replay;
@@ -803,6 +805,9 @@ bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary
 /* Whether the proxy's handler has no get trap, so that ToPrimitive reads @@toPrimitive, toString
  * and valueOf as its target would: false when it has one; a TypeError once revoked. */
 bool ta_proxy_untrapped_get(ta_tinyscript_executor *state, ta_binary64 proxy, bool *untrapped);
+/* The proxy's target, handler and get trap (parts[0] to [2]), for the trap call a restartable
+ * native journals (d-native-coercion-replay); a TypeError once revoked. */
+bool ta_proxy_get_trap(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 parts[3]);
 /* Whether the key is a proxy's own property (mode TA_RETURN_OWNED or _VALUE) or its own enumerable one
  * (TA_RETURN_ENUMERABLE or _VALUE), by Object.getOwnPropertyDescriptor through its trap: answered on
  * the stack, or by the frame it starts. */

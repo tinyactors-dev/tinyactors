@@ -199,10 +199,20 @@ bool ta_temporal_get(ta_tinyscript_executor *state, ta_temporal_property propert
         return false;
     if (call.target.bits) {
         /* A getter: a Temporal one runs here (a Temporal prototype given as a property bag); a
-         * guest getter or a Proxy's trap needs a guest frame. */
+         * guest getter or a Proxy's get trap is journaled (d-native-coercion-replay). */
+        static const char reason[] = "a Temporal argument whose property is a getter or a Proxy trap (a native calls no guest code)";
         (void)ta_pop_slot(state); /* the plan's placeholder */
-        if (call.trap || ta_tag_kind(call.target.bits) != TA_NATIVE || !ta_temporal_native((uint32_t)call.target.bits))
-            return ta_unsupported(state, "a Temporal argument whose property is a getter or a Proxy trap (a native calls no guest code)");
+        if (call.trap) {
+            /* The trap's arguments: the target, the key and the proxy whose handler has the trap. */
+            ta_binary64 proxy = ta_pop_slot(state), key = ta_pop_slot(state);
+            (void)ta_pop_slot(state);
+            if (call.trap != TA_TRAP_GET || !ta_proxy_object(state, proxy)) return ta_unsupported(state, reason);
+            return ta_replay_trap_get(state, &(ta_trap_read){proxy, key, reason}, value);
+        }
+        if (ta_tag_kind(call.target.bits) != TA_NATIVE && ta_callable(call.target))
+            return ta_replay_invoke(state, &(ta_replay_invocation){call.target, call.receiver, reason}, value);
+        if (ta_tag_kind(call.target.bits) != TA_NATIVE || !ta_temporal_native((uint32_t)call.target.bits))
+            return ta_unsupported(state, reason);
         if (!ta_temporal_method(state, &(ta_temporal_call){(uint32_t)call.target.bits, call.receiver, {NULL, 0}})) return false;
     }
     *value = ta_pop_slot(state);

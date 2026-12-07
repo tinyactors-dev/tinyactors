@@ -135,6 +135,11 @@ static bool ta_proxy_parts(ta_tinyscript_executor *state, ta_binary64 proxy, ta_
         ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform an operation on a proxy that has been revoked");
 }
 
+bool ta_proxy_get_trap(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 parts[3])
+{
+    return ta_proxy_parts(state, proxy, parts) && ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_GET}, &parts[2]);
+}
+
 bool ta_proxy_untrapped_get(ta_tinyscript_executor *state, ta_binary64 proxy, bool *untrapped)
 {
     ta_binary64 parts[2], trap;

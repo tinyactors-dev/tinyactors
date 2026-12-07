@@ -1158,6 +1158,11 @@ bool ta_replay_getter(ta_tinyscript_executor *state, const ta_getter_read *read,
  * cursor, or the request, which unwinds a restartable native; any other native refuses it. */
 typedef struct { ta_binary64 callee, receiver; const char *reason; } ta_replay_invocation;
 bool ta_replay_invoke(ta_tinyscript_executor *state, const ta_replay_invocation *call, ta_binary64 *value);
+/* Get(proxy, key) through the proxy's get trap, with the proxy as receiver, journaled as a getter
+ * is; the key is a String or a Symbol, and the caller has checked that the trap's result needs no
+ * invariant check. */
+typedef struct { ta_binary64 proxy, key; const char *reason; } ta_trap_read;
+bool ta_replay_trap_get(ta_tinyscript_executor *state, const ta_trap_read *read, ta_binary64 *value);
 /* Object.prototype's __defineGetter__, __defineSetter__, __lookupGetter__ and __lookupSetter__ (Annex B). */
 bool ta_legacy_accessor_method(ta_tinyscript_executor *state, const ta_method_call *call);
 bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable);

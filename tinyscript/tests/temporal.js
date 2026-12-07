@@ -40,5 +40,12 @@ export function main() {
   if (new Date(0).toTemporalInstant().toString() !== "1970-01-01T00:00:00Z") return 15;
   if (!(T.Now.instant() instanceof T.Instant) || T.Now.timeZoneId() !== "UTC" ||
       T.Now.zonedDateTimeISO("+01:00").offset !== "+01:00" || !(T.Now.plainDateISO() instanceof T.PlainDate)) return 16;
+  // A property bag or options object that is a Proxy, or has getters: each read runs the guest
+  // code once, in the specification's order.
+  const log = [];
+  const bag = new Proxy({ year: 2021, month: 2, day: 3 }, { get(target, key) { log.push(String(key)); return target[key]; } });
+  const options = { get overflow() { log.push("overflow"); return { toString() { log.push("toString"); return "reject"; } }; } };
+  if (T.PlainDate.from(bag, options).toString() !== "2021-02-03" ||
+      log.join() !== "calendar,day,month,monthCode,year,overflow,toString") return 17;
   return 0;
 }
