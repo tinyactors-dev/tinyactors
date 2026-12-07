@@ -108,6 +108,10 @@ typedef struct {
     uint32_t slot;
     uint8_t type;
     bool cell;
+    /* A cell's binding that nothing writes once initialized (ta_tree_shadow): one past the plain
+     * local that holds its value too, which this function's reads take; 0 for none. */
+    uint32_t shadow;
+    uint8_t shadow_type;
 } ta_tree_local;
 
 /* The direct reads of parameters in their dead zone one function's defaults may hold. */

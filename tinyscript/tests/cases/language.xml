@@ -1078,6 +1078,11 @@ order o1: 3 lines 3/4/5 pen,ink,pad
   <description>tests/control.js runs and prints what it should.</description>
   <command args="run tests/control.js"><stdout>0</stdout></command>
   </case>
+  <case id="captured-binding">
+  <description>tests/captured-binding.js runs and prints what it should, on both targets.</description>
+  <command args="run --target bytecode tests/captured-binding.js"><stdout>0</stdout></command>
+  <command args="run --target wasm tests/captured-binding.js"><stdout>0</stdout></command>
+  </case>
   <case id="unicode-identifiers">
   <description>tests/unicode-identifiers.js runs and prints what it should.</description>
   <command args="run tests/unicode-identifiers.js"><stdout>35</stdout></command>

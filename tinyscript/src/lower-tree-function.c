@@ -35,7 +35,7 @@ static uint32_t ta_tree_add_local(ta_tree_lowering *lowering, uint32_t binding, 
         if (slot >= TA_MAX_LOCALS) return ta_tree_frame_full(lowering);
         if (!ta_append_local_type(lowering->program->scratch, function, type)) return ta_tree_frame_full(lowering);
     }
-    if (!ta_tree_add_entry(lowering, (ta_tree_local){binding, slot, TA_DYNAMIC, cell})) return UINT32_MAX;
+    if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = slot, .type = TA_DYNAMIC, .cell = cell})) return UINT32_MAX;
     return slot;
 }
 
@@ -118,6 +118,32 @@ uint32_t ta_tree_initialize(ta_tree_lowering *lowering, const tinyparse_tree_cur
     return ta_tree_initialize_binding(lowering, ta_tree_declared(lowering, node), value);
 }
 
+/* A captured const, or a captured let nothing assigns, keeps its value in a plain local too, typed
+ * as the value is, and this function's reads after its initialization take that local instead of
+ * the cell: nothing writes the cell again. Code after a declaration in its scope runs after it,
+ * but in a switch, whose clauses may be entered past it; so not there, and not where a direct eval
+ * may assign a let. Returns the value to store in the cell, teed into the local. */
+static uint32_t ta_tree_shadow(ta_tree_lowering *lowering, ta_tree_local *local, uint32_t value)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    if (local == NULL || value == 0 || local->binding >= resolved->binding_count) return value;
+    const ta_resolved_binding *entry = &resolved->bindings[local->binding];
+    const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
+    uint8_t type = lowering->ir.nodes[value].type;
+    if ((entry->kind != TA_BIND_CONST && (entry->kind != TA_BIND_LET || entry->assigned)) ||
+        scope->symbol == TA_GRAMMAR_switch_body || scope->function != lowering->function ||
+        (scope->function != TA_RESOLVE_NONE && resolved->functions[scope->function].sees_eval) ||
+        type == TA_VOID || type == TA_IR_NEVER) return value;
+    ta_function *function = lowering->body->function;
+    if (local->shadow == 0 || local->shadow_type != type) {
+        uint32_t slot = function->parameter_count + function->local_count;
+        if (slot + 1 >= TA_MAX_LOCALS || !ta_append_local_type(lowering->program->scratch, function, type)) return value;
+        local->shadow = slot + 1;
+        local->shadow_type = type;
+    }
+    return ta_ir_local_tee(&lowering->ir, (ta_ir_local_tee_fields){.local = local->shadow - 1, .variable = type, .value = value});
+}
+
 uint32_t ta_tree_initialize_binding(ta_tree_lowering *lowering, uint32_t binding, uint32_t value)
 {
     if (value == 0 || binding == TA_RESOLVE_NONE) return 0;
@@ -131,13 +157,14 @@ uint32_t ta_tree_initialize_binding(ta_tree_lowering *lowering, uint32_t binding
     }
     if (local != NULL && local->cell)
         /* Its cell was made by the prologue: a var's is written, a lexical one's leaves its dead zone. */
-        return ta_tree_cell_store(lowering, &(ta_tree_store){local->slot, value,
+        return ta_tree_cell_store(lowering, &(ta_tree_store){local->slot, ta_tree_shadow(lowering, local, value),
                                   entry->kind == TA_BIND_VAR ? TA_INTRINSIC_CELL_WRITE : TA_INTRINSIC_CELL_INIT});
     if (local != NULL) return ta_tree_name_write(lowering, &(ta_tree_name){TA_TREE_NAME_LOCAL, local->type, local->slot, 0}, value);
     if (entry->captured) {
         if (lowering->resolved->scopes[entry->scope].function != lowering->function) return 0;
         uint32_t slot = ta_tree_add_local(lowering, binding, true);
         if (slot == UINT32_MAX) return 0;
+        value = ta_tree_shadow(lowering, ta_tree_local_of(lowering, binding), value);
         return ta_ir_local_set(&lowering->ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_BOOLEAN,
             .value = ta_tree_cell_new(lowering, value)});
     }
@@ -958,7 +985,7 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
     uint32_t scope = resolved->functions[lowering->function].scope;
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
         if (resolved->bindings[binding].kind != TA_BIND_SELF || resolved->scopes[scope].kind == TA_SCOPE_CLASS) continue;
-        if (!body_of->generic_source || !ta_tree_add_entry(lowering, (ta_tree_local){binding, callee, TA_DYNAMIC, false})) return false;
+        if (!body_of->generic_source || !ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = callee, .type = TA_DYNAMIC})) return false;
     }
     /* A captured parameter or name moves into a cell holding its value, read through it from here on;
      * a parameter in the parameters' dead zone, into an uninitialized cell (ta_tree_parameters). */
@@ -975,7 +1002,7 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
         uint32_t argument = dead ? 0 : ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = local->slot, .type = local->type});
         ta_tree_prologue_add(lowering, prologue, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot,
             .variable = TA_BOOLEAN, .value = ta_tree_cell_new(lowering, argument)}));
-        *local = (ta_tree_local){local->binding, slot, TA_DYNAMIC, true};
+        *local = (ta_tree_local){.binding = local->binding, .slot = slot, .type = TA_DYNAMIC, .cell = true};
     }
     /* The captured names a default, a pattern or the rest binds: an uninitialized cell each, which a
      * closure in an earlier default may capture; binding them initializes it. */

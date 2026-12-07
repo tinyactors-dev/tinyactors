@@ -405,10 +405,12 @@ ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cu
         if (lowering->arguments_cell) return (ta_tree_name){TA_TREE_NAME_CELL, TA_DYNAMIC, lowering->arguments_cell - 1, 0};
         return (ta_tree_name){0};
     }
-    for (uint32_t i = 0; i < lowering->local_count; ++i)
-        if (lowering->locals[i].binding == binding)
-            return (ta_tree_name){lowering->locals[i].cell ? TA_TREE_NAME_CELL : TA_TREE_NAME_LOCAL, lowering->locals[i].type,
-                                  lowering->locals[i].slot, 0};
+    for (uint32_t i = 0; i < lowering->local_count; ++i) {
+        const ta_tree_local *local = &lowering->locals[i];
+        if (local->binding != binding) continue;
+        if (local->shadow != 0) return (ta_tree_name){TA_TREE_NAME_LOCAL, local->shadow_type, local->shadow - 1, 0};
+        return (ta_tree_name){local->cell ? TA_TREE_NAME_CELL : TA_TREE_NAME_LOCAL, local->type, local->slot, 0};
+    }
     const ta_resolved_binding *entry = &lowering->resolved->bindings[binding];
     if ((entry->kind != TA_BIND_FUNCTION && entry->kind != TA_BIND_IMPORT) ||
         lowering->resolved->scopes[entry->scope].kind != TA_SCOPE_MODULE) return (ta_tree_name){0};
@@ -505,7 +507,7 @@ bool ta_tree_redeclare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *s
             if (earlier.binding != other || *slot != UINT32_MAX) continue;
             /* A typed parameter keeps its type: a var of the same name is refused (not widened yet). */
             if (!earlier.cell && earlier.type != TA_DYNAMIC) return false;
-            if (!ta_tree_add_entry(lowering, (ta_tree_local){binding, earlier.slot, earlier.type, earlier.cell})) return false;
+            if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = earlier.slot, .type = earlier.type, .cell = earlier.cell})) return false;
             *slot = earlier.slot;
         }
     }
@@ -537,7 +539,7 @@ uint32_t ta_tree_declare_binding(ta_tree_lowering *lowering, uint32_t binding, u
         slot = function->parameter_count + function->local_count;
         if (!ta_append_local_type(lowering->program->scratch, function, type)) return ta_tree_frame_full(lowering);
     }
-    if (!ta_tree_add_entry(lowering, (ta_tree_local){binding, slot, type, false})) return UINT32_MAX;
+    if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = slot, .type = type})) return UINT32_MAX;
     return slot;
 }
 
@@ -1019,8 +1021,8 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
             continue;
         }
         if (!base && ta_tree_widened(lowering, binding)) function->parameter_types[index] = TA_DYNAMIC;
-        if (!ta_tree_add_entry(lowering, (ta_tree_local){binding, index + base,
-            base ? TA_DYNAMIC : function->parameter_types[index], false})) return 0;
+        if (!ta_tree_add_entry(lowering, (ta_tree_local){.binding = binding, .slot = index + base,
+            .type = base ? TA_DYNAMIC : function->parameter_types[index]})) return 0;
     }
     /* An arrow's body is its arrow_body child's (a node of no field): a block, or an expression
      * whose value it returns. */
