@@ -75,13 +75,23 @@ static bool ta_add_override(ta_tinyscript_executor *state, uint32_t id, ta_binar
         *map = (ta_ordered_table){.mapped = true};
         if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = map})) return false;
         state->overrides = (uint32_t)ta_pop(state);
-        state->hot.has_overrides = true;
     }
     ta_map_pair pair = {.key = ta_index_key(id), .value = copy.bits};
     if (!ta_map_put(ta_handle_slot(state, state->overrides)->value.table, &pair, arena)) return false;
+    state->hot.override_mask |= UINT64_C(1) << (id & 63u);
     uint32_t slot = ta_override_slot(id);
     if (state->image_overrides[slot].image == id) state->image_overrides[slot].epoch = 0;
     return true;
+}
+
+/* The override mask (the hot state's) of the session's copies, from its overrides table. */
+void ta_load_override_mask(ta_tinyscript_executor *state)
+{
+    state->hot.override_mask = 0;
+    if (!state->overrides) return;
+    const ta_ordered_table *map = ta_handle_slot(state, state->overrides)->value.table;
+    for (uint32_t i = 0; i < map->used; ++i)
+        state->hot.override_mask |= UINT64_C(1) << ((uint32_t)map->entries[i].key.value & 63u);
 }
 
 /* A copy of a table's storage in the session's heap: the collector moves only what lies there. */

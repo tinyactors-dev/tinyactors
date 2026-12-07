@@ -130,6 +130,8 @@ typedef struct {
     bool has_guest_accessors;
 } ta_image_heap;
 
+/* Sets the hot state's override mask from the session's overrides table, as it is swapped in. */
+void ta_load_override_mask(ta_tinyscript_executor *state);
 /* Builds the image heap at the end of prepare, in the free part of the module's arena. */
 bool ta_build_image(ta_tinyscript_module *module, ta_arena *arena);
 

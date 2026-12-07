@@ -243,7 +243,6 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
     hot->builtins_patched = kept->builtins_patched;
     hot->has_proxies = kept->has_proxies;
     hot->has_shared = kept->has_shared;
-    hot->has_overrides = kept->overrides != 0;
     hot->image_top = module->image.top;
     hot->image_count = module->image.count;
     hot->root = kept->root;
@@ -275,6 +274,7 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
     executor->call_overflow = 0;
     executor->iterator_result_layout = kept->iterator_result_layout;
     executor->overrides = kept->overrides;
+    ta_load_override_mask(executor);
     executor->layout_head = kept->layout_head;
     executor->packed = kept->flags & TA_KEPT_PACKED;
     executor->protocol = kept->protocol_v2 ? 2 : 1;

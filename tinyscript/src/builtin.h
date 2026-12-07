@@ -589,9 +589,12 @@ typedef struct {
     const char *error_message;
     ta_object *objects;
     uint32_t object_count, free_head;
-    bool importing_data, has_read_only_fields, has_read_only_index, has_guest_accessors, builtins_patched, has_overrides, has_proxies;
+    bool importing_data, has_read_only_fields, has_read_only_index, has_guest_accessors, builtins_patched, has_proxies;
     bool has_shared; /* The session has held a TA_OBJECT_SHARED handle: collections and close release them. */
     uint32_t read_only_mask; /* 32-bit filter over session read-only keys (ta_key_hash & 31). */
+    /* Image handles the session has copied (ta_writable_record), by bit id & 63: an image handle whose
+     * bit is clear names the image's own object. */
+    uint64_t override_mask;
     const ta_record *root; /* Object.prototype: changed only through ta_writable_record. */
     ta_arena managed;
     const uint32_t *image_slots; /* The image's first function table, by slot. */
@@ -1955,7 +1958,7 @@ static inline ta_object *ta_session_object_at(const ta_tinyscript_executor *stat
         const ta_object *slot = hot->objects - id;
         return slot->kind == kind ? (ta_object *)(uintptr_t)slot : NULL;
     }
-    if (__builtin_expect(!hot->has_overrides && id > TA_IMAGE_BASE && id - TA_IMAGE_BASE <= hot->image_count, 1)) {
+    if (__builtin_expect(!(hot->override_mask >> (id & 63u) & 1u) && id > TA_IMAGE_BASE && id - TA_IMAGE_BASE <= hot->image_count, 1)) {
         const ta_object *slot = hot->image_top - (id - TA_IMAGE_BASE);
         return slot->kind == kind ? (ta_object *)(uintptr_t)slot : NULL;
     }
@@ -1972,7 +1975,7 @@ static inline ta_object *ta_object_at(const ta_tinyscript_executor *state, doubl
                 const ta_object *slot = hot->objects - integer;
                 return slot->kind == kind ? (ta_object *)(uintptr_t)slot : NULL;
             }
-            if (__builtin_expect(!hot->has_overrides && integer > TA_IMAGE_BASE && integer - TA_IMAGE_BASE <= hot->image_count, 1)) {
+            if (__builtin_expect(!(hot->override_mask >> (integer & 63u) & 1u) && integer > TA_IMAGE_BASE && integer - TA_IMAGE_BASE <= hot->image_count, 1)) {
                 const ta_object *slot = hot->image_top - (integer - TA_IMAGE_BASE);
                 return slot->kind == kind ? (ta_object *)(uintptr_t)slot : NULL;
             }
