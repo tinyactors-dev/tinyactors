@@ -1046,6 +1046,7 @@ bool ta_species_start(ta_tinyscript_executor *state, const ta_iterator_method *c
  * indexOf and lastIndexOf on the driver TA_DRIVER_ELEMENTS when the receiver is a Proxy, or an index
  * accessor or a length getter can meet a step (driven); else the array native answers. */
 bool ta_elements_start(ta_tinyscript_executor *state, const ta_iterator_method *call, bool *driven);
+bool ta_elements_join_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_elements_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_species_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_method *call);

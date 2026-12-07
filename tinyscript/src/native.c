@@ -2083,6 +2083,10 @@ invoke:;
             state->hot.status = running;
             return ta_replay_start(state, &(ta_replay_request){&replay, frame, count, base, shape, truth_result});
         }
+        if (!ok && id == TA_NATIVE_PROTO_ARRAY_JOIN && replay.closed && state->hot.status == TA_TINYSCRIPT_UNSUPPORTED && !state->hot.pending_error) {
+            state->hot.status = running;
+            return ta_elements_join_start(state, &(ta_iterator_method){id, frame, count, base, truth_result});
+        }
     }
     if (ok && ta_tag_kind(date_invoke.bits) != TA_VOID) {
         state->hot.value_count = base;

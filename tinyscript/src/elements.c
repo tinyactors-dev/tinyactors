@@ -14,7 +14,7 @@
 enum {
     TA_ELEMENTS_REVERSE, TA_ELEMENTS_TO_REVERSED, TA_ELEMENTS_WITH, TA_ELEMENTS_TO_SPLICED, TA_ELEMENTS_COPY_WITHIN,
     TA_ELEMENTS_FILL, TA_ELEMENTS_UNSHIFT, TA_ELEMENTS_SHIFT, TA_ELEMENTS_PUSH, TA_ELEMENTS_INCLUDES, TA_ELEMENTS_INDEX_OF,
-    TA_ELEMENTS_LAST_INDEX_OF, TA_ELEMENTS_MODES
+    TA_ELEMENTS_LAST_INDEX_OF, TA_ELEMENTS_JOIN, TA_ELEMENTS_MODES
 };
 /* The operands: O, the record, A (the array made, or reverse's upper value), k (the index read),
  * a value kept across requests, the index written (or a loop's end), and a count (or reverse's
@@ -32,7 +32,9 @@ enum {
     TA_ELEMENTS_MOVES_DONE, TA_ELEMENTS_SHIFT_GOT, TA_ELEMENTS_SHIFT_DELETED, TA_ELEMENTS_STORE, TA_ELEMENTS_STORED,
     TA_ELEMENTS_LENGTH_SET, TA_ELEMENTS_SEARCH, TA_ELEMENTS_SEARCH_HAS, TA_ELEMENTS_SEARCH_GOT,
     TA_ELEMENTS_PAIR, TA_ELEMENTS_LOWER_HAS, TA_ELEMENTS_LOWER_GOT, TA_ELEMENTS_UPPER_HAS, TA_ELEMENTS_UPPER_GOT,
-    TA_ELEMENTS_PAIR_WRITTEN, TA_ELEMENTS_SHIFT_FIRST, TA_ELEMENTS_LENGTH_WRITTEN, TA_ELEMENTS_PHASES
+    TA_ELEMENTS_PAIR_WRITTEN, TA_ELEMENTS_SHIFT_FIRST, TA_ELEMENTS_LENGTH_WRITTEN,
+    TA_ELEMENTS_JOIN_SEP, TA_ELEMENTS_JOIN_SEP_GOT, TA_ELEMENTS_JOIN_NEXT, TA_ELEMENTS_JOIN_GOT, TA_ELEMENTS_JOIN_STR, TA_ELEMENTS_JOIN_DONE,
+    TA_ELEMENTS_PHASES
 };
 /* Reverse's flags: lowerExists, upperExists, and its writes done (two bits). */
 enum { TA_ELEMENTS_LOWER = 1, TA_ELEMENTS_UPPER = 2, TA_ELEMENTS_WRITES = 4 };
@@ -323,6 +325,27 @@ static bool ta_elements_prepare(ta_tinyscript_executor *state, ta_frame *driver,
             locals[TA_ELEMENTS_TO] = ta_elements_number(length + count);
             at->phase = TA_ELEMENTS_STORE;
             return true;
+        case TA_ELEMENTS_JOIN: {
+            if (!ta_elements_create(state, driver, 0)) return false;
+            locals[TA_ELEMENTS_INDEX] = ta_elements_number(0);
+            ta_binary64 sep = ta_elements_argument(state, driver, 0);
+            uint8_t sep_kind = ta_tag_kind(sep.bits);
+            if (sep_kind == TA_VOID) {
+                locals[TA_ELEMENTS_HELD] = ta_pack_value(TA_STRING, (double)INT32_MIN + 1 + ',');
+                at->phase = TA_ELEMENTS_JOIN_NEXT;
+                return true;
+            }
+            if (sep_kind == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+            if (ta_object_type(sep_kind)) {
+                locals[TA_ELEMENTS_HELD] = sep;
+                at->phase = TA_ELEMENTS_JOIN_SEP;
+                return true;
+            }
+            if (!ta_value_string(state, sep)) return false;
+            locals[TA_ELEMENTS_HELD] = ta_pack_value(TA_STRING, ta_pop(state));
+            at->phase = TA_ELEMENTS_JOIN_NEXT;
+            return true;
+        }
         default: { /* includes, indexOf, lastIndexOf: fromIndex as k (none past the end: a miss). */
             double k;
             if (mode == TA_ELEMENTS_LAST_INDEX_OF) {
@@ -355,7 +378,7 @@ static bool ta_elements_run(ta_tinyscript_executor *state, ta_frame *driver, ta_
     ta_driver_got got;
     for (;;) {
         if ((at.phase == TA_ELEMENTS_COPY || at.phase == TA_ELEMENTS_MOVE || at.phase == TA_ELEMENTS_STORE ||
-             at.phase == TA_ELEMENTS_SEARCH || at.phase == TA_ELEMENTS_PAIR) && budget-- == 0) {
+             at.phase == TA_ELEMENTS_SEARCH || at.phase == TA_ELEMENTS_PAIR || at.phase == TA_ELEMENTS_JOIN_NEXT) && budget-- == 0) {
             ta_driver_continue(driver, ta_elements_step(mode, at.phase));
             return true;
         }
@@ -625,6 +648,46 @@ static bool ta_elements_run(ta_tinyscript_executor *state, ta_frame *driver, ta_
                 at.phase = TA_ELEMENTS_PAIR_WRITTEN;
                 continue;
             }
+            case TA_ELEMENTS_JOIN_SEP:
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_STRING),
+                    undefined, &locals[TA_ELEMENTS_HELD], 1, ta_elements_step(mode, TA_ELEMENTS_JOIN_SEP_GOT)});
+            case TA_ELEMENTS_JOIN_SEP_GOT:
+                locals[TA_ELEMENTS_HELD] = at.value;
+                at.phase = TA_ELEMENTS_JOIN_NEXT;
+                continue;
+            case TA_ELEMENTS_JOIN_NEXT: {
+                double length = ta_elements_count(state, driver, TA_ELEMENTS_LENGTH);
+                if (k >= length) {
+                    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ARRAY_JOIN),
+                        locals[TA_ELEMENTS_RESULT], &locals[TA_ELEMENTS_HELD], 1, ta_elements_step(mode, TA_ELEMENTS_JOIN_DONE)});
+                }
+                got = ta_driver_get(state, driver, &(ta_driver_read){locals[TA_ELEMENTS_OBJECT], ta_elements_number(k),
+                    ta_elements_step(mode, TA_ELEMENTS_JOIN_GOT), &at.value});
+                if (got != TA_DRIVER_GET_VALUE) return ta_elements_ended(got);
+            }
+            /* fall through */
+            case TA_ELEMENTS_JOIN_GOT: {
+                uint8_t kind = ta_tag_kind(at.value.bits);
+                if (kind == TA_VOID || kind == TA_NULL) {
+                    at.value = ta_pack_value(TA_STRING, (double)INT32_MIN);
+                } else if (kind == TA_SYMBOL) {
+                    return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+                } else if (ta_object_type(kind)) {
+                    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_STRING),
+                        undefined, &at.value, 1, ta_elements_step(mode, TA_ELEMENTS_JOIN_STR)});
+                } else {
+                    if (!ta_value_string(state, at.value)) return false;
+                    at.value = ta_pack_value(TA_STRING, ta_pop(state));
+                }
+            }
+            /* fall through */
+            case TA_ELEMENTS_JOIN_STR:
+                if (!ta_elements_store(state, &(ta_elements_entry){locals[TA_ELEMENTS_RESULT], k, at.value})) return false;
+                locals[TA_ELEMENTS_INDEX] = ta_elements_number(k + 1);
+                at.phase = TA_ELEMENTS_JOIN_NEXT;
+                continue;
+            case TA_ELEMENTS_JOIN_DONE:
+                return ta_driver_return(state, driver, at.value);
             default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         }
     }
@@ -646,6 +709,7 @@ static unsigned ta_elements_mode(uint32_t id)
         [TA_ELEMENTS_UNSHIFT] = TA_NATIVE_PROTO_ARRAY_UNSHIFT, [TA_ELEMENTS_SHIFT] = TA_NATIVE_PROTO_ARRAY_SHIFT,
         [TA_ELEMENTS_PUSH] = TA_NATIVE_ARRAY_APPEND, [TA_ELEMENTS_INCLUDES] = TA_NATIVE_ARRAY_INCLUDES,
         [TA_ELEMENTS_INDEX_OF] = TA_NATIVE_ARRAY_INDEX_OF, [TA_ELEMENTS_LAST_INDEX_OF] = TA_NATIVE_ARRAY_LAST_INDEX_OF,
+        [TA_ELEMENTS_JOIN] = TA_NATIVE_PROTO_ARRAY_JOIN,
     };
     unsigned mode = 0;
     while (mode < TA_ELEMENTS_MODES && natives[mode] != id) ++mode;
@@ -721,14 +785,8 @@ static bool ta_elements_guest(ta_tinyscript_executor *state, const ta_iterator_m
     return true;
 }
 
-bool ta_elements_start(ta_tinyscript_executor *state, const ta_iterator_method *call, bool *driven)
+static bool ta_elements_launch(ta_tinyscript_executor *state, const ta_iterator_method *call, unsigned mode)
 {
-    unsigned mode = ta_elements_mode(call->id);
-    *driven = false;
-    if (mode == TA_ELEMENTS_MODES) return true;
-    if (!ta_elements_guest(state, call, driven)) return false;
-    if (!*driven) return true;
-    *driven = false;
     ta_binary64 zero = ta_elements_number(0), undefined = ta_pack_value(TA_VOID, 0);
     const ta_binary64 fields[TA_ELEMENTS_ARGUMENTS] = {zero, zero, zero, zero};
     if (!ta_array_from_arguments(state, (ta_native_arguments){fields, TA_ELEMENTS_ARGUMENTS}, false)) return false;
@@ -743,6 +801,23 @@ bool ta_elements_start(ta_tinyscript_executor *state, const ta_iterator_method *
     if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_ELEMENTS, .operands = operands, .count = TA_DRIVER_SLOTS - 1,
             .truth_result = call->truth_result})) return false;
     ta_driver_continue(ta_frame_top(state), ta_elements_step(mode, TA_ELEMENTS_START));
+    return true;
+}
+
+bool ta_elements_join_start(ta_tinyscript_executor *state, const ta_iterator_method *call)
+{
+    return ta_elements_launch(state, call, TA_ELEMENTS_JOIN);
+}
+
+bool ta_elements_start(ta_tinyscript_executor *state, const ta_iterator_method *call, bool *driven)
+{
+    unsigned mode = ta_elements_mode(call->id);
+    *driven = false;
+    if (mode == TA_ELEMENTS_MODES) return true;
+    if (!ta_elements_guest(state, call, driven)) return false;
+    if (!*driven) return true;
+    *driven = false;
+    if (!ta_elements_launch(state, call, mode)) return false;
     *driven = true;
     return true;
 }

@@ -21,7 +21,6 @@ built-ins/Array/prototype/flat/proxy-access-count.js
 built-ins/Array/prototype/flat/target-array-non-extensible.js
 built-ins/Array/prototype/flat/target-array-with-non-configurable-property.js
 built-ins/Array/prototype/flat/target-array-with-non-writable-property.js
-built-ins/Array/prototype/join/S15.4.4.5_A3.2_T2.js
 built-ins/Array/prototype/reverse/length-exceeding-integer-limit-with-proxy.js
 built-ins/Array/prototype/splice/property-traps-order-with-species.js
 built-ins/Array/prototype/toString/S15.4.4.2_A1_T4.js
@@ -109,10 +108,6 @@ built-ins/TypedArrayConstructors/internals/Set/key-is-valid-index-prototype-chai
 built-ins/global/S10.2.3_A1.3_T3.js
 
 # harness: 4 failing (runtime-error 4); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
-harness/deepEqual-deep.js
-harness/deepEqual-mapset.js
-harness/deepEqual-object.js
-harness/wellKnownIntrinsicObjects.js
 
 # intl402/Intl: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 intl402/Intl/getCanonicalLocales/has-property.js
