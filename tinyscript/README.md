@@ -610,7 +610,7 @@ the plan, so update both in one commit):
 | p4-resumable-compile | todo | The compiler resolves imports through the host protocol, resumably |
 | p4-temporal | done (6e7188fe) | Temporal, on the clock effect and host-supplied time-zone data |
 | p4-intl | done (2100cfc8) | Intl, built only when used, with host-supplied locale data, "en" without it |
-| p4-realms | later | Several realms over one heap: test262's createRealm |
+| p4-realms | done (19f56002) | Several realms over one heap: test262's createRealm |
 | p4-shared-memory | doing | SharedArrayBuffer, Atomics and test262's $262.agent |
 
 `mise run census` fetches the pinned corpus, runs the census over it and
