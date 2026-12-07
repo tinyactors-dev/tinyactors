@@ -33,9 +33,8 @@ intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subt
 language/comments/S7.4_A5.js
 language/comments/S7.4_A6.js
 
-# language/expressions: 6 failing (0 run now: none; 6 not run)
+# language/expressions: 3 failing (0 run now: none; 3 not run)
 language/expressions/dynamic-import/custom-primitive.js
-language/expressions/dynamic-import/import-attributes/2nd-param-await-ident.js
 language/expressions/dynamic-import/import-attributes/2nd-param-with-enumeration-enumerable.js
 language/expressions/dynamic-import/usage-from-eval.js
 
@@ -62,7 +61,4 @@ language/statements/class/definition/prototype-getter.js
 language/statements/class/elements/privatefield-on-proxy.js
 language/statements/class/elements/privategetter-on-proxy.js
 language/statements/class/elements/privatemethods-on-proxy.js
-
-# staging/top-level-await: 1 failing (unsupported 1); most often test: outside the supported profile: import() in a program with top-level await is not supported
-staging/top-level-await/tla-hang-entry.js
 
