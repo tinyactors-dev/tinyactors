@@ -85,6 +85,69 @@ static bool ta_vm_class_has(const uint8_t *pairs, uint32_t count, uint32_t point
     return false;
 }
 
+
+/* A STAR's run of a class, a character or a dot over the input's units from at, at most cap of them.
+ * A unit at most 0x7FF past surrogates stops it: 0xD800 under u or v, so that every unit it takes
+ * is one character, as backtracking steps back by; 0x10000, none, without. */
+typedef struct {
+    uint32_t at, count, cap, surrogates;
+} ta_vm_units;
+
+static inline __attribute__((always_inline)) void ta_vm_star_units(const ta_machine *machine, const uint8_t *atom, ta_vm_units *run)
+{
+    uint32_t at = run->at, count = run->count, cap = run->cap, surrogates = run->surrogates;
+    const uint8_t *input = machine->input;
+    if (atom[0] == TA_REGEXP_OP_CLASS) {
+        bool inverted = atom[1] != 0;
+        uint32_t range_count = ta_regexp_u32(atom + 2);
+        const uint8_t *pairs = atom + 6;
+        if (range_count == 1) {
+            uint32_t lo = ta_regexp_u32(pairs), hi = ta_regexp_u32(pairs + 4);
+            while (count < cap) {
+                uint32_t unit = ta_regexp_u16(input + 2 * (size_t)at);
+                if (unit - surrogates < 0x800u || (unit >= lo && unit <= hi) == inverted) break;
+                ++at;
+                ++count;
+            }
+        } else {
+            while (count < cap) {
+                uint32_t unit = ta_regexp_u16(input + 2 * (size_t)at);
+                if (unit - surrogates < 0x800u || ta_vm_class_has(pairs, range_count, unit) == inverted) break;
+                ++at;
+                ++count;
+            }
+        }
+    } else if (atom[0] == TA_REGEXP_OP_CHAR) {
+        uint32_t expected = ta_regexp_u32(atom + 1);
+        while (count < cap) {
+            uint32_t unit = ta_regexp_u16(input + 2 * (size_t)at);
+            if (unit - surrogates < 0x800u || unit != expected) break;
+            ++at;
+            ++count;
+        }
+    } else if (atom[0] == TA_REGEXP_OP_ANY_ALL && surrogates > 0xFFFFu) {
+        count = cap;
+        at += cap;
+    } else {
+        bool all = atom[0] == TA_REGEXP_OP_ANY_ALL;
+        while (count < cap) {
+            uint32_t unit = ta_regexp_u16(input + 2 * (size_t)at);
+            if (unit - surrogates < 0x800u || (!all && ta_regexp_line_terminator(unit))) break;
+            ++at;
+            ++count;
+        }
+    }
+    run->at = at;
+    run->count = count;
+}
+
+/* The run under u or v, out of line: the loop without u stays as small as it was. */
+static __attribute__((noinline)) void ta_vm_star_unicode(const ta_machine *machine, const uint8_t *atom, ta_vm_units *run)
+{
+    run->surrogates = 0xD800u;
+    ta_vm_star_units(machine, atom, run);
+}
+
 /* The length of the instruction at pc, for the single-character atoms a STAR repeats. */
 static uint32_t ta_vm_atom_length(const uint8_t *instruction)
 {
@@ -490,53 +553,24 @@ static ta_step_result ta_vm_step(ta_machine *machine)
             const uint8_t *atom = instruction + 14;
             if (!ta_vm_room(machine, 1)) return TA_STEP_SHORT;
             uint32_t limit = greedy ? max : min;
-            if (!machine->unicode && !(atom[0] & TA_REGEXP_BACKWARD)) {
+            /* Forward, a class, a character and a dot repeat over the input's units directly; under u
+             * or v a surrogate stops them, and the general loop goes on from it, a pair as one
+             * character. */
+            uint8_t kind = atom[0];
+            bool direct = kind == TA_REGEXP_OP_CLASS || kind == TA_REGEXP_OP_CHAR || kind == TA_REGEXP_OP_ANY ||
+                kind == TA_REGEXP_OP_ANY_ALL;
+            if (direct) {
                 uint32_t available = machine->length - at;
-                uint32_t cap = limit < available ? limit : available;
-                const uint8_t *input = machine->input;
-                if (atom[0] == TA_REGEXP_OP_CLASS) {
-                    bool inverted = atom[1] != 0;
-                    uint32_t range_count = ta_regexp_u32(atom + 2);
-                    const uint8_t *pairs = atom + 6;
-                    if (range_count == 1) {
-                        uint32_t lo = ta_regexp_u32(pairs), hi = ta_regexp_u32(pairs + 4);
-                        while (count < cap) {
-                            uint32_t unit = ta_regexp_u16(input + 2 * (size_t)at);
-                            if ((unit >= lo && unit <= hi) == inverted) break;
-                            ++at;
-                            ++count;
-                        }
-                    } else {
-                        while (count < cap) {
-                            uint32_t unit = ta_regexp_u16(input + 2 * (size_t)at);
-                            if (ta_vm_class_has(pairs, range_count, unit) == inverted) break;
-                            ++at;
-                            ++count;
-                        }
-                    }
-                } else if (atom[0] == TA_REGEXP_OP_CHAR) {
-                    uint32_t expected = ta_regexp_u32(atom + 1);
-                    while (count < cap && ta_regexp_u16(input + 2 * (size_t)at) == expected) {
-                        ++at;
-                        ++count;
-                    }
-                } else if (atom[0] == TA_REGEXP_OP_ANY) {
-                    while (count < cap && !ta_regexp_line_terminator(ta_regexp_u16(input + 2 * (size_t)at))) {
-                        ++at;
-                        ++count;
-                    }
-                } else if (atom[0] == TA_REGEXP_OP_ANY_ALL) {
-                    count = cap;
-                    at += cap;
-                } else {
-                    while (count < limit) {
-                        uint32_t next = ta_vm_atom(machine, atom, at);
-                        if (next == UINT32_MAX) break;
-                        at = next;
-                        ++count;
-                    }
-                }
-            } else {
+                ta_vm_units run = {at, count, limit < available ? limit : available, 0x10000u};
+                if (machine->unicode) ta_vm_star_unicode(machine, atom, &run);
+                else ta_vm_star_units(machine, atom, &run);
+                at = run.at;
+                count = run.count;
+                /* What stopped it was a surrogate: the general loop decides there. */
+                direct = !(machine->unicode && count < limit && at < machine->length &&
+                           ta_vm_input_unit(machine, at) - 0xD800u < 0x800u);
+            }
+            if (!direct) {
                 while (count < limit) {
                     uint32_t next = ta_vm_atom(machine, atom, at);
                     if (next == UINT32_MAX) break;
