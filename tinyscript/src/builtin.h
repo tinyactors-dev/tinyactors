@@ -617,6 +617,9 @@ typedef struct {
     /* By element type: a prototype whose chain reads a typed array's "length" through the intrinsic
      * getter, while no prototype has been written since (field_epoch). */
     struct { uint32_t prototype, epoch; } typed_lengths[TA_ELEMENT_COUNT];
+    /* By native id, a bit: set for one that ta_call_window routes before ta_invoke_native, made when
+     * the executor opens (ta_load_native_routes). */
+    uint8_t native_routes[(TA_NATIVE_COUNT + 7) / 8];
 } ta_hot_state;
 
 static inline ta_hot_state *ta_hot(ta_tinyscript_executor *invocation)
@@ -2479,6 +2482,8 @@ static inline void ta_write_ascii_units(ta_writer *out, ta_bytes text)
 /* native.c: the property key of a native's name. Only native.c reads ta_native_methods itself
  * (ta_native_method_at for the others), so the other object files hold no copy of it. */
 ta_key ta_native_key(unsigned id);
+/* native.c: fills hot.native_routes. */
+void ta_load_native_routes(ta_tinyscript_executor *state);
 
 static inline ta_key ta_fixed_key(int32_t reference)
 {

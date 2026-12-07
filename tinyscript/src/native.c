@@ -1053,6 +1053,55 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
     return true;
 }
 
+/* The natives ta_call_window routes before ta_invoke_native when called (not constructed): the ids
+ * its tests name, by their order there. A route added there names its id here too, or the table it
+ * reads in ta_load_native_routes. */
+static const uint16_t ta_window_routes[] = {
+    TA_NATIVE_STATIC_JSON_STRINGIFY,
+    TA_NATIVE_PROTO_REGEXP_SEARCH, TA_NATIVE_PROTO_REGEXP_MATCH, TA_NATIVE_PROTO_REGEXP_SPLIT,
+    TA_NATIVE_PROTO_REGEXP_MATCHALL, TA_NATIVE_PROTO_REGEXP_REPLACE, TA_NATIVE_GET_REGEXP_FLAGS,
+    TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT, TA_NATIVE_PROTO_STRING_MATCH, TA_NATIVE_PROTO_STRING_MATCHALL,
+    TA_NATIVE_PROTO_STRING_SEARCH, TA_NATIVE_GLOBAL_REGEXP,
+    TA_NATIVE_PROTO_STRING_REPLACE, TA_NATIVE_PROTO_STRING_REPLACEALL,
+    TA_NATIVE_STATIC_JSON_PARSE, TA_NATIVE_STATIC_TYPEDARRAY_FROM,
+    TA_NATIVE_PROTO_TYPEDARRAY_SORT, TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED,
+    TA_NATIVE_PROTO_ARRAY_SORT, TA_NATIVE_PROTO_ARRAY_TOSORTED, TA_NATIVE_PROTO_TYPEDARRAY_SLICE,
+    TA_NATIVE_PROTO_ITERATOR_JOIN, TA_NATIVE_PROTO_ITERATOR_INCLUDES, TA_NATIVE_PROTO_ITERATOR_CHUNKS,
+    TA_NATIVE_PROTO_ITERATOR_WINDOWS, TA_NATIVE_STATIC_ITERATOR_ZIP, TA_NATIVE_STATIC_ITERATOR_ZIPKEYED,
+    TA_NATIVE_PROTO_ARRAY_SLICE, TA_NATIVE_PROTO_ARRAY_SPLICE, TA_NATIVE_PROTO_ARRAY_CONCAT,
+    TA_NATIVE_PROTO_TYPEDARRAY_SUBARRAY, TA_NATIVE_PROTO_ARRAYBUFFER_SLICE,
+    TA_NATIVE_STATIC_ARRAY_FROMASYNC, TA_NATIVE_PROTO_ITERATOR_DISPOSE, TA_NATIVE_ASYNC_ITERATOR_ASYNC_DISPOSE,
+    TA_NATIVE_STATIC_MATH_SUMPRECISE, TA_NATIVE_STATIC_ARRAY_FROM, TA_NATIVE_STATIC_ARRAY_OF,
+    TA_NATIVE_STATIC_OBJECT_GROUPBY, TA_NATIVE_STATIC_MAP_GROUPBY,
+    TA_NATIVE_PROTO_URLSEARCHPARAMS_FOREACH, TA_NATIVE_PROTO_HEADERS_FOREACH,
+    TA_NATIVE_PROTO_DISPOSABLESTACK_USE, TA_NATIVE_PROTO_DISPOSABLESTACK_DISPOSE,
+    TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_USE, TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_DISPOSEASYNC,
+    TA_NATIVE_PROTO_SHADOWREALM_EVALUATE, TA_NATIVE_PROTO_SHADOWREALM_IMPORTVALUE, TA_NATIVE_WRAPPED_FUNCTION_CALL,
+    TA_NATIVE_PROTO_EVENTTARGET_DISPATCHEVENT, TA_NATIVE_PROTO_ABORTCONTROLLER_ABORT,
+    TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED, TA_NATIVE_WEAK_MAP_GET_OR_INSERT_COMPUTED,
+    TA_NATIVE_PROTO_MAP_FOREACH, TA_NATIVE_PROTO_SET_FOREACH, TA_NATIVE_PROTO_ARRAY_FLATMAP,
+    TA_NATIVE_STATIC_OBJECT_KEYS, TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING, TA_NATIVE_ARRAY_ITERATOR_NEXT,
+};
+
+/* hot.native_routes: a bit for each native ta_call_window routes, by the ids it names and the tables
+ * it reads (the visitor modes, the typed array callback modes, the owners whose natives it starts on
+ * a driver), as its tests read them. */
+void ta_load_native_routes(ta_tinyscript_executor *state)
+{
+    uint8_t *routes = state->hot.native_routes;
+    ta_zero(routes, sizeof state->hot.native_routes);
+    for (size_t i = 0; i < sizeof ta_window_routes / sizeof ta_window_routes[0]; ++i)
+        routes[ta_window_routes[i] >> 3] = (uint8_t)(routes[ta_window_routes[i] >> 3] | (1u << (ta_window_routes[i] & 7u)));
+    int typed = ta_native_methods[TA_NATIVE_PROTO_TYPEDARRAY_FOREACH].owner; /* %TypedArray%.prototype's, the callback modes'. */
+    for (unsigned id = 0; id < TA_NATIVE_COUNT; ++id) {
+        int owner = ta_native_methods[id].owner;
+        if (ta_visitor_modes[id] || (owner == typed && ta_visit_typed_mode(id)) || (owner >= TA_GENERATOR && owner <= TA_ASYNCITERATOR) ||
+            owner == TA_ITERATOR || (id >= TA_NATIVE_PROTO_ITERATOR_MAP && id <= TA_NATIVE_ITERATOR_WRAP_RETURN) ||
+            (id >= TA_NATIVE_PROTO_SET_UNION && id <= TA_NATIVE_PROTO_SET_ISDISJOINTFROM))
+            routes[id >> 3] = (uint8_t)(routes[id >> 3] | (1u << (id & 7u)));
+    }
+}
+
 static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
 {
     uint32_t width = shape.width;
@@ -1283,6 +1332,9 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         state->hot.value_count = (uint32_t)(frame - state->hot.values) + 2u + count;
     }
     unsigned id = (uint32_t)frame[1].bits;
+    /* A plain native, called: none of the routes below is its, and ta_invoke_native answers. */
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && !(state->hot.native_routes[id >> 3] >> (id & 7u) & 1u))
+        goto invoke;
     if (!construct && id == TA_NATIVE_STATIC_JSON_STRINGIFY && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         /* The native serializer answers unless a replacer, a toJSON or an accessor needs guest code: it
          * answers null then, having run none, and the wider visitor's body serializes instead. */
@@ -1532,6 +1584,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         state->hot.value_count = base;
         return ta_generator_resume(state, &call);
     }
+invoke:;
     ta_native_arguments args = {frame + 2, count};
     /* Temporal's natives read a Proxy only through ta_temporal_get, which journals its get trap. */
     if (__builtin_expect(ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}), 0) &&
