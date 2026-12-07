@@ -1965,10 +1965,14 @@ static int tp_token_lower(tp_arena *arena, tp_token_program *program,
                 if (remaining > 256) return 0;
                 for (r = 0; r < remaining; r++) {
                     uint32_t s = tp_token_emit(arena, program, TP_TOK_SAVE);
+                    uint32_t c;
                     if (s == TP_NO_INDEX) return 0;
                     saves[sc++] = s;
                     if (!tp_token_lower(arena, program, ir->children[0]))
                         return 0;
+                    c = tp_token_emit(arena, program, TP_TOK_COMMIT);
+                    if (c == TP_NO_INDEX) return 0;
+                    program->instructions[c].target = program->instruction_count;
                 }
                 for (r = 0; r < sc; r++)
                     program->instructions[saves[r]].target =
@@ -2342,6 +2346,7 @@ tp_token_program *tp_ir_cache_token_program(const tinyparse_engine *engine,
 typedef struct tp_token_save {
     uint32_t pc;
     uint32_t pos;
+    uint32_t mark_sp;  /* saved not-keyword mark stack depth for backtracking */
     uint32_t negative; /* 1: a negative-lookahead guard save (TP_TOK_NOT_BEGIN);
                        ** a guard failure pops it and resumes at pc (the (not ...)
                        ** succeeds), so it behaves like an ordinary save on a leaf
@@ -2349,7 +2354,10 @@ typedef struct tp_token_save {
                        ** is unwinding the matching guard. 0: an ordinary save. */
 } tp_token_save;
 
-#define TP_TOKEN_SAVE_MAX 64u
+enum {
+    TP_TOKEN_SAVE_MAX = 64u,
+    TP_TOKEN_MARK_MAX = 64u
+};
 
 /* ** Match a threaded token program iteratively: one pc, one cursor, a small fixed
 ** save-stack. Returns 1 and writes the end offset on a match, 0 on no-match, and -1
@@ -2364,10 +2372,11 @@ static int tp_token_run(const tinyparse_engine *engine,
 {
     const tp_token_instruction *code = program->instructions;
     tp_token_save saves[TP_TOKEN_SAVE_MAX];
+    uint32_t marks[TP_TOKEN_MARK_MAX];
     uint32_t sp = 0;
+    uint32_t mark_sp = 0;
     uint32_t pc = 0;
     uint32_t pos = start;
-    uint32_t mark = start; /* not-keyword span start, set by TP_TOK_MARK */
 
     for (;;) {
         const tp_token_instruction *in = &code[pc];
@@ -2516,8 +2525,9 @@ static int tp_token_run(const tinyparse_engine *engine,
         case TP_TOK_SAVE:
             if (sp >= TP_TOKEN_SAVE_MAX)
                 return -1; /* deeper than the fixed save-stack: fall back */
-            saves[sp].pc  = in->target;
-            saves[sp].pos = pos;
+            saves[sp].pc       = in->target;
+            saves[sp].pos      = pos;
+            saves[sp].mark_sp  = mark_sp;
             saves[sp].negative = 0;
             sp++;
             pc++;
@@ -2529,8 +2539,9 @@ static int tp_token_run(const tinyparse_engine *engine,
             ** only TP_TOK_NOT_END (guard matched) treats it specially. */
             if (sp >= TP_TOKEN_SAVE_MAX)
                 return -1;
-            saves[sp].pc  = in->target;
-            saves[sp].pos = pos;
+            saves[sp].pc       = in->target;
+            saves[sp].pos      = pos;
+            saves[sp].mark_sp  = mark_sp;
             saves[sp].negative = 1;
             sp++;
             pc++;
@@ -2542,6 +2553,7 @@ static int tp_token_run(const tinyparse_engine *engine,
             ** matched == 0. */
             if (sp == 0) return -1;
             sp--; /* discard the negative-lookahead save */
+            mark_sp = saves[sp].mark_sp;
             matched = 0;
             break;
         case TP_TOK_COMMIT: {
@@ -2565,17 +2577,23 @@ static int tp_token_run(const tinyparse_engine *engine,
             pc = in->target;
             continue;
         case TP_TOK_MARK:
-            mark = pos;
+            if (mark_sp >= TP_TOKEN_MARK_MAX)
+                return -1;
+            marks[mark_sp++] = pos;
             pc++;
             continue;
         case TP_TOK_NOT_KEYWORD: {
             tp_keyword_query query;
+            uint32_t start_mark;
+            if (mark_sp == 0)
+                return -1;
+            start_mark     = marks[--mark_sp];
             query.keywords = in->data.keywords;
             query.source   = in->source;
-            query.bytes    = &input[mark];
-            query.length   = pos - mark;
+            query.bytes    = &input[start_mark];
+            query.length   = pos - start_mark;
             if (tp_keyword_set_has(query)) {
-                pos = mark;
+                pos = start_mark;
                 matched = 0;
             } else {
                 matched = 1;
@@ -2599,8 +2617,9 @@ static int tp_token_run(const tinyparse_engine *engine,
         if (sp == 0)
             return 0;
         sp--;
-        pos = saves[sp].pos;
-        pc  = saves[sp].pc;
+        pos     = saves[sp].pos;
+        pc      = saves[sp].pc;
+        mark_sp = saves[sp].mark_sp;
     }
 }
 

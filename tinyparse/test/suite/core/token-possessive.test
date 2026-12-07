@@ -1,0 +1,54 @@
+# Bounded non-leaf token repeats are possessive (cannot backtrack after
+# matching an iteration) and nested (reserved ...) keeps independent span
+# start marks across nesting and alternation backtracking.
+<<<input G
+(tinyparse version: "0.1")
+(module test.token-possessive)
+(grammar token-possessive
+  start: Doc
+  (token Space (regex "[ \t\r\n]+"))
+  (token Bounded (seq (repeat (seq "a" "b") min: 0 max: 2) "abx"))
+  (token BoundedLong (seq (repeat (seq "a" "b") min: 0 max: 70) "!"))
+  (token NestedKw
+    (reserved
+      (seq "a"
+        (choice
+          (seq (reserved (regex "[a-z]+") "foo") "!")
+          (reserved (regex "[a-z]+") "foo")))
+      "abar"))
+  (extras (trivia Space))
+  (rule Doc
+    (seq
+      (choice
+        (seq "B:" Bounded)
+        (seq "L:" BoundedLong)
+        (seq "N:" NestedKw))
+      EOF)))
+<<<input GOOD_BOUNDED
+B:abababx
+<<<input BAD_BOUNDED
+B:ababx
+<<<input BAD_NESTED
+N:abar
+<<<input GOOD_NESTED
+N:abaz
+<<<input GOOD_LONG
+L:abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab!
+<<<cmd
+set -e
+if "$TP" run "$G" --input "$BAD_BOUNDED" --dump-tree >/dev/null 2>&1; then
+  echo "FAIL: bounded repeat backtracked" >&2
+  exit 1
+fi
+"$TP" run "$G" --input "$GOOD_BOUNDED" --dump-tree
+if "$TP" run "$G" --input "$BAD_NESTED" --dump-tree >/dev/null 2>&1; then
+  echo "FAIL: outer reserved mark clobbered" >&2
+  exit 1
+fi
+"$TP" run "$G" --input "$GOOD_NESTED" --dump-tree
+"$TP" run "$G" --input "$GOOD_LONG" --dump-tree
+<<<assert
+exit 0
+out-contains Bounded [2-9]
+out-contains NestedKw [2-6]
+out-contains BoundedLong [2-143]
