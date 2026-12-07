@@ -251,7 +251,6 @@ struct ta_tinyscript_module {
     uint32_t array_visitor;
     uint8_t unbuilt_families; /* The intrinsic families its image leaves unbuilt (tinyscript.intrinsics). */
     bool families_known; /* It had a tinyscript.intrinsics section. */
-    uint8_t array_visitor_version; /* 1: five parameters; 2: the wide form's six. */
     ta_bytes *source_text; /* Sparse by guest slot, present only in debug images. */
     uint32_t dispatch, definition_driver, own_value_driver, iterable_driver;
     /* The dispatch's indirect call when the dispatch is plain (ta_plain_dispatch): a call of the

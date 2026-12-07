@@ -843,17 +843,17 @@
     result.length = length;
     return result;
 }</species>
-    <method name="forEach" result="void"><visit>invokeCallback(option, callback, value, index, list);</visit></method>
-    <method name="map" result="dynamic"><initial>const out = speciesResult(list, length);</initial><visit>defineResult(out, index, invokeCallback(option, callback, value, index, list));</visit><finish>return out;</finish></method>
-    <method name="filter" result="dynamic"><initial>const out = speciesResult(list, 0); let selected=0;</initial><visit>if (invokeCallback(option, callback, value, index, list)) defineResult(out, selected++, value);</visit><finish>return out;</finish></method>
-    <method name="some" result="boolean"><visit>if (invokeCallback(option, callback, value, index, list)) return true;</visit><finish>return false;</finish></method>
-    <method name="every" result="boolean"><visit>if (!invokeCallback(option, callback, value, index, list)) return false;</visit><finish>return true;</finish></method>
-    <method name="find" result="dynamic" holes="visit"><visit>if (invokeCallback(option, callback, value, index, list)) return value;</visit><finish>return undefined;</finish></method>
-    <method name="findLast" result="dynamic" holes="visit" reverse="true"><visit>if (invokeCallback(option, callback, value, index, list)) return value;</visit><finish>return undefined;</finish></method>
-    <method name="findIndex" result="number" holes="visit"><visit>if (invokeCallback(option, callback, value, index, list)) return index;</visit><finish>return -1;</finish></method>
-    <method name="findLastIndex" result="number" holes="visit" reverse="true"><visit>if (invokeCallback(option, callback, value, index, list)) return index;</visit><finish>return -1;</finish></method>
-    <method name="reduce" result="dynamic"><visit>if (provided) option = invokeCallback(undefined, callback, option, value, index, list); else { option = value; provided = true; }</visit><finish>if (!provided) failEmptyReduce(); return option;</finish></method>
-    <method name="reduceRight" result="dynamic" reverse="true"><visit>if (provided) option = invokeCallback(undefined, callback, option, value, index, list); else { option = value; provided = true; }</visit><finish>if (!provided) failEmptyReduce(); return option;</finish></method>
+    <method name="forEach" result="void"/>
+    <method name="map" result="dynamic"/>
+    <method name="filter" result="dynamic"/>
+    <method name="some" result="boolean"/>
+    <method name="every" result="boolean"/>
+    <method name="find" result="dynamic"/>
+    <method name="findLast" result="dynamic"/>
+    <method name="findIndex" result="number"/>
+    <method name="findLastIndex" result="number"/>
+    <method name="reduce" result="dynamic"/>
+    <method name="reduceRight" result="dynamic"/>
     <method name="flatMap" result="dynamic" direct="false"><body>const size = +list.length; const extent = size &gt; 0 ? (size &gt;= 9007199254740991 ? 9007199254740991 : size - size % 1) : 0;
 requireCallable(callback);
 const result = speciesResult(list, 0); let target = 0;
@@ -934,122 +934,7 @@ for (let at = 0; at &lt; option; at++) {
   if (item !== undefined &amp;&amp; item !== null) text += `${invokeCallback(item, item.toLocaleString, callback[0], callback[1])}`;
 }
 return text;</body></method>
-    <method name="objectKeys" path="Object.keys" native="STATIC_OBJECT_KEYS" result="dynamic" direct="false"><body>return proxyListing(list, option, callback);</body></method><method name="proxyListing" path="Proxy.handler.ownKeys" lowered="true" result="dynamic" direct="false"><body>if (callback === 5) {
-  const slots = proxySlots(list);
-  const target = slots[0], handler = slots[1], key = typeof option === "symbol" ? option : `${option}`;
-  const trap = handler.getOwnPropertyDescriptor;
-  if (trap === undefined || trap === null) return Object.getOwnPropertyDescriptor(target, key);
-  if (typeof trap !== "function") throw new TypeError("A Proxy's getOwnPropertyDescriptor trap must be a function");
-  const answer = trap.call(handler, target, key);
-  if (answer !== undefined &amp;&amp; (answer === null || (typeof answer !== "object" &amp;&amp; typeof answer !== "function")))
-    throw new TypeError("A Proxy's getOwnPropertyDescriptor trap must return an object or undefined");
-  const current = Object.getOwnPropertyDescriptor(target, key);
-  const extensible = Object.isExtensible(target);
-  if (answer === undefined) {
-    if (current === undefined) return undefined;
-    if (!current.configurable) throw new TypeError("A Proxy's getOwnPropertyDescriptor trap must report a non-configurable property");
-    if (!extensible) throw new TypeError("A Proxy's getOwnPropertyDescriptor trap must report a property of a non-extensible target");
-    return undefined;
-  }
-  const made: any = {};
-  if ("enumerable" in answer) made.enumerable = !!answer.enumerable;
-  if ("configurable" in answer) made.configurable = !!answer.configurable;
-  if ("value" in answer) made.value = answer.value;
-  if ("writable" in answer) made.writable = !!answer.writable;
-  if ("get" in answer) {
-    const getter = answer.get;
-    if (getter !== undefined &amp;&amp; typeof getter !== "function") throw new TypeError("Getter must be a function");
-    made.get = getter;
-  }
-  if ("set" in answer) {
-    const setter = answer.set;
-    if (setter !== undefined &amp;&amp; typeof setter !== "function") throw new TypeError("Setter must be a function");
-    made.set = setter;
-  }
-  const accessor = "get" in made || "set" in made;
-  if (accessor &amp;&amp; ("value" in made || "writable" in made)) throw new TypeError("Invalid property descriptor: both accessors and a value or writable");
-  if (accessor) {
-    if (!("get" in made)) made.get = undefined;
-    if (!("set" in made)) made.set = undefined;
-  } else {
-    if (!("value" in made)) made.value = undefined;
-    if (!("writable" in made)) made.writable = false;
-  }
-  if (!("enumerable" in made)) made.enumerable = false;
-  if (!("configurable" in made)) made.configurable = false;
-  let compatible = true;
-  if (current === undefined) compatible = extensible;
-  else if (!current.configurable) {
-    const held = "get" in current;
-    if (made.configurable || made.enumerable !== current.enumerable || accessor !== held) compatible = false;
-    else if (held) compatible = made.get === current.get &amp;&amp; made.set === current.set;
-    else if (!current.writable) compatible = !made.writable &amp;&amp; Object.is(made.value, current.value);
-  }
-  if (!compatible) throw new TypeError("A Proxy's getOwnPropertyDescriptor trap reported a property incompatible with its target's");
-  if (!made.configurable) {
-    if (current === undefined || current.configurable) throw new TypeError("A Proxy's getOwnPropertyDescriptor trap reported a non-configurable property its target does not hold as one");
-    if (!accessor &amp;&amp; !made.writable &amp;&amp; current.writable) throw new TypeError("A Proxy's getOwnPropertyDescriptor trap reported a read-only property its target can write");
-  }
-  return made;
-}
-if (callback === 1) {
-  const slots = proxySlots(list);
-  const target = slots[0], handler = slots[1];
-  const trap = handler.ownKeys;
-  if (trap === undefined || trap === null) return Reflect.ownKeys(target);
-  if (typeof trap !== "function") throw new TypeError("A Proxy's ownKeys trap must be a function");
-  const answer = trap.call(handler, target);
-  if (answer === null || (typeof answer !== "object" &amp;&amp; typeof answer !== "function")) throw new TypeError("A Proxy's ownKeys trap must return an object");
-  const keys: any = [];
-  let length = Number(answer.length);
-  length = length &gt; 0 ? Math.floor(length) : 0;
-  for (let i = 0; i &lt; length; i++) {
-    const key = answer[i];
-    if (typeof key !== "string" &amp;&amp; typeof key !== "symbol") throw new TypeError("A Proxy's ownKeys trap must return only strings and symbols");
-    if (keys.includes(key)) throw new TypeError("A Proxy's ownKeys trap returned a key twice");
-    keys.push(key);
-  }
-  const extensible = Object.isExtensible(target);
-  const fixed: any = [], loose: any = [];
-  for (const key of Reflect.ownKeys(target)) {
-    const current = Object.getOwnPropertyDescriptor(target, key);
-    if (current !== undefined &amp;&amp; !current.configurable) fixed.push(key);
-    else loose.push(key);
-  }
-  if (extensible &amp;&amp; fixed.length === 0) return keys;
-  const unchecked = keys.slice();
-  for (const key of fixed) {
-    const at = unchecked.indexOf(key);
-    if (at &lt; 0) throw new TypeError("A Proxy's ownKeys trap must report its target's non-configurable keys");
-    unchecked.splice(at, 1);
-  }
-  if (extensible) return keys;
-  for (const key of loose) {
-    const at = unchecked.indexOf(key);
-    if (at &lt; 0) throw new TypeError("A Proxy's ownKeys trap must report every key of a non-extensible target");
-    unchecked.splice(at, 1);
-  }
-  if (unchecked.length !== 0) throw new TypeError("A Proxy's ownKeys trap must not add keys to a non-extensible target");
-  return keys;
-}
-const listed: any = [];
-const described: any = {};
-for (const key of proxyListing(list, 1, undefined)) {
-  if (callback === 2 || callback === 3) {
-    if (typeof key === (callback === 2 ? "string" : "symbol")) listed.push(key);
-    continue;
-  }
-  if (callback === 4) {
-    const found = proxyListing(list, 5, key);
-    if (found !== undefined) Object.defineProperty(described, key, { value: found, writable: true, enumerable: true, configurable: true });
-    continue;
-  }
-  if (typeof key !== "string") continue;
-  const found = proxyListing(list, 5, key);
-  if (found === undefined || !found.enumerable) continue;
-  listed.push(callback === 6 ? list[key] : callback === 7 ? [key, list[key]] : key);
-}
-return callback === 4 ? described : listed;</body></method>
+    
     <method name="objectToLocaleString" path="Object.toLocaleString" native="PROTO_OBJECT_TOLOCALESTRING" result="dynamic" direct="false"><body>return invokeCallback(list, list.toString);</body></method>
     
     <method name="jsonStringify" path="JSON.stringify" result="dynamic" direct="false" native="STATIC_JSON_STRINGIFY"><body>let replacerFunction:any = undefined; let properties:any = undefined; let tag:any = undefined; let item:any = undefined; let k = 0;
@@ -1132,170 +1017,13 @@ while (true) {
     
     
     
-    <method name="setUnion" path="Set.union" native="PROTO_SET_UNION" result="dynamic" direct="false"><body>const other = callback;
-if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
-const rawSize = other.size;
-const numSize = +rawSize;
-if (numSize !== numSize) throw new TypeError("The set-like size is not a number");
-const otherSize = numSize === Infinity || numSize === -Infinity ? numSize : numSize - numSize % 1;
-if (otherSize &lt; 0) throw new RangeError("The set-like size is negative");
-const has = other.has; requireCallable(has);
-const keys = other.keys; requireCallable(keys);
-const iterator = invokeCallback(other, keys);
-if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The keys iterator is not an object");
-const next = iterator.next;
-const result = new Set&lt;any&gt;();
-for (const item of list) result.add(item);
-while (true) {
-  const step = invokeCallback(iterator, next);
-  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
-  if (step.done) return result;
-  let value = step.value;
-  if (value === 0) value = 0;
-  result.add(value);
-}</body></method>
-    <method name="setIntersection" path="Set.intersection" native="PROTO_SET_INTERSECTION" result="dynamic" direct="false"><body>const other = callback;
-if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
-const rawSize = other.size;
-const numSize = +rawSize;
-if (numSize !== numSize) throw new TypeError("The set-like size is not a number");
-const otherSize = numSize === Infinity || numSize === -Infinity ? numSize : numSize - numSize % 1;
-if (otherSize &lt; 0) throw new RangeError("The set-like size is negative");
-const has = other.has; requireCallable(has);
-const keys = other.keys; requireCallable(keys);
-const result = new Set&lt;any&gt;();
-if (list.size &lt;= otherSize) {
-  for (const item of list) if (invokeCallback(other, has, item)) result.add(item);
-  return result;
-}
-const iterator = invokeCallback(other, keys);
-if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The keys iterator is not an object");
-const next = iterator.next;
-while (true) {
-  const step = invokeCallback(iterator, next);
-  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
-  if (step.done) return result;
-  let value = step.value;
-  if (value === 0) value = 0;
-  if (list.has(value)) result.add(value);
-}</body></method>
-    <method name="setDifference" path="Set.difference" native="PROTO_SET_DIFFERENCE" result="dynamic" direct="false"><body>const other = callback;
-if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
-const rawSize = other.size;
-const numSize = +rawSize;
-if (numSize !== numSize) throw new TypeError("The set-like size is not a number");
-const otherSize = numSize === Infinity || numSize === -Infinity ? numSize : numSize - numSize % 1;
-if (otherSize &lt; 0) throw new RangeError("The set-like size is negative");
-const has = other.has; requireCallable(has);
-const keys = other.keys; requireCallable(keys);
-const result = new Set&lt;any&gt;();
-for (const item of list) result.add(item);
-if (list.size &lt;= otherSize) {
-  for (const item of result) if (invokeCallback(other, has, item)) result.delete(item);
-  return result;
-}
-const iterator = invokeCallback(other, keys);
-if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The keys iterator is not an object");
-const next = iterator.next;
-while (true) {
-  const step = invokeCallback(iterator, next);
-  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
-  if (step.done) return result;
-  let value = step.value;
-  if (value === 0) value = 0;
-  result.delete(value);
-}</body></method>
-    <method name="setSymmetricDifference" path="Set.symmetricDifference" native="PROTO_SET_SYMMETRICDIFFERENCE" result="dynamic" direct="false"><body>const other = callback;
-if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
-const rawSize = other.size;
-const numSize = +rawSize;
-if (numSize !== numSize) throw new TypeError("The set-like size is not a number");
-const otherSize = numSize === Infinity || numSize === -Infinity ? numSize : numSize - numSize % 1;
-if (otherSize &lt; 0) throw new RangeError("The set-like size is negative");
-const has = other.has; requireCallable(has);
-const keys = other.keys; requireCallable(keys);
-const iterator = invokeCallback(other, keys);
-if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The keys iterator is not an object");
-const next = iterator.next;
-const result = new Set&lt;any&gt;();
-for (const item of list) result.add(item);
-while (true) {
-  const step = invokeCallback(iterator, next);
-  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
-  if (step.done) return result;
-  let value = step.value;
-  if (value === 0) value = 0;
-  const present = result.has(value);
-  if (list.has(value)) { if (present) result.delete(value); }
-  else if (!present) result.add(value);
-}</body></method>
-    <method name="setIsSubsetOf" path="Set.isSubsetOf" native="PROTO_SET_ISSUBSETOF" result="dynamic" direct="false"><body>const other = callback;
-if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
-const rawSize = other.size;
-const numSize = +rawSize;
-if (numSize !== numSize) throw new TypeError("The set-like size is not a number");
-const otherSize = numSize === Infinity || numSize === -Infinity ? numSize : numSize - numSize % 1;
-if (otherSize &lt; 0) throw new RangeError("The set-like size is negative");
-const has = other.has; requireCallable(has);
-const keys = other.keys; requireCallable(keys);
-if (list.size &gt; otherSize) return false;
-for (const item of list) if (!invokeCallback(other, has, item)) return false;
-return true;</body></method>
-    <method name="setIsSupersetOf" path="Set.isSupersetOf" native="PROTO_SET_ISSUPERSETOF" result="dynamic" direct="false"><body>const other = callback;
-if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
-const rawSize = other.size;
-const numSize = +rawSize;
-if (numSize !== numSize) throw new TypeError("The set-like size is not a number");
-const otherSize = numSize === Infinity || numSize === -Infinity ? numSize : numSize - numSize % 1;
-if (otherSize &lt; 0) throw new RangeError("The set-like size is negative");
-const has = other.has; requireCallable(has);
-const keys = other.keys; requireCallable(keys);
-if (list.size &lt; otherSize) return false;
-const iterator = invokeCallback(other, keys);
-if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The keys iterator is not an object");
-const next = iterator.next;
-while (true) {
-  const step = invokeCallback(iterator, next);
-  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
-  if (step.done) return true;
-  if (!list.has(step.value)) {
-    const close = iterator.return;
-    if (close !== undefined &amp;&amp; close !== null) {
-      const closed = invokeCallback(iterator, close);
-      if ((typeof closed !== "object" || closed === null) &amp;&amp; typeof closed !== "function") throw new TypeError("The iterator result is not an object");
-    }
-    return false;
-  }
-}</body></method>
-    <method name="setIsDisjointFrom" path="Set.isDisjointFrom" native="PROTO_SET_ISDISJOINTFROM" result="dynamic" direct="false"><body>const other = callback;
-if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
-const rawSize = other.size;
-const numSize = +rawSize;
-if (numSize !== numSize) throw new TypeError("The set-like size is not a number");
-const otherSize = numSize === Infinity || numSize === -Infinity ? numSize : numSize - numSize % 1;
-if (otherSize &lt; 0) throw new RangeError("The set-like size is negative");
-const has = other.has; requireCallable(has);
-const keys = other.keys; requireCallable(keys);
-if (list.size &lt;= otherSize) {
-  for (const item of list) if (invokeCallback(other, has, item)) return false;
-  return true;
-}
-const iterator = invokeCallback(other, keys);
-if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The keys iterator is not an object");
-const next = iterator.next;
-while (true) {
-  const step = invokeCallback(iterator, next);
-  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
-  if (step.done) return true;
-  if (list.has(step.value)) {
-    const close = iterator.return;
-    if (close !== undefined &amp;&amp; close !== null) {
-      const closed = invokeCallback(iterator, close);
-      if ((typeof closed !== "object" || closed === null) &amp;&amp; typeof closed !== "function") throw new TypeError("The iterator result is not an object");
-    }
-    return false;
-  }
-}</body></method>
+    
+    
+    
+    
+    
+    
+    
     
     <method name="mathMax" path="Math.max" native="STATIC_MATH_MAX" result="dynamic" direct="false"><body>const numbers = [];
 for (let i = 0; i &lt; list.length; i++) numbers[i] = +list[i];

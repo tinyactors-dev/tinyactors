@@ -147,8 +147,8 @@ typedef struct ta_dynamic_import {
 } ta_dynamic_import;
 
 /* A call site's target before linking: a function's index, UINT32_MAX for
- * a construction, or one of these (a visitor adds its key to TA_CALL_VISITOR). */
-enum { TA_CALL_DISPATCH = 0x40000000, TA_CALL_VISITOR = TA_CALL_DISPATCH + 1 };
+ * a construction, a dispatch, or a lowered library body. */
+enum { TA_CALL_DISPATCH = 0x40000000 };
 /* A lowered library body (ta_lowered_visitors) adds its index to TA_CALL_LOWERED; linking compiles
  * the bodies a program calls, each once (d-library-bodies). */
 static const uint32_t TA_CALL_LOWERED = UINT32_MAX - 16;
@@ -214,8 +214,6 @@ typedef struct {
     bool uses_promise; /* The program names Promise or async: module evaluation drains jobs. */
     uint32_t wide_lowered[TA_LOWERED_COUNT]; /* Lowered members the wider visitor calls by name. */
     uint64_t wide_named[2]; /* Bit k: the program names ta_wide_visitor_names[k]; it links the lowered bodies they reach. */
-    uint64_t proxy_named[2]; /* The same, for the names whose bodies only a Proxy reaches: they join wide_named when
-                              * the program can reach Proxy (d-intrinsic-families, ta_note_proxy_names). */
     bool names_string; /* The program names the String global. */
     bool names_number; /* The program names the Number global. */
     bool dynamic_visitors;
@@ -298,7 +296,6 @@ typedef struct {
      * register code stands in for the body's WebAssembly (ta_ir_record_calls). */
     bool calls_only;
     bool library;
-    uint32_t reducer; /* A library visitor's numeric reducer, one-based (numericReducer). */
     uint32_t generator; /* One-based: the generator object's local, then a value's and a resume kind's. */
     ta_bytes initializing;
     const ta_place *place; /* While ta_compile_body runs: the source its throw sites are in (ta_mark_token). */
@@ -321,6 +318,9 @@ typedef struct {
     size_t data_length;
     ta_call_site *calls;
     ta_position_site *positions;
+    ta_bc_call_site *bc_calls; /* The register code's lists and payload live in the arena too. */
+    ta_bc_position_site *bc_positions;
+    ta_bytes bc_code;
     uint32_t intrinsic_count;
     uint32_t local_count;
     uint32_t temporary_slots[4];
@@ -515,7 +515,6 @@ void ta_open_label(ta_body *body, uint8_t opcode);
 void ta_close_label(ta_body *body);
 /* Whether a source is a Script (its top level a global environment), not a module. */
 bool ta_script_source(const ta_program *program, uint32_t source);
-void ta_note_proxy_names(ta_program *p);
 ta_function *ta_generic_entry(ta_program *program, uint32_t parameters);
 bool ta_describe_callable(ta_emitter at, const ta_function *source, ta_function *entry);
 /* A new local of the function's frame, of the given type: its slot, or UINT32_MAX past TA_MAX_LOCALS

@@ -815,9 +815,8 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
     ta_bytes name = ta_read_name(section);
     if (section->failed) return false;
     if (ta_equal(name, ta_text("tinyscript.array-visitor"))) {
-        uint8_t version = ta_byte(section); /* 1: five parameters; 2: the wide form (d-visitor-version). */
-        if (module->array_visitor || (version != 1 && version != 2)) return false;
-        module->array_visitor_version = version;
+        uint8_t version = ta_byte(section); /* 2: the wide form, the only one (d-visitor-version). */
+        if (module->array_visitor || version != 2) return false;
         uint32_t index = ta_unsigned(section);
         if (index == UINT32_MAX) return false;
         module->array_visitor = index + 1;

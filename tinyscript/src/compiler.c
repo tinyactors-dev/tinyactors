@@ -833,9 +833,6 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
         program->families |= source->families;
         if (source->this_value && (program->script_entries || ta_script_source(program, i))) program->families = TA_FAMILY_ALL;
     }
-    ta_note_proxy_names(program);
-    /* A wider member the program names runs in the wider visitor, which the visitors link. */
-    if (program->extended_visitors) program->dynamic_visitors = true;
     bool names_proxy = false;
     for (uint32_t i = 0; i < compilation.source_count; ++i) names_proxy = names_proxy || program->sources[i]->names_proxy;
     if (names_proxy && program->arity < 4) program->arity = 4; /* A trap's frame takes up to four arguments. */

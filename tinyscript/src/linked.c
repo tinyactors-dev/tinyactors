@@ -946,7 +946,6 @@ static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state,
         module->own_value_driver = code->own_value_driver;
         module->iterable_driver = code->iterable_driver;
         module->array_visitor = code->array_visitor;
-        module->array_visitor_version = code->array_visitor_version;
         module->literal_layouts = NULL;
         module->layout_count = 0;
         module->regexp_count = 0;
@@ -1185,7 +1184,7 @@ bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *cal
     if (!entry) return false;
     const ta_tinyscript_module *code = entry->module;
     const ta_prepared_function *visitor = code->array_visitor ? &code->functions[code->array_visitor - 1] : NULL;
-    if (!visitor || visitor->type->count != TA_WIDE_VISITOR_PARAMETERS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!visitor) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_linked_instance *instance = ta_linked_instance_for(state, entry);
     if (!instance) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     state->hot.value_count = call->base;

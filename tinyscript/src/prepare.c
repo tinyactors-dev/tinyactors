@@ -214,10 +214,9 @@ bool ta_finish_abi(ta_tinyscript_module *module)
         uint32_t i = module->array_visitor - 1;
         if (i < module->import_count || i >= module->function_count) return false;
         const ta_type *signature = module->functions[i].type;
-        const uint8_t args[] = {TA_I64, TA_I64, TA_I64, TA_BOOLEAN, TA_NUMBER, TA_BOOLEAN}; /* The wider visitor adds the last. */
-        /* Version 1 is the five-parameter form, version 2 the wide form's six (d-visitor-version). */
-        if (signature->result != TA_I64 || signature->count != sizeof args - 2u + module->array_visitor_version ||
-            !ta_equal((ta_bytes){args, signature->count}, (ta_bytes){signature->arguments, signature->count})) return false;
+        const uint8_t args[] = {TA_I64, TA_I64, TA_I64, TA_BOOLEAN, TA_NUMBER, TA_BOOLEAN};
+        if (signature->result != TA_I64 || signature->count != sizeof args ||
+            !ta_equal((ta_bytes){args, sizeof args}, (ta_bytes){signature->arguments, signature->count})) return false;
     }
     if (!ta_bind_callables(module)) return false;
     module->plain_dispatch = NULL;

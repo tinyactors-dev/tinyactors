@@ -14,8 +14,6 @@ typedef enum {
     TA_LIBRARY_EMPTY_REDUCE, /* failEmptyReduce(): the TypeError of a reduce with no value. */
     TA_LIBRARY_LIBRARY_VISIT, /* libraryVisit(a, b, c, d): a stub's call of the library image's visitor. */
     TA_LIBRARY_PROMISE_OPERATION, /* promiseOperation(a, b, c): the promise drivers' operations. */
-    TA_LIBRARY_NUMERIC_REDUCER, /* numericReducer(total, element, index): the reducer a numeric visitor specializes. */
-    TA_LIBRARY_NUMBER_SPAN, /* numberSpan(list, index, reverse): how many numbers follow index. */
     TA_LIBRARY_HOST_EXCHANGE, /* exchange(method, args): tinyscript:host's request, a host effect. */
     TA_LIBRARY_HOST_EXCHANGE_ASYNC, /* exchangeAsync(method, args, [resolve, reject]): requestAsync's frame. */
     TA_LIBRARY_HOST_NOTIFY, /* notifyHost(method, args): notify's frame. */
@@ -40,8 +38,6 @@ static const struct {
     {"failEmptyReduce", TA_LIBRARY_EMPTY_REDUCE, 0},
     {"libraryVisit", TA_LIBRARY_LIBRARY_VISIT, 4},
     {"promiseOperation", TA_LIBRARY_PROMISE_OPERATION, 3},
-    {"numericReducer", TA_LIBRARY_NUMERIC_REDUCER, 3},
-    {"numberSpan", TA_LIBRARY_NUMBER_SPAN, 3},
     {"exchange", TA_LIBRARY_HOST_EXCHANGE, 2},
     {"exchangeAsync", TA_LIBRARY_HOST_EXCHANGE_ASYNC, 3},
     {"notifyHost", TA_LIBRARY_HOST_NOTIFY, 2},
@@ -96,8 +92,6 @@ static bool ta_library_find(const ta_tree_lowering *lowering, ta_bytes name, uin
         if (host ? text != ta_host_source :
             kind == TA_LIBRARY_COMPILE_SOURCE || kind == TA_LIBRARY_EVALUATE_SOURCE ? text != ta_compiler_source : wrapper)
             return false;
-        /* A numeric visitor's own names: only in the visitor that specializes a reducer. */
-        if ((kind == TA_LIBRARY_NUMERIC_REDUCER || kind == TA_LIBRARY_NUMBER_SPAN) && lowering->body->reducer == 0) return false;
         *found = row;
         return true;
     }
@@ -288,20 +282,6 @@ static uint32_t ta_library_invoke(ta_tree_lowering *lowering, ta_ir_children tag
         .site = site, .arguments = {arguments, arity + 3}});
 }
 
-/* numericReducer(total, element, index): the reducer's definition, given as many of the three
- * numbers as it takes. */
-static uint32_t ta_library_reducer(ta_tree_lowering *lowering, ta_ir_children values, uint32_t site)
-{
-    ta_ir *ir = &lowering->ir;
-    uint32_t definition = lowering->body->reducer - 1;
-    const ta_function *reducer = &lowering->program->functions[definition];
-    if (values.count != 3 || reducer->parameter_count > 3) return 0;
-    for (uint32_t index = 0; index < reducer->parameter_count; ++index)
-        if (ir->nodes[values.nodes[index]].type != TA_NUMBER || reducer->parameter_types[index] != TA_NUMBER) return 0;
-    return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = definition, .type = TA_NUMBER,
-        .site = site, .arguments = {values.nodes, reducer->parameter_count}});
-}
-
 bool ta_tree_library_call(ta_tree_lowering *lowering, const ta_tree_frame *frame, uint32_t row)
 {
     ta_ir *ir = &lowering->ir;
@@ -317,22 +297,12 @@ bool ta_tree_library_call(ta_tree_lowering *lowering, const ta_tree_frame *frame
     }
     uint8_t kind = ta_library_calls[row].kind;
     if (ta_library_calls[row].arguments != UINT8_MAX && values.count != ta_library_calls[row].arguments) return false;
-    if (kind == TA_LIBRARY_NUMERIC_REDUCER) {
-        uint32_t call = ta_library_reducer(lowering, values, site);
-        return call != 0 && ta_tree_push(lowering, call);
-    }
     if (kind == TA_LIBRARY_SPECIES_RESULT) { /* (list, length): the species visitor's own signature, tagged and a number. */
         if (ir->nodes[values.nodes[1]].type != TA_NUMBER || !ta_library_tagged(ir, &(ta_library_values){{values.nodes, 1}, site}, tagged))
             return false;
         tagged[1] = values.nodes[1];
         return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
             .definition = lowering->program->species_result, .type = TA_DYNAMIC, .site = site, .arguments = {tagged, 2}}));
-    }
-    if (kind == TA_LIBRARY_NUMBER_SPAN) { /* (list, index, reverse): an array, a number, a boolean. */
-        if (ir->nodes[values.nodes[0]].type != TA_ARRAY || ir->nodes[values.nodes[1]].type != TA_NUMBER ||
-            ir->nodes[values.nodes[2]].type != TA_BOOLEAN) return false;
-        return ta_tree_push(lowering, ta_library_intrinsic(ir, &(ta_ir_call_intrinsic_fields){
-            .intrinsic = TA_INTRINSIC_ARRAY_NUMBER_SPAN, .type = TA_NUMBER, .site = site, .arguments = values}));
     }
     if (!ta_library_tagged(ir, &(ta_library_values){values, site}, tagged)) return false;
     ta_ir_children arguments = {tagged, values.count};

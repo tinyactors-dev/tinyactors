@@ -1667,6 +1667,9 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     ta_program *program = emitter.body->program;
     ta_function *function = emitter.body->function;
     size_t mark = program->scratch->used;
+    /* Sites linked before a later allocation fails go with the arena tail the failure gives back. */
+    ta_bc_call_site *calls_mark = program->bc_calls;
+    ta_bc_position_site *positions_mark = program->bc_positions;
     uint16_t result_reg = result.value;
     uint32_t total_locals = function->parameter_count + function->local_count;
     if (total_locals >= 224u) return false;
@@ -1773,6 +1776,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
         ta_bc_call_site *site = ta_allocate(program->scratch, sizeof *site, _Alignof(ta_bc_call_site));
         if (site == NULL) {
             program->scratch->used = mark;
+            program->bc_calls = calls_mark;
             return false;
         }
         *site = (ta_bc_call_site){
@@ -1787,6 +1791,8 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
         ta_bc_position_site *site = ta_allocate(program->scratch, sizeof *site, _Alignof(ta_bc_position_site));
         if (site == NULL) {
             program->scratch->used = mark;
+            program->bc_calls = calls_mark;
+            program->bc_positions = positions_mark;
             return false;
         }
         *site = (ta_bc_position_site){

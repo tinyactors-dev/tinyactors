@@ -111,7 +111,9 @@ ta_emission_mark ta_mark_emission(const ta_body *body)
     const ta_program *program = body->program;
     ta_emission_mark mark = {
         .arena_used = program->scratch->used, .code_length = program->code.length, .data_length = program->data.length,
-        .calls = program->calls, .positions = program->positions, .intrinsic_count = program->intrinsic_count, .layouts = program->layouts,
+        .calls = program->calls, .positions = program->positions,
+        .bc_calls = program->bc_calls, .bc_positions = program->bc_positions, .bc_code = body->function->bc_code,
+        .intrinsic_count = program->intrinsic_count, .layouts = program->layouts,
         .argument_slot_count = body->argument_slot_count,
         .local_count = body->function->local_count,
         .temporary_slots = {body->temporary_slots[0], body->temporary_slots[1], body->temporary_slots[2], body->temporary_slots[3]},
@@ -135,6 +137,9 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     }
     program->calls = mark->calls;
     program->positions = mark->positions;
+    program->bc_calls = mark->bc_calls;
+    program->bc_positions = mark->bc_positions;
+    body->function->bc_code = mark->bc_code;
     program->input_memory = mark->input_memory;
     program->export_memory = mark->export_memory;
     body->function->local_count = mark->local_count;

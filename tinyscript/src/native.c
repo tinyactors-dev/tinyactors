@@ -1237,7 +1237,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
          * only when it names one; otherwise, or when ta_visitor_route declines, its native answers. */
         const ta_prepared_function *wide = state->module->array_visitor ?
             &state->module->functions[state->module->array_visitor - 1] : NULL;
-        if (__builtin_expect(!wide || wide->type->count != TA_WIDE_VISITOR_PARAMETERS, 0)) {
+        if (__builtin_expect(!wide, 0)) {
             /* Not linked into this program (a computed key, a value): the library image's visitor runs it,
              * where the executor compiles at run time; elsewhere the native answers, as it did. */
             if (state->compile_cache_bytes) {

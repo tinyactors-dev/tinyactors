@@ -554,7 +554,7 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
             extended = true;
         }
     } while (extended);
-    bool constructs = program->dynamic_visitors; /* The visitor can construct a custom species. */
+    bool constructs = program->extended_visitors; /* The wider visitor can construct a custom species. */
     for (ta_call_site *site = program->calls; site; site = site->previous)
         if (site->function == UINT32_MAX ||
             (site->function >= TA_CALL_LOWERED && ta_source_constructs(ta_lowered_visitors[site->function - TA_CALL_LOWERED].source)))
@@ -601,12 +601,6 @@ bool ta_build_dispatch(ta_compilation *compilation, const struct ta_tree_unit *u
     return !body.writer.failed;
 }
 
-/* A visitor the library lowers: its source text and the reducer it specializes (0: none). */
-typedef struct {
-    const char *code;
-    uint32_t reducer;
-} ta_visitor_code;
-
 /* Guest frames preserve a suspended loop and callback across effects and fuel
  * boundaries. Runtime-selected methods share one loop. Proven static calls
  * can also link a typed loop from the same method definitions. Each visitor is
@@ -632,13 +626,13 @@ static bool ta_visitor_signature(const ta_source_tree *tree, void *context)
     return false;
 }
 
-static bool ta_compile_visitor(const ta_tree_unit *unit, ta_program *p, ta_visitor_code visitor)
+static bool ta_compile_visitor(const ta_tree_unit *unit, ta_program *p, const char *code)
 {
     ta_compilation *compilation = unit->compilation;
     uint32_t source = compilation->source_count;
     if (!ta_reserve_functions(p, p->function_count + 1)) return false;
     ta_function *fn = &p->functions[p->function_count++];
-    compilation->sources[source] = (ta_tinyscript_source){ta_text("Array.prototype.ts"), ta_text(visitor.code)};
+    compilation->sources[source] = (ta_tinyscript_source){ta_text("Array.prototype.ts"), ta_text(code)};
     ta_source_facts *facts = p->sources[source];
     *facts = (ta_source_facts){0};
     /* Each visitor's text replaces the last one's under the same source, so the scan's tree replaces
@@ -647,14 +641,13 @@ static bool ta_compile_visitor(const ta_tree_unit *unit, ta_program *p, ta_visit
     ta_place place = {compilation, facts, source, 0};
     if (!ta_scan(unit->scanner, (ta_scan_request){compilation, facts, source, ta_visitor_signature, &(ta_visitor_reading){compilation, fn}}))
         return compilation->status != TA_TINYSCRIPT_OK ? false : ta_error(&place, "an array method's visitor declares no function");
-    /* Its callers are emitted with the declared signature (ta_array_visitors' result, wide_lowered's
+    /* Its callers are emitted with the declared signature (the wider visitor's result, wide_lowered's
      * three tagged parameters): nothing is inferred. */
     uint8_t declared = fn->result_type;
     fn->infer_result = false;
     fn->inferred_parameters = 0;
     place.offset = fn->body;
-    ta_body body = {.function = fn, .program = p, .owner = UINT32_MAX, .library = true, .reducer = visitor.reducer,
-        .writer = {&p->code, false}};
+    ta_body body = {.function = fn, .program = p, .owner = UINT32_MAX, .library = true, .writer = {&p->code, false}};
     size_t start = p->code.length;
     if (!ta_tree_function(unit, &place, &body)) return false;
     if (fn->result_type != declared) return ta_error(&place, "an array method's visitor returns another type than it declares");
@@ -697,28 +690,9 @@ void ta_note_wide_names(ta_program *p, const ta_name_use *use)
         (ta_equal(name, ta_text("parse")) ? "jsonParse" : ta_equal(name, ta_text("stringify")) ? "jsonStringify" : NULL) : NULL;
     for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k)
         if (ta_equal(name, ta_text(ta_wide_visitor_names[k])) || (json && ta_equal(ta_text(json), ta_text(ta_wide_visitor_names[k])))) {
-            /* Object.keys, Reflect.ownKeys and the own-property listings have bodies only for a Proxy: their
-             * names link the visitor only in a program that can reach one, so map.keys() alone links nothing
-             * (ta_note_proxy_names). */
-            static const char *const proxy_only[] = {"keys", "values", "entries", "ownKeys", "getOwnPropertyNames", "getOwnPropertySymbols",
-                "getOwnPropertyDescriptor", "getOwnPropertyDescriptors"};
-            bool gated = false;
-            for (size_t i = 0; i < sizeof proxy_only / sizeof proxy_only[0]; ++i) gated = gated || ta_equal(name, ta_text(proxy_only[i]));
-            if (gated) {
-                p->proxy_named[k / 64] |= UINT64_C(1) << k % 64;
-                continue;
-            }
             p->extended_visitors = true;
             p->wide_named[k / 64] |= UINT64_C(1) << k % 64;
         }
-}
-
-void ta_note_proxy_names(ta_program *p)
-{
-    if (!(p->families & TA_FAMILY_PROXY) || !(p->proxy_named[0] | p->proxy_named[1])) return;
-    p->wide_named[0] |= p->proxy_named[0];
-    p->wide_named[1] |= p->proxy_named[1];
-    p->extended_visitors = true;
 }
 
 static void ta_library_text(ta_buffer *units, const char *text)
@@ -750,50 +724,42 @@ void ta_library_source(ta_buffer *units)
 
 bool ta_build_visitors(const ta_tree_unit *unit, ta_program *p)
 {
-    if (p->dispatch && p->dynamic_visitors) {
+    bool wide = p->dispatch && p->extended_visitors;
+    if (wide) {
         p->species_result = p->function_count;
-        if (!ta_compile_visitor(unit, p, (ta_visitor_code){ta_species_result, 0})) return false;
+        if (!ta_compile_visitor(unit, p, ta_species_result)) return false;
     }
     typedef struct { uint32_t key, index; } ta_visitor_entry;
     uint32_t sites = 0, count = 0;
     for (ta_call_site *call = p->calls; call; call = call->previous)
-        if (call->function >= TA_CALL_VISITOR && call->function != UINT32_MAX) ++sites;
+        if (call->function >= TA_CALL_LOWERED && call->function != UINT32_MAX) ++sites;
     ta_visitor_entry *entries = sites ? ta_allocate(p->scratch, sites * sizeof *entries, _Alignof(ta_visitor_entry)) : NULL;
     if (sites && !entries) return false;
+    /* A lowered body is the guest half of a native member (d-library-bodies), compiled once per program. */
     for (ta_call_site *call = p->calls; call; call = call->previous) {
-        if (call->function < TA_CALL_VISITOR || call->function == UINT32_MAX) continue;
+        if (call->function < TA_CALL_LOWERED || call->function == UINT32_MAX) continue;
         uint32_t key = call->function, entry = 0;
         while (entry < count && entries[entry].key != key) ++entry;
         if (entry < count) { call->function = entries[entry].index; continue; }
         call->function = p->function_count;
         entries[count].key = key;
         entries[count++].index = call->function;
-        /* A lowered body is the guest half of a native member (d-library-bodies). */
-        if (key >= TA_CALL_LOWERED) {
-            if (!ta_compile_visitor(unit, p, (ta_visitor_code){ta_lowered_visitors[key - TA_CALL_LOWERED].source, 0}))
-                return false;
-            continue;
-        }
-        key -= TA_CALL_VISITOR;
-        uint32_t method = key % TA_ARRAY_VISITORS, reducer = key / TA_ARRAY_VISITORS;
-        const char *code = reducer ? ta_array_visitors[method].numeric : ta_array_visitors[method].source;
-        if (!ta_compile_visitor(unit, p, (ta_visitor_code){code, reducer})) return false;
+        if (!ta_compile_visitor(unit, p, ta_lowered_visitors[key - TA_CALL_LOWERED].source)) return false;
     }
-    /* Each register bytecode call of a visitor names the definition its WebAssembly twin now names. */
+    /* Each register bytecode call of a lowered body names the definition its WebAssembly twin now names. */
     for (ta_bc_call_site *site = p->bc_calls; site; site = site->previous) {
-        if (site->function < TA_CALL_VISITOR || site->function == UINT32_MAX) continue;
+        if (site->function < TA_CALL_LOWERED || site->function == UINT32_MAX) continue;
         uint32_t entry = 0;
         while (entry < count && entries[entry].key != site->function) ++entry;
         site->function = entry < count ? entries[entry].index : UINT32_MAX - 1u;
     }
-    if (p->dispatch && p->dynamic_visitors) {
-        /* The wider visitor only where the program names one of its members: elsewhere
-         * the program compiles exactly the visitor it did before. */
-        const char *visitor = p->extended_visitors ? ta_wide_visitors : ta_dynamic_visitors;
-        /* A lowered member the wider visitor calls by name follows it, its signature (list, callback, option): any
-         * declared before the call is read. Parsed after the visitor, it reuses the parser memory the visitor freed. */
+    if (wide) {
+        /* The wider visitor only where the program names one of its members: the drivers run every
+         * ordinary receiver, and it runs the exotic ones. A lowered member it calls by name follows it,
+         * its signature (list, callback, option): any declared before the call is read. Parsed after
+         * the visitor, it reuses the parser memory the visitor freed. */
         uint32_t next = p->function_count + 1;
-        for (unsigned k = 0; p->extended_visitors && k < TA_LOWERED_COUNT; ++k) {
+        for (unsigned k = 0; k < TA_LOWERED_COUNT; ++k) {
             if (!ta_lowered_visitors[k].wide) continue;
             if (!ta_reserve_functions(p, next + 1)) return false;
             ta_function *fn = &p->functions[next];
@@ -802,13 +768,13 @@ bool ta_build_visitors(const ta_tree_unit *unit, ta_program *p)
             p->wide_lowered[k] = next++;
         }
         p->array_visitor = p->function_count + 1;
-        if (!ta_compile_visitor(unit, p, (ta_visitor_code){visitor, 0})) return false;
+        if (!ta_compile_visitor(unit, p, ta_wide_visitors)) return false;
         if (p->function_count != p->array_visitor) return false;
-        for (unsigned k = 0; p->extended_visitors && k < TA_LOWERED_COUNT; ++k) {
+        for (unsigned k = 0; k < TA_LOWERED_COUNT; ++k) {
             if (!ta_lowered_visitors[k].wide) continue;
             p->functions[p->function_count] = (ta_function){0};
             const char *body = ta_lowered_named(p, ta_lowered_visitors[k].member) ? ta_lowered_visitors[k].source : ta_lowered_visitors[k].stub;
-            if (!ta_compile_visitor(unit, p, (ta_visitor_code){body, 0})) return false;
+            if (!ta_compile_visitor(unit, p, body)) return false;
         }
     }
     return true;
