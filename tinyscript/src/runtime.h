@@ -445,6 +445,14 @@ struct ta_tinyscript_executor {
     uint32_t layout_head; /* Head of the session's live TA_OBJECT_LAYOUT list (list_next). */
     bool packed; /* Packed at its last park, not settled since: its overflow waits for the next park. */
     uint32_t fuel_credit; /* Partial fuel banked for an unsplit bc_direct instruction across runs. */
+    /* A host that runs the module's guest functions itself (the wasm-host runtime calling the user
+     * module's table), NULL in a native run. A native (a driver's callback, call, apply) that calls
+     * the module's function at index (into module->functions) asks it first, the generic entry's
+     * window laid out from the call's base: the receiver, the arguments, the callee, new.target and
+     * the count. False: the interpreter starts the function's frame. True: it ran, its result left
+     * on the value stack's top, or it failed as an intrinsic does (pending_error, or a status other
+     * than YIELD). A construct or a Proxy trap's call never asks. */
+    bool (*external_call)(ta_tinyscript_executor *state, uint32_t function);
     ta_heap_overflow overflow;
     /* Shape descriptors are immutable. Reuse an own slot across instances;
      * writes change its value and compaction invalidates recycled layout IDs. */

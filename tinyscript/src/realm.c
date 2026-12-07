@@ -447,6 +447,7 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->thrown.below[0].function = NULL;
         executor->allocator = (ta_tinyscript_allocator){0};
         executor->linked = NULL;
+        executor->external_call = NULL; /* A native run's: the wasm-host runtime sets its own. */
         executor->realms = 0;
         executor->frame_chunks = NULL;
         executor->rest_base = executor->rest_top = executor->rest_end = NULL;

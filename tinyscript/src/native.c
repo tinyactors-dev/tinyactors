@@ -732,8 +732,17 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         state->hot.values[base] = construct ? receiver : frame[0];
         for (uint32_t i = 0; i < wanted; ++i) state->hot.values[base + 1 + i] = i < count ? frame[2 + i] : ta_pack_value(TA_VOID, 0);
         state->hot.value_count = base + wanted + 1;
-        if (!ta_push_slot(state, target) || !ta_push_slot(state, new_target) || !ta_push(state, count) || !ta_start_frame(state, fn))
+        if (!ta_push_slot(state, target) || !ta_push_slot(state, new_target) || !ta_push(state, count))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (__builtin_expect(state->external_call != NULL, 0) && !construct && trap_mode == TA_TRAP_NONE &&
+            state->external_call(state, (uint32_t)(fn - state->module->functions))) {
+            if (state->hot.pending_error || state->hot.status != TA_TINYSCRIPT_YIELD) return false;
+            if (state->hot.value_count <= base) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            ta_binary64 result = state->hot.values[state->hot.value_count - 1];
+            state->hot.value_count = base;
+            return ta_push_slot(state, result) && (!truth_result || ta_boolean_result(state));
+        }
+        if (!ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         ta_frame_top(state)->truth_result = truth_result;
         ta_frame_top(state)->return_mode = trap_mode;
         return true;
