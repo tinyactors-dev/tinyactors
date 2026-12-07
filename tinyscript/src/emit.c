@@ -35,21 +35,18 @@ static bool ta_host_abi(const ta_image *image)
     return image->target == TA_TINYSCRIPT_TARGET_WASM_HOST;
 }
 
-/* A wasm-host module's two functions past its own, which copy its globals to and from the runtime's
- * memory, eight bytes each at its index, in the run loop's lanes (an i32 as a number): the runtime
- * calls them around a run of its own (docs/wasm-host.md, globals). Their type follows every other. */
-enum { TA_HOST_GLOBAL_FUNCTIONS = 2 };
+/* A wasm-host module's function past its own, tinyscript.globals(address): the runtime gives it the
+ * address of the realm's globals, where the module's mutable globals live (docs/wasm-host.md,
+ * globals). Its type follows every other. */
+enum { TA_HOST_GLOBAL_FUNCTIONS = 1 };
 
-/* A wasm-host module with guest callables has a third, tinyscript.call(slot, window, globals): the
+/* A wasm-host module with guest callables has another, tinyscript.call(slot, window): the
  * runtime calls it when a native calls one of the module's functions (state->external_call), so the
  * function runs as the engine's code rather than on the runtime's run loop. It reads the generic
  * entry's window from the runtime's memory (receiver, arguments, callee, new.target: eight bytes
  * each; the count as a number), calls the table slot, and writes the result's bits over the
  * receiver; a value thrown out of the call is caught and written there instead, and the call
- * answers 1 for it (0 for a return). When globals is not 0, a run of the runtime's held the
- * module's globals: the call loads them from there first and stores them back after, as the globals
- * functions do, which saves the runtime two calls into the module per callback. Its type follows the
- * globals functions'. */
+ * answers 1 for it (0 for a return). Its type follows tinyscript.globals'. */
 static bool ta_host_call(const ta_image *image)
 {
     return ta_host_abi(image) && image->table_count != 0;
@@ -141,13 +138,15 @@ static unsigned ta_import_signature(unsigned entry)
     return entry < TA_ALL_INTRINSICS ? ta_intrinsics[entry].type : TA_ALL_SIGNATURES + entry - TA_ALL_INTRINSICS;
 }
 
-/* The shadow stack of roots of a wasm-host module (shadow.c): what its pass reads of the module,
- * the lanes of the last callee type it asked for, and whether any function may collect, which gives
- * the module its shadow pointer, the global past the bindings' and flags'. */
+/* A wasm-host module's pass (shadow.c): what it reads of the module, the lanes of the last callee
+ * type it asked for, and which functions it rewrote. The module has two globals past the bindings'
+ * and flags' (used): the shadow pointer, which lives in the realm's globals, and the address of
+ * those, which tinyscript.globals sets. */
 typedef struct {
     ta_shadow_module module;
     const ta_import_types *types;
     bool *may_collect, *rewritten;
+    uint32_t *offsets;
     bool used;
     uint8_t lanes[TA_MAX_PARAMETERS + TA_LITERAL_FIELDS + 4];
 } ta_shadow_plan;
@@ -258,8 +257,22 @@ static bool ta_shadow_plan_open(ta_shadow_plan *plan, ta_arena *arena)
             }
         }
     }
-    for (uint32_t i = 0; i < count; ++i)
-        if (plan->may_collect[i] && !ta_interpreted(image, &image->functions[i])) plan->used = true;
+    /* Each mutable global's offset in the realm's globals: the runtime image's slots, in order. */
+    uint32_t globals = image->binding_count + image->flag_count + 2, slot = 0;
+    plan->offsets = ta_allocate(arena, globals * sizeof *plan->offsets, _Alignof(uint32_t));
+    if (!plan->offsets) return false;
+    for (uint32_t g = 0; g < globals; ++g) {
+        bool writable;
+        (void)ta_global_lane(image, g, &writable);
+        plan->offsets[g] = writable ? 8 * slot++ : UINT32_MAX;
+    }
+    uint32_t pointer = globals - 2;
+    plan->module.pointer_offset = plan->offsets[pointer];
+    plan->module.globals_global = pointer + 1;
+    plan->offsets[pointer] = plan->offsets[pointer + 1] = UINT32_MAX; /* No code of the module's names them. */
+    plan->module.global_offsets = plan->offsets;
+    plan->module.global_count = globals;
+    plan->used = true;
     return true;
 }
 
@@ -311,8 +324,8 @@ static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *
         const uint8_t address = TA_BOOLEAN;
         ta_type(writer, (ta_bytes){&address, 1}, TA_VOID);
     }
-    if (ta_host_call(image)) { /* tinyscript.call(slot, window, globals) -> thrown. */
-        static const uint8_t operands[] = {TA_BOOLEAN, TA_BOOLEAN, TA_BOOLEAN};
+    if (ta_host_call(image)) { /* tinyscript.call(slot, window) -> thrown. */
+        static const uint8_t operands[] = {TA_BOOLEAN, TA_BOOLEAN};
         ta_type(writer, (ta_bytes){operands, sizeof operands}, TA_BOOLEAN);
     }
     /* run_interpreted/N: the function's index, then its N arguments' bits. */
@@ -405,7 +418,7 @@ static void ta_exports(ta_writer *writer, const ta_image *image)
             ta_write_byte(writer, 0);
             ta_write_unsigned(writer, image->start_function - 1 + image->import_count);
         }
-        static const char *const names[] = {"tinyscript.save_globals", "tinyscript.load_globals", "tinyscript.call"};
+        static const char *const names[] = {"tinyscript.globals", "tinyscript.call"};
         for (uint32_t i = 0; i < ta_host_functions(image); ++i) {
             ta_name(writer, ta_text(names[i]));
             ta_write_byte(writer, 0);
@@ -462,66 +475,32 @@ static void ta_memory_operation(ta_writer *body, uint8_t opcode, uint32_t offset
     ta_write_unsigned(body, offset);
 }
 
-/* tinyscript.save_globals (store) and tinyscript.load_globals: each global's eight bytes at its index
- * (the shadow pointer's too, when the module has one), written in scratch, then as a body. */
-typedef struct { bool store, shadow; ta_buffer *scratch; } ta_globals_copy;
-
-static void ta_host_globals(ta_writer *writer, const ta_image *image, ta_globals_copy copy)
+/* tinyscript.globals(address): the address of the realm's globals, kept in the module's global for
+ * it, through which its code reads and writes its mutable globals (shadow.c). */
+static void ta_host_globals(ta_writer *writer, uint32_t globals_global)
 {
-    bool store = copy.store;
-    ta_buffer *scratch = copy.scratch;
-    ta_writer body = {scratch, false};
-    scratch->length = 0;
-    ta_write_unsigned(&body, 0);
-    for (uint32_t g = 0; g < image->binding_count + image->flag_count + (copy.shadow ? 1u : 0u); ++g) {
-        bool writable;
-        uint8_t lane = ta_global_lane(image, g, &writable);
-        if (!store && !writable) continue;
-        ta_write_byte(&body, TA_OP_LOCAL_GET);
-        ta_write_unsigned(&body, 0);
-        if (store) {
-            ta_write_byte(&body, TA_OP_GLOBAL_GET);
-            ta_write_unsigned(&body, g);
-            if (lane == TA_BOOLEAN) ta_write_byte(&body, TA_OP_F64_CONVERT_I32_S);
-            ta_memory_operation(&body, lane == TA_I64 ? TA_OP_I64_STORE : TA_OP_F64_STORE, 8 * g);
-        } else {
-            ta_memory_operation(&body, lane == TA_I64 ? TA_OP_I64_LOAD : TA_OP_F64_LOAD, 8 * g);
-            if (lane == TA_BOOLEAN) ta_write_byte(&body, TA_OP_I32_TRUNC_F64_S);
-            ta_write_byte(&body, TA_OP_GLOBAL_SET);
-            ta_write_unsigned(&body, g);
-        }
-    }
-    ta_write_byte(&body, TA_OP_END);
-    if (body.failed) writer->failed = true;
-    ta_write_unsigned(writer, (uint32_t)scratch->length);
-    ta_write(writer, (ta_bytes){scratch->data, scratch->length});
+    uint8_t body[16];
+    ta_buffer output = {body, sizeof body, 0};
+    ta_writer code = {&output, false};
+    ta_write_unsigned(&code, 0);
+    ta_write_byte(&code, TA_OP_LOCAL_GET);
+    ta_write_unsigned(&code, 0);
+    ta_write_byte(&code, TA_OP_GLOBAL_SET);
+    ta_write_unsigned(&code, globals_global);
+    ta_write_byte(&code, TA_OP_END);
+    if (code.failed) writer->failed = true;
+    ta_write_unsigned(writer, (uint32_t)output.length);
+    ta_write(writer, (ta_bytes){body, output.length});
 }
 
-/* In tinyscript.call, when its globals operand is not 0: the globals function at index function of
- * the module's (0 stores, 1 loads) on that address. */
-static void ta_host_call_globals(ta_writer *body, const ta_image *image, uint32_t function)
-{
-    ta_write_byte(body, TA_OP_LOCAL_GET);
-    ta_write_unsigned(body, 2);
-    ta_write_byte(body, TA_OP_IF);
-    ta_write_byte(body, TA_VOID);
-    ta_write_byte(body, TA_OP_LOCAL_GET);
-    ta_write_unsigned(body, 2);
-    ta_write_byte(body, TA_OP_CALL);
-    ta_write_unsigned(body, image->import_count + image->count + function);
-    ta_write_byte(body, TA_OP_END);
-}
-
-/* tinyscript.call(slot, window, globals): the globals loaded, the window's lanes, call_indirect, its
- * result or what it threw stored over the receiver, and the globals stored (ta_host_call). Local 3
- * is the answer, 1 when the catch ran. */
+/* tinyscript.call(slot, window): the window's lanes, call_indirect, and its result or what it threw
+ * stored over the receiver (ta_host_call). Local 2 is the answer, 1 when the catch ran. */
 static void ta_host_call_body(ta_writer *writer, const ta_image *image, ta_buffer *scratch)
 {
     ta_writer body = {scratch, false};
     scratch->length = 0;
     static const uint8_t answer[] = {1, 1, TA_BOOLEAN};
     ta_write(&body, (ta_bytes){answer, sizeof answer});
-    ta_host_call_globals(&body, image, 1);
     ta_write_byte(&body, TA_OP_LOCAL_GET);
     ta_write_unsigned(&body, 1);
     ta_write_byte(&body, TA_OP_BLOCK);
@@ -553,12 +532,11 @@ static void ta_host_call_body(ta_writer *writer, const ta_image *image, ta_buffe
     ta_write_byte(&body, TA_OP_I32_CONST);
     ta_write_signed(&body, 1);
     ta_write_byte(&body, TA_OP_LOCAL_SET);
-    ta_write_unsigned(&body, 3);
+    ta_write_unsigned(&body, 2);
     ta_write_byte(&body, TA_OP_END);
     ta_memory_operation(&body, TA_OP_I64_STORE, 0);
-    ta_host_call_globals(&body, image, 0);
     ta_write_byte(&body, TA_OP_LOCAL_GET);
-    ta_write_unsigned(&body, 3);
+    ta_write_unsigned(&body, 2);
     ta_write_byte(&body, TA_OP_END);
     if (body.failed) writer->failed = true;
     ta_write_unsigned(writer, (uint32_t)scratch->length);
@@ -582,7 +560,7 @@ static bool ta_shadow_body(ta_writer *writer, const ta_function *function, ta_bo
         return true;
     }
     if (!rewritten.rewritten) return false;
-    static const uint8_t frame[] = {1, TA_BOOLEAN, 1, TA_I64, 1, TA_BOOLEAN};
+    static const uint8_t frame[] = {1, TA_BOOLEAN, 1, TA_I64, 1, TA_BOOLEAN, 1, TA_NUMBER};
     uint8_t local_bytes[TA_MAX_LOCALS * 2 + 5 + sizeof frame];
     ta_buffer local_output = {local_bytes, sizeof local_bytes, 0};
     ta_writer locals = {&local_output, false};
@@ -620,7 +598,7 @@ static void ta_bodies(ta_writer *writer, const ta_image *image, ta_body_parts pa
             ta_write(writer, (ta_bytes){scratch->data, scratch->length});
             continue;
         }
-        if (parts.shadow && parts.shadow->used && parts.shadow->may_collect[index] && ta_shadow_body(writer, function, parts)) {
+        if (parts.shadow && ta_shadow_body(writer, function, parts)) {
             parts.shadow->rewritten[index] = true;
             continue;
         }
@@ -631,9 +609,7 @@ static void ta_bodies(ta_writer *writer, const ta_image *image, ta_body_parts pa
         local_output.length = 0;
     }
     if (ta_host_abi(image)) {
-        bool shadow = parts.shadow && parts.shadow->used;
-        ta_host_globals(writer, image, (ta_globals_copy){true, shadow, scratch});
-        ta_host_globals(writer, image, (ta_globals_copy){false, shadow, scratch});
+        ta_host_globals(writer, parts.shadow->module.globals_global);
         if (ta_host_call(image)) ta_host_call_body(writer, image, scratch);
     }
 }
@@ -838,8 +814,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     ta_import_types types = {0};
     ta_types(&body, image, &types);
     ta_section(&module, 1, &body);
-    ta_shadow_plan shadow = {.module = {.image = image, .pointer_global = image->binding_count + image->flag_count,
-                                        .call_type = ta_shadow_call_type, .indirect_type = ta_shadow_indirect_type},
+    ta_shadow_plan shadow = {.module = {.image = image, .call_type = ta_shadow_call_type, .indirect_type = ta_shadow_indirect_type},
                              .types = &types};
     shadow.module.context = &shadow;
     if (ta_host_abi(image) && !ta_shadow_plan_open(&shadow, arena)) return false;
@@ -876,7 +851,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_section(&module, 13, &body);
     }
     if (image->binding_count || shadow.used) {
-        ta_write_unsigned(&body, image->binding_count + image->flag_count + (shadow.used ? 1u : 0u));
+        ta_write_unsigned(&body, image->binding_count + image->flag_count + (shadow.used ? 2u : 0u));
         for (const ta_module_binding *b = image->bindings; b; b = b->next) {
             uint8_t lane = ta_wasm_type(b->type);
             ta_write_byte(&body, lane);
@@ -898,8 +873,9 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
             static const uint8_t unset[] = {TA_BOOLEAN, 1, TA_OP_I32_CONST, 0, TA_OP_END};
             ta_write(&body, (ta_bytes){unset, sizeof unset});
         }
-        if (shadow.used) { /* The shadow pointer, which the runtime sets before each call of an export. */
+        if (shadow.used) { /* The shadow pointer and the realm's globals' address. */
             static const uint8_t pointer[] = {TA_BOOLEAN, 1, TA_OP_I32_CONST, 0, TA_OP_END};
+            ta_write(&body, (ta_bytes){pointer, sizeof pointer});
             ta_write(&body, (ta_bytes){pointer, sizeof pointer});
         }
         ta_section(&module, 6, &body);
@@ -939,10 +915,10 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     if (shadow.used) {
         /* For the runtime: the shadow pointer's global (docs/wasm-host.md, collection). */
         ta_name(&body, ta_text("tinyscript.shadow"));
-        ta_write_byte(&body, 1);
-        ta_write_unsigned(&body, shadow.module.pointer_global);
-        /* And the functions with a frame, whose register code the runtime image runs instead of them
-         * (ta_tinyscript_runtime_image). */
+        ta_write_byte(&body, 2);
+        ta_write_unsigned(&body, shadow.module.globals_global - 1);
+        /* And the functions the pass rewrote, whose register code the runtime image runs instead of
+         * them (ta_tinyscript_runtime_image). */
         uint32_t framed = 0;
         for (uint32_t i = 0; i < image->count; ++i) framed += shadow.rewritten[i];
         ta_write_unsigned(&body, framed);

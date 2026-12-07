@@ -10,13 +10,17 @@
  * TA_VOID for none). */
 typedef struct { const uint8_t *parameters; uint32_t count; uint8_t result; } ta_shadow_signature;
 
-/* What the pass reads of the module: the image, the shadow pointer's global, each callee's type
- * (call_type: by function index, imports first; indirect_type: by type index) and which of the
- * image's functions may reach a collection (may_collect, by image index). */
+/* What the pass reads of the module: the image; the global that holds the address of the realm's
+ * globals (globals_global), where each mutable global lives at global_offsets[index] (UINT32_MAX for
+ * one that stays a WebAssembly global; global_count of them) and the shadow pointer at
+ * pointer_offset, an i32; each callee's type (call_type: by function index, imports first;
+ * indirect_type: by type index) and which of the image's functions may reach a collection
+ * (may_collect, by image index). */
 typedef struct ta_shadow_module ta_shadow_module;
 struct ta_shadow_module {
     const ta_image *image;
-    uint32_t pointer_global;
+    uint32_t globals_global, pointer_offset, global_count;
+    const uint32_t *global_offsets;
     bool (*call_type)(const ta_shadow_module *module, uint32_t function, ta_shadow_signature *signature);
     bool (*indirect_type)(const ta_shadow_module *module, uint32_t type, ta_shadow_signature *signature);
     const bool *may_collect;
@@ -28,13 +32,13 @@ struct ta_shadow_module {
 typedef struct { bool calls_runtime; uint32_t *callees; uint32_t callee_capacity, callee_count; } ta_shadow_calls;
 bool ta_shadow_calls_of(const ta_shadow_module *module, const ta_function *function, ta_shadow_calls *calls);
 
-/* The function's code with its shadow frame, written to output, or nothing written when no call of
- * it may collect (rewritten false). extra_locals: the locals the frame adds after the function's
- * own (an i32, an i64 and an i32), when rewritten. */
+/* The function's code with its shadow frame and its mutable globals read and written in the realm's
+ * globals, written to output; or nothing written when it needs neither (rewritten false). When
+ * rewritten it has TA_SHADOW_EXTRA_LOCALS more locals after its own: an i32, an i64, an i32, an f64. */
 typedef struct { ta_writer *output; ta_arena *arena; bool rewritten; } ta_shadow_output;
 bool ta_shadow_rewrite(const ta_shadow_module *module, const ta_function *function, ta_shadow_output *output);
 
-enum { TA_SHADOW_EXTRA_LOCALS = 3 };
+enum { TA_SHADOW_EXTRA_LOCALS = 4 };
 
 /* A module global's lane (a binding's, or a TDZ flag's i32), and whether it is writable (emit.c). */
 uint8_t ta_global_lane(const ta_image *image, uint32_t index, bool *writable);

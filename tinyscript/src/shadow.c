@@ -4,7 +4,7 @@
  * operands are on the run loop's stack), while the module's frames below hold references in
  * WebAssembly locals and on the operand stack, which the collector cannot see. So each function
  * with a call that may collect gets a frame of eight-byte slots in the runtime's memory, at the
- * module's shadow pointer (a global, which the runtime reads through tinyscript.save_globals):
+ * module's shadow pointer (a slot of the realm's globals, below, which the runtime reads):
  *
  *   - its i64 and i32 locals that a collection can find live (read after such a call, or in a loop
  *     with one: a dynamic value; an object, string, cell or other reference's handle; a boolean,
@@ -19,9 +19,14 @@
  *     through tinyscript.call, which catches every throw), and each call of an export starts the
  *     pointer at the region's base.
  *
- * A function without such a call is left as it is. A call may collect when it calls the runtime
- * (an import, or a table slot) or a module function that may. The roots are conservative (the
- * collector ignores what names no live handle), so a slot holding a stale value is harmless. */
+ * A call may collect when it calls the runtime (an import, or a table slot) or a module function
+ * that may. The roots are conservative (the collector ignores what names no live handle), so a slot
+ * holding a stale value is harmless.
+ *
+ * The pass also moves the module's mutable globals into the realm's globals, the slots the run loop
+ * reads for the same module's register code: each global.get and global.set of one becomes a load
+ * and a store at its slot, from the address the module keeps in its globals global. A function with
+ * neither a frame nor a mutable global is left as it is. */
 #include "compiler-internal.h"
 #include "shadow.h"
 
@@ -154,13 +159,15 @@ typedef struct { uint8_t result; uint32_t base; bool unreachable, landing; } ta_
 /* What the pass adds at a place in the code: after an instruction, the value it pushed written to
  * its slot (TA_SHADOW_VALUE) or the local it wrote (TA_SHADOW_LOCAL, slot the local's index); before
  * the function returns, the pointer set back to the frame's start (TA_SHADOW_LEAVE); after a catch's
- * landing, the pointer set to the frame's end again (TA_SHADOW_LAND). */
-enum { TA_SHADOW_VALUE, TA_SHADOW_LOCAL, TA_SHADOW_LEAVE, TA_SHADOW_LAND };
-typedef struct { size_t at; uint32_t slot; uint8_t kind, lane; } ta_shadow_insertion;
+ * landing, the pointer set to the frame's end again (TA_SHADOW_LAND). In place of a mutable global's
+ * global.get and global.set (skip: its bytes), a load and a store of its slot in the realm's globals
+ * (TA_SHADOW_READ, TA_SHADOW_WRITE; slot: the slot's offset). */
+enum { TA_SHADOW_VALUE, TA_SHADOW_LOCAL, TA_SHADOW_LEAVE, TA_SHADOW_LAND, TA_SHADOW_READ, TA_SHADOW_WRITE };
+typedef struct { size_t at; uint32_t slot; uint8_t kind, lane; uint32_t skip; } ta_shadow_insertion;
 
-/* The frame's locals, after the function's own: its address, then an i64 and an i32 to hold a value
- * while it is written. */
-typedef struct { uint32_t frame, wide, narrow; } ta_shadow_locals;
+/* The locals the pass adds after the function's own: the frame's address, then an i64, an i32 and an
+ * f64 to hold a value while it is written. */
+typedef struct { uint32_t frame, wide, narrow, real; } ta_shadow_locals;
 
 typedef struct {
     const ta_shadow_module *module;
@@ -173,7 +180,7 @@ typedef struct {
     uint32_t value_count, value_capacity, block_count, block_capacity;
     uint32_t insertion_count, insertion_capacity;
     uint32_t reference_locals, spilled_depth;
-    bool collects, lands, failed;
+    bool collects, lands, globals, failed;
 } ta_shadow_state;
 
 /* Any i64 or i32 local: an i32 typed TA_BOOLEAN holds a cell's handle too. */
@@ -245,7 +252,7 @@ static void ta_collecting_call(ta_shadow_state *state, uint32_t operands)
         if (value->written || (value->lane != TA_I64 && value->lane != TA_BOOLEAN)) continue;
         value->written = true;
         if (depth + 1 > state->spilled_depth) state->spilled_depth = depth + 1;
-        ta_insert(state, (ta_shadow_insertion){value->producer, depth, TA_SHADOW_VALUE, value->lane});
+        ta_insert(state, (ta_shadow_insertion){value->producer, depth, TA_SHADOW_VALUE, value->lane, 0});
     }
     state->collects = true;
 }
@@ -430,7 +437,7 @@ static void ta_step(ta_shadow_state *state, const ta_code_instruction *op)
     switch (opcode) {
         case TA_OP_RETURN: case TA_OP_BR:
             /* A branch to the function's own label returns too. */
-            if (opcode == TA_OP_RETURN || op->index + 1 == state->block_count) ta_insert(state, (ta_shadow_insertion){op->start, 0, TA_SHADOW_LEAVE, 0});
+            if (opcode == TA_OP_RETURN || op->index + 1 == state->block_count) ta_insert(state, (ta_shadow_insertion){op->start, 0, TA_SHADOW_LEAVE, 0, 0});
             ta_unreachable_rest(state);
             return;
         case TA_OP_UNREACHABLE: case TA_OP_BR_TABLE: case TA_OP_THROW:
@@ -459,11 +466,11 @@ static void ta_step(ta_shadow_state *state, const ta_code_instruction *op)
             ta_shadow_block block = *ta_current_block(state);
             state->value_count = block.base;
             if (state->block_count == 1) { /* The function's end. */
-                ta_insert(state, (ta_shadow_insertion){op->start, 0, TA_SHADOW_LEAVE, 0});
+                ta_insert(state, (ta_shadow_insertion){op->start, 0, TA_SHADOW_LEAVE, 0, 0});
                 return;
             }
             --state->block_count;
-            if (block.landing) ta_insert(state, (ta_shadow_insertion){op->end, 0, TA_SHADOW_LAND, 0});
+            if (block.landing) ta_insert(state, (ta_shadow_insertion){op->end, 0, TA_SHADOW_LAND, 0, 0});
             ta_push_lane(state, block.result, op->end);
             return;
         }
@@ -479,16 +486,23 @@ static void ta_step(ta_shadow_state *state, const ta_code_instruction *op)
             if (opcode == TA_OP_LOCAL_TEE) ta_push_lane(state, ta_local_lane(function, op->index), op->end);
             if (reachable && op->index < function->parameter_count + function->local_count &&
                 state->local_slots[op->index] != UINT32_MAX)
-                ta_insert(state, (ta_shadow_insertion){op->end, op->index, TA_SHADOW_LOCAL, ta_local_lane(function, op->index)});
+                ta_insert(state, (ta_shadow_insertion){op->end, op->index, TA_SHADOW_LOCAL, ta_local_lane(function, op->index), 0});
             return;
         }
-        case TA_OP_GLOBAL_GET: {
+        case TA_OP_GLOBAL_GET: case TA_OP_GLOBAL_SET: {
             bool writable;
             uint8_t lane = ta_global_lane(module->image, op->index, &writable);
-            ta_push_lane(state, lane, op->end);
+            if (opcode == TA_OP_GLOBAL_GET) ta_push_lane(state, lane, op->end);
+            else ta_pop_lanes(state, 1);
+            /* A mutable global lives in the realm's globals (unreachable code's too, which then
+             * refers to the module's global no more). */
+            if (op->index < module->global_count && module->global_offsets[op->index] != UINT32_MAX) {
+                ta_insert(state, (ta_shadow_insertion){op->start, module->global_offsets[op->index],
+                    opcode == TA_OP_GLOBAL_GET ? TA_SHADOW_READ : TA_SHADOW_WRITE, lane, (uint32_t)(op->end - op->start)});
+                state->globals = true;
+            }
             return;
         }
-        case TA_OP_GLOBAL_SET: ta_pop_lanes(state, 1); return;
         case TA_OP_MEMORY_SIZE: ta_push_lane(state, TA_BOOLEAN, op->end); return;
         case TA_OP_MEMORY_GROW: ta_pop_lanes(state, 1); ta_push_lane(state, TA_BOOLEAN, op->end); return;
         case TA_OP_I32_CONST: ta_push_lane(state, TA_BOOLEAN, op->end); return;
@@ -522,9 +536,43 @@ static void ta_shadow_store(ta_writer *writer, uint8_t lane, uint32_t slot)
     ta_write_unsigned(writer, 8 * slot);
 }
 
+/* An operation on the realm's globals at offset: the address is the module's globals global. */
+static void ta_globals_operation(ta_writer *writer, uint8_t opcode, uint32_t offset)
+{
+    ta_write_byte(writer, opcode);
+    ta_write_unsigned(writer, opcode == TA_OP_I32_LOAD || opcode == TA_OP_I32_STORE ? 2 : 3);
+    ta_write_unsigned(writer, offset);
+}
+
+/* A mutable global's read or write of its slot: an i64 lane as bits, an f64 lane as itself, an i32
+ * lane as a number (the run loop's lanes). */
+static void ta_write_global(ta_writer *writer, const ta_shadow_state *state, const ta_shadow_insertion *insertion)
+{
+    const ta_shadow_module *module = state->module;
+    ta_shadow_locals locals = state->locals;
+    uint8_t lane = insertion->lane;
+    if (insertion->kind == TA_SHADOW_READ) {
+        ta_index_instruction(writer, TA_OP_GLOBAL_GET, module->globals_global);
+        ta_globals_operation(writer, lane == TA_I64 ? TA_OP_I64_LOAD : TA_OP_F64_LOAD, insertion->slot);
+        if (lane == TA_BOOLEAN) ta_write_byte(writer, TA_OP_I32_TRUNC_F64_S);
+        return;
+    }
+    uint32_t held = lane == TA_I64 ? locals.wide : lane == TA_NUMBER ? locals.real : locals.narrow;
+    ta_index_instruction(writer, TA_OP_LOCAL_SET, held);
+    ta_index_instruction(writer, TA_OP_GLOBAL_GET, module->globals_global);
+    ta_index_instruction(writer, TA_OP_LOCAL_GET, held);
+    if (lane == TA_BOOLEAN) ta_write_byte(writer, TA_OP_F64_CONVERT_I32_S);
+    ta_globals_operation(writer, lane == TA_I64 ? TA_OP_I64_STORE : TA_OP_F64_STORE, insertion->slot);
+}
+
 static void ta_write_insertion(ta_writer *writer, const ta_shadow_state *state, const ta_shadow_insertion *insertion)
 {
     ta_shadow_locals locals = state->locals;
+    const ta_shadow_module *module = state->module;
+    if (insertion->kind == TA_SHADOW_READ || insertion->kind == TA_SHADOW_WRITE) {
+        ta_write_global(writer, state, insertion);
+        return;
+    }
     if (insertion->kind == TA_SHADOW_VALUE) {
         uint32_t held = insertion->lane == TA_I64 ? locals.wide : locals.narrow;
         ta_index_instruction(writer, TA_OP_LOCAL_SET, held);
@@ -540,12 +588,14 @@ static void ta_write_insertion(ta_writer *writer, const ta_shadow_state *state, 
         ta_shadow_store(writer, insertion->lane, state->local_slots[insertion->slot]);
         return;
     }
+    /* The pointer is an i32 in its slot's low four bytes. */
+    ta_index_instruction(writer, TA_OP_GLOBAL_GET, module->globals_global);
     ta_index_instruction(writer, TA_OP_LOCAL_GET, locals.frame);
     if (insertion->kind == TA_SHADOW_LAND) {
         ta_integer(writer, 8 * (state->reference_locals + state->spilled_depth));
         ta_write_byte(writer, TA_OP_I32_ADD);
     }
-    ta_index_instruction(writer, TA_OP_GLOBAL_SET, state->module->pointer_global);
+    ta_globals_operation(writer, TA_OP_I32_STORE, module->pointer_offset);
 }
 
 /* Insertions by place; at one place a value's write (after the instruction before) comes before a
@@ -599,30 +649,41 @@ bool ta_shadow_rewrite(const ta_shadow_module *module, const ta_function *functi
         if (!ta_code_next(&input, &op)) state.failed = true;
         else ta_step(&state, &op);
     }
-    /* A function whose frame would be empty leaves the pointer as it is, unless it catches. */
-    if (state.failed || !state.collects || (state.reference_locals + state.spilled_depth == 0 && !state.lands)) {
+    /* A frame only for a function with a collecting call and something to keep, or a catch. */
+    bool framed = state.collects && (state.reference_locals + state.spilled_depth != 0 || state.lands);
+    if (state.failed || (!framed && !state.globals)) {
         arena->used = mark;
         return !state.failed;
     }
+    if (!framed) { /* Only the globals' reads and writes. */
+        uint32_t kept = 0;
+        for (uint32_t i = 0; i < state.insertion_count; ++i)
+            if (state.insertions[i].kind == TA_SHADOW_READ || state.insertions[i].kind == TA_SHADOW_WRITE)
+                state.insertions[kept++] = state.insertions[i];
+        state.insertion_count = kept;
+    }
     ta_sort_insertions(state.insertions, scratch, state.insertion_count);
-    state.locals = (ta_shadow_locals){locals, locals + 1, locals + 2};
+    state.locals = (ta_shadow_locals){locals, locals + 1, locals + 2, locals + 3};
     ta_writer *writer = output->output;
-    /* The frame starts at the pointer on entry, which moves to its end until the function returns. */
-    ta_index_instruction(writer, TA_OP_GLOBAL_GET, module->pointer_global);
-    ta_index_instruction(writer, TA_OP_LOCAL_SET, state.locals.frame);
-    ta_shadow_insertion land = {0, 0, TA_SHADOW_LAND, 0};
-    ta_write_insertion(writer, &state, &land);
-    for (uint32_t parameter = 0; parameter < function->parameter_count; ++parameter) {
-        if (state.local_slots[parameter] == UINT32_MAX) continue;
-        ta_shadow_insertion written = {0, parameter, TA_SHADOW_LOCAL, ta_local_lane(function, parameter)};
-        ta_write_insertion(writer, &state, &written);
+    if (framed) {
+        /* The frame starts at the pointer on entry, which moves to its end until the function returns. */
+        ta_index_instruction(writer, TA_OP_GLOBAL_GET, module->globals_global);
+        ta_globals_operation(writer, TA_OP_I32_LOAD, module->pointer_offset);
+        ta_index_instruction(writer, TA_OP_LOCAL_SET, state.locals.frame);
+        ta_shadow_insertion land = {0, 0, TA_SHADOW_LAND, 0, 0};
+        ta_write_insertion(writer, &state, &land);
+        for (uint32_t parameter = 0; parameter < function->parameter_count; ++parameter) {
+            if (state.local_slots[parameter] == UINT32_MAX) continue;
+            ta_shadow_insertion written = {0, parameter, TA_SHADOW_LOCAL, ta_local_lane(function, parameter), 0};
+            ta_write_insertion(writer, &state, &written);
+        }
     }
     size_t copied = 0;
     for (uint32_t i = 0; i < state.insertion_count; ++i) {
         const ta_shadow_insertion *insertion = &state.insertions[i];
         ta_write(writer, (ta_bytes){code.data + copied, insertion->at - copied});
-        copied = insertion->at;
         ta_write_insertion(writer, &state, insertion);
+        copied = insertion->at + insertion->skip; /* A global's access replaces its instruction. */
     }
     ta_write(writer, (ta_bytes){code.data + copied, code.length - copied});
     arena->used = mark;

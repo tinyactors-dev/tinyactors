@@ -91,7 +91,6 @@ static bool ta_module_namespace_value(ta_tinyscript_executor *state, const ta_na
         *value = ta_pack_value(TA_FUNCTION, entry->slot);
         return true;
     }
-    if (state->globals_read) state->globals_read(state);
     const ta_global *globals = state->module->globals;
     if (entry->flag) {
         const ta_global *flag = &globals[entry->flag - 1];

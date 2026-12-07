@@ -171,7 +171,7 @@ static void ta_host_memory(ta_writer *out, ta_writer *body, ta_host_parts *parts
 {
     if (parts->memory_written) return;
     parts->memory_written = true;
-    { /* Always: the module's globals functions (tinyscript.save_globals) address it. */
+    { /* Always: the module's tinyscript.globals and tinyscript.call address it. */
         ta_write_byte(body, 1);
         ta_write_byte(body, 0);
         ta_write_unsigned(body, (uint32_t)((parts->data.length + TA_PAGE_BYTES - 1) / TA_PAGE_BYTES));
@@ -235,7 +235,7 @@ static bool ta_host_find_data(ta_bytes module, ta_host_parts *parts)
             continue;
         }
         if (ta_equal(name, ta_text("tinyscript.shadow"))) {
-            if (ta_byte(&section) != 1) return false;
+            if (ta_byte(&section) != 2) return false;
             (void)ta_unsigned(&section);
             parts->shadowed_count = ta_unsigned(&section);
             parts->shadowed = ta_slice(&section, section.bytes.length - section.position);

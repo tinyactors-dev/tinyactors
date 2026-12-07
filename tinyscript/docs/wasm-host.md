@@ -21,20 +21,21 @@ parts:
 | variable-width imports | `tinyscript.<name>` | `tinyscript.<name>/<parameter count>` (frame calls, whose lanes follow the call arity, and shape literals, whose lanes follow the field count) |
 | `tinyscript.bc` | omitted | written: the runtime runs suspending functions from it |
 | suspending functions | their code | a body that calls the runtime's `run_interpreted/N` (below), a table slot per width, the table exported as `tinyscript.table`, and custom section `tinyscript.interpreted` |
-| shadow stack | none | a mutable `i32` global after the bindings' and flags', the shadow pointer; each function with a call that may collect keeps its frame of roots there (Collection, below); custom section `tinyscript.shadow`: version 1, the pointer's global index, the count and indices of the functions that do |
+| mutable globals | WebAssembly globals | slots of the realm's globals in the runtime's memory (Globals, below); the WebAssembly globals stay, unused, so indices match |
+| shadow stack | none | two `i32` globals after the bindings' and flags': the shadow pointer (a slot of the realm's globals like the others) and the realm's globals' address, which `tinyscript.globals` sets; each function with a call that may collect keeps its frame of roots at the pointer (Collection, below); custom section `tinyscript.shadow`: version 2, the pointer's global index, the count and indices of the functions the pass rewrote |
 
 Every function, type, table and global index is the same in both forms,
 so a function index names the same function to the engine and to the
-runtime (the shadow pointer's global is only in the wasm-host form, after
-all the others). A program whose regular expression compiles to a load table
+runtime (the two globals of the shadow stack are only in the wasm-host
+form, after all the others). A program whose regular expression compiles to a load table
 (it reads fixed addresses of its own memory) is refused with
 `TA_TINYSCRIPT_UNSUPPORTED`.
 
 `ta_tinyscript_runtime_image` turns such a module back into the image
 the runtime prepares: its own memory, data segment and tag in place of
 the imports, plain import names, no `tinyscript.table` export, and an
-`unreachable` body for each suspending function and each function with
-a shadow frame, whose register code runs in its place. `tinyscript run` does this for any
+`unreachable` body for each suspending function and each function the
+shadow pass rewrote, whose register code runs in its place. `tinyscript run` does this for any
 `--target wasm-host` module, so the native engine runs it as a check of
 the conversion.
 
@@ -53,8 +54,9 @@ the glue in `tools/wasm-runtime/`. It exports:
   from 0 to the widest frame;
 - the host calls `ta_wasm_host_*`: `allocate` (room for the module's
   bytes), `open` (converts, prepares and opens a realm on an executor
-  whose allocator grows the instance's memory), `save_slot`,
-  `load_slot` and `bind` (the module's globals functions, below),
+  whose allocator grows the instance's memory), `globals_slot`,
+  `call_slot` and `bind` (the module's `tinyscript.globals` and
+  `tinyscript.call`, below),
   `enter` (before each call of an export), `drain` (after it: the
   promise jobs it queued), `export_result` and `box`
   (an export's typed result as a value), `result` (a value as CBOR, as
@@ -104,8 +106,8 @@ request or notification (`console.write`, `clock.now`, `random.next`, a
 A host (`tests/wasm-host/host.mjs` for Node.js) instantiates the
 runtime, copies the module's bytes into it, calls `ta_wasm_host_open`,
 instantiates the module with `{tinyscript: runtime.exports}`, sets the
-two table entries `save_slot` and `load_slot` to the module's
-`tinyscript.save_globals` and `tinyscript.load_globals`, puts each
+the table entries `globals_slot` and `call_slot` to the module's
+`tinyscript.globals` and `tinyscript.call`, puts each
 `run_interpreted/N` in the slot of the module's `tinyscript.table` that
 `tinyscript.interpreted` names for width N, calls `ta_wasm_host_bind`,
 then calls `tinyscript.start` (the module's top level) and its exports,
@@ -204,18 +206,14 @@ engine.
   (`throw.s`): the top of the stack for an export's call, or where the
   callback's call left it (below).
 - **A module namespace** reads its bindings from the realm's globals,
-  which the module holds while the engine runs. In a module with a
-  namespace object, each intrinsic that takes the general path first
-  copies the module's globals into the realm's.
+  which are the module's (Globals, below).
 - **A guest frame the intrinsic starts** (a getter, a coercion, a host
   request's continuation; a callback a native calls runs on the engine,
   below) runs on the runtime's own run loop until it returns to
   the host frame: the runtime interprets the module's code from its
   prepared image, which the engine's module and the runtime share
-  function for function. Before that run the runtime copies the module's
-  globals in (`tinyscript.save_globals`, through the function table) and
-  after it copies them back (`tinyscript.load_globals`), so both see one
-  set of module bindings.
+  function for function. Both read and write one set of module bindings
+  (Globals, below).
 - **A host request** stops the run with `EFFECT` or `NOTIFY`; the runtime
   calls `tinyscript_host.service`, gives the reply to the realm, and runs
   on.
@@ -233,9 +231,9 @@ calls, `call` and `apply`, a JSON replacer), the executor asks its
 `external_call` hook first, with the generic entry's window laid out on
 the value stack: receiver, arguments up to the width, callee,
 `new.target`, count. The runtime's hook runs the function on the engine,
-through the module's export `tinyscript.call(slot, window, globals)`, which the
+through the module's export `tinyscript.call(slot, window)`, which the
 host puts in a slot of the runtime's function table
-(`ta_wasm_host_call_slot`) as it puts the globals functions. A
+(`ta_wasm_host_call_slot`) as it puts `tinyscript.globals`. A
 `--target wasm-host` module with guest callables has it, and imports the
 exception tag for it even when the program throws nothing.
 `tinyscript.call` reads the window from the shared memory, calls the
@@ -255,11 +253,6 @@ the runtime keeps one host frame per entry from the engine:
   and settle above that frame, and a value thrown out of them unwinds
   only to it. The frames beneath stay as they are, and their run goes on
   once the hook returns.
-- **Globals.** A run of the runtime's own holds the module's globals
-  (`ta_host.inside`). The hook gives them back to the module before the
-  callback runs and takes them again after it, so a callback started
-  from interpreted code (a generator's body) sees the bindings that code
-  wrote, and that code sees what the callback wrote.
 - **Suspension.** A callback that suspends (a generator or an async
   function) has no frame on the engine to save. Its body in the module
   calls `run_interpreted/N`, which starts it on the run loop above the
@@ -277,11 +270,23 @@ loop reads its array again after each call (and leaves to the general
 path when it is no longer a dense array, or a typed array's buffer was
 detached), and a throw leaves the loop as any other throw does.
 
-When a run of the runtime's holds the module's globals (a callback of a
-native the engine called through `ta_host_run`), `tinyscript.call`
-loads them from the runtime's memory before the call and stores them
-back after it, so a callback costs one call from the runtime into the
-module rather than three.
+## Globals
+
+The module's mutable globals (its bindings and their TDZ flags) live in
+the realm's globals (`state->globals`), the slots the run loop reads
+and writes for the same module's register code, eight bytes each in the
+run loop's lanes: an `i64` as its bits, an `f64` as itself, an `i32` as a
+number; the shadow pointer, an `i32`, in its slot's low four bytes.
+`ta_wasm_host_bind` gives their address to the module's
+`tinyscript.globals(address)`, which keeps it in a global, and Backend
+B's pass (`src/shadow.c`) writes each `global.get` and `global.set` of a
+mutable global as a load and a store at its slot. So the engine's code,
+the runtime's interpreted code, a module namespace and the collector see
+one set of bindings, and nothing copies them: a callback, a run of the
+runtime's own and a namespace read cost no copy of the globals. Zod's
+bundle has 1134 of them, which a callback had copied both ways.
+Read-only globals (constants of a module without a top level to run)
+stay WebAssembly globals.
 
 ## Collection
 
@@ -324,8 +329,8 @@ frame held.
 
 The runtime finds the module's shadow section when it opens the module,
 reserves a 16 MiB region for the frames, and roots the slots from its
-base to the pointer, which it reads from the run loop's copy of the
-module's globals or through `tinyscript.save_globals`. It collects at
+base to the pointer, which it reads from its slot of the realm's
+globals. It collects at
 any depth, a callback's included: the run loop's frames and values
 beneath are roots too, and a native that called the module reads its
 array again after each call. `ta_wasm_host_stress(n)` collects at every
@@ -335,8 +340,7 @@ uses to test the frames.
 Between two calls of exports the engine holds handles only in the
 module's globals. `ta_wasm_host_enter` collects there once the heap has
 grown past twice what the last collection kept (and by at least 8 MiB):
-it takes the module's globals (`tinyscript.save_globals`) and roots
-every `i64` one. A collection moves payloads but keeps each value's
+it roots each `i64` and `i32` slot of the realm's globals. A collection moves payloads but keeps each value's
 handle, so the globals need no update.
 
 The promise jobs `ta_wasm_host_drain` runs are such calls too: each job
@@ -461,7 +465,11 @@ as below (both builds in one Node.js process, 400 alternate calls, on
 calls the runtime (`scalar`, `calls`, `reconnect`, `deadline`), 2 to 4%
 in most workloads, and 6 to 10% in `checksum`, `closures`, `dispatch`
 and `reduction`, whose loops call intrinsics with values held below the
-call; the modules grow by about 12%.
+call; the modules grow by about 12%. The globals in the realm's memory
+(Globals) cost the same workloads nothing (0.98 to 1.04 of before), and
+halve a Zod v4 workload (200 orders through `safeParse`, a module of
+1134 globals): 27.5 to 14.6 ms a warm call, against 7 ms for
+quickjs-wasi on the same program bundled.
 
 Code that stays in the module (numbers, calls, shapes the compiler
 resolved) runs 10 to 100 times faster than quickjs-wasi and faster than

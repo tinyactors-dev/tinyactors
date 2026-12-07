@@ -366,9 +366,6 @@ struct ta_tinyscript_executor {
      * on the value stack's top, or it failed as an intrinsic does (pending_error, or a status other
      * than YIELD). A construct or a Proxy trap's call never asks. */
     bool (*external_call)(ta_tinyscript_executor *state, uint32_t function);
-    /* Asked before a module namespace reads a binding from globals, when a host's engine may hold
-     * newer values of them (the wasm-host runtime's, which copies them over); NULL otherwise. */
-    void (*globals_read)(ta_tinyscript_executor *state);
     /* A host's drain takes no further promise job once the heap's used bytes reach this, and ends
      * with the jobs queued, so that the host collects before the next (0: no limit). Set after a
      * realm opens; the wasm-host runtime's, which collects between its calls and at an intrinsic's

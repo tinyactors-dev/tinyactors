@@ -247,8 +247,7 @@ class Host:
 
     def bind(self, module_bytes):
         table = self.runtime['__indirect_function_table']
-        table.set(self.store, self.call_runtime('ta_wasm_host_save_slot'), self.program['tinyscript.save_globals'])
-        table.set(self.store, self.call_runtime('ta_wasm_host_load_slot'), self.program['tinyscript.load_globals'])
+        table.set(self.store, self.call_runtime('ta_wasm_host_globals_slot'), self.program['tinyscript.globals'])
         if 'tinyscript.call' in self.types:
             table.set(self.store, self.call_runtime('ta_wasm_host_call_slot'), self.program['tinyscript.call'])
         interpreted = custom_section(module_bytes, b'tinyscript.interpreted')

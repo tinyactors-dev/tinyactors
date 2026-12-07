@@ -160,14 +160,13 @@ export class Runtime {
         if (status !== 0) throw new Error(`ta_wasm_host_open: ${STATUS[status] ?? status}`);
     }
 
-    // The globals functions go in the runtime's table, where its runs of its own call them, and the
+    // tinyscript.globals and tinyscript.call go in the runtime's table, where it calls them, and the
     // runtime's run_interpreted/N in the slots of the program's table that tinyscript.interpreted
     // names; then the program's top level runs.
     bind(interpreted) {
         const runtime = this.runtime;
         const table = runtime.__indirect_function_table;
-        table.set(runtime.ta_wasm_host_save_slot(), this.program['tinyscript.save_globals']);
-        table.set(runtime.ta_wasm_host_load_slot(), this.program['tinyscript.load_globals']);
+        table.set(runtime.ta_wasm_host_globals_slot(), this.program['tinyscript.globals']);
         if (this.program['tinyscript.call']) table.set(runtime.ta_wasm_host_call_slot(), this.program['tinyscript.call']);
         for (const section of interpreted) {
             const input = { bytes: new Uint8Array(section), at: 1 };
