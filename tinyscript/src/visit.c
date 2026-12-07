@@ -3342,7 +3342,11 @@ enum { TA_STRINGIFY_NODE, TA_STRINGIFY_KEYS, TA_STRINGIFY_EXTENT, TA_STRINGIFY_P
 /* The stringify steps follow the reviver's in the same kind. */
 typedef enum {
     TA_STRINGIFY_GET = TA_JSON_REVIVED + 1, TA_STRINGIFY_GOT, TA_STRINGIFY_TOJSON, TA_STRINGIFY_REPLACE, TA_STRINGIFY_UNBOX,
-    TA_STRINGIFY_SERIALIZE, TA_STRINGIFY_ISARRAY, TA_STRINGIFY_LENGTH, TA_STRINGIFY_KEYED, TA_STRINGIFY_LOOP
+    TA_STRINGIFY_SERIALIZE, TA_STRINGIFY_ISARRAY, TA_STRINGIFY_LENGTH, TA_STRINGIFY_KEYED, TA_STRINGIFY_LOOP,
+    /* The preparation: the replacer (IsArray of a proxy, the length, each element read, held, and
+     * converted), then the space converted. */
+    TA_STRINGIFY_PREPARE, TA_STRINGIFY_LIST_ISARRAY, TA_STRINGIFY_LIST_LENGTH, TA_STRINGIFY_LIST_GOT, TA_STRINGIFY_LIST_HELD,
+    TA_STRINGIFY_LIST_ITEM, TA_STRINGIFY_SPACE_GOT
 } ta_stringify_step;
 typedef enum { TA_COMPOSE_MEMBER, TA_COMPOSE_ARRAY, TA_COMPOSE_OBJECT, TA_COMPOSE_INDENT, TA_COMPOSE_LITERAL, TA_COMPOSE_PREFIX } ta_compose_kind;
 /* A text made of others: a member (a: the quoted key, b: the value's text), an array's or an object's
@@ -3677,6 +3681,206 @@ static bool ta_stringify_length(ta_tinyscript_executor *state, ta_frame *driver,
     return true;
 }
 
+/* The preparation's operands, before the serialization's take their slots: the replacer, the
+ * property list being made, the space, the value, the next element's index and the replacer's
+ * length. */
+enum { TA_PREPARE_SPACE = TA_STRINGIFY_GAP, TA_PREPARE_VALUE = TA_STRINGIFY_FRAMES, TA_PREPARE_INDEX = TA_STRINGIFY_DEPTH,
+       TA_PREPARE_LENGTH = TA_STRINGIFY_HOLDER };
+
+/* An item added to the property list unless the list has it already. */
+static bool ta_stringify_list_add(ta_tinyscript_executor *state, ta_binary64 list, ta_binary64 item)
+{
+    ta_string_view text, other;
+    const ta_array *made = ta_array_at(state, ta_unpack_scalar(list));
+    if (!made || !ta_string_view_at(state, ta_unpack_scalar(item), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    for (uint32_t i = 0; i < made->length; ++i)
+        if (ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = ta_array_element(state, made, i)}), &other) &&
+            ta_equal(text.units, other.units)) return true;
+    if (!ta_push_slot(state, list) || !ta_push_slot(state, (ta_binary64){.number = made->length}) || !ta_push_slot(state, item) ||
+        !ta_define_array_result(state)) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
+/* The property list of a plain array of strings and numbers, made in C; false in *plain, and no
+ * list, for any other array (an object among its elements, an accessor). */
+static bool ta_stringify_list(ta_tinyscript_executor *state, ta_binary64 replacer, bool *plain)
+{
+    const ta_array *source = ta_array_at(state, ta_unpack_scalar(replacer));
+    *plain = false;
+    if (!source) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    for (double at = 0; at < source->length; ++at) {
+        ta_visit_element element = ta_visit_read(state, replacer, at);
+        uint8_t kind = element.present ? ta_tag_kind(element.raw) : TA_VOID;
+        if (ta_object_type(kind) || kind == TA_ACCESSOR) return true;
+    }
+    *plain = true;
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    ta_binary64 list = ta_pack_value(TA_ARRAY, ta_pop(state));
+    if (!ta_push_slot(state, list)) return false;
+    for (double at = 0; at < source->length; ++at) {
+        ta_visit_element element = ta_visit_read(state, replacer, at);
+        ta_binary64 entry = {.bits = element.present ? element.raw : ta_tag_prefix(TA_VOID)};
+        uint8_t kind = ta_tag_kind(entry.bits);
+        if (kind != TA_STRING && kind != TA_NUMBER) continue;
+        if (!ta_value_string(state, entry)) return false;
+        if (!ta_stringify_list_add(state, list, ta_pack_value(TA_STRING, ta_pop(state)))) return false;
+    }
+    return true;
+}
+
+/* The gap from the space, the root holder { "": value } and frame 0 with the key "toJSON": the
+ * serialization's operands, then its first Get. */
+static bool ta_stringify_begin(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 *locals = driver->locals, space = locals[TA_PREPARE_SPACE], value = locals[TA_PREPARE_VALUE];
+    uint8_t space_kind = ta_tag_kind(space.bits);
+    uint32_t mark = state->hot.value_count; /* What is pushed below stays reachable until the operands hold it. */
+    /* The gap: up to ten spaces or the first ten units of a string; the empty string for none. */
+    ta_json_compose gap = {.kind = TA_COMPOSE_LITERAL, .literal = ta_text("")};
+    ta_binary64 text = ta_pack_value(TA_STRING, (double)INT32_MIN);
+    if (space_kind == TA_NUMBER) {
+        double width = space.number >= 10 ? 10 : space.number >= 1 ? (double)(uint32_t)space.number : 0;
+        gap.literal = (ta_bytes){(const uint8_t *)"          ", (size_t)width};
+    }
+    if (gap.literal.length && !ta_stringify_compose(state, &gap)) return false;
+    if (gap.literal.length) text = ta_pop_slot(state);
+    if (space_kind == TA_STRING) {
+        ta_string_view view;
+        if (!ta_string_view_at(state, ta_unpack_scalar(space), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        text = space;
+        if (view.units.length > 20) {
+            if (!ta_stringify_compose(state, &(ta_json_compose){.kind = TA_COMPOSE_PREFIX, .a = space, .depth = 10})) return false;
+            text = ta_pop_slot(state);
+        }
+    }
+    if (!ta_push_slot(state, text) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    ta_binary64 holder = ta_pack_value(TA_RECORD, ta_pop(state)), empty = ta_pack_value(TA_STRING, (double)INT32_MIN);
+    ta_key key;
+    if (!ta_push_slot(state, holder) || !ta_property_key(state, empty, &key) ||
+        !ta_json_define(state, &(ta_json_entry){holder, key, value})) return false;
+    if (!ta_stringify_compose(state, &(ta_json_compose){.kind = TA_COMPOSE_LITERAL, .literal = ta_text("toJSON")})) return false;
+    ta_binary64 hook = ta_pop_slot(state);
+    if (!ta_push_slot(state, hook) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    ta_binary64 frames = ta_pack_value(TA_ARRAY, ta_pop(state));
+    if (!ta_push_slot(state, frames) || !ta_push_slot(state, frames) || !ta_push_slot(state, (ta_binary64){.number = TA_STRINGIFY_NODE}) ||
+        !ta_push_slot(state, hook) || !ta_define_array_result(state)) return false;
+    state->hot.value_count = mark;
+    if (!ta_callable(locals[TA_STRINGIFY_REPLACER])) locals[TA_STRINGIFY_REPLACER] = ta_pack_value(TA_VOID, 0);
+    locals[TA_STRINGIFY_GAP] = text;
+    locals[TA_STRINGIFY_FRAMES] = frames;
+    locals[TA_STRINGIFY_DEPTH] = (ta_binary64){.number = 0};
+    locals[TA_STRINGIFY_HOLDER] = holder;
+    locals[TA_STRINGIFY_KEY] = empty;
+    ta_driver_continue(driver, TA_STRINGIFY_GET);
+    return true;
+}
+
+/* The space: a Number object by ToNumber, a String object by ToString, each a request (its valueOf
+ * or toString may be guest code). */
+static bool ta_stringify_space(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 space = driver->locals[TA_PREPARE_SPACE];
+    const ta_binary64 *boxed = ta_object_type(ta_tag_kind(space.bits)) ? ta_boxed_primitive(state, space) : NULL;
+    uint8_t kind = boxed ? ta_tag_kind(boxed->bits) : TA_VOID;
+    if (kind == TA_NUMBER || kind == TA_STRING)
+        return ta_stringify_request(state, driver, &(ta_json_request){kind == TA_NUMBER ? TA_NATIVE_GLOBAL_NUMBER : TA_NATIVE_GLOBAL_STRING,
+            &space, 1, TA_STRINGIFY_SPACE_GOT});
+    return ta_stringify_begin(state, driver);
+}
+
+/* The replacer array's next element, read by Get (a getter or a proxy's trap a request); past its
+ * length, the space. */
+static bool ta_stringify_list_next(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 *locals = driver->locals, value;
+    if (locals[TA_PREPARE_INDEX].number >= locals[TA_PREPARE_LENGTH].number) return ta_stringify_space(state, driver);
+    if (!ta_value_string(state, locals[TA_PREPARE_INDEX])) return false;
+    ta_binary64 key = ta_pack_value(TA_STRING, ta_pop(state));
+    ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){locals[TA_STRINGIFY_REPLACER], key, TA_STRINGIFY_LIST_GOT, &value});
+    if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+    /* Held for the next step rather than handled here, so a long array is a loop, not a recursion. */
+    locals[TA_STRINGIFY_KEY] = value;
+    ta_driver_continue(driver, TA_STRINGIFY_LIST_HELD);
+    return true;
+}
+
+/* An element read: a string listed, a number, a Number object or a String object by ToString (an
+ * object's a request), anything else skipped. */
+static bool ta_stringify_list_item(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 item)
+{
+    ta_binary64 *locals = driver->locals;
+    uint8_t kind = ta_tag_kind(item.bits);
+    const ta_binary64 *boxed = ta_object_type(kind) ? ta_boxed_primitive(state, item) : NULL;
+    uint8_t boxed_kind = boxed ? ta_tag_kind(boxed->bits) : TA_VOID;
+    if (boxed_kind == TA_NUMBER || boxed_kind == TA_STRING)
+        return ta_stringify_request(state, driver, &(ta_json_request){TA_NATIVE_GLOBAL_STRING, &item, 1, TA_STRINGIFY_LIST_ITEM});
+    if (kind == TA_NUMBER) {
+        if (!ta_value_string(state, item)) return false;
+        item = ta_pack_value(TA_STRING, ta_pop(state));
+    } else if (kind != TA_STRING) item = ta_pack_value(TA_VOID, 0);
+    if (ta_tag_kind(item.bits) == TA_STRING && !ta_stringify_list_add(state, locals[TA_STRINGIFY_LIST], item)) return false;
+    locals[TA_PREPARE_INDEX].number += 1;
+    return ta_stringify_list_next(state, driver);
+}
+
+/* The replacer array's property list, element by element: its length by LengthOfArrayLike (ToLength
+ * of an object a request of Number). */
+static bool ta_stringify_list_length(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) != TA_NUMBER)
+        return ta_stringify_request(state, driver, &(ta_json_request){TA_NATIVE_GLOBAL_NUMBER, &value, 1, TA_STRINGIFY_LIST_LENGTH});
+    double size = value.number > 0 ? value.number : 0;
+    if (size > 9007199254740991.0) size = 9007199254740991.0;
+    driver->locals[TA_PREPARE_LENGTH].number = (double)(uint64_t)size;
+    driver->locals[TA_PREPARE_INDEX].number = 0;
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    driver->locals[TA_STRINGIFY_LIST] = ta_pack_value(TA_ARRAY, ta_pop(state));
+    return ta_stringify_list_next(state, driver);
+}
+
+/* IsArray(replacer) answered: an array's length read, by Get. */
+static bool ta_stringify_list_isarray(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 answer)
+{
+    if (ta_tag_kind(answer.bits) != TA_BOOLEAN || ta_unpack_scalar(answer) == 0) return ta_stringify_space(state, driver);
+    ta_binary64 value;
+    ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){driver->locals[TA_STRINGIFY_REPLACER],
+        ta_pack_value(TA_STRING, TA_FIELD_LENGTH), TA_STRINGIFY_LIST_LENGTH, &value});
+    if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+    return ta_stringify_list_length(state, driver, value);
+}
+
+/* The replacer: a function kept; a plain array of strings and numbers listed in C; any other array,
+ * a proxy's IsArray among them (a request, a TypeError once revoked), listed element by element. */
+static bool ta_stringify_prepare(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 replacer = driver->locals[TA_STRINGIFY_REPLACER];
+    if (ta_callable(replacer) || !ta_object_type(ta_tag_kind(replacer.bits))) return ta_stringify_space(state, driver);
+    if (ta_proxy_object(state, replacer))
+        return ta_stringify_request(state, driver, &(ta_json_request){TA_NATIVE_STATIC_ARRAY_ISARRAY, &replacer, 1, TA_STRINGIFY_LIST_ISARRAY});
+    if (ta_tag_kind(replacer.bits) != TA_ARRAY) return ta_stringify_space(state, driver);
+    uint32_t mark = state->hot.value_count;
+    bool plain;
+    if (!ta_stringify_list(state, replacer, &plain)) return false;
+    if (!plain) return ta_stringify_list_isarray(state, driver, ta_pack_value(TA_BOOLEAN, 1));
+    driver->locals[TA_STRINGIFY_LIST] = state->hot.values[mark];
+    state->hot.value_count = mark;
+    return ta_stringify_space(state, driver);
+}
+
+bool ta_json_stringify_start(ta_tinyscript_executor *state, const ta_json_stringify *request)
+{
+    ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
+        [TA_STRINGIFY_REPLACER - 1] = request->replacer, [TA_STRINGIFY_LIST - 1] = ta_pack_value(TA_VOID, 0),
+        [TA_PREPARE_SPACE - 1] = request->space, [TA_PREPARE_VALUE - 1] = request->value,
+        [TA_PREPARE_INDEX - 1] = {.number = 0}, [TA_PREPARE_LENGTH - 1] = {.number = 0}, [TA_STRINGIFY_KEY - 1] = ta_pack_value(TA_VOID, 0),
+    };
+    state->hot.value_count = request->base;
+    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_JSON, .operands = operands,
+            .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;
+    ta_driver_continue(ta_frame_top(state), TA_STRINGIFY_PREPARE);
+    return true;
+}
 static bool ta_stringify_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
 {
     ta_binary64 value = input->value;
@@ -3714,6 +3918,14 @@ static bool ta_stringify_steps(ta_tinyscript_executor *state, ta_frame *driver, 
         case TA_STRINGIFY_LENGTH: return ta_stringify_length(state, driver, value);
         case TA_STRINGIFY_KEYED: break;
         case TA_STRINGIFY_LOOP: return ta_stringify_loop(state, driver);
+        case TA_STRINGIFY_PREPARE: return ta_stringify_prepare(state, driver);
+        case TA_STRINGIFY_LIST_ISARRAY: return ta_stringify_list_isarray(state, driver, value);
+        case TA_STRINGIFY_LIST_LENGTH: return ta_stringify_list_length(state, driver, value);
+        case TA_STRINGIFY_LIST_GOT: case TA_STRINGIFY_LIST_ITEM: return ta_stringify_list_item(state, driver, value);
+        case TA_STRINGIFY_LIST_HELD: return ta_stringify_list_item(state, driver, driver->locals[TA_STRINGIFY_KEY]);
+        case TA_STRINGIFY_SPACE_GOT:
+            driver->locals[TA_PREPARE_SPACE] = value;
+            return ta_stringify_begin(state, driver);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     /* KEYED: the keys of the top frame's object. */
@@ -3726,102 +3938,6 @@ static bool ta_stringify_steps(ta_tinyscript_executor *state, ta_frame *driver, 
     return true;
 }
 
-/* The replacer's property list (an array of distinct strings) when it is a plain array of strings
- * and numbers; false in *plain for any other array (an object among its elements, an accessor). */
-static bool ta_stringify_list(ta_tinyscript_executor *state, ta_binary64 replacer, bool *plain)
-{
-    const ta_array *source = ta_array_at(state, ta_unpack_scalar(replacer));
-    *plain = source && !ta_proxy_object(state, replacer);
-    if (!*plain) return true;
-    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
-    ta_binary64 list = ta_pack_value(TA_ARRAY, ta_pop(state));
-    if (!ta_push_slot(state, list)) return false;
-    for (double at = 0; at < source->length; ++at) {
-        ta_visit_element element = ta_visit_read(state, replacer, at);
-        ta_binary64 entry = {.bits = element.present ? element.raw : ta_tag_prefix(TA_VOID)};
-        uint8_t kind = ta_tag_kind(entry.bits);
-        if (ta_object_type(kind) || kind == TA_ACCESSOR) {
-            *plain = false;
-            return true;
-        }
-        if (kind != TA_STRING && kind != TA_NUMBER) continue;
-        if (!ta_value_string(state, entry)) return false;
-        ta_binary64 item = ta_pack_value(TA_STRING, ta_pop(state));
-        ta_string_view text, other;
-        const ta_array *made = ta_array_at(state, ta_unpack_scalar(list));
-        if (!made || !ta_string_view_at(state, ta_unpack_scalar(item), &text)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        bool seen = false;
-        for (uint32_t i = 0; i < made->length && !seen; ++i)
-            seen = ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = ta_array_element(state, made, i)}), &other) &&
-                ta_equal(text.units, other.units);
-        if (seen) continue;
-        if (!ta_push_slot(state, list) || !ta_push_slot(state, (ta_binary64){.number = made->length}) || !ta_push_slot(state, item) ||
-            !ta_define_array_result(state)) return false;
-        ta_drop(state, 1);
-    }
-    return true;
-}
-
-bool ta_json_stringify_start(ta_tinyscript_executor *state, const ta_json_stringify *request, bool *started)
-{
-    *started = false;
-    ta_binary64 replacer = request->replacer, space = request->space, undefined = ta_pack_value(TA_VOID, 0);
-    uint8_t space_kind = ta_tag_kind(space.bits);
-    if (ta_object_type(space_kind) || ta_proxy_object(state, replacer)) return true; /* The guest body converts them. */
-    state->hot.value_count = request->base;
-    ta_binary64 list = undefined;
-    if (!ta_callable(replacer) && ta_tag_kind(replacer.bits) == TA_ARRAY) {
-        bool plain;
-        if (!ta_stringify_list(state, replacer, &plain)) return false;
-        if (!plain) {
-            state->hot.value_count = request->base;
-            return true;
-        }
-        list = state->hot.values[request->base];
-    }
-    /* The gap: up to ten spaces or the first ten units of a string; the empty string for none. */
-    ta_json_compose gap = {.kind = TA_COMPOSE_LITERAL, .literal = ta_text("")};
-    ta_binary64 text = ta_pack_value(TA_STRING, (double)INT32_MIN);
-    if (space_kind == TA_NUMBER) {
-        double width = space.number >= 10 ? 10 : space.number >= 1 ? (double)(uint32_t)space.number : 0;
-        gap.literal = (ta_bytes){(const uint8_t *)"          ", (size_t)width};
-    }
-    if (gap.literal.length && !ta_stringify_compose(state, &gap)) return false;
-    if (gap.literal.length) text = ta_pop_slot(state);
-    if (space_kind == TA_STRING) {
-        ta_string_view view;
-        if (!ta_string_view_at(state, ta_unpack_scalar(space), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        text = space;
-        if (view.units.length > 20) {
-            if (!ta_stringify_compose(state, &(ta_json_compose){.kind = TA_COMPOSE_PREFIX, .a = space, .depth = 10})) return false;
-            text = ta_pop_slot(state);
-        }
-    }
-    if (!ta_push_slot(state, text)) return false;
-    /* The root holder { "": value }, and frame 0 with the key "toJSON". */
-    if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
-    ta_binary64 holder = ta_pack_value(TA_RECORD, ta_pop(state)), empty = ta_pack_value(TA_STRING, (double)INT32_MIN);
-    ta_key key;
-    if (!ta_push_slot(state, holder) || !ta_property_key(state, empty, &key) ||
-        !ta_json_define(state, &(ta_json_entry){holder, key, request->value})) return false;
-    if (!ta_stringify_compose(state, &(ta_json_compose){.kind = TA_COMPOSE_LITERAL, .literal = ta_text("toJSON")})) return false;
-    ta_binary64 hook = ta_pop_slot(state);
-    if (!ta_push_slot(state, hook) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
-    ta_binary64 frames = ta_pack_value(TA_ARRAY, ta_pop(state));
-    if (!ta_push_slot(state, frames) || !ta_push_slot(state, frames) || !ta_push_slot(state, (ta_binary64){.number = TA_STRINGIFY_NODE}) ||
-        !ta_push_slot(state, hook) || !ta_define_array_result(state)) return false;
-    ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
-        [TA_STRINGIFY_REPLACER - 1] = ta_callable(replacer) ? replacer : undefined, [TA_STRINGIFY_LIST - 1] = list,
-        [TA_STRINGIFY_GAP - 1] = text, [TA_STRINGIFY_FRAMES - 1] = frames, [TA_STRINGIFY_DEPTH - 1] = {.number = 0},
-        [TA_STRINGIFY_HOLDER - 1] = holder, [TA_STRINGIFY_KEY - 1] = empty,
-    };
-    state->hot.value_count = request->base;
-    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_JSON, .operands = operands,
-            .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;
-    ta_driver_continue(ta_frame_top(state), TA_STRINGIFY_GET);
-    *started = true;
-    return true;
-}
 
 /* String.prototype.replace and replaceAll and RegExp.prototype[@@replace] with a replacement function
  * on the replace driver (TA_DRIVER_REPLACE): the matches are found in C first (builtin-string.c,

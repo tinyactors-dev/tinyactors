@@ -57,5 +57,19 @@ export function main() {
     const back = {again: null}, loop = {toJSON() { return back; }};
     back.again = loop;
     try { JSON.stringify({loop}); return 32; } catch (e) { if (!(e instanceof TypeError)) return 32; }
+    // The replacer array read by Get (a proxy's traps, a getter element); its String objects and a
+    // Number object space converted by their own toString and valueOf.
+    const columns = new Proxy(["total", "id"], {});
+    if (JSON.stringify({id: 7, total: 3, note: "n"}, columns) !== '{"total":3,"id":7}') return 33;
+    const late = ["id"];
+    Object.defineProperty(late, "1", {get() { return "total"; }});
+    if (JSON.stringify({id: 7, total: 3}, late) !== '{"id":7,"total":3}') return 34;
+    const label = new String("x"), width = new Number(9);
+    label.toString = () => "total";
+    width.valueOf = () => 1;
+    if (JSON.stringify({id: 7, total: 3}, [label]) !== '{"total":3}' || JSON.stringify({total: 3}, null, width) !== '{\n "total": 3\n}') return 35;
+    const revoked = Proxy.revocable([], {});
+    revoked.revoke();
+    try { JSON.stringify({}, revoked.proxy); return 36; } catch (e) { if (!(e instanceof TypeError)) return 36; }
     return 0;
 }

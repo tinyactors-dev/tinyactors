@@ -189,30 +189,23 @@ static bool ta_json_guest(ta_tinyscript_executor *state)
     return ta_push_slot(state, ta_pack_value(TA_NULL, 1));
 }
 
-/* Array replacers supply the property list for every object. Array holes
- * have no value in our array prototype and cannot name a property. A Number or
- * String object names the property of its primitive; an accessor element is the guest's. */
+/* An array replacer's property list, for every object: read here only from a dense array, by index
+ * from 0 to its length, each a string or a number named, a hole or another primitive skipped. A
+ * sparse array (its holes read through the prototype, a non-enumerable or accessor element), an
+ * object element (a Number or String object's ToString can call its toString) and an accessor are
+ * the driver's, which reads each element by Get. */
 static ta_json_step ta_json_property_list(ta_tinyscript_executor *state, ta_binary64 replacer, ta_ordered_table *keys)
 {
-    ta_own_source own = {0};
-    ta_property_order order;
-    if (!ta_own_source_for(state, replacer, &own)) {
-        ta_own_source_refused(state, replacer, "a JSON.stringify replacer that is a module namespace object");
+    const ta_array *array = ta_array_at(state, ta_unpack_scalar(replacer));
+    if (!array) {
+        ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         return TA_JSON_FAILED;
     }
-    if (!ta_order_properties(state, (ta_own_listing){&own, TA_INTRINSIC_OBJECT_KEYS}, &order)) return TA_JSON_FAILED;
-    for (uint32_t i = 0; i < order.count; ++i) {
-        ta_map_pair p = ta_ordered_own_slot(&own, &order, i);
-        if (ta_own_group(&p.key, TA_INTRINSIC_OBJECT_KEYS) != TA_INDEX_KEY) break;
-        ta_binary64 item = {.bits = p.value};
-        if (ta_tag_kind(item.bits) == TA_ACCESSOR) return TA_JSON_GUEST;
-        const ta_binary64 *box = ta_boxed_primitive(state, item);
-        if (box && (ta_tag_kind(box->bits) == TA_NUMBER || ta_tag_kind(box->bits) == TA_STRING)) {
-            /* ToString(item) (25.5.2.1 step 4.b.ii.4): its toString, refused when the program's. */
-            if (!ta_value_string(state, item)) return TA_JSON_FAILED;
-            item = ta_pack_value(TA_STRING, ta_pop(state));
-        }
+    if (!array->elements.dense || array->length > array->elements.size) return TA_JSON_GUEST;
+    for (uint32_t i = 0; i < array->length; ++i) {
+        ta_binary64 item = {.bits = array->elements.values[i]};
         uint8_t kind = ta_tag_kind(item.bits);
+        if (ta_object_type(kind) || kind == TA_ACCESSOR) return TA_JSON_GUEST;
         if (kind != TA_NUMBER && kind != TA_STRING) continue;
         ta_key key;
         if (!ta_property_key(state, item, &key)) return TA_JSON_FAILED;
@@ -434,7 +427,12 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
     ta_binary64 space = ta_pop_slot(state), replacer = ta_pop_slot(state);
     ta_binary64 value = ta_pop_slot(state);
     uint8_t replace_kind = ta_tag_kind(replacer.bits);
-    if (replace_kind == TA_FUNCTION || replace_kind == TA_NATIVE) return ta_json_guest(state);
+    /* A replacer function, a proxy replacer (IsArray, Get by its traps) and a Number or String object
+     * as the space (ToNumber or ToString can call its method) are the driver's. */
+    const ta_binary64 *boxed_space = ta_boxed_primitive(state, space);
+    uint8_t space_kind = boxed_space ? ta_tag_kind(boxed_space->bits) : TA_VOID;
+    if (replace_kind == TA_FUNCTION || replace_kind == TA_NATIVE || ta_proxy_object(state, replacer) ||
+        space_kind == TA_NUMBER || space_kind == TA_STRING) return ta_json_guest(state);
     ta_ordered_table list = {0};
     const ta_ordered_table *keys = replace_kind == TA_ARRAY ? &list : NULL;
     if (keys) {
@@ -445,15 +443,6 @@ bool ta_stringify_json(ta_tinyscript_executor *state)
     if (ta_json_needs_guest(state, value, &guest_cache)) return ta_json_guest(state);
     if (ta_json_omitted(ta_tag_kind(value.bits))) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     static const uint8_t spaces[] = " \0 \0 \0 \0 \0 \0 \0 \0 \0 ";
-    const ta_binary64 *boxed_space = ta_boxed_primitive(state, space);
-    if (boxed_space && ta_tag_kind(boxed_space->bits) == TA_NUMBER) {
-        double n;
-        if (!ta_require_number(state, space, &n)) return false;
-        space = ta_pack_value(TA_NUMBER, n);
-    } else if (boxed_space && ta_tag_kind(boxed_space->bits) == TA_STRING) {
-        if (!ta_value_string(state, space)) return false;
-        space = ta_pack_value(TA_STRING, ta_pop(state));
-    }
     ta_string_view indent = {0};
     if (ta_tag_kind(space.bits) == TA_NUMBER) {
         double n = space.number;

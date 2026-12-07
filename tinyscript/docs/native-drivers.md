@@ -391,17 +391,23 @@ in place is tested by `Array.isArray`, measured by `Reflect.get` and `Number`, a
 The operands: the reviver, the frames (an internal array of six values a level) and the depth.
 
 `JSON.stringify` takes the same kind, at steps after the reviver's, once the native serializer has
-met guest code (a replacer function, a toJSON, an accessor, a BigInt or a proxy) and answered nothing.
-SerializeJSONProperty runs as an explicit walk: the value is read with `ta_driver_get`, its `toJSON`
+met guest code (a replacer function, a toJSON, an accessor, a BigInt or a proxy, a replacer array it
+does not read as dense, a Number or String object as the space) and answered nothing. The driver
+prepares first: a replacer function is kept; a plain dense array of strings and numbers is listed in
+C; any other array is listed by its steps, a proxy's IsArray a request (a TypeError once revoked),
+its length by LengthOfArrayLike and each element by `ta_driver_get`, a Number or String object
+among them converted by `String` as a request. Then a Number or String object as the space is
+converted by `Number` or `String`, a request. SerializeJSONProperty runs as an explicit walk: the value is read with `ta_driver_get`, its `toJSON`
 read and called, the replacer called with the holder as `this`, and a Number or String object
 converted by `Number` or `String`, each a request where it can be guest code. An object opens a frame
 (its node, keys, how many, the next, the texts of its members and the key it was reached by); one
 that needs none of these is serialized whole by the native serializer, its newlines indented to its
-depth. A frame's text is composed in C once its members are done. A space that is an object, a proxy
-replacer or a replacer array with an object or an accessor among its elements keeps the guest body.
+depth. A frame's text is composed in C once its members are done.
 
 Its operands: the replacer function, the property list, the gap, the frames (frame 0 holds the key
-`"toJSON"`, the frame past the top the value in flight), the depth, the holder and the key.
+`"toJSON"`, the frame past the top the value in flight), the depth, the holder and the key. While
+it prepares: the replacer, the list being made, the space, the value, the next element's index, the
+replacer's length and the element read.
 
 ## The replace driver
 

@@ -1065,11 +1065,10 @@ typedef struct { ta_binary64 text, reviver; uint32_t base; bool truth_result; } 
 bool ta_json_revive_start(ta_tinyscript_executor *state, const ta_json_revive *request);
 bool ta_json_revive_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* JSON.stringify(value, replacer, space) on the same driver once the native serializer met guest code
- * (a replacer function, a toJSON, an accessor, a proxy): not started (*started false) for a space
- * that is an object, a proxy replacer or a replacer array with an object or an accessor among its
- * elements, which the guest body converts. */
+ * (a replacer function, a toJSON, an accessor, a proxy, a replacer array to read by Get, a Number or
+ * String object as the space). */
 typedef struct { ta_binary64 value, replacer, space; uint32_t base; bool truth_result; } ta_json_stringify;
-bool ta_json_stringify_start(ta_tinyscript_executor *state, const ta_json_stringify *request, bool *started);
+bool ta_json_stringify_start(ta_tinyscript_executor *state, const ta_json_stringify *request);
 
 /* visit.c: String.prototype.replace and replaceAll and RegExp.prototype[@@replace] whose replacement
  * is callable, on the replace driver, TA_DRIVER_REPLACE: the native's id, its frame (receiver,

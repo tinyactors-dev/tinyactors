@@ -1375,7 +1375,6 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0), receiver = call->frame[0];
     ta_binary64 first = call->count ? call->frame[2] : undefined, second = call->count > 1 ? call->frame[3] : undefined;
-    ta_binary64 third = call->count > 2 ? call->frame[4] : undefined;
     call->route = true;
     call->list = receiver;
     call->callback = first;
@@ -1388,11 +1387,6 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
         case TA_NATIVE_GLOBAL_NUMBER: /* Number(value): ToPrimitive of an object can call a guest method. */
             call->route = call->count && ta_object_type(ta_tag_kind(first.bits));
             call->list = first;
-            return true;
-        case TA_NATIVE_STATIC_JSON_STRINGIFY: /* jsonStringify(value, replacer, space): its native answered null. */
-            call->list = first;
-            call->callback = second;
-            call->option = third;
             return true;
         case TA_NATIVE_STATIC_MATH_MAX: case TA_NATIVE_STATIC_MATH_MIN: case TA_NATIVE_STATIC_MATH_HYPOT:
             /* Every argument is converted, in order, before any is used: with an object among them the
@@ -1500,6 +1494,7 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
         case TA_NATIVE_PROTO_SET_ISSUPERSETOF: case TA_NATIVE_PROTO_SET_ISDISJOINTFROM:
             /* In C or on the set-like driver (setlike.c), before this. */
         case TA_NATIVE_STATIC_OBJECT_KEYS: /* A Proxy's listing runs on the listing driver (listing.c), before this. */
+        case TA_NATIVE_STATIC_JSON_STRINGIFY: /* In C or on the JSON driver (visit.c), before this. */
             call->route = false;
             return true;
         case TA_NATIVE_STATIC_ARRAY_FROM: /* The iteration driver takes every call that needs guest code (native.c). */

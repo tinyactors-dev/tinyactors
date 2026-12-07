@@ -1125,10 +1125,9 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             state->hot.value_count = base;
             return ta_push_slot(state, text) && (!truth_result || ta_boolean_result(state));
         }
-        bool driven; /* The JSON driver serializes it, calling what it meets (visit.c). */
-        if (!ta_json_stringify_start(state, &(ta_json_stringify){count ? frame[2] : undefined, count > 1 ? frame[3] : undefined,
-                count > 2 ? frame[4] : undefined, base, truth_result}, &driven)) return false;
-        if (driven) return true;
+        /* The JSON driver serializes it, calling what it meets (visit.c). */
+        return ta_json_stringify_start(state, &(ta_json_stringify){count ? frame[2] : undefined, count > 1 ? frame[3] : undefined,
+            count > 2 ? frame[4] : undefined, base, truth_result});
     }
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && count > 1 && ta_callable(frame[3]) &&
         (id == TA_NATIVE_PROTO_STRING_REPLACE || id == TA_NATIVE_PROTO_STRING_REPLACEALL || id == TA_NATIVE_PROTO_REGEXP_REPLACE)) {

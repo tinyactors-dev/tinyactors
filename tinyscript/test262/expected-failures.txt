@@ -609,7 +609,7 @@ built-ins/Iterator/zipKeyed/suspended-start-iterator-close-calls-return.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-next.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-return.js
 
-# built-ins/JSON: 23 failing (runtime-error 23); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/JSON: 15 failing (runtime-error 15); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/JSON/parse/revived-proxy.js
 built-ins/JSON/parse/reviver-array-define-prop-err.js
 built-ins/JSON/parse/reviver-array-delete-err.js
@@ -623,14 +623,6 @@ built-ins/JSON/parse/reviver-object-delete-err.js
 built-ins/JSON/parse/text-object-abrupt.js
 built-ins/JSON/parse/text-object.js
 built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js
-built-ins/JSON/stringify/replacer-array-abrupt.js
-built-ins/JSON/stringify/replacer-array-number-object.js
-built-ins/JSON/stringify/replacer-array-proxy-revoked.js
-built-ins/JSON/stringify/replacer-array-proxy.js
-built-ins/JSON/stringify/replacer-array-string-object.js
-built-ins/JSON/stringify/replacer-array-wrong-type.js
-built-ins/JSON/stringify/space-number-object.js
-built-ins/JSON/stringify/space-string-object.js
 built-ins/JSON/stringify/value-array-proxy.js
 built-ins/JSON/stringify/value-object-proxy.js
 
