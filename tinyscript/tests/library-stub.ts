@@ -1,4 +1,4 @@
-// A program that links the wider visitor (it names padEnd) but not padStart's body (tests/embedding.c,
+// A program that links the wider visitor (it names padEnd) but not padStart's body (tests/embedding/compiler.c,
 // library_stub): padStart through a computed key reaches its stub, which runs the member in the library
 // image's visitor with a compile cache and throws a TypeError without one.
 const count = { valueOf() { return 2; } };

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<group name="sessions">
+  <test function="current_session_calls"/>
+  <test function="closed_while_current"/>
+  <test function="global_environment"/>
+  <test function="image_isolation"/>
+  <test function="supplied_layouts"/>
+  <test name="retained_sessions" function="retained_session_records">
+    <argument>sessions</argument>
+    <argument>inspect</argument>
+  </test>
+  <test name="retained_connections" function="retained_session_records">
+    <argument>connections</argument>
+    <argument>inspectConnections</argument>
+  </test>
+  <test function="script_units"/>
+  <test function="session_variables"/>
+  <test function="compiled_session_variables"/>
+  <test function="library_ignores_session_variables"/>
+  <test function="script_lexicals"/>
+  <test function="stored_globals"/>
+  <test function="retained_realm"/>
+</group>

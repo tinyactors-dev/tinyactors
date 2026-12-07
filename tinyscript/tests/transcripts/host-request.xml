@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <transcript xmlns="urn:tinyscript:transcript" name="host-request">
-  <description>tests/host-request.ts, whose reply tests/embedding.c writes in C, answered
+  <description>tests/host-request.ts, whose reply tests/embedding/host.c writes in C, answered
     from a transcript instead.</description>
   <program root=".." entry="host-request.ts" export="main"/>
   <request method="queue.read">

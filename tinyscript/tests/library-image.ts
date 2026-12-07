@@ -1,4 +1,4 @@
-// Built-ins reached through computed keys in a program that names none of them (tests/embedding.c,
+// Built-ins reached through computed keys in a program that names none of them (tests/embedding/compiler.c,
 // library_image): with a compile cache, the library image's wider visitor converts their object
 // arguments on guest frames (d-linked-images); without one the native answers, as it did.
 const text = { toString() { return "b"; } };

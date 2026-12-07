@@ -506,7 +506,7 @@ oversized. Before, the main block stayed until its gap exceeded the live
 bytes.
 
 Without that wait, a session whose live size alternates between two sizes
-moved its main block at every collection. A test in `tests/embedding.c`
+moved its main block at every collection. A test in `tests/embedding/heap.c`
 (`alternating_heap`) checks this with strings of 100 and 300, 400 and 900,
 and 1,000 and 2,000 units. It counts block moves over 20 collections:
 
@@ -611,7 +611,7 @@ layouts only. A collection rebuilds it from the live layouts, as before.
 After a swap-in, the session's first new layout rebuilds it from the
 session's handles. That is a scan, done only for a session that holds
 layouts of its own. No session of the benchmark charts makes one. The
-record falls from 644 to 516 B. A test in `tests/embedding.c`
+record falls from 644 to 516 B. A test in `tests/embedding/heap.c`
 (`layouts_across_swaps`) runs two sessions in turn, each keeping a record
 whose layouts it made. It checks that neither leaves new layouts live
 beside its old ones. Same machine and method; 10,000 sessions.

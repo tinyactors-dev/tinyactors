@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<group name="syntax">
+  <test function="uri_workspace"/>
+  <test function="unicode_boundary"/>
+  <test function="fuel"/>
+</group>

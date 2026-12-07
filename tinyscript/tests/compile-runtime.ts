@@ -1,4 +1,4 @@
-// Functions compiled at run time (tests/embedding.c, runtime_compiler).
+// Functions compiled at run time (tests/embedding/compiler.c, runtime_compiler).
 import { compile } from "tinyscript:compiler";
 
 // The collector treats every number as a possible handle, and the program's initialized flags are

@@ -1,4 +1,4 @@
-// Generator objects driven through next, return and throw (tests/cases/ runs main; tests/embedding.c
+// Generator objects driven through next, return and throw (tests/cases/ runs main; tests/embedding/runs.c
 // drives a ledger through next with a collection, a park that packs the heap and a host effect
 // between its steps).
 

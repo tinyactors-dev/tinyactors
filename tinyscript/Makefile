@@ -153,8 +153,32 @@ $(BUILD)/tinyscript: tools/main.c $(BUILD)/libtinyscript.a | $(BUILD)
 $(BUILD) $(BUILD)/parse:
 	mkdir -p $@
 
-$(BUILD)/embedding-test: tests/embedding.c $(BUILD)/libtinyscript.a
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
+# The embedding suite: support.c runs the groups suite.xml lists; each group is a C file with an XML
+# file of the same name listing its tests, from which generate.xsl writes the table the C file includes.
+EMBEDDING_GROUPS := $(patsubst tests/embedding/%.xml,%,$(filter-out tests/embedding/suite.xml,$(wildcard tests/embedding/*.xml)))
+EMBEDDING_OBJ := $(BUILD)/embedding/support.o $(EMBEDDING_GROUPS:%=$(BUILD)/embedding/%.o)
+.SECONDARY: $(EMBEDDING_GROUPS:%=$(BUILD)/embedding/%.inc) $(EMBEDDING_GROUPS:%=$(BUILD)/embedding/%.valid) $(BUILD)/embedding/suite.valid
+
+$(BUILD)/embedding:
+	mkdir -p $@
+
+$(BUILD)/embedding/%.valid: tests/embedding/%.xml tests/embedding/embedding.xsd | $(BUILD)/embedding
+	$(SXML) validate --schema=tests/embedding/embedding.xsd $< && touch $@
+
+$(BUILD)/embedding/%.inc: tests/embedding/%.xml tests/embedding/generate.xsl $(BUILD)/embedding/%.valid
+	$(SXML) transform --force --output=$@ tests/embedding/generate.xsl $<
+
+$(BUILD)/embedding-suite.inc: tests/embedding/suite.xml tests/embedding/generate.xsl $(BUILD)/embedding/suite.valid $(EMBEDDING_GROUPS:%=tests/embedding/%.xml)
+	$(SXML) transform --force --param=groups='$(EMBEDDING_GROUPS)' --output=$@ tests/embedding/generate.xsl $<
+
+$(BUILD)/embedding/support.o: tests/embedding/support.c $(BUILD)/embedding-suite.inc | $(GENERATED)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -MMD -MP -c $< -o $@
+
+$(BUILD)/embedding/%.o: tests/embedding/%.c $(BUILD)/embedding/%.inc | $(GENERATED)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -MMD -MP -c $< -o $@
+
+$(BUILD)/embedding-test: $(EMBEDDING_OBJ) $(BUILD)/libtinyscript.a
+	$(CC) $(CFLAGS) $^ -o $@
 
 $(BUILD)/intl-host-test: tests/intl-host.c $(BUILD)/libtinyscript.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@
@@ -209,7 +233,7 @@ count-transcripts: $(BUILD)/replay $(BUILD)/replay-quickjs
 clean:
 	rm -rf $(BUILD)
 
--include $(wildcard $(BUILD)/*.d $(BUILD)/parse/*.d)
+-include $(wildcard $(BUILD)/*.d $(BUILD)/parse/*.d $(BUILD)/embedding/*.d)
 
 QUICKJS := ../tinyactors-core/third_party/quickjs-ng
 QUICKJS_OBJ := $(addprefix $(BUILD)/benchmark/,$(addsuffix .o,quickjs dtoa libregexp libunicode))

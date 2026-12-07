@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<group name="wasm">
+  <test function="wasm_start"/>
+  <test function="many_functions"/>
+  <test function="wasm_globals"/>
+  <test function="image_sections"/>
+  <test function="wasm_memory"/>
+  <test function="wasm_numbers"/>
+  <test function="exact_wasm_words"/>
+</group>

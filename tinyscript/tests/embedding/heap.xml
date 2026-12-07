@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<group name="heap">
+  <test function="unzeroed_executor"/>
+  <test function="growing_heap"/>
+  <test function="growing_invocation"/>
+  <test function="alternating_heap"/>
+  <test function="layouts_across_swaps"/>
+  <test function="string_room"/>
+  <test function="packed_at_park"/>
+  <test function="call_depth"/>
+  <test function="pinned_and_young"/>
+  <test function="number_text_in_packed_heap"/>
+  <test function="kept_well_known_roots"/>
+  <test function="boxed_roots"/>
+  <test function="function_property_roots"/>
+  <test function="structured_slots"/>
+  <test function="module_binding_roots"/>
+  <test function="abandoned_runs"/>
+</group>

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The embedding suite's XML: suite.xml orders the groups, and each group's file lists its tests.
+     Names become C identifiers and arguments C string literals, so both are restricted here. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+  <xs:simpleType name="identifier">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z][a-z0-9_]*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- An argument is passed as a string literal: no character that needs escaping. -->
+  <xs:simpleType name="argument">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Za-z0-9_.\-]*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="suite">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="group" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:attribute name="name" type="identifier" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+    <xs:unique name="group-names">
+      <xs:selector xpath="group"/>
+      <xs:field xpath="@name"/>
+    </xs:unique>
+  </xs:element>
+
+  <!-- A test runs its function with the suite's memory, followed by its arguments as strings. Its
+       name is its function's unless it has arguments, which call for a name of its own. -->
+  <xs:element name="group">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="test" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="argument" type="argument" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+            <xs:attribute name="name" type="identifier"/>
+            <xs:attribute name="function" type="identifier" use="required"/>
+            <xs:assert test="empty(argument) or (exists(@name) and @name != @function)"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="name" type="identifier" use="required"/>
+      <xs:assert test="count(distinct-values(test ! (@name, @function)[1])) = count(test)"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

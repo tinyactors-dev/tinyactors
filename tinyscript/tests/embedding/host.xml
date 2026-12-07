@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<group name="host">
+  <test function="clock_sequence"/>
+  <test function="host_globals"/>
+  <test function="effect_natives"/>
+  <test function="date_policies"/>
+  <test function="native_extensible"/>
+  <test function="unsupported_reason"/>
+  <test function="host_request"/>
+  <test function="aggregate_effects"/>
+</group>

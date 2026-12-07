@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<group name="collections">
+  <test function="collection"/>
+  <test function="weak_collection"/>
+  <test function="weak_reference_jobs"/>
+</group>

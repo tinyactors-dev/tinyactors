@@ -1,4 +1,4 @@
-// The native job loop on a small fuel (tests/embedding.c, paced_jobs): check queues a chain of 200
+// The native job loop on a small fuel (tests/embedding/runs.c, paced_jobs): check queues a chain of 200
 // reactions, every seventh of which throws and is caught by the next, and starts 60 async functions
 // (below); the drain at check's end runs them over many runs, with the session collected and parked between them. summary reads the outcome.
 let log = [];

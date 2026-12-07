@@ -1,4 +1,4 @@
-// A realm whose heap is the host allocator's (tests/embedding.c, growing_heap).
+// A realm whose heap is the host allocator's (tests/embedding/heap.c, growing_heap).
 
 // One call parses a model response many times the heap's opening size.
 export function parse(text: string): number {
@@ -63,7 +63,7 @@ export function noted(id: number): number {
 }
 
 // A ledger kept between calls, its heap packed at each park: its entries refer to it, and it to
-// its last entry and to its entries (tests/embedding.c, pinned_and_young).
+// its last entry and to its entries (tests/embedding/heap.c, pinned_and_young).
 export function openLedger(sum: number): { [key: string]: unknown } {
     const ledger: { [key: string]: unknown } = { name: "ledger", entries: [], last: null, sum, posted: 0 };
     return ledger;

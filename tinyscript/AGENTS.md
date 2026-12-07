@@ -147,6 +147,21 @@ these are the rules an agent follows (d-private-workspaces).
   schema validation is their check (sxml is for processing XML, and
   `spec/tinyscript.xml` keeps `spec:update`).
 
+## Embedding tests
+
+- **A test of the C API is a `static int name(regions memory)` in a group
+  file of `tests/embedding/`** (`heap.c`, `compiler.c`, ...), listed in the
+  group's XML of the same name (`heap.xml`), in the order it runs.
+  `generate.xsl` makes the group's table from the XML; a test the XML does
+  not list is an unused function, which the build refuses. A test that
+  takes strings lists them as `<argument>`s under a name of its own
+  (`embedding.xsd`). `suite.xml` orders the groups; a new group is a C
+  file, its XML, and a line there.
+- Helpers more than one group calls live in `support.c` and `support.h`;
+  the rest stay static in their group.
+- `./build/DIR/embedding-test heap compiler` runs only those groups, under
+  both host protocols; with no names it runs every group, as land does.
+
 ## C rules
 
 - **At most three parameters** per function, public or static; group the

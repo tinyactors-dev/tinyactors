@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<group name="runs">
+  <test function="next_driven_generators"/>
+  <test function="paused_matches"/>
+  <test function="paced_jobs"/>
+  <test function="generator"/>
+  <test function="generator_arguments"/>
+  <test function="generator_cleanup"/>
+</group>
