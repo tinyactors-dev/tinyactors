@@ -880,6 +880,7 @@ typedef enum {
     TA_DRIVER_ARRAY_STEP, /* An array iterator's step over a Proxy (array-step.c). */
     TA_DRIVER_INVOKE, /* Invoke(V, P): a Get, then the method's call (invoke.c). */
     TA_DRIVER_REGEXP, /* A RegExp protocol method or the flags getter on a receiver that runs guest code (regexp-protocol.c). */
+    TA_DRIVER_ZIP, /* Iterator.zip and zipKeyed, and their helper's next and return (zip.c). */
     TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
@@ -989,6 +990,15 @@ bool ta_iterate_start(ta_tinyscript_executor *state, const ta_iterate_request *r
 /* Iterator.prototype's methods and %IteratorHelperPrototype%'s next and return on the iteration
  * driver: the native's id, its frame (receiver, callee, arguments) and count. */
 typedef struct { uint32_t id; const ta_binary64 *frame; uint32_t count, base; bool truth_result; } ta_iterator_method;
+/* An error of a kind with a message, made as a value (an iterator's close rethrows it). */
+typedef struct { uint32_t kind; const char *message; } ta_iterate_error;
+bool ta_iterate_error_value(ta_tinyscript_executor *state, const ta_iterate_error *error, ta_binary64 *value);
+/* zip.c: Iterator.zip and Iterator.zipKeyed on the driver TA_DRIVER_ZIP, which reads the options and
+ * the iterables and makes an iterator helper; ta_zip_resume runs the helper's next or return, the
+ * helper neither running nor completed. */
+bool ta_zip_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
+bool ta_zip_resume(ta_tinyscript_executor *state, const ta_iterator_method *call);
+bool ta_zip_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 /* Array.from(items, mapfn, thisArg) with a constructor other than Array as this, on the iteration
  * driver: the frame and count as ta_iterator_method's (its id unused). */

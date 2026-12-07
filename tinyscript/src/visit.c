@@ -1273,10 +1273,7 @@ static bool ta_iterate_yield(ta_tinyscript_executor *state, ta_frame *driver, ta
     return ta_driver_return(state, driver, ta_pack_value(TA_RECORD, ta_pop(state)));
 }
 
-/* An error of a kind with a message, made as a value. */
-typedef struct { uint32_t kind; const char *message; } ta_iterate_error;
-
-static bool ta_iterate_error_value(ta_tinyscript_executor *state, const ta_iterate_error *error, ta_binary64 *value)
+bool ta_iterate_error_value(ta_tinyscript_executor *state, const ta_iterate_error *error, ta_binary64 *value)
 {
     if (!ta_ascii_value(state, ta_text(error->message))) return false;
     ta_binary64 text = ta_pop_slot(state);
@@ -2602,6 +2599,7 @@ bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_m
             return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state))) && (!call->truth_result || ta_boolean_result(state));
         }
         unsigned kind = (unsigned)((ta_binary64){.bits = slots[TA_HELPER_KIND]}).number;
+        if (kind == TA_HELPER_ZIP) return ta_zip_resume(state, call); /* zip.c */
         slots[TA_HELPER_STATE] = ta_iterate_number(TA_HELPER_RUNNING).bits;
         state->hot.value_count = call->base;
         return ta_iterate_start(state, &(ta_iterate_request){.iterable = {.bits = slots[TA_HELPER_UNDERLYING]}, .method = {.bits = slots[TA_HELPER_NEXT]},

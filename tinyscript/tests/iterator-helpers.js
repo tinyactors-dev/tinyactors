@@ -94,6 +94,21 @@ function main() {
   const sized = ledger([1]);
   if (!throws(TypeError, () => sized.iterator.chunks(Infinity)) || !throws(RangeError, () => sized.iterator.windows(0)) ||
       !throws(TypeError, () => sized.iterator.windows(1, "partial")) || sized.log.next !== 0 || sized.log.returned !== 3) return 32;
+  // zip: shortest closes the longer iterator; longest pads; strict refuses unequal lengths, closing the rest.
+  const prices = ledger([5, 9, 20]);
+  if (JSON.stringify(Iterator.zip([skus(), prices.iterator]).toArray()) !== JSON.stringify([["a1", 5], ["b2", 9], ["c3", 20]])) return 33;
+  const longer = ledger([5, 9, 20, 7]);
+  if (Iterator.zip([skus(), longer.iterator]).toArray().length !== 3 || longer.log.returned !== 1) return 34;
+  const padded = Iterator.zip([["a1"], [5, 9]], { mode: "longest", padding: ["?"] }).toArray();
+  if (JSON.stringify(padded) !== JSON.stringify([["a1", 5], ["?", 9]]) || padded[0] === padded[1]) return 35;
+  const uneven = ledger([5, 9]);
+  if (!throws(TypeError, () => Iterator.zip([["a1"], uneven.iterator], { mode: "strict" }).toArray()) || uneven.log.returned !== 1) return 36;
+  // zipKeyed: objects with a null prototype, keyed by the enumerable own properties that are not undefined.
+  const rows = Iterator.zipKeyed({ sku: skus(), qty: [2, 0], note: undefined }).toArray();
+  if (JSON.stringify(rows) !== JSON.stringify([{ sku: "a1", qty: 2 }, { sku: "b2", qty: 0 }]) || Object.getPrototypeOf(rows[0]) !== null) return 37;
+  const early = ledger([1, 2]);
+  const zipped = Iterator.zip([early.iterator, [3]]);
+  if (zipped.return().done !== true || early.log.returned !== 1 || zipped.next().done !== true || early.log.next !== 0) return 38;
   return 0;
 }
 
