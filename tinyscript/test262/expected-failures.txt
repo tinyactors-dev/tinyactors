@@ -568,7 +568,6 @@ built-ins/Proxy/has/trap-is-null-target-is-proxy.js
 built-ins/Proxy/has/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/preventExtensions/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/revocable/handler-is-revoked-proxy.js
-built-ins/Proxy/revocable/tco-fn-realm.js
 built-ins/Proxy/set/call-parameters-prototype-dunder-proto.js
 built-ins/Proxy/set/call-parameters-prototype-index.js
 built-ins/Proxy/set/call-parameters-prototype.js
@@ -747,9 +746,7 @@ built-ins/TypedArrayConstructors/from/arylk-to-length-error.js
 built-ins/TypedArrayConstructors/from/custom-ctor-returns-immutable-arraybuffer.js
 built-ins/TypedArrayConstructors/from/property-abrupt-completion.js
 built-ins/TypedArrayConstructors/from/set-value-abrupt-completion.js
-built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/detached-buffer-throws-realm.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/tonumber-value-detached-buffer.js
-built-ins/TypedArrayConstructors/internals/DefineOwnProperty/detached-buffer-throws-realm.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/tonumber-value-detached-buffer.js
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/abrupt-from-ordinary-has-parent-hasproperty.js
 built-ins/TypedArrayConstructors/internals/HasProperty/abrupt-from-ordinary-has-parent-hasproperty.js

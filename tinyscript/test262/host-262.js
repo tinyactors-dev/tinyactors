@@ -4,33 +4,35 @@
 // ordinary global property, as a host's var would be, which a test may replace (the
 // host-owned global --global binds is read-only, so it holds the same object under another
 // name). A module test gets none: the only ones that name $262 use
-// AbstractModuleSource, a stage-3 feature it skips. createRealm is not provided (the
-// cross-realm tests skip as planned:p4-realms), and IsHTMLDDA is out of scope.
-import { evaluateScript } from "tinyscript:compiler";
+// AbstractModuleSource, a stage-3 feature it skips. createRealm makes a guest realm in the
+// same session (p4-realms), whose global gets a $262 of its own; IsHTMLDDA is out of scope.
+import { evaluateScript, createRealm } from "tinyscript:compiler";
 
-export function host262() {
+// The $262 of a realm: evalScript runs source as a Script in it (ScriptEvaluation), global is
+// its global object.
+function host(realm) {
   // Read now, before a test can replace it.
   var transfer = ArrayBuffer.prototype.transfer;
-  var detached = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "detached").get;
-  var host = {
-    // DetachArrayBuffer (ECMA-262 25.1.3.5): transfer detaches its receiver. Detaching a
-    // detached buffer does nothing, where transfer would throw.
+  var made = {
+    // DetachArrayBuffer (ECMA-262 25.1.3.5): transfer detaches its receiver.
     detachArrayBuffer: function (buffer) {
-      if (detached.call(buffer)) return null;
       transfer.call(buffer);
       return null;
     },
-    // Runs source as a Script in this realm (ScriptEvaluation). Its result is undefined, not
-    // the Script's completion value, which only the cross-realm tests read.
-    evalScript: function (source) {
-      return evaluateScript(source);
-    },
+    evalScript: realm.evalScript,
     // A host without a collection it can be asked for throws, as INTERPRETING.md says.
     gc: function () {
       throw new TypeError("$262.gc: this host cannot be asked to collect");
     },
-    global: globalThis,
+    global: realm.global,
+    createRealm: function () {
+      return host(createRealm());
+    },
   };
-  globalThis.$262 = host;
-  return host;
+  realm.global.$262 = made;
+  return made;
+}
+
+export function host262() {
+  return host({ global: globalThis, evalScript: function (source) { return evaluateScript(source); } });
 }
