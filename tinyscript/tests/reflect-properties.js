@@ -29,5 +29,17 @@ export function main() {
     if (get.name !== "get" || get.length !== 2 || ownKeys.name !== "ownKeys" || getParent.length !== 1) return 24;
     try { ownKeys(1); return 25; } catch (e) { if (e.name !== "TypeError") return 26; }
     try { Reflect.ownKeys("x"); return 27; } catch (e) { if (e.name !== "TypeError") return 28; }
+    // A key object's toString runs as ToPropertyKey; its throw is the call's.
+    const skuKey = { toString() { return "sku"; } };
+    if (Reflect.get({ sku: 4 }, skuKey) !== 4) return 29;
+    try { Reflect.get({}, { toString() { throw new RangeError("no key"); } }); return 30; } catch (e) { if (e.name !== "RangeError") return 31; }
+    // Reflect.apply and apply take a list that is no array: its length getter, once, then its elements.
+    const reads = [];
+    const lines = (...items) => items.join();
+    const invoice = { get length() { reads.push("length"); return 2; }, 0: "tea", 1: "milk" };
+    const fees = new Number(0);
+    Object.defineProperty(fees, "length", { get() { reads.push("fees"); return 1; } });
+    if (Reflect.apply(lines, null, invoice) !== "tea,milk" || lines.apply(null, fees) !== "" || reads.join() !== "length,fees") return 32;
+    try { Reflect.apply(lines, null, { get length() { throw new RangeError("no lines"); } }); return 33; } catch (e) { if (e.name !== "RangeError") return 34; }
     return 0;
 }

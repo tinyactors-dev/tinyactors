@@ -1177,14 +1177,16 @@ static bool ta_replay_start(ta_tinyscript_executor *state, const ta_replay_reque
 
 static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape);
 
-/* Function.prototype.apply's journal over a plain array-like list, whose length and index getters
- * are guest code (CreateListFromArrayLike, d-native-coercion-replay): its window as the call laid it
- * out (the function, apply, thisArg, the list), which its reads overwrite. */
+/* The journal of Function.prototype.apply or Reflect.construct over an array-like list that is no
+ * array, whose length and index getters are guest code (CreateListFromArrayLike,
+ * d-native-coercion-replay): its window as the call laid it out (apply's: the function, apply,
+ * thisArg, the list; Reflect.construct's: its receiver, the native, its arguments), which its reads
+ * overwrite, and the window's argument count. */
 typedef struct {
     ta_replay *journal;
     ta_binary64 *frame;
-    ta_binary64 window[4];
-    uint32_t base, running;
+    ta_binary64 window[5];
+    uint32_t count, base, running;
     bool again, truth_result;
 } ta_apply_journal;
 
@@ -1197,9 +1199,9 @@ static bool ta_apply_close(ta_tinyscript_executor *state, ta_apply_journal *open
     state->replay = open->journal = NULL;
     if (ok || !journal->requested || state->hot.status != TA_TINYSCRIPT_UNSUPPORTED || state->hot.pending_error) return ok;
     state->hot.status = open->running;
-    for (uint32_t i = 0; i < 4; ++i) open->frame[i] = open->window[i];
-    return ta_replay_start(state, &(ta_replay_request){journal, open->frame, 2, open->base,
-        {.width = 2, .counted = true, .replayed = open->again}, open->truth_result});
+    for (uint32_t i = 0; i < 2 + open->count; ++i) open->frame[i] = open->window[i];
+    return ta_replay_start(state, &(ta_replay_request){journal, open->frame, open->count, open->base,
+        {.width = open->count, .counted = true, .replayed = open->again}, open->truth_result});
 }
 
 /* A built-in constructed with a new.target of another guest realm whose prototype property is no
@@ -1392,7 +1394,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
     ta_binary64 receiver = has_receiver ? state->hot.values[--base] : ta_pack_value(TA_VOID, 0);
     /* Forward native call/apply in their operand window. Only the eventual
      * guest target gets a WASM frame, preserving ordinary effects and throws. */
-    unsigned forwards = 0;
+    unsigned forwards = 0, journaled = 1; /* journaled: the forward whose apply list may replay its getters. */
     bool truth_result = false;
     uint8_t trap_mode = TA_TRAP_NONE; /* A Proxy's construct trap, called: its frame checks the result. */
     ta_wide_apply long_list = {0}; /* An apply's list too long for the value stack, to a guest function. */
@@ -1468,15 +1470,36 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             if (!ta_object_type(ta_tag_kind(list.bits)))
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Reflect.construct argument list must be an object");
             uint64_t length = 0;
-            if (!ta_array_like_length(state, list, &length)) return false;
-            if (length + 2 > room || truth_result) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); /* And the receiver's slots. */
+            /* The first forward's list that is no array: a retry of its window reads on from the journal. */
+            ta_replay journal;
+            ta_apply_journal open;
+            open.journal = NULL; /* Only this: the rest is set when it opens. */
+            if (__builtin_expect(ta_tag_kind(list.bits) != TA_ARRAY && forwards == 1 && count <= 3 && state->replay == NULL, 0)) {
+                journal = (ta_replay){0};
+                if (shape.replayed && !ta_replay_resume(state, &journal, count)) return false;
+                open = (ta_apply_journal){&journal, frame, {frame[0], frame[1], frame[2], frame[3], frame[4]},
+                    count, base, state->hot.status, shape.replayed, truth_result};
+                shape.replayed = false; /* The window's native is the target, not Reflect.construct. */
+                state->replay = &journal;
+            }
+            if (!ta_array_like_length(state, list, &length)) return ta_apply_close(state, &open, false);
+            if (length + 2 > room || truth_result) { /* And the receiver's slots. */
+                if (!ta_apply_close(state, &open, true)) return false;
+                return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            }
             frame[0] = new_target;
             frame[1] = target;
             frame[2] = list; /* Rooted in the window while its elements are read over it, last first. */
             count = (uint32_t)length;
             ta_cover_window(state, frame + 3 + count);
-            for (uint32_t i = count; i-- > 0;)
-                if (!ta_array_like_index(state, (ta_index_read){.receiver = frame[2], .index = i}, &frame[2 + i].bits)) return false;
+            for (uint32_t i = count; i-- > 0;) {
+                ta_binary64 *slot = &frame[2 + i];
+                if (!ta_array_like_index(state, (ta_index_read){frame[2], i, open.journal != NULL}, &slot->bits) ||
+                    (ta_tag_kind(slot->bits) == TA_ACCESSOR &&
+                        !ta_replay_getter(state, &(ta_getter_read){slot->bits, frame[2], "a built-in reading an index getter"}, slot)))
+                    return ta_apply_close(state, &open, false);
+            }
+            if (!ta_apply_close(state, &open, true)) return false;
             if (!count) frame[2] = undef;
             if (!ta_construct_receiver(state, frame[1], frame[0])) return false;
             receiver = ta_pop_slot(state);
@@ -1499,6 +1522,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             if (++forwards > TA_FRAME_INLINE) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             ta_binary64 undef = ta_pack_value(TA_VOID, 0), list = count > 2 ? frame[4] : undef;
             if (!count || !ta_callable(frame[2])) return ta_language_error(state, TA_ERROR_TYPEERROR, "Reflect.apply target is not callable");
+            if (forwards == 1) journaled = 2; /* apply's forward next is the call's first: its list's getters replay. */
             if (!ta_object_type(ta_tag_kind(list.bits)))
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Reflect.apply argument list must be an object");
             frame[0] = frame[2];
@@ -1524,11 +1548,11 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             ta_replay journal;
             ta_apply_journal open;
             open.journal = NULL; /* Only this: the rest is set when it opens. */
-            if (__builtin_expect(kind == TA_RECORD && forwards == 1 && state->replay == NULL, 0)) {
+            if (__builtin_expect(kind != TA_ARRAY && ta_object_type(kind) && forwards == journaled && state->replay == NULL, 0)) {
                 journal = (ta_replay){0};
                 if (shape.replayed && !ta_replay_resume(state, &journal, 2)) return false;
                 open = (ta_apply_journal){&journal, frame, {target, ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_FUNCTION_APPLY), frame[0], list},
-                    base, state->hot.status, shape.replayed, truth_result};
+                    2, base, state->hot.status, shape.replayed, truth_result};
                 shape.replayed = false; /* The window's native is apply's target, not apply. */
                 state->replay = &journal;
             }

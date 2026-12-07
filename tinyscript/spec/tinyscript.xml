@@ -1617,7 +1617,7 @@ return -1;</body></method>
     <entry id="122" name="STATIC_OBJECT_PREVENTEXTENSIONS" proxy="own"/>
     <entry id="123" name="STATIC_REFLECT_ISEXTENSIBLE" proxy="own"/>
     <entry id="124" name="STATIC_REFLECT_PREVENTEXTENSIONS" proxy="own"/>
-    <entry id="125" name="STATIC_REFLECT_GET"/>
+    <entry id="125" name="STATIC_REFLECT_GET" restartable="true"/>
     <entry id="126" name="STATIC_REFLECT_HAS" restartable="true"/>
     <entry id="127" name="STATIC_REFLECT_OWNKEYS" proxy="own"/>
     <entry id="128" name="STATIC_REFLECT_GETPROTOTYPEOF" proxy="own"/>
