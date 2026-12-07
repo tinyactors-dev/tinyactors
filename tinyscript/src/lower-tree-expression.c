@@ -183,6 +183,54 @@ static uint32_t ta_tree_negated(ta_ir *ir, uint32_t test, bool negate)
     return negate ? ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = test}) : test;
 }
 
+/* The value undefined: the tagged void. */
+static uint32_t ta_tree_undefined(ta_ir *ir)
+{
+    return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+}
+
+/* The value kept in a temporary while a test reads it: local.tee on its way in, local.get after. */
+typedef struct {
+    uint32_t local;
+    uint8_t type;
+} ta_tree_kept;
+
+static uint32_t ta_tree_temporary(ta_tree_lowering *lowering, uint8_t type);
+
+static uint32_t ta_tree_keep(ta_tree_lowering *lowering, uint32_t value, ta_tree_kept *kept)
+{
+    kept->type = lowering->ir.nodes[value].type;
+    kept->local = ta_tree_temporary(lowering, kept->type);
+    if (kept->local == UINT32_MAX) return 0;
+    return ta_ir_local_tee(&lowering->ir, (ta_ir_local_tee_fields){.local = kept->local, .variable = kept->type, .value = value});
+}
+
+static uint32_t ta_tree_kept_value(ta_ir *ir, const ta_tree_kept *kept)
+{
+    return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept->local, .type = kept->type});
+}
+
+/* Whether a tagged value is undefined or null: first, its first read (a local.tee or local.get of
+ * the local kept names), compared with undefined, then the kept local with null. */
+static uint32_t ta_tree_nullish(ta_ir *ir, uint32_t first, const ta_tree_kept *kept)
+{
+    if (first == 0) return 0;
+    uint32_t is_void = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN, .left = first,
+        .right = ta_tree_undefined(ir)});
+    uint32_t is_null = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+        .left = ta_tree_kept_value(ir, kept),
+        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NULL), .type = TA_DYNAMIC})});
+    return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_OR, .type = TA_BOOLEAN, .left = is_void, .right = is_null});
+}
+
+/* Whether a node is the literal null or the value undefined, as constants. */
+static bool ta_tree_nullish_constant(const ta_ir *ir, uint32_t node)
+{
+    const ta_ir_node *at = &ir->nodes[node];
+    if (at->kind == TA_IR_I32_CONST) return at->type == TA_NULL;
+    return at->kind == TA_IR_I64_CONST && (at->bits == ta_tag_prefix(TA_NULL) || at->bits == ta_tag_prefix(TA_VOID));
+}
+
 /* A binary operation by its operands' types; 0 when it is not lowered. */
 static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_operation_input *input)
 {
@@ -258,11 +306,20 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
         if (numbers) break;
         return ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_RELATIONAL, .type = TA_BOOLEAN,
             .site = site, .arguments = {(uint32_t[]){left, right, ta_tree_word(ir, opcode)}, 3}});
-    case TA_ABSTRACT_EQ: case TA_ABSTRACT_NE:
+    case TA_ABSTRACT_EQ: case TA_ABSTRACT_NE: {
+        /* A tagged value == null or undefined: whether it is null or undefined (7.2.15 steps 2 and 3;
+         * no object here is [[IsHTMLDDA]]), two compares instead of a call. */
+        bool null_left = ta_tree_nullish_constant(ir, left), null_right = ta_tree_nullish_constant(ir, right);
+        if (null_left != null_right && (null_left ? rt : lt) == TA_DYNAMIC) {
+            ta_tree_kept kept;
+            uint32_t test = ta_tree_nullish(ir, ta_tree_keep(lowering, null_left ? right : left, &kept), &kept);
+            return test ? ta_tree_negated(ir, test, opcode == TA_ABSTRACT_NE) : 0;
+        }
         if (lt != rt || lt == TA_DYNAMIC)
             return ta_tree_negated(ir, ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_LOOSE_EQUAL,
                 .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){left, right}, 2}}), opcode == TA_ABSTRACT_NE);
         opcode = opcode == TA_ABSTRACT_EQ ? TA_OP_F64_EQ : TA_OP_F64_NE;
+    }
         /* fall through: equal known types compare as strict equality does. */
     case TA_OP_F64_EQ: case TA_OP_F64_NE: {
         bool negate = opcode == TA_OP_F64_NE;
@@ -738,44 +795,6 @@ static bool ta_tree_keyword(ta_tree_lowering *lowering, ta_tree_frame *frame)
     int32_t value = frame->symbol == TA_GRAMMAR_kw_true;
     uint8_t type = frame->symbol == TA_GRAMMAR_kw_null ? TA_NULL : TA_BOOLEAN;
     return ta_tree_push(lowering, ta_ir_i32_const(&lowering->ir, (ta_ir_i32_const_fields){.i32 = value, .type = type}));
-}
-
-/* The value undefined: the tagged void. */
-static uint32_t ta_tree_undefined(ta_ir *ir)
-{
-    return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
-}
-
-/* The value kept in a temporary while a test reads it: local.tee on its way in, local.get after. */
-typedef struct {
-    uint32_t local;
-    uint8_t type;
-} ta_tree_kept;
-
-static uint32_t ta_tree_keep(ta_tree_lowering *lowering, uint32_t value, ta_tree_kept *kept)
-{
-    kept->type = lowering->ir.nodes[value].type;
-    kept->local = ta_tree_temporary(lowering, kept->type);
-    if (kept->local == UINT32_MAX) return 0;
-    return ta_ir_local_tee(&lowering->ir, (ta_ir_local_tee_fields){.local = kept->local, .variable = kept->type, .value = value});
-}
-
-static uint32_t ta_tree_kept_value(ta_ir *ir, const ta_tree_kept *kept)
-{
-    return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept->local, .type = kept->type});
-}
-
-/* Whether a tagged value is undefined or null: first, its first read (a local.tee or local.get of
- * the local kept names), compared with undefined, then the kept local with null. */
-static uint32_t ta_tree_nullish(ta_ir *ir, uint32_t first, const ta_tree_kept *kept)
-{
-    if (first == 0) return 0;
-    uint32_t is_void = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN, .left = first,
-        .right = ta_tree_undefined(ir)});
-    uint32_t is_null = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
-        .left = ta_tree_kept_value(ir, kept),
-        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_NULL), .type = TA_DYNAMIC})});
-    return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_OR, .type = TA_BOOLEAN, .left = is_void, .right = is_null});
 }
 
 /* Two arms' common type: their own when they agree, the other's when one never completes (a

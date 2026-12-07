@@ -1283,7 +1283,7 @@ static uint32_t ta_tree_call(ta_ir *ir, uint32_t intrinsic, ta_ir_children argum
     uint8_t type = TA_DYNAMIC;
     switch (intrinsic) {
         case TA_INTRINSIC_ITER_MAKE: type = TA_ITERATOR; break;
-        case TA_INTRINSIC_OBJECT_NAMES: type = TA_ARRAY; break;
+        case TA_INTRINSIC_OBJECT_NAMES: case TA_INTRINSIC_OBJECT_KEYS: type = TA_ARRAY; break;
         case TA_INTRINSIC_ARRAY_LENGTH: type = TA_NUMBER; break;
         case TA_INTRINSIC_OWN_ENUMERABLE: case TA_INTRINSIC_OBJECT_HAS_OWN: type = TA_BOOLEAN; break;
         default: break;
@@ -1443,7 +1443,9 @@ static uint32_t ta_tree_tagged(ta_ir *ir, uint32_t slot, uint8_t kind)
 }
 
 /* for (x in e) (ECMA-262 14.7.5.9, as QuickJS-ng orders the keys): the string keys of e's own and
- * inherited enumerable properties, each object's names a snapshot taken when the loop reaches it,
+ * inherited enumerable properties, each object's names a snapshot taken when the loop reaches it
+ * (a prototype's only its enumerable ones, so Object.prototype's hidden names cost no turns; the
+ * receiver's all, so a proxy's getOwnPropertyDescriptor is asked once per key, at its turn),
  * integer keys ascending, then strings in insertion order, then up the prototype chain; e null or
  * undefined runs no turn. A key is visited when it is still an own enumerable property of the
  * object that listed it and no object between the receiver and that one has it as its own. */
@@ -1469,7 +1471,7 @@ static bool ta_tree_in_parts(ta_tree_lowering *lowering, const ta_tree_loop_head
     uint32_t up[] = {
         ta_tree_set(ir, object, ta_tree_call(ir, TA_INTRINSIC_OBJECT_PROTOTYPE, (ta_ir_children){(uint32_t[]){ta_tree_get(ir, object, TA_DYNAMIC)}, 1})),
         ta_ir_br_if(ir, (ta_ir_br_if_fields){.label = head->exit, .condition = ta_tree_tagged(ir, object, TA_NULL)}),
-        ta_tree_set(ir, names, ta_tree_call(ir, TA_INTRINSIC_OBJECT_NAMES, (ta_ir_children){(uint32_t[]){ta_tree_get(ir, object, TA_DYNAMIC)}, 1})),
+        ta_tree_set(ir, names, ta_tree_call(ir, TA_INTRINSIC_OBJECT_KEYS, (ta_ir_children){(uint32_t[]){ta_tree_get(ir, object, TA_DYNAMIC)}, 1})),
         ta_tree_set(ir, index, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0})),
         ta_ir_br(ir, (ta_ir_br_fields){.label = scan})};
     uint32_t listed = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_F64_GE, .type = TA_BOOLEAN, .left = ta_tree_get(ir, index, TA_NUMBER),
