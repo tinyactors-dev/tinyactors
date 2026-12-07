@@ -1067,7 +1067,7 @@ static const uint16_t ta_window_routes[] = {
     TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT, TA_NATIVE_PROTO_STRING_MATCH, TA_NATIVE_PROTO_STRING_MATCHALL,
     TA_NATIVE_PROTO_STRING_SEARCH, TA_NATIVE_GLOBAL_REGEXP,
     TA_NATIVE_PROTO_STRING_REPLACE, TA_NATIVE_PROTO_STRING_REPLACEALL,
-    TA_NATIVE_STATIC_JSON_PARSE, TA_NATIVE_STATIC_TYPEDARRAY_FROM,
+    TA_NATIVE_STATIC_JSON_PARSE, TA_NATIVE_STATIC_TYPEDARRAY_OF, TA_NATIVE_STATIC_TYPEDARRAY_FROM,
     TA_NATIVE_PROTO_TYPEDARRAY_SORT, TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED,
     TA_NATIVE_PROTO_ARRAY_SORT, TA_NATIVE_PROTO_ARRAY_TOSORTED, TA_NATIVE_PROTO_TYPEDARRAY_SLICE,
     TA_NATIVE_PROTO_ITERATOR_JOIN, TA_NATIVE_PROTO_ITERATOR_INCLUDES, TA_NATIVE_PROTO_ITERATOR_CHUNKS,
@@ -1379,6 +1379,10 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
     }
     if (!construct && id == TA_NATIVE_STATIC_JSON_PARSE && ta_tag_kind(frame[1].bits) == TA_NATIVE && count > 1 && ta_callable(frame[3]))
         return ta_json_revive_start(state, &(ta_json_revive){frame[2], frame[3], base, truth_result}); /* visit.c */
+    if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_OF && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        !(ta_tag_kind(frame[0].bits) == TA_NATIVE && (ta_typedarray_type((uint32_t)ta_unpack_scalar(frame[0])) >= 0 ||
+          (uint32_t)ta_unpack_scalar(frame[0]) == TA_NATIVE_GLOBAL_TYPEDARRAY)) && ta_callable(frame[0]))
+        return ta_visit_of_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
     if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_FROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         ta_binary64 undef = ta_pack_value(TA_VOID, 0);
         bool driven;

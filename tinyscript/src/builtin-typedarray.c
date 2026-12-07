@@ -360,7 +360,9 @@ static ta_byte_box *ta_new_copy(ta_tinyscript_executor *state, const ta_byte_box
 
 /* The elements of an array-like object stored into a new typed array (23.2.5.1.5), or into an
  * existing one from an offset (set, 23.2.3.26.2). */
-typedef struct { ta_binary64 source, prototype; ta_byte_box *target; size_t offset; uint8_t type; } ta_byte_fill;
+/* rest: where a fill that meets an element whose Get or conversion can be guest code leaves the
+ * rest, for its caller's driver to await (the target pushed and true), else NULL. */
+typedef struct { ta_binary64 source, prototype; ta_byte_box *target; size_t offset; uint8_t type; ta_typed_fill *rest; } ta_byte_fill;
 
 static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill *fill)
 {
@@ -380,9 +382,13 @@ static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill 
             /* Its Get or its conversion can be guest code: a restartable native's rest runs on the fill
              * driver, from this element on (typed-fill.c). */
             ta_binary64 target = ta_pack_value(TA_RECORD, fill->target->ordinary.identity);
-            if (ta_replay_fill(state, &(ta_typed_fill){fill->source, target, made ? target : ta_pack_value(TA_VOID, 0),
-                    (double)index, (double)length, (double)fill->offset, true}))
-                return ta_unsupported(state, "a typed array filled from elements that run guest code");
+            ta_typed_fill rest = {fill->source, target, made ? target : ta_pack_value(TA_VOID, 0),
+                (double)index, (double)length, (double)fill->offset, true};
+            if (fill->rest) {
+                *fill->rest = rest;
+                return true;
+            }
+            if (ta_replay_fill(state, &rest)) return ta_unsupported(state, "a typed array filled from elements that run guest code");
         }
         if (kind == TA_ACCESSOR) return ta_unsupported(state, "a typed array made from an object whose element is an accessor");
         /* A conversion runs no guest code, so the target keeps its bytes and its length. */
@@ -1189,7 +1195,7 @@ bool ta_typed_iterates(ta_tinyscript_executor *state, ta_binary64 source)
 
 bool ta_typed_from_list(ta_tinyscript_executor *state, const ta_typed_list *list)
 {
-    ta_byte_fill fill = {.source = list->values, .prototype = list->prototype, .type = list->type};
+    ta_byte_fill fill = {.source = list->values, .prototype = list->prototype, .type = list->type, .rest = list->rest};
     return ta_fill_from_array_like(state, &fill);
 }
 

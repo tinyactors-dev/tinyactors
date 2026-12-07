@@ -29,17 +29,19 @@ enum {
 /* A phase: the next index to visit, an index getter's result, a callback's result; a typed array's
  * TypedArraySpeciesCreate (from's TypedArrayCreateFromConstructor): its start, the constructor's
  * getter's result, the species getter's result, the constructor's result; from's start, its
- * source's iterator method, and the list the iteration driver collected; and flatMap's flattening
+ * source's iterator method, the list the iteration driver collected, an array-like's length (its
+ * Get, then ToNumber of an object, a request of Number); and flatMap's flattening
  * of a mapped value (FlattenIntoArray at depth 1): a proxy's IsArray, its length's Get and
  * ToNumber, the next inner index, a proxy's has trap and its result, an inner element's Get; an
  * array's ArraySpeciesCreate (ta_array_species); and a receiver whose length C does not read
- * (ta_visit_generic): its length's Get and ToNumber, a proxy's IsArray, an element's HasProperty. */
+ * (ta_visit_generic): its length's Get and ToNumber, a proxy's IsArray, an element's HasProperty; and a
+ * typed array result's element stored by TYPEDARRAY_SET_ELEMENT (ta_visit_typed_set). */
 enum {
     TA_VISIT_NEXT, TA_VISIT_GOT, TA_VISIT_CALLED, TA_VISIT_CREATE, TA_VISIT_CONSTRUCTOR, TA_VISIT_SPECIES, TA_VISIT_MADE,
-    TA_VISIT_FROM_START, TA_VISIT_FROM_METHOD, TA_VISIT_COLLECTED, TA_VISIT_FLAT_ISARRAY, TA_VISIT_FLAT_LENGTH,
+    TA_VISIT_FROM_START, TA_VISIT_FROM_METHOD, TA_VISIT_COLLECTED, TA_VISIT_FROM_LENGTH, TA_VISIT_FLAT_ISARRAY, TA_VISIT_FLAT_LENGTH,
     TA_VISIT_FLAT_NUMBER, TA_VISIT_FLAT_NEXT, TA_VISIT_FLAT_TRAP, TA_VISIT_FLAT_HAS, TA_VISIT_FLAT_GOT,
     TA_VISIT_ARRAY_CREATE, TA_VISIT_ARRAY_CONSTRUCTOR, TA_VISIT_ARRAY_SPECIES, TA_VISIT_ARRAY_MADE,
-    TA_VISIT_LENGTH_READ, TA_VISIT_LENGTH_GOT, TA_VISIT_LENGTH_NUMBER, TA_VISIT_ISARRAY, TA_VISIT_HAS, TA_VISIT_PHASES = 32
+    TA_VISIT_LENGTH_READ, TA_VISIT_LENGTH_GOT, TA_VISIT_LENGTH_NUMBER, TA_VISIT_ISARRAY, TA_VISIT_HAS, TA_VISIT_STORED, TA_VISIT_PHASES = 32
 };
 /* An array's map, filter and flatMap whose ArraySpeciesCreate is not %Array%'s keep their result A
  * in a species box, an internal array [A, to] (to: filter's and flatMap's next index) with a null
@@ -417,6 +419,22 @@ static bool ta_visit_finish(ta_tinyscript_executor *state, ta_frame *driver, uns
  * first and goes on to the next index. */
 static bool ta_visit_next(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode);
 
+/* Set(A, k, value, true) of a typed array result A at k (TypedArraySetElement): a primitive's in C;
+ * an object's ToNumber or ToBigInt can be guest code, so it is a request of the restartable native
+ * TYPEDARRAY_SET_ELEMENT, answered at STORED, which goes on to the next element (requested set). */
+typedef struct { ta_binary64 value; bool requested; } ta_visit_store;
+
+static bool ta_visit_typed_set(ta_tinyscript_executor *state, const ta_visit *visit, ta_visit_store *store)
+{
+    ta_binary64 *locals = visit->driver->locals;
+    if (!ta_object_type(ta_tag_kind(store->value.bits)))
+        return ta_typed_write(state, &(ta_typed_slot){locals[TA_VISIT_RESULT], locals[TA_VISIT_INDEX].number, store->value});
+    store->requested = true;
+    const ta_binary64 arguments[3] = {locals[TA_VISIT_RESULT], locals[TA_VISIT_INDEX], store->value};
+    return ta_driver_call(state, visit->driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_TYPEDARRAY_SET_ELEMENT),
+        locals[TA_VISIT_RESULT], arguments, 3, ta_visit_step(visit->mode, TA_VISIT_STORED)});
+}
+
 static bool ta_visit_call(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
 {
     ta_binary64 *locals = driver->locals;
@@ -429,8 +447,9 @@ static bool ta_visit_call(ta_tinyscript_executor *state, ta_frame *driver, unsig
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     if (mode == TA_VISIT_FROM) { /* mapfn(kValue, k) with thisArg, or with no mapfn the value as it is. */
         if (ta_tag_kind(locals[TA_VISIT_CALLBACK].bits) == TA_VOID) {
-            if (!ta_typed_write(state, &(ta_typed_slot){locals[TA_VISIT_RESULT], locals[TA_VISIT_INDEX].number, locals[TA_VISIT_VALUE]}))
-                return false;
+            ta_visit_store store = {locals[TA_VISIT_VALUE], false};
+            if (!ta_visit_typed_set(state, &(ta_visit){driver, mode}, &store)) return false;
+            if (store.requested) return true;
             locals[TA_VISIT_INDEX].number += 1;
             return ta_visit_next(state, driver, mode);
         }
@@ -708,7 +727,9 @@ static bool ta_visit_next(ta_tinyscript_executor *state, ta_frame *driver, unsig
             } else if (element.present) value.bits = element.raw;
         }
         if (copies) {
-            if (!ta_typed_write(state, &(ta_typed_slot){locals[TA_VISIT_RESULT], k, value})) return false;
+            ta_visit_store store = {value, false};
+            if (!ta_visit_typed_set(state, &(ta_visit){driver, mode}, &store)) return false;
+            if (store.requested) return true;
             locals[TA_VISIT_INDEX].number += 1;
             continue;
         }
@@ -921,7 +942,9 @@ static bool ta_visit_called(ta_tinyscript_executor *state, const ta_visit *visit
     switch (mode) {
         case TA_VISIT_MAP: /* CreateDataPropertyOrThrow(A, k, mappedValue), or a typed array's Set(A, k, mappedValue, true). */
             if (ta_visit_typed(state, driver)) {
-                if (!ta_typed_write(state, &(ta_typed_slot){locals[TA_VISIT_RESULT], locals[TA_VISIT_INDEX].number, value})) return false;
+                ta_visit_store store = {value, false};
+                if (!ta_visit_typed_set(state, visit, &store)) return false;
+                if (store.requested) return true;
                 break;
             }
             if (!ta_visit_put(state, &(ta_visit_definition){locals[TA_VISIT_RESULT], locals[TA_VISIT_INDEX].number, value, false})) return false;
@@ -934,9 +957,12 @@ static bool ta_visit_called(ta_tinyscript_executor *state, const ta_visit *visit
         case TA_VISIT_FIND: case TA_VISIT_FINDLAST: if (truth) return ta_driver_return(state, driver, locals[TA_VISIT_VALUE]); break;
         case TA_VISIT_FINDINDEX: case TA_VISIT_FINDLASTINDEX: if (truth) return ta_driver_return(state, driver, locals[TA_VISIT_INDEX]); break;
         case TA_VISIT_REDUCE: case TA_VISIT_REDUCERIGHT: locals[TA_VISIT_ACCUMULATOR] = value; break;
-        case TA_VISIT_FROM: /* Set(targetObj, Pk, mappedValue, true). */
-            if (!ta_typed_write(state, &(ta_typed_slot){locals[TA_VISIT_RESULT], locals[TA_VISIT_INDEX].number, value})) return false;
+        case TA_VISIT_FROM: { /* Set(targetObj, Pk, mappedValue, true). */
+            ta_visit_store store = {value, false};
+            if (!ta_visit_typed_set(state, visit, &store)) return false;
+            if (store.requested) return true;
             break;
+        }
         default: break;
     }
     locals[TA_VISIT_INDEX].number += ta_visit_reverse(mode) ? -1 : 1;
@@ -996,11 +1022,24 @@ static bool ta_visit_from(ta_tinyscript_executor *state, const ta_visit *visit, 
             }
             double length;
             if (!ta_visit_length(state, source, &length)) return false;
-            if (length < 0) {
-                length = ta_typed_length(state, source);
-                if (length < 0) return ta_unsupported(state, "a typed array's from of an array-like object whose length is a getter or an object");
+            if (length < 0) length = ta_typed_length(state, source);
+            if (length < 0) { /* A getter or an object: LengthOfArrayLike's Get, then its ToLength. */
+                ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){source, ta_pack_value(TA_STRING, TA_FIELD_LENGTH),
+                    ta_visit_step(visit->mode, TA_VISIT_FROM_LENGTH), &value});
+                if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+                return ta_visit_from(state, visit, &(ta_visit_outcome){TA_VISIT_FROM_LENGTH, value});
             }
             locals[TA_VISIT_LENGTH] = (ta_binary64){.number = length};
+            return ta_visit_create(state, visit);
+        }
+        case TA_VISIT_FROM_LENGTH: { /* ToLength (7.1.20): an object's ToNumber a request of Number. */
+            if (ta_object_type(ta_tag_kind(value.bits)))
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_NUMBER),
+                    ta_pack_value(TA_VOID, 0), &value, 1, ta_visit_step(visit->mode, TA_VISIT_FROM_LENGTH)});
+            if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
+            double n = ta_pop(state);
+            locals[TA_VISIT_LENGTH] = (ta_binary64){.number = !(n > 0) ? 0 : n > 9007199254740991.0 ? 9007199254740991.0 :
+                ta_round_integral(TA_OP_F64_TRUNC, n)};
             return ta_visit_create(state, visit);
         }
         default: { /* TA_VISIT_COLLECTED */
@@ -1024,6 +1063,10 @@ bool ta_visit_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_dr
     }
     if (input->how == TA_DRIVER_INPUT_RETURNED && phase == TA_VISIT_CALLED)
         return ta_visit_called(state, &(ta_visit){driver, mode}, input->value);
+    if (phase == TA_VISIT_STORED) { /* TYPEDARRAY_SET_ELEMENT answered: the next element. */
+        driver->locals[TA_VISIT_INDEX].number += ta_visit_reverse(mode) ? -1 : 1;
+        return ta_visit_next(state, driver, mode);
+    }
     if (phase >= TA_VISIT_LENGTH_READ) return ta_visit_generic(state, &(ta_visit){driver, mode}, &(ta_visit_outcome){phase, input->value});
     if (phase >= TA_VISIT_ARRAY_CREATE) return ta_array_species(state, &(ta_visit){driver, mode}, &(ta_visit_outcome){phase, input->value});
     if (mode == TA_VISIT_FLATMAP && phase >= TA_VISIT_FLAT_ISARRAY)
@@ -1184,7 +1227,7 @@ enum {
     TA_ITERATE_AF_LIKE_LENGTH, TA_ITERATE_AF_LIKE_MADE, TA_ITERATE_AF_LIKE_GET, TA_ITERATE_AF_LIKE_GOT, TA_ITERATE_AF_LIKE_MAPPED,
     TA_ITERATE_AF_LENGTH, TA_ITERATE_AF_LENGTH_SET, TA_ITERATE_GROUP_KEYED, TA_ITERATE_AF_NATIVE, TA_ITERATE_NATIVE_STEP,
     TA_ITERATE_JOIN_CONVERT, TA_ITERATE_JOIN_SEPARATOR, TA_ITERATE_JOIN_VALUE, TA_ITERATE_LIMIT,
-    TA_ITERATE_CONCAT_PREP, TA_ITERATE_CONCAT_GOT,
+    TA_ITERATE_CONCAT_PREP, TA_ITERATE_CONCAT_GOT, TA_ITERATE_TYPED_FILLED,
     TA_ITERATE_PHASES = 50
 };
 
@@ -1515,10 +1558,16 @@ static bool ta_iterate_finish(ta_tinyscript_executor *state, ta_frame *driver, u
     }
     if (mode >= TA_ITERATE_HELPER_MAP) return ta_iterate_yield(state, driver, (ta_iterate_yielded){undefined, true});
     switch (mode) {
-        case TA_ITERATE_TYPED:
+        case TA_ITERATE_TYPED: {
+            /* The values, each converted in turn: an object's conversion on the fill driver, awaited. */
+            ta_typed_fill rest = {0};
             if (!ta_typed_from_list(state, &(ta_typed_list){locals[TA_ITERATE_TARGET], locals[TA_ITERATE_PROTOTYPE],
-                    (uint8_t)locals[TA_ITERATE_TYPE].number})) return false;
-            return ta_driver_return(state, driver, ta_pop_slot(state));
+                    (uint8_t)locals[TA_ITERATE_TYPE].number, &rest})) return false;
+            ta_binary64 made = ta_pop_slot(state);
+            if (!rest.requested) return ta_driver_return(state, driver, made);
+            ta_driver_await(driver, ta_iterate_step(mode, TA_ITERATE_TYPED_FILLED));
+            return ta_typed_fill_start(state, &(ta_typed_fill_request){&rest, false});
+        }
         case TA_ITERATE_PARAMS:
             /* new URLSearchParams(list), its new target kept in the prototype's slot. */
             if (!ta_url_construct(state, &(ta_web_call){TA_NATIVE_GLOBAL_URLSEARCHPARAMS, locals[TA_ITERATE_PROTOTYPE],
@@ -2072,6 +2121,7 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
                 at.phase = TA_ITERATE_ITERATOR;
                 continue;
             }
+            case TA_ITERATE_TYPED_FILLED: return ta_driver_return(state, driver, at.value); /* The fill driver's typed array. */
             case TA_ITERATE_JOIN_VALUE: /* An object value's ToString answered. */
                 if (!ta_list_append(state, locals[TA_ITERATE_TARGET], at.value)) return false;
                 at.phase = TA_ITERATE_STEP;
@@ -2595,6 +2645,26 @@ bool ta_array_of_start(ta_tinyscript_executor *state, const ta_iterator_method *
     if (!ta_iterate_start(state, &(ta_iterate_request){.iterable = items, .method = undefined, .target = undefined,
             .prototype = ta_iterate_number(0), .callback = record, .mode = TA_ITERATE_ARRAY_FROM, .truth_result = call->truth_result})) return false;
     ta_driver_continue(ta_frame_top(state), ta_iterate_step(TA_ITERATE_ARRAY_FROM, TA_ITERATE_AF_LIKE));
+    return true;
+}
+
+bool ta_visit_of_start(ta_tinyscript_executor *state, const ta_iterator_method *call)
+{
+    /* %TypedArray%.of with a constructor of the program's (23.2.2.2): TypedArrayCreateFromConstructor(C,
+     * « len »), then Set of each item, as from's steps over the items' list. */
+    ta_binary64 constructor = call->frame[0], undefined = ta_pack_value(TA_VOID, 0);
+    if (!ta_require_constructor(state, constructor) ||
+        !ta_array_from_arguments(state, (ta_native_arguments){call->frame + 2, call->count}, false)) return false;
+    ta_binary64 items = ta_pop_slot(state);
+    state->hot.value_count = call->base;
+    ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
+        [TA_VISIT_LIST - 1] = items, [TA_VISIT_CALLBACK - 1] = undefined, [TA_VISIT_THIS - 1] = undefined,
+        [TA_VISIT_LENGTH - 1] = {.number = call->count}, [TA_VISIT_INDEX - 1] = {.number = 0}, [TA_VISIT_RESULT - 1] = undefined,
+        [TA_VISIT_VALUE - 1] = constructor,
+    };
+    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_VISIT, .operands = operands,
+            .count = TA_DRIVER_SLOTS - 1, .truth_result = call->truth_result})) return false;
+    ta_driver_continue(ta_frame_top(state), ta_visit_step(TA_VISIT_FROM, TA_VISIT_CREATE));
     return true;
 }
 
