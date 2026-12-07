@@ -559,15 +559,16 @@ bool ta_finalization_construct(ta_tinyscript_executor *state, const ta_registry_
     if (!call->args.count || !ta_callable(call->args.values[0]))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "FinalizationRegistry: the cleanup callback must be callable");
     ta_binary64 prototype;
-    if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
-    if (ta_tag_kind(prototype.bits) != TA_RECORD) { /* Another realm's prototype is never asked for here. */
-        ta_binary64 own = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY);
-        if (!ta_constructor_prototype(state, own, &prototype)) return false;
-    }
-    if (!ta_construct_table(state, TA_INTRINSIC_WEAK_MAP_NEW)) return false;
+    if (!ta_prototype_from_constructor(state, &(ta_prototype_source){call->receiver, TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY}, &prototype))
+        return false;
+    if (!ta_push_slot(state, prototype) || !ta_construct_table(state, TA_INTRINSIC_WEAK_MAP_NEW)) return false;
     ta_binary64 tokens = ta_pack_value(TA_WEAK_MAP, ta_pop(state));
-    if (!ta_new_boxed_record(state, ta_record_at(state, ta_unpack_scalar(prototype)), tokens)) return false;
+    /* Any object is a prototype (GetPrototypeFromConstructor), an array or a function too. */
+    if (!ta_new_boxed_record(state, NULL, tokens)) return false;
     double handle = ta_pop(state);
+    prototype = ta_pop_slot(state);
+    ta_new_record_at(state, handle)->prototype = prototype;
+    ta_mark_prototype(state, prototype);
     ta_handle_slot(state, (uint32_t)handle)->value.ordinary.brand = TA_BRAND_FINALIZATION;
     return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
 }

@@ -667,9 +667,15 @@ again:;
                 if (storage->length > frame->start) ta_write_ascii_units(&writer, ta_text(": "));
                 value = ta_error_field(state, frame->error, (ta_error_part){TA_FIELD_MESSAGE, INT32_MIN});
             }
-            if (ta_tag_kind(value.bits) == TA_ACCESSOR) { /* A getter of the program's (20.5.3.4 steps 3, 5). */
-                arena->used = before;
-                return ta_unsupported(state, "an error's name or message getter (a native calls no guest code)");
+            if (ta_tag_kind(value.bits) == TA_ACCESSOR) { /* A getter of the program's (20.5.3.4 steps 3, 5), journaled. */
+                ta_binary64 got;
+                if (!ta_replay_getter(state, &(ta_getter_read){value.bits, ta_pack_value(TA_RECORD, frame->error->identity),
+                        "an error's name or message getter (a native calls no guest code)"}, &got)) {
+                    arena->used = before;
+                    return false;
+                }
+                value = ta_tag_kind(got.bits) != TA_VOID ? got :
+                    ta_pack_value(TA_STRING, frame->next == 1 ? TA_ERROR_NAME_REFERENCE + TA_ERROR_ERROR : INT32_MIN);
             }
         } else {
             if (frame->next) ta_write(&writer, (ta_bytes){(const uint8_t *)",\0", 2});

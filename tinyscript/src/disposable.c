@@ -101,15 +101,19 @@ typedef struct { ta_binary64 prototype; unsigned brand; } ta_disposable_creation
 static bool ta_disposable_new(ta_tinyscript_executor *state, const ta_disposable_creation *creation)
 {
     ta_binary64 prototype = creation->prototype;
-    if (ta_tag_kind(prototype.bits) != TA_RECORD) { /* Another realm's prototype is never asked for here. */
+    if (!ta_object_type(ta_tag_kind(prototype.bits))) { /* move's: the running realm's (27.3.3.4). */
         uint32_t own = ta_disposable_async(creation->brand) ? TA_NATIVE_GLOBAL_ASYNCDISPOSABLESTACK : TA_NATIVE_GLOBAL_DISPOSABLESTACK;
         if (!ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, own), &prototype)) return false;
     }
     if (!ta_push_slot(state, prototype) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
     ta_binary64 list = ta_pack_value(TA_ARRAY, ta_pop(state));
     prototype = ta_pop_slot(state);
-    if (!ta_new_boxed_record(state, ta_record_at(state, ta_unpack_scalar(prototype)), list)) return false;
+    /* Any object is a prototype (GetPrototypeFromConstructor), an array or a function too. */
+    if (!ta_push_slot(state, prototype) || !ta_new_boxed_record(state, NULL, list)) return false;
     double handle = ta_pop(state);
+    prototype = ta_pop_slot(state);
+    ta_new_record_at(state, handle)->prototype = prototype;
+    ta_mark_prototype(state, prototype);
     ta_handle_slot(state, (uint32_t)handle)->value.ordinary.brand = (uint8_t)creation->brand;
     return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
 }
@@ -117,7 +121,7 @@ static bool ta_disposable_new(ta_tinyscript_executor *state, const ta_disposable
 bool ta_disposable_construct(ta_tinyscript_executor *state, const ta_registry_call *call)
 {
     ta_binary64 prototype;
-    return ta_constructor_prototype(state, call->receiver, &prototype) &&
+    return ta_prototype_from_constructor(state, &(ta_prototype_source){call->receiver, call->id}, &prototype) &&
         ta_disposable_new(state, &(ta_disposable_creation){prototype, ta_disposable_brand(call->id)});
 }
 

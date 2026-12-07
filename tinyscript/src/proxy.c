@@ -459,6 +459,15 @@ static bool ta_checked_trap_return(ta_tinyscript_executor *state, unsigned trap,
     return trap == TA_TRAP_HAS ? ta_push(state, truth) : ta_push(state, 1);
 }
 
+bool ta_proxy_get_checked(ta_tinyscript_executor *state, ta_property_query query, ta_binary64 *value)
+{
+    ta_binary64 parts[2];
+    if (!ta_proxy_parts(state, query.receiver, parts) || !ta_push_slot(state, parts[0]) || !ta_push_slot(state, query.name) ||
+        !ta_checked_trap_return(state, TA_TRAP_GET, *value)) return false;
+    *value = ta_pop_slot(state);
+    return true;
+}
+
 bool ta_proxy_prototype(ta_tinyscript_executor *state, ta_proxy_answer answer)
 {
     ta_binary64 parts[2], trap;

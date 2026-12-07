@@ -833,7 +833,8 @@ bool ta_replay_journaling(const ta_tinyscript_executor *state)
 bool ta_replay_trap_get(ta_tinyscript_executor *state, const ta_trap_read *read, ta_binary64 *value)
 {
     if (state->replay && state->replay->cursor >= state->replay->logged) state->replay->trap = true;
-    return ta_replay_invoke(state, &(ta_replay_invocation){read->proxy, read->key, read->reason}, value);
+    return ta_replay_invoke(state, &(ta_replay_invocation){read->proxy, read->key, read->reason}, value) &&
+        ta_proxy_get_checked(state, (ta_property_query){read->proxy, read->key}, value);
 }
 
 bool ta_replay_getter(ta_tinyscript_executor *state, const ta_getter_read *read, ta_binary64 *value)
@@ -1644,7 +1645,10 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
 invoke:;
     ta_native_arguments args = {frame + 2, count};
     /* Temporal's natives read a Proxy only through ta_temporal_get, which journals its get trap. */
+    /* A constructor reads a new target that is a Proxy only through GetPrototypeFromConstructor
+     * (ta_constructor_prototype), which runs its get trap as a restartable native's journaled read. */
     if (__builtin_expect(ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}), 0) &&
+        !(construct && !ta_native_meets_proxy(state, &(ta_native_invocation){ta_pack_value(TA_VOID, 0), frame[1], args})) &&
         !(id == TA_NATIVE_STATIC_REFLECT_GET && count && !ta_proxy_object(state, args.values[0]) && !construct) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_temporal_native(id)) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_intl_native(id) && ta_intl_takes_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}))) {

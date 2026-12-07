@@ -787,20 +787,47 @@ bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee)
 
 bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_target, ta_binary64 *prototype)
 {
+    /* Get(newTarget, "prototype"): a Proxy's get trap, or with none its target's property read with
+     * the proxy as the receiver; a getter or a trap runs guest code, which a restartable native
+     * journals (d-native-coercion-replay) and any other native refuses rather than read it as no
+     * prototype. */
+    static const char reason[] = "a new target whose prototype is an accessor or a Proxy trap (a native calls no guest code)";
+    ta_binary64 receiver = new_target;
+    const ta_object *proxy;
+    *prototype = ta_pack_value(TA_VOID, 0);
+    while ((proxy = ta_proxy_object(state, new_target)) != NULL) {
+        bool untrapped;
+        if (!ta_proxy_untrapped_get(state, new_target, &untrapped)) return false;
+        if (!untrapped) {
+            if (!ta_ascii_value(state, ta_text("prototype")) ||
+                !ta_replay_trap_get(state, &(ta_trap_read){new_target, ta_pop_slot(state), reason}, prototype)) return false;
+            ta_binary64 backing = *prototype;
+            if (!ta_function_properties(state, &backing)) return false;
+            ta_mark_prototype(state, *prototype);
+            return true;
+        }
+        new_target = ta_proxy_object(state, new_target)->value.proxy.target;
+    }
     if (!ta_function_properties(state, &new_target)) return false;
     ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
-    *prototype = ta_pack_value(TA_VOID, 0);
     ta_record_lookup(state, (ta_record_key){ta_record_at(state, ta_unpack_scalar(new_target)), &key}, &prototype->bits);
-    /* A getter runs guest code: a restartable native journals it (d-native-coercion-replay); any
-     * other native refuses it rather than read it as no prototype. */
     if (ta_tag_kind(prototype->bits) == TA_ACCESSOR &&
-        !ta_replay_getter(state, &(ta_getter_read){prototype->bits, new_target,
-                                                   "a new target whose prototype is an accessor (a native calls no guest code)"}, prototype))
+        !ta_replay_getter(state, &(ta_getter_read){prototype->bits, receiver, reason}, prototype))
         return false;
     ta_binary64 backing = *prototype;
     if (!ta_function_properties(state, &backing)) return false;
     ta_mark_prototype(state, *prototype);
     return true;
+}
+
+bool ta_prototype_from_constructor(ta_tinyscript_executor *state, const ta_prototype_source *source, ta_binary64 *prototype)
+{
+    if (!ta_constructor_prototype(state, source->new_target, prototype)) return false;
+    if (ta_object_type(ta_tag_kind(prototype->bits))) return true;
+    uint32_t caller;
+    if (!ta_enter_function_realm(state, source->new_target, &caller)) return false;
+    bool read = ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, source->intrinsic), prototype);
+    return ta_leave_function_realm(state, caller) && read;
 }
 
 /* The prototype of a generator object a call of callee makes: callee.prototype when it is an
@@ -956,7 +983,8 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
             args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0)});
     if (id == TA_NATIVE_GLOBAL_ITERATOR) { /* Abstract: only a subclass constructs, an ordinary object. */
         if (!alternate) return ta_language_error(state, TA_ERROR_TYPEERROR, "Iterator cannot be constructed directly");
-        return ta_constructor_prototype(state, new_target, &prototype) && ta_new_with_prototype(state, new_target, prototype);
+        return ta_prototype_from_constructor(state, &(ta_prototype_source){new_target, TA_NATIVE_GLOBAL_ITERATOR}, &prototype) &&
+            ta_new_with_prototype(state, new_target, prototype);
     }
     if (id >= TA_NATIVE_GLOBAL_MAP && id <= TA_NATIVE_GLOBAL_WEAKREF) {
         if (alternate && !ta_constructor_prototype(state, new_target, &prototype)) return false;

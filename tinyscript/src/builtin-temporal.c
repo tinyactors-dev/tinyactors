@@ -206,7 +206,7 @@ bool ta_temporal_get(ta_tinyscript_executor *state, ta_temporal_property propert
             /* The trap's arguments: the target, the key and the proxy whose handler has the trap. */
             ta_binary64 proxy = ta_pop_slot(state), key = ta_pop_slot(state);
             (void)ta_pop_slot(state);
-            if (call.trap != TA_TRAP_GET || !ta_proxy_object(state, proxy)) return ta_unsupported(state, reason);
+            if ((call.trap & ~(unsigned)TA_TRAP_CHECKED) != TA_TRAP_GET || !ta_proxy_object(state, proxy)) return ta_unsupported(state, reason);
             return ta_replay_trap_get(state, &(ta_trap_read){proxy, key, reason}, value);
         }
         if (ta_tag_kind(call.target.bits) != TA_NATIVE && ta_callable(call.target))

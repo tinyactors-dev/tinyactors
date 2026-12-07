@@ -104,10 +104,9 @@ bool ta_promise_async(ta_tinyscript_executor *state, ta_binary64 generator, bool
     return ta_promise_async_start(state, &(ta_async_start){generator, promise, ta_pack_value(TA_VOID, 0), false, true, truth_result});
 }
 
-static bool ta_promise_new(ta_tinyscript_executor *state, ta_binary64 new_target)
+/* A new pending promise over prototype, %Promise.prototype% when it is not an object, pushed. */
+static bool ta_promise_over(ta_tinyscript_executor *state, ta_binary64 prototype)
 {
-    ta_binary64 prototype;
-    if (!ta_constructor_prototype(state, new_target, &prototype)) return false;
     if (!ta_object_type(ta_tag_kind(prototype.bits)) &&
         !ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE), &prototype)) return false;
     ta_promise_record *promise = ta_allocate(&state->hot.managed, sizeof *promise, _Alignof(ta_promise_record));
@@ -116,6 +115,27 @@ static bool ta_promise_new(ta_tinyscript_executor *state, ta_binary64 new_target
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD,
             .value.ordinary = {.record = &promise->ordinary, .brand = TA_BRAND_PROMISE}})) return false;
     return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+}
+
+static bool ta_promise_new(ta_tinyscript_executor *state, ta_binary64 new_target)
+{
+    ta_binary64 prototype;
+    return ta_prototype_from_constructor(state, &(ta_prototype_source){new_target, TA_NATIVE_GLOBAL_PROMISE}, &prototype) &&
+        ta_promise_over(state, prototype);
+}
+
+/* Whether Get(newTarget, "prototype") can run guest code (a Proxy, or a getter), so the constructor
+ * reads it on the driver (TA_PM_CONSTRUCT_PROTOTYPE) instead of in C. */
+static bool ta_promise_guest_prototype(ta_tinyscript_executor *state, ta_binary64 new_target, bool *guest)
+{
+    *guest = ta_proxy_object(state, new_target) != NULL;
+    if (*guest) return true;
+    if (!ta_function_properties(state, &new_target)) return false;
+    ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    ta_record_lookup(state, (ta_record_key){ta_record_at(state, ta_unpack_scalar(new_target)), &key}, &raw);
+    *guest = ta_tag_kind(raw) == TA_ACCESSOR;
+    return true;
 }
 
 static bool ta_promise_constructor(const ta_tinyscript_executor *state, ta_binary64 value)
@@ -1395,7 +1415,8 @@ enum {
     TA_PM_REJECT_START, TA_PM_REJECT_CAP,
     TA_PM_WITH_RESOLVERS_START, TA_PM_WITH_RESOLVERS_CAP,
     TA_PM_TRY_START, TA_PM_TRY_CALLED,
-    TA_PM_FROM_SYNC_START, TA_PM_FROM_SYNC_DONE
+    TA_PM_FROM_SYNC_START, TA_PM_FROM_SYNC_DONE,
+    TA_PM_CONSTRUCT_PROTOTYPE, TA_PM_CONSTRUCT_MADE
 };
 
 static bool ta_pm_start(ta_tinyscript_executor *state, const ta_driver_start_spec *spec, uint32_t step)
@@ -1450,6 +1471,28 @@ static bool ta_pm_dispatch_step(ta_tinyscript_executor *state, ta_frame *driver,
     ta_binary64 value = input->value;
     ta_binary64 absent = ta_pack_value(TA_VOID, 0);
     switch (input->step) {
+        case TA_PM_CONSTRUCT_PROTOTYPE: { /* new Promise(executor) with A the new target, B the executor. */
+            ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){locals[TA_PM_A], ta_pack_value(TA_STRING, TA_FIELD_PROTOTYPE),
+                TA_PM_CONSTRUCT_MADE, &value});
+            if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+        }
+        /* fall through */
+        case TA_PM_CONSTRUCT_MADE:
+            if (threw) return ta_driver_throw(state, driver, value);
+            locals[TA_PM_C] = value; /* Rooted while the promise is made. */
+            if (ta_object_type(ta_tag_kind(value.bits))) {
+                if (!ta_promise_over(state, locals[TA_PM_C])) return false;
+            } else { /* %Promise.prototype% of the new target's realm (GetPrototypeFromConstructor step 4). */
+                uint32_t caller;
+                if (!ta_enter_function_realm(state, locals[TA_PM_A], &caller)) return false;
+                bool made = ta_promise_over(state, locals[TA_PM_C]);
+                if (!ta_leave_function_realm(state, caller) || !made) return false;
+            }
+            locals[TA_PM_A] = ta_pop_slot(state);
+            if (!ta_promise_resolving(state, locals[TA_PM_A])) return false;
+            locals[TA_PM_D] = ta_pop_slot(state);
+            locals[TA_PM_C] = ta_pop_slot(state);
+        /* fall through */
         case TA_PM_CONSTRUCT_START:
             return ta_driver_call(state, driver, &(ta_driver_call_spec){locals[TA_PM_B], absent, &locals[TA_PM_C], 2, TA_PM_CONSTRUCT_DONE});
         case TA_PM_CONSTRUCT_DONE:
@@ -2076,6 +2119,13 @@ static bool ta_promise_dispatch(ta_tinyscript_executor *state, const ta_promise_
         case TA_NATIVE_GLOBAL_PROMISE: {
             state->hot.value_count = call->base;
             if (!ta_callable(arg0)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Promise resolver is not a function");
+            bool guest;
+            if (!ta_promise_guest_prototype(state, receiver, &guest)) return false;
+            if (guest) { /* OrdinaryCreateFromConstructor's Get on the driver, then the rest (27.2.3.1). */
+                const ta_binary64 operands[4] = {receiver, arg0, absent, absent};
+                return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 4,
+                    .truth_result = call->truth_result}, TA_PM_CONSTRUCT_PROTOTYPE);
+            }
             if (!ta_promise_new(state, receiver)) return false;
             ta_binary64 promise = ta_pop_slot(state);
             if (!ta_promise_resolving(state, promise)) return false;

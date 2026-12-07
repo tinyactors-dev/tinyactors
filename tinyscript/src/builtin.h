@@ -1025,6 +1025,10 @@ bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee);
 bool ta_construct_receiver(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 new_target);
 /* GetPrototypeFromConstructor's Get: new_target's prototype property, undefined when it has none. */
 bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_target, ta_binary64 *prototype);
+/* GetPrototypeFromConstructor (10.1.14): new_target's prototype when it is an object, else the
+ * prototype of the intrinsic constructor (a native) in new_target's realm. */
+typedef struct { ta_binary64 new_target; uint32_t intrinsic; } ta_prototype_source;
+bool ta_prototype_from_constructor(ta_tinyscript_executor *state, const ta_prototype_source *source, ta_binary64 *prototype);
 /* A native function called or constructed: receiver is this, or new.target when constructing. */
 typedef struct { ta_binary64 receiver, method; ta_native_arguments args; } ta_native_invocation;
 bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
@@ -1280,10 +1284,18 @@ bool ta_replay_invoke(ta_tinyscript_executor *state, const ta_replay_invocation 
  * closed its journal, or still has logged calls to read. native.c. */
 bool ta_replay_journaling(const ta_tinyscript_executor *state);
 /* Get(proxy, key) through the proxy's get trap, with the proxy as receiver, journaled as a getter
- * is; the key is a String or a Symbol, and the caller has checked that the trap's result needs no
- * invariant check. */
+ * is, its value then checked against the target's own property (10.5.8, steps 9 to 11); the key is
+ * a String or a Symbol. */
 typedef struct { ta_binary64 proxy, key; const char *reason; } ta_trap_read;
 bool ta_replay_trap_get(ta_tinyscript_executor *state, const ta_trap_read *read, ta_binary64 *value);
+/* The get trap's invariant (10.5.8, steps 9 to 11) on the value a trap answered for Get(proxy, name):
+ * a TypeError when the target's own property is a non-configurable read-only data property of
+ * another value, or a non-configurable accessor with no getter and the value is not undefined. proxy.c. */
+bool ta_proxy_get_checked(ta_tinyscript_executor *state, ta_property_query query, ta_binary64 *value);
+/* Whether the proxy's handler has no get trap, so that a read (ToPrimitive's of @@toPrimitive,
+ * toString and valueOf; GetPrototypeFromConstructor's of prototype) reads its target as it would:
+ * false when it has one; a TypeError once revoked. proxy.c. */
+bool ta_proxy_untrapped_get(ta_tinyscript_executor *state, ta_binary64 proxy, bool *untrapped);
 /* Object.prototype's __defineGetter__, __defineSetter__, __lookupGetter__ and __lookupSetter__ (Annex B). */
 bool ta_legacy_accessor_method(ta_tinyscript_executor *state, const ta_method_call *call);
 bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable);
