@@ -575,11 +575,14 @@ enum {
  * Keep both hits and misses per invocation; clear them on either mutation. */
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
 typedef struct { uint32_t layout, prototype, epoch; int32_t name; uint64_t value; } ta_inherited_read;
+/* A name a record of the prototype may add as a plain data field: no key of it on the chain is
+ * read-only or an accessor (ta_record_write_plain). */
+typedef struct { uint32_t prototype, epoch; int32_t name; } ta_plain_add;
 /* An export a named read of a module namespace found: by its descriptor and the read's static name. */
 typedef struct { const void *descriptor; int32_t name; uint32_t export_index; } ta_namespace_read;
 enum { TA_FIELD_CACHE_WAY_BITS = 4, TA_FIELD_CACHE_WAYS = 1 << TA_FIELD_CACHE_WAY_BITS, TA_FIELD_CACHE_SIZE = 32 * TA_FIELD_CACHE_WAYS, TA_IMAGE_KEY_CACHE = 128, TA_LAYOUT_CACHE_SIZE = 256,
     TA_ARRAY_CACHE_SIZE = 64, TA_HAS_CACHE_SIZE = 16 * TA_FIELD_CACHE_WAYS, TA_OVERRIDE_CACHE_SIZE = 64, TA_CACHED_RECORD_WORDS = 16,
-    TA_INHERITED_CACHE_SIZE = 256, TA_NAMESPACE_CACHE_SIZE = 32 };
+    TA_INHERITED_CACHE_SIZE = 256, TA_NAMESPACE_CACHE_SIZE = 32, TA_PLAIN_ADD_CACHE_SIZE = 256 };
 
 /* The part of the executor the inline helpers below reach, its first member, so a helper finds
  * it from the opaque pointer: first the running session's own fields (up to fields), then the
@@ -633,6 +636,9 @@ typedef struct {
     /* A read a record of the layout with the prototype finds on its chain, not on itself (the layout
      * holds no such key), while no prototype has been written since (field_epoch). */
     ta_inherited_read inherited[TA_INHERITED_CACHE_SIZE];
+    /* Names records of a prototype add as plain fields, while no prototype has been written since
+     * (field_epoch). */
+    ta_plain_add plain_adds[TA_PLAIN_ADD_CACHE_SIZE];
     /* Exports found by name (ta_bc_namespace_read); cleared when a linked image is dropped or a
      * session of another module comes in. */
     ta_namespace_read namespace_reads[TA_NAMESPACE_CACHE_SIZE];
@@ -2532,6 +2538,7 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
         ta_zero(hot->has_fields, sizeof hot->has_fields);
         ta_zero(hot->typed_lengths, sizeof hot->typed_lengths);
         ta_zero(hot->inherited, sizeof hot->inherited);
+        ta_zero(hot->plain_adds, sizeof hot->plain_adds);
         hot->keyless.prototype = 0;
         hot->regexp_exec_epoch = 0;
         hot->plain_chain.parent = 0;

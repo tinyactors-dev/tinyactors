@@ -565,11 +565,17 @@ static bool ta_error_stack_key(const ta_tinyscript_executor *state, const ta_key
         ta_equals_ascii(key->tail, ta_text("stack"));
 }
 
+/* Whether a read-only key of the name may be on some chain: false when no global is the host's and
+ * neither the session's mask nor the image's filter holds the name. */
+static bool ta_readonly_possible(const ta_tinyscript_executor *state, const ta_key *key)
+{
+    return state->host_globals || (state->hot.read_only_mask & (UINT32_C(1) << (ta_key_hash(key) & 31u))) ||
+        ta_key_filter_may_hold(&state->module->image.read_only_keys, key);
+}
+
 bool ta_readonly_property(const ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key)
 {
-    if (!state->host_globals &&
-        !(state->hot.read_only_mask & (UINT32_C(1) << (ta_key_hash(key) & 31u))) &&
-        !ta_key_filter_may_hold(&state->module->image.read_only_keys, key)) return false;
+    if (!ta_readonly_possible(state, key)) return false;
     ta_binary64 holder;
     if (!ta_chain_holder(state, (ta_key_query){receiver, key}, &holder) || !(uint32_t)holder.bits) return false;
     if (ta_tag_kind(holder.bits) == TA_ARRAY) {
@@ -1016,11 +1022,26 @@ bool ta_record_write_plain(ta_tinyscript_executor *state, ta_record_write *write
     ta_map_pair pair = {.value = write->value.bits};
     if (!ta_property_key(state, write->name, &pair.key)) return false;
     if (pair.key.type != TA_STRING || ta_numeric_key(&pair.key) || ta_equal(pair.key.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name}) ||
-        ta_error_stack_key(state, &pair.key) || ta_readonly_property(state, write->receiver, &pair.key)) return true;
-    /* A setter on the chain runs instead (the general path's set plan). */
-    uint64_t raw;
-    if ((state->hot.has_guest_accessors || ta_has_native_setters(state)) &&
-        ta_chain_lookup(state, (ta_key_query){write->receiver, &pair.key}, &raw) && ta_tag_kind(raw) == TA_ACCESSOR) return true;
+        ta_error_stack_key(state, &pair.key)) return true;
+    /* A read-only key or a setter on the chain stops the write. When either may be there, a name
+     * the record lacks whose chain an earlier add found plain is added at once: only a prototype's
+     * write (or a collection) changes the chain, and both move field_epoch. */
+    bool readonly = ta_readonly_possible(state, &pair.key);
+    bool setter = state->hot.has_guest_accessors || ta_has_native_setters(state);
+    if (readonly || setter) {
+        uint64_t raw;
+        uint32_t parent = ta_tag_kind(record->prototype.bits) == TA_RECORD ? (uint32_t)record->prototype.bits : 0;
+        int32_t name = (int32_t)write->name.bits;
+        ta_plain_add *add = parent && !ta_record_own(record, &pair.key, &raw) ?
+            &state->hot.plain_adds[ta_layout_cache_index(parent, name) & (TA_PLAIN_ADD_CACHE_SIZE - 1u)] : NULL;
+        if (!add || add->prototype != parent || add->name != name || add->epoch != state->hot.field_epoch) {
+            if (readonly && ta_readonly_property(state, write->receiver, &pair.key)) return true;
+            /* A setter on the chain runs instead (the general path's set plan). */
+            if (setter && ta_chain_lookup(state, (ta_key_query){write->receiver, &pair.key}, &raw) && ta_tag_kind(raw) == TA_ACCESSOR)
+                return true;
+            if (add) *add = (ta_plain_add){parent, state->hot.field_epoch, name};
+        }
+    }
     write->done = true;
     ta_record *writable = ta_writable_record_key(state, record, &pair.key);
     if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

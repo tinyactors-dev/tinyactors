@@ -741,6 +741,7 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->hot.regexp_exec_epoch = 0;
         executor->hot.plain_chain.parent = 0;
         ta_zero(executor->hot.inherited, sizeof executor->hot.inherited);
+        ta_zero(executor->hot.plain_adds, sizeof executor->hot.plain_adds);
         ta_zero(executor->hot.namespace_reads, sizeof executor->hot.namespace_reads);
         executor->hot.field_epoch = 1;
         ta_zero(executor->layout_fields, sizeof executor->layout_fields);
