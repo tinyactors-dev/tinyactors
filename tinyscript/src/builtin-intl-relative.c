@@ -47,7 +47,7 @@ bool ta_intl_relative_construct(ta_tinyscript_executor *state, const ta_intl_cal
         !ta_push_slot(state, ta_pack_value(TA_NUMBER, numeric)) || !ta_ascii_value(state, numbering.length ? numbering : ta_text("latn")))
         return false;
     ta_binary64 arguments[2] = {locale, inner_options};
-    ta_intl_call inner = {call->invocation, call->construct, {arguments, 2}, TA_NATIVE_INTL_NUMBERFORMAT, TA_INTL_DATES_ANY};
+    ta_intl_call inner = {call->invocation, call->construct, {arguments, 2}, TA_NATIVE_INTL_NUMBERFORMAT, TA_INTL_DATES_ANY, {0}};
     if (!ta_intl_number_construct(state, &inner)) return false;
     inner.args.count = 1;
     inner.constructor = TA_NATIVE_INTL_PLURALRULES;

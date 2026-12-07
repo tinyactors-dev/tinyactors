@@ -7,6 +7,7 @@
  * internal slots, the first its kind (ta_intl_kind). Natives call no guest code: an option read
  * through a getter, and a locale whose ToString would run guest code, are refused. */
 #include "intl-builtin.h"
+#include "temporal.h"
 
 /* An Intl.Locale's slots: its kind, then its identifier, canonical, as a String. */
 enum { TA_INTL_LOCALE_SLOTS = TA_INTL_SLOT_LOCALE + 1 };
@@ -963,7 +964,7 @@ bool ta_intl_function_statics(ta_tinyscript_executor *state, uint32_t native, ta
 
 bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation *invocation)
 {
-    ta_intl_call call = {invocation, true, invocation->args, 0, TA_INTL_DATES_ANY};
+    ta_intl_call call = {invocation, true, invocation->args, 0, TA_INTL_DATES_ANY, {0}};
     switch ((uint32_t)invocation->method.bits) {
         case TA_NATIVE_INTL_LOCALE: return ta_intl_locale_construct(state, invocation);
         case TA_NATIVE_INTL_NUMBERFORMAT: return ta_intl_number_construct(state, &call);
@@ -1125,7 +1126,14 @@ static bool ta_intl_locale_sensitive(ta_tinyscript_executor *state, const ta_nat
     uint32_t count = 1, constructor = TA_NATIVE_INTL_DATETIMEFORMAT, method = TA_NATIVE_INTL_DATETIMEFORMAT_BOUNDFORMAT;
     ta_intl_dates dates = id == TA_NATIVE_PROTO_DATE_TOLOCALEDATESTRING ? TA_INTL_DATES_DATE :
                           id == TA_NATIVE_PROTO_DATE_TOLOCALETIMESTRING ? TA_INTL_DATES_TIME : TA_INTL_DATES_ALL;
-    if (id == TA_NATIVE_PROTO_STRING_LOCALECOMPARE) {
+    if (id == TA_NATIVE_TEMPORAL_DURATION_TOLOCALESTRING) {
+        /* Temporal.Duration.prototype.toLocaleString: an Intl.DurationFormat's format. */
+        if (!ta_temporal_at(state, invocation->receiver, TA_TEMPORAL_DURATION))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Temporal.Duration.prototype.toLocaleString called on an object that is no Temporal.Duration");
+        subject[0] = invocation->receiver;
+        constructor = TA_NATIVE_INTL_DURATIONFORMAT, method = TA_NATIVE_INTL_DURATIONFORMAT_FORMAT;
+    } else if (ta_intl_temporal_routed(id)) return ta_intl_date_temporal_string(state, invocation);
+    else if (id == TA_NATIVE_PROTO_STRING_LOCALECOMPARE) {
         uint8_t kind = ta_tag_kind(invocation->receiver.bits);
         if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "String.prototype.localeCompare called on null or undefined");
         if (!ta_intl_to_string(state, invocation->receiver, &subject[0]) ||
@@ -1144,9 +1152,10 @@ static bool ta_intl_locale_sensitive(ta_tinyscript_executor *state, const ta_nat
         subject[0] = ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
         if (subject[0].number != subject[0].number) return ta_ascii_value(state, ta_text("Invalid Date"));
     }
-    ta_intl_call call = {invocation, false, args, constructor, dates};
+    ta_intl_call call = {invocation, false, args, constructor, dates, {0}};
     bool made = constructor == TA_NATIVE_INTL_COLLATOR ? ta_intl_collator_construct(state, &call) :
-                constructor == TA_NATIVE_INTL_NUMBERFORMAT ? ta_intl_number_construct(state, &call) : ta_intl_date_construct(state, &call);
+                constructor == TA_NATIVE_INTL_NUMBERFORMAT ? ta_intl_number_construct(state, &call) :
+                constructor == TA_NATIVE_INTL_DURATIONFORMAT ? ta_intl_duration_construct(state, &call) : ta_intl_date_construct(state, &call);
     if (!made) return false;
     /* The object stays on the stack while it is used. */
     ta_binary64 object = *ta_stack_at(state, ta_stack_depth(state) - 1);
@@ -1174,7 +1183,7 @@ bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *i
         case TA_NATIVE_INTL_LISTFORMAT_SUPPORTEDLOCALESOF: case TA_NATIVE_INTL_RELATIVETIMEFORMAT_SUPPORTEDLOCALESOF:
         case TA_NATIVE_INTL_DISPLAYNAMES_SUPPORTEDLOCALESOF: case TA_NATIVE_INTL_DURATIONFORMAT_SUPPORTEDLOCALESOF:
         case TA_NATIVE_INTL_SEGMENTER_SUPPORTEDLOCALESOF:
-            return ta_intl_supported_locales(state, &(ta_intl_call){invocation, false, invocation->args, 0, TA_INTL_DATES_ANY});
+            return ta_intl_supported_locales(state, &(ta_intl_call){invocation, false, invocation->args, 0, TA_INTL_DATES_ANY, {0}});
         case TA_NATIVE_INTL_GETCANONICALLOCALES: {
             ta_intl_list list;
             return ta_intl_locale_list(state, first, &list) && ta_intl_push_list(state, &list);

@@ -14,7 +14,6 @@
   <skip feature="Atomics" reason="out-of-scope">Operations on shared memory between agents; one thread per session by design.</skip>
   <skip path="built-ins/SharedArrayBuffer" reason="out-of-scope">Shared memory between agents; one thread per session by design.</skip>
   <skip path="built-ins/Atomics" reason="out-of-scope">Operations on shared memory between agents; one thread per session by design.</skip>
-  <skip path="intl402/Temporal" reason="planned" packet="p4-temporal">ECMA-402's Temporal formatting and calendars, with the Temporal objects.</skip>
   <skip feature="cross-realm" reason="planned" packet="p4-realms">$262.createRealm: another realm's intrinsics over the same heap; a realm here is a session with its own heap, and a built-in is the same value in every realm.</skip>
   <skip feature="Intl.Era-monthcode" reason="stage-3">Intl era and monthCode for Temporal calendars.</skip>
   <skip feature="Intl.Locale-info" reason="stage-3">Intl.Locale info getters.</skip>

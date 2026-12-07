@@ -6,6 +6,7 @@
  * digits; and the subsecond units in the fractional style are the fraction of the unit before
  * them. */
 #include "intl-builtin.h"
+#include "temporal.h"
 
 enum { TA_DF_UNIT_COUNT = 10 };
 enum {
@@ -162,11 +163,24 @@ static bool ta_df_duration_of(ta_tinyscript_executor *state, ta_binary64 input, 
     static const uint8_t alphabetical[] = {TA_DF_DAYS, TA_DF_HOURS, TA_DF_MICROSECONDS, TA_DF_MILLISECONDS, TA_DF_MINUTES,
                                            TA_DF_MONTHS, TA_DF_NANOSECONDS, TA_DF_SECONDS, TA_DF_WEEKS, TA_DF_YEARS};
     uint8_t kind = ta_tag_kind(input.bits);
-    if (!ta_object_type(kind))
-        return ta_language_error(state, kind == TA_STRING ? TA_ERROR_RANGEERROR : TA_ERROR_TYPEERROR, "Invalid duration: it must be an object");
     *out = (ta_df_duration){{0}, 0};
+    /* ToTemporalDuration: a Temporal.Duration's fields, or an ISO 8601 duration string's. */
+    const ta_temporal_slots *temporal = ta_temporal_at(state, input, TA_TEMPORAL_DURATION);
+    ta_temporal_slots parsed = {0};
+    ta_bytes units;
     bool any = false;
-    for (size_t i = 0; i < sizeof alphabetical; ++i) {
+    if (kind == TA_STRING) {
+        if (!ta_temporal_units(state, input, &units)) return false;
+        if (!ta_iso_parse_duration(units, &parsed.value.duration))
+            return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid duration: not an ISO 8601 duration string");
+        temporal = &parsed;
+    } else if (!ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid duration: it must be an object");
+    for (unsigned unit = 0; temporal && unit < TA_DF_UNIT_COUNT; ++unit) {
+        double value = temporal->value.duration.field[unit];
+        out->values[unit] = value == 0 ? 0 : value;
+        any = true;
+    }
+    for (size_t i = 0; !temporal && i < sizeof alphabetical; ++i) {
         unsigned unit = alphabetical[i];
         ta_binary64 value;
         if (!ta_intl_get(state, &(ta_intl_option){input, ta_df_units[unit], NULL}, &value)) return false;
@@ -286,7 +300,7 @@ static bool ta_df_format_number(ta_tinyscript_executor *state, const ta_df_numbe
              ta_ascii_value(state, ta_text("trunc")) && ta_intl_put_top(state, handle, "roundingMode");
     if (!ok) return false;
     ta_binary64 arguments[2] = {{.bits = slots[TA_INTL_SLOT_LOCALE]}, ta_pack_value(TA_RECORD, handle)};
-    ta_intl_call call = {number->job->invocation, false, {arguments, 2}, TA_NATIVE_INTL_NUMBERFORMAT, TA_INTL_DATES_ANY};
+    ta_intl_call call = {number->job->invocation, false, {arguments, 2}, TA_NATIVE_INTL_NUMBERFORMAT, TA_INTL_DATES_ANY, {0}};
     if (!ta_intl_number_construct(state, &call)) return false;
     ta_binary64 format = *ta_stack_at(state, ta_stack_depth(state) - 1);
     out->source = (uint8_t)(unit + 1);

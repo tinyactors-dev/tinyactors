@@ -60,13 +60,15 @@ typedef enum { TA_INTL_DATES_ANY, TA_INTL_DATES_ALL, TA_INTL_DATES_DATE, TA_INTL
  * host has answered for a locale not cached, and whether it is a construction. A constructor
  * reads locales and options from args; a locale-sensitive method of another built-in
  * (localeCompare, toLocaleString) constructs with constructor set, the Intl constructor whose
- * prototype the object takes, and dates set for a DateTimeFormat. */
+ * prototype the object takes, and dates set for a DateTimeFormat; zone, when not empty, is the
+ * time zone of a Temporal.ZonedDateTime's toLocaleString, which the options may not set. */
 typedef struct {
     const ta_native_invocation *invocation;
     bool construct;
     ta_native_arguments args;
     uint32_t constructor;
     ta_intl_dates dates;
+    ta_bytes zone;
 } ta_intl_call;
 /* The prototype of an Intl object constructed with new_target, the constructor's own for a
  * new_target whose prototype is no object, or for a call with constructor set. */
@@ -152,6 +154,9 @@ bool ta_intl_plural_method(ta_tinyscript_executor *state, const ta_native_invoca
 /* builtin-intl-date.c: Intl.DateTimeFormat. */
 bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
 bool ta_intl_date_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+/* Temporal.Instant, PlainDate, PlainDateTime, PlainMonthDay, PlainTime, PlainYearMonth and
+ * ZonedDateTime's toLocaleString (ECMA-402's Temporal integration). */
+bool ta_intl_date_temporal_string(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 
 /* type = alphanum{3,8} ("-" alphanum{3,8})* (UTS 35's unicode_locale_extensions type), and an
  * option that must be one (calendar, numberingSystem): a RangeError otherwise. */

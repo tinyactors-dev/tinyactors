@@ -1,8 +1,7 @@
 // Intl.DurationFormat over the built-in "en" data (ECMA-402 DurationFormat): every style, the digital
 // units with their fractions, signs, the unit styles and displays, invalid durations and options,
 // formatToParts and resolvedOptions. Prints each result; the expected strings are ICU's (Node 26,
-// CLDR 48), but for a String duration ("P1Y"): a RangeError, as ToDurationRecord says, where V8 reads
-// it as a Temporal.Duration.
+// CLDR 48). A String duration ("P1Y") is read as a Temporal.Duration (ToTemporalDuration).
 export function main() {
   const d = {years: 1, months: 2, weeks: 3, days: 4, hours: 5, minutes: 6, seconds: 7, milliseconds: 8, microseconds: 9, nanoseconds: 10};
   const t = (o, x) => { try { return JSON.stringify(new Intl.DurationFormat("en", o).format(x)); } catch (e) { return e.constructor.name; } };

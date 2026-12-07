@@ -6,16 +6,20 @@
  * resolvedOptions. Locale data is the "date" section of what intl.localeData gives, the built-in
  * "en" for a key a host leaves out. */
 #include "intl-builtin.h"
+#include "temporal.h"
 
 /* A DateTimeFormat's slots after the kind and the locale: its data; the pattern (a String of
  * UTF-16 units); the skeleton it was made from (an ASCII String, which formatRange matches
  * again); the time zone's name (a String) and its rules (a Number of minutes for a fixed offset,
  * or the host's map); the hour cycle (an index of ta_dtf_hour_cycles, or TA_DTF_UNSET when the
  * pattern has no hour); the date and time styles (indexes of ta_dtf_styles, or TA_DTF_UNSET); and
- * the numbering system's name (a String); and the bound format function, made at its first read. */
+ * the numbering system's name (a String); the components the options set, as an ASCII skeleton
+ * after the locale's hour letter, from which a Temporal object's format is made when it is
+ * formatted; the calendar (an ASCII String, gregory or iso8601, which formats as gregory); and the
+ * bound format function, made at its first read. */
 enum {
     TA_DTF_DATA = TA_INTL_SLOT_LOCALE + 1, TA_DTF_PATTERN, TA_DTF_REQUEST, TA_DTF_ZONE_NAME, TA_DTF_ZONE, TA_DTF_HOUR_CYCLE,
-    TA_DTF_DATE_STYLE, TA_DTF_TIME_STYLE, TA_DTF_NUMBERING, TA_DTF_BOUND_FORMAT, TA_DTF_SLOTS
+    TA_DTF_DATE_STYLE, TA_DTF_TIME_STYLE, TA_DTF_NUMBERING, TA_DTF_EXPLICIT, TA_DTF_CALENDAR, TA_DTF_BOUND_FORMAT, TA_DTF_SLOTS
 };
 enum { TA_DTF_UNSET = 15 };
 static const double ta_dtf_day_ms = 86400000;
@@ -848,7 +852,7 @@ static bool ta_dtf_emit_pattern(ta_tinyscript_executor *state, const ta_dtf_emis
 /* ---- The constructor ---- */
 
 /* The ca and hc keywords' values this DateTimeFormat takes. */
-static bool ta_dtf_calendar_supported(ta_bytes value) { return ta_equal(value, ta_text("gregory")); }
+static bool ta_dtf_calendar_supported(ta_bytes value) { return ta_equal(value, ta_text("gregory")) || ta_equal(value, ta_text("iso8601")); }
 
 static bool ta_dtf_cycle_supported(ta_bytes value)
 {
@@ -928,6 +932,24 @@ static bool ta_dtf_style_skeleton(ta_tinyscript_executor *state, const ta_dtf_st
     return !out->failed || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
+/* The components chosen (an index of each one's values, the digits of a fraction, or
+ * TA_DTF_UNSET), written as a skeleton with the hour letter given. */
+typedef struct { const unsigned *chosen; uint8_t hour; } ta_dtf_choices;
+
+static void ta_dtf_skeleton_of(const ta_dtf_choices *choices, ta_intl_text *out)
+{
+    ta_dtf_skeleton skeleton = {0};
+    for (unsigned i = 0; i < TA_DTF_COMPONENTS; ++i) {
+        const ta_dtf_component *component = &ta_dtf_components[i];
+        unsigned value = choices->chosen[i];
+        if (value == TA_DTF_UNSET) continue;
+        if (i == TA_DTF_FRACTION) ta_dtf_add_field(&skeleton, (ta_dtf_field){'S', (uint8_t)value});
+        else if (i == TA_DTF_HOUR) ta_dtf_add_field(&skeleton, (ta_dtf_field){choices->hour, component->counts[value]});
+        else ta_dtf_add_field(&skeleton, (ta_dtf_field){(uint8_t)component->letters[value], component->counts[value]});
+    }
+    ta_dtf_write_skeleton(&skeleton, out);
+}
+
 /* new Intl.DateTimeFormat(locales, options) (11.1.2, CreateDateTimeFormat). */
 bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *call)
 {
@@ -977,7 +999,9 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
     ta_binary64 zone_value;
     if (!ta_intl_get(state, &(ta_intl_option){options, "timeZone", NULL}, &zone_value)) return false;
     ta_intl_text zone_text = ta_intl_new_text(state);
-    ta_bytes zone_request = {0};
+    ta_bytes zone_request = call->zone;
+    if (ta_tag_kind(zone_value.bits) != TA_VOID && call->zone.length)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Temporal.ZonedDateTime.prototype.toLocaleString takes no timeZone option: it formats in its own");
     if (ta_tag_kind(zone_value.bits) != TA_VOID) {
         if (!ta_intl_to_string(state, zone_value, &zone_value) || !ta_intl_ascii(state, zone_value, &zone_text)) return false;
         zone_request = zone_text.length ? ta_intl_bytes(&zone_text) : ta_text("");
@@ -1016,7 +1040,9 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
     ta_bytes decimal;
     if (!ta_intl_data_text(state, &(ta_intl_data_key){data, ta_text("number"), ta_text("decimal"), false}, &decimal)) return false;
     /* The skeleton requested, then the pattern. */
-    ta_intl_text request_text = ta_intl_new_text(state), pattern = ta_intl_new_text(state);
+    ta_intl_text request_text = ta_intl_new_text(state), pattern = ta_intl_new_text(state), explicit = ta_intl_new_text(state);
+    ta_intl_put(&explicit, hour);
+    ta_dtf_skeleton_of(&(ta_dtf_choices){chosen, hour}, &explicit);
     if (styled) {
         if (!ta_dtf_style_skeleton(state, &(ta_dtf_styled){data, date_style, time_style, hour}, &request_text)) return false;
         ta_intl_text time_pattern = ta_intl_new_text(state);
@@ -1059,26 +1085,21 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
             chosen[TA_DTF_HOUR] = chosen[TA_DTF_MINUTE] = chosen[TA_DTF_SECOND] = 1;
         /* A 24-hour clock shows no day period (as ICU's patterns have none). */
         if (chosen[TA_DTF_HOUR] != TA_DTF_UNSET && (hour == 'H' || hour == 'k')) chosen[TA_DTF_DAY_PERIOD] = TA_DTF_UNSET;
-        ta_dtf_skeleton skeleton = {0};
-        for (unsigned i = 0; i < TA_DTF_COMPONENTS; ++i) {
-            const ta_dtf_component *component = &ta_dtf_components[i];
-            if (chosen[i] == TA_DTF_UNSET) continue;
-            if (i == TA_DTF_FRACTION) ta_dtf_add_field(&skeleton, (ta_dtf_field){'S', (uint8_t)chosen[i]});
-            else if (i == TA_DTF_HOUR) ta_dtf_add_field(&skeleton, (ta_dtf_field){hour, component->counts[chosen[i]]});
-            else ta_dtf_add_field(&skeleton, (ta_dtf_field){(uint8_t)component->letters[chosen[i]], component->counts[chosen[i]]});
-        }
-        ta_dtf_write_skeleton(&skeleton, &request_text);
+        ta_dtf_skeleton_of(&(ta_dtf_choices){chosen, hour}, &request_text);
+        ta_dtf_skeleton skeleton;
+        ta_dtf_parse_skeleton(ta_intl_bytes(&request_text), &skeleton);
         ta_dtf_plan plan;
         if (!ta_dtf_skeleton_pattern(state, &(ta_dtf_build){data, &skeleton, decimal, &pattern, false}, &plan)) return false;
     }
-    if (request_text.failed || pattern.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (request_text.failed || pattern.failed || explicit.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     int shown = ta_dtf_hour_index(ta_dtf_pattern_hour(state, ta_intl_bytes(&pattern)));
     if (!ta_push_slot(state, ta_pack_value(TA_NUMBER, TA_INTL_KIND_DATETIMEFORMAT)) || !ta_ascii_value(state, ta_intl_bytes(&locale)) ||
         !ta_push_slot(state, data) || !ta_intl_units_value(state, ta_intl_bytes(&pattern)) ||
         !ta_ascii_value(state, ta_intl_bytes(&request_text)) || !ta_ascii_value(state, zone.name) || !ta_push_slot(state, zone.zone) ||
         !ta_push_slot(state, ta_pack_value(TA_NUMBER, shown < 0 ? TA_DTF_UNSET : shown)) ||
         !ta_push_slot(state, ta_pack_value(TA_NUMBER, date_style)) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, time_style)) ||
-        !ta_ascii_value(state, numbering.value.length ? numbering.value : ta_text("latn")) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)))
+        !ta_ascii_value(state, numbering.value.length ? numbering.value : ta_text("latn")) || !ta_ascii_value(state, ta_intl_bytes(&explicit)) ||
+        !ta_ascii_value(state, calendar_keyword.value.length ? calendar_keyword.value : ta_text("gregory")) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)))
         return false;
     return ta_intl_object(state, prototype, TA_DTF_SLOTS);
 }
@@ -1101,26 +1122,223 @@ static bool ta_dtf_slot_units(ta_tinyscript_executor *state, ta_binary64 string,
     return true;
 }
 
-/* ToDateTimeFormattable and TimeClip (11.5.6): a Date's time value or ToNumber of the value. */
-static bool ta_dtf_time_value(ta_tinyscript_executor *state, ta_binary64 value, double *time)
+/* ToDateTimeFormattable (15.5.x): a Temporal object other than a Duration, by a copy of its slots
+ * (kind 0: none), or ToNumber of the value (a Date's time value for a Date). */
+typedef struct { ta_temporal_slots temporal; double number; } ta_dtf_formattable;
+
+static bool ta_dtf_to_formattable(ta_tinyscript_executor *state, ta_binary64 value, ta_dtf_formattable *out)
 {
+    const ta_temporal_slots *temporal = ta_temporal_at(state, value, 0);
+    out->temporal = (ta_temporal_slots){0};
+    if (temporal && temporal->kind != TA_TEMPORAL_DURATION) {
+        out->temporal = *temporal;
+        return true;
+    }
     const ta_object *object = ta_tag_kind(value.bits) == TA_RECORD ? ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD) : NULL;
-    if (object && object->value.ordinary.brand == TA_BRAND_DATE) *time = ((const ta_boxed_record *)object->value.ordinary.record)->primitive.number;
-    else if (!ta_require_number(state, value, time)) return false;
-    if (!(*time >= -8.64e15 && *time <= 8.64e15)) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid time value");
-    double truncated = (double)(int64_t)*time;
-    *time = truncated == 0 ? 0 : truncated;
+    if (object && object->value.ordinary.brand == TA_BRAND_DATE) {
+        out->number = ((const ta_boxed_record *)object->value.ordinary.record)->primitive.number;
+        return true;
+    }
+    return ta_require_number(state, value, &out->number);
+}
+
+/* HandleDateTimeValue: the time in milliseconds the value is formatted at, floored, and the kind of
+ * format it takes (0: the DateTimeFormat's own). A plain date, time or date-time is a wall-clock
+ * time, formatted in UTC: a date at noon, a time on 1970-01-01. */
+typedef struct { double time; uint8_t kind; } ta_dtf_value;
+
+static bool ta_dtf_handle(ta_tinyscript_executor *state, const ta_dtf_formattable *x, ta_dtf_value *out)
+{
+    const ta_temporal_slots *temporal = &x->temporal;
+    *out = (ta_dtf_value){0, temporal->kind};
+    bool plain = temporal->kind >= TA_TEMPORAL_PLAIN_DATE && temporal->kind <= TA_TEMPORAL_PLAIN_MONTH_DAY;
+    ta_iso_time time = plain ? temporal->value.plain.time : (ta_iso_time){0};
+    double date_ms = plain && temporal->kind != TA_TEMPORAL_PLAIN_TIME ? (double)ta_iso_epoch_days(temporal->value.plain.date) * ta_dtf_day_ms : 0;
+    double time_ms = (double)(((int64_t)time.hour * 60 + time.minute) * 60 + time.second) * 1000 + time.millisecond;
+    switch (temporal->kind) {
+        case 0: {
+            /* TimeClip. */
+            double number = x->number;
+            if (!(number >= -8.64e15 && number <= 8.64e15)) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid time value");
+            double truncated = (double)(int64_t)number;
+            out->time = truncated == 0 ? 0 : truncated;
+            return true;
+        }
+        case TA_TEMPORAL_ZONED_DATE_TIME:
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Intl.DateTimeFormat cannot format a Temporal.ZonedDateTime: use its toLocaleString");
+        case TA_TEMPORAL_INSTANT: {
+            ta_wide_division ms = ta_wide_divide(temporal->value.epoch, ta_wide_of(1000000));
+            if (ta_wide_sign(ms.remainder) < 0) ms.quotient = ta_wide_subtract(ms.quotient, ta_wide_of(1));
+            out->time = ta_wide_number(ms.quotient);
+            return true;
+        }
+        case TA_TEMPORAL_PLAIN_DATE: case TA_TEMPORAL_PLAIN_YEAR_MONTH: case TA_TEMPORAL_PLAIN_MONTH_DAY:
+            out->time = date_ms + ta_dtf_day_ms / 2;
+            return true;
+        case TA_TEMPORAL_PLAIN_TIME: out->time = time_ms; return true;
+        default: out->time = date_ms + time_ms; return true;
+    }
+}
+
+/* What formatting one DateTimeFormat needs: its pattern and the skeleton it was made from (and
+ * whether that is a style's), zone and data. */
+typedef struct { ta_bytes pattern, request, zone_name; ta_binary64 zone, data; bool utc, styled; const uint32_t *digits; } ta_dtf_setup;
+
+/* A format's classes, as ta_dtf_class bits. */
+enum {
+    TA_DTF_M_WEEKDAY = 1u << TA_DTF_C_WEEKDAY, TA_DTF_M_ERA = 1u << TA_DTF_C_ERA, TA_DTF_M_YEAR = 1u << TA_DTF_C_YEAR,
+    TA_DTF_M_MONTH = 1u << TA_DTF_C_MONTH, TA_DTF_M_DAY = 1u << TA_DTF_C_DAY, TA_DTF_M_ZONE = 1u << TA_DTF_C_ZONE,
+    TA_DTF_M_TIME = 1u << TA_DTF_C_AMPM | 1u << TA_DTF_C_PERIOD | 1u << TA_DTF_C_HOUR12 | 1u << TA_DTF_C_HOUR24 | 1u << TA_DTF_C_MINUTE |
+        1u << TA_DTF_C_SECOND | 1u << TA_DTF_C_FRACTION,
+    TA_DTF_M_DATE = TA_DTF_M_WEEKDAY | TA_DTF_M_ERA | TA_DTF_M_YEAR | TA_DTF_M_MONTH | TA_DTF_M_DAY
+};
+
+/* GetDateTimeFormat's and AdjustDateTimeStyleFormat's lists for a Temporal kind: the classes its
+ * format may show, those of its required options, its defaults (a skeleton, j the hour), and
+ * whether it inherits every option (an Instant) or only the era and the hour cycle. */
+typedef struct { uint32_t allowed, required; const char *defaults; bool all; } ta_dtf_temporal_kind;
+
+static ta_dtf_temporal_kind ta_dtf_temporal_kind_of(uint8_t kind)
+{
+    const uint32_t date = TA_DTF_M_WEEKDAY | TA_DTF_M_YEAR | TA_DTF_M_MONTH | TA_DTF_M_DAY, time = TA_DTF_M_TIME & ~(1u << TA_DTF_C_AMPM);
+    switch (kind) {
+        case TA_TEMPORAL_PLAIN_DATE: return (ta_dtf_temporal_kind){TA_DTF_M_DATE, date, "yMd", false};
+        case TA_TEMPORAL_PLAIN_YEAR_MONTH: return (ta_dtf_temporal_kind){TA_DTF_M_ERA | TA_DTF_M_YEAR | TA_DTF_M_MONTH, TA_DTF_M_YEAR | TA_DTF_M_MONTH, "yM", false};
+        case TA_TEMPORAL_PLAIN_MONTH_DAY: return (ta_dtf_temporal_kind){TA_DTF_M_MONTH | TA_DTF_M_DAY, TA_DTF_M_MONTH | TA_DTF_M_DAY, "Md", false};
+        case TA_TEMPORAL_PLAIN_TIME: return (ta_dtf_temporal_kind){TA_DTF_M_TIME, time, "jms", false};
+        case TA_TEMPORAL_PLAIN_DATE_TIME: return (ta_dtf_temporal_kind){TA_DTF_M_DATE | TA_DTF_M_TIME, date | time, "yMdjms", false};
+        default: return (ta_dtf_temporal_kind){UINT32_MAX, date | time, "yMdjms", true};
+    }
+}
+
+/* A field's place in the components' table, which a skeleton keeps. */
+static unsigned ta_dtf_rank(ta_dtf_field field)
+{
+    static const uint8_t ranks[] = {
+        [TA_DTF_C_WEEKDAY] = 0, [TA_DTF_C_ERA] = 1, [TA_DTF_C_YEAR] = 2, [TA_DTF_C_MONTH] = 3, [TA_DTF_C_DAY] = 4, [TA_DTF_C_AMPM] = 5,
+        [TA_DTF_C_PERIOD] = 5, [TA_DTF_C_HOUR12] = 6, [TA_DTF_C_HOUR24] = 6, [TA_DTF_C_MINUTE] = 7, [TA_DTF_C_SECOND] = 8,
+        [TA_DTF_C_FRACTION] = 9, [TA_DTF_C_ZONE] = 10, [TA_DTF_C_NONE] = 11,
+    };
+    return ranks[ta_dtf_class_of(field.letter)];
+}
+
+static void ta_dtf_add_ranked(ta_dtf_skeleton *skeleton, ta_dtf_field field)
+{
+    if (ta_dtf_find(skeleton, ta_dtf_class_of(field.letter)) || skeleton->count >= TA_DTF_MAX_FIELDS) return;
+    uint32_t at = skeleton->count++;
+    for (; at > 0 && ta_dtf_rank(skeleton->fields[at - 1]) > ta_dtf_rank(field); --at) skeleton->fields[at] = skeleton->fields[at - 1];
+    skeleton->fields[at] = field;
+}
+
+/* A Temporal kind's format (CreateDateTimeFormat's [[TemporalPlainDateFormat]] and the others),
+ * made when a value of that kind is formatted: from a style, the style's format, or the nearest
+ * with only the fields the kind allows (AdjustDateTimeStyleFormat); else from the components the
+ * options set (GetDateTimeFormat). zoned: a ZonedDateTime's toLocaleString, whose defaults add a
+ * short zone name. A kind the format leaves nothing to show of is a TypeError. */
+typedef struct { const ta_dtf *format; uint8_t kind; bool zoned; } ta_dtf_setup_query;
+
+static bool ta_dtf_temporal_format(ta_tinyscript_executor *state, const ta_dtf_setup_query *query, ta_dtf_setup *out)
+{
+    const ta_dtf *format = query->format;
+    ta_dtf_temporal_kind kind = ta_dtf_temporal_kind_of(query->kind);
+    unsigned date_style = (unsigned)ta_dtf_slot(format, TA_DTF_DATE_STYLE), time_style = (unsigned)ta_dtf_slot(format, TA_DTF_TIME_STYLE);
+    static const char none[] = "The DateTimeFormat's options leave nothing to format of this Temporal object";
+    ta_dtf_skeleton skeleton = {0};
+    if (date_style != TA_DTF_UNSET || time_style != TA_DTF_UNSET) {
+        bool dated = query->kind == TA_TEMPORAL_PLAIN_DATE || query->kind == TA_TEMPORAL_PLAIN_YEAR_MONTH || query->kind == TA_TEMPORAL_PLAIN_MONTH_DAY;
+        if ((dated && date_style == TA_DTF_UNSET) || (query->kind == TA_TEMPORAL_PLAIN_TIME && time_style == TA_DTF_UNSET))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, none);
+        ta_dtf_skeleton base;
+        ta_dtf_parse_skeleton(out->request, &base);
+        uint32_t conflicting = 0;
+        for (uint32_t i = 0; i < base.count; ++i) {
+            ta_dtf_class class = ta_dtf_class_of(base.fields[i].letter);
+            if (class != TA_DTF_C_NONE && !(kind.allowed & (1u << class))) conflicting |= 1u << class;
+            else ta_dtf_add_field(&skeleton, base.fields[i]);
+        }
+        if (!conflicting) return true;
+        ta_intl_text request = ta_intl_new_text(state), pattern = ta_intl_new_text(state);
+        if (conflicting == TA_DTF_M_ZONE) {
+            /* A date-time of a time style with a zone: the style's pattern without its zone. */
+            ta_dtf_tokens tokens;
+            if (!ta_dtf_tokenize(state, out->pattern, &tokens)) return false;
+            for (uint32_t i = 0; i < tokens.count; ++i) {
+                const ta_dtf_token *token = &tokens.tokens[i];
+                if (token->letter && ta_dtf_class_of(token->letter) == TA_DTF_C_ZONE) {
+                    while (pattern.length >= 2) {
+                        uint32_t last = pattern.data[pattern.length - 2] | (uint32_t)pattern.data[pattern.length - 1] << 8;
+                        if (last != ' ' && last != 0xa0 && last != 0x202f) break;
+                        pattern.length -= 2;
+                    }
+                } else ta_intl_append(&pattern, (ta_bytes){out->pattern.data + 2 * token->start, 2 * (size_t)(token->end - token->start)});
+            }
+            ta_dtf_write_skeleton(&skeleton, &request);
+        } else if (query->kind == TA_TEMPORAL_PLAIN_DATE) {
+            /* A date of a date and a time style: the date style's own pattern. */
+            if (!ta_dtf_copy_text(state, &(ta_dtf_key){out->data, "dateFormat", ta_text(ta_dtf_styles[date_style]), NULL}, &pattern) ||
+                !ta_dtf_style_skeleton(state, &(ta_dtf_styled){out->data, date_style, TA_DTF_UNSET, 0}, &request)) return false;
+        }
+        if (request.failed || pattern.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (pattern.length) {
+            out->request = ta_intl_bytes(&request);
+            out->pattern = ta_intl_bytes(&pattern);
+            return true;
+        }
+    } else {
+        ta_bytes explicit_units, explicit;
+        if (!ta_dtf_slot_units(state, (ta_binary64){.bits = format->slots[TA_DTF_EXPLICIT]}, &explicit_units) || !ta_dtf_ascii(state, explicit_units, &explicit))
+            return false;
+        uint8_t hour = explicit.data[0];
+        ta_dtf_skeleton options;
+        ta_dtf_parse_skeleton((ta_bytes){explicit.data + 1, explicit.length - 1}, &options);
+        const uint32_t any = TA_DTF_M_WEEKDAY | TA_DTF_M_YEAR | TA_DTF_M_MONTH | TA_DTF_M_DAY | (TA_DTF_M_TIME & ~(1u << TA_DTF_C_AMPM));
+        bool any_present = false, need_defaults = true;
+        for (uint32_t i = 0; i < options.count; ++i) {
+            uint32_t bit = 1u << ta_dtf_class_of(options.fields[i].letter);
+            any_present = any_present || (bit & any);
+            bool required = (bit & kind.required) != 0;
+            need_defaults = need_defaults && !required;
+            /* An era goes with a date's format, the hour cycle with a time's (its hour letter). */
+            if (kind.all || required || (bit == TA_DTF_M_ERA && (kind.required & TA_DTF_M_YEAR))) ta_dtf_add_ranked(&skeleton, options.fields[i]);
+        }
+        if (need_defaults) {
+            if (any_present && !kind.all) return ta_language_error(state, TA_ERROR_TYPEERROR, none);
+            for (const char *letter = kind.defaults; *letter; ++letter) ta_dtf_add_ranked(&skeleton, (ta_dtf_field){*letter == 'j' ? hour : (uint8_t)*letter, 1});
+            if (query->zoned) ta_dtf_add_ranked(&skeleton, (ta_dtf_field){'z', 1});
+        }
+        /* A 24-hour clock shows no day period, as the constructor's formats do. */
+        const ta_dtf_field *hours = ta_dtf_find(&skeleton, TA_DTF_C_HOUR24), *period = ta_dtf_find(&skeleton, TA_DTF_C_PERIOD);
+        if (hours && period) {
+            ta_dtf_skeleton kept = {0};
+            for (uint32_t i = 0; i < skeleton.count; ++i)
+                if (&skeleton.fields[i] != period) ta_dtf_add_field(&kept, skeleton.fields[i]);
+            skeleton = kept;
+        }
+        out->styled = false;
+    }
+    ta_bytes decimal;
+    ta_intl_text request = ta_intl_new_text(state), pattern = ta_intl_new_text(state);
+    ta_dtf_write_skeleton(&skeleton, &request);
+    ta_dtf_plan plan;
+    if (!ta_intl_data_text(state, &(ta_intl_data_key){out->data, ta_text("number"), ta_text("decimal"), false}, &decimal) ||
+        !ta_dtf_skeleton_pattern(state, &(ta_dtf_build){out->data, &skeleton, decimal, &pattern, out->styled}, &plan)) return false;
+    if (request.failed || pattern.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    out->request = ta_intl_bytes(&request);
+    out->pattern = ta_intl_bytes(&pattern);
     return true;
 }
 
-/* What formatting one DateTimeFormat needs: its pattern, zone and data. */
-typedef struct { ta_bytes pattern, zone_name; ta_binary64 zone, data; bool utc; const uint32_t *digits; } ta_dtf_setup;
-
-static bool ta_dtf_setup_of(ta_tinyscript_executor *state, const ta_dtf *format, ta_dtf_setup *out)
+/* The setup for a value of a kind (0: a time value): a Temporal kind's format, and a plain value's
+ * zone UTC. */
+static bool ta_dtf_setup_of(ta_tinyscript_executor *state, const ta_dtf_setup_query *query, ta_dtf_setup *out)
 {
+    const ta_dtf *format = query->format;
     ta_bytes name_units;
-    if (!ta_dtf_slot_units(state, (ta_binary64){.bits = format->slots[TA_DTF_PATTERN]}, &out->pattern) || !ta_dtf_slot_units(state, (ta_binary64){.bits = format->slots[TA_DTF_ZONE_NAME]}, &name_units) ||
+    if (!ta_dtf_slot_units(state, (ta_binary64){.bits = format->slots[TA_DTF_PATTERN]}, &out->pattern) ||
+        !ta_dtf_slot_units(state, (ta_binary64){.bits = format->slots[TA_DTF_REQUEST]}, &out->request) || !ta_dtf_ascii(state, out->request, &out->request) ||
+        !ta_dtf_slot_units(state, (ta_binary64){.bits = format->slots[TA_DTF_ZONE_NAME]}, &name_units) ||
         !ta_dtf_ascii(state, name_units, &out->zone_name)) return false;
+    out->styled = (unsigned)ta_dtf_slot(format, TA_DTF_DATE_STYLE) != TA_DTF_UNSET || (unsigned)ta_dtf_slot(format, TA_DTF_TIME_STYLE) != TA_DTF_UNSET;
     out->zone = (ta_binary64){.bits = format->slots[TA_DTF_ZONE]};
     out->data = format->data;
     out->utc = false;
@@ -1130,7 +1348,19 @@ static bool ta_dtf_setup_of(ta_tinyscript_executor *state, const ta_dtf *format,
         !ta_dtf_ascii(state, numbering_units, &numbering)) return false;
     const ta_intl_numbering *system = ta_intl_numbering_of(numbering);
     out->digits = system && !ta_equal(numbering, ta_text("latn")) ? system->digits : NULL;
-    return true;
+    if (!query->kind) return true;
+    if (query->kind == TA_TEMPORAL_PLAIN_YEAR_MONTH || query->kind == TA_TEMPORAL_PLAIN_MONTH_DAY) {
+        /* Their calendar, iso8601 (the only one), must be the DateTimeFormat's. */
+        ta_bytes calendar;
+        if (!ta_dtf_slot_units(state, (ta_binary64){.bits = format->slots[TA_DTF_CALENDAR]}, &calendar) || !ta_dtf_ascii(state, calendar, &calendar)) return false;
+        if (!ta_equal(calendar, ta_text("iso8601")))
+            return ta_language_error(state, TA_ERROR_RANGEERROR, "The calendar of a Temporal.PlainYearMonth or PlainMonthDay must be the DateTimeFormat's");
+    }
+    if (query->kind != TA_TEMPORAL_INSTANT) {
+        out->zone = ta_pack_value(TA_NUMBER, 0);
+        out->utc = true;
+    }
+    return ta_dtf_temporal_format(state, query, out);
 }
 
 /* A time's fields and the context to write them with. */
@@ -1195,18 +1425,28 @@ static bool ta_dtf_format_into(ta_tinyscript_executor *state, const ta_dtf_job *
     return ta_dtf_emit_pattern(state, &(ta_dtf_emission){&context, job->pattern, NULL}, out);
 }
 
+/* FormatDateTime or FormatDateTimeToParts of a formattable value; zoned as ta_dtf_setup_query's. */
+typedef struct { const ta_dtf *format; const ta_dtf_formattable *x; bool parts, zoned; } ta_dtf_formatting;
+
+static bool ta_dtf_format_value(ta_tinyscript_executor *state, const ta_dtf_formatting *formatting)
+{
+    ta_dtf_value value;
+    ta_dtf_setup setup;
+    if (!ta_dtf_handle(state, formatting->x, &value) ||
+        !ta_dtf_setup_of(state, &(ta_dtf_setup_query){formatting->format, value.kind, formatting->zoned}, &setup)) return false;
+    ta_intl_output out = {.units = ta_intl_new_text(state)};
+    if (!ta_dtf_format_into(state, &(ta_dtf_job){&setup, setup.pattern, value.time}, &out)) return false;
+    if (out.units.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return formatting->parts ? ta_dtf_push_parts(state, &out, false) : ta_intl_units_value(state, ta_intl_bytes(&out.units));
+}
+
 static bool ta_dtf_format(ta_tinyscript_executor *state, const ta_dtf_request *request)
 {
     ta_binary64 value = request->args.count ? request->args.values[0] : ta_pack_value(TA_VOID, 0);
     if (ta_tag_kind(value.bits) == TA_VOID)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Intl.DateTimeFormat needs a date here: the current time is not available to it yet");
-    double time;
-    ta_dtf_setup setup;
-    if (!ta_dtf_time_value(state, value, &time) || !ta_dtf_setup_of(state, request->format, &setup)) return false;
-    ta_intl_output out = {.units = ta_intl_new_text(state)};
-    if (!ta_dtf_format_into(state, &(ta_dtf_job){&setup, setup.pattern, time}, &out)) return false;
-    if (out.units.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    return request->parts ? ta_dtf_push_parts(state, &out, false) : ta_intl_units_value(state, ta_intl_bytes(&out.units));
+    ta_dtf_formattable x;
+    return ta_dtf_to_formattable(state, value, &x) && ta_dtf_format_value(state, &(ta_dtf_formatting){request->format, &x, request->parts, false});
 }
 
 /* ---- formatRange ---- */
@@ -1350,9 +1590,15 @@ static bool ta_dtf_format_range(ta_tinyscript_executor *state, const ta_dtf_requ
     ta_binary64 start_value = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), end_value = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0);
     if (ta_tag_kind(start_value.bits) == TA_VOID || ta_tag_kind(end_value.bits) == TA_VOID)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "startDate and endDate are required in formatRange");
-    double start, end;
+    ta_dtf_formattable x, y;
+    if (!ta_dtf_to_formattable(state, start_value, &x) || !ta_dtf_to_formattable(state, end_value, &y)) return false;
+    if (x.temporal.kind != y.temporal.kind)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "formatRange's startDate and endDate must be of the same Temporal type");
+    ta_dtf_value from, to;
     ta_dtf_setup setup;
-    if (!ta_dtf_time_value(state, start_value, &start) || !ta_dtf_time_value(state, end_value, &end) || !ta_dtf_setup_of(state, format, &setup)) return false;
+    if (!ta_dtf_handle(state, &x, &from) || !ta_dtf_handle(state, &y, &to) ||
+        !ta_dtf_setup_of(state, &(ta_dtf_setup_query){format, from.kind, false}, &setup)) return false;
+    double start = from.time, end = to.time;
     ta_dtf_time first, second;
     if (!ta_dtf_context_of(state, &(ta_dtf_moment){&setup, start}, &first) || !ta_dtf_context_of(state, &(ta_dtf_moment){&setup, end}, &second)) return false;
     ta_dtf_tokens tokens;
@@ -1364,18 +1610,17 @@ static bool ta_dtf_format_range(ta_tinyscript_executor *state, const ta_dtf_requ
         if (hour == 'H' || hour == 'k') difference = TA_DTF_C_HOUR12;
     }
     ta_dtf_class finest = ta_dtf_finest(&tokens);
-    bool styled = (unsigned)ta_dtf_slot(format, TA_DTF_DATE_STYLE) != TA_DTF_UNSET || (unsigned)ta_dtf_slot(format, TA_DTF_TIME_STYLE) != TA_DTF_UNSET;
+    bool styled = setup.styled;
     ta_intl_output out = {.units = ta_intl_new_text(state)};
     ta_dtf_job start_job = {&setup, setup.pattern, start}, end_job = {&setup, setup.pattern, end};
     if (difference == TA_DTF_C_NONE || difference > finest || (difference == TA_DTF_C_AMPM && finest < TA_DTF_C_HOUR12)) {
         if (!ta_dtf_format_into(state, &start_job, &out)) return false;
     } else {
         /* The request's plan: one skeleton, or a date and a time joined. */
-        ta_bytes request_units, decimal;
+        ta_bytes decimal;
         ta_dtf_skeleton skeleton;
-        if (!ta_dtf_slot_units(state, (ta_binary64){.bits = format->slots[TA_DTF_REQUEST]}, &request_units) || !ta_dtf_ascii(state, request_units, &request_units) ||
-            !ta_intl_data_text(state, &(ta_intl_data_key){setup.data, ta_text("number"), ta_text("decimal"), false}, &decimal)) return false;
-        ta_dtf_parse_skeleton(request_units, &skeleton);
+        if (!ta_intl_data_text(state, &(ta_intl_data_key){setup.data, ta_text("number"), ta_text("decimal"), false}, &decimal)) return false;
+        ta_dtf_parse_skeleton(setup.request, &skeleton);
         ta_intl_text scratch = ta_intl_new_text(state), interval = ta_intl_new_text(state);
         ta_dtf_plan plan;
         if (!ta_dtf_skeleton_pattern(state, &(ta_dtf_build){setup.data, &skeleton, decimal, &scratch, styled}, &plan)) return false;
@@ -1476,7 +1721,7 @@ static bool ta_dtf_resolved_options(ta_tinyscript_executor *state, const ta_dtf 
     unsigned date_style = (unsigned)ta_dtf_slot(format, TA_DTF_DATE_STYLE), time_style = (unsigned)ta_dtf_slot(format, TA_DTF_TIME_STYLE);
     bool styled = date_style != TA_DTF_UNSET || time_style != TA_DTF_UNSET;
     if (!ta_push_slot(state, (ta_binary64){.bits = format->slots[TA_INTL_SLOT_LOCALE]}) || !ta_dtf_put_option(state, handle, "locale") ||
-        !ta_ascii_value(state, ta_text("gregory")) || !ta_dtf_put_option(state, handle, "calendar") ||
+        !ta_push_slot(state, (ta_binary64){.bits = format->slots[TA_DTF_CALENDAR]}) || !ta_dtf_put_option(state, handle, "calendar") ||
         !ta_push_slot(state, (ta_binary64){.bits = format->slots[TA_DTF_NUMBERING]}) || !ta_dtf_put_option(state, handle, "numberingSystem") ||
         !ta_push_slot(state, (ta_binary64){.bits = format->slots[TA_DTF_ZONE_NAME]}) || !ta_dtf_put_option(state, handle, "timeZone")) return false;
     if (hour_cycle != TA_DTF_UNSET &&
@@ -1491,6 +1736,43 @@ static bool ta_dtf_resolved_options(ta_tinyscript_executor *state, const ta_dtf 
     if (date_style != TA_DTF_UNSET && (!ta_ascii_value(state, ta_text(ta_dtf_styles[date_style])) || !ta_dtf_put_option(state, handle, "dateStyle"))) return false;
     if (time_style != TA_DTF_UNSET && (!ta_ascii_value(state, ta_text(ta_dtf_styles[time_style])) || !ta_dtf_put_option(state, handle, "timeStyle"))) return false;
     return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
+}
+
+/* Temporal's toLocaleString methods but Duration's: a DateTimeFormat made for the call, with the
+ * required and defaults of the receiver's kind, formatting the receiver; a ZonedDateTime is
+ * formatted as its Instant, in its own time zone. */
+bool ta_intl_date_temporal_string(ta_tinyscript_executor *state, const ta_native_invocation *invocation)
+{
+    static const struct { uint32_t native; uint8_t kind; ta_intl_dates dates; } methods[] = {
+        {TA_NATIVE_TEMPORAL_INSTANT_TOLOCALESTRING, TA_TEMPORAL_INSTANT, TA_INTL_DATES_ALL},
+        {TA_NATIVE_TEMPORAL_PLAINDATE_TOLOCALESTRING, TA_TEMPORAL_PLAIN_DATE, TA_INTL_DATES_DATE},
+        {TA_NATIVE_TEMPORAL_PLAINDATETIME_TOLOCALESTRING, TA_TEMPORAL_PLAIN_DATE_TIME, TA_INTL_DATES_ALL},
+        {TA_NATIVE_TEMPORAL_PLAINMONTHDAY_TOLOCALESTRING, TA_TEMPORAL_PLAIN_MONTH_DAY, TA_INTL_DATES_DATE},
+        {TA_NATIVE_TEMPORAL_PLAINTIME_TOLOCALESTRING, TA_TEMPORAL_PLAIN_TIME, TA_INTL_DATES_TIME},
+        {TA_NATIVE_TEMPORAL_PLAINYEARMONTH_TOLOCALESTRING, TA_TEMPORAL_PLAIN_YEAR_MONTH, TA_INTL_DATES_DATE},
+        {TA_NATIVE_TEMPORAL_ZONEDDATETIME_TOLOCALESTRING, TA_TEMPORAL_ZONED_DATE_TIME, TA_INTL_DATES_ALL},
+    };
+    uint32_t id = (uint32_t)invocation->method.bits;
+    size_t i = 0;
+    while (i + 1 < sizeof methods / sizeof methods[0] && methods[i].native != id) ++i;
+    const ta_temporal_slots *slots = ta_temporal_at(state, invocation->receiver, methods[i].kind);
+    if (!slots) return ta_language_error(state, TA_ERROR_TYPEERROR, "toLocaleString called on an object of another Temporal type");
+    ta_dtf_formattable x = {*slots, 0};
+    ta_temporal_text zone = {{0}, 0};
+    if (x.temporal.kind == TA_TEMPORAL_ZONED_DATE_TIME) {
+        ta_format_zone(&zone, x.temporal.zone);
+        x.temporal.kind = TA_TEMPORAL_INSTANT;
+    }
+    ta_bytes zone_name = zone.length ? (ta_bytes){(const uint8_t *)zone.characters, zone.length} : (ta_bytes){0};
+    ta_intl_call call = {invocation, false, invocation->args, TA_NATIVE_INTL_DATETIMEFORMAT, methods[i].dates, zone_name};
+    if (!ta_intl_date_construct(state, &call)) return false;
+    /* The DateTimeFormat stays on the stack while it is used. */
+    ta_dtf format;
+    if (!ta_dtf_this(state, *ta_stack_at(state, ta_stack_depth(state) - 1), &format) ||
+        !ta_dtf_format_value(state, &(ta_dtf_formatting){&format, &x, false, zone.length != 0})) return false;
+    ta_binary64 result = ta_pop_slot(state);
+    ta_pop_slot(state);
+    return ta_push_slot(state, result);
 }
 
 bool ta_intl_date_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation)

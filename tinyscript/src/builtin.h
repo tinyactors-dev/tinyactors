@@ -1226,12 +1226,20 @@ bool ta_intl_function_statics(ta_tinyscript_executor *state, uint32_t native, ta
 bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 /* The locale-sensitive methods of other built-ins that ta_intl_method answers when the image
- * builds Intl: localeCompare and Number's and Date's toLocaleString methods. */
+ * builds Intl: localeCompare, Number's, BigInt's and Date's toLocaleString methods, and the
+ * Temporal types' toLocaleString. */
+static inline bool ta_intl_temporal_routed(uint32_t id)
+{
+    return id == TA_NATIVE_TEMPORAL_DURATION_TOLOCALESTRING || id == TA_NATIVE_TEMPORAL_INSTANT_TOLOCALESTRING ||
+        id == TA_NATIVE_TEMPORAL_PLAINDATE_TOLOCALESTRING || id == TA_NATIVE_TEMPORAL_PLAINDATETIME_TOLOCALESTRING ||
+        id == TA_NATIVE_TEMPORAL_PLAINMONTHDAY_TOLOCALESTRING || id == TA_NATIVE_TEMPORAL_PLAINTIME_TOLOCALESTRING ||
+        id == TA_NATIVE_TEMPORAL_PLAINYEARMONTH_TOLOCALESTRING || id == TA_NATIVE_TEMPORAL_ZONEDDATETIME_TOLOCALESTRING;
+}
 static inline bool ta_intl_routed(uint32_t id)
 {
     return id == TA_NATIVE_PROTO_STRING_LOCALECOMPARE || id == TA_NATIVE_PROTO_NUMBER_TOLOCALESTRING || id == TA_NATIVE_PROTO_BIGINT_TOLOCALESTRING ||
         id == TA_NATIVE_PROTO_DATE_TOLOCALESTRING || id == TA_NATIVE_PROTO_DATE_TOLOCALEDATESTRING ||
-        id == TA_NATIVE_PROTO_DATE_TOLOCALETIMESTRING;
+        id == TA_NATIVE_PROTO_DATE_TOLOCALETIMESTRING || ta_intl_temporal_routed(id);
 }
 /* toLocaleLowerCase and toLocaleUpperCase's locale (ECMA-402 19.1.2, TransformCase): the text, made
  * a String, with the language-sensitive mappings of SpecialCasing.txt (Turkish and Azeri's dotted

@@ -333,7 +333,7 @@ TypeError
 0</stdout></command>
   </case>
   <case id="intl-duration">
-    <description>tests/intl-duration.js runs and prints what it should: Intl.DurationFormat over the built-in "en" data, every style and unit style, every expected string ICU's but for a String duration.</description>
+    <description>tests/intl-duration.js runs and prints what it should: Intl.DurationFormat over the built-in "en" data, every style and unit style, every expected string ICU's.</description>
     <command args="run tests/intl-duration.js"><stdout>long "1 year, 2 months, 3 weeks, 4 days, 5 hours, 6 minutes, 7 seconds, 8 milliseconds, 9 microseconds, 10 nanoseconds"
 long "1 hour, 2 minutes, 3 seconds"
 long "-1 hour, 2 minutes, 3 seconds, 450 milliseconds"
@@ -371,7 +371,7 @@ RangeError
 TypeError
 RangeError
 TypeError
-RangeError
+"1 yr"
 RangeError
 {"locale":"en","numberingSystem":"latn","style":"short","years":"short","yearsDisplay":"auto","months":"short","monthsDisplay":"auto","weeks":"short","weeksDisplay":"auto","days":"short","daysDisplay":"auto","hours":"short","hoursDisplay":"auto","minutes":"short","minutesDisplay":"auto","seconds":"short","secondsDisplay":"auto","milliseconds":"short","millisecondsDisplay":"auto","microseconds":"short","microsecondsDisplay":"auto","nanoseconds":"short","nanosecondsDisplay":"auto"}
 {"locale":"en","numberingSystem":"latn","style":"digital","years":"short","yearsDisplay":"auto","months":"short","monthsDisplay":"auto","weeks":"short","weeksDisplay":"auto","days":"short","daysDisplay":"auto","hours":"numeric","hoursDisplay":"always","minutes":"2-digit","minutesDisplay":"always","seconds":"2-digit","secondsDisplay":"always","milliseconds":"numeric","millisecondsDisplay":"auto","microseconds":"numeric","microsecondsDisplay":"auto","nanoseconds":"numeric","nanosecondsDisplay":"auto","fractionalDigits":3}
@@ -411,6 +411,42 @@ true
 RangeError
 TypeError
 TypeError
+0</stdout></command>
+  </case>
+  <case id="intl-temporal">
+    <description>tests/intl-temporal.js runs and prints what it should: Temporal objects in Intl.DateTimeFormat and the Temporal types' toLocaleString, each kind's format from the options, every expected string ICU's but where V8's Temporal departs from ECMA-402.</description>
+    <command args="run tests/intl-temporal.js"><stdout>date in +14:00 "3/15/2024"
+date-time in +14:00 "3/15/2024, 1:45:30 PM"
+time in +14:00 "11:30:05 PM"
+instant in +14:00 "3/16/2024, 3:45:30 AM"
+instant, number ["3/15/2024, 1:45:30 PM","3/15/2024"]
+zoned TypeError
+date, hour TypeError
+date, year and hour "2024"
+date-time, year and hour "2024, 1 PM"
+time, weekday TypeError
+date, era "3/15/2024 AD"
+date-time, zone name "3/15/2024, 1:45:30 PM"
+instant, zone name "3/15/2024, 1:45:30 PM UTC"
+date, full and short "Friday, March 15, 2024"
+date-time, full and full "Friday, March 15, 2024 at 1:45:30 PM"
+time, long time "11:30:05 PM"
+time, date style TypeError
+date, time style TypeError
+year-month RangeError
+iso8601 year-month, month-day ["March 2024","3/15","iso8601"]
+range of dates "3/15/2024 – 3/20/2024"
+range of times "9:00:00 AM – 11:30:05 PM"
+range of mixed TypeError
+range of date and number TypeError
+parts of time "hour:11,literal::,minute:30,literal::,second:05,literal: ,dayPeriod:PM"
+toLocaleString ["3/15/2024","3/15/2024, 1:45:30 PM","11:30:05 PM","3/15/2024, 1:45:30 PM","3/15/2024, 7:15:30 PM GMT+5:30"]
+toLocaleString options ["March","23:30:05","7 PM","Mar 15, 2024"]
+date, time style option TypeError
+zoned, time zone option TypeError
+duration "1y 2m 3d 4h"
+duration string ["1 yr, 2 mths, 3 wks, 4 days, 5 hr, 6 min, 7 sec, 8 ms",""]
+bad duration string RangeError
 0</stdout></command>
   </case>
 </cases>
