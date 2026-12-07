@@ -212,6 +212,26 @@ rejects prints `tinyparse: error: invalid query` and exits with status 1,
 after any captures of the forms before the rejected one. Parse failures and
 recovered parses are handled as by `linearize`.
 
+### go
+
+`tinyparse go GRAMMAR --out FILE [--lib] [--package NAME] [--param NAME[=VALUE]]...`
+
+Compiles GRAMMAR and writes a standalone pure-Go (`CGO_ENABLED=0`) parser to
+FILE. `--out` is required. The generated parser has no FFI or third-party
+dependencies and produces the same tree, diagnostics and exit status as
+`tinyparse run`. Grammars that use `(inject ...)` bundle their embedded
+grammars into the same file.
+
+- (no `--lib`): Writes `package main` with a `main` that reads standard input,
+  prints the tree in the format of `tinyparse run --dump-tree`, prints any
+  diagnostics to standard error, and exits with status 1 on a failed or
+  recovered parse.
+
+- `--lib`: Writes an importable library package exporting `NewParser()`,
+  `Parse([]byte)`, `Parser`, `Tree`, and `Diagnostic` without `main`.
+  `--package NAME` sets the Go package name (defaults to a lowercase slug of
+  the grammar's name).
+
 ### node-types
 
 `tinyparse node-types GRAMMAR [--param NAME[=VALUE]]...`

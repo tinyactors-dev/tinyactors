@@ -76,7 +76,7 @@ block and every block `grow` returned, after its last call on the engine.
 | Object | Lives in | Valid until |
 |--------|----------|-------------|
 | engine, compiled grammar, bindings, parameters, plugs, registered languages | the engine | the host frees the grant |
-| bytes from `tinyparse_grammar_serialize`, `tinyparse_emit_c`, `tinyparse_emit_node_types` | the engine | the host frees the grant |
+| bytes from `tinyparse_grammar_serialize`, `tinyparse_emit_c`, `tinyparse_emit_go`, `tinyparse_emit_node_types` | the engine | the host frees the grant |
 | allocations made by `tinyparse_linearize` and `tinyparse_query` | the engine; each call adds to them | the host frees the grant |
 | parser input buffer, tree, diagnostics, cursors made by `tinyparse_tree_cursor_new` and `tinyparse_tree_cursor_clone` | the parser | `tinyparse_parser_free` on that parser |
 
@@ -411,6 +411,42 @@ tinyparse_result tinyparse_emit_c(
   tinyparse(1)](../../tinyparse.1.md#c).
 - The symbol prefix of a generated parser is the grammar's name;
   `tinyparse_emit_c` cannot set another. `tinyparse c --name` can.
+
+### tinyparse_emit_go
+
+```c
+#define TINYPARSE_EMIT_GO_LIBRARY 0x1u
+
+typedef struct tinyparse_go_options {
+    const tinyparse_grammar *grammar;
+    uint32_t                 flags;
+    tinyparse_string         package_name;
+} tinyparse_go_options;
+
+tinyparse_result tinyparse_emit_go(
+    tinyparse_engine     *engine,
+    tinyparse_go_options  options,
+    tinyparse_string     *out_source);
+```
+
+**Parameters:**
+
+- `engine`: engine owning the memory grant.
+- `options.grammar`: the compiled grammar to emit.
+- `options.flags`: `0` emits `package main` with a CLI `main` that reads stdin
+  and prints the `--dump-tree` format and diagnostics; `TINYPARSE_EMIT_GO_LIBRARY`
+  emits an importable library package without `main`.
+- `options.package_name`: Go package name for library mode (defaults to a
+  lowercase slug of the grammar name when empty).
+- `out_source`: receives the generated Go source text.
+
+**Returns:** `TINYPARSE_OK`; `TINYPARSE_INVALID` when an argument is `NULL` or
+the grammar has no valid start rule; `TINYPARSE_OUT_OF_MEMORY` when the grant
+is spent.
+
+**Notes:** the generated file is standalone pure Go (`CGO_ENABLED=0`) with zero
+external dependencies and bundles any embedded `(inject ...)` grammars into the
+same file. The bytes live in the engine; the library does no I/O.
 
 ### tinyparse_emit_node_types
 

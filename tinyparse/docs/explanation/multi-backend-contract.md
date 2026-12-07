@@ -1,8 +1,9 @@
 # Multi-backend plan and runtime contract
 
 This document defines the boundary between tinyparse's shared grammar compiler
-and its execution backends: the C bytecode VM, the generated C parser, and
-future zero-FFI backends for Java (Android), Go, JIT-able JavaScript, and C#.
+and its execution backends: the C bytecode VM, the generated C parser, the
+generated Go parser, and future zero-FFI backends for Java (Android), JIT-able
+JavaScript, and C#.
 Every backend reads the same analyzed plan and produces byte-identical trees,
 diagnostics, and exit statuses.
 
@@ -28,8 +29,9 @@ diagnostics, and exit statuses.
          ▼                                         ▼
   Tier 2A: Structured AOT backends          Tier 2B: Bytecode lowerer + VMs
   - C: SL-Single-Switch (emitparser.c)      - C VM: vmcompile.c + vm.c + token.c
-  - Future Go / C# / Java / JIT-JS AOT:     - Future portable Java / JS / Go / C#
-    per-rule functions + thin trampoline      bytecode VMs over flat int[]/byte[]
+  - Go: Zero-FFI per-rule AOT (emitgo.c)    - Future portable Java / JS / Go / C#
+  - Future C# / Java / JIT-JS AOT:            bytecode VMs over flat int[]/byte[]
+    per-rule functions + thin trampoline
 ```
 
 Tier 1 keeps every grammar analysis and optimization in one place while
@@ -56,7 +58,7 @@ cannot trigger `StackOverflowError` (Java/Android), uncatchable
 |--------|--------------------|-------------------------------------|
 | **C (VM)** | Single flat `switch (op)` loop over `tp_program` + `tp_token_program` | Freestanding C11, zero static mutables, arena-allocated |
 | **C (AOT)** | Single-switch stackless function (`SL-Single-Switch`, `goto` + `switch (fr->pc)`) | Strict ISO C11 (no computed `&&label`), zero static mutables |
-| **Go (AOT)** | Per-rule functions with function-local `goto` + thin outer `switch (ruleID)` trampoline | No Duff's-device `case` inside nested blocks; locals declared at function top |
+| **Go (AOT)** | Per-rule functions with function-local `goto` + flat `g<id>_ruleFns`/`g<id>_ladderFns` dispatch arrays initialized in `init()` (`src/emitgo.c`, `CGO_ENABLED=0`) | No Duff's-device `case` inside nested blocks; unused labels/vars/imports are compile errors; `init()` avoids package-level init cycles with embedded injection units |
 | **C# (AOT)** | Per-rule methods with local `goto` + thin outer trampoline | Stays small per method so RyuJIT tracks locals (`lvTracked`) without minopts fallback |
 | **Java / Android (AOT or VM)** | Per-rule `static` methods with structured `if`/`while`/`switch` + `switch (ruleID)` trampoline (~2 KB bytecode for 250 rules), **or** ~1,000-LoC portable bytecode VM over `int[]`/`byte[]` | No `goto`; JVM hard cap `< 65,536` bytecode bytes/method; ART `huge_method_threshold` (`10,000` DEX code units) |
 | **JIT-able JavaScript (AOT or VM)** | Per-rule monomorphic functions over `Uint8Array`/`Int32Array` + trampoline, **or** compact typed-array bytecode VM | No `goto`; small monomorphic functions avoid JIT huge-function bailouts and GC pressure |
@@ -156,11 +158,36 @@ Every backend consumes the following analyses from `src/plan.c`:
 
 | Analysis | Entry point | Consumers |
 |---|---|---|
-| Extras & `fast_peek` eligibility | `tp_plan_build_extras` | `vm.c`, `emitparser.c` |
-| Choice 256-entry dispatch bitmasks | `tp_plan_build_choice` | `vmcompile.c`, `emitparser.c` |
-| Direct rule-call unwrapping | `tp_plan_unwrap_rule_call` | `plan.c`, `emitparser.c` |
-| Pre-enter tail-call dispatch | `tp_plan_analyze_tail` | `vm.c`, `emitparser.c` |
-| Collapsed hidden precedence ladders | `tp_plan_detect_ladders` | `vm.c`, `emitparser.c` |
-| Leading single-byte lex-choice split | `tp_plan_split_lex_choice` | `plan.c`, `token.c`, `emitparser.c` |
-| Reserved-word length buckets | `tp_plan_build_keywords` | `emitparser.c` |
-| Deduplicated lex-goal redirects | `tp_plan_build_goal_redirects` | `emitparser.c` |
+| Extras & `fast_peek` eligibility | `tp_plan_build_extras` | `vm.c`, `emitparser.c`, `emitgo.c` |
+| Choice 256-entry dispatch bitmasks | `tp_plan_build_choice` | `vmcompile.c`, `emitparser.c`, `emitgo.c` |
+| Direct rule-call unwrapping | `tp_plan_unwrap_rule_call` | `plan.c`, `emitparser.c`, `emitgo.c` |
+| Pre-enter tail-call dispatch | `tp_plan_analyze_tail` | `vm.c`, `emitparser.c`, `emitgo.c` |
+| Collapsed hidden precedence ladders | `tp_plan_detect_ladders` | `vm.c`, `emitparser.c`, `emitgo.c` |
+| Leading single-byte lex-choice split | `tp_plan_split_lex_choice` | `plan.c`, `token.c`, `emitparser.c`, `emitgo.c` |
+| Reserved-word length buckets | `tp_plan_build_keywords` | `emitparser.c`, `emitgo.c` |
+| Deduplicated lex-goal redirects | `tp_plan_build_goal_redirects` | `emitparser.c`, `emitgo.c` |
+
+## Go AOT backend (`src/emitgo.c`)
+
+`tinyparse go GRAMMAR --out FILE.go [--lib] [--package NAME]` (C API:
+`tinyparse_emit_go`) emits a single self-contained, zero-FFI Go source file
+(`CGO_ENABLED=0`, zero `unsafe`, zero third-party dependencies).
+
+- **Multi-grammar language injection:** When a grammar uses `(inject ...)`,
+  `emitgo.c` recursively bundles the host (`g0`) and every embedded grammar
+  (`g1..gK`) into one unified symbol table (`tpSymbolNames`) so spliced nodes
+  require no runtime re-interning. Splicing runs an isolated `NewParser()` on
+  the matched byte span and copies the embedded CST iteratively (O(1) Go stack)
+  while shifting byte offsets and stamping `NodeLanguages`.
+- **Deferred slots and parametrized lex goals:** Emits compact
+  `g<id>_scanParam_<c>(pos, param)` matchers, slot-scope push/pop on rule
+  entry/exit, and slot-save push/restore/commit around speculative combinators.
+- **Reusable parser and public Go API:** `NewParser().Parse([]byte)` reuses
+  the flat `nodes`/`frames`/`saves`/`sinks`/`held` slices across parses.
+  `Tree` exposes `NodeCount`, `Kind`, `Field`, `StartByte`, `EndByte`,
+  `Parent`, `FirstChild`, `NextSibling`, `ChildCount`, `IsMissing`,
+  `SymbolName`, `KindName`, `FieldName`, and `LanguageName`.
+- **Differential gate:** `mise run gate:go-diff` (`--full` for the entire
+  JSON, fence, heredoc, shell, JavaScript, and TypeScript corpora plus
+  10,000-deep JSON and 5,000-deep shell stack-safety checks) holds the
+  generated Go parsers byte-identical to the C VM.
