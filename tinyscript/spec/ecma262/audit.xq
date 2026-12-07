@@ -58,16 +58,17 @@ let $host-report :=
   let $pat := "(^|[^A-Za-z0-9_])" || $name || "\("
   let $callers := count($algs[matches(string(.), $pat)])
   let $mapping :=
-    if ($name = "HostLoadImportedModule") then "protocol: source.read (d-imports-through-protocol)"
+    if ($name = "HostLoadImportedModule") then "protocol: source.read (src/discovery.c) + legacy ta_tinyscript_resolve_source (src/imports.c)"
     else if ($name = "HostEnqueueTimeoutJob") then "protocol: timer.set / timer.cancel"
+    else if ($name = "HostEnqueueGenericJob") then "protocol: atomics.waitAsync (src/atomics-host.c, d-shared-memory)"
     else if ($name = "HostEnqueuePromiseJob") then "in-engine: ta_tinyscript_run_jobs (d-jobs-between-events)"
     else if ($name = "HostGrowSharedArrayBuffer") then "executor: ta_tinyscript_shared_memory (d-shared-memory)"
     else if ($name = "HostGetSupportedImportAttributes") then "in-engine: type=json|text|bytes (src/imports.c)"
     else if ($name = ("GetNamedTimeZoneOffsetNanoseconds", "GetNamedTimeZoneEpochNanoseconds", "SystemTimeZoneIdentifier", "AvailableNamedTimeZoneIdentifiers")) then "realm/protocol: ta_tinyscript_time_zone + intl.timeZone (d-date-policy)"
     else if ($name = "LocalizedListSeparator") then "protocol: intl.localeData (default en)"
-    else if ($name = "HostGetImportMetaProperties") then "GAP (candidate): empty Object.create(null) today"
+    else if ($name = "HostGetImportMetaProperties") then "in-engine: import.meta.url at compile time (src/lower-tree-module.c)"
     else if ($name = "HostEnsureCanCompileStrings") then "GAP (low-prio): compile_cache_bytes only today"
-    else if ($name = "HostPromiseRejectionTracker") then "GAP (opt-in only): bool handled exists; sync NOTIFY breaks datamodel.c"
+    else if ($name = "HostPromiseRejectionTracker") then "GAP (opt-in only): bool handled exists; sync NOTIFY breaks tinyscript/datamodel/datamodel.c"
     else if ($name = "HostEnqueueFinalizationRegistryCleanupJob") then "in-engine no-op (intentional, src/builtin-collection.c)"
     else "in-engine default/no-op"
   return "  [" || $type || "] " || $name || " (" || $id || ", callers=" || $callers || ") -> " || $mapping
@@ -112,7 +113,7 @@ let $checked-intrinsics :=
   let $raw-frag := substring-after(string($io/@spec), "#")
   let $id := replace(replace($raw-frag, "%25", "%"), "%20", " ")
   let $clause := $clauses-by-id(lower-case($id))
-  let $spec-len := if ($clause and $clause/@type = "built-in function") then local:spec-length($clause) else ()
+  let $spec-len := if ($clause and $clause/@type = "built-in function" and string($io/@function-name) != "") then local:spec-length($clause) else ()
   let $ts-len := if ($io/@length) then xs:integer($io/@length) else ()
   return map {
     "name": string($io/@name),
