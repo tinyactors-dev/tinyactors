@@ -652,7 +652,7 @@ static uint32_t ta_pattern_put(ta_pattern_walk *walk, const ta_pattern_frame *fr
     uint32_t target = ta_pattern_get(walk, sink->local, sink->kind);
     if (sink->kind == TA_ARRAY || sink->kind == TA_SET || sink->kind == TA_WEAK_SET) {
         uint32_t value = ta_pattern_get(walk, frame->step, TA_DYNAMIC);
-        uint8_t intrinsic = sink->kind == TA_ARRAY ? TA_INTRINSIC_ARRAY_APPEND : sink->kind == TA_SET ? TA_INTRINSIC_SET_ADD_VALUE :
+        uint16_t intrinsic = sink->kind == TA_ARRAY ? TA_INTRINSIC_ARRAY_APPEND : sink->kind == TA_SET ? TA_INTRINSIC_SET_ADD_VALUE :
             TA_INTRINSIC_WEAK_SET_ADD;
         uint8_t result = sink->kind == TA_ARRAY ? TA_BOOLEAN : sink->kind;
         return ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_pattern_intrinsic(walk, (ta_pattern_call_fields){intrinsic, result,
@@ -668,7 +668,7 @@ static uint32_t ta_pattern_put(ta_pattern_walk *walk, const ta_pattern_frame *fr
             ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)index}), walk->site)};
         keys[index] = ta_pattern_intrinsic(walk, (ta_pattern_call_fields){TA_INTRINSIC_PROPERTY_READ, TA_DYNAMIC, (ta_ir_children){read, 2}});
     }
-    uint8_t intrinsic = sink->kind == TA_MAP ? TA_INTRINSIC_MAP_SET : TA_INTRINSIC_WEAK_MAP_SET;
+    uint16_t intrinsic = sink->kind == TA_MAP ? TA_INTRINSIC_MAP_SET : TA_INTRINSIC_WEAK_MAP_SET;
     uint32_t set = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_pattern_intrinsic(walk, (ta_pattern_call_fields){intrinsic, sink->kind,
         (ta_ir_children){(uint32_t[]){target, keys[0], keys[1]}, 3}})});
     return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {(uint32_t[]){checked, set}, 2}});

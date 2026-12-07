@@ -166,7 +166,7 @@ struct ta_tinyscript_module {
     uint32_t segment_count;
     bool memory_writable;
     uint32_t import_count;
-    uint8_t imports[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
+    uint16_t imports[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
     uint8_t callable_version; /* tinyscript.functions: 1 without argument reaches, 2 with them. */
     ta_bytes abi_records, callable_records, source_records, layout_records, coercion_records;
     ta_bytes module_texts; /* tinyscript.modules after its version: the count, then each name and text. */
@@ -1207,7 +1207,7 @@ bool ta_take_overflow(ta_tinyscript_executor *state);
  * calls a restartable native again with its journal (d-native-coercion-replay). */
 typedef struct { uint32_t width; bool counted, construct, has_receiver, replayed; } ta_native_frame;
 bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape);
-bool ta_json_call(ta_tinyscript_executor *state, uint8_t intrinsic);
+bool ta_json_call(ta_tinyscript_executor *state, uint16_t intrinsic);
 /* Finishes the native that paused (hot.pending), its result pushed as its call would have, or the
  * compile that paused without a resume object (ta_linked_resume). */
 bool ta_native_resume(ta_tinyscript_executor *state);

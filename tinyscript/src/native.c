@@ -2497,7 +2497,7 @@ bool ta_proxy_listing(ta_tinyscript_executor *state, uint32_t op)
  * reviver; a replacer, a toJSON or an accessor, for which the serializer answers its null of payload 1
  * having run nothing), the call goes where a generic call of the native goes (ta_call_native): the
  * JSON driver (visit.c) (d-native-reentry). */
-bool ta_json_call(ta_tinyscript_executor *state, uint8_t intrinsic)
+bool ta_json_call(ta_tinyscript_executor *state, uint16_t intrinsic)
 {
     bool parse = intrinsic == TA_INTRINSIC_JSON_PARSE || intrinsic == TA_INTRINSIC_JSON_PARSE_TWO;
     ta_static_call call = {.count = parse ? 2u : 3u,

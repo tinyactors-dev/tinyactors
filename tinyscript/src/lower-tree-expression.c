@@ -2903,7 +2903,9 @@ static bool ta_tree_math_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
  * arguments the method reads and no spread. Any other call of a member is the generic one. */
 static const struct {
     const char *name;
-    uint8_t owner, intrinsic, result, arity;
+    uint8_t owner;
+    uint16_t intrinsic;
+    uint8_t result, arity;
 } ta_tree_collection_methods[] = {
     {"get", TA_MAP, TA_INTRINSIC_MAP_GET, TA_DYNAMIC, 1},
     {"set", TA_MAP, TA_INTRINSIC_MAP_SET, TA_MAP, 2},
@@ -3929,7 +3931,8 @@ static bool ta_tree_chain_leave(ta_tree_lowering *lowering, ta_tree_frame *frame
  * undefined up to the image's frame width, and the count. */
 static const struct {
     const char *name;
-    uint8_t intrinsic, type;
+    uint16_t intrinsic;
+    uint8_t type;
 } ta_tree_collections[] = {
     {"Map", TA_INTRINSIC_MAP_NEW, TA_MAP},
     {"Set", TA_INTRINSIC_SET_NEW, TA_SET},
@@ -4552,7 +4555,7 @@ static bool ta_tree_object_member(ta_tree_lowering *lowering, ta_tree_frame *fra
     if (object->symbol != TA_GRAMMAR_object || values.count == 0 ||
         !ta_tree_member_node(lowering, &member)) return false;
     ta_grammar_symbol kind = ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&member);
-    uint8_t intrinsic = TA_INTRINSIC_OBJECT_DEFINE;
+    uint16_t intrinsic = TA_INTRINSIC_OBJECT_DEFINE;
     value = values.nodes[values.count - 1];
     if (!ta_tree_operand(ir->nodes[value].type) || (value = ta_ir_box(ir, value, site)) == 0) return false;
     /* With a layout, the value waits for the literal's shape_literal call; a string key's own value

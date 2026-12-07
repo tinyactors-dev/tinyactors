@@ -684,7 +684,7 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
          * with more than one argument (d-patched-builtins), off every other intrinsic's path. */
         --invocation->next_request;
         if (intrinsic == TA_INTRINSIC_STATIC_ORIGINAL) return ta_static_original(invocation);
-        if (intrinsic >= TA_INTRINSIC_JSON_PARSE_TWO) return ta_json_call(invocation, (uint8_t)intrinsic);
+        if (intrinsic >= TA_INTRINSIC_JSON_PARSE_TWO) return ta_json_call(invocation, (uint16_t)intrinsic);
         return intrinsic == TA_INTRINSIC_JSON_PARSE_LIBRARY ? ta_parse_json(invocation) : ta_stringify_json(invocation);
     } else if (intrinsic == TA_INTRINSIC_HOST_REQUEST_ASYNC || intrinsic == TA_INTRINSIC_HOST_NOTIFY) {
         /* Version 2's async requests and notifications, past every yield's path; they take their ids. */

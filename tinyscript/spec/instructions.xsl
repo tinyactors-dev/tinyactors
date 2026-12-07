@@ -135,7 +135,7 @@ static const struct { const char *name; uint8_t length; uint8_t units[</xsl:text
  * in this header, is in native.o alone. */
 typedef struct { const char *name; uint8_t length; uint8_t units[</xsl:text>
     <xsl:value-of select="2 * max(($accessors ! string-length(.), object-prototype/method/@name ! string-length(.), $callable-methods/@member ! string-length(wasm:member-name(.)), $global-functions/@name ! string-length(.), ($static-functions, $prototype-functions)/@path ! string-length(wasm:member-name(.)), native-methods/intrinsic-object/@function-name ! string-length(.)))"/>
-    <xsl:text>]; uint8_t arity, intrinsic, result; uint16_t owner; } ta_native_method;
+    <xsl:text>]; uint8_t arity; uint16_t intrinsic; uint8_t result; uint16_t owner; } ta_native_method;
 const ta_native_method *ta_native_method_at(uint32_t id); /* native.c */
 static const ta_native_method ta_native_methods[TA_NATIVE_COUNT] = {
 </xsl:text>
@@ -345,14 +345,14 @@ static const struct { uint8_t arguments[</xsl:text><xsl:value-of select="max(was
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>
-    <xsl:text>static const uint8_t ta_static_intrinsics[TA_NATIVE_COUNT] = {
+    <xsl:text>static const uint16_t ta_static_intrinsics[TA_NATIVE_COUNT] = {
 </xsl:text>
     <xsl:for-each select="$static-functions[@static-intrinsic]">
       <xsl:value-of select="'    [TA_NATIVE_STATIC_' || upper-case(translate(wasm:static-path(@path), '.', '_')) || '] = TA_INTRINSIC_' || upper-case(@static-intrinsic) || ',&#xA;'"/>
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>
-    <xsl:text>static const struct { const char *name; uint8_t owner, intrinsic, result; } ta_builtin_members[] = {
+    <xsl:text>static const struct { const char *name; uint8_t owner; uint16_t intrinsic; uint8_t result; } ta_builtin_members[] = {
 </xsl:text>
     <xsl:for-each select="wasm-intrinsics/intrinsic[@member]">
       <xsl:variable name="owner" select="upper-case(replace(substring-before(@member, '.'), '^Weak', 'Weak_'))"/>

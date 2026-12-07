@@ -216,7 +216,7 @@ static bool ta_decode_imports(ta_input *input, ta_tinyscript_module *module, ta_
             }
         }
         if (intrinsic == TA_ALL_INTRINSICS || ta_byte(input) != 0) return false;
-        module->imports[index] = (uint8_t)intrinsic;
+        module->imports[index] = (uint16_t)intrinsic;
         uint32_t type_index = ta_unsigned(input);
         if (type_index >= module->type_count) return false;
         const ta_type *type = &module->types[type_index];

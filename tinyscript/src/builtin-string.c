@@ -433,7 +433,7 @@ bool ta_invoke_text_method(ta_tinyscript_executor *state, const ta_method_call *
     if (kind == TA_STRING) {
         if (!ta_push(state, ta_unpack_scalar(receiver))) return false;
     } else if (!ta_value_string(state, receiver)) return false;
-    uint8_t intrinsic = ta_native_method_at(id)->intrinsic;
+    uint16_t intrinsic = ta_native_method_at(id)->intrinsic;
     unsigned signature = ta_intrinsics[intrinsic].type;
     unsigned inputs = ta_signatures[signature].count;
     if (inputs >= 2) {
