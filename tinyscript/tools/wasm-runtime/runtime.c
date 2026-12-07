@@ -863,6 +863,27 @@ __attribute__((export_name("call_unary"))) int64_t ta_direct_call_unary(int64_t 
     return ta_general_call_unary(target, argument);
 }
 
+/* A dense, ordinary array's inherited field (lines.push, lines.map): the run loop's cache of them
+ * (array_fields, valid until a prototype changes: field_epoch), read and filled as the bytecode
+ * fills it, with a built-in found while no getter or Proxy can answer. */
+static __attribute__((noinline)) int64_t ta_host_array_field(int64_t receiver, int32_t name)
+{
+    ta_tinyscript_executor *state = ta_host.executor;
+    uint32_t slot = ta_array_cache_index(name);
+    ta_hot_state *hot = ta_hot(state);
+    if (hot->array_fields[slot].epoch == hot->field_epoch && hot->array_fields[slot].name == name &&
+        hot->array_fields[slot].value != UINT64_MAX)
+        return (int64_t)hot->array_fields[slot].value;
+    int64_t result = ta_general_value_read_field(receiver, name);
+    hot = ta_hot(state);
+    if (ta_tag_kind((uint64_t)result) == TA_NATIVE && !hot->has_proxies && !ta_has_guest_accessors(state)) {
+        hot->array_fields[slot].epoch = hot->field_epoch;
+        hot->array_fields[slot].name = name;
+        hot->array_fields[slot].value = (uint64_t)result;
+    }
+    return result;
+}
+
 /* A record's own or inherited data field (an accessor, or any other receiver, takes the general
  * form, which runs the getter or converts the receiver). */
 __attribute__((export_name("value_read_field"))) int64_t ta_direct_value_read_field(int64_t receiver, int32_t name)
@@ -871,10 +892,12 @@ __attribute__((export_name("value_read_field"))) int64_t ta_direct_value_read_fi
     if (ta_tag_kind(value.bits) == TA_RECORD) {
         ta_field_read read = {.name = name, .object = (uint32_t)value.bits};
         if (ta_read_field(ta_host.executor, &read) && ta_tag_kind(read.value) != TA_ACCESSOR) return (int64_t)read.value;
-    } else if (ta_tag_kind(value.bits) == TA_ARRAY && name == TA_FIELD_LENGTH) {
-        /* An array's length is a data property no definition can replace. */
+    } else if (ta_tag_kind(value.bits) == TA_ARRAY) {
         const ta_array *array = ta_array_at(ta_host.executor, ta_unpack_scalar(value));
-        if (array) return (int64_t)ta_pack_value(TA_NUMBER, (double)array->length).bits;
+        /* An array's length is a data property no definition can replace. */
+        if (array && name == TA_FIELD_LENGTH) return (int64_t)ta_pack_value(TA_NUMBER, (double)array->length).bits;
+        if (array && array->elements.dense && array->prototype.bits == 0 && (name >= 0 || name < TA_ERROR_NAME_REFERENCE))
+            return ta_host_array_field(receiver, name);
     }
     return ta_general_value_read_field(receiver, name);
 }
@@ -1042,15 +1065,40 @@ __attribute__((export_name("string_equal"))) int32_t ta_direct_string_equal(int3
     return ta_general_string_equal(left, right);
 }
 
-/* The table slot of a program's function: what a call through the dispatch then calls. */
+/* The table slot of a program's function: what a call through the dispatch then calls. A built-in's
+ * is the native dispatcher's, slot 1. */
 __attribute__((export_name("dispatch_slot"))) int32_t ta_direct_dispatch_slot(int64_t callee)
 {
     ta_binary64 value = {.bits = (uint64_t)callee};
-    if (ta_tag_kind(value.bits) == TA_FUNCTION) {
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind == TA_FUNCTION) {
         uint32_t target = ta_function_target(ta_host.executor, ta_unpack_scalar(value));
         if (target) return (int32_t)target;
+    } else if (kind == TA_NATIVE && (uint32_t)value.bits > 0 && (uint32_t)value.bits < TA_NATIVE_COUNT) {
+        return 1;
     }
     return ta_general_dispatch_slot(callee);
+}
+
+/* instanceof's @@hasInstance of a built-in constructor while the realm's built-ins are as they
+ * began: none of its own, and Function.prototype's, which no program can replace, is the ordinary
+ * one, so the answer is undefined (OrdinaryHasInstance). */
+__attribute__((export_name("instance_method"))) int64_t ta_direct_instance_method(int64_t constructor)
+{
+    ta_binary64 value = {.bits = (uint64_t)constructor};
+    uint32_t id = (uint32_t)value.bits;
+    if (ta_tag_kind(value.bits) == TA_NATIVE && id > 0 && id < TA_NATIVE_COUNT && ta_constructor_slots[id] &&
+        !ta_hot_view(ta_host.executor)->builtins_patched)
+        return (int64_t)ta_pack_value(TA_VOID, 0).bits;
+    return ta_general_instance_method(constructor);
+}
+
+/* OrdinaryHasInstance of a value that is no object: false, once the constructor is callable. */
+__attribute__((export_name("ordinary_instance"))) int32_t ta_direct_ordinary_instance(int64_t candidate, int64_t constructor)
+{
+    uint8_t kind = ta_tag_kind((uint64_t)constructor);
+    if ((kind == TA_NATIVE || kind == TA_FUNCTION) && !ta_object_type(ta_tag_kind((uint64_t)candidate))) return 0;
+    return ta_general_ordinary_instance(candidate, constructor);
 }
 
 /* -- Results -------------------------------------------------------------------------------------- */
