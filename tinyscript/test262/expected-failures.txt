@@ -273,7 +273,7 @@ language/eval-code/direct/global-env-rec-eval.js
 language/eval-code/direct/lex-env-heritage.js
 language/eval-code/indirect/realm.js
 
-# language/expressions: 35 failing (10 run now: wrong-output 1, unsupported 7, runtime-error 2; 25 not run); most often test: outside the supported profile: import() of a module with top-level await is not supported
+# language/expressions: 35 failing (10 run now: wrong-output 1, unsupported 7, runtime-error 2; 25 not run); most often imports-tla_FIXTURE.js: outside the supported profile: import defer of a module with top-level await is not supported
 language/expressions/async-arrow-function/prototype.js
 language/expressions/call/eval-spread-empty-leading.js
 language/expressions/call/eval-spread-empty-trailing.js
@@ -349,18 +349,10 @@ language/literals/regexp/S7.8.5_A1.4_T2.js
 language/literals/regexp/S7.8.5_A2.1_T2.js
 language/literals/regexp/S7.8.5_A2.4_T2.js
 
-# language/module-code: 11 failing (unreadable-import 1, runtime-error 1, unsupported 9); most often test: outside the supported profile: import() of a module with top-level await is not supported
+# language/module-code: 3 failing (unreadable-import 1, runtime-error 1, unsupported 1); most often uncaught exception: Error: Expected SameValue(«true», «false») to be true
 language/module-code/instn-iee-err-circular-as.js
 language/module-code/source-phase-import/import-source.js
 language/module-code/top-level-await/async-module-does-not-block-sibling-modules.js
-language/module-code/top-level-await/await-dynamic-import-rejection.js
-language/module-code/top-level-await/await-dynamic-import-resolution.js
-language/module-code/top-level-await/dynamic-import-of-waiting-module.js
-language/module-code/top-level-await/dynamic-import-rejection.js
-language/module-code/top-level-await/dynamic-import-resolution.js
-language/module-code/top-level-await/fulfillment-order.js
-language/module-code/top-level-await/rejection-order.js
-language/module-code/top-level-await/unobservable-global-async-evaluation-count-reset.js
 
 # language/statements: 62 failing (30 run now: runtime-error 30; 32 not run); most often uncaught exception: SyntaxError: A private name must be declared by a class around it
 language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js

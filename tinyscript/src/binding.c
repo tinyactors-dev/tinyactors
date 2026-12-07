@@ -1614,11 +1614,12 @@ static bool ta_settled_imports(ta_compilation *compilation, ta_program *program,
 {
     uint32_t sources = compilation->source_count, root = compilation->request->entry_source;
     uint32_t *order = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *order, _Alignof(uint32_t));
+    uint32_t *order_work = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *order_work, _Alignof(uint32_t));
     bool *visited = ta_allocate(program->scratch, (size_t)sources + 1, _Alignof(bool));
     struct ta_visit { uint32_t source; const ta_dependency *next; } *stack =
         ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *stack, _Alignof(struct ta_visit));
     ta_place place = {compilation, program->sources[root], root, 0};
-    if (!order || !visited || !stack) return ta_limit(&place, "imports exceed compilation workspace");
+    if (!order || !order_work || !visited || !stack) return ta_limit(&place, "imports exceed compilation workspace");
     ta_zero(visited, sources);
     /* Each module's place in the start's order, as ta_compile_initializers visits them. */
     uint32_t depth = 1, finished = 0;
@@ -1640,9 +1641,82 @@ static bool ta_settled_imports(ta_compilation *compilation, ta_program *program,
         place = (ta_place){compilation, program->sources[entry->source], entry->source, entry->offset};
         if (entry->namespace == TA_IMPORT_COMPUTED)
             return ta_error(&place, "an import() of a computed specifier in a program with top-level await is not supported");
-        uint32_t module = program->namespace_target[entry->namespace] ? program->namespace_target[entry->namespace] - 1 : entry->namespace;
-        if (started[module] && (!started[entry->source] || order[module] >= order[entry->source]))
-            return ta_error(&place, "import() of a module the top-level await's start may not have evaluated yet is not supported");
+        /* The module and what it imports: each the start evaluates must be finished by then. */
+        ta_zero(visited, sources);
+        uint32_t pending = 0;
+        order_work[pending++] = entry->namespace;
+        visited[entry->namespace] = true;
+        while (pending) {
+            uint32_t module = order_work[--pending];
+            if (started[module] && (!started[entry->source] || order[module] >= order[entry->source]))
+                return ta_error(&place, "import() of a module the top-level await's start may not have evaluated yet is not supported");
+            for (const ta_dependency *d = program->plans[module].dependency; d; d = d->next)
+                if (!visited[d->source]) { visited[d->source] = true; order_work[pending++] = d->source; }
+        }
+    }
+    return true;
+}
+
+/* Whether an evaluator calls the dependency's: a module it evaluates, not one the start does. */
+static bool ta_evaluator_edge(const ta_program *program, uint32_t source)
+{
+    return program->plans[source].evaluator && program->plans[source].evaluated;
+}
+
+/* An evaluator whose graph reaches a module with a top-level await is an async function: its
+ * module's steps await, and so does its call of each such dependency's evaluator, through the
+ * import helper's asyncEvaluate, which evaluates once and hands every caller the same promise.
+ * Inside an import cycle such a graph would wait on itself, and the start evaluates an import
+ * defer's module synchronously: both are refused. */
+static bool ta_async_evaluators(ta_compilation *compilation, ta_program *program)
+{
+    uint32_t sources = compilation->source_count;
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (uint32_t s = 0; s < sources; ++s) {
+            const ta_module_plan *plan = &program->plans[s];
+            if (!ta_evaluator_edge(program, s) || program->functions[plan->evaluator - 1].async) continue;
+            bool awaits = plan->awaits;
+            for (const ta_dependency *d = plan->dependency; d && !awaits; d = d->next)
+                awaits = ta_evaluator_edge(program, d->source) && program->functions[program->plans[d->source].evaluator - 1].async;
+            if (!awaits) continue;
+            ta_function *fn = &program->functions[plan->evaluator - 1];
+            fn->async = fn->generator = changed = true;
+        }
+    }
+    for (uint32_t s = 0; s < sources; ++s) {
+        uint32_t deferred = program->plans[s].deferred;
+        uint32_t namespace = deferred && program->namespace_module ? program->namespace_module[deferred - 1] : 0;
+        uint32_t evaluator = namespace ? program->plans[namespace - 1].evaluator : 0;
+        if (evaluator && program->functions[evaluator - 1].async) {
+            ta_place at = {compilation, program->sources[deferred - 1], deferred - 1, 0};
+            return ta_error(&at, "import defer of a module with top-level await is not supported");
+        }
+    }
+    /* A cycle: an edge back to a module still on the walk's path, whose evaluator awaits. */
+    uint8_t *color = ta_allocate(program->scratch, (size_t)sources + 1, 1);
+    struct ta_visit { uint32_t source; const ta_dependency *next; } *stack =
+        ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *stack, _Alignof(struct ta_visit));
+    ta_place place = {compilation, program->sources[compilation->request->entry_source], compilation->request->entry_source, 0};
+    if (!color || !stack) return ta_limit(&place, "imports exceed compilation workspace");
+    ta_zero(color, sources);
+    for (uint32_t s = 0; s < sources; ++s) {
+        if (color[s] || !ta_evaluator_edge(program, s) || !program->functions[program->plans[s].evaluator - 1].async) continue;
+        uint32_t depth = 1;
+        stack[0] = (struct ta_visit){s, program->plans[s].dependency};
+        color[s] = 1;
+        while (depth) {
+            struct ta_visit *top = &stack[depth - 1];
+            if (!top->next) { color[top->source] = 2; --depth; continue; }
+            uint32_t target = top->next->source;
+            top->next = top->next->next;
+            if (!ta_evaluator_edge(program, target)) continue;
+            if (color[target] == 1 && program->functions[program->plans[target].evaluator - 1].async) {
+                ta_place at = {compilation, program->sources[target], target, 0};
+                return ta_error(&at, "import() of a module with top-level await in an import cycle is not supported");
+            }
+            if (color[target] == 0) { color[target] = 1; stack[depth++] = (struct ta_visit){target, program->plans[target].dependency}; }
+        }
     }
     return true;
 }
@@ -1773,7 +1847,6 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
                 program->flag_count = flags;
                 break;
             }
-            if (plan->awaits) return ta_error(&at, "import() of a module with top-level await is not supported");
             if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&at, "functions exceed compilation workspace");
             uint32_t end = (uint32_t)compilation->sources[source].text.length;
             program->functions[program->function_count++] = (ta_function){.source = source, .name = ta_text("import"),
@@ -1785,6 +1858,7 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
                 if (!started[d->source] && !program->plans[d->source].evaluator) work[pending++] = d->source;
         }
     }
+    if (!ta_async_evaluators(compilation, program)) return false;
     uint32_t helper = program->import_helper - 1;
     if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&place, "functions exceed compilation workspace");
     program->functions[program->function_count++] = (ta_function){.source = helper, .name = ta_text("refuse"),

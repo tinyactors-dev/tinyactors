@@ -1073,6 +1073,27 @@ static uint32_t ta_tree_ready(ta_ir *ir, const ta_program *program, ta_place mod
     return ir->failed ? 0 : steps;
 }
 
+/* An evaluator's result: an async one's settles its promise (body->generator set). */
+static uint32_t ta_tree_evaluated(ta_ir *ir, const ta_body *body, uint32_t value)
+{
+    if (body->generator == 0) return value;
+    uint32_t arguments[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = body->generator - 1, .type = TA_BOOLEAN}), value};
+    return ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GENERATOR_RETURN,
+        .type = TA_DYNAMIC, .arguments = {arguments, 2}});
+}
+
+/* An evaluator as a value: its definition's one closure (ta_tree_definition_value's). */
+static uint32_t ta_tree_evaluator_value(ta_ir *ir, ta_program *program, uint32_t definition)
+{
+    if (!ta_address_definition(program, definition)) return 0;
+    int32_t slot = (int32_t)(TA_FIRST_GUEST_SLOT + definition);
+    uint32_t value = !program->linked ? ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_FUNCTION}) :
+        ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_NEW, .type = TA_FUNCTION,
+            .arguments = {(uint32_t[]){ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = slot, .type = TA_BOOLEAN}),
+            ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN})}, 2}});
+    return ta_ir_box(ir, value, 0);
+}
+
 /* An evaluator: unless its flag says the module is evaluated, it marks it so (before its
  * dependencies, which closes a cycle as InnerModuleEvaluation does), runs the evaluators of the
  * dependencies the start leaves, then the module's steps. Then it returns the namespace object when
@@ -1109,12 +1130,34 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
         bool returns = program->namespace_target[module] || (name.length > deferred.length &&
             ta_equal((ta_bytes){name.data + name.length - deferred.length, deferred.length}, deferred));
         const ta_module_binding *namespace = returns ? ta_own_binding(program, module, ta_text("namespace")) : NULL;
+        /* An async evaluator (ta_async_evaluators) runs in its generic entry, as an async function's body
+         * does: its start, then the steps, which may await, and its result settles its promise. */
+        bool async = source->async;
+        if (async && !body->generic_source) {
+            if (!ta_start_write(&tree, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}))) return false;
+            ta_write_byte(&body->writer, TA_OP_END);
+            (void)ta_bc_series_close(body);
+            return !body->writer.failed;
+        }
+        if (async) {
+            ta_function *fn = body->function;
+            uint32_t self = ta_frame_local(program->scratch, fn, TA_BOOLEAN);
+            if (self == UINT32_MAX || ta_frame_local(program->scratch, fn, TA_DYNAMIC) != self + 1 ||
+                ta_frame_local(program->scratch, fn, TA_BOOLEAN) != self + 2) return false;
+            body->generator = self + 1;
+            uint32_t argument = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+            uint32_t started = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ASYNC_START,
+                .type = TA_BOOLEAN, .arguments = {&argument, 1}});
+            if (!ta_start_write(&tree, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = self, .variable = TA_BOOLEAN, .value = started})))
+                return false;
+            ir = ta_start_begin(&tree, body, TA_DYNAMIC);
+        }
         if (plan->evaluated) {
             /* Evaluated already: it returns at once; else it marks itself, then runs its dependencies. */
             uint32_t value = !namespace ?
                 ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}) :
                 ta_ir_box(ir, ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = namespace->index, .type = namespace->type}), 0);
-            uint32_t returned = ta_ir_return(ir, (ta_ir_return_fields){.value = value});
+            uint32_t returned = ta_ir_return(ir, (ta_ir_return_fields){.value = ta_tree_evaluated(ir, body, value)});
             uint32_t steps[2];
             uint32_t count = 0;
             steps[count++] = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID,
@@ -1124,12 +1167,31 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
                 .value = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN})});
             uint32_t block = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, count}});
             if (plan->entered) ta_ir_attach(ir, block, ta_tree_flag_set(ir, plan->entered));
+            /* Each dependency in order: an async one's evaluation is started (asyncEvaluate, once for
+             * every importer), a synchronous one's run; then each started one is awaited. */
+            uint32_t first_started = UINT32_MAX, started_count = 0;
             for (const ta_dependency *d = plan->dependency; d; d = d->next) {
                 if (!program->plans[d->source].evaluated) continue;
-                uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
-                    .definition = program->plans[d->source].evaluator - 1, .type = TA_DYNAMIC});
+                uint32_t evaluator = program->plans[d->source].evaluator;
+                if (async && program->functions[evaluator - 1].async) {
+                    uint32_t helper = ta_find_function(program, program->import_helper - 1, ta_text("asyncEvaluate"));
+                    uint32_t local = ta_frame_local(program->scratch, body->function, TA_DYNAMIC);
+                    uint32_t argument = ta_tree_evaluator_value(ir, program, evaluator - 1);
+                    if (helper == UINT32_MAX || local == UINT32_MAX || argument == 0 ||
+                        (first_started != UINT32_MAX && local != first_started + started_count)) return false;
+                    if (first_started == UINT32_MAX) first_started = local;
+                    ++started_count;
+                    ta_ir_attach(ir, block, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = local, .variable = TA_DYNAMIC,
+                        .value = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper, .type = TA_DYNAMIC,
+                            .arguments = {&argument, 1}})}));
+                    continue;
+                }
+                uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = evaluator - 1, .type = TA_DYNAMIC});
                 ta_ir_attach(ir, block, ta_ir_drop(ir, (ta_ir_drop_fields){.value = call}));
             }
+            for (uint32_t i = 0; i < started_count; ++i)
+                ta_ir_attach(ir, block, ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_start_awaited(ir, body,
+                    ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = first_started + i, .type = TA_DYNAMIC}))}));
             if (!ta_start_write(&tree, block)) return false;
             ta_place place = {reader->compilation, program->sources[module], module, 0};
             if (plan->first && !ta_module_lower(unit, &(ta_module_target){&place, body, false})) return false;
@@ -1139,9 +1201,9 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
             }
             ir = ta_start_begin(&tree, body, TA_DYNAMIC);
         }
-        root = !namespace ?
+        root = ta_tree_evaluated(ir, body, !namespace ?
             ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC}) :
-            ta_ir_box(ir, ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = namespace->index, .type = namespace->type}), 0);
+            ta_ir_box(ir, ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = namespace->index, .type = namespace->type}), 0));
     }
     if (!ta_start_write(&tree, root)) return false;
     ta_write_byte(&body->writer, TA_OP_END);
@@ -1248,8 +1310,8 @@ static bool ta_tree_import_enter(ta_tree_lowering *lowering, ta_tree_frame *fram
 }
 
 /* Then dynamicImport(the namespace module's evaluator, the refusal, the options, the type the
- * compilation resolved: 1 for json, 2 for text, 0 for none), a promise of the module's namespace object (the
- * helper's text, imports.c). */
+ * compilation resolved: 1 for json, 2 for text, 0 for none, and true for a missing module or 2 for an
+ * async evaluator), a promise of the module's namespace object (the helper's text, imports.c). */
 static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     ta_program *program = lowering->program;
@@ -1288,7 +1350,9 @@ static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame
         ta_tree_definition_value(lowering, program->import_refusal - 1, site),
         options,
         ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = entry->type}), site),
-        ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = missing, .type = TA_BOOLEAN}), site)};
+        !missing && program->functions[evaluator - 1].async ?
+            ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 2}), site) :
+            ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = missing, .type = TA_BOOLEAN}), site)};
     if (!arguments[0] || !arguments[1]) return false;
     return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper,
         .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 5}}));

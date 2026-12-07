@@ -376,12 +376,10 @@ static bool ta_start_bindings(ta_body *body)
 
 /* One await of undefined, its value dropped: what a module's importers wait for after a module
  * with a top-level await (ta_tree_await's tree). */
-static bool ta_start_await(ta_body *body)
+uint32_t ta_start_awaited(ta_ir *ir, const ta_body *body, uint32_t awaited)
 {
-    ta_start_tree tree;
-    ta_ir *ir = ta_start_begin(&tree, body, TA_VOID);
     uint32_t self = body->generator - 1, value = self + 1;
-    uint32_t arguments[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = self, .type = TA_BOOLEAN}), ta_start_undefined(ir)};
+    uint32_t arguments[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = self, .type = TA_BOOLEAN}), awaited};
     uint32_t yielded = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_GENERATOR_YIELD,
         .type = TA_DYNAMIC, .arguments = {arguments, 2}});
     body->program->exception_tag = true;
@@ -390,10 +388,18 @@ static bool ta_start_await(ta_body *body)
     uint32_t resume = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_RESUME_KIND, .type = TA_BOOLEAN});
     uint32_t is_throw = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_EQ, .type = TA_BOOLEAN,
         .left = resume, .right = ta_start_word(ir, TA_TINYSCRIPT_THROW)});
-    uint32_t steps[2] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = value, .variable = TA_DYNAMIC, .value = yielded}),
+    uint32_t steps[3] = {ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = value, .variable = TA_DYNAMIC, .value = yielded}),
                          ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = is_throw,
-                             .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&throw, 1}})})};
-    return ta_start_write(&tree, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, 2}}));
+                             .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&throw, 1}})}),
+                         ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = value, .type = TA_DYNAMIC})};
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {steps, 3}});
+}
+
+static bool ta_start_await(ta_body *body)
+{
+    ta_start_tree tree;
+    ta_ir *ir = ta_start_begin(&tree, body, TA_VOID);
+    return ta_start_write(&tree, ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_start_awaited(ir, body, ta_start_undefined(ir))}));
 }
 
 /* The module's evaluation ends with the jobs it queued run (9.5, HostEnqueuePromiseJob: the

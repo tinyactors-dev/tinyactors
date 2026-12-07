@@ -719,6 +719,9 @@ typedef struct {
 } ta_start_tree;
 ta_ir *ta_start_begin(ta_start_tree *tree, ta_body *body, uint8_t result);
 bool ta_start_write(ta_start_tree *tree, uint32_t root);
+/* await awaited in an async body the compiler writes (body->generator set): the fulfilled value, or
+ * the rejection thrown. */
+uint32_t ta_start_awaited(ta_ir *ir, const ta_body *body, uint32_t awaited);
 /* this (the frame's row of kw_this): a script's global object or a module's undefined at the top level, ta_tree_class_this in a function. */
 bool ta_tree_this(ta_tree_lowering *lowering, ta_tree_frame *frame);
 /* The value this has where the lowering is: a function's (ta_tree_class_this), or at the top level a
