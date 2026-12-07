@@ -442,11 +442,14 @@ divergences is empty. Three tests pass only on the engine:
 `Instant.prototype.since` and `Instant.prototype.until`, which also fail
 under `mise run t262`.
 
-The tests of SharedArrayBuffer, Atomics and `$262.agent` are the one
-listed category, `shared-memory`: `tinyscript-runtime.wasm` lends its executors
+The list has two categories. The tests of SharedArrayBuffer, Atomics and
+`$262.agent` are `shared-memory`: `tinyscript-runtime.wasm` lends its executors
 no shared memory, so `new SharedArrayBuffer` is UNSUPPORTED on the
 engine, and `tests/wasm-host/host.mjs` answers no `atomics.*` or
-`agent.*` request.
+`agent.*` request. The `tco` tests are `tail-calls`: `tinyscript run`'s
+register bytecode gives a tail call's frame the caller's place, while a
+wasm-host module calls with `call`, not `return_call`, so a recursion
+100,000 calls deep overflows the engine's stack.
 
 The first run found 32 divergences, which are now fixed. 18 were URI
 tests that throw tens of thousands of errors in one call: each throw to

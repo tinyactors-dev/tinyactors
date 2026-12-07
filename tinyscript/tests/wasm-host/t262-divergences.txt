@@ -447,3 +447,35 @@ staging/built-ins/Object/preventExtensions/preventExtensions-variable-length-typ
 staging/built-ins/Object/seal/seal-variable-length-typed-arrays.js shared-memory
 staging/built-ins/Reflect/preventExtensions/preventExtensions-variable-length-typed-arrays.js shared-memory
 staging/sm/Atomics/cross-compartment.js shared-memory
+# tail-calls: tinyscript run's register bytecode gives a tail call's frame the caller's place, and
+# --target wasm-host compiles a call as call, not return_call, so the engine's stack overflows.
+language/expressions/call/tco-call-args.js tail-calls
+language/expressions/call/tco-member-args.js tail-calls
+language/expressions/coalesce/tco-pos-null.js tail-calls
+language/expressions/coalesce/tco-pos-undefined.js tail-calls
+language/expressions/comma/tco-final.js tail-calls
+language/expressions/conditional/tco-cond.js tail-calls
+language/expressions/conditional/tco-pos.js tail-calls
+language/expressions/logical-and/tco-right.js tail-calls
+language/expressions/logical-or/tco-right.js tail-calls
+language/expressions/tagged-template/tco-call.js tail-calls
+language/expressions/tagged-template/tco-member.js tail-calls
+language/expressions/tco-pos.js tail-calls
+language/statements/block/tco-stmt-list.js tail-calls
+language/statements/block/tco-stmt.js tail-calls
+language/statements/do-while/tco-body.js tail-calls
+language/statements/for/tco-const-body.js tail-calls
+language/statements/for/tco-let-body.js tail-calls
+language/statements/for/tco-lhs-body.js tail-calls
+language/statements/for/tco-var-body.js tail-calls
+language/statements/if/tco-else-body.js tail-calls
+language/statements/if/tco-if-body.js tail-calls
+language/statements/labeled/tco.js tail-calls
+language/statements/return/tco.js tail-calls
+language/statements/switch/tco-case-body-dflt.js tail-calls
+language/statements/switch/tco-case-body.js tail-calls
+language/statements/switch/tco-dftl-body.js tail-calls
+language/statements/try/tco-catch-finally.js tail-calls
+language/statements/try/tco-catch.js tail-calls
+language/statements/try/tco-finally.js tail-calls
+language/statements/while/tco-body.js tail-calls

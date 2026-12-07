@@ -2612,10 +2612,105 @@ static __attribute__((noinline)) bool ta_bc_namespace_read(ta_tinyscript_executo
     return entry != NULL && ta_module_namespace_read(invocation, entry, &read->result);
 }
 
+/* A tail call (TA_BC_TAIL_CALL, PrepareForTailCall 15.10.3): the caller's frame, at the top, and the
+ * call; next, the callee's frame that took its place, or NULL with the error its push raised. */
+typedef struct { ta_frame *frame; const ta_bc_op *ip; const uint8_t *args; ta_frame *next; } ta_bc_tail_call;
+enum { TA_BC_TAIL_ARGUMENTS = 16 };
+
+/* A direct call's (TA_BC_TAIL_GUEST): the callee's frame takes the caller's when it has register
+ * code, its arguments in its first locals as TA_BC_CALL_GUEST passes them. */
+static bool ta_bc_tail_guest(ta_tinyscript_executor *invocation, ta_bc_tail_call *tail)
+{
+    const ta_bc_op *ip = tail->ip;
+    const ta_prepared_function *target = &invocation->module->functions[ip->aux];
+    const ta_binary64 *locals = tail->frame->locals;
+    uint32_t argc = ip->c & 0x7fu, base = tail->frame->value_base;
+    if (target->bc == NULL || argc > TA_BC_TAIL_ARGUMENTS) return false;
+    ta_binary64 moved[TA_BC_TAIL_ARGUMENTS];
+    if (argc > 2u) {
+        const uint8_t *regs = tail->args + ta_bc_args_offset(ip);
+        for (uint32_t k = 0; k < argc; ++k) moved[k] = locals[regs[k]];
+    } else {
+        if (argc >= 1u) moved[0] = locals[ip->a];
+        if (argc >= 2u) moved[1] = locals[ip->b];
+    }
+    ta_pop_frame(invocation);
+    invocation->hot.value_count = base;
+    ta_frame *next = tail->next = ta_push_frame(invocation, target->frame_width);
+    if (next == NULL) return true;
+    next->function = target;
+    next->position = 0;
+    next->generator = 0;
+    next->truth_result = false;
+    next->return_mode = TA_RETURN_PLAIN;
+    next->value_base = base;
+    for (uint32_t k = 0; k < argc; ++k) next->locals[k] = moved[k];
+    for (uint32_t k = argc; k < target->root_count; ++k) next->locals[k].bits = 0;
+    for (uint32_t k = 0; k < target->constant_count; ++k) next->locals[target->const_base + k].number = target->constants[k];
+    return true;
+}
+
+/* Replaces the caller's frame by the callee's when the callee is a guest function the plain dispatch
+ * reaches with register code and the caller's return does nothing but give its result: not a
+ * generator's, a trap's, a constructor's or one a truth result waits on. False leaves everything as
+ * it was, for the dispatch call, whose result the RETURN after it gives. */
+static __attribute__((noinline)) bool ta_bc_tail_frame(ta_tinyscript_executor *invocation, ta_bc_tail_call *tail)
+{
+    const ta_tinyscript_module *module = invocation->module;
+    const ta_bc_op *ip = tail->ip;
+    const ta_frame *frame = tail->frame;
+    ta_binary64 *locals = frame->locals;
+    if (invocation->frame_count < TA_FRAME_INLINE || frame->generator != 0 || frame->return_mode != TA_RETURN_PLAIN ||
+        frame->truth_result || invocation->frame_count == invocation->initializing) return false;
+    if (ip->opcode == TA_BC_TAIL_GUEST) return ta_bc_tail_guest(invocation, tail);
+    const uint8_t *regs = tail->args + ta_bc_args_offset(ip);
+    ta_binary64 callee = locals[regs[1]];
+    uint32_t supplied = ip->a;
+    if (ta_tag_kind(callee.bits) != TA_FUNCTION || module->plain_dispatch == NULL || ip->aux + 1u != module->dispatch ||
+        supplied > TA_BC_TAIL_ARGUMENTS) return false;
+    int32_t raw = (int32_t)callee.bits;
+    uint32_t slot = raw >= 0 ? (uint32_t)raw : 0;
+    if (raw < 0) {
+        const ta_object *entry = ta_session_object_at(invocation, (uint32_t)(-raw), TA_OBJECT_CLOSURE);
+        const ta_closure *closure = entry ? entry->value.closure : NULL;
+        if (closure && closure->count == closure->capacity) slot = closure->function;
+    }
+    const ta_funcref_table *table = &module->tables[module->plain_dispatch->table_index];
+    if (slot < TA_FIRST_GUEST_SLOT || slot >= table->length || table->slots[slot] == 0 ||
+        table->slots[slot] - 1 < module->import_count) return false;
+    const ta_prepared_function *target = &module->functions[table->slots[slot] - 1];
+    if (!target->dispatch_match || target->bc == NULL) return false;
+    /* The arguments leave the caller's locals before the callee's frame takes their place. */
+    uint32_t arity = module->functions[ip->aux].type->count - 3u, base = frame->value_base;
+    ta_binary64 moved[TA_BC_TAIL_ARGUMENTS + 1], undefined = ta_pack_value(TA_VOID, 0);
+    moved[0] = locals[regs[0]];
+    for (uint32_t k = 0; k < supplied; ++k) moved[1u + k] = locals[regs[2u + k]];
+    ta_pop_frame(invocation);
+    invocation->hot.value_count = base;
+    ta_frame *next = tail->next = ta_push_frame(invocation, target->frame_width);
+    if (next == NULL) return true;
+    next->function = target;
+    next->position = 0;
+    next->generator = 0;
+    next->truth_result = false;
+    next->return_mode = TA_RETURN_PLAIN;
+    next->value_base = base;
+    ta_binary64 *into = next->locals;
+    for (uint32_t k = 0; k <= supplied; ++k) into[k] = moved[k];
+    for (uint32_t k = supplied; k < arity; ++k) into[1u + k] = undefined;
+    into[arity + 1u] = callee;
+    into[arity + 2u] = undefined;
+    into[arity + 3u].number = (double)supplied;
+    for (uint32_t k = arity + 4u; k < target->root_count; ++k) into[k].bits = 0;
+    for (uint32_t k = 0; k < target->constant_count; ++k) into[target->const_base + k].number = target->constants[k];
+    return true;
+}
+
 static inline bool ta_bc_op_writes_dst(const ta_tinyscript_module *module, const ta_bc_op *op)
 {
-    if (op->opcode == TA_BC_DISPATCH_CALL || op->opcode == TA_BC_SCALAR) return true;
-    if (op->opcode == TA_BC_CALL_GUEST || op->opcode == TA_BC_CALL_INTRINSIC || op->opcode == TA_BC_CALL_INDIRECT)
+    if (op->opcode == TA_BC_DISPATCH_CALL || op->opcode == TA_BC_TAIL_CALL || op->opcode == TA_BC_SCALAR) return true;
+    if (op->opcode == TA_BC_CALL_GUEST || op->opcode == TA_BC_TAIL_GUEST || op->opcode == TA_BC_CALL_INTRINSIC ||
+        op->opcode == TA_BC_CALL_INDIRECT)
         return (op->c & 0x80u) != 0;
     return op->opcode >= TA_BC_VALUE_NUMBER && op->opcode < TA_BC_CALL_INTRINSIC &&
            module->functions[op->aux].type->result != TA_VOID;
@@ -3200,6 +3295,21 @@ static bool ta_bc_scalar(ta_tinyscript_executor *invocation, ta_frame *frame, co
     frame->locals[ip->dst] = values[base];
     invocation->hot.value_count = base;
     return true;
+}
+
+/* A tail call: the callee's frame in the caller's place, or, when ta_bc_tail_frame declines, the
+ * call the instruction stands for. */
+static __attribute__((noinline)) ta_bc_step_result ta_bc_tail_slow(ta_tinyscript_executor *invocation, ta_bc_step *step)
+{
+    ta_bc_tail_call tail = {.frame = step->frame, .ip = step->ip, .args = step->frame->function->bc_args};
+    if (!ta_bc_tail_frame(invocation, &tail))
+        return step->ip->opcode == TA_BC_TAIL_GUEST ? ta_bc_guest_slow(invocation, step) : ta_bc_dispatch_slow(invocation, step);
+    step->remaining -= step->remaining < step->ip->cost ? step->remaining : step->ip->cost;
+    if (tail.next != NULL) return TA_BC_STEP_RELOAD;
+    uint64_t spent = step->fuel - step->remaining;
+    bool caught = invocation->hot.pending_error && ta_dispatch_error(invocation, &spent, step->fuel);
+    step->remaining = step->fuel - spent;
+    return caught ? TA_BC_STEP_RELOAD : TA_BC_STEP_EXIT;
 }
 
 /* The operators the register loop leaves to the stack machine's step, out of its way: TA_BC_SCALAR
@@ -4959,6 +5069,16 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 }
                 ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
                 ta_bc_step_result res = ta_bc_dispatch_slow(invocation, &step);
+                remaining = step.remaining;
+                if (res == TA_BC_STEP_CONTINUE) { ++ip; continue; }
+                if (res == TA_BC_STEP_RELOAD) goto reload_bc;
+                run->spent = fuel - remaining;
+                return;
+            }
+            case TA_BC_TAIL_CALL:
+            case TA_BC_TAIL_GUEST: {
+                ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
+                ta_bc_step_result res = ta_bc_tail_slow(invocation, &step);
                 remaining = step.remaining;
                 if (res == TA_BC_STEP_CONTINUE) { ++ip; continue; }
                 if (res == TA_BC_STEP_RELOAD) goto reload_bc;

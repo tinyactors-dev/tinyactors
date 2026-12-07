@@ -1659,4 +1659,17 @@ export function main() {
 }</file>
     <command args="run comma-void.js"><stdout>[[null,null,null],["unpaid",7,"items",2,"valid",7,"done"]]</stdout></command>
   </case>
+  <case id="tail-calls-reuse-frames">
+    <description>A call in tail position (a return's call, a direct callee's or one through a function value) gives its frame the caller's place, so a recursion 200,000 calls deep runs in bounded frames instead of throwing RangeError; a tail call of a native function is an ordinary call.</description>
+    <file name="main.js">function settle(balance, payments) {
+    if (payments === 0) return balance;
+    return settle(balance - 1, payments - 1);
+}
+const retry = (attempt, limit, next) =&gt; attempt === limit ? attempt : next(attempt + 1, limit, next);
+function larger(left, right) { return Math.max(left, right); }
+console.log(settle(250000, 200000), retry(0, 200000, retry), larger(3, 7));
+</file>
+    <command args="run main.js"><stdout>50000 200000 7
+</stdout></command>
+  </case>
 </cases>

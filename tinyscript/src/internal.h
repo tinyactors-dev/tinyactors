@@ -554,6 +554,11 @@ typedef enum {
      * to the one the i32 in a indexes, or to the last (the default's) for an index past them. */
     TA_BC_JMP_TABLE,
     TA_BC_FAR_TARGET,
+    /* A TA_BC_DISPATCH_CALL and a TA_BC_CALL_GUEST in tail position (emit-bc.c, ta_bc_tail_position),
+     * the RETURN of its result after it: a guest callee with register code takes the caller's frame.
+     * Their operands and dst are the call's. Last, so that the opcodes before keep their numbers. */
+    TA_BC_TAIL_CALL,
+    TA_BC_TAIL_GUEST,
     TA_BC_OPCODE_COUNT /* Past the last: the loader refuses it and above. */
 } ta_bc_opcode;
 
@@ -582,7 +587,7 @@ static inline uint32_t ta_bc_wide_operand(const ta_bc_op *op)
 static inline uint32_t ta_bc_args_offset(const ta_bc_op *op)
 {
     switch (op->opcode) {
-        case TA_BC_SHAPE_WRITE: case TA_BC_SHAPE_LITERAL: case TA_BC_DISPATCH_CALL:
+        case TA_BC_SHAPE_WRITE: case TA_BC_SHAPE_LITERAL: case TA_BC_DISPATCH_CALL: case TA_BC_TAIL_CALL:
             return (uint32_t)op->b | (uint32_t)op->c << 8;
         default: return (uint32_t)op->a | (uint32_t)op->b << 8;
     }

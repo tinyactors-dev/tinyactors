@@ -1780,6 +1780,26 @@ typedef struct {
     uint8_t type;
 } ta_bc_result;
 
+/* Whether the call at index, which gives a result, is in tail position (HasCallInTailPosition,
+ * 15.10.2): the op after it, or the end of the plain jumps from there, returns its result, and no
+ * handler covers it, so nothing of the function runs after the call. Every function is strict code,
+ * where such a call is a tail call (PrepareForTailCall). */
+static bool ta_bc_tail_position(const ta_bc_emitter *emitter, uint32_t index)
+{
+    enum { TA_BC_TAIL_JUMPS = 8 };
+    const ta_bc_raw_op *call = &emitter->ops[index];
+    if (call->opcode == TA_BC_CALL_GUEST && (call->third & 0x80u) == 0) return false;
+    uint32_t at = index + 1u;
+    for (uint32_t jumps = 0; jumps < TA_BC_TAIL_JUMPS && at < emitter->op_count &&
+         emitter->ops[at].opcode == TA_BC_JMP && emitter->ops[at].third == 0; ++jumps)
+        at = emitter->ops[at].auxiliary;
+    const ta_bc_raw_op *next = at < emitter->op_count ? &emitter->ops[at] : NULL;
+    if (next == NULL || next->opcode != TA_BC_RETURN || next->first == 0 || next->destination != call->destination) return false;
+    for (uint32_t k = 0; k < emitter->handler_count; ++k)
+        if (emitter->handlers[k].start <= index && index < emitter->handlers[k].end) return false;
+    return true;
+}
+
 /* Writes the function's payload and its call and position sites from what the emitter's walks
  * emitted, at the bottom of the scratch arena; false, with the bottom as it was, if the function
  * declined. */
@@ -1867,6 +1887,8 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     for (uint32_t index = 0; index < emitter.op_count; ++index) {
         ta_bc_op packed = {0};
         ta_bc_remap_op(&emitter.ops[index], &layout, &packed);
+        if ((packed.opcode == TA_BC_DISPATCH_CALL || packed.opcode == TA_BC_CALL_GUEST) && ta_bc_tail_position(&emitter, index))
+            packed.opcode = packed.opcode == TA_BC_DISPATCH_CALL ? TA_BC_TAIL_CALL : TA_BC_TAIL_GUEST;
         if (packed.opcode == TA_BC_FAR_TARGET) {
             /* A far jump's target is the jump's; a table's its own. */
             uint8_t owner = emitter.ops[index - 1u].opcode;
@@ -2167,7 +2189,7 @@ bool ta_bc_link(ta_program *program)
                  * a plain call of it is an intrinsic call. */
                 target = program->intrinsic_slots[TA_INTRINSIC_CALL_NATIVE_FRAME] - 1u;
                 uint8_t *opcode = (uint8_t *)owner->bc_code.data + call->op_offset - 6u;
-                if (*opcode == TA_BC_CALL_GUEST) *opcode = TA_BC_CALL_INTRINSIC;
+                if (*opcode == TA_BC_CALL_GUEST || *opcode == TA_BC_TAIL_GUEST) *opcode = TA_BC_CALL_INTRINSIC;
             } else if (!program->dispatch) {
                 if (owner->bc_only) return false; /* Nothing else runs it. */
                 owner->bc_code = (ta_bytes){0};
