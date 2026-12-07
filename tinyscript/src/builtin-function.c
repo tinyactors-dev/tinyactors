@@ -696,9 +696,9 @@ bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee)
     while ((proxy = ta_proxy_object(state, callee)) != NULL) callee = proxy->value.proxy.target;
     while ((bound = ta_bound_at(state, callee)) != NULL) callee = bound->target;
     if (ta_source_constructor(callee)) return true;
-    if (ta_tag_kind(callee.bits) == TA_NATIVE && ta_intl_constructor((uint32_t)callee.bits)) return true;
     if (ta_tag_kind(callee.bits) == TA_NATIVE && (uint32_t)callee.bits < TA_NATIVE_COUNT &&
         (ta_constructors[ta_constructor_slots[(uint32_t)callee.bits]].constructible || ta_temporal_constructor((uint32_t)callee.bits))) return true;
+    if (ta_tag_kind(callee.bits) == TA_NATIVE && ta_intl_constructor((uint32_t)callee.bits)) return true;
     if (ta_tag_kind(callee.bits) != TA_FUNCTION)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not a constructor");
     if (!ta_guest_function_value(state, ta_unpack_scalar(callee))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
