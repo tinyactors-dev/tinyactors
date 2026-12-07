@@ -1719,6 +1719,8 @@ bool ta_invoke_escape(ta_tinyscript_executor *state, ta_escape_operation operati
 bool ta_global_object(ta_tinyscript_executor *state);
 bool ta_intrinsic_global(ta_tinyscript_executor *state);
 bool ta_global_own(const ta_tinyscript_executor *state, const ta_key *key, uint64_t *value);
+bool ta_binding_key(const ta_tinyscript_executor *state, const ta_record *record, const ta_key *key);
+ta_record *ta_writable_namespace(ta_tinyscript_executor *state, const ta_record *record, const ta_key *key);
 /* Every intrinsic at once, for the image heap (ta_build_image). */
 bool ta_build_intrinsics(ta_tinyscript_executor *state);
 /* The intrinsic family a well-known slot belongs to (TA_FAMILY_*), or 0 for one every image builds
@@ -2013,6 +2015,15 @@ static inline ta_record *ta_writable_record(ta_tinyscript_executor *state, const
     if (__builtin_expect(record && record->builtin_namespace, 0)) ta_hot(state)->builtins_patched = true;
     if (__builtin_expect(record && record->identity > TA_IMAGE_BASE, 0)) return ta_writable_image_record(state, record);
     return (ta_record *)(uintptr_t)record;
+}
+
+/* The writable record a write of key changes, as ta_writable_record, except that a write to the
+ * global object or the script environment of a key that is no built-in binding (ta_binding_key)
+ * keeps the realm's built-ins unpatched: Zod and Node.js shims add globals of their own at load. */
+static inline ta_record *ta_writable_record_key(ta_tinyscript_executor *state, const ta_record *record, const ta_key *key)
+{
+    if (record->builtin_namespace) return ta_writable_namespace(state, record, key);
+    return ta_writable_record(state, record);
 }
 
 static inline ta_array *ta_writable_array(ta_tinyscript_executor *state, const ta_array *array, double ref)

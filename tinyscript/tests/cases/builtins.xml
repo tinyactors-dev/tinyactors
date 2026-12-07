@@ -1100,4 +1100,14 @@ for-in get
 [ [ 'source', 'import' ] ]
 </stdout></command>
   </case>
+  <case id="global-key-then-builtin">
+    <description>A new key on globalThis leaves the built-ins as they were, and a built-in replaced after it is still seen, by a bare name and through the global object.</description>
+    <file name="global-key.js">globalThis.config ??= { currency: 'EUR' };
+globalThis.config.currency = 'USD';
+const before = Array.isArray([]) &amp;&amp; typeof Object.keys === 'function';
+globalThis.Array = { isArray() { return 'replaced'; } };
+Object = function Order() {};
+export function main() { return [before, Array.isArray([]), Object.name, globalThis.Object.name, config.currency].join(); }</file>
+    <command args="run global-key.js"><stdout>"true,replaced,Order,Order,USD"</stdout></command>
+  </case>
 </cases>

@@ -832,7 +832,7 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
         if (write) {
             if (__builtin_expect(actual != NULL, 0) && ta_typed_indices(record) && ta_numeric_key(&pair.key)) /* Another receiver. */
                 return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key});
-            ta_record *writable = ta_writable_record(state, record);
+            ta_record *writable = ta_writable_record_key(state, record, &pair.key);
             if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             if (!ta_put_data_field(state, writable, &pair)) return false;
             ta_invalidate_record_fields(state, writable);
@@ -890,7 +890,7 @@ bool ta_record_write_plain(ta_tinyscript_executor *state, ta_record_write *write
     if (pair.key.type != TA_STRING || ta_equal(pair.key.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name}) ||
         ta_readonly_property(state, write->receiver, &pair.key)) return true;
     write->done = true;
-    ta_record *writable = ta_writable_record(state, record);
+    ta_record *writable = ta_writable_record_key(state, record, &pair.key);
     if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     if (!ta_put_data_field(state, writable, &pair)) return false;
     ta_invalidate_record_fields(state, writable);

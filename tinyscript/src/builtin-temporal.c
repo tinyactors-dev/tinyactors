@@ -155,7 +155,7 @@ bool ta_temporal_build(ta_tinyscript_executor *state)
         !ta_temporal_named_field(state, (ta_temporal_field){space, "Now"}, ta_pack_value(TA_RECORD, now)) ||
         !ta_temporal_tag(state, ta_new_record_at(state, space), "Temporal")) return false;
     ta_new_record_at(state, space)->builtin_namespace = true;
-    ta_record *writable = ta_writable_record(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_INTRINSIC_GLOBAL)));
+    ta_record *writable = ta_writable_record_key(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_INTRINSIC_GLOBAL)), &name);
     if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     return ta_hidden_field(state, writable, (ta_property_entry){.key = name, .value = ta_pack_value(TA_RECORD, space)});
 }

@@ -123,6 +123,27 @@ bool ta_global_own(const ta_tinyscript_executor *state, const ta_key *key, uint6
     return global && ta_record_own(global, key, value);
 }
 
+/* Whether writing key to a built-in namespace record can change a built-in binding: any key of a
+ * namespace other than the global object and the script environment, and on those two a key the
+ * global object holds hidden, as it holds each built-in (a lexical declaration of it hides one). */
+bool ta_binding_key(const ta_tinyscript_executor *state, const ta_record *record, const ta_key *key)
+{
+    uint32_t global = ta_well_known_id(state, TA_WELL_KNOWN_INTRINSIC_GLOBAL);
+    if (!global || (record->identity != global && record->identity != ta_well_known_id(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT)))
+        return true;
+    const ta_key *own = ta_own_key(ta_record_at(state, global), key);
+    return own && own->hidden;
+}
+
+/* ta_writable_record_key's built-in namespace record: patched unless the key is no binding. */
+ta_record *ta_writable_namespace(ta_tinyscript_executor *state, const ta_record *record, const ta_key *key)
+{
+    bool kept = !ta_hot_view(state)->builtins_patched && !ta_binding_key(state, record, key);
+    ta_record *writable = ta_writable_record(state, record);
+    if (kept) ta_hot(state)->builtins_patched = false;
+    return writable;
+}
+
 /* A private record holds lexical values and remembers names declared with
  * var or by a function declaration. Object properties with the same spelling
  * retain independent values. */
@@ -173,9 +194,9 @@ static bool ta_environment_request(ta_tinyscript_executor *state, uint32_t mode,
             ta_record *made = ta_new_record_at(state, ta_pop(state));
             made->builtin_namespace = true;
             ta_set_well_known(state, TA_WELL_KNOWN_SCRIPT_ENVIRONMENT, made->identity);
-            if (mode >= TA_ENV_CREATE_LET) ta_hot(state)->builtins_patched = true;
+            if (mode >= TA_ENV_CREATE_LET && ta_binding_key(state, made, &entry.key)) ta_hot(state)->builtins_patched = true;
         } else {
-            ta_record *writable = ta_writable_record(state, env);
+            ta_record *writable = ta_writable_record_key(state, env, &entry.key);
             if (!writable || !ta_record_put(writable, &entry, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
     }
@@ -272,7 +293,7 @@ bool ta_global_binding(ta_tinyscript_executor *state, uint32_t intrinsic)
         if (!ta_property_key(state, name, &field.key)) return false;
         if (ta_global_own(state, &field.key, &(uint64_t){0})) return true;
         field.key.permanent = true;
-        ta_record *global = ta_writable_record(state, ta_record_at(state, handle));
+        ta_record *global = ta_writable_record_key(state, ta_record_at(state, handle), &field.key);
         if (!global) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         if (!ta_put_data_field(state, global, &field)) return false;
         ta_invalidate_fields(state);
@@ -292,7 +313,7 @@ bool ta_global_binding(ta_tinyscript_executor *state, uint32_t intrinsic)
                     return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to const");
             }
             field.value = value.bits;
-            ta_record *writable = ta_writable_record(state, env);
+            ta_record *writable = ta_writable_record_key(state, env, &field.key);
             return (writable && ta_record_put(writable, &field, ta_heap_arena(state))) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
     }
