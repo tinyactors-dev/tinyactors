@@ -729,8 +729,7 @@ built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
 # built-ins/Set: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected a MyError to be thrown but no exception was thrown at all
 built-ins/Set/set-get-add-method-failure.js
 
-# built-ins/String: 24 failing (17 run now: runtime-error 16, timeout 1; 7 not run); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
-built-ins/String/S15.5.1.1_A1_T8.js
+# built-ins/String: 22 failing (runtime-error 21, timeout 1); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/String/S15.5.2.1_A1_T10.js
 built-ins/String/S15.5.2.1_A1_T11.js
 built-ins/String/S15.5.2.1_A1_T12.js
@@ -746,7 +745,6 @@ built-ins/String/prototype/matchAll/regexp-is-undefined-or-null-invokes-matchAll
 built-ins/String/prototype/replace/S15.5.4.11_A1_T9.js
 built-ins/String/prototype/replaceAll/replaceValue-call-matching-empty.js
 built-ins/String/prototype/search/S15.5.4.12_A1_T9.js
-built-ins/String/prototype/slice/S15.5.4.13_A1_T5.js
 built-ins/String/prototype/slice/S15.5.4.13_A1_T9.js
 built-ins/String/prototype/split/separator-override-valueof.js
 built-ins/String/prototype/substring/S15.5.4.15_A1_T9.js
@@ -983,13 +981,12 @@ built-ins/parseFloat/S15.1.2.3_A1_T7.js
 built-ins/parseInt/S15.1.2.2_A1_T7.js
 built-ins/parseInt/S15.1.2.2_A3.1_T7.js
 
-# harness: 7 failing (wrong-output 1, runtime-error 6); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# harness: 6 failing (wrong-output 1, runtime-error 5); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 harness/assert-throws-same-realm.js
 harness/asyncHelpers-throwsAsync-same-realm.js
 harness/deepEqual-deep.js
 harness/deepEqual-mapset.js
 harness/deepEqual-object.js
-harness/deepEqual-primitives.js
 harness/wellKnownIntrinsicObjects.js
 
 # intl402/Collator: 2 failing (0 run now: none; 2 not run)
@@ -1360,8 +1357,7 @@ language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
-# language/expressions: 55 failing (wrong-output 1, unsupported 6, runtime-error 47, compile-error 1); most often uncaught exception: RangeError: Maximum call stack size exceeded
-language/expressions/addition/S11.6.1_A2.2_T3.js
+# language/expressions: 51 failing (6 run now: wrong-output 1, unsupported 3, runtime-error 2; 45 not run); most often test: outside the supported profile: not lowered yet: prefixed_unary_expression
 language/expressions/async-arrow-function/prototype.js
 language/expressions/call/eval-spread-empty-leading.js
 language/expressions/call/eval-spread-empty-trailing.js
@@ -1390,9 +1386,6 @@ language/expressions/coalesce/tco-pos-undefined.js
 language/expressions/comma/tco-final.js
 language/expressions/conditional/tco-cond.js
 language/expressions/conditional/tco-pos.js
-language/expressions/dynamic-import/assignment-expression/array-literal.js
-language/expressions/dynamic-import/assignment-expression/arrow-function.js
-language/expressions/dynamic-import/assignment-expression/new-target.js
 language/expressions/dynamic-import/custom-primitive.js
 language/expressions/dynamic-import/eval-self-once-script.js
 language/expressions/dynamic-import/import-attributes/2nd-param-await-ident.js

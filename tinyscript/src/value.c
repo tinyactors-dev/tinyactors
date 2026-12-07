@@ -138,7 +138,7 @@ static bool ta_regexp_record_text(ta_tinyscript_executor *state, const ta_record
 }
 
 /* Whether the method of the key found on value's chain is the native id. */
-static bool ta_chain_native(ta_tinyscript_executor *state, ta_binary64 value, unsigned id)
+static bool ta_chain_native(const ta_tinyscript_executor *state, ta_binary64 value, unsigned id)
 {
     ta_key key = ta_native_key(id);
     uint64_t raw = ta_tag_prefix(TA_VOID);
@@ -149,20 +149,31 @@ static bool ta_chain_native(ta_tinyscript_executor *state, ta_binary64 value, un
 /* Whether ToPrimitive of an array or a function runs only the built-in methods this file answers
  * for: no @@toPrimitive on its chain, the built-in valueOf unless the hint is string (OrdinaryToPrimitive
  * tries it first otherwise), the built-in toString, and for an array the built-in join that its toString
- * calls. A method of the program's is refused: a native calls no guest code. */
-static bool ta_builtin_conversion(ta_tinyscript_executor *state, ta_binary64 value, ta_primitive_hint hint)
+ * calls. The operators run a method of the program's on a guest frame (ta_guest_conversion); a native
+ * that meets one refuses it (ta_builtin_conversion): a native calls no guest code. */
+static bool ta_conversion_builtin(const ta_tinyscript_executor *state, ta_binary64 value, ta_primitive_hint hint)
 {
     bool array = ta_tag_kind(value.bits) == TA_ARRAY;
     if ((!array && !ta_callable(value)) || ta_proxy_object(state, value)) return true; /* A Proxy: ta_proxy_converted. */
     ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
     uint64_t exotic = ta_tag_prefix(TA_VOID);
     ta_chain_lookup(state, (ta_key_query){value, &special}, &exotic);
-    bool builtin = (ta_tag_kind(exotic) == TA_VOID || ta_tag_kind(exotic) == TA_NULL) &&
+    return (ta_tag_kind(exotic) == TA_VOID || ta_tag_kind(exotic) == TA_NULL) &&
         (hint == TA_HINT_STRING || ta_chain_native(state, value, TA_NATIVE_VALUEOF)) &&
         ta_chain_native(state, value, array ? TA_NATIVE_PROTO_ARRAY_TOSTRING : TA_NATIVE_PROTO_FUNCTION_TOSTRING) &&
         (!array || ta_chain_native(state, value, TA_NATIVE_PROTO_ARRAY_JOIN));
-    return builtin || ta_unsupported(state, "converting an array or a function whose Symbol.toPrimitive, valueOf, toString or join "
-        "is not the built-in one (a native calls no guest code)");
+}
+
+bool ta_guest_conversion(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    return !ta_conversion_builtin(state, value, TA_HINT_DEFAULT);
+}
+
+static bool ta_builtin_conversion(ta_tinyscript_executor *state, ta_binary64 value, ta_primitive_hint hint)
+{
+    return ta_conversion_builtin(state, value, hint) ||
+        ta_unsupported(state, "converting an array or a function whose Symbol.toPrimitive, valueOf, toString or join "
+            "is not the built-in one (a native calls no guest code)");
 }
 
 /* A failed ta_record_primitive traps, unless it refused a guest conversion method by name or a

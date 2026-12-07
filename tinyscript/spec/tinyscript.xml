@@ -3051,7 +3051,7 @@ return -1;</body></method>
       <local_get local="1"/>
     </driver>
     <driver name="coercion" parameters="dynamic boolean" result="dynamic" replaces="ta_build_coercion_driver">
-      <about>ToPrimitive (ECMA-262, 7.1.1) of the value (local 0) with the hint (local 1, a TA_HINT_*), for the coercion adapters of the native intrinsics: a primitive, or an object kind the kernels take as it is, is returned unchanged; an object's Symbol.toPrimitive is read and called with the hint's name, else OrdinaryToPrimitive calls toString and valueOf in the hint's order. Every read and call is ordinary guest code. The messages and the name "default" are interned strings the caller passes.</about>
+      <about>ToPrimitive (ECMA-262, 7.1.1) of the value (local 0) with the hint (local 1, a TA_HINT_*), for the coercion adapters of the native intrinsics: a primitive, or an object kind the kernels take as it is (anything but an ordinary object, an array or a function), is returned unchanged; an object's Symbol.toPrimitive is read and called with the hint's name, else OrdinaryToPrimitive calls toString and valueOf in the hint's order. Every read and call is ordinary guest code. The messages and the name "default" are interned strings the caller passes.</about>
       <parameter name="padding" kind="count"/>
       <parameter name="rest" kind="count"/>
       <parameter name="default_name" kind="i32"/>
@@ -3063,10 +3063,7 @@ return -1;</body></method>
       <local name="result" type="dynamic"/>
       <local name="hint" type="string"/>
       <if type="void">
-        <binary opcode="i64.ne">
-          <binary opcode="i64.and"><local_get local="0"/><i64_const i64="0xffffffff00000000"/></binary>
-          <i64_const tag="record"/>
-        </binary>
+        <binary opcode="i32.and"><binary opcode="i32.and"><binary opcode="i64.ne"><binary opcode="i64.and"><local_get local="0"/><i64_const i64="0xffffffff00000000"/></binary><i64_const tag="record"/></binary><binary opcode="i64.ne"><binary opcode="i64.and"><local_get local="0"/><i64_const i64="0xffffffff00000000"/></binary><i64_const tag="array"/></binary></binary><binary opcode="i32.and"><binary opcode="i64.ne"><binary opcode="i64.and"><local_get local="0"/><i64_const i64="0xffffffff00000000"/></binary><i64_const tag="function"/></binary><binary opcode="i64.ne"><binary opcode="i64.and"><local_get local="0"/><i64_const i64="0xffffffff00000000"/></binary><i64_const tag="native"/></binary></binary></binary>
         <then><return><local_get local="0"/></return></then>
       </if>
       <local_set local="method">

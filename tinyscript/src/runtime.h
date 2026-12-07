@@ -823,6 +823,10 @@ bool ta_boolean_result(ta_tinyscript_executor *state);
 bool ta_tagged_yield(const ta_tinyscript_executor *state);
 /* ToPrimitive of a record value, in place. */
 bool ta_record_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint);
+/* Whether ToPrimitive of an array or a function calls a method of the program's (a Symbol.toPrimitive,
+ * or a valueOf, toString or join that is not the built-in one): an operator then converts it on the
+ * coercion driver's guest frame, as it does an ordinary object. */
+bool ta_guest_conversion(const ta_tinyscript_executor *state, ta_binary64 value);
 bool ta_loose_equal(ta_tinyscript_executor *state);
 bool ta_value_relational(ta_tinyscript_executor *state);
 bool ta_value_bits(ta_tinyscript_executor *state, ta_operands operands, uint8_t opcode);

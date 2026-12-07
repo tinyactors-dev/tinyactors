@@ -1255,8 +1255,14 @@ static bool ta_coercion_required(const ta_tinyscript_executor *state, const ta_p
         if (a == TA_NULL || a == TA_VOID || b == TA_NULL || b == TA_VOID || (ta_object_type(a) && ta_object_type(b)))
             return false;
     }
-    return ((mask & 1u) && ta_tag_kind(args[0].bits) == TA_RECORD) ||
-           ((mask & 2u) && ta_tag_kind(args[1].bits) == TA_RECORD);
+    for (unsigned i = 0; i < 2u; ++i) {
+        if (!(mask & (1u << i))) continue;
+        uint8_t kind = ta_tag_kind(args[i].bits);
+        if (kind == TA_RECORD) return true;
+        /* An array or a function whose conversion is the program's: its methods run on guest frames too. */
+        if ((kind == TA_ARRAY || ta_callable(args[i])) && ta_guest_conversion(state, args[i])) return true;
+    }
+    return false;
 }
 
 typedef struct { uint32_t slot; unsigned intrinsic; } ta_session_operand;
