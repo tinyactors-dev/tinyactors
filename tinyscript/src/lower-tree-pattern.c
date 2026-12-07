@@ -1077,7 +1077,8 @@ bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *bindin
     bool nested = ta_pattern_is_pattern(&walk, &element.target);
     ta_grammar_symbol target = ta_pattern_symbol(&walk, &element.target);
     /* A name with no default: bound to the value as it is, a declaration's local of its type. */
-    if (!nested && !element.has_initializer && target == TA_GRAMMAR_identifier)
+    if (!nested && !element.has_initializer &&
+        (target == TA_GRAMMAR_identifier || (walk.kind == TA_TREE_BIND_ASSIGN && target == TA_GRAMMAR_kw_using)))
         return ta_tree_push(lowering, ta_pattern_bind_name(&walk, &(ta_pattern_name_binding){.name = element.target,
             .value = value, .typed = binding->kind == TA_TREE_BIND_LET || binding->kind == TA_TREE_BIND_CONST}));
     bool member = walk.kind == TA_TREE_BIND_ASSIGN && target == TA_GRAMMAR_member_or_call;

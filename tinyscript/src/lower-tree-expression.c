@@ -538,7 +538,7 @@ static uint32_t ta_tree_unbound_value(ta_tree_lowering *lowering, const ta_tree_
 
 /* What the identifier at node reads: a local, a module's binding or a global; 0 for what the token
  * compiler reads (a function as a value, a captured binding, a name in its temporal dead zone). */
-static uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     ta_ir *ir = &lowering->ir;
     /* A parameter its own or an earlier parameter's default reads: in its dead zone, a ReferenceError

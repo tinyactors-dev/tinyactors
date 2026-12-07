@@ -135,7 +135,6 @@ language/statements/class/definition/prototype-getter.js
 language/statements/class/elements/privatefield-on-proxy.js
 language/statements/class/elements/privategetter-on-proxy.js
 language/statements/class/elements/privatemethods-on-proxy.js
-language/statements/using/syntax/using-for-using-of-of.js
 
 # staging/top-level-await: 1 failing (unsupported 1); most often test: outside the supported profile: import() in a program with top-level await is not supported
 staging/top-level-await/tla-hang-entry.js

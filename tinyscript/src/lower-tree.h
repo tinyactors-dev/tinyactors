@@ -480,6 +480,9 @@ typedef struct {
     uint8_t kind; /* ta_tree_binding_kind */
 } ta_tree_bind_request;
 
+/* Reads the name at node (lower-tree-expression.c), or 0 on refusal. */
+uint32_t ta_tree_read(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+
 /* Binds the value to the target, destructuring it: leaves one statement (ta_tree_push); false
  * refuses ("not lowered yet"). A single name that a let or const declares
  * gets a local of the value's type; every other name a dynamic one. A var's name is written to the

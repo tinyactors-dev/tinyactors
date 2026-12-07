@@ -1009,6 +1009,22 @@ static void ta_add_binding(ta_resolve_walk *walk, const ta_node_view *view, ta_d
     out->scopes[scope].first_binding = index;
 }
 
+/* for (using of of ...): [lookahead != using of] (14.7.5) means the name `using` iterated over
+ * `of ...`, not a using declaration of `of`. */
+static bool ta_using_of_of(const ta_resolve_walk *walk, tinyparse_tree_cursor_storage node)
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage child = node;
+    if (!ta_goto_field(syntax, (tinyparse_tree_cursor *)&child, TA_GRAMMAR_FIELD_kind) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&child) != TA_GRAMMAR_kw_using) return false;
+    child = node;
+    if (!ta_goto_field(syntax, (tinyparse_tree_cursor *)&child, TA_GRAMMAR_FIELD_left) ||
+        !ta_equal(ta_cursor_text(walk, (tinyparse_tree_cursor *)&child), ta_text("of"))) return false;
+    child = node;
+    return ta_goto_field(syntax, (tinyparse_tree_cursor *)&child, TA_GRAMMAR_FIELD_operator) &&
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&child) == TA_GRAMMAR_kw_of;
+}
+
 /* The frame of a node just entered, from its parent's: the binding context it is under. */
 static void ta_enter_context(ta_resolve_walk *walk, const ta_node_view *view)
 {
@@ -1036,7 +1052,8 @@ static void ta_enter_context(ta_resolve_walk *walk, const ta_node_view *view)
         uint32_t kind = ta_field_start(walk, TA_GRAMMAR_FIELD_kind);
         tinyparse_tree_cursor_storage storage = walk->storage;
         frame->declaration = 0;
-        if (ta_goto_field(walk->request->syntax, (tinyparse_tree_cursor *)&storage, TA_GRAMMAR_FIELD_kind))
+        if (ta_using_of_of(walk, storage)) frame->declaration = 0;
+        else if (ta_goto_field(walk->request->syntax, (tinyparse_tree_cursor *)&storage, TA_GRAMMAR_FIELD_kind))
             frame->declaration = walk->text.data[kind] == 'v' ? 1 + TA_BIND_VAR :
                 walk->text.data[kind] == 'l' ? 1 + TA_BIND_LET : 1 + TA_BIND_CONST;
         else if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&storage) &&
@@ -1278,11 +1295,29 @@ static void ta_visit_await_call(ta_resolve_walk *walk, const ta_node_view *view)
         out->bindings[binding].captured = true;
 }
 
+static void ta_visit_using_of_of(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    tinyparse_tree_cursor_storage parent = walk->storage;
+    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent) || !ta_using_of_of(walk, parent)) return;
+    ta_resolved_source *out = walk->out;
+    bool target = view->symbol == TA_GRAMMAR_kw_using && view->field == TA_GRAMMAR_FIELD_kind;
+    if (!target && !(view->symbol == TA_GRAMMAR_kw_of && view->field == TA_GRAMMAR_FIELD_operator)) return;
+    uint32_t binding = ta_lookup(walk, target ? ta_text("using") : ta_text("of"), view->start);
+    out->references[out->reference_count++] = (ta_resolved_reference){.start = view->start, .binding = binding, .function = walk->function};
+    if (binding != TA_RESOLVE_NONE && out->scopes[out->bindings[binding].scope].function != walk->function)
+        out->bindings[binding].captured = true;
+    if (binding != TA_RESOLVE_NONE && target) out->bindings[binding].assigned = true;
+}
+
 static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
 {
     if (view->symbol == TA_GRAMMAR_private_property_identifier) {
         ta_visit_private(walk, view);
         return;
+    }
+    if (view->parent == TA_GRAMMAR_for_in_of && view->field == TA_GRAMMAR_FIELD_left) {
+        tinyparse_tree_cursor_storage parent = walk->storage;
+        if (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent) && ta_using_of_of(walk, parent)) return;
     }
     ta_resolved_source *out = walk->out;
     uint32_t scope;
@@ -1579,6 +1614,9 @@ static bool ta_enter(ta_resolve_walk *walk)
     else if (view.symbol == TA_GRAMMAR_kw_undefined && walk->phase != TA_WALK_DECLARE) ta_visit_undefined(walk, &view);
     else if (view.symbol == TA_GRAMMAR_kw_await && view.parent == TA_GRAMMAR_prefixed_unary_expression && walk->phase != TA_WALK_DECLARE)
         ta_visit_await_call(walk, &view);
+    else if ((view.symbol == TA_GRAMMAR_kw_using || view.symbol == TA_GRAMMAR_kw_of) &&
+             view.parent == TA_GRAMMAR_for_in_of && walk->phase != TA_WALK_DECLARE)
+        ta_visit_using_of_of(walk, &view);
     else if (view.symbol == TA_GRAMMAR_template_string && view.field == TA_GRAMMAR_FIELD_template && walk->phase != TA_WALK_DECLARE)
         ta_visit_template_site(walk, &view);
     else if (walk->phase == TA_WALK_DECLARE &&
@@ -1647,7 +1685,8 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *o
         /* A node, or an erased one's bytes, each of which holds at most one leaf. */
         out->leaf_bound += ta_erased_symbol(symbol) ?
             1 + tinyparse_tree_cursor_end_byte(cursor) - tinyparse_tree_cursor_start_byte(cursor) : 1;
-        if (ta_identifier_node(symbol) || symbol == TA_GRAMMAR_template_string || symbol == TA_GRAMMAR_kw_await) ++counts.names;
+        if (ta_identifier_node(symbol) || symbol == TA_GRAMMAR_template_string || symbol == TA_GRAMMAR_kw_await ||
+            symbol == TA_GRAMMAR_kw_using || symbol == TA_GRAMMAR_kw_of) ++counts.names;
         else if (symbol == TA_GRAMMAR_type_alias_declaration || symbol == TA_GRAMMAR_interface_declaration) ++counts.types;
         else if (ta_function_symbol(symbol) || ta_class_symbol(symbol) || symbol == TA_GRAMMAR_program ||
                  symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_for_statement ||

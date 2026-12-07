@@ -396,11 +396,11 @@ console.log(direct(), indirect(), nested());</file>
     <command args="run two-defaults.js"><exit>failure</exit><contains stream="output">syntax error: more than one default clause in a switch</contains></command>
   </case>
   <case id="using-of-of">
-    <description>for (using of of e) iterates the name using over of[...]; the parser reads a using declaration, so it is refused.</description>
+    <description>for (using of of [...]) iterates the name using over of[...] per ECMA-262 14.7.5.</description>
     <file name="using-of-of.js">export function main() { var using, of = [[9], [8], [7]], r = [];
 for (using of of [0, 1, 2]) r.push(using);
 return r; }</file>
-    <command args="run using-of-of.js"><exit>failure</exit><contains stream="output">outside the supported profile: for (using of of</contains></command>
+    <command args="run using-of-of.js"><stdout>[7]</stdout></command>
   </case>
   <case id="statement-function-start">
     <description>An expression statement that begins with function is a syntax error.</description>
