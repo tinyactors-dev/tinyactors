@@ -839,6 +839,7 @@ typedef enum {
     TA_DRIVER_SETLIKE, /* A Set method's custom set-like (setlike.c). */
     TA_DRIVER_ARRAY_STEP, /* An array iterator's step over a Proxy (array-step.c). */
     TA_DRIVER_INVOKE, /* Invoke(V, P): a Get, then the method's call (invoke.c). */
+    TA_DRIVER_REGEXP, /* A RegExp protocol method or the flags getter on a receiver that runs guest code (regexp-protocol.c). */
     TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
@@ -1016,6 +1017,11 @@ bool ta_array_step_steps(ta_tinyscript_executor *state, ta_frame *driver, const 
 typedef struct { ta_binary64 value, key; bool truth_result; } ta_invoke_request;
 bool ta_invoke_start(ta_tinyscript_executor *state, const ta_invoke_request *request);
 bool ta_invoke_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+/* regexp-protocol.c: RegExp.prototype's @@search, @@match, @@split and @@matchAll and its flags getter, the
+ * frame and count as ta_iterator_method's, on the driver TA_DRIVER_REGEXP where ta_regexp_protocol_plain says
+ * a step runs guest code. */
+bool ta_regexp_guest_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
+bool ta_regexp_guest_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
 /* visit.c: JSON.parse(text, reviver) with a callable reviver on the JSON driver,
  * TA_DRIVER_JSON: the text parsed, then InternalizeJSONProperty's walk, each reviver call a request.

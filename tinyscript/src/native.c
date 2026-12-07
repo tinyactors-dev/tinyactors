@@ -1151,6 +1151,13 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         return ta_json_stringify_start(state, &(ta_json_stringify){count ? frame[2] : undefined, count > 1 ? frame[3] : undefined,
             count > 2 ? frame[4] : undefined, base, truth_result});
     }
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        (id == TA_NATIVE_PROTO_REGEXP_SEARCH || id == TA_NATIVE_PROTO_REGEXP_MATCH || id == TA_NATIVE_PROTO_REGEXP_SPLIT ||
+         id == TA_NATIVE_PROTO_REGEXP_MATCHALL || id == TA_NATIVE_GET_REGEXP_FLAGS)) {
+        bool plain; /* Steps that run guest code go on the RegExp driver (regexp-protocol.c). */
+        if (!ta_regexp_protocol_plain(state, &(ta_method_call){id, frame[0], {0}, {0}}, &plain)) return false;
+        if (!plain) return ta_regexp_guest_start(state, &(ta_iterator_method){id, frame, count, base, truth_result});
+    }
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && count > 1 && ta_callable(frame[3]) &&
         (id == TA_NATIVE_PROTO_STRING_REPLACE || id == TA_NATIVE_PROTO_STRING_REPLACEALL || id == TA_NATIVE_PROTO_REGEXP_REPLACE)) {
         bool driven; /* A replacement function runs on the replace driver (visit.c). */

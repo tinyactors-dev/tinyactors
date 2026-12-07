@@ -3,7 +3,7 @@
 # skipped (skips.xml);
 # rewrite it with run.sh --update in the commit that changes the outcome.
 
-# annexB/built-ins: 13 failing ( run now: none; 13 not run)
+# annexB/built-ins: 13 failing (4 run now: runtime-error 4; 9 not run); most often unsupported runtime operation: the source uses what compiling at run time does not support
 annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
@@ -717,62 +717,17 @@ built-ins/Reflect/construct/not-a-constructor.js
 built-ins/Reflect/get/return-abrupt-from-property-key.js
 built-ins/Reflect/set/return-abrupt-from-property-key.js
 
-# built-ins/RegExp: 60 failing (runtime-error 60); most often unsupported runtime operation
+# built-ins/RegExp: 15 failing (runtime-error 15); most often unsupported runtime operation
 built-ins/RegExp/from-regexp-like-get-ctor-err.js
 built-ins/RegExp/from-regexp-like-get-flags-err.js
 built-ins/RegExp/from-regexp-like-get-source-err.js
-built-ins/RegExp/prototype/Symbol.match/flags-tostring-error.js
-built-ins/RegExp/prototype/Symbol.match/get-flags-err.js
-built-ins/RegExp/prototype/Symbol.match/get-global-err.js
-built-ins/RegExp/prototype/Symbol.match/get-unicode-error.js
 built-ins/RegExp/prototype/Symbol.matchAll/isregexp-called-once.js
 built-ins/RegExp/prototype/Symbol.matchAll/isregexp-this-throws.js
-built-ins/RegExp/prototype/Symbol.matchAll/regexpcreate-this-throws.js
-built-ins/RegExp/prototype/Symbol.matchAll/species-constructor-get-constructor-throws.js
-built-ins/RegExp/prototype/Symbol.matchAll/species-constructor-get-species-throws.js
-built-ins/RegExp/prototype/Symbol.matchAll/species-constructor-species-throws.js
-built-ins/RegExp/prototype/Symbol.matchAll/species-constructor.js
-built-ins/RegExp/prototype/Symbol.matchAll/species-regexp-get-global-throws.js
-built-ins/RegExp/prototype/Symbol.matchAll/species-regexp-get-unicode-throws.js
-built-ins/RegExp/prototype/Symbol.matchAll/this-get-flags-throws.js
 built-ins/RegExp/prototype/Symbol.replace/flags-tostring-error.js
 built-ins/RegExp/prototype/Symbol.replace/get-flags-err.js
 built-ins/RegExp/prototype/Symbol.replace/get-global-err.js
 built-ins/RegExp/prototype/Symbol.replace/get-unicode-error.js
-built-ins/RegExp/prototype/Symbol.search/cstm-exec-return-index.js
-built-ins/RegExp/prototype/Symbol.search/cstm-exec-return-invalid.js
-built-ins/RegExp/prototype/Symbol.search/get-lastindex-err.js
-built-ins/RegExp/prototype/Symbol.search/lastindex-no-restore.js
-built-ins/RegExp/prototype/Symbol.search/match-err.js
-built-ins/RegExp/prototype/Symbol.search/set-lastindex-init-err.js
-built-ins/RegExp/prototype/Symbol.search/set-lastindex-init.js
-built-ins/RegExp/prototype/Symbol.search/set-lastindex-restore-err.js
-built-ins/RegExp/prototype/Symbol.search/set-lastindex-restore.js
-built-ins/RegExp/prototype/Symbol.search/success-get-index-err.js
-built-ins/RegExp/prototype/Symbol.split/coerce-flags.js
-built-ins/RegExp/prototype/Symbol.split/get-flags-err.js
-built-ins/RegExp/prototype/Symbol.split/last-index-exceeds-str-size.js
-built-ins/RegExp/prototype/Symbol.split/limit-0-bail.js
-built-ins/RegExp/prototype/Symbol.split/species-ctor-ctor-get-err.js
-built-ins/RegExp/prototype/Symbol.split/species-ctor-ctor-non-obj.js
-built-ins/RegExp/prototype/Symbol.split/species-ctor-err.js
-built-ins/RegExp/prototype/Symbol.split/species-ctor-species-get-err.js
-built-ins/RegExp/prototype/Symbol.split/species-ctor-y.js
 built-ins/RegExp/prototype/Symbol.split/species-ctor.js
-built-ins/RegExp/prototype/Symbol.split/str-coerce-lastindex-err.js
-built-ins/RegExp/prototype/Symbol.split/str-coerce-lastindex.js
-built-ins/RegExp/prototype/Symbol.split/str-empty-match-err.js
-built-ins/RegExp/prototype/Symbol.split/str-get-lastindex-err.js
-built-ins/RegExp/prototype/Symbol.split/str-match-err.js
-built-ins/RegExp/prototype/Symbol.split/str-result-coerce-length-err.js
-built-ins/RegExp/prototype/Symbol.split/str-result-coerce-length.js
-built-ins/RegExp/prototype/Symbol.split/str-result-get-capture-err.js
-built-ins/RegExp/prototype/Symbol.split/str-result-get-length-err.js
-built-ins/RegExp/prototype/Symbol.split/str-set-lastindex-err.js
-built-ins/RegExp/prototype/Symbol.split/str-set-lastindex-match.js
-built-ins/RegExp/prototype/Symbol.split/str-set-lastindex-no-match.js
-built-ins/RegExp/prototype/flags/get-order.js
-built-ins/RegExp/prototype/flags/rethrow.js
 built-ins/RegExp/prototype/source/value-empty.js
 built-ins/RegExp/prototype/source/value-line-terminator.js
 built-ins/RegExp/prototype/source/value-slash.js
@@ -792,7 +747,7 @@ built-ins/RegExpStringIteratorPrototype/next/regexp-tolength-lastindex-throws.js
 # built-ins/Set: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected a MyError to be thrown but no exception was thrown at all
 built-ins/Set/set-get-add-method-failure.js
 
-# built-ins/String: 24 failing (runtime-error 23, timeout 1); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/String: 24 failing (17 run now: runtime-error 16, timeout 1; 7 not run); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/String/S15.5.1.1_A1_T8.js
 built-ins/String/S15.5.2.1_A1_T10.js
 built-ins/String/S15.5.2.1_A1_T11.js

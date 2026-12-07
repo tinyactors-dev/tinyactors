@@ -70,11 +70,9 @@ uint32_t ta_regexp_automaton(const ta_tinyscript_executor *state, uint32_t regex
     return (regexp & TA_REGEXP_RUNTIME) || !ta_descriptor_word(state, regexp, TA_DESCRIPTOR_CLASSES) ? 0 : regexp;
 }
 
-/* The flag accessors of RegExp.prototype in the order the flags getter reads them (22.2.6.4), with
- * the letter each gives. */
-static const char *const ta_regexp_flag_names[TA_REGEX_FLAG_GETTERS] = {"hasIndices", "global", "ignoreCase", "multiline",
+const char *const ta_regexp_flag_names[TA_REGEX_FLAG_GETTERS] = {"hasIndices", "global", "ignoreCase", "multiline",
                                                                        "dotAll", "unicode", "unicodeSets", "sticky"};
-static const uint8_t ta_regexp_flag_letters[TA_REGEX_FLAG_GETTERS] = {'d', 'g', 'i', 'm', 's', 'u', 'v', 'y'};
+const uint8_t ta_regexp_flag_letters[TA_REGEX_FLAG_GETTERS] = {'d', 'g', 'i', 'm', 's', 'u', 'v', 'y'};
 
 bool ta_regexp_object_flags(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *bits)
 {
@@ -483,14 +481,7 @@ typedef struct {
     double input;
 } ta_regexp_found;
 
-/* A string's units from start to end. */
-typedef struct {
-    double input;
-    uint32_t start, end;
-} ta_regexp_range;
-
-/* The range's text, pushed as a string. */
-static bool ta_regexp_substring(ta_tinyscript_executor *state, const ta_regexp_range *range)
+bool ta_regexp_substring(ta_tinyscript_executor *state, const ta_regexp_range *range)
 {
     double input = range->input;
     uint32_t start = range->start, end = range->end;
@@ -821,8 +812,7 @@ static bool ta_regexp_try(ta_tinyscript_executor *state, const ta_regexp_attempt
     return true;
 }
 
-/* AdvanceStringIndex (22.2.7.3). */
-static uint32_t ta_regexp_advance(ta_bytes units, uint32_t index, bool unicode)
+uint32_t ta_regexp_advance(ta_bytes units, uint32_t index, bool unicode)
 {
     if (!unicode || (size_t)index + 1 >= units.length / 2) return index + 1;
     uint32_t lead = ta_regexp_u16(units.data + 2 * (size_t)index), trail = ta_regexp_u16(units.data + 2 * (size_t)index + 2);
@@ -1531,20 +1521,81 @@ static bool ta_regexp_match_all(ta_tinyscript_executor *state, const ta_method_c
     ta_binary64 matcher = ta_pack_value(TA_RECORD, ta_pop(state));
     if (!ta_push_slot(state, matcher) || !ta_regexp_get(state, regexp, TA_FIELD_LAST_INDEX) ||
         !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS) ||
-        !ta_regexp_set_last_index(state, matcher, ta_pack_value(TA_NUMBER, ta_regexp_length(state)))) return false;
+        !ta_regexp_set_last_index(state, matcher, ta_pack_value(TA_NUMBER, ta_regexp_length(state))) ||
+        !ta_regexp_string_iterator(state, &(ta_regexp_iteration){matcher, ta_unpack_scalar(*ta_peek(state, 1)),
+            (flags & TA_REGEXP_GLOBAL) != 0, (flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) != 0})) return false;
+    ta_binary64 result = ta_pop_slot(state);
+    ta_drop(state, 2);
+    return ta_push_slot(state, result);
+}
+
+bool ta_regexp_string_iterator(ta_tinyscript_executor *state, const ta_regexp_iteration *iteration)
+{
     /* The family's prototype is made on first use, so a realm without matchAll pays nothing for it. */
     ta_iterator probe = {.source = TA_REGEXPSTRING};
     if (!ta_ensure_iterator_species(state, ta_iterator_family(&probe))) return false;
     ta_iterator *iterator = ta_allocate(ta_heap_arena(state), sizeof *iterator, _Alignof(ta_iterator));
     if (!iterator) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    uint32_t bits = ((flags & TA_REGEXP_GLOBAL) ? TA_REGEXP_STRING_GLOBAL : 0) |
-                    ((flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) ? TA_REGEXP_STRING_UNICODE : 0);
-    *iterator = (ta_iterator){.receiver = ta_unpack_scalar(*ta_peek(state, 1)), .source = TA_REGEXPSTRING, .array_like = true, .mode = TA_ITER_VALUES,
-                              .current = ta_tag_prefix(TA_VOID), .index = matcher.bits, .table = {.hint = bits}};
+    uint32_t bits = (iteration->global ? TA_REGEXP_STRING_GLOBAL : 0) | (iteration->full_unicode ? TA_REGEXP_STRING_UNICODE : 0);
+    *iterator = (ta_iterator){.receiver = iteration->input, .source = TA_REGEXPSTRING, .array_like = true, .mode = TA_ITER_VALUES,
+                              .current = ta_tag_prefix(TA_VOID), .index = iteration->matcher.bits, .table = {.hint = bits}};
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ITERATOR, .value.iterator = iterator})) return false;
-    ta_binary64 result = ta_pack_value(TA_ITERATOR, ta_pop(state));
-    ta_drop(state, 2);
-    return ta_push_slot(state, result);
+    return ta_push_slot(state, ta_pack_value(TA_ITERATOR, ta_pop(state)));
+}
+
+/* Whether a property of an object is a guest accessor on its chain (a built-in getter is none). */
+static bool ta_regexp_guest_field(ta_tinyscript_executor *state, ta_binary64 object, const ta_key *key)
+{
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, (ta_key_query){object, key}, &raw);
+    return ta_tag_kind(raw) == TA_ACCESSOR;
+}
+
+bool ta_regexp_protocol_plain(ta_tinyscript_executor *state, const ta_method_call *call, bool *plain)
+{
+    ta_binary64 receiver = call->receiver;
+    bool guest = ta_has_guest_accessors(state);
+    *plain = true;
+    if (!ta_object_type(ta_tag_kind(receiver.bits))) return true; /* The C path's TypeError. */
+    if (call->id == TA_NATIVE_GET_REGEXP_FLAGS) {
+        *plain = !guest && !ta_proxy_object(state, receiver);
+        return true;
+    }
+    *plain = false;
+    ta_key key = ta_native_key(TA_NATIVE_PROTO_REGEXP_EXEC);
+    uint64_t method = ta_tag_prefix(TA_VOID);
+    if (!ta_regexp_descriptor(state, receiver) || !ta_chain_lookup(state, (ta_key_query){receiver, &key}, &method) ||
+        method != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_EXEC).bits) return true;
+    if (guest) {
+        /* Guest accessors exist: flags and the flag getters it reads, and @@match, must be built in. */
+        key = ta_fixed_key(TA_FIELD_REGEX_FLAGS);
+        if (ta_regexp_guest_field(state, receiver, &key)) return true;
+        key = ta_protocol_key(TA_WELL_KNOWN_MATCH);
+        if (ta_regexp_guest_field(state, receiver, &key)) return true;
+        for (uint32_t bit = 0; bit < TA_REGEX_FLAG_GETTERS; ++bit) {
+            if (!ta_ascii_value(state, ta_text(ta_regexp_flag_names[bit])) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+            if (ta_regexp_guest_field(state, receiver, &key)) return true;
+        }
+    }
+    if (call->id == TA_NATIVE_PROTO_REGEXP_SPLIT || call->id == TA_NATIVE_PROTO_REGEXP_MATCHALL) {
+        /* SpeciesConstructor answers %RegExp% by plain reads: no constructor, or %RegExp% with its own @@species. */
+        key = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
+        uint64_t constructor = ta_tag_prefix(TA_VOID);
+        ta_chain_lookup(state, (ta_key_query){receiver, &key}, &constructor);
+        if (ta_tag_kind(constructor) != TA_VOID) {
+            if (constructor != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_REGEXP).bits) return true;
+            ta_binary64 holder = {.bits = constructor};
+            ta_accessor_descriptor accessor;
+            uint64_t raw = ta_tag_prefix(TA_VOID);
+            key = ta_protocol_key(TA_WELL_KNOWN_SPECIES);
+            if (!ta_function_properties(state, &holder)) return false;
+            ta_chain_lookup(state, (ta_key_query){holder, &key}, &raw);
+            if ((ta_tag_kind(raw) != TA_ACCESSOR && ta_tag_kind(raw) != 0) || !ta_accessor_pair(state, raw, &accessor) ||
+                accessor.get.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GET_REGEXP_SPECIES).bits) return true;
+        }
+    }
+    *plain = true;
+    return true;
 }
 
 /* %RegExpStringIteratorPrototype%.next (22.2.9.2.1) short of its result object: the match array in

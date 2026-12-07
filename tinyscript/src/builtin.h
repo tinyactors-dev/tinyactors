@@ -1626,6 +1626,27 @@ bool ta_pending_replay(ta_tinyscript_executor *state, ta_pending_call *call);
 bool ta_regexp_string_next(ta_tinyscript_executor *state, ta_iterator *iterator);
 /* ToString(Get(R, "flags")) read as flag bits (ta_regexp_flag) and TA_REGEX_FLAGS_*. */
 bool ta_regexp_flags(ta_tinyscript_executor *state, ta_binary64 regexp, uint32_t *flags);
+/* The flag accessors of RegExp.prototype in the order the flags getter reads them (22.2.6.4), with
+ * the letter each gives. */
+extern const char *const ta_regexp_flag_names[TA_REGEX_FLAG_GETTERS];
+extern const uint8_t ta_regexp_flag_letters[TA_REGEX_FLAG_GETTERS];
+/* A string's units from start to end. */
+typedef struct {
+    double input;
+    uint32_t start, end;
+} ta_regexp_range;
+/* The range's text, pushed as a string. */
+bool ta_regexp_substring(ta_tinyscript_executor *state, const ta_regexp_range *range);
+/* AdvanceStringIndex (22.2.7.3) below 2^32. */
+uint32_t ta_regexp_advance(ta_bytes units, uint32_t index, bool unicode);
+/* CreateRegExpStringIterator (22.2.9.1) over the matcher and the input string, pushed. */
+typedef struct { ta_binary64 matcher; double input; bool global, full_unicode; } ta_regexp_iteration;
+bool ta_regexp_string_iterator(ta_tinyscript_executor *state, const ta_regexp_iteration *iteration);
+/* Whether the C path answers a call of RegExp.prototype's @@search, @@match, @@split or @@matchAll,
+ * or of its flags getter (call's id and receiver): *plain false where a step runs guest code (a
+ * custom exec, a guest accessor, a Proxy, a species constructor), which the RegExp driver takes
+ * (regexp-protocol.c). */
+bool ta_regexp_protocol_plain(ta_tinyscript_executor *state, const ta_method_call *call, bool *plain);
 
 /* builtin-symbol.c */
 bool ta_read_symbol(const ta_tinyscript_executor *state, double ref, ta_symbol *out);
