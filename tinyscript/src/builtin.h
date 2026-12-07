@@ -1837,7 +1837,11 @@ typedef struct { ta_binary64 text, calls; uint32_t position_at; bool all, starte
 bool ta_regexp_replace_matches(ta_tinyscript_executor *state, ta_binary64 regexp, ta_replace_matches *matches);
 /* String.prototype.replace and replaceAll: call's receiver and argument (the pattern). */
 bool ta_string_replace_matches(ta_tinyscript_executor *state, const ta_method_call *call, ta_replace_matches *matches);
-bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op);
+/* The built-in exec of op's left on its right, from the register machine; false when it leaves the
+ * call to the general path. For test, whose driver reads only whether the result is an object or
+ * null, a match gives the RegExp itself in place of the match array, which nobody else sees. */
+typedef enum { TA_REGEXP_EXEC_ARRAY, TA_REGEXP_EXEC_FOR_TEST } ta_regexp_exec_use;
+bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op, ta_regexp_exec_use use);
 /* The kinds of a resume object (hot.pending): its first field. */
 enum { TA_PENDING_REGEXP = 1 };
 /* hot.pending_error while a native is paused: the run that paused ends, and the next run of the

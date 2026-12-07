@@ -1033,7 +1033,7 @@ static bool ta_regexp_builtin_exec(ta_tinyscript_executor *state, ta_binary64 re
     return ta_push_slot(state, result);
 }
 
-bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op)
+bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op, ta_regexp_exec_use use)
 {
     ta_native_journal *journal = ta_native_journal_of(state);
     const ta_hot_state *hot = ta_hot_view(state);
@@ -1075,8 +1075,8 @@ bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op)
     }
     if (global || sticky)
         ta_record_pairs(record)[0].value = ta_pack_value(TA_NUMBER, matched ? engine.slots[1] : 0).bits;
-    if (!matched) {
-        op->result = ta_pack_value(TA_NULL, 0);
+    if (!matched || use == TA_REGEXP_EXEC_FOR_TEST) {
+        op->result = matched ? op->left : ta_pack_value(TA_NULL, 0);
         return true;
     }
     uint32_t captures = engine.program.captures;

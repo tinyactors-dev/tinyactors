@@ -5156,7 +5156,12 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                               invocation->hot.managed.capacity - invocation->hot.managed.used < invocation->collect_below) &&
                             invocation->hot.value_count < TA_VALUE_DEPTH) {
                             ta_bc_binary_op op = {.left = locals[regs[0]], .right = locals[regs[2]]};
-                            if (ta_bc_regexp_exec(invocation, &op)) {
+                            /* The dispatcher running RegExp.prototype.test (its local 1 is the
+                             * native it runs) reads only whether exec's result is null. */
+                            const ta_tinyscript_module *running = invocation->module;
+                            bool for_test = running->dispatch && frame->function == &running->functions[running->dispatch - 1u] &&
+                                locals[1].bits == (ta_tag_prefix(TA_NATIVE) | TA_NATIVE_PROTO_REGEXP_TEST);
+                            if (ta_bc_regexp_exec(invocation, &op, for_test ? TA_REGEXP_EXEC_FOR_TEST : TA_REGEXP_EXEC_ARRAY)) {
                                 locals[ip->dst] = op.result;
                                 remaining -= cost;
                                 ++ip;
