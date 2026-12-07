@@ -4147,7 +4147,22 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     uint32_t slot = (uint32_t)(int32_t)locals[ip->c].number;
                     const ta_object *obj = ta_session_object_at(invocation, ref, TA_OBJECT_RECORD);
                     if (obj != NULL) {
-                        const uint64_t *field = ta_guarded_own_slot(obj->value.ordinary.record, slot, name);
+                        /* ta_guarded_own_slot's guard on a shaped record, inline: the slot's key is the
+                         * name and its value is plain data (tag 0 is a raw getter). */
+                        const ta_record *record = obj->value.ordinary.record;
+                        if (__builtin_expect(record->field_count == TA_RECORD_SHAPED && slot < record->compact.shape->count, 1)) {
+                            const ta_key *key = &record->compact.shape->keys[slot];
+                            uint64_t value = ta_field_value(record, slot);
+                            if (__builtin_expect(key->type == TA_STRING && key->value == name && ta_tag_kind(value) != 0 &&
+                                                 ta_tag_kind(value) != TA_ACCESSOR, 1)) {
+                                locals[ip->dst].bits = value;
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                            goto slow_intrinsic;
+                        }
+                        const uint64_t *field = ta_guarded_own_slot(record, slot, name);
                         if (field != NULL && __builtin_expect(ta_tag_kind(*field) != TA_ACCESSOR, 1)) {
                             locals[ip->dst].bits = *field;
                             remaining -= cost;
