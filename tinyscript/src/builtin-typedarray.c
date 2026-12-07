@@ -364,15 +364,39 @@ static ta_byte_box *ta_new_copy(ta_tinyscript_executor *state, const ta_byte_box
  * rest, for its caller's driver to await (the target pushed and true), else NULL. */
 typedef struct { ta_binary64 source, prototype; ta_byte_box *target; size_t offset; uint8_t type; ta_typed_fill *rest; } ta_byte_fill;
 
+/* A copy of an array's first length elements, pushed: the list IterableToList makes of an array whose
+ * iteration is the intrinsic one, which a conversion that changes the array leaves as it was. */
+static bool ta_array_snapshot(ta_tinyscript_executor *state, ta_binary64 source, uint64_t length)
+{
+    /* Nothing is collected between safe points: the copy needs no root while it is filled. */
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    double handle = ta_pop(state);
+    for (uint64_t index = 0; index < length; ++index) {
+        ta_binary64 element;
+        if (!ta_array_like_index(state, (ta_index_read){.receiver = source, .index = index, .getter = true}, &element.bits)) return false;
+        ta_array *copy = ta_writable_array(state, ta_array_at(state, handle), handle);
+        if (!copy) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_array_put(state, copy, &(ta_map_pair){.key = ta_index_key((double)index), .value = element.bits})) return false;
+        copy->length = (uint32_t)index + 1;
+    }
+    return ta_push_slot(state, ta_pack_value(TA_ARRAY, handle));
+}
+
 static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill *fill)
 {
     uint64_t length;
-    if (!ta_array_like_length(state, fill->source, &length)) return false;
     bool made = !fill->target;
+    /* set's targetLength, read before LengthOfArrayLike(src), whose getter may resize the buffer
+     * (SetTypedArrayFromArrayLike steps 2 to 6); a retry reads it as the first attempt did. */
+    double limit = made ? 0 : (double)ta_count(fill->target);
+    if (!ta_replay_snapshot(state, &limit)) return false;
+    if (!ta_array_like_length(state, fill->source, &length)) return false;
+    /* The length is the last conversion a retry replays: the elements' run on the fill driver. */
+    ta_replay_close(state);
     if (!fill->target) {
         fill->target = ta_new_typed(state, (ta_array_shape){(double)length, fill->type, fill->prototype});
         if (!fill->target) return false;
-    } else if ((double)length + (double)fill->offset > (double)ta_count(fill->target))
+    } else if ((double)length + (double)fill->offset > limit)
         return ta_language_error(state, TA_ERROR_RANGEERROR, "offset is out of bounds");
     for (uint64_t index = 0; index < length; ++index) {
         ta_binary64 element;
@@ -381,8 +405,12 @@ static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill 
         if (kind == TA_ACCESSOR || ta_object_type(kind)) {
             /* Its Get or its conversion can be guest code: a restartable native's rest runs on the fill
              * driver, from this element on (typed-fill.c). */
-            ta_binary64 target = ta_pack_value(TA_RECORD, fill->target->ordinary.identity);
-            ta_typed_fill rest = {fill->source, target, made ? target : ta_pack_value(TA_VOID, 0),
+            ta_binary64 target = ta_pack_value(TA_RECORD, fill->target->ordinary.identity), source = fill->source;
+            if (made && ta_tag_kind(source.bits) == TA_ARRAY) { /* The constructor's and from's list (23.2.5.1.2). */
+                if (!ta_array_snapshot(state, source, length)) return false;
+                source = ta_pop_slot(state);
+            }
+            ta_typed_fill rest = {source, target, made ? target : ta_pack_value(TA_VOID, 0),
                 (double)index, (double)length, (double)fill->offset, true};
             if (fill->rest) {
                 *fill->rest = rest;
@@ -391,8 +419,12 @@ static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill 
             if (ta_replay_fill(state, &rest)) return ta_unsupported(state, "a typed array filled from elements that run guest code");
         }
         if (kind == TA_ACCESSOR) return ta_unsupported(state, "a typed array made from an object whose element is an accessor");
-        /* A conversion runs no guest code, so the target keeps its bytes and its length. */
-        if (!ta_store_value(state, element, (ta_element_slot){ta_element_at(fill->target, fill->offset + index), fill->target->type})) return false;
+        /* A primitive's conversion runs no guest code; an index the length's getter left past a shrunk
+         * buffer is no valid index, its value converted and dropped (TypedArraySetElement). */
+        uint8_t scratch[8];
+        bool valid = fill->offset + index < ta_count(fill->target);
+        if (!ta_store_value(state, element, (ta_element_slot){valid ? ta_element_at(fill->target, fill->offset + index) : scratch,
+                fill->target->type})) return false;
     }
     return true;
 }
@@ -527,7 +559,7 @@ bool ta_typedarray_construct(ta_tinyscript_executor *state, const ta_typedarray_
     if (call->receiver.bits != ta_pack_value(TA_NATIVE, call->id).bits &&
         !ta_constructor_prototype(state, call->receiver, &prototype)) return false;
     if (ta_buffer_at(state, first)) return ta_bytes_of_buffer(state, &(ta_buffer_view){first, prototype, args, (uint8_t)type});
-    ta_replay_close(state); /* An object's elements are converted in turn: a retry would read the earlier ones again. */
+    if (!object) ta_replay_close(state);
     if (object) return ta_bytes_from_object(state, &(ta_byte_fill){.source = first, .prototype = prototype, .type = (uint8_t)type});
     return ta_new_typed(state, (ta_array_shape){length, (uint8_t)type, prototype}) != NULL;
 }
@@ -768,8 +800,6 @@ static bool ta_set_elements(ta_tinyscript_executor *state, ta_byte_box *target, 
     ta_binary64 source = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
     double offset = 0;
     if (args.count > 1 && !ta_integer_of(state, args.values[1], &offset)) return false;
-    /* The offset is the only conversion a retry replays; each element is converted in turn after it. */
-    ta_replay_close(state);
     if (offset < 0) return ta_language_error(state, TA_ERROR_RANGEERROR, "offset is out of bounds");
     /* MakeTypedArrayWithBufferWitnessRecord after ToIntegerOrInfinity(offset), which may detach or shrink. */
     if (ta_out_of_bounds(target)) return ta_bounds_error(state, target);

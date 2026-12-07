@@ -1060,6 +1060,14 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
 /* The natives ta_call_window routes before ta_invoke_native when called (not constructed): the ids
  * its tests name, by their order there. A route added there names its id here too, or the table it
  * reads in ta_load_native_routes. */
+/* Whether one of of's items is an object, whose ToNumber or ToBigInt can be guest code. */
+static bool ta_typed_of_converts(const ta_binary64 *items, uint32_t count)
+{
+    for (uint32_t index = 0; index < count; ++index)
+        if (ta_object_type(ta_tag_kind(items[index].bits))) return true;
+    return false;
+}
+
 static const uint16_t ta_window_routes[] = {
     TA_NATIVE_STATIC_JSON_STRINGIFY,
     TA_NATIVE_PROTO_REGEXP_SEARCH, TA_NATIVE_PROTO_REGEXP_MATCH, TA_NATIVE_PROTO_REGEXP_SPLIT,
@@ -1379,9 +1387,10 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
     }
     if (!construct && id == TA_NATIVE_STATIC_JSON_PARSE && ta_tag_kind(frame[1].bits) == TA_NATIVE && count > 1 && ta_callable(frame[3]))
         return ta_json_revive_start(state, &(ta_json_revive){frame[2], frame[3], base, truth_result}); /* visit.c */
-    if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_OF && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
-        !(ta_tag_kind(frame[0].bits) == TA_NATIVE && (ta_typedarray_type((uint32_t)ta_unpack_scalar(frame[0])) >= 0 ||
-          (uint32_t)ta_unpack_scalar(frame[0]) == TA_NATIVE_GLOBAL_TYPEDARRAY)) && ta_callable(frame[0]))
+    if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_OF && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_callable(frame[0]) &&
+        frame[0].bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TYPEDARRAY).bits &&
+        (!(ta_tag_kind(frame[0].bits) == TA_NATIVE && ta_typedarray_type((uint32_t)ta_unpack_scalar(frame[0])) >= 0) ||
+         ta_typed_of_converts(frame + 2, count)))
         return ta_visit_of_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
     if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_FROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         ta_binary64 undef = ta_pack_value(TA_VOID, 0);
