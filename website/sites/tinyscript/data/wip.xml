@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit ac23f94d of 2026-12-07, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 0882661e of 2026-12-07, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -851,6 +851,7 @@
         <item>A syntax tree costs about 94 B per source byte (288 B a node against a 40 B node record; p1-tree): find where the rest goes (backtracking, copied arrays) and compact it with tinyparse's maintainers' agreement, since tinyparse is its own project.</item>
         <item>61 real-code files hit LIMIT with no diagnostic in tests/replay.c's 64 MB workspace: say which workspace ran out.</item>
         <item>"parser workspace exhausted" (census 2 #19: 32 programs alone, all large: Array sort stability-2048-elements.js, Math/sqrt/results.js, a Temporal coptic test, the agent-index transcript): a tinyparse engine limit.</item>
+        <item>The replay drivers give a program console.warn and console.error, performance.now and performance.timeOrigin over the host's clock, setTimeout on the transcript's clock, TextEncoder, TextDecoder and TransformStream, as the CLI does, and size their compile workspace as tools/main.c does (chord and chord/telemetry-ingest end with "functions exceed compilation workspace"); from p2-web-platform (d-web-platform-done).</item>
       </list>
       <list label="Done when">
         <item>measure: xstate's createActor and acorn compile with the CLI's default settings; bytes of compile memory per source byte are reported and recorded.</item>
@@ -1092,7 +1093,7 @@
       <field label="Decisions">d-strict, d-generators-early</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/e689a796">e689a796</link>
     </card>
-    <card id="p2-async-memory" status="todo">
+    <card id="p2-async-memory" status="doing">
       <title>Native promises: a pending promise and an async generator at QuickJS's size and speed</title>
       <field label="Now">A pending promise is a record and a guest array of slots [state, result, handled, reactions...]: about 300 B live against QuickJS's 193 (p2-async measured 320 B); an unstarted async generator is 424 to 472 B against 326 (p3-datamodel's probe, p3tools/promprobe.c). The probe also printed about 992 B a promise, perhaps the handle table's high-water mark from construction's temporaries (unverified).</field>
       <field label="Then">A promise's state, result and handled flag, and an async generator's, are native fields of their records, with the reactions the only guest storage, and each is at most QuickJS's size.</field>
@@ -1111,7 +1112,7 @@
       <ref label="After" card="p1-baseline"/>
       <field label="Gates">g-memory, g-instructions</field>
     </card>
-    <card id="p2-record-size" status="todo">
+    <card id="p2-record-size" status="done">
       <title>A smaller ordinary object record</title>
       <field label="Now">sizeof(ta_record) is 112 B; a promise record is 128 B plus a 24 B handle, so a pending promise holds 203 B against QuickJS's 193 B, and an unstarted async generator 485 B against 326 B (p2-async-memory's probe at e94efe5fe). No change to the drivers can bring them under QuickJS while the ordinary record is this size.</field>
       <field label="Then">The ordinary record is smaller (fields that most objects leave empty moved out of line or packed), so every object, a promise and a generator included, costs less per instance, measured with bench/memory on every chart and on the probe of 10,000 values.</field>
@@ -1119,12 +1120,13 @@
         <item>Inventory ta_record's fields, how many objects use each (bench/memory's charts, the corpus), and design the smaller layout; refuted before it is built.</item>
         <item>Change the record and every reader; the memory and test suites, Callgrind within 0.1 % or its cause named.</item>
         <item>An async generator's frame and saved locals: measure what remains above QuickJS after the record shrinks.</item>
+        <item>Done (2026-12-07, ff97881d): ta_record is 64 B, from 112: one pair inline, two in a block of their own, a shaped record's four values inline with its overflow from two slots, a table out of line; a promise record is 80 B, a generator record 88 B. bench/memory, bytes per session idle/event at 10,000: counter 594/810 to 593/728, policy 944/1350 to 863/1106, user 755/1025 to 756/891, job 1675 to 1594. Callgrind, orders.js against 64713a62: once +0.22 % (the image build's collector plans and moves one more range per table record and pair block), repeated -0.13 %, sessions -1.01 %. Bytes each of 10,000 values held in an array, live after a collection, against QuickJS-ng from the same quickjs.o (JSMemoryUsage.malloc_size): 88 against 120; an unstarted function* 216 against 280, with two parameters and a let 224 against 328; an unstarted async function* 256 against 304, with two parameters and a let 264 against 352; a pending promise 150 against 192. An unstarted generator is its 24 B handle, its 88 B record and a 104 B saved frame (the function's whole register window, mostly dead before the first next); an async generator adds its 40 B state. Not taken: that state made at the first request (-40 B) and an unstarted frame of the locals alone (-8 B a temporary).</item>
       </list>
       <list label="Done when">
         <item>measure: A pending promise and an unstarted async generator each hold no more bytes than QuickJS's figures in p2-async-memory, and no chart of bench/memory holds more per session than before.</item>
       </list>
-      <ref label="After" card="p2-async-memory"/>
       <field label="Decisions">d-speed-plan</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/ff97881d">ff97881d</link>
     </card>
     <card id="p2-library-ahead" status="todo">
       <title>A compile parses each source once, and fast</title>
@@ -1168,7 +1170,7 @@
       <field label="Gates">g-instructions, g-memory, g-test262, g-real-code</field>
       <field label="Decisions">d-native-builtins, d-native-reentry, d-dual-backends, d-native-coercion-replay</field>
     </card>
-    <card id="p2-bytecode-backend" status="doing">
+    <card id="p2-bytecode-backend" status="done">
       <title>Complete Backend A register bytecode and retire the stack WASM interpreter</title>
       <field label="Now">src/emit-bc.c emits direct 8-byte register bytecode (tinyscript.bc) for ordinary functions without exceptions, call_indirect, linear-memory loads, generators/async, or wide frames/calls (21 of 47 functions in orders.js). Remaining functions still fall back to src/bytecode.c's WASM re-lifter and ta_executor_run, ta_driver_function has bc = NULL so native drivers bounce out of ta_run_bc, and orders.js still compiles dead ta_dynamic_visitors fallback code.</field>
       <field label="Then">Backend A (src/emit-bc.c) covers 100% of ta_ir constructs, ta_driver_function and linked.c's module bridge dispatch directly inside ta_run_bc, dead guest visitor fallbacks are not compiled into programs handled by native drivers, and the legacy WASM re-lifter (src/bytecode.c), prepare.c register-block reverse-engineering, ta_bc_materialize, and ta_executor_run are retired—leaving ta_run_bc as the single zero-JIT embedded VM.</field>
@@ -1186,6 +1188,7 @@
       <ref label="After" card="p1-retire"/>
       <field label="Gates">g-instructions, g-memory, g-test262, g-w3c, g-corpus, g-real-code</field>
       <field label="Decisions">d-dual-backends, d-native-reentry, d-native-builtins</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/eecad00f">eecad00f</link>
     </card>
     <card id="p2-strings" status="done">
       <title>Strings and templates complete</title>
@@ -1322,7 +1325,7 @@
       <field label="Gates">g-memory, g-corpus</field>
       <field label="Decisions">d-host-protocol-v2, d-thrown-reply, d-effect-message-lifetime, d-domexception, d-distribution, d-protocol-v2-now</field>
     </card>
-    <card id="p2-web-platform" status="doing">
+    <card id="p2-web-platform" status="done">
       <title>The pure web-platform APIs as built-ins</title>
       <field label="Now">None of them exists.</field>
       <field label="Then">Uint8Array (which the encoders and the census need before the other typed arrays), URL, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, structuredClone, AbortController, AbortSignal, Headers, and Request and Response as values are built-ins with feature entries of their own. fetch and timers are host capabilities over tinyscript:host.</field>
@@ -1344,9 +1347,9 @@
         <item>suite: The pinned WPT data files pass, except listed failures.</item>
       </list>
       <ref label="After" card="p1-heap-api"/>
-      <ref label="After" card="p1-baseline"/>
       <field label="Gates">g-instructions, g-corpus</field>
-      <field label="Decisions">d-web-platform</field>
+      <field label="Decisions">d-web-platform, d-web-platform-done</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/33fea0693f03">33fea069</link>
     </card>
     <card id="p2-dynamic-code" status="todo">
       <title>eval, new Function, import() and tinyscript:compiler</title>
@@ -1419,6 +1422,7 @@
         <item>Reflect.construct as a value (not a direct call) is refused: a native is needed (d-effect-natives; 49a5b160 lowers the call form).</item>
         <item>BigInt64Array and BigUint64Array: a typed array element read that may allocate, for BigInt elements. ta_exotic_index and ta_record_own (object.c) are const reads that cannot allocate, and a BigInt element needs a heap object. The design belongs to whoever owns property reads; until then both stay planned globals (found by planned-globals after 597da6de, 2026-12-05).</item>
         <item>Map, Set, WeakMap and WeakSet constructors take any iterable through the iterator protocol, not only an array, a collection of their kind or a string (repro: new Set(new Set([1]).values()), a generator, Map.prototype.entries(); Pi's pi-schema; found 2026-12-05).</item>
+        <item>The web platform's remainders from p2-web-platform (d-web-platform-done): IDNA for URL's host parser (UTS 46 mapping and validation tables generated from the pinned Unicode data, shared image data measured before they are built, and Punycode; wpt/expected-failures.txt's 42 url and 9 url-setters entries), AbortSignal.timeout over host timers, Headers guards, the body getter as a ReadableStream and Blob and FormData bodies, URLSearchParams with an iterable init other than an array, WPT's testharness-based encoding tests, and the refusals of Object.create(DOMException.prototype).toString() and of a TextDecoder option that is an accessor.</item>
       </list>
       <list label="Done when">
         <item>suite: test262's tests of each pass in strict mode, except listed failures.</item>
@@ -1669,7 +1673,7 @@
       <field label="Decisions">d-test262-scope, d-intrinsic-families</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/2100cfc8">2100cfc8</link>
     </card>
-    <card id="p4-realms" status="later">
+    <card id="p4-realms" status="done">
       <title>Several realms over one heap: test262's createRealm</title>
       <field label="Now">A realm is a session with its own heap, and a built-in such as Array is a realm-independent value (TA_NATIVE(id)), so a second realm would share this realm's intrinsics; test262's $262.createRealm (284 tests: 77 staging/sm, 37 Proxy, 24 TypedArray, 17 Symbol; 225 of them compare or mix other.global's built-ins with this realm's) is not provided and its tests are skipped as planned:p4-realms.</field>
       <field label="Then">Several realms' intrinsics over one heap, each with its own built-in identities, prototypes from new.target's realm, and cross-realm Symbol.for, at no cost to a session with one realm; built when a real program needs a second realm.</field>
@@ -1680,8 +1684,165 @@
       <list label="Done when">
         <item>suite: test262's createRealm tests run; every failure listed; a one-realm session pays no bytes.</item>
       </list>
-      <ref label="After" card="p2-complete"/>
       <field label="Gates">g-test262, g-memory</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/19f56002">19f56002</link>
+    </card>
+    <card id="p4-shared-memory" status="done">
+      <title>SharedArrayBuffer, Atomics and test262's $262.agent</title>
+      <field label="Now">SharedArrayBuffer (growable included) over blocks the host lends, Atomics over stdatomic.h, and wait, waitAsync and notify as host requests over the host's waiter table. The CLI runs test262's agents on threads (tools/agents.c, the only code that starts one), with --cannot-block for CanBlockIsFalse. The shared-memory skips are gone: built-ins/Atomics and built-ins/SharedArrayBuffer pass 480 of 493, the other 122 tests naming SharedArrayBuffer, Atomics or atomicsHelper.js pass 120 and skip 2 (noStrict); the 13 failures are listed (a guest conversion, a new target's prototype accessor or a species constructor a native meets, as in ArrayBuffer's twins). On wasm-host they are the shared-memory divergences: the runtime lends no shared memory. callgrind:compare is within 0.1 % on every workload at each commit, and a realm's record keeps its bytes.</field>
+      <field label="Then">Sessions on several host threads share host-owned blocks (d-shared-memory); Atomics over stdatomic.h; wait, waitAsync and notify as host protocol v2 effects over the host's waiter table; growable SharedArrayBuffer; the CLI runs test262's agents on threads.</field>
+      <list label="Work">
+        <item>Design note, refuted by a fresh agent (done in phase 1).</item>
+        <item>Host protocol v2: atomics.wait, atomics.waitAsync, atomics.notify and the shared tag, with vectors.</item>
+        <item>The public shared-memory callbacks; TA_OBJECT_SHARED, its release in the sweep, at close and in a failed import; read_globals refusal.</item>
+        <item>SharedArrayBuffer (growable included) and the Atomics natives, ids 2273 to 2336; TA_INDICES_SHARED views; every store reader through one function.</item>
+        <item>tools/agents.c and host-262.js's $262.agent; remove the shared-memory skips.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: built-ins/SharedArrayBuffer, built-ins/Atomics and the SharedArrayBuffer, Atomics and atomicsHelper.js tests run with no skips; every failure listed.</item>
+        <item>test: An embedding test: two executors on two threads share a block; a collection and a close release it; read_globals refuses.</item>
+        <item>command: The library builds freestanding for x86_64, arm64 and wasm-host with no __atomic_ symbol; check:freestanding passes.</item>
+        <item>measure: callgrind:compare within 0.1 % on every workload; a session without SharedArrayBuffer keeps its bytes.</item>
+      </list>
+      <field label="Gates">g-test262, g-memory, g-instructions</field>
+      <field label="Decisions">d-shared-memory, d-test262-scope, d-host-protocol-v2</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/b9285761">b9285761</link>
+    </card>
+  </group>
+  <group id="p5" title="Unified precompiled bytecode built-ins">
+    <card id="p5-wide-intrinsics" status="todo">
+      <title>Widen intrinsic ids from uint8_t (256 full) to uint16_t</title>
+      <field label="Now">All 256 intrinsic ids (0..255) in spec/tinyscript.xml are in use, spec/tinyscript.xsd types intrinsic/@id as xs:unsignedByte, spec/instructions.xsl emits uint8_t intrinsic tables, and runtime.h/wasm.c/interpreter.c/builtin-string.c/native.c/lower-tree-*.c hold intrinsic ids in uint8_t. Adding any privileged leaf intrinsic past 255 fails validation and truncates ids.</field>
+      <field label="Then">Intrinsic ids widen cleanly to uint16_t across the schema, generators, compiler, runtime, and wasm-host without changing the binary .bc or .wasm wire format (ta_bc_op.aux and program-&gt;intrinsics are already uint16_t, and WASM imports bind by name).</field>
+      <list label="Work">
+        <item>Widen spec/tinyscript.xsd:130 intrinsic/@id from xs:unsignedByte to xs:unsignedShort and update spec/validate.xq if any 255 cap remains on intrinsics.</item>
+        <item>Widen spec/instructions.xsl:138 (ta_native_method.intrinsic), 348 (ta_static_intrinsics[]), and 355 (ta_builtin_members[].intrinsic) from uint8_t to uint16_t (verify ta_intrinsics[].native stays wide enough too).</item>
+        <item>Widen src/runtime.h:169 (module-&gt;imports[] sized to TA_ALL_INTRINSICS + TA_LITERAL_FIELDS as uint16_t) and 1210 (ta_json_call), src/wasm.c:219, src/interpreter.c:687, src/builtin-string.c:436, src/native.c:2413, src/lower-tree-pattern.c:655,671, src/lower-tree-expression.c:2906,3932,4555, and any remaining uint8_t intrinsic variables found by ast-grep.</item>
+        <item>Verify mise run spec:check, mise run test, mise run wasm-host:test, and mise run callgrind:compare (within +-0.1 %).</item>
+      </list>
+      <list label="Done when">
+        <item>command: mise run test, mise run wasm-host:test, and mise run spec:ecma262 pass with zero warnings under -Wconversion.</item>
+        <item>measure: mise run callgrind:compare flags 0 regressions past 0.1 %.</item>
+      </list>
+      <field label="Gates">g-instructions, g-test262, g-w3c</field>
+      <field label="Decisions">d-wide-ids, d-bc-builtins</field>
+    </card>
+    <card id="p5-bc-builtins-core" status="todo">
+      <title>Precompiled privileged bytecode built-ins pipeline, program/module split, and sync pilot</title>
+      <field label="Now">Reentrant built-ins rely on 24 handwritten C driver state machines (driver.c) and runtime-compiled guest visitors (ta_build_visitors). state-&gt;module conflates the session's invariant user program with the active code module, ta_linked_bridge requires state-&gt;linked != NULL, and lower-tree.c:1330 refuses library functions used as values.</field>
+      <field label="Then">A build-time host tool compiles builtins/*.ts into static const register bytecode (build/builtins-bc.inc) with zero runtime compile cost and zero bytes per idle session; state-&gt;program is cleanly separated from executing state-&gt;module; static const ta_bridge_function and TA_BUILTINS_FLAG closures support arbitrary nested User-Builtin-User calls, async resume, realms, error sites, and wasm-host; and a sync pilot (sync Invoke/dispose in builtins/invoke.ts) proves the whole pipeline end-to-end.</field>
+      <list label="Work">
+        <item>Split invariant state-&gt;program (the user's prepared program) from executing state-&gt;module on ta_tinyscript_executor, and migrate all program-invariant consumers to state-&gt;program: GC roots/globals/memory_writable (realm.c:91,2398,2467,2620-2630), parking/swap-in well_known (realm.c:302,321-328,714-717), image heap and readonly filter (image.c:10,58,64,211; property.c:577), user literal reads (object.c:82, interpreter.c:3116,2472, builtin-bigint.c:10, prepare.c:443), user tables/functions/RegExps/namespaces (prepare.c:448,499-502, native.c:1641,1679, interpreter.c:2809), and ta_linked_program (linked.c:1069-1072; realm.c:1267,1309,1348; interpreter.c:1198,3602).</item>
+        <item>Add privileged="true" on intrinsic in spec/tinyscript.xsd and spec/instructions.xsl; generate the privileged intrinsic lookup table for lower-tree-library.c; omit privileged intrinsics from tools/wasm-runtime/generate.c:93 exports and reject them in wasm.c:218 for user modules. Propagate body-&gt;library into nested functions/closures for builtins/*.ts, lift lower-tree.c:1330's "library function used as a value" refusal for builtins/*.ts, and refuse TA_INTRINSIC_GLOBAL_OBJECT reads inside builtins/*.ts so built-ins never read monkey-patched globals (d-patched-builtins).</item>
+        <item>Const-qualify read-only pointers in ta_tinyscript_module and ta_prepared_function (runtime.h), set ta_builtins_module.length_offset = -1, and reserve TA_BUILTINS_LITERAL_BASE = TA_LINKED_RANGE_END (0x7F000000..0x7FFFFFFF). Update all 4 literal resolution sites (object.c:82, interpreter.c:3116, builtin-bigint.c:10, interpreter.c:2472) and skip GC literal marking for ref &gt;= TA_BUILTINS_LITERAL_BASE (heap.c:29,59,238). Handle literal_base in literal_layouts (disjoint shape identity space 0xC0000000|idx) or disable TA_BC_SHAPE_LITERAL in builtins.</item>
+        <item>Extract ta_linked.bridge into a static const ta_bridge_function (like ta_driver_function), migrating all 6 hardcoded state-&gt;linked-&gt;bridge sites (linked.c:318,328,1537; realm.c:471,488; native.c:1256) so cross-module bridging works when state-&gt;linked == NULL and in tinyscript-runtime.wasm. Add distinct TA_BUILTINS_FLAG = 1u &lt;&lt; 30 on ta_closure (never aliasing TA_LINKED_FLAG, so ta_linked_collected never touches built-in closures) storing creating uint32_t guest_realm for ta_function_realm. Fix ta_construct_error (realm.c:484-495) to walk past built-in/driver frames, ta_bc_linked_guest (interpreter.c:3602) to switch guest_realm when bridging back to realm 0, ta_error_site (interpreter.c:1123-1139) to skip built-in/bridge frames so TA_ERROR_SITE_FRAMES = 3 preserves user positions, and TA_DRIVER_ASYNC/generator resume to switch state-&gt;module = &amp;ta_builtins_module behind &amp;ta_bridge_function when resuming a built-in async/generator frame.</item>
+        <item>Add host build tool tools/compile-builtins.c (compiled with host CC using a tiny builtins-stub.c to break circularity; auto-discovers builtins/*.ts and emits static const ta_builtins_module + enum ta_builtin_bc_id into build/builtins-bc.inc). Update Makefile (including tinyscript-runtime.wasm and tinyscript-runtime-core.wasm), tools/wasm-runtime/runtime.c:681 (switch state-&gt;module = ta_host.module across ta_host.call), and tinyscript/mise/tasks/release:91 (stage builtins-bc.inc for cross-release builds).</item>
+        <item>Add ta_call_builtin_bc(state, id, args, argc, truth_result, return_mode) and pilot-migrate sync Invoke / sync [@@dispose] from invoke.c into builtins/invoke.ts (leaving TA_INVOKE_ASYNC_DISPOSE until async built-in resume is verified, or migrating both once async resume is verified and deleting src/invoke.c). Add embedding tests proving: (a) 4-deep nested User-&gt;Builtin-&gt;User-&gt;Builtin reentry, (b) fuel YIELD and host EFFECT suspension mid-builtin with session park/resume, (c) GC under tight heap pressure mid-builtin, (d) ShadowRealm / cross-realm error prototypes, (e) 0-byte idle session overhead in bench/memory, and (f) wasm-host parity.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: mise run test, mise run wasm-host:test, and embedding tests for nested reentry, fuel yield, effect park, GC pressure, and cross-realm pass.</item>
+        <item>measure: bench/memory shows 0 B increase per idle session; mise run callgrind:compare flags 0 regressions past 0.1 %.</item>
+      </list>
+      <ref label="After" card="p5-wide-intrinsics"/>
+      <field label="Gates">g-instructions, g-memory, g-test262, g-w3c</field>
+      <field label="Decisions">d-bc-builtins, d-transparent-compiler, d-ahead-of-time</field>
+    </card>
+    <card id="p5-bc-proxy" status="todo">
+      <title>Generic ECMA-262 Proxy §10.5, Reflect, Object.* and namespace operations in bytecode</title>
+      <field label="Now">Proxy internal methods are split across proxy.c (875 lines, 13 ta_unsupported holes) and listing.c (1,018 lines, with narrow test-shaped shortcuts like FORWARD supporting only missing traps on Reflect.*). Object.keys/JSON.stringify refuse objects inheriting from a Proxy, Proxy targets exclude Map/Set/RegExp/Date/TypedArray/Error, ToPrimitive on Proxy refuses, delete Set.prototype.has leaves the built-in, and Object.setPrototypeOf on Map refuses.</field>
+      <field label="Then">builtins/proxy.ts and builtins/object.ts implement full generic ECMA-262 §10.5 Proxy internal methods, Reflect.*, Object.*, ToPrimitive on Proxy/Namespace, and for-in/spread/rest over Proxy using privileged leaf intrinsics from block 320..383; C fast paths remain for plain non-Proxy records and bail cleanly to ta_call_builtin_bc on any Proxy or accessor; src/listing.c and TA_DRIVER_LISTING/COPY/ASSIGN are deleted.</field>
+      <list label="Work">
+        <item>Add needed privileged leaf intrinsics in block 320..383 (raw target/handler/revoked inspection, ordinary internal-method leaves, raw prototype/extensible/own-descriptor/define/delete/keys primitives).</item>
+        <item>Implement all 13 ECMA-262 §10.5 Proxy internal methods generically in builtins/proxy.ts: Proxy-as-handler with live AND missing traps on every operation (not just Reflect.*), Proxy over ANY object target (including Map, Set, RegExp, Date, TypedArray, ArrayBuffer, Promise, Error, module namespace), accessor traps on handlers, nested Proxy-of-Proxy invariant checks, object keys, __proto__, ToPrimitive on Proxy and module namespace, Object.prototype.toString @@toStringTag on Proxy, built-in and runtime-compiled construct traps, and getPrototypeOf/toString tested for truth.</item>
+        <item>Implement reentrant Object.* (keys, values, entries, assign, defineProperty, defineProperties, create, fromEntries, getOwnPropertyDescriptors), Reflect.*, spread/rest, and for-in over Proxies/accessors in builtins/object.ts, keeping plain-record C fast paths in builtin-object.c/property.c/own-property.c that bail to ta_call_builtin_bc. Fix Object.keys/entries/JSON.stringify/String() on objects inheriting from a Proxy, module namespace as prototype, delete Set.prototype.has, and Object.setPrototypeOf on Map/Set.</item>
+        <item>Delete src/listing.c, TA_DRIVER_LISTING, TA_DRIVER_COPY, and TA_DRIVER_ASSIGN, and remove all Proxy/namespace/accessor ta_unsupported holes in proxy.c, native.c, builtin-object.c, own-property.c, property.c, and value.c. Update tests/cases/builtins.xml proxy-text.js (ToPrimitive on Proxy now succeeds per spec instead of refusing).</item>
+        <item>Add thorough generic cross-product tests beyond test262 (Proxy-as-handler with live traps on get/set/has/delete/construct, new Proxy(new Map(), ...), Object.keys(Object.create(proxy)), template/concat on Proxy, nested Proxy invariants) and verify test262 Proxy/Reflect/Object/Function/Array/TypedArrayConstructors/import, wasm-host:test, and callgrind:compare (+-0.1 %).</item>
+      </list>
+      <list label="Done when">
+        <item>suite: src/listing.c is deleted; generic Proxy cross-product tests, mise run test, mise run wasm-host:test, and test262 Proxy/Reflect/Object/TypedArrayConstructors/import pass with 0 new failures (and clear Proxy/construct/arguments-realm + base-ctor-revoked-proxy if clean).</item>
+        <item>measure: mise run callgrind:compare flags 0 regressions past 0.1 %; 7-library Callgrind numbers do not regress.</item>
+      </list>
+      <ref label="After" card="p5-bc-builtins-core"/>
+      <field label="Gates">g-instructions, g-test262, g-w3c</field>
+      <field label="Decisions">d-bc-builtins, d-transparent-compiler</field>
+    </card>
+    <card id="p5-bc-arrays" status="todo">
+      <title>Array, TypedArray, Iterator, Collection and DisposableStack built-ins in bytecode</title>
+      <field label="Now">Array/TypedArray/Iterator/Collection/Disposable reentrant operations span ~7,700 lines of handwritten C state machines across visit.c (4,690), species.c (1,004), elements.c (997), from-async.c (460), disposable.c (300), array-step.c (104), typed-fill.c (83), plus runtime-compiled spec/array-visitors.xsl / ta_build_visitors, with ~22 ta_unsupported holes for getters, proxies, custom species, and custom iterables.</field>
+      <field label="Then">builtins/array.ts, typed-array.ts, iterator.ts, collections.ts, and disposable.ts implement all reentrant Array, TypedArray, Iterator, Map/Set/WeakMap/WeakSet constructor, Array.fromAsync, and DisposableStack/AsyncDisposableStack algorithms using block 384..447 intrinsics; hot plain dense-array/TypedArray C fast paths and ta_visit_fast stay in C so real libraries stay faster than QuickJS-ng; elements.c, species.c, array-step.c, typed-fill.c, from-async.c, disposable.c, and array-visitors.xsl are deleted (visit.c itself stays until p5-bc-cleanup removes its JSON/replace/params sections).</field>
+      <list label="Work">
+        <item>Add privileged leaf intrinsics in block 384..447 (dense array/typed-array slot read/write, buffer detached/length, raw collection/iterator/disposable helpers).</item>
+        <item>Implement reentrant Array.prototype.* (map, filter, reduce, reduceRight, forEach, find, findIndex, findLast, findLastIndex, some, every, flat, flatMap, slice, splice, toSpliced, concat, join, toString, toLocaleString, reverse, toReversed, with, copyWithin, fill, push, unshift, shift, indexOf, lastIndexOf, includes, sort, toSorted), Array.from/of/fromAsync, TypedArray.prototype.* (incl. from/of/map/filter/sort/set/slice/fill/species/resizable), Iterator helpers + Set methods (union/intersection/difference/symmetricDifference/isSubsetOf/isSupersetOf/isDisjointFrom), Map/Set/WeakMap/WeakSet iterable constructors, and DisposableStack/AsyncDisposableStack in builtins/*.ts.</item>
+        <item>Preserve C plain-array/plain-TypedArray fast paths and extract/keep ta_visit_fast in C (required by g-instructions on reduction, callbacks, orders.js, YAML, Semver, Marked); any Proxy, getter/setter, sparse prototype accessor, custom @@species, generic array-like, resizable buffer, or custom iterable bails straight to ta_call_builtin_bc.</item>
+        <item>Delete src/elements.c, src/species.c, src/array-step.c, src/typed-fill.c, src/from-async.c, src/disposable.c, TA_DRIVER_{VISIT,VISIT_ARRAYLIKE,SORT,SETLIKE,ITERATE,ZIP,ELEMENTS,ARRAY_STEP,TYPED_FILL,SPECIES,FROM_ASYNC,DISPOSE}, and retire spec/array-visitors.xsl / ta_build_visitors / ta_linked_library. Leave visit.c's JSON/replace/params functions intact for p5-bc-regexp-json and p5-bc-promises-web so there is no merge conflict; p5-bc-cleanup deletes visit.c.</item>
+        <item>Close the ~22 ta_unsupported holes in builtin-array.c, builtin-typedarray.c, builtin-collection.c, builtin-iterator.c, and disposable.c; verify test262 Array/TypedArray/TypedArrayConstructors/Iterator/Map/Set/WeakMap/WeakSet/DisposableStack, wasm-host:test, callgrind:compare, and 7-library Callgrind.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: elements.c, species.c, array-step.c, typed-fill.c, from-async.c, disposable.c, and array-visitors.xsl are deleted; mise run test, wasm-host:test, and test262 Array/TypedArray/Iterator/Collection/Disposable slices pass with 0 new failures.</item>
+        <item>measure: callgrind:compare flags 0 regressions past 0.1 %; orders.js and all 7 real libraries stay at or better than baseline Ir.</item>
+      </list>
+      <ref label="After" card="p5-bc-builtins-core"/>
+      <field label="Gates">g-instructions, g-test262, g-w3c</field>
+      <field label="Decisions">d-bc-builtins</field>
+    </card>
+    <card id="p5-bc-regexp-json" status="todo">
+      <title>RegExp protocol and JSON reviver/replacer/toJSON built-ins in bytecode</title>
+      <field label="Now">String/RegExp protocol dispatch and JSON guest paths span ~2,900 lines of C drivers (regexp-protocol.c ~2,000 lines, plus TA_DRIVER_JSON and TA_DRIVER_REPLACE inside visit.c:3641-4686), and still refuse RegExp.prototype.flags over accessors/Proxies, Symbol.split with custom exec, and JSON members replaced by accessors.</field>
+      <field label="Then">builtins/regexp-protocol.ts and builtins/json.ts implement full generic ECMA-262 String/RegExp protocol methods (match, matchAll, replace, replaceAll, search, split, flags) and JSON.stringify/parse guest paths using block 448..511 intrinsics; C fast paths for plain RegExp execution (ta_regexp_run VM/DFA) and plain JSON.parse/stringify stay intact in C; src/regexp-protocol.c and TA_DRIVER_{REGEXP,REPLACE,JSON} are deleted.</field>
+      <list label="Work">
+        <item>Add privileged leaf intrinsics in block 448..511 (plain RegExp exec/builtin-exec kernel, JSON string escape/parse leaf helpers).</item>
+        <item>Implement generic String.prototype.{match,matchAll,replace,replaceAll,search,split} and RegExp.prototype.{[Symbol.match],[Symbol.matchAll],[Symbol.replace],[Symbol.search],[Symbol.split],flags} in builtins/regexp-protocol.ts, keeping C plain-RegExp fast paths in builtin-regexp.c/interpreter.c that bail to ta_call_builtin_bc on any custom exec, Proxy, getter, or callback replacer.</item>
+        <item>Implement generic JSON.stringify (replacer function/array, toJSON, Proxy, getters, cycle detection, indent) and JSON.parse (reviver, source text, Proxy) in builtins/json.ts, keeping C fast paths in builtin-json.c that bail to ta_call_builtin_bc when encountering guest code.</item>
+        <item>Delete src/regexp-protocol.c and TA_DRIVER_{REGEXP,REPLACE,JSON} (leaving the remaining unrelated functions of visit.c for p5-bc-cleanup), and close builtin-regexp.c:99,1632 and property.c:237 ta_unsupported holes.</item>
+        <item>Verify test262 RegExp/String/JSON slices, wasm-host:test, callgrind:compare, and Semver/Marked/YAML/Zod Callgrind (0 regressions).</item>
+      </list>
+      <list label="Done when">
+        <item>suite: src/regexp-protocol.c is deleted; mise run test, wasm-host:test, and test262 RegExp/String/JSON pass with 0 new failures.</item>
+        <item>measure: callgrind:compare flags 0 regressions past 0.1 %; Semver and Marked stay at or better than baseline Ir.</item>
+      </list>
+      <ref label="After" card="p5-bc-builtins-core"/>
+      <field label="Gates">g-instructions, g-test262, g-w3c</field>
+      <field label="Decisions">d-bc-builtins</field>
+    </card>
+    <card id="p5-bc-promises-web" status="todo">
+      <title>Promise combinators, ShadowRealm wrappers and Web API reentrant shells in bytecode</title>
+      <field label="Now">Promise combinators (Promise.all/race/any/allSettled/try/keyed), ShadowRealm method dispatch, EventTarget.dispatchEvent/AbortSignal.abort, and Web API entry shells (structuredClone, Headers, URLSearchParams, Request/Response/Response.json, TextDecoder, MessageEvent) rely on handwritten C drivers (TA_DRIVER_PROMISE, PROMISE_COMBINE, SHADOW_REALM, EVENTS) and leave ~20 accessor/iterable ta_unsupported holes across builtin-web.c, events.c, fetch.c, builtin-fetch.c, builtin-url.c, builtin-encoding.c, and builtin-abort.c.</field>
+      <field label="Then">builtins/promise.ts, builtins/shadow-realm.ts, and builtins/web.ts implement Promise combinators, ShadowRealm wrappers, EventTarget/AbortSignal listener dispatch, and reentrant Web API option/iterable shells using block 512..575 intrinsics; core VM scheduler drivers (JOBS, RESOLVE, ASYNC, AWAIT, ASYNC_GENERATOR) stay in C; TA_DRIVER_{PROMISE,PROMISE_COMBINE,SHADOW_REALM,EVENTS} are deleted.</field>
+      <list label="Work">
+        <item>Add privileged leaf intrinsics in block 512..575 (raw Promise record/capability/reaction hooks, ShadowRealm eval/wrap hooks, raw Event/Headers/URLSearchParams/structuredClone/Response leaf helpers).</item>
+        <item>Migrate Promise combinators (all, race, any, allSettled, try, keyed combinators, finally/then/catch shells where reentrant) into builtins/promise.ts while keeping core VM scheduler drivers TA_DRIVER_{JOBS,RESOLVE,ASYNC,AWAIT,ASYNC_GENERATOR} in src/promise.c; delete TA_DRIVER_PROMISE and TA_DRIVER_PROMISE_COMBINE.</item>
+        <item>Migrate ShadowRealm wrappers into builtins/shadow-realm.ts and delete TA_DRIVER_SHADOW_REALM.</item>
+        <item>Migrate EventTarget.dispatchEvent, AbortSignal.abort/any, Headers/URLSearchParams forEach and iterable/accessor constructors, MessageEvent ports, structuredClone getter/transfer shells, Request/Response init &amp; Response.json, and TextDecoder option shells into builtins/web.ts; delete TA_DRIVER_EVENTS and close the accessor/iterable ta_unsupported holes in builtin-web.c, events.c, fetch.c, builtin-fetch.c, builtin-url.c, builtin-encoding.c, and builtin-abort.c (leaving intentional deferred Blob/FormData/ReadableStream/IDNA refusals untouched).</item>
+        <item>Verify test262 Promise/ShadowRealm, WPT (wpt/run.sh), wasm-host:test, and callgrind:compare (+-0.1 %).</item>
+      </list>
+      <list label="Done when">
+        <item>suite: TA_DRIVER_{PROMISE,PROMISE_COMBINE,SHADOW_REALM,EVENTS} are deleted; mise run test, wasm-host:test, wpt/run.sh, and test262 Promise/ShadowRealm pass with 0 new failures.</item>
+        <item>measure: callgrind:compare flags 0 regressions past 0.1 %.</item>
+      </list>
+      <ref label="After" card="p5-bc-builtins-core"/>
+      <field label="Gates">g-instructions, g-test262, g-w3c</field>
+      <field label="Decisions">d-bc-builtins, d-web-platform</field>
+    </card>
+    <card id="p5-bc-cleanup" status="todo">
+      <title>Delete visit.c and dead C drivers, audit remaining ta_unsupported sites, full verification</title>
+      <field label="Now">After the four parallel migrations land, src/visit.c still holds dead scaffolding, TA_DRIVER_* still has unused slots, and residual ta_unsupported sites and docs need final reconciliation.</field>
+      <field label="Then">src/visit.c is deleted (with only the lean plain-array ta_visit_fast extracted into src/visit-fast.c), TA_DRIVER_* contains only the core VM scheduler drivers (JOBS, RESOLVE, ASYNC, AWAIT, ASYNC_GENERATOR, and REPLAY if kept), every remaining ta_unsupported site is verified to be an intentional host/config/capability/Web-deferred boundary, docs/native-drivers.md and docs/compiler.md reflect the unified bytecode built-ins architecture, and every gate passes.</field>
+      <list label="Work">
+        <item>Extract the lean plain-array ta_visit_fast into src/visit-fast.c (if not already done in p5-bc-arrays), delete src/visit.c and any remaining dead driver files/enum entries/Makefile references, and remove array-visitors.inc from mise/tasks/release.</item>
+        <item>Audit every remaining ta_unsupported( call site in tinyscript/src/: confirm zero remaining d-native-reentry holes in ECMA-262 built-ins and document the remaining intentional host/config/capability/Web-deferred refusals.</item>
+        <item>Update docs/native-drivers.md, docs/compiler.md, and docs/ir.md to describe the unified precompiled privileged bytecode built-ins model (current-state prose, no ADR references).</item>
+        <item>Run the full verification sweep: mise run test, full mise run t262 (updating expected-failures.txt for any newly passing tests), mise run wasm-host:test (including test262 parity), mise run callgrind:compare, all 7 real npm libraries vs QuickJS-ng, bench/memory (0 B idle session overhead), mise run spec:ecma262 (0 drift), and mise run check-acronyms.</item>
+      </list>
+      <list label="Done when">
+        <item>suite: src/visit.c is deleted; full test262, wasm-host:test, W3C, WPT, spec:ecma262 (0 drift), and check-acronyms all pass.</item>
+        <item>measure: bench/memory idle session bytes and all 7 real-library Callgrind numbers meet or beat the pre-p5 baseline.</item>
+      </list>
+      <ref label="After" card="p5-bc-proxy"/>
+      <ref label="After" card="p5-bc-arrays"/>
+      <ref label="After" card="p5-bc-regexp-json"/>
+      <ref label="After" card="p5-bc-promises-web"/>
+      <field label="Gates">g-instructions, g-memory, g-test262, g-w3c, g-real-code</field>
+      <field label="Decisions">d-bc-builtins</field>
     </card>
   </group>
 </board>

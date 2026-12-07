@@ -32,6 +32,7 @@ declare variable $img:holds := map {
   'tinyscript.regexp': 'The regular expressions, compiled ahead of time to programs for the matcher.',
   'tinyscript.session-variables': 'The session variables and their slots, which code compiled at run time binds.',
   'tinyscript.namespace': 'The module namespace objects: each module’s exports, in code-unit order.',
+  'tinyscript.modules': 'The name and source text of unread candidate modules kept for ShadowRealm.prototype.importValue to compile at run time.',
   'tinyscript.interpreted': 'For --target wasm-host modules, the table slots where the host binds run_interpreted/N so suspending generators and async functions run on the runtime loop.',
   'type': 'The function signatures, shared by imports and the program’s own functions.',
   'import': 'The runtime’s built-ins the program calls, by name: the only way out of the module.',

@@ -468,6 +468,7 @@ const DECODERS = {
       const args = r.u(`entry ${i}: arg bytes`);
       const handlers = r.u(`entry ${i}: catch handlers`);
       const pool = r.u(`entry ${i}: pooled constants`);
+      r.u(`entry ${i}: suspended frame slots`);
       if (consts > 0) r.skip(consts * 8, `entry ${i}: constant pool`, `${consts} × 8 bytes`);
       if (pool > 0) r.skip(pool * 8, `entry ${i}: pooled constants`, `${pool} × 8 bytes`);
       if (ops > 0) r.skip(ops * 8, `entry ${i}: register instructions`, `${ops} × 8 bytes`);
@@ -482,6 +483,17 @@ const DECODERS = {
       rows.push([functionName(ctx, ctx.imports + def), roots, consts, ops, handlers]);
     }
     return { columns: ['function', 'roots', 'constants', 'ops', 'handlers'], rows };
+  },
+  'tinyscript.modules'(r) {
+    r.byte('version');
+    const rows = [];
+    for (let n = r.u('modules'), i = 0; i < n; i++) {
+      const name = r.name(`module ${i}: name`);
+      const len = r.u(`module ${i}: source length`);
+      if (len > 0) r.skip(len, `module ${i}: source`, `${len} bytes`);
+      rows.push([name, `${len} bytes`]);
+    }
+    return { columns: ['module', 'source'], rows };
   },
   'tinyscript.bc-positions'(r, ctx) {
     return DECODERS['tinyscript.positions'](r, ctx);

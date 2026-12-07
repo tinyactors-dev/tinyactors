@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run workloads from tinyscript's sources: do not edit. -->
 <comparison xmlns="https://www.tinyactors.dev/ns/bars" better="lower">
-  <about>Instructions Callgrind counted for each workload at tinyscript commit 18ad163d, from bench/RESULTS.md at b7747a0bdfe8831a41ea64fb0be9102dce7b1141</about>
+  <about>Instructions Callgrind counted for each workload at tinyscript commit 18ad163d, from bench/RESULTS.md at 0882661e6be5bb5324be400432e05639457ba101</about>
   <competitor>tinyscript</competitor>
   <competitor>QuickJS</competitor>
   <competitor>QuickJS-ng</competitor>
