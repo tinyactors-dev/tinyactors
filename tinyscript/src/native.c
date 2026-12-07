@@ -1251,9 +1251,9 @@ static bool ta_realm_prototype_bridge(ta_tinyscript_executor *state, ta_binary64
  * the native, where any other bridge's is a box or undefined. */
 static bool ta_realm_native_bridge(ta_tinyscript_executor *state, uint32_t below)
 {
-    if (state->frame_count <= below || !state->linked) return false;
+    if (state->frame_count <= below) return false;
     const ta_frame *top = ta_frame_top(state);
-    return top->function == &state->linked->bridge && ta_tag_kind(top->locals[1].bits) == TA_NATIVE;
+    return top->function == &ta_bridge_function && ta_tag_kind(top->locals[1].bits) == TA_NATIVE;
 }
 
 typedef struct { ta_native_invocation call; uint32_t base; bool truth_result; } ta_proxy_proto_call;
@@ -1702,7 +1702,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         if (constructed) trap_mode = TA_RETURN_CONSTRUCTED;
         if (!slot) return ta_linked_call(state, &(ta_linked_site){base, (uint32_t)(frame - state->hot.values), count,
             construct, truth_result});
-        const ta_prepared_function *fn = &state->module->functions[state->module->tables[0].slots[slot] - 1];
+        const ta_prepared_function *fn = &state->program->functions[state->program->tables[0].slots[slot] - 1];
         /* The program's width, or a linked image's wider window: a program function takes no more
          * arguments than its width, as the program's own apply with more is refused. */
         uint32_t wanted = fn->type->count - 4u;
@@ -1740,7 +1740,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         bool realm_bridged = __builtin_expect(state->guest_realm != 0, 0);
         if (realm_bridged && (!ta_linked_bridge(state, base, truth_result) || !ta_guest_realm_switch(state, 0))) return false;
         if (__builtin_expect(state->external_call != NULL, 0) && !realm_bridged && !construct && trap_mode == TA_TRAP_NONE &&
-            state->external_call(state, (uint32_t)(fn - state->module->functions))) {
+            state->external_call(state, (uint32_t)(fn - state->program->functions))) {
             if (state->hot.pending_error || state->hot.status != TA_TINYSCRIPT_YIELD) return false;
             if (state->hot.value_count <= base) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             ta_binary64 result = state->hot.values[state->hot.value_count - 1];

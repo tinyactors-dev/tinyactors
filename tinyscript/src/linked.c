@@ -145,20 +145,6 @@ static ta_linked_cache *ta_linked_open(ta_tinyscript_executor *executor)
     if (!cache) return NULL;
     ta_zero(cache, sizeof *cache);
     cache->next_base = TA_LINKED_BASE;
-    cache->bridge_type = (ta_type){.count = 0, .result = TA_DYNAMIC};
-    cache->bridge_code[0] = (ta_instruction){.opcode = TA_OP_TRY_TABLE, .block_end = 3};
-    cache->bridge_code[1] = (ta_instruction){.opcode = TA_OP_UNREACHABLE};
-    cache->bridge_code[2] = (ta_instruction){.opcode = TA_OP_UNREACHABLE};
-    cache->bridge_code[3] = (ta_instruction){.opcode = TA_OP_UNREACHABLE};
-    cache->bridge_handler = (ta_handler){.opening = 0, .tag = TA_NO_TARGET, .target = 3, .base = 0};
-    cache->bridge.type = &cache->bridge_type;
-    cache->bridge.handlers = &cache->bridge_handler;
-    cache->bridge.handler_count = 1;
-    cache->bridge.instructions = cache->bridge_code;
-    cache->bridge.count = 4;
-    cache->bridge.local_count = cache->bridge.root_count = cache->bridge.frame_width = 2;
-    cache->bridge_locals[0] = cache->bridge_locals[1] = TA_I64;
-    cache->bridge.local_types = cache->bridge_locals;
     executor->linked = cache;
     return cache;
 }
@@ -193,12 +179,34 @@ static uint32_t ta_dynamic_native(uint32_t kind)
         kind == TA_LINKED_KIND_ASYNC_GENERATOR ? TA_NATIVE_ASYNC_GENERATOR_FUNCTION : TA_NATIVE_GLOBAL_FUNCTION;
 }
 
+/* The bridge frame's function, the same for every executor (as ta_driver_function): it restores the
+ * module in its local 0 on return (instruction 2) or rethrows there (3, its catch-all's target). */
+enum { TA_BRIDGE_RETURNED = 2, TA_BRIDGE_THREW = 3, TA_BRIDGE_CODE = 4, TA_BRIDGE_SLOTS = 2 };
+static const ta_type ta_bridge_type = {.count = 0, .result = TA_DYNAMIC};
+static const ta_instruction ta_bridge_code[TA_BRIDGE_CODE] = {
+    {.opcode = TA_OP_TRY_TABLE, .block_end = TA_BRIDGE_THREW},
+    {.opcode = TA_OP_UNREACHABLE}, {.opcode = TA_OP_UNREACHABLE}, {.opcode = TA_OP_UNREACHABLE},
+};
+static const ta_handler ta_bridge_handler = {.opening = 0, .tag = UINT32_MAX, .target = TA_BRIDGE_THREW, .base = 0};
+static const uint8_t ta_bridge_locals[TA_BRIDGE_SLOTS] = {TA_I64, TA_I64};
+const ta_prepared_function ta_bridge_function = {
+    .type = &ta_bridge_type,
+    .handlers = (ta_handler *)(uintptr_t)&ta_bridge_handler,
+    .handler_count = 1,
+    .instructions = (ta_instruction *)(uintptr_t)ta_bridge_code,
+    .count = TA_BRIDGE_CODE,
+    .local_count = TA_BRIDGE_SLOTS,
+    .root_count = TA_BRIDGE_SLOTS,
+    .frame_width = TA_BRIDGE_SLOTS,
+    .local_types = (uint8_t *)(uintptr_t)ta_bridge_locals,
+};
+
 /* A bridge frame under the frame a call is about to start: it keeps the module to go back to. */
 static ta_frame *ta_push_bridge(ta_tinyscript_executor *state, uint32_t base, ta_binary64 callee)
 {
-    ta_frame *frame = ta_push_frame(state, state->linked->bridge.frame_width);
+    ta_frame *frame = ta_push_frame(state, TA_BRIDGE_SLOTS);
     if (frame == NULL) return NULL;
-    frame->function = &state->linked->bridge;
+    frame->function = &ta_bridge_function;
     frame->position = 2;
     frame->generator = 0;
     frame->value_base = base;
@@ -315,7 +323,6 @@ const ta_tinyscript_module *ta_linked_closure_module(const ta_tinyscript_executo
 
 bool ta_linked_bridge(ta_tinyscript_executor *state, uint32_t base, bool truth_result)
 {
-    if (!state->linked) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_frame *bridge = ta_push_bridge(state, base, ta_pack_value(TA_VOID, 0));
     if (!bridge) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     bridge->truth_result = truth_result;
@@ -325,8 +332,7 @@ bool ta_linked_bridge(ta_tinyscript_executor *state, uint32_t base, bool truth_r
 bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
 {
     if (ta_driver_code_at(op)) return ta_driver_resume(state, op);
-    const ta_linked_cache *cache = state->linked;
-    if (!cache || (op != &cache->bridge_code[2] && op != &cache->bridge_code[3])) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (op != &ta_bridge_code[TA_BRIDGE_RETURNED] && op != &ta_bridge_code[TA_BRIDGE_THREW]) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_frame *frame = ta_frame_top(state);
     state->module = (const ta_tinyscript_module *)(uintptr_t)frame->locals[0].bits;
     if (__builtin_expect(frame->guest_realm != state->guest_realm, 0) && !ta_guest_realm_switch(state, frame->guest_realm)) return false;
@@ -334,7 +340,7 @@ bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
     bool truth_result = frame->truth_result;
     uint8_t mode = frame->return_mode; /* A listing intrinsic's (TA_RETURN_HANDLE) or an own test's (TA_RETURN_OWNED ...). */
     ta_pop_frame(state);
-    if (op == &cache->bridge_code[3]) {
+    if (op == &ta_bridge_code[TA_BRIDGE_THREW]) {
         state->hot.value_count = base;
         return ta_throw_value(state, (ta_binary64){.bits = state->thrown.bits});
     }
@@ -1066,16 +1072,11 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
     return NULL;
 }
 
-const ta_tinyscript_module *ta_linked_program(const ta_tinyscript_module *module)
-{
-    return module->linked ? ((const ta_linked_instance *)(uintptr_t)module)->program : module;
-}
-
 /* The instance of entry beside the running session's program, and the session's link to it. */
 static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state, ta_linked_entry *entry)
 {
     ta_linked_cache *cache = state->linked;
-    const ta_tinyscript_module *program = ta_linked_program(state->module);
+    const ta_tinyscript_module *program = state->program;
     ta_linked_instance *instance = entry->instances;
     while (instance && (instance->program != program || instance->guest_realm != state->guest_realm)) instance = instance->next;
     for (uint32_t i = 0; instance && i < cache->link_count; ++i)
@@ -1168,7 +1169,7 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
     ta_bytes params = first.units, text = second.units;
     /* The key ends with the program's session-variable records: one text binds other slots in another
      * program (d-eval-session-variables). */
-    ta_bytes variables = ta_linked_program(state->module)->session_variable_records;
+    ta_bytes variables = state->program->session_variable_records;
     size_t key_length = TA_LINKED_KEY_HEADER + params.length + text.length + variables.length;
     if (params.length > TA_LINKED_SOURCE_LIMIT || text.length > TA_LINKED_SOURCE_LIMIT || key_length > TA_LINKED_SOURCE_LIMIT) {
         state->hot.value_count -= operands;
@@ -1180,7 +1181,7 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
         state->hot.value_count -= operands;
         return ta_unsupported(state, "compiling at run time beside an image heap that reaches the linked range");
     }
-    const ta_tinyscript_module *program = ta_linked_program(state->module);
+    const ta_tinyscript_module *program = state->program;
     bool debug = program->source_text != NULL;
     /* The program calls with its dispatch's width; the function takes as many arguments. */
     uint32_t arity = program->dispatch ? program->functions[program->dispatch - 1].type->count - 3u : 0;
@@ -1410,7 +1411,7 @@ static ta_linked_entry *ta_linked_library_entry(ta_tinyscript_executor *state, c
     if (!key) { ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); return NULL; }
     /* As wide as its program's calls, so a callback the visitors call with more arguments than they
      * name (a replacer's captures) gets each one it reads (d-wide-spread). */
-    const ta_tinyscript_module *program = ta_linked_program(state->module);
+    const ta_tinyscript_module *program = state->program;
     uint32_t arity = program->dispatch ? program->functions[program->dispatch - 1].type->count - 3u : 0;
     const uint8_t header[TA_LINKED_KEY_HEADER] = {TA_LINKED_KIND_LIBRARY, TA_LINKED_VERSION, (uint8_t)arity, 2, 0, 0, 0};
     ta_copy(key, header, sizeof header);
@@ -1520,7 +1521,7 @@ void ta_linked_collected(ta_tinyscript_executor *state)
 {
     ta_linked_cache *cache = state->linked;
     const ta_tinyscript_invocation *session = state->current;
-    const ta_tinyscript_module *program = ta_linked_program(state->module);
+    const ta_tinyscript_module *program = state->program;
     for (uint32_t i = 0; i < cache->link_count; ++i) {
         cache->links[i].instance->seen = false;
         cache->links[i].instance->session_links = 0;
@@ -1534,7 +1535,7 @@ void ta_linked_collected(ta_tinyscript_executor *state)
     }
     ta_linked_mark_module(state->module, &unseen);
     for (uint32_t i = 0; unseen && i < state->frame_count; ++i)
-        if (ta_frame_at(state, i)->function == &cache->bridge)
+        if (ta_frame_at(state, i)->function == &ta_bridge_function)
             ta_linked_mark_module((const ta_tinyscript_module *)(uintptr_t)ta_frame_at(state, i)->locals[0].bits, &unseen);
     for (uint32_t id = 1; unseen && id <= state->hot.object_count; ++id) {
         const ta_object *object = &state->hot.objects[-(ptrdiff_t)id];

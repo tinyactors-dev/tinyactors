@@ -88,7 +88,7 @@ static bool ta_spill_relocate(ta_arena *arena, size_t bytes)
 {
     ta_arena_spill *spill = arena->spill;
     ta_tinyscript_executor *state = ta_spill_session(spill)->executor;
-    size_t memory = state->module->memory_writable ? (size_t)state->pages * TA_PAGE_BYTES : 0;
+    size_t memory = state->program->memory_writable ? (size_t)state->pages * TA_PAGE_BYTES : 0;
     uint32_t count = state->hot.object_count;
     size_t handles = (size_t)count * sizeof(ta_object), keep = handles + memory;
     if (bytes > SIZE_MAX / 4 - keep - TA_HEAP_MINIMUM_FREE) return false;
@@ -196,7 +196,7 @@ static void ta_keep(const ta_tinyscript_executor *executor, ta_tinyscript_invoca
         session->workspace.end = executor->workspace_end;
     }
     const ta_hot_state *hot = &executor->hot;
-    *kept = (ta_session_kept){.module = executor->module, .root = hot->root, .symbols = executor->symbols,
+    *kept = (ta_session_kept){.module = executor->program, .root = hot->root, .symbols = executor->symbols,
         .result_bits = executor->result_bits, .next_request = executor->next_request,
         .result_number = executor->effect.number, .used = (uint32_t)hot->managed.used,
         .capacity = (uint32_t)hot->managed.capacity, /* A heap's capacity is at most TA_HEAP_CEILING. */
@@ -254,7 +254,7 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
         hot->image_slots = module->tables[0].slots;
         hot->image_slot_count = module->tables[0].length;
     }
-    executor->module = module;
+    executor->module = executor->program = module;
     executor->slots = ta_session_slots(session, module);
     executor->slot_count = kept->slot_count;
     executor->globals = module->mutable_globals ? executor->slots + kept->slot_count : NULL;
@@ -299,7 +299,7 @@ static void ta_pack_parked(ta_tinyscript_executor *executor)
 {
     ta_arena *heap = &executor->hot.managed;
     if (!heap->spill || executor->hot.value_count || executor->frame_count) return;
-    size_t memory = executor->module->memory_writable ? (size_t)executor->pages * TA_PAGE_BYTES : 0;
+    size_t memory = executor->program->memory_writable ? (size_t)executor->pages * TA_PAGE_BYTES : 0;
     size_t held = heap->used + executor->hot.object_count * sizeof(ta_object) + memory;
     size_t gap = heap->spill->main_bytes > held ? heap->spill->main_bytes - held : 0;
     size_t bound = held < TA_HEAP_PACK_HEADROOM_MIN
@@ -318,7 +318,7 @@ static void ta_pack_parked(ta_tinyscript_executor *executor)
 static bool ta_park(ta_tinyscript_executor *executor)
 {
     ta_tinyscript_invocation *session = executor->current;
-    const ta_image_heap *image = &executor->module->image;
+    const ta_image_heap *image = &executor->program->image;
     /* A session parked in another guest realm keeps the program's ids in its tail and root, and
      * the realm it was in, which ta_swap_in enters again (p4-realms). */
     uint16_t guest_realm = executor->guest_realm;
@@ -480,12 +480,17 @@ uint32_t ta_running_realm(const ta_tinyscript_executor *state)
 }
 
 /* The constructor's frame is the top one; when the call crossed realms, the bridge below it gives
- * the caller's realm back, where the error is made. */
+ * the caller's realm back, where the error is made. A built-in's frames (a driver's) may lie between:
+ * the first frame below them is the one that tells. */
 bool ta_construct_error(ta_tinyscript_executor *state, unsigned kind, const char *message)
 {
-    const ta_frame *below = state->frame_count >= 2 ? ta_frame_at(state, state->frame_count - 2) : NULL;
+    const ta_frame *below = NULL;
+    for (uint32_t depth = state->frame_count; depth >= 2 && below == NULL; --depth) {
+        const ta_frame *candidate = ta_frame_at(state, depth - 2);
+        if (candidate->function != &ta_driver_function) below = candidate;
+    }
     uint32_t running = state->guest_realm;
-    if (!below || !state->linked || below->function != &state->linked->bridge || below->guest_realm == running)
+    if (!below || below->function != &ta_bridge_function || below->guest_realm == running)
         return ta_language_error(state, kind, message);
     ta_binary64 value;
     if (!ta_guest_realm_switch(state, below->guest_realm)) return false;
@@ -681,7 +686,7 @@ ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session)
     ta_tinyscript_executor *executor = session->executor;
     /* The current session stays as it is: parking it would collect its heap under the caches. */
     if (executor->current == session) return executor;
-    const ta_tinyscript_module *previous = executor->module;
+    const ta_tinyscript_module *previous = executor->program;
     if (executor->current && !ta_park(executor)) return NULL;
     if (session->parked) {
         const uint8_t *parked = session->parked_at;
@@ -711,11 +716,11 @@ ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session)
         ta_unkeep(executor, session);
         ta_clear_frames(executor); /* At rest: no frames, and its next locals start at the inline segment. */
     }
-    const ta_image_heap *image = &executor->module->image;
+    const ta_image_heap *image = &executor->program->image;
     ta_copy(executor->hot.well_known, image->well_known, sizeof executor->hot.well_known);
     for (uint32_t i = 0; i < image->session_well_known_count; ++i)
         executor->hot.well_known[image->session_well_known[i]] = session->well_known[i];
-    ta_clear_caches(executor, previous != NULL && previous == executor->module);
+    ta_clear_caches(executor, previous != NULL && previous == executor->program);
     executor->current = session;
     if (__builtin_expect(executor->guest_realm != 0, 0)) {
         uint16_t guest_realm = executor->guest_realm;
@@ -730,7 +735,7 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
     ta_tinyscript_executor *executor = ta_allocate(arena, sizeof *executor, _Alignof(ta_tinyscript_executor));
     if (executor) {
         executor->current = NULL;
-        executor->module = NULL;
+        executor->module = executor->program = NULL;
         for (unsigned i = 0; i < TA_IMAGE_KEY_CACHE; ++i) executor->hot.image_keys[i].name = -1;
         ta_zero(executor->hot.fields, sizeof executor->hot.fields);
         ta_zero(executor->hot.cached_records, sizeof executor->hot.cached_records);
@@ -855,7 +860,7 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_realm_request *req
             if (global->slot) state->globals[global->slot - 1] = global->initial;
         }
     }
-    state->module = module;
+    state->module = state->program = module;
     ta_copy(state->hot.well_known, module->image.well_known, sizeof state->hot.well_known);
     state->hot.root = module->image.root;
     state->hot.has_guest_accessors = module->image.has_guest_accessors;
@@ -1180,7 +1185,7 @@ ta_tinyscript_status ta_import_concrete_value(ta_tinyscript_executor *state, uin
             break;
         case TA_BOOLEAN:
             scalar = value->number;
-            if (state->module->scalar_abi) {
+            if (state->program->scalar_abi) {
                 if (value->kind != TA_TINYSCRIPT_BOOLEAN_VALUE || (scalar != 0 && scalar != 1))
                     return TA_TINYSCRIPT_INVALID;
             } else if (value->kind != TA_TINYSCRIPT_NUMBER_VALUE || !(scalar >= INT32_MIN && scalar <= INT32_MAX) ||
@@ -1264,7 +1269,7 @@ static bool ta_between_calls(ta_tinyscript_executor *realm)
         ta_native_journal_end(realm);
         realm->promise_draining = false;
         realm->fuel_credit = 0;
-        realm->module = ta_linked_program(realm->module);
+        realm->module = realm->program;
         ta_guest_realm_home(realm);
         realm->effect = (ta_tinyscript_outcome){0};
         realm->effect_truth_result = false;
@@ -1306,7 +1311,7 @@ static ta_tinyscript_status ta_executor_call(ta_tinyscript_executor *realm, cons
     if (!ta_between_calls(realm) || !request || (request->argument_count && !request->slots))
         return TA_TINYSCRIPT_INVALID;
     /* A trap in linked code ends the run with no bridge to restore the program (d-linked-images). */
-    realm->module = ta_linked_program(realm->module);
+    realm->module = realm->program;
     ta_guest_realm_home(realm);
     if (!realm->module->explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
     if (realm->initializing) return (ta_tinyscript_status)realm->hot.status;
@@ -1345,7 +1350,7 @@ static ta_tinyscript_status ta_executor_run_jobs(ta_tinyscript_executor *realm)
 {
     ta_heap_safe_point(realm);
     if (!ta_between_calls(realm)) return TA_TINYSCRIPT_INVALID;
-    realm->module = ta_linked_program(realm->module);
+    realm->module = realm->program;
     ta_guest_realm_home(realm);
     if (realm->initializing) return (ta_tinyscript_status)realm->hot.status;
     if (!realm->promise_jobs) return TA_TINYSCRIPT_DONE;
@@ -2245,7 +2250,7 @@ static ta_tinyscript_status ta_read_word(const ta_tinyscript_executor *invocatio
             value->kind = TA_TINYSCRIPT_NULL_VALUE;
             return TA_TINYSCRIPT_OK;
         case TA_BOOLEAN:
-            if (invocation->module->scalar_abi) {
+            if (invocation->program->scalar_abi) {
                 if (result != 0 && result != 1) return TA_TINYSCRIPT_TRAP;
                 value->kind = TA_TINYSCRIPT_BOOLEAN_VALUE;
                 value->number = result;
@@ -2290,7 +2295,7 @@ static void ta_exception_text(const ta_tinyscript_executor *state, ta_exception_
  * false (and line 0) when it has none, as a driver's instructions have none. */
 static bool ta_frame_position(const ta_tinyscript_executor *state, const ta_prepared_function *function, ta_throw_position *position)
 {
-    const ta_tinyscript_module *module = state->module;
+    const ta_tinyscript_module *module = state->program;
     if (function == NULL) return false;
     if (function >= module->functions && function < module->functions + module->function_count) {
         position->function = (uint32_t)(function - module->functions);
@@ -2395,7 +2400,7 @@ static bool ta_collect_young(ta_tinyscript_executor *state, ta_heap_trace *trace
 {
     ta_arena_spill *spill = state->hot.managed.spill;
     ta_tinyscript_allocator *allocator = ta_spill_allocator(spill);
-    size_t memory = state->module->memory_writable ? (size_t)state->pages * TA_PAGE_BYTES : 0;
+    size_t memory = state->program->memory_writable ? (size_t)state->pages * TA_PAGE_BYTES : 0;
     uint8_t *pinned = trace->heap.pinned.data;
     bool in_main = pinned == spill->main;
     size_t freed = in_main ? 0 : spill->main_bytes;
@@ -2464,7 +2469,7 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
 {
     ta_arena_spill *spill = state->hot.managed.spill;
     if (!spill) return ta_heap_apply(trace, NULL);
-    size_t memory = state->module->memory_writable ? (size_t)state->pages * TA_PAGE_BYTES : 0;
+    size_t memory = state->program->memory_writable ? (size_t)state->pages * TA_PAGE_BYTES : 0;
     size_t handles = (size_t)trace->live_high * sizeof(ta_object);
     size_t live = trace->live_bytes + handles + memory;
     if (trace->heap.pinned.bytes) { /* A park of a packed heap: young unless the pinned block decayed. */
@@ -2617,14 +2622,14 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
     if (!ta_heap_begin(&trace, heap, scratch)) return false;
     /* The slots the image fills name its own objects, which are never traced (ta_mark_id): only the
      * slots a session keeps can name its heap. */
-    const ta_image_heap *image = &state->module->image;
+    const ta_image_heap *image = &state->program->image;
     for (uint32_t i = 0; i < image->session_well_known_count; ++i) {
         uint32_t id = state->hot.well_known[image->session_well_known[i]];
         if (id) ta_heap_root(&trace, ta_pack_value(TA_RECORD, id));
     }
-    if (state->module->explicit_abi && state->module->mutable_globals) {
-        for (uint32_t i = 0; i < state->module->global_count; ++i) {
-            const ta_global *g = &state->module->globals[i];
+    if (state->program->explicit_abi && state->program->mutable_globals) {
+        for (uint32_t i = 0; i < state->program->global_count; ++i) {
+            const ta_global *g = &state->program->globals[i];
             if (g->slot && (g->type == TA_I64 || g->type == TA_BOOLEAN)) ta_heap_root(&trace, state->globals[g->slot - 1]);
         }
     }

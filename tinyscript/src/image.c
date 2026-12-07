@@ -7,7 +7,7 @@
 /* The slot of an image handle, ignoring the session's copies; NULL for any other id. */
 static ta_object *ta_image_slot(const ta_tinyscript_executor *state, double id)
 {
-    const ta_image_heap *image = &state->module->image;
+    const ta_image_heap *image = &state->program->image;
     if (!(id > (double)TA_IMAGE_BASE && id <= (double)TA_IMAGE_BASE + image->count) || (uint32_t)id != id) return NULL;
     return (ta_object *)(uintptr_t)(image->top - ((uint32_t)id - TA_IMAGE_BASE));
 }
@@ -55,13 +55,13 @@ ta_object *ta_image_object_at(const ta_tinyscript_executor *state, double id, ta
 
 uint32_t ta_handle_bound(const ta_tinyscript_executor *state)
 {
-    return state->hot.object_count + 1 + state->module->image.count;
+    return state->hot.object_count + 1 + state->program->image.count;
 }
 
 /* Image handles first, so their indices stay put while the session makes handles. */
 uint32_t ta_handle_index(const ta_tinyscript_executor *state, double id)
 {
-    if (id >= 1 && id <= state->hot.object_count && (uint32_t)id == id) return state->module->image.count + (uint32_t)id;
+    if (id >= 1 && id <= state->hot.object_count && (uint32_t)id == id) return state->program->image.count + (uint32_t)id;
     return ta_image_slot(state, id) ? (uint32_t)id - TA_IMAGE_BASE : 0;
 }
 
@@ -208,7 +208,7 @@ static void ta_image_read_only_keys(ta_key_filter *keys, const ta_object *top, u
 /* The families the session's program image left unbuilt, also while linked code runs beside it. */
 unsigned ta_unbuilt_families(const ta_tinyscript_executor *state)
 {
-    return ta_linked_program(state->module)->unbuilt_families;
+    return state->program->unbuilt_families;
 }
 
 bool ta_build_image(ta_tinyscript_module *module, ta_arena *arena)
@@ -221,7 +221,7 @@ bool ta_build_image(ta_tinyscript_module *module, ta_arena *arena)
     ta_tinyscript_executor *state = (ta_tinyscript_executor *)at;
     ta_zero(state, executor_bytes);
     uintptr_t end = at & ~(uintptr_t)(_Alignof(ta_object) - 1);
-    state->module = module;
+    state->module = state->program = module;
     state->hot.managed = (ta_arena){(uint8_t *)start, end - start, 0, NULL};
     /* Slot k of the builder's heap, below end, is handle TA_IMAGE_BASE + k. */
     state->hot.objects = (ta_object *)(end + (uintptr_t)TA_IMAGE_BASE * sizeof(ta_object));

@@ -386,7 +386,7 @@ void ta_prepare_literal_index(ta_tinyscript_module *module, ta_arena *arena)
 
 bool ta_module_literal_find(const ta_tinyscript_executor *state, ta_bytes units, uint32_t *offset)
 {
-    const ta_tinyscript_module *module = state->module;
+    const ta_tinyscript_module *module = state->program;
     if (!module->literal_index) return false;
     uint32_t mask = module->literal_mask;
     uint32_t slot = ta_literal_units_hash(units) & mask;
@@ -440,12 +440,12 @@ bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
 
 ta_bytes ta_module_data(const ta_tinyscript_executor *state)
 {
-    return state->module->data;
+    return state->program->data;
 }
 
 bool ta_module_regexp(const ta_tinyscript_executor *state, uint32_t index, ta_bytes *program)
 {
-    const ta_tinyscript_module *module = state->module;
+    const ta_tinyscript_module *module = state->program;
     if (index >= module->regexp_count) return false;
     *program = (ta_bytes){module->regexp_records.data + module->regexp_offsets[2 * index], module->regexp_offsets[2 * index + 1]};
     return true;
@@ -496,7 +496,7 @@ ta_guest_function ta_function_info(const ta_tinyscript_executor *state, ta_binar
         ta_linked_function(state, function, &info);
         return info;
     }
-    const ta_tinyscript_module *module = state->module;
+    const ta_tinyscript_module *module = state->program;
     const ta_prepared_function *fn = &module->slot_functions[module->tables[0].slots[slot] - 1];
     return (ta_guest_function){fn->callable_kind, fn->source_arity, fn->name_offset,
         module->source_text ? module->source_text[slot] : (ta_bytes){0}, fn->argument_reach};

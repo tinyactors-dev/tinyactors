@@ -236,14 +236,14 @@ typedef struct {
     ta_tinyscript_compiler *compiler;
     uint8_t *compiler_space;
     size_t compiler_bytes;
-    /* The bridge frame's function: it restores the module in its local 0 on return (instruction
-     * 2) or rethrows there (3, its catch-all's target). */
-    ta_prepared_function bridge;
-    ta_instruction bridge_code[4];
-    uint8_t bridge_locals[2];
-    ta_handler bridge_handler;
-    ta_type bridge_type;
 } ta_linked_cache;
+
+/* The bridge frame's function (linked.c), the same for every executor, with or without a compile
+ * cache: a frame of it keeps, in local 0, the module (and in guest_realm the realm) its exit makes
+ * current again, and in local 1 what its return boxes; it passes a return or a throw through. */
+extern const ta_prepared_function ta_bridge_function;
+/* A native driver's frame's function (driver.c), likewise shared. */
+extern const ta_prepared_function ta_driver_function;
 
 typedef struct {
     const ta_prepared_function *function;
@@ -313,7 +313,11 @@ typedef struct {
  * to whichever session runs. */
 struct ta_tinyscript_executor {
     ta_hot_state hot;
+    /* The code running now: program, a linked instance beside it, or the built-ins' module. */
     const ta_tinyscript_module *module;
+    /* The session's prepared program, whatever code runs: its image heap, globals, memory, literals,
+     * tables, regular expressions and namespaces are the session's (d-bc-builtins). */
+    const ta_tinyscript_module *program;
     ta_binary64 *globals;
     ta_binary64 *slots;
     uint32_t slot_count;
@@ -740,8 +744,6 @@ void ta_linked_collected(ta_tinyscript_executor *state);
 void ta_linked_forget(ta_tinyscript_executor *executor, const ta_tinyscript_invocation *session);
 /* Gives every entry, instance and link of the executor's cache back to its allocator. */
 void ta_linked_close(ta_tinyscript_executor *executor);
-/* The program a session runs: module itself, or the program a linked instance runs beside. */
-const ta_tinyscript_module *ta_linked_program(const ta_tinyscript_module *module);
 
 /* interpreter.c */
 /* Undo log for closure cell writes inside a register block or fast inline call, rolled back on

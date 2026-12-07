@@ -188,9 +188,9 @@ bool ta_enter_accessor(ta_tinyscript_executor *state, const ta_accessor_call *ca
 {
     /* A linked image that calls nothing has no dispatch of its own (a Script of assignments): the
      * program's runs the accessor, under a bridge that gives the image back. */
-    if (!state->module->dispatch && state->module->linked && ta_linked_program(state->module)->dispatch) {
+    if (!state->module->dispatch && state->module->linked && state->program->dispatch) {
         if (!ta_linked_bridge(state, state->hot.value_count, false)) return false;
-        state->module = ta_linked_program(state->module);
+        state->module = state->program;
     } else if (!state->module->dispatch)
         return ta_tag_kind(call->target.bits) == TA_NATIVE ? ta_native_accessor(state, call) : ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     /* The program's dispatch runs a program accessor in the program's guest realm, under a bridge that
@@ -574,7 +574,7 @@ static bool ta_error_stack_key(const ta_tinyscript_executor *state, const ta_key
 static bool ta_readonly_possible(const ta_tinyscript_executor *state, const ta_key *key)
 {
     return state->host_globals || (state->hot.read_only_mask & (UINT32_C(1) << (ta_key_hash(key) & 31u))) ||
-        ta_key_filter_may_hold(&state->module->image.read_only_keys, key);
+        ta_key_filter_may_hold(&state->program->image.read_only_keys, key);
 }
 
 bool ta_readonly_property(const ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key)

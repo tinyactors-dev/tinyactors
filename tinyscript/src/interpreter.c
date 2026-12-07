@@ -225,8 +225,8 @@ static uint8_t *ta_linear_address(const ta_tinyscript_executor *state, uint64_t 
 
 bool ta_grow_memory(ta_tinyscript_executor *state, uint32_t delta)
 {
-    if (delta > state->module->maximum_pages - state->pages) return false;
-    if (delta && state->module->memory_writable) {
+    if (delta > state->program->maximum_pages - state->pages) return false;
+    if (delta && state->program->memory_writable) {
         size_t bytes = (size_t)delta * TA_PAGE_BYTES;
         if (!ta_arena_lower_top(&state->hot.managed, bytes)) return false;
         size_t handles = state->hot.object_count * sizeof *state->hot.objects;
@@ -476,9 +476,9 @@ bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call 
     const ta_tinyscript_module *module = state->module;
     bool bridged = false;
     /* A program generator runs in the program's guest realm, a linked one in its instance's. */
-    if (__builtin_expect(saved->linked != 0 || module->linked || state->guest_realm != 0, 0)) {
+    if (__builtin_expect(saved->linked != 0 || module != state->program || state->guest_realm != 0, 0)) {
         uint32_t realm = 0;
-        module = saved->linked ? ta_linked_closure_module(state, ta_pack_value(TA_FUNCTION, saved->linked), &realm) : ta_linked_program(module);
+        module = saved->linked ? ta_linked_closure_module(state, ta_pack_value(TA_FUNCTION, saved->linked), &realm) : state->program;
         if (module == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         bridged = module != state->module || realm != state->guest_realm;
         if (bridged && !ta_linked_bridge(state, state->hot.value_count, call->truth_result)) return false;
@@ -649,7 +649,7 @@ bool ta_effect(ta_tinyscript_executor *invocation, uint32_t intrinsic)
     } else if (ta_intrinsics[intrinsic].type == TA_INTRINSIC_BYTES_TO_VOID) {
         double count = ta_pop(invocation);
         double offset = ta_pop(invocation);
-        ta_bytes data = invocation->module->data;
+        ta_bytes data = invocation->program->data;
         if (offset < 0 || count < 0 || offset > (double)data.length || count > (double)data.length - offset) {
             invocation->hot.status = TA_TINYSCRIPT_TRAP;
             return false;
@@ -836,7 +836,7 @@ static bool ta_truncate_integer(ta_tinyscript_executor *state, uint8_t opcode)
 
 static uint8_t ta_image_byte(const ta_tinyscript_executor *state, uint64_t address)
 {
-    const ta_tinyscript_module *module = state->module;
+    const ta_tinyscript_module *module = state->program;
     if (address < module->data.length) return module->data.data[address];
     if (module->input_memory && address >= TA_INPUT_ADDRESS &&
         address < TA_INPUT_ADDRESS + 4 + state->input.length) {
@@ -872,7 +872,7 @@ static bool ta_access_memory(ta_tinyscript_executor *state, const ta_instruction
         return true;
     }
     for (unsigned i = 0; i < width; ++i) {
-        uint8_t byte = state->module->memory_writable ? *ta_linear_address(state, address + i) :
+        uint8_t byte = state->program->memory_writable ? *ta_linear_address(state, address + i) :
             ta_image_byte(state, address + i);
         value.bits |= (uint64_t)byte << (8 * i);
     }
@@ -1114,6 +1114,24 @@ static bool ta_step_f32(ta_tinyscript_executor *state, const ta_instruction *op)
     return true;
 }
 
+/* The frames below an error's site again, when a bridge was among them: a bridge has no position and
+ * is no call of the program's, so it takes none of the kept entries, and a user frame under a chain
+ * of them is still found. */
+static __attribute__((cold, noinline)) void ta_error_site_bridged(ta_tinyscript_executor *state)
+{
+    uint32_t next = state->frame_count - 1, index = 0;
+    while (next > 0 && index < TA_ERROR_SITE_FRAMES) {
+        const ta_frame *below = ta_frame_at(state, --next);
+        if (below->function == &ta_bridge_function) continue;
+        state->thrown.below[index].function = below->function;
+        state->thrown.below[index++].instruction = below->position - 1;
+    }
+    for (; index < TA_ERROR_SITE_FRAMES; ++index) {
+        state->thrown.below[index].function = NULL;
+        state->thrown.below[index].instruction = 0;
+    }
+}
+
 /* Where an error is made, recorded as where it is first thrown (ta_unwind keeps the site of a value
  * thrown again): an uncaught error is reported where it was constructed, as V8 reports its stack's
  * top, the new or the call of its constructor: the top frame, and the ones below it, the first of
@@ -1131,11 +1149,14 @@ void ta_error_site(ta_tinyscript_executor *state, uint64_t bits)
     state->thrown.bits = bits;
     state->thrown.function = frame->function;
     state->thrown.instruction = frame->position - 1;
+    bool bridged = false;
     for (uint32_t index = 0; index < TA_ERROR_SITE_FRAMES; ++index) {
         const ta_frame *below = index + 1 < depth ? ta_frame_at(state, depth - 2 - index) : NULL;
         state->thrown.below[index].function = below ? below->function : NULL;
         state->thrown.below[index].instruction = below ? below->position - 1 : 0;
+        bridged |= below && below->function == &ta_bridge_function;
     }
+    if (__builtin_expect(bridged, 0)) ta_error_site_bridged(state);
 }
 
 static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, ta_promise_outcome outcome)
@@ -1195,7 +1216,7 @@ static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, ta_promise_ou
     if (__builtin_expect(state->promise_jobs || state->promise_draining, 0)) {
         if (!state->promise_draining) return ta_promise_drain(state, &(ta_promise_outcome){payload, carries, true, lane});
         state->promise_draining = false; /* The driver itself threw: the queued jobs go with the outcome it kept. */
-        state->module = ta_linked_program(state->module);
+        state->module = state->program;
         ta_guest_realm_home(state); /* A driver compiled at run time threw. */
         state->promise_jobs = state->promise_head = 0;
     }
@@ -1283,7 +1304,7 @@ typedef struct { uint32_t slot; unsigned intrinsic; } ta_session_operand;
  * (TA_SESSION_GLOBAL), checked first against its dead zone's flag (TA_SESSION_FLAG, 0 for none). */
 static bool ta_session_module_binding(ta_tinyscript_executor *state, const ta_session_operand *operand)
 {
-    const ta_tinyscript_module *program = ta_linked_program(state->module);
+    const ta_tinyscript_module *program = state->program;
     uint32_t index = operand->slot & TA_SESSION_GLOBAL, flag = (operand->slot & TA_SESSION_FLAG) >> TA_SESSION_FLAG_SHIFT;
     if (index >= program->global_count || flag > program->global_count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     /* A global no code writes keeps its initial value and has no slot (a const's). */
@@ -2806,7 +2827,7 @@ static __attribute__((noinline)) bool ta_bc_namespace_read(ta_tinyscript_executo
     int32_t name = (int32_t)read->second.bits;
     const ta_object *object = ta_object_at(invocation, ta_unpack_scalar(read->first), TA_OBJECT_NAMESPACE);
     if (!object || !ta_bc_static_string(name)) return false;
-    const ta_namespace_descriptor *descriptor = &invocation->module->namespaces[object->value.namespace_index];
+    const ta_namespace_descriptor *descriptor = &invocation->program->namespaces[object->value.namespace_index];
     ta_namespace_read *cached = &invocation->hot.namespace_reads[((uint32_t)name ^ object->value.namespace_index * 7u) & (TA_NAMESPACE_CACHE_SIZE - 1u)];
     if (cached->descriptor != descriptor || cached->name != name) {
         ta_key key;
@@ -3113,7 +3134,7 @@ static inline __attribute__((always_inline)) bool ta_bc_string_units(const ta_ti
         view->units = (ta_bytes){object->value.string.storage->data, object->value.string.length};
         return true;
     }
-    if (ref >= 0 && ref < (double)TA_LINKED_BASE) return ta_literal_utf16_at(invocation->module->data, (uint32_t)ref, &view->units);
+    if (ref >= 0 && ref < (double)TA_LINKED_BASE) return ta_literal_utf16_at(invocation->program->data, (uint32_t)ref, &view->units);
     if (ref > (double)INT32_MIN && ref <= (double)INT32_MIN + 0x10000) {
         uint32_t unit = (uint32_t)(ref - (double)INT32_MIN) - 1u;
         view->single[0] = (uint8_t)unit;
@@ -3599,8 +3620,10 @@ static __attribute__((noinline)) bool ta_bc_linked_guest(ta_tinyscript_executor 
     ta_frame *frame = step->frame;
     const ta_bc_op *ip = step->ip;
     const ta_prepared_function *fn = frame->function;
-    const ta_tinyscript_module *program = ta_linked_program(invocation->module);
-    if (program->plain_dispatch == NULL) return false;
+    const ta_tinyscript_module *program = invocation->program;
+    /* A program function runs in the program's realm: from another, the general call switches to it
+     * behind the bridge (ta_call_native), which gives the caller's realm back. */
+    if (program->plain_dispatch == NULL || invocation->guest_realm != 0) return false;
     const uint8_t *regs = fn->bc_args + ta_bc_args_offset(ip);
     ta_binary64 callee = frame->locals[regs[1]];
     int32_t raw = (int32_t)callee.bits;

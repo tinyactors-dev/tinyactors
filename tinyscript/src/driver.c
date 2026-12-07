@@ -23,7 +23,7 @@ static const ta_instruction ta_driver_code[TA_DRIVER_CODE] = {
 };
 /* The catch-all (its tag UINT32_MAX, TA_NO_TARGET) over the outstanding request. */
 static const ta_handler ta_driver_handler = {.opening = 0, .tag = UINT32_MAX, .target = TA_DRIVER_THREW, .base = 0};
-static const ta_prepared_function ta_driver_function = {
+const ta_prepared_function ta_driver_function = {
     .type = &ta_driver_type,
     .handlers = (ta_handler *)(uintptr_t)&ta_driver_handler,
     .handler_count = 1,

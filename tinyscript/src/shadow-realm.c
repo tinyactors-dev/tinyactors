@@ -155,7 +155,7 @@ static bool ta_shadow_module_text(ta_tinyscript_executor *state, ta_binary64 spe
     *found = false;
     ta_string_view view;
     if (!ta_string_view_at(state, ta_unpack_scalar(specifier), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_input input = {ta_linked_program(state->module)->module_texts, 0, false};
+    ta_input input = {state->program->module_texts, 0, false};
     uint32_t count = input.bytes.data ? ta_unsigned(&input) : 0;
     ta_bytes text = {0};
     for (uint32_t i = 0; i < count && !input.failed && !*found; ++i) {

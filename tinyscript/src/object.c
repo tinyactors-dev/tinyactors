@@ -79,7 +79,7 @@ bool ta_string_view_beyond(const ta_tinyscript_executor *invocation, double refe
         return true;
     }
     *view = (ta_string_view){0};
-    if (reference < (double)TA_LINKED_BASE) return ta_literal_utf16_at(invocation->module->data, (uint32_t)reference, &view->units);
+    if (reference < (double)TA_LINKED_BASE) return ta_literal_utf16_at(invocation->program->data, (uint32_t)reference, &view->units);
     return reference <= INT32_MAX && ta_linked_literal(invocation, (uint32_t)reference, &view->units);
 }
 
