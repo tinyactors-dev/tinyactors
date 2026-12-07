@@ -2640,6 +2640,21 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
 static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *invocation, ta_bc_cache_outcome *read)
 {
     const ta_record *record = ta_record_at(invocation, (double)(uint32_t)read->first.bits);
+    /* A shaped record's layout lists every own key, so an inherited read cached for its layout, its
+     * prototype and the name answers before the key is made: the name is none of its own. */
+    if (record != NULL && record->field_count == TA_RECORD_SHAPED && record->indices == TA_INDICES_NONE &&
+        ta_tag_kind(record->prototype.bits) == TA_RECORD && (uint32_t)record->prototype.bits != 0) {
+        uint32_t layout = record->compact.shape->identity, parent = (uint32_t)record->prototype.bits;
+        int32_t name = (int32_t)read->second.bits;
+        const ta_inherited_read *inherited =
+            &invocation->hot.inherited[ta_layout_cache_index(layout ^ parent * UINT32_C(0x9E3779B1), name) & (TA_INHERITED_CACHE_SIZE - 1u)];
+        if (inherited->layout == layout && inherited->prototype == parent && inherited->name == name &&
+            inherited->epoch == invocation->hot.field_epoch) {
+            read->result.bits = inherited->value;
+            if (read->opcode == TA_BC_PROPERTY_READ) ta_bc_cache_slow_result(invocation, read);
+            return true;
+        }
+    }
     ta_key key;
     if (record == NULL || !ta_property_key(invocation, read->second, &key) ||
         (ta_typed_indices(record) && ta_numeric_key(&key))) return false;
