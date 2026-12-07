@@ -15,7 +15,7 @@
   <section id="browser">
     <heading>Open a real image</heading>
     <problem>A list of regions says what an image can hold. It does not say why <code>tinyscript.abi</code> exists when WebAssembly already declares every function's types.</problem>
-    <passage>So here are three real images, compiled with <code>tinyscript compile -g</code> at the commit this site pins. Pick a section and you get its bytes with every field marked, then the C that writes it, reads it and uses what it keeps.</passage>
+    <passage>So here are three real images, compiled with <code>tinyscript build -g</code> at the commit this site pins. Pick a section and you get its bytes with every field marked, then the C that writes it, reads it and uses what it keeps.</passage>
     <passage>Try <code>tinyscript.abi</code> in checkout.wasm first. WebAssembly says <code>total</code> takes an f64 and returns an i64. Then read what the section says that i64 holds, and which functions refuse an image without it.</passage>
     <playground src="../../examples/anatomy/page.mjs">
       <description>Three images tinyscript compiled, drawn to scale. Each section shows what it says, its bytes with every field marked, and the C at the pinned commit that writes it, reads it and uses it.</description>

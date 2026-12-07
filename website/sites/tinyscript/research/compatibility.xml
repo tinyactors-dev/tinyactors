@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run test262-index from the pinned test262 checkout and skips.xml: do not edit. -->
-<compatibility xmlns="https://tinyscript.tinyactors.dev/ns/compatibility" test262-repository="https://github.com/tc39/test262" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66" tinyscript-commit="07167c1f65c27d74e39921eb23c981f31bea4572" shard-count="437" index-sha256="6a16c07c2aead15d">
-  <summary total="52338" pass="43931" fail="2492" skip="5915" planned="190" stage3="2518" out-of-scope="3207"/>
+<compatibility xmlns="https://tinyscript.tinyactors.dev/ns/compatibility" test262-repository="https://github.com/tc39/test262" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66" tinyscript-commit="c5f6f2e89c15c8256fa8e6a52c717a4a338795ed" shard-count="437" index-sha256="46c76d1548b0c882">
+  <summary total="52338" pass="44273" fail="2150" skip="5915" planned="190" stage3="2518" out-of-scope="3207"/>
   <engines>
-    <engine id="tinyscript" name="tinyscript" version="07167c1f" runtime="wasm32-freestanding" separates-compile="true">Compiles strict JavaScript to WebAssembly bytecode at run time inside a dedicated Web Worker.</engine>
+    <engine id="tinyscript" name="tinyscript" version="c5f6f2e8" runtime="wasm32-freestanding" separates-compile="true">Compiles strict JavaScript to WebAssembly bytecode at run time inside a dedicated Web Worker.</engine>
     <engine id="djs" name="djs" version="0.3.1" runtime="wasm32 (no_std Rust)" separates-compile="false">Compiles and runs JavaScript in a fresh djs WebAssembly sandbox per run inside a dedicated Web Worker.</engine>
     <engine id="quickjs-wasi" name="quickjs-wasi" version="3.7.1" runtime="wasm32-wasi" separates-compile="true">Compiles JavaScript to QuickJS bytecode and runs it on quickjs-ng compiled to WASI inside a dedicated Web Worker.</engine>
     <engine id="psychoscript" name="Psychoscript" version="0.12.0" runtime="TypeScript VM (no browser wasm32 build)" separates-compile="true">Compiles and runs a confined JavaScript subset in its TypeScript VM on this browser's JavaScript engine inside a dedicated Web Worker.</engine>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit cb443019 of 2026-12-07, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit ac23f94d of 2026-12-07, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -1322,7 +1322,7 @@
       <field label="Gates">g-memory, g-corpus</field>
       <field label="Decisions">d-host-protocol-v2, d-thrown-reply, d-effect-message-lifetime, d-domexception, d-distribution, d-protocol-v2-now</field>
     </card>
-    <card id="p2-web-platform" status="todo">
+    <card id="p2-web-platform" status="doing">
       <title>The pure web-platform APIs as built-ins</title>
       <field label="Now">None of them exists.</field>
       <field label="Then">Uint8Array (which the encoders and the census need before the other typed arrays), URL, URLSearchParams, TextEncoder, TextDecoder, atob, btoa, structuredClone, AbortController, AbortSignal, Headers, and Request and Response as values are built-ins with feature entries of their own. fetch and timers are host capabilities over tinyscript:host.</field>

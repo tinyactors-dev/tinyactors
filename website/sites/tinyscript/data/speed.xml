@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run workloads from tinyscript's bench/report.xml: do not edit. -->
 <comparison xmlns="https://www.tinyactors.dev/ns/bars" better="lower" measure="time">
-  <about>Median warm call of each workload in milliseconds, measured by mise run bench:report on 2026-12-05 at tinyscript commit 1910b834 on Intel(R) Xeon(R) Processor @ 2.60GHz (4 cores): tinyscript 1910b834 native, QuickJS-ng 0.17.0 native, quickjs-wasi 3.7.1 on Node.js v22.23.5; bench/report.xml at 07167c1f65c27d74e39921eb23c981f31bea4572</about>
+  <about>Median warm call of each workload in milliseconds, measured by mise run bench:report on 2026-12-05 at tinyscript commit 1910b834 on Intel(R) Xeon(R) Processor @ 2.60GHz (4 cores): tinyscript 1910b834 native, QuickJS-ng 0.17.0 native, quickjs-wasi 3.7.1 on Node.js v22.23.5; bench/report.xml at c5f6f2e89c15c8256fa8e6a52c717a4a338795ed</about>
   <competitor>tinyscript</competitor>
   <competitor>QuickJS-ng</competitor>
   <competitor>quickjs-wasi</competitor>

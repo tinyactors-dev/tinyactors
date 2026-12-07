@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run progress from tinyscript's sources: do not edit. -->
 <progress xmlns="https://www.tinyactors.dev/ns/bars">
-  <about>test262 at 44cb9212bee64bec2775f53af2c988662818eb66 in strict mode, less tinyscript's expected failures at 07167c1f65c27d74e39921eb23c981f31bea4572</about>
-  <row id="in-scope" label="In-scope test262 (excludes Stage-3 &amp; skipped)" done="43931" of="46423"/>
-  <row id="in-scope-language" label="Language syntax and semantics" done="21436" of="21752"/>
-  <row id="in-scope-built-ins" label="Built-in objects" done="21173" of="22659"/>
-  <row id="in-scope-annexB" label="Annex B, web compatibility" done="218" of="232"/>
-  <row id="in-scope-intl402" label="Internationalization (ECMA-402)" done="993" of="1663"/>
-  <row id="all" label="All of test262, in strict mode (incl. Stage-3 &amp; skipped)" done="43931" of="49767"/>
-  <row id="language" label="Language syntax and semantics" done="21436" of="22259"/>
-  <row id="built-ins" label="Built-in objects" done="21173" of="23692"/>
-  <row id="annexB" label="Annex B, web compatibility" done="218" of="293"/>
-  <row id="intl402" label="Internationalization (ECMA-402)" done="993" of="3406"/>
+  <about>test262 at 44cb9212bee64bec2775f53af2c988662818eb66 in strict mode, less tinyscript's expected failures at c5f6f2e89c15c8256fa8e6a52c717a4a338795ed</about>
+  <row id="in-scope" label="In-scope test262 (excludes Stage-3 &amp; skipped)" done="44273" of="46423"/>
+  <row id="in-scope-language" label="Language syntax and semantics" done="21454" of="21752"/>
+  <row id="in-scope-built-ins" label="Built-in objects" done="21374" of="22659"/>
+  <row id="in-scope-annexB" label="Annex B, web compatibility" done="219" of="232"/>
+  <row id="in-scope-intl402" label="Internationalization (ECMA-402)" done="1115" of="1663"/>
+  <row id="all" label="All of test262, in strict mode (incl. Stage-3 &amp; skipped)" done="44273" of="49767"/>
+  <row id="language" label="Language syntax and semantics" done="21454" of="22259"/>
+  <row id="built-ins" label="Built-in objects" done="21374" of="23692"/>
+  <row id="annexB" label="Annex B, web compatibility" done="219" of="293"/>
+  <row id="intl402" label="Internationalization (ECMA-402)" done="1115" of="3406"/>
 </progress>

@@ -77,7 +77,7 @@ export async function mount(root) {
     el('div', { class: 'anatomy__bar' }, el('div', { class: 'ta-control ta-control--sm anatomy__picker' }, picker), program),
     strip,
     el('div', { class: 'anatomy__body' }, el('nav', { class: 'anatomy__side', 'aria-label': 'Regions' }, list), main),
-    el('p', { class: 'anatomy__meta' }, `compiled with tinyscript compile -g at commit ${notes.pin.slice(0, 10)} · the code beside each section is read from the same commit`),
+    el('p', { class: 'anatomy__meta' }, `compiled with tinyscript build -g at commit ${notes.pin.slice(0, 10)} · the code beside each section is read from the same commit`),
     tip);
   picker.addEventListener('change', () => { location.hash = `${picker.value}/${current?.name ?? 'header'}`; });
 

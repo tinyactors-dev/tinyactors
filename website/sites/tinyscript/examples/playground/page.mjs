@@ -484,8 +484,8 @@ function buildWASMCard(bytes, ms, fileStem) {
   };
 
   const groups = [chipList('Exports', exports, 8), chipList('Runtime imports', imports, 8)].filter(Boolean);
-  const cliFull = `tinyscript compile --target wasm-host --link tinyscript-runtime.wasm ${fileStem}.ts --out ${fileStem}.wasm`;
-  const cliCore = `tinyscript compile --target wasm-host --link tinyscript-runtime-core.wasm ${fileStem}.ts --out ${fileStem}.wasm`;
+  const cliFull = `tinyscript build --target wasm-host ${fileStem}.ts`;
+  const cliCore = `tinyscript build --target wasm-host --link tinyscript-runtime-core.wasm ${fileStem}.ts`;
 
   const node = element('section', { class: 'bench__wasm-card', 'aria-label': 'Compiled WebAssembly inspection' },
     element('header', { class: 'bench__wasm-head' },
@@ -499,11 +499,9 @@ function buildWASMCard(bytes, ms, fileStem) {
     sectionRows,
     ...(groups.length ? [element('div', { class: 'bench__wasm-groups' }, ...groups)] : []),
     element('p', { class: 'bench__wasm-cli' },
-      'Link as one standalone module — full runtime with ',
-      element('code', {}, 'eval'),
-      '/',
-      element('code', {}, 'new Function'),
-      ': ',
+      'Build one standalone module (runs on Node.js, Wasmtime, or ',
+      element('code', {}, `tinyscript ${fileStem}.wasm`),
+      '): ',
       element('code', {}, cliFull),
       ' · or half-size compiler-free runtime: ',
       element('code', {}, cliCore)));
