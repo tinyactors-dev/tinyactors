@@ -8,9 +8,6 @@ annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
 
-# built-ins/Array: 1 failing (runtime-error 1); most often unsupported runtime operation
-built-ins/Array/prototype/splice/property-traps-order-with-species.js
-
 # built-ins/AsyncFunction: 1 failing (runtime-error 1); most often uncaught exception: Error: newTarget.prototype is undefined Expected SameValue(«[object AsyncFunction]», «[object AsyncFunction]») to be true
 built-ins/AsyncFunction/proto-from-ctor-realm.js
 
@@ -26,14 +23,8 @@ built-ins/Function/internals/Construct/base-ctor-revoked-proxy.js
 built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/GeneratorFunction/proto-from-ctor-realm.js
 
-# built-ins/Proxy: 3 failing (runtime-error 3); most often unsupported runtime operation
+# built-ins/Proxy: 1 failing (runtime-error 1); most often unsupported runtime operation: a Proxy construct trap compiled at run time
 built-ins/Proxy/construct/arguments-realm.js
-built-ins/Proxy/get-fn-realm-recursive.js
-built-ins/Proxy/get-fn-realm.js
-
-# built-ins/TypedArrayConstructors: 2 failing (runtime-error 2); most often unsupported runtime operation
-built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/abrupt-from-ordinary-has-parent-hasproperty.js
-built-ins/TypedArrayConstructors/internals/HasProperty/abrupt-from-ordinary-has-parent-hasproperty.js
 
 # intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js

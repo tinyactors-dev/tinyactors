@@ -217,10 +217,17 @@ bool ta_proxy_slots(ta_tinyscript_executor *state, ta_binary64 value)
         ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
 }
 
+bool ta_proxy_handled_by_proxy(const ta_tinyscript_executor *state, ta_binary64 proxy)
+{
+    const ta_object *object = ta_proxy_object(state, proxy);
+    return object && ta_proxy_object(state, object->value.proxy.handler);
+}
+
 bool ta_proxy_define_target(ta_tinyscript_executor *state, ta_binary64 *receiver)
 {
     ta_binary64 parts[2], own, define;
     while (ta_proxy_object(state, *receiver)) {
+        if (ta_proxy_handled_by_proxy(state, *receiver)) return true; /* Its traps are read by a get trap. */
         if (!ta_proxy_parts(state, *receiver, parts) ||
             !ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_GET_OWN_PROPERTY}, &own) ||
             !ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_DEFINE_PROPERTY}, &define)) return false;
@@ -792,6 +799,16 @@ bool ta_proxy_object_method(ta_tinyscript_executor *state, const ta_native_invoc
     ta_descriptor_input input = {0};
     ta_binary64 key = undefined;
     if (define && (!ta_trap_key(state, second, &key) || !ta_to_descriptor(state, third, &input))) return false;
+    if (reflect && !reparent && ta_proxy_handled_by_proxy(state, proxy)) {
+        /* Its trap read from a proxy handler is that handler's get trap: on the listing driver. */
+        ta_binary64 descriptor = undefined; /* A copy of the descriptor read, as the trap would get. */
+        if (define) {
+            if (!ta_descriptor_object(state, &input)) return false;
+            descriptor = ta_pop_slot(state);
+        }
+        return ta_listing_start(state, &(ta_listing_request){.proxy = proxy, .key = key, .value = descriptor,
+            .target = {.number = id}, .kind = TA_LISTING_FORWARD, .base = state->hot.value_count}, answer.started);
+    }
     ta_trap_name_id name = extensible ? TA_TRAP_KEY_IS_EXTENSIBLE : prevent ? TA_TRAP_KEY_PREVENT_EXTENSIONS :
         reparent ? TA_TRAP_KEY_SET_PROTOTYPE : TA_TRAP_KEY_DEFINE_PROPERTY;
     /* With no trap the target's method runs: down a chain of proxies to the first handler with one. */

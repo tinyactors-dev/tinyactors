@@ -360,5 +360,14 @@ export function main() {
   const claimed = new Proxy({}, {getPrototypeOf() { return Refund.prototype; }});
   if (!(claimed instanceof Refund) || !(Object.create(claimed) instanceof Refund) ||
       !Function.prototype[Symbol.hasInstance].call(Refund, claimed) || claimed instanceof Array) return 77;
+  // A handler that is itself a proxy: each trap is read by its get trap; a missing one forwards to the target.
+  const lookups = [];
+  const wishlist = new Proxy([], new Proxy({}, {get(t, name) { lookups.push(name); }}));
+  if (!Reflect.defineProperty(wishlist, "0", {value: "sku", writable: true, enumerable: true, configurable: true}) ||
+      !Reflect.set(wishlist, "length", 1) || Reflect.getOwnPropertyDescriptor(wishlist, "length").value !== 1 ||
+      lookups.join() !== "defineProperty,set,getOwnPropertyDescriptor,defineProperty,getOwnPropertyDescriptor") return 78;
+  // Reflect.has of an object whose chain holds a proxy asks that proxy's has trap for keys it lacks.
+  const catalog = Object.create(new Proxy({}, {has(t, k) { return k === "sku"; }}));
+  if (!Reflect.has(catalog, "sku") || Reflect.has(catalog, "price")) return 79;
   return 0;
 }

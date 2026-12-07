@@ -1698,6 +1698,9 @@ bool ta_proxy_define_target(ta_tinyscript_executor *state, ta_binary64 *receiver
 /* OrdinarySet's walk of *holder's chain (10.1.9.2) for key: *holder becomes the first Proxy before an
  * own property, whose [[Set]] the walk reaches, else null or undefined (the walk ends in C). */
 bool ta_proxy_set_holder(ta_tinyscript_executor *state, const ta_key *key, ta_binary64 *holder);
+/* Whether value is a Proxy whose handler is a Proxy: its traps are read through the handler's get
+ * trap, on the listing driver (FORWARD). */
+bool ta_proxy_handled_by_proxy(const ta_tinyscript_executor *state, ta_binary64 proxy);
 /* Whether value is a Proxy or has one on its prototype chain (native.c); false in a session with none. */
 bool ta_chain_has_proxy(const ta_tinyscript_executor *state, ta_binary64 value);
 /* [[Get]], [[HasProperty]] or [[Set]] (the intrinsic) of a numeric key on a typed array (10.4.5.2,

@@ -25,7 +25,7 @@ enum {
     TA_LISTING_PROTO_BOOL, TA_LISTING_LOOKUP_DESC, TA_LISTING_LOOKUP_PROTO, TA_LISTING_ISPROTO_GOT, TA_LISTING_SET_IGNORE_DESC,
     TA_LISTING_INSTANCEOF_PROTO, TA_LISTING_ALL_GET_TRAP, TA_LISTING_RECEIVER_DESC, TA_LISTING_RECEIVER_ANSWER, TA_LISTING_RECEIVER_SETTER,
     TA_LISTING_REPARENT_TRAP, TA_LISTING_REPARENT_ANSWERED, TA_LISTING_REPARENT_EXTENSIBLE, TA_LISTING_REPARENT_KEPT, TA_LISTING_REPARENT_DONE,
-    TA_LISTING_INSTANCEOF_GOT,
+    TA_LISTING_INSTANCEOF_GOT, TA_LISTING_FORWARD_TRAP, TA_LISTING_FORWARD_DONE,
 };
 /* ToPropertyDescriptor's fields in the order it reads them; the fields array holds, per field,
  * whether it is present and its value. */
@@ -595,6 +595,40 @@ static bool ta_listing_receiver_define(ta_tinyscript_executor *state, ta_frame *
         ta_pack_value(TA_VOID, 0), arguments, 3, TA_LISTING_RECEIVER_ANSWER});
 }
 
+/* A Reflect method (RESULT: its native) of a proxy whose handler is a proxy: the trap read from the
+ * handler is a request, its get trap's; a missing trap forwards to the target, with the proxy as
+ * Reflect.set's receiver. */
+static bool ta_listing_forward(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
+{
+    ta_binary64 *locals = driver->locals, undefined = ta_pack_value(TA_VOID, 0);
+    const ta_object *proxy = ta_listing_proxy(state, driver);
+    if (!proxy) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 handler = proxy->value.proxy.handler;
+    uint32_t method = (uint32_t)locals[TA_LISTING_RESULT].number;
+    switch (input->step) {
+        case TA_LISTING_START: {
+            if (ta_tag_kind(handler.bits) == TA_NULL)
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform an operation on a proxy that has been revoked");
+            ta_binary64 trap;
+            ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){handler,
+                ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)method), TA_LISTING_FORWARD_TRAP, &trap});
+            if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+            return ta_listing_forward(state, driver, &(ta_driver_input){TA_DRIVER_INPUT_RETURNED, TA_LISTING_FORWARD_TRAP, trap});
+        }
+        case TA_LISTING_FORWARD_TRAP: {
+            uint8_t type = ta_tag_kind(input->value.bits);
+            if (type != TA_VOID && type != TA_NULL)
+                return ta_unsupported(state, "a trap of a Proxy whose handler is a Proxy (only a missing trap is built)");
+            const ta_binary64 arguments[4] = {proxy->value.proxy.target, locals[TA_LISTING_KEY], locals[TA_LISTING_ANSWER], locals[TA_LISTING_PROXY]};
+            uint32_t count = method == TA_NATIVE_STATIC_REFLECT_SET ? 4 : method == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY ? 3 : 1;
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, method), undefined, arguments, count,
+                TA_LISTING_FORWARD_DONE});
+        }
+        case TA_LISTING_FORWARD_DONE: return ta_driver_return(state, driver, input->value);
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}
+
 /* OrdinaryHasInstance's answer: Function.prototype[@@hasInstance]'s boolean, or instanceof's raw truth. */
 static bool ta_listing_instance_answer(ta_tinyscript_executor *state, ta_frame *driver, bool answer)
 {
@@ -681,6 +715,7 @@ static bool ta_listing_proto_step(ta_tinyscript_executor *state, ta_frame *drive
     ta_binary64 *locals = driver->locals, value = input->value;
     unsigned kind = ta_listing_mode_of(driver);
     if (kind == TA_LISTING_REPARENT) return ta_listing_reparent(state, driver, input);
+    if (kind == TA_LISTING_FORWARD) return ta_listing_forward(state, driver, input);
     switch (input->step) {
         case TA_LISTING_KEY_CONVERT:
             return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_STRING),
@@ -969,8 +1004,10 @@ bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *r
         [TA_LISTING_PROXY - 1] = request->proxy, [TA_LISTING_KEY - 1] = key, [TA_LISTING_KIND - 1] = {.number = request->kind},
         [TA_LISTING_ANSWER - 1] = request->kind == TA_LISTING_DEFINE_GETTER || request->kind == TA_LISTING_DEFINE_SETTER ||
             request->kind == TA_LISTING_SET_IGNORING_PROTO || request->kind == TA_LISTING_RECEIVER_SET ||
-            request->kind == TA_LISTING_REPARENT || request->kind == TA_LISTING_INSTANCEOF ? request->value : undefined,
-        [TA_LISTING_INDEX - 1] = {.number = 0}, [TA_LISTING_RESULT - 1] = request->kind == TA_LISTING_RECEIVER_SET ? request->target : undefined,
+            request->kind == TA_LISTING_REPARENT || request->kind == TA_LISTING_INSTANCEOF || request->kind == TA_LISTING_FORWARD ?
+            request->value : undefined,
+        [TA_LISTING_INDEX - 1] = {.number = 0},
+        [TA_LISTING_RESULT - 1] = request->kind == TA_LISTING_RECEIVER_SET || request->kind == TA_LISTING_FORWARD ? request->target : undefined,
         [TA_LISTING_LENGTH - 1] = request->kind == TA_LISTING_DEFINE_PROPS ? request->key : (ta_binary64){.number = 0},
     };
     if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_LISTING, .operands = operands,

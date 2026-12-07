@@ -1136,12 +1136,13 @@ typedef enum {
     TA_LISTING_DEFINE_PROPS, TA_LISTING_COMMIT,
     TA_LISTING_SET_PROTO, TA_LISTING_DEFINE_GETTER, TA_LISTING_DEFINE_SETTER,
     TA_LISTING_LOOKUP_GET, TA_LISTING_LOOKUP_SET, TA_LISTING_ISPROTOTYPEOF, TA_LISTING_SET_IGNORING_PROTO,
-    TA_LISTING_INSTANCEOF, TA_LISTING_RECEIVER_SET, TA_LISTING_REPARENT
+    TA_LISTING_INSTANCEOF, TA_LISTING_RECEIVER_SET, TA_LISTING_REPARENT, TA_LISTING_FORWARD
 } ta_listing_mode;
 /* RECEIVER_SET: OrdinarySet (10.1.9.2) of key and value from target's chain onto the proxy, whose
  * getOwnPropertyDescriptor or defineProperty trap runs (ta_set_property_on's ta_receiver_traps()).
  * REPARENT: the proxy's [[SetPrototypeOf]] of key, Object's (value true: the proxy, or a TypeError) or
- * Reflect's (a boolean). */
+ * Reflect's (a boolean). FORWARD: Reflect's method target (a number: its native) of key and value on
+ * a proxy whose handler is a proxy. */
 typedef struct { ta_binary64 proxy, key, value, target; unsigned kind; uint32_t base; bool truth_result; } ta_listing_request;
 bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *request, bool *started);
 bool ta_listing_commit_start(ta_tinyscript_executor *state, ta_binary64 log, uint32_t row);

@@ -1232,6 +1232,11 @@ static bool ta_realm_prototype_bridge(ta_tinyscript_executor *state, ta_binary64
     uint32_t realm = ta_function_realm(state, new_target);
     if (realm == state->guest_realm) return true;
     ta_binary64 record = new_target;
+    for (const ta_object *proxy; (proxy = ta_proxy_object(state, record)) != NULL; record = proxy->value.proxy.target) {
+        bool untrapped; /* With no get trap, the target's property is read: a data property alike. */
+        if (!ta_proxy_untrapped_get(state, record, &untrapped)) return false;
+        if (!untrapped) return true; /* The native's read runs the trap (ta_constructor_prototype). */
+    }
     if (!ta_function_properties(state, &record)) return false;
     ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
     uint64_t prototype = ta_tag_prefix(TA_VOID);
@@ -2002,9 +2007,10 @@ invoke:;
                 ta_complete_access(state, &call);
         }
         if (id == TA_NATIVE_STATIC_REFLECT_HAS && !construct && !truth_result && count > 1 && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
-            ta_proxy_object(state, args.values[0]) && !ta_proxy_object(state, args.values[1])) {
-            /* Reflect.has(proxy, key): the in operator, whose has trap runs on a guest frame (an array
-             * method's HasProperty of a proxy receiver, visit.c). */
+            ta_object_type(ta_tag_kind(args.values[0].bits)) && ta_chain_has_proxy(state, args.values[0]) &&
+            !ta_proxy_object(state, args.values[1])) {
+            /* Reflect.has(object, key) of a proxy or an object whose chain holds one: the in operator,
+             * whose has trap runs on a guest frame (an array method's HasProperty of a proxy receiver, visit.c). */
             ta_binary64 target = args.values[0], key = args.values[1];
             uint32_t frames = state->frame_count;
             state->hot.value_count = base;
@@ -2030,6 +2036,11 @@ invoke:;
             if (ta_proxy_object(state, holder)) {
                 ta_accessor_call call = {0};
                 state->hot.value_count = base;
+                bool started;
+                if (holder.bits == args.values[0].bits && !ta_object_type(ta_tag_kind(key.bits)) &&
+                    ta_proxy_handled_by_proxy(state, holder)) /* Its trap read by a get trap. */
+                    return ta_listing_start(state, &(ta_listing_request){.proxy = holder, .key = key, .value = value,
+                        .target = {.number = TA_NATIVE_STATIC_REFLECT_SET}, .kind = TA_LISTING_FORWARD, .base = base}, &started);
                 if (!ta_proxy_access(state, &(ta_proxy_request){TA_INTRINSIC_PROPERTY_WRITE, holder, key, value, args.values[0], true}, &call) ||
                     !ta_complete_access(state, &call)) return false;
                 if (call.trap) ta_frame_top(state)->return_mode = (uint8_t)(TA_RETURN_REFLECT_SET | (call.trap & TA_TRAP_CHECKED));
