@@ -15,12 +15,12 @@
     <use legacy="--entrypoint" modern="the entry file as FILE" count="1">command cases</use>
   </caller>
   <caller file="tests/cases/disassemble.xml">
-    <use legacy="run" modern="tinyscript FILE" count="20">command cases</use>
-    <use legacy="compile" modern="tinyscript build" count="21">command cases</use>
-    <use legacy="disassemble" modern="tinyscript inspect" count="17">command cases</use>
+    <use legacy="run" modern="tinyscript FILE" count="21">command cases</use>
+    <use legacy="compile" modern="tinyscript build" count="22">command cases</use>
+    <use legacy="disassemble" modern="tinyscript inspect" count="20">command cases</use>
   </caller>
   <caller file="tests/cases/errors.xml">
-    <use legacy="run" modern="tinyscript FILE" count="201">command cases</use>
+    <use legacy="run" modern="tinyscript FILE" count="205">command cases</use>
     <use legacy="compile" modern="tinyscript build" count="137">command cases</use>
   </caller>
   <caller file="tests/cases/examples.xml">
@@ -67,7 +67,7 @@
     <use legacy="disassemble" modern="tinyscript inspect" count="4">command cases</use>
   </caller>
   <caller file="tests/cases/web.xml">
-    <use legacy="run" modern="tinyscript FILE" count="2">command cases</use>
+    <use legacy="run" modern="tinyscript FILE" count="6">command cases</use>
   </caller>
   <caller file="test262/run-one.sh">
     <use legacy="run" modern="tinyscript FILE" count="2">calls the tool</use>
@@ -106,12 +106,6 @@
   </caller>
   <caller file="../website/sites/tinyscript/mise/site.rb">
     <use legacy="compile" modern="tinyscript build" count="1">calls the tool</use>
-  </caller>
-  <caller file="README.md">
-    <use legacy="run" modern="tinyscript FILE" count="3">shows the command</use>
-    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
-    <use legacy="disassemble" modern="tinyscript inspect" count="1">shows the command</use>
-    <use legacy="--entrypoint" modern="the entry file as FILE" count="1">shows the command</use>
   </caller>
   <caller file="bench/RESULTS.md">
     <use legacy="run" modern="tinyscript FILE" count="1">shows the command</use>

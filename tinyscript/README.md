@@ -24,12 +24,23 @@ runtime is needed.
 
 ```sh
 make -C tinyscript
-tinyscript/build/tinyscript run tinyscript/examples/cli -- hello world
-tinyscript/build/tinyscript compile -g --entrypoint index.ts --out /tmp/echo/ tinyscript/examples/cli
-tinyscript/build/tinyscript run /tmp/echo/index.wasm -- hello world
-tinyscript/build/tinyscript disassemble /tmp/echo/index.wasm
-tinyscript/build/tinyscript help
+export PATH="$PWD/tinyscript/build:$PATH"
+tinyscript tinyscript/examples/cli hello world   # run a file or a directory; what follows FILE is the program's
+tinyscript -e 'console.log(6 * 7)'                # run code as a TypeScript module
+tinyscript -p '[1, 2, 3].map((n) => n * n)'       # print a value
+echo 'console.log("piped")' | tinyscript          # run standard input
+tinyscript build -g -o /tmp/echo/ tinyscript/examples/cli   # write /tmp/echo/cli.wasm
+tinyscript /tmp/echo/cli.wasm hello world          # run an image
+tinyscript check tinyscript/examples/cli/index.ts  # compile, report errors, write nothing
+tinyscript inspect /tmp/echo/cli.wasm              # disassemble an image, or a source
+tinyscript build --target wasm-host app.ts         # one standalone module for any WebAssembly host
+tinyscript --help                                  # tinyscript help COMMAND for a command's flags
 ```
+
+Each intention is one step: flags only say what differs from the defaults
+(`spec/cli.xml` declares every command, flag and help text). `run`,
+`compile` and `disassemble` still work as before for the callers that use
+them, hidden from the help.
 
 A directory defaults to `index.ts` then `index.js`. Both file and directory
 entry points load explicit relative imports on demand. A side-effect import
@@ -412,9 +423,10 @@ The host can supply all source bytes in the request or provide a resolver
 for missing imports. A resolver returns immutable bytes that remain valid
 until compilation returns. The compiler asks once per reachable module.
 Each invocation has its own execution workspace and can share a prepared
-module. An invoke request may instead give a workspace with no data and a
-ceiling when its executor has an allocator: the invocation's heap then grows
-from the allocator up to the ceiling, as a realm's does. Fuel counts decoded
+module. An invoke request may instead give a workspace with no data when its
+executor has an allocator: the heap grows from the allocator as needed;
+capacity 0 sets no cap, any other capacity is the embedder's cap, a
+collection's move included. Fuel counts decoded
 WASM operations.
 
 For an export such as `append(s: string): string`, call
@@ -483,7 +495,7 @@ land on the global object, its `let`, `const` and class names in the
 realm's script environment, and a name that collides with one already
 declared throws a `SyntaxError` before any of it runs. It is compiled and
 cached as `compile`'s text is, and returns `undefined`. The command line's
-`tinyscript run --script --global NAME=FILE#EXPORT` gives a Script a global
+`tinyscript --script --global NAME=FILE#EXPORT script.js` gives a Script a global
 of the host's: what the module `FILE`'s `EXPORT` returns, bound before the
 Script runs.
 
