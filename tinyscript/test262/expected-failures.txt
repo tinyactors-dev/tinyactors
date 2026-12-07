@@ -8,6 +8,16 @@ annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
 
+# built-ins/AbstractModuleSource: 8 failing (runtime-error 8); most often uncaught exception: ReferenceError: $262 is not defined
+built-ins/AbstractModuleSource/length.js
+built-ins/AbstractModuleSource/name.js
+built-ins/AbstractModuleSource/proto.js
+built-ins/AbstractModuleSource/prototype.js
+built-ins/AbstractModuleSource/prototype/Symbol.toStringTag.js
+built-ins/AbstractModuleSource/prototype/constructor.js
+built-ins/AbstractModuleSource/prototype/proto.js
+built-ins/AbstractModuleSource/throw-from-constructor.js
+
 # built-ins/AggregateError: 6 failing (runtime-error 6); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/AggregateError/message-method-prop-cast.js
 built-ins/AggregateError/message-tostring-abrupt-symbol.js
@@ -1180,7 +1190,7 @@ language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
-# language/expressions: 51 failing (6 run now: wrong-output 1, unsupported 3, runtime-error 2; 45 not run); most often test: outside the supported profile: not lowered yet: prefixed_unary_expression
+# language/expressions: 51 failing (0 run now: none; 51 not run)
 language/expressions/async-arrow-function/prototype.js
 language/expressions/call/eval-spread-empty-leading.js
 language/expressions/call/eval-spread-empty-trailing.js
@@ -1264,7 +1274,8 @@ language/literals/regexp/S7.8.5_A1.4_T2.js
 language/literals/regexp/S7.8.5_A2.1_T2.js
 language/literals/regexp/S7.8.5_A2.4_T2.js
 
-# language/module-code: 21 failing (unreadable-import 2, runtime-error 3, unsupported 16); most often test: outside the supported profile: import() of a module with top-level await is not supported
+# language/module-code: 25 failing (4 run now: unsupported 4; 21 not run); most often reexport-source-binding_FIXTURE.js: outside the supported profile: import defer and import source are not supported
+language/module-code/ambiguous-export-bindings/namespace-unambiguous-if-import-source-and-export.js
 language/module-code/early-dup-export-star-as-dflt.js
 language/module-code/early-export-ill-formed-string.js
 language/module-code/export-expname-from-as-unpaired-surrogate.js
@@ -1275,6 +1286,9 @@ language/module-code/export-expname-unpaired-surrogate.js
 language/module-code/instn-iee-err-circular-as.js
 language/module-code/instn-named-bndng-dflt-fun-anon.js
 language/module-code/instn-named-bndng-dflt-gen-anon.js
+language/module-code/source-phase-import/import-source.js
+language/module-code/source-phase-import/reexport-source-binding-named-import.js
+language/module-code/source-phase-import/reexport-source-binding-namespace-get.js
 language/module-code/top-level-await/async-module-does-not-block-sibling-modules.js
 language/module-code/top-level-await/await-dynamic-import-rejection.js
 language/module-code/top-level-await/await-dynamic-import-resolution.js
@@ -1366,4 +1380,6 @@ language/statements/while/tco-body.js
 
 # language/types: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 language/types/reference/put-value-prop-base-primitive.js
+
+# staging/source-phase-imports: 2 failing (wrong-output 1, unsupported 1); most often modules-import-source_FIXTURE.js: outside the supported profile: import defer and import source are not supported
 

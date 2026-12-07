@@ -1189,6 +1189,17 @@ static const char ta_import_helper_text[] =
     "    }\n"
     "  })();\n"
     "}\n"
+    "export function sourceImport(specifier: any, found: any): any {\n"
+    "  try {\n"
+    "    `${specifier}`;\n"
+    "  } catch (error) {\n"
+    "    return (async () => { throw error; })();\n"
+    "  }\n"
+    "  return (async () => {\n"
+    "    throw found ? new SyntaxError(\"a source text module has no source phase\") :\n"
+    "      new TypeError(\"import.source() names a module that does not exist\");\n"
+    "  })();\n"
+    "}\n"
     "export function computedImport(specifier: any, referrer: any, names: any, evaluators: any, linked: any, refuse: any, options: any, missing: any): any {\n"
     "  let path: any;\n"
     "  try {\n"
@@ -1290,7 +1301,22 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
     if (spread || count == 0 || count > (phased ? 1u : 2u))
         return ta_early_error(&place, phased ? "import.defer() and import.source() take one argument" :
             "import() takes a specifier and an optional options argument");
-    if (phased) return ta_error(&place, "import.defer() and import.source() are not supported");
+    if (phased && ta_equal(ta_node_text(reader->tree, &phase), ta_text("source"))) {
+        /* import.source() (source phase imports): every module this program can have is a source
+         * text module, which has no source phase, so the import rejects with a SyntaxError (a
+         * specifier that names none, with a TypeError) after converting the specifier. */
+        ta_dynamic_import *entry = ta_allocate(program->scratch, sizeof *entry, _Alignof(ta_dynamic_import));
+        if (!entry) return ta_limit(&place, "imports exceed compilation workspace");
+        if (!ta_import_helper(reader)) return false;
+        uint32_t source = ta_node_symbol(&specifier) == TA_GRAMMAR_string ? ta_import_source(reader, &specifier, true) : 0;
+        if (source == UINT32_MAX && reader->compilation->status != TA_TINYSCRIPT_OK) return false;
+        *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_SOURCE,
+            source != UINT32_MAX && source != TA_SOURCE_MISSING};
+        program->dynamic_imports = entry;
+        program->evaluate_modules = true;
+        return true;
+    }
+    if (phased) return ta_error(&place, "import.defer() is not supported");
     if (ta_node_symbol(&specifier) != TA_GRAMMAR_string) {
         /* A computed specifier: resolved when the import() runs, among the program's modules, every
          * one of which gets a namespace module (ta_computed_import_targets); any other rejects. */

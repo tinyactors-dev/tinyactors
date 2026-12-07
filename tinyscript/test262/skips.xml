@@ -21,8 +21,6 @@
   <skip feature="legacy-regexp" reason="stage-3">Legacy RegExp static accessors (RegExp.$1, lastMatch, ...).</skip>
   <skip feature="ShadowRealm" reason="stage-3">ShadowRealm.</skip>
   <skip feature="decorators" reason="stage-3">Decorators and auto-accessors.</skip>
-  <skip feature="source-phase-imports" reason="stage-3">import source and import.source().</skip>
-  <skip feature="source-phase-imports-module-source" reason="stage-3">test262's module-source specifier for source phase imports.</skip>
   <skip feature="import-defer" reason="stage-3">import defer and import.defer().</skip>
   <skip feature="export-defer" reason="stage-3">Deferred re-exports.</skip>
   <skip feature="immutable-arraybuffer" reason="stage-3">Immutable ArrayBuffer.</skip>

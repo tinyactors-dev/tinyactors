@@ -1590,7 +1590,7 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
         uint32_t target = UINT32_MAX;
         ta_place at = place;
         while (entry && target == UINT32_MAX) {
-            if (entry->namespace != TA_IMPORT_MISSING && entry->namespace != TA_IMPORT_COMPUTED) {
+            if (entry->namespace < TA_IMPORT_SOURCE) {
                 target = entry->namespace;
                 at = (ta_place){compilation, program->sources[entry->source], entry->source, entry->offset};
             }

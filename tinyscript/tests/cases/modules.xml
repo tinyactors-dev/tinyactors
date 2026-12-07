@@ -553,6 +553,20 @@ export async function main() {
 }</file>
     <command args="run receipts/main.js"><stdout>["Order \"{id}\" \\ paid\nTotal: 12 €\n",["default"],"MIT\n","import template from \"./template.txt\" with { type: \"text\" };",true]</stdout></command>
   </case>
+  <case id="import-source-call">
+    <description>import.source() converts its specifier when it is called, then rejects: with a SyntaxError for a module of the program (a source text module has no source phase), with a TypeError for a specifier that names none, and with the conversion's own error when that throws.</description>
+    <file name="phases/plugin.js">export const plugin = 1;</file>
+    <file name="phases/main.js">const settle = (p) =&gt; p.then(() =&gt; "ok", (e) =&gt; e.constructor.name);
+export async function main() {
+  const order = [];
+  const pending = import.source({ toString() { order.push("converted"); return "./plugin.js"; } });
+  order.push("called");
+  return [await settle(import.source("./plugin.js")), await settle(import.source("./missing.js")),
+    await settle(import.source({ toString() { throw new RangeError("no"); } })), await settle(pending), order];
+}</file>
+    <command args="run phases/main.js"><stdout>["SyntaxError","TypeError","RangeError","SyntaxError",["converted","called"]]</stdout></command>
+    <command args="run --target wasm-host phases/main.js"><stdout>["SyntaxError","TypeError","RangeError","SyntaxError",["converted","called"]]</stdout></command>
+  </case>
   <case id="no-such-package">
     <description>A bare specifier no node_modules has is refused.</description>
     <file name="store/package.json">{"name": "store", "type": "module", "exports": {".": "./src/index.js"}}</file>

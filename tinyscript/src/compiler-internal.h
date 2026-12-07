@@ -151,7 +151,9 @@ typedef struct ta_dynamic_import {
     uint8_t type;
 } ta_dynamic_import;
 
-static const uint32_t TA_IMPORT_MISSING = UINT32_MAX, TA_IMPORT_COMPUTED = UINT32_MAX - 1;
+/* TA_IMPORT_SOURCE: import.source(), which loads no namespace; type is 1 when the specifier names
+ * a module (a source text module, which has no source phase: a SyntaxError), 0 when it names none. */
+static const uint32_t TA_IMPORT_MISSING = UINT32_MAX, TA_IMPORT_COMPUTED = UINT32_MAX - 1, TA_IMPORT_SOURCE = UINT32_MAX - 2;
 
 /* A call site's target before linking: a function's index, UINT32_MAX for
  * a construction, a dispatch, or a lowered library body. */

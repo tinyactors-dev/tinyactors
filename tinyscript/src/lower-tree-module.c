@@ -867,7 +867,7 @@ static const ta_dynamic_import *ta_tree_dynamic_import(const ta_tree_lowering *l
     const ta_dynamic_import *entry = program->dynamic_imports;
     while (entry && (entry->source != source || entry->offset != start)) entry = entry->next;
     if (!entry || !program->import_helper || !program->import_refusal) return NULL;
-    if (entry->namespace == TA_IMPORT_MISSING || entry->namespace == TA_IMPORT_COMPUTED) return program->import_missing ? entry : NULL;
+    if (entry->namespace >= TA_IMPORT_SOURCE) return program->import_missing ? entry : NULL;
     return program->plans[entry->namespace].evaluator ? entry : NULL;
 }
 
@@ -944,6 +944,14 @@ static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame
         ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
     if (ir->nodes[options].type != TA_DYNAMIC) options = ta_ir_box(ir, options, site);
     if (entry->namespace == TA_IMPORT_COMPUTED) return ta_tree_computed_import(lowering, (ta_tree_computed_call){values.nodes[0], options, site});
+    if (entry->namespace == TA_IMPORT_SOURCE) {
+        uint32_t source_import = ta_find_function(program, program->import_helper - 1, ta_text("sourceImport"));
+        uint32_t specifier = values.nodes[0];
+        uint32_t arguments[2] = {ir->nodes[specifier].type == TA_DYNAMIC ? specifier : ta_ir_box(ir, specifier, site),
+            ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = entry->type, .type = TA_BOOLEAN}), site)};
+        return source_import != UINT32_MAX && ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+            .definition = source_import, .type = program->functions[source_import].result_type, .site = site, .arguments = {arguments, 2}}));
+    }
     /* A module the program lacks, or a graph that does not link: its rejection evaluated nothing. */
     bool missing = entry->namespace == TA_IMPORT_MISSING || ta_tree_graph_link_error(program, entry->namespace) != NULL;
     uint32_t evaluator = entry->namespace == TA_IMPORT_MISSING ? program->import_missing : program->plans[entry->namespace].evaluator;
@@ -961,6 +969,7 @@ static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame
 static const ta_tree_case ta_tree_module_rows[] = {
     {TA_GRAMMAR_import_expression, TA_TREE_WALKED, ta_tree_import_enter, ta_tree_import_call},
     {TA_GRAMMAR_kw_import, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_kw_source, TA_TREE_WALKED, NULL, NULL}, /* import.source(): the phase, read by the inventory. */
     {TA_GRAMMAR_kw_meta, TA_TREE_OPAQUE, NULL, NULL}, /* import.meta: read by its meta_property (ta_tree_import_meta). */
 };
 const ta_tree_cases ta_tree_module_cases = {ta_tree_module_rows, sizeof ta_tree_module_rows / sizeof ta_tree_module_rows[0]};
