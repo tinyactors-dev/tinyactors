@@ -262,7 +262,7 @@
           <link rel="stylesheet" href="/vendor/scxmljs/dist/themes/tinyactors.css"/>
           <script type="module" src="/assets/components/chart.mjs?v={$version}"/>
         </xsl:if>
-        <xsl:if test="@id != 'home' and (.//s:code[not(@language = 'text')] or .//s:commands or .//s:api)">
+        <xsl:if test=".//s:code[not(@language = 'text')] or .//s:commands or .//s:api">
           <script type="module" src="/assets/components/highlight.mjs?v={$version}"/>
         </xsl:if>
         <xsl:if test=".//s:code[parent::s:section or parent::s:example or parent::s:program or parent::s:in] or .//s:live or .//s:install or .//s:api or .//s:prompt">

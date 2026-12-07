@@ -1,4 +1,13 @@
+import "/assets/components/source.mjs";
+
 const FUEL_BUDGET = 100_000_000;
+
+const GUEST_SOURCE_FILES = [
+  { name: "app.js", language: "javascript", src: "/examples/chess/app.js", note: "tinyscript:host · actor loop" },
+  { name: "machine.mjs", language: "javascript", src: "/examples/chess/machine.mjs", note: "XState v6 · statechart" },
+  { name: "board.mjs", language: "javascript", src: "/examples/chess/board.mjs", note: "hono/jsx · SSR board" },
+  { name: "rules.mjs", language: "javascript", src: "/examples/chess/rules.mjs", note: "Valibot · chess rules" },
+];
 const STATUS_YIELD = 5;
 const STATUS_EFFECT = 6;
 const STATUS_DONE = 7;
@@ -417,11 +426,6 @@ export function mount(root) {
           <div class="chess-panel__head">Move log</div>
           <p class="chess-moves" data-chess-moves>Loading…</p>
         </div>
-
-        <details class="chess-source">
-          <summary>Inspect guest source (XState v6 + hono/jsx + Valibot)</summary>
-          <pre class="chess-source__code" data-chess-source>Loading /examples/chess/app.js…</pre>
-        </details>
       </div>
 
       <div class="chess-view" data-inspector-view="tree" hidden>
@@ -451,6 +455,17 @@ export function mount(root) {
         <div class="xctx" data-xstate-context></div>
       </div>
     </div>
+
+    <details class="chess-source">
+      <summary class="chess-source__summary">
+        <span class="chess-source__title">Inspect guest source</span>
+        <span class="chess-source__files">app.js · machine.mjs · board.mjs · rules.mjs</span>
+        <span class="chess-source__stack">XState v6 · hono/jsx · Valibot</span>
+      </summary>
+      <div class="chess-source__viewer">
+        <ta-source lines max-height="26rem" label="Chess guest source files" data-chess-source></ta-source>
+      </div>
+    </details>
   `;
   root.appendChild(shell);
 
@@ -648,15 +663,10 @@ export function mount(root) {
 
   const sourceDetails = shell.querySelector(".chess-source");
   let sourceLoaded = false;
-  sourceDetails.addEventListener("toggle", async () => {
+  sourceDetails.addEventListener("toggle", () => {
     if (!sourceDetails.open || sourceLoaded) return;
     sourceLoaded = true;
-    try {
-      const resp = await fetch("/examples/chess/app.js");
-      sourceEl.textContent = resp.ok ? await resp.text() : "Could not load /examples/chess/app.js";
-    } catch {
-      sourceEl.textContent = "Could not load /examples/chess/app.js";
-    }
+    sourceEl.setFiles(GUEST_SOURCE_FILES, { lines: true, active: "app.js" });
   });
 
   sandbox.init()

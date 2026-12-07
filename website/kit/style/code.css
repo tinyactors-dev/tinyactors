@@ -63,6 +63,134 @@ ta-tabs { display: block; }
 .hljs-punctuation, .hljs-operator { color: var(--fg-2); }
 .hljs-subst { color: inherit; }
 
+/* <ta-source>: reusable syntax-highlighted single- and multi-file source viewer */
+ta-source { display: block; min-width: 0; }
+.ta-source__head {
+  height: auto;
+  min-height: 40px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  gap: var(--space-2);
+  flex-wrap: nowrap;
+}
+.ta-source__tabs {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  flex: 0 1 auto;
+}
+.ta-source__tab {
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+}
+.ta-source__filename {
+  font-family: var(--font-mono);
+  font-size: var(--fs-12);
+  color: var(--code-fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ta-source__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  margin-left: auto;
+}
+.ta-source__meta {
+  font: 500 11px/1 var(--font-mono);
+  color: var(--code-muted);
+  white-space: nowrap;
+}
+.ta-source__link {
+  font: 400 11.5px/1 var(--font-mono);
+  color: var(--accent-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.ta-source__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--code-border);
+  border-radius: var(--radius-2);
+  background: var(--surface-code);
+  color: var(--code-muted);
+  font: 500 11.5px/1 var(--font-sans);
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+.ta-source__copy:hover,
+.ta-source__copy:focus-visible {
+  color: var(--code-fg);
+  border-color: var(--border-2);
+}
+.ta-source__copy:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ta-source__icon--done,
+ta-source[data-copied] .ta-source__icon--copy { display: none; }
+ta-source[data-copied] .ta-source__icon--done { display: block; color: var(--accent); }
+ta-source[data-copied] .ta-source__copy { color: var(--accent-fg); border-color: var(--accent); }
+.ta-source__status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.ta-source__body { min-width: 0; }
+.ta-source__pre {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow: auto;
+  max-height: var(--ta-source-max-height, none);
+  font: var(--type-code);
+  line-height: 1.6;
+}
+.ta-source--lines .ta-source__pre {
+  padding: var(--space-3) 0;
+}
+.ta-source__code {
+  display: block;
+  font: inherit;
+  white-space: pre;
+  color: var(--code-fg);
+}
+.ta-source__line {
+  display: flex;
+  padding: 0 var(--space-4) 0 0;
+  min-width: max-content;
+}
+.ta-source__ln {
+  box-sizing: content-box;
+  width: var(--ta-source-ln-ch, 2ch);
+  min-width: 2ch;
+  flex: none;
+  padding: 0 var(--space-4) 0 var(--space-3);
+  text-align: right;
+  color: var(--code-muted);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.ta-source__text {
+  white-space: pre;
+  flex: 1 0 auto;
+}
+@media (max-width: 640px) {
+  .ta-source__head { flex-wrap: wrap; }
+  .ta-source__tab { padding: 0 7px; font-size: 11px; }
+  .ta-source__meta { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ta-source__copy { transition: none; }
+}
+
 /* tables transcluded from the guides: numbers read across a row */
 /* A demo: the video, and beside it (below on a phone) its steps, each a time that seeks it. */
 .demo { margin: 0; display: grid; gap: var(--space-2); }

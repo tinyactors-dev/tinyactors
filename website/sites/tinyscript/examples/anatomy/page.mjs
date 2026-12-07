@@ -5,6 +5,7 @@
 // C that writes, reads and uses it (sections.xml, read from tinyscript's
 // sources at the pinned commit). Deep links: #checkout/tinyscript.abi.
 
+import '/assets/components/source.mjs';
 import { decode, hex } from './image.mjs';
 
 const REPOSITORY = 'https://github.com/tinyactors-dev/tinyactors';
@@ -228,16 +229,22 @@ export async function mount(root) {
     return wrap;
   }
 
-  // An excerpt of tinyscript's C as the design system's code block, its
-  // lines numbered as in the file, which the heading links to.
+  // An excerpt of tinyscript's C as the kit's syntax-highlighted <ta-source>
+  // block, its lines numbered as in the file, which the heading links to.
   function excerpt(code, opened) {
     const lines = code.text.split('\n');
+    const viewer = el('ta-source', { lines: '' });
+    viewer.setFiles([{
+      name: `${code.file}${code.fn ? ` · ${code.fn}` : ''}`,
+      language: 'c',
+      code: code.text,
+      startLine: code.line,
+      href: sourceURL(code),
+      hrefLabel: `line ${code.line} at ${notes.pin.slice(0, 8)}`,
+    }], { lines: true });
     return el('details', { class: 'anatomy__code', open: opened ? '' : null },
       el('summary', {}, el('code', {}, code.fn ?? ''), ` ${code.file}:${code.line}`, el('span', { class: 'anatomy__count' }, ` ${lines.length} line${lines.length === 1 ? '' : 's'}`)),
-      el('div', { class: 'ta-code' },
-        el('div', { class: 'ta-code__head' }, el('span', {}, `${code.file}${code.fn ? ` · ${code.fn}` : ''}`),
-          el('a', { href: sourceURL(code), class: 'anatomy__source' }, `line ${code.line} at ${notes.pin.slice(0, 8)}`)),
-        el('pre', {}, ...lines.map((line, i) => el('div', { class: 'ta-code__line' }, el('span', { class: 'ta-code__ln' }, String(code.line + i)), el('span', {}, line || ' '))))));
+      viewer);
   }
 
   function showTip(target, lines) {

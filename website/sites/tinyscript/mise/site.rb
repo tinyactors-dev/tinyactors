@@ -341,17 +341,17 @@ module Tinyscript
       # XState v6 + hono/jsx + Valibot program once with the pinned tinyscript
       # compiler so browsers prepare and run it in milliseconds.
       chess_dir = examples.join('chess')
-      chess_entry = chess_dir.join('app.js')
-      chess_core = chess_dir.join('chess-core.mjs')
-      if chess_entry.file? && chess_core.file?
+      chess_files = %w[app.js machine.mjs board.mjs rules.mjs].map { |name| chess_dir.join(name) }
+      if chess_files.all?(&:file?)
         esbuild = chess_dir.join('node_modules/.bin/esbuild')
-        run('npm', 'ci', '--no-audit', '--no-fund', chdir: chess_dir.to_s) unless esbuild.file?
+        xstate_pkg = chess_dir.join('node_modules/xstate/package.json')
+        run('npm', 'ci', '--no-audit', '--no-fund', chdir: chess_dir.to_s) unless esbuild.file? && xstate_pkg.file?
         chess_bundle = pin_dir.join('chess-bundle.mjs')
         chess_cached = pin_dir.join('chess.tsb')
-        newest = [chess_entry.mtime, chess_core.mtime].max
+        newest = [*chess_files, chess_dir.join('package.json')].select(&:file?).map(&:mtime).max
         unless chess_cached.file? && chess_cached.mtime >= newest
           FileUtils.mkdir_p(pin_dir)
-          run(esbuild.to_s, chess_entry.to_s, '--bundle', '--format=esm',
+          run(esbuild.to_s, chess_files.first.to_s, '--bundle', '--format=esm',
               '--external:tinyscript:host', "--outfile=#{chess_bundle}")
           out_text, ok = capture(compiler!.to_s, 'compile', '--out', chess_cached.to_s, chess_bundle.to_s)
           fail!("tinyscript compile chess-bundle.mjs:\n#{out_text}") unless ok
@@ -359,8 +359,7 @@ module Tinyscript
         chess_out = out.join('examples/chess')
         FileUtils.mkdir_p(chess_out)
         FileUtils.cp(chess_cached, chess_out.join('chess.tsb'))
-        FileUtils.cp(chess_entry, chess_out.join('app.js'))
-        FileUtils.cp(chess_core, chess_out.join('chess-core.mjs'))
+        chess_files.each { |file| FileUtils.cp(file, chess_out.join(file.basename)) }
       end
     end
 

@@ -1,7 +1,9 @@
-import { createActor } from "../../../../../tinyscript/corpus/vendor/xstate@6.0.0-beta.8/dist/xstate.development.esm.js";
+import { createActor } from "xstate";
 import * as v from "valibot";
 import { request } from "tinyscript:host";
-import { ActionSchema, buildFrame, chessMachine } from "./chess-core.mjs";
+import { chessMachine } from "./machine.mjs";
+import { buildFrame } from "./board.mjs";
+import { ActionSchema } from "./rules.mjs";
 
 export function main() {
   const actor = createActor(chessMachine).start();

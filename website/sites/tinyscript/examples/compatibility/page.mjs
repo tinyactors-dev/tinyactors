@@ -3,6 +3,7 @@
 // shards on demand, and runs every test in 4 dedicated Web Workers (tinyscript, djs,
 // quickjs-wasi, Psychoscript) with hard worker-termination timeouts.
 
+import '/assets/components/source.mjs';
 import { RUNS_DEFAULT } from './harness-util.mjs';
 
 const DATA_BASE = '/examples/compatibility/data';
@@ -479,28 +480,8 @@ export async function mount(root) {
     }),
   );
 
-  const sourceHeading = el('div', { class: 'compat__source-head' },
-    el('h3', { class: 'compat__source-title', text: 'Test source (pinned bytes)' }),
-  );
-  const copySrcBtn = el('button', {
-    type: 'button',
-    class: 'ta-btn ta-btn--secondary compat__copy-btn',
-    text: 'Copy source',
-    onClick: async () => {
-      if (!selectedTest) return;
-      try {
-        await navigator.clipboard.writeText(selectedTest.src || '');
-        copySrcBtn.textContent = 'Copied';
-        setTimeout(() => { copySrcBtn.textContent = 'Copy source'; }, 1500);
-      } catch {
-        copySrcBtn.textContent = 'Copy failed';
-      }
-    },
-  });
-  sourceHeading.append(copySrcBtn);
-
-  const sourcePre = el('pre', { class: 'compat__source-pre' }, el('code', { class: 'compat__source-code' }));
-  const sourceSection = el('div', { class: 'compat__source' }, sourceHeading, sourcePre);
+  const sourceViewer = el('ta-source', { lines: '', 'max-height': '26rem', label: 'Test source files' });
+  const sourceSection = el('div', { class: 'compat__source' }, sourceViewer);
 
   const rightPane = el('div', { class: 'compat__main' },
     batchBox,
@@ -822,7 +803,15 @@ export async function mount(root) {
       ].filter(Boolean),
     );
 
-    sourcePre.querySelector('code').textContent = entry.src || '';
+    const sourceFiles = [
+      { name: filePart, language: 'javascript', code: entry.src || '', note: 'pinned test262' },
+    ];
+    if (selectedFixtures) {
+      for (const [fixtureName, fixtureText] of Object.entries(selectedFixtures).sort(([a], [b]) => a.localeCompare(b))) {
+        sourceFiles.push({ name: fixtureName, code: fixtureText, note: 'fixture' });
+      }
+    }
+    sourceViewer.setFiles(sourceFiles, { lines: true, active: 0 });
 
     if (autoRun && !batchAbort) {
       runActiveTest();
