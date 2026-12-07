@@ -7,6 +7,10 @@ export function main() {
     // Two string products in one sum: each keeps its own register.
     const thousands = "3", hundreds = "5";
     if (thousands * 1000 + hundreds * 100 !== 3500 || thousands * 1000 - hundreds * 100 !== 2500) return 38;
+    // Remainder and power of two dynamic Numbers: the sign of a zero remainder is the dividend's.
+    const four = id(-4), two = id(2);
+    if (id(-7) % two !== -1 || id(5.5) % two !== 1.5 || 1 / (four % two) !== -Infinity || !Number.isNaN(two % id(0)) ||
+        id(7) % id(-Infinity) !== 7 || two ** id(-1) !== 0.5 || four ** id(0.5) === four ** id(0.5) || two ** id(10) !== 1024) return 39;
 
     let calls = 0;
     function later(n) { ++calls; return n; }

@@ -1967,6 +1967,8 @@ static bool ta_run_fast_bc(ta_tinyscript_executor *state, const ta_fast_bc_call 
                 if (sub == TA_OP_F64_SUB) out = left - right;
                 else if (sub == TA_OP_F64_MUL) out = left * right;
                 else if (sub == TA_OP_F64_DIV) out = left / right;
+                else if (sub == TA_NUMERIC_REMAINDER) out = ta_number_remainder(left, right);
+                else if (sub == TA_NUMERIC_POWER) out = ta_number_power(left, right);
                 else if (sub >= TA_OP_I32_AND && sub <= TA_OP_I32_SHR_U) {
                     uint32_t bits = ta_integer_binary((uint8_t)sub, ta_number_word(left), ta_number_word(right));
                     out = sub == TA_OP_I32_SHR_U ? (double)bits : (double)(int32_t)bits;
@@ -3301,6 +3303,8 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     if (sub == TA_OP_F64_SUB) out = left - right;
                     else if (sub == TA_OP_F64_MUL) out = left * right;
                     else if (sub == TA_OP_F64_DIV) out = left / right;
+                    else if (sub == TA_NUMERIC_REMAINDER) out = ta_number_remainder(left, right);
+                    else if (sub == TA_NUMERIC_POWER) out = ta_number_power(left, right);
                     else if (sub >= TA_OP_I32_AND && sub <= TA_OP_I32_SHR_U) {
                         uint32_t bits = ta_integer_binary((uint8_t)sub, ta_number_word(left), ta_number_word(right));
                         out = sub == TA_OP_I32_SHR_U ? (double)bits : (double)(int32_t)bits;
