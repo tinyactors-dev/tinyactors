@@ -536,6 +536,16 @@ one.
 
 Its operands: the iterator and what the step answers.
 
+## The invoke driver
+
+The kind `TA_DRIVER_INVOKE` (`src/invoke.c`) is Invoke(V, P) with no arguments:
+`Object.prototype.toLocaleString`, which is Invoke(this, "toString"). GetV refuses undefined and
+null with a TypeError, reads the method with `ta_driver_get` (a getter or a proxy's trap a request;
+a primitive's from its wrapper's chain), refuses one that is not callable with a TypeError, and
+calls it with V as `this`, a request whose value it returns.
+
+Its operands: V and P.
+
 ## The events driver
 
 The kind `TA_DRIVER_EVENTS` (`src/events.c`) dispatches an event at an EventTarget: for

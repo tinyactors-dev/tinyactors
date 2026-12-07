@@ -935,7 +935,7 @@ for (let at = 0; at &lt; option; at++) {
 }
 return text;</body></method>
     
-    <method name="objectToLocaleString" path="Object.toLocaleString" native="PROTO_OBJECT_TOLOCALESTRING" result="dynamic" direct="false"><body>return invokeCallback(list, list.toString);</body></method>
+    
     
     
     

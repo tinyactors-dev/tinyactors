@@ -889,6 +889,7 @@ typedef enum {
     TA_DRIVER_EVENTS, /* An event's dispatch, each listener a call (events.c). */
     TA_DRIVER_SETLIKE, /* A Set method's custom set-like (setlike.c). */
     TA_DRIVER_ARRAY_STEP, /* An array iterator's step over a Proxy (array-step.c). */
+    TA_DRIVER_INVOKE, /* Invoke(V, P): a Get, then the method's call (invoke.c). */
     TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
@@ -1061,6 +1062,11 @@ bool ta_setlike_start(ta_tinyscript_executor *state, const ta_iterator_method *c
 bool ta_setlike_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* array-step.c: the steps of an array iterator's step over a Proxy (ta_array_step_start, builtin.h). */
 bool ta_array_step_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+/* invoke.c: Invoke(value, key) with no arguments on the driver TA_DRIVER_INVOKE (Object.prototype.
+ * toLocaleString's Invoke(this, "toString")), and the frame's truth conversion. */
+typedef struct { ta_binary64 value, key; bool truth_result; } ta_invoke_request;
+bool ta_invoke_start(ta_tinyscript_executor *state, const ta_invoke_request *request);
+bool ta_invoke_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
 /* visit.c: JSON.parse(text, reviver) with a callable reviver on the JSON driver,
  * TA_DRIVER_JSON: the text parsed, then InternalizeJSONProperty's walk, each reviver call a request.

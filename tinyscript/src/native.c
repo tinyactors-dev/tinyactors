@@ -1278,6 +1278,13 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             return false;
         return driven || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
+    if (!construct && id == TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+        /* Invoke(this, "toString") on a driver (invoke.c). */
+        ta_binary64 self = frame[0];
+        state->hot.value_count = base;
+        return ta_invoke_start(state, &(ta_invoke_request){self, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + TA_NATIVE_PROTO_FUNCTION_TOSTRING),
+            truth_result});
+    }
     if (!construct && id == TA_NATIVE_ARRAY_ITERATOR_NEXT && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_tag_kind(frame[0].bits) == TA_ITERATOR) {
         /* An array iterator over a Proxy reads its length and element by its traps, on a driver (array-step.c). */
         const ta_object *object = ta_iterator_object(state, ta_unpack_scalar(frame[0]));

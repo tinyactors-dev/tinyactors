@@ -1511,7 +1511,6 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
                   (ta_tag_kind(second.bits) == TA_SYMBOL || ta_object_type(ta_tag_kind(second.bits)))));
             return true;
         }
-        case TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING: return true; /* Invoke(this, "toString"): this unboxed. */
         case TA_NATIVE_STATIC_ARRAY_FROM: /* The iteration driver takes every call that needs guest code (native.c). */
             call->route = false;
             return true;
