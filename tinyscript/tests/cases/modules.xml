@@ -972,6 +972,22 @@ throw new Error("card declined");</file>
     <command args="run tla-async/main.js"><stdout>[120,"paid",true,"card declined",true]</stdout></command>
     <command args="run --target wasm-host tla-async/main.js"><stdout>[120,"paid",true,"card declined",true]</stdout></command>
   </case>
+  <case id="import-defer-top-level-await">
+    <description>An import defer's module is evaluated when its namespace is first read, but the modules with a top-level await its graph reaches are evaluated with its importer, before the importer's code runs.</description>
+    <file name="defer-tla/main.js">import "./log.js";
+import defer * as receipt from "./receipt.js";
+const before = [...globalThis.events];
+export function main() { const total = receipt.total; return [before, total, globalThis.events]; }</file>
+    <file name="defer-tla/log.js">globalThis.events = [];</file>
+    <file name="defer-tla/receipt.js">import { rate } from "./rates.js";
+globalThis.events.push("receipt");
+export const total = 100 * rate;</file>
+    <file name="defer-tla/rates.js">globalThis.events.push("rates start");
+export const rate = await Promise.resolve(2);
+globalThis.events.push("rates end");</file>
+    <command args="run defer-tla/main.js"><stdout>[["rates start","rates end"],200,["rates start","rates end","receipt"]]</stdout></command>
+    <command args="run --target wasm-host defer-tla/main.js"><stdout>[["rates start","rates end"],200,["rates start","rates end","receipt"]]</stdout></command>
+  </case>
   <case id="import-defer-early-read">
     <description>A deferred namespace read before the start reaches its module, which another module imports eagerly, evaluates the module then, and the start does not evaluate it again.</description>
     <file name="defer-early/reader.js">import defer * as order from "./order.js";

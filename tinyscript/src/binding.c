@@ -1758,7 +1758,8 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
         while (pending) {
             uint32_t source = work[--pending];
             ta_module_plan *plan = &program->plans[source];
-            if (plan->evaluated || !started[source]) continue;
+            /* A module with a top-level await the start evaluates itself, in the defer's place. */
+            if (plan->evaluated || !started[source] || plan->awaits) continue;
             if (!plan->evaluator) {
                 if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&place, "functions exceed compilation workspace");
                 uint32_t end = (uint32_t)compilation->sources[source].text.length;
@@ -1871,6 +1872,53 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
     return true;
 }
 
+/* An import defer's module is evaluated when its namespace is first read, synchronously, so the
+ * modules with a top-level await its graph reaches are evaluated with its importer, in the defer's
+ * place (GatherAsynchronousTransitiveDependencies): each becomes a dependency of the
+ * "<name>#deferred" module, found depth first, not looking past one with a top-level await. */
+static bool ta_defer_async_dependencies(ta_compilation *compilation, ta_program *program)
+{
+    uint32_t sources = compilation->source_count;
+    bool *seen = NULL;
+    struct ta_visit { uint32_t source; const ta_dependency *next; } *stack = NULL;
+    for (uint32_t d = 0; d < sources; ++d) {
+        ta_module_plan *deferred = &program->plans[d];
+        if (!deferred->deferred) continue;
+        ta_place place = {compilation, program->sources[d], d, 0};
+        if (seen == NULL) {
+            seen = ta_allocate(program->scratch, (size_t)sources + 1, _Alignof(bool));
+            stack = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *stack, _Alignof(struct ta_visit));
+            if (!seen || !stack) return ta_limit(&place, "imports exceed compilation workspace");
+        }
+        ta_zero(seen, sources);
+        uint32_t target = deferred->deferred - 1, depth = 0;
+        seen[target] = true;
+        if (!program->plans[target].awaits) stack[depth++] = (struct ta_visit){target, program->plans[target].dependency};
+        uint32_t found = program->plans[target].awaits ? target : UINT32_MAX;
+        for (;;) {
+            if (found != UINT32_MAX) {
+                ta_dependency *edge = ta_allocate(program->scratch, sizeof *edge, _Alignof(ta_dependency));
+                if (!edge) return ta_limit(&place, "imports exceed compilation workspace");
+                *edge = (ta_dependency){.source = found};
+                if (deferred->last_dependency) deferred->last_dependency->next = edge;
+                else deferred->dependency = edge;
+                deferred->last_dependency = edge;
+                found = UINT32_MAX;
+            }
+            if (depth == 0) break;
+            struct ta_visit *top = &stack[depth - 1];
+            if (!top->next) { --depth; continue; }
+            uint32_t next = top->next->source;
+            top->next = top->next->next;
+            if (seen[next]) continue;
+            seen[next] = true;
+            if (program->plans[next].awaits) found = next;
+            else stack[depth++] = (struct ta_visit){next, program->plans[next].dependency};
+        }
+    }
+    return true;
+}
+
 bool ta_inventory(ta_compilation *compilation, ta_program *program, ta_tinyscript_compiler *scanner)
 {
     const ta_tinyscript_compile_request *request = compilation->request;
@@ -1921,6 +1969,7 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program, ta_tinyscrip
                 ta_equal(program->imports[previous].name, item.name))
                 return ta_early_error(&place, "duplicate import");
     }
+    if (!ta_defer_async_dependencies(compilation, program)) return false;
     /* A top-level await makes the module steps an async body's, which the start calls (d-tla-settle). */
     bool awaits = false;
     for (uint32_t i = 0; i < program->module_count; ++i)

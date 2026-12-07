@@ -274,7 +274,7 @@ language/global-code/script-decl-lex-restricted-global.js
 language/identifiers/start-unicode-10.0.0-class-escaped.js
 language/identifiers/start-unicode-10.0.0-class.js
 
-# language/import: 41 failing (runtime-error 32, unsupported 9); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# language/import: 20 failing (runtime-error 15, unsupported 5); most often unsupported runtime operation
 language/import/dup-bound-names.js
 language/import/import-defer/errors/get-other-while-dep-evaluating-async/main.js
 language/import/import-defer/errors/get-other-while-evaluating-async/main.js
@@ -282,9 +282,6 @@ language/import/import-defer/errors/get-self-while-evaluating-async/main.js
 language/import/import-defer/errors/module-throws/defer-import-after-evaluation.js
 language/import/import-defer/evaluation-top-level-await/async-cycle-dependency-of-deferred-module/main.js
 language/import/import-defer/evaluation-top-level-await/flattening-order/main.js
-language/import/import-defer/evaluation-top-level-await/import-defer-async-module/main.js
-language/import/import-defer/evaluation-top-level-await/import-defer-transitive-async-module/main.js
-language/import/import-defer/evaluation-top-level-await/sync-dependency-of-deferred-async-module/main.js
 language/import/import-defer/evaluation-triggers/ignore-exported-then-super-property-define.js
 language/import/import-defer/evaluation-triggers/ignore-exported-then-super-property-set-exported.js
 language/import/import-defer/evaluation-triggers/ignore-not-exported-then-super-property-define.js
