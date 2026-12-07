@@ -871,6 +871,10 @@ __attribute__((export_name("value_read_field"))) int64_t ta_direct_value_read_fi
     if (ta_tag_kind(value.bits) == TA_RECORD) {
         ta_field_read read = {.name = name, .object = (uint32_t)value.bits};
         if (ta_read_field(ta_host.executor, &read) && ta_tag_kind(read.value) != TA_ACCESSOR) return (int64_t)read.value;
+    } else if (ta_tag_kind(value.bits) == TA_ARRAY && name == TA_FIELD_LENGTH) {
+        /* An array's length is a data property no definition can replace. */
+        const ta_array *array = ta_array_at(ta_host.executor, ta_unpack_scalar(value));
+        if (array) return (int64_t)ta_pack_value(TA_NUMBER, (double)array->length).bits;
     }
     return ta_general_value_read_field(receiver, name);
 }
@@ -954,6 +958,88 @@ __attribute__((export_name("regexp_new"))) int32_t ta_direct_regexp_new(int32_t 
 {
     const ta_binary64 operands[] = {{.number = (uint32_t)descriptor}};
     return ta_host_to_i32(ta_host_run(&(ta_host_call){TA_INTRINSIC_REGEXP_NEW, 0, operands, 1, true, 0}));
+}
+
+/* A value's truth: a number's, a boolean's, undefined's and null's, and an object's (always true,
+ * once its handle names one). A string or a bigint takes the general form. */
+__attribute__((export_name("value_truth"))) int32_t ta_direct_value_truth(int64_t value)
+{
+    ta_binary64 word = {.bits = (uint64_t)value};
+    uint8_t kind = ta_tag_kind(word.bits);
+    if (kind == TA_NUMBER) return word.number != 0 && word.number == word.number;
+    double scalar = ta_unpack_scalar(word);
+    if (kind == TA_BOOLEAN && (scalar == 0 || scalar == 1)) return scalar != 0;
+    if ((kind == TA_VOID || kind == TA_NULL) && scalar == 0) return 0;
+    if (kind != TA_STRING && kind != TA_BIGINT && ta_identity_valid(ta_host.executor, kind, scalar)) return 1;
+    return ta_general_value_truth(value);
+}
+
+/* Strict equality of two values of different types, of two numbers, booleans, undefineds or nulls,
+ * and of two strings (by their units); any other pair takes the general form. */
+__attribute__((export_name("value_equal"))) int32_t ta_direct_value_equal(int64_t left, int64_t right)
+{
+    ta_binary64 a = {.bits = (uint64_t)left}, b = {.bits = (uint64_t)right};
+    uint8_t kind = ta_tag_kind(a.bits);
+    if (kind != ta_tag_kind(b.bits)) return 0;
+    if (kind == TA_NUMBER) return a.number == b.number;
+    if (kind == TA_BOOLEAN || kind == TA_VOID || kind == TA_NULL) {
+        double x = ta_unpack_scalar(a), y = ta_unpack_scalar(b);
+        if (kind == TA_BOOLEAN ? (x == 0 || x == 1) && (y == 0 || y == 1) : x == 0 && y == 0) return x == y;
+    }
+    if (kind == TA_STRING) {
+        ta_string_view x, y;
+        if (ta_string_view_at(ta_host.executor, ta_unpack_scalar(a), &x) && ta_string_view_at(ta_host.executor, ta_unpack_scalar(b), &y))
+            return ta_equal(x.units, y.units);
+    }
+    return ta_general_value_equal(left, right);
+}
+
+/* typeof: its name's string, by the value's type. */
+__attribute__((export_name("value_typeof"))) int32_t ta_direct_value_typeof(int64_t value)
+{
+    unsigned name = ta_type_name(ta_tag_kind((uint64_t)value));
+    return name == TA_NAME_COUNT ? ta_general_value_typeof(value) : TA_NAME_REFERENCE + (int32_t)name;
+}
+
+/* A new cell holding value: its handle, made as the general form makes it, with the value on the run
+ * loop's stack while a collection may run (ta_host_poll). */
+__attribute__((export_name("cell_new"))) int32_t ta_direct_cell_new(int64_t value)
+{
+    ta_tinyscript_executor *state = ta_host.executor;
+    uint32_t count = state->hot.value_count;
+    if (!ta_push_slot(state, (ta_binary64){.bits = (uint64_t)value})) {
+        state->hot.value_count = count;
+        return ta_general_cell_new(value);
+    }
+    ta_host_poll(state);
+    uint64_t held = ta_pop_slot(state).bits;
+    if (ta_store_object(state, (ta_object){.kind = TA_OBJECT_CELL, .value.cell = held}))
+        return ta_host_to_i32((ta_binary64){.number = ta_pop(state)});
+    state->hot.value_count = count;
+    state->hot.status = TA_TINYSCRIPT_YIELD;
+    return ta_general_cell_new(value);
+}
+
+/* A let or const binding's first write, to its uninitialized cell. */
+__attribute__((export_name("cell_init"))) void ta_direct_cell_init(int32_t cell, int64_t value)
+{
+    ta_object *object = ta_cell_at(ta_host.executor, cell);
+    if (object && object->value.cell == ta_tag_prefix(0)) object->value.cell = (uint64_t)value;
+    else ta_general_cell_init(cell, value);
+}
+
+/* A module binding's TDZ flag, set: nothing to do (unset, the general form throws). */
+__attribute__((export_name("module_initialized"))) void ta_direct_module_initialized(int32_t flag)
+{
+    if (!flag) ta_general_module_initialized(flag);
+}
+
+__attribute__((export_name("string_equal"))) int32_t ta_direct_string_equal(int32_t left, int32_t right)
+{
+    ta_string_view x, y;
+    if (ta_string_view_at(ta_host.executor, left, &x) && ta_string_view_at(ta_host.executor, right, &y))
+        return left == right || ta_equal(x.units, y.units);
+    return ta_general_string_equal(left, right);
 }
 
 /* The table slot of a program's function: what a call through the dispatch then calls. */

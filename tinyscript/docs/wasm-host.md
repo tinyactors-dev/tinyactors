@@ -469,7 +469,32 @@ call; the modules grow by about 12%. The globals in the realm's memory
 (Globals) cost the same workloads nothing (0.98 to 1.04 of before), and
 halve a Zod v4 workload (200 orders through `safeParse`, a module of
 1134 globals): 27.5 to 14.6 ms a warm call, against 7 ms for
-quickjs-wasi on the same program bundled.
+quickjs-wasi on the same program bundled. Direct exports for
+`value_truth`, `value_equal`, `value_typeof`, `cell_new`, `cell_init`,
+`module_initialized` and `string_equal` take another 6 to 11% off it
+(0.89 to 0.94 of before, three runs of 300 alternate calls).
+
+Libraries, median warm milliseconds of a call of `main` on 2026-12-07,
+the same machine: Zod 4.6.7 as above, Valibot 1 (the same orders
+through `safeParse`, bundled with esbuild, since its index exports more
+names in one statement than the compiler supports) and XState
+6.0.0-beta.8 (100 runs of a seven-event checkout through `transition`).
+Native is `tinyscript run` of the program calling `main` 201 times (41
+for XState) less a run calling it once; quickjs-wasi runs each program
+bundled.
+
+| Workload | tinyscript (native) | wasm-host (Node.js) | merged (Node.js) | quickjs-wasi (Node.js) |
+|---|---:|---:|---:|---:|
+| Zod | 11.1 | 13 to 15 | 14 to 17 | 7.0 |
+| Valibot | 4.2 to 5.1 | 8.1 | 8.3 | 5.6 |
+| XState | 72 to 83 | 94 to 114 | 94 | 68 |
+
+The wasm-host module is 1.2 to 1.8 times the native interpreter on
+these, and most of the distance to quickjs-wasi is the native
+interpreter's own: the same object-model C runs in both. In Zod, a
+write to `globalThis` marks the realm's builtins patched, and every
+later bare `Object` or `Array` then reads the global environment
+instead of the built-in (`read_intrinsic_binding`), natively too.
 
 Code that stays in the module (numbers, calls, shapes the compiler
 resolved) runs 10 to 100 times faster than quickjs-wasi and faster than
