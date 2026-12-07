@@ -264,8 +264,8 @@ export function mount(root) {
       </div>
       <div class="chess-demo__controls">
         <button type="button" class="ta-btn ta-btn--primary chess-demo__btn" data-chess-action="mate-in-1" disabled>Mate in 1</button>
-        <button type="button" class="ta-btn chess-demo__btn" data-chess-action="undo" disabled>Undo</button>
-        <button type="button" class="ta-btn chess-demo__btn" data-chess-action="reset" disabled>New game</button>
+        <button type="button" class="ta-btn ta-btn--secondary chess-demo__btn" data-chess-action="undo" disabled>Undo</button>
+        <button type="button" class="ta-btn ta-btn--secondary chess-demo__btn" data-chess-action="reset" disabled>New game</button>
       </div>
     </div>
 

@@ -1,6 +1,12 @@
 /* tinyscript.tinyactors.dev's own styles, after the kit's (website/kit/style/). */
 
-/* Minimal top navigation bar (4 primary links + GitHub mark) */
+/* Minimal top navigation bar (4 primary links + GitHub mark) + opaque sticky backdrop
+   so scrolled headlines and stat tiles never ghost through behind the header. */
+.site-header {
+  background: var(--bg-app);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
 .site-nav { align-items: center; gap: var(--space-6); }
 .site-nav a { transition: color 120ms ease; }
 .site-nav__icon {
@@ -163,18 +169,18 @@
 }
 .hero-mark {
   position: relative; z-index: 4; justify-self: center;
-  margin: -68px 0 12px; pointer-events: none;
+  margin: -54px 0 22px; pointer-events: none;
 }
 .hero-mark__logo {
-  display: block; width: 140px; height: 140px; object-fit: contain;
+  display: block; width: 124px; height: 124px; object-fit: contain;
   transform: rotate(-8deg);
-  filter: drop-shadow(0 16px 26px rgba(18, 15, 11, 0.34));
+  filter: drop-shadow(0 14px 22px rgba(18, 15, 11, 0.3));
   animation: hero-mark-float 5.2s ease-in-out infinite;
   will-change: transform;
 }
 @keyframes hero-mark-float {
   0%, 100% { transform: translateY(0) rotate(-8deg); }
-  50% { transform: translateY(-6px) rotate(-10deg); }
+  50% { transform: translateY(-5px) rotate(-9.5deg); }
 }
 
 /* Bun-style terminal command bar on top, compact switcher pills + source link underneath */
@@ -469,8 +475,8 @@
 }
 .home-split__media .claim {
   background: var(--surface-1);
-  border: 1px solid var(--border-1);
-  border-top: 2px solid var(--accent);
+  border: 1px solid var(--border-2);
+  border-top: 3px solid var(--accent);
   border-radius: var(--radius-2);
   padding: var(--space-5);
 }
@@ -478,15 +484,15 @@
   grid-template-columns: minmax(0, 1fr);
   padding: var(--space-5);
   background: var(--surface-1);
-  border: 1px solid var(--border-1);
-  border-top: 2px solid var(--accent);
+  border: 1px solid var(--border-2);
+  border-top: 3px solid var(--accent);
   border-radius: var(--radius-2);
 }
 .home-split__media .comparison {
   padding: var(--space-5);
   background: var(--surface-1);
-  border: 1px solid var(--border-1);
-  border-top: 2px solid var(--accent);
+  border: 1px solid var(--border-2);
+  border-top: 3px solid var(--accent);
   border-radius: var(--radius-2);
 }
 .home-split__media .comparison__row {
@@ -1558,23 +1564,33 @@ main:has(ta-playground) #run .section__body > .prose {
 }
 .chess-sq--light { background: #efe9d8; }
 .chess-sq--dark { background: #6b8775; }
-@media (prefers-color-scheme: dark) {
-  .chess-sq--light { background: #cdc3ab; }
-  .chess-sq--dark { background: #4a6b58; }
-}
 .chess-sq:hover { filter: brightness(1.06); }
 .chess-sq:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 2; }
 .chess-sq--last {
   box-shadow: inset 0 0 0 100px rgba(240, 219, 79, 0.28);
 }
 .chess-sq--selected {
-  box-shadow: inset 0 0 0 3px #1b4332, inset 0 0 0 100px rgba(240, 219, 79, 0.44);
+  box-shadow: inset 0 0 0 3px #1b4332, inset 0 0 0 100px rgba(240, 219, 79, 0.36);
 }
 .chess-sq--check {
   box-shadow: inset 0 0 0 3px #c23b22, inset 0 0 0 100px rgba(194, 59, 34, 0.24);
 }
 .chess-sq--capture {
   box-shadow: inset 0 0 0 4px rgba(27, 67, 50, 0.72);
+}
+@media (prefers-color-scheme: dark) {
+  .chess-sq--light { background: #cdc3ab; }
+  .chess-sq--dark { background: #4a6b58; }
+  .chess-sq--last {
+    box-shadow: inset 0 0 0 100px rgba(240, 219, 79, 0.2);
+  }
+  .chess-sq--selected {
+    background: #234736;
+    box-shadow: inset 0 0 0 3px #f0db4f;
+  }
+  .chess-sq--capture {
+    box-shadow: inset 0 0 0 4px rgba(240, 219, 79, 0.65);
+  }
 }
 .chess-piece {
   position: relative;
@@ -1585,7 +1601,7 @@ main:has(ta-playground) #run .section__body > .prose {
 }
 .chess-piece--w {
   color: #fffdf7;
-  text-shadow: 0 1px 2px rgba(18, 15, 11, 0.78), 0 0 1px rgba(18, 15, 11, 0.9);
+  text-shadow: 0 1px 2px rgba(14, 12, 9, 0.92), 0 0 2px rgba(14, 12, 9, 0.95), 0 0 4px rgba(14, 12, 9, 0.55);
 }
 .chess-piece--b {
   color: #1a1714;
@@ -1707,6 +1723,12 @@ main:has(ta-playground) #run .section__body > .prose {
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
   color: var(--fg-3);
+}
+@media (prefers-color-scheme: dark) {
+  .chess-metric dt,
+  .chess-panel__head {
+    color: var(--fg-2);
+  }
 }
 .chess-effect {
   margin: 0;

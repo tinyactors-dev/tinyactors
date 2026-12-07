@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run progress from tinyscript's sources: do not edit. -->
 <progress xmlns="https://www.tinyactors.dev/ns/bars">
-  <about>Live wasm-host parity (docs/wasm-host.md, t262-divergences.txt: 0 divergences) and spec features at c5f6f2e8</about>
-  <row id="ladder" label="Test programs matching native on Node.js" done="317" of="318"/>
+  <about>Live wasm-host parity (docs/wasm-host.md, t262-divergences.txt: 0 divergences) and spec features at b7747a0b</about>
+  <row id="ladder" label="Test programs matching native on Node.js" done="325" of="329"/>
   <row id="test262-parity" label="test262 passes matching native on Node.js" done="42145" of="42145"/>
-  <row id="features" label="Specification features implemented" done="25" of="232"/>
+  <row id="features" label="Specification features implemented" done="26" of="236"/>
 </progress>

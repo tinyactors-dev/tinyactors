@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run anatomy from tinyscript's src/emit.c: do not edit. -->
 <layout xmlns="https://www.tinyactors.dev/ns/layout">
-  <about>The regions of a tinyscript image, in the order src/emit.c writes them at tinyscript commit c5f6f2e8, read from its C with tree-sitter</about>
+  <about>The regions of a tinyscript image, in the order src/emit.c writes them at tinyscript commit b7747a0b, read from its C with tree-sitter</about>
   <kind id="always" tone="hot">In every image</kind>
   <kind id="when-used" tone="warm">When the program uses it</kind>
   <kind id="debug" tone="cold">In debug images only</kind>
@@ -22,11 +22,12 @@
   <region kind="when-used" name="table" detail="section 4" when="image->table_count || widths">The function table, for calls whose target is a value.</region>
   <region kind="when-used" name="memory" detail="section 5" when="(image->export_memory || image->data.length != 0) &amp;&amp; !ta_host_abi(image)">The linear memory, when the program exports it or has data to place in it.</region>
   <region kind="when-used" name="tag" detail="section 13" when="ta_tag(image) &amp;&amp; !ta_host_abi(image)">The exception tag JavaScript’s throw raises: tinyscript.exception.</region>
-  <region kind="when-used" name="global" detail="section 6" when="image->binding_count">The program’s top-level bindings, each in its lane: a number, a 64-bit value or a handle.</region>
+  <region kind="when-used" name="global" detail="section 6" when="image->binding_count || shadow.used">The program’s top-level bindings, each in its lane: a number, a 64-bit value or a handle.</region>
   <region kind="always" name="export" detail="section 7">The program’s exports, which the host calls by name.</region>
   <region kind="when-used" name="start" detail="section 8" when="image->start_function &amp;&amp; !ta_host_abi(image)">The function that runs the module’s top-level code.</region>
   <region kind="when-used" name="element" detail="section 9" when="image->table_count">The functions placed in the table.</region>
   <region kind="always" name="code" detail="section 10">The bodies of the functions: WebAssembly instructions the interpreter prepares once and runs.</region>
+  <region kind="when-used" name="tinyscript.shadow" detail="custom section" when="shadow.used">For --target wasm-host modules, the shadow-stack pointer global and the functions whose frames keep roots visible to garbage collection.</region>
   <region kind="when-used" name="tinyscript.data" detail="custom section" when="(image->data.length != 0 || image->export_memory) &amp;&amp; ta_host_abi(image)">For --target wasm-host modules, the program’s literals and flags copied into the runtime’s shared linear memory when the module opens.</region>
   <region kind="when-used" name="data" detail="section 11" when="image->data.length != 0">The program’s literals, copied into memory when the image is prepared.</region>
   <region kind="when-used" name="tinyscript.positions" detail="custom section" when="image->positions.length">Where each instruction came from in the source, for error stacks.</region>

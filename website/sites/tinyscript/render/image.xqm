@@ -45,6 +45,7 @@ declare variable $img:holds := map {
   'element': 'The functions placed in the table.',
   'code': 'The bodies of the functions: WebAssembly instructions the interpreter prepares once and runs.',
   'tinyscript.data': 'For --target wasm-host modules, the program’s literals and flags copied into the runtime’s shared linear memory when the module opens.',
+  'tinyscript.shadow': 'For --target wasm-host modules, the shadow-stack pointer global and the functions whose frames keep roots visible to garbage collection.',
   'data': 'The program’s literals, copied into memory when the image is prepared.',
   'tinyscript.positions': 'Where each instruction came from in the source, for error stacks.',
   'tinyscript.bc': 'Direct 8-byte register bytecode for tinyscript’s built-in freestanding C11 interpreter.',

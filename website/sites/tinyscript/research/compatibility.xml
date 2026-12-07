@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run test262-index from the pinned test262 checkout and skips.xml: do not edit. -->
-<compatibility xmlns="https://tinyscript.tinyactors.dev/ns/compatibility" test262-repository="https://github.com/tc39/test262" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66" tinyscript-commit="c5f6f2e89c15c8256fa8e6a52c717a4a338795ed" shard-count="437" index-sha256="46c76d1548b0c882">
-  <summary total="52338" pass="44273" fail="2150" skip="5915" planned="190" stage3="2518" out-of-scope="3207"/>
+<compatibility xmlns="https://tinyscript.tinyactors.dev/ns/compatibility" test262-repository="https://github.com/tc39/test262" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66" tinyscript-commit="b7747a0bdfe8831a41ea64fb0be9102dce7b1141" shard-count="437" index-sha256="9d3ada2f4f32a433">
+  <summary total="52338" pass="45576" fail="1246" skip="5516" planned="190" stage3="2119" out-of-scope="3207"/>
   <engines>
-    <engine id="tinyscript" name="tinyscript" version="c5f6f2e8" runtime="wasm32-freestanding" separates-compile="true">Compiles strict JavaScript to WebAssembly bytecode at run time inside a dedicated Web Worker.</engine>
+    <engine id="tinyscript" name="tinyscript" version="b7747a0b" runtime="wasm32-freestanding" separates-compile="true">Compiles strict JavaScript to WebAssembly bytecode at run time inside a dedicated Web Worker.</engine>
     <engine id="djs" name="djs" version="0.3.1" runtime="wasm32 (no_std Rust)" separates-compile="false">Compiles and runs JavaScript in a fresh djs WebAssembly sandbox per run inside a dedicated Web Worker.</engine>
     <engine id="quickjs-wasi" name="quickjs-wasi" version="3.7.1" runtime="wasm32-wasi" separates-compile="true">Compiles JavaScript to QuickJS bytecode and runs it on quickjs-ng compiled to WASI inside a dedicated Web Worker.</engine>
     <engine id="psychoscript" name="Psychoscript" version="0.12.0" runtime="TypeScript VM (no browser wasm32 build)" separates-compile="true">Compiles and runs a confined JavaScript subset in its TypeScript VM on this browser's JavaScript engine inside a dedicated Web Worker.</engine>
@@ -25,15 +25,9 @@
     <skip selector-kind="feature" selector="legacy-regexp" reason="stage-3" cause="stage-3:legacy-regexp" count="19">Legacy RegExp static accessors (RegExp.$1, lastMatch, ...).</skip>
     <skip selector-kind="feature" selector="ShadowRealm" reason="stage-3" cause="stage-3:ShadowRealm" count="61">ShadowRealm.</skip>
     <skip selector-kind="feature" selector="decorators" reason="stage-3" cause="stage-3:decorators" count="18">Decorators and auto-accessors.</skip>
-    <skip selector-kind="feature" selector="source-phase-imports" reason="stage-3" cause="stage-3:source-phase-imports" count="233">import source and import.source().</skip>
-    <skip selector-kind="feature" selector="source-phase-imports-module-source" reason="stage-3" cause="stage-3:source-phase-imports-module-source" count="0">test262's module-source specifier for source phase imports.</skip>
     <skip selector-kind="feature" selector="import-defer" reason="stage-3" cause="stage-3:import-defer" count="240">import defer and import.defer().</skip>
     <skip selector-kind="feature" selector="export-defer" reason="stage-3" cause="stage-3:export-defer" count="0">Deferred re-exports.</skip>
-    <skip selector-kind="feature" selector="import-text" reason="stage-3" cause="stage-3:import-text" count="6">Importing a file as text.</skip>
-    <skip selector-kind="feature" selector="immutable-arraybuffer" reason="stage-3" cause="stage-3:immutable-arraybuffer" count="58">Immutable ArrayBuffer.</skip>
-    <skip selector-kind="feature" selector="import-bytes" reason="stage-3" cause="stage-3:import-bytes" count="0">Importing a file as bytes.</skip>
-    <skip selector-kind="feature" selector="await-dictionary" reason="stage-3" cause="stage-3:await-dictionary" count="89">Promise.allKeyed and Promise.allSettledKeyed.</skip>
+    <skip selector-kind="feature" selector="import-bytes" reason="stage-3" cause="stage-3:import-bytes" count="5">Importing a file as bytes.</skip>
     <skip selector-kind="feature" selector="error-stack-accessor" reason="stage-3" cause="stage-3:error-stack-accessor" count="33">Error.prototype.stack as an accessor.</skip>
-    <skip selector-kind="feature" selector="Iterator.prototype.join" reason="stage-3" cause="stage-3:Iterator.prototype.join" count="18">Iterator.prototype.join.</skip>
   </skips>
 </compatibility>
