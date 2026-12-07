@@ -1,10 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<audit xmlns="https://www.tinyactors.dev/ns/tinyscript/audit"
-       id="compiler-d1169c6c"
-       subject="compiler"
-       commit="d1169c6c"
-       date="2026-12-05"
-       status="active">
+<?xml version="1.0" encoding="UTF-8"?><audit xmlns="https://www.tinyactors.dev/ns/tinyscript/audit" id="compiler-d1169c6c" subject="compiler" commit="d1169c6c" date="2026-12-05" status="active">
   <title>Tinyscript compiler architecture audit</title>
 
   <summary>
@@ -172,6 +166,7 @@
         <ref path="tinyscript/src/lower-protocol.c" lines="383">Protocol driver lowering likewise runs only ta_ir_represent and ta_ir_emit.</ref>
       </evidence>
       <impact>Primary architectural ceiling on g-speed once coverage stabilizes.</impact>
+    <notes>Status 2026-12-07: ir-opt.c now runs spec-generated local rewrites (863c7d3b, 365fd367), constant propagation, dead-store elimination (d67e9d6d), dominated TDZ check elimination, unreachable-tail trimming, loop rotation (b9f71451), box sharing across structured code (5185415b, 6ff762a4, 7d1af6df) and fall-through of an inlined body’s final return (1398c2d0). There is still no SSA, CFG or liveness. Measured: sharing a single pure operation (a + b used twice) is 1.4 % slower on Backend A, whose registers make a tee and a read cost what the operation costs.</notes>
     </finding>
 
     <finding id="f-wasm-register-inversion" section="s-ir-and-backend" kind="ceiling" severity="high" area="prepare" verdict="confirmed" status="open" decisions="d-typed-ir" addressed-by="p4-compiler-refactor">
@@ -205,6 +200,7 @@
         <ref path="tinyscript/src/lower-tree-reference.c" lines="71">Compound member references likewise hardcode TA_INTRINSIC_SHAPE_READ as TA_DYNAMIC.</ref>
       </evidence>
       <impact>Blocks the single highest-leverage TypeScript typehint optimization for real-world object-heavy workloads (g-speed).</impact>
+    <notes>Status 2026-12-07: union types answer shape questions when every member agrees on the slot, or when a discriminant test (if x.k === "lit", case "lit" of switch (x.k)) picks the member (5237c723). Shapes still carry no field value types.</notes>
     </finding>
 
     <finding id="f-shape-read-deopt" section="s-typehints-and-shapes" kind="bug" severity="high" area="prepare" verdict="confirmed" status="open" decisions="d-shape-facts" addressed-by="p4-compiler-refactor">
@@ -272,7 +268,7 @@
       <impact>Severely limits typehint speedups to flat top-level functions, leaving methods and closures at dynamic speed (g-speed).</impact>
     </finding>
 
-    <finding id="f-direct-call-brittle" section="s-typehints-and-shapes" kind="bug" severity="high" area="lowering" verdict="confirmed" status="open" decisions="d-summaries" addressed-by="p4-compiler-refactor">
+    <finding id="f-direct-call-brittle" section="s-typehints-and-shapes" kind="bug" severity="high" area="lowering" verdict="confirmed" status="addressed" decisions="d-summaries" addressed-by="p4-compiler-refactor">
       <title>Direct calls are brittle, and self-recursion currently fails compilation outright</title>
       <summary>ta_tree_direct rejects arity/type/recursion cases, and self-recursion in a top-level function hits a refusal path that aborts compilation instead of falling back.</summary>
       <claim>
@@ -285,9 +281,10 @@
         <ref path="tinyscript/src/lower-tree-expression.c" lines="947-982">ta_tree_direct exact-match preconditions and fallback to TA_CALL_DISPATCH.</ref>
       </evidence>
       <impact>Breaks direct recursive algorithms (g-conformance and g-speed); p1-summaries is expected to address recursion with dynamic fallback, but typed self-recursion should stay direct and unboxed.</impact>
+    <notes>Status 2026-12-07: the recursive fib of the scenario compiles and runs (6765 for fib(20)). Closed nested function declarations (786d8ff3), closed const arrows (7637a95b) and const or never-written let function expressions (ef8cf346) are called as definitions of the program.</notes>
     </finding>
 
-    <finding id="f-annotation-asymmetry" section="s-typehints-and-shapes" kind="oddity" severity="medium" area="types" verdict="confirmed" status="open" addressed-by="p4-compiler-refactor">
+    <finding id="f-annotation-asymmetry" section="s-typehints-and-shapes" kind="oddity" severity="medium" area="types" verdict="confirmed" status="addressed" addressed-by="p4-compiler-refactor">
       <title>Asymmetric runtime contract for TypeScript annotations</title>
       <summary>Annotated returns silently widen as soft hints, annotated parameters are hard un-widenable types internally, and host exports enforce strict tag validation.</summary>
       <claim>
@@ -302,6 +299,7 @@
         <ref path="tinyscript/src/realm.c" lines="822-839">Host entry strictly validates tags against source_signature.</ref>
       </evidence>
       <impact>Creates surprising compile failures on valid erasable TypeScript (g-conformance) and obscures the guard/deopt model needed to safely optimize from typehints (g-speed).</impact>
+    <notes>Status 2026-12-07: (3) is fixed by 5494ffd3: an annotated parameter assigned a value of another type moves to a tagged local copied from the parameter after the prologue, its signature kept, so the body compiles. (2), an annotated return widening to dynamic when a return is dynamic, is the hint contract the compiler keeps. (1), strict tag validation at the host boundary, is the host contract (realm.c), deliberately stricter than guest calls.</notes>
     </finding>
 
     <finding id="f-ir-represent-footgun" section="s-oddities" kind="weakness" severity="high" area="ir" verdict="confirmed" status="open" decisions="d-ir-conversions" addressed-by="p4-compiler-refactor">
@@ -320,7 +318,7 @@
       <impact>Dangerous soundness footgun when adding IR optimization passes (g-conformance, g-simplicity).</impact>
     </finding>
 
-    <finding id="f-temp-local-leak" section="s-oddities" kind="weakness" severity="high" area="lowering" verdict="confirmed" status="open" addressed-by="p4-compiler-refactor">
+    <finding id="f-temp-local-leak" section="s-oddities" kind="weakness" severity="high" area="lowering" verdict="confirmed" status="addressed" addressed-by="p4-compiler-refactor">
       <title>Temporary locals are never reused, squeezing TA_MAX_LOCALS and prepare.c constants</title>
       <summary>Tree lowering monotonically bump-allocates a fresh WASM local for every temporary via 5 copies of the same helper, consuming frame slots and shrinking register-block constant pools.</summary>
       <claim>
@@ -338,6 +336,7 @@
         <ref path="tinyscript/src/prepare.c" lines="334-335,152">Register-block constant pool starts at fn-&gt;local_count + TA_REGION_OPERATIONS and aborts at TA_MAX_LOCALS.</ref>
       </evidence>
       <impact>Threatens g-conformance on large real-world functions (p2-compiler-scale / g-real-code) and degrades g-speed by starving prepare.c register blocks.</impact>
+    <notes>Status 2026-12-07: temporaries go back to a spare pool and are reused: a statement’s by the statements after it (e6327b75), destructuring patterns’ by later ones (83ffc0c2), and a block’s let, const and class slots at its end (ta_tree_release_scope).</notes>
     </finding>
 
     <finding id="f-retry-widening" section="s-oddities" kind="oddity" severity="medium" area="lowering" verdict="confirmed" status="open" decisions="d-summaries" addressed-by="p4-compiler-refactor">
@@ -353,6 +352,7 @@
         <ref path="tinyscript/src/lower-tree-module.c" lines="251-273">Parallel retry loop for module initialization bodies.</ref>
       </evidence>
       <impact>Quadratic compile time on polymorphic functions (g-runtime-compile); clean summary/type inference before IR emission removes the retry loop.</impact>
+    <notes>Status 2026-12-07: the Math kernel retry is gone (4e21cd3f: a body that has made a non-kernel call by its first Math call reads Math generically from there), leaving orders.js with no re-lowering. A type mismatch still re-lowers the whole function.</notes>
     </finding>
 
     <finding id="f-global-arity-inflation" section="s-oddities" kind="oddity" severity="medium" area="frontend" verdict="confirmed" status="open" addressed-by="p4-compiler-refactor">
@@ -620,7 +620,7 @@
 
   <dropped>
     <item title="Collision risk from resolve.c +1 byte class self-binding offset on 1-character names (class A{})">
-      Checked during adversarial review: punctuation tokens such as `{` are never inserted into out-&gt;bindings (only declared identifiers and import names are, at resolve.c:927-930). Even for `class A{}`, byte `start + 1` is `{` and the next possible binding starts at `>= start + 2`, so no binary-search collision or ordering break can occur. Dropped as a bug; retained only as a minor encoding quirk in f-resolve-quirks.
+      Checked during adversarial review: punctuation tokens such as `{` are never inserted into out-&gt;bindings (only declared identifiers and import names are, at resolve.c:927-930). Even for `class A{}`, byte `start + 1` is `{` and the next possible binding starts at `&gt;= start + 2`, so no binary-search collision or ordering break can occur. Dropped as a bug; retained only as a minor encoding quirk in f-resolve-quirks.
     </item>
   </dropped>
 </audit>
