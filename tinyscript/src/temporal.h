@@ -1,7 +1,7 @@
 /* Temporal (p4-temporal): the types its files share. builtin-temporal-math.c holds the arithmetic of
  * exact times, ISO dates and durations, builtin-temporal-text.c the ISO 8601 grammar, and
  * builtin-temporal.c the objects, their prototypes and the conversions of arguments, and
- * builtin-temporal-zone.c the time zones. Only the iso8601 calendar exists; time zones are UTC,
+ * builtin-temporal-zone.c the time zones. Calendars other than iso8601 are intl-calendar.c's; time zones are UTC,
  * fixed offsets and the named zones whose rules the host gives (intl.timeZone). */
 #ifndef TA_TINYSCRIPT_TEMPORAL_H
 #define TA_TINYSCRIPT_TEMPORAL_H
@@ -173,7 +173,8 @@ typedef struct {
     uint8_t zone; /* ta_parsed_zone: the time zone annotation */
     int32_t zone_minutes; /* an offset or Etc/GMT annotation's minutes */
     uint32_t zone_start, zone_length; /* a named annotation's units */
-    bool calendar_other; /* a u-ca annotation other than iso8601 */
+    uint8_t calendar; /* the first u-ca annotation's calendar (ta_calendar_id), iso8601 without one */
+    bool calendar_unknown; /* a u-ca annotation naming no calendar */
 } ta_iso_parse;
 
 typedef enum { TA_PARSE_DATE_TIME, TA_PARSE_TIME, TA_PARSE_YEAR_MONTH, TA_PARSE_MONTH_DAY, TA_PARSE_INSTANT,
@@ -189,9 +190,9 @@ bool ta_iso_parse_offset(ta_bytes units, int64_t *nanoseconds);
 ta_parsed_zone ta_iso_parse_zone_name(ta_bytes units, ta_time_zone *zone, ta_iso_parse *parsed);
 /* The time zone of a parse whose annotation is not a named zone (UTC when it has none). */
 ta_time_zone ta_iso_zone_of(const ta_iso_parse *parsed);
-/* A calendar identifier or an ISO string's calendar: true for iso8601. */
-typedef enum { TA_CALENDAR_ISO, TA_CALENDAR_UNKNOWN, TA_CALENDAR_INVALID } ta_calendar_answer;
-ta_calendar_answer ta_iso_calendar_of(ta_bytes units);
+/* The calendar (ta_calendar_id, intl-calendar.h) a calendar identifier's units name, in any case;
+ * false for none. */
+bool ta_iso_calendar_of(ta_bytes units, uint8_t *calendar);
 
 /* Text the formatters write: at most a few dozen characters. */
 typedef struct { char characters[160]; uint32_t length; } ta_temporal_text;
@@ -207,11 +208,12 @@ void ta_format_duration(ta_temporal_text *text, const ta_duration *duration, int
 
 /* --- builtin-temporal.c and builtin-temporal-types.c: objects and arguments ---------------------- */
 
-/* A Temporal object's internal slots, in its box (ta_temporal_box): the kind, a zoned date-time's
- * zone, and a duration's fields, an exact time, or a plain date and time (a year-month's reference
- * day, a month-day's reference year, a time's date unused). */
+/* A Temporal object's internal slots, in its box (ta_temporal_box): the kind, the calendar
+ * (ta_calendar_id: 0, iso8601, for a kind without one), a zoned date-time's zone, and a
+ * duration's fields, an exact time, or a plain date and time (a year-month's reference day, a
+ * month-day's reference year, a time's date unused). */
 typedef struct {
-    uint8_t kind;
+    uint8_t kind, calendar;
     ta_time_zone zone;
     union {
         ta_duration duration;

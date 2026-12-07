@@ -6,7 +6,7 @@
  * resolvedOptions. Locale data is the "date" section of what intl.localeData gives, the built-in
  * "en" for a key a host leaves out. */
 #include "intl-builtin.h"
-#include "temporal.h"
+#include "intl-calendar.h"
 
 /* A DateTimeFormat's slots after the kind and the locale: its data; the pattern (a String of
  * UTF-16 units); the skeleton it was made from (an ASCII String, which formatRange matches
@@ -1380,13 +1380,6 @@ static bool ta_dtf_setup_of(ta_tinyscript_executor *state, const ta_dtf_setup_qu
     out->digits = system && !ta_equal(numbering, ta_text("latn")) ? system->digits : NULL;
     out->numbering = numbering;
     if (!query->kind) return true;
-    if (query->kind == TA_TEMPORAL_PLAIN_YEAR_MONTH || query->kind == TA_TEMPORAL_PLAIN_MONTH_DAY) {
-        /* Their calendar, iso8601 (the only one), must be the DateTimeFormat's. */
-        ta_bytes calendar;
-        if (!ta_dtf_slot_units(state, (ta_binary64){.bits = format->slots[TA_DTF_CALENDAR]}, &calendar) || !ta_dtf_ascii(state, calendar, &calendar)) return false;
-        if (!ta_equal(calendar, ta_text("iso8601")))
-            return ta_language_error(state, TA_ERROR_RANGEERROR, "The calendar of a Temporal.PlainYearMonth or PlainMonthDay must be the DateTimeFormat's");
-    }
     if (query->kind != TA_TEMPORAL_INSTANT) {
         out->zone = ta_pack_value(TA_NUMBER, 0);
         out->utc = true;
@@ -1456,6 +1449,19 @@ static bool ta_dtf_format_into(ta_tinyscript_executor *state, const ta_dtf_job *
     return ta_dtf_emit_pattern(state, &(ta_dtf_emission){&context, job->pattern, NULL}, out);
 }
 
+/* A Temporal value's calendar against the DateTimeFormat's: a year-month's or a month-day's must be
+ * it, a date's, a date-time's or a zoned date-time's it or iso8601. */
+static bool ta_dtf_calendar_check(ta_tinyscript_executor *state, const ta_dtf *format, const ta_temporal_slots *temporal)
+{
+    if (!temporal->kind || temporal->kind == TA_TEMPORAL_INSTANT || temporal->kind == TA_TEMPORAL_PLAIN_TIME) return true;
+    bool partial = temporal->kind == TA_TEMPORAL_PLAIN_YEAR_MONTH || temporal->kind == TA_TEMPORAL_PLAIN_MONTH_DAY;
+    if (!partial && temporal->calendar == TA_CALENDAR_ID_ISO8601) return true;
+    ta_bytes calendar;
+    if (!ta_dtf_slot_units(state, (ta_binary64){.bits = format->slots[TA_DTF_CALENDAR]}, &calendar) || !ta_dtf_ascii(state, calendar, &calendar)) return false;
+    return ta_equal(calendar, ta_text(ta_calendar_name((ta_calendar_id)temporal->calendar))) ||
+        ta_language_error(state, TA_ERROR_RANGEERROR, "The calendar of a Temporal object must be the DateTimeFormat's");
+}
+
 /* FormatDateTime or FormatDateTimeToParts of a formattable value; zoned as ta_dtf_setup_query's. */
 typedef struct { const ta_dtf *format; const ta_dtf_formattable *x; bool parts, zoned; } ta_dtf_formatting;
 
@@ -1463,7 +1469,7 @@ static bool ta_dtf_format_value(ta_tinyscript_executor *state, const ta_dtf_form
 {
     ta_dtf_value value;
     ta_dtf_setup setup;
-    if (!ta_dtf_handle(state, formatting->x, &value) ||
+    if (!ta_dtf_handle(state, formatting->x, &value) || !ta_dtf_calendar_check(state, formatting->format, &formatting->x->temporal) ||
         !ta_dtf_setup_of(state, &(ta_dtf_setup_query){formatting->format, value.kind, formatting->zoned}, &setup)) return false;
     ta_intl_output out = {.units = ta_intl_new_text(state)};
     if (!ta_dtf_format_into(state, &(ta_dtf_job){&setup, setup.pattern, value.time}, &out)) return false;
@@ -1639,7 +1645,8 @@ static bool ta_dtf_format_range(ta_tinyscript_executor *state, const ta_dtf_requ
         return ta_language_error(state, TA_ERROR_TYPEERROR, "formatRange's startDate and endDate must be of the same Temporal type");
     ta_dtf_value from, to;
     ta_dtf_setup setup;
-    if (!ta_dtf_handle(state, &x, &from) || !ta_dtf_handle(state, &y, &to) ||
+    if (!ta_dtf_handle(state, &x, &from) || !ta_dtf_handle(state, &y, &to) || !ta_dtf_calendar_check(state, format, &x.temporal) ||
+        !ta_dtf_calendar_check(state, format, &y.temporal) ||
         !ta_dtf_setup_of(state, &(ta_dtf_setup_query){format, from.kind, false}, &setup)) return false;
     double start = from.time, end = to.time;
     ta_dtf_time first, second;

@@ -2,7 +2,7 @@
  * PlainTime, PlainDateTime, PlainYearMonth, PlainMonthDay and ZonedDateTime, their conversions
  * from property bags and strings, and the time zones and calendar a Temporal object names. A
  * member is found by its native's name, so one table serves every type that shares it. */
-#include "temporal.h"
+#include "intl-calendar.h"
 #include "bigint.h"
 
 /* --- Names ---------------------------------------------------------------------------------------- */
@@ -168,40 +168,62 @@ bool ta_temporal_zone(ta_tinyscript_executor *state, ta_binary64 value, ta_time_
 
 /* --- Calendars -------------------------------------------------------------------------------------- */
 
-/* ToTemporalCalendarIdentifier: only iso8601 exists. */
-static bool ta_calendar_argument(ta_tinyscript_executor *state, ta_binary64 value)
+/* Whether a kind has a calendar. */
+static bool ta_kind_has_calendar(uint8_t kind)
+{
+    return kind != TA_TEMPORAL_DURATION && kind != TA_TEMPORAL_INSTANT && kind != TA_TEMPORAL_PLAIN_TIME;
+}
+
+/* ToTemporalCalendarIdentifier: a Temporal object's calendar, a calendar identifier's, or an ISO
+ * string's. */
+static bool ta_calendar_argument(ta_tinyscript_executor *state, ta_binary64 value, uint8_t *calendar)
 {
     const ta_temporal_slots *slots = ta_temporal_at(state, value, 0);
-    if (slots && slots->kind != TA_TEMPORAL_DURATION && slots->kind != TA_TEMPORAL_INSTANT && slots->kind != TA_TEMPORAL_PLAIN_TIME) return true;
+    if (slots && ta_kind_has_calendar(slots->kind)) {
+        *calendar = slots->calendar;
+        return true;
+    }
     if (ta_tag_kind(value.bits) != TA_STRING) return ta_temporal_type_error(state, "A calendar must be a string");
     ta_bytes units;
     if (!ta_temporal_units(state, value, &units)) return false;
-    if (ta_iso_calendar_of(units) == TA_CALENDAR_ISO) return true;
+    if (ta_iso_calendar_of(units, calendar)) return true;
     static const ta_parse_goal goals[] = {TA_PARSE_DATE_TIME, TA_PARSE_TIME, TA_PARSE_YEAR_MONTH, TA_PARSE_MONTH_DAY};
     for (unsigned index = 0; index < sizeof goals / sizeof goals[0]; ++index) {
         ta_iso_parse parsed;
-        if (ta_iso_parse_text(units, goals[index], &parsed))
-            return !parsed.calendar_other || ta_temporal_range_error(state, "Only the iso8601 calendar is supported");
+        if (ta_iso_parse_text(units, goals[index], &parsed)) {
+            *calendar = parsed.calendar;
+            return !parsed.calendar_unknown || ta_temporal_range_error(state, "Unknown calendar");
+        }
     }
-    return ta_temporal_range_error(state, "Only the iso8601 calendar is supported");
+    return ta_temporal_range_error(state, "Unknown calendar");
 }
 
-/* A constructor's calendar argument: undefined, or a string naming iso8601. */
-static bool ta_calendar_name(ta_tinyscript_executor *state, ta_binary64 value)
+/* A constructor's calendar argument: undefined (iso8601), or a calendar identifier. */
+static bool ta_calendar_identifier(ta_tinyscript_executor *state, ta_binary64 value, uint8_t *calendar)
 {
+    *calendar = TA_CALENDAR_ID_ISO8601;
     if (ta_tag_kind(value.bits) == TA_VOID) return true;
     if (ta_tag_kind(value.bits) != TA_STRING) return ta_temporal_type_error(state, "A calendar must be a string");
     ta_bytes units;
     if (!ta_temporal_units(state, value, &units)) return false;
-    return ta_iso_calendar_of(units) == TA_CALENDAR_ISO || ta_temporal_range_error(state, "Only the iso8601 calendar is supported");
+    return ta_iso_calendar_of(units, calendar) || ta_temporal_range_error(state, "Unknown calendar");
 }
 
 /* GetTemporalCalendarIdentifierWithISODefault. */
-static bool ta_calendar_property(ta_tinyscript_executor *state, ta_binary64 item)
+static bool ta_calendar_property(ta_tinyscript_executor *state, ta_binary64 item, uint8_t *calendar)
 {
     ta_binary64 value;
+    *calendar = TA_CALENDAR_ID_ISO8601;
     if (!ta_temporal_get(state, (ta_temporal_property){item, "calendar"}, &value)) return false;
-    return ta_tag_kind(value.bits) == TA_VOID || ta_calendar_argument(state, value);
+    return ta_tag_kind(value.bits) == TA_VOID || ta_calendar_argument(state, value, calendar);
+}
+
+/* A calendar's rules, with the host's table of years for one that has it (none yet: the
+ * arithmetic fallback). */
+static ta_calendar ta_calendar_rules(const ta_tinyscript_executor *state, uint8_t calendar)
+{
+    (void)state;
+    return (ta_calendar){(ta_calendar_id)calendar, 0, 0, {0}};
 }
 
 /* calendarName: auto, always, never or critical. */
@@ -215,25 +237,39 @@ static bool ta_show_calendar(ta_tinyscript_executor *state, ta_binary64 options,
     return true;
 }
 
-static void ta_format_calendar(ta_temporal_text *text, ta_show show)
+/* The calendar annotation: auto shows a calendar other than iso8601. */
+static void ta_format_calendar(ta_temporal_text *text, ta_show show, uint8_t calendar)
 {
-    if (show == TA_SHOW_ALWAYS) ta_text_put(text, "[u-ca=iso8601]");
-    if (show == TA_SHOW_CRITICAL) ta_text_put(text, "[!u-ca=iso8601]");
+    if (show == TA_SHOW_NEVER || (show == TA_SHOW_AUTO && calendar == TA_CALENDAR_ID_ISO8601)) return;
+    ta_text_put(text, show == TA_SHOW_CRITICAL ? "[!u-ca=" : "[u-ca=");
+    ta_text_put(text, ta_calendar_name((ta_calendar_id)calendar));
+    ta_text_put(text, "]");
 }
 
 /* --- Property bags ---------------------------------------------------------------------------------- */
 
 /* The fields a property bag may name, in alphabetical order. */
-enum { TA_BAG_DAY, TA_BAG_HOUR, TA_BAG_MICROSECOND, TA_BAG_MILLISECOND, TA_BAG_MINUTE, TA_BAG_MONTH, TA_BAG_MONTH_CODE,
-       TA_BAG_NANOSECOND, TA_BAG_OFFSET, TA_BAG_SECOND, TA_BAG_TIME_ZONE, TA_BAG_YEAR, TA_BAG_COUNT };
-static const char *const ta_bag_names[] = {"day", "hour", "microsecond", "millisecond", "minute", "month", "monthCode", "nanosecond",
-    "offset", "second", "timeZone", "year"};
-enum { TA_BAGS_DATE = 1u << TA_BAG_DAY | 1u << TA_BAG_MONTH | 1u << TA_BAG_MONTH_CODE | 1u << TA_BAG_YEAR,
+enum { TA_BAG_DAY, TA_BAG_ERA, TA_BAG_ERA_YEAR, TA_BAG_HOUR, TA_BAG_MICROSECOND, TA_BAG_MILLISECOND, TA_BAG_MINUTE, TA_BAG_MONTH,
+       TA_BAG_MONTH_CODE, TA_BAG_NANOSECOND, TA_BAG_OFFSET, TA_BAG_SECOND, TA_BAG_TIME_ZONE, TA_BAG_YEAR, TA_BAG_COUNT };
+static const char *const ta_bag_names[] = {"day", "era", "eraYear", "hour", "microsecond", "millisecond", "minute", "month", "monthCode",
+    "nanosecond", "offset", "second", "timeZone", "year"};
+/* The era fields are read only in a calendar that has eras. */
+enum { TA_BAGS_ERA = 1u << TA_BAG_ERA | 1u << TA_BAG_ERA_YEAR,
+       TA_BAGS_DATE = 1u << TA_BAG_DAY | 1u << TA_BAG_MONTH | 1u << TA_BAG_MONTH_CODE | 1u << TA_BAG_YEAR | TA_BAGS_ERA,
        TA_BAGS_TIME = 1u << TA_BAG_HOUR | 1u << TA_BAG_MICROSECOND | 1u << TA_BAG_MILLISECOND | 1u << TA_BAG_MINUTE |
                       1u << TA_BAG_NANOSECOND | 1u << TA_BAG_SECOND,
-       TA_BAGS_YEAR_MONTH = 1u << TA_BAG_MONTH | 1u << TA_BAG_MONTH_CODE | 1u << TA_BAG_YEAR };
+       TA_BAGS_YEAR_MONTH = 1u << TA_BAG_MONTH | 1u << TA_BAG_MONTH_CODE | 1u << TA_BAG_YEAR | TA_BAGS_ERA };
 
-typedef struct { unsigned present; double value[TA_BAG_COUNT]; ta_time_zone zone; int64_t offset; } ta_bag;
+/* A bag's fields: numbers, a month code as ta_calendar_date's code, the era's code as ASCII
+ * (longer than any era's, era_length is past the array: no era), and the calendar they are in. */
+enum { TA_BAG_ERA_CAPACITY = 16 };
+typedef struct {
+    unsigned present;
+    double value[TA_BAG_COUNT];
+    ta_time_zone zone;
+    int64_t offset;
+    uint8_t calendar, era_length, era[TA_BAG_ERA_CAPACITY];
+} ta_bag;
 
 /* A month code's month: M01 to M12. */
 static bool ta_month_code(ta_tinyscript_executor *state, ta_binary64 value, double *month)
@@ -271,20 +307,26 @@ static void ta_bag_of_object(const ta_tinyscript_executor *state, const ta_bag_s
         case TA_TEMPORAL_PLAIN_MONTH_DAY: available = 1u << TA_BAG_MONTH_CODE | 1u << TA_BAG_DAY; break;
         default: break;
     }
-    const double values[TA_BAG_COUNT] = {local.date.day, local.time.hour, local.time.microsecond, local.time.millisecond,
-        local.time.minute, local.date.month, local.date.month, local.time.nanosecond, 0, local.time.second, 0, (double)local.date.year};
-    bag->present = available & wanted;
+    ta_calendar calendar = ta_calendar_rules(state, slots->calendar);
+    ta_calendar_date date = ta_calendar_from_iso(&calendar, local.date);
+    *bag = (ta_bag){.calendar = slots->calendar};
+    const double values[TA_BAG_COUNT] = {[TA_BAG_DAY] = date.day, [TA_BAG_HOUR] = local.time.hour, [TA_BAG_MICROSECOND] = local.time.microsecond,
+        [TA_BAG_MILLISECOND] = local.time.millisecond, [TA_BAG_MINUTE] = local.time.minute, [TA_BAG_MONTH] = date.month,
+        [TA_BAG_MONTH_CODE] = date.code, [TA_BAG_NANOSECOND] = local.time.nanosecond, [TA_BAG_SECOND] = local.time.second,
+        [TA_BAG_YEAR] = (double)date.year};
+    bag->present = available & wanted & ~(unsigned)TA_BAGS_ERA;
     for (unsigned index = 0; index < TA_BAG_COUNT; ++index) bag->value[index] = values[index];
     bag->offset = slots->kind == TA_TEMPORAL_ZONED_DATE_TIME ? ta_zoned_offset(state, slots) : 0;
 }
 
 /* PrepareCalendarFields: each wanted field the bag names, in alphabetical order, converted. */
-typedef struct { ta_binary64 item; unsigned wanted; } ta_bag_request;
+typedef struct { ta_binary64 item; unsigned wanted; uint8_t calendar; } ta_bag_request;
 static bool ta_read_bag(ta_tinyscript_executor *state, ta_bag_request request, ta_bag *bag)
 {
     ta_binary64 item = request.item;
     unsigned wanted = request.wanted;
-    *bag = (ta_bag){.present = 0};
+    if (!ta_calendar_has_eras((ta_calendar_id)request.calendar)) wanted &= ~(unsigned)TA_BAGS_ERA;
+    *bag = (ta_bag){.calendar = request.calendar};
     const ta_temporal_slots *slots = ta_temporal_at(state, item, 0);
     if (slots) {
         ta_bag_of_object(state, &(ta_bag_source){slots, wanted}, bag);
@@ -300,6 +342,16 @@ static bool ta_read_bag(ta_tinyscript_executor *state, ta_bag_request request, t
             case TA_BAG_MONTH_CODE:
                 if (!ta_month_code(state, value, &bag->value[field])) return false;
                 break;
+            case TA_BAG_ERA: {
+                ta_bytes units;
+                if (ta_object_type(ta_tag_kind(value.bits)) && !ta_binary_primitive(state, &value, TA_HINT_STRING)) return false;
+                if (ta_tag_kind(value.bits) != TA_STRING) return ta_temporal_type_error(state, "era must be a string");
+                if (!ta_temporal_units(state, value, &units)) return false;
+                bag->era_length = units.length / 2 <= TA_BAG_ERA_CAPACITY ? (uint8_t)(units.length / 2) : TA_BAG_ERA_CAPACITY + 1;
+                for (size_t i = 0; i < bag->era_length && i < TA_BAG_ERA_CAPACITY; ++i)
+                    bag->era[i] = units.data[2 * i + 1] ? 0xff : units.data[2 * i];
+                break;
+            }
             case TA_BAG_OFFSET: {
                 ta_bytes units;
                 if (ta_object_type(ta_tag_kind(value.bits)) && !ta_binary_primitive(state, &value, TA_HINT_STRING)) return false;
@@ -325,8 +377,16 @@ static bool ta_read_bag(ta_tinyscript_executor *state, ta_bag_request request, t
  * the other. */
 static void ta_merge_bag(ta_bag *fields, const ta_bag *additional)
 {
-    unsigned months = 1u << TA_BAG_MONTH | 1u << TA_BAG_MONTH_CODE;
+    unsigned months = 1u << TA_BAG_MONTH | 1u << TA_BAG_MONTH_CODE, years = 1u << TA_BAG_YEAR | TA_BAGS_ERA;
     if (additional->present & months) fields->present &= ~months;
+    /* CalendarFieldKeysToIgnore: a year or an era names the year, and drops the others; in the
+     * Japanese calendar, whose eras begin within a year, a month or a day drops the era too. */
+    if (additional->present & years) fields->present &= ~years;
+    if (fields->calendar == TA_CALENDAR_ID_JAPANESE && additional->present & (months | 1u << TA_BAG_DAY)) fields->present &= ~(unsigned)TA_BAGS_ERA;
+    if (additional->present & 1u << TA_BAG_ERA) {
+        fields->era_length = additional->era_length;
+        for (unsigned i = 0; i < TA_BAG_ERA_CAPACITY; ++i) fields->era[i] = additional->era[i];
+    }
     for (unsigned field = 0; field < TA_BAG_COUNT; ++field)
         if (additional->present & 1u << field) {
             fields->present |= 1u << field;
@@ -334,16 +394,6 @@ static void ta_merge_bag(ta_bag *fields, const ta_bag *additional)
         }
     if (additional->present & 1u << TA_BAG_OFFSET) fields->offset = additional->offset;
     if (additional->present & 1u << TA_BAG_TIME_ZONE) fields->zone = additional->zone;
-}
-
-/* A date's fields as a bag (ISODateToFields). */
-static ta_bag ta_bag_of_date(ta_iso_date date, unsigned present)
-{
-    ta_bag bag = {.present = present};
-    bag.value[TA_BAG_YEAR] = (double)date.year;
-    bag.value[TA_BAG_MONTH] = bag.value[TA_BAG_MONTH_CODE] = date.month;
-    bag.value[TA_BAG_DAY] = date.day;
-    return bag;
 }
 
 static bool ta_bag_has(const ta_bag *bag, unsigned field)
@@ -376,9 +426,102 @@ typedef enum { TA_RESOLVE_DATE, TA_RESOLVE_YEAR_MONTH, TA_RESOLVE_MONTH_DAY } ta
 /* CalendarResolveFields and CalendarDateFromFields (and the year-month and month-day forms). */
 /* A bag to resolve, as what, with which overflow. */
 typedef struct { const ta_bag *bag; ta_resolve resolve; ta_overflow overflow; } ta_resolution;
+
+/* The years a month-day's reference date is looked for in, back from the one 1972 ends in: a
+ * leap month of the Chinese calendar recurs within them. */
+enum { TA_REFERENCE_YEARS = 250 };
+
+/* A calendar's month-day as its reference ISO date: the latest on or before 1972-12-31 that has
+ * the month code and day, the day first constrained to the most that month code ever has. */
+typedef struct { const ta_calendar *calendar; int32_t code; double day; ta_overflow overflow; } ta_month_day_query;
+static bool ta_calendar_month_day(ta_tinyscript_executor *state, const ta_month_day_query *query, ta_iso_date *date)
+{
+    const ta_calendar *calendar = query->calendar;
+    int64_t last = ta_calendar_from_iso(calendar, (ta_iso_date){1972, 12, 31}).year;
+    int32_t most = 0;
+    for (int64_t year = last; year > last - TA_REFERENCE_YEARS; --year) {
+        int32_t month = ta_calendar_month_of_code(calendar, &(ta_calendar_code_query){year, query->code, false});
+        int32_t days = month ? ta_calendar_days_in_month(calendar, (ta_calendar_month){year, month}) : 0;
+        if (days > most) most = days;
+    }
+    double day = query->day;
+    if (day > most) {
+        if (query->overflow == TA_OVERFLOW_REJECT || !most) return ta_temporal_range_error(state, "Invalid month and day");
+        day = most;
+    }
+    for (int64_t year = last; year > last - TA_REFERENCE_YEARS; --year) {
+        int32_t month = ta_calendar_month_of_code(calendar, &(ta_calendar_code_query){year, query->code, false});
+        if (!month || day > ta_calendar_days_in_month(calendar, (ta_calendar_month){year, month})) continue;
+        *date = ta_calendar_to_iso(calendar, &(ta_calendar_date){year, month, query->code, (int32_t)day});
+        if (ta_iso_compare_date(*date, (ta_iso_date){1972, 12, 31}) <= 0) return true;
+    }
+    return ta_temporal_range_error(state, "Invalid month and day");
+}
+
+/* CalendarResolveFields and CalendarDateToISO in a calendar other than iso8601. */
+static bool ta_resolve_calendar_bag(ta_tinyscript_executor *state, const ta_resolution *resolution, ta_iso_date *date)
+{
+    const ta_bag *bag = resolution->bag;
+    ta_resolve resolve = resolution->resolve;
+    bool reject = resolution->overflow == TA_OVERFLOW_REJECT;
+    ta_calendar calendar = ta_calendar_rules(state, bag->calendar);
+    bool year = ta_bag_has(bag, TA_BAG_YEAR), era = ta_bag_has(bag, TA_BAG_ERA), month = ta_bag_has(bag, TA_BAG_MONTH),
+         code = ta_bag_has(bag, TA_BAG_MONTH_CODE);
+    if (era != ta_bag_has(bag, TA_BAG_ERA_YEAR)) return ta_temporal_type_error(state, "era and eraYear go together");
+    if (resolve != TA_RESOLVE_MONTH_DAY && !year && !era) return ta_temporal_type_error(state, "year is required");
+    if (!month && !code) return ta_temporal_type_error(state, "month or monthCode is required");
+    if (resolve != TA_RESOLVE_YEAR_MONTH && !ta_bag_has(bag, TA_BAG_DAY)) return ta_temporal_type_error(state, "day is required");
+    if (resolve == TA_RESOLVE_MONTH_DAY && !code && !year && !era) return ta_temporal_type_error(state, "monthCode or a year is required");
+    int32_t code_value = code ? (int32_t)bag->value[TA_BAG_MONTH_CODE] : 0;
+    if (code && !ta_calendar_code_valid(calendar.id, code_value)) return ta_temporal_range_error(state, "Invalid monthCode for the calendar");
+    double year_value = bag->value[TA_BAG_YEAR];
+    if (era) {
+        double era_year = bag->value[TA_BAG_ERA_YEAR];
+        int64_t from_era;
+        if (!(era_year > -1e9 && era_year < 1e9)) return ta_temporal_range_error(state, "Date out of range");
+        if (bag->era_length > TA_BAG_ERA_CAPACITY ||
+            !ta_calendar_year_of_era(calendar.id, &(ta_calendar_era_input){{bag->era, bag->era_length}, (int64_t)era_year}, &from_era))
+            return ta_temporal_range_error(state, "Invalid era for the calendar");
+        if (year && year_value != (double)from_era) return ta_temporal_range_error(state, "year and era disagree");
+        year_value = (double)from_era;
+        year = true;
+    }
+    double day = resolve == TA_RESOLVE_YEAR_MONTH ? 1 : bag->value[TA_BAG_DAY];
+    if (resolve == TA_RESOLVE_MONTH_DAY && !year)
+        return ta_calendar_month_day(state, &(ta_month_day_query){&calendar, code_value, day, resolution->overflow}, date);
+    if (!(year_value > -1e7 && year_value < 1e7)) return ta_temporal_range_error(state, "Date out of range");
+    int64_t year_number = (int64_t)year_value;
+    int32_t ordinal, count = ta_calendar_months_in_year(&calendar, year_number);
+    if (code) {
+        ordinal = ta_calendar_month_of_code(&calendar, &(ta_calendar_code_query){year_number, code_value, !reject});
+        if (!ordinal) return ta_temporal_range_error(state, "The year has no such month");
+        if (month && bag->value[TA_BAG_MONTH] != ordinal) return ta_temporal_range_error(state, "month and monthCode disagree");
+    } else {
+        double month_value = bag->value[TA_BAG_MONTH];
+        if (month_value > count) {
+            if (reject) return ta_temporal_range_error(state, "Invalid month");
+            month_value = count;
+        }
+        ordinal = (int32_t)month_value;
+    }
+    int32_t days = ta_calendar_days_in_month(&calendar, (ta_calendar_month){year_number, ordinal});
+    if (day > days) {
+        if (reject) return ta_temporal_range_error(state, "Invalid day");
+        day = days;
+    }
+    ta_calendar_date found = {year_number, ordinal, ta_calendar_code_of(&calendar, (ta_calendar_month){year_number, ordinal}), (int32_t)day};
+    if (resolve == TA_RESOLVE_MONTH_DAY)
+        return ta_calendar_month_day(state, &(ta_month_day_query){&calendar, found.code, found.day, resolution->overflow}, date);
+    *date = ta_calendar_to_iso(&calendar, &found);
+    if (resolve == TA_RESOLVE_YEAR_MONTH)
+        return ta_iso_year_month_within_limits(date->year, date->month) || ta_temporal_range_error(state, "Year and month out of range");
+    return ta_iso_date_within_limits(*date) || ta_temporal_range_error(state, "Date out of range");
+}
+
 static bool ta_resolve_bag(ta_tinyscript_executor *state, ta_resolution resolution, ta_iso_date *date)
 {
     const ta_bag *bag = resolution.bag;
+    if (bag->calendar != TA_CALENDAR_ID_ISO8601) return ta_resolve_calendar_bag(state, &resolution, date);
     ta_resolve resolve = resolution.resolve;
     ta_overflow overflow = resolution.overflow;
     bool year = ta_bag_has(bag, TA_BAG_YEAR), month = ta_bag_has(bag, TA_BAG_MONTH), code = ta_bag_has(bag, TA_BAG_MONTH_CODE);
@@ -442,10 +585,15 @@ static bool ta_reject_temporal_like(ta_tinyscript_executor *state, ta_binary64 i
 
 /* --- Conversions to Temporal objects --------------------------------------------------------------- */
 
-/* A conversion's argument and its options. */
-typedef struct { ta_binary64 item, options; } ta_temporal_input;
+/* A conversion's argument, its options, and where its calendar goes (NULL: nowhere). */
+typedef struct { ta_binary64 item, options; uint8_t *calendar; } ta_temporal_input;
 
-/* An ISO string's parse for a goal, refusing Z where it is no plain time, and other calendars. */
+static uint8_t *ta_calendar_out(const ta_temporal_input *input, uint8_t *scratch)
+{
+    return input->calendar ? input->calendar : scratch;
+}
+
+/* An ISO string's parse for a goal, refusing Z where it is no plain time, and unknown calendars. */
 typedef struct { ta_binary64 item; ta_parse_goal goal; } ta_parse_request;
 static bool ta_parse_argument(ta_tinyscript_executor *state, ta_parse_request request, ta_iso_parse *parsed)
 {
@@ -456,8 +604,7 @@ static bool ta_parse_argument(ta_tinyscript_executor *state, ta_parse_request re
     if (!ta_iso_parse_text(units, goal, parsed)) return ta_temporal_range_error(state, "Invalid ISO 8601 string");
     if (parsed->utc && goal != TA_PARSE_INSTANT && goal != TA_PARSE_ZONED)
         return ta_temporal_range_error(state, "A UTC designator is not allowed for a plain date or time");
-    if (parsed->calendar_other && goal != TA_PARSE_TIME && goal != TA_PARSE_INSTANT)
-        return ta_temporal_range_error(state, "Only the iso8601 calendar is supported");
+    if (parsed->calendar_unknown && goal != TA_PARSE_TIME && goal != TA_PARSE_INSTANT) return ta_temporal_range_error(state, "Unknown calendar");
     return true;
 }
 
@@ -467,19 +614,41 @@ static bool ta_read_overflow(ta_tinyscript_executor *state, ta_binary64 options_
     return ta_temporal_options(state, options_value, &options) && ta_temporal_overflow(state, options, overflow);
 }
 
+/* A date's year-month or month-day in a calendar as its reference ISO date: the first day of
+ * its month, or the latest date on or before 1972-12-31 with its month code and day (in
+ * iso8601, the first of the month and 1972). */
+typedef struct { uint8_t calendar; ta_temporal_kind kind; ta_iso_date date; } ta_reference_request;
+static bool ta_calendar_reference(ta_tinyscript_executor *state, const ta_reference_request *request, ta_iso_date *out)
+{
+    ta_iso_date date = request->date;
+    if (request->calendar == TA_CALENDAR_ID_ISO8601) {
+        *out = request->kind == TA_TEMPORAL_PLAIN_YEAR_MONTH ? (ta_iso_date){date.year, date.month, 1} : (ta_iso_date){1972, date.month, date.day};
+        return true;
+    }
+    ta_calendar calendar = ta_calendar_rules(state, request->calendar);
+    ta_calendar_date found = ta_calendar_from_iso(&calendar, date);
+    if (request->kind == TA_TEMPORAL_PLAIN_MONTH_DAY)
+        return ta_calendar_month_day(state, &(ta_month_day_query){&calendar, found.code, found.day, TA_OVERFLOW_CONSTRAIN}, out);
+    found.day = 1;
+    *out = ta_calendar_to_iso(&calendar, &found);
+    return true;
+}
+
 /* ToTemporalDate. */
 static bool ta_to_date(ta_tinyscript_executor *state, ta_temporal_input input, ta_iso_date *date)
 {
     ta_binary64 item = input.item, options = input.options;
+    uint8_t scratch, *calendar = ta_calendar_out(&input, &scratch);
     ta_overflow overflow;
     if (ta_object_type(ta_tag_kind(item.bits))) {
         const ta_temporal_slots *slots = ta_temporal_at(state, item, 0);
         if (slots && (slots->kind == TA_TEMPORAL_PLAIN_DATE || slots->kind == TA_TEMPORAL_PLAIN_DATE_TIME || slots->kind == TA_TEMPORAL_ZONED_DATE_TIME)) {
             *date = slots->kind == TA_TEMPORAL_ZONED_DATE_TIME ? ta_temporal_local(state, slots->zone, slots->value.epoch).date : slots->value.plain.date;
+            *calendar = slots->calendar;
             return ta_read_overflow(state, options, &overflow);
         }
         ta_bag bag;
-        return ta_calendar_property(state, item) && ta_read_bag(state, (ta_bag_request){item, TA_BAGS_DATE}, &bag) &&
+        return ta_calendar_property(state, item, calendar) && ta_read_bag(state, (ta_bag_request){item, TA_BAGS_DATE, *calendar}, &bag) &&
             ta_read_overflow(state, options, &overflow) && ta_resolve_bag(state, (ta_resolution){&bag, TA_RESOLVE_DATE, overflow}, date);
     }
     if (ta_tag_kind(item.bits) != TA_STRING) return ta_temporal_type_error(state, "Expected a date, an object or a string");
@@ -487,6 +656,7 @@ static bool ta_to_date(ta_tinyscript_executor *state, ta_temporal_input input, t
     if (!ta_parse_argument(state, (ta_parse_request){item, TA_PARSE_DATE_TIME}, &parsed)) return false;
     if (!ta_iso_date_within_limits(parsed.date)) return ta_temporal_range_error(state, "Date out of range");
     *date = parsed.date;
+    *calendar = parsed.calendar;
     return ta_read_overflow(state, options, &overflow);
 }
 
@@ -494,16 +664,18 @@ static bool ta_to_date(ta_tinyscript_executor *state, ta_temporal_input input, t
 static bool ta_to_date_time(ta_tinyscript_executor *state, ta_temporal_input input, ta_iso_date_time *value)
 {
     ta_binary64 item = input.item, options = input.options;
+    uint8_t scratch, *calendar = ta_calendar_out(&input, &scratch);
     ta_overflow overflow;
     if (ta_object_type(ta_tag_kind(item.bits))) {
         const ta_temporal_slots *slots = ta_temporal_at(state, item, 0);
         if (slots && (slots->kind == TA_TEMPORAL_PLAIN_DATE || slots->kind == TA_TEMPORAL_PLAIN_DATE_TIME || slots->kind == TA_TEMPORAL_ZONED_DATE_TIME)) {
             if (slots->kind == TA_TEMPORAL_ZONED_DATE_TIME) *value = ta_temporal_local(state, slots->zone, slots->value.epoch);
             else *value = (ta_iso_date_time){slots->value.plain.date, slots->kind == TA_TEMPORAL_PLAIN_DATE ? ta_midnight : slots->value.plain.time};
+            *calendar = slots->calendar;
             return ta_read_overflow(state, options, &overflow);
         }
         ta_bag bag;
-        if (!ta_calendar_property(state, item) || !ta_read_bag(state, (ta_bag_request){item, TA_BAGS_DATE | TA_BAGS_TIME}, &bag) ||
+        if (!ta_calendar_property(state, item, calendar) || !ta_read_bag(state, (ta_bag_request){item, TA_BAGS_DATE | TA_BAGS_TIME, *calendar}, &bag) ||
             !ta_read_overflow(state, options, &overflow) || !ta_resolve_bag(state, (ta_resolution){&bag, TA_RESOLVE_DATE, overflow}, &value->date) ||
             !ta_resolve_time(state, (ta_resolution){&bag, TA_RESOLVE_DATE, overflow}, &value->time)) return false;
     } else {
@@ -511,6 +683,7 @@ static bool ta_to_date_time(ta_tinyscript_executor *state, ta_temporal_input inp
         ta_iso_parse parsed;
         if (!ta_parse_argument(state, (ta_parse_request){item, TA_PARSE_DATE_TIME}, &parsed) || !ta_read_overflow(state, options, &overflow)) return false;
         *value = (ta_iso_date_time){parsed.date, parsed.time};
+        *calendar = parsed.calendar;
     }
     return ta_iso_date_time_within_limits(value) || ta_temporal_range_error(state, "Date-time out of range");
 }
@@ -527,7 +700,7 @@ static bool ta_to_time(ta_tinyscript_executor *state, ta_temporal_input input, t
             return ta_read_overflow(state, options, &overflow);
         }
         ta_bag bag;
-        if (!ta_read_bag(state, (ta_bag_request){item, TA_BAGS_TIME}, &bag)) return false;
+        if (!ta_read_bag(state, (ta_bag_request){item, TA_BAGS_TIME, TA_CALENDAR_ID_ISO8601}, &bag)) return false;
         if (!(bag.present & TA_BAGS_TIME)) return ta_temporal_type_error(state, "A time-like object names no time field");
         return ta_read_overflow(state, options, &overflow) && ta_resolve_time(state, (ta_resolution){&bag, TA_RESOLVE_DATE, overflow}, time);
     }
@@ -538,49 +711,54 @@ static bool ta_to_time(ta_tinyscript_executor *state, ta_temporal_input input, t
     return ta_read_overflow(state, options, &overflow);
 }
 
-/* ToTemporalYearMonth: the reference day is 1. */
+/* ToTemporalYearMonth: the reference day is the first of the month. */
 static bool ta_to_year_month(ta_tinyscript_executor *state, ta_temporal_input input, ta_iso_date *date)
 {
     ta_binary64 item = input.item, options = input.options;
+    uint8_t scratch, *calendar = ta_calendar_out(&input, &scratch);
     ta_overflow overflow;
     if (ta_object_type(ta_tag_kind(item.bits))) {
         const ta_temporal_slots *slots = ta_temporal_at(state, item, TA_TEMPORAL_PLAIN_YEAR_MONTH);
         if (slots) {
             *date = slots->value.plain.date;
+            *calendar = slots->calendar;
             return ta_read_overflow(state, options, &overflow);
         }
         ta_bag bag;
-        return ta_calendar_property(state, item) && ta_read_bag(state, (ta_bag_request){item, TA_BAGS_YEAR_MONTH}, &bag) &&
+        return ta_calendar_property(state, item, calendar) && ta_read_bag(state, (ta_bag_request){item, TA_BAGS_YEAR_MONTH, *calendar}, &bag) &&
             ta_read_overflow(state, options, &overflow) && ta_resolve_bag(state, (ta_resolution){&bag, TA_RESOLVE_YEAR_MONTH, overflow}, date);
     }
     if (ta_tag_kind(item.bits) != TA_STRING) return ta_temporal_type_error(state, "Expected a year-month, an object or a string");
     ta_iso_parse parsed;
     if (!ta_parse_argument(state, (ta_parse_request){item, TA_PARSE_YEAR_MONTH}, &parsed) || !ta_read_overflow(state, options, &overflow)) return false;
-    if (!ta_iso_year_month_within_limits(parsed.date.year, parsed.date.month)) return ta_temporal_range_error(state, "Year and month out of range");
-    *date = (ta_iso_date){parsed.date.year, parsed.date.month, 1};
-    return true;
+    *calendar = parsed.calendar;
+    if (!ta_calendar_reference(state, &(ta_reference_request){parsed.calendar, TA_TEMPORAL_PLAIN_YEAR_MONTH, parsed.date}, date)) return false;
+    return ta_iso_year_month_within_limits(date->year, date->month) || ta_temporal_range_error(state, "Year and month out of range");
 }
 
-/* ToTemporalMonthDay: the reference year is 1972. */
+/* ToTemporalMonthDay: the reference year is 1972, or the latest before in another calendar. */
 static bool ta_to_month_day(ta_tinyscript_executor *state, ta_temporal_input input, ta_iso_date *date)
 {
     ta_binary64 item = input.item, options = input.options;
+    uint8_t scratch, *calendar = ta_calendar_out(&input, &scratch);
     ta_overflow overflow;
     if (ta_object_type(ta_tag_kind(item.bits))) {
         const ta_temporal_slots *slots = ta_temporal_at(state, item, TA_TEMPORAL_PLAIN_MONTH_DAY);
         if (slots) {
             *date = slots->value.plain.date;
+            *calendar = slots->calendar;
             return ta_read_overflow(state, options, &overflow);
         }
         ta_bag bag;
-        return ta_calendar_property(state, item) && ta_read_bag(state, (ta_bag_request){item, TA_BAGS_DATE}, &bag) &&
+        return ta_calendar_property(state, item, calendar) && ta_read_bag(state, (ta_bag_request){item, TA_BAGS_DATE, *calendar}, &bag) &&
             ta_read_overflow(state, options, &overflow) && ta_resolve_bag(state, (ta_resolution){&bag, TA_RESOLVE_MONTH_DAY, overflow}, date);
     }
     if (ta_tag_kind(item.bits) != TA_STRING) return ta_temporal_type_error(state, "Expected a month-day, an object or a string");
     ta_iso_parse parsed;
     if (!ta_parse_argument(state, (ta_parse_request){item, TA_PARSE_MONTH_DAY}, &parsed) || !ta_read_overflow(state, options, &overflow)) return false;
-    *date = (ta_iso_date){1972, parsed.date.month, parsed.date.day};
-    return true;
+    *calendar = parsed.calendar;
+    if (parsed.calendar != TA_CALENDAR_ID_ISO8601 && !ta_iso_date_within_limits(parsed.date)) return ta_temporal_range_error(state, "Date out of range");
+    return ta_calendar_reference(state, &(ta_reference_request){parsed.calendar, TA_TEMPORAL_PLAIN_MONTH_DAY, parsed.date}, date);
 }
 
 /* The disambiguation and offset options. */
@@ -663,6 +841,7 @@ static bool ta_to_zoned(ta_tinyscript_executor *state, ta_temporal_input input, 
     ta_binary64 options;
     ta_zoned_choice choice = {TA_OFFSET_REJECT, TA_OVERFLOW_CONSTRAIN, TA_DISAMBIGUATE_COMPATIBLE};
     ta_offset_request request = {.behaviour = TA_BEHAVIOUR_OPTION};
+    uint8_t calendar = TA_CALENDAR_ID_ISO8601;
     if (ta_object_type(ta_tag_kind(item.bits))) {
         const ta_temporal_slots *slots = ta_temporal_at(state, item, TA_TEMPORAL_ZONED_DATE_TIME);
         if (slots) {
@@ -670,7 +849,8 @@ static bool ta_to_zoned(ta_tinyscript_executor *state, ta_temporal_input input, 
             return ta_temporal_options(state, options_value, &options) && ta_zoned_options(state, options, &choice);
         }
         ta_bag bag;
-        if (!ta_calendar_property(state, item) || !ta_read_bag(state, (ta_bag_request){item, TA_BAGS_DATE | TA_BAGS_TIME | 1u << TA_BAG_OFFSET | 1u << TA_BAG_TIME_ZONE}, &bag))
+        if (!ta_calendar_property(state, item, &calendar) ||
+            !ta_read_bag(state, (ta_bag_request){item, TA_BAGS_DATE | TA_BAGS_TIME | 1u << TA_BAG_OFFSET | 1u << TA_BAG_TIME_ZONE, calendar}, &bag))
             return false;
         if (!ta_bag_has(&bag, TA_BAG_TIME_ZONE)) return ta_temporal_type_error(state, "timeZone is required");
         if (!ta_bag_has(&bag, TA_BAG_OFFSET)) request.behaviour = TA_BEHAVIOUR_WALL;
@@ -692,11 +872,12 @@ static bool ta_to_zoned(ta_tinyscript_executor *state, ta_temporal_input input, 
         request.match_minutes = !parsed.offset_sub_minute;
         request.start_of_day = !parsed.has_time;
         request.local = (ta_iso_date_time){parsed.date, parsed.time};
+        calendar = parsed.calendar;
         if (!ta_temporal_options(state, options_value, &options) || !ta_zoned_options(state, options, &choice)) return false;
     }
     request.option = choice.offset;
     request.disambiguation = choice.disambiguation;
-    *zoned = (ta_temporal_slots){.kind = TA_TEMPORAL_ZONED_DATE_TIME, .zone = request.zone};
+    *zoned = (ta_temporal_slots){.kind = TA_TEMPORAL_ZONED_DATE_TIME, .calendar = calendar, .zone = request.zone};
     return ta_interpret_offset(state, &request, &zoned->value.epoch);
 }
 
@@ -740,8 +921,9 @@ bool ta_temporal_relative_to(ta_tinyscript_executor *state, ta_binary64 options,
             return true;
         }
         ta_bag bag;
-        if (!ta_calendar_property(state, value) ||
-            !ta_read_bag(state, (ta_bag_request){value, TA_BAGS_DATE | TA_BAGS_TIME | 1u << TA_BAG_OFFSET | 1u << TA_BAG_TIME_ZONE}, &bag) ||
+        uint8_t calendar;
+        if (!ta_calendar_property(state, value, &calendar) ||
+            !ta_read_bag(state, (ta_bag_request){value, TA_BAGS_DATE | TA_BAGS_TIME | 1u << TA_BAG_OFFSET | 1u << TA_BAG_TIME_ZONE, calendar}, &bag) ||
             !ta_resolve_bag(state, (ta_resolution){&bag, TA_RESOLVE_DATE, TA_OVERFLOW_CONSTRAIN}, &request.local.date) ||
             !ta_resolve_time(state, (ta_resolution){&bag, TA_RESOLVE_DATE, TA_OVERFLOW_CONSTRAIN}, &request.local.time)) return false;
         zoned = ta_bag_has(&bag, TA_BAG_TIME_ZONE);
@@ -755,7 +937,7 @@ bool ta_temporal_relative_to(ta_tinyscript_executor *state, ta_binary64 options,
         if (!ta_temporal_units(state, value, &units)) return false;
         if (!ta_iso_parse_text(units, TA_PARSE_ZONED, &parsed) && !ta_iso_parse_text(units, TA_PARSE_DATE_TIME, &parsed))
             return ta_temporal_range_error(state, "Invalid ISO 8601 string");
-        if (parsed.calendar_other) return ta_temporal_range_error(state, "Only the iso8601 calendar is supported");
+        if (parsed.calendar_unknown) return ta_temporal_range_error(state, "Unknown calendar");
         zoned = parsed.zone != TA_PARSED_ZONE_NONE;
         if (!zoned && parsed.utc) return ta_temporal_range_error(state, "A UTC designator needs a time zone annotation");
         request.zone = ta_iso_zone_of(&parsed);
@@ -777,40 +959,43 @@ bool ta_temporal_relative_to(ta_tinyscript_executor *state, ta_binary64 options,
 
 /* --- Making objects ---------------------------------------------------------------------------------- */
 
-static bool ta_make_plain(ta_tinyscript_executor *state, ta_temporal_kind kind, const ta_iso_date_time *value)
+/* A plain object's kind, calendar and date and time. */
+typedef struct { ta_temporal_kind kind; uint8_t calendar; ta_iso_date_time value; } ta_plain_make;
+static bool ta_make_plain(ta_tinyscript_executor *state, const ta_plain_make *make)
 {
-    ta_temporal_slots slots = {.kind = (uint8_t)kind};
-    slots.value.plain.date = value->date;
-    slots.value.plain.time = value->time;
+    ta_temporal_slots slots = {.kind = (uint8_t)make->kind, .calendar = make->calendar};
+    slots.value.plain.date = make->value.date;
+    slots.value.plain.time = make->value.time;
     return ta_temporal_object(state, &slots, ta_pack_value(TA_VOID, 0));
 }
 
-static bool ta_make_date(ta_tinyscript_executor *state, ta_iso_date date)
+static bool ta_make_date(ta_tinyscript_executor *state, ta_iso_date date, uint8_t calendar)
 {
     if (!ta_iso_date_within_limits(date)) return ta_temporal_range_error(state, "Date out of range");
-    return ta_make_plain(state, TA_TEMPORAL_PLAIN_DATE, &(ta_iso_date_time){date, ta_midnight});
+    return ta_make_plain(state, &(ta_plain_make){TA_TEMPORAL_PLAIN_DATE, calendar, {date, ta_midnight}});
 }
 
-static bool ta_make_date_time(ta_tinyscript_executor *state, const ta_iso_date_time *value)
+static bool ta_make_date_time(ta_tinyscript_executor *state, const ta_iso_date_time *value, uint8_t calendar)
 {
     if (!ta_iso_date_time_within_limits(value)) return ta_temporal_range_error(state, "Date-time out of range");
-    return ta_make_plain(state, TA_TEMPORAL_PLAIN_DATE_TIME, value);
+    return ta_make_plain(state, &(ta_plain_make){TA_TEMPORAL_PLAIN_DATE_TIME, calendar, *value});
 }
 
 static bool ta_make_time(ta_tinyscript_executor *state, ta_iso_time time)
 {
-    return ta_make_plain(state, TA_TEMPORAL_PLAIN_TIME, &(ta_iso_date_time){{1972, 1, 1}, time});
+    return ta_make_plain(state, &(ta_plain_make){TA_TEMPORAL_PLAIN_TIME, TA_CALENDAR_ID_ISO8601, {{1972, 1, 1}, time}});
 }
 
-static bool ta_make_year_month(ta_tinyscript_executor *state, ta_iso_date date)
+/* A year-month or a month-day from its reference ISO date. */
+static bool ta_make_year_month(ta_tinyscript_executor *state, ta_iso_date date, uint8_t calendar)
 {
     if (!ta_iso_year_month_within_limits(date.year, date.month)) return ta_temporal_range_error(state, "Year and month out of range");
-    return ta_make_plain(state, TA_TEMPORAL_PLAIN_YEAR_MONTH, &(ta_iso_date_time){date, ta_midnight});
+    return ta_make_plain(state, &(ta_plain_make){TA_TEMPORAL_PLAIN_YEAR_MONTH, calendar, {date, ta_midnight}});
 }
 
-static bool ta_make_month_day(ta_tinyscript_executor *state, ta_iso_date date)
+static bool ta_make_month_day(ta_tinyscript_executor *state, ta_iso_date date, uint8_t calendar)
 {
-    return ta_make_plain(state, TA_TEMPORAL_PLAIN_MONTH_DAY, &(ta_iso_date_time){date, ta_midnight});
+    return ta_make_plain(state, &(ta_plain_make){TA_TEMPORAL_PLAIN_MONTH_DAY, calendar, {date, ta_midnight}});
 }
 
 static bool ta_make_instant(ta_tinyscript_executor *state, ta_wide epoch)
@@ -821,11 +1006,13 @@ static bool ta_make_instant(ta_tinyscript_executor *state, ta_wide epoch)
     return ta_temporal_object(state, &slots, ta_pack_value(TA_VOID, 0));
 }
 
-static bool ta_make_zoned(ta_tinyscript_executor *state, ta_wide epoch, ta_time_zone zone)
+/* A zoned date-time's exact time, time zone and calendar. */
+typedef struct { ta_wide epoch; ta_time_zone zone; uint8_t calendar; } ta_zoned_make;
+static bool ta_make_zoned(ta_tinyscript_executor *state, const ta_zoned_make *make)
 {
-    if (!ta_valid_epoch(state, epoch)) return false;
-    ta_temporal_slots slots = {.kind = TA_TEMPORAL_ZONED_DATE_TIME, .zone = zone};
-    slots.value.epoch = epoch;
+    if (!ta_valid_epoch(state, make->epoch)) return false;
+    ta_temporal_slots slots = {.kind = TA_TEMPORAL_ZONED_DATE_TIME, .calendar = make->calendar, .zone = make->zone};
+    slots.value.epoch = make->epoch;
     return ta_temporal_object(state, &slots, ta_pack_value(TA_VOID, 0));
 }
 
@@ -850,6 +1037,50 @@ static bool ta_make_duration(ta_tinyscript_executor *state, const ta_internal_du
 
 /* --- Getters ---------------------------------------------------------------------------------------- */
 
+/* The date getters in a calendar other than iso8601; handled is false for the others, which do not
+ * depend on the calendar. weekOfYear and yearOfWeek are undefined: a calendar's weeks are not
+ * ISO weeks. */
+typedef struct { const ta_temporal_slots *slots; ta_iso_date date; ta_getter getter; } ta_calendar_getter_request;
+static bool ta_calendar_getter(ta_tinyscript_executor *state, const ta_calendar_getter_request *request, bool *handled)
+{
+    ta_calendar calendar = ta_calendar_rules(state, request->slots->calendar);
+    ta_calendar_date date = ta_calendar_from_iso(&calendar, request->date);
+    ta_calendar_month month = {date.year, date.month};
+    double number;
+    *handled = true;
+    switch (request->getter) {
+        case TA_GET_ERA: case TA_GET_ERAYEAR: {
+            ta_calendar_era era;
+            if (!ta_calendar_era_of(&calendar, &date, &era)) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+            if (request->getter == TA_GET_ERA) return ta_ascii_value(state, ta_text(era.era));
+            number = (double)era.year;
+            break;
+        }
+        case TA_GET_MONTHCODE: {
+            ta_temporal_text text = {.length = 0};
+            ta_text_put(&text, "M");
+            ta_text_digits(&text, date.code % TA_CALENDAR_LEAP_CODE, 2);
+            if (date.code > TA_CALENDAR_LEAP_CODE) ta_text_put(&text, "L");
+            return ta_temporal_push_text(state, &text);
+        }
+        case TA_GET_YEAR: number = (double)date.year; break;
+        case TA_GET_MONTH: number = date.month; break;
+        case TA_GET_DAY: number = date.day; break;
+        case TA_GET_DAYOFYEAR: {
+            number = date.day;
+            for (int32_t at = 1; at < date.month; ++at) number += ta_calendar_days_in_month(&calendar, (ta_calendar_month){date.year, at});
+            break;
+        }
+        case TA_GET_WEEKOFYEAR: case TA_GET_YEAROFWEEK: return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+        case TA_GET_DAYSINMONTH: number = ta_calendar_days_in_month(&calendar, month); break;
+        case TA_GET_DAYSINYEAR: number = ta_calendar_days_in_year(&calendar, date.year); break;
+        case TA_GET_MONTHSINYEAR: number = ta_calendar_months_in_year(&calendar, date.year); break;
+        case TA_GET_INLEAPYEAR: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_calendar_leap_year(&calendar, date.year)));
+        default: *handled = false; return true;
+    }
+    return ta_push_slot(state, ta_pack_value(TA_NUMBER, number));
+}
+
 static bool ta_getter_value(ta_tinyscript_executor *state, const ta_temporal_slots *slots, ta_getter getter)
 {
     ta_iso_date_time local = {slots->value.plain.date, slots->value.plain.time};
@@ -858,8 +1089,12 @@ static bool ta_getter_value(ta_tinyscript_executor *state, const ta_temporal_slo
     ta_iso_date date = local.date;
     ta_temporal_text text = {.length = 0};
     double number;
+    if (slots->calendar != TA_CALENDAR_ID_ISO8601 && getter != TA_GET_CALENDARID) {
+        bool handled = false, done = ta_calendar_getter(state, &(ta_calendar_getter_request){slots, date, getter}, &handled);
+        if (handled) return done;
+    }
     switch (getter) {
-        case TA_GET_CALENDARID: return ta_ascii_value(state, ta_text("iso8601"));
+        case TA_GET_CALENDARID: return ta_ascii_value(state, ta_text(ta_calendar_name((ta_calendar_id)slots->calendar)));
         case TA_GET_TIMEZONEID:
             ta_format_zone(state, &text, slots->zone);
             return ta_temporal_push_text(state, &text);
@@ -953,12 +1188,12 @@ static bool ta_calendar_date_string(ta_tinyscript_executor *state, const ta_temp
         ta_format_year(&text, date.year);
         ta_text_put(&text, "-");
         ta_text_digits(&text, date.month, 2);
-        if (show == TA_SHOW_ALWAYS || show == TA_SHOW_CRITICAL) {
+        if (show == TA_SHOW_ALWAYS || show == TA_SHOW_CRITICAL || slots->calendar != TA_CALENDAR_ID_ISO8601) {
             ta_text_put(&text, "-");
             ta_text_digits(&text, date.day, 2);
         }
     } else if (slots->kind == TA_TEMPORAL_PLAIN_MONTH_DAY) {
-        if (show == TA_SHOW_ALWAYS || show == TA_SHOW_CRITICAL) {
+        if (show == TA_SHOW_ALWAYS || show == TA_SHOW_CRITICAL || slots->calendar != TA_CALENDAR_ID_ISO8601) {
             ta_format_year(&text, date.year);
             ta_text_put(&text, "-");
         }
@@ -966,7 +1201,7 @@ static bool ta_calendar_date_string(ta_tinyscript_executor *state, const ta_temp
         ta_text_put(&text, "-");
         ta_text_digits(&text, date.day, 2);
     } else ta_format_date(&text, date);
-    ta_format_calendar(&text, show);
+    ta_format_calendar(&text, show, slots->calendar);
     return ta_temporal_push_text(state, &text);
 }
 
@@ -985,7 +1220,7 @@ static bool ta_date_time_string(ta_tinyscript_executor *state, const ta_temporal
     ta_format_date(&text, value.date);
     ta_text_put(&text, "T");
     ta_format_time(&text, value.time, precision.digits);
-    ta_format_calendar(&text, show);
+    ta_format_calendar(&text, show, slots->calendar);
     return ta_temporal_push_text(state, &text);
 }
 
@@ -1002,7 +1237,7 @@ static bool ta_time_string(ta_tinyscript_executor *state, const ta_temporal_slot
 }
 
 /* An exact time's string: rounded, in a zone (UTC and Z when none is given). */
-typedef struct { ta_wide epoch; ta_time_zone zone; bool zoned, show_offset; ta_show zone_name, calendar; ta_string_rounding rounding; } ta_exact_format;
+typedef struct { ta_wide epoch; ta_time_zone zone; bool zoned, show_offset; ta_show zone_name, calendar; ta_string_rounding rounding; uint8_t calendar_id; } ta_exact_format;
 static bool ta_exact_string(ta_tinyscript_executor *state, const ta_exact_format *format)
 {
     const ta_precision *precision = &format->rounding.precision;
@@ -1021,7 +1256,7 @@ static bool ta_exact_string(ta_tinyscript_executor *state, const ta_exact_format
         ta_format_zone(state, &text, format->zone);
         ta_text_put(&text, "]");
     }
-    if (format->zoned) ta_format_calendar(&text, format->calendar);
+    if (format->zoned) ta_format_calendar(&text, format->calendar, format->calendar_id);
     return ta_temporal_push_text(state, &text);
 }
 
@@ -1030,7 +1265,7 @@ static bool ta_instant_string(ta_tinyscript_executor *state, ta_wide epoch, ta_b
     ta_binary64 options, zone_value = ta_pack_value(TA_VOID, 0);
     ta_string_rounding rounding = {.zone = &zone_value};
     if (!ta_temporal_options(state, options_value, &options) || !ta_string_precision(state, options, &rounding)) return false;
-    ta_exact_format format = {epoch, {TA_ZONE_UTC, 0}, false, false, TA_SHOW_NEVER, TA_SHOW_NEVER, rounding};
+    ta_exact_format format = {epoch, {TA_ZONE_UTC, 0}, false, false, TA_SHOW_NEVER, TA_SHOW_NEVER, rounding, TA_CALENDAR_ID_ISO8601};
     if (ta_tag_kind(zone_value.bits) != TA_VOID) {
         if (!ta_temporal_zone(state, zone_value, &format.zone)) return false;
         format.show_offset = true;
@@ -1056,7 +1291,7 @@ static bool ta_zoned_string(ta_tinyscript_executor *state, const ta_temporal_slo
         !ta_string_smallest_valid(state, smallest)) return false;
     precision = ta_temporal_precision(smallest, digits);
     ta_exact_format format = {slots->value.epoch, slots->zone, true, offset == 0, name == 0 ? TA_SHOW_AUTO : name == 1 ? TA_SHOW_NEVER : TA_SHOW_CRITICAL, show,
-                              {precision, mode, NULL}};
+                              {precision, mode, NULL}, slots->calendar};
     return ta_exact_string(state, &format);
 }
 
@@ -1114,17 +1349,17 @@ static bool ta_add(ta_tinyscript_executor *state, const ta_temporal_operation *o
         ta_internal_duration internal = ta_duration_internal(&duration);
         ta_wide epoch = slots->value.epoch;
         if (!ta_zoned_add(state, &(ta_zoned_addition){slots->zone, &internal, overflow}, &epoch)) return ta_temporal_range_error(state, "Date out of range");
-        return ta_make_zoned(state, epoch, slots->zone);
+        return ta_make_zoned(state, &(ta_zoned_make){epoch, slots->zone, slots->calendar});
     }
     if (slots->kind == TA_TEMPORAL_PLAIN_DATE_TIME) {
         ta_iso_date_time value = {slots->value.plain.date, slots->value.plain.time};
         if (!ta_add_date_time(&value, &duration, overflow)) return ta_temporal_range_error(state, "Date out of range");
-        return ta_make_date_time(state, &value);
+        return ta_make_date_time(state, &value, slots->calendar);
     }
     ta_iso_date result = slots->value.plain.date;
     if (slots->kind == TA_TEMPORAL_PLAIN_DATE) {
         ta_date_duration date = ta_date_part(&duration);
-        return ta_iso_date_add(&result, &date, overflow) ? ta_make_date(state, result) : ta_temporal_range_error(state, "Date out of range");
+        return ta_iso_date_add(&result, &date, overflow) ? ta_make_date(state, result, slots->calendar) : ta_temporal_range_error(state, "Date out of range");
     }
     /* AddDurationToYearMonth: years and months only. */
     for (unsigned field = TA_DURATION_WEEKS; field < TA_DURATION_FIELDS; ++field)
@@ -1133,7 +1368,7 @@ static bool ta_add(ta_tinyscript_executor *state, const ta_temporal_operation *o
     if (!ta_iso_date_within_limits((ta_iso_date){result.year, result.month, 1})) return ta_temporal_range_error(state, "Date out of range");
     double year = (double)result.year + duration.field[TA_DURATION_YEARS], month = result.month + duration.field[TA_DURATION_MONTHS];
     if (!(year > -3e6 && year < 3e6) || !(month > -1e11 && month < 1e11)) return ta_temporal_range_error(state, "Year and month out of range");
-    return ta_make_year_month(state, ta_iso_balance_year_month((int64_t)year, (int64_t)month));
+    return ta_make_year_month(state, ta_iso_balance_year_month((int64_t)year, (int64_t)month), slots->calendar);
 }
 
 /* until and since. */
@@ -1149,8 +1384,9 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
     switch (slots->kind) {
         case TA_TEMPORAL_INSTANT: case TA_TEMPORAL_ZONED_DATE_TIME: {
             ta_temporal_slots other = {.kind = slots->kind};
-            if (slots->kind == TA_TEMPORAL_INSTANT ? !ta_to_instant(state, first, &other.value.epoch) : !ta_to_zoned(state, (ta_temporal_input){first, undefined}, &other))
+            if (slots->kind == TA_TEMPORAL_INSTANT ? !ta_to_instant(state, first, &other.value.epoch) : !ta_to_zoned(state, (ta_temporal_input){first, undefined, NULL}, &other))
                 return false;
+            if (other.calendar != slots->calendar) return ta_temporal_range_error(state, "until and since need the same calendar");
             if (!ta_temporal_options(state, options_value, &options)) return false;
             request.options = options;
             request.group = slots->kind == TA_TEMPORAL_INSTANT ? TA_UNITS_TIME : TA_UNITS_DATE_TIME;
@@ -1170,7 +1406,7 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
         }
         case TA_TEMPORAL_PLAIN_TIME: {
             ta_iso_time other;
-            if (!ta_to_time(state, (ta_temporal_input){first, undefined}, &other) || !ta_temporal_options(state, options_value, &options)) return false;
+            if (!ta_to_time(state, (ta_temporal_input){first, undefined, NULL}, &other) || !ta_temporal_options(state, options_value, &options)) return false;
             request.options = options;
             request.group = TA_UNITS_TIME;
             request.default_largest = TA_UNIT_HOUR;
@@ -1181,7 +1417,10 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
         }
         case TA_TEMPORAL_PLAIN_DATE_TIME: {
             ta_iso_date_time one = {slots->value.plain.date, slots->value.plain.time}, two;
-            if (!ta_to_date_time(state, (ta_temporal_input){first, undefined}, &two) || !ta_temporal_options(state, options_value, &options)) return false;
+            uint8_t calendar;
+            if (!ta_to_date_time(state, (ta_temporal_input){first, undefined, &calendar}, &two)) return false;
+            if (calendar != slots->calendar) return ta_temporal_range_error(state, "until and since need the same calendar");
+            if (!ta_temporal_options(state, options_value, &options)) return false;
             request.options = options;
             if (!ta_temporal_difference_settings(state, &request, &settings)) return false;
             ta_relative_rounding relative = {one, ta_wide_of(0), settings.largest, settings.rounding, false, state, {TA_ZONE_UTC, 0}, {0}};
@@ -1191,8 +1430,11 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
         default: {
             bool year_month = slots->kind == TA_TEMPORAL_PLAIN_YEAR_MONTH;
             ta_iso_date one = slots->value.plain.date, two;
-            if ((year_month ? !ta_to_year_month(state, (ta_temporal_input){first, undefined}, &two) : !ta_to_date(state, (ta_temporal_input){first, undefined}, &two)) ||
-                !ta_temporal_options(state, options_value, &options)) return false;
+            uint8_t calendar;
+            if (year_month ? !ta_to_year_month(state, (ta_temporal_input){first, undefined, &calendar}, &two) :
+                             !ta_to_date(state, (ta_temporal_input){first, undefined, &calendar}, &two)) return false;
+            if (calendar != slots->calendar) return ta_temporal_range_error(state, "until and since need the same calendar");
+            if (!ta_temporal_options(state, options_value, &options)) return false;
             request.options = options;
             request.group = TA_UNITS_DATE;
             request.smallest_allowed = year_month ? TA_UNIT_MONTH : TA_UNIT_DAY;
@@ -1256,15 +1498,15 @@ static bool ta_round(ta_tinyscript_executor *state, const ta_temporal_slots *slo
          * still rounds within its own day, to its start or its end. */
         if (ta_wide_compare(progress, length) >= 0) progress = ta_wide_subtract(length, ta_wide_of(1));
         ta_wide rounded = ta_round_wide_positive(progress, length, rounding.mode);
-        return ta_make_zoned(state, ta_wide_add(bounds.start, rounded), slots->zone);
+        return ta_make_zoned(state, &(ta_zoned_make){ta_wide_add(bounds.start, rounded), slots->zone, slots->calendar});
     }
     ta_iso_date_time rounded = ta_round_date_time(&local, &rounding);
-    if (slots->kind == TA_TEMPORAL_PLAIN_DATE_TIME) return ta_make_date_time(state, &rounded);
+    if (slots->kind == TA_TEMPORAL_PLAIN_DATE_TIME) return ta_make_date_time(state, &rounded, slots->calendar);
     /* The rounded wall-clock time, at the offset the date-time had when it can. */
     ta_offset_request request = {rounded, TA_BEHAVIOUR_OPTION, ta_zoned_offset(state, slots), slots->zone, TA_OFFSET_PREFER, false, false,
                                  TA_DISAMBIGUATE_COMPATIBLE};
     ta_wide epoch;
-    return ta_interpret_offset(state, &request, &epoch) && ta_make_zoned(state, epoch, slots->zone);
+    return ta_interpret_offset(state, &request, &epoch) && ta_make_zoned(state, &(ta_zoned_make){epoch, slots->zone, slots->calendar});
 }
 
 /* --- with, conversions and comparisons ------------------------------------------------------------- */
@@ -1281,7 +1523,7 @@ static bool ta_plain_with(ta_tinyscript_executor *state, const ta_temporal_slots
     if (!ta_reject_temporal_like(state, item)) return false;
     ta_bag fields, partial;
     ta_bag_of_object(state, &(ta_bag_source){slots, existing_of[slots->kind]}, &fields);
-    if (!ta_read_bag(state, (ta_bag_request){item, fields_of[slots->kind]}, &partial)) return false;
+    if (!ta_read_bag(state, (ta_bag_request){item, fields_of[slots->kind], slots->calendar}, &partial)) return false;
     if (!partial.present) return ta_temporal_type_error(state, "A property bag names no field");
     ta_merge_bag(&fields, &partial);
     ta_overflow overflow;
@@ -1291,14 +1533,14 @@ static bool ta_plain_with(ta_tinyscript_executor *state, const ta_temporal_slots
         case TA_TEMPORAL_PLAIN_TIME:
             return ta_resolve_time(state, (ta_resolution){&fields, TA_RESOLVE_DATE, overflow}, &value.time) && ta_make_time(state, value.time);
         case TA_TEMPORAL_PLAIN_YEAR_MONTH:
-            return ta_resolve_bag(state, (ta_resolution){&fields, TA_RESOLVE_YEAR_MONTH, overflow}, &value.date) && ta_make_year_month(state, value.date);
+            return ta_resolve_bag(state, (ta_resolution){&fields, TA_RESOLVE_YEAR_MONTH, overflow}, &value.date) && ta_make_year_month(state, value.date, slots->calendar);
         case TA_TEMPORAL_PLAIN_MONTH_DAY:
-            return ta_resolve_bag(state, (ta_resolution){&fields, TA_RESOLVE_MONTH_DAY, overflow}, &value.date) && ta_make_month_day(state, value.date);
+            return ta_resolve_bag(state, (ta_resolution){&fields, TA_RESOLVE_MONTH_DAY, overflow}, &value.date) && ta_make_month_day(state, value.date, slots->calendar);
         case TA_TEMPORAL_PLAIN_DATE:
-            return ta_resolve_bag(state, (ta_resolution){&fields, TA_RESOLVE_DATE, overflow}, &value.date) && ta_make_date(state, value.date);
+            return ta_resolve_bag(state, (ta_resolution){&fields, TA_RESOLVE_DATE, overflow}, &value.date) && ta_make_date(state, value.date, slots->calendar);
         default:
             return ta_resolve_bag(state, (ta_resolution){&fields, TA_RESOLVE_DATE, overflow}, &value.date) &&
-                ta_resolve_time(state, (ta_resolution){&fields, TA_RESOLVE_DATE, overflow}, &value.time) && ta_make_date_time(state, &value);
+                ta_resolve_time(state, (ta_resolution){&fields, TA_RESOLVE_DATE, overflow}, &value.time) && ta_make_date_time(state, &value, slots->calendar);
     }
 }
 
@@ -1309,7 +1551,7 @@ static bool ta_zoned_with(ta_tinyscript_executor *state, const ta_temporal_slots
     if (!ta_reject_temporal_like(state, item)) return false;
     ta_bag fields, partial;
     ta_bag_of_object(state, &(ta_bag_source){slots, wanted}, &fields);
-    if (!ta_read_bag(state, (ta_bag_request){item, wanted}, &partial)) return false;
+    if (!ta_read_bag(state, (ta_bag_request){item, wanted, slots->calendar}, &partial)) return false;
     if (!partial.present) return ta_temporal_type_error(state, "A property bag names no field");
     ta_merge_bag(&fields, &partial);
     ta_binary64 options;
@@ -1321,12 +1563,14 @@ static bool ta_zoned_with(ta_tinyscript_executor *state, const ta_temporal_slots
     request.option = choice.offset;
     request.disambiguation = choice.disambiguation;
     ta_wide epoch;
-    return ta_interpret_offset(state, &request, &epoch) && ta_make_zoned(state, epoch, slots->zone);
+    return ta_interpret_offset(state, &request, &epoch) && ta_make_zoned(state, &(ta_zoned_make){epoch, slots->zone, slots->calendar});
 }
 
 /* toZonedDateTime on a plain date: a time zone, or a bag of timeZone and plainTime. */
-static bool ta_date_to_zoned(ta_tinyscript_executor *state, ta_iso_date date, ta_binary64 item)
+static bool ta_date_to_zoned(ta_tinyscript_executor *state, const ta_temporal_slots *slots, ta_binary64 item)
 {
+    ta_iso_date date = slots->value.plain.date;
+    uint8_t calendar = slots->calendar;
     ta_time_zone zone;
     ta_iso_date_time local = {date, ta_midnight};
     bool timed = false; /* A plainTime given: else the zone's start of the day. */
@@ -1338,12 +1582,12 @@ static bool ta_date_to_zoned(ta_tinyscript_executor *state, ta_iso_date date, ta
         } else {
             if (!ta_temporal_zone(state, zone_value, &zone) || !ta_temporal_get(state, (ta_temporal_property){item, "plainTime"}, &time_value)) return false;
             timed = ta_tag_kind(time_value.bits) != TA_VOID;
-            if (timed && !ta_to_time(state, (ta_temporal_input){time_value, ta_pack_value(TA_VOID, 0)}, &local.time)) return false;
+            if (timed && !ta_to_time(state, (ta_temporal_input){time_value, ta_pack_value(TA_VOID, 0), NULL}, &local.time)) return false;
         }
     } else if (!ta_temporal_zone(state, item, &zone)) return false;
     ta_wide epoch;
-    if (!timed) return ta_start_of_day(state, (ta_zoned_date){date, zone}, &epoch) && ta_make_zoned(state, epoch, zone);
-    return ta_epoch_for(state, &(ta_zone_query){zone, local, TA_DISAMBIGUATE_COMPATIBLE}, &epoch) && ta_make_zoned(state, epoch, zone);
+    if (!timed) return ta_start_of_day(state, (ta_zoned_date){date, zone}, &epoch) && ta_make_zoned(state, &(ta_zoned_make){epoch, zone, calendar});
+    return ta_epoch_for(state, &(ta_zone_query){zone, local, TA_DISAMBIGUATE_COMPATIBLE}, &epoch) && ta_make_zoned(state, &(ta_zoned_make){epoch, zone, calendar});
 }
 
 /* toPlainDate on a year-month or a month-day: the fields it lacks from a bag. */
@@ -1351,11 +1595,13 @@ static bool ta_partial_to_date(ta_tinyscript_executor *state, const ta_temporal_
 {
     if (!ta_object_type(ta_tag_kind(item.bits))) return ta_temporal_type_error(state, "toPlainDate requires an object");
     bool year_month = slots->kind == TA_TEMPORAL_PLAIN_YEAR_MONTH;
-    ta_bag fields = ta_bag_of_date(slots->value.plain.date, year_month ? TA_BAGS_YEAR_MONTH : 1u << TA_BAG_MONTH_CODE | 1u << TA_BAG_DAY), partial;
-    if (!ta_read_bag(state, (ta_bag_request){item, year_month ? 1u << TA_BAG_DAY : 1u << TA_BAG_YEAR}, &partial)) return false;
+    ta_bag fields, partial;
+    ta_bag_of_object(state, &(ta_bag_source){slots, TA_BAGS_DATE}, &fields);
+    if (!ta_read_bag(state, (ta_bag_request){item, year_month ? 1u << TA_BAG_DAY : 1u << TA_BAG_YEAR | TA_BAGS_ERA, slots->calendar}, &partial))
+        return false;
     ta_merge_bag(&fields, &partial);
     ta_iso_date date;
-    return ta_resolve_bag(state, (ta_resolution){&fields, TA_RESOLVE_DATE, TA_OVERFLOW_CONSTRAIN}, &date) && ta_make_date(state, date);
+    return ta_resolve_bag(state, (ta_resolution){&fields, TA_RESOLVE_DATE, TA_OVERFLOW_CONSTRAIN}, &date) && ta_make_date(state, date, slots->calendar);
 }
 
 /* compare and equals: the order of two values of a kind. */
@@ -1376,14 +1622,14 @@ static bool ta_to_kind(ta_tinyscript_executor *state, ta_binary64 item, ta_tempo
     slots->value.plain.time = ta_midnight;
     switch (kind) {
         case TA_TEMPORAL_INSTANT: return ta_to_instant(state, item, &slots->value.epoch);
-        case TA_TEMPORAL_ZONED_DATE_TIME: return ta_to_zoned(state, (ta_temporal_input){item, undefined}, slots);
-        case TA_TEMPORAL_PLAIN_DATE: return ta_to_date(state, (ta_temporal_input){item, undefined}, &slots->value.plain.date);
-        case TA_TEMPORAL_PLAIN_TIME: return ta_to_time(state, (ta_temporal_input){item, undefined}, &slots->value.plain.time);
-        case TA_TEMPORAL_PLAIN_YEAR_MONTH: return ta_to_year_month(state, (ta_temporal_input){item, undefined}, &slots->value.plain.date);
-        case TA_TEMPORAL_PLAIN_MONTH_DAY: return ta_to_month_day(state, (ta_temporal_input){item, undefined}, &slots->value.plain.date);
+        case TA_TEMPORAL_ZONED_DATE_TIME: return ta_to_zoned(state, (ta_temporal_input){item, undefined, NULL}, slots);
+        case TA_TEMPORAL_PLAIN_DATE: return ta_to_date(state, (ta_temporal_input){item, undefined, &slots->calendar}, &slots->value.plain.date);
+        case TA_TEMPORAL_PLAIN_TIME: return ta_to_time(state, (ta_temporal_input){item, undefined, &slots->calendar}, &slots->value.plain.time);
+        case TA_TEMPORAL_PLAIN_YEAR_MONTH: return ta_to_year_month(state, (ta_temporal_input){item, undefined, &slots->calendar}, &slots->value.plain.date);
+        case TA_TEMPORAL_PLAIN_MONTH_DAY: return ta_to_month_day(state, (ta_temporal_input){item, undefined, &slots->calendar}, &slots->value.plain.date);
         default: {
             ta_iso_date_time value;
-            if (!ta_to_date_time(state, (ta_temporal_input){item, undefined}, &value)) return false;
+            if (!ta_to_date_time(state, (ta_temporal_input){item, undefined, &slots->calendar}, &value)) return false;
             slots->value.plain.date = value.date;
             slots->value.plain.time = value.time;
             return true;
@@ -1401,14 +1647,14 @@ static bool ta_from(ta_tinyscript_executor *state, ta_temporal_kind kind, const 
     bool done;
     switch (kind) {
         case TA_TEMPORAL_INSTANT: done = ta_to_instant(state, item, &slots.value.epoch); break;
-        case TA_TEMPORAL_ZONED_DATE_TIME: done = ta_to_zoned(state, (ta_temporal_input){item, options}, &slots); break;
-        case TA_TEMPORAL_PLAIN_DATE: done = ta_to_date(state, (ta_temporal_input){item, options}, &slots.value.plain.date); break;
-        case TA_TEMPORAL_PLAIN_TIME: done = ta_to_time(state, (ta_temporal_input){item, options}, &slots.value.plain.time); break;
-        case TA_TEMPORAL_PLAIN_YEAR_MONTH: done = ta_to_year_month(state, (ta_temporal_input){item, options}, &slots.value.plain.date); break;
-        case TA_TEMPORAL_PLAIN_MONTH_DAY: done = ta_to_month_day(state, (ta_temporal_input){item, options}, &slots.value.plain.date); break;
+        case TA_TEMPORAL_ZONED_DATE_TIME: done = ta_to_zoned(state, (ta_temporal_input){item, options, NULL}, &slots); break;
+        case TA_TEMPORAL_PLAIN_DATE: done = ta_to_date(state, (ta_temporal_input){item, options, &slots.calendar}, &slots.value.plain.date); break;
+        case TA_TEMPORAL_PLAIN_TIME: done = ta_to_time(state, (ta_temporal_input){item, options, &slots.calendar}, &slots.value.plain.time); break;
+        case TA_TEMPORAL_PLAIN_YEAR_MONTH: done = ta_to_year_month(state, (ta_temporal_input){item, options, &slots.calendar}, &slots.value.plain.date); break;
+        case TA_TEMPORAL_PLAIN_MONTH_DAY: done = ta_to_month_day(state, (ta_temporal_input){item, options, &slots.calendar}, &slots.value.plain.date); break;
         default: {
             ta_iso_date_time value;
-            done = ta_to_date_time(state, (ta_temporal_input){item, options}, &value);
+            done = ta_to_date_time(state, (ta_temporal_input){item, options, &slots.calendar}, &value);
             slots.value.plain.date = value.date;
             slots.value.plain.time = value.time;
             break;
@@ -1486,18 +1732,18 @@ bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_ca
             return kind == TA_TEMPORAL_ZONED_DATE_TIME ? ta_zoned_with(state, &slots, &call->args) : ta_plain_with(state, &slots, &call->args);
         case TA_DO_WITHPLAINTIME:
             local.time = ta_midnight;
-            if (ta_tag_kind(first.bits) != TA_VOID && !ta_to_time(state, (ta_temporal_input){first, undefined}, &local.time)) return false;
-            if (kind == TA_TEMPORAL_PLAIN_DATE_TIME) return ta_make_date_time(state, &local);
+            if (ta_tag_kind(first.bits) != TA_VOID && !ta_to_time(state, (ta_temporal_input){first, undefined, NULL}, &local.time)) return false;
+            if (kind == TA_TEMPORAL_PLAIN_DATE_TIME) return ta_make_date_time(state, &local, slots.calendar);
             if (ta_tag_kind(first.bits) == TA_VOID) return ta_start_of_day(state, (ta_zoned_date){local.date, slots.zone}, &epoch) &&
-                ta_make_zoned(state, epoch, slots.zone);
-            return ta_epoch_for(state, &(ta_zone_query){slots.zone, local, TA_DISAMBIGUATE_COMPATIBLE}, &epoch) && ta_make_zoned(state, epoch, slots.zone);
+                ta_make_zoned(state, &(ta_zoned_make){epoch, slots.zone, slots.calendar});
+            return ta_epoch_for(state, &(ta_zone_query){slots.zone, local, TA_DISAMBIGUATE_COMPATIBLE}, &epoch) && ta_make_zoned(state, &(ta_zoned_make){epoch, slots.zone, slots.calendar});
         case TA_DO_WITHTIMEZONE: {
             ta_time_zone zone;
-            return ta_temporal_zone(state, first, &zone) && ta_make_zoned(state, slots.value.epoch, zone);
+            return ta_temporal_zone(state, first, &zone) && ta_make_zoned(state, &(ta_zoned_make){slots.value.epoch, zone, slots.calendar});
         }
         case TA_DO_WITHCALENDAR:
             if (ta_tag_kind(first.bits) == TA_VOID) return ta_temporal_type_error(state, "withCalendar requires a calendar");
-            return ta_calendar_argument(state, first) && ta_temporal_object(state, &slots, undefined);
+            return ta_calendar_argument(state, first, &slots.calendar) && ta_temporal_object(state, &slots, undefined);
         case TA_DO_ADD: return ta_add(state, &(ta_temporal_operation){&slots, &call->args, false});
         case TA_DO_SUBTRACT: return ta_add(state, &(ta_temporal_operation){&slots, &call->args, true});
         case TA_DO_UNTIL: return ta_difference(state, &(ta_temporal_operation){&slots, &call->args, false});
@@ -1506,38 +1752,43 @@ bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_ca
         case TA_DO_EQUALS: {
             ta_temporal_slots other = {.kind = (uint8_t)kind};
             if (!ta_to_kind(state, first, &other)) return false;
-            bool equal = !ta_slots_compare(&slots, &other) && (kind != TA_TEMPORAL_ZONED_DATE_TIME || ta_zone_equal(state, slots.zone, other.zone));
+            bool equal = !ta_slots_compare(&slots, &other) && slots.calendar == other.calendar && (kind != TA_TEMPORAL_ZONED_DATE_TIME || ta_zone_equal(state, slots.zone, other.zone));
             return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, equal));
         }
         case TA_DO_TOSTRING: return ta_string_of(state, &slots, first);
         case TA_DO_TOJSON: case TA_DO_TOLOCALESTRING: return ta_string_of(state, &slots, undefined);
         case TA_DO_TOPLAINDATE:
             if (kind == TA_TEMPORAL_PLAIN_YEAR_MONTH || kind == TA_TEMPORAL_PLAIN_MONTH_DAY) return ta_partial_to_date(state, &slots, first);
-            return ta_make_date(state, local.date);
+            return ta_make_date(state, local.date, slots.calendar);
         case TA_DO_TOPLAINTIME: return ta_make_time(state, local.time);
         case TA_DO_TOPLAINDATETIME:
             if (kind == TA_TEMPORAL_PLAIN_DATE) {
                 local.time = ta_midnight;
-                if (ta_tag_kind(first.bits) != TA_VOID && !ta_to_time(state, (ta_temporal_input){first, undefined}, &local.time)) return false;
+                if (ta_tag_kind(first.bits) != TA_VOID && !ta_to_time(state, (ta_temporal_input){first, undefined, NULL}, &local.time)) return false;
             }
-            return ta_make_date_time(state, &local);
-        case TA_DO_TOPLAINYEARMONTH: return ta_make_year_month(state, (ta_iso_date){local.date.year, local.date.month, 1});
-        case TA_DO_TOPLAINMONTHDAY: return ta_make_month_day(state, (ta_iso_date){1972, local.date.month, local.date.day});
+            return ta_make_date_time(state, &local, slots.calendar);
+        case TA_DO_TOPLAINYEARMONTH: case TA_DO_TOPLAINMONTHDAY: {
+            ta_temporal_kind made = operation == TA_DO_TOPLAINYEARMONTH ? TA_TEMPORAL_PLAIN_YEAR_MONTH : TA_TEMPORAL_PLAIN_MONTH_DAY;
+            ta_iso_date reference;
+            if (!ta_calendar_reference(state, &(ta_reference_request){slots.calendar, made, local.date}, &reference)) return false;
+            return made == TA_TEMPORAL_PLAIN_YEAR_MONTH ? ta_make_year_month(state, reference, slots.calendar) :
+                                                          ta_make_month_day(state, reference, slots.calendar);
+        }
         case TA_DO_TOZONEDDATETIME: {
-            if (kind == TA_TEMPORAL_PLAIN_DATE) return ta_date_to_zoned(state, local.date, first);
+            if (kind == TA_TEMPORAL_PLAIN_DATE) return ta_date_to_zoned(state, &slots, first);
             ta_zone_query query = {.local = local};
             ta_binary64 options;
             if (!ta_temporal_zone(state, first, &query.zone) || !ta_temporal_options(state, second, &options) ||
                 !ta_disambiguation_option(state, options, &query.disambiguation)) return false;
-            return ta_epoch_for(state, &query, &epoch) && ta_make_zoned(state, epoch, query.zone);
+            return ta_epoch_for(state, &query, &epoch) && ta_make_zoned(state, &(ta_zoned_make){epoch, query.zone, slots.calendar});
         }
         case TA_DO_TOZONEDDATETIMEISO: {
             ta_time_zone zone;
-            return ta_temporal_zone(state, first, &zone) && ta_make_zoned(state, slots.value.epoch, zone);
+            return ta_temporal_zone(state, first, &zone) && ta_make_zoned(state, &(ta_zoned_make){slots.value.epoch, zone, TA_CALENDAR_ID_ISO8601});
         }
         case TA_DO_TOINSTANT: return ta_make_instant(state, slots.value.epoch);
         case TA_DO_STARTOFDAY:
-            return ta_start_of_day(state, (ta_zoned_date){local.date, slots.zone}, &epoch) && ta_make_zoned(state, epoch, slots.zone);
+            return ta_start_of_day(state, (ta_zoned_date){local.date, slots.zone}, &epoch) && ta_make_zoned(state, &(ta_zoned_make){epoch, slots.zone, slots.calendar});
         case TA_DO_GETTIMEZONETRANSITION: {
             static const char *const directions[] = {"next", "previous", NULL};
             int direction;
@@ -1552,7 +1803,7 @@ bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_ca
             if (direction < 0) return ta_temporal_range_error(state, "direction is required");
             if (!ta_zone_transition(state, &(ta_zone_transition_query){slots.zone, slots.value.epoch, direction == 0}, &epoch))
                 return ta_push_slot(state, ta_pack_value(TA_NULL, 0));
-            return ta_make_zoned(state, epoch, slots.zone);
+            return ta_make_zoned(state, &(ta_zoned_make){epoch, slots.zone, slots.calendar});
         }
         default: return ta_temporal_type_error(state, "Temporal objects have no valueOf: use compare or toString");
     }
@@ -1618,7 +1869,7 @@ bool ta_temporal_type_construct(ta_tinyscript_executor *state, const ta_temporal
             ta_parsed_zone parsed_kind = ta_iso_parse_zone_name(units, &slots.zone, &parsed);
             if (parsed_kind == TA_PARSED_ZONE_NONE) return ta_temporal_range_error(state, "Unknown or invalid time zone");
             if (parsed_kind == TA_PARSED_ZONE_NAMED && !ta_parsed_named_zone(state, &(ta_zone_text){units, &parsed}, &slots.zone)) return false;
-            if (!ta_calendar_name(state, ta_argument_at(&call->args, 2))) return false;
+            if (!ta_calendar_identifier(state, ta_argument_at(&call->args, 2), &slots.calendar)) return false;
             break;
         }
         case TA_TEMPORAL_PLAIN_TIME:
@@ -1628,13 +1879,13 @@ bool ta_temporal_type_construct(ta_tinyscript_executor *state, const ta_temporal
             break;
         case TA_TEMPORAL_PLAIN_DATE:
             if (!ta_integer_arguments_of(state, call, (ta_integer_arguments){0, 3, required, parts}) ||
-                !ta_calendar_name(state, ta_argument_at(&call->args, 3)) || !ta_date_of_parts(state, parts, &slots.value.plain.date)) return false;
+                !ta_calendar_identifier(state, ta_argument_at(&call->args, 3), &slots.calendar) || !ta_date_of_parts(state, parts, &slots.value.plain.date)) return false;
             if (!ta_iso_date_within_limits(slots.value.plain.date)) return ta_temporal_range_error(state, "Date out of range");
             break;
         case TA_TEMPORAL_PLAIN_DATE_TIME: {
             if (!ta_integer_arguments_of(state, call, (ta_integer_arguments){0, 3, required, parts}) ||
                 !ta_integer_arguments_of(state, call, (ta_integer_arguments){3, 6, 0, parts + 3}) ||
-                !ta_calendar_name(state, ta_argument_at(&call->args, 9)) || !ta_date_of_parts(state, parts, &slots.value.plain.date)) return false;
+                !ta_calendar_identifier(state, ta_argument_at(&call->args, 9), &slots.calendar) || !ta_date_of_parts(state, parts, &slots.value.plain.date)) return false;
             if (!ta_valid_time_parts(parts + 3)) return ta_temporal_range_error(state, "Invalid time");
             slots.value.plain.time = ta_time_of_parts(parts + 3);
             ta_iso_date_time value = {slots.value.plain.date, slots.value.plain.time};
@@ -1643,7 +1894,7 @@ bool ta_temporal_type_construct(ta_tinyscript_executor *state, const ta_temporal
         }
         case TA_TEMPORAL_PLAIN_YEAR_MONTH:
             if (!ta_integer_arguments_of(state, call, (ta_integer_arguments){0, 2, required, parts}) ||
-                !ta_calendar_name(state, ta_argument_at(&call->args, 2)) ||
+                !ta_calendar_identifier(state, ta_argument_at(&call->args, 2), &slots.calendar) ||
                 !ta_integer_arguments_of(state, call, (ta_integer_arguments){3, 1, 1, parts + 2}) ||
                 !ta_date_of_parts(state, parts, &slots.value.plain.date)) return false;
             if (!ta_iso_year_month_within_limits(slots.value.plain.date.year, slots.value.plain.date.month))
@@ -1651,7 +1902,7 @@ bool ta_temporal_type_construct(ta_tinyscript_executor *state, const ta_temporal
             break;
         default: /* PlainMonthDay(month, day, calendar, referenceISOYear) */
             if (!ta_integer_arguments_of(state, call, (ta_integer_arguments){0, 2, required, parts + 1}) ||
-                !ta_calendar_name(state, ta_argument_at(&call->args, 2)) ||
+                !ta_calendar_identifier(state, ta_argument_at(&call->args, 2), &slots.calendar) ||
                 !ta_integer_arguments_of(state, call, (ta_integer_arguments){3, 1, 1972, parts})) return false;
             {
                 double ordered[3] = {parts[0], parts[1], parts[2]};

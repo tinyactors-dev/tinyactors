@@ -120,6 +120,10 @@ Temporal RangeError
     <description>tests/intl-collator.js runs and prints what it should: Intl.Collator over CLDR's root collation, its options and the u extension's kf and kn, every expected order ICU's.</description>
     <command args="run tests/intl-collator.js"><stdout>0</stdout></command>
   </case>
+  <case id="intl-calendar">
+    <description>tests/intl-calendar.js runs and prints what it should: Temporal in the rule-based calendars (hebrew, persian, ethiopic, islamic, japanese, roc and the others), their fields, eras and reference dates, every expected value ICU's.</description>
+    <command args="run tests/intl-calendar.js"><stdout>0</stdout></command>
+  </case>
   <case id="intl-to-locale">
     <description>localeCompare, Number's and Date's toLocaleString methods and toLocaleLowerCase and toLocaleUpperCase go through Intl: "en" built in, other locales from the host's data when --locale-data gives it.</description>
     <command args="run --locale-data tests/intl-data tests/intl-to-locale.js"><stdout>"1/4/2026, 4:05:06 AM"

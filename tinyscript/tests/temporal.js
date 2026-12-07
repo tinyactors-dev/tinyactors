@@ -36,7 +36,7 @@ export function main() {
   if (T.ZonedDateTime.from("2020-03-08T02:30[UTC]").add({ days: 1, hours: 1 }).toString() !== "2020-03-09T03:30:00+00:00[UTC]" ||
       z.until(z.add({ hours: 49 }), { largestUnit: "day" }).toString() !== "P2DT1H") return 12;
   try { T.ZonedDateTime.from("2020-01-01T00:00+01:00[+02:00]"); return 13; } catch (e) { if (!(e instanceof RangeError)) return 13; }
-  try { T.PlainDate.from("2020-01-01[u-ca=hebrew]"); return 14; } catch (e) { if (!(e instanceof RangeError)) return 14; }
+  try { T.PlainDate.from("2020-01-01[u-ca=nope]"); return 14; } catch (e) { if (!(e instanceof RangeError)) return 14; }
   if (new Date(0).toTemporalInstant().toString() !== "1970-01-01T00:00:00Z") return 15;
   if (!(T.Now.instant() instanceof T.Instant) || T.Now.timeZoneId() !== "UTC" ||
       T.Now.zonedDateTimeISO("+01:00").offset !== "+01:00" || !(T.Now.plainDateISO() instanceof T.PlainDate)) return 16;

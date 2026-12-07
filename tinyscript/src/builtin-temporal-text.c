@@ -1,6 +1,6 @@
 /* Temporal's text (p4-temporal): the ISO 8601 and RFC 9557 strings the Temporal grammar accepts,
  * read from a string's UTF-16 units, and the strings the toString methods write. */
-#include "temporal.h"
+#include "intl-calendar.h"
 
 /* --- Reading ------------------------------------------------------------------------------------ */
 
@@ -230,14 +230,21 @@ ta_time_zone ta_iso_zone_of(const ta_iso_parse *parsed)
     return (ta_time_zone){TA_ZONE_UTC, 0};
 }
 
-ta_calendar_answer ta_iso_calendar_of(ta_bytes units)
+bool ta_iso_calendar_of(ta_bytes units, uint8_t *calendar)
 {
-    static const char iso[] = "iso8601";
+    /* The longest identifier is ethiopic-amete-alem; a longer one names no calendar. */
+    uint8_t ascii[24];
     ta_iso_scan scan = {units, 0, (uint32_t)(units.length / 2)};
-    if (scan.length != sizeof iso - 1) return TA_CALENDAR_UNKNOWN;
-    for (uint32_t index = 0; index < scan.length; ++index)
-        if (ta_lower(ta_scan_char(&scan, index)) != (unsigned)iso[index]) return TA_CALENDAR_UNKNOWN;
-    return TA_CALENDAR_ISO;
+    if (scan.length > sizeof ascii) return false;
+    for (uint32_t index = 0; index < scan.length; ++index) {
+        unsigned character = ta_scan_char(&scan, index);
+        if (character >= 0x80) return false;
+        ascii[index] = (uint8_t)character;
+    }
+    ta_calendar_id id;
+    if (!ta_calendar_named((ta_bytes){ascii, scan.length}, &id)) return false;
+    *calendar = (uint8_t)id;
+    return true;
 }
 
 /* The time zone annotation, then the other annotations: a key and a value; only the first u-ca
@@ -290,7 +297,7 @@ static bool ta_scan_annotations(ta_iso_scan *scan, ta_iso_parse *out)
         if (critical) critical_calendar = true;
         if (!calendars++) {
             ta_bytes text = {scan->units.data + 2 * value, 2 * value_length};
-            out->calendar_other = ta_iso_calendar_of(text) != TA_CALENDAR_ISO;
+            out->calendar_unknown = !ta_iso_calendar_of(text, &out->calendar);
         }
     }
     return !(calendars > 1 && critical_calendar);
@@ -372,7 +379,9 @@ bool ta_iso_parse_text(ta_bytes units, ta_parse_goal goal, ta_iso_parse *out)
         case TA_PARSE_YEAR_MONTH:
             if (ta_scan_year(&scan, &out->date.year)) {
                 ta_take(&scan, '-');
-                if (ta_scan_month(&scan, &out->date.month) && ta_scan_annotations(&scan, out) && ta_at_end(&scan)) return true;
+                /* The short form names the ISO calendar only: another calendar's year-month needs its day. */
+                if (ta_scan_month(&scan, &out->date.month) && ta_scan_annotations(&scan, out) && ta_at_end(&scan))
+                    return out->calendar == TA_CALENDAR_ID_ISO8601 && !out->calendar_unknown;
             }
             scan.at = 0;
             *out = (ta_iso_parse){.date = {1972, 1, 1}};
@@ -382,7 +391,8 @@ bool ta_iso_parse_text(ta_bytes units, ta_parse_goal goal, ta_iso_parse *out)
             if (scan.at != 1 && ta_scan_month(&scan, &out->date.month)) {
                 ta_take(&scan, '-');
                 if (ta_scan_day(&scan, &out->date.day) && ta_scan_annotations(&scan, out) && ta_at_end(&scan))
-                    return out->date.day <= ta_iso_days_in_month(1972, out->date.month);
+                    return out->date.day <= ta_iso_days_in_month(1972, out->date.month) && out->calendar == TA_CALENDAR_ID_ISO8601 &&
+                        !out->calendar_unknown;
             }
             scan.at = 0;
             *out = (ta_iso_parse){.date = {1972, 1, 1}};
