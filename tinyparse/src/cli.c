@@ -576,6 +576,8 @@ static void print_usage(FILE *stream)
         "                                  compile and write a binary grammar\n"
         "  c <grammar.scm> --out <file.c> [--bundle|--parser|--parser-lib] [--name P]\n"
         "                                  emit C source (module or standalone)\n"
+        "  go <grammar.scm> --out <file.go> [--lib] [--package NAME]\n"
+        "                                  emit zero-FFI Go parser source\n"
         "  linearize <grammar> --input <file>\n"
         "                                  print the tree's ENTER/LEAF/EXIT stream\n"
         "  query <grammar> <query.scm> --input <file>\n"
@@ -1210,6 +1212,116 @@ static int command_emit(int argc, char **argv)
     result = tinyparse_emit_c(engine, grammar, flags, &emitted);
     if (result != TINYPARSE_OK) {
         fprintf(stderr, "tinyparse: error: cannot emit C source\n");
+        return 1;
+    }
+
+    out = fopen(out_path, "wb");
+    if (out == NULL) {
+        fprintf(stderr, "tinyparse: error: cannot write '%s'\n", out_path);
+        return 1;
+    }
+    if (fwrite(emitted.pointer, 1, emitted.length, out) != emitted.length) {
+        fprintf(stderr, "tinyparse: error: short write to '%s'\n", out_path);
+        fclose(out);
+        return 1;
+    }
+    fclose(out);
+    return 0;
+}
+
+/* ** go <grammar.scm> --out <file.go> [--lib] [--package NAME]: compile the
+** grammar, emit a zero-FFI pure Go parser via tinyparse_emit_go, and write the
+** bytes to the output file. */
+static int command_emit_go(int argc, char **argv)
+{
+    tinyparse_engine    *engine;
+    tinyparse_grammar   *grammar = NULL;
+    tinyparse_source     source;
+    tinyparse_result     result;
+    tinyparse_string     emitted;
+    tinyparse_go_options options;
+    char  *grammar_bytes;
+    size_t grammar_length;
+    const char *out_path = NULL;
+    const char *package_name = NULL;
+    uint32_t flags = 0;
+    cli_grammar_source src;
+    FILE  *out;
+    int    i;
+
+    if (argc < 1) {
+        fprintf(stderr, "tinyparse: error: go needs a grammar path\n");
+        return 1;
+    }
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--out") == 0 && i + 1 < argc)
+            out_path = argv[++i];
+        else if (strcmp(argv[i], "--lib") == 0)
+            flags |= TINYPARSE_EMIT_GO_LIBRARY;
+        else if (strcmp(argv[i], "--package") == 0 && i + 1 < argc)
+            package_name = argv[++i];
+    }
+    if (out_path == NULL) {
+        fprintf(stderr, "tinyparse: error: go needs --out\n");
+        return 1;
+    }
+
+    cli_resolve_grammar_source(argv[0], &src);
+    if (src.embedded != NULL) {
+        source.name          = cli_text(src.embedded->name);
+        source.bytes.pointer = src.embedded->grammar_bytes;
+        source.bytes.length  = (uint32_t)src.embedded->grammar_length;
+    } else {
+        grammar_bytes = read_all(src.grammar_path, &grammar_length);
+        if (grammar_bytes == NULL) {
+            fprintf(stderr, "tinyparse: error: cannot read grammar '%s'\n",
+                    src.grammar_path);
+            return 1;
+        }
+        source.name          = cli_text(src.grammar_path);
+        source.bytes.pointer = (const uint8_t *)grammar_bytes;
+        source.bytes.length  = (uint32_t)grammar_length;
+    }
+
+    engine = open_engine();
+    if (engine == NULL) {
+        fprintf(stderr, "tinyparse: error: out of memory\n");
+        return 1;
+    }
+
+    cli_install_builtin_classes(engine);
+    cli_install_module_resolver(engine, src.grammar_path);
+    if (src.embedded != NULL) {
+        if (cli_apply_embedded(engine, src.embedded) != TINYPARSE_OK)
+            return 1;
+    } else if (src.is_package &&
+               cli_apply_package(engine, src.manifest_path) != TINYPARSE_OK) {
+        return 1;
+    }
+    for (i = 1; i < argc; i++)
+        if (strcmp(argv[i], "--param") == 0 && i + 1 < argc)
+            cli_set_param(engine, argv[++i]);
+
+    result = tinyparse_compile_scheme(engine, source, &grammar);
+    if (result != TINYPARSE_OK) {
+        tinyparse_string fault = tinyparse_fault(engine);
+        fprintf(stderr, "error: %.*s\n", (int)fault.length,
+                (const char *)fault.pointer);
+        return 1;
+    }
+
+    options.grammar = grammar;
+    options.flags = flags;
+    if (package_name != NULL) {
+        options.package_name = cli_text(package_name);
+    } else {
+        options.package_name.pointer = NULL;
+        options.package_name.length = 0;
+    }
+
+    result = tinyparse_emit_go(engine, options, &emitted);
+    if (result != TINYPARSE_OK) {
+        fprintf(stderr, "tinyparse: error: cannot emit Go source\n");
         return 1;
     }
 
@@ -2315,6 +2427,8 @@ int main(int argc, char **argv)
         return command_pack(argc - 2, argv + 2);
     if (strcmp(argv[1], "c") == 0)
         return command_emit(argc - 2, argv + 2);
+    if (strcmp(argv[1], "go") == 0)
+        return command_emit_go(argc - 2, argv + 2);
     if (strcmp(argv[1], "linearize") == 0)
         return command_linearize(argc - 2, argv + 2);
     if (strcmp(argv[1], "query") == 0)

@@ -221,6 +221,31 @@ TINYPARSE_API tinyparse_result tinyparse_emit_c(
     tinyparse_string        *out_source
 );
 
+/* ** tinyparse_emit_go flag: emit a reusable Go library package with no main()
+** (`tinyparse go --lib`). Without this flag, tinyparse_emit_go emits a
+** standalone `package main` program that parses standard input and prints the
+** CST and diagnostics in the format of `tinyparse run --dump-tree`. */
+#define TINYPARSE_EMIT_GO_LIBRARY 0x1u
+
+/* ** Options for tinyparse_emit_go. package_name may be empty: standalone mode
+** defaults to "main", library mode defaults to the sanitized grammar name (or
+** "parser" when unnamed). */
+typedef struct tinyparse_go_options {
+    const tinyparse_grammar *grammar;
+    uint32_t                 flags;
+    tinyparse_string         package_name;
+} tinyparse_go_options;
+
+/* ** Emit zero-FFI Go source for a compiled grammar: flat primitive []int32 CST
+** nodes, stackless per-rule functions with a thin outer trampoline, and no cgo
+** or external dependencies. The text lives in the engine until the grant is
+** freed; the library does no I/O. */
+TINYPARSE_API tinyparse_result tinyparse_emit_go(
+    tinyparse_engine     *engine,
+    tinyparse_go_options  options,
+    tinyparse_string     *out_source
+);
+
 /* ** Emit the grammar's node types as JSON, the document `tinyparse
 ** node-types` prints: an array with one object per named rule and token, in
 ** definition order, each with "type", "named", "fields" and, for a rule with

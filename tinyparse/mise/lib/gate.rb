@@ -171,6 +171,22 @@ module Tinyparse
       end
     end
 
+    # A standalone Go parser generated from `grammar` with `tinyparse go`,
+    # compiled with the pinned Go toolchain; one per grammar per gate.
+    def go_parser(grammar)
+      key = "go_#{grammar.to_s.delete_prefix("#{ROOT}/").gsub(/[^A-Za-z0-9.]+/, '_')}"
+      @lock.synchronize { @parsers[key] ||= Mutex.new }.synchronize do
+        binary = scratch.join("parser_#{key}")
+        return binary if binary.file?
+
+        source = scratch.join("parser_#{key}.go")
+        cli!('go', grammar, '--out', source)
+        Toolchain::Tool[:go].run('build', '-o', binary.to_s, source.to_s,
+                                 env: { 'CGO_ENABLED' => '0' })
+        binary
+      end
+    end
+
     # A program for this machine of `inputs` (C files, objects, archives),
     # with the public header and src/ on the include path.
     def program(inputs, binary, flags: [])
