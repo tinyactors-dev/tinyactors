@@ -988,6 +988,19 @@ globalThis.events.push("rates end");</file>
     <command args="run defer-tla/main.js"><stdout>[["rates start","rates end"],200,["rates start","rates end","receipt"]]</stdout></command>
     <command args="run --target wasm-host defer-tla/main.js"><stdout>[["rates start","rates end"],200,["rates start","rates end","receipt"]]</stdout></command>
   </case>
+  <case id="script-imports-itself">
+    <description>A Script whose import() names its own file gets a module of the same text, evaluated once as a module of its own: the text runs twice, as the Script and as the module, and the module's import() of itself gets its own namespace.</description>
+    <file name="script-self/checkout.js">console.log("checkout ran");
+import("./checkout.js").then((ns) =&gt; console.log("imported", typeof ns));</file>
+    <command args="run --script script-self/checkout.js"><stdout>checkout ran
+checkout ran
+imported object
+imported object</stdout></command>
+    <command args="run --target wasm-host --script script-self/checkout.js"><stdout>checkout ran
+checkout ran
+imported object
+imported object</stdout></command>
+  </case>
   <case id="import-defer-early-read">
     <description>A deferred namespace read before the start reaches its module, which another module imports eagerly, evaluates the module then, and the start does not evaluate it again.</description>
     <file name="defer-early/reader.js">import defer * as order from "./order.js";

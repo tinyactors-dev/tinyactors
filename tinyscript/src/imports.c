@@ -137,10 +137,15 @@ bool ta_commonjs_supplied(ta_compilation *compilation, ta_program *program, uint
 static uint32_t ta_read_source(const ta_module_reader *reader, ta_source_path path)
 {
     const ta_compilation *compilation = reader->compilation;
+    const ta_tinyscript_compile_request *request = compilation->request;
     ta_bytes base = path.folder, relative = path.relative;
     for (uint32_t index = 0; index < compilation->source_count; ++index) {
         ta_bytes name = compilation->sources[index].name;
-        if (name.length == base.length + relative.length && ta_equal((ta_bytes){name.data, base.length}, base) &&
+        bool script = false;
+        for (uint32_t i = 0; i < request->script_count; ++i) script |= request->scripts[i].source == index;
+        /* A Script's file imported is a module of its own, read again (16.2.1.7, a Source Text
+         * Module Record of the same text), as the module whose name it has. */
+        if (!script && name.length == base.length + relative.length && ta_equal((ta_bytes){name.data, base.length}, base) &&
             ta_equal((ta_bytes){name.data + base.length, relative.length}, relative)) return index;
     }
     return ta_resolve_source(reader, path);
