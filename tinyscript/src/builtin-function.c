@@ -314,6 +314,8 @@ static bool ta_async_generator_prototype_base(ta_tinyscript_executor *state, ta_
     if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     double iterator = ta_pop(state);
     if (!ta_hidden_field(state, ta_new_record_at(state, iterator), (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_ASYNCITERATOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_ASYNC_ITERATOR)}) ||
+        !ta_hidden_field(state, ta_new_record_at(state, iterator), (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_ASYNCDISPOSE),
+            .value = ta_pack_value(TA_NATIVE, TA_NATIVE_ASYNC_ITERATOR_ASYNC_DISPOSE)}) ||
         !ta_new_record(state, ta_record_at(state, iterator), NULL)) return false;
     ta_record *base = ta_new_record_at(state, ta_pop(state));
     for (unsigned id = TA_NATIVE_ASYNC_GENERATOR_NEXT; id <= TA_NATIVE_ASYNC_GENERATOR_THROW; ++id)

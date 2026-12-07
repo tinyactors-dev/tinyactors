@@ -109,6 +109,9 @@ function main() {
   const early = ledger([1, 2]);
   const zipped = Iterator.zip([early.iterator, [3]]);
   if (zipped.return().done !== true || early.log.returned !== 1 || zipped.next().done !== true || early.log.next !== 0) return 38;
+  // @@dispose: the iterator's return, called with no arguments; undefined answered.
+  const disposed = ledger([1]);
+  if (disposed.iterator[Symbol.dispose]() !== undefined || disposed.log.returned !== 1 || [].values()[Symbol.dispose]() !== undefined) return 39;
   return 0;
 }
 

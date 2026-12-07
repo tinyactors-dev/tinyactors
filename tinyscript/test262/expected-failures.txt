@@ -273,17 +273,6 @@ built-ins/AsyncFunction/is-a-constructor.js
 built-ins/AsyncGeneratorFunction/has-instance.js
 built-ins/AsyncGeneratorFunction/is-a-constructor.js
 
-# built-ins/AsyncIteratorPrototype: 9 failing (wrong-output 4, runtime-error 5); most often Test262:AsyncTestFailure:Test262Error: Test262Error: Promise should be rejected Expected a CatchError to be thrown asynchronously but the function threw synchronously
-built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/invokes-return.js
-built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/is-function.js
-built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/length.js
-built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/name.js
-built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/prop-desc.js
-built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/return-val.js
-built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/throw-rejected-return.js
-built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/throw-return-getter.js
-built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/throw-return.js
-
 # built-ins/BigInt: 8 failing (runtime-error 8); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/BigInt/call-value-of-when-to-string-present.js
 built-ins/BigInt/constructor-coercion.js
@@ -380,17 +369,11 @@ built-ins/Function/prototype/toString/proxy-non-callable-throws.js
 built-ins/GeneratorFunction/has-instance.js
 built-ins/GeneratorFunction/is-a-constructor.js
 
-# built-ins/Iterator: 23 failing (runtime-error 23); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/Iterator: 17 failing (runtime-error 17); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/Iterator/concat/arguments-checked-in-order.js
 built-ins/Iterator/concat/get-iterator-method-only-once.js
 built-ins/Iterator/concat/get-iterator-method-throws.js
 built-ins/Iterator/from/iterable-primitives.js
-built-ins/Iterator/prototype/Symbol.dispose/invokes-return.js
-built-ins/Iterator/prototype/Symbol.dispose/is-function.js
-built-ins/Iterator/prototype/Symbol.dispose/length.js
-built-ins/Iterator/prototype/Symbol.dispose/name.js
-built-ins/Iterator/prototype/Symbol.dispose/prop-desc.js
-built-ins/Iterator/prototype/Symbol.dispose/return-val.js
 built-ins/Iterator/prototype/constructor/prop-desc.js
 built-ins/Iterator/prototype/constructor/weird-setter.js
 built-ins/Iterator/prototype/drop/argument-effect-order.js

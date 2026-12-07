@@ -1069,6 +1069,10 @@ bool ta_array_step_steps(ta_tinyscript_executor *state, ta_frame *driver, const 
  * toLocaleString's Invoke(this, "toString")), and the frame's truth conversion. */
 typedef struct { ta_binary64 value, key; bool truth_result; } ta_invoke_request;
 bool ta_invoke_start(ta_tinyscript_executor *state, const ta_invoke_request *request);
+/* %IteratorPrototype%[@@dispose] (async false) and %AsyncIteratorPrototype%[@@asyncDispose] (async
+ * true, answering a promise) on the same driver: GetMethod(value, "return") and its call. */
+typedef struct { ta_binary64 value; bool async, truth_result; } ta_dispose_request;
+bool ta_invoke_dispose_start(ta_tinyscript_executor *state, const ta_dispose_request *request);
 bool ta_invoke_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* regexp-protocol.c: RegExp.prototype's protocol methods, its flags getter and the RegExp String Iterator's next, the
  * frame and count as ta_iterator_method's, on the driver TA_DRIVER_REGEXP where ta_regexp_protocol_plain says

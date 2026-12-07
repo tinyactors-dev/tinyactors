@@ -277,7 +277,8 @@ bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family)
     if (!ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE)) {
         if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
         ta_record *base = ta_new_record_at(state, ta_pop(state));
-        if (!ta_hidden_field(state, base, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ITERATOR_ITERATOR)})) return false;
+        if (!ta_hidden_field(state, base, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ITERATOR_ITERATOR)}) ||
+            !ta_hidden_field(state, base, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_DISPOSE), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_ITERATOR_DISPOSE)})) return false;
         /* The iterator helpers' methods (27.1.4), run by the iteration driver (visit.c). */
         static const uint32_t helpers[] = {
             TA_NATIVE_PROTO_ITERATOR_MAP, TA_NATIVE_PROTO_ITERATOR_FILTER, TA_NATIVE_PROTO_ITERATOR_TAKE, TA_NATIVE_PROTO_ITERATOR_DROP,

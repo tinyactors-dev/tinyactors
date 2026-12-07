@@ -1270,6 +1270,11 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         return ta_iterator_method_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
     if (!construct && (id == TA_NATIVE_STATIC_ITERATOR_ZIP || id == TA_NATIVE_STATIC_ITERATOR_ZIPKEYED) && ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_zip_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* zip.c */
+    if (!construct && (id == TA_NATIVE_PROTO_ITERATOR_DISPOSE || id == TA_NATIVE_ASYNC_ITERATOR_ASYNC_DISPOSE) && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+        ta_binary64 self = frame[0];
+        state->hot.value_count = base;
+        return ta_invoke_dispose_start(state, &(ta_dispose_request){self, id == TA_NATIVE_ASYNC_ITERATOR_ASYNC_DISPOSE, truth_result}); /* invoke.c */
+    }
     if (!construct && id == TA_NATIVE_STATIC_MATH_SUMPRECISE && ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_sum_precise_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
     if (!construct && id == TA_NATIVE_STATIC_ARRAY_FROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
