@@ -613,11 +613,11 @@ the plan, so update both in one commit):
 | p4-realms | done (19f56002) | Several realms over one heap: test262's createRealm |
 | p4-shared-memory | done (b9285761) | SharedArrayBuffer, Atomics and test262's $262.agent |
 | p5-wide-intrinsics | done (fc252296a2f3) | Widen intrinsic ids from uint8_t (256 full) to uint16_t |
-| p5-bc-builtins-core | done (54d0c59736b4) | Precompiled privileged bytecode built-ins pipeline, program/module split, and sync pilot |
-| p5-bc-proxy | doing | Generic ECMA-262 Proxy §10.5, Reflect, Object.* and namespace operations in bytecode |
-| p5-bc-arrays | doing | Array, TypedArray, Iterator, Collection and DisposableStack built-ins in bytecode |
-| p5-bc-regexp-json | doing | RegExp protocol and JSON reviver/replacer/toJSON built-ins in bytecode |
-| p5-bc-promises-web | doing | Promise combinators, ShadowRealm wrappers and Web API reentrant shells in bytecode |
+| p5-bc-builtins-core | doing | Precompiled privileged bytecode built-ins pipeline, program/module split, and sync pilot |
+| p5-bc-proxy | todo | Generic ECMA-262 Proxy §10.5, Reflect, Object.* and namespace operations in bytecode |
+| p5-bc-arrays | todo | Array, TypedArray, Iterator, Collection and DisposableStack built-ins in bytecode |
+| p5-bc-regexp-json | todo | RegExp protocol and JSON reviver/replacer/toJSON built-ins in bytecode |
+| p5-bc-promises-web | todo | Promise combinators, ShadowRealm wrappers and Web API reentrant shells in bytecode |
 | p5-bc-cleanup | todo | Delete visit.c and dead C drivers, audit remaining ta_unsupported sites, full verification |
 
 `mise run census` fetches the pinned corpus, runs the census over it and
