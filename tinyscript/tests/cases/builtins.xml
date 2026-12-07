@@ -253,6 +253,37 @@ setter entered
   <description>tests/atomics.js runs and prints what it should: Atomics' operations on shared and unshared integer typed arrays, their refusals, and wait, waitAsync and notify against the CLI's waiter list.</description>
   <command args="run tests/atomics.js"><stdout>0</stdout></command>
   </case>
+  <case id="test262-agents">
+    <description>test262's $262.agent (test262/host-262.js, tools/agents.c): an agent runs on a thread of its own, receives the broadcast block and value, parks in Atomics.wait until the main agent's notify wakes it, and reports; a payment ledger's counter both agents add to keeps every addition.</description>
+    <file name="host-262.js" from="test262/host-262.js"/>
+    <file name="agents.js">
+const ledger = new Int32Array(new SharedArrayBuffer(12));
+$262.agent.start(`
+  $262.agent.receiveBroadcast(function (buffer, batch) {
+    const ledger = new Int32Array(buffer);
+    for (let i = 0; i &lt; 1000; ++i) Atomics.add(ledger, 2, 1);
+    Atomics.store(ledger, 1, 1);
+    $262.agent.report("batch " + batch + " " + Atomics.wait(ledger, 0, 0));
+    $262.agent.leaving();
+  });
+`);
+$262.agent.broadcast(ledger.buffer, 7);
+for (let i = 0; i &lt; 1000; ++i) Atomics.add(ledger, 2, 1);
+while (Atomics.load(ledger, 1) !== 1) $262.agent.sleep(1);
+let woken = 0;
+while ((woken = Atomics.notify(ledger, 0, 1)) === 0) $262.agent.sleep(1);
+let report;
+while ((report = $262.agent.getReport()) === null) $262.agent.sleep(1);
+console.log(woken, report, Atomics.load(ledger, 2));
+    </file>
+    <command args="run --script --global $host262=host-262.js#host262 agents.js"><stdout>1 batch 7 ok 2000</stdout></command>
+  </case>
+  <case id="cannot-block">
+    <description>--cannot-block runs the main agent as one that cannot suspend (test262's CanBlockIsFalse): Atomics.wait on shared memory throws a TypeError, even when the element differs; waitAsync and notify still answer.</description>
+    <file name="cannot-block.js">const ledger = new Int32Array(new SharedArrayBuffer(8)); let thrown = ""; try { Atomics.wait(ledger, 0, 1, 0); } catch (error) { thrown = error.constructor.name; } console.log(thrown, Atomics.waitAsync(ledger, 0, 1).value, Atomics.notify(ledger, 0));</file>
+    <command args="run --cannot-block cannot-block.js"><stdout>TypeError not-equal 0</stdout></command>
+    <command args="run cannot-block.js"><stdout> not-equal 0</stdout></command>
+  </case>
   <case id="native-accessors-without-dispatch">
     <description>A program that calls no function by value, and so has no dispatcher, still reads a built-in's getter and assigns through its setter.</description>
     <file name="native-accessors.js">

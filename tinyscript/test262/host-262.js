@@ -6,7 +6,23 @@
 // name). A module test gets none: the only ones that name $262 use
 // AbstractModuleSource, a stage-3 feature it skips. createRealm makes a guest realm in the
 // same session (p4-realms), whose global gets a $262 of its own; IsHTMLDDA is out of scope.
+// agent is the multi-agent API of SharedArrayBuffer's and Atomics' tests, over the CLI's host
+// requests (agent.*, tools/agents.c): start runs a Script on a thread of its own, whose $262 is
+// agent262's; broadcast hands each agent a SharedArrayBuffer and a value, and returns once each
+// took them.
 import { evaluateScript, createRealm } from "tinyscript:compiler";
+import { request, requestAsync } from "tinyscript:host";
+
+// What every agent's $262.agent has: sleep and monotonicNow.
+function clock(agent) {
+  agent.sleep = function (milliseconds) {
+    request("agent.sleep", [Number(milliseconds)]);
+  };
+  agent.monotonicNow = function () {
+    return request("agent.monotonicNow", []);
+  };
+  return agent;
+}
 
 // The $262 of a realm: evalScript runs source as a Script in it (ScriptEvaluation), global is
 // its global object.
@@ -31,6 +47,17 @@ function host(realm) {
     createRealm: function () {
       return host(createRealm());
     },
+    agent: clock({
+      start: function (source) {
+        request("agent.start", [String(source)]);
+      },
+      broadcast: function (buffer, value) {
+        request("agent.broadcast", [buffer, value === undefined ? 0 : value]);
+      },
+      getReport: function () {
+        return request("agent.getReport", []);
+      },
+    }),
   };
   realm.global.$262 = made;
   return made;
@@ -38,4 +65,24 @@ function host(realm) {
 
 export function host262() {
   return host({ global: globalThis, evalScript: function (source) { return evaluateScript(source); } });
+}
+
+// An agent's $262: receiveBroadcast's callback runs in a later job, once the main agent
+// broadcasts; report queues a string for the main agent's getReport.
+export function agent262() {
+  var made = host262();
+  made.agent = clock({
+    receiveBroadcast: function (callback) {
+      requestAsync("agent.receiveBroadcast", []).then(function (message) {
+        callback(message[0], message[1]);
+      });
+    },
+    report: function (value) {
+      request("agent.report", [String(value)]);
+    },
+    leaving: function () {
+      request("agent.leaving", []);
+    },
+  });
+  return made;
 }

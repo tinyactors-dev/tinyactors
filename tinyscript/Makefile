@@ -147,8 +147,9 @@ $(BUILD)/%.o: src/%.c | $(BUILD) $(GENERATED)
 $(BUILD)/libtinyscript.a: $(OBJ) $(PARSE_OBJ) $(PARSERS)
 	rm -f $@ && $(AR) rcs $@ $^
 
-$(BUILD)/tinyscript: tools/main.c $(BUILD)/libtinyscript.a $(BUILD)/cli.inc | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(filter-out %.inc,$^) -o $@
+# The tool alone uses threads (test262's agents, tools/agents.c); the library calls none.
+$(BUILD)/tinyscript: tools/main.c tools/agents.c tools/agents.h $(BUILD)/libtinyscript.a $(BUILD)/cli.inc | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -pthread $(filter-out %.inc %.h,$^) -o $@
 
 # The tool's command line (spec/cli.xml): its option and command tables and help texts, and the
 # inventory of callers still using the commands and flags it hides (spec/cli-callers.xml).
@@ -198,8 +199,9 @@ $(BUILD)/embedding/support.o: tests/embedding/support.c $(BUILD)/embedding-suite
 $(BUILD)/embedding/%.o: tests/embedding/%.c $(BUILD)/embedding/%.inc | $(GENERATED)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -MMD -MP -c $< -o $@
 
+# heap/shared_threads runs two executors on two threads (the test, not the library, starts them).
 $(BUILD)/embedding-test: $(EMBEDDING_OBJ) $(BUILD)/libtinyscript.a
-	$(CC) $(CFLAGS) $^ -o $@
+	$(CC) $(CFLAGS) -pthread $^ -o $@
 
 $(BUILD)/intl-host-test: tests/intl-host.c $(BUILD)/libtinyscript.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $^ -o $@

@@ -419,6 +419,12 @@ only one side, and the list of divergences is empty. The split run of
 the same day (`main` at 86107c21) agreed the same way: all 41,533 of
 that day's `tinyscript run` passes passed on the engine.
 
+The tests of SharedArrayBuffer, Atomics and `$262.agent` are the one
+listed category, `shared-memory`: `tinyscript-runtime.wasm` lends its executors
+no shared memory, so `new SharedArrayBuffer` is UNSUPPORTED on the
+engine, and `tests/wasm-host/host.mjs` answers no `atomics.*` or
+`agent.*` request.
+
 The first run found 32 divergences, which are now fixed. 18 were URI
 tests that throw tens of thousands of errors in one call: each throw to
 the engine lowered the runtime's C stack pointer, until it ran off the

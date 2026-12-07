@@ -69,6 +69,9 @@
     <option name="import-candidates" type="path" value="DIR" hidden="true">
       <summary>also compile DIR's .js, .mjs and .ts files as modules a computed import() can name</summary>
     </option>
+    <option name="cannot-block" type="flag" hidden="true">
+      <summary>run as an agent that cannot suspend: Atomics.wait throws a TypeError (test262's CanBlockIsFalse)</summary>
+    </option>
     <option name="help" short="h" type="flag">
       <summary>show this help</summary>
     </option>
@@ -89,6 +92,7 @@
       <uses option="locale-data"/><uses option="time-zone-data"/>
       <uses option="version"/>
       <uses option="import-candidates"/>
+      <uses option="cannot-block"/>
       <example command="tinyscript app.ts">run app.ts</example>
       <example command="tinyscript examples/cli hello world">run a directory with two arguments</example>
       <example command="tinyscript app.wasm">run an image</example>

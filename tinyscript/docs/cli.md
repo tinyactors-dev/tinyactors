@@ -162,3 +162,4 @@ These still work and are left out of the help. spec/cli-callers.xml lists who st
 | `tinyscript disassemble` | `tinyscript inspect` |
 | `--entrypoint FILE` | the entry file of a directory, in place of its index.ts or index.js (build, compile) |
 | `--import-candidates DIR` | also compile DIR's .js, .mjs and .ts files as modules a computed import() can name (run, build, check) |
+| `--cannot-block` | run as an agent that cannot suspend: Atomics.wait throws a TypeError (test262's CanBlockIsFalse) (run) |

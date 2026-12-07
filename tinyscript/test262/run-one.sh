@@ -63,11 +63,13 @@ for test in "$@"; do
         printf '%s\tskip\t%s\t%s\t%s\n' "$test" "$skip" "$featurelist" "$why"
         continue
     fi
-    module=no; async=no
+    # INTERPRETING.md: a CanBlockIsFalse test runs on a main agent that cannot suspend.
+    module=no; async=no; block=
     for flag in $flags; do
         case $flag in
             module) module=yes ;;
             async) async=yes ;;
+            CanBlockIsFalse) block=--cannot-block ;;
         esac
     done
 
@@ -122,7 +124,7 @@ for test in "$@"; do
     # INTERPRETING.md: the host's $262, for a Script: host-262.js's host262 makes it before the
     # test runs (tinyscript run --global).
     if test "$module" = yes; then
-        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run ${candidates:+--import-candidates "$candidates"} ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} "$name" \
+        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run $block ${candidates:+--import-candidates "$candidates"} ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} "$name" \
             > "$work/stdout" 2> "$work/stderr")
     else
         cp "$here/host-262.js" "$work/case/host-262.js"
@@ -132,7 +134,7 @@ for test in "$@"; do
             printf 'import { host262 } from "./host-262.js";\nimport { AbstractModuleSource } from "tinyscript:module-source";\nexport function sourced() { const made = host262(); made.AbstractModuleSource = AbstractModuleSource; return made; }\n' > "$work/case/host-source.js"
             host=host-source.js#sourced
         fi
-        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run ${candidates:+--import-candidates "$candidates"} ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} \
+        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run $block ${candidates:+--import-candidates "$candidates"} ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} \
             --script --global "\$host262=$host" "$name" > "$work/stdout" 2> "$work/stderr")
     fi
     status=$?

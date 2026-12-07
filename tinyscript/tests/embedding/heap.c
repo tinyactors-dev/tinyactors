@@ -1,6 +1,8 @@
 /* Heaps: growth, packing, the roots a collection keeps, and the host allocator. */
 #include "support.h"
 
+#include <pthread.h>
+
 /* An executor opened on a workspace that is not zeroed starts with nothing of its own from the
  * allocator: closing it at once gives nothing back (its grown backtrack stack is NULL, not the
  * workspace's bytes). */
@@ -825,6 +827,75 @@ done:
         host->released == host->created + host->opened, "closing the realm gives back the blocks Atomics used") && passed;
     free(storage);
     free(host);
+    return passed;
+}
+
+/* One realm's run of count on a thread of its own. */
+typedef struct {
+    ta_tinyscript_invocation *realm;
+    ta_tinyscript_status status;
+    double result;
+} counting_run;
+
+static void *count_on_thread(void *argument)
+{
+    counting_run *run = argument;
+    static const uint32_t arguments[] = {1, 0};
+    ta_tinyscript_outcome out;
+    run->status = run_export(run->realm, (export_call){.name = "count", .slots = arguments, .count = 2, .fuel = 1u << 30}, &out);
+    run->result = out.number;
+    return NULL;
+}
+
+enum { COUNTS_PER_THREAD = 20000 };
+
+/* Two executors on two host threads, each running a realm of its own module, add to the same
+ * block, which the host made, at once with Atomics.add: no addition is lost, and each realm's
+ * close gives back the references it took. A block crosses into a realm as a value that names it
+ * (version 2). */
+static int shared_threads(regions memory)
+{
+    if (host_protocol != 2) return 1;
+    regions second = memory;
+    second.image = malloc(IMAGE_BYTES);
+    second.module = malloc(MODULE_BYTES);
+    const ta_tinyscript_module *modules[2] = {prepare_fixture(memory, "tests/atomics-requests.js"), NULL};
+    if (second.image && second.module) modules[1] = prepare_fixture(second, "tests/atomics-requests.js");
+    shared_host *host = calloc(1, sizeof *host);
+    void *storage[2] = {malloc(RUN_BYTES), malloc(RUN_BYTES)}, *heaps[2] = {memory.frames, memory.other_frames};
+    ta_tinyscript_executor *executors[2] = {NULL, NULL};
+    counting_run runs[2] = {{0}};
+    /* {"b": tag 42000 over [1]}: the block the host makes, holding a reference of its own. */
+    static const uint8_t named[] = {0xa1, 0x61, 'b', 0xd9, 0xa4, 0x10, 0x81, 0x01};
+    int passed = modules[0] && modules[1] && host && storage[0] && storage[1] &&
+        shared_create(host, &(ta_tinyscript_shared_request){8, 8, 0}) != NULL;
+    for (int i = 0; passed && i < 2; ++i)
+        passed = ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {storage[i], RUN_BYTES, 0},
+                .shared = {host, shared_create, shared_open, shared_release}}, &executors[i]) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = 2, .executor = executors[i], .module = modules[i],
+                .workspace = {heaps[i], RUN_BYTES, 0}, .slot_count = 2}, &runs[i].realm) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_write_cbor_slot(runs[i].realm, &(ta_tinyscript_cbor_write){.slot = 1, .message = {named, sizeof named},
+                .scratch = {memory.compilation, RUN_BYTES, 0}}) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_write_slot(runs[i].realm, 0, &(ta_tinyscript_value){.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = COUNTS_PER_THREAD}) == TA_TINYSCRIPT_OK;
+    pthread_t threads[2];
+    int started[2] = {0, 0};
+    for (int i = 0; passed && i < 2; ++i) started[i] = passed = pthread_create(&threads[i], NULL, count_on_thread, &runs[i]) == 0;
+    for (int i = 0; i < 2; ++i)
+        if (started[i]) pthread_join(threads[i], NULL);
+    passed = check(passed && runs[0].status == TA_TINYSCRIPT_DONE && runs[1].status == TA_TINYSCRIPT_DONE &&
+            host->words[0][0] == 2 * COUNTS_PER_THREAD && host->opened == 2 &&
+            (runs[0].result == 2 * COUNTS_PER_THREAD || runs[1].result == 2 * COUNTS_PER_THREAD),
+            "two realms on two threads add to one block with Atomics.add, and no addition is lost");
+    for (int i = 0; i < 2; ++i) {
+        if (runs[i].realm) ta_tinyscript_close_realm(runs[i].realm);
+        if (executors[i]) ta_tinyscript_close_executor(executors[i]);
+        free(storage[i]);
+    }
+    passed = check(passed && host->released == host->created - 1 + host->opened && host->references[0] == 1,
+        "closing both realms gives back every reference they took; the host's own stays") && passed;
+    free(host);
+    free(second.image);
+    free(second.module);
     return passed;
 }
 

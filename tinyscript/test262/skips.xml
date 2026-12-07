@@ -7,13 +7,7 @@
 --><skips xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="skips.xsd">
   <skip flag="noStrict" reason="out-of-scope">Strict mode only: a sloppy behaviour exists only as an SCXML exception.</skip>
   <skip flag="raw" reason="out-of-scope">A raw test runs without the "use strict" directive and the harness; Tinyscript runs strict code only.</skip>
-  <skip flag="CanBlockIsTrue" reason="out-of-scope">Blocks the main agent (Atomics.wait); one thread per session by design.</skip>
-  <skip feature="IsHTMLDDA" reason="out-of-scope">document.all's [[IsHTMLDDA]] is a browser host hook Tinyscript does not provide.</skip>
-  <skip include="atomicsHelper.js" reason="out-of-scope">$262.agent: workers sharing memory; one thread per session by design.</skip>
-  <skip feature="SharedArrayBuffer" reason="out-of-scope">Shared memory between agents; one thread per session by design.</skip>
-  <skip feature="Atomics" reason="out-of-scope">Operations on shared memory between agents; one thread per session by design.</skip>
-  <skip path="built-ins/SharedArrayBuffer" reason="out-of-scope">Shared memory between agents; one thread per session by design.</skip>
-  <skip path="built-ins/Atomics" reason="out-of-scope">Operations on shared memory between agents; one thread per session by design.</skip><skip path="built-ins/ShadowRealm/prototype/evaluate/no-conditional-strict-mode.js" reason="out-of-scope">Sloppy mode in a ShadowRealm's code (assigning arguments, public as a name): Tinyscript runs strict code only (d-strict).</skip>
+  <skip feature="IsHTMLDDA" reason="out-of-scope">document.all's [[IsHTMLDDA]] is a browser host hook Tinyscript does not provide.</skip><skip path="built-ins/ShadowRealm/prototype/evaluate/no-conditional-strict-mode.js" reason="out-of-scope">Sloppy mode in a ShadowRealm's code (assigning arguments, public as a name): Tinyscript runs strict code only (d-strict).</skip>
   <skip path="built-ins/ShadowRealm/prototype/evaluate/no-conditional-strict-mode.js" reason="out-of-scope">Sloppy mode in a ShadowRealm's code (assigning arguments, public as a name): Tinyscript runs strict code only (d-strict).</skip>
   <skip feature="Intl.Era-monthcode" reason="stage-3">Intl era and monthCode for Temporal calendars.</skip>
 </skips>

@@ -27,3 +27,10 @@ export function waitAsync() {
 export function answer() {
   return globalThis.answer;
 }
+
+// Adds 1 to the first word of the block under holder.b, times times, atomically; the word it reads after.
+export function count(holder, times) {
+  const view = new Int32Array(holder.b);
+  for (let i = 0; i < times; ++i) Atomics.add(view, 0, 1);
+  return Atomics.load(view, 0);
+}
