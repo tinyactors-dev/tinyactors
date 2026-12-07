@@ -21,6 +21,7 @@ typedef struct {
     uint32_t catch_parameter; /* The catch scope whose parameter holds the node, a closure there
                                * too, or TA_RESOLVE_NONE: it sees the parameter, not the block's
                                * declarations, which share the scope (14.15.3). */
+    uint16_t symbol;    /* The node's own: its children's parent (ta_view). */
 } ta_resolve_frame;
 
 typedef enum { TA_WALK_DECLARE, TA_WALK_RESOLVE } ta_walk_phase;
@@ -62,13 +63,10 @@ static ta_node_view ta_view(ta_resolve_walk *walk)
 {
     const ta_syntax *syntax = walk->request->syntax;
     tinyparse_tree_cursor *cursor = ta_walk_cursor(walk);
-    ta_node_view view = {.symbol = ta_symbol(syntax, cursor), .field = ta_field(syntax, cursor),
-        .parent = TA_GRAMMAR_NO_SYMBOL, .start = tinyparse_tree_cursor_start_byte(cursor),
-        .end = tinyparse_tree_cursor_end_byte(cursor)};
-    tinyparse_tree_cursor_storage parent = walk->storage;
-    if (tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent))
-        view.parent = ta_symbol(syntax, (tinyparse_tree_cursor *)&parent);
-    return view;
+    /* The parent's symbol is its frame's, entered before it (ta_enter_context). */
+    return (ta_node_view){.symbol = ta_symbol(syntax, cursor), .field = ta_field(syntax, cursor),
+        .parent = walk->depth ? (ta_grammar_symbol)walk->frames[walk->depth - 1].symbol : TA_GRAMMAR_NO_SYMBOL,
+        .start = tinyparse_tree_cursor_start_byte(cursor), .end = tinyparse_tree_cursor_end_byte(cursor)};
 }
 
 static bool ta_function_symbol(ta_grammar_symbol symbol)
@@ -1005,6 +1003,7 @@ static void ta_enter_context(ta_resolve_walk *walk, const ta_node_view *view)
         *frame = (ta_resolve_frame){.scope = TA_RESOLVE_NONE, .function = TA_RESOLVE_NONE};
     }
     frame->catch_parameter = parent ? parent->catch_parameter : TA_RESOLVE_NONE;
+    frame->symbol = (uint16_t)symbol;
     if (view->parent == TA_GRAMMAR_catch_clause && view->field == TA_GRAMMAR_FIELD_parameter) frame->catch_parameter = parent->scope;
     if (symbol == TA_GRAMMAR_variable_declaration || symbol == TA_GRAMMAR_variable_declaration_noterm)
         frame->declaration = 1 + TA_BIND_VAR;
