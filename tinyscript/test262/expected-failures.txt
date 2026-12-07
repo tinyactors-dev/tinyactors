@@ -661,20 +661,6 @@ language/global-code/script-decl-lex-restricted-global.js
 # language/identifiers: 16 failing (unsupported 16); most often test: a function needs more than 4096 locals (its bindings and temporaries)
 language/identifiers/start-unicode-10.0.0-class-escaped.js
 language/identifiers/start-unicode-10.0.0-class.js
-language/identifiers/start-unicode-13.0.0-class-escaped.js
-language/identifiers/start-unicode-13.0.0-class.js
-language/identifiers/start-unicode-15.0.0-class-escaped.js
-language/identifiers/start-unicode-15.0.0-class.js
-language/identifiers/start-unicode-16.0.0-class-escaped.js
-language/identifiers/start-unicode-16.0.0-class.js
-language/identifiers/start-unicode-17.0.0-class-escaped.js
-language/identifiers/start-unicode-17.0.0-class.js
-language/identifiers/start-unicode-5.2.0-class-escaped.js
-language/identifiers/start-unicode-5.2.0-class.js
-language/identifiers/start-unicode-8.0.0-class-escaped.js
-language/identifiers/start-unicode-8.0.0-class.js
-language/identifiers/start-unicode-9.0.0-class-escaped.js
-language/identifiers/start-unicode-9.0.0-class.js
 
 # language/import: 45 failing (runtime-error 35, unsupported 10); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 language/import/dup-bound-names.js

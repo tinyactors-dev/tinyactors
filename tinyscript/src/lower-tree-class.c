@@ -1136,6 +1136,28 @@ uint32_t ta_tree_private_name(ta_tree_lowering *lowering, const tinyparse_tree_c
     return lowering->ir.nodes[value].type == TA_DYNAMIC ? value : ta_ir_box(&lowering->ir, value, ta_tree_site(lowering, node));
 }
 
+static uint32_t ta_class_private_symbol(ta_tree_lowering *lowering, const uint32_t *arguments);
+
+/* Whether a class's private binding is read anywhere in its scope (or may be by a direct eval).
+ * An unreferenced private field needs no local slot: ta_class_private_key creates its symbol when
+ * registering the field. */
+static bool ta_class_private_used(const ta_tree_lowering *lowering, uint32_t binding)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    if (entry->captured || (lowering->function != TA_RESOLVE_NONE && resolved->functions[lowering->function].sees_eval)) return true;
+    const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
+    uint32_t low = 0, high = resolved->reference_count;
+    while (low < high) {
+        uint32_t mid = low + (high - low) / 2;
+        if (resolved->references[mid].start < scope->start) low = mid + 1;
+        else high = mid;
+    }
+    for (uint32_t r = low; r < resolved->reference_count && resolved->references[r].start < scope->end; ++r)
+        if (resolved->references[r].binding == binding) return true;
+    return false;
+}
+
 /* A private key where its class evaluates: the name it declares, read from its binding's local, or
  * the name a pair's first accessor declared. 0 refuses. */
 static uint32_t ta_class_private_key(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
@@ -1148,7 +1170,11 @@ static uint32_t ta_class_private_key(ta_tree_lowering *lowering, const tinyparse
         ta_tree_name name = {local->cell ? TA_TREE_NAME_CELL : TA_TREE_NAME_LOCAL, local->type, local->slot, 0};
         return ta_tree_name_read(lowering, &name);
     }
-    return 0;
+    uint32_t site_of = ta_tree_site(lowering, node), description = ta_tree_name_string(lowering, node);
+    if (description == 0) return 0;
+    uint32_t arguments[3] = {ta_ir_box(&lowering->ir, description, site_of), ta_class_undefined(&lowering->ir),
+        ta_class_word(&lowering->ir, TA_PRIVATE_FIELD)};
+    return ta_class_private_symbol(lowering, arguments);
 }
 
 /* A method's key as a tagged property key (7.1.19, ToPropertyKey): a name or a string as its
@@ -1679,6 +1705,7 @@ static bool ta_class_private_names(ta_tree_lowering *lowering, ta_class_site *si
         if (!ta_class_private_element(lowering, &member, &element)) continue;
         uint32_t binding = ta_tree_declared(lowering, &element.key);
         if (binding == TA_RESOLVE_NONE) continue; /* A pair's second accessor. */
+        if (element.kind == TA_PRIVATE_FIELD && !ta_class_private_used(lowering, binding)) continue;
         uint32_t site_of = ta_tree_site(lowering, &element.key);
         uint32_t description = ta_tree_name_string(lowering, &element.key), brand = ta_class_undefined(ir);
         if (description == 0) return false;
@@ -1868,24 +1895,38 @@ static bool ta_class_evaluate(ta_tree_lowering *lowering, ta_class_site *site)
             .type = TA_FUNCTION, .site = head, .arguments = {linked, 2}});
     }
     /* The elements in order: methods installed, fields and static blocks registered (the fields
-     * list holds them in the same order). */
+     * list holds them in the same order). Keep the class handle in one local so a class with
+     * thousands of elements builds a flat sequence instead of a deeply nested IR call tree. */
+    uint32_t current = ta_class_temporary(lowering, TA_FUNCTION);
+    if (current == UINT32_MAX) return false;
+    uint32_t members = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    ta_ir_attach(ir, members, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = current, .variable = TA_FUNCTION, .value = evaluation.value}));
     const ta_class_field *field = lists.fields;
-    for (; field != NULL && (field->brand || field->decorated == TA_FIELD_EXTRA); field = field->next)
+    for (; field != NULL && (field->brand || field->decorated == TA_FIELD_EXTRA); field = field->next) {
+        evaluation.value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = current, .type = TA_FUNCTION});
         if (!ta_class_register_brand(lowering, &(ta_class_registration){site->node, field, &lists}, &evaluation)) return false;
+        ta_ir_attach(ir, members, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = current, .variable = TA_FUNCTION, .value = evaluation.value}));
+    }
     tinyparse_tree_cursor_storage member = body;
     cursor = (tinyparse_tree_cursor *)&member;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     do {
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
         if (symbol == TA_GRAMMAR_method_definition) {
+            evaluation.value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = current, .type = TA_FUNCTION});
             if (!ta_class_method(lowering, &member, &evaluation)) return ta_class_refuse(lowering, &member);
+            ta_ir_attach(ir, members, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = current, .variable = TA_FUNCTION, .value = evaluation.value}));
         } else if (symbol == TA_GRAMMAR_field_definition || symbol == TA_GRAMMAR_class_static_block) {
+            evaluation.value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = current, .type = TA_FUNCTION});
             if (field == NULL || (field->kind == TA_FIELD_BLOCK) != (symbol == TA_GRAMMAR_class_static_block) ||
                 !ta_class_register(lowering, &(ta_class_registration){&member, field, &lists}, &evaluation))
                 return ta_class_refuse(lowering, &member);
+            ta_ir_attach(ir, members, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = current, .variable = TA_FUNCTION, .value = evaluation.value}));
             field = field->next;
         }
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    if (!ta_class_add(site, members)) return false;
+    evaluation.value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = current, .type = TA_FUNCTION});
     /* The class as a value: tagged, as every operator takes it, and kept. */
     site->kept = ta_class_temporary(lowering, TA_DYNAMIC);
     if (site->kept == UINT32_MAX || !ta_class_add(site, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = site->kept,
