@@ -99,6 +99,19 @@ export const count = total;
     <command args="run rows.js"><stdout>rows 10 s32999</stdout></command>
     <command args="run table.mjs"><stdout>rows 10 s11999</stdout></command>
   </case>
+  <case id="many-cases">
+    <description>A switch of more than 32 dense integer cases runs on register code, as one jump through a table of its cases' targets: an index past them, a fraction or a string goes to the default, and a case that continues the loop around it jumps back. Before, such a function had no register code and did not run.</description>
+    <file name="cases.js">function name(n) {
+switch (n) { <repeat count="40">case <i/>: return "c<i/>"; </repeat>default: return "x"; }
+}
+console.log([-1, 0, 7, 39, 40, 2.5, "3"].map(name).join(","));
+let s = 0;
+for (let k = 0; k &lt; 50; k++) { switch (k % 45) { <repeat count="40">case <i/>: s += <i/>; continue; </repeat>} s += 1000; }
+console.log(s);
+</file>
+    <command args="run cases.js"><stdout>x,c0,c7,c39,x,x,x
+5790</stdout></command>
+  </case>
   <case id="many-sources">
     <description>A program of more than 256 sources compiles: the CLI's source list grows as the compiler asks.</description>
     <files name="many-sources/m{i}.js" count="300" from="1">export const v<i/> = <i/>;</files>

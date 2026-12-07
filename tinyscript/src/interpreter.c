@@ -3265,6 +3265,12 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 remaining -= cost;
                 ip = ta_bc_far_jump_taken(ip, locals) ? bc + ta_bc_wide_operand(ip + 1) : ip + 2;
                 continue;
+            case TA_BC_JMP_TABLE: {
+                uint32_t index = (uint32_t)(int32_t)locals[ip->a].number, last = ip->aux;
+                remaining -= cost;
+                ip = bc + ta_bc_wide_operand(ip + 1u + (index < last ? index : last - 1u));
+                continue;
+            }
             case TA_BC_RETURN:
                 if (invocation->frame_count > 1 && frame->return_mode == TA_RETURN_PLAIN &&
                     !frame->truth_result && invocation->frame_count != invocation->initializing) {

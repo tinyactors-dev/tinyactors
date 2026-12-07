@@ -512,6 +512,9 @@ typedef enum {
     TA_BC_JMP_I64_CMP_FAR,
     TA_BC_JMP_F64_CMP_FAR,
     TA_BC_JMP_I32_CMP_FAR,
+    /* A br_table of many cases: the aux TA_BC_FAR_TARGETs that follow are its targets, and it goes
+     * to the one the i32 in a indexes, or to the last (the default's) for an index past them. */
+    TA_BC_JMP_TABLE,
     TA_BC_FAR_TARGET,
     TA_BC_OPCODE_COUNT /* Past the last: the loader refuses it and above. */
 } ta_bc_opcode;

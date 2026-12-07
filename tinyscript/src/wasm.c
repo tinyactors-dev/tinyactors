@@ -1232,6 +1232,18 @@ static bool ta_bc_valid_target(const ta_bc_load_state *state, uint32_t target)
     return target < state->op_count && state->ops[target].opcode != TA_BC_FAR_TARGET;
 }
 
+/* The jump a far target at at belongs to, past the run of targets before it: a far jump right
+ * before it, or a table whose targets reach it. UINT32_MAX for none. */
+static uint32_t ta_bc_target_owner(const ta_bc_op *ops, uint32_t at)
+{
+    uint32_t head = at;
+    while (head > 0 && ops[head].opcode == TA_BC_FAR_TARGET) --head;
+    uint8_t opcode = ops[head].opcode;
+    if (opcode == TA_BC_JMP_TABLE && at - head <= ops[head].aux) return head;
+    if (opcode >= TA_BC_JMP_FAR && opcode <= TA_BC_JMP_I32_CMP_FAR && at - head == 1u) return head;
+    return UINT32_MAX;
+}
+
 static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_state *state, ta_bc_op *op)
 {
     uint32_t width = state->root_count + state->constant_count;
@@ -1320,10 +1332,15 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
             if (op->opcode == TA_BC_JMP_FALSE_FAR || op->opcode == TA_BC_JMP_TRUE_FAR) return op->a < width;
             return op->a < width && op->b < width;
         }
-        case TA_BC_FAR_TARGET: {
+        case TA_BC_JMP_TABLE: {
             uint32_t at = (uint32_t)(op - state->ops);
-            return at > 0 && op[-1].opcode >= TA_BC_JMP_FAR && op[-1].opcode <= TA_BC_JMP_I32_CMP_FAR;
+            if (op->aux == 0 || at + op->aux >= state->op_count || op->a >= width) return false;
+            for (uint32_t k = 1; k <= op->aux; ++k)
+                if (op[k].opcode != TA_BC_FAR_TARGET || !ta_bc_valid_target(state, ta_bc_wide_operand(op + k))) return false;
+            return true;
         }
+        case TA_BC_FAR_TARGET:
+            return ta_bc_target_owner(state->ops, (uint32_t)(op - state->ops)) != UINT32_MAX;
         case TA_BC_RETURN: {
             bool has_result = state->function->type->result != TA_VOID;
             if ((op->a != 0) != has_result) return false;
@@ -1504,9 +1521,13 @@ static ta_tinyscript_status ta_load_bc_section(ta_tinyscript_module *module, ta_
         uint32_t initial_width = root_count + const_count;
         for (uint32_t k = 0; k < arg_count; ++k)
             if (args[k] >= initial_width) return TA_TINYSCRIPT_INVALID;
-        /* A far jump's target, after the jump it belongs to, ends the function as the jump would. */
-        uint8_t last_opcode = ops[op_count - 1u].opcode == TA_BC_FAR_TARGET && op_count > 1u &&
-            ops[op_count - 2u].opcode == TA_BC_JMP_FAR ? TA_BC_JMP : ops[op_count - 1u].opcode;
+        /* A far target ends the function as the jump it belongs to would: a far jump or a table. */
+        uint8_t last_opcode = ops[op_count - 1u].opcode;
+        if (last_opcode == TA_BC_FAR_TARGET) {
+            uint32_t owner = ta_bc_target_owner(ops, op_count - 1u);
+            last_opcode = owner != UINT32_MAX && (ops[owner].opcode == TA_BC_JMP_FAR || ops[owner].opcode == TA_BC_JMP_TABLE) ?
+                TA_BC_JMP : TA_BC_FAR_TARGET;
+        }
         if (last_opcode != TA_BC_RETURN && last_opcode != TA_BC_JMP &&
             last_opcode != TA_BC_THROW && last_opcode != TA_BC_TRAP)
             return TA_TINYSCRIPT_INVALID;
@@ -1675,7 +1696,7 @@ static const char *const ta_bc_names[TA_BC_OPCODE_COUNT] = {
     [TA_BC_CONST] = "const", [TA_BC_WIDE_GET] = "wide_get", [TA_BC_WIDE_SET] = "wide_set",
     [TA_BC_JMP_FAR] = "jmp_far", [TA_BC_JMP_FALSE_FAR] = "jmp_false_far", [TA_BC_JMP_TRUE_FAR] = "jmp_true_far",
     [TA_BC_JMP_I64_CMP_FAR] = "jmp_i64_cmp_far", [TA_BC_JMP_F64_CMP_FAR] = "jmp_f64_cmp_far",
-    [TA_BC_JMP_I32_CMP_FAR] = "jmp_i32_cmp_far", [TA_BC_FAR_TARGET] = "far_target",
+    [TA_BC_JMP_I32_CMP_FAR] = "jmp_i32_cmp_far", [TA_BC_JMP_TABLE] = "jmp_table", [TA_BC_FAR_TARGET] = "far_target",
 };
 
 /* A function's register code, as prepare loaded it: its constants by register, its catches, then

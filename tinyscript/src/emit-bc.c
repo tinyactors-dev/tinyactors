@@ -27,6 +27,8 @@ enum {
     /* The registers a function's constants leave for its temporaries; past them a constant is
      * pooled (TA_BC_CONST). */
     TA_BC_TEMP_RESERVE = 32u,
+    /* The cases a br_table compares the index with in turn; past them it is a table (TA_BC_JMP_TABLE). */
+    TA_BC_COMPARED_CASES = 32u,
     /* A function's locals past the first TA_BC_WIDE_LOCALS are wide slots: past the 8-bit register
      * window, read and written by TA_BC_WIDE_GET and TA_BC_WIDE_SET (16-bit aux). The window then ends
      * with the constants, and the wide slots start at TA_BC_MAX_FRAME. */
@@ -313,7 +315,12 @@ static bool ta_bc_flow_ended(const ta_bc_emitter *emitter)
 {
     if (emitter->op_count == 0) return false;
     uint8_t last = emitter->ops[emitter->op_count - 1u].opcode;
-    if (last == TA_BC_FAR_TARGET) return emitter->ops[emitter->op_count - 2u].opcode == TA_BC_JMP_FAR;
+    if (last == TA_BC_FAR_TARGET) {
+        /* The jump the target belongs to: a far jump, or a table before its run of targets. */
+        uint32_t head = emitter->op_count - 1u;
+        while (emitter->ops[head].opcode == TA_BC_FAR_TARGET) --head;
+        return emitter->ops[head].opcode == TA_BC_JMP_FAR || emitter->ops[head].opcode == TA_BC_JMP_TABLE;
+    }
     return last == TA_BC_RETURN || last == TA_BC_JMP || last == TA_BC_THROW || last == TA_BC_TRAP;
 }
 
@@ -1474,7 +1481,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                         }
                         ++case_count;
                     }
-                    if (emitter->declined || case_count == 0 || case_count > 32u) {
+                    if (emitter->declined || case_count == 0 || case_count > UINT16_MAX) {
                         emitter->declined = true;
                         break;
                     }
@@ -1486,7 +1493,22 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 } else {
                     uint16_t index_reg = last_result;
                     uint32_t case_ordinal = 0;
-                    for (uint32_t c = frame->child; c != 0 && !emitter->declined; c = ir->nodes[c].next, ++case_ordinal) {
+                    uint32_t case_count = 0;
+                    for (uint32_t c = frame->child; c != 0; c = ir->nodes[c].next) ++case_count;
+                    /* Many cases: a table of their targets rather than a comparison and a constant each. */
+                    if (case_count > TA_BC_COMPARED_CASES) {
+                        ta_bc_emit_op(emitter, (ta_bc_raw_op){
+                            .opcode = TA_BC_JMP_TABLE, .first = index_reg, .auxiliary = case_count,
+                        });
+                        for (uint32_t c = frame->child; c != 0 && !emitter->declined; c = ir->nodes[c].next) {
+                            uint32_t label_index = ta_bc_find_label(emitter, ir->nodes[c].target);
+                            const ta_bc_label *label = &emitter->labels[label_index];
+                            uint32_t op_index = ta_bc_emit_op(emitter, (ta_bc_raw_op){
+                                .opcode = TA_BC_FAR_TARGET, .auxiliary = label->is_loop ? label->start_pc : 0,
+                            });
+                            if (!label->is_loop) ta_bc_add_patch(emitter, label_index, op_index);
+                        }
+                    } else for (uint32_t c = frame->child; c != 0 && !emitter->declined; c = ir->nodes[c].next, ++case_ordinal) {
                         uint32_t label_index = ta_bc_find_label(emitter, ir->nodes[c].target);
                         const ta_bc_label *label = &emitter->labels[label_index];
                         uint32_t next_case = ir->nodes[c].next;
@@ -1598,6 +1620,9 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, const ta_bc_layout *layout, 
             c = (uint8_t)(raw->auxiliary >> 24);
             break;
         case TA_BC_GLOBAL_SET:
+            a = ta_bc_remap_register(layout, raw->first, &overflow);
+            break;
+        case TA_BC_JMP_TABLE:
             a = ta_bc_remap_register(layout, raw->first, &overflow);
             break;
         case TA_BC_WIDE_GET:
@@ -1767,7 +1792,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
         bool has_end_jump = false;
         for (uint32_t index = 0; index < emitter.op_count; ++index) {
             uint8_t op = emitter.ops[index].opcode;
-            if (ta_bc_is_jump(op) && emitter.ops[index].auxiliary == emitter.op_count) {
+            if ((ta_bc_is_jump(op) || op == TA_BC_FAR_TARGET) && emitter.ops[index].auxiliary == emitter.op_count) {
                 has_end_jump = true;
                 break;
             }
@@ -1836,7 +1861,10 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
         ta_bc_op packed = {0};
         ta_bc_remap_op(&emitter.ops[index], &layout, &packed);
         if (packed.opcode == TA_BC_FAR_TARGET) {
-            uint32_t target = emitter.ops[index - 1u].auxiliary;
+            /* A far jump's target is the jump's; a table's its own. */
+            uint8_t owner = emitter.ops[index - 1u].opcode;
+            uint32_t target = owner >= TA_BC_JMP_FAR && owner <= TA_BC_JMP_I32_CMP_FAR ?
+                emitter.ops[index - 1u].auxiliary : emitter.ops[index].auxiliary;
             packed.aux = (uint16_t)target;
             packed.b = (uint8_t)(target >> 16);
             packed.c = (uint8_t)(target >> 24);
