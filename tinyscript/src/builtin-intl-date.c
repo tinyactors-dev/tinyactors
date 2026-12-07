@@ -819,33 +819,6 @@ static bool ta_dtf_emit_pattern(ta_tinyscript_executor *state, const ta_dtf_emis
 
 /* ---- The constructor ---- */
 
-/* type = alphanum{3,8} ("-" alphanum{3,8})*: a calendar's or a numbering system's name. */
-static bool ta_dtf_type_sequence(ta_bytes text)
-{
-    size_t run = 0;
-    for (size_t i = 0; i <= text.length; ++i) {
-        if (i == text.length || text.data[i] == '-') {
-            if (run < 3 || run > 8) return false;
-            run = 0;
-            continue;
-        }
-        uint8_t c = text.data[i];
-        if (!((c >= 'a' && c <= 'z') || ta_dtf_digit(c))) return false;
-        ++run;
-    }
-    return true;
-}
-
-static bool ta_dtf_type_option(ta_tinyscript_executor *state, ta_binary64 options, const char *name)
-{
-    ta_binary64 value;
-    if (!ta_intl_string_option(state, &(ta_intl_option){options, name, NULL}, &value)) return false;
-    if (ta_tag_kind(value.bits) == TA_VOID) return true;
-    ta_intl_text text = ta_intl_new_text(state);
-    if (!ta_intl_option_text(state, value, &text)) return false;
-    return ta_dtf_type_sequence(ta_intl_bytes(&text)) || ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid calendar or numberingSystem");
-}
-
 /* The first unit of a value of the data, as an ASCII letter (an hour cycle's 'h', 'H', 'K', 'k'). */
 static bool ta_dtf_data_letter(ta_tinyscript_executor *state, const ta_dtf_lookup *lookup, uint8_t *letter)
 {
@@ -929,7 +902,7 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
     unsigned hour_cycle;
     if (!ta_intl_options_object(state, &options, true) ||
         !ta_intl_string_option(state, &(ta_intl_option){options, "localeMatcher", ta_dtf_matchers}, &matcher) ||
-        !ta_dtf_type_option(state, options, "calendar") || !ta_dtf_type_option(state, options, "numberingSystem") ||
+        !ta_intl_type_option(state, options, "calendar") || !ta_intl_type_option(state, options, "numberingSystem") ||
         !ta_intl_get(state, &(ta_intl_option){options, "hour12", NULL}, &hour12_value)) return false;
     int hour12 = -1;
     if (ta_tag_kind(hour12_value.bits) != TA_VOID) {

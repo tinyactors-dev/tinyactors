@@ -1446,7 +1446,8 @@
   "narrow.gallon.other": "{0}gal",
   "narrow.gallon.per": "{0}/gal",
   "narrow.fluid-ounce.one": "{0}fl oz",
-  "narrow.fluid-ounce.other": "{0}fl oz"
+  "narrow.fluid-ounce.other": "{0}fl oz",
+  "duration.hms": "h:mm:ss"
  },
  "date": {
   "month.format.abbreviated.1": "janv.",

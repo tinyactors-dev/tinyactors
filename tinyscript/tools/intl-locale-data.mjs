@@ -108,6 +108,10 @@ for (const width of ['long', 'short', 'narrow']) {
   }
 }
 
+// The digital duration pattern for Intl.DurationFormat (unit.duration.hms, "h:mm:ss"): its
+// separators, and whether hours take two digits.
+if (units['durationUnit-type-hms']) unit['duration.hms'] = units['durationUnit-type-hms'].durationUnitPattern;
+
 // Gregorian calendar data for Intl.DateTimeFormat: date.month.<format|stand-alone>.<width>.<1-12>,
 // date.day.<context>.<width>.<sun-sat>, date.dayPeriod.<context>.<width>.<am|pm|noon|...>,
 // date.era.<eraNames|eraAbbr|eraNarrow>.<0|1>, the styles' patterns (date.dateFormat.<style>,

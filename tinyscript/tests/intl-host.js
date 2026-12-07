@@ -40,5 +40,9 @@ export function main() {
     console.log(name("language", "en-GB"), "|", name("language", "zh-Hant-TW"), "|", name("region", "US"), "|", name("currency", "EUR"),
       "|", name("dateTimeField", "weekday"));
   }
+  for (const locale of ["de-DE", "fr", "ja"]) {
+    const duration = { hours: 1, minutes: 2, seconds: 3, milliseconds: 450 };
+    console.log(new Intl.DurationFormat(locale, { style: "long" }).format(duration), "|", new Intl.DurationFormat(locale, { style: "digital" }).format(duration));
+  }
   return 0;
 }

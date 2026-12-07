@@ -173,23 +173,6 @@ static bool ta_dn_language_name(ta_tinyscript_executor *state, const ta_dn_langu
     return !out->failed && !qualifiers.failed && !language.failed ? true : ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
-/* Whether text is alphanum{3,8} ("-" alphanum{3,8})*, the type production. */
-static bool ta_dn_type_sequence(ta_bytes text)
-{
-    size_t run = 0;
-    for (size_t i = 0; i <= text.length; ++i) {
-        if (i == text.length || text.data[i] == '-') {
-            if (run < 3 || run > 8) return false;
-            run = 0;
-            continue;
-        }
-        uint8_t c = ta_intl_lower(text.data[i]);
-        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) return false;
-        ++run;
-    }
-    return true;
-}
-
 /* of(code) (12.3.3): CanonicalCodeForDisplayNames, then the name, or the code (fallback "code"),
  * or undefined. */
 static bool ta_dn_of(ta_tinyscript_executor *state, const uint64_t *slots, ta_binary64 value)
@@ -229,9 +212,9 @@ static bool ta_dn_of(ta_tinyscript_executor *state, const uint64_t *slots, ta_bi
             break;
         }
         case TA_DN_CALENDAR:
-            if (!ta_dn_type_sequence(code)) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid calendar code");
             ta_dn_cased(&canonical, code, 0);
             if (canonical.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (!ta_intl_type_sequence(ta_intl_bytes(&canonical))) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid calendar code");
             if (!ta_dn_find(state, &(ta_dn_key){slots, "names", ta_text("calendar"), ta_intl_bytes(&canonical), NULL}, &found)) return false;
             break;
         default: {

@@ -292,30 +292,16 @@ bool ta_intl_collator_construct(ta_tinyscript_executor *state, const ta_intl_cal
     if (!ta_intl_prototype(state, call, &prototype)) return false;
     ta_intl_list requested;
     if (!ta_intl_locale_list(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &requested)) return false;
-    ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher, collation;
+    ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher;
     unsigned usage, case_first, sensitivity;
     int numeric, punctuation;
     if (!ta_intl_options_object(state, &options, true) ||
         !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "usage", ta_col_usages}, 0}, &usage) ||
         !ta_intl_string_option(state, &(ta_intl_option){options, "localeMatcher", ta_col_matchers}, &matcher) ||
-        !ta_intl_string_option(state, &(ta_intl_option){options, "collation", NULL}, &collation) ||
+        !ta_intl_type_option(state, options, "collation") ||
         !ta_col_boolean(state, &(ta_intl_option){options, "numeric", NULL}, &numeric) ||
         !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "caseFirst", ta_col_case_firsts}, TA_COL_ABSENT}, &case_first))
         return false;
-    if (ta_tag_kind(collation.bits) != TA_VOID) {
-        /* type = alphanum{3,8} ("-" alphanum{3,8})* */
-        ta_intl_text text = ta_intl_new_text(state);
-        if (!ta_intl_option_text(state, collation, &text)) return false;
-        size_t run = 0;
-        bool valid = true;
-        for (size_t i = 0; i <= text.length && valid; ++i) {
-            if (i == text.length || text.data[i] == '-') { valid = run >= 3 && run <= 8; run = 0; continue; }
-            uint8_t c = text.data[i];
-            valid = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
-            ++run;
-        }
-        if (!valid) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid collation");
-    }
     ta_intl_resolved resolved;
     if (!ta_intl_resolve(state, &(ta_intl_negotiation){call, &requested}, &resolved) ||
         !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "sensitivity", ta_col_sensitivities}, TA_COL_VARIANT}, &sensitivity) ||

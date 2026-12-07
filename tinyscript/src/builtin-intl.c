@@ -479,8 +479,7 @@ bool ta_intl_supported_locales(ta_tinyscript_executor *state, const ta_intl_call
 
 /* ---- Intl.Locale (ECMA-402 14) ---- */
 
-/* type = alphanum{3,8} (sep alphanum{3,8})* (UTS 35's unicode_locale_extensions type). */
-static bool ta_intl_type_sequence(ta_bytes text)
+bool ta_intl_type_sequence(ta_bytes text)
 {
     size_t start = 0;
     for (size_t i = 0; i <= text.length; ++i) {
@@ -489,6 +488,16 @@ static bool ta_intl_type_sequence(ta_bytes text)
         start = i + 1;
     }
     return text.length > 0;
+}
+
+bool ta_intl_type_option(ta_tinyscript_executor *state, ta_binary64 options, const char *name)
+{
+    ta_binary64 value;
+    if (!ta_intl_string_option(state, &(ta_intl_option){options, name, NULL}, &value)) return false;
+    if (ta_tag_kind(value.bits) == TA_VOID) return true;
+    ta_intl_text text = ta_intl_new_text(state);
+    if (!ta_intl_option_text(state, value, &text)) return false;
+    return ta_intl_type_sequence(ta_intl_bytes(&text)) || ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid calendar or numberingSystem");
 }
 
 /* The keywords Intl.Locale's options set, in the u extension (ECMA-402 14.1.2, MakeLocaleRecord). */
@@ -776,6 +785,11 @@ static const ta_intl_member ta_intl_display_members[] = {
     {TA_NATIVE_INTL_DISPLAYNAMES_OF, 0, NULL}, {TA_NATIVE_INTL_DISPLAYNAMES_RESOLVEDOPTIONS, 0, NULL},
 };
 
+static const ta_intl_member ta_intl_duration_members[] = {
+    {TA_NATIVE_INTL_DURATIONFORMAT_FORMAT, 0, NULL}, {TA_NATIVE_INTL_DURATIONFORMAT_FORMATTOPARTS, 0, NULL},
+    {TA_NATIVE_INTL_DURATIONFORMAT_RESOLVEDOPTIONS, 0, NULL},
+};
+
 /* An Intl constructor's description: its prototype's members, its @@toStringTag, its static
  * supportedLocalesOf (0 for none), and whether a call without new constructs. */
 typedef struct {
@@ -803,6 +817,8 @@ static const ta_intl_constructor_entry ta_intl_constructors[] = {
      "Intl.RelativeTimeFormat", TA_NATIVE_INTL_RELATIVETIMEFORMAT_SUPPORTEDLOCALESOF, false},
     {TA_NATIVE_INTL_DISPLAYNAMES, ta_intl_display_members, sizeof ta_intl_display_members / sizeof ta_intl_display_members[0],
      "Intl.DisplayNames", TA_NATIVE_INTL_DISPLAYNAMES_SUPPORTEDLOCALESOF, false},
+    {TA_NATIVE_INTL_DURATIONFORMAT, ta_intl_duration_members, sizeof ta_intl_duration_members / sizeof ta_intl_duration_members[0],
+     "Intl.DurationFormat", TA_NATIVE_INTL_DURATIONFORMAT_SUPPORTEDLOCALESOF, false},
 };
 
 static const ta_intl_constructor_entry *ta_intl_constructor_at(uint32_t native)
@@ -856,7 +872,7 @@ bool ta_intl_namespace(ta_tinyscript_executor *state, ta_record *global)
     static const uint32_t members[] = {TA_NATIVE_INTL_GETCANONICALLOCALES, TA_NATIVE_INTL_SUPPORTEDVALUESOF, TA_NATIVE_INTL_LOCALE,
                                        TA_NATIVE_INTL_NUMBERFORMAT, TA_NATIVE_INTL_PLURALRULES, TA_NATIVE_INTL_DATETIMEFORMAT,
                                        TA_NATIVE_INTL_COLLATOR, TA_NATIVE_INTL_LISTFORMAT, TA_NATIVE_INTL_RELATIVETIMEFORMAT,
-                                       TA_NATIVE_INTL_DISPLAYNAMES};
+                                       TA_NATIVE_INTL_DISPLAYNAMES, TA_NATIVE_INTL_DURATIONFORMAT};
     for (size_t i = 0; i < sizeof members / sizeof members[0]; ++i)
         if (!ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_native_key(members[i]), .value = ta_pack_value(TA_NATIVE, members[i])}))
             return false;
@@ -886,6 +902,7 @@ bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation
         case TA_NATIVE_INTL_LISTFORMAT: return ta_intl_list_construct(state, &call);
         case TA_NATIVE_INTL_RELATIVETIMEFORMAT: return ta_intl_relative_construct(state, &call);
         case TA_NATIVE_INTL_DISPLAYNAMES: return ta_intl_display_construct(state, &call);
+        case TA_NATIVE_INTL_DURATIONFORMAT: return ta_intl_duration_construct(state, &call);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }
@@ -1002,7 +1019,7 @@ bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *i
         case TA_NATIVE_INTL_NUMBERFORMAT_SUPPORTEDLOCALESOF: case TA_NATIVE_INTL_PLURALRULES_SUPPORTEDLOCALESOF:
         case TA_NATIVE_INTL_DATETIMEFORMAT_SUPPORTEDLOCALESOF: case TA_NATIVE_INTL_COLLATOR_SUPPORTEDLOCALESOF:
         case TA_NATIVE_INTL_LISTFORMAT_SUPPORTEDLOCALESOF: case TA_NATIVE_INTL_RELATIVETIMEFORMAT_SUPPORTEDLOCALESOF:
-        case TA_NATIVE_INTL_DISPLAYNAMES_SUPPORTEDLOCALESOF:
+        case TA_NATIVE_INTL_DISPLAYNAMES_SUPPORTEDLOCALESOF: case TA_NATIVE_INTL_DURATIONFORMAT_SUPPORTEDLOCALESOF:
             return ta_intl_supported_locales(state, &(ta_intl_call){invocation, false, invocation->args, 0, TA_INTL_DATES_ANY});
         case TA_NATIVE_INTL_GETCANONICALLOCALES: {
             ta_intl_list list;
@@ -1019,6 +1036,7 @@ bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *i
     if (id >= TA_NATIVE_INTL_LISTFORMAT_FORMAT && id <= TA_NATIVE_INTL_LISTFORMAT_RESOLVEDOPTIONS) return ta_intl_list_method(state, invocation);
     if (id >= TA_NATIVE_INTL_RELATIVETIMEFORMAT_FORMAT && id <= TA_NATIVE_INTL_RELATIVETIMEFORMAT_RESOLVEDOPTIONS) return ta_intl_relative_method(state, invocation);
     if (id >= TA_NATIVE_INTL_DISPLAYNAMES_OF && id <= TA_NATIVE_INTL_DISPLAYNAMES_RESOLVEDOPTIONS) return ta_intl_display_method(state, invocation);
+    if (id >= TA_NATIVE_INTL_DURATIONFORMAT_FORMAT && id <= TA_NATIVE_INTL_DURATIONFORMAT_RESOLVEDOPTIONS) return ta_intl_duration_method(state, invocation);
     if (ta_intl_routed(id)) return ta_intl_locale_sensitive(state, invocation);
     return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }

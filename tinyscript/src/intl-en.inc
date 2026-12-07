@@ -2967,6 +2967,7 @@ static const ta_intl_alias ta_intl_en_data[] = {
     {"relative.year.short.future.other", "in {0} yr."},
     {"relative.year.short.past.one", "{0} yr. ago"},
     {"relative.year.short.past.other", "{0} yr. ago"},
+    {"unit.duration.hms", "h:mm:ss"},
     {"unit.long.acre.one", "{0} acre"},
     {"unit.long.acre.other", "{0} acres"},
     {"unit.long.bit.one", "{0} bit"},

@@ -31,6 +31,9 @@ hier | dans 3 heures | il y a 1 234,5 mois
 Englisch (Vereinigtes Königreich) | Chinesisch (Traditionell, Taiwan) | Vereinigte Staaten | Euro | Wochentag
 anglais britannique | chinois (traditionnel, Taïwan) | États-Unis | euro | jour de la semaine
 イギリス英語 | 中国語 (繁体字、台湾) | アメリカ合衆国 | ユーロ | 曜日
+1 Stunde, 2 Minuten, 3 Sekunden und 450 Millisekunden | 1:02:03,45
+1 heure, 2 minutes, 3 secondes et 450 millisecondes | 1:02:03,45
+1 時間 2 分 3 秒 450 ミリ秒 | 1:02:03.45
 0</stdout></command>
     <command args="run tests/intl-host.js"><stdout>"1,234.5" en
 "-€1,234.50" en
@@ -58,6 +61,9 @@ yesterday | in 3 hours | 1,234.5 months ago
 British English | Chinese (Traditional, Taiwan) | United States | Euro | day of the week
 British English | Chinese (Traditional, Taiwan) | United States | Euro | day of the week
 British English | Chinese (Traditional, Taiwan) | United States | Euro | day of the week
+1 hour, 2 minutes, 3 seconds, 450 milliseconds | 1:02:03.45
+1 hour, 2 minutes, 3 seconds, 450 milliseconds | 1:02:03.45
+1 hour, 2 minutes, 3 seconds, 450 milliseconds | 1:02:03.45
 0</stdout></command>
   </case>
   <case id="intl-plural">
@@ -306,6 +312,61 @@ TypeError
 TypeError
 RangeError
 TypeError
+0</stdout></command>
+  </case>
+  <case id="intl-duration">
+    <description>tests/intl-duration.js runs and prints what it should: Intl.DurationFormat over the built-in "en" data, every style and unit style, every expected string ICU's but for a String duration.</description>
+    <command args="run tests/intl-duration.js"><stdout>long "1 year, 2 months, 3 weeks, 4 days, 5 hours, 6 minutes, 7 seconds, 8 milliseconds, 9 microseconds, 10 nanoseconds"
+long "1 hour, 2 minutes, 3 seconds"
+long "-1 hour, 2 minutes, 3 seconds, 450 milliseconds"
+long "2 days, 5 seconds"
+long ""
+long "1,234,567 years"
+short "1 yr, 2 mths, 3 wks, 4 days, 5 hr, 6 min, 7 sec, 8 ms, 9 μs, 10 ns"
+short "1 hr, 2 min, 3 sec"
+short "-1 hr, 2 min, 3 sec, 450 ms"
+short "2 days, 5 sec"
+short ""
+short "1,234,567 yrs"
+narrow "1y 2m 3w 4d 5h 6m 7s 8ms 9μs 10ns"
+narrow "1h 2m 3s"
+narrow "-1h 2m 3s 450ms"
+narrow "2d 5s"
+narrow ""
+narrow "1,234,567y"
+digital "1 yr, 2 mths, 3 wks, 4 days, 5:06:07.00800901"
+digital "1:02:03"
+digital "-1:02:03.45"
+digital "2 days, 0:00:05"
+digital "0:00:00"
+digital "1,234,567 yrs, 0:00:00"
+"1:02:03.45"
+"1:02:03"
+"01:02:00"
+"1 hr, 2:03"
+"1 day, 0 hours"
+"1.005 sec"
+"1.005007 ms"
+"0:00:00.000000001"
+"05:01"
+RangeError
+TypeError
+RangeError
+TypeError
+RangeError
+RangeError
+{"locale":"en","numberingSystem":"latn","style":"short","years":"short","yearsDisplay":"auto","months":"short","monthsDisplay":"auto","weeks":"short","weeksDisplay":"auto","days":"short","daysDisplay":"auto","hours":"short","hoursDisplay":"auto","minutes":"short","minutesDisplay":"auto","seconds":"short","secondsDisplay":"auto","milliseconds":"short","millisecondsDisplay":"auto","microseconds":"short","microsecondsDisplay":"auto","nanoseconds":"short","nanosecondsDisplay":"auto"}
+{"locale":"en","numberingSystem":"latn","style":"digital","years":"short","yearsDisplay":"auto","months":"short","monthsDisplay":"auto","weeks":"short","weeksDisplay":"auto","days":"short","daysDisplay":"auto","hours":"numeric","hoursDisplay":"always","minutes":"2-digit","minutesDisplay":"always","seconds":"2-digit","secondsDisplay":"always","milliseconds":"numeric","millisecondsDisplay":"auto","microseconds":"numeric","microsecondsDisplay":"auto","nanoseconds":"numeric","nanosecondsDisplay":"auto","fractionalDigits":3}
+[{"type":"integer","value":"1","unit":"hour"},{"type":"literal","value":" ","unit":"hour"},{"type":"unit","value":"hr","unit":"hour"},{"type":"literal","value":", "},{"type":"integer","value":"30","unit":"minute"},{"type":"literal","value":" ","unit":"minute"},{"type":"unit","value":"min","unit":"minute"}]
+[{"type":"integer","value":"1","unit":"hour"},{"type":"literal","value":":"},{"type":"integer","value":"30","unit":"minute"},{"type":"literal","value":":"},{"type":"integer","value":"05","unit":"second"}]
+[object Intl.DurationFormat]
+0
+1
+RangeError
+RangeError
+RangeError
+RangeError
+RangeError
 0</stdout></command>
   </case>
 </cases>

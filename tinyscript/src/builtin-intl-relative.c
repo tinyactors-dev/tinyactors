@@ -22,24 +22,10 @@ bool ta_intl_relative_construct(ta_tinyscript_executor *state, const ta_intl_cal
     if (!ta_intl_prototype(state, call, &prototype)) return false;
     ta_intl_list requested;
     if (!ta_intl_locale_list(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &requested)) return false;
-    ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher, numbering;
+    ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher;
     if (!ta_intl_options_object(state, &options, true) ||
         !ta_intl_string_option(state, &(ta_intl_option){options, "localeMatcher", ta_rtf_matchers}, &matcher) ||
-        !ta_intl_string_option(state, &(ta_intl_option){options, "numberingSystem", NULL}, &numbering)) return false;
-    if (ta_tag_kind(numbering.bits) != TA_VOID) {
-        /* type = alphanum{3,8} ("-" alphanum{3,8})* */
-        ta_intl_text text = ta_intl_new_text(state);
-        if (!ta_intl_option_text(state, numbering, &text)) return false;
-        size_t run = 0;
-        bool valid = true;
-        for (size_t i = 0; i <= text.length && valid; ++i) {
-            if (i == text.length || text.data[i] == '-') { valid = run >= 3 && run <= 8; run = 0; continue; }
-            uint8_t c = ta_intl_lower(text.data[i]);
-            valid = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
-            ++run;
-        }
-        if (!valid) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid numberingSystem");
-    }
+        !ta_intl_type_option(state, options, "numberingSystem")) return false;
     ta_intl_resolved resolved;
     unsigned style, numeric;
     if (!ta_intl_resolve(state, &(ta_intl_negotiation){call, &requested}, &resolved) ||

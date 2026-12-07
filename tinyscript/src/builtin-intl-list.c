@@ -96,19 +96,27 @@ static bool ta_lf_pattern_of(ta_tinyscript_executor *state, const ta_lf_key *key
     return true;
 }
 
+/* An element's spans copied into out, each with its own source. */
+static void ta_lf_element(ta_intl_output *out, const ta_intl_output *element)
+{
+    for (uint32_t i = 0; i < element->count; ++i) {
+        const ta_intl_span *span = &element->spans[i];
+        out->source = span->source;
+        ta_intl_emit(out, span->type, (ta_bytes){element->units.data + span->start, span->end - span->start});
+    }
+    out->source = 0;
+}
+
 /* CreatePartsFromList (13.5.2): the list through the patterns, left to right. Every CLDR list
  * pattern has {0} before {1}, so the nested patterns open in order and close together at the end:
  * start(e0, middle(e1, ... end(e[n-2], e[n-1]))). */
-typedef struct { const uint64_t *slots; const ta_lf_strings *strings; } ta_lf_job;
-
-static bool ta_lf_format(ta_tinyscript_executor *state, const ta_lf_job *job, ta_intl_output *out)
+bool ta_intl_list_spans(ta_tinyscript_executor *state, const ta_intl_list_job *job, ta_intl_output *out)
 {
-    const ta_lf_strings *strings = job->strings;
-    uint32_t n = strings->count;
-    ta_binary64 data = {.bits = job->slots[TA_LF_DATA]};
-    unsigned type = (unsigned)ta_unpack_scalar((ta_binary64){.bits = job->slots[TA_LF_TYPE]});
-    unsigned style = (unsigned)ta_unpack_scalar((ta_binary64){.bits = job->slots[TA_LF_STYLE]});
-    if (n == 1) ta_intl_emit(out, TA_INTL_SPAN_ELEMENT, strings->items[0]);
+    const ta_intl_output *items = job->elements;
+    uint32_t n = job->count;
+    ta_binary64 data = job->data;
+    unsigned type = job->type, style = job->style;
+    if (n == 1) ta_lf_element(out, &items[0]);
     if (n < 2) return true;
     ta_lf_pattern start, middle, end;
     if (!ta_lf_pattern_of(state, &(ta_lf_key){data, type, style, n == 2 ? "2" : "end"}, &end)) return false;
@@ -117,13 +125,13 @@ static bool ta_lf_format(ta_tinyscript_executor *state, const ta_lf_job *job, ta
     for (uint32_t i = 0; i + 2 < n; ++i) {
         const ta_lf_pattern *pattern = i == 0 ? &start : &middle;
         ta_intl_emit(out, TA_INTL_SPAN_LITERAL, pattern->before);
-        ta_intl_emit(out, TA_INTL_SPAN_ELEMENT, strings->items[i]);
+        ta_lf_element(out, &items[i]);
         ta_intl_emit(out, TA_INTL_SPAN_LITERAL, pattern->between);
     }
     ta_intl_emit(out, TA_INTL_SPAN_LITERAL, end.before);
-    ta_intl_emit(out, TA_INTL_SPAN_ELEMENT, strings->items[n - 2]);
+    ta_lf_element(out, &items[n - 2]);
     ta_intl_emit(out, TA_INTL_SPAN_LITERAL, end.between);
-    ta_intl_emit(out, TA_INTL_SPAN_ELEMENT, strings->items[n - 1]);
+    ta_lf_element(out, &items[n - 1]);
     ta_intl_emit(out, TA_INTL_SPAN_LITERAL, end.after);
     for (uint32_t i = n - 2; i-- > 0;) ta_intl_emit(out, TA_INTL_SPAN_LITERAL, i == 0 ? start.after : middle.after);
     return true;
@@ -147,8 +155,19 @@ bool ta_intl_list_method(ta_tinyscript_executor *state, const ta_native_invocati
     ta_native_arguments args = invocation->args;
     ta_lf_strings strings;
     if (!ta_lf_strings_of(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &strings)) return false;
+    /* Each string an element of one span. */
+    ta_intl_output *elements = strings.count ? ta_allocate(ta_heap_arena(state), strings.count * sizeof *elements, _Alignof(ta_intl_output)) : NULL;
+    ta_intl_span *spans = strings.count ? ta_allocate(ta_heap_arena(state), strings.count * sizeof *spans, _Alignof(ta_intl_span)) : NULL;
+    if (strings.count && (!elements || !spans)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    for (uint32_t i = 0; i < strings.count; ++i) {
+        ta_bytes item = strings.items[i];
+        spans[i] = (ta_intl_span){.type = TA_INTL_SPAN_ELEMENT, .start = 0, .end = (uint32_t)item.length};
+        elements[i] = (ta_intl_output){.units = {.data = (uint8_t *)item.data, .length = (uint32_t)item.length}, .spans = &spans[i], .count = 1};
+    }
     ta_intl_output out = {.units = ta_intl_new_text(state)};
-    if (!ta_lf_format(state, &(ta_lf_job){slots, &strings}, &out)) return false;
+    ta_intl_list_job job = {{.bits = slots[TA_LF_DATA]}, (unsigned)ta_unpack_scalar((ta_binary64){.bits = slots[TA_LF_TYPE]}),
+                            (unsigned)ta_unpack_scalar((ta_binary64){.bits = slots[TA_LF_STYLE]}), elements, strings.count};
+    if (!ta_intl_list_spans(state, &job, &out)) return false;
     if (out.units.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     if (id == TA_NATIVE_INTL_LISTFORMAT_FORMATTOPARTS) return ta_intl_push_parts(state, &out);
     return ta_intl_units_value(state, ta_intl_bytes(&out.units));

@@ -8,7 +8,7 @@
 
 typedef enum { TA_INTL_KIND_LOCALE = 1, TA_INTL_KIND_NUMBERFORMAT, TA_INTL_KIND_PLURALRULES, TA_INTL_KIND_DATETIMEFORMAT,
                TA_INTL_KIND_COLLATOR, TA_INTL_KIND_LISTFORMAT, TA_INTL_KIND_RELATIVETIMEFORMAT,
-               TA_INTL_KIND_DISPLAYNAMES } ta_intl_kind;
+               TA_INTL_KIND_DISPLAYNAMES, TA_INTL_KIND_DURATIONFORMAT } ta_intl_kind;
 /* Every Intl object's first slots: its kind, then its locale (a String). */
 enum { TA_INTL_SLOT_KIND, TA_INTL_SLOT_LOCALE };
 
@@ -135,6 +135,10 @@ bool ta_intl_plural_method(ta_tinyscript_executor *state, const ta_native_invoca
 bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
 bool ta_intl_date_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 
+/* type = alphanum{3,8} ("-" alphanum{3,8})* (UTS 35's unicode_locale_extensions type), and an
+ * option that must be one (calendar, numberingSystem): a RangeError otherwise. */
+bool ta_intl_type_sequence(ta_bytes text);
+bool ta_intl_type_option(ta_tinyscript_executor *state, ta_binary64 options, const char *name);
 /* Pops the value on top and puts it in the record at handle as a data property named name. */
 bool ta_intl_put_top(ta_tinyscript_executor *state, double handle, const char *name);
 /* Pushes formatToParts' array of an output: { type, value } for each span. */
@@ -143,6 +147,11 @@ bool ta_intl_push_parts(ta_tinyscript_executor *state, const ta_intl_output *out
 /* builtin-intl-list.c: Intl.ListFormat. */
 bool ta_intl_list_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
 bool ta_intl_list_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+/* A list's elements, each an output of spans, joined by the locale's list patterns of a type
+ * (conjunction, disjunction, unit) and style (long, short, narrow) into out; an element's spans keep
+ * their types and sources (DurationFormat's groups of number parts). */
+typedef struct { ta_binary64 data; unsigned type, style; const ta_intl_output *elements; uint32_t count; } ta_intl_list_job;
+bool ta_intl_list_spans(ta_tinyscript_executor *state, const ta_intl_list_job *job, ta_intl_output *out);
 
 /* builtin-intl-relative.c: Intl.RelativeTimeFormat. */
 bool ta_intl_relative_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
@@ -151,6 +160,10 @@ bool ta_intl_relative_method(ta_tinyscript_executor *state, const ta_native_invo
 /* builtin-intl-display.c: Intl.DisplayNames. */
 bool ta_intl_display_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
 bool ta_intl_display_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+
+/* builtin-intl-duration.c: Intl.DurationFormat. */
+bool ta_intl_duration_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
+bool ta_intl_duration_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 
 /* builtin-intl-collator.c: Intl.Collator. */
 bool ta_intl_collator_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
