@@ -1588,8 +1588,41 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
         return ta_box_object(invocation, invocation->hot.values[--invocation->hot.value_count], mode);
     }
     case TA_INTRINSIC_STRING_PROTOTYPE: return ta_get_primitive_prototype(invocation, TA_STRING);
-    case TA_INTRINSIC_INSTANCE_METHOD: return ta_instance_method(invocation);
-    case TA_INTRINSIC_ORDINARY_INSTANCE: return ta_ordinary_instance(invocation);
+    case TA_INTRINSIC_INSTANCE_METHOD: {
+        ta_binary64 constructor = invocation->hot.values[invocation->hot.value_count - 1];
+        if (!ta_object_type(ta_tag_kind(constructor.bits)))
+            return ta_language_error(invocation, TA_ERROR_TYPEERROR, "Right operand of instanceof must be an object");
+        uint32_t frames = invocation->frame_count;
+        if (!ta_push_slot(invocation, ta_pack_value(TA_SYMBOL, TA_WELL_KNOWN_HASINSTANCE)) ||
+            !ta_vm_property_on(invocation, TA_INTRINSIC_PROPERTY_READ, NULL)) return false;
+        if (invocation->frame_count > frames) return true;
+        ta_binary64 *method = &invocation->hot.values[invocation->hot.value_count - 1];
+        ta_binary64 ordinary = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_FUNCTION_HASINSTANCE);
+        if (method->bits == ordinary.bits || ta_tag_kind(method->bits) == TA_NULL || ta_tag_kind(method->bits) == TA_VOID)
+            *method = ta_bound_at(invocation, constructor) ? ordinary : ta_pack_value(TA_VOID, 0);
+        return true;
+    }
+    case TA_INTRINSIC_ORDINARY_INSTANCE: {
+        if (__builtin_expect(invocation->hot.has_guest_accessors || invocation->hot.has_proxies, 0)) {
+            ta_binary64 constructor = invocation->hot.values[invocation->hot.value_count - 1];
+            ta_binary64 candidate = invocation->hot.values[invocation->hot.value_count - 2];
+            uint8_t kind = ta_tag_kind(constructor.bits);
+            if ((kind == TA_NATIVE || kind == TA_FUNCTION) && ta_object_type(ta_tag_kind(candidate.bits))) {
+                ta_binary64 holder = constructor;
+                if (!ta_function_properties(invocation, &holder)) return false;
+                ta_key proto_key = ta_fixed_key(TA_FIELD_PROTOTYPE);
+                uint64_t raw = ta_tag_prefix(TA_VOID);
+                if (ta_tag_kind(holder.bits) == TA_RECORD &&
+                    ta_record_lookup(invocation, (ta_record_key){ta_record_at(invocation, ta_unpack_scalar(holder)), &proto_key}, &raw) &&
+                    (ta_tag_kind(raw) == TA_ACCESSOR || raw == ta_proxy_on_chain())) {
+                    bool started;
+                    return ta_listing_start(invocation, &(ta_listing_request){.proxy = constructor, .key = candidate,
+                        .kind = TA_LISTING_INSTANCEOF, .base = invocation->hot.value_count - 2, .truth_result = false}, &started) && started;
+                }
+            }
+        }
+        return ta_ordinary_instance(invocation);
+    }
     case TA_INTRINSIC_REQUIRE_OBJECT:
         return ta_object_type(ta_tag_kind(invocation->hot.values[invocation->hot.value_count - 1].bits)) ||
             ta_language_error(invocation, TA_ERROR_TYPEERROR, "Iterator result must be an object");
@@ -2606,9 +2639,10 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
         inherited->epoch == invocation->hot.field_epoch) {
         value = inherited->value;
     } else {
-        if (own && record->indices == TA_INDICES_NONE) value = *own;
-        else ta_record_lookup(invocation, (ta_record_key){record, &key}, &value);
-        if (ta_tag_kind(value) == TA_ACCESSOR ||
+        bool found = own && record->indices == TA_INDICES_NONE;
+        if (found) value = *own;
+        else found = ta_record_lookup(invocation, (ta_record_key){record, &key}, &value);
+        if ((!found && __builtin_expect(invocation->hot.has_proxies, 0)) || ta_tag_kind(value) == TA_ACCESSOR ||
             value - ta_tag_prefix(0) < (uint64_t)TA_REGEX_FLAG_GETTER + TA_REGEX_FLAG_GETTERS) return false;
         live = key.type != TA_STRING || ta_bc_live_name(key.tail);
         if (inherited && ta_tag_kind(value) != 0 && !live)

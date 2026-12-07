@@ -23,6 +23,7 @@ enum {
     TA_LISTING_ALL_KEYS, TA_LISTING_ALL_DESCRIPTOR, TA_LISTING_ALL_VALUE, TA_LISTING_KEY_CONVERT, TA_LISTING_KEY_CONVERTED,
     TA_LISTING_FORWARDED, TA_LISTING_INTEGRITY_EXT, TA_LISTING_INTEGRITY_DEFINED, TA_LISTING_DEFINE_APPLY, TA_LISTING_COMMIT_NEXT,
     TA_LISTING_PROTO_BOOL, TA_LISTING_LOOKUP_DESC, TA_LISTING_LOOKUP_PROTO, TA_LISTING_ISPROTO_GOT, TA_LISTING_SET_IGNORE_DESC,
+    TA_LISTING_INSTANCEOF_PROTO,
 };
 /* ToPropertyDescriptor's fields in the order it reads them; the fields array holds, per field,
  * whether it is present and its value. */
@@ -552,6 +553,11 @@ static bool ta_listing_proto_step(ta_tinyscript_executor *state, ta_frame *drive
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR),
                     ta_pack_value(TA_VOID, 0), arguments, 2, TA_LISTING_SET_IGNORE_DESC});
             }
+            if (kind == TA_LISTING_INSTANCEOF) {
+                const ta_binary64 arguments[2] = {locals[TA_LISTING_PROXY], ta_pack_value(TA_STRING, TA_FIELD_PROTOTYPE)};
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GET),
+                    ta_pack_value(TA_VOID, 0), arguments, 2, TA_LISTING_INSTANCEOF_PROTO});
+            }
             if (kind == TA_LISTING_ISPROTOTYPEOF) {
                 const ta_binary64 arguments[1] = {locals[TA_LISTING_PROXY]};
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF),
@@ -607,6 +613,11 @@ static bool ta_listing_proto_step(ta_tinyscript_executor *state, ta_frame *drive
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR),
                     ta_pack_value(TA_VOID, 0), arguments, 2, TA_LISTING_LOOKUP_DESC});
             }
+        case TA_LISTING_INSTANCEOF_PROTO:
+            if (!ta_object_type(ta_tag_kind(value.bits)))
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor prototype must be an object");
+            if (!ta_prototype_test(state, value, locals[TA_LISTING_KEY])) return false;
+            return ta_driver_return(state, driver, (ta_binary64){.number = ta_unpack_scalar(ta_pop_slot(state))});
         case TA_LISTING_ISPROTO_GOT:
             if (ta_tag_kind(value.bits) == TA_NULL) return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 0));
             if (value.bits == locals[TA_LISTING_KEY].bits) return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 1));

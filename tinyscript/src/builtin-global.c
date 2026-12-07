@@ -173,17 +173,15 @@ static bool ta_environment_request(ta_tinyscript_executor *state, uint32_t mode,
     if (mode > TA_ENV_CREATE_CONST) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (mode <= TA_ENV_CHECK_CONST) {
         bool new_lexical = mode >= TA_ENV_CHECK_LET;
-        if (lexical || (new_lexical && (declared || ta_readonly_property(state, ta_record_ref(global), &entry.key))))
+        const ta_key *own = ta_own_key(global, &entry.key);
+        if (lexical || (new_lexical && (declared || (own && own->permanent))))
             return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Conflicting global declaration");
-        if (!new_lexical && global->nonextensible && !ta_own_key(global, &entry.key))
+        if (!new_lexical && global->nonextensible && !own)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot declare a property on a non-extensible global");
-        if (mode == TA_ENV_CHECK_FUNCTION && ta_readonly_property(state, ta_record_ref(global), &entry.key))
-            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot declare function on protected global");
         /* CanDeclareGlobalFunction (9.1.1.4.16): a non-configurable own property takes a function only
          * when it is a writable, enumerable data property. */
         uint64_t existing;
-        const ta_key *own = mode == TA_ENV_CHECK_FUNCTION ? ta_own_key(global, &entry.key) : NULL;
-        if (own && own->permanent && ta_record_own(global, &entry.key, &existing) &&
+        if (mode == TA_ENV_CHECK_FUNCTION && own && own->permanent && ta_record_own(global, &entry.key, &existing) &&
             (own->read_only || own->hidden || ta_tag_kind(existing) == TA_ACCESSOR))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot declare function on protected global");
     } else if (!declared || (mode == TA_ENV_CREATE_FUNCTION && entry.value == ta_var_marker())) {
@@ -201,8 +199,20 @@ static bool ta_environment_request(ta_tinyscript_executor *state, uint32_t mode,
             if (!writable || !ta_record_put(writable, &entry, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
     }
+    if (mode == TA_ENV_CREATE_FUNCTION) {
+        const ta_key *own = ta_own_key(global, &entry.key);
+        if (own && !own->permanent) {
+            ta_map_pair redef = {.key = entry.key, .value = ta_tag_prefix(TA_VOID)};
+            redef.key.hidden = false;
+            redef.key.read_only = false;
+            redef.key.permanent = true;
+            ta_record *wg = ta_writable_record_key(state, global, &redef.key);
+            if (!wg || !ta_record_define(wg, &redef, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            ta_invalidate_fields(state);
+        }
+    }
     return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
-}
+    }
 
 bool ta_script_environment(ta_tinyscript_executor *state)
 {

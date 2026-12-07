@@ -148,7 +148,6 @@ language/comments/S7.4_A6.js
 language/eval-code/direct/global-env-rec-eval.js
 
 # language/expressions: 19 failing (9 run now: unsupported 7, runtime-error 2; 10 not run); most often imports-tla_FIXTURE.js: outside the supported profile: import defer of a module with top-level await is not supported
-language/expressions/async-arrow-function/prototype.js
 language/expressions/class/subclass-builtins/subclass-Function.js
 language/expressions/dynamic-import/custom-primitive.js
 language/expressions/dynamic-import/import-attributes/2nd-param-await-ident.js
@@ -160,14 +159,9 @@ language/expressions/dynamic-import/import-defer/sync-dependency-of-deferred-asy
 language/expressions/dynamic-import/import-fulfilled-member-of-errored-cycle.js
 language/expressions/dynamic-import/usage-from-eval.js
 language/expressions/in/private-field-rhs-await-absent.js
-language/expressions/instanceof/prototype-getter-with-object-throws.js
-language/expressions/instanceof/prototype-getter-with-object.js
-language/expressions/instanceof/symbol-hasinstance-get-err.js
 language/expressions/tagged-template/cache-eval-inner-function.js
 
 # language/global-code: 2 failing (runtime-error 2); most often uncaught exception: SyntaxError: Conflicting global declaration
-language/global-code/script-decl-func.js
-language/global-code/script-decl-lex-restricted-global.js
 
 # language/identifiers: 16 failing (unsupported 16); most often test: a function needs more than 4096 locals (its bindings and temporaries)
 language/identifiers/start-unicode-10.0.0-class-escaped.js
@@ -234,8 +228,6 @@ language/statements/class/subclass/builtin-objects/GeneratorFunction/super-must-
 language/statements/using/syntax/using-for-using-of-of.js
 
 # language/types: 2 failing (runtime-error 2); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
-language/types/reference/put-value-prop-base-primitive-realm.js
-language/types/reference/put-value-prop-base-primitive.js
 
 # staging/top-level-await: 1 failing (unsupported 1); most often test: outside the supported profile: import() in a program with top-level await is not supported
 staging/top-level-await/tla-hang-entry.js

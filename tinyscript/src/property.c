@@ -805,12 +805,35 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
         return ta_proxy_access(state, &(ta_proxy_request){intrinsic, receiver, name, value, actual ? *actual : receiver, false}, call);
     if (other && ta_tag_kind(name.bits) == TA_SYMBOL && ta_private_reference(state, intrinsic, name))
         return ta_private_access(state, &(ta_private_request){intrinsic, original, name, value}, call);
-    if (!has && ta_tag_kind(receiver.bits) == TA_STRING)
-        return ta_string_property(state, (ta_property_query){receiver, name}, write);
-    if (!has && (owner == TA_SYMBOL || owner == TA_BOOLEAN || owner == TA_NUMBER || owner == TA_BIGINT)) {
+    if (!has && (owner == TA_STRING || owner == TA_SYMBOL || owner == TA_BOOLEAN || owner == TA_NUMBER || owner == TA_BIGINT)) {
+        if (!write && owner == TA_STRING) return ta_string_property(state, (ta_property_query){receiver, name}, false);
         ta_key key;
         if (!ta_property_key(state, name, &key)) return false;
-        if (write) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot write to a primitive");
+        if (write) {
+            if (owner == TA_STRING) {
+                ta_string_view str;
+                if (!ta_string_view_at(state, ta_unpack_scalar(receiver), &str)) return false;
+                if (ta_text_index(str.units, &key) || (key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("length"))))
+                    return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot write to a string primitive");
+            }
+            if (__builtin_expect(state->hot.has_proxies || state->hot.has_guest_accessors, 0)) {
+                if (!ta_get_primitive_prototype(state, owner)) return false;
+                uint32_t prototype = (uint32_t)ta_pop(state);
+                uint64_t raw = ta_tag_prefix(TA_VOID);
+                bool found = ta_record_lookup(state, (ta_record_key){ta_record_at(state, prototype), &key}, &raw);
+                if (__builtin_expect(raw == ta_proxy_on_chain(), 0))
+                    return ta_proxy_chain_access(state, (ta_proxy_request){intrinsic, ta_pack_value(TA_RECORD, prototype),
+                        name, value, actual ? *actual : original, false}, call);
+                if (found && ta_tag_kind(raw) == TA_ACCESSOR) {
+                    ta_accessor_descriptor accessor;
+                    if (!ta_accessor_pair(state, raw, &accessor)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                    if (!ta_callable(accessor.set)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Property has no setter");
+                    return ta_set_plan(state, call, (ta_accessor_call){.receiver = actual ? *actual : original,
+                        .target = accessor.set, .argument = value, .result = value});
+                }
+            }
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot write to a primitive");
+        }
         if (!ta_get_primitive_prototype(state, owner)) return false;
         uint32_t prototype = (uint32_t)ta_pop(state);
         ta_record_lookup(state, (ta_record_key){ta_record_at(state, prototype), &key}, &value.bits);
