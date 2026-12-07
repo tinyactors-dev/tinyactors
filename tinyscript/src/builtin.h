@@ -1506,6 +1506,7 @@ static inline bool ta_intl_native(uint32_t id)
 /* Whether an Intl native may run with the Proxies it was given (d-proxy-slice): a constructor or a
  * supportedLocalesOf whose only Proxy is its options, which ta_intl_get reads through the
  * journaled get trap. builtin-intl.c. */
+bool ta_intl_takes_locales(uint32_t id);
 bool ta_intl_takes_proxy(const ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 bool ta_intl_constructor(uint32_t native);
 bool ta_intl_namespace(ta_tinyscript_executor *state, ta_record *global);

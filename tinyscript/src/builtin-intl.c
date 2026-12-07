@@ -61,7 +61,7 @@ bool ta_intl_object(ta_tinyscript_executor *state, ta_binary64 prototype, uint32
     return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
 }
 
-bool ta_intl_takes_proxy(const ta_tinyscript_executor *state, const ta_native_invocation *invocation)
+bool ta_intl_takes_locales(uint32_t id)
 {
     static const uint32_t takers[] = {
         TA_NATIVE_INTL_NUMBERFORMAT, TA_NATIVE_INTL_PLURALRULES, TA_NATIVE_INTL_DATETIMEFORMAT, TA_NATIVE_INTL_COLLATOR,
@@ -70,16 +70,22 @@ bool ta_intl_takes_proxy(const ta_tinyscript_executor *state, const ta_native_in
         TA_NATIVE_INTL_DISPLAYNAMES_SUPPORTEDLOCALESOF, TA_NATIVE_INTL_DURATIONFORMAT_SUPPORTEDLOCALESOF,
         TA_NATIVE_INTL_LISTFORMAT_SUPPORTEDLOCALESOF, TA_NATIVE_INTL_NUMBERFORMAT_SUPPORTEDLOCALESOF,
         TA_NATIVE_INTL_PLURALRULES_SUPPORTEDLOCALESOF, TA_NATIVE_INTL_RELATIVETIMEFORMAT_SUPPORTEDLOCALESOF,
-        TA_NATIVE_INTL_SEGMENTER_SUPPORTEDLOCALESOF,
+        TA_NATIVE_INTL_SEGMENTER_SUPPORTEDLOCALESOF, TA_NATIVE_INTL_GETCANONICALLOCALES,
     };
+    for (size_t i = 0; i < sizeof takers / sizeof takers[0]; ++i)
+        if (takers[i] == id) return true;
+    return false;
+}
+
+bool ta_intl_takes_proxy(const ta_tinyscript_executor *state, const ta_native_invocation *invocation)
+{
     /* The methods that unwrap a format read a Proxy receiver's [[FallbackSymbol]] through its get trap. */
     static const uint32_t unwrappers[] = {
         TA_NATIVE_INTL_NUMBERFORMAT_FORMAT, TA_NATIVE_INTL_NUMBERFORMAT_RESOLVEDOPTIONS, TA_NATIVE_INTL_DATETIMEFORMAT_FORMAT,
         TA_NATIVE_INTL_DATETIMEFORMAT_RESOLVEDOPTIONS,
     };
     uint32_t id = (uint32_t)invocation->method.bits;
-    bool taker = false, unwrapper = false;
-    for (size_t i = 0; i < sizeof takers / sizeof takers[0]; ++i) taker = taker || takers[i] == id;
+    bool taker = ta_intl_takes_locales(id), unwrapper = false;
     for (size_t i = 0; i < sizeof unwrappers / sizeof unwrappers[0]; ++i) unwrapper = unwrapper || unwrappers[i] == id;
     if (unwrapper) {
         for (uint32_t i = 0; i < invocation->args.count; ++i)

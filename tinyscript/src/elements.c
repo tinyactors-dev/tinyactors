@@ -14,7 +14,7 @@
 enum {
     TA_ELEMENTS_REVERSE, TA_ELEMENTS_TO_REVERSED, TA_ELEMENTS_WITH, TA_ELEMENTS_TO_SPLICED, TA_ELEMENTS_COPY_WITHIN,
     TA_ELEMENTS_FILL, TA_ELEMENTS_UNSHIFT, TA_ELEMENTS_SHIFT, TA_ELEMENTS_PUSH, TA_ELEMENTS_INCLUDES, TA_ELEMENTS_INDEX_OF,
-    TA_ELEMENTS_LAST_INDEX_OF, TA_ELEMENTS_JOIN, TA_ELEMENTS_MODES
+    TA_ELEMENTS_LAST_INDEX_OF, TA_ELEMENTS_JOIN, TA_ELEMENTS_LOCALES, TA_ELEMENTS_MODES
 };
 /* The operands: O, the record, A (the array made, or reverse's upper value), k (the index read),
  * a value kept across requests, the index written (or a loop's end), and a count (or reverse's
@@ -34,6 +34,7 @@ enum {
     TA_ELEMENTS_PAIR, TA_ELEMENTS_LOWER_HAS, TA_ELEMENTS_LOWER_GOT, TA_ELEMENTS_UPPER_HAS, TA_ELEMENTS_UPPER_GOT,
     TA_ELEMENTS_PAIR_WRITTEN, TA_ELEMENTS_SHIFT_FIRST, TA_ELEMENTS_LENGTH_WRITTEN,
     TA_ELEMENTS_JOIN_SEP, TA_ELEMENTS_JOIN_SEP_GOT, TA_ELEMENTS_JOIN_NEXT, TA_ELEMENTS_JOIN_GOT, TA_ELEMENTS_JOIN_STR, TA_ELEMENTS_JOIN_DONE,
+    TA_ELEMENTS_LOCALE_NEXT, TA_ELEMENTS_LOCALE_HAS, TA_ELEMENTS_LOCALE_GOT,
     TA_ELEMENTS_PHASES
 };
 /* Reverse's flags: lowerExists, upperExists, and its writes done (two bits). */
@@ -346,6 +347,12 @@ static bool ta_elements_prepare(ta_tinyscript_executor *state, ta_frame *driver,
             at->phase = TA_ELEMENTS_JOIN_NEXT;
             return true;
         }
+        case TA_ELEMENTS_LOCALES:
+            if (!ta_elements_create(state, driver, 0)) return false;
+            locals[TA_ELEMENTS_INDEX] = ta_elements_number(0);
+            locals[TA_ELEMENTS_TO] = ta_elements_number(0);
+            at->phase = TA_ELEMENTS_LOCALE_NEXT;
+            return true;
         default: { /* includes, indexOf, lastIndexOf: fromIndex as k (none past the end: a miss). */
             double k;
             if (mode == TA_ELEMENTS_LAST_INDEX_OF) {
@@ -378,7 +385,8 @@ static bool ta_elements_run(ta_tinyscript_executor *state, ta_frame *driver, ta_
     ta_driver_got got;
     for (;;) {
         if ((at.phase == TA_ELEMENTS_COPY || at.phase == TA_ELEMENTS_MOVE || at.phase == TA_ELEMENTS_STORE ||
-             at.phase == TA_ELEMENTS_SEARCH || at.phase == TA_ELEMENTS_PAIR || at.phase == TA_ELEMENTS_JOIN_NEXT) && budget-- == 0) {
+             at.phase == TA_ELEMENTS_SEARCH || at.phase == TA_ELEMENTS_PAIR || at.phase == TA_ELEMENTS_JOIN_NEXT ||
+             at.phase == TA_ELEMENTS_LOCALE_NEXT) && budget-- == 0) {
             ta_driver_continue(driver, ta_elements_step(mode, at.phase));
             return true;
         }
@@ -686,6 +694,46 @@ static bool ta_elements_run(ta_tinyscript_executor *state, ta_frame *driver, ta_
                 locals[TA_ELEMENTS_INDEX] = ta_elements_number(k + 1);
                 at.phase = TA_ELEMENTS_JOIN_NEXT;
                 continue;
+            case TA_ELEMENTS_LOCALE_NEXT: {
+                double length = ta_elements_count(state, driver, TA_ELEMENTS_LENGTH);
+                if (k >= length) {
+                    ta_binary64 callee = ta_elements_field(state, driver, TA_ELEMENTS_FIRST);
+                    ta_binary64 receiver = ta_elements_field(state, driver, TA_ELEMENTS_SECOND);
+                    bool as_ctor = ta_elements_count(state, driver, TA_ELEMENTS_THIRD) != 0;
+                    uint32_t argc = ta_elements_arguments(state, driver);
+                    ta_binary64 call_args[2] = {locals[TA_ELEMENTS_RESULT], argc > 1 ? ta_elements_argument(state, driver, 1) : undefined};
+                    ta_driver_call_spec spec = {callee, receiver, call_args, argc > 1 ? 2u : 1u, ta_elements_step(mode, TA_ELEMENTS_JOIN_DONE)};
+                    return as_ctor ? ta_driver_construct(state, driver, &spec) : ta_driver_call(state, driver, &spec);
+                }
+                got = ta_elements_has(state, driver, &(ta_elements_access){ta_elements_number(k), undefined,
+                    ta_elements_step(mode, TA_ELEMENTS_LOCALE_HAS), &at.value});
+                if (got != TA_DRIVER_GET_VALUE) return ta_elements_ended(got);
+            }
+            /* fall through */
+            case TA_ELEMENTS_LOCALE_HAS: {
+                bool present = false;
+                if (!ta_elements_truth(state, at.value, &present)) return false;
+                if (!present) {
+                    locals[TA_ELEMENTS_INDEX] = ta_elements_number(k + 1);
+                    at.phase = TA_ELEMENTS_LOCALE_NEXT;
+                    continue;
+                }
+                got = ta_driver_get(state, driver, &(ta_driver_read){locals[TA_ELEMENTS_OBJECT], ta_elements_number(k),
+                    ta_elements_step(mode, TA_ELEMENTS_LOCALE_GOT), &at.value});
+                if (got != TA_DRIVER_GET_VALUE) return ta_elements_ended(got);
+            }
+            /* fall through */
+            case TA_ELEMENTS_LOCALE_GOT: {
+                uint8_t kind = ta_tag_kind(at.value.bits);
+                if (kind != TA_STRING && !ta_object_type(kind))
+                    return ta_language_error(state, TA_ERROR_TYPEERROR, "Language ID should be string or object");
+                double out = locals[TA_ELEMENTS_TO].number;
+                if (!ta_elements_store(state, &(ta_elements_entry){locals[TA_ELEMENTS_RESULT], out, at.value})) return false;
+                locals[TA_ELEMENTS_TO] = ta_elements_number(out + 1);
+                locals[TA_ELEMENTS_INDEX] = ta_elements_number(k + 1);
+                at.phase = TA_ELEMENTS_LOCALE_NEXT;
+                continue;
+            }
             case TA_ELEMENTS_JOIN_DONE:
                 return ta_driver_return(state, driver, at.value);
             default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -807,6 +855,25 @@ static bool ta_elements_launch(ta_tinyscript_executor *state, const ta_iterator_
 bool ta_elements_join_start(ta_tinyscript_executor *state, const ta_iterator_method *call)
 {
     return ta_elements_launch(state, call, TA_ELEMENTS_JOIN);
+}
+
+bool ta_elements_locales_start(ta_tinyscript_executor *state, const ta_locales_request *request)
+{
+    ta_binary64 zero = ta_elements_number(0), undefined = ta_pack_value(TA_VOID, 0);
+    const ta_binary64 fields[TA_ELEMENTS_ARGUMENTS] = {zero, request->frame[1], request->frame[0], ta_elements_number(request->construct ? 1 : 0)};
+    if (!ta_array_from_arguments(state, (ta_native_arguments){fields, TA_ELEMENTS_ARGUMENTS}, false)) return false;
+    ta_binary64 record = ta_pop_slot(state);
+    for (uint32_t i = 0; i < request->count; ++i)
+        if (!ta_elements_store(state, &(ta_elements_entry){record, TA_ELEMENTS_ARGUMENTS + i, request->frame[2 + i]})) return false;
+    state->hot.value_count = request->base;
+    const ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
+        [TA_ELEMENTS_OBJECT - 1] = request->frame[2], [TA_ELEMENTS_RECORD - 1] = record, [TA_ELEMENTS_RESULT - 1] = undefined,
+        [TA_ELEMENTS_INDEX - 1] = zero, [TA_ELEMENTS_HELD - 1] = undefined, [TA_ELEMENTS_TO - 1] = zero, [TA_ELEMENTS_COUNT - 1] = zero,
+    };
+    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_ELEMENTS, .operands = operands, .count = TA_DRIVER_SLOTS - 1,
+            .truth_result = request->truth_result})) return false;
+    ta_driver_continue(ta_frame_top(state), ta_elements_step(TA_ELEMENTS_LOCALES, TA_ELEMENTS_START));
+    return true;
 }
 
 bool ta_elements_start(ta_tinyscript_executor *state, const ta_iterator_method *call, bool *driven)

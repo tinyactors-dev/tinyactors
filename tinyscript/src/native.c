@@ -1908,6 +1908,9 @@ invoke:;
                     .base = base, .truth_result = truth_result}, &started)) return false;
             if (started) return true;
         }
+        if (ta_tag_kind(frame[1].bits) == TA_NATIVE && count >= 1 && ta_proxy_object(state, args.values[0]) &&
+            !ta_proxy_object(state, frame[0]) && ta_intl_takes_locales(id))
+            return ta_elements_locales_start(state, &(ta_locales_request){frame, count, base, construct, truth_result});
         if (!ta_native_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}, construct)) return false;
         ta_binary64 result = state->hot.values[state->hot.value_count - 1];
         state->hot.value_count = base;

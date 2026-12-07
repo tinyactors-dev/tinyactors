@@ -108,14 +108,11 @@ built-ins/global/S10.2.3_A1.3_T3.js
 # harness: 4 failing (runtime-error 4); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 
 # intl402/Intl: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
-intl402/Intl/getCanonicalLocales/has-property.js
 
 # intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js
 
 # intl402/NumberFormat: 2 failing (unsupported 2); most often test: outside the supported profile: not lowered yet: spread_element
-intl402/NumberFormat/constructor-locales-get-tostring.js
-intl402/NumberFormat/constructor-locales-hasproperty.js
 
 # language/comments: 5 failing (runtime-error 3, timeout 2); most often uncaught exception: SyntaxError: expected private_property_identifier or `}` here
 language/comments/S7.4_A5.js
