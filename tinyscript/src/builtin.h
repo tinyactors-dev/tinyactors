@@ -541,7 +541,7 @@ enum {
  * Keep both hits and misses per invocation; clear them on either mutation. */
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
 enum { TA_FIELD_CACHE_SIZE = 32, TA_IMAGE_KEY_CACHE = 128, TA_LAYOUT_CACHE_SIZE = 256,
-    TA_ARRAY_CACHE_SIZE = 64, TA_HAS_CACHE_SIZE = 32 };
+    TA_ARRAY_CACHE_SIZE = 64, TA_HAS_CACHE_SIZE = 32, TA_OVERRIDE_CACHE_SIZE = 64 };
 
 /* The part of the executor the inline helpers below reach, its first member, so a helper finds
  * it from the opaque pointer: first the running session's own fields (up to fields), then the

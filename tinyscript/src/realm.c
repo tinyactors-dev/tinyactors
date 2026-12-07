@@ -367,6 +367,7 @@ static void ta_clear_session_layouts(ta_tinyscript_executor *executor)
 {
     if (++executor->layout_epoch == 0) {
         ta_zero(executor->layout_fields, sizeof executor->layout_fields);
+        ta_zero(executor->image_overrides, sizeof executor->image_overrides);
         executor->layout_epoch = 1;
     }
 }
@@ -379,6 +380,7 @@ static void ta_clear_caches(ta_tinyscript_executor *executor, bool same_module)
     } else {
         for (unsigned i = 0; i < TA_IMAGE_KEY_CACHE; ++i) executor->hot.image_keys[i].name = -1;
         ta_zero(executor->layout_fields, sizeof executor->layout_fields);
+        ta_zero(executor->image_overrides, sizeof executor->image_overrides);
         ta_zero(executor->native_fields, sizeof executor->native_fields);
         executor->layout_epoch = 1;
     }
@@ -442,6 +444,7 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->hot.field_epoch = 1;
         ta_zero(executor->layout_fields, sizeof executor->layout_fields);
         ta_zero(executor->native_fields, sizeof executor->native_fields);
+        ta_zero(executor->image_overrides, sizeof executor->image_overrides);
         executor->layout_epoch = 1;
         executor->thrown.owner = NULL; /* no throw recorded yet: ta_unwind compares it */
         executor->thrown.bits = 0;

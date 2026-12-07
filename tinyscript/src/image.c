@@ -21,13 +21,27 @@ const ta_record *ta_image_original_record(const ta_tinyscript_executor *state, u
 }
 
 /* The session handle of the copy of an image handle, or 0. */
+static uint32_t ta_override_slot(uint32_t id)
+{
+    return (id * UINT32_C(2654435761)) >> 26;
+}
+
 static uint32_t ta_override_of(const ta_tinyscript_executor *state, uint32_t id)
 {
     if (!state->overrides) return 0;
+    uint32_t slot = ta_override_slot(id);
+    if (state->image_overrides[slot].image == id && state->image_overrides[slot].epoch == state->layout_epoch)
+        return state->image_overrides[slot].copy;
     const ta_object *map = ta_handle_slot(state, state->overrides);
     ta_key key = ta_index_key(id);
     uint64_t value;
-    return ta_map_get(map->value.table, &key, &value) ? (uint32_t)value : 0;
+    uint32_t copy = ta_map_get(map->value.table, &key, &value) ? (uint32_t)value : 0;
+    /* The cache is not state a lookup changes. */
+    ta_tinyscript_executor *cache = (ta_tinyscript_executor *)(uintptr_t)state;
+    cache->image_overrides[slot].image = id;
+    cache->image_overrides[slot].copy = copy;
+    cache->image_overrides[slot].epoch = state->layout_epoch;
+    return copy;
 }
 
 ta_object *ta_image_object_at(const ta_tinyscript_executor *state, double id, ta_object_kind kind)
@@ -65,6 +79,8 @@ static bool ta_add_override(ta_tinyscript_executor *state, uint32_t id, ta_binar
     }
     ta_map_pair pair = {.key = ta_index_key(id), .value = copy.bits};
     if (!ta_map_put(ta_handle_slot(state, state->overrides)->value.table, &pair, arena)) return false;
+    uint32_t slot = ta_override_slot(id);
+    if (state->image_overrides[slot].image == id) state->image_overrides[slot].epoch = 0;
     return true;
 }
 
