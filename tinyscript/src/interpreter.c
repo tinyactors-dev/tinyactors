@@ -4707,6 +4707,16 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 }
                 goto slow_intrinsic;
             }
+            case TA_BC_ARRAY_LENGTH: {
+                const ta_array *array = ta_array_at(invocation, locals[ip->a].number);
+                if (__builtin_expect(array != NULL, 1)) {
+                    locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)array->length);
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            }
             case TA_BC_ARRAY_WRITE: {
                 double handle = locals[ip->a].number, index = locals[ip->b].number;
                 const ta_array *existing = ta_array_at(invocation, handle);

@@ -445,6 +445,7 @@ static uint8_t ta_bc_intrinsic_opcode(uint32_t intrinsic)
         case TA_INTRINSIC_ARRAY_NEW: return TA_BC_ARRAY_NEW;
         case TA_INTRINSIC_ARRAY_APPEND: return TA_BC_ARRAY_APPEND;
         case TA_INTRINSIC_ARRAY_READ: return TA_BC_ARRAY_READ;
+        case TA_INTRINSIC_ARRAY_LENGTH: return TA_BC_ARRAY_LENGTH;
         case TA_INTRINSIC_ARRAY_WRITE: return TA_BC_ARRAY_WRITE;
         case TA_INTRINSIC_SHAPE_LITERAL: return TA_BC_SHAPE_LITERAL;
         case TA_INTRINSIC_OBJECT_LITERAL: return TA_BC_OBJECT_LITERAL;
