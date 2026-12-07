@@ -632,6 +632,10 @@ static int ta_listing_kind(uint32_t id)
         case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYSYMBOLS: return 3;
         case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTORS: return 4;
         case TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR: case TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR: return 5;
+        case TA_NATIVE_STATIC_OBJECT_SEAL: return 8;
+        case TA_NATIVE_STATIC_OBJECT_FREEZE: return 9;
+        case TA_NATIVE_STATIC_OBJECT_ISSEALED: return 10;
+        case TA_NATIVE_STATIC_OBJECT_ISFROZEN: return 11;
         default: return -1;
     }
 }

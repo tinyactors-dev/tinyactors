@@ -1099,7 +1099,7 @@ bool ta_sort_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_dri
  * only for a value that is not one). */
 typedef enum {
     TA_LISTING_KEYS, TA_LISTING_OWNKEYS, TA_LISTING_NAMES, TA_LISTING_SYMBOLS, TA_LISTING_DESCRIPTORS, TA_LISTING_DESCRIPTOR,
-    TA_LISTING_VALUES, TA_LISTING_ENTRIES
+    TA_LISTING_VALUES, TA_LISTING_ENTRIES, TA_LISTING_SEAL, TA_LISTING_FREEZE, TA_LISTING_ISSEALED, TA_LISTING_ISFROZEN
 } ta_listing_mode;
 typedef struct { ta_binary64 proxy, key; unsigned kind; uint32_t base; bool truth_result; } ta_listing_request;
 bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *request, bool *started);

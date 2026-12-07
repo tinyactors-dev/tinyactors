@@ -21,7 +21,7 @@ enum {
     TA_LISTING_START, TA_LISTING_KEYS_TRAP, TA_LISTING_KEYS_ANSWER, TA_LISTING_KEYS_LENGTH, TA_LISTING_KEYS_NUMBER, TA_LISTING_KEYS_ELEMENT,
     TA_LISTING_FIELDS_TRAP, TA_LISTING_FIELDS_ANSWER, TA_LISTING_FIELDS_HAS, TA_LISTING_FIELDS_GOT,
     TA_LISTING_ALL_KEYS, TA_LISTING_ALL_DESCRIPTOR, TA_LISTING_ALL_VALUE, TA_LISTING_KEY_CONVERT, TA_LISTING_KEY_CONVERTED,
-    TA_LISTING_FORWARDED,
+    TA_LISTING_FORWARDED, TA_LISTING_INTEGRITY_EXT, TA_LISTING_INTEGRITY_DEFINED,
 };
 /* ToPropertyDescriptor's fields in the order it reads them; the fields array holds, per field,
  * whether it is present and its value. */
@@ -358,9 +358,26 @@ static bool ta_listing_fields_answer(ta_tinyscript_executor *state, ta_frame *dr
 
 /* ---- The composed listings ---- */
 
+/* DefinePropertyOrThrow(proxy, key, { configurable: false[, writable: false] }) for SetIntegrityLevel (7.3.15). */
+static bool ta_listing_lock_property(ta_tinyscript_executor *state, ta_frame *driver, bool freeze_data)
+{
+    if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    ta_binary64 desc = ta_pack_value(TA_RECORD, ta_pop(state)), no = ta_pack_value(TA_BOOLEAN, 0);
+    ta_record *record = ta_new_record_at(state, ta_unpack_scalar(desc));
+    ta_map_pair conf = {.key = ta_fixed_key(TA_FIELD_CONFIGURABLE), .value = no.bits};
+    if (!ta_record_put(record, &conf, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (freeze_data) {
+        ta_map_pair writ = {.key = ta_fixed_key(TA_FIELD_WRITABLE), .value = no.bits};
+        if (!ta_record_put(record, &writ, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    const ta_binary64 arguments[3] = {driver->locals[TA_LISTING_PROXY], driver->locals[TA_LISTING_KEY], desc};
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY),
+        ta_pack_value(TA_VOID, 0), arguments, 3, TA_LISTING_INTEGRITY_DEFINED});
+}
+
 /* From the next key of every key: names and symbols filter them; keys, values, entries and
  * descriptors request each key's descriptor (string keys only, but for descriptors), and values and
- * entries an enumerable key's value. */
+ * entries an enumerable key's value; seal, freeze, isSealed and isFrozen process every key. */
 static bool ta_listing_all_next(ta_tinyscript_executor *state, ta_frame *driver)
 {
     ta_binary64 *locals = driver->locals;
@@ -375,8 +392,9 @@ static bool ta_listing_all_next(ta_tinyscript_executor *state, ta_frame *driver)
             if (string == (kind == TA_LISTING_NAMES) && !ta_listing_append(state, locals[TA_LISTING_RESULT], key)) return false;
             continue;
         }
-        if (!string && kind != TA_LISTING_DESCRIPTORS) continue;
+        if (!string && kind != TA_LISTING_DESCRIPTORS && kind < TA_LISTING_SEAL) continue;
         locals[TA_LISTING_KEY] = key;
+        if (kind == TA_LISTING_SEAL) return ta_listing_lock_property(state, driver, false);
         const ta_binary64 arguments[2] = {locals[TA_LISTING_PROXY], key};
         return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR),
             ta_pack_value(TA_VOID, 0), arguments, 2, TA_LISTING_ALL_DESCRIPTOR});
@@ -388,6 +406,21 @@ static bool ta_listing_all_descriptor(ta_tinyscript_executor *state, ta_frame *d
     ta_binary64 *locals = driver->locals, key = locals[TA_LISTING_KEY];
     unsigned kind = ta_listing_mode_of(driver);
     bool absent = ta_tag_kind(descriptor.bits) == TA_VOID;
+    if (kind == TA_LISTING_FREEZE) {
+        if (absent) return ta_listing_all_next(state, driver);
+        bool accessor = ta_listing_has_field(state, descriptor, TA_FIELD_GET) || ta_listing_has_field(state, descriptor, TA_FIELD_SET);
+        return ta_listing_lock_property(state, driver, !accessor);
+    }
+    if (kind == TA_LISTING_ISSEALED || kind == TA_LISTING_ISFROZEN) {
+        if (absent) return ta_listing_all_next(state, driver);
+        if (ta_listing_flag(state, descriptor, TA_FIELD_CONFIGURABLE))
+            return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 0));
+        if (kind == TA_LISTING_ISFROZEN &&
+            (ta_listing_has_field(state, descriptor, TA_FIELD_VALUE) || ta_listing_has_field(state, descriptor, TA_FIELD_WRITABLE)) &&
+            ta_listing_flag(state, descriptor, TA_FIELD_WRITABLE))
+            return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 0));
+        return ta_listing_all_next(state, driver);
+    }
     if (kind == TA_LISTING_DESCRIPTORS) { /* CreateDataPropertyOrThrow(descriptors, key, descriptor). */
         if (!absent) {
             ta_key property;
@@ -443,6 +476,12 @@ bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
         case TA_LISTING_START: { /* The trap's read, or the composed listing's keys. */
             if (ta_tag_kind(handler.bits) == TA_NULL)
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform an operation on a proxy that has been revoked");
+            if (kind >= TA_LISTING_SEAL && kind <= TA_LISTING_ISFROZEN) {
+                uint32_t op = kind <= TA_LISTING_FREEZE ? TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS : TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE;
+                const ta_binary64 arguments[1] = {locals[TA_LISTING_PROXY]};
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, op),
+                    ta_pack_value(TA_VOID, 0), arguments, 1, TA_LISTING_INTEGRITY_EXT});
+            }
             if (kind != TA_LISTING_OWNKEYS && kind != TA_LISTING_DESCRIPTOR) {
                 const ta_binary64 arguments[1] = {locals[TA_LISTING_PROXY]};
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_OWNKEYS),
@@ -521,10 +560,29 @@ bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
             return ta_listing_field_keep(state, driver, field) && ta_listing_fields_next(state, driver);
         }
         case TA_LISTING_FIELDS_GOT: return ta_listing_field_keep(state, driver, value) && ta_listing_fields_next(state, driver);
+        case TA_LISTING_INTEGRITY_EXT: {
+            bool flag = value.bits == ta_pack_value(TA_BOOLEAN, 1).bits;
+            if (kind <= TA_LISTING_FREEZE) {
+                if (!flag) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot prevent extensions on a Proxy");
+            } else if (flag) {
+                return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 0));
+            }
+            const ta_binary64 arguments[1] = {locals[TA_LISTING_PROXY]};
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_OWNKEYS),
+                ta_pack_value(TA_VOID, 0), arguments, 1, TA_LISTING_ALL_KEYS});
+        }
+        case TA_LISTING_INTEGRITY_DEFINED:
+            if (value.bits != ta_pack_value(TA_BOOLEAN, 1).bits)
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot define property on a Proxy");
+            return ta_listing_all_next(state, driver);
         case TA_LISTING_ALL_KEYS: {
             locals[TA_LISTING_ANSWER] = value;
             ta_binary64 result;
-            if (ta_listing_mode_of(driver) == TA_LISTING_DESCRIPTORS) {
+            if (kind == TA_LISTING_SEAL || kind == TA_LISTING_FREEZE) {
+                result = locals[TA_LISTING_PROXY];
+            } else if (kind == TA_LISTING_ISSEALED || kind == TA_LISTING_ISFROZEN) {
+                result = ta_pack_value(TA_BOOLEAN, 1);
+            } else if (kind == TA_LISTING_DESCRIPTORS) {
                 if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
                 result = ta_pack_value(TA_RECORD, ta_pop(state));
             } else if (!ta_listing_new_array(state, &result)) return false;

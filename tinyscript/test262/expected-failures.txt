@@ -141,13 +141,7 @@ built-ins/Object/defineProperties/15.2.3.7-6-a-146.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-147.js
 built-ins/Object/defineProperties/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/entries/observable-operations.js
-built-ins/Object/freeze/abrupt-completion.js
-built-ins/Object/freeze/proxy-no-ownkeys-returned-keys-order.js
-built-ins/Object/freeze/proxy-with-defineProperty-handler.js
-built-ins/Object/freeze/throws-when-false.js
 built-ins/Object/getOwnPropertyDescriptors/observable-operations.js
-built-ins/Object/isFrozen/proxy-no-ownkeys-returned-keys-order.js
-built-ins/Object/isSealed/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/keys/property-traps-order-with-proxied-array.js
 built-ins/Object/prototype/__defineGetter__/define-abrupt.js
 built-ins/Object/prototype/__defineSetter__/define-abrupt.js
@@ -163,11 +157,6 @@ built-ins/Object/prototype/__proto__/get-abrupt.js
 built-ins/Object/prototype/__proto__/set-abrupt.js
 built-ins/Object/prototype/__proto__/set-cycle-shadowed.js
 built-ins/Object/prototype/isPrototypeOf/arg-is-proxy.js
-built-ins/Object/seal/abrupt-completion.js
-built-ins/Object/seal/proxy-no-ownkeys-returned-keys-order.js
-built-ins/Object/seal/proxy-with-defineProperty-handler.js
-built-ins/Object/seal/seal-proxy.js
-built-ins/Object/seal/throws-when-false.js
 built-ins/Object/values/observable-operations.js
 
 # built-ins/Promise: 1 failing (runtime-error 1); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
