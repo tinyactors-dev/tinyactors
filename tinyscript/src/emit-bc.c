@@ -521,6 +521,7 @@ static uint8_t ta_bc_intrinsic_opcode(uint32_t intrinsic)
         case TA_INTRINSIC_CELL_INIT: return TA_BC_CELL_INIT;
         case TA_INTRINSIC_CLOSURE_NEW: return TA_BC_CLOSURE_NEW;
         case TA_INTRINSIC_CLOSURE_CAPTURE: return TA_BC_CLOSURE_CAPTURE;
+        case TA_INTRINSIC_OBJECT_DEFINE: return TA_BC_OBJECT_DEFINE;
         default: return 0;
     }
 }

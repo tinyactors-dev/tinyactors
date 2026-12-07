@@ -2922,6 +2922,30 @@ static __attribute__((noinline)) bool ta_bc_reflect_set(ta_tinyscript_executor *
     return true;
 }
 
+/* An object literal's member defined on the literal's own record (TA_INTRINSIC_OBJECT_DEFINE: op's
+ * target the record's handle, its key a static string, its value the member's): the data property
+ * ta_literal_operation defines, without the operand stack. False leaves it to the intrinsic: an own
+ * accessor it would replace, a key that is no string, data imported or a heap low on room. */
+static __attribute__((noinline)) bool ta_bc_object_define(ta_tinyscript_executor *invocation, ta_bc_ternary_op *op)
+{
+    ta_hot_state *hot = &invocation->hot;
+    size_t gap = hot->managed.capacity - hot->managed.used;
+    uint32_t ref = (uint32_t)(int32_t)op->target.number;
+    if (__builtin_expect(hot->importing_data || gap < invocation->collect_below || gap < 2048u ||
+                         ref == 0 || ref > hot->object_count, 0)) return false;
+    const ta_object *obj = ta_session_object_at(invocation, ref, TA_OBJECT_RECORD);
+    if (obj == NULL) return false;
+    ta_record *record = obj->value.ordinary.record;
+    if (record->indices != TA_INDICES_NONE || record->nonextensible || record->has_own_accessors || record->builtin_namespace)
+        return false;
+    ta_map_pair pair = {.value = op->value.bits};
+    if (!ta_property_key(invocation, op->key, &pair.key) || pair.key.type != TA_STRING) return false;
+    if (!ta_put_data_field(invocation, record, &pair) || !ta_install_home(invocation, op->value, ta_record_ref(record))) return false;
+    ta_invalidate_record_fields(invocation, record);
+    op->result = op->target;
+    return true;
+}
+
 static __attribute__((noinline)) bool ta_bc_reflect_delete(ta_tinyscript_executor *invocation, ta_bc_binary_op *op)
 {
     ta_hot_state *hot = &invocation->hot;
@@ -3608,6 +3632,19 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     remaining -= cost;
                     ++ip;
                     continue;
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_OBJECT_DEFINE: {
+                ta_binary64 key = locals[ip->b];
+                if (ta_tag_kind(key.bits) == TA_STRING && ta_bc_static_string((int32_t)key.bits)) {
+                    ta_bc_ternary_op op = {.target = locals[ip->a], .key = key, .value = locals[ip->c]};
+                    if (ta_bc_object_define(invocation, &op)) {
+                        locals[ip->dst] = op.result;
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
                 }
                 goto slow_intrinsic;
             }
