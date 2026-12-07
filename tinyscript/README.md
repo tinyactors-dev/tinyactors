@@ -594,7 +594,7 @@ the plan, so update both in one commit):
 | p4-release | later | Release artifacts and a release repository |
 | p4-debug | later | Debug info as WebAssembly DWARF, and images that carry their sources |
 | p4-resumable-compile | todo | The compiler resolves imports through the host protocol, resumably |
-| p4-temporal | todo | Temporal, on the clock effect and host-supplied time-zone data |
+| p4-temporal | done (6e7188fe) | Temporal, on the clock effect and host-supplied time-zone data |
 | p4-intl | todo | Intl, built only when used, with host-supplied locale data, "en" without it |
 | p4-realms | later | Several realms over one heap: test262's createRealm |
 
