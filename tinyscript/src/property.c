@@ -168,6 +168,10 @@ bool ta_accessor_pair(const ta_tinyscript_executor *state, uint64_t raw, ta_acce
 bool ta_enter_accessor(ta_tinyscript_executor *state, const ta_accessor_call *call)
 {
     if (!state->module->dispatch) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    /* The program's dispatch runs a program accessor in the program's guest realm, under a bridge that
+     * gives the caller's back (p4-realms); a linked image's dispatch keeps its own. */
+    if (__builtin_expect(state->guest_realm != 0, 0) && !state->module->linked &&
+        (!ta_linked_bridge(state, state->hot.value_count, false) || !ta_guest_realm_switch(state, 0))) return false;
     const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
     unsigned width = fn->type->count - 3u;
     if (call->setter && !width) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

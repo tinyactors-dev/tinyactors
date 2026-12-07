@@ -466,11 +466,14 @@ bool ta_generator_resume(ta_tinyscript_executor *state, const ta_generator_call 
      * gives the caller's module back, when it is not the running one. */
     const ta_tinyscript_module *module = state->module;
     bool bridged = false;
-    if (__builtin_expect(saved->linked != 0 || module->linked, 0)) {
-        module = saved->linked ? ta_linked_closure_module(state, ta_pack_value(TA_FUNCTION, saved->linked)) : ta_linked_program(module);
+    /* A program generator runs in the program's guest realm, a linked one in its instance's. */
+    if (__builtin_expect(saved->linked != 0 || module->linked || state->guest_realm != 0, 0)) {
+        uint32_t realm = 0;
+        module = saved->linked ? ta_linked_closure_module(state, ta_pack_value(TA_FUNCTION, saved->linked), &realm) : ta_linked_program(module);
         if (module == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        bridged = module != state->module;
-        if (bridged && !ta_linked_bridge(state, call->truth_result)) return false;
+        bridged = module != state->module || realm != state->guest_realm;
+        if (bridged && !ta_linked_bridge(state, state->hot.value_count, call->truth_result)) return false;
+        if (realm != state->guest_realm && !ta_guest_realm_switch(state, realm)) return false;
     }
     const ta_prepared_function *fn = &module->functions[saved->function];
     if (saved->value_count + 1u > TA_VALUE_DEPTH - state->hot.value_count)
@@ -1184,7 +1187,8 @@ static bool ta_unwind(ta_tinyscript_executor *state, uint32_t tag, ta_promise_ou
     if (__builtin_expect(state->promise_jobs || state->promise_draining, 0)) {
         if (!state->promise_draining) return ta_promise_drain(state, &(ta_promise_outcome){payload, carries, true, lane});
         state->promise_draining = false; /* The driver itself threw: the queued jobs go with the outcome it kept. */
-        if (state->module->linked) state->module = ta_linked_program(state->module); /* A driver compiled at run time threw. */
+        state->module = ta_linked_program(state->module);
+        ta_guest_realm_home(state); /* A driver compiled at run time threw. */
         state->promise_jobs = state->promise_head = 0;
     }
     ta_clear_frames(state);

@@ -1125,7 +1125,11 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         state->hot.value_count = base + wanted + 1;
         if (!ta_push_slot(state, target) || !ta_push_slot(state, new_target) || !ta_push(state, count))
             return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        if (__builtin_expect(state->external_call != NULL, 0) && !construct && trap_mode == TA_TRAP_NONE &&
+        /* A program function called while another guest realm is current runs in the program's, under
+         * a bridge that gives the caller's realm back (p4-realms); a host's call of it waits. */
+        bool realm_bridged = __builtin_expect(state->guest_realm != 0, 0);
+        if (realm_bridged && (!ta_linked_bridge(state, base, truth_result) || !ta_guest_realm_switch(state, 0))) return false;
+        if (__builtin_expect(state->external_call != NULL, 0) && !realm_bridged && !construct && trap_mode == TA_TRAP_NONE &&
             state->external_call(state, (uint32_t)(fn - state->module->functions))) {
             if (state->hot.pending_error || state->hot.status != TA_TINYSCRIPT_YIELD) return false;
             if (state->hot.value_count <= base) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -1134,7 +1138,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             return ta_push_slot(state, result) && (!truth_result || ta_boolean_result(state));
         }
         if (!ta_start_frame(state, fn)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        ta_frame_top(state)->truth_result = truth_result;
+        ta_frame_top(state)->truth_result = truth_result && !realm_bridged; /* The bridge converts it then. */
         ta_frame_top(state)->return_mode = trap_mode;
         return true;
     }
@@ -1548,6 +1552,13 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         return ta_indirect_eval(state, &(ta_dynamic_call){args, base, 0, truth_result});
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_EVALUATE_SCRIPT)
         return ta_evaluate_script(state, &(ta_dynamic_call){args, base, 0, truth_result});
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_COMPILER_CREATE_REALM)
+        return ta_create_realm(state, &(ta_dynamic_call){args, base, 0, truth_result});
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_REALM_EVAL_SCRIPT) {
+        /* Its receiver, the built-in closure's bound state, is the realm's index. */
+        if (ta_tag_kind(frame[0].bits) != TA_NUMBER) return ta_language_error(state, TA_ERROR_TYPEERROR, "evalScript of no realm");
+        return ta_realm_eval_script(state, &(ta_dynamic_call){args, base, (uint32_t)frame[0].number, truth_result});
+    }
     if (ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_dynamic_kind(id)) {
         /* A subclass's new target would give the function its own prototype: not built yet. */
         if (construct && frame[0].bits != frame[1].bits) return ta_unsupported(state, "constructing a subclass of Function");

@@ -251,6 +251,8 @@ typedef struct {
      * trap's mode (TA_TRAP_HAS to TA_TRAP_CONSTRUCT, ta_trap_result) converts the result, and a
      * set's then returns the saved value too. */
     uint8_t return_mode;
+    /* A bridge's: the guest realm its exit makes current again (ta_guest_realm_switch). */
+    uint16_t guest_realm;
     /* Its function's frame_width slots, in a segment of the executor's locals that ends at
      * segment_end: where the executor's next locals start again once the frame is left. */
     ta_binary64 *locals, *segment_end;
@@ -333,6 +335,9 @@ struct ta_tinyscript_executor {
      * reads its arguments or a rest parameter, whose prologue takes it. Zero when none is under way. */
     uint32_t call_overflow;
     bool effect_truth_result;
+    /* The guest realm whose intrinsics hot.well_known and hot.root hold: 0, the program's, unless a
+     * bridge entered another (p4-realms). A session at rest is in its program's. */
+    uint16_t guest_realm;
     /* An effect native's result, which the reply or the run past its notification leaves: undefined for a
      * void effect, setTimeout's id; 0 for none. Never a heap value, so the collector does not trace it. */
     uint64_t effect_result;
@@ -654,8 +659,8 @@ bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *cal
 /* A generator compiled at run time: the module of its closure's image, NULL for no linked closure;
  * and the bridge frame a resume pushes when that module is not the running one (it gives the running
  * module back when the generator leaves, with its truth result). */
-const ta_tinyscript_module *ta_linked_closure_module(const ta_tinyscript_executor *state, ta_binary64 closure);
-bool ta_linked_bridge(ta_tinyscript_executor *state, bool truth_result);
+const ta_tinyscript_module *ta_linked_closure_module(const ta_tinyscript_executor *state, ta_binary64 closure, uint32_t *realm);
+bool ta_linked_bridge(ta_tinyscript_executor *state, uint32_t base, bool truth_result);
 /* new Function(...) and its kin: the call's arguments, where its result goes, the kind
  * (ta_dynamic_kind of the native), and whether a truth result is wanted. */
 typedef struct { ta_native_arguments args; uint32_t base, kind; bool truth_result; } ta_dynamic_call;
@@ -663,6 +668,26 @@ bool ta_dynamic_function(ta_tinyscript_executor *state, const ta_dynamic_call *c
 uint32_t ta_dynamic_kind(uint32_t native);
 bool ta_indirect_eval(ta_tinyscript_executor *state, const ta_dynamic_call *call);
 bool ta_evaluate_script(ta_tinyscript_executor *state, const ta_dynamic_call *call);
+/* tinyscript:compiler's createRealm, and the evalScript of the record it returns, whose kind is the
+ * guest realm it compiles in. */
+bool ta_create_realm(ta_tinyscript_executor *state, const ta_dynamic_call *call);
+bool ta_realm_eval_script(ta_tinyscript_executor *state, const ta_dynamic_call *call);
+
+/* realm.c: guest realms (p4-realms), JavaScript realms beside the program's in one session heap.
+ * A session that never creates one has no table and never reaches these. Each realm's record keeps
+ * its well-known ids and its root while another is current; switching saves the current realm's
+ * into its record, loads the target's and clears the caches that hold its answers. */
+bool ta_guest_realm_switch(ta_tinyscript_executor *state, uint32_t target);
+/* The program's realm again where frames are dropped without their bridges (a run's end, a trap). */
+static inline void ta_guest_realm_home(ta_tinyscript_executor *state)
+{
+    if (__builtin_expect(state->guest_realm != 0, 0)) ta_guest_realm_switch(state, 0);
+}
+/* A new guest realm, its intrinsics built in the session's heap; *realm its index. */
+bool ta_guest_realm_create(ta_tinyscript_executor *state, uint32_t *realm);
+/* A guest realm's well-known id (TA_WELL_KNOWN_*), 0 for a realm the table lacks. */
+typedef struct { uint32_t realm, id; } ta_guest_realm_query;
+uint32_t ta_guest_realm_well_known(ta_tinyscript_executor *state, ta_guest_realm_query query);
 /* A direct eval's call (lower-tree-expression.c, ta_tree_direct_eval_call): source, environment and
  * records, the caller's this as receiver, where its result goes, whether a truth result is wanted. */
 typedef struct { ta_native_arguments args; ta_binary64 receiver; uint32_t base; bool truth_result; } ta_direct_call;

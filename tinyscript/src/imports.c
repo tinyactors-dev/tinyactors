@@ -177,7 +177,8 @@ const uint8_t ta_host_source[] =
     "export function notify(method:unknown,args:unknown):unknown{return notifyHost(method,args);}";
 const uint8_t ta_compiler_source[] =
     "export function compile(parameters:unknown,body:unknown):unknown{return compileSource(parameters,body);}"
-    "export function evaluateScript(source:unknown):unknown{return evaluateSource(source);}";
+    "export function evaluateScript(source:unknown):unknown{return evaluateSource(source);}"
+    "export function createRealm():unknown{return createRealmSource();}";
 
 /* The source a module specifier (a string node) names: a builtin, a source already read, or one
  * the request resolves; UINT32_MAX for none. */

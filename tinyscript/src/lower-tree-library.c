@@ -19,6 +19,7 @@ typedef enum {
     TA_LIBRARY_HOST_NOTIFY, /* notifyHost(method, args): notify's frame. */
     TA_LIBRARY_COMPILE_SOURCE, /* compileSource(parameters, body): tinyscript:compiler's compile. */
     TA_LIBRARY_EVALUATE_SOURCE, /* evaluateSource(source): tinyscript:compiler's evaluateScript. */
+    TA_LIBRARY_CREATE_REALM, /* createRealmSource(): tinyscript:compiler's createRealm (p4-realms). */
     TA_LIBRARY_JSON_PARSE, /* JSON.parse(text, ...): the native's parse, never the live member (d-patched-builtins). */
     TA_LIBRARY_JSON_STRINGIFY, /* JSON.stringify(value, ...): the native's, never the live member. */
     TA_LIBRARY_LOWERED, /* A lowered member the wider visitor links by its name. */
@@ -43,6 +44,7 @@ static const struct {
     {"notifyHost", TA_LIBRARY_HOST_NOTIFY, 2},
     {"compileSource", TA_LIBRARY_COMPILE_SOURCE, 2},
     {"evaluateSource", TA_LIBRARY_EVALUATE_SOURCE, 1},
+    {"createRealmSource", TA_LIBRARY_CREATE_REALM, 0},
     {"JSON.parse", TA_LIBRARY_JSON_PARSE, UINT8_MAX}, /* Found by ta_library_json, never by a name. */
     {"JSON.stringify", TA_LIBRARY_JSON_STRINGIFY, UINT8_MAX},
 };
@@ -90,7 +92,7 @@ static bool ta_library_find(const ta_tree_lowering *lowering, ta_bytes name, uin
             return true;
         }
         if (host ? text != ta_host_source :
-            kind == TA_LIBRARY_COMPILE_SOURCE || kind == TA_LIBRARY_EVALUATE_SOURCE ? text != ta_compiler_source : wrapper)
+            kind == TA_LIBRARY_COMPILE_SOURCE || kind == TA_LIBRARY_EVALUATE_SOURCE || kind == TA_LIBRARY_CREATE_REALM ? text != ta_compiler_source : wrapper)
             return false;
         *found = row;
         return true;
@@ -317,6 +319,12 @@ bool ta_tree_library_call(ta_tree_lowering *lowering, const ta_tree_frame *frame
         uint32_t invoked[3] = {ta_library_undefined(ir), ta_ir_i64_const(ir, (ta_ir_i64_const_fields){
             .i64 = ta_tag_prefix(TA_NATIVE) | TA_NATIVE_EVALUATE_SCRIPT, .type = TA_DYNAMIC}), tagged[0]};
         call = ta_library_invoke(lowering, (ta_ir_children){invoked, 3}, site);
+        break;
+    }
+    case TA_LIBRARY_CREATE_REALM: { /* The create_realm native's call, with undefined as its receiver. */
+        uint32_t invoked[2] = {ta_library_undefined(ir), ta_ir_i64_const(ir, (ta_ir_i64_const_fields){
+            .i64 = ta_tag_prefix(TA_NATIVE) | TA_NATIVE_COMPILER_CREATE_REALM, .type = TA_DYNAMIC})};
+        call = ta_library_invoke(lowering, (ta_ir_children){invoked, 2}, site);
         break;
     }
     case TA_LIBRARY_DEFAULT_SPECIES:

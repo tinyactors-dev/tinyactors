@@ -315,6 +315,11 @@ static bool ta_park(ta_tinyscript_executor *executor)
 {
     ta_tinyscript_invocation *session = executor->current;
     const ta_image_heap *image = &executor->module->image;
+    /* A session parked in another guest realm keeps the program's ids in its tail and root, and
+     * the realm it was in, which ta_swap_in enters again (p4-realms). */
+    uint16_t guest_realm = executor->guest_realm;
+    if (__builtin_expect(guest_realm != 0, 0) && !ta_guest_realm_switch(executor, 0)) return false;
+    executor->guest_realm = guest_realm;
     for (uint32_t i = 0; i < image->session_well_known_count; ++i)
         session->well_known[i] = executor->hot.well_known[image->session_well_known[i]];
     session->kept.parked_block = false;
@@ -387,6 +392,123 @@ static void ta_clear_caches(ta_tinyscript_executor *executor, bool same_module)
     executor->layouts_indexed = false;
 }
 
+/* Guest realms (p4-realms). The table is an array of realm records, the program's first; a record is
+ * an array of the realm's well-known ids, then its root, each tagged so the collector traces it. Every
+ * realm's function registry holds the table under ta_guest_realms_key, a key no function's record
+ * takes, so whichever realm is current reaches it. */
+enum { TA_GUEST_REALM_ROOT = TA_WELL_KNOWN_COUNT, TA_GUEST_REALM_WORDS };
+
+static ta_key ta_guest_realms_key(void)
+{
+    return ta_index_key(-0.5);
+}
+
+static uint32_t ta_guest_realm_table(const ta_tinyscript_executor *state)
+{
+    uint32_t registry = ta_well_known_id(state, TA_WELL_KNOWN_FUNCTION_REGISTRY);
+    ta_key key = ta_guest_realms_key();
+    uint64_t word;
+    if (!registry || !ta_record_own(ta_record_at(state, registry), &key, &word)) return 0;
+    return (uint32_t)word;
+}
+
+/* The record of a realm, writable (a session array is never copied); NULL for one the table lacks. */
+static ta_array *ta_guest_realm_record(ta_tinyscript_executor *state, ta_guest_realm_query query)
+{
+    const ta_array *table = query.id ? ta_array_at(state, query.id) : NULL;
+    if (!table || !table->elements.dense || query.realm >= table->elements.size) return NULL;
+    uint32_t handle = (uint32_t)table->elements.values[query.realm];
+    const ta_array *record = ta_array_at(state, handle);
+    if (!record || !record->elements.dense || record->elements.size != TA_GUEST_REALM_WORDS) return NULL;
+    return ta_writable_array(state, record, handle);
+}
+
+static void ta_guest_realm_save(const ta_tinyscript_executor *state, ta_array *record)
+{
+    for (uint32_t i = 0; i < TA_WELL_KNOWN_COUNT; ++i)
+        record->elements.values[i] = ta_pack_value(TA_RECORD, state->hot.well_known[i]).bits;
+    record->elements.values[TA_GUEST_REALM_ROOT] = ta_record_ref(state->hot.root).bits;
+}
+
+static void ta_guest_realm_load(ta_tinyscript_executor *state, const ta_array *record)
+{
+    for (uint32_t i = 0; i < TA_WELL_KNOWN_COUNT; ++i) state->hot.well_known[i] = (uint32_t)record->elements.values[i];
+    uint64_t root = record->elements.values[TA_GUEST_REALM_ROOT];
+    state->hot.root = ta_tag_kind(root) == TA_RECORD ? ta_record_at(state, (uint32_t)root) : NULL;
+    ta_clear_caches(state, true);
+    ta_zero(state->native_fields, sizeof state->native_fields); /* A native's record is its realm's. */
+}
+
+bool ta_guest_realm_switch(ta_tinyscript_executor *state, uint32_t target)
+{
+    if (target == state->guest_realm) return true;
+    uint32_t table = ta_guest_realm_table(state);
+    ta_array *from = ta_guest_realm_record(state, (ta_guest_realm_query){state->guest_realm, table});
+    const ta_array *to = ta_guest_realm_record(state, (ta_guest_realm_query){target, table});
+    if (!from || !to) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_guest_realm_save(state, from);
+    ta_guest_realm_load(state, to);
+    state->guest_realm = (uint16_t)target;
+    return true;
+}
+
+uint32_t ta_guest_realm_well_known(ta_tinyscript_executor *state, ta_guest_realm_query query)
+{
+    if (query.realm == state->guest_realm) return query.id < TA_WELL_KNOWN_COUNT ? state->hot.well_known[query.id] : 0;
+    const ta_array *record = ta_guest_realm_record(state, (ta_guest_realm_query){query.realm, ta_guest_realm_table(state)});
+    return record && query.id < TA_WELL_KNOWN_COUNT ? (uint32_t)record->elements.values[query.id] : 0;
+}
+
+/* A realm record of the current realm's ids, and the realms key in its function registry. */
+static bool ta_guest_realm_enrol(ta_tinyscript_executor *state, uint32_t *table)
+{
+    ta_binary64 words[TA_GUEST_REALM_WORDS] = {0};
+    if (!ta_array_from_arguments(state, (ta_native_arguments){words, TA_GUEST_REALM_WORDS}, false)) return false;
+    ta_binary64 record = ta_pop_slot(state);
+    if (!*table) {
+        if (!ta_array_from_arguments(state, (ta_native_arguments){&record, 1}, false)) return false;
+        *table = (uint32_t)ta_pop_slot(state).bits;
+    } else {
+        ta_array *realms = ta_writable_array(state, ta_array_at(state, *table), *table);
+        if (!realms || realms->elements.size >= UINT16_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        ta_map_pair entry = {.key = ta_index_key(realms->elements.size), .value = record.bits};
+        if (!ta_array_put(state, realms, &entry)) return false;
+        realms->length = realms->elements.size;
+    }
+    ta_record *registry = ta_get_function_registry(state);
+    ta_map_pair entry = {.key = ta_guest_realms_key(), .value = ta_pack_value(TA_ARRAY, *table).bits};
+    if (!registry || !ta_record_put(registry, &entry, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_array *made = ta_writable_array(state, ta_array_at(state, ta_unpack_scalar(record)), ta_unpack_scalar(record));
+    if (!made) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_guest_realm_save(state, made);
+    return true;
+}
+
+bool ta_guest_realm_create(ta_tinyscript_executor *state, uint32_t *realm)
+{
+    uint32_t table = ta_guest_realm_table(state), caller = state->guest_realm;
+    if (!table && (caller || !ta_guest_realm_enrol(state, &table))) return caller ? ta_runtime_error(state, TA_TINYSCRIPT_TRAP) : false;
+    ta_array *from = ta_guest_realm_record(state, (ta_guest_realm_query){caller, table});
+    if (!from) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_guest_realm_save(state, from);
+    /* A pristine realm: every intrinsic made again, in the session's heap. Bare names now read the
+     * running realm's global (ta_read_intrinsic_binding), not the shared natives. */
+    ta_zero(state->hot.well_known, sizeof state->hot.well_known);
+    state->hot.root = NULL;
+    state->hot.builtins_patched = true;
+    ta_clear_caches(state, true);
+    ta_zero(state->native_fields, sizeof state->native_fields);
+    uint32_t depth = state->hot.value_count;
+    bool built = ta_build_intrinsics(state) && ta_global_object(state) && state->hot.value_count == depth + 1;
+    state->hot.value_count = depth;
+    built = built && ta_guest_realm_enrol(state, &table);
+    *realm = built ? ta_array_at(state, table)->elements.size - 1 : 0;
+    const ta_array *back = ta_guest_realm_record(state, (ta_guest_realm_query){caller, table});
+    if (!back) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_guest_realm_load(state, back);
+    return built;
+}
+
 ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session)
 {
     ta_tinyscript_executor *executor = session->executor;
@@ -428,6 +550,11 @@ ta_tinyscript_executor *ta_swap_in(ta_tinyscript_invocation *session)
         executor->hot.well_known[image->session_well_known[i]] = session->well_known[i];
     ta_clear_caches(executor, previous != NULL && previous == executor->module);
     executor->current = session;
+    if (__builtin_expect(executor->guest_realm != 0, 0)) {
+        uint16_t guest_realm = executor->guest_realm;
+        executor->guest_realm = 0;
+        if (!ta_guest_realm_switch(executor, guest_realm)) return NULL;
+    }
     return executor;
 }
 
@@ -902,6 +1029,7 @@ static bool ta_between_calls(ta_tinyscript_executor *realm)
         realm->promise_draining = false;
         realm->fuel_credit = 0;
         realm->module = ta_linked_program(realm->module);
+        ta_guest_realm_home(realm);
         realm->effect = (ta_tinyscript_outcome){0};
         realm->effect_truth_result = false;
         realm->effect_result = 0;
@@ -943,6 +1071,7 @@ static ta_tinyscript_status ta_executor_call(ta_tinyscript_executor *realm, cons
         return TA_TINYSCRIPT_INVALID;
     /* A trap in linked code ends the run with no bridge to restore the program (d-linked-images). */
     realm->module = ta_linked_program(realm->module);
+    ta_guest_realm_home(realm);
     if (!realm->module->explicit_abi) return TA_TINYSCRIPT_UNSUPPORTED;
     if (realm->initializing) return (ta_tinyscript_status)realm->hot.status;
     const ta_prepared_function *function = ta_find_export(realm->module, request->name);
@@ -981,6 +1110,7 @@ static ta_tinyscript_status ta_executor_run_jobs(ta_tinyscript_executor *realm)
     ta_heap_safe_point(realm);
     if (!ta_between_calls(realm)) return TA_TINYSCRIPT_INVALID;
     realm->module = ta_linked_program(realm->module);
+    ta_guest_realm_home(realm);
     if (realm->initializing) return (ta_tinyscript_status)realm->hot.status;
     if (!realm->promise_jobs) return TA_TINYSCRIPT_DONE;
     uint32_t previous = realm->hot.status;
@@ -2190,6 +2320,12 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
     if (spill && state->packing && spill->pinned_used)
         heap.pinned = (ta_heap_block){spill->pinned_main ? spill->main : spill->tail->start, spill->pinned_used};
     if (__builtin_expect(state->linked != NULL, 0)) ta_linked_collecting(state, &heap);
+    /* Another guest realm's current ids go to its record, which the table roots (p4-realms). */
+    if (__builtin_expect(state->guest_realm != 0, 0)) {
+        ta_array *record = ta_guest_realm_record(state, (ta_guest_realm_query){state->guest_realm, ta_guest_realm_table(state)});
+        if (!record) return false;
+        ta_guest_realm_save(state, record);
+    }
     ta_heap_trace trace;
     if (!ta_heap_begin(&trace, heap, scratch)) return false;
     /* The slots the image fills name its own objects, which are never traced (ta_mark_id): only the
