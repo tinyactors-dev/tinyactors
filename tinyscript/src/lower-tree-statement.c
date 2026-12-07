@@ -1407,14 +1407,19 @@ static bool ta_tree_of_await_parts(ta_tree_lowering *lowering, const ta_tree_loo
         ta_tree_set(ir, method, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = iterator, .kind = TA_STRING, .key = TA_FIELD_NEXT}))};
     uint32_t result = ta_ir_dispatch_none(ir, (ta_ir_dispatch_none_parameters){.receiver = iterator, .method = method, .padding = arity});
     uint32_t awaited = ta_tree_set(ir, value, ta_tree_await(lowering, ta_tree_get(ir, value, TA_DYNAMIC), 0));
-    /* A sync result: its done, then its value, into the promise the step makes, awaited. */
+    /* A sync result: its done, then its value, into the promise the step makes, awaited. The step is
+     * given true when done, else the sync iterator, which it closes when the value rejects. */
+    uint32_t carried = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC,
+        .condition = ta_tree_truth(lowering, ta_tree_get(ir, done_read, TA_DYNAMIC), 0),
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {(uint32_t[]){ta_ir_box(ir, ta_tree_constant(ir, 1, TA_BOOLEAN), 0)}, 1}}),
+        .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {(uint32_t[]){ta_tree_get(ir, iterator, TA_DYNAMIC)}, 1}})});
     uint32_t from_sync_steps[2] = {
         ta_tree_set(ir, done_read, ta_ir_box(ir, ta_tree_truth(lowering, ta_ir_protocol_read(ir,
             (ta_ir_protocol_read_parameters){.receiver = value, .kind = TA_STRING, .key = TA_FIELD_DONE}), 0), 0)),
         ta_tree_set(ir, value, ta_tree_await(lowering, ta_tree_call(ir, TA_INTRINSIC_PROMISE_OPERATION, (ta_ir_children){(uint32_t[]){
             ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = TA_TREE_PROMISE_FROM_SYNC}), 0),
             ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = value, .kind = TA_STRING, .key = TA_FIELD_VALUE}),
-            ta_tree_get(ir, done_read, TA_DYNAMIC)}, 3}), 0))};
+            carried}, 3}), 0))};
     uint32_t not_sync = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN, .operand = ta_tree_get(ir, sync, TA_BOOLEAN)});
     uint32_t done = ta_tree_truth(lowering, ta_ir_protocol_read(ir, (ta_ir_protocol_read_parameters){.receiver = value, .kind = TA_STRING, .key = TA_FIELD_DONE}), 0);
     uint32_t steps[] = {

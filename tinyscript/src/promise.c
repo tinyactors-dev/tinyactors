@@ -52,7 +52,7 @@ typedef struct { ta_binary64 generator, value; bool fulfilled; } ta_agen_reactio
 static bool ta_promise_async_generator_react(ta_tinyscript_executor *state, const ta_agen_reaction *reaction);
 static bool ta_promise_async_request(ta_tinyscript_executor *state, const ta_promise_native_call *call);
 static bool ta_promise_new(ta_tinyscript_executor *state, ta_binary64 new_target);
-static bool ta_promise_from_sync(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 done);
+static bool ta_promise_from_sync(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 carried);
 
 /* What the export's frame left when the driver started below it: its value, and how it ended. */
 enum { TA_PROMISE_KEPT_RESULT = 1, TA_PROMISE_KEPT_THROWN = 2, TA_PROMISE_KEPT_LANE = 8 };
@@ -1416,7 +1416,8 @@ enum {
     TA_PM_WITH_RESOLVERS_START, TA_PM_WITH_RESOLVERS_CAP,
     TA_PM_TRY_START, TA_PM_TRY_CALLED,
     TA_PM_FROM_SYNC_START, TA_PM_FROM_SYNC_DONE,
-    TA_PM_CONSTRUCT_PROTOTYPE, TA_PM_CONSTRUCT_MADE
+    TA_PM_CONSTRUCT_PROTOTYPE, TA_PM_CONSTRUCT_MADE,
+    TA_PM_FROM_SYNC_CLOSE_START, TA_PM_FROM_SYNC_CLOSE_GOT, TA_PM_FROM_SYNC_CLOSED
 };
 
 static bool ta_pm_start(ta_tinyscript_executor *state, const ta_driver_start_spec *spec, uint32_t step)
@@ -1647,9 +1648,28 @@ static bool ta_pm_dispatch_step(ta_tinyscript_executor *state, ta_frame *driver,
             const ta_binary64 operands[TA_AWAIT_OPERANDS] = {locals[TA_PM_B], absent, locals[TA_PM_C], locals[TA_PM_D]};
             return ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_AWAIT, .operands = operands, .count = TA_AWAIT_OPERANDS});
         }
-        default: /* TA_PM_FROM_SYNC_DONE */
+        case TA_PM_FROM_SYNC_DONE: /* An abrupt PromiseResolve of the value closes the iterator first (27.1.6.4 step 9). */
+            if (threw && ta_object_type(ta_tag_kind(locals[TA_PM_E].bits))) {
+                locals[TA_PM_B] = value;
+                ta_driver_continue(driver, TA_PM_FROM_SYNC_CLOSE_START);
+                return true;
+            }
             if (threw && !ta_promise_conclude(state, &(ta_promise_conclusion){locals[TA_PM_A], value, true})) return false;
             return ta_driver_return(state, driver, locals[TA_PM_A]);
+        /* IteratorClose(syncIteratorRecord, a throw completion) of an async-from-sync step that was not
+         * done (27.1.6.4, closeOnRejection): the iterator's (local E) return, if any, is called, what it
+         * gives or throws is ignored, and the promise (local A) is rejected with the error (local B). */
+        case TA_PM_FROM_SYNC_CLOSE_START:
+            if (!ta_ascii_value(state, ta_text("return"))) return false;
+            return ta_agen_get(state, driver, &(ta_agen_read){locals[TA_PM_E], ta_pop_slot(state), TA_PM_FROM_SYNC_CLOSE_GOT});
+        case TA_PM_FROM_SYNC_CLOSE_GOT:
+            if (!threw && !ta_agen_nullish(value))
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){value, locals[TA_PM_E], NULL, 0, TA_PM_FROM_SYNC_CLOSED});
+            return ta_promise_conclude(state, &(ta_promise_conclusion){locals[TA_PM_A], locals[TA_PM_B], true}) &&
+                ta_driver_return(state, driver, locals[TA_PM_A]);
+        default: /* TA_PM_FROM_SYNC_CLOSED */
+            return ta_promise_conclude(state, &(ta_promise_conclusion){locals[TA_PM_A], locals[TA_PM_B], true}) &&
+                ta_driver_return(state, driver, locals[TA_PM_A]);
     }
 }
 
@@ -1985,11 +2005,18 @@ static bool ta_promise_closure_call(ta_tinyscript_executor *state, const ta_prom
             return ta_push_slot(state, value) && (!call->truth_result || ta_boolean_result(state));
         }
         case TA_PROMISE_CLOSURE_FROM_SYNC: {
-            ta_binary64 promise = ta_list_at(state, data, 1);
-            if (ta_list_at(state, data, 3).bits == ta_pack_value(TA_BOOLEAN, 1).bits)
+            /* [kind, promise, true when done or else the sync iterator, whether it rejects] */
+            ta_binary64 promise = ta_list_at(state, data, 1), carried = ta_list_at(state, data, 2);
+            if (ta_list_at(state, data, 3).bits == ta_pack_value(TA_BOOLEAN, 1).bits) {
+                if (ta_object_type(ta_tag_kind(carried.bits))) { /* Not done: the iterator is closed first (closeOnRejection). */
+                    const ta_binary64 operands[5] = {promise, arg0, absent, absent, carried};
+                    return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 5,
+                        .truth_result = call->truth_result}, TA_PM_FROM_SYNC_CLOSE_START);
+                }
                 return ta_promise_conclude(state, &(ta_promise_conclusion){promise, arg0, true}) &&
                     ta_push_slot(state, absent) && (!call->truth_result || ta_boolean_result(state));
-            bool done = ta_list_at(state, data, 2).bits == ta_pack_value(TA_BOOLEAN, 1).bits;
+            }
+            bool done = carried.bits == ta_pack_value(TA_BOOLEAN, 1).bits;
             if (!ta_iteration_result(state, arg0, done)) return false;
             ta_binary64 item = ta_pack_value(TA_RECORD, ta_pop(state));
             bool deferred = false;
@@ -2268,13 +2295,15 @@ static bool ta_promise_dispatch(ta_tinyscript_executor *state, const ta_promise_
     }
 }
 
-/* AsyncFromSyncIteratorContinuation (27.1.6.4): awaits value, wraps into {value, done} and resolves p. */
-static bool ta_promise_from_sync(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 done)
+/* AsyncFromSyncIteratorContinuation (27.1.6.4): awaits value, wraps into {value, done} and resolves p.
+ * carried is true when the result was done, else the sync iterator, which a rejection of the value or
+ * an abrupt PromiseResolve of it closes first (closeOnRejection, for next and throw). */
+static bool ta_promise_from_sync(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 carried)
 {
     if (!ta_promise_new(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE))) return false;
     ta_binary64 promise = ta_pop_slot(state);
-    const ta_binary64 f0[4] = {{.number = TA_PROMISE_CLOSURE_FROM_SYNC}, promise, done, ta_pack_value(TA_BOOLEAN, 0)};
-    const ta_binary64 f1[4] = {{.number = TA_PROMISE_CLOSURE_FROM_SYNC}, promise, done, ta_pack_value(TA_BOOLEAN, 1)};
+    const ta_binary64 f0[4] = {{.number = TA_PROMISE_CLOSURE_FROM_SYNC}, promise, carried, ta_pack_value(TA_BOOLEAN, 0)};
+    const ta_binary64 f1[4] = {{.number = TA_PROMISE_CLOSURE_FROM_SYNC}, promise, carried, ta_pack_value(TA_BOOLEAN, 1)};
     if (!ta_promise_make_array(state, f0, 4) ||
         !ta_make_promise_closure(state, &(ta_promise_closure){TA_NATIVE_PROMISE_RESOLVE_FUNCTION, ta_pop_slot(state), 1})) return false;
     ta_binary64 on_fulfilled = ta_pop_slot(state);
@@ -2284,8 +2313,8 @@ static bool ta_promise_from_sync(ta_tinyscript_executor *state, ta_binary64 valu
     ta_await_request request = {value, ta_pack_value(TA_VOID, 0), on_fulfilled, on_rejected, 0, false};
     if (!ta_promise_await_now(state, &request)) return false;
     if (request.done) return ta_push_slot(state, promise);
-    const ta_binary64 operands[4] = {promise, value, on_fulfilled, on_rejected};
-    return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 4}, TA_PM_FROM_SYNC_START);
+    const ta_binary64 operands[5] = {promise, value, on_fulfilled, on_rejected, carried};
+    return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 5}, TA_PM_FROM_SYNC_START);
 }
 
 /* The module body's promise once the start has run every job (d-tla-settle): fulfilled, the start
