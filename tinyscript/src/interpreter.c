@@ -3406,6 +3406,63 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_rare_slow(ta_tinyscript
     return TA_BC_STEP_EXIT;
 }
 
+/* TA_BC_DISPATCH_CALL in a linked image (its dispatch has no table) of a program function with
+ * register code: behind a bridge back to the image, as ta_linked_call_out runs it, the callee's frame
+ * laid out at the program's width. False when the general call must make it. */
+static __attribute__((noinline)) bool ta_bc_linked_guest(ta_tinyscript_executor *invocation, const ta_bc_step *step)
+{
+    ta_frame *frame = step->frame;
+    const ta_bc_op *ip = step->ip;
+    const ta_prepared_function *fn = frame->function;
+    const ta_tinyscript_module *program = ta_linked_program(invocation->module);
+    if (program->plain_dispatch == NULL) return false;
+    const uint8_t *regs = fn->bc_args + ta_bc_args_offset(ip);
+    ta_binary64 callee = frame->locals[regs[1]];
+    int32_t raw = (int32_t)callee.bits;
+    uint32_t slot = 0;
+    if (raw >= 0) slot = (uint32_t)raw;
+    else {
+        /* A linked closure's count stays below its capacity (ta_linked_closure_new): only the program's match. */
+        const ta_object *entry = ta_session_object_at(invocation, (uint32_t)(-raw), TA_OBJECT_CLOSURE);
+        const ta_closure *closure = entry ? entry->value.closure : NULL;
+        if (closure && closure->count == closure->capacity) slot = closure->function;
+    }
+    const ta_funcref_table *table = &program->tables[program->plain_dispatch->table_index];
+    if (slot < TA_FIRST_GUEST_SLOT || slot >= table->length || table->slots[slot] <= program->import_count) return false;
+    const ta_prepared_function *target = &program->functions[table->slots[slot] - 1];
+    uint32_t arity = program->functions[program->dispatch - 1].type->count - 3u, base = frame->value_base;
+    if (!target->dispatch_match || target->bc == NULL || ip->a > arity || base > TA_VALUE_DEPTH) return false;
+    invocation->hot.value_count = base;
+    frame->position = (uint32_t)(ip - fn->bc) + 1u;
+    if (!ta_linked_bridge(invocation, base, false)) return false;
+    ta_frame *next = ta_push_frame(invocation, target->frame_width);
+    if (next == NULL) {
+        ta_pop_frame(invocation); /* The general call reports it. */
+        return false;
+    }
+    invocation->module = program;
+    /* The frame TA_BC_DISPATCH_CALL's guest path lays out in ta_run_bc, kept there inline: a shared
+     * helper costs that path instructions. */
+    uint32_t supplied = ip->a;
+    const ta_binary64 *locals = frame->locals;
+    ta_binary64 *next_locals = next->locals, undef = ta_pack_value(TA_VOID, 0);
+    next->function = target;
+    next->position = 0;
+    next->generator = 0;
+    next->truth_result = false;
+    next->return_mode = TA_RETURN_PLAIN;
+    next->value_base = base;
+    next_locals[0] = locals[regs[0]];
+    for (uint32_t k = 0; k < supplied; ++k) next_locals[1u + k] = locals[regs[2u + k]];
+    for (uint32_t k = supplied; k < arity; ++k) next_locals[1u + k] = undef;
+    next_locals[arity + 1u] = callee;
+    next_locals[arity + 2u] = undef;
+    next_locals[arity + 3u].number = (double)supplied;
+    for (uint32_t k = arity + 4u; k < target->root_count; ++k) next_locals[k].bits = 0;
+    for (uint32_t k = 0; k < target->constant_count; ++k) next_locals[target->const_base + k].number = target->constants[k];
+    return true;
+}
+
 /* Whole-function register bytecode loop: runs 8-byte register instructions directly on
  * frame->locals[] with all hot pointers (ip, bc, locals, remaining, invocation) in registers. */
 static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocation, ta_bc_run *run)
@@ -5000,6 +5057,12 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                 }
                             }
                         }
+                    }
+                } else if (ckind == TA_FUNCTION && invocation->module->linked) {
+                    ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
+                    if (ta_bc_linked_guest(invocation, &step)) {
+                        remaining -= cost;
+                        goto reload_bc;
                     }
                 } else if (ckind == TA_NATIVE && invocation->module->plain_native_dispatch && !invocation->module->linked) {
                     const ta_tinyscript_module *module = invocation->module;
