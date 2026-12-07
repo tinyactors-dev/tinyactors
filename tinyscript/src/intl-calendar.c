@@ -594,3 +594,143 @@ bool ta_calendar_year_of_era(ta_calendar_id id, const ta_calendar_era_input *inp
     *year = id == TA_CALENDAR_ID_ETHIOPIC ? input->year - TA_CAL_AMETE_ALEM : 1 - input->year;
     return true;
 }
+
+/* ---- Arithmetic ---- */
+
+/* Whether a calendar's months are ISO's (its years an offset of ISO's): ISO 8601's arithmetic. */
+static bool ta_cal_iso_months(ta_calendar_id id)
+{
+    return id == TA_CALENDAR_ID_ISO8601 || id == TA_CALENDAR_ID_GREGORY || id == TA_CALENDAR_ID_JAPANESE ||
+        id == TA_CALENDAR_ID_BUDDHIST || id == TA_CALENDAR_ID_ROC;
+}
+
+/* Whether a calendar's years have different counts of months (a leap month). */
+static bool ta_cal_leap_months(ta_calendar_id id)
+{
+    return id == TA_CALENDAR_ID_HEBREW || id == TA_CALENDAR_ID_CHINESE || id == TA_CALENDAR_ID_DANGI;
+}
+
+/* A month count past which no date is within Temporal's limits, in any calendar. */
+static const int64_t ta_cal_most_months = 13 * 600000;
+
+/* BalanceNonISODate for a month: a year and an ordinal that may lie outside its year's months, as
+ * the year and month it names; false past ta_cal_most_months. */
+typedef struct { int64_t year, month; } ta_cal_month_count;
+static bool ta_cal_balance_month(const ta_calendar *calendar, ta_cal_month_count count, ta_calendar_month *out)
+{
+    if (count.month > ta_cal_most_months || count.month < -ta_cal_most_months) return false;
+    if (!ta_cal_leap_months(calendar->id)) {
+        int64_t months = ta_calendar_months_in_year(calendar, count.year);
+        *out = (ta_calendar_month){count.year + ta_cal_floor_div(count.month - 1, months), (int32_t)(ta_cal_mod(count.month - 1, months) + 1)};
+        return true;
+    }
+    while (count.month < 1) count.month += ta_calendar_months_in_year(calendar, --count.year);
+    for (int32_t months; count.month > (months = ta_calendar_months_in_year(calendar, count.year)); ++count.year) count.month -= months;
+    *out = (ta_calendar_month){count.year, (int32_t)count.month};
+    return true;
+}
+
+bool ta_calendar_add(const ta_calendar *calendar, const ta_calendar_addition *addition, ta_iso_date *date)
+{
+    const ta_date_duration *duration = addition->duration;
+    if (ta_cal_iso_months(calendar->id)) return ta_iso_date_add(date, duration, addition->overflow);
+    double days = duration->days + 7 * duration->weeks;
+    if (!(duration->years > -3e6 && duration->years < 3e6) || !(duration->months > -1e8 && duration->months < 1e8) ||
+        !(days > -1e9 && days < 1e9)) return false;
+    /* The month code in the year the years reach (constrained, or none: reject), the months added
+     * to its ordinal, the day regulated in that month, and the days added. */
+    ta_calendar_date parts = ta_calendar_from_iso(calendar, *date);
+    int64_t year = parts.year + (int64_t)duration->years;
+    int32_t month = ta_calendar_month_of_code(calendar, &(ta_calendar_code_query){year, parts.code, addition->overflow == TA_OVERFLOW_CONSTRAIN});
+    ta_calendar_month reached;
+    if (!month || !ta_cal_balance_month(calendar, (ta_cal_month_count){year, month + (int64_t)duration->months}, &reached)) return false;
+    int32_t day = parts.day, length = ta_calendar_days_in_month(calendar, reached);
+    if (day > length) {
+        if (addition->overflow == TA_OVERFLOW_REJECT) return false;
+        day = length;
+    }
+    *date = ta_iso_add_days(ta_calendar_to_iso(calendar, &(ta_calendar_date){reached.year, reached.month, 0, day}), (int64_t)days);
+    return ta_iso_date_within_limits(*date);
+}
+
+/* NonISODateUntil's search: the dates as the calendar has them, and the direction. */
+typedef struct { const ta_calendar *calendar; ta_calendar_date from, to; int sign; } ta_cal_until;
+
+/* A month code's place in the year's order: a leap month after the month of its number. */
+static int32_t ta_cal_code_order(int32_t code)
+{
+    return code > TA_CALENDAR_LEAP_CODE ? 2 * (code - TA_CALENDAR_LEAP_CODE) + 1 : 2 * code;
+}
+
+/* CompareSurpasses: whether a year, a month (its code, or by_code false its ordinal) and a day lie
+ * past the end in the search's direction. */
+typedef struct { ta_calendar_date at; bool by_code; } ta_cal_place;
+static bool ta_cal_past(const ta_cal_until *until, const ta_cal_place *place)
+{
+    const ta_calendar_date *at = &place->at, *to = &until->to;
+    if (at->year != to->year) return until->sign * (at->year < to->year ? -1 : 1) > 0;
+    if (place->by_code && at->code != to->code) return until->sign * (ta_cal_code_order(at->code) - ta_cal_code_order(to->code)) > 0;
+    if (!place->by_code && at->month != to->month) return until->sign * (at->month - to->month) > 0;
+    return until->sign * (at->day - to->day) > 0;
+}
+
+/* The start date moved by years (its month code constrained in the year reached) and then months,
+ * before its day is regulated; false past the limits. */
+static bool ta_cal_moved(const ta_cal_until *until, const ta_cal_month_count *by, ta_calendar_month *out)
+{
+    int64_t year = until->from.year + by->year;
+    int32_t month = ta_calendar_month_of_code(until->calendar, &(ta_calendar_code_query){year, until->from.code, true});
+    return ta_cal_balance_month(until->calendar, (ta_cal_month_count){year, month + by->month}, out);
+}
+
+/* NonISODateSurpasses for years and months: whether the start moved by them lies past the end. */
+static bool ta_cal_surpasses(const ta_cal_until *until, const ta_cal_month_count *by)
+{
+    ta_calendar_month moved;
+    if (ta_cal_past(until, &(ta_cal_place){{until->from.year + by->year, 0, until->from.code, until->from.day}, true})) return true;
+    if (!ta_cal_moved(until, by, &moved)) return true;
+    return ta_cal_past(until, &(ta_cal_place){{moved.year, moved.month, 0, until->from.day}, false});
+}
+
+/* The largest count (of years, or of months after the years) in the direction of the search whose
+ * move does not pass the end, from an estimate. */
+typedef struct { ta_cal_month_count base; int64_t estimate; bool months; } ta_cal_count_query;
+static int64_t ta_cal_count(const ta_cal_until *until, const ta_cal_count_query *query)
+{
+    int sign = until->sign;
+    ta_cal_month_count by = query->base;
+    int64_t *count = query->months ? &by.month : &by.year;
+    *count = query->estimate;
+    while (sign * *count > 0 && ta_cal_surpasses(until, &by)) *count -= sign;
+    if (sign * *count < 0) *count = 0;
+    for (;;) {
+        *count += sign;
+        if (ta_cal_surpasses(until, &by)) break;
+    }
+    return *count - sign;
+}
+
+ta_date_duration ta_calendar_until(const ta_calendar *calendar, const ta_calendar_span *span)
+{
+    if (ta_cal_iso_months(calendar->id) || (span->largest != TA_UNIT_YEAR && span->largest != TA_UNIT_MONTH))
+        return ta_iso_date_until(span->one, span->two, span->largest);
+    ta_cal_until until = {calendar, ta_calendar_from_iso(calendar, span->one), ta_calendar_from_iso(calendar, span->two), 0};
+    until.sign = -ta_iso_compare_date(span->one, span->two);
+    if (!until.sign) return (ta_date_duration){0, 0, 0, 0};
+    int64_t years = 0;
+    if (span->largest == TA_UNIT_YEAR)
+        years = ta_cal_count(&until, &(ta_cal_count_query){{0, 0}, until.to.year - until.from.year, false});
+    /* The months from the start's month in the year reached to the end's, estimated from the
+     * years between by the calendar's mean count of months. */
+    int64_t year = until.from.year + years;
+    int32_t month = ta_calendar_month_of_code(calendar, &(ta_calendar_code_query){year, until.from.code, true});
+    double mean = ta_cal_leap_months(calendar->id) ? 235.0 / 19 : ta_calendar_months_in_year(calendar, year);
+    int64_t estimate = ta_cal_floor((double)(until.to.year - year) * mean + 0.5) + until.to.month - month;
+    int64_t months = ta_cal_count(&until, &(ta_cal_count_query){{years, 0}, estimate, true});
+    /* The days from the moved date, its day regulated, to the end. */
+    ta_calendar_month moved;
+    if (!ta_cal_moved(&until, &(ta_cal_month_count){years, months}, &moved)) return (ta_date_duration){0, 0, 0, 0};
+    int32_t length = ta_calendar_days_in_month(calendar, moved), day = until.from.day < length ? until.from.day : length;
+    ta_iso_date start = ta_calendar_to_iso(calendar, &(ta_calendar_date){moved.year, moved.month, 0, day});
+    return (ta_date_duration){(double)years, (double)months, 0, (double)(ta_iso_epoch_days(span->two) - ta_iso_epoch_days(start))};
+}

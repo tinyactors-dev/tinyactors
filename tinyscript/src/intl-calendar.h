@@ -63,4 +63,15 @@ bool ta_calendar_has_eras(ta_calendar_id id);
 typedef struct { ta_bytes era; int64_t year; } ta_calendar_era_input;
 bool ta_calendar_year_of_era(ta_calendar_id id, const ta_calendar_era_input *input, int64_t *year);
 
+/* CalendarDateAdd: ISO arithmetic in the calendars whose months are ISO's; in the others (the Intl
+ * era and monthCode proposal's NonISODateAdd) the years added to the date's year, its month code
+ * constrained in the year reached (or rejected: false), the months added to its ordinal, the day
+ * regulated in that month and the weeks and days added. False out of Temporal's limits. */
+typedef struct { const ta_date_duration *duration; ta_overflow overflow; } ta_calendar_addition;
+bool ta_calendar_add(const ta_calendar *calendar, const ta_calendar_addition *addition, ta_iso_date *date);
+/* CalendarDateUntil: the years and months (NonISODateUntil's) and days from one date to another,
+ * or weeks and days, which are ISO's in every calendar. */
+typedef struct { ta_iso_date one, two; ta_temporal_unit largest; } ta_calendar_span;
+ta_date_duration ta_calendar_until(const ta_calendar *calendar, const ta_calendar_span *span);
+
 #endif

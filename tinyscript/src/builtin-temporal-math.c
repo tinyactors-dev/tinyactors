@@ -2,7 +2,7 @@
  * calendar of ISO 8601, durations, rounding, and the differences and nudges of the Temporal
  * specification's abstract operations, whose names the comments give. Nothing here touches the
  * heap: a false result is the RangeError the caller throws. */
-#include "temporal.h"
+#include "intl-builtin.h"
 
 /* --- 128-bit integers --------------------------------------------------------------------------- */
 
@@ -647,8 +647,10 @@ bool ta_round_time_duration(ta_wide *time, const ta_rounding *rounding)
 
 /* --- Relative rounding ----------------------------------------------------------------------------- */
 
-ta_internal_duration ta_iso_date_time_difference(const ta_iso_date_time *one, const ta_iso_date_time *two, ta_temporal_unit largest)
+ta_internal_duration ta_iso_date_time_difference(const ta_relative_rounding *settings, const ta_iso_date_time *two)
 {
+    const ta_iso_date_time *one = &settings->origin;
+    ta_temporal_unit largest = settings->largest;
     ta_wide time = ta_wide_of(ta_iso_time_nanoseconds(two->time) - ta_iso_time_nanoseconds(one->time));
     int time_sign = ta_wide_sign(time), date_sign = ta_iso_compare_date(two->date, one->date);
     ta_iso_date adjusted = two->date;
@@ -657,7 +659,8 @@ ta_internal_duration ta_iso_date_time_difference(const ta_iso_date_time *one, co
         time = ta_wide_subtract(time, ta_wide_multiply(ta_day_nanoseconds(), time_sign));
     }
     ta_temporal_unit date_largest = largest < TA_UNIT_DAY ? largest : TA_UNIT_DAY;
-    ta_date_duration date = ta_iso_date_until(one->date, adjusted, date_largest);
+    ta_calendar calendar = ta_calendar_rules(settings->state, settings->calendar);
+    ta_date_duration date = ta_calendar_until(&calendar, &(ta_calendar_span){one->date, adjusted, date_largest});
     if (largest != date_largest) {
         time = ta_wide_add(time, ta_wide_multiply(ta_day_nanoseconds(), (int64_t)date.days));
         date.days = 0;
@@ -672,7 +675,8 @@ typedef struct { ta_internal_duration duration; ta_wide nudged; double total; bo
 static bool ta_relative_end(const ta_relative_rounding *relative, const ta_date_duration *duration, ta_wide *out)
 {
     ta_iso_date date = relative->origin.date;
-    if (!ta_iso_date_add(&date, duration, TA_OVERFLOW_CONSTRAIN)) return false;
+    ta_calendar calendar = ta_calendar_rules(relative->state, relative->calendar);
+    if (!ta_calendar_add(&calendar, &(ta_calendar_addition){duration, TA_OVERFLOW_CONSTRAIN}, &date)) return false;
     ta_iso_date_time end = {date, relative->origin.time};
     if (!relative->zoned) {
         *out = ta_iso_epoch_nanoseconds(&end);
@@ -712,7 +716,8 @@ static bool ta_nudge_calendar(const ta_internal_duration *duration, const ta_rel
         case TA_UNIT_WEEK: {
             ta_iso_date weeks_start = relative->origin.date;
             ta_date_duration years_months = {date->years, date->months, 0, 0};
-            if (!ta_iso_date_add(&weeks_start, &years_months, TA_OVERFLOW_CONSTRAIN)) return false;
+            ta_calendar calendar = ta_calendar_rules(relative->state, relative->calendar);
+            if (!ta_calendar_add(&calendar, &(ta_calendar_addition){&years_months, TA_OVERFLOW_CONSTRAIN}, &weeks_start)) return false;
             ta_iso_date weeks_end = ta_iso_add_days(weeks_start, (int64_t)date->days);
             ta_date_duration until = ta_iso_date_until(weeks_start, weeks_end, TA_UNIT_WEEK);
             r1 = ta_round_number(date->weeks + until.weeks, increment, TA_ROUND_TRUNC);
@@ -852,7 +857,7 @@ bool ta_date_time_difference_rounded(const ta_iso_date_time *two, const ta_relat
     *out = (ta_internal_duration){{0, 0, 0, 0}, ta_wide_of(0)};
     if (!ta_iso_compare_date_time(one, two)) return true;
     if (!ta_iso_date_time_within_limits(one) || !ta_iso_date_time_within_limits(two)) return false;
-    *out = ta_iso_date_time_difference(one, two, settings->largest);
+    *out = ta_iso_date_time_difference(settings, two);
     if (settings->rounding.unit == TA_UNIT_NANOSECOND && settings->rounding.increment == 1) return true;
     ta_relative_rounding relative = *settings;
     relative.origin = *one;
@@ -863,11 +868,10 @@ bool ta_date_time_difference_rounded(const ta_iso_date_time *two, const ta_relat
 bool ta_date_time_difference_total(const ta_iso_date_time *two, const ta_relative_rounding *settings, double *total)
 {
     const ta_iso_date_time *one = &settings->origin;
-    ta_temporal_unit unit = settings->largest;
     *total = 0;
     if (!ta_iso_compare_date_time(one, two)) return true;
     if (!ta_iso_date_time_within_limits(one) || !ta_iso_date_time_within_limits(two)) return false;
-    ta_internal_duration difference = ta_iso_date_time_difference(one, two, unit);
+    ta_internal_duration difference = ta_iso_date_time_difference(settings, two);
     ta_relative_rounding relative = *settings;
     relative.destination = ta_iso_epoch_nanoseconds(two);
     return ta_total_relative(&difference, &relative, total);

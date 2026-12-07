@@ -376,6 +376,11 @@ static void ta_merge_bag(ta_bag *fields, const ta_bag *additional)
     /* CalendarFieldKeysToIgnore: a year or an era names the year, and drops the others; in the
      * Japanese calendar, whose eras begin within a year, a month or a day drops the era too. */
     if (additional->present & years) fields->present &= ~years;
+    /* In a calendar with leap months a month's ordinal depends on the year: a new year keeps the
+     * month code and drops the ordinal. */
+    bool leap_months = fields->calendar == TA_CALENDAR_ID_HEBREW || fields->calendar == TA_CALENDAR_ID_CHINESE ||
+        fields->calendar == TA_CALENDAR_ID_DANGI;
+    if (leap_months && additional->present & years) fields->present &= ~(1u << TA_BAG_MONTH);
     if (fields->calendar == TA_CALENDAR_ID_JAPANESE && additional->present & (months | 1u << TA_BAG_DAY)) fields->present &= ~(unsigned)TA_BAGS_ERA;
     if (additional->present & 1u << TA_BAG_ERA) {
         fields->era_length = additional->era_length;
@@ -904,18 +909,18 @@ bool ta_temporal_relative_to(ta_tinyscript_executor *state, ta_binary64 options,
     if (ta_tag_kind(value.bits) == TA_VOID) return true;
     ta_offset_request request = {.behaviour = TA_BEHAVIOUR_OPTION, .option = TA_OFFSET_REJECT};
     bool zoned;
+    uint8_t calendar = TA_CALENDAR_ID_ISO8601;
     if (ta_object_type(ta_tag_kind(value.bits))) {
         const ta_temporal_slots *slots = ta_temporal_at(state, value, 0);
         if (slots && slots->kind == TA_TEMPORAL_ZONED_DATE_TIME) {
-            *relative = (ta_relative_to){TA_RELATIVE_ZONED, {0, 1, 1}, slots->value.epoch, slots->zone};
+            *relative = (ta_relative_to){TA_RELATIVE_ZONED, {0, 1, 1}, slots->value.epoch, slots->zone, slots->calendar};
             return true;
         }
         if (slots && (slots->kind == TA_TEMPORAL_PLAIN_DATE || slots->kind == TA_TEMPORAL_PLAIN_DATE_TIME)) {
-            *relative = (ta_relative_to){TA_RELATIVE_PLAIN, slots->value.plain.date, ta_wide_of(0), {TA_ZONE_UTC, 0}};
+            *relative = (ta_relative_to){TA_RELATIVE_PLAIN, slots->value.plain.date, ta_wide_of(0), {TA_ZONE_UTC, 0}, slots->calendar};
             return true;
         }
         ta_bag bag;
-        uint8_t calendar;
         if (!ta_calendar_property(state, value, &calendar) ||
             !ta_read_bag(state, (ta_bag_request){value, TA_BAGS_DATE | TA_BAGS_TIME | 1u << TA_BAG_OFFSET | 1u << TA_BAG_TIME_ZONE, calendar}, &bag) ||
             !ta_resolve_bag(state, (ta_resolution){&bag, TA_RESOLVE_DATE, TA_OVERFLOW_CONSTRAIN}, &request.local.date) ||
@@ -933,6 +938,7 @@ bool ta_temporal_relative_to(ta_tinyscript_executor *state, ta_binary64 options,
             return ta_temporal_range_error(state, "Invalid ISO 8601 string");
         if (parsed.calendar_unknown) return ta_temporal_range_error(state, "Unknown calendar");
         if (!ta_intl_calendar_load(state, parsed.calendar)) return false;
+        calendar = parsed.calendar;
         zoned = parsed.zone != TA_PARSED_ZONE_NONE;
         if (!zoned && parsed.utc) return ta_temporal_range_error(state, "A UTC designator needs a time zone annotation");
         request.zone = ta_iso_zone_of(&parsed);
@@ -945,10 +951,10 @@ bool ta_temporal_relative_to(ta_tinyscript_executor *state, ta_binary64 options,
     }
     if (!zoned) {
         if (!ta_iso_date_within_limits(request.local.date)) return ta_temporal_range_error(state, "Date out of range");
-        *relative = (ta_relative_to){TA_RELATIVE_PLAIN, request.local.date, ta_wide_of(0), {TA_ZONE_UTC, 0}};
+        *relative = (ta_relative_to){TA_RELATIVE_PLAIN, request.local.date, ta_wide_of(0), {TA_ZONE_UTC, 0}, calendar};
         return true;
     }
-    *relative = (ta_relative_to){TA_RELATIVE_ZONED, {0, 1, 1}, ta_wide_of(0), request.zone};
+    *relative = (ta_relative_to){TA_RELATIVE_ZONED, {0, 1, 1}, ta_wide_of(0), request.zone, calendar};
     return ta_interpret_offset(state, &request, &relative->epoch);
 }
 
@@ -1309,14 +1315,15 @@ static ta_date_duration ta_date_part(const ta_duration *duration)
     return internal.date;
 }
 
-/* AddDurationToDateTime; false when the result is out of range. */
-static bool ta_add_date_time(ta_iso_date_time *value, const ta_duration *duration, ta_overflow overflow)
+/* AddDurationToDateTime in a calendar; false when the result is out of range. */
+typedef struct { const ta_calendar *calendar; const ta_duration *duration; ta_overflow overflow; } ta_date_time_addition;
+static bool ta_add_date_time(const ta_date_time_addition *addition, ta_iso_date_time *value)
 {
-    ta_internal_duration internal = ta_duration_internal_days(duration);
+    ta_internal_duration internal = ta_duration_internal_days(addition->duration);
     ta_time_sum time = ta_iso_add_time(value->time, internal.time);
     ta_date_duration date = internal.date;
     date.days = (double)time.days;
-    if (!ta_iso_date_add(&value->date, &date, overflow)) return false;
+    if (!ta_calendar_add(addition->calendar, &(ta_calendar_addition){&date, addition->overflow}, &value->date)) return false;
     value->time = time.time;
     return true;
 }
@@ -1343,22 +1350,35 @@ static bool ta_add(ta_tinyscript_executor *state, const ta_temporal_operation *o
     if (slots->kind == TA_TEMPORAL_ZONED_DATE_TIME) {
         ta_internal_duration internal = ta_duration_internal(&duration);
         ta_wide epoch = slots->value.epoch;
-        if (!ta_zoned_add(state, &(ta_zoned_addition){slots->zone, &internal, overflow}, &epoch)) return ta_temporal_range_error(state, "Date out of range");
+        if (!ta_zoned_add(state, &(ta_zoned_addition){slots->zone, &internal, overflow, slots->calendar}, &epoch))
+            return ta_temporal_range_error(state, "Date out of range");
         return ta_make_zoned(state, &(ta_zoned_make){epoch, slots->zone, slots->calendar});
     }
+    ta_calendar calendar = ta_calendar_rules(state, slots->calendar);
     if (slots->kind == TA_TEMPORAL_PLAIN_DATE_TIME) {
         ta_iso_date_time value = {slots->value.plain.date, slots->value.plain.time};
-        if (!ta_add_date_time(&value, &duration, overflow)) return ta_temporal_range_error(state, "Date out of range");
+        if (!ta_add_date_time(&(ta_date_time_addition){&calendar, &duration, overflow}, &value)) return ta_temporal_range_error(state, "Date out of range");
         return ta_make_date_time(state, &value, slots->calendar);
     }
     ta_iso_date result = slots->value.plain.date;
     if (slots->kind == TA_TEMPORAL_PLAIN_DATE) {
         ta_date_duration date = ta_date_part(&duration);
-        return ta_iso_date_add(&result, &date, overflow) ? ta_make_date(state, result, slots->calendar) : ta_temporal_range_error(state, "Date out of range");
+        return ta_calendar_add(&calendar, &(ta_calendar_addition){&date, overflow}, &result) ? ta_make_date(state, result, slots->calendar) :
+            ta_temporal_range_error(state, "Date out of range");
     }
     /* AddDurationToYearMonth: years and months only. */
     for (unsigned field = TA_DURATION_WEEKS; field < TA_DURATION_FIELDS; ++field)
         if (duration.field[field] != 0) return ta_temporal_range_error(state, "A year-month adds only years and months");
+    if (slots->calendar != TA_CALENDAR_ID_ISO8601) {
+        /* From the month's first day (the reference date), in the calendar, to the reference
+         * day of the month reached. */
+        ta_date_duration years_months = {duration.field[TA_DURATION_YEARS], duration.field[TA_DURATION_MONTHS], 0, 0};
+        ta_iso_date reference;
+        if (!ta_iso_date_within_limits(result) || !ta_calendar_add(&calendar, &(ta_calendar_addition){&years_months, overflow}, &result))
+            return ta_temporal_range_error(state, "Date out of range");
+        return ta_calendar_reference(state, &(ta_reference_request){slots->calendar, TA_TEMPORAL_PLAIN_YEAR_MONTH, result}, &reference) &&
+            ta_make_year_month(state, reference, slots->calendar);
+    }
     /* It adds from the month's first day, which must be in range (not April -271821's). */
     if (!ta_iso_date_within_limits((ta_iso_date){result.year, result.month, 1})) return ta_temporal_range_error(state, "Date out of range");
     double year = (double)result.year + duration.field[TA_DURATION_YEARS], month = result.month + duration.field[TA_DURATION_MONTHS];
@@ -1390,7 +1410,7 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
             if (slots->kind == TA_TEMPORAL_ZONED_DATE_TIME && ta_unit_date(settings.largest)) {
                 if (!ta_zone_equal(state, slots->zone, other.zone))
                     return ta_temporal_range_error(state, "until and since in days or larger need the same time zone");
-                ta_zoned_difference difference = {slots->value.epoch, other.value.epoch, slots->zone, settings.largest, settings.rounding, NULL};
+                ta_zoned_difference difference = {slots->value.epoch, other.value.epoch, slots->zone, settings.largest, settings.rounding, NULL, slots->calendar};
                 if (!ta_zoned_difference_rounded(state, &difference, &result)) return ta_temporal_range_error(state, "Date out of range");
                 settings.largest = TA_UNIT_HOUR; /* a day is not 24 hours here: the time part stays in hours */
                 break;
@@ -1418,7 +1438,7 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
             if (!ta_temporal_options(state, options_value, &options)) return false;
             request.options = options;
             if (!ta_temporal_difference_settings(state, &request, &settings)) return false;
-            ta_relative_rounding relative = {one, ta_wide_of(0), settings.largest, settings.rounding, false, state, {TA_ZONE_UTC, 0}, {0}};
+            ta_relative_rounding relative = {one, ta_wide_of(0), settings.largest, settings.rounding, false, state, {TA_ZONE_UTC, 0}, {0}, slots->calendar};
             if (!ta_date_time_difference_rounded(&two, &relative, &result)) return ta_temporal_range_error(state, "Date out of range");
             break;
         }
@@ -1439,11 +1459,13 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
             if (!ta_iso_compare_date(one, two)) break;
             if (year_month && (!ta_iso_date_within_limits(one) || !ta_iso_date_within_limits(two)))
                 return ta_temporal_range_error(state, "Date out of range");
-            result.date = ta_iso_date_until(one, two, settings.largest);
+            ta_calendar rules = ta_calendar_rules(state, slots->calendar);
+            result.date = ta_calendar_until(&rules, &(ta_calendar_span){one, two, settings.largest});
             if (year_month) result.date.weeks = result.date.days = 0;
             if (settings.rounding.unit != (year_month ? TA_UNIT_MONTH : TA_UNIT_DAY) || settings.rounding.increment != 1) {
                 ta_iso_date_time origin = {one, ta_midnight}, destination = {two, ta_midnight};
-                ta_relative_rounding relative = {origin, ta_iso_epoch_nanoseconds(&destination), settings.largest, settings.rounding, false, state, {TA_ZONE_UTC, 0}, {0}};
+                ta_relative_rounding relative = {origin, ta_iso_epoch_nanoseconds(&destination), settings.largest, settings.rounding, false, state,
+                                                 {TA_ZONE_UTC, 0}, {0}, slots->calendar};
                 if (!ta_round_relative(&result, &relative, NULL)) return ta_temporal_range_error(state, "Date out of range");
             }
             if (since) ta_negate_internal(&result);

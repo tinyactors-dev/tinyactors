@@ -19,4 +19,13 @@ export function main() {
     const date = Temporal.PlainDate.from(text).withCalendar("islamic-umalqura");
     console.log(text, date.year, date.monthCode, date.day, date.daysInMonth);
   }
+  // The calendar's own arithmetic: months counted across a leap month, a month code kept when the
+  // year changes (Adar I constrained in a common year, rejected), and until in years and months.
+  const adar = Temporal.PlainDate.from({ calendar: "hebrew", year: 5784, monthCode: "M05L", day: 30 });
+  console.log(adar.add({ years: 1 }).toString(), adar.add({ months: 1 }).monthCode, adar.with({ year: 5785 }).monthCode);
+  try { adar.add({ years: 1 }, { overflow: "reject" }); } catch (error) { console.log(error.name); }
+  const chinese = Temporal.PlainDate.from({ calendar: "chinese", year: 2023, monthCode: "M01", day: 15 });
+  console.log(chinese.add({ months: 2 }).monthCode, chinese.until(chinese.add({ months: 13 }), { largestUnit: "years" }).toString());
+  const ramadan = Temporal.PlainYearMonth.from({ calendar: "islamic-umalqura", year: 1445, monthCode: "M09" });
+  console.log(ramadan.add({ months: 3 }).toString(), ramadan.subtract({ years: 1 }).monthCode);
 }

@@ -373,7 +373,7 @@ harness/wellKnownIntrinsicObjects.js
 # intl402/Collator: 1 failing (runtime-error 1); most often uncaught exception: Error: Actual [Ä, AE] and expected [AE, Ä] should have the same contents. search
 intl402/Collator/usage-de.js
 
-# intl402/DateTimeFormat: 11 failing (runtime-error 11); most often uncaught exception: Error: Expected SameValue(«false», «true») to be true
+# intl402/DateTimeFormat: 16 failing (runtime-error 16); most often uncaught exception: Error: Expected SameValue(«false», «true») to be true
 intl402/DateTimeFormat/canonicalize-calendar.js
 intl402/DateTimeFormat/intl-legacy-constructed-symbol-on-unwrap.js
 intl402/DateTimeFormat/prototype/format/related-year-zh.js
@@ -381,17 +381,23 @@ intl402/DateTimeFormat/prototype/formatRangeToParts/chinese-calendar-dates.js
 intl402/DateTimeFormat/prototype/formatRangeToParts/dangi-calendar-dates.js
 intl402/DateTimeFormat/prototype/formatRangeToParts/pattern-on-calendar.js
 intl402/DateTimeFormat/prototype/formatToParts/chinese-calendar-dates.js
+intl402/DateTimeFormat/prototype/formatToParts/compare-to-temporal-lunisolar.js
+intl402/DateTimeFormat/prototype/formatToParts/compare-to-temporal.js
 intl402/DateTimeFormat/prototype/formatToParts/dangi-calendar-dates.js
+intl402/DateTimeFormat/prototype/formatToParts/era.js
+intl402/DateTimeFormat/prototype/formatToParts/lunisolar-leap-months.js
 intl402/DateTimeFormat/prototype/formatToParts/pattern-on-calendar.js
 intl402/DateTimeFormat/prototype/formatToParts/related-year-zh.js
 intl402/DateTimeFormat/prototype/formatToParts/related-year.js
+intl402/DateTimeFormat/prototype/resolvedOptions/calendar.js
 
 # intl402/DisplayNames: 2 failing (runtime-error 2); most often uncaught exception: TypeError: Symbol method requires a Symbol receiver
 intl402/DisplayNames/ctor-custom-get-prototype-poison-throws.js
 intl402/DisplayNames/locales-symbol-length.js
 
-# intl402/Intl: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# intl402/Intl: 2 failing (runtime-error 2); most often uncaught exception: Error: Actual [gregory, iso8601] and expected [buddhist, chinese, coptic, dangi, ethioaa, ethiopic, gregory, hebrew, indian, islamic-civil, islamic-tbla, islamic-umalqura, iso8601, japanese, persian, roc] should have the same contents. only the required calendars are supported
 intl402/Intl/getCanonicalLocales/has-property.js
+intl402/Intl/supportedValuesOf/calendars-required-by-intl-era-monthcode.js
 
 # intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js
@@ -404,62 +410,28 @@ intl402/NumberFormat/intl-legacy-constructed-symbol-on-unwrap.js
 # intl402/Segmenter: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 intl402/Segmenter/ctor-custom-get-prototype-poison-throws.js
 
-# intl402/Temporal: 55 failing (runtime-error 55); most often uncaught exception: Error: Adding a year and a month to a numerical (leap) month. Expected a RangeError to be thrown but no exception was thrown at all
+# intl402/Temporal: 21 failing (runtime-error 21); most often uncaught exception: RangeError: The calendar of a Temporal object must be the DateTimeFormat's
 intl402/Temporal/Instant/prototype/toLocaleString/dateStyle.js
-intl402/Temporal/PlainDate/prototype/add/leap-month-chinese-numerical-months.js
-intl402/Temporal/PlainDate/prototype/add/leap-month-dangi-numerical-months.js
-intl402/Temporal/PlainDate/prototype/add/leap-month-hebrew-numerical-months.js
-intl402/Temporal/PlainDate/prototype/since/leap-year-since.js
-intl402/Temporal/PlainDate/prototype/subtract/chinese-calendar-dates.js
-intl402/Temporal/PlainDate/prototype/subtract/dangi-calendar-dates.js
-intl402/Temporal/PlainDate/prototype/subtract/leap-month-chinese-numerical-months.js
-intl402/Temporal/PlainDate/prototype/subtract/leap-month-dangi-numerical-months.js
-intl402/Temporal/PlainDate/prototype/subtract/leap-month-hebrew-numerical-months.js
 intl402/Temporal/PlainDate/prototype/toLocaleString/calendar-mismatch.js
 intl402/Temporal/PlainDate/prototype/toLocaleString/dateStyle.js
-intl402/Temporal/PlainDate/prototype/until/leap-year-until.js
-intl402/Temporal/PlainDate/prototype/with/chinese-calendar-leap-dates.js
-intl402/Temporal/PlainDate/prototype/with/dangi-calendar-leap-dates.js
-intl402/Temporal/PlainDateTime/prototype/add/leap-month-chinese-numerical-months.js
-intl402/Temporal/PlainDateTime/prototype/add/leap-month-dangi-numerical-months.js
-intl402/Temporal/PlainDateTime/prototype/add/leap-month-hebrew-numerical-months.js
-intl402/Temporal/PlainDateTime/prototype/since/leap-year-since.js
-intl402/Temporal/PlainDateTime/prototype/subtract/leap-month-chinese-numerical-months.js
-intl402/Temporal/PlainDateTime/prototype/subtract/leap-month-dangi-numerical-months.js
-intl402/Temporal/PlainDateTime/prototype/subtract/leap-month-hebrew-numerical-months.js
 intl402/Temporal/PlainDateTime/prototype/toLocaleString/calendar-mismatch.js
 intl402/Temporal/PlainDateTime/prototype/toLocaleString/dateStyle.js
-intl402/Temporal/PlainDateTime/prototype/until/leap-year-until.js
-intl402/Temporal/PlainDateTime/prototype/with/chinese-calendar-leap-dates.js
-intl402/Temporal/PlainDateTime/prototype/with/dangi-calendar-leap-dates.js
-intl402/Temporal/PlainDateTime/prototype/with/non-iso-calendar-fields.js
+intl402/Temporal/PlainMonthDay/from/calendarresolvefields-error-ordering-chinese.js
+intl402/Temporal/PlainMonthDay/from/calendarresolvefields-error-ordering-hebrew.js
+intl402/Temporal/PlainMonthDay/from/calendarresolvefields-error-ordering-islamic.js
+intl402/Temporal/PlainMonthDay/from/chinese-dangi-constrain-rare-leap-months.js
+intl402/Temporal/PlainMonthDay/from/chinese-dangi-leap-month-with-year-from-options-bag-overflow-reject.js
+intl402/Temporal/PlainMonthDay/from/chinese-dangi-leap-month-with-year-from-options-bag.js
+intl402/Temporal/PlainMonthDay/from/chinese-dangi-leap-month-with-year-from-plaindate-overflow-reject.js
+intl402/Temporal/PlainMonthDay/from/chinese-leap-month-codes-common.js
+intl402/Temporal/PlainMonthDay/from/dangi-leap-month-codes-common.js
+intl402/Temporal/PlainMonthDay/from/dont-calculate-month-info-for-out-of-range-year.js
 intl402/Temporal/PlainMonthDay/prototype/toLocaleString/dateStyle.js
-intl402/Temporal/PlainYearMonth/prototype/add/leap-month-chinese-numerical-months.js
-intl402/Temporal/PlainYearMonth/prototype/add/leap-month-dangi-numerical-months.js
-intl402/Temporal/PlainYearMonth/prototype/add/leap-month-hebrew-numerical-months.js
-intl402/Temporal/PlainYearMonth/prototype/subtract/leap-month-chinese-numerical-months.js
-intl402/Temporal/PlainYearMonth/prototype/subtract/leap-month-dangi-numerical-months.js
-intl402/Temporal/PlainYearMonth/prototype/subtract/leap-month-hebrew-numerical-months.js
 intl402/Temporal/PlainYearMonth/prototype/toLocaleString/dateStyle.js
-intl402/Temporal/PlainYearMonth/prototype/until/chinese-calendar-dates.js
-intl402/Temporal/PlainYearMonth/prototype/until/dangi-calendar-dates.js
-intl402/Temporal/PlainYearMonth/prototype/with/chinese-calendar-leap-dates.js
-intl402/Temporal/PlainYearMonth/prototype/with/dangi-calendar-leap-dates.js
-intl402/Temporal/PlainYearMonth/prototype/with/non-iso-calendar-fields.js
 intl402/Temporal/ZonedDateTime/links.js
-intl402/Temporal/ZonedDateTime/prototype/add/leap-month-chinese-numerical-months.js
-intl402/Temporal/ZonedDateTime/prototype/add/leap-month-dangi-numerical-months.js
-intl402/Temporal/ZonedDateTime/prototype/add/leap-month-hebrew-numerical-months.js
-intl402/Temporal/ZonedDateTime/prototype/since/leap-year-since.js
-intl402/Temporal/ZonedDateTime/prototype/subtract/leap-month-chinese-numerical-months.js
-intl402/Temporal/ZonedDateTime/prototype/subtract/leap-month-dangi-numerical-months.js
-intl402/Temporal/ZonedDateTime/prototype/subtract/leap-month-hebrew-numerical-months.js
 intl402/Temporal/ZonedDateTime/prototype/toLocaleString/calendar-mismatch.js
 intl402/Temporal/ZonedDateTime/prototype/toLocaleString/dateStyle.js
 intl402/Temporal/ZonedDateTime/prototype/toLocaleString/options-timeZoneName-affects-instance-time-zone.js
-intl402/Temporal/ZonedDateTime/prototype/until/leap-year-until.js
-intl402/Temporal/ZonedDateTime/prototype/with/chinese-calendar-leap-dates.js
-intl402/Temporal/ZonedDateTime/prototype/with/dangi-calendar-leap-dates.js
 
 # language/comments: 5 failing (runtime-error 3, timeout 2); most often uncaught exception: SyntaxError: expected private_property_identifier or `}` here
 language/comments/S7.4_A5.js

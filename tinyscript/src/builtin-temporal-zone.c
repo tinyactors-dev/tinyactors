@@ -324,7 +324,8 @@ bool ta_zoned_add(const ta_tinyscript_executor *state, const ta_zoned_addition *
     const ta_date_duration *date = &duration->date;
     if (date->years != 0 || date->months != 0 || date->weeks != 0 || date->days != 0) {
         ta_iso_date_time local = ta_temporal_local(state, addition->zone, *epoch);
-        if (!ta_iso_date_add(&local.date, date, addition->overflow) || !ta_iso_date_time_within_limits(&local) ||
+        ta_calendar calendar = ta_calendar_rules(state, addition->calendar);
+        if (!ta_calendar_add(&calendar, &(ta_calendar_addition){date, addition->overflow}, &local.date) || !ta_iso_date_time_within_limits(&local) ||
             !ta_zone_epoch_for(state, &(ta_zone_query){addition->zone, local, TA_DISAMBIGUATE_COMPATIBLE}, epoch)) return false;
     }
     *epoch = ta_wide_add(*epoch, duration->time);
@@ -356,7 +357,8 @@ static bool ta_zoned_until(const ta_tinyscript_executor *state, const ta_zoned_d
         time = ta_wide_subtract(request->two, epoch);
         found = ta_wide_sign(time) != -sign;
     }
-    out->date = ta_iso_date_until(start.date, intermediate.date, request->largest);
+    ta_calendar calendar = ta_calendar_rules(state, request->calendar);
+    out->date = ta_calendar_until(&calendar, &(ta_calendar_span){start.date, intermediate.date, request->largest});
     out->time = time;
     return true;
 }
@@ -378,7 +380,7 @@ bool ta_zoned_difference_rounded(const ta_tinyscript_executor *state, const ta_z
     if (!ta_zoned_until(state, &until, out)) return false;
     ta_iso_date_time origin = ta_temporal_local(state, request->zone, request->one);
     if (!ta_iso_date_time_within_limits(&origin)) return false;
-    ta_relative_rounding relative = {origin, request->two, unit, request->rounding, true, state, request->zone, request->one};
+    ta_relative_rounding relative = {origin, request->two, unit, request->rounding, true, state, request->zone, request->one, request->calendar};
     if (request->total) return ta_total_relative(out, &relative, request->total);
     if (request->rounding.unit == TA_UNIT_NANOSECOND && request->rounding.increment == 1) return true;
     return ta_round_relative(out, &relative, NULL);

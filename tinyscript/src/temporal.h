@@ -148,9 +148,10 @@ typedef struct {
     const ta_tinyscript_executor *state;
     ta_time_zone zone;
     ta_wide origin_epoch; /* zoned: the origin's instant, which a zero offset from it keeps */
+    uint8_t calendar; /* the calendar whose years and months the date units count (TA_CALENDAR_ID_*) */
 } ta_relative_rounding;
-/* DifferenceISODateTime. */
-ta_internal_duration ta_iso_date_time_difference(const ta_iso_date_time *one, const ta_iso_date_time *two, ta_temporal_unit largest);
+/* DifferenceISODateTime from the settings' origin to two, in their calendar and up to their largest unit. */
+ta_internal_duration ta_iso_date_time_difference(const ta_relative_rounding *settings, const ta_iso_date_time *two);
 /* RoundRelativeDuration, without a time zone; total receives the unrounded value in the smallest
  * unit when not NULL. False: a RangeError. */
 bool ta_round_relative(ta_internal_duration *duration, const ta_relative_rounding *relative, double *total);
@@ -272,9 +273,9 @@ typedef struct {
 typedef struct { ta_temporal_unit largest; ta_rounding rounding; } ta_difference_settings;
 bool ta_temporal_difference_settings(ta_tinyscript_executor *state, const ta_difference_request *request, ta_difference_settings *settings);
 
-/* A relativeTo option: none, a plain date, or a zoned date-time. */
+/* A relativeTo option: none, a plain date, or a zoned date-time, and its calendar. */
 typedef enum { TA_RELATIVE_NONE, TA_RELATIVE_PLAIN, TA_RELATIVE_ZONED } ta_relative_kind;
-typedef struct { uint8_t kind; ta_iso_date date; ta_wide epoch; ta_time_zone zone; } ta_relative_to;
+typedef struct { uint8_t kind; ta_iso_date date; ta_wide epoch; ta_time_zone zone; uint8_t calendar; } ta_relative_to;
 bool ta_temporal_relative_to(ta_tinyscript_executor *state, ta_binary64 options, ta_relative_to *relative);
 
 /* ToTemporalTimeZoneIdentifier. */
@@ -309,10 +310,10 @@ void ta_format_zone(const ta_tinyscript_executor *state, ta_temporal_text *text,
 bool ta_temporal_named_zone(ta_tinyscript_executor *state, ta_bytes name, ta_time_zone *zone);
 /* DifferenceZonedDateTimeWithRounding from one to two in the zone, or with total set
  * DifferenceZonedDateTimeWithTotal in the rounding's unit; false: a RangeError. */
-typedef struct { ta_wide one, two; ta_time_zone zone; ta_temporal_unit largest; ta_rounding rounding; double *total; } ta_zoned_difference;
+typedef struct { ta_wide one, two; ta_time_zone zone; ta_temporal_unit largest; ta_rounding rounding; double *total; uint8_t calendar; } ta_zoned_difference;
 bool ta_zoned_difference_rounded(const ta_tinyscript_executor *state, const ta_zoned_difference *request, ta_internal_duration *out);
 /* AddZonedDateTime; false when out of range or rejected (a RangeError). */
-typedef struct { ta_time_zone zone; const ta_internal_duration *duration; ta_overflow overflow; } ta_zoned_addition;
+typedef struct { ta_time_zone zone; const ta_internal_duration *duration; ta_overflow overflow; uint8_t calendar; } ta_zoned_addition;
 bool ta_zoned_add(const ta_tinyscript_executor *state, const ta_zoned_addition *addition, ta_wide *epoch);
 
 /* builtin-temporal-types.c: the methods and constructors of every type but Duration. */
