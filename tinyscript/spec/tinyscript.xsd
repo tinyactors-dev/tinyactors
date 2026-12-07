@@ -88,7 +88,17 @@
           <xs:element name="entry" maxOccurs="unbounded"><xs:complexType>
             <xs:attribute name="id" type="xs:positiveInteger" use="required"/>
             <xs:attribute name="name" use="required"/>
-          <xs:attribute name="restartable" type="xs:boolean"/></xs:complexType></xs:element>
+            <xs:attribute name="restartable" type="xs:boolean"/>
+            <xs:attribute name="proxy">
+              <xs:simpleType>
+                <xs:restriction base="xs:token">
+                  <xs:enumeration value="keep"/>
+                  <xs:enumeration value="iterator"/>
+                  <xs:enumeration value="own"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:attribute>
+          </xs:complexType></xs:element>
         </xs:sequence></xs:complexType></xs:element>
         <xs:element name="well-known-symbols"><xs:complexType><xs:sequence>
           <xs:element name="symbol" maxOccurs="unbounded"><xs:complexType>

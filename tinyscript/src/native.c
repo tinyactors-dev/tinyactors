@@ -601,22 +601,6 @@ static bool ta_native_meets_proxy(const ta_tinyscript_executor *state, const ta_
 
 /* The natives that read only an object's own properties or its prototype slot, which a Proxy on its
  * chain leaves as they are: they run for an object that inherits from one. */
-static bool ta_own_native(uint32_t id)
-{
-    static const uint16_t owners[] = {
-        TA_NATIVE_STATIC_OBJECT_GETPROTOTYPEOF, TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF, TA_NATIVE_STATIC_OBJECT_SETPROTOTYPEOF,
-        TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF, TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR,
-        TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR, TA_NATIVE_STATIC_OBJECT_HASOWN, TA_NATIVE_HASOWNPROPERTY,
-        TA_NATIVE_PROPERTYISENUMERABLE, TA_NATIVE_STATIC_OBJECT_KEYS, TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYNAMES,
-        TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYSYMBOLS, TA_NATIVE_STATIC_REFLECT_OWNKEYS, TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY,
-        TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY, TA_NATIVE_STATIC_OBJECT_ISEXTENSIBLE, TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE,
-        TA_NATIVE_STATIC_OBJECT_PREVENTEXTENSIONS, TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS, TA_NATIVE_STATIC_OBJECT_CREATE,
-    };
-    for (size_t i = 0; i < sizeof owners / sizeof owners[0]; ++i)
-        if (owners[i] == id) return true;
-    return false;
-}
-
 /* The natives whose first step checks an internal slot of their this value (thisNumberValue,
  * thisTimeValue, RequireInternalSlot, ValidateTypedArray, GeneratorValidate, ...) and throws a
  * TypeError without it. A Proxy has none of those slots, and the check runs no trap; an ordinary
@@ -737,18 +721,10 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
         for (uint32_t i = 0; i < args.count; ++i) reached = reached || ta_proxy_reached(state, args.values[i]);
         if (!reached) return ta_invoke_native(state, invocation);
     }
-    static const uint16_t keepers[] = {
-        TA_NATIVE_GLOBAL_PROXY, TA_NATIVE_PROXY_SLOTS, TA_NATIVE_STATIC_PROXY_REVOCABLE, TA_NATIVE_PROXY_REVOKE, TA_NATIVE_STATIC_OBJECT_IS, TA_NATIVE_ARRAY_APPEND, TA_NATIVE_PROTO_ARRAY_UNSHIFT, TA_NATIVE_ARRAY_INCLUDES, TA_NATIVE_ARRAY_INDEX_OF,
-        TA_NATIVE_ARRAY_LAST_INDEX_OF,
-        /* Tests of a value's kind or of a slot a proxy lacks ([[IsRawJSON]], [[ViewedArrayBuffer]]): false. */
-        TA_NATIVE_STATIC_JSON_ISRAWJSON, TA_NATIVE_STATIC_ARRAYBUFFER_ISVIEW, TA_NATIVE_STATIC_NUMBER_ISFINITE, TA_NATIVE_STATIC_NUMBER_ISNAN,
-        TA_NATIVE_STATIC_NUMBER_ISINTEGER, TA_NATIVE_STATIC_NUMBER_ISSAFEINTEGER,
-    };
-    /* The collections' keyed methods (Set add to WeakSet delete, 26 to 41) keep or compare by identity. */
-    bool keeper = id >= TA_NATIVE_SET_ADD && id <= TA_NATIVE_WEAK_SET_DELETE && id != TA_NATIVE_SET_CLEAR && id != TA_NATIVE_MAP_CLEAR;
-    for (size_t i = 0; i < sizeof keepers / sizeof keepers[0]; ++i) keeper = keeper || keepers[i] == id;
+    uint8_t policy = id < TA_NATIVE_COUNT ? ta_native_proxy_policy[id] : TA_NATIVE_PROXY_REFUSE;
+    bool keeper = policy == TA_NATIVE_PROXY_KEEP;
     /* An array iterator keeps its receiver; its steps read a proxy by its traps (array-step.c). */
-    bool iterator = id == TA_NATIVE_ARRAY_KEYS || id == TA_NATIVE_ARRAY_VALUES || id == TA_NATIVE_ARRAY_ENTRIES;
+    bool iterator = policy == TA_NATIVE_PROXY_ITERATOR;
     /* A proxy only on a chain leaves the natives that read own properties as they are; Object.create
      * and setPrototypeOf of an ordinary object keep a proxy as its prototype (10.1.2, 10.1.12). */
     bool direct = receiver;
@@ -757,7 +733,7 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
     bool reparent = id == TA_NATIVE_STATIC_OBJECT_SETPROTOTYPEOF || id == TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF;
     keeper = keeper || (!construct && !receiver && ((id == TA_NATIVE_STATIC_OBJECT_CREATE && !second) || (reparent && !first)));
     /* Reflect.set(target, key, value, receiver) walks only the target's chain; the receiver's own properties change. */
-    bool own = !direct && !construct && (ta_own_native(id) ||
+    bool own = !direct && !construct && (policy == TA_NATIVE_PROXY_OWN ||
         (id == TA_NATIVE_STATIC_REFLECT_SET && args.count && !ta_proxy_reached(state, args.values[0])));
     /* Reflect.set(target, key, value, proxy), as a set trap forwards: the target's OrdinarySet, whose
      * define is the proxy's target's (ta_proxy_define_target). */
