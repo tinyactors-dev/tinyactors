@@ -574,8 +574,10 @@ enum {
 /* A cached data property can only change on a write or prototype change.
  * Keep both hits and misses per invocation; clear them on either mutation. */
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
+typedef struct { uint32_t layout, prototype, epoch; int32_t name; uint64_t value; } ta_inherited_read;
 enum { TA_FIELD_CACHE_WAY_BITS = 4, TA_FIELD_CACHE_WAYS = 1 << TA_FIELD_CACHE_WAY_BITS, TA_FIELD_CACHE_SIZE = 32 * TA_FIELD_CACHE_WAYS, TA_IMAGE_KEY_CACHE = 128, TA_LAYOUT_CACHE_SIZE = 256,
-    TA_ARRAY_CACHE_SIZE = 64, TA_HAS_CACHE_SIZE = 16 * TA_FIELD_CACHE_WAYS, TA_OVERRIDE_CACHE_SIZE = 64, TA_CACHED_RECORD_WORDS = 16 };
+    TA_ARRAY_CACHE_SIZE = 64, TA_HAS_CACHE_SIZE = 16 * TA_FIELD_CACHE_WAYS, TA_OVERRIDE_CACHE_SIZE = 64, TA_CACHED_RECORD_WORDS = 16,
+    TA_INHERITED_CACHE_SIZE = 128 };
 
 /* The part of the executor the inline helpers below reach, its first member, so a helper finds
  * it from the opaque pointer: first the running session's own fields (up to fields), then the
@@ -620,6 +622,9 @@ typedef struct {
     /* A prototype whose Object.keys lists nothing (a for-in reaching Object.prototype), while no
      * prototype has been written since (field_epoch). */
     struct { uint32_t prototype, epoch; } keyless;
+    /* A read a record of the layout with the prototype finds on its chain, not on itself (the layout
+     * holds no such key), while no prototype has been written since (field_epoch). */
+    ta_inherited_read inherited[TA_INHERITED_CACHE_SIZE];
     /* By native id, a bit: set for one that ta_call_window routes before ta_invoke_native, made when
      * the executor opens (ta_load_native_routes). */
     uint8_t native_routes[(TA_NATIVE_COUNT + 7) / 8];
@@ -2498,6 +2503,7 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
         ta_zero(hot->array_fields, sizeof hot->array_fields);
         ta_zero(hot->has_fields, sizeof hot->has_fields);
         ta_zero(hot->typed_lengths, sizeof hot->typed_lengths);
+        ta_zero(hot->inherited, sizeof hot->inherited);
         hot->keyless.prototype = 0;
         hot->field_epoch = 1;
     }

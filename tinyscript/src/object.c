@@ -110,6 +110,12 @@ static void ta_index_layouts(ta_tinyscript_executor *state)
     }
 }
 
+/* A layout's key carries its attributes, so two layouts that differ only in them are two layouts. */
+static bool ta_same_attributes(const ta_key *left, const ta_key *right)
+{
+    return left->hidden == right->hidden && left->read_only == right->read_only && left->permanent == right->permanent;
+}
+
 /* Index transitions weakly. A live child owns its parent layout; the index
  * itself never keeps a descriptor or any of its instances alive. */
 const ta_record_shape *ta_extend_shape(ta_tinyscript_executor *state, const ta_record_shape *parent,
@@ -122,7 +128,8 @@ const ta_record_shape *ta_extend_shape(ta_tinyscript_executor *state, const ta_r
     if (!state->layouts_indexed) ta_index_layouts(state);
     for (uint32_t id = state->layout_buckets[bucket]; id;) {
         const ta_record_shape *existing = state->hot.objects[-(ptrdiff_t)id].value.shape;
-        if (existing->parent == prefix && existing->keys[position].value == key->value && existing->keys[position].type == key->type)
+        if (existing->parent == prefix && existing->keys[position].value == key->value && existing->keys[position].type == key->type &&
+            ta_same_attributes(&existing->keys[position], key))
             return existing;
         id = existing->bucket_next;
     }
@@ -229,7 +236,7 @@ bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_store_mode storag
     if (r->field_count == TA_RECORD_SHAPED) {
         const ta_record_shape *shape = r->compact.shape;
         uint32_t i = ta_shape_find(shape, &pair->key);
-        if (i < shape->count && (!define || (!pair->key.hidden && !pair->key.read_only && !pair->key.permanent && ta_tag_kind(pair->value) != TA_ACCESSOR))) {
+        if (i < shape->count && (!define || (ta_same_attributes(&shape->keys[i], &pair->key) && ta_tag_kind(pair->value) != TA_ACCESSOR))) {
             *ta_field_address(r, i) = pair->value;
             return true;
         }
@@ -269,12 +276,12 @@ bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_store_mode storag
     return ta_map_put(&table, pair, arena) && ta_record_take_table(r, &table, arena);
 }
 
-/* A key a layout holds: an image-backed string of a plain data property, or a class's private
- * field or brand, a private symbol no reflection lists, so its place among the keys is no order. */
+/* A key a layout holds: an image-backed string of a data property, its attributes with it (a
+ * hidden, read-only or permanent one, as Object.defineProperty makes), or a class's private field
+ * or brand, a private symbol no reflection lists, so its place among the keys is no order. */
 static bool ta_layout_field(const ta_key *key)
 {
-    if (key->type == TA_STRING)
-        return key->value >= 0 && !key->hidden && !key->host_owned && !key->immutable_binding && !key->read_only && !key->permanent;
+    if (key->type == TA_STRING) return key->value >= 0 && !key->host_owned && !key->immutable_binding;
     return key->type == TA_SYMBOL && key->private_name && !key->read_only && !key->permanent;
 }
 

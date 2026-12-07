@@ -737,6 +737,7 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         ta_load_native_routes(executor);
         ta_zero(executor->hot.typed_lengths, sizeof executor->hot.typed_lengths);
         executor->hot.keyless.prototype = 0;
+        ta_zero(executor->hot.inherited, sizeof executor->hot.inherited);
         executor->hot.field_epoch = 1;
         ta_zero(executor->layout_fields, sizeof executor->layout_fields);
         ta_zero(executor->native_fields, sizeof executor->native_fields);
