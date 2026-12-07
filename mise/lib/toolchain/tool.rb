@@ -22,6 +22,7 @@ module Toolchain
     # host OS it is pinned for when there is one]
     PINNED = {
       zig: %w[zig zig],
+      go: %w[go go],
       clang: %w[clang clang],
       llvm_ar: %w[llvm-ar conda:llvm-tools],
       llvm_dwarfdump: %w[llvm-dwarfdump conda:llvm-tools],
@@ -43,7 +44,7 @@ module Toolchain
     }.freeze
 
     # The argument that prints a tool's version; `--version` unless listed.
-    VERSION_ARGUMENT = { zig: 'version' }.freeze
+    VERSION_ARGUMENT = { zig: 'version', go: 'version' }.freeze
 
     def self.[](name)
       @tools ||= {}
