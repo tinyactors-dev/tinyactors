@@ -362,10 +362,15 @@ static uint32_t ta_pattern_bind_name(ta_pattern_walk *walk, const ta_pattern_nam
         const ta_tree_local *local = ta_pattern_find_local(walk, binding);
         if (local != NULL && local->cell)
             return ta_tree_name_write(walk->lowering, &(ta_tree_name){TA_TREE_NAME_CELL, TA_DYNAMIC, local->slot, 0}, bind->value);
-        uint32_t slot = local != NULL ? local->slot : ta_tree_declare(walk->lowering, &bind->name, TA_DYNAMIC);
+        /* A var its declarator initializes before anything names it (ta_tree_hoist) is declared here,
+         * of its value's type: a write of another type widens it. */
+        bool definite = false;
+        for (uint32_t i = 0; local == NULL && i < walk->lowering->definite_count; ++i)
+            definite = definite || walk->lowering->definite[i] == binding;
+        uint32_t slot = local != NULL ? local->slot : ta_tree_declare(walk->lowering, &bind->name, definite && type != TA_NULL ? type : TA_DYNAMIC);
         if (slot == UINT32_MAX) return 0;
         if (local != NULL && local->type != TA_DYNAMIC && local->type != type) return (void)ta_tree_widen(walk->lowering, binding), 0;
-        uint8_t variable = local != NULL ? local->type : TA_DYNAMIC;
+        uint8_t variable = local != NULL ? local->type : walk->lowering->locals[walk->lowering->local_count - 1].type;
         return ta_pattern_set(walk, (ta_pattern_store){slot, variable, bind->value});
     }
     /* A name a nested function captures is a cell (lower-tree-function.c). */

@@ -443,16 +443,85 @@ static bool ta_tree_early_reads(ta_tree_lowering *lowering)
     return true;
 }
 
+/* Moves cursor to its child that holds the byte at: false when none does. */
+static bool ta_tree_child_at(tinyparse_tree_cursor *cursor, uint32_t at)
+{
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+    while (tinyparse_tree_cursor_end_byte(cursor) <= at)
+        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+    return tinyparse_tree_cursor_start_byte(cursor) <= at;
+}
+
+/* The end byte of the declarator of the var whose name starts at start, when a statement of the
+ * body itself initializes it, a var declaration or a for statement's head: once the body reaches
+ * that statement, the initializer runs before any code after it. 0 for any other var. */
+static uint32_t ta_tree_top_declarator(const ta_tree_lowering *lowering, uint32_t start)
+{
+    tinyparse_tree_cursor_storage storage = (*ta_tree_frame_at(lowering, 0)).node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    if (!ta_tree_child_at(cursor, start)) return 0;
+    /* for (var i = 0; ...): the declaration is the classic head's first part. */
+    if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_for_statement &&
+        (!ta_tree_child_at(cursor, start) || ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_for_classic ||
+         !ta_tree_child_at(cursor, start) || ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_variable_declaration_noterm)) return 0;
+    if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_variable_declaration &&
+        ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_variable_declaration_noterm) return 0;
+    if (!ta_tree_child_at(cursor, start) || ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_variable_declarator) return 0;
+    /* A name, not a pattern: a pattern starts before the first name it binds. */
+    tinyparse_tree_cursor_storage name = storage, value = storage;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name) || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_value, &value) ||
+        tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&name) != start) return 0;
+    return tinyparse_tree_cursor_end_byte(cursor);
+}
+
+/* The vars of the function's scope that ta_tree_top_declarator initializes before anything in
+ * this function names them, declared by their declarators (ta_pattern_bind_name) with their
+ * values' types: lowering->definite. A var with no other of its name, and no direct eval. */
+static void ta_tree_definite_vars(ta_tree_lowering *lowering)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    const ta_resolved_function *function = &resolved->functions[lowering->function];
+    uint32_t ends[TA_TREE_DEFINITE];
+    lowering->definite_count = 0;
+    if (function->sees_eval) return;
+    for (uint32_t binding = resolved->scopes[function->scope].first_binding;
+         binding != TA_RESOLVE_NONE && lowering->definite_count < TA_TREE_DEFINITE; binding = resolved->bindings[binding].next) {
+        const ta_resolved_binding *entry = &resolved->bindings[binding];
+        if (entry->kind != TA_BIND_VAR || entry->captured) continue;
+        bool alone = true;
+        for (uint32_t other = resolved->scopes[function->scope].first_binding; other != TA_RESOLVE_NONE && alone; other = resolved->bindings[other].next)
+            alone = other == binding || !ta_equal(resolved->bindings[other].name, entry->name);
+        uint32_t end = alone ? ta_tree_top_declarator(lowering, entry->start) : 0;
+        if (end == 0) continue;
+        ends[lowering->definite_count] = end;
+        lowering->definite[lowering->definite_count++] = binding;
+    }
+    for (uint32_t i = 0; i < resolved->reference_count && lowering->definite_count != 0; ++i) {
+        const ta_resolved_reference *reference = &resolved->references[i];
+        for (uint32_t j = 0; j < lowering->definite_count; ++j) {
+            if (reference->binding != lowering->definite[j] || reference->start >= ends[j] ||
+                reference->start == resolved->bindings[reference->binding].start) continue;
+            lowering->definite[j] = lowering->definite[--lowering->definite_count];
+            ends[j] = ends[lowering->definite_count];
+            break;
+        }
+    }
+}
+
 static bool ta_tree_hoist(ta_tree_lowering *lowering)
 {
     const ta_resolved_source *resolved = lowering->resolved;
     ta_ir *ir = &lowering->ir;
     if (!ta_tree_early_reads(lowering)) return false;
+    ta_tree_definite_vars(lowering);
     uint32_t scope = resolved->functions[lowering->function].scope;
     for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
         if (resolved->bindings[binding].kind != TA_BIND_VAR) continue;
         /* A captured var's cell is made by the prologue, holding undefined: that is its declaration. */
         if (resolved->bindings[binding].captured) continue;
+        bool definite = false;
+        for (uint32_t i = 0; i < lowering->definite_count; ++i) definite = definite || lowering->definite[i] == binding;
+        if (definite) continue;
         /* A var declared again names the same variable, which it does not set (ECMA-262 14.3.2.1). */
         uint32_t again;
         if (!ta_tree_redeclare(lowering, binding, &again)) return false;

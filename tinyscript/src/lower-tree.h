@@ -120,6 +120,9 @@ typedef struct {
 /* The direct reads of parameters in their dead zone one function's defaults may hold. */
 enum { TA_TREE_DEAD_READS = 8 };
 
+/* The most vars of one function typed by their initializer (ta_tree_lowering.definite). */
+enum { TA_TREE_DEFINITE = 32 };
+
 /* The most frame slots the collections' iterator protocol shares in a function (ta_pattern_walk.shared_used is a 32-bit mask). */
 enum { TA_TREE_COLLECTION_SLOTS = 32 };
 
@@ -182,6 +185,10 @@ struct ta_tree_lowering {
      * directly, (a = b, b): each throws a ReferenceError when its default runs (ta_tree_parameters). */
     uint32_t dead_reads[TA_TREE_DEAD_READS];
     uint32_t dead_read_count;
+    /* The vars the body's start does not declare (ta_tree_hoist): each initialized at the body's top
+     * level before anything reads or writes it, its local declared there with its value's type. */
+    uint32_t definite[TA_TREE_DEFINITE];
+    uint32_t definite_count;
     uint32_t parameter_zone; /* Where the parameters' dead zone begins (ta_tree_prologue); UINT32_MAX for none. */
     ta_tree_frame *top_using; /* A module's top level with using declarations: the frame holding its resources, or NULL. */
     bool image_full; /* The last attempt's code found its writer full: a LIMIT (ta_tree_function). */
