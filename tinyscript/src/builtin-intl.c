@@ -292,7 +292,7 @@ bool ta_intl_put_top(ta_tinyscript_executor *state, double handle, const char *n
 static const char *const ta_intl_span_names[TA_INTL_SPAN_TYPE_COUNT] = {
     "literal", "integer", "group", "decimal", "fraction", "minusSign", "plusSign", "percentSign", "currency", "nan", "infinity",
     "compact", "exponentSeparator", "exponentMinusSign", "exponentInteger", "unit", "approximatelySign", "era", "year", "month",
-    "day", "weekday", "dayPeriod", "hour", "minute", "second", "fractionalSecond", "timeZoneName", "element",
+    "day", "weekday", "dayPeriod", "hour", "minute", "second", "fractionalSecond", "timeZoneName", "relatedYear", "yearName", "element",
 };
 
 bool ta_intl_push_parts(ta_tinyscript_executor *state, const ta_intl_output *out)
@@ -1171,7 +1171,9 @@ bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation
 /* Intl.supportedValuesOf (ECMA-402 8.3.2): the values this implementation supports for a key. */
 static bool ta_intl_supported_values(ta_tinyscript_executor *state, ta_binary64 key)
 {
-    static const char *const calendars[] = {"gregory", "iso8601", NULL};
+    /* Sorted, as the identifiers are compared. */
+    static const char *const calendars[] = {"buddhist", "chinese", "coptic", "dangi", "ethioaa", "ethiopic", "gregory", "hebrew", "indian",
+                                            "islamic-civil", "islamic-tbla", "islamic-umalqura", "iso8601", "japanese", "persian", "roc", NULL};
     /* The collations Intl.Collator takes for some locale in CLDR (getCollations' table). */
     static const char *const collations[] = {"compat", "dict", "emoji", "eor", "phonebk", "phonetic", "pinyin", "searchjl", "stroke", "trad", "unihan", "zhuyin", NULL};
     /* The zones the engine knows without the host: UTC and the fixed-offset Etc/GMT zones. */

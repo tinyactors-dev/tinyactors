@@ -22,6 +22,9 @@ enum {
     TA_DTF_DATE_STYLE, TA_DTF_TIME_STYLE, TA_DTF_NUMBERING, TA_DTF_EXPLICIT, TA_DTF_CALENDAR, TA_DTF_BOUND_FORMAT, TA_DTF_SLOTS
 };
 enum { TA_DTF_UNSET = 15 };
+
+/* A DateTimeFormat's locale data and its calendar (ta_calendar_id), whose keys it reads first. */
+typedef struct { ta_binary64 data; uint8_t calendar; } ta_dtf_data;
 static const double ta_dtf_day_ms = 86400000;
 
 static const char *const ta_dtf_matchers[] = {"lookup", "best fit", NULL};
@@ -126,6 +129,7 @@ static bool ta_dtf_textual(ta_dtf_field field)
         case TA_DTF_C_ERA: case TA_DTF_C_AMPM: case TA_DTF_C_PERIOD: return true;
         case TA_DTF_C_WEEKDAY: return field.letter == 'E' || field.count >= 3;
         case TA_DTF_C_MONTH: return field.count >= 3;
+        case TA_DTF_C_YEAR: return field.letter == 'U'; /* the cyclic year's name */
         default: return false;
     }
 }
@@ -166,14 +170,6 @@ static uint32_t ta_dtf_popcount(uint32_t bits)
     return count;
 }
 
-/* A value of the locale's "date" section, by its key, as UTF-16 units (empty when it has none). */
-typedef struct { ta_binary64 data; ta_bytes key; } ta_dtf_lookup;
-
-static bool ta_dtf_text(ta_tinyscript_executor *state, const ta_dtf_lookup *lookup, ta_bytes *units)
-{
-    return ta_intl_data_text(state, &(ta_intl_data_key){lookup->data, ta_text("date"), lookup->key, false}, units);
-}
-
 /* UTF-16 units as ASCII in the heap arena (a unit past ASCII becomes '?'). */
 static bool ta_dtf_ascii(ta_tinyscript_executor *state, ta_bytes units, ta_bytes *ascii)
 {
@@ -184,8 +180,47 @@ static bool ta_dtf_ascii(ta_tinyscript_executor *state, ta_bytes units, ta_bytes
     return true;
 }
 
+/* The name of a calendar's keys in the data (date.cal.<name>.<key>): the islamic calendars share
+ * one; NULL for the Gregorian ones, whose keys are the section's own. */
+static const char *ta_dtf_calendar_data_name(uint8_t calendar)
+{
+    switch (calendar) {
+        case TA_CALENDAR_ID_GREGORY: case TA_CALENDAR_ID_ISO8601: return NULL;
+        case TA_CALENDAR_ID_ISLAMIC_CIVIL: case TA_CALENDAR_ID_ISLAMIC_TBLA: case TA_CALENDAR_ID_ISLAMIC_UMALQURA: return "islamic";
+        default: return ta_calendar_name((ta_calendar_id)calendar);
+    }
+}
+
+/* A value of the locale's "date" section, by its key, as UTF-16 units (empty when it has none):
+ * the calendar's own key, then its parents' (date.cal.<name>.parent), then the Gregorian one. */
+typedef struct { ta_dtf_data data; ta_bytes key; } ta_dtf_lookup;
+enum { TA_DTF_CALENDAR_DEPTH = 4 };
+
+static bool ta_dtf_text(ta_tinyscript_executor *state, const ta_dtf_lookup *lookup, ta_bytes *units)
+{
+    const char *calendar = ta_dtf_calendar_data_name(lookup->data.calendar);
+    ta_bytes name = calendar ? ta_text(calendar) : (ta_bytes){0};
+    for (unsigned depth = 0; name.length && depth < TA_DTF_CALENDAR_DEPTH; ++depth) {
+        ta_intl_text key = ta_intl_new_text(state), parent = ta_intl_new_text(state);
+        ta_intl_append(&key, ta_text("cal."));
+        ta_intl_append(&key, name);
+        ta_intl_put(&key, '.');
+        ta_intl_append(&parent, ta_intl_bytes(&key));
+        ta_intl_append(&key, lookup->key);
+        ta_intl_append(&parent, ta_text("parent"));
+        if (key.failed || parent.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        /* A host's date section is read whole: a key it leaves out is its parent's, never "en"'s. */
+        if (!ta_intl_data_text(state, &(ta_intl_data_key){lookup->data.data, ta_text("date"), ta_intl_bytes(&key), true}, units)) return false;
+        if (units->length) return true;
+        ta_bytes next;
+        if (!ta_intl_data_text(state, &(ta_intl_data_key){lookup->data.data, ta_text("date"), ta_intl_bytes(&parent), true}, &next) ||
+            !ta_dtf_ascii(state, next, &name)) return false;
+    }
+    return ta_intl_data_text(state, &(ta_intl_data_key){lookup->data.data, ta_text("date"), lookup->key, false}, units);
+}
+
 /* A key of two or three parts joined by dots ("skeleton.yMd", "interval.yMd.d"). */
-typedef struct { ta_binary64 data; const char *first; ta_bytes second; const char *third; } ta_dtf_key;
+typedef struct { ta_dtf_data data; const char *first; ta_bytes second; const char *third; } ta_dtf_key;
 
 static bool ta_dtf_keyed(ta_tinyscript_executor *state, const ta_dtf_key *key, ta_bytes *units)
 {
@@ -204,7 +239,7 @@ static bool ta_dtf_keyed(ta_tinyscript_executor *state, const ta_dtf_key *key, t
 /* The skeleton of the locale's available formats nearest the request among those over exactly
  * its classes, or with subset, the one over the most of them and no others; empty when none. */
 /* Its distance goes to *distance when that is not NULL. */
-typedef struct { ta_binary64 data; const ta_dtf_skeleton *request; uint32_t mask; bool subset; uint32_t *distance; } ta_dtf_query;
+typedef struct { ta_dtf_data data; const ta_dtf_skeleton *request; uint32_t mask; bool subset; uint32_t *distance; } ta_dtf_query;
 
 static bool ta_dtf_best(ta_tinyscript_executor *state, const ta_dtf_query *query, ta_bytes *best)
 {
@@ -356,7 +391,7 @@ static void ta_dtf_part_of(const ta_dtf_skeleton *request, uint32_t mask, ta_dtf
 }
 
 /* styled: the request is a style's skeleton, whose hours keep the pattern's width. */
-typedef struct { ta_binary64 data; const ta_dtf_skeleton *request; ta_bytes decimal; ta_intl_text *out; bool styled; } ta_dtf_build;
+typedef struct { ta_dtf_data data; const ta_dtf_skeleton *request; ta_bytes decimal; ta_intl_text *out; bool styled; } ta_dtf_build;
 
 /* One part's pattern: its exact match, else the nearest subset with each missing field after it. */
 static bool ta_dtf_part_pattern(ta_tinyscript_executor *state, const ta_dtf_build *build, ta_bytes *skeleton)
@@ -612,7 +647,20 @@ static bool ta_dtf_time_zone(ta_tinyscript_executor *state, const ta_intl_ask *a
 /* ---- Formatting ---- */
 
 /* A time value's fields in a zone's local time. */
-typedef struct { int64_t year; int32_t month, day, weekday, hour, minute, second, millisecond; double offset; } ta_dtf_time;
+/* A time value's fields in a zone's local time, its date in the DateTimeFormat's calendar: the
+ * year (the calendar's arithmetic year, the related ISO year in chinese and dangi), the era (its
+ * key in the data: "0" and "1" in the Gregorian calendars, a Temporal era code in the others;
+ * NULL in a calendar without eras) and the year in it, the month's number in the data (CLDR's,
+ * which in the Hebrew calendar counts Adar I as 6) and how its name differs (ta_dtf_month_form),
+ * and the month code (ta_calendar_date's) the interval formats compare. */
+typedef enum { TA_DTF_MONTH_PLAIN, TA_DTF_MONTH_LEAP, TA_DTF_MONTH_LEAP_YEAR } ta_dtf_month_form;
+typedef struct {
+    int64_t year, era_year;
+    const char *era;
+    int32_t month, code, day, weekday, hour, minute, second, millisecond;
+    uint8_t month_form;
+    double offset;
+} ta_dtf_time;
 
 static int64_t ta_dtf_floor_div(double value, double divisor)
 {
@@ -639,11 +687,44 @@ static bool ta_dtf_fields(ta_tinyscript_executor *state, const ta_dtf_instant *i
     out->day = (int32_t)(doy - (153 * mp + 2) / 5 + 1);
     out->month = (int32_t)(mp < 10 ? mp + 3 : mp - 9);
     out->year = yoe + era * 400 + (out->month <= 2);
+    out->code = out->month;
+    out->month_form = TA_DTF_MONTH_PLAIN;
+    out->era = out->year > 0 ? "1" : "0";
+    out->era_year = out->year > 0 ? out->year : 1 - out->year;
     return true;
 }
 
+/* A time's date in another calendar than the Gregorian (as ta_calendar_from_iso counts it). */
+static void ta_dtf_in_calendar(const ta_calendar *calendar, ta_dtf_time *time)
+{
+    ta_calendar_date date = ta_calendar_from_iso(calendar, (ta_iso_date){time->year, time->month, time->day});
+    ta_calendar_era era;
+    time->year = date.year;
+    time->day = date.day;
+    time->code = date.code;
+    time->month = date.month;
+    time->month_form = TA_DTF_MONTH_PLAIN;
+    time->era = NULL;
+    time->era_year = date.year;
+    if (ta_calendar_era_of(calendar, &date, &era)) {
+        time->era = era.era;
+        time->era_year = era.year;
+    }
+    int32_t number = date.code % TA_CALENDAR_LEAP_CODE;
+    bool leap = date.code >= TA_CALENDAR_LEAP_CODE;
+    if (calendar->id == TA_CALENDAR_ID_CHINESE || calendar->id == TA_CALENDAR_ID_DANGI) {
+        time->month = number;
+        time->month_form = leap ? TA_DTF_MONTH_LEAP : TA_DTF_MONTH_PLAIN;
+    } else if (calendar->id == TA_CALENDAR_ID_HEBREW) {
+        /* CLDR's Hebrew months: Tishri to Shevat 1 to 5, Adar I 6, Adar 7 (Adar II in a leap year),
+         * Nisan to Elul 8 to 13. */
+        time->month = leap ? 6 : number <= 5 ? number : number + 1;
+        if (!leap && number == 6 && ta_calendar_leap_year(calendar, date.year)) time->month_form = TA_DTF_MONTH_LEAP_YEAR;
+    }
+}
+
 /* What a field is written with: the DateTimeFormat's data and zone, and the time. */
-typedef struct { ta_binary64 data; ta_bytes zone_name; bool utc; const ta_dtf_time *time; const uint32_t *digits; } ta_dtf_context;
+typedef struct { ta_dtf_data data; ta_bytes zone_name; bool utc; const ta_dtf_time *time; const uint32_t *digits; } ta_dtf_context;
 
 static void ta_dtf_number(ta_intl_text *out, int64_t value, uint32_t width)
 {
@@ -750,30 +831,71 @@ static bool ta_dtf_flexible_period(ta_tinyscript_executor *state, const ta_dtf_c
     return true;
 }
 
+/* A month's number or name, a leap month's in the calendar's leap pattern (\"{0}bis\"), Adar in a
+ * Hebrew leap year Adar II. */
+static bool ta_dtf_month(ta_tinyscript_executor *state, const ta_dtf_writer *writer, ta_dtf_field field)
+{
+    const ta_dtf_time *time = writer->context->time;
+    const char *context = field.letter == 'L' ? "stand-alone" : "format";
+    ta_intl_text text = ta_intl_new_text(state), key = ta_intl_new_text(state);
+    ta_dtf_number(&key, time->month, 1);
+    if (time->month_form == TA_DTF_MONTH_LEAP_YEAR)
+        for (const char *suffix = "-yeartype-leap"; *suffix; ++suffix) ta_intl_put_unit(&key, (uint8_t)*suffix);
+    ta_bytes ascii;
+    if (key.failed || !ta_dtf_ascii(state, ta_intl_bytes(&key), &ascii)) return key.failed ? ta_runtime_error(state, TA_TINYSCRIPT_LIMIT) : false;
+    if (field.count <= 2) ta_dtf_number(&text, time->month, field.count);
+    else if (!ta_dtf_name(state, &(ta_dtf_writer){writer->context, &text},
+                          (const ta_bytes[4]){ta_text("month"), ta_text(context), ta_text(ta_dtf_width(field.count)), ascii})) return false;
+    if (text.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (time->month_form != TA_DTF_MONTH_LEAP) {
+        ta_intl_append(writer->out, ta_intl_bytes(&text));
+        return true;
+    }
+    ta_intl_text pattern_key = ta_intl_new_text(state);
+    ta_intl_append(&pattern_key, ta_text("monthPattern."));
+    ta_intl_append(&pattern_key, field.count <= 2 ? ta_text("numeric.all") : ta_text(context));
+    if (field.count > 2) {
+        ta_intl_put(&pattern_key, '.');
+        ta_intl_append(&pattern_key, ta_text(ta_dtf_width(field.count)));
+    }
+    ta_intl_append(&pattern_key, ta_text(".leap"));
+    ta_bytes pattern;
+    if (pattern_key.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (!ta_dtf_text(state, &(ta_dtf_lookup){writer->context->data, ta_intl_bytes(&pattern_key)}, &pattern)) return false;
+    if (!pattern.length) pattern = (ta_bytes){(const uint8_t *)"{\0" "0\0}\0", 6};
+    ta_dtf_glue_patterns(&(ta_dtf_glue){pattern, {0}, ta_intl_bytes(&text)}, writer->out);
+    return true;
+}
+
 /* One field's text at the time. */
 static bool ta_dtf_field_text(ta_tinyscript_executor *state, const ta_dtf_writer *writer, ta_dtf_field field)
 {
     const ta_dtf_context *context = writer->context;
     const ta_dtf_time *time = context->time;
     ta_intl_text *out = writer->out;
-    static const char *const months[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"};
     static const char *const days[] = {"sun", "mon", "tue", "wed", "thu", "fri", "sat"};
     uint32_t count = field.count;
     switch (field.letter) {
         case 'G': {
             const char *width = count == 4 ? "eraNames" : count == 5 ? "eraNarrow" : "eraAbbr";
-            return ta_dtf_name(state, writer, (const ta_bytes[4]){ta_text("era"), ta_text(width), ta_text(time->year > 0 ? "1" : "0"), {0}});
+            return !time->era || ta_dtf_name(state, writer, (const ta_bytes[4]){ta_text("era"), ta_text(width), ta_text(time->era), {0}});
         }
-        case 'y': case 'Y': case 'u': {
-            int64_t year = field.letter == 'u' || time->year > 0 ? time->year : 1 - time->year;
-            if (count == 2) ta_dtf_number(out, (year % 100 + 100) % 100, 2);
+        case 'y': case 'Y': case 'u': case 'r': {
+            int64_t year = field.letter == 'y' || field.letter == 'Y' ? time->era_year : time->year;
+            if (count == 2 && field.letter != 'r') ta_dtf_number(out, (year % 100 + 100) % 100, 2);
             else ta_dtf_number(out, year, count);
             return true;
         }
+        case 'U': {
+            /* The year's name in the 60 years' cycle, which began in 1984 (ISO 4 is its first). */
+            ta_intl_text number = ta_intl_new_text(state);
+            ta_dtf_number(&number, ((time->year - 4) % 60 + 60) % 60 + 1, 1);
+            ta_bytes ascii;
+            if (number.failed || !ta_dtf_ascii(state, ta_intl_bytes(&number), &ascii)) return number.failed ? ta_runtime_error(state, TA_TINYSCRIPT_LIMIT) : false;
+            return ta_dtf_name(state, writer, (const ta_bytes[4]){ta_text("cyclic"), ta_text("abbreviated"), ascii, {0}});
+        }
         case 'M': case 'L':
-            if (count <= 2) { ta_dtf_number(out, time->month, count); return true; }
-            return ta_dtf_name(state, writer, (const ta_bytes[4]){ta_text("month"), ta_text(field.letter == 'L' ? "stand-alone" : "format"),
-                                                                 ta_text(ta_dtf_width(count)), ta_text(months[time->month - 1])});
+            return ta_dtf_month(state, writer, field);
         case 'd': ta_dtf_number(out, time->day, count); return true;
         case 'E': case 'c': case 'e':
             if (field.letter != 'E' && count <= 2) { ta_dtf_number(out, time->weekday + 1, count); return true; }
@@ -804,6 +926,8 @@ static bool ta_dtf_field_text(ta_tinyscript_executor *state, const ta_dtf_writer
 
 static ta_intl_span_type ta_dtf_span_of(uint32_t letter)
 {
+    if (letter == 'r') return TA_INTL_SPAN_RELATED_YEAR;
+    if (letter == 'U') return TA_INTL_SPAN_YEAR_NAME;
     switch (ta_dtf_class_of(letter)) {
         case TA_DTF_C_ERA: return TA_INTL_SPAN_ERA;
         case TA_DTF_C_YEAR: return TA_INTL_SPAN_YEAR;
@@ -881,7 +1005,12 @@ static bool ta_dtf_emit_pattern(ta_tinyscript_executor *state, const ta_dtf_emis
 /* ---- The constructor ---- */
 
 /* The ca and hc keywords' values this DateTimeFormat takes. */
-static bool ta_dtf_calendar_supported(ta_bytes value) { return ta_equal(value, ta_text("gregory")) || ta_equal(value, ta_text("iso8601")); }
+/* A calendar Temporal takes, an alias or in any case (canonicalized after ResolveLocale). */
+static bool ta_dtf_calendar_supported(ta_bytes value)
+{
+    ta_calendar_id id;
+    return ta_calendar_named(value, &id);
+}
 
 static bool ta_dtf_cycle_supported(ta_bytes value)
 {
@@ -937,7 +1066,7 @@ static bool ta_dtf_copy_text(ta_tinyscript_executor *state, const ta_dtf_key *ke
 }
 
 /* The skeleton of a style's pattern from the data, its hours the hour cycle's (ASCII). */
-typedef struct { ta_binary64 data; unsigned date_style, time_style; uint8_t hour; } ta_dtf_styled;
+typedef struct { ta_dtf_data data; unsigned date_style, time_style; uint8_t hour; } ta_dtf_styled;
 
 static bool ta_dtf_style_skeleton(ta_tinyscript_executor *state, const ta_dtf_styled *styled, ta_intl_text *out)
 {
@@ -1015,6 +1144,12 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
         !ta_intl_resolve_keyword(state, &(ta_intl_keyword_query){resolved.tag, "nu", numbering_option, ta_intl_numbering_supported}, &numbering))
         return false;
     if (!ta_intl_numbering_default(state, resolved.data, &numbering)) return false;
+    /* The calendar canonical (islamicc is islamic-civil, ISO8601 iso8601); gregory by default. A
+     * calendar whose years are the host's table loads it now, as Temporal does. */
+    ta_calendar_id calendar_id = TA_CALENDAR_ID_GREGORY;
+    if (calendar_keyword.value.length && ta_calendar_named(calendar_keyword.value, &calendar_id))
+        calendar_keyword.value = ta_text(ta_calendar_name(calendar_id));
+    if (!ta_intl_calendar_load(state, (uint8_t)calendar_id)) return false;
     if (hour12 >= 0) cycle_keyword = (ta_intl_keyword_choice){{0}, false};
     ta_intl_text locale = ta_intl_new_text(state);
     ta_intl_append(&locale, resolved.locale);
@@ -1060,7 +1195,7 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
     if ((call->dates == TA_INTL_DATES_DATE && time_style != TA_DTF_UNSET) || (call->dates == TA_INTL_DATES_TIME && date_style != TA_DTF_UNSET))
         return ta_language_error(state, TA_ERROR_TYPEERROR, call->dates == TA_INTL_DATES_DATE ? "Invalid option : timeStyle" : "Invalid option : dateStyle");
     /* The hour cycle: hour12's from the data, else hourCycle, else the locale's. */
-    ta_binary64 data = resolved.data;
+    ta_dtf_data data = {resolved.data, (uint8_t)calendar_id};
     uint8_t hour;
     bool explicit_hour = hour12 >= 0 || hour_cycle != TA_DTF_UNSET;
     if (hour12 >= 0) {
@@ -1068,7 +1203,7 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
     } else if (hour_cycle != TA_DTF_UNSET) hour = (uint8_t)ta_dtf_hour_letters[hour_cycle];
     else if (!ta_dtf_data_letter(state, &(ta_dtf_lookup){data, ta_text("hourCycle")}, &hour)) return false;
     ta_bytes decimal;
-    if (!ta_intl_symbol(state, &(ta_intl_symbol_key){data, numbering.value.length ? numbering.value : ta_text("latn"), "decimal"}, &decimal)) return false;
+    if (!ta_intl_symbol(state, &(ta_intl_symbol_key){data.data, numbering.value.length ? numbering.value : ta_text("latn"), "decimal"}, &decimal)) return false;
     /* The skeleton requested, then the pattern. */
     ta_intl_text request_text = ta_intl_new_text(state), pattern = ta_intl_new_text(state), explicit = ta_intl_new_text(state);
     ta_intl_put(&explicit, hour);
@@ -1124,7 +1259,7 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
     if (request_text.failed || pattern.failed || explicit.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     int shown = ta_dtf_hour_index(ta_dtf_pattern_hour(state, ta_intl_bytes(&pattern)));
     if (!ta_push_slot(state, ta_pack_value(TA_NUMBER, TA_INTL_KIND_DATETIMEFORMAT)) || !ta_ascii_value(state, ta_intl_bytes(&locale)) ||
-        !ta_push_slot(state, data) || !ta_intl_units_value(state, ta_intl_bytes(&pattern)) ||
+        !ta_push_slot(state, data.data) || !ta_intl_units_value(state, ta_intl_bytes(&pattern)) ||
         !ta_ascii_value(state, ta_intl_bytes(&request_text)) || !ta_ascii_value(state, zone.name) || !ta_push_slot(state, zone.zone) ||
         !ta_push_slot(state, ta_pack_value(TA_NUMBER, shown < 0 ? TA_DTF_UNSET : shown)) ||
         !ta_push_slot(state, ta_pack_value(TA_NUMBER, date_style)) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, time_style)) ||
@@ -1136,7 +1271,7 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
 
 /* ---- The methods ---- */
 
-typedef struct { const uint64_t *slots; ta_binary64 data; } ta_dtf;
+typedef struct { const uint64_t *slots; ta_dtf_data data; } ta_dtf;
 
 static double ta_dtf_slot(const ta_dtf *format, unsigned slot) { return ta_unpack_scalar((ta_binary64){.bits = format->slots[slot]}); }
 
@@ -1212,7 +1347,7 @@ static bool ta_dtf_handle(ta_tinyscript_executor *state, const ta_dtf_formattabl
 
 /* What formatting one DateTimeFormat needs: its pattern and the skeleton it was made from (and
  * whether that is a style's), zone and data. */
-typedef struct { ta_bytes pattern, request, zone_name, numbering; ta_binary64 zone, data; bool utc, styled; const uint32_t *digits; } ta_dtf_setup;
+typedef struct { ta_bytes pattern, request, zone_name, numbering; ta_binary64 zone; ta_dtf_data data; bool utc, styled; const uint32_t *digits; } ta_dtf_setup;
 
 /* A format's classes, as ta_dtf_class bits. */
 enum {
@@ -1350,7 +1485,7 @@ static bool ta_dtf_temporal_format(ta_tinyscript_executor *state, const ta_dtf_s
     ta_intl_text request = ta_intl_new_text(state), pattern = ta_intl_new_text(state);
     ta_dtf_write_skeleton(&skeleton, &request);
     ta_dtf_plan plan;
-    if (!ta_intl_symbol(state, &(ta_intl_symbol_key){out->data, out->numbering, "decimal"}, &decimal) ||
+    if (!ta_intl_symbol(state, &(ta_intl_symbol_key){out->data.data, out->numbering, "decimal"}, &decimal) ||
         !ta_dtf_skeleton_pattern(state, &(ta_dtf_build){out->data, &skeleton, decimal, &pattern, out->styled}, &plan)) return false;
     if (request.failed || pattern.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     out->request = ta_intl_bytes(&request);
@@ -1392,14 +1527,20 @@ typedef struct { const ta_dtf_setup *setup; double time; } ta_dtf_moment;
 
 static bool ta_dtf_context_of(ta_tinyscript_executor *state, const ta_dtf_moment *moment, ta_dtf_time *time)
 {
-    return ta_dtf_fields(state, &(ta_dtf_instant){moment->setup->zone, moment->time}, time);
+    if (!ta_dtf_fields(state, &(ta_dtf_instant){moment->setup->zone, moment->time}, time)) return false;
+    uint8_t calendar = moment->setup->data.calendar;
+    if (calendar != TA_CALENDAR_ID_GREGORY && calendar != TA_CALENDAR_ID_ISO8601) {
+        ta_calendar rules = ta_calendar_rules(state, calendar);
+        ta_dtf_in_calendar(&rules, time);
+    }
+    return true;
 }
 
 static const char *const ta_dtf_span_names[TA_INTL_SPAN_TYPE_COUNT] = {
     [TA_INTL_SPAN_LITERAL] = "literal", [TA_INTL_SPAN_ERA] = "era", [TA_INTL_SPAN_YEAR] = "year", [TA_INTL_SPAN_MONTH] = "month",
     [TA_INTL_SPAN_DAY] = "day", [TA_INTL_SPAN_WEEKDAY] = "weekday", [TA_INTL_SPAN_DAY_PERIOD] = "dayPeriod", [TA_INTL_SPAN_HOUR] = "hour",
     [TA_INTL_SPAN_MINUTE] = "minute", [TA_INTL_SPAN_SECOND] = "second", [TA_INTL_SPAN_FRACTIONAL_SECOND] = "fractionalSecond",
-    [TA_INTL_SPAN_TIME_ZONE_NAME] = "timeZoneName",
+    [TA_INTL_SPAN_TIME_ZONE_NAME] = "timeZoneName", [TA_INTL_SPAN_RELATED_YEAR] = "relatedYear", [TA_INTL_SPAN_YEAR_NAME] = "yearName",
 };
 
 /* Pushes formatToParts' array: { type, value } for each span, and source in a range. */
@@ -1431,7 +1572,11 @@ static bool ta_dtf_this(ta_tinyscript_executor *state, ta_binary64 receiver, ta_
 {
     const uint64_t *slots = ta_intl_slots(state, receiver, TA_INTL_KIND_DATETIMEFORMAT);
     if (!slots) return ta_language_error(state, TA_ERROR_TYPEERROR, "Receiver is not an Intl.DateTimeFormat");
-    *format = (ta_dtf){slots, (ta_binary64){.bits = slots[TA_DTF_DATA]}};
+    ta_bytes units, name;
+    ta_calendar_id calendar = TA_CALENDAR_ID_GREGORY;
+    if (!ta_dtf_slot_units(state, (ta_binary64){.bits = slots[TA_DTF_CALENDAR]}, &units) || !ta_dtf_ascii(state, units, &name)) return false;
+    (void)ta_calendar_named(name, &calendar);
+    *format = (ta_dtf){slots, {(ta_binary64){.bits = slots[TA_DTF_DATA]}, (uint8_t)calendar}};
     return true;
 }
 
@@ -1572,9 +1717,9 @@ static bool ta_dtf_emit_placed(ta_tinyscript_executor *state, const ta_dtf_place
 /* The greatest field in which two times differ (TA_DTF_C_NONE when none), in interval order. */
 static ta_dtf_class ta_dtf_difference(const ta_dtf_time *a, const ta_dtf_time *b)
 {
-    if ((a->year > 0) != (b->year > 0)) return TA_DTF_C_ERA;
+    if (a->era != b->era && (!a->era || !b->era || !ta_equal(ta_text(a->era), ta_text(b->era)))) return TA_DTF_C_ERA;
     if (a->year != b->year) return TA_DTF_C_YEAR;
-    if (a->month != b->month) return TA_DTF_C_MONTH;
+    if (a->code != b->code) return TA_DTF_C_MONTH;
     if (a->day != b->day) return TA_DTF_C_DAY;
     if ((a->hour < 12) != (b->hour < 12)) return TA_DTF_C_AMPM;
     if (a->hour != b->hour) return TA_DTF_C_HOUR12;
@@ -1600,7 +1745,7 @@ static ta_dtf_class ta_dtf_finest(const ta_dtf_tokens *tokens)
 
 /* The interval pattern of a skeleton for the greatest difference, made to show the request; empty
  * when the data has none. */
-typedef struct { ta_binary64 data; ta_bytes skeleton; ta_dtf_class difference; const ta_dtf_skeleton *request; ta_bytes decimal; bool styled; } ta_dtf_interval_query;
+typedef struct { ta_dtf_data data; ta_bytes skeleton; ta_dtf_class difference; const ta_dtf_skeleton *request; ta_bytes decimal; bool styled; } ta_dtf_interval_query;
 
 static bool ta_dtf_interval_pattern(ta_tinyscript_executor *state, const ta_dtf_interval_query *query, ta_intl_text *out)
 {
@@ -1669,7 +1814,7 @@ static bool ta_dtf_format_range(ta_tinyscript_executor *state, const ta_dtf_requ
         /* The request's plan: one skeleton, or a date and a time joined. */
         ta_bytes decimal;
         ta_dtf_skeleton skeleton;
-        if (!ta_intl_symbol(state, &(ta_intl_symbol_key){setup.data, setup.numbering, "decimal"}, &decimal)) return false;
+        if (!ta_intl_symbol(state, &(ta_intl_symbol_key){setup.data.data, setup.numbering, "decimal"}, &decimal)) return false;
         ta_dtf_parse_skeleton(setup.request, &skeleton);
         ta_intl_text scratch = ta_intl_new_text(state), interval = ta_intl_new_text(state);
         ta_dtf_plan plan;
@@ -1825,7 +1970,8 @@ bool ta_intl_date_temporal_string(ta_tinyscript_executor *state, const ta_native
     if (!ta_intl_date_construct(state, &call)) return false;
     /* The DateTimeFormat stays on the stack while it is used. */
     ta_dtf format;
-    if (!ta_dtf_this(state, *ta_stack_at(state, ta_stack_depth(state) - 1), &format) ||
+    /* A zoned date-time's calendar is checked as its own, before it formats as an Instant. */
+    if (!ta_dtf_this(state, *ta_stack_at(state, ta_stack_depth(state) - 1), &format) || !ta_dtf_calendar_check(state, &format, slots) ||
         !ta_dtf_format_value(state, &(ta_dtf_formatting){&format, &x, false, zone.length != 0})) return false;
     ta_binary64 result = ta_pop_slot(state);
     ta_pop_slot(state);

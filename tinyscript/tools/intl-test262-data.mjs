@@ -13,6 +13,7 @@
 // only the currencies they format, and for a locale whose tests read only part of its data (the
 // default hour cycle, or only that the locale is supported) only the keys under the prefixes
 // listed, which the protocol allows: the engine takes "en"'s value for a key a host leaves out.
+// The calendars other than the Gregorian (date.cal.) are kept only for a locale that lists them.
 // The lists below are what a run of intl402 asks the host for and the tests that then pass read,
 // found by logging the files the CLI opens; a locale a test only probes for (testIntl.js) is
 // left out, and the host answers null for it. An alias the tests name gets its own file. The
@@ -44,7 +45,7 @@ const locales = [
   ['ar', 'ar', [...hours, 'plural.']], ['ar-EG', 'ar-EG', ['number.defaultNumberingSystem']], ['de', 'de', ['number.', 'plural.', 'unit.', 'date.']], ['en-IN', 'en-IN', ['number.']], ['es', 'es', ['list.']], ['fa', 'fa', ['plural.']], ['fr', 'fr', [...hours, 'plural.']], ['gv', 'gv', ['plural.']],
   ['hi', 'hi', hours], ['it', 'it', hours], ['ja', 'ja', ['number.', 'plural.', 'unit.', ...hours]],
   ['ko', 'ko', ['number.', 'plural.', 'unit.', ...hours]], ['ln', 'ln', []], ['pl', 'pl', ['number.', 'plural.', 'relative.']], ['pt-PT', 'pt-PT', ['number.', 'plural.']], ['si', 'si', []], ['sl', 'sl', ['plural.']], ['sr', 'sr', []], ['th', 'th', []],
-  ['zh', 'zh', hours], ['zh-TW', 'zh-Hant', ['number.', 'plural.', 'unit.']],
+  ['zh', 'zh', [...hours, 'date.cal.']], ['zh-TW', 'zh-Hant', ['number.', 'plural.', 'unit.']],
 ];
 const currencies = new Set(['USD', 'EUR', 'CLF', 'KMF', 'IQD', 'CNY', 'JPY']);
 
@@ -64,7 +65,8 @@ for (const [tag, source, prefixes] of locales) {
     if (section === 'locale') continue;
     for (const key of Object.keys(keys))
       if ((section === 'number' && key.startsWith('currency.') && !currencies.has(key.split('.')[1])) ||
-          (prefixes && !prefixes.some((prefix) => `${section}.${key}`.startsWith(prefix)))) delete keys[key];
+          (prefixes && !prefixes.some((prefix) => `${section}.${key}`.startsWith(prefix))) ||
+          (section === 'date' && key.startsWith('cal.') && !prefixes?.includes('date.cal.'))) delete keys[key];
     if (!Object.keys(keys).length) delete data[section];
   }
   write(path.join(out, 'intl-data', `${tag}.json`), data);

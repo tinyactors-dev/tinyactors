@@ -120,39 +120,84 @@ if (units['durationUnit-type-hms']) unit['duration.hms'] = units['durationUnit-t
 // timeFormat, dateTimeFormat), the skeletons' patterns (date.skeleton.<skeleton>), interval
 // patterns (date.interval.<skeleton>.<greatest field>, date.interval.fallback), the GMT formats,
 // and the hour cycle the locale's region prefers (date.hourCycle: h, H, K or k).
+// A calendar's data from CLDR, keyed as above; eras keyed by eras (an era's index to the key). A
+// pattern CLDR gives with a numbering system for a field ({_value, _numbers}) is its _value: the
+// engine writes the fields in the DateTimeFormat's numbering system.
+const flatten = (calendar, eras = (index) => index) => {
+  const out = {};
+  const pattern = (value) => (typeof value === 'object' ? value._value : value);
+  for (const [field, table] of [['month', calendar.months], ['day', calendar.days], ['dayPeriod', calendar.dayPeriods]])
+    for (const [context, widths] of Object.entries(table ?? {}))
+      for (const [width, names] of Object.entries(widths))
+        for (const [key, name] of Object.entries(names)) if (!key.includes('-alt-')) out[`${field}.${context}.${width}.${key}`] = name;
+  for (const [width, names] of Object.entries(calendar.eras ?? {}))
+    for (const [key, name] of Object.entries(names)) if (!key.includes('-alt-') && eras(key) !== undefined) out[`era.${width}.${eras(key)}`] = name;
+  // The styles: date.dateFormat.<style>, timeFormat, their skeletons (dateSkeleton, timeSkeleton),
+  // and the patterns joining a date and a time: dateTimeFormat.<style> for a skeleton's parts,
+  // dateTimeAtTime.<style> for dateStyle with timeStyle.
+  for (const style of ['full', 'long', 'medium', 'short']) {
+    out[`dateFormat.${style}`] = pattern(calendar.dateFormats[style]);
+    out[`timeFormat.${style}`] = pattern(calendar.timeFormats[style]);
+    out[`dateSkeleton.${style}`] = pattern(calendar.dateSkeletons[style]);
+    out[`timeSkeleton.${style}`] = pattern(calendar.timeSkeletons[style]);
+    out[`dateTimeFormat.${style}`] = calendar.dateTimeFormats[style];
+    out[`dateTimeAtTime.${style}`] = (calendar['dateTimeFormats-atTime'] || {}).standard?.[style] || calendar.dateTimeFormats[style];
+  }
+  // date.skeletons and date.intervals list the skeletons, space-separated, since a key is looked
+  // up, never enumerated.
+  const skeletons = Object.keys(calendar.dateTimeFormats.availableFormats).filter((skeleton) => !skeleton.includes('-'));
+  for (const skeleton of skeletons) out[`skeleton.${skeleton}`] = calendar.dateTimeFormats.availableFormats[skeleton];
+  out.skeletons = skeletons.join(' ');
+  const intervals = [];
+  for (const [skeleton, fields] of Object.entries(calendar.dateTimeFormats.intervalFormats)) {
+    if (skeleton === 'intervalFormatFallback') out['interval.fallback'] = fields;
+    else if (!skeleton.includes('-')) {
+      intervals.push(skeleton);
+      for (const [field, pattern] of Object.entries(fields)) if (!field.includes('-')) out[`interval.${skeleton}.${field}`] = pattern;
+    }
+  }
+  out.intervals = intervals.join(' ');
+  // The lunisolar calendars' leap month patterns (monthPattern.<context>.<width>.leap, {0} the
+  // month's name or number) and the names of the 60 years of the cycle (cyclic.<width>.<1-60>).
+  for (const [context, widths] of Object.entries(calendar.monthPatterns ?? {}))
+    for (const [width, patterns] of Object.entries(widths)) if (patterns.leap) out[`monthPattern.${context}.${width}.leap`] = patterns.leap;
+  for (const [width, names] of Object.entries(calendar.cyclicNameSets?.years?.format ?? {}))
+    for (const [key, name] of Object.entries(names)) out[`cyclic.${width}.${key}`] = name;
+  return out;
+};
 const date = {};
 const gregorian = main('cldr-dates-full', 'ca-gregorian.json').dates.calendars.gregorian;
-for (const [field, table] of [['month', gregorian.months], ['day', gregorian.days], ['dayPeriod', gregorian.dayPeriods]])
-  for (const [context, widths] of Object.entries(table))
-    for (const [width, names] of Object.entries(widths))
-      for (const [key, name] of Object.entries(names)) if (!key.includes('-alt-')) date[`${field}.${context}.${width}.${key}`] = name;
-for (const [width, names] of Object.entries(gregorian.eras))
-  for (const [key, name] of Object.entries(names)) if (!key.includes('-alt-')) date[`era.${width}.${key}`] = name;
-// The styles: date.dateFormat.<style>, timeFormat, their skeletons (dateSkeleton, timeSkeleton),
-// and the patterns joining a date and a time: dateTimeFormat.<style> for a skeleton's parts,
-// dateTimeAtTime.<style> for dateStyle with timeStyle.
-for (const style of ['full', 'long', 'medium', 'short']) {
-  date[`dateFormat.${style}`] = gregorian.dateFormats[style];
-  date[`timeFormat.${style}`] = gregorian.timeFormats[style];
-  date[`dateSkeleton.${style}`] = gregorian.dateSkeletons[style];
-  date[`timeSkeleton.${style}`] = gregorian.timeSkeletons[style];
-  date[`dateTimeFormat.${style}`] = gregorian.dateTimeFormats[style];
-  date[`dateTimeAtTime.${style}`] = (gregorian['dateTimeFormats-atTime'] || {}).standard?.[style] || gregorian.dateTimeFormats[style];
-}
-// date.skeletons and date.intervals list the skeletons, space-separated, since a key is looked up,
-// never enumerated.
-const skeletons = Object.keys(gregorian.dateTimeFormats.availableFormats).filter((skeleton) => !skeleton.includes('-'));
-for (const skeleton of skeletons) date[`skeleton.${skeleton}`] = gregorian.dateTimeFormats.availableFormats[skeleton];
-date.skeletons = skeletons.join(' ');
-const intervals = [];
-for (const [skeleton, fields] of Object.entries(gregorian.dateTimeFormats.intervalFormats)) {
-  if (skeleton === 'intervalFormatFallback') date['interval.fallback'] = fields;
-  else if (!skeleton.includes('-')) {
-    intervals.push(skeleton);
-    for (const [field, pattern] of Object.entries(fields)) if (!field.includes('-')) date[`interval.${skeleton}.${field}`] = pattern;
+Object.assign(date, flatten(gregorian));
+// The other calendars' data, as date.cal.<calendar>.<key> for each key where the calendar differs
+// from its parent: date.cal.<calendar>.parent names it (CLDR's generic calendar or a calendar
+// before it), and a calendar without one has the Gregorian keys above as its parent. The engine
+// looks a key up along that chain. Each calendar's parent is the one it differs from least. A
+// calendar's eras are keyed by Temporal's era codes; the Japanese calendar's ce and bce are the
+// Gregorian era names. The islamic calendars share CLDR's islamic data. Of the cyclic year names,
+// only the abbreviated ones are kept: the engine writes the yearName part with them.
+const calendars = [
+  ['dates', 'generic', {}], ['cal-buddhist', 'buddhist', { 0: 'be' }], ['cal-chinese', 'chinese', {}], ['cal-coptic', 'coptic', { 1: 'am' }],
+  ['cal-dangi', 'dangi', {}], ['cal-ethiopic', 'ethiopic', { 0: 'aa', 1: 'am' }], ['cal-ethiopic', 'ethiopic-amete-alem', { 0: 'aa' }, 'ethioaa'],
+  ['cal-hebrew', 'hebrew', { 0: 'am' }], ['cal-indian', 'indian', { 0: 'shaka' }], ['cal-islamic', 'islamic', { 0: 'ah', 1: 'bh' }],
+  ['cal-japanese', 'japanese', { 232: 'meiji', 233: 'taisho', 234: 'showa', 235: 'heisei', 236: 'reiwa' }],
+  ['cal-persian', 'persian', { 0: 'ap' }], ['cal-roc', 'roc', { 0: 'broc', 1: 'roc' }],
+];
+const kept = {};
+const resolve = (name, key) => (name ? kept[name].own[key] ?? resolve(kept[name].parent, key) : date[key]);
+for (const [pkg, type, eras, name = type] of calendars) {
+  const all = flatten(main(`cldr-${pkg}-full`, `ca-${type}.json`).dates.calendars[type], (index) => (type === 'generic' ? index : eras[index]));
+  if (type === 'japanese')
+    for (const [width, names] of Object.entries(gregorian.eras)) Object.assign(all, { [`era.${width}.bce`]: names[0], [`era.${width}.ce`]: names[1] });
+  for (const key of Object.keys(all)) if (key.startsWith('cyclic.') && !key.startsWith('cyclic.abbreviated.')) delete all[key];
+  let best;
+  for (const parent of [undefined, ...Object.keys(kept)]) {
+    const own = Object.fromEntries(Object.entries(all).filter(([key, value]) => resolve(parent, key) !== value));
+    if (!best || Object.keys(own).length < Object.keys(best.own).length) best = { parent, own };
   }
+  kept[name] = best;
+  if (best.parent) date[`cal.${name}.parent`] = best.parent;
+  for (const [key, value] of Object.entries(best.own)) date[`cal.${name}.${key}`] = value;
 }
-date.intervals = intervals.join(' ');
 const zones = main('cldr-dates-full', 'timeZoneNames.json').dates.timeZoneNames;
 for (const key of ['hourFormat', 'gmtFormat', 'gmtZeroFormat']) date[key] = zones[key];
 const utc = (zones.zone?.Etc?.UTC) || {};
