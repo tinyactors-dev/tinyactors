@@ -35,6 +35,11 @@ group, the words build on each other.
   stores each once, by its path, in the image's module table; QuickJS
   compiles it when the chart is attached and finds its imports there. A
   module's state is shared by the image's sessions and never stored.
+- **Guest realm.** In tinyscript, a JavaScript realm beside the program's
+  in the same session heap, with its own global object and built-ins:
+  `new ShadowRealm()` and `tinyscript:compiler`'s `createRealm` make one.
+  Its code is compiled at run time, so it needs a compile cache; a call
+  into it switches the running realm and its return switches back.
 - **Image.** The compiled form of one or more charts (a `.tai` file):
   `ta_compile_charts` writes it, a host runs it. One image becomes one
   segment.

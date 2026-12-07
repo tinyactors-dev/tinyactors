@@ -240,13 +240,14 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * array of its fields (a MessageEvent's carries five more). A TA_BRAND_MESSAGECHANNEL record
  * (events.c) is a boxed record whose primitive is the array of its two ports; a
  * TA_BRAND_MESSAGEPORT record one whose primitive is the array of its state, its listener list
- * first, as an EventTarget's is. */
+ * first, as an EventTarget's is. A TA_BRAND_SHADOW_REALM record (shadow-realm.c) is a boxed record
+ * whose primitive is its guest realm's index, a Number. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_ITERATOR_HELPER, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
        TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
        TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION, TA_BRAND_URL, TA_BRAND_URLSEARCHPARAMS,
        TA_BRAND_INTL, TA_BRAND_TEMPORAL, TA_BRAND_DISPOSABLE, TA_BRAND_ASYNC_DISPOSABLE, TA_BRAND_HEADERS,
        TA_BRAND_ABORTCONTROLLER, TA_BRAND_ABORTSIGNAL, TA_BRAND_PAIRS_ITERATOR, TA_BRAND_REQUEST, TA_BRAND_RESPONSE,
-       TA_BRAND_EVENTTARGET, TA_BRAND_EVENT, TA_BRAND_MESSAGECHANNEL, TA_BRAND_MESSAGEPORT };
+       TA_BRAND_EVENTTARGET, TA_BRAND_EVENT, TA_BRAND_MESSAGECHANNEL, TA_BRAND_MESSAGEPORT, TA_BRAND_SHADOW_REALM };
 
 /* A promise: an ordinary record and its internal slots (ECMA-262 27.2.6): its state (0 pending,
  * 1 fulfilled, 2 rejected), its result, whether a handler was ever attached, and the handle of a
@@ -976,9 +977,9 @@ uint32_t ta_function_realm(const ta_tinyscript_executor *state, ta_binary64 func
 uint32_t ta_constructor_realm_root(ta_tinyscript_executor *state, ta_binary64 constructor);
 /* realm.c: the running guest realm, 0 for the program's. */
 uint32_t ta_running_realm(const ta_tinyscript_executor *state);
-/* realm.c: a native as the running guest realm holds it, its function object there (ta_realm_native);
- * the native itself in the program's realm, or where the realm holds none. */
-ta_binary64 ta_realm_intrinsic(ta_tinyscript_executor *state, uint32_t native);
+/* realm.c: a native as a guest realm holds it, its function object there (ta_realm_native); the
+ * native itself in the program's realm (0), or where the realm holds none. */
+ta_binary64 ta_realm_intrinsic(ta_tinyscript_executor *state, uint32_t native, uint32_t realm);
 /* realm.c: a function's guest realm made the running one, *previous the one to give back after. */
 bool ta_enter_function_realm(ta_tinyscript_executor *state, ta_binary64 function, uint32_t *previous);
 bool ta_leave_function_realm(ta_tinyscript_executor *state, uint32_t previous);
@@ -1530,6 +1531,18 @@ bool ta_finalization_prototype(ta_tinyscript_executor *state);
 bool ta_disposable_construct(ta_tinyscript_executor *state, const ta_registry_call *call);
 bool ta_disposable_method(ta_tinyscript_executor *state, const ta_registry_call *call);
 bool ta_disposable_prototype(ta_tinyscript_executor *state, uint32_t native);
+/* shadow-realm.c: ShadowRealm, constructed (receiver: new.target), its importValue, and its prototype,
+ * pushed; evaluate and a WrappedFunction's call run on its driver (ta_shadow_realm_start). */
+bool ta_shadow_realm_construct(ta_tinyscript_executor *state, const ta_registry_call *call);
+bool ta_shadow_realm_method(ta_tinyscript_executor *state, const ta_registry_call *call);
+bool ta_shadow_realm_prototype(ta_tinyscript_executor *state);
+/* The [[Realm]] of a WrappedFunction, from its built-in closure's state. */
+uint32_t ta_wrapped_function_realm(const ta_tinyscript_executor *state, ta_binary64 slots);
+/* builtin-function.c: a WrappedFunction, as WrappedFunctionCreate makes one: a built-in closure over
+ * WRAPPED_FUNCTION_CALL whose state is slots (its target and realm), over prototype (its realm's
+ * %Function.prototype%), its length and name copied. Pushes it. */
+typedef struct { ta_binary64 slots, prototype, length, name; } ta_wrapped_creation;
+bool ta_make_wrapped_function(ta_tinyscript_executor *state, const ta_wrapped_creation *wrapped);
 /* new Int8Array(...) and the others: the call's id is the constructor, its receiver the new target. */
 bool ta_typedarray_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call);
 /* The element type of a typed array constructor, or -1 for another native; and the constructor of

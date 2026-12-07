@@ -475,7 +475,7 @@ static void ta_note_visitors(ta_program *program, const ta_leaf_list *list, ta_s
 /* The intrinsic families a leaf can reach (d-intrinsic-families), conservatively: a family's every
  * name sets its bit, and a way to reach a global by a name the text does not hold sets every bit (the
  * global object as a value or by a computed key; eval, Function, a constructor property, a dynamic
- * import or tinyscript:compiler, which compile at run time). A Script's this is the global object, so
+ * import, tinyscript:compiler or ShadowRealm, which compile at run time). A Script's this is the global object, so
  * this as a value is noted for the program to decide. A run-time reach past these refuses. */
 static void ta_note_families(const ta_leaf_list *list, uint32_t j, ta_source_facts *facts)
 {
@@ -516,7 +516,7 @@ static void ta_note_families(const ta_leaf_list *list, uint32_t j, ta_source_fac
         if (ta_text_is(text, intl[i])) facts->families |= TA_FAMILY_INTL;
     if (ta_text_is(text, "this") && !member) facts->this_value = true;
     bool method = ta_leaf_is(list, j + 1, "(") && !(j && (ta_leaf_is(list, j - 1, ".") || ta_leaf_is(list, j - 1, "?.")));
-    if (ta_text_is(text, "eval") || ta_text_is(text, "Function") || ta_text_is(text, "tinyscript:compiler") ||
+    if (ta_text_is(text, "eval") || ta_text_is(text, "Function") || ta_text_is(text, "tinyscript:compiler") || ta_text_is(text, "ShadowRealm") ||
         (ta_text_is(text, "globalThis") && !member) || (ta_text_is(text, "constructor") && !method) ||
         (ta_text_is(text, "import") && ta_leaf_is(list, j + 1, "(")))
         facts->families = TA_FAMILY_ALL;

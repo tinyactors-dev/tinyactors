@@ -15,6 +15,5 @@
   <skip path="built-ins/SharedArrayBuffer" reason="out-of-scope">Shared memory between agents; one thread per session by design.</skip>
   <skip path="built-ins/Atomics" reason="out-of-scope">Operations on shared memory between agents; one thread per session by design.</skip>
   <skip feature="Intl.Era-monthcode" reason="stage-3">Intl era and monthCode for Temporal calendars.</skip>
-  <skip feature="ShadowRealm" reason="stage-3">ShadowRealm.</skip>
   <skip feature="decorators" reason="stage-3">Decorators and auto-accessors.</skip>
 </skips>

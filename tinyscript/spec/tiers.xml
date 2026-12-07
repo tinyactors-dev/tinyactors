@@ -57,7 +57,7 @@
   <feature key="built-in:ReferenceError" status="partial" frequency="0.0002" projects="1" everyday-projects="0" tier="complete" keys="@ReferenceError"/>
   <feature key="built-in:Reflect" status="partial" frequency="0.0143" projects="10" everyday-projects="2" tier="complete" keys="@Reflect"/>
   <feature key="built-in:RegExp" status="partial" frequency="0.0187" projects="11" everyday-projects="4" tier="everyday" keys="@RegExp"/>
-  <feature key="built-in:Set" status="partial" frequency="0.1465" projects="11" everyday-projects="11" tier="everyday" keys="@Set"/>
+  <feature key="built-in:Set" status="partial" frequency="0.1465" projects="11" everyday-projects="11" tier="everyday" keys="@Set"/><feature key="built-in:ShadowRealm" status="partial" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
   <feature key="built-in:SharedArrayBuffer" status="planned" frequency="0.0004" projects="3" everyday-projects="0" tier="complete" keys="@SharedArrayBuffer"/>
   <feature key="built-in:String" status="partial" frequency="0.1646" projects="11" everyday-projects="11" tier="everyday" keys="@String"/>
   <feature key="built-in:SuppressedError" status="partial" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@SuppressedError"/>

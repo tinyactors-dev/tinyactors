@@ -476,11 +476,11 @@ uint32_t ta_running_realm(const ta_tinyscript_executor *state)
     return state->guest_realm;
 }
 
-ta_binary64 ta_realm_intrinsic(ta_tinyscript_executor *state, uint32_t native)
+ta_binary64 ta_realm_intrinsic(ta_tinyscript_executor *state, uint32_t native, uint32_t realm)
 {
     ta_binary64 shared = ta_pack_value(TA_NATIVE, native);
-    if (__builtin_expect(!state->guest_realm, 1)) return shared;
-    const ta_array *record = ta_guest_realm_record(state, (ta_guest_realm_query){state->guest_realm, ta_guest_realm_table(state)});
+    if (__builtin_expect(!realm, 1)) return shared;
+    const ta_array *record = ta_guest_realm_record(state, (ta_guest_realm_query){realm, ta_guest_realm_table(state)});
     uint64_t list = record ? record->elements.values[TA_GUEST_REALM_NATIVES] : 0;
     const ta_array *natives = ta_tag_kind(list) == TA_ARRAY ? ta_array_at(state, (uint32_t)list) : NULL;
     if (!natives || !natives->elements.dense || native >= natives->elements.size) return shared;

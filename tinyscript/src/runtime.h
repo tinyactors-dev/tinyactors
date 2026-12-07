@@ -674,6 +674,13 @@ bool ta_evaluate_script(ta_tinyscript_executor *state, const ta_dynamic_call *ca
  * guest realm it compiles in. */
 bool ta_create_realm(ta_tinyscript_executor *state, const ta_dynamic_call *call);
 bool ta_realm_eval_script(ta_tinyscript_executor *state, const ta_dynamic_call *call);
+/* A new guest realm (ta_guest_realm_create) for createRealm and new ShadowRealm: UNSUPPORTED without
+ * an executor allocator and a compile cache, since its code runs through bridges that carry it. */
+bool ta_guest_realm_open(ta_tinyscript_executor *state, uint32_t *realm);
+/* source, a string, compiled as eval code in the guest realm and its run started: its main's frame
+ * pushed above a bridge that gives the caller's realm back, the completion value its result. A
+ * source that does not compile is the running realm's SyntaxError, raised before anything runs. */
+bool ta_guest_realm_eval(ta_tinyscript_executor *state, ta_binary64 source, uint32_t realm);
 
 /* realm.c: guest realms (p4-realms), JavaScript realms beside the program's in one session heap.
  * A session that never creates one has no table and never reaches these. Each realm's record keeps
@@ -886,6 +893,7 @@ typedef enum {
     TA_DRIVER_REGEXP, /* A RegExp protocol method or the flags getter on a receiver that runs guest code (regexp-protocol.c). */
     TA_DRIVER_ZIP, /* Iterator.zip and zipKeyed, and their helper's next and return (zip.c). */
     TA_DRIVER_FROM_ASYNC, /* Array.fromAsync (from-async.c). */
+    TA_DRIVER_SHADOW_REALM, /* ShadowRealm's evaluate and a WrappedFunction's call (shadow-realm.c). */
     TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
@@ -1036,6 +1044,11 @@ bool ta_promise_await_driver(ta_tinyscript_executor *state, ta_frame *driver, co
  * @@dispose and calls dispose's methods, the last pushed first, as requests. */
 bool ta_disposable_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_disposable_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+/* shadow-realm.c: ShadowRealm.prototype.evaluate and a WrappedFunction's call, the frame and count as
+ * ta_iterator_method's, on the driver TA_DRIVER_SHADOW_REALM: the evaluation, each WrappedFunction's
+ * reads of its target's length and name, and the target's call are requests. */
+bool ta_shadow_realm_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
+bool ta_shadow_realm_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* events.c: EventTarget.prototype.dispatchEvent and AbortController.prototype.abort, the frame and
  * count as ta_iterator_method's: answered at once when the target has no listener, else on the
  * driver TA_DRIVER_EVENTS, which calls each listener as a request. */

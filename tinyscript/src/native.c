@@ -295,6 +295,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor FinalizationRegistry requires 'new'");
         case TA_NATIVE_GLOBAL_DISPOSABLESTACK: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor DisposableStack requires 'new'");
         case TA_NATIVE_GLOBAL_ASYNCDISPOSABLESTACK: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor AsyncDisposableStack requires 'new'");
+        case TA_NATIVE_GLOBAL_SHADOWREALM: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor ShadowRealm requires 'new'");
         case TA_NATIVE_GLOBAL_HEADERS: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor Headers requires 'new'");
         case TA_NATIVE_GLOBAL_ABORTCONTROLLER: case TA_NATIVE_GLOBAL_ABORTSIGNAL: case TA_NATIVE_GET_ABORTCONTROLLER_SIGNAL:
         case TA_NATIVE_GET_ABORTSIGNAL_ABORTED: case TA_NATIVE_GET_ABORTSIGNAL_REASON: case TA_NATIVE_GET_ABORTSIGNAL_ABORT_EVENT:
@@ -420,6 +421,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
     if (ta_native_methods[id].owner == TA_ARRAYBUFFER) return ta_arraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_FINALIZATIONREGISTRY) return ta_finalization_method(state, &(ta_registry_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_DISPOSABLESTACK || ta_native_methods[id].owner == TA_ASYNCDISPOSABLESTACK) return ta_disposable_method(state, &(ta_registry_call){id, receiver, args});
+    if (ta_native_methods[id].owner == TA_SHADOWREALM) return ta_shadow_realm_method(state, &(ta_registry_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_DATAVIEW) return ta_dataview_method(state, &(ta_typedarray_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_URL || ta_native_methods[id].owner == TA_URLSEARCHPARAMS)
         return ta_url_method(state, &(ta_web_call){id, receiver, args});
@@ -1366,6 +1368,9 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
                        id == TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_USE || id == TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_DISPOSEASYNC) &&
         ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_disposable_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* disposable.c */
+    if (!construct && (id == TA_NATIVE_PROTO_SHADOWREALM_EVALUATE || id == TA_NATIVE_WRAPPED_FUNCTION_CALL) &&
+        ta_tag_kind(frame[1].bits) == TA_NATIVE)
+        return ta_shadow_realm_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* shadow-realm.c */
     if (!construct && (id == TA_NATIVE_PROTO_EVENTTARGET_DISPATCHEVENT || id == TA_NATIVE_PROTO_ABORTCONTROLLER_ABORT) &&
         ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_events_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* events.c */

@@ -107,7 +107,7 @@ static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const
         object->value.ordinary.brand == TA_BRAND_PAIRS_ITERATOR || object->value.ordinary.brand == TA_BRAND_REQUEST ||
         object->value.ordinary.brand == TA_BRAND_RESPONSE || object->value.ordinary.brand == TA_BRAND_EVENTTARGET ||
         object->value.ordinary.brand == TA_BRAND_EVENT || object->value.ordinary.brand == TA_BRAND_MESSAGECHANNEL ||
-        object->value.ordinary.brand == TA_BRAND_MESSAGEPORT) return;
+        object->value.ordinary.brand == TA_BRAND_MESSAGEPORT || object->value.ordinary.brand == TA_BRAND_SHADOW_REALM) return;
     if (object->value.ordinary.brand == TA_BRAND_UINT8ARRAY) {
         const ta_byte_box *box = (const ta_byte_box *)object->value.ordinary.record;
         if (box->store) ta_mark_id(trace, box->store);

@@ -337,6 +337,8 @@ uint32_t ta_function_realm(const ta_tinyscript_executor *state, ta_binary64 func
         const ta_bound_function *bound = ta_bound_at(state, function);
         const ta_object *proxy = bound ? NULL : ta_proxy_object(state, function);
         if (bound && ta_realm_native(bound)) return ta_realm_native(bound);
+        if (bound && bound->target.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_WRAPPED_FUNCTION_CALL).bits)
+            return ta_wrapped_function_realm(state, bound->receiver); /* A WrappedFunction's [[Realm]], not its target's. */
         if (bound || (proxy && ta_object_type(ta_tag_kind(proxy->value.proxy.target.bits)))) {
             function = bound ? bound->target : proxy->value.proxy.target;
             continue;
@@ -1150,17 +1152,22 @@ static bool ta_realm_record_field(ta_tinyscript_executor *state, uint32_t record
     return writable ? ta_put_data_field(state, writable, &pair) : ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
-/* tinyscript:compiler's createRealm (test262's $262.createRealm): a new guest realm, as the record
- * {global, evalScript}, its evalScript a built-in closure over REALM_EVAL_SCRIPT whose receiver is the
- * realm's index. Bridges carry the realm, so it needs the compile cache, as evalScript does. */
-bool ta_create_realm(ta_tinyscript_executor *state, const ta_dynamic_call *call)
+bool ta_guest_realm_open(ta_tinyscript_executor *state, uint32_t *realm)
 {
-    state->hot.value_count = call->base;
     if (!state->compile_cache_bytes || !state->allocator.allocate)
         return ta_unsupported(state, "creating a realm without an executor allocator and compile_cache_bytes");
     if (!ta_linked_open(state)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return ta_guest_realm_create(state, realm);
+}
+
+/* tinyscript:compiler's createRealm (test262's $262.createRealm): a new guest realm, as the record
+ * {global, evalScript}, its evalScript a built-in closure over REALM_EVAL_SCRIPT whose receiver is the
+ * realm's index. */
+bool ta_create_realm(ta_tinyscript_executor *state, const ta_dynamic_call *call)
+{
+    state->hot.value_count = call->base;
     uint32_t realm;
-    if (!ta_guest_realm_create(state, &realm)) return false;
+    if (!ta_guest_realm_open(state, &realm)) return false;
     uint32_t global = ta_guest_realm_well_known(state, (ta_guest_realm_query){realm, TA_WELL_KNOWN_GLOBAL_OBJECT});
     if (!global || !ta_new_record(state, ta_object_prototype(state), NULL)) return global ? false : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     uint32_t record = (uint32_t)ta_pop(state);
@@ -1182,6 +1189,14 @@ bool ta_realm_eval_script(ta_tinyscript_executor *state, const ta_dynamic_call *
     state->hot.value_count = call->base;
     if (ta_tag_kind(source.bits) != TA_STRING) return ta_language_error(state, TA_ERROR_TYPEERROR, "evalScript takes a string");
     uint32_t word = TA_LINKED_KIND_SCRIPT + (call->truth_result ? 256u : 0u) + ((call->kind + 1u) << 16);
+    if (!ta_push_slot(state, ta_pack_value(TA_STRING, (double)INT32_MIN)) || !ta_push(state, word) || !ta_push_slot(state, source))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return ta_compile_source(state, false);
+}
+
+bool ta_guest_realm_eval(ta_tinyscript_executor *state, ta_binary64 source, uint32_t realm)
+{
+    uint32_t word = TA_LINKED_KIND_EVAL + ((realm + 1u) << 16);
     if (!ta_push_slot(state, ta_pack_value(TA_STRING, (double)INT32_MIN)) || !ta_push(state, word) || !ta_push_slot(state, source))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     return ta_compile_source(state, false);
