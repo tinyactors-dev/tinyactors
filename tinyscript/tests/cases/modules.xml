@@ -523,6 +523,23 @@ export async function main() {
     <command args="run computed/main.js"><stdout>[41,"refund","default+total","kind","default+total","RangeError","TypeError","TypeError","TypeError","main","charged"]</stdout></command>
     <command args="run --target wasm computed/main.js"><stdout>[41,"refund","default+total","kind","default+total","RangeError","TypeError","TypeError","TypeError","main","charged"]</stdout></command>
   </case>
+  <case id="dynamic-import-candidates">
+    <description>--import-candidates DIR adds DIR's modules to what a computed import() can name, though no import reaches them: each evaluates when an import() names it, its own imports first. One whose imports do not link rejects with a SyntaxError and evaluates nothing, so a later import() of a module it imports still evaluates; a name outside the candidates still rejects with a TypeError. Without the flag only the program's modules count.</description>
+    <file name="candidates/main.js">const settle = (p) =&gt; p.then((ns) =&gt; Object.keys(ns).sort().join("+"), (e) =&gt; e.constructor.name);
+export async function main() {
+  const out = [];
+  for (const name of ["broken", "refund", "charge", "missing"]) out.push(await settle(import(`./plugins/${name}.js`)));
+  return out;
+}</file>
+    <file name="candidates/plugins/refund.js">export const kind = "refund";</file>
+    <file name="candidates/plugins/charge.js">import { kind } from "./refund.js";
+export const charged = kind + "ed";</file>
+    <file name="candidates/plugins/broken.js">import { nothing } from "./refund.js";
+export const broken = nothing;</file>
+    <command args="run --import-candidates candidates/plugins candidates/main.js"><stdout>["SyntaxError","kind","charged","TypeError"]</stdout></command>
+    <command args="run --target wasm --import-candidates candidates/plugins candidates/main.js"><stdout>["SyntaxError","kind","charged","TypeError"]</stdout></command>
+    <command args="run candidates/main.js"><stdout>["TypeError","TypeError","TypeError","TypeError"]</stdout></command>
+  </case>
   <case id="no-such-package">
     <description>A bare specifier no node_modules has is refused.</description>
     <file name="store/package.json">{"name": "store", "type": "module", "exports": {".": "./src/index.js"}}</file>

@@ -1120,7 +1120,7 @@ static const char ta_import_helper_text[] =
     "    }\n"
     "  })();\n"
     "}\n"
-    "export function computedImport(specifier: any, referrer: any, names: any, evaluators: any, refuse: any, options: any, missing: any): any {\n"
+    "export function computedImport(specifier: any, referrer: any, names: any, evaluators: any, linked: any, refuse: any, options: any, missing: any): any {\n"
     "  let path: any;\n"
     "  try {\n"
     "    path = `${specifier}`;\n"
@@ -1139,7 +1139,7 @@ static const char ta_import_helper_text[] =
     "    path = parts.join(\"/\");\n"
     "  }\n"
     "  const index = names.indexOf(path);\n"
-    "  return index < 0 ? dynamicImport(missing, refuse, options, 0, true) : dynamicImport(evaluators[index], refuse, options, 0, false);\n"
+    "  return index < 0 ? dynamicImport(missing, refuse, options, 0, true) : dynamicImport(evaluators[index], refuse, options, 0, index >= linked);\n"
     "}\n";
 
 /* The helper module, made the first time an import() is read. */
@@ -1269,6 +1269,25 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
     return true;
 }
 
+/* Whether a computed import() cannot name the source: a built-in module, or a JSON module (whose
+ * type an import() must name) or package.json. */
+static bool ta_unnamed_by_import(ta_bytes name)
+{
+    return (name.length >= 11 && ta_equal((ta_bytes){name.data, 11}, ta_text("tinyscript:"))) ||
+           (name.length >= 5 && ta_equal((ta_bytes){name.data + name.length - 5, 5}, ta_text(".json")));
+}
+
+void ta_computed_import_candidates(ta_compilation *compilation, ta_program *program)
+{
+    const ta_tinyscript_compile_request *request = compilation->request;
+    if (!program->computed_imports) return;
+    for (uint32_t source = 0; source < request->source_count; ++source) {
+        bool script = false;
+        for (uint32_t i = 0; i < request->script_count; ++i) script |= request->scripts[i].source == source;
+        if (!script && !ta_unnamed_by_import(request->sources[source].name)) ta_include_module(program, source);
+    }
+}
+
 bool ta_computed_import_targets(ta_compilation *compilation, ta_program *program)
 {
     if (!program->computed_imports) return true;
@@ -1282,8 +1301,7 @@ bool ta_computed_import_targets(ta_compilation *compilation, ta_program *program
         uint32_t source = program->modules[offset];
         ta_bytes name = compilation->sources[source].name;
         if (program->namespace_target[source] || program->namespace_module[source] || source + 1 == program->import_helper ||
-            (name.length >= 11 && ta_equal((ta_bytes){name.data, 11}, ta_text("tinyscript:"))) ||
-            (name.length >= 5 && ta_equal((ta_bytes){name.data + name.length - 5, 5}, ta_text(".json")))) continue;
+            ta_unnamed_by_import(name)) continue;
         uint32_t namespace = ta_namespace_module(&reader, source);
         if (namespace == UINT32_MAX) return false;
         ta_include_module(program, namespace);

@@ -865,12 +865,17 @@ static bool ta_tree_computed_import(ta_tree_lowering *lowering, ta_tree_computed
     uint32_t tables[2] = {
         ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY, .site = site}),
         ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY, .site = site})};
-    for (uint32_t module = 0; module < compilation->source_count; ++module) {
+    /* The modules whose graphs link first, then those whose import() rejects with a link error,
+     * which evaluates nothing (as a literal import() of one passes missing): linked counts the first. */
+    uint32_t linked = 0;
+    for (uint32_t step = 0; step < 2 * compilation->source_count; ++step) {
+        uint32_t pass = step / compilation->source_count, module = step % compilation->source_count;
         uint32_t target = program->namespace_target[module];
-        if (!target || !program->plans[module].evaluator) continue;
+        if (!target || !program->plans[module].evaluator || (ta_tree_graph_link_error(program, module) != NULL) != (pass == 1)) continue;
         ta_bytes name = compilation->sources[target - 1].name;
         if ((name.length >= 11 && ta_equal((ta_bytes){name.data, 11}, ta_text("tinyscript:"))) ||
             (name.length >= 5 && ta_equal((ta_bytes){name.data + name.length - 5, 5}, ta_text(".json")))) continue;
+        linked += pass == 0;
         uint32_t items[2] = {ta_tree_tagged_string(lowering, (ta_literal){.kind = TA_WORD, .text = name}, site),
             ta_tree_definition_value(lowering, program->plans[module].evaluator - 1, site)};
         for (uint32_t i = 0; i < 2; ++i) {
@@ -881,13 +886,14 @@ static bool ta_tree_computed_import(ta_tree_lowering *lowering, ta_tree_computed
     }
     uint32_t referrer = ta_tree_tagged_string(lowering, (ta_literal){.kind = TA_WORD,
         .text = compilation->sources[lowering->place->source_index].name}, site);
-    uint32_t arguments[7] = {ir->nodes[specifier].type == TA_DYNAMIC ? specifier : ta_ir_box(ir, specifier, site), referrer,
+    uint32_t arguments[8] = {ir->nodes[specifier].type == TA_DYNAMIC ? specifier : ta_ir_box(ir, specifier, site), referrer,
         ta_ir_box(ir, tables[0], site), ta_ir_box(ir, tables[1], site),
+        ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = linked}), site),
         ta_tree_definition_value(lowering, program->import_refusal - 1, site), options,
         ta_tree_definition_value(lowering, program->import_missing - 1, site)};
-    for (uint32_t i = 0; i < 7; ++i) if (arguments[i] == 0) return false;
+    for (uint32_t i = 0; i < 8; ++i) if (arguments[i] == 0) return false;
     return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper,
-        .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 7}}));
+        .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 8}}));
 }
 
 /* import(specifier, options): its arguments evaluated in order, as ImportCall's are. */

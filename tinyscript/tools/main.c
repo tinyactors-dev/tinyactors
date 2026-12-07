@@ -268,6 +268,35 @@ static int source_input(const command *options, source_set *set, const char **en
     return set->root != NULL && load_source(set, text(*entry), &source) == TA_TINYSCRIPT_OK;
 }
 
+/* --import-candidates DIR: DIR's .js, .mjs and .ts files join the request's sources, named below the
+ * root as imports are, for a computed import() to name (the compiler reads them only for one). */
+static int import_candidates(const char *directory, source_set *set)
+{
+    char *full = realpath(directory, NULL);
+    size_t root = strlen(set->root);
+    if (full == NULL || strncmp(full, set->root, root) != 0 || (full[root] != '\0' && full[root] != '/' && root > 1)) {
+        free(full);
+        return 0;
+    }
+    /* The folder below the root, "" for the root itself. */
+    const char *below = full[root] == '/' ? full + root + 1 : full + root;
+    DIR *listing = opendir(full);
+    int read = listing != NULL;
+    for (struct dirent *item; read && (item = readdir(listing)) != NULL;) {
+        if (!suffix(item->d_name, ".js") && !suffix(item->d_name, ".mjs") && !suffix(item->d_name, ".ts")) continue;
+        char *name = *below ? join_path(below, item->d_name, "/") : strdup(item->d_name);
+        bool known = false;
+        for (uint32_t index = 0; name != NULL && index < set->count; ++index)
+            known |= set->sources[index].name.length == strlen(name) && memcmp(set->sources[index].name.data, name, strlen(name)) == 0;
+        ta_tinyscript_bytes loaded;
+        read = name != NULL && (known || load_source(set, text(name), &loaded) == TA_TINYSCRIPT_OK);
+        free(name);
+    }
+    if (listing != NULL) closedir(listing);
+    free(full);
+    return read;
+}
+
 /* The machine's memory: the default cap of a compile's retries. _SC_PHYS_PAGES is not
  * POSIX, and macOS hides it under _XOPEN_SOURCE, so without it the cap is 4 GiB. */
 static size_t machine_memory(void)
@@ -330,6 +359,11 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
         set.sources[0] = set.sources[1];
         set.sources[1] = first;
         script_source = 1;
+    }
+    if (options->flags.import_candidates && !import_candidates(options->flags.import_candidates, &set)) {
+        free_sources(&set);
+        message("could not read the --import-candidates directory");
+        return (ta_tinyscript_bytes){0};
     }
     /* A Script is the program's main entry: the CLI starts it as it starts a module's main. */
     const ta_tinyscript_script script = {.source = script_source, .export_name = text("main")};

@@ -1542,6 +1542,8 @@ static bool ta_inventory_modules(const ta_module_inventory *base)
         uint32_t index = program->modules[offset];
         if (!program->namespace_target[index] && !ta_inventory_kept(&(ta_module_inventory){base->compilation, program, base->scanner, index}))
             return false;
+        /* Once the last is read, what a computed import() can name beyond it is read too. */
+        if (offset + 1 == program->module_count) ta_computed_import_candidates(base->compilation, program);
     }
     if (!ta_computed_import_targets(base->compilation, program)) return false;
     for (uint32_t offset = base->index; offset < program->module_count; ++offset) {

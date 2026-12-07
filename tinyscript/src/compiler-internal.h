@@ -442,6 +442,9 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
 /* When an import() names a computed specifier: a namespace module for each module read so far that
  * has none, which the inventory reads with the other namespace modules. */
 bool ta_computed_import_targets(ta_compilation *compilation, ta_program *program);
+/* When an import() names a computed specifier: every module source of the request the program has
+ * not read yet (a host's candidates: the entry's siblings, test262's fixtures), to be read too. */
+void ta_computed_import_candidates(ta_compilation *compilation, ta_program *program);
 /* Whether the start (the entry, the scripts) or their static imports reach source: the start links and evaluates it. */
 bool ta_statically_reached(const ta_program *program, const ta_tinyscript_compile_request *request, uint32_t source);
 /* An export statement: handled is set when it was all of the statement (no declaration follows). */

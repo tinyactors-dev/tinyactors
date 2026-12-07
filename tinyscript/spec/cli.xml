@@ -66,6 +66,9 @@
     <option name="entrypoint" type="path" value="FILE" hidden="true">
       <summary>the entry file of a directory, in place of its index.ts or index.js</summary>
     </option>
+    <option name="import-candidates" type="path" value="DIR" hidden="true">
+      <summary>also compile DIR's .js, .mjs and .ts files as modules a computed import() can name</summary>
+    </option>
     <option name="help" short="h" type="flag">
       <summary>show this help</summary>
     </option>
@@ -85,6 +88,7 @@
       <uses option="target"/><uses option="max-memory"/>
       <uses option="locale-data"/><uses option="time-zone-data"/>
       <uses option="version"/>
+      <uses option="import-candidates"/>
       <example command="tinyscript app.ts">run app.ts</example>
       <example command="tinyscript examples/cli hello world">run a directory with two arguments</example>
       <example command="tinyscript app.wasm">run an image</example>
@@ -99,6 +103,7 @@
       <uses option="target"/><uses option="link"/><uses option="no-link"/>
       <uses option="script"/><uses option="global"/>
       <uses option="max-memory"/><uses option="entrypoint"/>
+      <uses option="import-candidates"/>
       <example command="tinyscript build app.ts">write app.wasm</example>
       <example command="tinyscript build -g -o dist/ examples/cli">write dist/cli.wasm, its functions named</example>
       <example command="tinyscript build --target wasm-host app.ts">write app.wasm, standalone, for any WebAssembly host</example>
@@ -108,6 +113,7 @@
       <operands usage="FILE..." min="1" max="unbounded"/>
       <description>Compiles each FILE and its imports, reports each early error or construct outside the supported profile, and writes nothing. It prints nothing when every FILE compiles.</description>
       <uses option="script"/><uses option="target"/><uses option="max-memory"/>
+      <uses option="import-candidates"/>
       <example command="tinyscript check app.ts">check app.ts and what it imports</example>
       <example command="tinyscript check --script *.js">check Scripts</example>
     </command>
