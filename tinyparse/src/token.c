@@ -2126,37 +2126,74 @@ static int tp_token_repeat_class_info(const tp_ir *body,
     }
     if (body->op == TP_OP_CHOICE && body->child_count >= 2u &&
         body->child_count <= 65u) {
-        uint8_t earlier[32];
-        uint32_t leaf_index = TP_NO_INDEX;
-        for (b = 0; b < 32u; b++)
-            earlier[b] = 0;
-        for (i = 0; i < body->child_count; i++) {
-            if (tp_token_single_byte_class(body->children[i], out->lead_bits)) {
-                int disjoint = 1;
-                for (b = 0; b < 32u; b++)
-                    if ((out->lead_bits[b] & earlier[b]) != 0) {
-                        disjoint = 0;
+        tp_lex_choice_split split;
+        tp_plan_split_lex_choice(body, &split);
+        if (split.lead_count > 0u) {
+            for (b = 0; b < 32u; b++) {
+                out->lead_bits[b] = 0;
+                out->rest_bits[b] = 0;
+            }
+            for (b = 0; b < 256u; b++)
+                if (split.fast_bytes[b])
+                    out->lead_bits[b >> 3] |= (uint8_t)(1u << (b & 7));
+            if (split.lead_count == body->child_count) {
+                out->has_rest = 0;
+                return 1;
+            }
+            if (split.rest_closed) {
+                for (b = 0; b < 256u; b++)
+                    if (split.rest_bytes[b])
+                        out->rest_bits[b >> 3] |= (uint8_t)(1u << (b & 7));
+                out->has_rest = 1;
+                return 1;
+            }
+            {
+                int tail_open = 0;
+                for (i = split.lead_count; i < body->child_count; i++) {
+                    if (tp_first_bytes(body->children[i], out->rest_bits)) {
+                        tail_open = 1;
                         break;
                     }
-                if (disjoint) {
-                    leaf_index = i;
-                    break;
+                }
+                if (!tail_open) {
+                    out->has_rest = 1;
+                    return 1;
                 }
             }
-            if (tp_first_bytes(body->children[i], earlier))
-                break;
         }
-        if (leaf_index != TP_NO_INDEX) {
+        {
+            uint8_t earlier[32];
+            uint32_t leaf_index = TP_NO_INDEX;
             for (b = 0; b < 32u; b++)
-                out->rest_bits[b] = 0;
+                earlier[b] = 0;
             for (i = 0; i < body->child_count; i++) {
-                if (i == leaf_index)
-                    continue;
-                if (tp_first_bytes(body->children[i], out->rest_bits))
-                    return 0;
+                if (tp_token_single_byte_class(body->children[i], out->lead_bits)) {
+                    int disjoint = 1;
+                    for (b = 0; b < 32u; b++)
+                        if ((out->lead_bits[b] & earlier[b]) != 0) {
+                            disjoint = 0;
+                            break;
+                        }
+                    if (disjoint) {
+                        leaf_index = i;
+                        break;
+                    }
+                }
+                if (tp_first_bytes(body->children[i], earlier))
+                    break;
             }
-            out->has_rest = 1;
-            return 1;
+            if (leaf_index != TP_NO_INDEX) {
+                for (b = 0; b < 32u; b++)
+                    out->rest_bits[b] = 0;
+                for (i = 0; i < body->child_count; i++) {
+                    if (i == leaf_index)
+                        continue;
+                    if (tp_first_bytes(body->children[i], out->rest_bits))
+                        return 0;
+                }
+                out->has_rest = 1;
+                return 1;
+            }
         }
     }
     return 0;
@@ -2209,9 +2246,19 @@ static void tp_token_classify_fast(tp_arena *arena, tp_token_program *program,
             const tp_ir *c0 = inner->children[0];
             const tp_ir *c1 = inner->children[1];
             uint8_t lead_bits[32];
-            int have_lead = tp_token_single_byte_class(c0, lead_bits) ||
-                            (c0->op == TP_OP_CHOICE && c0->child_count >= 1u &&
-                             tp_token_single_byte_class(c0->children[0], lead_bits));
+            int have_lead = tp_token_single_byte_class(c0, lead_bits);
+            if (!have_lead && c0->op == TP_OP_CHOICE && c0->child_count >= 1u) {
+                tp_lex_choice_split lead_split;
+                tp_plan_split_lex_choice(c0, &lead_split);
+                if (lead_split.lead_count > 0u) {
+                    for (b = 0; b < 32u; b++)
+                        lead_bits[b] = 0;
+                    for (b = 0; b < 256u; b++)
+                        if (lead_split.fast_bytes[b])
+                            lead_bits[b >> 3] |= (uint8_t)(1u << (b & 7));
+                    have_lead = 1;
+                }
+            }
             if (have_lead && c1->op == TP_OP_REPEAT && c1->min == 0 &&
                 c1->max == 0 && c1->child_count == 1u) {
                 tp_repeat_class_info info;

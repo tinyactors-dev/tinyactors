@@ -504,37 +504,6 @@ static void tp_parser_collect_choice_masks(tp_parser_emit *context, const tp_ir 
         tp_parser_collect_choice_masks(context, ir->children[i]);
 }
 
-/* ** Whether any lex_goal entry (static or parametrized) redirects `symbol'. */
-static int tp_parser_has_goal_trigger(const tinyparse_grammar *grammar, uint32_t symbol)
-{
-    uint32_t i;
-    for (i = 0; i < grammar->lex_goal_count; i++)
-        if (grammar->lex_goals[i].trigger_symbol == symbol)
-            return 1;
-    return 0;
-}
-
-/* ** Whether a static lex_goal entry for `(goal, trigger)' is shadowed by a
-** parametrized entry for the same pair or chains into another redirect. */
-static int tp_parser_can_bake_goal_redirect(const tinyparse_grammar *grammar, uint32_t goal_index)
-{
-    const tp_lex_goal *entry = &grammar->lex_goals[goal_index];
-    uint32_t i;
-    if (entry->is_parametrized)
-        return 0;
-    for (i = 0; i < grammar->lex_goal_count; i++) {
-        const tp_lex_goal *other = &grammar->lex_goals[i];
-        if (other->is_parametrized &&
-            other->goal_symbol == entry->goal_symbol &&
-            other->trigger_symbol == entry->trigger_symbol)
-            return 0;
-        if (other->goal_symbol == entry->goal_symbol &&
-            other->trigger_symbol == entry->target_symbol)
-            return 0;
-    }
-    return 1;
-}
-
 typedef struct tp_parser_ir_site {
     const char  *node;
     const tp_ir *ir;
@@ -811,7 +780,7 @@ static void tp_parser_emit_not_guard(tp_parser_emit *ctx, tp_parser_ir_site site
         guard != 0 && guard->op == TP_OP_REF &&
         tp_parser_is_token(ctx->grammar, guard->symbol);
     int guard_baked = 0;
-    if (guard_is_token_ref && !tp_parser_has_goal_trigger(ctx->grammar, guard->symbol)) {
+    if (guard_is_token_ref && !tp_plan_has_goal_trigger(ctx->grammar, guard->symbol)) {
         uint32_t ti = tp_parser_token_index(ctx->grammar, guard->symbol);
         if (ti != TP_NO_INDEX && tp_parser_can_bake(ctx->grammar->tokens[ti].pattern))
             guard_baked = 1;
@@ -2840,33 +2809,30 @@ static void tp_parser_emit_match(tp_parser_lex *lex, const tp_ir *ir,
         ** matched slice [kw_start,pos) equals one of the reserved-word literals
         ** (children[1..]) exactly -- dispatched by slice length via switch. */
         uint32_t my = lex->label++;
-        uint32_t k, k2;
+        tp_keyword_plan kw_plan;
         char start[40];
         tp_parser_label(start, "nk_start_", my, 0, 0);
         tp_parser_text(c, "    { uint32_t "); tp_parser_text(c, start);
         tp_parser_text(c, " = "); tp_parser_text(c, cur); tp_parser_text(c, ";\n");
         tp_parser_emit_match(lex, ir->children[0], cur, fail);
-        if (ir->child_count > 1u) {
+        if (ir->child_count > 1u &&
+            tp_plan_build_keywords(lex->ctx->grammar->arena, ir, &kw_plan) &&
+            kw_plan.bucket_count > 0u) {
+            uint32_t bi;
             tp_parser_text(c, "    switch ("); tp_parser_text(c, cur);
             tp_parser_text(c, " - "); tp_parser_text(c, start); tp_parser_text(c, ") {\n");
-            for (k = 1u; k < ir->child_count; k++) {
-                uint32_t wlen = ir->children[k]->text.length;
-                int seen = 0;
-                for (k2 = 1u; k2 < k; k2++)
-                    if (ir->children[k2]->text.length == wlen) { seen = 1; break; }
-                if (seen)
-                    continue;
-                tp_parser_text(c, "    case "); tp_parser_u32(c, wlen); tp_parser_text(c, "u:\n");
-                for (k2 = k; k2 < ir->child_count; k2++) {
-                    const tp_ir *w = ir->children[k2];
+            for (bi = 0; bi < kw_plan.bucket_count; bi++) {
+                const tp_keyword_bucket *bucket = &kw_plan.buckets[bi];
+                uint32_t wi;
+                tp_parser_text(c, "    case "); tp_parser_u32(c, bucket->length); tp_parser_text(c, "u:\n");
+                for (wi = 0; wi < bucket->word_count; wi++) {
+                    const tp_ir *w = ir->children[kw_plan.word_indices[bucket->word_start + wi]];
                     uint32_t j;
-                    if (w->text.length != wlen)
-                        continue;
-                    if (wlen == 0u) {
+                    if (bucket->length == 0u) {
                         tp_parser_text(c, "        goto "); tp_parser_text(c, fail); tp_parser_text(c, ";\n");
                     } else {
                         tp_parser_text(c, "        if (");
-                        for (j = 0; j < wlen; j++) {
+                        for (j = 0; j < bucket->length; j++) {
                             if (j > 0) tp_parser_text(c, " && ");
                             tp_parser_text(c, "input["); tp_parser_text(c, start);
                             if (j > 0) { tp_parser_text(c, " + "); tp_parser_u32(c, j); tp_parser_text(c, "u"); }
@@ -2994,56 +2960,48 @@ static void tp_parser_emit_token_fn(tp_parser_emit *ctx, uint32_t symbol)
     tp_parser_token_fn(c, ctx->prefix, grammar, symbol);
     tp_parser_token_pattern_expr(patexpr, token_index);
     if (baked) {
-        uint32_t g;
-        int has_trigger = tp_parser_has_goal_trigger(grammar, symbol);
+        int has_trigger = tp_plan_has_goal_trigger(grammar, symbol);
         int has_unbaked = 0;
         tp_parser_text(c,
             "(tp_vm_state *state, tp_vm_sink *sink, uint32_t field, uint32_t alias)\n"
             "{\n"
             "    uint32_t end;\n");
         if (has_trigger) {
+            tp_goal_redirect_plan gplan;
+            uint32_t g;
             tp_parser_text(c, "    if (state->active_goal != TP_NO_SYMBOL) {\n");
-            for (g = 0; g < grammar->lex_goal_count; g++) {
-                const tp_lex_goal *lg = &grammar->lex_goals[g];
-                uint32_t target_index;
-                uint32_t prev;
-                int shadowed = 0;
-                if (lg->trigger_symbol != symbol)
-                    continue;
-                for (prev = 0; prev < g; prev++) {
-                    if (grammar->lex_goals[prev].goal_symbol == lg->goal_symbol &&
-                        grammar->lex_goals[prev].trigger_symbol == symbol) {
-                        shadowed = 1;
-                        break;
+            if (tp_plan_build_goal_redirects(
+                    grammar->arena,
+                    (tp_goal_redirect_query){ grammar, symbol },
+                    &gplan)) {
+                has_unbaked = gplan.has_unbakeable ? 1 : 0;
+                for (g = 0; g < gplan.count; g++) {
+                    const tp_goal_redirect_entry *ge = &gplan.entries[g];
+                    if (!tp_parser_can_bake(grammar->tokens[ge->target_token_index].pattern)) {
+                        has_unbaked = 1;
+                        continue;
                     }
+                    tp_parser_text(c, "        if (state->active_goal == ");
+                    tp_parser_emit_symbol(c, ge->goal_symbol);
+                    tp_parser_text(c, ") {\n"
+                        "            if (!");
+                    tp_parser_emit_extras_call(ctx, "sink");
+                    tp_parser_text(c, ") return TP_VM_OOM;\n"
+                        "            if (!");
+                    tp_parser_token_fn(c, ctx->prefix, grammar, ge->target_symbol);
+                    tp_parser_text(c, "_match(state->parser->engine, state->input, state->length, state->position, &end)) {\n"
+                        "                tp_vm_note_failure(state, ");
+                    tp_parser_emit_symbol(c, ge->target_symbol);
+                    tp_parser_text(c, ");\n"
+                        "                return TP_VM_FAIL;\n"
+                        "            }\n"
+                        "            return tp_stackless_emit_leaf(state, &(tp_leaf_spec){ sink, ");
+                    tp_parser_emit_symbol(c, ge->target_symbol);
+                    tp_parser_text(c, ", field, alias, end });\n"
+                        "        }\n");
                 }
-                if (shadowed)
-                    continue;
-                target_index = tp_parser_token_index(grammar, lg->target_symbol);
-                if (!tp_parser_can_bake_goal_redirect(grammar, g) ||
-                    target_index == TP_NO_INDEX ||
-                    !tp_parser_can_bake(grammar->tokens[target_index].pattern)) {
-                    has_unbaked = 1;
-                    continue;
-                }
-                tp_parser_text(c, "        if (state->active_goal == ");
-                tp_parser_emit_symbol(c, lg->goal_symbol);
-                tp_parser_text(c, ") {\n"
-                    "            if (!");
-                tp_parser_emit_extras_call(ctx, "sink");
-                tp_parser_text(c, ") return TP_VM_OOM;\n"
-                    "            if (!");
-                tp_parser_token_fn(c, ctx->prefix, grammar, lg->target_symbol);
-                tp_parser_text(c, "_match(state->parser->engine, state->input, state->length, state->position, &end)) {\n"
-                    "                tp_vm_note_failure(state, ");
-                tp_parser_emit_symbol(c, lg->target_symbol);
-                tp_parser_text(c, ");\n"
-                    "                return TP_VM_FAIL;\n"
-                    "            }\n"
-                    "            return tp_stackless_emit_leaf(state, &(tp_leaf_spec){ sink, ");
-                tp_parser_emit_symbol(c, lg->target_symbol);
-                tp_parser_text(c, ", field, alias, end });\n"
-                    "        }\n");
+            } else {
+                has_unbaked = 1;
             }
             if (has_unbaked) {
                 tp_parser_text(c, "        return tp_vm_terminal_baked(state, 0, ");
@@ -4783,7 +4741,7 @@ static int tp_parser_ir_needs_tables(const tinyparse_grammar *grammar, const tp_
             int is_token = guard != 0 && guard->op == TP_OP_REF &&
                            tp_parser_is_token(grammar, guard->symbol);
             uint32_t ti;
-            if (!is_token || tp_parser_has_goal_trigger(grammar, guard->symbol))
+            if (!is_token || tp_plan_has_goal_trigger(grammar, guard->symbol))
                 return 1;
             ti = tp_parser_token_index(grammar, guard->symbol);
             if (ti == TP_NO_INDEX || !tp_parser_can_bake(grammar->tokens[ti].pattern))
@@ -4840,7 +4798,7 @@ static int tp_parser_needs_full_tables(const tinyparse_grammar *grammar,
             uint32_t target_index;
             if (lg->trigger_symbol != sym)
                 continue;
-            if (!tp_parser_can_bake_goal_redirect(grammar, g))
+            if (!tp_plan_can_bake_goal_redirect(grammar, g))
                 return 1;
             target_index = tp_parser_token_index(grammar, lg->target_symbol);
             if (target_index == TP_NO_INDEX ||

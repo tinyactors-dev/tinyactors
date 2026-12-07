@@ -642,6 +642,41 @@ typedef struct tp_ladder_set {
     uint32_t   count;
 } tp_ladder_set;
 
+typedef struct tp_goal_redirect_entry {
+    uint32_t goal_symbol;
+    uint32_t target_symbol;
+    uint32_t target_token_index;
+    uint8_t  bakeable;
+} tp_goal_redirect_entry;
+
+typedef struct tp_goal_redirect_query {
+    const tinyparse_grammar *grammar;
+    uint32_t                 trigger_symbol;
+} tp_goal_redirect_query;
+
+typedef struct tp_goal_redirect_plan {
+    tp_goal_redirect_entry *entries;
+    uint32_t                count;
+    uint8_t                 has_unbakeable;
+} tp_goal_redirect_plan;
+
+typedef struct tp_keyword_bucket {
+    uint32_t length;
+    uint32_t word_start;
+    uint32_t word_count;
+} tp_keyword_bucket;
+
+typedef struct tp_keyword_plan {
+    tp_keyword_bucket *buckets;
+    uint32_t           bucket_count;
+    uint32_t          *word_indices;
+    uint32_t           word_count;
+    uint64_t           length_mask;
+    uint32_t           max_length;
+    uint8_t            has_empty;
+    uint8_t            first_bits[32];
+} tp_keyword_plan;
+
 const tp_ir *tp_plan_unwrap_single_seq(const tp_ir *ir);
 uint32_t tp_plan_mask_popcount(const uint8_t *bits, uint32_t *single_byte);
 int tp_plan_mask_disjoint_bytes(const uint8_t *mask, const uint8_t *bytes256);
@@ -657,6 +692,13 @@ void tp_plan_analyze_tail(const tinyparse_grammar *grammar,
                           tp_tail_query query, tp_tail_plan *out);
 int tp_plan_detect_ladders(tp_arena *arena, tp_ladder_spec spec,
                            tp_ladder_set *out);
+int tp_plan_has_goal_trigger(const tinyparse_grammar *grammar, uint32_t symbol);
+int tp_plan_can_bake_goal_redirect(const tinyparse_grammar *grammar,
+                                   uint32_t goal_index);
+int tp_plan_build_goal_redirects(tp_arena *arena, tp_goal_redirect_query query,
+                                 tp_goal_redirect_plan *out);
+int tp_plan_build_keywords(tp_arena *arena, const tp_ir *ir,
+                           tp_keyword_plan *out);
 
 /* ** Lazily built VM fast-call metadata (tail-call dispatch & collapsed
 ** precedence ladders) cached on dynamic tp_program instances. Frozen static

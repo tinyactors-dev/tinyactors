@@ -792,3 +792,188 @@ int tp_plan_detect_ladders(tp_arena *arena, tp_ladder_spec spec,
     out->ladders = ladders;
     return 1;
 }
+
+/* ** True when any lex_goal entry (static or parametrized) redirects `symbol'. */
+int tp_plan_has_goal_trigger(const tinyparse_grammar *grammar, uint32_t symbol)
+{
+    uint32_t i;
+    for (i = 0; i < grammar->lex_goal_count; i++)
+        if (grammar->lex_goals[i].trigger_symbol == symbol)
+            return 1;
+    return 0;
+}
+
+/* ** True when a static lex_goal entry at `goal_index' is neither shadowed by
+** a parametrized entry for the same `(goal, trigger)' pair nor chained into
+** another redirect under the same goal. */
+int tp_plan_can_bake_goal_redirect(const tinyparse_grammar *grammar,
+                                   uint32_t goal_index)
+{
+    const tp_lex_goal *entry = &grammar->lex_goals[goal_index];
+    uint32_t i;
+    if (entry->is_parametrized)
+        return 0;
+    for (i = 0; i < grammar->lex_goal_count; i++) {
+        const tp_lex_goal *other = &grammar->lex_goals[i];
+        if (other->is_parametrized &&
+            other->goal_symbol == entry->goal_symbol &&
+            other->trigger_symbol == entry->trigger_symbol)
+            return 0;
+        if (other->goal_symbol == entry->goal_symbol &&
+            other->trigger_symbol == entry->target_symbol)
+            return 0;
+    }
+    return 1;
+}
+
+/* ** Build the deduplicated lexical-goal redirect plan for `query.trigger_symbol'.
+** Entries shadowed by an earlier entry for the same `(goal, trigger)' pair are
+** dropped; parametrized or chaining entries mark `out->has_unbakeable = 1'.
+** Returns 1 on success, 0 on OOM. */
+int tp_plan_build_goal_redirects(tp_arena *arena, tp_goal_redirect_query query,
+                                 tp_goal_redirect_plan *out)
+{
+    const tinyparse_grammar *grammar = query.grammar;
+    uint32_t symbol = query.trigger_symbol;
+    uint32_t count = 0;
+    uint32_t g, prev;
+    tp_goal_redirect_entry *entries = 0;
+
+    out->entries        = 0;
+    out->count          = 0;
+    out->has_unbakeable = 0;
+    if (grammar == 0 || grammar->lex_goal_count == 0)
+        return 1;
+
+    for (g = 0; g < grammar->lex_goal_count; g++) {
+        if (grammar->lex_goals[g].trigger_symbol == symbol)
+            count++;
+    }
+    if (count == 0)
+        return 1;
+
+    entries = (tp_goal_redirect_entry *)tp_alloc(arena, count * sizeof *entries);
+    if (entries == 0)
+        return 0;
+
+    for (g = 0; g < grammar->lex_goal_count; g++) {
+        const tp_lex_goal *lg = &grammar->lex_goals[g];
+        int shadowed = 0;
+        int bakeable;
+        uint32_t target_index;
+        if (lg->trigger_symbol != symbol)
+            continue;
+        for (prev = 0; prev < g; prev++) {
+            if (grammar->lex_goals[prev].goal_symbol == lg->goal_symbol &&
+                grammar->lex_goals[prev].trigger_symbol == symbol) {
+                shadowed = 1;
+                break;
+            }
+        }
+        if (shadowed)
+            continue;
+        bakeable = tp_plan_can_bake_goal_redirect(grammar, g);
+        target_index = bakeable
+            ? tp_plan_token_index(grammar, lg->target_symbol)
+            : TP_NO_INDEX;
+        if (!bakeable || target_index == TP_NO_INDEX) {
+            out->has_unbakeable = 1;
+            continue;
+        }
+        entries[out->count].goal_symbol        = lg->goal_symbol;
+        entries[out->count].target_symbol      = lg->target_symbol;
+        entries[out->count].target_token_index = target_index;
+        entries[out->count].bakeable           = 1;
+        out->count++;
+    }
+    out->entries = entries;
+    return 1;
+}
+
+/* ** Group a TP_OP_NOT_KEYWORD node's reserved words (children[1..]) into
+** length-sorted buckets with bitset metadata for switch(len) AOT emission and
+** portable backends. Returns 1 on success, 0 on OOM. */
+int tp_plan_build_keywords(tp_arena *arena, const tp_ir *ir,
+                           tp_keyword_plan *out)
+{
+    uint32_t count;
+    tp_keyword_bucket *buckets;
+    uint32_t *indices;
+    uint32_t i, j, write_pos;
+
+    out->buckets      = 0;
+    out->bucket_count = 0;
+    out->word_indices = 0;
+    out->word_count   = 0;
+    out->length_mask  = 0ULL;
+    out->max_length   = 0;
+    out->has_empty    = 0;
+    for (i = 0; i < 32u; i++)
+        out->first_bits[i] = 0;
+
+    if (ir == 0 || ir->child_count <= 1u)
+        return 1;
+    count = ir->child_count - 1u;
+
+    buckets = (tp_keyword_bucket *)tp_alloc(arena, count * sizeof *buckets);
+    indices = (uint32_t *)tp_alloc_raw(arena, count * sizeof *indices);
+    if (buckets == 0 || indices == 0)
+        return 0;
+
+    /* Collect distinct lengths and word metadata. */
+    for (i = 1u; i < ir->child_count; i++) {
+        tinyparse_string word = ir->children[i]->text;
+        int found = 0;
+        if (word.length == 0) {
+            out->has_empty = 1;
+            out->length_mask |= 1ULL;
+        } else {
+            if (word.length < 64u)
+                out->length_mask |= (1ULL << word.length);
+            if (word.length > out->max_length)
+                out->max_length = word.length;
+            out->first_bits[word.pointer[0] >> 3] |=
+                (uint8_t)(1u << (word.pointer[0] & 7));
+        }
+        for (j = 0; j < out->bucket_count; j++) {
+            if (buckets[j].length == word.length) {
+                buckets[j].word_count++;
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
+            buckets[out->bucket_count].length     = word.length;
+            buckets[out->bucket_count].word_start = 0;
+            buckets[out->bucket_count].word_count = 1u;
+            out->bucket_count++;
+        }
+    }
+
+    /* Insertion-sort buckets by ascending word length for deterministic output. */
+    for (i = 1u; i < out->bucket_count; i++) {
+        tp_keyword_bucket key = buckets[i];
+        j = i;
+        while (j > 0 && buckets[j - 1u].length > key.length) {
+            buckets[j] = buckets[j - 1u];
+            j--;
+        }
+        buckets[j] = key;
+    }
+
+    /* Fill word_indices grouped by bucket. */
+    write_pos = 0;
+    for (j = 0; j < out->bucket_count; j++) {
+        uint32_t want = buckets[j].length;
+        buckets[j].word_start = write_pos;
+        for (i = 1u; i < ir->child_count; i++) {
+            if (ir->children[i]->text.length == want)
+                indices[write_pos++] = i;
+        }
+    }
+
+    out->buckets      = buckets;
+    out->word_indices = indices;
+    out->word_count   = count;
+    return 1;
+}

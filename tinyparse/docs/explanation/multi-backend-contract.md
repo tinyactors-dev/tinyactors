@@ -141,11 +141,26 @@ aliases, extras attachment, diagnostics, and exit status:
    each matched iteration. Nested `not-keyword` guards keep independent span
    start marks.
 5. **Lex-goal-aware FIRST sets:** A rule or choice FIRST mask resolves token
-   references across the union of all lex-goal redirect targets for that
-   trigger symbol, so FIRST-set rejection stays sound under any active lexical
-   goal (disabled only when `param_goal_count > 0` or a subtree contains a
-   nested goal push).
+   references across the union of all static lex-goal redirect targets for that
+   trigger symbol (and marks parametrized triggers open), so FIRST-set
+   rejection stays sound under any active lexical goal (disabled only when
+   `param_goal_count > 0`).
 6. **Adaptive rule memo (VM backends):** Any VM executing `tail_dispatch` or
    collapsed `ladders` bypasses them when `memo_active || has_plugs ||
    memo_threshold == 0`, and counts `call_attempts` on entry so pathological
    backtracking still activates the rule memo within budget.
+
+## Tier 1 entry points (`src/plan.c`)
+
+Every backend consumes the following analyses from `src/plan.c`:
+
+| Analysis | Entry point | Consumers |
+|---|---|---|
+| Extras & `fast_peek` eligibility | `tp_plan_build_extras` | `vm.c`, `emitparser.c` |
+| Choice 256-entry dispatch bitmasks | `tp_plan_build_choice` | `vmcompile.c`, `emitparser.c` |
+| Direct rule-call unwrapping | `tp_plan_unwrap_rule_call` | `plan.c`, `emitparser.c` |
+| Pre-enter tail-call dispatch | `tp_plan_analyze_tail` | `vm.c`, `emitparser.c` |
+| Collapsed hidden precedence ladders | `tp_plan_detect_ladders` | `vm.c`, `emitparser.c` |
+| Leading single-byte lex-choice split | `tp_plan_split_lex_choice` | `plan.c`, `token.c`, `emitparser.c` |
+| Reserved-word length buckets | `tp_plan_build_keywords` | `emitparser.c` |
+| Deduplicated lex-goal redirects | `tp_plan_build_goal_redirects` | `emitparser.c` |
