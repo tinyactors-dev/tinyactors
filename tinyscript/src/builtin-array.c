@@ -1498,12 +1498,7 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
         case TA_NATIVE_PROTO_SET_UNION: case TA_NATIVE_PROTO_SET_INTERSECTION:
         case TA_NATIVE_PROTO_SET_DIFFERENCE: case TA_NATIVE_PROTO_SET_SYMMETRICDIFFERENCE: case TA_NATIVE_PROTO_SET_ISSUBSETOF:
         case TA_NATIVE_PROTO_SET_ISSUPERSETOF: case TA_NATIVE_PROTO_SET_ISDISJOINTFROM:
-            /* RequireInternalSlot comes first: the guest body then walks the receiver's own entries,
-             * a subclass instance's through the collection it boxes. */
-            call->list = ta_collection_value(state, receiver);
-            if (ta_tag_kind(call->list.bits) != ta_native_method_at(call->id)->owner)
-                return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
-            return true;
+            /* In C or on the set-like driver (setlike.c), before this. */
         case TA_NATIVE_STATIC_OBJECT_KEYS: /* A Proxy's listing runs on the listing driver (listing.c), before this. */
             call->route = false;
             return true;

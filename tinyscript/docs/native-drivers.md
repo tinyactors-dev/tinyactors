@@ -497,6 +497,24 @@ Every listing of a proxy runs here; `for-in` over a proxy lists its names throug
 the kind, the trap's answer (the composed listings: every key), the next index, the result being
 made (a descriptor's fields, present or not, while they are read), and the answer's length.
 
+## The set-like driver
+
+The kind `TA_DRIVER_SETLIKE` (`src/setlike.c`) runs Set.prototype's `union`, `intersection`,
+`difference`, `symmetricDifference`, `isSubsetOf`, `isSupersetOf` and `isDisjointFrom` when the
+argument is not a plain Set whose `size`, `has` and `keys` are the built-in ones (those run in C).
+After the receiver's check, GetSetRecord reads `size`, `has` and `keys` with `ta_driver_get` (a
+getter or a proxy a request): `size` by ToNumber (an object's a request of `Number`, a BigInt a
+TypeError), NaN a TypeError, a negative size a RangeError, and `has` and `keys` must be callable.
+Each method then walks the receiver by index, calling `has` with each element as a request, or
+calls `keys` and steps the iterator it returns (`next`, then each result's `done` and `value`), as
+the specification chooses by the two sizes. The result Set is written in C, a value from the
+iterator with -0 as +0; `isSupersetOf` and `isDisjointFrom` close the iterator (its `return`, a
+request) when they answer false before it is done.
+
+Its operands: the receiver's Set, the set-like, `has`, `keys` (then the iterator), the size (then
+the iterator's `next`, or the element `has` was called with), the result Set, and the receiver's
+next index (or a step's result, while its `done` is read).
+
 ## The events driver
 
 The kind `TA_DRIVER_EVENTS` (`src/events.c`) dispatches an event at an EventTarget: for

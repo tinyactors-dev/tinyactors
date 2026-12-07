@@ -1181,13 +1181,14 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             id == TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED ? TA_MAP : TA_WEAK_MAP, base, truth_result});
     }
     if (!construct && id >= TA_NATIVE_PROTO_SET_UNION && id <= TA_NATIVE_PROTO_SET_ISDISJOINTFROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
-        bool done; /* A Set as the set-like runs in C (builtin-collection.c); any other, the guest body. */
+        bool done; /* A Set as the set-like runs in C (builtin-collection.c); any other, on the set-like driver (setlike.c). */
         if (!ta_set_operation(state, &(ta_method_call){id, frame[0], count ? frame[2] : ta_pack_value(TA_VOID, 0), {0}}, &done)) return false;
         if (done) {
             ta_binary64 result = ta_pop_slot(state);
             state->hot.value_count = base;
             return ta_push_slot(state, result) && (!truth_result || ta_boolean_result(state));
         }
+        return ta_setlike_start(state, &(ta_iterator_method){id, frame, count, base, truth_result});
     }
     if (!construct && (id == TA_NATIVE_PROTO_MAP_FOREACH || id == TA_NATIVE_PROTO_SET_FOREACH) && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         ta_binary64 undef = ta_pack_value(TA_VOID, 0); /* Each entry's callback on the visit driver (visit.c). */

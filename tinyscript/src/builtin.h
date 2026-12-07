@@ -1041,6 +1041,9 @@ bool ta_bigint_width(ta_tinyscript_executor *state, bool signed_result);
 
 /* builtin-collection.c */
 bool ta_table_consume(ta_tinyscript_executor *state, ta_ordered_table *table, ta_binary64 element);
+/* A Set's element at an index below ta_set_span, in insertion order: a key of type 0 for a deleted one. */
+ta_key ta_set_element(const ta_tinyscript_executor *state, const ta_ordered_table *set, uint32_t index);
+uint32_t ta_set_span(const ta_ordered_table *set);
 /* CanBeHeldWeakly (9.13): an object, or a symbol not in the registry. */
 bool ta_can_be_held_weakly(ta_tinyscript_executor *state, const ta_key *key);
 /* Set.prototype's union, intersection, difference, symmetricDifference, isSubsetOf, isSupersetOf and
