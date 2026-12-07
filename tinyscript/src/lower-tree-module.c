@@ -377,11 +377,13 @@ static bool ta_tree_script_declarations(ta_module_walk *walk, const tinyparse_tr
     ta_tree_lowering *lowering = walk->lowering;
     ta_ir *ir = &lowering->ir;
     const ta_resolved_source *resolved = lowering->resolved;
-    uint32_t names[TA_MAX_OPERANDS], count = 0;
-    uint8_t modes[TA_MAX_OPERANDS];
-    uint32_t top = 0;
+    uint32_t top = 0, count = 0;
     while (top < resolved->scope_count && resolved->scopes[top].kind != TA_SCOPE_MODULE) ++top;
     if (top == resolved->scope_count) return true;
+    /* A name per binding at most, in the compilation's arena: a script may declare thousands. */
+    uint32_t *names = ta_allocate(&lowering->compilation->arena, (size_t)resolved->binding_count * sizeof *names + 1, 4);
+    uint8_t *modes = ta_allocate(&lowering->compilation->arena, (size_t)resolved->binding_count + 1, 1);
+    if (names == NULL || modes == NULL) return lowering->ir.exhausted = true, false;
     for (uint32_t binding = resolved->scopes[top].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
         const ta_resolved_binding *entry = &resolved->bindings[binding];
         uint8_t mode = entry->kind == TA_BIND_VAR ? TA_ENV_CHECK_VAR : entry->kind == TA_BIND_FUNCTION ? TA_ENV_CHECK_FUNCTION :
@@ -401,7 +403,6 @@ static bool ta_tree_script_declarations(ta_module_walk *walk, const tinyparse_tr
             if (mode == TA_ENV_CHECK_FUNCTION) modes[same] = mode;
             continue;
         }
-        if (count == TA_MAX_OPERANDS) return ta_tree_unsupported(lowering, program, "too many script bindings");
         names[count] = binding;
         modes[count++] = mode;
     }
