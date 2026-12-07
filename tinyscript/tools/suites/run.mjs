@@ -58,9 +58,11 @@ export function cases(output) {
 
 const run = promisify(execFile);
 
-// The module a program's main is: the vitest runner, or the entry's export the transcript names.
+// The module a program's main is: the vitest runner, the entry's export the transcript names, or
+// (no export) a main that returns nothing once the entry has been evaluated.
 function entryText(data, specifier) {
-    return `import { ${data.export ?? 'main'} as entry } from "${specifier}";\nexport function main() { return entry(); }\n`;
+    if (data.export == null) return `import "${specifier}";\nexport function main() {}\n`;
+    return `import { ${data.export} as entry } from "${specifier}";\nexport function main() { return entry(); }\n`;
 }
 
 // The program's directory for the CLI: its own texts at their paths, the runner (or a module
@@ -76,6 +78,7 @@ function programDirectory(work, data) {
         writeFileSync(file, text);
     }
     const entry = data.sources[0][1];
+    mkdirSync(directory, { recursive: true }); /* An entry in corpus/vendor leaves it empty so far. */
     if (entry !== 'runner.js') writeFileSync(join(directory, 'index.js'), entryText(data, `./${entry}`));
     mkdirSync(join(directory, 'corpus'), { recursive: true });
     for (const linked of ['vendor', 'node_modules']) symlinkSync(join(ROOT, 'corpus', linked), join(directory, 'corpus', linked));
