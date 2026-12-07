@@ -149,7 +149,7 @@ export function main() {
     <command args="run nested-export.js"><exit>failure</exit><matches stream="output" pattern="^tinyscript: nested-export.js:2:5: syntax error: "/></command>
   </case>
   <case id="module-json-and-star-as">
-    <description>A JSON module (with { type: "json" }) and export * as a name.</description>
+    <description>A JSON module (with { type: "json" }), export * as a name, and an export from a module with attributes (empty ones included) in a module that runs statements.</description>
     <file name="namespace/lib.js">
 export const a = 1;
 export function b() { return 2; }
@@ -158,10 +158,12 @@ export function b() { return 2; }
     <file name="namespace/json.js">
 import order from "./order.json" with { type: "json" };
 export * as lib from "./lib.js";
-import { lib } from "./json.js";
-console.log(order.total + lib.a, order.items[0]);
+export * from "./lib.js" with {};
+export { default as raw } from "./order.json" with { type: "json" };
+import { lib, b, raw } from "./json.js";
+console.log(order.total + lib.a, order.items[0], b(), raw.total);
     </file>
-    <command args="run namespace/json.js"><stdout>42 a"b</stdout></command>
+    <command args="run namespace/json.js"><stdout>42 a"b 2 41</stdout></command>
   </case>
   <case id="module-bad-json">
     <description>A JSON module that is not JSON is a syntax error at its specifier.</description>
