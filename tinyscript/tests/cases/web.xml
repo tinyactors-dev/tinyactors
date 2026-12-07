@@ -27,4 +27,18 @@
       <contains stream="output">Headers' iterators and forEach</contains>
     </command>
   </case>
+  <case id="abort">
+    <description>tests/abort.js runs and prints what it should: a controller's signal aborted once, with a reason or an AbortError DOMException, throwIfAborted, AbortSignal.abort, a subclass, and TypeErrors for new AbortSignal() and other receivers.</description>
+    <command args="run tests/abort.js">
+      <stdout>0</stdout>
+    </command>
+  </case>
+  <case id="abort-onabort">
+    <description>An onabort handler is refused by name, through the prototype's native setter: a handler calls guest code.</description>
+    <file name="onabort.js">const payment = new AbortController(); payment.signal.onabort = () =&gt; console.log("cancelled");</file>
+    <command args="run onabort.js">
+      <exit>failure</exit>
+      <contains stream="output">AbortSignal's onabort handler</contains>
+    </command>
+  </case>
 </cases>

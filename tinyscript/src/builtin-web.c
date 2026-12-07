@@ -184,15 +184,19 @@ static bool ta_exception_getter(ta_tinyscript_executor *state, uint32_t id, ta_b
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, ta_exception_code(state, box->name)));
 }
 
-/* Throws a new DOMException of the name, with the message (both ASCII). */
-static bool ta_throw_exception(ta_tinyscript_executor *state, const char *name, const char *message)
+bool ta_exception_new(ta_tinyscript_executor *state, const char *name, const char *message)
 {
     if (!ta_ascii_value(state, ta_text(message))) return false;
     ta_binary64 text = ta_pop_slot(state);
     if (!ta_ascii_value(state, ta_text(name))) return false;
     ta_binary64 kind = ta_pop_slot(state);
-    if (!ta_new_exception(state, ta_pack_value(TA_VOID, 0), (ta_exception_fields){kind, text})) return false;
-    return ta_throw_pending(state, ta_pop_slot(state));
+    return ta_new_exception(state, ta_pack_value(TA_VOID, 0), (ta_exception_fields){kind, text});
+}
+
+/* Throws a new DOMException of the name, with the message (both ASCII). */
+static bool ta_throw_exception(ta_tinyscript_executor *state, const char *name, const char *message)
+{
+    return ta_exception_new(state, name, message) && ta_throw_pending(state, ta_pop_slot(state));
 }
 
 static const char ta_base64_alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

@@ -217,11 +217,14 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * TA_BRAND_TEMPORAL record is a ta_temporal_box, which holds no reference. A TA_BRAND_DISPOSABLE or
  * TA_BRAND_ASYNC_DISPOSABLE record (disposable.c) is a boxed record whose primitive is the array of its resources, or undefined once
  * disposed, traced as any box's primitive is. A TA_BRAND_HEADERS record (builtin-fetch.c) is a boxed
- * record whose primitive is its header list, an array of strings, traced likewise. */
+ * record whose primitive is its header list, an array of strings, traced likewise. A
+ * TA_BRAND_ABORTSIGNAL record (builtin-abort.c) is a boxed record whose primitive is its abort reason
+ * (undefined until aborted), a TA_BRAND_ABORTCONTROLLER record one whose primitive is its signal. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_ITERATOR_HELPER, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
        TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
        TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION, TA_BRAND_URL, TA_BRAND_URLSEARCHPARAMS,
-       TA_BRAND_INTL, TA_BRAND_TEMPORAL, TA_BRAND_DISPOSABLE, TA_BRAND_ASYNC_DISPOSABLE, TA_BRAND_HEADERS };
+       TA_BRAND_INTL, TA_BRAND_TEMPORAL, TA_BRAND_DISPOSABLE, TA_BRAND_ASYNC_DISPOSABLE, TA_BRAND_HEADERS,
+       TA_BRAND_ABORTCONTROLLER, TA_BRAND_ABORTSIGNAL };
 
 /* A promise: an ordinary record and its internal slots (ECMA-262 27.2.6): its state (0 pending,
  * 1 fulfilled, 2 rejected), its result, whether a handler was ever attached, and the handle of a
@@ -1219,8 +1222,18 @@ bool ta_web_method(ta_tinyscript_executor *state, const ta_web_call *call);
  * pushed as a native's result (a string of one unit or none is the canonical reference). */
 ta_buffer *ta_new_units(ta_tinyscript_executor *state, size_t length);
 bool ta_finish_units(ta_tinyscript_executor *state, ta_buffer *storage);
+/* A new DOMException of the name and message (ASCII), pushed. */
+bool ta_exception_new(ta_tinyscript_executor *state, const char *name, const char *message);
 /* A WebIDL DOMString argument's units (ToString; a Symbol is a TypeError). */
 bool ta_argument_units(ta_tinyscript_executor *state, ta_binary64 argument, ta_bytes *units);
+
+/* builtin-abort.c */
+/* AbortController.prototype or AbortSignal.prototype (native is the constructor), pushed. */
+bool ta_abort_prototype(ta_tinyscript_executor *state, uint32_t native);
+/* new AbortController() (new AbortSignal() is a TypeError); the call's receiver is the new target. */
+bool ta_abort_construct(ta_tinyscript_executor *state, const ta_web_call *call);
+/* AbortController's and AbortSignal's members and statics, and a call of either without new. */
+bool ta_abort_method(ta_tinyscript_executor *state, const ta_web_call *call);
 
 /* builtin-fetch.c */
 /* Headers.prototype, pushed. */
@@ -1999,12 +2012,15 @@ static inline void ta_note_guest_accessor(ta_tinyscript_executor *state)
 }
 
 /* Whether a built-in prototype with native setters is built: URL.prototype, which exists once URL is
- * (the url family, built only for a program that names URL or URLSearchParams). A write then looks
- * for a setter on the chain, as it does once guest code defines an accessor, but no other path
- * leaves its fast arm: has_guest_accessors means guest code can run on a property access only. */
+ * (the url family, built only for a program that names URL or URLSearchParams), or
+ * AbortSignal.prototype (onabort), once AbortSignal is. A write then looks for a setter on the chain,
+ * as it does once guest code defines an accessor, but no other path leaves its fast arm:
+ * has_guest_accessors means guest code can run on a property access only. */
 static inline bool ta_has_native_setters(const ta_tinyscript_executor *state)
 {
-    return ta_hot_view(state)->well_known[TA_WELL_KNOWN_CONSTRUCTOR + ta_constructor_slots[TA_NATIVE_GLOBAL_URL]] != 0;
+    const uint32_t *well_known = ta_hot_view(state)->well_known;
+    return well_known[TA_WELL_KNOWN_CONSTRUCTOR + ta_constructor_slots[TA_NATIVE_GLOBAL_URL]] != 0 ||
+        well_known[TA_WELL_KNOWN_CONSTRUCTOR + ta_constructor_slots[TA_NATIVE_GLOBAL_ABORTSIGNAL]] != 0;
 }
 
 static inline uint32_t ta_field_cache_index(uint32_t object, int32_t name)

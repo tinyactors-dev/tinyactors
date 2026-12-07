@@ -280,6 +280,11 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_GLOBAL_DISPOSABLESTACK: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor DisposableStack requires 'new'");
         case TA_NATIVE_GLOBAL_ASYNCDISPOSABLESTACK: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor AsyncDisposableStack requires 'new'");
         case TA_NATIVE_GLOBAL_HEADERS: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor Headers requires 'new'");
+        case TA_NATIVE_GLOBAL_ABORTCONTROLLER: case TA_NATIVE_GLOBAL_ABORTSIGNAL: case TA_NATIVE_GET_ABORTCONTROLLER_SIGNAL:
+        case TA_NATIVE_GET_ABORTSIGNAL_ABORTED: case TA_NATIVE_GET_ABORTSIGNAL_REASON: case TA_NATIVE_GET_ABORTSIGNAL_ABORT_EVENT:
+        case TA_NATIVE_SET_ABORTSIGNAL_ABORT_EVENT: case TA_NATIVE_STATIC_ABORTSIGNAL_ABORT: case TA_NATIVE_STATIC_ABORTSIGNAL_TIMEOUT:
+        case TA_NATIVE_STATIC_ABORTSIGNAL_ANY:
+            return ta_abort_method(state, &(ta_web_call){id, receiver, args});
         case TA_NATIVE_GET_DISPOSABLESTACK_DISPOSED: case TA_NATIVE_GET_ASYNCDISPOSABLESTACK_DISPOSED:
             return ta_disposable_method(state, &(ta_registry_call){id, receiver, args});
         case TA_NATIVE_GLOBAL_TYPEDARRAY: return ta_language_error(state, TA_ERROR_TYPEERROR, "Abstract class TypedArray not directly constructable");
@@ -401,6 +406,8 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
     if (ta_native_methods[id].owner == TA_URL || ta_native_methods[id].owner == TA_URLSEARCHPARAMS)
         return ta_url_method(state, &(ta_web_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_HEADERS) return ta_headers_method(state, &(ta_web_call){id, receiver, args});
+    if (ta_native_methods[id].owner == TA_ABORTCONTROLLER || ta_native_methods[id].owner == TA_ABORTSIGNAL)
+        return ta_abort_method(state, &(ta_web_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_TEXTENCODER || ta_native_methods[id].owner == TA_TEXTDECODER)
         return ta_encoding_method(state, &(ta_web_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_REGEXP || id == TA_NATIVE_PROTO_STRING_SEARCH) {

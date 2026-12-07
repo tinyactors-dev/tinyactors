@@ -60,6 +60,8 @@ enum {
     TA_DISPOSABLESTACK = 268, /* Method owners of DisposableStack.prototype's and */
     TA_ASYNCDISPOSABLESTACK = 269, /* AsyncDisposableStack.prototype's methods (disposable.c). */
     TA_HEADERS = 270, /* Method owner of Headers.prototype's methods (builtin-fetch.c). */
+    TA_ABORTCONTROLLER = 271, /* Method owners of AbortController.prototype's and */
+    TA_ABORTSIGNAL = 272, /* AbortSignal.prototype's methods (builtin-abort.c). */
     TA_REGEXPSTRING = 21, /* Iterator source only: a RegExp String Iterator. */
     TA_NAMESPACE = 22, /* A module namespace object (d-namespace-object). */
     TA_PROXY = 23, /* A Proxy exotic object (d-proxy-slice): a handle naming its target and handler. */
