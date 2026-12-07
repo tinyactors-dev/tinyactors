@@ -1568,6 +1568,8 @@ static const uint32_t TA_REGEXP_RUNTIME = UINT32_C(1) << 31;
  * ta_regexp_flag set (a tagged number). */
 enum ta_regexp_fact { TA_REGEXP_FACT_SOURCE, TA_REGEXP_FACT_FLAGS, TA_REGEXP_FACT_SET };
 uint64_t ta_regexp_fact(const ta_tinyscript_executor *state, uint32_t regexp, enum ta_regexp_fact fact);
+/* A RegExp's descriptor ([[RegExpMatcher]]), 0 for any other value. */
+uint32_t ta_regexp_descriptor(ta_tinyscript_executor *state, ta_binary64 value);
 /* The image descriptor of a RegExp whose program has a DFA (its classes), else 0. */
 uint32_t ta_regexp_automaton(const ta_tinyscript_executor *state, uint32_t regexp);
 /* get RegExp.prototype.flags on an object that is no RegExp (22.2.6.4): the letters of its flag

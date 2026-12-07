@@ -36,7 +36,7 @@ static uint32_t ta_regex_word(const uint8_t *p)
 
 /* The regexp field of a RegExp object (an image descriptor or TA_REGEXP_RUNTIME and an entry), or
  * 0 for any other value. */
-static uint32_t ta_regexp_descriptor(ta_tinyscript_executor *state, ta_binary64 value)
+uint32_t ta_regexp_descriptor(ta_tinyscript_executor *state, ta_binary64 value)
 {
     if (ta_tag_kind(value.bits) != TA_RECORD) return 0;
     const ta_object *entry = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
@@ -1559,6 +1559,12 @@ bool ta_regexp_protocol_plain(ta_tinyscript_executor *state, const ta_method_cal
     if (!ta_object_type(ta_tag_kind(receiver.bits))) return true; /* The C path's TypeError. */
     if (call->id == TA_NATIVE_GET_REGEXP_FLAGS) {
         *plain = !guest && !ta_proxy_object(state, receiver);
+        return true;
+    }
+    if (call->id == TA_NATIVE_GLOBAL_REGEXP) {
+        /* RegExp(pattern, flags), receiver the pattern: C reads a RegExp pattern while no guest
+         * accessor exists, and converts flags that are no object. */
+        *plain = ta_regexp_descriptor(state, receiver) && !guest && !ta_object_type(ta_tag_kind(call->argument.bits));
         return true;
     }
     if (call->id == TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT) {

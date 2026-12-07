@@ -1024,7 +1024,9 @@ bool ta_invoke_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_d
 /* regexp-protocol.c: RegExp.prototype's protocol methods, its flags getter and the RegExp String Iterator's next, the
  * frame and count as ta_iterator_method's, on the driver TA_DRIVER_REGEXP where ta_regexp_protocol_plain says
  * a step runs guest code. */
-bool ta_regexp_guest_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
+/* The native call, and whether RegExp is constructed (with itself as the new target) rather than called. */
+typedef struct { ta_iterator_method call; bool construct; } ta_regexp_guest_request;
+bool ta_regexp_guest_start(ta_tinyscript_executor *state, const ta_regexp_guest_request *request);
 bool ta_regexp_guest_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
 /* visit.c: JSON.parse(text, reviver) with a callable reviver on the JSON driver,

@@ -585,7 +585,11 @@ receiver whose steps C answers runs in C as before (`ta_regexp_protocol_plain`):
 (looked up only once a guest accessor exists), and, for split and matchAll, whose
 SpeciesConstructor is `%RegExp%` by plain reads. The flags getter takes
 the driver for a Proxy, or once a guest accessor exists; an iterator's next when its matcher is not
-such a RegExp or its `lastIndex` is an object or an accessor.
+such a RegExp or its `lastIndex` is an object or an accessor. `RegExp(pattern, flags)`, called or
+constructed with RegExp itself as the new target, takes it for an object pattern that is not a
+RegExp, an object flags, or any object pattern once a guest accessor exists: IsRegExp reads
+`@@match`, then `constructor` (a call with no flags), `source` and `flags` as the specification
+does, ToString's each, and calls RegExp with the two strings, which C answers.
 
 The steps follow the specification's: each Get is a `ta_driver_get` step, a built-in getter of
 `RegExp.prototype` (`flags`, a flag) a request of its native, so `flags` on such a receiver starts
@@ -605,7 +609,8 @@ captures), the constructor then the match, and the flags; matchAll's constructor
 the flags; replace's template, its numbers (whether it is global, full Unicode, the result being
 replaced, nextSourcePosition, the number of captures, the capture being read, the position, the
 groups and where the template's scan goes on), the results, the replaced parts and the current
-result's captures; the iterator's iterator and match; the flags getter's letters and the next flag
+result's captures; the iterator's iterator and match; RegExp's pattern and flags, whether it is
+constructed, whether the pattern is a RegExp by IsRegExp, then P and F; the flags getter's letters and the next flag
 getter. The step word holds the method, the phase, and for the shared steps (a Set, RegExpExec) the
 phase they go on at.
 

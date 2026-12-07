@@ -3,11 +3,10 @@
 # skipped (skips.xml);
 # rewrite it with run.sh --update in the commit that changes the outcome.
 
-# annexB/built-ins: 13 failing (4 run now: runtime-error 4; 9 not run); most often unsupported runtime operation: the source uses what compiling at run time does not support
+# annexB/built-ins: 12 failing (3 run now: runtime-error 3; 9 not run); most often unsupported runtime operation: the source uses what compiling at run time does not support
 annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
-annexB/built-ins/RegExp/prototype/Symbol.split/Symbol.match-getter-recompiles-source.js
 annexB/built-ins/RegExp/prototype/Symbol.split/toint32-limit-recompiles-source.js
 annexB/built-ins/escape/to-primitive-err.js
 annexB/built-ins/escape/to-primitive-observe.js
@@ -717,12 +716,7 @@ built-ins/Reflect/construct/not-a-constructor.js
 built-ins/Reflect/get/return-abrupt-from-property-key.js
 built-ins/Reflect/set/return-abrupt-from-property-key.js
 
-# built-ins/RegExp: 10 failing (runtime-error 10); most often unsupported runtime operation
-built-ins/RegExp/from-regexp-like-get-ctor-err.js
-built-ins/RegExp/from-regexp-like-get-flags-err.js
-built-ins/RegExp/from-regexp-like-get-source-err.js
-built-ins/RegExp/prototype/Symbol.matchAll/isregexp-called-once.js
-built-ins/RegExp/prototype/Symbol.matchAll/isregexp-this-throws.js
+# built-ins/RegExp: 5 failing (runtime-error 5); most often unsupported runtime operation: the source uses what compiling at run time does not support
 built-ins/RegExp/prototype/source/value-empty.js
 built-ins/RegExp/prototype/source/value-line-terminator.js
 built-ins/RegExp/prototype/source/value-slash.js
