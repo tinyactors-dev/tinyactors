@@ -127,6 +127,7 @@ struct tp_go_unit {
 
     int                      uses_recover;
     int                      uses_slots;
+    int                      has_leading_trivia;
     uint32_t                 param_goal_count;
 };
 
@@ -1393,11 +1394,12 @@ static void tp_go_emit_token_rule_fn(tp_go_emit *emit, uint32_t token_index)
                     "\t\t\tif st := p.paramStacks[");
                 tp_go_u32(cursor, compact);
                 tp_go_text(cursor, "]; len(st) > 0 {\n"
-                    "\t\t\t\treturn p.finishTokParam(p.");
+                    "\t\t\t\tend, ok := p.");
                 tp_go_unit_prefix(emit);
                 tp_go_text(cursor, "scanParam_");
                 tp_go_u32(cursor, compact);
-                tp_go_text(cursor, ", st[len(st)-1], ");
+                tp_go_text(cursor, "(p.pos, st[len(st)-1])\n"
+                    "\t\t\t\treturn p.emitTok(end, ok, ");
                 tp_go_unit_sym(emit, token->symbol);
                 tp_go_text(cursor, ", field, alias)\n"
                     "\t\t\t}\n"
@@ -1416,21 +1418,22 @@ static void tp_go_emit_token_rule_fn(tp_go_emit *emit, uint32_t token_index)
             tp_go_text(cursor, "\t\tcase ");
             tp_go_unit_sym(emit, entry->goal_symbol);
             tp_go_text(cursor, ":\n"
-                "\t\t\treturn p.finishTok(p.");
+                "\t\t\tend, ok := p.");
             tp_go_unit_prefix(emit);
             tp_go_text(cursor, "scanTok_");
             tp_go_u32(cursor, entry->target_token_index);
-            tp_go_text(cursor, ", ");
+            tp_go_text(cursor, "(p.pos)\n"
+                "\t\t\treturn p.emitTok(end, ok, ");
             tp_go_unit_sym(emit, entry->target_symbol);
             tp_go_text(cursor, ", field, alias)\n");
         }
         tp_go_text(cursor, "\t\t}\n\t}\n");
     }
-    tp_go_text(cursor, "\treturn p.finishTok(p.");
+    tp_go_text(cursor, "\tend, ok := p.");
     tp_go_unit_prefix(emit);
     tp_go_text(cursor, "scanTok_");
     tp_go_u32(cursor, token_index);
-    tp_go_text(cursor, ", ");
+    tp_go_text(cursor, "(p.pos)\n\treturn p.emitTok(end, ok, ");
     tp_go_unit_sym(emit, token->symbol);
     tp_go_text(cursor, ", field, alias)\n}\n\n");
 }
@@ -1448,30 +1451,40 @@ static void tp_go_emit_extras_scanner(tp_go_emit *emit)
 
     tp_go_text(cursor, "func (p *Parser) ");
     tp_go_unit_prefix(emit);
-    tp_go_text(cursor, "consumeExtras() {\n"
-        "\tif p.heldBase < len(p.held) {\n"
-        "\t\tp.flushHeld()\n"
-        "\t}\n"
-        "\tif p.noExtras {\n"
-        "\t\treturn\n"
-        "\t}\n");
-
+    tp_go_text(cursor, "consumeExtras() {\n");
     if (extras->count == 0u) {
+        if (unit->has_leading_trivia) {
+            tp_go_text(cursor, "\tif p.heldBase < len(p.held) {\n"
+                "\t\tp.flushHeld()\n"
+                "\t}\n");
+        }
         tp_go_text(cursor, "}\n\n");
         return;
     }
 
     if (extras->lead_closed) {
-        tp_go_text(cursor, "\tif p.pos >= len(p.input) {\n"
-            "\t\treturn\n"
-            "\t}\n"
-            "\tb0 := p.input[p.pos]\n"
-            "\tif (tpMask_");
+        tp_go_text(cursor, "\tif ");
+        if (unit->has_leading_trivia)
+            tp_go_text(cursor, "p.heldBase == len(p.held) && (");
+        tp_go_text(cursor, "p.noExtras || p.pos >= len(p.input) || (tpMask_");
         tp_go_u32(cursor, unit->extras_lead_mask_id);
-        tp_go_text(cursor, "[b0>>3]>>(b0&7))&1 == 0 {\n"
-            "\t\treturn\n"
+        tp_go_text(cursor, "[p.input[p.pos]>>3]>>(p.input[p.pos]&7))&1 == 0");
+        if (unit->has_leading_trivia)
+            tp_go_text(cursor, ")");
+        tp_go_text(cursor, " {\n\t\treturn\n\t}\n\tp.");
+        tp_go_unit_prefix(emit);
+        tp_go_text(cursor, "consumeExtrasSlow()\n}\n\nfunc (p *Parser) ");
+        tp_go_unit_prefix(emit);
+        tp_go_text(cursor, "consumeExtrasSlow() {\n");
+    }
+    if (unit->has_leading_trivia) {
+        tp_go_text(cursor, "\tif p.heldBase < len(p.held) {\n"
+            "\t\tp.flushHeld()\n"
             "\t}\n");
     }
+    tp_go_text(cursor, "\tif p.noExtras {\n"
+        "\t\treturn\n"
+        "\t}\n");
 
     tp_go_text(cursor, "\tfor {\n"
         "\t\tpos := p.pos\n"
@@ -2451,7 +2464,7 @@ static void tp_go_emit_flat_ir(tp_go_emit *emit, tp_go_ir_site site)
             "\t\t\tinjE := p.pos\n"
             "\t\t\tp.nodes = p.nodes[:sv.nodes]\n"
             "\t\t\tp.sinks = p.sinks[:sv.sink]\n"
-            "\t\t\tp.heldBase = sv.heldBase\n"
+            "\t\t\tp.heldBase = int(sv.heldBase)\n"
             "\t\t\tp.held = p.held[:sv.heldLen]\n"
             "\t\t\tp.spliceEmbedded(");
         if (sub_unit == TP_NO_INDEX)
@@ -2460,7 +2473,7 @@ static void tp_go_emit_flat_ir(tp_go_emit *emit, tp_go_ir_site site)
             tp_go_u32(cursor, sub_unit);
         tp_go_text(cursor, ", ");
         tp_go_unit_sym(emit, ir->language_symbol);
-        tp_go_text(cursor, ", sv.pos, injE)\n\t\t}\n\t}\n");
+        tp_go_text(cursor, ", int(sv.pos), injE)\n\t\t}\n\t}\n");
         break;
     }
 
@@ -2490,13 +2503,13 @@ static void tp_go_emit_flat_ir(tp_go_emit *emit, tp_go_ir_site site)
         tp_go_u32(cursor, my);
         tp_go_text(cursor, "\n\t\t}\n\t\tp.pushSaveNow(0)\n"
             "\t\tsv := &p.saves[len(p.saves)-1]\n"
-            "\t\tsv.slotScopeIdx = pdSc\n"
-            "\t\tsv.slotIdx = pdSl\n"
+            "\t\tsv.slotScopeIdx = int32(pdSc)\n"
+            "\t\tsv.slotIdx = int32(pdSl)\n"
             "\t\tsv.aux = 0\n\t}\nfpdl_");
         tp_go_u32(cursor, my);
         tp_go_text(cursor, ":\n\t{\n\t\tsv := &p.saves[len(p.saves)-1]\n"
             "\t\titems := p.slotScopes[sv.slotScopeIdx][sv.slotIdx].items\n"
-            "\t\tif sv.aux >= len(items) {\n"
+            "\t\tif int(sv.aux) >= len(items) {\n"
             "\t\t\tp.saves = p.saves[:len(p.saves)-1]\n"
             "\t\t\tsig = sigOk\n\t\t\tgoto fpdd_");
         tp_go_u32(cursor, my);
@@ -2785,7 +2798,7 @@ static void tp_go_emit_flat_ir(tp_go_emit *emit, tp_go_ir_site site)
         tp_go_emit_flat_ir(emit, (tp_go_ir_site){
             child, TP_NO_SYMBOL, TP_NO_SYMBOL
         });
-        tp_go_text(cursor, "\tif sig != sigOk || p.pos == p.saves[len(p.saves)-1].pos {\n");
+        tp_go_text(cursor, "\tif sig != sigOk || p.pos == int(p.saves[len(p.saves)-1].pos) {\n");
         if (emit->unit->uses_slots) {
             tp_go_text(cursor, "\t\tif sig != sigOk {\n\t\t\tp.slotSaveRestorePop()\n"
                 "\t\t} else {\n\t\t\tp.slotSaveCommitPop()\n\t\t}\n");
@@ -2868,7 +2881,7 @@ static void tp_go_emit_flat_ir(tp_go_emit *emit, tp_go_ir_site site)
 
     case TP_OP_GOAL:
         tp_go_text(cursor, "\tp.pushSaveNow(0)\n"
-            "\tp.saves[len(p.saves)-1].aux = int(p.activeGoal)\n"
+            "\tp.saves[len(p.saves)-1].aux = p.activeGoal\n"
             "\tp.activeGoal = ");
         tp_go_unit_sym(emit, ir->symbol);
         tp_go_text(cursor, "\n");
@@ -2876,7 +2889,7 @@ static void tp_go_emit_flat_ir(tp_go_emit *emit, tp_go_ir_site site)
         tp_go_emit_flat_ir(emit, (tp_go_ir_site){
             ir->child_count >= 1u ? ir->children[0] : 0, site.field_symbol, site.alias_symbol
         });
-        tp_go_text(cursor, "\tp.activeGoal = int32(p.saves[len(p.saves)-1].aux)\n"
+        tp_go_text(cursor, "\tp.activeGoal = p.saves[len(p.saves)-1].aux\n"
             "\tp.saves = p.saves[:len(p.saves)-1]\n");
         break;
 
@@ -2909,7 +2922,7 @@ static void tp_go_emit_flat_ir(tp_go_emit *emit, tp_go_ir_site site)
             "\t\t\tp.recoverID = ");
         tp_go_u32(cursor, rec_id);
         tp_go_text(cursor, "\n\t\t\tp.recoverFired = false\n"
-            "\t\t\tp.recoverStart = sv.pos\n"
+            "\t\t\tp.recoverStart = int(sv.pos)\n"
             "\t\t\tgoto frct_");
         tp_go_u32(cursor, my);
         tp_go_text(cursor, "\n\t\t}\n"
@@ -3037,7 +3050,7 @@ static void tp_go_emit_ladder_fn(tp_go_emit *emit, uint32_t ladder_index)
         tp_go_u32(cursor, base_pc);
         tp_go_text(cursor, ":\n\tsig = p.retSig\n"
             "\tif sig != sigOk {\n\t\treturn sigFail\n\t}\n"
-            "\tif len(p.sinks)-fr.sinkBase == 1 && p.");
+            "\tif len(p.sinks)-int(fr.sinkBase) == 1 && p.");
         tp_go_unit_prefix(emit);
         tp_go_text(cursor, u0_peek ? "firstRejectMaskPeek(&tpMask_" : "firstRejectMask(&tpMask_");
         tp_go_u32(cursor, u0_mask);
@@ -3055,10 +3068,10 @@ static void tp_go_emit_ladder_fn(tp_go_emit *emit, uint32_t ladder_index)
             st->tail, TP_NO_SYMBOL, TP_NO_SYMBOL
         });
         if (step == 0u) {
-            tp_go_text(cursor, "\tif len(p.sinks)-fr.sinkBase == 1 {\n"
+            tp_go_text(cursor, "\tif len(p.sinks)-int(fr.sinkBase) == 1 {\n"
                 "\t\tp.nodes[p.sinks[fr.sinkBase]*nodeStride+slotField] = fr.field\n"
                 "\t} else {\n"
-                "\t\tp.wrapLazyHidden(fr.sinkBase, ");
+                "\t\tp.wrapLazyHidden(int(fr.sinkBase), ");
             tp_go_unit_sym(emit, st->symbol);
             tp_go_text(cursor, ", fr.field, fr.startByte)\n"
                 "\t}\n"
@@ -3074,10 +3087,10 @@ static void tp_go_emit_ladder_fn(tp_go_emit *emit, uint32_t ladder_index)
             tp_go_text(cursor, ")\n\t\tif fr.ladderStep == ");
             tp_go_u32(cursor, step);
             tp_go_text(cursor, " {\n\t\t\tldField = fr.field\n\t\t}\n"
-                "\t\tif len(p.sinks)-fr.sinkBase == 1 {\n"
+                "\t\tif len(p.sinks)-int(fr.sinkBase) == 1 {\n"
                 "\t\t\tp.nodes[p.sinks[fr.sinkBase]*nodeStride+slotField] = ldField\n"
                 "\t\t} else {\n"
-                "\t\t\tp.wrapLazyHidden(fr.sinkBase, ");
+                "\t\t\tp.wrapLazyHidden(int(fr.sinkBase), ");
             tp_go_unit_sym(emit, st->symbol);
             tp_go_text(cursor, ", ldField, fr.startByte)\n"
                 "\t\t}\n\t}\n"
@@ -3195,8 +3208,18 @@ static void tp_go_emit_push_call(tp_go_emit *emit)
     tp_go_unit_prefix(emit);
     tp_go_text(cursor, "ruleTable = [...]tpRuleMeta{\n");
     for (reach_index = 0u; reach_index < grammar->rule_count; reach_index++) {
+        uint32_t step = 0u;
+        int      lid = tp_go_find_ladder_entry(unit, grammar->rules[reach_index].symbol, &step);
         tp_go_text(cursor, "\t{symbol: ");
         tp_go_unit_sym(emit, grammar->rules[reach_index].symbol);
+        tp_go_text(cursor, ", ladderID: ");
+        if (lid >= 0) {
+            tp_go_u32(cursor, (uint32_t)lid);
+            tp_go_text(cursor, ", ladderStep: ");
+            tp_go_u32(cursor, step);
+        } else {
+            tp_go_text(cursor, "-1");
+        }
         tp_go_text(cursor, ", flags: ");
         tp_go_u32(cursor, grammar->rules[reach_index].flags);
         if (emit->plan->uses_slots) {
@@ -3207,15 +3230,13 @@ static void tp_go_emit_push_call(tp_go_emit *emit)
     }
     tp_go_text(cursor, "}\n\nfunc (p *Parser) ");
     tp_go_unit_prefix(emit);
-    tp_go_text(cursor, "pushCall(ruleID int, field, alias int32) int {\n"
-        "\tsavedNodes := len(p.nodes)\n"
-        "\tsavedPos := p.pos\n"
-        "\tsavedSink := len(p.sinks)\n"
-        "\tsavedHeldBase := p.heldBase\n"
-        "\tsavedHeldLen := len(p.held)\n"
-        "\tsavedContent := p.contentEnd\n"
-        "\tladderID := -1\n"
-        "\tladderStep := 0\n");
+    tp_go_text(cursor, "pushCall(ruleID int32, field, alias int32) int {\n"
+        "\tsavedNodes := int32(len(p.nodes))\n"
+        "\tsavedPos := int32(p.pos)\n"
+        "\tsavedSink := int32(len(p.sinks))\n"
+        "\tsavedHeldBase := int32(p.heldBase)\n"
+        "\tsavedHeldLen := int32(len(p.held))\n"
+        "\tsavedContent := int32(p.contentEnd)\n");
 
     {
         int any_tail = 0;
@@ -3283,30 +3304,15 @@ static void tp_go_emit_push_call(tp_go_emit *emit)
         }
     }
 
-    if (unit->ladders.count > 0u) {
-        tp_go_text(cursor, "\tif alias == noSym && p.heldBase == len(p.held) {\n"
-            "\t\tswitch ruleID {\n");
-        for (reach_index = 0u; reach_index < unit->reach.rule_count; reach_index++) {
-            uint32_t symbol = unit->reach.rule_symbols[reach_index];
-            uint32_t step = 0u;
-            int      lid = tp_go_find_ladder_entry(unit, symbol, &step);
-            if (lid >= 0) {
-                uint32_t ri = tp_go_rule_index(grammar, symbol);
-                tp_go_text(cursor, "\t\tcase ");
-                tp_go_u32(cursor, ri);
-                tp_go_text(cursor, ":\n\t\t\tladderID = ");
-                tp_go_u32(cursor, (uint32_t)lid);
-                tp_go_text(cursor, "\n\t\t\tladderStep = ");
-                tp_go_u32(cursor, step);
-                tp_go_text(cursor, "\n");
-            }
-        }
-        tp_go_text(cursor, "\t\t}\n\t}\n");
-    }
-
     tp_go_text(cursor, "\tmeta := ");
     tp_go_unit_prefix(emit);
     tp_go_text(cursor, "ruleTable[ruleID]\n"
+        "\tladderID := int16(-1)\n"
+        "\tladderStep := int16(0)\n"
+        "\tif alias == noSym && p.heldBase == len(p.held) && meta.ladderID >= 0 {\n"
+        "\t\tladderID = meta.ladderID\n"
+        "\t\tladderStep = meta.ladderStep\n"
+        "\t}\n"
         "\tkind := meta.symbol\n"
         "\tmarks := meta.flags\n"
         "\tif alias != noSym {\n"
@@ -3316,31 +3322,34 @@ static void tp_go_emit_push_call(tp_go_emit *emit)
         "\tp.");
     tp_go_unit_prefix(emit);
     tp_go_text(cursor, "consumeExtras()\n"
-        "\tfr := tpFrame{\n"
-        "\t\truleID:        ruleID,\n"
-        "\t\tladderID:      ladderID,\n"
-        "\t\tladderStep:    ladderStep,\n"
-        "\t\tflags:         marks,\n"
-        "\t\tkind:          kind,\n"
-        "\t\tfield:         field,\n"
-        "\t\talias:         alias,\n"
-        "\t\tsavedNodes:    savedNodes,\n"
-        "\t\tsavedPos:      savedPos,\n"
-        "\t\tsavedSink:     savedSink,\n"
-        "\t\tsavedHeldBase: savedHeldBase,\n"
-        "\t\tsavedHeldLen:  savedHeldLen,\n"
-        "\t\tsavedContent:  savedContent,\n");
+        "\tn := len(p.frames)\n"
+        "\tif n < cap(p.frames) {\n"
+        "\t\tp.frames = p.frames[:n+1]\n"
+        "\t} else {\n"
+        "\t\tp.frames = append(p.frames, tpFrame{})\n"
+        "\t}\n"
+        "\tfr := &p.frames[n]\n"
+        "\tfr.ruleID = ruleID\n"
+        "\tfr.pc = 0\n"
+        "\tfr.ladderID = ladderID\n"
+        "\tfr.ladderStep = ladderStep\n"
+        "\tfr.flags = marks\n"
+        "\tfr.kind = kind\n"
+        "\tfr.field = field\n"
+        "\tfr.savedNodes = savedNodes\n"
+        "\tfr.savedPos = savedPos\n"
+        "\tfr.savedSink = savedSink\n"
+        "\tfr.savedHeldBase = savedHeldBase\n"
+        "\tfr.savedHeldLen = savedHeldLen\n"
+        "\tfr.savedContent = savedContent\n");
     if (emit->plan->uses_slots) {
-        tp_go_text(cursor, "\t\tslotCount:     meta.slotCount,\n");
-    }
-    tp_go_text(cursor, "\t}\n");
-    if (emit->plan->uses_slots) {
-        tp_go_text(cursor, "\tif meta.slotCount > 0 {\n"
+        tp_go_text(cursor, "\tfr.slotCount = meta.slotCount\n"
+            "\tif meta.slotCount > 0 {\n"
             "\t\tp.slotScopePush(int(meta.slotCount))\n\t}\n");
     }
     tp_go_text(cursor,
         "\tif ladderID >= 0 || (marks&ruleTransparent) != 0 || (marks&ruleHidden) != 0 {\n"
-        "\t\tfr.sinkBase = len(p.sinks)\n"
+        "\t\tfr.sinkBase = int32(len(p.sinks))\n"
         "\t\tfr.startByte = int32(p.contentEnd)\n"
         "\t\tif ladderID < 0 && (marks&ruleTransparent) == 0 {\n"
         "\t\t\tfr.flags |= flagLazyHidden\n"
@@ -3348,9 +3357,8 @@ static void tp_go_emit_push_call(tp_go_emit *emit)
         "\t} else {\n"
         "\t\tstart := int32(p.contentEnd)\n"
         "\t\tfr.node = p.pushNode(kind, field, start, start)\n"
-        "\t\tfr.sinkBase = len(p.sinks)\n"
+        "\t\tfr.sinkBase = int32(len(p.sinks))\n"
         "\t}\n"
-        "\tp.frames = append(p.frames, fr)\n"
         "\treturn sigCall\n"
         "}\n\n");
 }
@@ -3362,34 +3370,51 @@ static void tp_go_emit_dispatch(tp_go_emit *emit)
     const tinyparse_grammar *grammar = unit->grammar;
     uint32_t                 index;
 
-    tp_go_text(cursor, "func (p *Parser) ");
-    tp_go_unit_prefix(emit);
-    tp_go_text(cursor, "dispatchFrame(fr *tpFrame) int {\n");
     if (unit->ladders.count > 0u) {
-        tp_go_text(cursor, "\tif fr.ladderID >= 0 {\n\t\tswitch fr.ladderID {\n");
+        tp_go_text(cursor, "var ");
+        tp_go_unit_prefix(emit);
+        tp_go_text(cursor, "ladderFns [");
+        tp_go_u32(cursor, unit->ladders.count);
+        tp_go_text(cursor, "]func(*Parser, *tpFrame) int\n");
+    }
+    tp_go_text(cursor, "var ");
+    tp_go_unit_prefix(emit);
+    tp_go_text(cursor, "ruleFns [");
+    tp_go_u32(cursor, grammar->rule_count);
+    tp_go_text(cursor, "]func(*Parser, *tpFrame) int\n\nfunc init() {\n");
+    if (unit->ladders.count > 0u) {
+        tp_go_text(cursor, "\t");
+        tp_go_unit_prefix(emit);
+        tp_go_text(cursor, "ladderFns = [");
+        tp_go_u32(cursor, unit->ladders.count);
+        tp_go_text(cursor, "]func(*Parser, *tpFrame) int{\n");
         for (index = 0u; index < unit->ladders.count; index++) {
-            tp_go_text(cursor, "\t\tcase ");
-            tp_go_u32(cursor, index);
-            tp_go_text(cursor, ":\n\t\t\treturn p.");
+            tp_go_text(cursor, "\t\t(*Parser).");
             tp_go_unit_prefix(emit);
             tp_go_text(cursor, "ladder_");
             tp_go_u32(cursor, index);
-            tp_go_text(cursor, "(fr)\n");
+            tp_go_text(cursor, ",\n");
         }
-        tp_go_text(cursor, "\t\t}\n\t}\n");
+        tp_go_text(cursor, "\t}\n");
     }
-    tp_go_text(cursor, "\tswitch fr.ruleID {\n");
-    for (index = 0u; index < unit->reach.rule_count; index++) {
-        uint32_t ri = tp_go_rule_index(grammar, unit->reach.rule_symbols[index]);
-        tp_go_text(cursor, "\tcase ");
-        tp_go_u32(cursor, ri);
-        tp_go_text(cursor, ":\n\t\treturn p.");
-        tp_go_unit_prefix(emit);
-        tp_go_text(cursor, "rule_");
-        tp_go_u32(cursor, ri);
-        tp_go_text(cursor, "(fr)\n");
+    tp_go_text(cursor, "\t");
+    tp_go_unit_prefix(emit);
+    tp_go_text(cursor, "ruleFns = [");
+    tp_go_u32(cursor, grammar->rule_count);
+    tp_go_text(cursor, "]func(*Parser, *tpFrame) int{\n");
+    for (index = 0u; index < grammar->rule_count; index++) {
+        if (tp_go_reach_has(unit->reach.rule_symbols, unit->reach.rule_count,
+                            grammar->rules[index].symbol)) {
+            tp_go_text(cursor, "\t\t");
+            tp_go_u32(cursor, index);
+            tp_go_text(cursor, ": (*Parser).");
+            tp_go_unit_prefix(emit);
+            tp_go_text(cursor, "rule_");
+            tp_go_u32(cursor, index);
+            tp_go_text(cursor, ",\n");
+        }
     }
-    tp_go_text(cursor, "\t}\n\treturn sigFail\n}\n\n");
+    tp_go_text(cursor, "\t}\n}\n\n");
 }
 
 static void tp_go_emit_unit_run(tp_go_emit *emit)
@@ -3422,14 +3447,27 @@ static void tp_go_emit_unit_run(tp_go_emit *emit)
     tp_go_unit_sym(emit, unit->start_symbol);
     tp_go_text(cursor, ",\n"
         "\t\tfield:    noSym,\n"
-        "\t\talias:    noSym,\n"
         "\t\tflags:    flagLadderDone,\n"
         "\t})\n"
         "\tfor len(p.frames) > 0 {\n"
-        "\t\tfr := &p.frames[len(p.frames)-1]\n"
-        "\t\tsig := p.");
-    tp_go_unit_prefix(emit);
-    tp_go_text(cursor, "dispatchFrame(fr)\n"
+        "\t\tfr := &p.frames[len(p.frames)-1]\n");
+    if (unit->ladders.count > 0u) {
+        tp_go_text(cursor, "\t\tvar sig int\n"
+            "\t\tif fr.ladderID >= 0 {\n"
+            "\t\t\tsig = ");
+        tp_go_unit_prefix(emit);
+        tp_go_text(cursor, "ladderFns[fr.ladderID](p, fr)\n"
+            "\t\t} else {\n"
+            "\t\t\tsig = ");
+        tp_go_unit_prefix(emit);
+        tp_go_text(cursor, "ruleFns[fr.ruleID](p, fr)\n"
+            "\t\t}\n");
+    } else {
+        tp_go_text(cursor, "\t\tsig := ");
+        tp_go_unit_prefix(emit);
+        tp_go_text(cursor, "ruleFns[fr.ruleID](p, fr)\n");
+    }
+    tp_go_text(cursor,
         "\t\tif sig == sigCall {\n"
         "\t\t\tcontinue\n"
         "\t\t}\n"
@@ -3591,52 +3629,54 @@ static void tp_go_emit_runtime(tp_go_emit *emit)
         "}\n\n");
 
     tp_go_text(cursor, "type tpRuleMeta struct {\n"
-        "\tsymbol int32\n"
-        "\tflags  uint8\n");
+        "\tsymbol     int32\n"
+        "\tladderID   int16\n"
+        "\tladderStep int16\n"
+        "\tflags      uint8\n");
     if (plan->uses_slots) {
-        tp_go_text(cursor, "\tslotCount uint8\n");
+        tp_go_text(cursor, "\tslotCount  uint8\n");
     }
     tp_go_text(cursor, "}\n\n"
         "type tpFrame struct {\n"
-        "\truleID        int\n"
-        "\tpc            int\n"
-        "\tladderID      int\n"
-        "\tladderStep    int\n"
+        "\truleID        int32\n"
+        "\tpc            int32\n"
+        "\tkind          int32\n"
+        "\tfield         int32\n"
+        "\tnode          int32\n"
+        "\tsinkBase      int32\n"
+        "\tstartByte     int32\n"
+        "\tsavedNodes    int32\n"
+        "\tsavedPos      int32\n"
+        "\tsavedSink     int32\n"
+        "\tsavedHeldBase int32\n"
+        "\tsavedHeldLen  int32\n"
+        "\tsavedContent  int32\n"
+        "\tladderID      int16\n"
+        "\tladderStep    int16\n"
         "\tflags         uint8\n");
     if (plan->uses_slots) {
         tp_go_text(cursor, "\tslotCount     uint8\n");
     }
-    tp_go_text(cursor,
-        "\tkind          int32\n"
-        "\tfield         int32\n"
-        "\talias         int32\n"
-        "\tnode          int32\n"
-        "\tsinkBase      int\n"
-        "\tstartByte     int32\n"
-        "\tsavedNodes    int\n"
-        "\tsavedPos      int\n"
-        "\tsavedSink     int\n"
-        "\tsavedHeldBase int\n"
-        "\tsavedHeldLen  int\n"
-        "\tsavedContent  int\n"
-        "}\n\n"
+    tp_go_text(cursor, "}\n\n"
         "type tpSave struct {\n"
-        "\tnodes        int\n"
-        "\tpos          int\n"
-        "\tsink         int\n"
-        "\theldBase     int\n"
-        "\theldLen      int\n"
-        "\tcontent      int\n"
         "\tmask         uint64\n"
-        "\taux          int\n");
+        "\tnodes        int32\n"
+        "\tpos          int32\n"
+        "\tsink         int32\n"
+        "\theldBase     int32\n"
+        "\theldLen      int32\n"
+        "\tcontent      int32\n"
+        "\taux          int32\n");
     if (plan->uses_slots) {
-        tp_go_text(cursor, "\tslotScopeIdx int\n\tslotIdx      int\n");
+        tp_go_text(cursor, "\tslotScopeIdx int32\n\tslotIdx      int32\n");
     }
-    tp_go_text(cursor,
-        "\trecoverID    int\n"
-        "\trecoverStart int\n"
-        "\trecoverFired bool\n"
-        "}\n\n"
+    if (plan->uses_recover) {
+        tp_go_text(cursor,
+            "\trecoverID    int\n"
+            "\trecoverStart int\n"
+            "\trecoverFired bool\n");
+    }
+    tp_go_text(cursor, "}\n\n"
         "type tpHeld struct {\n"
         "\tsym   int32\n"
         "\tstart int32\n"
@@ -3740,32 +3780,34 @@ static void tp_go_emit_runtime(tp_go_emit *emit)
         "\tp.heldBase = len(p.held)\n"
         "}\n\n"
         "func (p *Parser) closeNode(parent int32, sinkBase int) {\n"
-        "\tcount := len(p.sinks) - sinkBase\n"
+        "\tchildren := p.sinks[sinkBase:]\n"
+        "\tcount := len(children)\n"
+        "\tnodes := p.nodes\n"
         "\tpOff := int(parent) * nodeStride\n"
-        "\tp.nodes[pOff+slotCountFlags] = (p.nodes[pOff+slotCountFlags] & nodeMissingBit) | int32(count)\n"
+        "\tnodes[pOff+slotCountFlags] = (nodes[pOff+slotCountFlags] & nodeMissingBit) | int32(count)\n"
         "\tif count > 0 {\n"
-        "\t\tfirst := p.sinks[sinkBase]\n"
-        "\t\tlast := p.sinks[len(p.sinks)-1]\n"
-        "\t\tp.nodes[pOff+slotFirstChild] = first\n"
-        "\t\tfor i := sinkBase; i < len(p.sinks); i++ {\n"
-        "\t\t\tcOff := int(p.sinks[i]) * nodeStride\n"
-        "\t\t\tp.nodes[cOff+slotParent] = parent\n"
-        "\t\t\tif i+1 < len(p.sinks) {\n"
-        "\t\t\t\tp.nodes[cOff+slotNextSib] = p.sinks[i+1]\n"
-        "\t\t\t} else {\n"
-        "\t\t\t\tp.nodes[cOff+slotNextSib] = noIndex\n"
-        "\t\t\t}\n"
+        "\t\tfirst := children[0]\n"
+        "\t\tlast := children[count-1]\n"
+        "\t\tnodes[pOff+slotFirstChild] = first\n"
+        "\t\tlastIdx := count - 1\n"
+        "\t\tfor i := 0; i < lastIdx; i++ {\n"
+        "\t\t\tcOff := int(children[i]) * nodeStride\n"
+        "\t\t\tnodes[cOff+slotParent] = parent\n"
+        "\t\t\tnodes[cOff+slotNextSib] = children[i+1]\n"
         "\t\t}\n"
-        "\t\ts := p.nodes[int(first)*nodeStride+slotStart]\n"
-        "\t\te := p.nodes[int(last)*nodeStride+slotEnd]\n"
-        "\t\tif s < p.nodes[pOff+slotStart] {\n"
-        "\t\t\tp.nodes[pOff+slotStart] = s\n"
+        "\t\tlOff := int(last) * nodeStride\n"
+        "\t\tnodes[lOff+slotParent] = parent\n"
+        "\t\tnodes[lOff+slotNextSib] = noIndex\n"
+        "\t\ts := nodes[int(first)*nodeStride+slotStart]\n"
+        "\t\te := nodes[lOff+slotEnd]\n"
+        "\t\tif s < nodes[pOff+slotStart] {\n"
+        "\t\t\tnodes[pOff+slotStart] = s\n"
         "\t\t}\n"
-        "\t\tif e > p.nodes[pOff+slotEnd] {\n"
-        "\t\t\tp.nodes[pOff+slotEnd] = e\n"
+        "\t\tif e > nodes[pOff+slotEnd] {\n"
+        "\t\t\tnodes[pOff+slotEnd] = e\n"
         "\t\t}\n"
         "\t} else {\n"
-        "\t\tp.nodes[pOff+slotFirstChild] = noIndex\n"
+        "\t\tnodes[pOff+slotFirstChild] = noIndex\n"
         "\t}\n"
         "}\n\n"
         "func (p *Parser) wrapLazyHidden(sinkBase int, kind, field, startByte int32) {\n"
@@ -3993,25 +4035,6 @@ static void tp_go_emit_runtime(tp_go_emit *emit)
             "\tif len(st) > 0 {\n"
             "\t\tp.paramStacks[goalIdx] = st[:len(st)-1]\n"
             "\t}\n"
-            "}\n\n"
-            "func (p *Parser) finishTokParam(scan func(int, []byte) (int, bool), param []byte, kind, field, alias int32) int {\n"
-            "\tend, ok := scan(p.pos, param)\n"
-            "\tif !ok {\n"
-            "\t\tp.noteFailure(kind)\n"
-            "\t\treturn sigFail\n"
-            "\t}\n"
-            "\tif p.heldBase < len(p.held) {\n"
-            "\t\tp.flushHeld()\n"
-            "\t}\n"
-            "\temitKind := kind\n"
-            "\tif alias != noSym {\n"
-            "\t\temitKind = alias\n"
-            "\t}\n"
-            "\tn := p.pushNode(emitKind, field, int32(p.pos), int32(end))\n"
-            "\tp.pos = end\n"
-            "\tp.contentEnd = end\n"
-            "\tp.sinks = append(p.sinks, n)\n"
-            "\treturn sigOk\n"
             "}\n\n");
     }
 
@@ -4121,38 +4144,56 @@ static void tp_go_emit_runtime(tp_go_emit *emit)
 
     tp_go_text(cursor,
         "func (p *Parser) pushSave(nodes, pos, sink, heldBase, heldLen, content int, mask uint64) {\n"
-        "\tp.saves = append(p.saves, tpSave{\n"
-        "\t\tnodes: nodes, pos: pos, sink: sink, heldBase: heldBase,\n"
-        "\t\theldLen: heldLen, content: content, mask: mask, recoverID: -1,\n"
-        "\t})\n"
-        "}\n\n"
+        "\tn := len(p.saves)\n"
+        "\tif n < cap(p.saves) {\n"
+        "\t\tp.saves = p.saves[:n+1]\n"
+        "\t} else {\n"
+        "\t\tp.saves = append(p.saves, tpSave{})\n"
+        "\t}\n"
+        "\tsv := &p.saves[n]\n"
+        "\tsv.mask = mask\n"
+        "\tsv.nodes = int32(nodes)\n"
+        "\tsv.pos = int32(pos)\n"
+        "\tsv.sink = int32(sink)\n"
+        "\tsv.heldBase = int32(heldBase)\n"
+        "\tsv.heldLen = int32(heldLen)\n"
+        "\tsv.content = int32(content)\n"
+        "\tsv.aux = 0\n");
+    if (plan->uses_recover) {
+        tp_go_text(cursor, "\tsv.recoverID = -1\n");
+    }
+    tp_go_text(cursor, "}\n\n"
         "func (p *Parser) pushSaveNow(mask uint64) {\n"
         "\tp.pushSave(len(p.nodes), p.pos, len(p.sinks), p.heldBase, len(p.held), p.contentEnd, mask)\n"
-        "}\n\n"
-        "func (p *Parser) pushRecoverSave() {\n"
-        "\tp.saves = append(p.saves, tpSave{\n"
-        "\t\tnodes: len(p.nodes), pos: p.pos, sink: len(p.sinks),\n"
-        "\t\theldBase: p.heldBase, heldLen: len(p.held), content: p.contentEnd,\n"
-        "\t\trecoverID: p.recoverID, recoverStart: p.recoverStart, recoverFired: p.recoverFired,\n"
-        "\t})\n"
-        "}\n\n"
+        "}\n\n");
+    if (plan->uses_recover) {
+        tp_go_text(cursor,
+            "func (p *Parser) pushRecoverSave() {\n"
+            "\tp.saves = append(p.saves, tpSave{\n"
+            "\t\tnodes: int32(len(p.nodes)), pos: int32(p.pos), sink: int32(len(p.sinks)),\n"
+            "\t\theldBase: int32(p.heldBase), heldLen: int32(len(p.held)), content: int32(p.contentEnd),\n"
+            "\t\trecoverID: p.recoverID, recoverStart: p.recoverStart, recoverFired: p.recoverFired,\n"
+            "\t})\n"
+            "}\n\n");
+    }
+    tp_go_text(cursor,
         "func (p *Parser) refreshTopSave() {\n"
         "\tsv := &p.saves[len(p.saves)-1]\n"
-        "\tsv.nodes = len(p.nodes)\n"
-        "\tsv.pos = p.pos\n"
-        "\tsv.sink = len(p.sinks)\n"
-        "\tsv.heldBase = p.heldBase\n"
-        "\tsv.heldLen = len(p.held)\n"
-        "\tsv.content = p.contentEnd\n"
+        "\tsv.nodes = int32(len(p.nodes))\n"
+        "\tsv.pos = int32(p.pos)\n"
+        "\tsv.sink = int32(len(p.sinks))\n"
+        "\tsv.heldBase = int32(p.heldBase)\n"
+        "\tsv.heldLen = int32(len(p.held))\n"
+        "\tsv.content = int32(p.contentEnd)\n"
         "}\n\n"
         "func (p *Parser) restoreTopSave() {\n"
         "\tsv := &p.saves[len(p.saves)-1]\n"
         "\tp.nodes = p.nodes[:sv.nodes]\n"
-        "\tp.pos = sv.pos\n"
+        "\tp.pos = int(sv.pos)\n"
         "\tp.sinks = p.sinks[:sv.sink]\n"
-        "\tp.heldBase = sv.heldBase\n"
+        "\tp.heldBase = int(sv.heldBase)\n"
         "\tp.held = p.held[:sv.heldLen]\n"
-        "\tp.contentEnd = sv.content\n"
+        "\tp.contentEnd = int(sv.content)\n"
         "}\n\n"
         "func (p *Parser) matchByteNoExtras(want byte, kind, field, alias int32) int {\n"
         "\tif p.pos >= len(p.input) || p.input[p.pos] != want {\n"
@@ -4191,8 +4232,7 @@ static void tp_go_emit_runtime(tp_go_emit *emit)
         "\tp.sinks = append(p.sinks, n)\n"
         "\treturn sigOk\n"
         "}\n\n"
-        "func (p *Parser) finishTok(scan func(int) (int, bool), kind, field, alias int32) int {\n"
-        "\tend, ok := scan(p.pos)\n"
+        "func (p *Parser) emitTok(end int, ok bool, kind, field, alias int32) int {\n"
         "\tif !ok {\n"
         "\t\tp.noteFailure(kind)\n"
         "\t\treturn sigFail\n"
@@ -4221,44 +4261,46 @@ static void tp_go_emit_runtime(tp_go_emit *emit)
         "\treturn sigFail\n"
         "}\n\n"
         "func (p *Parser) exitFrame(sig int) {\n"
-        "\tfr := p.frames[len(p.frames)-1]\n"
-        "\tp.frames = p.frames[:len(p.frames)-1]\n");
+        "\tidx := len(p.frames) - 1\n"
+        "\tfr := &p.frames[idx]\n"
+        "\tp.frames = p.frames[:idx]\n");
     if (plan->uses_slots) {
         tp_go_text(cursor, "\tif fr.slotCount > 0 {\n\t\tp.slotScopePop()\n\t}\n");
     }
     tp_go_text(cursor,
         "\tif sig != sigOk {\n"
         "\t\tp.nodes = p.nodes[:fr.savedNodes]\n"
-        "\t\tp.pos = fr.savedPos\n"
+        "\t\tp.pos = int(fr.savedPos)\n"
         "\t\tp.sinks = p.sinks[:fr.savedSink]\n"
-        "\t\tp.heldBase = fr.savedHeldBase\n"
+        "\t\tp.heldBase = int(fr.savedHeldBase)\n"
         "\t\tp.held = p.held[:fr.savedHeldLen]\n"
-        "\t\tp.contentEnd = fr.savedContent\n"
+        "\t\tp.contentEnd = int(fr.savedContent)\n"
         "\t\treturn\n"
         "\t}\n"
         "\tif (fr.flags & flagLadderDone) != 0 {\n"
         "\t\treturn\n"
         "\t}\n"
+        "\tsb := int(fr.sinkBase)\n"
         "\tif (fr.flags & flagLazyHidden) != 0 {\n"
-        "\t\tif len(p.sinks)-fr.sinkBase == 1 {\n"
-        "\t\t\tp.nodes[int(p.sinks[fr.sinkBase])*nodeStride+slotField] = fr.field\n"
+        "\t\tif len(p.sinks)-sb == 1 {\n"
+        "\t\t\tp.nodes[int(p.sinks[sb])*nodeStride+slotField] = fr.field\n"
         "\t\t\treturn\n"
         "\t\t}\n"
-        "\t\tp.wrapLazyHidden(fr.sinkBase, fr.kind, fr.field, fr.startByte)\n"
+        "\t\tp.wrapLazyHidden(sb, fr.kind, fr.field, fr.startByte)\n"
         "\t\treturn\n"
         "\t}\n"
         "\tif (fr.flags & ruleTransparent) != 0 {\n"
-        "\t\tif len(p.sinks) > fr.sinkBase {\n"
-        "\t\t\tp.nodes[int(p.sinks[fr.sinkBase])*nodeStride+slotField] = fr.field\n"
+        "\t\tif len(p.sinks) > sb {\n"
+        "\t\t\tp.nodes[int(p.sinks[sb])*nodeStride+slotField] = fr.field\n"
         "\t\t}\n"
         "\t\treturn\n"
         "\t}\n"
-        "\tp.closeNode(fr.node, fr.sinkBase)\n"
+        "\tp.closeNode(fr.node, sb)\n"
         "\tnOff := int(fr.node) * nodeStride\n"
         "\tif int32(p.contentEnd) > p.nodes[nOff+slotEnd] {\n"
         "\t\tp.nodes[nOff+slotEnd] = int32(p.contentEnd)\n"
         "\t}\n"
-        "\tp.sinks = append(p.sinks[:fr.sinkBase], fr.node)\n"
+        "\tp.sinks = append(p.sinks[:sb], fr.node)\n"
         "}\n\n"
         "func (p *Parser) resetState(input []byte, startSym int32, fastPeek bool) int32 {\n"
         "\tp.input = input\n"
@@ -4557,6 +4599,14 @@ static int tp_go_plan_build_unit(tp_go_plan *plan, uint32_t unit_index)
     unit->space_fast_class_id = TP_NO_INDEX;
     unit->space_rest_class_id = TP_NO_INDEX;
     unit->fast_peek_eligible = unit->extras.fast_peek_eligible ? 1 : 0;
+    unit->has_leading_trivia = 0;
+    for (index = 0u; index < unit->extras.count; index++) {
+        if (unit->extras.entries[index].policy == (uint8_t)TP_EXTRA_TRIVIA &&
+            unit->extras.entries[index].attach == (uint8_t)TP_EXTRA_ATTACH_LEADING) {
+            unit->has_leading_trivia = 1;
+            break;
+        }
+    }
 
     if (unit->extras.lead_closed)
         unit->extras_lead_mask_id = tp_go_intern_mask(plan, unit->extras.lead_bits);
