@@ -2537,6 +2537,19 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
         invocation->hot.has_fields[slot].epoch = invocation->hot.field_epoch;
         invocation->hot.has_fields[slot].name = name;
         invocation->hot.has_fields[slot].present = outcome->result.number != 0 ? 1u : 0u;
+        if (record->field_count == TA_RECORD_SHAPED && outcome->result.number != 0) {
+            ta_key key;
+            if (!ta_property_key(invocation, outcome->first, &key)) return;
+            const ta_record_shape *shape = record->compact.shape;
+            uint32_t found_slot = ta_shape_find(shape, &key);
+            if (found_slot < shape->count) {
+                uint32_t slot_index = ta_layout_cache_index(shape->identity, name);
+                invocation->layout_fields[slot_index].layout = shape->identity;
+                invocation->layout_fields[slot_index].name = name;
+                invocation->layout_fields[slot_index].slot = found_slot;
+                invocation->layout_fields[slot_index].epoch = invocation->layout_epoch;
+            }
+        }
     }
 }
 
@@ -4227,6 +4240,30 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             remaining -= cost;
                             ++ip;
                             continue;
+                        }
+                        /* An own key: the layout cache names its slot, or a pair holds it. */
+                        const ta_object *obj = ta_session_object_at(invocation, ref, TA_OBJECT_RECORD);
+                        if (obj != NULL && !ta_typed_indices(obj->value.ordinary.record)) {
+                            const ta_record *record = obj->value.ordinary.record;
+                            bool own = false;
+                            if (record->field_count == TA_RECORD_SHAPED) {
+                                uint32_t identity = record->compact.shape->identity;
+                                uint32_t slot_index = ta_layout_cache_index(identity, name);
+                                own = invocation->layout_fields[slot_index].layout == identity &&
+                                    invocation->layout_fields[slot_index].name == name &&
+                                    ((identity & UINT32_C(0x80000000)) || invocation->layout_fields[slot_index].epoch == invocation->layout_epoch);
+                            } else if (record->field_count < TA_RECORD_TABLE) {
+                                for (uint32_t k = 0; k < record->field_count && !own; ++k) {
+                                    const ta_map_pair *field = &ta_record_pairs(record)[k];
+                                    own = field->key.type == TA_STRING && (int32_t)field->key.value == name;
+                                }
+                            }
+                            if (own) {
+                                locals[ip->dst].number = 1;
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
                         }
                     }
                 }
