@@ -1193,7 +1193,7 @@ bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argumen
 /* builtin-date.c */
 /* What a clock effect's reply makes of the time it reads (ta_clock_effect): new Date()'s object, or
  * Date()'s string. */
-enum ta_date_form { TA_DATE_OBJECT = 1, TA_DATE_TEXT, TA_DATE_TEMPORAL = 16 /* and up: Temporal.Now's (builtin-temporal.c) */ };
+enum ta_date_form { TA_DATE_OBJECT = 1, TA_DATE_TEXT, TA_DATE_TEMPORAL = 16 /* Temporal.Now.instant's (builtin-temporal.c) */ };
 /* What a string form of a time value writes: which parts. */
 enum { TA_DATE_PART_DATE = 1, TA_DATE_PART_TIME = 2, TA_DATE_PART_UTC = 4, TA_DATE_PART_ISO = 8 };
 /* The string of a time value in a form (toString, toDateString, toTimeString, toUTCString or
@@ -1397,8 +1397,8 @@ bool ta_temporal_construct(ta_tinyscript_executor *state, const ta_temporal_call
 bool ta_temporal_constructor_properties(ta_tinyscript_executor *state, ta_record *record, uint32_t native);
 /* The Temporal namespace on the intrinsic global, when the family is built. */
 bool ta_temporal_build(ta_tinyscript_executor *state);
-/* Temporal.Now's result from the clock's reply on top of the stack (form TA_DATE_TEMPORAL and up). */
-bool ta_temporal_from_clock(ta_tinyscript_executor *state, unsigned form);
+/* Temporal.Now.instant's result from the clock's reply on top of the stack (form TA_DATE_TEMPORAL). */
+bool ta_temporal_from_clock(ta_tinyscript_executor *state);
 /* ToPrimitive by a Temporal toString, toJSON, toLocaleString or valueOf found on the record. */
 bool ta_temporal_primitive(ta_tinyscript_executor *state, const ta_primitive_call *call);
 

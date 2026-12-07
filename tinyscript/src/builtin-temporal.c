@@ -386,6 +386,17 @@ bool ta_temporal_digits(ta_tinyscript_executor *state, ta_binary64 options, int 
 static const char *const ta_unit_names[] = {"year", "month", "week", "day", "hour", "minute", "second", "millisecond", "microsecond",
     "nanosecond", "years", "months", "weeks", "days", "hours", "minutes", "seconds", "milliseconds", "microseconds", "nanoseconds", "auto", NULL};
 
+/* ValidateTemporalUnitValue: a unit read is in the request's group, or is auto where it is allowed, or unset. */
+static bool ta_unit_allowed(ta_tinyscript_executor *state, const ta_unit_request *request, ta_temporal_unit unit)
+{
+    if (unit == TA_UNIT_UNSET) return true;
+    if (unit == TA_UNIT_AUTO) return request->allow_auto || ta_temporal_range_error(state, "auto is not allowed here");
+    if ((request->group == TA_UNITS_DATE && !ta_unit_date(unit)) || (request->group == TA_UNITS_TIME && ta_unit_date(unit)) ||
+        (request->group == TA_UNITS_TIME_DAY && ta_unit_calendar(unit)))
+        return ta_temporal_range_error(state, "Unit not allowed here");
+    return true;
+}
+
 bool ta_temporal_unit_option(ta_tinyscript_executor *state, const ta_unit_request *request, ta_temporal_unit *unit)
 {
     int choice;
@@ -395,16 +406,8 @@ bool ta_temporal_unit_option(ta_tinyscript_executor *state, const ta_unit_reques
         *unit = request->fallback;
         return true;
     }
-    if (choice == 20) {
-        if (!request->allow_auto) return ta_temporal_range_error(state, "auto is not allowed here");
-        *unit = TA_UNIT_AUTO;
-        return true;
-    }
-    *unit = (ta_temporal_unit)(choice % 10);
-    if ((request->group == TA_UNITS_DATE && !ta_unit_date(*unit)) || (request->group == TA_UNITS_TIME && ta_unit_date(*unit)) ||
-        (request->group == TA_UNITS_TIME_DAY && ta_unit_calendar(*unit)))
-        return ta_temporal_range_error(state, "Unit not allowed here");
-    return true;
+    *unit = choice == 20 ? TA_UNIT_AUTO : (ta_temporal_unit)(choice % 10);
+    return ta_unit_allowed(state, request, *unit);
 }
 
 static int64_t ta_power_of_ten(int exponent)
@@ -451,17 +454,20 @@ bool ta_temporal_validate_increment(ta_tinyscript_executor *state, ta_increment_
 
 bool ta_temporal_difference_settings(ta_tinyscript_executor *state, const ta_difference_request *request, ta_difference_settings *settings)
 {
+    /* GetDifferenceSettings: every option is read before any is validated. */
     ta_binary64 options = request->options;
-    ta_temporal_unit largest;
-    if (!ta_temporal_unit_option(state, &(ta_unit_request){options, "largestUnit", request->group, TA_UNIT_AUTO, true, false}, &largest))
-        return false;
-    if (largest != TA_UNIT_AUTO && largest > request->smallest_allowed) return ta_temporal_range_error(state, "largestUnit not allowed");
-    if (!ta_temporal_increment(state, options, &settings->rounding.increment) ||
+    ta_unit_request any = {options, "largestUnit", TA_UNITS_DATE_TIME, TA_UNIT_UNSET, true, false};
+    ta_temporal_unit largest, smallest;
+    if (!ta_temporal_unit_option(state, &any, &largest) || !ta_temporal_increment(state, options, &settings->rounding.increment) ||
         !ta_temporal_rounding_mode(state, (ta_rounding_request){options, TA_ROUND_TRUNC}, &settings->rounding.mode)) return false;
+    any.name = "smallestUnit";
+    if (!ta_temporal_unit_option(state, &any, &smallest) ||
+        !ta_unit_allowed(state, &(ta_unit_request){.group = request->group, .allow_auto = true}, largest)) return false;
+    if (largest == TA_UNIT_UNSET) largest = TA_UNIT_AUTO;
+    if (largest != TA_UNIT_AUTO && largest > request->smallest_allowed) return ta_temporal_range_error(state, "largestUnit not allowed");
     if (request->since) settings->rounding.mode = ta_negate_rounding_mode(settings->rounding.mode);
-    ta_temporal_unit smallest;
-    if (!ta_temporal_unit_option(state, &(ta_unit_request){options, "smallestUnit", request->group, request->fallback_smallest, false, false}, &smallest))
-        return false;
+    if (!ta_unit_allowed(state, &(ta_unit_request){.group = request->group}, smallest)) return false;
+    if (smallest == TA_UNIT_UNSET) smallest = request->fallback_smallest;
     if (smallest > request->smallest_allowed) return ta_temporal_range_error(state, "smallestUnit not allowed");
     ta_temporal_unit default_largest = request->default_largest < smallest ? request->default_largest : smallest;
     if (largest == TA_UNIT_AUTO) largest = default_largest;
@@ -662,7 +668,7 @@ static bool ta_duration_round(ta_tinyscript_executor *state, const ta_duration *
     if (ta_tag_kind(round_to.bits) == TA_VOID) return ta_temporal_type_error(state, "round requires options");
     ta_temporal_unit smallest = TA_UNIT_UNSET, largest;
     if (ta_tag_kind(round_to.bits) == TA_STRING) {
-        if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+        if (!ta_new_record(state, NULL, NULL)) return false;
         options = ta_pack_value(TA_RECORD, ta_pop(state));
         if (!ta_temporal_named_field(state, (ta_temporal_field){ta_unpack_scalar(options), "smallestUnit"}, round_to)) return false;
     } else if (!ta_temporal_options(state, round_to, &options)) return false;
@@ -707,7 +713,7 @@ static bool ta_duration_total(ta_tinyscript_executor *state, const ta_duration *
     ta_binary64 options = total_of;
     if (ta_tag_kind(total_of.bits) == TA_VOID) return ta_temporal_type_error(state, "total requires options");
     if (ta_tag_kind(total_of.bits) == TA_STRING) {
-        if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+        if (!ta_new_record(state, NULL, NULL)) return false;
         options = ta_pack_value(TA_RECORD, ta_pop(state));
         if (!ta_temporal_named_field(state, (ta_temporal_field){ta_unpack_scalar(options), "unit"}, total_of)) return false;
     } else if (!ta_temporal_options(state, total_of, &options)) return false;
@@ -803,50 +809,37 @@ static bool ta_duration_construct(ta_tinyscript_executor *state, const ta_tempor
 
 /* --- Temporal.Now --------------------------------------------------------------------------------- */
 
-/* A Now function's clock effect: the reply makes its result (ta_temporal_from_clock). The form
- * names the function and its time zone: UTC, or an offset of whole hours; after those, the forms
- * of zonedDateTimeISO in an Etc/GMT zone (the other functions take only its offset). */
-enum { TA_NOW_FUNCTIONS = 4, TA_NOW_ZONES = 48, TA_NOW_ETC = TA_DATE_TEMPORAL + 1 + TA_NOW_FUNCTIONS * TA_NOW_ZONES, TA_NOW_ETC_WEST = 12 };
-
+/* Temporal.Now: instant is the clock effect, whose reply makes it (ta_temporal_from_clock); the
+ * others read the clock through Date.now, journaled (d-native-coercion-replay), after their time
+ * zone, and make their result here. */
 static bool ta_now(ta_tinyscript_executor *state, const ta_temporal_call *call)
 {
     if (call->id == TA_NATIVE_TEMPORAL_NOW_TIMEZONEID) return ta_ascii_value(state, ta_text("UTC"));
     if (call->id == TA_NATIVE_TEMPORAL_NOW_INSTANT) return ta_clock_effect(state, (enum ta_date_form)TA_DATE_TEMPORAL);
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0), now;
     ta_time_zone zone = {TA_ZONE_UTC, 0};
     if (call->args.count && ta_tag_kind(call->args.values[0].bits) != TA_VOID && !ta_temporal_zone(state, call->args.values[0], &zone)) return false;
-    if (zone.kind == TA_ZONE_OFFSET && zone.minutes % 60)
-        return ta_unsupported(state, "Temporal.Now with an offset time zone of other than whole hours");
-    unsigned code = zone.kind == TA_ZONE_UTC ? 0 : (unsigned)(zone.minutes / 60 + 24);
-    unsigned function = call->id - TA_NATIVE_TEMPORAL_NOW_ZONEDDATETIMEISO;
-    if (zone.kind == TA_ZONE_ETC && function == 0) return ta_clock_effect(state, (enum ta_date_form)(TA_NOW_ETC + zone.minutes / 60 + TA_NOW_ETC_WEST));
-    return ta_clock_effect(state, (enum ta_date_form)(TA_DATE_TEMPORAL + 1 + function * TA_NOW_ZONES + code));
-}
-
-bool ta_temporal_from_clock(ta_tinyscript_executor *state, unsigned form)
-{
-    ta_wide epoch = ta_wide_multiply(ta_wide_of((int64_t)ta_pop(state)), 1000000);
-    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
-    ta_temporal_slots slots = {.kind = TA_TEMPORAL_INSTANT};
-    if (form == TA_DATE_TEMPORAL) {
-        slots.value.epoch = epoch;
-        return ta_temporal_object(state, &slots, undefined);
-    }
-    unsigned function = (form - TA_DATE_TEMPORAL - 1) / TA_NOW_ZONES, code = (form - TA_DATE_TEMPORAL - 1) % TA_NOW_ZONES;
-    ta_time_zone zone = code ? (ta_time_zone){TA_ZONE_OFFSET, ((int32_t)code - 24) * 60} : (ta_time_zone){TA_ZONE_UTC, 0};
-    if (form >= TA_NOW_ETC) {
-        function = 0;
-        zone = (ta_time_zone){TA_ZONE_ETC, ((int32_t)form - TA_NOW_ETC - TA_NOW_ETC_WEST) * 60};
-    }
-    if (function == 0) {
-        slots = (ta_temporal_slots){.kind = TA_TEMPORAL_ZONED_DATE_TIME, .zone = zone};
+    if (!ta_replay_invoke(state, &(ta_replay_invocation){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_DATE_NOW), undefined,
+            "Temporal.Now reading the clock outside a call it can make again"}, &now)) return false;
+    ta_wide epoch = ta_wide_multiply(ta_wide_of((int64_t)now.number), 1000000);
+    ta_temporal_slots slots = {.kind = TA_TEMPORAL_ZONED_DATE_TIME, .zone = zone};
+    if (call->id == TA_NATIVE_TEMPORAL_NOW_ZONEDDATETIMEISO) {
         slots.value.epoch = epoch;
         return ta_temporal_object(state, &slots, undefined);
     }
     ta_iso_date_time local = ta_temporal_local(epoch, zone);
-    slots = (ta_temporal_slots){.kind = function == 1 ? TA_TEMPORAL_PLAIN_DATE_TIME : function == 2 ? TA_TEMPORAL_PLAIN_DATE : TA_TEMPORAL_PLAIN_TIME};
-    slots.value.plain.date = function == 3 ? (ta_iso_date){1972, 1, 1} : local.date;
-    slots.value.plain.time = function == 2 ? (ta_iso_time){0, 0, 0, 0, 0, 0} : local.time;
+    slots = (ta_temporal_slots){.kind = call->id == TA_NATIVE_TEMPORAL_NOW_PLAINDATETIMEISO ? TA_TEMPORAL_PLAIN_DATE_TIME :
+                                        call->id == TA_NATIVE_TEMPORAL_NOW_PLAINDATEISO ? TA_TEMPORAL_PLAIN_DATE : TA_TEMPORAL_PLAIN_TIME};
+    slots.value.plain.date = call->id == TA_NATIVE_TEMPORAL_NOW_PLAINTIMEISO ? (ta_iso_date){1972, 1, 1} : local.date;
+    slots.value.plain.time = call->id == TA_NATIVE_TEMPORAL_NOW_PLAINDATEISO ? (ta_iso_time){0, 0, 0, 0, 0, 0} : local.time;
     return ta_temporal_object(state, &slots, undefined);
+}
+
+bool ta_temporal_from_clock(ta_tinyscript_executor *state)
+{
+    ta_temporal_slots slots = {.kind = TA_TEMPORAL_INSTANT};
+    slots.value.epoch = ta_wide_multiply(ta_wide_of((int64_t)ta_pop(state)), 1000000);
+    return ta_temporal_object(state, &slots, ta_pack_value(TA_VOID, 0));
 }
 
 /* --- Dispatch ------------------------------------------------------------------------------------- */

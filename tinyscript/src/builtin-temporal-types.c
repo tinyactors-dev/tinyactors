@@ -880,17 +880,34 @@ static bool ta_getter_value(ta_tinyscript_executor *state, const ta_temporal_slo
 
 /* --- Strings ------------------------------------------------------------------------------------------ */
 
-/* The options of a date-time's toString: digits, rounding mode and smallest unit. */
-typedef struct { ta_precision precision; ta_rounding_mode mode; } ta_string_rounding;
+/* A toString's smallestUnit, read as any unit and checked once every option is read: a time unit
+ * of minutes or smaller. */
+static bool ta_string_smallest(ta_tinyscript_executor *state, ta_binary64 options, ta_temporal_unit *smallest)
+{
+    return ta_temporal_unit_option(state, &(ta_unit_request){options, "smallestUnit", TA_UNITS_DATE_TIME, TA_UNIT_UNSET, true, false}, smallest);
+}
+
+static bool ta_string_smallest_valid(ta_tinyscript_executor *state, ta_temporal_unit smallest)
+{
+    if (smallest == TA_UNIT_AUTO || (smallest != TA_UNIT_UNSET && ta_unit_date(smallest)))
+        return ta_temporal_range_error(state, "Unit not allowed here");
+    return smallest != TA_UNIT_HOUR || ta_temporal_range_error(state, "smallestUnit must be minutes or smaller");
+}
+
+/* The options of a date-time's toString: digits, rounding mode and smallest unit; an Instant's also
+ * reads its timeZone option into zone (when not NULL) before the unit is checked. */
+typedef struct { ta_precision precision; ta_rounding_mode mode; ta_binary64 *zone; } ta_string_rounding;
 static bool ta_string_precision(ta_tinyscript_executor *state, ta_binary64 options, ta_string_rounding *rounding)
 {
     int digits;
     ta_temporal_unit smallest;
     if (!ta_temporal_digits(state, options, &digits) ||
         !ta_temporal_rounding_mode(state, (ta_rounding_request){options, TA_ROUND_TRUNC}, &rounding->mode) ||
-        !ta_temporal_unit_option(state, &(ta_unit_request){options, "smallestUnit", TA_UNITS_TIME, TA_UNIT_UNSET, false, false}, &smallest))
+        !ta_string_smallest(state, options, &smallest))
         return false;
-    if (smallest == TA_UNIT_HOUR) return ta_temporal_range_error(state, "smallestUnit must be minutes or smaller");
+    if (rounding->zone && ta_tag_kind(options.bits) != TA_VOID &&
+        !ta_temporal_get(state, (ta_temporal_property){options, "timeZone"}, rounding->zone)) return false;
+    if (!ta_string_smallest_valid(state, smallest)) return false;
     rounding->precision = ta_temporal_precision(smallest, digits);
     return true;
 }
@@ -927,7 +944,7 @@ static bool ta_date_time_string(ta_tinyscript_executor *state, const ta_temporal
 {
     ta_binary64 options;
     ta_show show = TA_SHOW_AUTO;
-    ta_string_rounding rounding;
+    ta_string_rounding rounding = {.zone = NULL};
     if (!ta_temporal_options(state, options_value, &options) || !ta_show_calendar(state, options, &show) ||
         !ta_string_precision(state, options, &rounding)) return false;
     ta_precision precision = rounding.precision;
@@ -945,7 +962,7 @@ static bool ta_date_time_string(ta_tinyscript_executor *state, const ta_temporal
 static bool ta_time_string(ta_tinyscript_executor *state, const ta_temporal_slots *slots, ta_binary64 options_value)
 {
     ta_binary64 options;
-    ta_string_rounding rounding;
+    ta_string_rounding rounding = {.zone = NULL};
     if (!ta_temporal_options(state, options_value, &options) || !ta_string_precision(state, options, &rounding)) return false;
     ta_precision precision = rounding.precision;
     ta_time_sum time = ta_round_time(slots->value.plain.time, &(ta_rounding){precision.increment, precision.unit, rounding.mode});
@@ -981,9 +998,8 @@ static bool ta_exact_string(ta_tinyscript_executor *state, const ta_exact_format
 static bool ta_instant_string(ta_tinyscript_executor *state, ta_wide epoch, ta_binary64 options_value)
 {
     ta_binary64 options, zone_value = ta_pack_value(TA_VOID, 0);
-    ta_string_rounding rounding;
+    ta_string_rounding rounding = {.zone = &zone_value};
     if (!ta_temporal_options(state, options_value, &options) || !ta_string_precision(state, options, &rounding)) return false;
-    if (ta_tag_kind(options.bits) != TA_VOID && !ta_temporal_get(state, (ta_temporal_property){options, "timeZone"}, &zone_value)) return false;
     ta_exact_format format = {epoch, {TA_ZONE_UTC, 0}, false, false, TA_SHOW_NEVER, TA_SHOW_NEVER, rounding};
     if (ta_tag_kind(zone_value.bits) != TA_VOID) {
         if (!ta_temporal_zone(state, zone_value, &format.zone)) return false;
@@ -1005,12 +1021,12 @@ static bool ta_zoned_string(ta_tinyscript_executor *state, const ta_temporal_slo
         !ta_temporal_digits(state, options, &digits) ||
         !ta_temporal_option(state, &(ta_option_request){options, "offset", offsets, 0}, &offset) ||
         !ta_temporal_rounding_mode(state, (ta_rounding_request){options, TA_ROUND_TRUNC}, &mode) ||
-        !ta_temporal_unit_option(state, &(ta_unit_request){options, "smallestUnit", TA_UNITS_TIME, TA_UNIT_UNSET, false, false}, &smallest) ||
-        !ta_temporal_option(state, &(ta_option_request){options, "timeZoneName", names, 0}, &name)) return false;
-    if (smallest == TA_UNIT_HOUR) return ta_temporal_range_error(state, "smallestUnit must be minutes or smaller");
+        !ta_string_smallest(state, options, &smallest) ||
+        !ta_temporal_option(state, &(ta_option_request){options, "timeZoneName", names, 0}, &name) ||
+        !ta_string_smallest_valid(state, smallest)) return false;
     precision = ta_temporal_precision(smallest, digits);
     ta_exact_format format = {slots->value.epoch, slots->zone, true, offset == 0, name == 0 ? TA_SHOW_AUTO : name == 1 ? TA_SHOW_NEVER : TA_SHOW_CRITICAL, show,
-                              {precision, mode}};
+                              {precision, mode, NULL}};
     return ta_exact_string(state, &format);
 }
 
@@ -1190,7 +1206,7 @@ static bool ta_round(ta_tinyscript_executor *state, const ta_temporal_slots *slo
     ta_binary64 options = round_to;
     if (ta_tag_kind(round_to.bits) == TA_VOID) return ta_temporal_type_error(state, "round requires options");
     if (ta_tag_kind(round_to.bits) == TA_STRING) {
-        if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+        if (!ta_new_record(state, NULL, NULL)) return false;
         options = ta_pack_value(TA_RECORD, ta_pop(state));
         if (!ta_temporal_named_field(state, (ta_temporal_field){ta_unpack_scalar(options), "smallestUnit"}, round_to)) return false;
     } else if (!ta_temporal_options(state, round_to, &options)) return false;
@@ -1499,7 +1515,7 @@ bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_ca
             if (ta_tag_kind(first.bits) == TA_VOID) return ta_temporal_type_error(state, "getTimeZoneTransition requires a direction");
             ta_binary64 options = first;
             if (ta_tag_kind(first.bits) == TA_STRING) {
-                if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+                if (!ta_new_record(state, NULL, NULL)) return false;
                 options = ta_pack_value(TA_RECORD, ta_pop(state));
                 if (!ta_temporal_named_field(state, (ta_temporal_field){ta_unpack_scalar(options), "direction"}, first)) return false;
             } else if (!ta_temporal_options(state, first, &options)) return false;

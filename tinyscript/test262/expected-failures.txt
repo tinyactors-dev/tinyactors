@@ -950,34 +950,6 @@ built-ins/Symbol/for/description.js
 built-ins/Symbol/for/to-string-err.js
 built-ins/Symbol/prototype/description/this-val-non-symbol.js
 
-# built-ins/Temporal: 26 failing (runtime-error 26); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
-built-ins/Temporal/Duration/get-prototype-from-constructor-throws.js
-built-ins/Temporal/Duration/prototype/round/string-shorthand-no-object-prototype-pollution.js
-built-ins/Temporal/Duration/prototype/total/string-shorthand-no-object-prototype-pollution.js
-built-ins/Temporal/Instant/get-prototype-from-constructor-throws.js
-built-ins/Temporal/Instant/prototype/round/string-shorthand-no-object-prototype-pollution.js
-built-ins/Temporal/Instant/prototype/since/options-read-before-algorithmic-validation.js
-built-ins/Temporal/Instant/prototype/toString/options-read-before-algorithmic-validation.js
-built-ins/Temporal/Instant/prototype/until/options-read-before-algorithmic-validation.js
-built-ins/Temporal/Now/zonedDateTimeISO/timezone-string-multiple-offsets.js
-built-ins/Temporal/Now/zonedDateTimeISO/timezone-string.js
-built-ins/Temporal/PlainDate/get-prototype-from-constructor-throws.js
-built-ins/Temporal/PlainDate/prototype/since/options-read-before-algorithmic-validation.js
-built-ins/Temporal/PlainDate/prototype/until/options-read-before-algorithmic-validation.js
-built-ins/Temporal/PlainDateTime/get-prototype-from-constructor-throws.js
-built-ins/Temporal/PlainDateTime/prototype/round/string-shorthand-no-object-prototype-pollution.js
-built-ins/Temporal/PlainMonthDay/get-prototype-from-constructor-throws.js
-built-ins/Temporal/PlainTime/get-prototype-from-constructor-throws.js
-built-ins/Temporal/PlainTime/prototype/round/string-shorthand-no-object-prototype-pollution.js
-built-ins/Temporal/PlainTime/prototype/since/options-read-before-algorithmic-validation.js
-built-ins/Temporal/PlainTime/prototype/until/options-read-before-algorithmic-validation.js
-built-ins/Temporal/PlainYearMonth/get-prototype-from-constructor-throws.js
-built-ins/Temporal/PlainYearMonth/prototype/since/options-read-before-algorithmic-validation.js
-built-ins/Temporal/PlainYearMonth/prototype/until/options-read-before-algorithmic-validation.js
-built-ins/Temporal/ZonedDateTime/get-prototype-from-constructor-throws.js
-built-ins/Temporal/ZonedDateTime/prototype/round/string-shorthand-no-object-prototype-pollution.js
-built-ins/Temporal/ZonedDateTime/prototype/toString/options-read-before-algorithmic-validation.js
-
 # built-ins/TypedArray: 74 failing (0 run now: none; 74 not run)
 built-ins/TypedArray/from/arylk-get-length-error.js
 built-ins/TypedArray/from/arylk-to-length-error.js

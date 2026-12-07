@@ -47,5 +47,16 @@ export function main() {
   const options = { get overflow() { log.push("overflow"); return { toString() { log.push("toString"); return "reject"; } }; } };
   if (T.PlainDate.from(bag, options).toString() !== "2021-02-03" ||
       log.join() !== "calendar,day,month,monthCode,year,overflow,toString") return 17;
+  // Every option is read before one is rejected; a new target's prototype getter runs; Now takes
+  // any offset.
+  log.length = 0;
+  const reader = new Proxy({ largestUnit: "week", smallestUnit: "hour" }, { get(target, key) { log.push(String(key)); return target[key]; } });
+  try { i.since(i, reader); return 18; } catch (e) {
+    if (!(e instanceof RangeError) || log.join() !== "largestUnit,roundingIncrement,roundingMode,smallestUnit") return 18;
+  }
+  const target = function () {}.bind();
+  Object.defineProperty(target, "prototype", { get() { log.push("prototype"); return T.PlainTime.prototype; } });
+  if (Reflect.construct(T.PlainDate, [2020, 1, 1], target).toString !== T.PlainTime.prototype.toString ||
+      T.Now.zonedDateTimeISO("+05:45").offset !== "+05:45") return 19;
   return 0;
 }

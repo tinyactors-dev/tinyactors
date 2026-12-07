@@ -745,8 +745,12 @@ bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_tar
     ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
     *prototype = ta_pack_value(TA_VOID, 0);
     ta_record_lookup(state, (ta_record_key){ta_record_at(state, ta_unpack_scalar(new_target)), &key}, &prototype->bits);
-    /* A getter would run guest code, which a native does not: refused rather than read as no prototype. */
-    if (ta_tag_kind(prototype->bits) == TA_ACCESSOR) return ta_unsupported(state, "a new target whose prototype is an accessor (a native calls no guest code)");
+    /* A getter runs guest code: a restartable native journals it (d-native-coercion-replay); any
+     * other native refuses it rather than read it as no prototype. */
+    if (ta_tag_kind(prototype->bits) == TA_ACCESSOR &&
+        !ta_replay_getter(state, &(ta_getter_read){prototype->bits, new_target,
+                                                   "a new target whose prototype is an accessor (a native calls no guest code)"}, prototype))
+        return false;
     ta_binary64 backing = *prototype;
     if (!ta_function_properties(state, &backing)) return false;
     ta_mark_prototype(state, *prototype);
