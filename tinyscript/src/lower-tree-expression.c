@@ -3174,7 +3174,7 @@ typedef struct {
  * outer scope's name never shadows (outer). */
 typedef struct { ta_bytes name; uint8_t kind; uint32_t slot; bool outer; } ta_tree_eval_entry;
 
-static bool ta_tree_eval_cell(uint8_t kind) { return kind == 'l' || kind == 'c' || kind == 'f'; }
+static bool ta_tree_eval_cell(uint8_t kind) { return kind == 'l' || kind == 'c' || kind == 'f' || kind == 'p'; }
 
 static bool ta_tree_eval_name(ta_tree_eval_scope *scope, const ta_tree_eval_entry *entry)
 {
@@ -3286,9 +3286,13 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
     uint32_t offset = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
     for (uint32_t i = 0; i < lowering->local_count; ++i) {
         const ta_tree_local *local = &lowering->locals[i];
-        if (local->binding == TA_RESOLVE_NONE || ta_tree_private_binding(&resolved->bindings[local->binding])) continue;
+        if (local->binding == TA_RESOLVE_NONE) continue;
         const ta_resolved_binding *binding = &resolved->bindings[local->binding];
-        uint8_t kind = !local->cell ? 'u' : binding->kind == TA_BIND_CONST || binding->kind == TA_BIND_SELF ||
+        /* A class's private name the code may use ('p'): its symbol's cell, which the code's own class
+         * around it takes for its name (linked.c, ta_direct_head). */
+        bool private_name = ta_tree_private_binding(binding);
+        if (private_name && !local->cell) continue;
+        uint8_t kind = private_name ? 'p' : !local->cell ? 'u' : binding->kind == TA_BIND_CONST || binding->kind == TA_BIND_SELF ||
             binding->kind == TA_BIND_IMPORT ? 'c' : 'l';
         if (!ta_tree_eval_name(scope, &(ta_tree_eval_entry){binding->name, kind, local->slot, false})) return 0;
     }

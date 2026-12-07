@@ -183,6 +183,36 @@ export function main() { return eval("1 + 1"); }
 if (false) eval("2");
     </file>
     <command args="run direct-eval.js"><stdout>2</stdout></command>
+  </case>
+  <case id="direct-eval-private-names">
+    <description>Direct eval in a class body names the class's private fields, methods, accessors and static elements, from a method, a static method or a field initializer: the eval code is linked inside a class of its own that declares the same private names, and each takes the caller's name of that spelling. A receiver without the field throws a TypeError, and a private name no class around the call declares is a SyntaxError. Before, it was refused. The expected text is Node 22's.</description>
+    <file name="order.js">"use strict";
+class Order {
+  #total = 44;
+  #code() { return "A-" + this.#total; }
+  get #label() { return "order"; }
+  static #count = 3;
+  note = eval("this.#code()");
+  read() { return eval("this.#total + 1"); }
+  label() { return eval("this.#label"); }
+  set(v) { eval("this.#total = v"); return this.#total; }
+  has(o) { return eval("#total in o"); }
+  static count() { return eval("Order.#count"); }
+}
+const o = new Order();
+console.log(o.note, o.read(), o.label(), o.set(7), o.has(o), o.has({}), Order.count());
+class Other { #total = 1; }
+try { o.read.call(new Other()); } catch (e) { console.log(e.constructor.name); }
+try { eval("this.#nope"); } catch (e) { console.log(e.constructor.name); }
+const plain = 5; console.log(eval("plain + 1"));</file>
+    <command args="run --script order.js"><stdout>A-44 45 order 7 true false 3
+TypeError
+SyntaxError
+6</stdout></command>
+    <command args="run --target wasm-host --script order.js"><stdout>A-44 45 order 7 true false 3
+TypeError
+SyntaxError
+6</stdout></command>
   </case><case id="eval-completion-values"><description>Eval code's value is its completion value: an assignment or update statement gives its value, a loop the last value its body gave, and a break or continue out of a finally the finally's own value (undefined when it gave none), as Node gives them.</description><file name="completion.js">const lines = [{ price: 15 }, { price: 20 }];
 console.log(eval("var total = 0; for (const line of lines) total += line.price"));
 console.log(eval("var count = 0; for (const key in lines[0]) count++"), eval("var paid = 0; while (paid &lt; 2) paid = paid + 1"));

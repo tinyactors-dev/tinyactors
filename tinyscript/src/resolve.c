@@ -1701,6 +1701,26 @@ uint32_t ta_resolve_find(ta_resolve_table table, uint32_t start)
     return *(const uint32_t *)(const void *)(bytes + (size_t)low * size) == start ? low : TA_RESOLVE_NONE;
 }
 
+uint32_t ta_resolve_function_of(const ta_resolved_source *resolved, uint32_t start, uint32_t end)
+{
+    uint32_t exact = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count, sizeof *resolved->functions}, start);
+    if (exact != TA_RESOLVE_NONE) return exact;
+    uint32_t low = 0, high = resolved->function_count;
+    while (low < high) {
+        uint32_t mid = low + (high - low) / 2;
+        if (resolved->functions[mid].start <= start) low = mid + 1;
+        else high = mid;
+    }
+    /* Back from the last entry at or before start: a function before it ends before it; one around
+     * it ends after it, and the search stops there. */
+    for (uint32_t at = low; at > 0; --at) {
+        const ta_resolved_function *function = &resolved->functions[at - 1];
+        if (function->end == end) return at - 1;
+        if (function->end > end) break;
+    }
+    return TA_RESOLVE_NONE;
+}
+
 /* Whether a binding is lexical where it is declared: let, const, class and a catch parameter, and
  * a function declared in a block (strict code; at a function's or the top level it is var-like). */
 static bool ta_resolve_lexical(const ta_resolved_source *resolved, const ta_resolved_binding *binding)

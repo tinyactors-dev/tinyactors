@@ -67,6 +67,13 @@ static const char ta_eval_tail[] = "\n}.call(globalThis);}";
 static const char ta_direct_head[] = "export function main(){const $tinyscript$eval = function(){";
 static const char ta_direct_middle[] = "\n};";
 static const char ta_direct_tail[] = "return $tinyscript$eval;}";
+/* Direct eval code whose caller is in a class body: the closure is made inside a class of its own
+ * that declares the caller's private names (the records' 'p' lines, each "#name;" between the
+ * head and the open), so the code may name them; ta_direct_eval_link gives each of that class's
+ * private names the caller's cell of the same spelling. */
+static const char ta_direct_class_head[] = "export function main(){let $tinyscript$eval;(class{";
+static const char ta_direct_class_open[] = "[($tinyscript$eval = function(){";
+static const char ta_direct_class_middle[] = "\n}, 0)](){}});";
 /* The heads of the other kinds CreateDynamicFunction makes (20.2.1.1.1), by TA_LINKED_KIND_ minus the
  * async kind's: the same prefix, then the kind's keywords. */
 static const char *const ta_linked_kind_heads[] = {
@@ -212,6 +219,22 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed);
  * refuses. Then the closure is called with the caller's this, its result the call's. */
 typedef struct { ta_binary64 closure; uint32_t base; bool truth_result; } ta_direct_link;
 
+/* The records' line of a private name ('p') spelled as name (UTF-16 units), whose cell the code's own
+ * class around it took (ta_direct_class_head); UINT32_MAX when none. */
+static uint32_t ta_direct_private_line(ta_bytes records, ta_bytes name)
+{
+    size_t count = records.length / 2;
+    uint32_t line = 0;
+    for (size_t at = 0; at < count; ++line) {
+        size_t end = at;
+        while (end < count && (records.data[2 * end] | records.data[2 * end + 1] << 8) != '\n') ++end;
+        if ((records.data[2 * at] | records.data[2 * at + 1] << 8) == 'p' && 2 * (end - at - 1) == name.length &&
+            ta_equal((ta_bytes){records.data + 2 * (at + 1), name.length}, name)) return line;
+        at = end + 1;
+    }
+    return UINT32_MAX;
+}
+
 static bool ta_direct_eval_link(ta_tinyscript_executor *state, const ta_direct_link *link)
 {
     uint32_t base = link->base - 3;
@@ -226,6 +249,16 @@ static bool ta_direct_eval_link(ta_tinyscript_executor *state, const ta_direct_l
         if (cell && ta_tag_kind(index.bits) == TA_ARRAY) continue; /* $tinyscript$templates stays main()'s own cache. */
         /* $tinyscript$eval, which eval code holding a direct eval of its own captures with every name. */
         if (cell && index.bits == link->closure.bits) continue;
+        /* A private name of the code's own class: the caller's of the same spelling. */
+        const ta_symbol *private_name = cell ? ta_private_symbol(state, index) : NULL;
+        if (private_name) {
+            ta_string_view spelling;
+            if (!ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = private_name->description}), &spelling))
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            uint32_t line = ta_direct_private_line(text.units, spelling.units);
+            if (line == UINT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            index = (ta_binary64){.number = line};
+        }
         if (!cell || ta_tag_kind(index.bits) != TA_NUMBER) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         /* The records' line of the index, and how many cells come before it. */
         uint32_t wanted = (uint32_t)index.number, line = 0, cell_index = 0;
@@ -236,12 +269,13 @@ static bool ta_direct_eval_link(ta_tinyscript_executor *state, const ta_direct_l
             bool first = at == 0 || (text.units.data[2 * at - 2] | text.units.data[2 * at - 1] << 8) == '\n';
             if (!first) continue;
             if (line == wanted) { kind = unit; break; }
-            if (unit == 'l' || unit == 'c' || unit == 'f') ++cell_index;
+            if (unit == 'l' || unit == 'c' || unit == 'f' || unit == 'p') ++cell_index;
             ++line;
         }
         if (kind == 'u')
             return ta_unsupported(state, "a direct eval reading a binding of a module, which its code cannot reach yet");
-        if ((kind != 'l' && kind != 'c' && kind != 'f') || cell_index + 2 >= cells->count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if ((kind != 'l' && kind != 'c' && kind != 'f' && kind != 'p') || cell_index + 2 >= cells->count)
+            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         closure->cells[k] = cells->cells[cell_index + 2];
     }
     state->hot.value_count = base;
@@ -626,6 +660,30 @@ static size_t ta_linked_decoding_room(ta_bytes image)
     return (largest + 1) * sizeof(ta_instruction);
 }
 
+/* The private names of a direct eval's records ('p' lines), each "#name;" for the class of its own
+ * (ta_direct_class_head); *any is whether there is one. A name beyond ASCII is not written yet: false. */
+static bool ta_direct_private_names(ta_bytes records, ta_buffer *text, bool *any)
+{
+    size_t at = 0, count = records.length / 2;
+    *any = false;
+    while (at < count) {
+        size_t end = at + 1;
+        while (end < count && (records.data[2 * end] | records.data[2 * end + 1] << 8) != '\n') ++end;
+        if ((records.data[2 * at] | records.data[2 * at + 1] << 8) == 'p') {
+            if (text->length + (end - at) + 1 > text->capacity) return false;
+            for (size_t unit = at + 1; unit < end; ++unit) {
+                uint16_t code = (uint16_t)(records.data[2 * unit] | records.data[2 * unit + 1] << 8);
+                if (code >= 0x80) return false;
+                text->data[text->length++] = (uint8_t)code;
+            }
+            text->data[text->length++] = ';';
+            *any = true;
+        }
+        at = end + 1;
+    }
+    return true;
+}
+
 /* Compiles a source into a new entry, in a workspace from the allocator for the call only. */
 /* The declarations of a direct eval's names (ta_direct_head): one line of the records (UTF-16 code
  * units: a kind, 'l', 'c', 'm', 'n' or 'u', then the name) each, "let name = index;" or "const name =
@@ -644,7 +702,7 @@ static bool ta_direct_declarations(ta_bytes records, ta_buffer *text)
         bool own = end - at > sizeof wrapper - 1;
         for (size_t unit = 0; own && unit < sizeof wrapper - 1; ++unit)
             own = (records.data[2 * (at + 1 + unit)] | records.data[2 * (at + 1 + unit) + 1] << 8) == (uint8_t)wrapper[unit];
-        if (kind == 'm' || kind == 'n' || kind == 'f' || own) { /* A module binding or a frame name: no declaration. */
+        if (kind == 'm' || kind == 'n' || kind == 'f' || kind == 'p' || own) { /* A module binding, a frame or a private name: no declaration. */
             ++index;
             at = end + 1;
             continue;
@@ -765,6 +823,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
     size_t template_shift = templates ? sizeof ta_template_decl - 1 : 0;
     size_t text_bytes = head.length + template_shift + 1 + sizeof ta_linked_middle + sizeof ta_linked_tail + sizeof ta_eval_head + sizeof ta_eval_tail +
         sizeof ta_direct_head + sizeof ta_direct_middle + sizeof ta_direct_tail +
+        sizeof ta_direct_class_head + sizeof ta_direct_class_open + sizeof ta_direct_class_middle +
         (source->parameters.length + source->body.length) / 2 * 3 + (direct ? source->parameters.length / 2 * 24 : 0);
     bool use_cached = state->compile_cache_bytes >= (2u << 20) && source->kind != TA_LINKED_KIND_LIBRARY &&
         text_bytes <= TA_LINKED_SCRATCH_BYTES / 8;
@@ -800,6 +859,8 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         ta_buffer part;
         ta_wrapped_function wrapped = {.function_start = TA_LINKED_FUNCTION_START + (uint32_t)template_shift};
         bool encoded;
+        ta_bytes middle = {0}; /* A direct eval's, after its source: its function's close, and its class's. */
+        uint32_t direct_shift = 0; /* A direct eval's head, before its source's first line. */
         if (script) {
             /* The source alone, compiled as a script entry: no wrapper, so its names and positions are
              * the Script's own (d-transparent-compiler). */
@@ -807,16 +868,25 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
                 .module_instance = source->kind == TA_LINKED_KIND_MODULE};
             encoded = ta_tinyscript_encode_utf8(source->body, &text) == TA_TINYSCRIPT_OK;
         } else if (direct) {
-            text.length = ta_linked_copy_head(text.data, (ta_bytes){(const uint8_t *)ta_direct_head, sizeof ta_direct_head - 1}, templates);
-            wrapped = (ta_wrapped_function){(uint32_t)(sizeof "export function main(){const $tinyscript$eval = " - 1 + template_shift), (uint32_t)text.length - 3, (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true, false, NULL, 0, {0}, false, false, false};
+            /* A caller with private names makes the closure in a class of its own that declares them. */
+            bool privates = false;
+            text.length = ta_linked_copy_head(text.data, ta_text(ta_direct_class_head), templates);
+            bool named = ta_direct_private_names(source->parameters, &text, &privates);
+            if (named && privates) {
+                ta_copy(text.data + text.length, ta_direct_class_open, sizeof ta_direct_class_open - 1);
+                text.length += sizeof ta_direct_class_open - 1;
+            } else text.length = ta_linked_copy_head(text.data, (ta_bytes){(const uint8_t *)ta_direct_head, sizeof ta_direct_head - 1}, templates);
+            middle = privates ? ta_text(ta_direct_class_middle) : ta_text(ta_direct_middle);
+            direct_shift = (uint32_t)(text.length - template_shift);
+            wrapped = (ta_wrapped_function){(uint32_t)(text.length - (sizeof "function(){" - 1)), (uint32_t)text.length - 3, (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true, false, NULL, 0, {0}, false, false, false};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
-            encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
+            encoded = named && ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
             /* HashbangComment (12.5) at byte 0 of eval code becomes a line comment inside the wrapper. */
             if (encoded && part.length >= 2 && part.data[0] == '#' && part.data[1] == '!') part.data[0] = part.data[1] = '/';
             text.length += part.length;
             wrapped.body_close = (uint32_t)text.length + 1;
-            ta_copy(text.data + text.length, ta_direct_middle, sizeof ta_direct_middle - 1);
-            text.length += sizeof ta_direct_middle - 1;
+            ta_copy(text.data + text.length, middle.data, middle.length);
+            text.length += middle.length;
             encoded = encoded && ta_direct_declarations(source->parameters, &text);
             ta_copy(text.data + text.length, ta_direct_tail, sizeof ta_direct_tail - 1);
             text.length += sizeof ta_direct_tail - 1;
@@ -983,7 +1053,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         ta_link_imports(prepared);
         *entry = (ta_linked_entry){.next = cache->entries, .bytes = total, .key = key, .module = prepared,
             .main = ta_find_export(prepared, ta_text("main")), .literal_base = cache->next_base,
-            .first_line_shift = direct ? (uint32_t)sizeof ta_direct_head - 1 : eval ? (uint32_t)sizeof ta_eval_head - 1 :
+            .first_line_shift = direct ? direct_shift : eval ? (uint32_t)sizeof ta_eval_head - 1 :
                 TA_LINKED_FUNCTION_START};
         cache->next_base += (prepared->data.length + 7u) & ~7u;
         if (cache->next_base == entry->literal_base) cache->next_base += 8;

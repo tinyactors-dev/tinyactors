@@ -55,8 +55,6 @@ built-ins/Function/prototype/toString/proxy-non-callable-throws.js
 built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/GeneratorFunction/proto-from-ctor-realm.js
 
-# built-ins/Object: 4 failing (runtime-error 4); most often unsupported runtime operation: a Proxy whose handler is a Proxy (not built yet)
-
 # built-ins/Proxy: 23 failing (runtime-error 23); most often unsupported runtime operation: a Proxy with no set trap but a getOwnPropertyDescriptor or defineProperty trap (not built yet)
 built-ins/Proxy/construct/arguments-realm.js
 built-ins/Proxy/defineProperty/desc-realm.js
@@ -123,7 +121,7 @@ intl402/NumberFormat/constructor-locales-hasproperty.js
 language/comments/S7.4_A5.js
 language/comments/S7.4_A6.js
 
-# language/expressions: 10 failing (unsupported 7, runtime-error 2, compile-error 1); most often imports-tla_FIXTURE.js: outside the supported profile: import defer of a module with top-level await is not supported
+# language/expressions: 6 failing (0 run now: none; 6 not run)
 language/expressions/dynamic-import/custom-primitive.js
 language/expressions/dynamic-import/import-attributes/2nd-param-await-ident.js
 language/expressions/dynamic-import/import-attributes/2nd-param-with-enumeration-enumerable.js
@@ -160,21 +158,9 @@ language/literals/regexp/S7.8.5_A2.4_T2.js
 # language/module-code: 1 failing (unsupported 1); most often import-source-binding-name-2_FIXTURE.js: outside the supported profile: no package of this name in a node_modules at or above the module
 language/module-code/source-phase-import/import-source.js
 
-# language/statements: 18 failing (unsupported 1, runtime-error 17); most often uncaught exception: SyntaxError: A private name must be declared by a class around it
+# language/statements: 6 failing (4 run now: runtime-error 4; 2 not run); most often unsupported runtime operation: a private element of a built-in object that is neither ordinary nor an array
 language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js
 language/statements/class/definition/prototype-getter.js
-language/statements/class/elements/private-field-visible-to-direct-eval-on-initializer.js
-language/statements/class/elements/private-field-visible-to-direct-eval.js
-language/statements/class/elements/private-getter-visible-to-direct-eval-on-initializer.js
-language/statements/class/elements/private-getter-visible-to-direct-eval.js
-language/statements/class/elements/private-method-visible-to-direct-eval-on-initializer.js
-language/statements/class/elements/private-method-visible-to-direct-eval.js
-language/statements/class/elements/private-setter-visible-to-direct-eval-on-initializer.js
-language/statements/class/elements/private-setter-visible-to-direct-eval.js
-language/statements/class/elements/private-static-field-visible-to-direct-eval.js
-language/statements/class/elements/private-static-getter-visible-to-direct-eval.js
-language/statements/class/elements/private-static-method-visible-to-direct-eval.js
-language/statements/class/elements/private-static-setter-visible-to-direct-eval.js
 language/statements/class/elements/privatefield-on-proxy.js
 language/statements/class/elements/privategetter-on-proxy.js
 language/statements/class/elements/privatemethods-on-proxy.js

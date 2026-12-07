@@ -136,8 +136,13 @@ static void ta_tree_eval_zones(ta_bytes text, ta_resolved_source *resolved)
         for (uint32_t function = reference->function; function != TA_RESOLVE_NONE; function = resolved->functions[function].parent)
             resolved->functions[function].sees_eval = true;
         for (uint32_t binding = 0; binding < resolved->binding_count; ++binding) {
-            uint32_t owner = resolved->scopes[resolved->bindings[binding].scope].function;
-            if (owner != TA_RESOLVE_NONE && resolved->functions[owner].sees_eval) resolved->bindings[binding].captured = true;
+            const ta_resolved_binding *entry = &resolved->bindings[binding];
+            const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
+            uint32_t owner = scope->function;
+            /* A class scope around the call, which no function owns: its name and its private names
+             * (linked.c gives the code's own class the caller's cells of these). */
+            bool class_scope = scope->kind == TA_SCOPE_CLASS && scope->start <= reference->start && reference->start < scope->end;
+            if ((owner != TA_RESOLVE_NONE && resolved->functions[owner].sees_eval) || class_scope) resolved->bindings[binding].captured = true;
         }
     }
 }

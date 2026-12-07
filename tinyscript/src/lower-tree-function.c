@@ -251,9 +251,9 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
             .type = TA_FUNCTION, .arguments = {arguments, 2}});
     }
     /* A function around a direct eval captures every name in scope where it is made, not only those it
-     * names (ta_tree_eval_zones): the eval's code may name any of them. */
-    uint32_t function = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count, sizeof *resolved->functions},
-        tinyparse_tree_cursor_start_byte(cursor));
+     * names (ta_tree_eval_zones): the eval's code may name any of them. The function is found by its
+     * source text, as its captures were counted (binding.c): a method's node starts before it. */
+    uint32_t function = ta_resolve_function_of(resolved, fn->source.text_start, fn->source.text_end);
     for (uint32_t i = lowering->local_count; function != TA_RESOLVE_NONE && resolved->functions[function].sees_eval && i > 0; --i) {
         const ta_tree_local *local = &lowering->locals[i - 1];
         if (local->binding == TA_RESOLVE_NONE || !local->cell) continue;
