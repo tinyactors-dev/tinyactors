@@ -1586,7 +1586,7 @@ return -1;</body></method>
     <entry id="91" name="PROTO_NUMBER_TOPRECISION"/>
     <entry id="92" name="PROTO_NUMBER_TOEXPONENTIAL"/>
     <entry id="93" name="PROTO_NUMBER_VALUEOF"/>
-    <entry id="94" name="PROTO_NUMBER_TOSTRING"/>
+    <entry id="94" name="PROTO_NUMBER_TOSTRING" restartable="true"/>
     <entry id="95" name="PROTO_BIGINT_TOSTRING"/>
     <entry id="96" name="PROTO_BIGINT_VALUEOF"/>
     <entry id="97" name="PROTO_REGEXP_SEARCH" restartable="true"/>
@@ -1657,8 +1657,8 @@ return -1;</body></method>
     <entry id="162" name="PROTO_BOOLEAN_TOSTRING"/>
     <entry id="163" name="GLOBAL_SUPPRESSEDERROR"/>
     <entry id="164" name="GLOBAL_AGGREGATEERROR"/>
-    <entry id="165" name="GLOBAL_SYMBOL"/>
-    <entry id="166" name="STATIC_SYMBOL_FOR"/>
+    <entry id="165" name="GLOBAL_SYMBOL" restartable="true"/>
+    <entry id="166" name="STATIC_SYMBOL_FOR" restartable="true"/>
     <entry id="167" name="STATIC_SYMBOL_KEYFOR"/>
     <entry id="168" name="PROTO_SYMBOL_TOSTRING"/>
     <entry id="169" name="PROTO_SYMBOL_VALUEOF"/>
