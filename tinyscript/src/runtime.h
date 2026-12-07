@@ -1026,8 +1026,8 @@ bool ta_sort_start(ta_tinyscript_executor *state, const ta_sort_request *request
 bool ta_sort_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
 /* listing.c: a proxy's own-property listings on the driver TA_DRIVER_LISTING, by kind (the
- * listing natives' order in native.c's ta_listing_kind). Not started (*started false) for a proxy
- * whose target is a proxy, or a descriptor's key that is an object: the guest body answers. */
+ * listing natives' order in native.c's ta_listing_kind). Started for every proxy (*started false
+ * only for a value that is not one). */
 typedef enum {
     TA_LISTING_KEYS, TA_LISTING_OWNKEYS, TA_LISTING_NAMES, TA_LISTING_SYMBOLS, TA_LISTING_DESCRIPTORS, TA_LISTING_DESCRIPTOR,
     TA_LISTING_VALUES, TA_LISTING_ENTRIES

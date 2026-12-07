@@ -6,8 +6,8 @@
  * ToPropertyDescriptor's of a getOwnPropertyDescriptor answer are requests where guest code can run;
  * the invariants against the target are checked in C. The composed listings request Reflect.ownKeys
  * and Reflect.getOwnPropertyDescriptor of the proxy, each a listing driver of its own, then
- * Reflect.get for values. A proxy whose target is a proxy, and a key that is an object (its
- * ToPropertyKey can run guest code before the trap), are not started: the guest body answers. */
+ * Reflect.get for values. A descriptor's key that is an object is converted first, as String(key),
+ * a request. (A proxy's target is never a proxy: new Proxy refuses one, proxy.c.) */
 #include "runtime.h"
 
 /* The operands: the proxy; the key (one descriptor's, or the composed listing's current key); the
@@ -20,7 +20,7 @@ enum { TA_LISTING_PROXY = 1, TA_LISTING_KEY, TA_LISTING_KIND, TA_LISTING_ANSWER,
 enum {
     TA_LISTING_START, TA_LISTING_KEYS_TRAP, TA_LISTING_KEYS_ANSWER, TA_LISTING_KEYS_LENGTH, TA_LISTING_KEYS_NUMBER, TA_LISTING_KEYS_ELEMENT,
     TA_LISTING_FIELDS_TRAP, TA_LISTING_FIELDS_ANSWER, TA_LISTING_FIELDS_HAS, TA_LISTING_FIELDS_GOT,
-    TA_LISTING_ALL_KEYS, TA_LISTING_ALL_DESCRIPTOR, TA_LISTING_ALL_VALUE,
+    TA_LISTING_ALL_KEYS, TA_LISTING_ALL_DESCRIPTOR, TA_LISTING_ALL_VALUE, TA_LISTING_KEY_CONVERT, TA_LISTING_KEY_CONVERTED,
 };
 /* ToPropertyDescriptor's fields in the order it reads them; the fields array holds, per field,
  * whether it is present and its value. */
@@ -433,7 +433,15 @@ bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
     ta_binary64 target = proxy->value.proxy.target, handler = proxy->value.proxy.handler;
     unsigned kind = ta_listing_mode_of(driver);
     switch (input->step) {
+        case TA_LISTING_KEY_CONVERT: /* ToPropertyKey of an object key, as String(key) (a request), before [[GetOwnProperty]]. */
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_STRING),
+                ta_pack_value(TA_VOID, 0), &locals[TA_LISTING_KEY], 1, TA_LISTING_KEY_CONVERTED});
+        case TA_LISTING_KEY_CONVERTED:
+            locals[TA_LISTING_KEY] = value;
+            return ta_listing_steps(state, driver, &(ta_driver_input){TA_DRIVER_INPUT_RETURNED, TA_LISTING_START, value});
         case TA_LISTING_START: { /* The trap's read, or the composed listing's keys. */
+            if (ta_tag_kind(handler.bits) == TA_NULL)
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform an operation on a proxy that has been revoked");
             if (kind != TA_LISTING_OWNKEYS && kind != TA_LISTING_DESCRIPTOR) {
                 const ta_binary64 arguments[1] = {locals[TA_LISTING_PROXY]};
                 return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_OWNKEYS),
@@ -526,13 +534,11 @@ bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *r
 {
     *started = false;
     const ta_object *proxy = ta_proxy_object(state, request->proxy);
-    if (!proxy || ta_proxy_object(state, proxy->value.proxy.target)) return true;
+    if (!proxy) return true;
     ta_binary64 key = request->key;
     uint8_t kind = ta_tag_kind(key.bits);
-    if (request->kind == TA_LISTING_DESCRIPTOR && ta_object_type(kind)) return true;
-    if (ta_tag_kind(proxy->value.proxy.handler.bits) == TA_NULL)
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform an operation on a proxy that has been revoked");
-    if (request->kind == TA_LISTING_DESCRIPTOR && kind != TA_STRING && kind != TA_SYMBOL) { /* ToPropertyKey of a primitive. */
+    bool convert = request->kind == TA_LISTING_DESCRIPTOR && ta_object_type(kind); /* ToPropertyKey of an object: a step. */
+    if (request->kind == TA_LISTING_DESCRIPTOR && !convert && kind != TA_STRING && kind != TA_SYMBOL) { /* ToPropertyKey of a primitive. */
         if (!ta_value_string(state, key)) return false;
         key = ta_pack_value(TA_STRING, ta_pop(state));
     }
@@ -545,7 +551,7 @@ bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *r
     };
     if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_LISTING, .operands = operands,
             .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;
-    ta_driver_continue(ta_frame_top(state), TA_LISTING_START);
+    ta_driver_continue(ta_frame_top(state), convert ? TA_LISTING_KEY_CONVERT : TA_LISTING_START);
     *started = true;
     return true;
 }

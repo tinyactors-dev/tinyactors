@@ -481,7 +481,8 @@ The kind `TA_DRIVER_LISTING` (`src/listing.c`) lists a proxy's own properties: `
   must be a String or a Symbol, and none twice. The checks against the target run in C: every
   non-configurable key of the target is listed, and for a non-extensible target exactly its keys.
 - `getOwnPropertyDescriptor` reads and calls its trap the same way, with the target and the key
-  (a primitive key converted to a property key first); with no trap, the target's descriptor is made
+  (converted to a property key first: a primitive in C, an object as a `String(key)` request, before
+  the proxy's revocation is checked); with no trap, the target's descriptor is made
   in C. An undefined answer is checked against the target's property. An object answer is read as
   ToPropertyDescriptor, `enumerable`, `configurable`, `value`, `writable`, `get` and `set` in that
   order: a plain object's fields in C (a getter's call a request), any other object's with
@@ -492,8 +493,7 @@ The kind `TA_DRIVER_LISTING` (`src/listing.c`) lists a proxy's own properties: `
   enumerable key for `values` and `entries`. Each of the first two is a listing driver of its own,
   so the traps run in the specification's order.
 
-A proxy whose target is a proxy, and a key that is an object (its ToPropertyKey can call guest code
-before the trap), are not started: the guest body answers them. Its operands: the proxy, the key,
+Every listing of a proxy runs here; `for-in` over a proxy lists its names through it too. Its operands: the proxy, the key,
 the kind, the trap's answer (the composed listings: every key), the next index, the result being
 made (a descriptor's fields, present or not, while they are read), and the answer's length.
 

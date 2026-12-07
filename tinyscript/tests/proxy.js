@@ -207,5 +207,13 @@ export function main() {
   try { Object.getOwnPropertyDescriptor(fixed, "id"); return 33; } catch (error) { if (!(error instanceof TypeError)) return 33; }
   const reported = Object.getOwnPropertyDescriptor(new Proxy({}, { getOwnPropertyDescriptor() { return {value: 5, configurable: true}; } }), "qty");
   if (reported.value !== 5 || reported.writable !== false || reported.enumerable !== false || !reported.configurable) return 34;
+  // An object key converts (its toString) before the trap runs, and before a revoked proxy's TypeError.
+  const keyed = [];
+  const field = { toString() { keyed.push("key"); return "total"; } };
+  Object.getOwnPropertyDescriptor(new Proxy({total: 1}, { getOwnPropertyDescriptor(t, k) { keyed.push("trap " + k); return Reflect.getOwnPropertyDescriptor(t, k); } }), field);
+  const gone = Proxy.revocable({}, {});
+  gone.revoke();
+  try { Reflect.getOwnPropertyDescriptor(gone.proxy, field); return 35; } catch (error) { if (!(error instanceof TypeError)) return 35; }
+  if (keyed.join() !== "key,trap total,key") return 36;
   return 0;
 }

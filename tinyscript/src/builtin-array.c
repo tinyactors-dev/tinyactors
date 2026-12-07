@@ -1477,13 +1477,8 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             if (ta_tag_kind(call->list.bits) != ta_native_method_at(call->id)->owner)
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
             return true;
-        case TA_NATIVE_STATIC_OBJECT_KEYS: /* Guest code only for a Proxy the listing driver does not start (a proxy of
-                                           * a proxy): proxyListing, kind 0. The other listings share this mode
-                                           * (ta_proxy_listing_call, native.c). */
-            call->list = first;
-            call->callback = undefined;
-            call->option = ta_pack_value(TA_NUMBER, 0);
-            call->route = ta_proxy_object(state, first) != NULL;
+        case TA_NATIVE_STATIC_OBJECT_KEYS: /* A Proxy's listing runs on the listing driver (listing.c), before this. */
+            call->route = false;
             return true;
         case TA_NATIVE_STATIC_ARRAY_FROM: /* The iteration driver takes every call that needs guest code (native.c). */
             call->route = false;
