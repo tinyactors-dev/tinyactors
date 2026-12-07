@@ -19,7 +19,7 @@
         <xs:element name="member-coverage"><xs:complexType><xs:sequence>
           <xs:element name="review" maxOccurs="unbounded"><xs:complexType><xs:attribute name="owner" use="required"/></xs:complexType></xs:element>
           <xs:element name="member" maxOccurs="unbounded"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">
-            <xs:attribute name="area" default="builtins"/><xs:attribute name="path" use="required"/><xs:attribute name="getter-name"/><xs:attribute name="setter-name"/><xs:attribute name="static-length" type="xs:nonNegativeInteger"/><xs:attribute name="static-intrinsic"/><xs:attribute name="static-result"/><xs:attribute name="prototype-length" type="xs:nonNegativeInteger"/><xs:attribute name="status" use="required"><xs:simpleType><xs:restriction base="xs:string">
+            <xs:attribute name="area" default="builtins"/><xs:attribute name="path" use="required"/><xs:attribute name="getter-name"/><xs:attribute name="setter-name"/><xs:attribute name="static-length" type="xs:nonNegativeInteger"/><xs:attribute name="static-intrinsic"/><xs:attribute name="static-result"/><xs:attribute name="prototype-length" type="xs:nonNegativeInteger"/><xs:attribute name="same-as"/><xs:attribute name="status" use="required"><xs:simpleType><xs:restriction base="xs:string">
               <xs:enumeration value="partial"/><xs:enumeration value="implemented"/><xs:enumeration value="planned"/><xs:enumeration value="excluded"/>
             </xs:restriction></xs:simpleType></xs:attribute><xs:attribute name="evidence"/>
           </xs:extension></xs:simpleContent></xs:complexType></xs:element>

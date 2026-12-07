@@ -205,7 +205,9 @@ static const struct { uint16_t owner, first, count; } ta_native_owners[] = {
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>
-    <xsl:text>static const uint8_t ta_visitor_modes[TA_NATIVE_COUNT] = {
+    <!-- A member that is another member's function object (Annex B's String.trimLeft is trimStart): its owner, its name and the other's native. --><xsl:text>static const struct { uint8_t owner; const char *name; uint16_t id; } ta_native_aliases[] = {
+</xsl:text><xsl:for-each select="member-coverage/member[@same-as]"><xsl:variable name="target" select="string(@same-as)"/><xsl:variable name="native" select="($callable-methods[@member = $target] ! ('TA_NATIVE_' || upper-case(@name)), $prototype-functions[@path = $target] ! ('TA_NATIVE_PROTO_' || upper-case(translate(@path, '.@', '_'))))[1]"/><xsl:if test="empty($native)"><xsl:message terminate="yes">same-as names no native member: <xsl:value-of select="$target"/></xsl:message></xsl:if><xsl:value-of select="'    { TA_' || upper-case(substring-before(@path, '.')) || ', &quot;' || substring-after(@path, '.') || '&quot;, ' || $native || ' },&#xA;'"/></xsl:for-each><xsl:text>};
+</xsl:text><xsl:text>static const uint8_t ta_visitor_modes[TA_NATIVE_COUNT] = {
 </xsl:text>
     <xsl:for-each select="array-visitors/method[not(@lowered = 'true')]">
       <xsl:variable name="mode" select="count(preceding-sibling::method) + 1"/>

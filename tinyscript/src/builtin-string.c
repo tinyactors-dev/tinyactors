@@ -1284,8 +1284,82 @@ static bool ta_text_pattern_method(ta_tinyscript_executor *state, uint32_t id, c
     }
 }
 
+/* String.prototype.substr (B.2.2.1): a negative start counts from the end; the length, when given,
+ * is clamped to what remains. */
+static bool ta_string_substr(ta_tinyscript_executor *state, const ta_text_arguments *call)
+{
+    if (!ta_text_argument(state, call->receiver)) return false;
+    double ref = ta_pop(state);
+    ta_string_view view;
+    if (!ta_text_view(state, ref, &view)) return false;
+    size_t length = view.units.length / 2;
+    double start, count = (double)length;
+    if (!ta_require_number(state, call->first, &start)) return false;
+    if (ta_tag_kind(call->second.bits) != TA_VOID && !ta_require_number(state, call->second, &count)) return false;
+    size_t first = ta_text_position(start, length, true);
+    size_t width = ta_text_position(count, length - first, false);
+    return ta_text_range(state, &(ta_text_span){ref, &view, first, first + width}) &&
+        ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+}
+
+/* CreateHTML's tag and attribute (B.2.2.2.1) for each HTML method, by native id from
+ * PROTO_STRING_ANCHOR, in the ids' order. */
+typedef struct { const char *tag, *attribute; } ta_html_method;
+static const ta_html_method ta_html_methods[] = {
+    {"a", "name"}, {"big", ""}, {"blink", ""}, {"b", ""}, {"tt", ""}, {"font", "color"}, {"font", "size"},
+    {"i", ""}, {"a", "href"}, {"small", ""}, {"strike", ""}, {"sub", ""}, {"sup", ""},
+};
+_Static_assert(sizeof ta_html_methods / sizeof ta_html_methods[0] == TA_NATIVE_PROTO_STRING_SUP - TA_NATIVE_PROTO_STRING_ANCHOR + 1,
+    "one HTML method per native id from anchor to sup");
+
+/* UTF-16 units copied into the text; in an attribute value each quotation mark becomes &quot;. */
+static void ta_html_units(ta_writer *out, ta_bytes units, bool attribute)
+{
+    for (size_t index = 0; index < units.length / 2; ++index) {
+        if (attribute && ta_text_unit(units, index) == '"') {
+            ta_write_ascii_units(out, ta_text("&quot;"));
+            continue;
+        }
+        ta_write_byte(out, units.data[index * 2]);
+        ta_write_byte(out, units.data[index * 2 + 1]);
+    }
+}
+
+static bool ta_string_html(ta_tinyscript_executor *state, uint32_t id, const ta_text_arguments *call)
+{
+    const ta_html_method *method = &ta_html_methods[id - TA_NATIVE_PROTO_STRING_ANCHOR];
+    ta_bytes tag = ta_text(method->tag), attribute = ta_text(method->attribute);
+    if (!ta_text_argument(state, call->receiver)) return false;
+    if (attribute.length && !ta_text_argument(state, call->first)) return false;
+    ta_string_view value = {0}, text;
+    if (attribute.length && !ta_text_view(state, ta_pop(state), &value)) return false;
+    if (!ta_text_view(state, ta_pop(state), &text)) return false;
+    ta_text_builder builder;
+    if (!ta_begin_text(state, &builder)) return false;
+    do {
+        ta_writer *out = &builder.writer;
+        ta_write_ascii_units(out, ta_text("<"));
+        ta_write_ascii_units(out, tag);
+        if (attribute.length) {
+            ta_write_ascii_units(out, ta_text(" "));
+            ta_write_ascii_units(out, attribute);
+            ta_write_ascii_units(out, ta_text("=\""));
+            ta_html_units(out, value.units, true);
+            ta_write_ascii_units(out, ta_text("\""));
+        }
+        ta_write_ascii_units(out, ta_text(">"));
+        ta_html_units(out, text.units, false);
+        ta_write_ascii_units(out, ta_text("</"));
+        ta_write_ascii_units(out, tag);
+        ta_write_ascii_units(out, ta_text(">"));
+    } while (ta_text_again(state, &builder));
+    return ta_end_text(state, &builder) && ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+}
+
 static bool ta_text_protocol_method(ta_tinyscript_executor *state, uint32_t id, const ta_text_arguments *call)
 {
+    if (id >= TA_NATIVE_PROTO_STRING_ANCHOR && id <= TA_NATIVE_PROTO_STRING_SUP) return ta_string_html(state, id, call);
+    if (id == TA_NATIVE_PROTO_STRING_SUBSTR) return ta_string_substr(state, call);
     switch (id) {
         case TA_NATIVE_PROTO_STRING_SPLIT: case TA_NATIVE_PROTO_STRING_REPLACE: case TA_NATIVE_PROTO_STRING_REPLACEALL:
         case TA_NATIVE_PROTO_STRING_MATCH: case TA_NATIVE_PROTO_STRING_MATCHALL: {

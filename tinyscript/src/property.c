@@ -361,6 +361,9 @@ unsigned ta_member_function(const ta_tinyscript_executor *state, uint8_t kind, c
     if (ta_same_property(key, &constructor))
         for (unsigned slot = 1; slot < TA_CTOR_COUNT; ++slot)
             if (!ta_constructors[slot].error && ta_constructors[slot].kind == kind) return ta_constructors[slot].id;
+    for (unsigned at = 0; at < sizeof ta_native_aliases / sizeof ta_native_aliases[0]; ++at)
+        if (ta_native_aliases[at].owner == kind && ta_equals_ascii(name.units, ta_text(ta_native_aliases[at].name)))
+            return ta_native_aliases[at].id;
     for (unsigned owner = 0; owner < sizeof ta_native_owners / sizeof ta_native_owners[0]; ++owner) {
         if (ta_native_owners[owner].owner != kind) continue;
         const uint16_t *ids = ta_native_by_owner + ta_native_owners[owner].first;
@@ -923,6 +926,13 @@ bool ta_get_primitive_prototype(ta_tinyscript_executor *state, uint8_t owner)
         }
         if (id != TA_NATIVE_PROTO_SYMBOL_TOPRIMITIVE && ta_native_method_at(id)->owner == owner &&
             !ta_hidden_field(state, proto, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
+    }
+    for (unsigned at = 0; at < sizeof ta_native_aliases / sizeof ta_native_aliases[0]; ++at) {
+        if (ta_native_aliases[at].owner != owner) continue;
+        ta_key key;
+        if (!ta_ascii_value(state, ta_text(ta_native_aliases[at].name)) ||
+            !ta_property_key(state, state->hot.values[--state->hot.value_count], &key) ||
+            !ta_hidden_field(state, proto, (ta_property_entry){.key = key, .value = ta_pack_value(TA_NATIVE, ta_native_aliases[at].id)})) return false;
     }
     if (owner == TA_SYMBOL) {
         ta_key key;

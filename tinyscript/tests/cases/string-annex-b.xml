@@ -1,0 +1,17 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="string-annex-b">
+  <case id="string-annex-b">
+    <description>Annex B's String methods: substr counts a negative start from the end and clamps its length; the HTML methods wrap the string in their tag and escape the quotation marks of an attribute value; trimLeft and trimRight are the same function objects as trimStart and trimEnd, found on String.prototype as their own properties.</description>
+    <file name="annex-b.js">export function main() {
+  const p = String.prototype;
+  return [
+    'abcdef'.substr(-4, 2), 'abcdef'.substr(2), 'abcdef'.substr(1, -1) === '', 'abc'.substr(NaN, Infinity), p.substr.length,
+    'x'.anchor('a"b'), 'x'.fontcolor(), 'x'.link(1), 'x'.bold(), 'x'.fixed(), p.big.call(5), p.fontsize.length, p.sup.name,
+    p.trimLeft === p.trimStart, p.trimRight === p.trimEnd, p.trimLeft.name, Object.getOwnPropertyNames(p).includes('trimRight'),
+    ' a '.trimLeft() + '|' + ' a '.trimRight() + '|',
+  ].join(' ');
+}</file>
+    <command args="run --raw annex-b.js">
+      <stdout>cd cdef true abc 2 &lt;a name="a&amp;quot;b"&gt;x&lt;/a&gt; &lt;font color="undefined"&gt;x&lt;/font&gt; &lt;a href="1"&gt;x&lt;/a&gt; &lt;b&gt;x&lt;/b&gt; &lt;tt&gt;x&lt;/tt&gt; &lt;big&gt;5&lt;/big&gt; 1 sup true true trimStart true a | a|</stdout>
+    </command>
+  </case>
+</cases>
