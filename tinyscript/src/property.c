@@ -850,7 +850,7 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
         if (state->hot.has_guest_accessors || ta_has_native_setters(state) || iterator_tag || ta_error_stack_key(state, &pair.key)) {
             uint64_t raw;
             if (ta_chain_lookup(state, (ta_key_query){receiver, &pair.key}, &raw) && ta_tag_kind(raw) == TA_ACCESSOR) {
-                if (record && ta_typed_indices(record) && ta_numeric_key(&pair.key)) return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key});
+                if (record && ta_typed_indices(record) && ta_numeric_key(&pair.key)) return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key, call});
                 ta_accessor_descriptor accessor;
                 if (!ta_accessor_pair(state, raw, &accessor)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
                 if (!ta_callable(accessor.set)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Property has no setter");
@@ -858,7 +858,7 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
             }
         }
         if (ta_readonly_property(state, receiver, &pair.key)) {
-            if (record && ta_typed_indices(record) && ta_numeric_key(&pair.key)) return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key});
+            if (record && ta_typed_indices(record) && ta_numeric_key(&pair.key)) return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key, call});
             /* A built-in accessor with a native setter marked read-only (RegExp.input) so that only a
              * write of its key leaves the fast arm: its setter runs. */
             uint64_t raw;
@@ -882,15 +882,15 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
     }
     if (record) {
         if (write) {
-            if (__builtin_expect(actual != NULL, 0) && ta_typed_indices(record) && ta_numeric_key(&pair.key)) /* Another receiver. */
-                return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key});
+            if (__builtin_expect(ta_typed_indices(record), 0) && ta_numeric_key(&pair.key)) /* [[Set]] of a typed array's (10.4.5.5). */
+                return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key, call});
             ta_record *writable = ta_writable_record_key(state, record, &pair.key);
             if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             if (!ta_put_data_field(state, writable, &pair)) return false;
             ta_invalidate_record_fields(state, writable);
         } else {
             if (__builtin_expect(ta_typed_indices(record), 0) && ta_numeric_key(&pair.key)) /* Its own answer, never its chain's. */
-                return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key});
+                return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key, call});
             bool found = ta_record_lookup(state, (ta_record_key){record, &pair.key}, &value.bits);
             if (has) return ta_push(state, found);
             if (!ta_read_getter(state, actual ? *actual : receiver, &value.bits)) return false;

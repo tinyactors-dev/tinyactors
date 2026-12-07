@@ -1062,6 +1062,15 @@ bool ta_typedarray_access(ta_tinyscript_executor *state, const ta_typed_access *
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign to this property of the receiver");
         return ta_push_slot(state, access->value);
     }
+    /* An object's ToNumber or ToBigInt may be guest code: TypedArraySetElement runs as a restartable
+     * native, called as a Proxy's set trap is, with (O, key, value), which replays the conversion. */
+    if (access->call && ta_object_type(ta_tag_kind(access->value.bits))) {
+        ta_binary64 key = ta_pack_value(TA_NUMBER, access->key->type == TA_NUMBER ? access->key->value : 0.0 / 0.0); /* "-0": never valid. */
+        *access->call = (ta_accessor_call){.receiver = access->receiver, .target = ta_pack_value(TA_NATIVE, TA_NATIVE_TYPEDARRAY_SET_ELEMENT),
+            .trap = TA_TRAP_SET, .arity = 3};
+        return ta_push_slot(state, access->receiver) && ta_push_slot(state, key) && ta_push_slot(state, access->value) &&
+            ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    }
     ta_record *record = ta_writable_record(state, &ta_byte_array_at(state, access->receiver)->ordinary);
     if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     return ta_typedarray_store(state, record, &(ta_map_pair){.key = *access->key, .value = access->value.bits}) &&
@@ -1095,6 +1104,15 @@ bool ta_typed_write(ta_tinyscript_executor *state, const ta_typed_slot *slot)
     ta_record *record = box ? ta_writable_record(state, &box->ordinary) : NULL;
     if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     return ta_typedarray_store(state, record, &(ta_map_pair){.key = ta_index_key(slot->index), .value = slot->value.bits});
+}
+
+bool ta_typed_set_element(ta_tinyscript_executor *state, ta_native_arguments args)
+{
+    if (args.count < 3) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 key = args.values[1];
+    double index = ta_tag_kind(key.bits) == TA_NUMBER ? key.number : 0.0 / 0.0;
+    return ta_typed_write(state, &(ta_typed_slot){args.values[0], index, args.values[2]}) &&
+        ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 1));
 }
 
 ta_binary64 ta_typed_constructor(const ta_tinyscript_executor *state, ta_binary64 exemplar)

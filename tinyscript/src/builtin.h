@@ -1581,8 +1581,12 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
 /* [[Get]], [[HasProperty]] or [[Set]] (the intrinsic) of a numeric key on a typed array (10.4.5.2,
  * 10.4.5.4, 10.4.5.5): its element, undefined or false for an index that is not valid, never the
  * prototype chain's; target is [[Set]]'s receiver. The result, or the value written, pushed. */
-typedef struct { uint32_t intrinsic; ta_binary64 receiver, target, value; const ta_key *key; } ta_typed_access;
+typedef struct { uint32_t intrinsic; ta_binary64 receiver, target, value; const ta_key *key; ta_accessor_call *call; } ta_typed_access;
 bool ta_typedarray_access(ta_tinyscript_executor *state, const ta_typed_access *access);
+/* TypedArraySetElement (10.4.5.16) of (O, index, value), true pushed: the restartable native
+ * TYPEDARRAY_SET_ELEMENT, which [[Set]] plans (with call) when the value is an object, so that its
+ * ToNumber or ToBigInt can run guest code. The index is checked after the conversion. */
+bool ta_typed_set_element(ta_tinyscript_executor *state, ta_native_arguments args);
 /* Whether a numeric key is a valid integer index of a typed array's record (IsValidIntegerIndex,
  * 10.4.5.14): an integer below its length; never "-0". */
 bool ta_typed_valid_index(const ta_record *record, const ta_key *key);

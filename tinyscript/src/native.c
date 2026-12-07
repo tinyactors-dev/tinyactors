@@ -312,6 +312,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
             return ta_pairs_next(state, &(ta_web_call){id, receiver, args});
         case TA_NATIVE_GET_DISPOSABLESTACK_DISPOSED: case TA_NATIVE_GET_ASYNCDISPOSABLESTACK_DISPOSED:
             return ta_disposable_method(state, &(ta_registry_call){id, receiver, args});
+        case TA_NATIVE_TYPEDARRAY_SET_ELEMENT: return ta_typed_set_element(state, args);
         case TA_NATIVE_GLOBAL_TYPEDARRAY: return ta_language_error(state, TA_ERROR_TYPEERROR, "Abstract class TypedArray not directly constructable");
         case TA_NATIVE_GLOBAL_DATAVIEW: case TA_NATIVE_GET_DATAVIEW_BUFFER: case TA_NATIVE_GET_DATAVIEW_BYTELENGTH:
         case TA_NATIVE_GET_DATAVIEW_BYTEOFFSET:
