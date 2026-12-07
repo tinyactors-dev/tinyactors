@@ -912,10 +912,10 @@ bool ta_readonly_property(const ta_tinyscript_executor *state, ta_binary64 recei
  * gets when it is not the object (Reflect's receiver; NULL: the object). */
 typedef struct { uint32_t intrinsic; const ta_binary64 *actual; } ta_property_access_request;
 bool ta_property_access_plan(ta_tinyscript_executor *state, ta_property_access_request request, ta_accessor_call *call);
-/* receiver[name] = value on an ordinary record, where nothing can intercept it: no accessor or native
- * setter is defined anywhere, name is a string key, neither __proto__ nor private nor read-only on the
- * chain. done says whether it was that write, then made; otherwise nothing is done and the general path
- * (ta_vm_property_on) takes it. False when it failed, with the error the general path would raise. */
+/* receiver[name] = value on an ordinary record, where nothing can intercept it: name is a string key,
+ * neither __proto__ nor the stack nor read-only, and no accessor on the chain. done says whether it was
+ * that write, then made; otherwise nothing is done and the general path (ta_vm_property_on) takes it.
+ * False when it failed, with the error the general path would raise. */
 typedef struct { ta_binary64 receiver, name, value; bool done; } ta_record_write;
 bool ta_record_write_plain(ta_tinyscript_executor *state, ta_record_write *write);
 bool ta_get_primitive_prototype(ta_tinyscript_executor *state, uint8_t owner);

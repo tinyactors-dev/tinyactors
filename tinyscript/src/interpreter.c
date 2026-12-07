@@ -4203,6 +4203,23 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             }
                         }
                     }
+                    /* A key another site named, a new key or a table of fields: the plain record write, when
+                     * nothing on the chain can intercept it (ta_record_write_plain), without the operand stack. */
+                    if (ta_bc_static_string(name) && !invocation->hot.importing_data &&
+                        invocation->hot.managed.capacity - invocation->hot.managed.used >= invocation->collect_below &&
+                        invocation->hot.managed.capacity - invocation->hot.managed.used >= 2048u) {
+                        const ta_object *obj = ta_session_object_at(invocation, (uint32_t)receiver.bits, TA_OBJECT_RECORD);
+                        if (obj != NULL && !obj->value.ordinary.record->nonextensible) {
+                            ta_record_write write = {.receiver = receiver, .name = key, .value = value};
+                            if (!ta_record_write_plain(invocation, &write)) goto slow_intrinsic;
+                            if (write.done) {
+                                locals[ip->dst] = value;
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                        }
+                    }
                 } else if (ta_tag_kind(receiver.bits) == TA_RECORD && ta_tag_kind(key.bits) == TA_NUMBER && ta_tag_kind(value.bits) == TA_NUMBER) {
                     /* A Number stored in a Number typed array's element at an integer index below its length. */
                     const ta_object *obj = ta_session_object_at(invocation, (uint32_t)receiver.bits, TA_OBJECT_RECORD);

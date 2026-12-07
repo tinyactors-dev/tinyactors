@@ -1144,4 +1144,26 @@ export function main() {
 }</file>
     <command args="run pricing.js"><stdout>"12,7,5"</stdout></command>
   </case>
+  <case id="record-write-intercepted">
+    <description>A write to an ordinary object still meets what can intercept it while the realm has getters: a setter on its prototype runs, an inherited read-only key, a non-extensible and a frozen object throw, and a new key is added.</description>
+    <file name="writes.js">// An order's total goes through its prototype's setter; a refund policy is read-only on the prototype.
+const base = { set total(cents) { this.cents = cents * 100; }, get label() { return 'order'; } };
+Object.defineProperty(base, 'policy', { value: 'final', writable: false });
+export function main() {
+  const seen = [];
+  for (let index = 0; index &lt; 3; index++) {
+    const order = Object.create(base);
+    order['total'] = 12 + index;
+    order.note = 'gift';
+    try { order.policy = 'refundable'; } catch (error) { seen.push(error.constructor.name); }
+    const locked = Object.preventExtensions({ id: index });
+    try { locked.extra = 1; } catch (error) { seen.push(error.constructor.name); }
+    const frozen = Object.freeze({ id: index });
+    try { frozen.id = 9; } catch (error) { seen.push(error.constructor.name); }
+    seen.push([order.cents, Object.hasOwn(order, 'total'), order.note, order.policy, locked.extra, frozen.id].join('/'));
+  }
+  return seen.join();
+}</file>
+    <command args="run writes.js"><stdout>"TypeError,TypeError,TypeError,1200/false/gift/final//0,TypeError,TypeError,TypeError,1300/false/gift/final//1,TypeError,TypeError,TypeError,1400/false/gift/final//2"</stdout></command>
+  </case>
 </cases>
