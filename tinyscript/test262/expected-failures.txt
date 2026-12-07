@@ -221,10 +221,9 @@ intl402/Temporal/ZonedDateTime/prototype/toLocaleString/options-timeZoneName-aff
 language/comments/S7.4_A5.js
 language/comments/S7.4_A6.js
 
-# language/eval-code: 3 failing (runtime-error 3); most often uncaught exception: Error: non strict mode Expected SameValue(«"outside"», «"inside"») to be true
+# language/eval-code: 2 failing (runtime-error 2); most often uncaught exception: Error: non strict mode Expected SameValue(«"outside"», «"inside"») to be true
 language/eval-code/direct/global-env-rec-eval.js
 language/eval-code/direct/lex-env-heritage.js
-language/eval-code/indirect/realm.js
 
 # language/expressions: 21 failing (9 run now: unsupported 7, runtime-error 2; 12 not run); most often imports-tla_FIXTURE.js: outside the supported profile: import defer of a module with top-level await is not supported
 language/expressions/async-arrow-function/prototype.js
