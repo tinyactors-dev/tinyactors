@@ -4335,6 +4335,18 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             }
                         }
                     }
+                } else if (rkind == TA_STRING && kkind == TA_NUMBER) {
+                    /* A string's code unit at an integer index below its length: an own index of
+                     * the string exotic object (10.4.3.5), which no prototype can shadow. */
+                    ta_string_view view;
+                    double d = key.number;
+                    if (ta_bc_string_units(invocation, ta_unpack_scalar(receiver), &view) &&
+                        d >= 0 && d < (double)(view.units.length / 2) && d == (double)(size_t)d) {
+                        locals[ip->dst] = ta_unit_value(view.units, (size_t)d);
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
                 } else if (rkind == TA_NATIVE && kkind == TA_STRING && !invocation->hot.builtins_patched) {
                     int32_t name = (int32_t)key.bits;
                     uint32_t nid = (uint32_t)receiver.bits;
