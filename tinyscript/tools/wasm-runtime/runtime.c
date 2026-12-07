@@ -330,6 +330,7 @@ static void ta_host_load_placeholder(uint8_t *address)
 }
 
 static bool ta_host_external_call(ta_tinyscript_executor *state, uint32_t function);
+static void ta_host_namespace_read(ta_tinyscript_executor *state);
 
 static uint32_t ta_host_call_placeholder(uint32_t slot, uint64_t *window, uint8_t *globals)
 {
@@ -372,10 +373,18 @@ __attribute__((export_name("ta_wasm_host_bind"))) uint32_t ta_wasm_host_bind(voi
         for (uint32_t slot = 0; slot < table->length; ++slot)
             if (table->slots[slot] && table->slots[slot] <= module->function_count) ta_host.function_slots[table->slots[slot] - 1] = slot;
         ta_host.executor->external_call = ta_host_external_call;
+        ta_host.executor->globals_read = ta_host_namespace_read;
     }
     ta_host.collect_at = ta_host.executor->hot.managed.used + TA_HOST_COLLECT_BYTES;
     ta_host.executor->drain_heap_limit = ta_host.collect_at;
     return TA_TINYSCRIPT_OK;
+}
+
+/* One global's eight bytes, as an i64 load and store: the copies below run once per global at each
+ * callback, and a module has thousands (zod: 1134). */
+static inline void ta_host_word(void *destination, const void *source)
+{
+    __builtin_memcpy(destination, source, 8);
 }
 
 /* The module's globals as the run loop reads them, before a run of its own; and back after it, so the
@@ -385,7 +394,7 @@ static void ta_host_globals_take(ta_tinyscript_executor *state)
     ta_host.inside = true;
     const ta_tinyscript_module *module = ta_host.module;
     for (uint32_t g = 0; g < module->global_count; ++g)
-        if (module->globals[g].slot) ta_copy(&state->globals[module->globals[g].slot - 1], ta_host.globals + 8 * g, 8);
+        if (module->globals[g].slot) ta_host_word(&state->globals[module->globals[g].slot - 1], ta_host.globals + 8 * g);
 }
 
 static void ta_host_globals_in(ta_tinyscript_executor *state)
@@ -403,8 +412,18 @@ static uint8_t *ta_host_globals_give(ta_tinyscript_executor *state)
     ta_host.inside = false;
     const ta_tinyscript_module *module = ta_host.module;
     for (uint32_t g = 0; g < module->global_count; ++g)
-        if (module->globals[g].slot) ta_copy(ta_host.globals + 8 * g, &state->globals[module->globals[g].slot - 1], 8);
+        if (module->globals[g].slot) ta_host_word(ta_host.globals + 8 * g, &state->globals[module->globals[g].slot - 1]);
     return ta_host.globals;
+}
+
+/* A module namespace reads its bindings from the realm's globals, which the module holds while the
+ * engine runs: they are copied over first, as a run of the runtime's would take them, at each read
+ * (not at each intrinsic call, which cost a module with many bindings most of its time). */
+static void ta_host_namespace_read(ta_tinyscript_executor *state)
+{
+    if (ta_host.inside) return;
+    ta_host_globals_in(state);
+    ta_host.inside = false;
 }
 
 static void ta_host_globals_out(ta_tinyscript_executor *state)
@@ -663,12 +682,6 @@ static ta_binary64 ta_host_run(const ta_host_call *call)
     for (uint32_t i = 0; i < call->count; ++i)
         if (!ta_push_slot(state, call->operands[i])) ta_host_stopped(state);
     ta_host_poll(state);
-    /* A module namespace reads its bindings from the realm's globals, which the module holds while
-     * the engine runs: a module with one copies them over first, as a run of the runtime's would. */
-    if (ta_host.module->namespace_count && !ta_host.inside) {
-        ta_host_globals_in(state);
-        ta_host.inside = false;
-    }
     bool ok = ta_step_intrinsic(state, slot);
     ta_frame *home = ta_frame_at(state, ta_host.home);
     if (__builtin_expect(ok && state->frame_count == ta_host.home + 1 && home->position == TA_HOST_RETURNED, 1)) {
