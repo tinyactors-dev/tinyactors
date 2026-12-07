@@ -543,6 +543,43 @@ static void ta_ir_trim_dead(ta_ir *ir, uint32_t root)
     }
 }
 
+/* A branch to a block that is the block's last statement (through sequences), as an inlined
+ * function's final return lowers, falls through instead: it is its value. The sequences on the way
+ * end in that value now, so they take the block's type. */
+static void ta_ir_fall_through(ta_ir *ir, uint32_t root)
+{
+    uint32_t stack[TA_IR_OPT_STACK_LIMIT];
+    uint32_t depth = 0;
+    stack[depth++] = root;
+    while (depth > 0 && !ir->failed) {
+        uint32_t at = stack[--depth];
+        if (ir->nodes[at].kind == TA_IR_BLOCK) {
+            uint32_t last = ir->nodes[at].last;
+            /* An unreachable after a statement that never ends (an inlined body ending in its return) is dropped. */
+            uint32_t previous = ir->nodes[at].first;
+            while (previous != 0 && ir->nodes[previous].next != last) previous = ir->nodes[previous].next;
+            uint32_t ending = previous;
+            while (ending != 0 && ir->nodes[ending].kind == TA_IR_SEQUENCE) ending = ir->nodes[ending].last;
+            if (last != 0 && ir->nodes[last].kind == TA_IR_UNREACHABLE && ending != 0 && ta_ir_is_terminator(ir->nodes[ending].kind)) {
+                ir->nodes[previous].next = 0;
+                ir->nodes[at].last = previous;
+                ta_ir_clear_dead(ir, last, 0);
+                last = previous;
+            }
+            while (last != 0 && ir->nodes[last].kind == TA_IR_SEQUENCE) last = ir->nodes[last].last;
+            const ta_ir_node *branch = &ir->nodes[last];
+            if (last != 0 && branch->kind == TA_IR_BR && branch->target == at && (branch->first == 0) == (ir->nodes[at].type == TA_VOID)) {
+                uint32_t value = branch->first != 0 ? branch->first : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+                if (value == 0) return;
+                for (uint32_t up = ir->nodes[last].parent; up != at; up = ir->nodes[up].parent) ir->nodes[up].type = ir->nodes[at].type;
+                ta_ir_replace_link(ir, last, value);
+            }
+        }
+        for (uint32_t child = ir->nodes[at].first; child != 0; child = ir->nodes[child].next)
+            if (ir->nodes[child].first != 0 && depth < TA_IR_OPT_STACK_LIMIT) stack[depth++] = child;
+    }
+}
+
 static bool ta_ir_is_const_kind(uint8_t kind)
 {
     return kind == TA_IR_I32_CONST || kind == TA_IR_I64_CONST || kind == TA_IR_F64_CONST;
@@ -1072,6 +1109,7 @@ bool ta_ir_optimize(ta_ir *ir, uint32_t *root)
     if (ir->function && ta_ir_dead_stores(ir, *root) && !ta_ir_rewrite(ir, root)) return false;
     ta_ir_eliminate_tdz(ir, *root);
     ta_ir_trim_dead(ir, *root);
+    ta_ir_fall_through(ir, *root);
     ta_ir_rotate_loops(ir, *root);
     return ta_ir_rewrite(ir, root);
 }
