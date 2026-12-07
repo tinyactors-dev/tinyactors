@@ -142,6 +142,19 @@ bool ta_array_from_arguments(ta_tinyscript_executor *state, ta_native_arguments 
     return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
 }
 
+/* ToLength of the "length" property read->raw holds on read->receiver's chain: a getter runs
+ * (a retry replays its answer). */
+static bool ta_length_field(ta_tinyscript_executor *state, ta_getter_read read, uint64_t *length)
+{
+    ta_binary64 field = {.bits = read.raw};
+    read.reason = "a built-in reading a length getter";
+    if (ta_tag_kind(field.bits) == TA_ACCESSOR && !ta_replay_getter(state, &read, &field)) return false;
+    double n;
+    if (!ta_require_number(state, field, &n)) return false;
+    *length = !(n > 0) ? 0 : n >= 9007199254740991.0 ? UINT64_C(9007199254740991) : (uint64_t)n;
+    return true;
+}
+
 bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *length)
 {
     if (!ta_function_properties(state, &receiver)) return false;
@@ -170,11 +183,7 @@ bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, u
         ta_key key = ta_fixed_key(TA_FIELD_LENGTH);
         ta_binary64 field = ta_pack_value(TA_VOID, 0);
         ta_record_lookup(state, (ta_record_key){record, &key}, &field.bits);
-        if (ta_tag_kind(field.bits) == TA_ACCESSOR &&
-            !ta_replay_getter(state, &(ta_getter_read){field.bits, receiver, "a built-in reading a length getter"}, &field)) return false;
-        double n;
-        if (!ta_require_number(state, field, &n)) return false;
-        *length = !(n > 0) ? 0 : n >= 9007199254740991.0 ? UINT64_C(9007199254740991) : (uint64_t)n;
+        return ta_length_field(state, (ta_getter_read){field.bits, receiver, NULL}, length);
     }
     return true;
 }
@@ -183,7 +192,17 @@ bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, u
  * of an argument gets the length read first (d-native-coercion-replay). */
 static bool ta_kept_length(ta_tinyscript_executor *state, ta_binary64 receiver, uint64_t *length)
 {
-    if (!ta_array_like_length(state, receiver, length)) return false;
+    const ta_record *record = ta_tag_kind(receiver.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : NULL;
+    ta_key key = ta_fixed_key(TA_FIELD_LENGTH);
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    ta_accessor_descriptor pair;
+    /* Get(O, "length") on a typed array: TypedArrayLength unless a "length" of its own or of its
+     * chain shadows %TypedArray%.prototype.length. */
+    if (record && ta_typed_indices(record) && ta_chain_lookup(state, (ta_key_query){receiver, &key}, &raw) &&
+        !(ta_tag_kind(raw) == TA_ACCESSOR && ta_accessor_pair(state, raw, &pair) &&
+          pair.get.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GET_TYPEDARRAY_LENGTH).bits)) {
+        if (!ta_length_field(state, (ta_getter_read){raw, receiver, NULL}, length)) return false;
+    } else if (!ta_array_like_length(state, receiver, length)) return false;
     double kept = (double)*length;
     if (!ta_replay_snapshot(state, &kept)) return false;
     *length = (uint64_t)kept;

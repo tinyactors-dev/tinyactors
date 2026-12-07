@@ -25,7 +25,7 @@ built-ins/AggregateError/newtarget-proto-custom.js
 built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 
-# built-ins/Array: 218 failing (wrong-output 88, runtime-error 130); most often Test262:AsyncTestFailure:TypeError: Value is not callable
+# built-ins/Array: 219 failing (wrong-output 88, runtime-error 131); most often Test262:AsyncTestFailure:TypeError: Value is not callable
 built-ins/Array/fromAsync/async-iterable-async-mapped-awaits-once.js
 built-ins/Array/fromAsync/async-iterable-input-does-not-await-input.js
 built-ins/Array/fromAsync/async-iterable-input-iteration-err.js
@@ -123,7 +123,10 @@ built-ins/Array/length/S15.4.5.1_A1.3_T2.js
 built-ins/Array/length/define-own-prop-length-coercion-order-set.js
 built-ins/Array/length/define-own-prop-length-coercion-order.js
 built-ins/Array/of/construct-this-with-the-number-of-arguments.js
+built-ins/Array/of/does-not-use-prototype-properties.js
+built-ins/Array/of/does-not-use-set-for-indices.js
 built-ins/Array/of/return-a-custom-instance.js
+built-ins/Array/of/return-a-new-array-object.js
 built-ins/Array/of/return-abrupt-from-contructor.js
 built-ins/Array/of/return-abrupt-from-data-property-using-proxy.js
 built-ins/Array/of/return-abrupt-from-data-property.js
@@ -132,10 +135,8 @@ built-ins/Array/of/sets-length.js
 built-ins/Array/prototype/concat/Array.prototype.concat_array-like-length-to-string-throws.js
 built-ins/Array/prototype/concat/Array.prototype.concat_array-like-length-value-of-throws.js
 built-ins/Array/prototype/concat/Array.prototype.concat_array-like-primitive-non-number-length.js
-built-ins/Array/prototype/concat/Array.prototype.concat_large-typed-array.js
 built-ins/Array/prototype/concat/Array.prototype.concat_length-throws.js
 built-ins/Array/prototype/concat/Array.prototype.concat_sloppy-arguments-throws.js
-built-ins/Array/prototype/concat/Array.prototype.concat_small-typed-array.js
 built-ins/Array/prototype/concat/Array.prototype.concat_spreadable-getter-throws.js
 built-ins/Array/prototype/concat/arg-length-exceeding-integer-limit.js
 built-ins/Array/prototype/concat/arg-length-near-integer-limit.js
@@ -848,7 +849,7 @@ built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor-thro
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species.js
 
-# built-ins/TypedArrayConstructors: 82 failing (runtime-error 82); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/TypedArrayConstructors: 78 failing (runtime-error 78); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/byteoffset-to-number-detachbuffer.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/byteoffset-to-number-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/custom-proto-access-throws.js
@@ -859,8 +860,6 @@ built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/toindex-byteoffset.js
 built-ins/TypedArrayConstructors/ctors-bigint/length-arg/custom-proto-access-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/no-args/custom-proto-access-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/custom-proto-access-throws.js
-built-ins/TypedArrayConstructors/ctors-bigint/object-arg/iterator-not-callable-throws.js
-built-ins/TypedArrayConstructors/ctors-bigint/object-arg/iterator-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/length-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/throws-from-property.js
 built-ins/TypedArrayConstructors/ctors-bigint/object-arg/throws-setting-obj-to-primitive-typeerror.js
@@ -882,8 +881,6 @@ built-ins/TypedArrayConstructors/ctors/no-args/custom-proto-access-throws.js
 built-ins/TypedArrayConstructors/ctors/object-arg/custom-proto-access-throws.js
 built-ins/TypedArrayConstructors/ctors/object-arg/iterated-array-changed-by-tonumber.js
 built-ins/TypedArrayConstructors/ctors/object-arg/iterated-array-with-modified-array-iterator.js
-built-ins/TypedArrayConstructors/ctors/object-arg/iterator-not-callable-throws.js
-built-ins/TypedArrayConstructors/ctors/object-arg/iterator-throws.js
 built-ins/TypedArrayConstructors/ctors/object-arg/length-throws.js
 built-ins/TypedArrayConstructors/ctors/object-arg/throws-from-property.js
 built-ins/TypedArrayConstructors/ctors/object-arg/throws-setting-obj-to-primitive-typeerror.js

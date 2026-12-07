@@ -347,18 +347,19 @@ static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill 
     return true;
 }
 
-/* Whether an object is iterable by an @@iterator of its own or its chain: not an array, whose values
- * the array-like path reads as its iterator would, and not a typed array. */
-static bool ta_other_iterable(ta_tinyscript_executor *state, ta_binary64 object)
+/* An object's @@iterator, own or on its chain, as GetMethod finds it: undefined (for null too)
+ * for an array, whose values the array-like path reads as its iterator would, and for a typed
+ * array; true for a Map, a Set or an iterator. */
+static uint64_t ta_iterator_method(ta_tinyscript_executor *state, ta_binary64 object)
 {
     uint8_t kind = ta_tag_kind(object.bits);
-    if (kind == TA_ARRAY) return false;
-    if (kind != TA_RECORD) return kind == TA_MAP || kind == TA_SET || kind == TA_ITERATOR;
-    ta_key key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
     uint64_t method = ta_tag_prefix(TA_VOID);
+    if (kind == TA_ARRAY) return method;
+    if (kind != TA_RECORD && !ta_callable(object))
+        return kind == TA_MAP || kind == TA_SET || kind == TA_ITERATOR ? ta_pack_value(TA_BOOLEAN, 1).bits : method;
+    ta_key key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
     ta_chain_lookup(state, (ta_key_query){object, &key}, &method);
-    uint8_t method_kind = ta_tag_kind(method);
-    return method_kind != TA_VOID && method_kind != TA_NULL;
+    return ta_tag_kind(method) == TA_NULL ? ta_tag_prefix(TA_VOID) : method;
 }
 
 /* The elements of a typed array converted into another's from an offset (an element index). The
@@ -404,8 +405,12 @@ static bool ta_bytes_from_object(ta_tinyscript_executor *state, const ta_byte_fi
         ta_byte_box *made = ta_new_typed(state, (ta_array_shape){(double)ta_count(source), request->type, request->prototype});
         return made && ta_copy_elements(state, &(ta_element_copy){made, ta_byte_array_at(state, request->source), 0});
     }
-    if (ta_other_iterable(state, request->source))
+    uint64_t method = ta_iterator_method(state, request->source);
+    uint8_t method_kind = ta_tag_kind(method);
+    if (method_kind == TA_ACCESSOR || method_kind == TA_BOOLEAN || ta_callable((ta_binary64){.bits = method}))
         return ta_unsupported(state, "a typed array made from an iterable other than an Array or a typed array");
+    if (method_kind != TA_VOID) /* GetMethod (7.3.11): neither undefined, null nor callable. */
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Symbol.iterator is not a function");
     ta_byte_fill fill = *request;
     fill.target = NULL;
     uint32_t depth = ta_stack_depth(state);
@@ -1097,7 +1102,7 @@ bool ta_typed_default_species(ta_tinyscript_executor *state, ta_binary64 exempla
 bool ta_typed_iterates(ta_tinyscript_executor *state, ta_binary64 source)
 {
     return ta_object_type(ta_tag_kind(source.bits)) && !ta_byte_array_at(state, source) && !ta_buffer_at(state, source) &&
-        ta_other_iterable(state, source);
+        ta_tag_kind(ta_iterator_method(state, source)) != TA_VOID;
 }
 
 bool ta_typed_from_list(ta_tinyscript_executor *state, const ta_typed_list *list)

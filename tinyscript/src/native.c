@@ -240,7 +240,9 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
                 ta_push_slot(state, ta_pack_value(TA_BIGINT, ta_pop(state)));
         case TA_NATIVE_GLOBAL_OBJECT: return ta_box_object(state, arg, TA_BOX_TO_OBJECT);
         case TA_NATIVE_GLOBAL_ARRAY: return ta_array_from_arguments(state, args, true);
-        case TA_NATIVE_STATIC_ARRAY_OF: return ta_array_from_arguments(state, args, false);
+        case TA_NATIVE_STATIC_ARRAY_OF: /* Another constructor as this is Construct(C, [len]): guest code. */
+            if (!ta_from_makes_array(receiver)) return ta_unsupported(state, "Array.of with a constructor other than Array as this");
+            return ta_array_from_arguments(state, args, false);
         case TA_NATIVE_STATIC_ARRAY_FROM: return ta_array_from(state, &(ta_array_call){id, receiver, args});
         case TA_NATIVE_STATIC_OBJECT_FROMENTRIES: return ta_object_from_entries(state, arg);
         case TA_NATIVE_STATIC_JSON_RAWJSON: case TA_NATIVE_STATIC_JSON_ISRAWJSON: return ta_json_raw(state, id, arg);
