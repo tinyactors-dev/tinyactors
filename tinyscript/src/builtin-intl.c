@@ -594,10 +594,24 @@ void ta_intl_put_keyword(ta_intl_text *locale, ta_intl_keyword keyword)
 
 bool ta_intl_numbering_supported(ta_bytes name) { return ta_intl_numbering_of(name) != NULL; }
 
+bool ta_intl_numbering_default(ta_tinyscript_executor *state, ta_binary64 data, ta_intl_keyword_choice *numbering)
+{
+    if (numbering->value.length) return true;
+    ta_bytes units;
+    if (!ta_intl_data_text(state, &(ta_intl_data_key){data, ta_text("number"), ta_text("defaultNumberingSystem"), false}, &units)) return false;
+    uint8_t *name = units.length ? ta_allocate(ta_heap_arena(state), units.length / 2, 1) : NULL;
+    if (units.length && !name) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    for (size_t i = 0; i < units.length / 2; ++i) name[i] = units.data[2 * i + 1] ? '?' : units.data[2 * i];
+    ta_bytes value = {name, units.length / 2};
+    if (value.length && ta_intl_numbering_supported(value) && !ta_equal(value, ta_text("latn"))) *numbering = (ta_intl_keyword_choice){value, false};
+    return true;
+}
+
 bool ta_intl_numbering_locale(ta_tinyscript_executor *state, const ta_intl_numbering_query *query, ta_bytes *system)
 {
     ta_intl_keyword_choice numbering;
-    if (!ta_intl_resolve_keyword(state, &(ta_intl_keyword_query){query->resolved->tag, "nu", query->option, ta_intl_numbering_supported}, &numbering))
+    if (!ta_intl_resolve_keyword(state, &(ta_intl_keyword_query){query->resolved->tag, "nu", query->option, ta_intl_numbering_supported}, &numbering) ||
+        !ta_intl_numbering_default(state, query->resolved->data, &numbering))
         return false;
     ta_intl_text locale = ta_intl_new_text(state);
     ta_intl_append(&locale, query->resolved->locale);

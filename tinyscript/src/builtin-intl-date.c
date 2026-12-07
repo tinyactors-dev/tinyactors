@@ -1014,6 +1014,7 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
         !ta_intl_resolve_keyword(state, &(ta_intl_keyword_query){resolved.tag, "hc", cycle_option, ta_dtf_cycle_supported}, &cycle_keyword) ||
         !ta_intl_resolve_keyword(state, &(ta_intl_keyword_query){resolved.tag, "nu", numbering_option, ta_intl_numbering_supported}, &numbering))
         return false;
+    if (!ta_intl_numbering_default(state, resolved.data, &numbering)) return false;
     if (hour12 >= 0) cycle_keyword = (ta_intl_keyword_choice){{0}, false};
     ta_intl_text locale = ta_intl_new_text(state);
     ta_intl_append(&locale, resolved.locale);

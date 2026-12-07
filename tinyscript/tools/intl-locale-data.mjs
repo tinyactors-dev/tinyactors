@@ -31,6 +31,8 @@ const symbols = numbers[`symbols-numberSystem-${system}`];
 for (const key of ['decimal', 'group', 'percentSign', 'plusSign', 'minusSign', 'approximatelySign', 'exponential', 'infinity', 'nan', 'perMille'])
   number[key] = symbols[key];
 number.minimumGroupingDigits = String(numbers.minimumGroupingDigits);
+// The digits the locale writes when no nu keyword or option says (ar-EG's arab); latn is the default.
+if (numbers.defaultNumberingSystem !== 'latn') number.defaultNumberingSystem = numbers.defaultNumberingSystem;
 const decimal = numbers[`decimalFormats-numberSystem-${system}`];
 const currency = numbers[`currencyFormats-numberSystem-${system}`];
 number['pattern.decimal'] = decimal.standard;

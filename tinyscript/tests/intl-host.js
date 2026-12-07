@@ -1,5 +1,6 @@
 // Locale data from the host (intl.localeData): run with --locale-data tests/intl-data, which holds
-// de, fr and ja from CLDR 48 (tools/intl-locale-data.mjs); without it every locale formats as "en".
+// de, fr and ja from CLDR 48 (tools/intl-locale-data.mjs), and ar-EG's default numbering system
+// alone; without it every locale formats as "en".
 // Prints each result and its resolved locale. The expected strings are ICU's (Node 26, CLDR 48),
 // but for ja's date range: CLDR's interval format ("2026年1月4日～9日"), where ICU writes
 // "2026/01/04～2026/01/09".
@@ -14,7 +15,7 @@ export function main() {
   const cases = [
     ["de-DE", {}, 1234.5], ["de-DE", { style: "currency", currency: "EUR" }, -1234.5], ["fr", { style: "percent" }, 0.5],
     ["fr-CA", {}, 1234567.5], ["ja-JP", { style: "currency", currency: "JPY" }, 1234], ["de", { notation: "compact" }, 1234567],
-    ["de", { notation: "compact" }, 98765], ["ja", { notation: "compact" }, 9876],
+    ["de", { notation: "compact" }, 98765], ["ja", { notation: "compact" }, 9876], ["ar-EG", {}, 1234.5],
     [["xx", "de"], {}, 0.5],
   ];
   for (const [locales, options, value] of cases) {

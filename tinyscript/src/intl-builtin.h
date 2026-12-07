@@ -99,6 +99,9 @@ bool ta_intl_resolve(ta_tinyscript_executor *state, const ta_intl_negotiation *n
  * gave one, the locale's default applies). */
 typedef struct { ta_bytes tag; const char *key; ta_binary64 option; bool (*supported)(ta_bytes value); } ta_intl_keyword_query;
 typedef struct { ta_bytes value; bool keep; } ta_intl_keyword_choice;
+/* A numbering system neither the tag nor the option chose (an empty value): the locale data's
+ * default ("number.defaultNumberingSystem", ar-EG's arab) when the engine has its digits. */
+bool ta_intl_numbering_default(ta_tinyscript_executor *state, ta_binary64 data, ta_intl_keyword_choice *numbering);
 bool ta_intl_resolve_keyword(ta_tinyscript_executor *state, const ta_intl_keyword_query *query, ta_intl_keyword_choice *out);
 /* Appends a u keyword to a locale being written, with "-u-" before the first. Keywords go in
  * order of their keys. */

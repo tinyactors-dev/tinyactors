@@ -1124,12 +1124,11 @@ harness/wellKnownIntrinsicObjects.js
 intl402/Collator/prototype/resolvedOptions/resolved-collation-unicode-extensions-and-options.js
 intl402/Collator/usage-de.js
 
-# intl402/DateTimeFormat: 34 failing (9 run now: runtime-error 9; 25 not run); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
+# intl402/DateTimeFormat: 33 failing (0 run now: none; 33 not run)
 intl402/DateTimeFormat/canonicalize-calendar.js
 intl402/DateTimeFormat/intl-legacy-constructed-symbol-on-unwrap.js
 intl402/DateTimeFormat/prototype/format/related-year-zh.js
 intl402/DateTimeFormat/prototype/format/temporal-objects-format-with-era.js
-intl402/DateTimeFormat/prototype/format/temporal-objects-no-time-clip-non-latin-numerals.js
 intl402/DateTimeFormat/prototype/format/temporal-objects-no-time-clip.js
 intl402/DateTimeFormat/prototype/format/temporal-objects-resolved-time-zone.js
 intl402/DateTimeFormat/prototype/format/temporal-plainmonthday-formatting-datetime-style.js
