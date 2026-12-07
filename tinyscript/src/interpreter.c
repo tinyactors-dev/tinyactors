@@ -2291,6 +2291,15 @@ static bool ta_dispatch_padded(ta_tinyscript_executor *state, const ta_instructi
             }
         } else if (kind == TA_NATIVE && module->plain_native_dispatch) {
             uint32_t id = (uint32_t)function.bits;
+            /* Generator.prototype.next, return and throw on a record: the generator resumes as
+             * ta_call_window resumes it, none of whose routes before that is theirs. */
+            _Static_assert(TA_NATIVE_GENERATOR_RETURN == TA_NATIVE_GENERATOR_NEXT + 1 &&
+                           TA_NATIVE_GENERATOR_THROW == TA_NATIVE_GENERATOR_NEXT + 2, "next, return and throw are consecutive");
+            if (id - TA_NATIVE_GENERATOR_NEXT <= 2u && ta_tag_kind(window[0].bits) == TA_RECORD && !module->linked) {
+                state->hot.value_count -= used;
+                return ta_generator_resume(state, &(ta_generator_call){.receiver = window[0], .method = id,
+                    .value = supplied ? window[2] : ta_pack_value(TA_VOID, 0)});
+            }
             if (id != 0 && id < TA_NATIVE_COUNT && id != TA_NATIVE_PROTO_FUNCTION_HASINSTANCE) {
                 bool hooked = false;
                 for (uint8_t i = 0; i < module->dispatch_hook_count; ++i)
