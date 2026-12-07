@@ -925,6 +925,10 @@ bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_store_mode storag
 /* Makes a record of a table of its properties, the table's struct out of line in arena. */
 bool ta_record_take_table(ta_record *r, const ta_ordered_table *table, ta_arena *arena);
 bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair);
+/* The layout a record of this layout takes when it adds the key, as hot.shape_steps remembers it,
+ * or NULL. A step names a layout whose parent is this one and whose last key is this key, so a
+ * record of this layout lacks the key, and the layout is the one ta_extend_shape finds. */
+const ta_record_shape *ta_shape_step_to(const ta_tinyscript_executor *state, const ta_record_shape *shape, const ta_key *key);
 ta_binary64 ta_function_proto_ref(void);
 ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 object);
 bool ta_array_own(const ta_array *array, const ta_key *key, uint64_t *value);

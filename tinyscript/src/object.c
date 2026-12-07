@@ -285,6 +285,18 @@ static bool ta_layout_field(const ta_key *key)
     return key->type == TA_SYMBOL && key->private_name && !key->read_only && !key->permanent;
 }
 
+const ta_record_shape *ta_shape_step_to(const ta_tinyscript_executor *state, const ta_record_shape *shape, const ta_key *key)
+{
+    const ta_shape_step *step = &state->hot.shape_steps[ta_layout_cache_index(shape->identity, (int32_t)key->value)];
+    if (step->from != shape->identity || step->name != (int32_t)key->value || !ta_layout_field(key)) return NULL;
+    const ta_object *held = ta_session_object_at(state, step->to, TA_OBJECT_LAYOUT);
+    if (!held || held->value.shape->parent != shape->identity || held->value.shape->count != shape->count + 1) return NULL;
+    /* A layout key's value names its string (or private symbol) alone: equal values are one key, and
+     * unequal ones only miss the step. */
+    const ta_key *last = &held->value.shape->keys[shape->count];
+    return last->type == key->type && last->value == key->value && ta_same_attributes(last, key) ? held->value.shape : NULL;
+}
+
 /* Inline records already have room for two properties. Learn a shared
  * layout at the point where a third key would require a hash table. */
 bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair)
@@ -300,14 +312,7 @@ bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const t
         if (record->field_count == TA_RECORD_SHAPED) {
             shape = record->compact.shape;
             step = &state->hot.shape_steps[ta_layout_cache_index(shape->identity, (int32_t)pair->key.value)];
-            /* A step to a layout whose parent is this one and whose last key is this key: the key is
-             * not the record's, and the layout is the one ta_extend_shape finds. */
-            const ta_object *held = step->from == shape->identity && step->name == (int32_t)pair->key.value ?
-                ta_session_object_at(state, step->to, TA_OBJECT_LAYOUT) : NULL;
-            if (held && held->value.shape->parent == shape->identity && held->value.shape->count == shape->count + 1 &&
-                ta_same_property(&held->value.shape->keys[shape->count], &pair->key) &&
-                ta_same_attributes(&held->value.shape->keys[shape->count], &pair->key))
-                next = held->value.shape;
+            next = ta_shape_step_to(state, shape, &pair->key);
             uint32_t i = next ? shape->count : ta_shape_find(shape, &pair->key);
             if (i < shape->count) { *ta_field_address(record, i) = pair->value; return true; }
         } else if (record->field_count == TA_INLINE_FIELDS &&

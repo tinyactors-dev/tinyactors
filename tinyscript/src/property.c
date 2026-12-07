@@ -562,8 +562,11 @@ bool ta_builtin_override(ta_tinyscript_executor *state)
  * it, once the prototype is made. */
 static bool ta_error_stack_key(const ta_tinyscript_executor *state, const ta_key *key)
 {
-    return key->type == TA_STRING && ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_ERROR) &&
-        ta_equals_ascii(key->tail, ta_text("stack"));
+    static const uint8_t stack[] = {'s', 't', 'a', 'c', 'k'};
+    /* Its UTF-16 length first: most keys differ there, before the call. */
+    return key->type == TA_STRING && key->tail.length == 2 * sizeof stack &&
+        ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_ERROR) &&
+        ta_equals_ascii(key->tail, (ta_bytes){stack, sizeof stack});
 }
 
 /* Whether a read-only key of the name may be on some chain: false when no global is the host's and
@@ -1038,7 +1041,9 @@ bool ta_record_write_plain(ta_tinyscript_executor *state, ta_record_write *write
         uint64_t raw;
         uint32_t parent = ta_tag_kind(record->prototype.bits) == TA_RECORD ? (uint32_t)record->prototype.bits : 0;
         int32_t name = (int32_t)write->name.bits;
-        bool own = ta_record_own(record, &pair.key, &raw);
+        /* A layout step remembered for the key says the record lacks it, without a search. */
+        bool own = !(record->field_count == TA_RECORD_SHAPED && ta_shape_step_to(state, record->compact.shape, &pair.key)) &&
+            ta_record_own(record, &pair.key, &raw);
         /* An own data property shadows the whole chain: only its own attributes can stop the write. */
         const ta_key *stored = own && ta_tag_kind(raw) != TA_ACCESSOR ? ta_own_key(record, &pair.key) : NULL;
         if (stored && (stored->read_only || stored->host_owned)) return true;
