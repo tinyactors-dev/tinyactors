@@ -220,7 +220,9 @@ static const struct { uint16_t owner, first, count; } ta_native_owners[] = {
     </xsl:for-each>
     <xsl:text>};
 </xsl:text>
-    <xsl:text>static const bool ta_initial_binding[TA_NATIVE_COUNT] = {
+    <xsl:text>static const bool ta_native_restartable[TA_NATIVE_COUNT] = { false,
+</xsl:text><xsl:for-each select="native-abi/entry[@restartable = 'true']"><xsl:value-of select="'    [TA_NATIVE_' || @name || '] = true,&#xA;'"/></xsl:for-each><xsl:text>};
+</xsl:text><xsl:text>static const bool ta_initial_binding[TA_NATIVE_COUNT] = {
 </xsl:text>
     <!-- A constructor is a global binding only when its feature names a global-type: %TypedArray% is a constructor and no global. -->
     <xsl:for-each select="$global-functions[@global-type]"><xsl:value-of select="'    [TA_NATIVE_GLOBAL_' || upper-case(@name) || '] = true,&#xA;'"/></xsl:for-each>
