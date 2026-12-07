@@ -571,6 +571,11 @@ warnerrorlog
   <description>tests/error-constructors.js runs and prints what it should.</description>
   <command args="run tests/error-constructors.js"><stdout>0</stdout></command>
   </case>
+  <case id="error-stack">
+  <description>Error.prototype.stack is an accessor: a string for an error, a string-only setter that ignores the prototype.</description>
+  <command args="run tests/error-stack.js"><stdout>0</stdout></command>
+  <command args="run --target wasm-host tests/error-stack.js"><stdout>0</stdout></command>
+  </case>
   <case id="aggregate-error">
   <description>tests/aggregate-error.js runs and prints what it should.</description>
   <command args="run tests/aggregate-error.js"><stdout>0</stdout></command>

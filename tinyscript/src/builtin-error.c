@@ -13,6 +13,14 @@ bool ta_ensure_error_prototype(ta_tinyscript_executor *state, unsigned kind)
                 !ta_hidden_field(state, proto, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_MESSAGE), .value = ta_pack_value(TA_STRING, INT32_MIN)})) return false;
             if (!ta_hidden_field(state, proto, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, ta_error_constructors[index])})) return false;
             if (index == TA_ERROR_ERROR && !ta_hidden_field(state, proto, (ta_property_entry){.key = ta_native_key(TA_NATIVE_TOSTRING), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_ERROR_TOSTRING)})) return false;
+            if (index == TA_ERROR_ERROR) { /* get and set stack, an accessor (Error Stack Accessor). */
+                ta_key stack;
+                ta_accessor_descriptor pair = {ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ERROR_STACK), ta_pack_value(TA_NATIVE, TA_NATIVE_SET_ERROR_STACK)};
+                if (!ta_ascii_value(state, ta_text("stack")) || !ta_property_key(state, ta_pop_slot(state), &stack) ||
+                    !ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = pair})) return false;
+                proto = ta_new_record_at(state, proto->identity);
+                if (!ta_hidden_field(state, proto, (ta_property_entry){.key = stack, .value = ta_pack_value(TA_ACCESSOR, ta_pop(state))})) return false;
+            }
             ta_set_well_known(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + index, proto->identity);
         }
         if (index == kind) return true;
@@ -100,6 +108,29 @@ bool ta_error_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
     if (intrinsic == TA_INTRINSIC_ERROR_PROTOTYPE) return ta_push(state, prototype);
     if (!ta_make_error(state, ta_pack_value(TA_RECORD, prototype), message)) return false;
     return ta_error_cause(state, (ta_error_options){ta_new_record_at(state, ta_peek(state, 0)->number), options}, NULL);
+}
+
+/* get Error.prototype.stack: an error's text for an object with [[ErrorData]], else undefined.
+ * set Error.prototype.stack: a string only, set as SetterThatIgnoresPrototypeProperties sets it. */
+bool ta_error_stack(ta_tinyscript_executor *state, const ta_method_call *call)
+{
+    ta_binary64 receiver = call->receiver;
+    if (!ta_object_type(ta_tag_kind(receiver.bits)))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Error.prototype.stack requires an object receiver");
+    if (call->id == TA_NATIVE_GET_ERROR_STACK) {
+        const ta_object *object = ta_tag_kind(receiver.bits) == TA_RECORD ?
+            ta_object_at(state, ta_unpack_scalar(receiver), TA_OBJECT_RECORD) : NULL;
+        if (!object || !object->value.ordinary.error) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+        if (!ta_value_string(state, ta_pack_value(TA_ERROR_TEXT, object->value.ordinary.record->identity))) return false;
+        return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));
+    }
+    if (ta_tag_kind(call->argument.bits) != TA_STRING)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Error.prototype.stack can only be set to a string");
+    ta_key stack;
+    if (!ta_ensure_error_prototype(state, TA_ERROR_ERROR) || !ta_ascii_value(state, ta_text("stack")) ||
+        !ta_property_key(state, ta_pop_slot(state), &stack)) return false;
+    return ta_set_ignoring_prototype(state, &(ta_ignoring_set){receiver, call->argument,
+        ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_ERROR), stack});
 }
 
 /* The error kind a name gives, or TA_ERROR_NONE when no built-in error class has it. */

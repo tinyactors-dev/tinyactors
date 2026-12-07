@@ -329,9 +329,15 @@ built-ins/Date/prototype/toJSON/to-primitive-value-of.js
 built-ins/DisposableStack/prototype-from-newtarget-abrupt.js
 built-ins/DisposableStack/prototype-from-newtarget-custom.js
 
-# built-ins/Error: 3 failing (runtime-error 3); most often unsupported runtime operation: an error's name or message getter (a native calls no guest code)
+# built-ins/Error: 9 failing (runtime-error 9); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Error/cause_abrupt.js
 built-ins/Error/constructor.js
+built-ins/Error/prototype/stack/getter-receiver-is-proxy.js
+built-ins/Error/prototype/stack/setter-own-accessor.js
+built-ins/Error/prototype/stack/setter-proxy-trap-rejects.js
+built-ins/Error/prototype/stack/setter-proxy-trap-throws.js
+built-ins/Error/prototype/stack/setter-proxy-wrapping-prototype.js
+built-ins/Error/prototype/stack/setter-receiver-is-proxy.js
 built-ins/Error/prototype/toString/tostring-get-throws.js
 
 # built-ins/FinalizationRegistry: 2 failing (runtime-error 2); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
@@ -1380,6 +1386,4 @@ language/statements/while/tco-body.js
 
 # language/types: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 language/types/reference/put-value-prop-base-primitive.js
-
-# staging/source-phase-imports: 2 failing (wrong-output 1, unsupported 1); most often modules-import-source_FIXTURE.js: outside the supported profile: import defer and import source are not supported
 

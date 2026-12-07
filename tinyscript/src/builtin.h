@@ -1146,6 +1146,11 @@ unsigned ta_iterator_family(const ta_iterator *it);
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);
 /* Iterator.prototype's get and set [Symbol.toStringTag] (27.1.4.14), the value pushed. */
 bool ta_iterator_tag(ta_tinyscript_executor *state, const ta_method_call *call);
+/* SetterThatIgnoresPrototypeProperties: object's own key set to value; home (a record id) refuses. */
+typedef struct { ta_binary64 object, value; uint32_t home; ta_key key; } ta_ignoring_set;
+bool ta_set_ignoring_prototype(ta_tinyscript_executor *state, const ta_ignoring_set *set);
+/* Error.prototype.stack's getter and setter (Error Stack Accessor). */
+bool ta_error_stack(ta_tinyscript_executor *state, const ta_method_call *call);
 bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family);
 bool ta_iteration_result(ta_tinyscript_executor *state, ta_binary64 value, bool done);
 

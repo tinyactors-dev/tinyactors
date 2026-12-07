@@ -526,6 +526,14 @@ bool ta_builtin_override(ta_tinyscript_executor *state)
     return ta_push_slot(state, value);
 }
 
+/* Error.prototype's stack is an accessor with a native setter: a write of that key alone looks for
+ * it, once the prototype is made. */
+static bool ta_error_stack_key(const ta_tinyscript_executor *state, const ta_key *key)
+{
+    return key->type == TA_STRING && ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_ERROR) &&
+        ta_equals_ascii(key->tail, ta_text("stack"));
+}
+
 bool ta_readonly_property(const ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key)
 {
     if (!state->host_globals &&
@@ -802,7 +810,7 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
          * alone looks for it, once the prototype is made. */
         bool iterator_tag = pair.key.type == TA_SYMBOL && pair.key.value == (double)TA_WELL_KNOWN_TOSTRINGTAG &&
             ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE);
-        if (state->hot.has_guest_accessors || ta_has_native_setters(state) || iterator_tag) {
+        if (state->hot.has_guest_accessors || ta_has_native_setters(state) || iterator_tag || ta_error_stack_key(state, &pair.key)) {
             uint64_t raw;
             if (ta_chain_lookup(state, (ta_key_query){receiver, &pair.key}, &raw) && ta_tag_kind(raw) == TA_ACCESSOR) {
                 if (record && ta_typed_indices(record) && ta_numeric_key(&pair.key)) return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key});
@@ -888,7 +896,7 @@ bool ta_record_write_plain(ta_tinyscript_executor *state, ta_record_write *write
     ta_map_pair pair = {.value = write->value.bits};
     if (!ta_property_key(state, write->name, &pair.key)) return false;
     if (pair.key.type != TA_STRING || ta_equal(pair.key.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name}) ||
-        ta_readonly_property(state, write->receiver, &pair.key)) return true;
+        ta_error_stack_key(state, &pair.key) || ta_readonly_property(state, write->receiver, &pair.key)) return true;
     write->done = true;
     ta_record *writable = ta_writable_record_key(state, record, &pair.key);
     if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

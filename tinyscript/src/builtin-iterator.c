@@ -313,21 +313,27 @@ bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family)
 bool ta_iterator_tag(ta_tinyscript_executor *state, const ta_method_call *call)
 {
     if (call->id == TA_NATIVE_GET_ITERATOR_TOSTRINGTAG) return ta_ascii_value(state, ta_text("Iterator"));
-    /* SetterThatIgnoresPrototypeProperties (27.1.4.14.1): the receiver gets a property of its own,
-     * as a data property of Iterator.prototype would if writable. */
-    ta_binary64 object = call->receiver, holder = object;
+    return ta_set_ignoring_prototype(state, &(ta_ignoring_set){call->receiver, call->argument,
+        ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE), ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG)});
+}
+
+/* SetterThatIgnoresPrototypeProperties (27.1.4.14.1): the receiver gets a property of its own, as a
+ * data property of the home object would if writable; the home object itself refuses. */
+bool ta_set_ignoring_prototype(ta_tinyscript_executor *state, const ta_ignoring_set *set)
+{
+    ta_binary64 object = set->object, holder = object;
     uint8_t kind = ta_tag_kind(object.bits);
-    if (!ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Iterator.prototype[Symbol.toStringTag] setter called on a non-object");
-    if (kind == TA_RECORD && ta_unpack_scalar(object) == ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE))
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign to read only property 'Symbol(Symbol.toStringTag)' of Iterator.prototype");
-    if (ta_proxy_object(state, object)) return ta_unsupported(state, "Iterator.prototype[Symbol.toStringTag] set on a Proxy (a native calls no guest code)");
-    ta_key key = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    if (!ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "A prototype's setter called on a non-object");
+    if (kind == TA_RECORD && ta_unpack_scalar(object) == set->home)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign to a read only property of a prototype");
+    if (ta_proxy_object(state, object)) return ta_unsupported(state, "a prototype's setter given a Proxy (a native calls no guest code)");
+    ta_key key = set->key;
     if (!ta_function_properties(state, &holder)) return false;
     ta_property_flags flags = {0};
     ta_own_attributes attributes = ta_own_attributes_of(state, (ta_key_query){holder, &key}, &flags);
     if (attributes == TA_PROPERTY_INVALID) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     const ta_binary64 yes = ta_pack_value(TA_BOOLEAN, 1);
-    ta_descriptor_input input = {.fields = 1u << TA_DESC_VALUE, .values = {[TA_DESC_VALUE] = call->argument}};
+    ta_descriptor_input input = {.fields = 1u << TA_DESC_VALUE, .values = {[TA_DESC_VALUE] = set->value}};
     if (attributes == TA_PROPERTY_ABSENT) { /* CreateDataPropertyOrThrow. */
         input.fields |= (1u << TA_DESC_WRITABLE) | (1u << TA_DESC_ENUMERABLE) | (1u << TA_DESC_CONFIGURABLE);
         input.values[TA_DESC_WRITABLE] = input.values[TA_DESC_ENUMERABLE] = input.values[TA_DESC_CONFIGURABLE] = yes;
@@ -335,8 +341,8 @@ bool ta_iterator_tag(ta_tinyscript_executor *state, const ta_method_call *call)
         uint64_t raw = 0;
         const ta_record *record = ta_tag_kind(holder.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(holder)) : NULL;
         if (!record || !ta_record_own(record, &key, &raw) || ta_tag_kind(raw) == TA_ACCESSOR)
-            return ta_unsupported(state, "Iterator.prototype[Symbol.toStringTag] set on an object whose own tag is an accessor (a native calls no guest code)");
-        if (flags.read_only) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign to read only property 'Symbol(Symbol.toStringTag)'");
+            return ta_unsupported(state, "a prototype's setter on an object whose own property is an accessor (a native calls no guest code)");
+        if (flags.read_only) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot assign to a read only property");
     }
     if (!ta_apply_descriptor(state, (ta_descriptor_definition){TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, object, key, input})) return false;
     ta_drop(state, 1);
