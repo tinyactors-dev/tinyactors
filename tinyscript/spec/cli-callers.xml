@@ -1,0 +1,196 @@
+<callers>
+  <caller file="tests/cases/apply.xml">
+    <use legacy="run" modern="tinyscript FILE" count="1">command cases</use>
+  </caller>
+  <caller file="tests/cases/async.xml">
+    <use legacy="run" modern="tinyscript FILE" count="23">command cases</use>
+  </caller>
+  <caller file="tests/cases/builtins.xml">
+    <use legacy="run" modern="tinyscript FILE" count="122">command cases</use>
+  </caller>
+  <caller file="tests/cases/compile.xml">
+    <use legacy="run" modern="tinyscript FILE" count="55">command cases</use>
+    <use legacy="compile" modern="tinyscript build" count="56">command cases</use>
+    <use legacy="disassemble" modern="tinyscript inspect" count="5">command cases</use>
+    <use legacy="--entrypoint" modern="the entry file as FILE" count="1">command cases</use>
+  </caller>
+  <caller file="tests/cases/disassemble.xml">
+    <use legacy="run" modern="tinyscript FILE" count="20">command cases</use>
+    <use legacy="compile" modern="tinyscript build" count="21">command cases</use>
+    <use legacy="disassemble" modern="tinyscript inspect" count="17">command cases</use>
+  </caller>
+  <caller file="tests/cases/errors.xml">
+    <use legacy="run" modern="tinyscript FILE" count="201">command cases</use>
+    <use legacy="compile" modern="tinyscript build" count="137">command cases</use>
+  </caller>
+  <caller file="tests/cases/examples.xml">
+    <use legacy="run" modern="tinyscript FILE" count="4">command cases</use>
+    <use legacy="compile" modern="tinyscript build" count="1">command cases</use>
+  </caller>
+  <caller file="tests/cases/intl.xml">
+    <use legacy="run" modern="tinyscript FILE" count="16">command cases</use>
+  </caller>
+  <caller file="tests/cases/language.xml">
+    <use legacy="run" modern="tinyscript FILE" count="200">command cases</use>
+    <use legacy="compile" modern="tinyscript build" count="2">command cases</use>
+  </caller>
+  <caller file="tests/cases/legacy-accessors.xml">
+    <use legacy="run" modern="tinyscript FILE" count="1">command cases</use>
+  </caller>
+  <caller file="tests/cases/linked.xml">
+    <use legacy="run" modern="tinyscript FILE" count="22">command cases</use>
+    <use legacy="compile" modern="tinyscript build" count="3">command cases</use>
+  </caller>
+  <caller file="tests/cases/modules.xml">
+    <use legacy="run" modern="tinyscript FILE" count="69">command cases</use>
+    <use legacy="compile" modern="tinyscript build" count="4">command cases</use>
+    <use legacy="disassemble" modern="tinyscript inspect" count="1">command cases</use>
+  </caller>
+  <caller file="tests/cases/results.xml">
+    <use legacy="run" modern="tinyscript FILE" count="35">command cases</use>
+    <use legacy="compile" modern="tinyscript build" count="4">command cases</use>
+    <use legacy="disassemble" modern="tinyscript inspect" count="1">command cases</use>
+  </caller>
+  <caller file="tests/cases/string-annex-b.xml">
+    <use legacy="run" modern="tinyscript FILE" count="1">command cases</use>
+  </caller>
+  <caller file="tests/cases/temporal.xml">
+    <use legacy="run" modern="tinyscript FILE" count="1">command cases</use>
+  </caller>
+  <caller file="tests/cases/typescript.xml">
+    <use legacy="run" modern="tinyscript FILE" count="61">command cases</use>
+    <use legacy="compile" modern="tinyscript build" count="5">command cases</use>
+    <use legacy="disassemble" modern="tinyscript inspect" count="1">command cases</use>
+  </caller>
+  <caller file="tests/cases/wasm.xml">
+    <use legacy="run" modern="tinyscript FILE" count="6">command cases</use>
+    <use legacy="disassemble" modern="tinyscript inspect" count="4">command cases</use>
+  </caller>
+  <caller file="test262/run-one.sh">
+    <use legacy="run" modern="tinyscript FILE" count="2">calls the tool</use>
+  </caller>
+  <caller file="wpt/run.sh">
+    <use legacy="run" modern="tinyscript FILE" count="2">calls the tool</use>
+  </caller>
+  <caller file="typescript-suite/run.mjs">
+    <use legacy="run" modern="tinyscript FILE" count="2">calls the tool</use>
+  </caller>
+  <caller file="tests/wasm-host/test.mjs">
+    <use legacy="compile" modern="tinyscript build" count="1">calls the tool</use>
+    <use legacy="run" modern="tinyscript FILE" count="2">calls the tool</use>
+    <use legacy="run" modern="tinyscript FILE" count="3">shows the command</use>
+  </caller>
+  <caller file="tests/wasm-host/t262.mjs">
+    <use legacy="compile" modern="tinyscript build" count="1">calls the tool</use>
+  </caller>
+  <caller file="mise/lib/tinyscript/cases.rb">
+    <use legacy="run" modern="tinyscript FILE" count="1">calls the tool</use>
+    <use legacy="disassemble" modern="tinyscript inspect" count="1">calls the tool</use>
+  </caller>
+  <caller file="mise/lib/tinyscript/images.rb">
+    <use legacy="compile" modern="tinyscript build" count="1">calls the tool</use>
+  </caller>
+  <caller file="mise/lib/tinyscript/refusals.rb">
+    <use legacy="compile" modern="tinyscript build" count="2">calls the tool</use>
+  </caller>
+  <caller file="mise/tasks/real-code">
+    <use legacy="compile" modern="tinyscript build" count="2">calls the tool</use>
+  </caller>
+  <caller file="mise/tasks/release">
+    <use legacy="run" modern="tinyscript FILE" count="3">calls the tool</use>
+    <use legacy="compile" modern="tinyscript build" count="1">calls the tool</use>
+    <use legacy="disassemble" modern="tinyscript inspect" count="2">calls the tool</use>
+  </caller>
+  <caller file="../website/sites/tinyscript/mise/site.rb">
+    <use legacy="compile" modern="tinyscript build" count="1">calls the tool</use>
+  </caller>
+  <caller file="README.md">
+    <use legacy="run" modern="tinyscript FILE" count="3">shows the command</use>
+    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
+    <use legacy="disassemble" modern="tinyscript inspect" count="1">shows the command</use>
+    <use legacy="--entrypoint" modern="the entry file as FILE" count="1">shows the command</use>
+  </caller>
+  <caller file="bench/RESULTS.md">
+    <use legacy="run" modern="tinyscript FILE" count="1">shows the command</use>
+    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
+  </caller>
+  <caller file="docs/compiler.md">
+    <use legacy="disassemble" modern="tinyscript inspect" count="2">shows the command</use>
+  </caller>
+  <caller file="docs/ir.md">
+    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
+    <use legacy="disassemble" modern="tinyscript inspect" count="3">shows the command</use>
+  </caller>
+  <caller file="docs/library-ahead.md">
+    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
+  </caller>
+  <caller file="docs/typescript.md">
+    <use legacy="run" modern="tinyscript FILE" count="1">shows the command</use>
+  </caller>
+  <caller file="docs/wasm-host.md">
+    <use legacy="run" modern="tinyscript FILE" count="9">shows the command</use>
+    <use legacy="compile" modern="tinyscript build" count="2">shows the command</use>
+  </caller>
+  <caller file="spec/tinyscript.xml">
+    <use legacy="run" modern="tinyscript FILE" count="3">shows the command</use>
+  </caller>
+  <caller file="test262/host-262.js">
+    <use legacy="run" modern="tinyscript FILE" count="1">shows the command</use>
+  </caller>
+  <caller file="mise/tasks/images">
+    <use legacy="disassemble" modern="tinyscript inspect" count="1">shows the command</use>
+  </caller>
+  <caller file="mise/tasks/wasm-host/t262">
+    <use legacy="run" modern="tinyscript FILE" count="9">shows the command</use>
+  </caller>
+  <caller file="mise/tasks/wasm-host/test">
+    <use legacy="run" modern="tinyscript FILE" count="1">shows the command</use>
+  </caller>
+  <caller file="tests/wasm-host/bench.mjs">
+    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
+  </caller>
+  <caller file="tests/wasm-host/host.mjs">
+    <use legacy="run" modern="tinyscript FILE" count="3">shows the command</use>
+    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
+  </caller>
+  <caller file="tests/wasm-host/run.mjs">
+    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
+  </caller>
+  <caller file="tests/wasm-host/t262-divergences.txt">
+    <use legacy="run" modern="tinyscript FILE" count="1">shows the command</use>
+  </caller>
+  <caller file="tests/wasm-host/wasmtime-run.py">
+    <use legacy="run" modern="tinyscript FILE" count="2">shows the command</use>
+    <use legacy="compile" modern="tinyscript build" count="2">shows the command</use>
+  </caller>
+  <caller file="tools/wasm-runtime/runtime.c">
+    <use legacy="run" modern="tinyscript FILE" count="1">shows the command</use>
+  </caller>
+  <caller file="../website/sites/tinyscript/content/news/aot-wasm-register-bytecode-temporal.xml">
+    <use legacy="compile" modern="tinyscript build" count="2">shows the command</use>
+  </caller>
+  <caller file="../website/sites/tinyscript/content/pages/docs-anatomy.xml">
+    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
+  </caller>
+  <caller file="../website/sites/tinyscript/content/pages/home.xml">
+    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
+  </caller>
+  <caller file="../website/sites/tinyscript/content/pages/why.xml">
+    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
+  </caller>
+  <caller file="../website/sites/tinyscript/data/wasm-host.xml">
+    <use legacy="run" modern="tinyscript FILE" count="1">shows the command</use>
+  </caller>
+  <caller file="../website/sites/tinyscript/data/wip.xml">
+    <use legacy="run" modern="tinyscript FILE" count="1">shows the command</use>
+  </caller>
+  <caller file="../website/sites/tinyscript/examples/anatomy/page.mjs">
+    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
+  </caller>
+  <caller file="../website/sites/tinyscript/examples/playground/page.mjs">
+    <use legacy="compile" modern="tinyscript build" count="2">shows the command</use>
+  </caller>
+  <caller file="../website/sites/tinyscript/render/site.xsl">
+    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
+  </caller>
+</callers>

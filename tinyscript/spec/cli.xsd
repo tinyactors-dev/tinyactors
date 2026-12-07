@@ -1,0 +1,222 @@
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+  <!--
+  The schema of spec/cli.xml, the tinyscript tool's command line, and of spec/cli-callers.xml,
+  the callers that still use the commands and flags it hides.
+
+  cli.xml: <option>s, each a flag (type="flag") or a flag with a value (text, path, size: bytes
+  with K, M or G; choice: one of its <choice>s, each the C constant it stores), with a one-line
+  <summary> and the <requires> it needs; and <command>s, each with the action main.c runs, its
+  operands (min, max, and rest="true" when the arguments after the first operand are the
+  program's), the options it <uses>, and its <example>s. A command or option with hidden="true"
+  works but is not in the help; a hidden command names what replaced it.
+
+  cli-callers.xml: per file, each <use> of a hidden command or flag, how often, and its
+  replacement, so that the callers can be moved at once.
+-->
+
+  <xs:simpleType name="name">
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[a-z][a-z0-9\-]*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="summary">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:pattern value="[^\n]*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="cli">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="summary" type="summary"/>
+        <xs:element name="description" type="xs:string"/>
+        <xs:element name="options">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="option" type="option" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="commands">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="command" type="command" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:attribute name="program" type="name" use="required"/>
+      <xs:attribute name="default" type="name" use="required"/>
+      <!-- The default command is one of the commands. -->
+      <xs:assert test="@default = commands/command/@name"/>
+      <!-- A required value is one of the required option's choices. -->
+      <xs:assert test="every $r in options/option/requires[@value] satisfies string($r/@value) = options/option[@name = $r/@option]/choice/@name/string()"/>
+    </xs:complexType>
+    <xs:key name="option-name">
+      <xs:selector xpath="options/option"/>
+      <xs:field xpath="@name"/>
+    </xs:key>
+    <xs:unique name="option-short">
+      <xs:selector xpath="options/option"/>
+      <xs:field xpath="@short"/>
+    </xs:unique>
+    <xs:keyref name="uses-option" refer="option-name">
+      <xs:selector xpath="commands/command/uses"/>
+      <xs:field xpath="@option"/>
+    </xs:keyref>
+    <xs:keyref name="requires-option" refer="option-name">
+      <xs:selector xpath="options/option/requires"/>
+      <xs:field xpath="@option"/>
+    </xs:keyref>
+    <xs:unique name="command-name">
+      <xs:selector xpath="commands/command"/>
+      <xs:field xpath="@name"/>
+    </xs:unique>
+  </xs:element>
+
+  <xs:complexType name="option">
+    <xs:sequence>
+      <xs:element name="summary" type="summary"/>
+      <xs:element name="requires" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="option" type="name" use="required"/>
+          <xs:attribute name="value" type="name"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="choice" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="name" type="name" use="required"/>
+          <xs:attribute name="constant" use="required">
+            <xs:simpleType>
+              <xs:restriction base="xs:string">
+                <xs:pattern value="[A-Z][A-Z0-9_]*"/>
+              </xs:restriction>
+            </xs:simpleType>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="name" type="name" use="required"/>
+    <xs:attribute name="short">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:pattern value="[a-zA-Z]"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="type" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="flag"/>
+          <xs:enumeration value="text"/>
+          <xs:enumeration value="path"/>
+          <xs:enumeration value="size"/>
+          <xs:enumeration value="choice"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="value">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:pattern value="[A-Z][A-Z0-9=#_\-]*"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="hidden" type="xs:boolean" default="false"/>
+    <!-- A flag takes no value; every other option names its value, and only a choice has choices. -->
+    <xs:assert test="(@type = 'flag') = empty(@value)"/>
+    <xs:assert test="(@type = 'choice') = exists(choice)"/>
+    
+    
+  </xs:complexType>
+
+  <xs:complexType name="command">
+    <xs:sequence>
+      <xs:element name="summary" type="summary"/>
+      <xs:element name="operands">
+        <xs:complexType>
+          <xs:attribute name="usage" type="summary" use="required"/>
+          <xs:attribute name="min" type="xs:nonNegativeInteger" use="required"/>
+          <xs:attribute name="max" use="required">
+            <xs:simpleType>
+              <xs:union memberTypes="xs:positiveInteger">
+                <xs:simpleType>
+                  <xs:restriction base="xs:string">
+                    <xs:enumeration value="unbounded"/>
+                  </xs:restriction>
+                </xs:simpleType>
+              </xs:union>
+            </xs:simpleType>
+          </xs:attribute>
+          <xs:attribute name="rest" type="xs:boolean" default="false"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="description" type="xs:string" minOccurs="0"/>
+      <xs:element name="uses" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="option" type="name" use="required"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="example" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:simpleContent>
+            <xs:extension base="summary">
+              <xs:attribute name="command" type="summary" use="required"/>
+            </xs:extension>
+          </xs:simpleContent>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="name" type="name" use="required"/>
+    <xs:attribute name="action" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="run"/>
+          <xs:enumeration value="build"/>
+          <xs:enumeration value="compile"/>
+          <xs:enumeration value="check"/>
+          <xs:enumeration value="inspect"/>
+          <xs:enumeration value="help"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="hidden" type="xs:boolean" default="false"/>
+    <xs:attribute name="replaced-by" type="summary"/>
+    <!-- A hidden command names what replaced it, and only a hidden one does. -->
+    <xs:assert test="(string(@hidden) = 'true') = exists(@replaced-by)"/>
+    <xs:assert test="string(operands/@max) = 'unbounded' or xs:integer(operands/@min) le xs:integer(string(operands/@max))"/>
+    <xs:assert test="string(operands/@rest) != 'true' or string(operands/@max) = '1'"/>
+  </xs:complexType>
+
+  <!-- spec/cli-callers.xml -->
+  <xs:element name="callers">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="caller" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="use" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:simpleContent>
+                    <xs:extension base="xs:string">
+                      <xs:attribute name="legacy" type="summary" use="required"/>
+                      <xs:attribute name="modern" type="summary" use="required"/>
+                      <xs:attribute name="count" type="xs:positiveInteger" use="required"/>
+                    </xs:extension>
+                  </xs:simpleContent>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="file" type="summary" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+    <xs:unique name="caller-file">
+      <xs:selector xpath="caller"/>
+      <xs:field xpath="@file"/>
+    </xs:unique>
+  </xs:element>
+</xs:schema>

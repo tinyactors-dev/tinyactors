@@ -1,0 +1,141 @@
+<cli program="tinyscript" default="run">
+  <!--
+  The tinyscript tool's command line: its commands, their flags, operands, help and examples.
+  spec/cli.xsl writes build/cli.inc from it (the option and command tables tools/main.c parses
+  with, and every help text); spec/cli.xsd validates it. A flag or command is added here, never
+  in main.c alone.
+
+  One step from intention to action: `tinyscript FILE` runs FILE, `tinyscript -e CODE` runs code,
+  and each other intention is one command (build, check, inspect). Flags only say what differs
+  from the defaults. Commands the new ones replace stay, hidden from the help: hidden="true"
+  with replaced-by=. spec/cli-callers.xml lists who still calls them.
+-->
+  <summary>Run, build, check and inspect strict JavaScript and erasable TypeScript.</summary>
+  <description>A FILE is a .js, .mjs, .cjs or .ts source, a directory (its index.ts or index.js), or an image (.wasm). A source is a module; its main export, when it has one, is called with the arguments after FILE, and what it returns is printed as JSON. Name a file that shares a command's name as ./NAME.</description>
+
+  <options>
+    <option name="eval" short="e" type="text" value="CODE">
+      <summary>run CODE as a TypeScript module, its imports read from the current directory</summary>
+    </option>
+    <option name="print" short="p" type="text" value="EXPRESSION">
+      <summary>print the value of EXPRESSION, as a main's result is printed</summary>
+    </option>
+    <option name="script" type="flag">
+      <summary>compile the entry as a Script, not a module</summary>
+    </option>
+    <option name="global" type="text" value="NAME=FILE#EXPORT">
+      <summary>bind the global NAME to what the module FILE's EXPORT returns, called before the Script runs</summary>
+      <requires option="script"/>
+    </option>
+    <option name="target" type="choice" value="NAME">
+      <summary>the backend: default, bytecode, wasm (ahead-of-time WebAssembly) or wasm-host (for an external WebAssembly host)</summary>
+      <choice name="default" constant="TA_TINYSCRIPT_TARGET_DEFAULT"/>
+      <choice name="bytecode" constant="TA_TINYSCRIPT_TARGET_BYTECODE"/>
+      <choice name="wasm" constant="TA_TINYSCRIPT_TARGET_WASM"/>
+      <choice name="wasm-host" constant="TA_TINYSCRIPT_TARGET_WASM_HOST"/>
+    </option>
+    <option name="raw" type="flag">
+      <summary>print a string result as its text, and with --flat every string</summary>
+    </option>
+    <option name="flat" type="flag">
+      <summary>print the result as one path = value line per leaf</summary>
+    </option>
+    <option name="max-memory" type="size" value="N">
+      <summary>cap a compile's buffers and the program's heap at N bytes (K, M or G); default: the machine's memory</summary>
+    </option>
+    <option name="locale-data" type="path" value="DIR">
+      <summary>answer Intl's requests for a locale other than en with DIR/TAG.json</summary>
+    </option>
+    <option name="time-zone-data" type="path" value="DIR">
+      <summary>answer Intl's requests for a named time zone with DIR/NAME.json</summary>
+    </option>
+    <option name="out" short="o" type="path" value="PATH">
+      <summary>write the image to PATH, or into PATH when it is a directory or ends in /</summary>
+    </option>
+    <option name="debug" short="g" type="flag">
+      <summary>name the image's functions and keep their source text</summary>
+    </option>
+    <option name="link" type="path" value="RUNTIME">
+      <summary>the tinyscript-runtime.wasm to link into one module; default: the one beside tinyscript</summary>
+      <requires option="target" value="wasm-host"/>
+    </option>
+    <option name="no-link" type="flag">
+      <summary>write the wasm-host module alone, for a host that instantiates the runtime beside it</summary>
+      <requires option="target" value="wasm-host"/>
+    </option>
+    <option name="entrypoint" type="path" value="FILE" hidden="true">
+      <summary>the entry file of a directory, in place of its index.ts or index.js</summary>
+    </option>
+    <option name="help" short="h" type="flag">
+      <summary>show this help</summary>
+    </option>
+  </options>
+
+  <commands>
+    <command name="run" action="run" hidden="true" replaced-by="tinyscript FILE">
+      <summary>Run a program</summary>
+      <operands usage="FILE [ARGS...]" min="0" max="1" rest="true"/>
+      <description>Runs FILE, or the code -e or -p give, or the source on standard input when FILE is - or standard input is not a terminal. Flags come before FILE; the arguments after it are the program's (a -- right after FILE is skipped).</description>
+      <uses option="eval"/><uses option="print"/>
+      <uses option="raw"/><uses option="flat"/>
+      <uses option="script"/><uses option="global"/>
+      <uses option="target"/><uses option="max-memory"/>
+      <uses option="locale-data"/><uses option="time-zone-data"/>
+      <example command="tinyscript app.ts">run app.ts</example>
+      <example command="tinyscript examples/cli hello world">run a directory with two arguments</example>
+      <example command="tinyscript app.wasm">run an image</example>
+      <example command="tinyscript -e 'console.log(6 * 7)'">run a line of code</example>
+      <example command="tinyscript -p '[1, 2, 3].map((n) => n * n)'">print a value</example>
+    </command>
+    <command name="build" action="build">
+      <summary>Compile a program to an image</summary>
+      <operands usage="FILE" min="1" max="1"/>
+      <description>Writes NAME.wasm in the current directory, NAME being FILE's name without its extension, or a directory's name. With --target wasm-host it writes one standalone module, the program linked with tinyscript-runtime.wasm.</description>
+      <uses option="out"/><uses option="debug"/>
+      <uses option="target"/><uses option="link"/><uses option="no-link"/>
+      <uses option="script"/><uses option="global"/>
+      <uses option="max-memory"/><uses option="entrypoint"/>
+      <example command="tinyscript build app.ts">write app.wasm</example>
+      <example command="tinyscript build -g -o dist/ examples/cli">write dist/cli.wasm, its functions named</example>
+      <example command="tinyscript build --target wasm-host app.ts">write app.wasm, standalone, for any WebAssembly host</example>
+    </command>
+    <command name="check" action="check">
+      <summary>Check that programs compile</summary>
+      <operands usage="FILE..." min="1" max="unbounded"/>
+      <description>Compiles each FILE and its imports, reports each early error or construct outside the supported profile, and writes nothing. It prints nothing when every FILE compiles.</description>
+      <uses option="script"/><uses option="target"/><uses option="max-memory"/>
+      <example command="tinyscript check app.ts">check app.ts and what it imports</example>
+      <example command="tinyscript check --script *.js">check Scripts</example>
+    </command>
+    <command name="inspect" action="inspect">
+      <summary>Disassemble an image, or the image a source compiles to</summary>
+      <operands usage="FILE" min="1" max="1"/>
+      <description>Prints an image's functions and code. A source is compiled first, its functions named as -g names them.</description>
+      <uses option="script"/><uses option="target"/><uses option="max-memory"/>
+      <example command="tinyscript inspect app.ts">compile app.ts and disassemble it</example>
+      <example command="tinyscript inspect --target wasm app.ts">the same, compiled to WebAssembly</example>
+      <example command="tinyscript inspect app.wasm">disassemble an image</example>
+    </command>
+    <command name="help" action="help">
+      <summary>Show the help, or a command's</summary>
+      <operands usage="[COMMAND]" min="0" max="1"/>
+      <example command="tinyscript help build">show build's flags</example>
+    </command>
+    <command name="compile" action="compile" hidden="true" replaced-by="tinyscript build">
+      <summary>Compile a program to an image</summary>
+      <operands usage="FILE" min="1" max="1"/>
+      <description>Writes NAME.wasm, NAME being the entry's name without its extension (index for a directory). --link links a wasm-host module with the runtime it names; without it the module is written alone.</description>
+      <uses option="out"/><uses option="debug"/>
+      <uses option="target"/><uses option="link"/>
+      <uses option="script"/><uses option="global"/>
+      <uses option="max-memory"/><uses option="entrypoint"/>
+      <example command="tinyscript compile -g --entrypoint index.ts --out build/ examples/cli">write build/index.wasm</example>
+    </command>
+    <command name="disassemble" action="inspect" hidden="true" replaced-by="tinyscript inspect">
+      <summary>Disassemble an image</summary>
+      <operands usage="FILE" min="1" max="1"/>
+      <uses option="script"/><uses option="target"/><uses option="max-memory"/>
+      <example command="tinyscript disassemble app.wasm">disassemble an image</example>
+    </command>
+  </commands>
+</cli>
