@@ -16,8 +16,19 @@ enum ta_promise_operation {
 };
 
 enum ta_promise_combine_mode {
-    TA_PROMISE_ALL_MODE = 9, TA_PROMISE_ALL_SETTLED_MODE = 10, TA_PROMISE_ANY_MODE = 11, TA_PROMISE_RACE_MODE = 12
+    TA_PROMISE_ALL_MODE = 9, TA_PROMISE_ALL_SETTLED_MODE = 10, TA_PROMISE_ANY_MODE = 11, TA_PROMISE_RACE_MODE = 12,
+    TA_PROMISE_ALL_KEYED_MODE = 13, TA_PROMISE_ALL_SETTLED_KEYED_MODE = 14 /* Await Dictionary's allKeyed and allSettledKeyed. */
 };
+
+static bool ta_promise_keyed_mode(unsigned mode)
+{
+    return mode == TA_PROMISE_ALL_KEYED_MODE || mode == TA_PROMISE_ALL_SETTLED_KEYED_MODE;
+}
+
+static bool ta_promise_settled_mode(unsigned mode)
+{
+    return mode == TA_PROMISE_ALL_SETTLED_MODE || mode == TA_PROMISE_ALL_SETTLED_KEYED_MODE;
+}
 
 enum ta_promise_closure_kind {
     TA_PROMISE_CLOSURE_CAP_EXEC = 1,
@@ -1597,13 +1608,44 @@ bool ta_promise_method_steps(ta_tinyscript_executor *state, ta_frame *driver, co
 /* ---- TA_DRIVER_PROMISE_COMBINE: Promise.all, allSettled, any, race (27.2.4.1 to 27.2.4.5) ---- */
 
 enum { TA_PC_C = 1, TA_PC_ITER, TA_PC_STATE, TA_PC_A, TA_PC_B, TA_PC_CAP_RECV };
-enum { TA_PCS_MODE, TA_PCS_RECORD, TA_PCS_RESOLVE, TA_PCS_NEXT, TA_PCS_VALUES, TA_PCS_REMAINING, TA_PCS_INDEX, TA_PCS_ERROR, TA_PCS_SLOTS };
+/* The keyed modes keep the object in TA_PC_ITER and its own keys in TA_PCS_NEXT (they step no
+ * iterator), their position in TA_PCS_CURSOR, the key being read in TA_PC_B, and the keys of the
+ * entries made, in order, as the remaining count's second slot, which the element closures share. */
+enum { TA_PCS_MODE, TA_PCS_RECORD, TA_PCS_RESOLVE, TA_PCS_NEXT, TA_PCS_VALUES, TA_PCS_REMAINING, TA_PCS_INDEX, TA_PCS_ERROR,
+       TA_PCS_CURSOR, TA_PCS_SLOTS };
 enum {
     TA_PC_START, TA_PC_CAP_DONE, TA_PC_GOT_CAP, TA_PC_GOT_RESOLVE, TA_PC_GOT_SYM_ITER,
     TA_PC_GOT_ITER, TA_PC_GOT_NEXT_METHOD, TA_PC_STEP, TA_PC_STEPPED, TA_PC_GOT_DONE,
     TA_PC_GOT_VALUE, TA_PC_RESOLVED_ITEM, TA_PC_GOT_ITEM_THEN, TA_PC_THEN_CALLED,
-    TA_PC_CLOSE_GOT_RETURN, TA_PC_CLOSE_DONE, TA_PC_RESOLVED_ALL, TA_PC_RETURN_P
+    TA_PC_CLOSE_GOT_RETURN, TA_PC_CLOSE_DONE, TA_PC_RESOLVED_ALL, TA_PC_GOT_KEYS, TA_PC_KEY_ENUMERABLE, TA_PC_RETURN_P
 };
+
+/* CreateKeyedPromiseCombinatorResultObject: a null-prototype object of the entries' keys and values. */
+static bool ta_promise_keyed_result(ta_tinyscript_executor *state, ta_binary64 keys, ta_binary64 values)
+{
+    if (!ta_new_record(state, NULL, NULL)) return false;
+    ta_binary64 result = ta_pack_value(TA_RECORD, ta_pop(state)), yes = ta_pack_value(TA_BOOLEAN, 1);
+    if (!ta_push_slot(state, result)) return false;
+    const ta_array *list = ta_array_at(state, ta_unpack_scalar(keys));
+    uint32_t count = list ? list->length : 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        ta_key property;
+        if (!ta_property_key(state, ta_list_at(state, keys, i), &property)) return false;
+        ta_descriptor_input input = {.fields = 1u << TA_DESC_VALUE | 1u << TA_DESC_WRITABLE | 1u << TA_DESC_ENUMERABLE | 1u << TA_DESC_CONFIGURABLE,
+            .values = {[TA_DESC_VALUE] = ta_list_at(state, values, i), [TA_DESC_WRITABLE] = yes, [TA_DESC_ENUMERABLE] = yes, [TA_DESC_CONFIGURABLE] = yes}};
+        if (!ta_apply_descriptor(state, (ta_descriptor_definition){TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY, result, property, input})) return false;
+        ta_drop(state, 1);
+    }
+    return true;
+}
+
+/* What all, allSettled and the keyed modes settle with once every element has: the values, or
+ * the keyed object. */
+static bool ta_promise_combined(ta_tinyscript_executor *state, ta_binary64 keys, ta_binary64 values)
+{
+    if (ta_tag_kind(keys.bits) != TA_ARRAY) return ta_push_slot(state, values);
+    return ta_promise_keyed_result(state, keys, values);
+}
 
 static bool ta_pc_reject_cap(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 error)
 {
@@ -1619,6 +1661,8 @@ static bool ta_pc_reject_type(ta_tinyscript_executor *state, ta_frame *driver, c
 
 static bool ta_pc_abrupt_close(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 error)
 {
+    if (ta_promise_keyed_mode((unsigned)ta_list_at(state, driver->locals[TA_PC_STATE], TA_PCS_MODE).number))
+        return ta_pc_reject_cap(state, driver, error); /* No iterator to close. */
     if (!ta_list_put(state, driver->locals[TA_PC_STATE], &(ta_list_entry){TA_PCS_ERROR, error}) ||
         !ta_ascii_value(state, ta_text("return"))) return false;
     return ta_agen_get(state, driver, &(ta_agen_read){driver->locals[TA_PC_ITER], ta_pop_slot(state), TA_PC_CLOSE_GOT_RETURN});
@@ -1652,16 +1696,39 @@ static bool ta_pc_call_item_then(ta_tinyscript_executor *state, ta_frame *driver
     ta_binary64 called = ta_pop_slot(state);
     const ta_binary64 elem[7] = {{.number = TA_PROMISE_CLOSURE_ALL_ELEM}, {.number = mode}, record, values, remaining, {.number = index}, called};
     ta_binary64 on_fulfilled = ta_list_at(state, record, 1), on_rejected = ta_list_at(state, record, 2);
-    if (mode == TA_PROMISE_ALL_MODE || mode == TA_PROMISE_ALL_SETTLED_MODE) {
+    if (mode != TA_PROMISE_ANY_MODE) {
         if (!ta_pc_make_elem(state, elem, false)) return false;
         on_fulfilled = ta_pop_slot(state);
     }
-    if (mode == TA_PROMISE_ANY_MODE || mode == TA_PROMISE_ALL_SETTLED_MODE) {
+    if (mode == TA_PROMISE_ANY_MODE || ta_promise_settled_mode(mode)) {
         if (!ta_pc_make_elem(state, elem, true)) return false;
         on_rejected = ta_pop_slot(state);
     }
     const ta_binary64 arguments[2] = {on_fulfilled, on_rejected};
     return ta_driver_call(state, driver, &(ta_driver_call_spec){then_fn, next_promise, arguments, 2, TA_PC_THEN_CALLED});
+}
+
+/* The elements are all taken: race's promise returns; the others drop the initial count and,
+ * when every element has already settled, settle with what they combine. */
+static bool ta_pc_finish(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 state_list = driver->locals[TA_PC_STATE], absent = ta_pack_value(TA_VOID, 0);
+    unsigned mode = (unsigned)ta_list_at(state, state_list, TA_PCS_MODE).number;
+    ta_binary64 record = ta_list_at(state, state_list, TA_PCS_RECORD);
+    if (mode == TA_PROMISE_RACE_MODE) return ta_driver_return(state, driver, ta_list_at(state, record, 0));
+    ta_binary64 remaining = ta_list_at(state, state_list, TA_PCS_REMAINING);
+    double left = ta_list_at(state, remaining, 0).number - 1;
+    if (!ta_list_put(state, remaining, &(ta_list_entry){0, {.number = left}})) return false;
+    if (left != 0) return ta_driver_return(state, driver, ta_list_at(state, record, 0));
+    ta_binary64 values = ta_list_at(state, state_list, TA_PCS_VALUES);
+    if (mode == TA_PROMISE_ANY_MODE) {
+        if (!ta_promise_make_aggregate_error(state, values)) return false;
+        ta_binary64 error = ta_pop_slot(state);
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_list_at(state, record, 2), absent, &error, 1, TA_PC_RETURN_P});
+    }
+    if (!ta_promise_combined(state, ta_list_at(state, remaining, 1), values)) return false;
+    ta_binary64 result = ta_pop_slot(state);
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_list_at(state, record, 1), absent, &result, 1, TA_PC_RESOLVED_ALL});
 }
 
 bool ta_promise_combine_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
@@ -1709,7 +1776,28 @@ bool ta_promise_combine_steps(ta_tinyscript_executor *state, ta_frame *driver, c
             if (threw) return ta_pc_reject_cap(state, driver, value);
             if (!ta_callable(value)) return ta_pc_reject_type(state, driver, "Promise resolve is not a function");
             if (!ta_list_put(state, state_list, &(ta_list_entry){TA_PCS_RESOLVE, value})) return false;
+            if (ta_promise_keyed_mode((unsigned)ta_list_at(state, state_list, TA_PCS_MODE).number)) {
+                /* PerformPromiseAllKeyed: the object's [[OwnPropertyKeys]], as Reflect.ownKeys. */
+                ta_binary64 object = locals[TA_PC_ITER];
+                if (!ta_object_type(ta_tag_kind(object.bits))) return ta_pc_reject_type(state, driver, "The argument is not an object");
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_OWNKEYS), absent,
+                    &object, 1, TA_PC_GOT_KEYS});
+            }
             return ta_agen_get(state, driver, &(ta_agen_read){locals[TA_PC_ITER], ta_pack_value(TA_SYMBOL, TA_WELL_KNOWN_ITERATOR), TA_PC_GOT_SYM_ITER});
+        case TA_PC_GOT_KEYS:
+            if (threw) return ta_pc_reject_cap(state, driver, value);
+            if (!ta_list_put(state, state_list, &(ta_list_entry){TA_PCS_NEXT, value}) ||
+                !ta_list_put(state, state_list, &(ta_list_entry){TA_PCS_CURSOR, {.number = 0}})) return false;
+            ta_driver_continue(driver, TA_PC_STEP);
+            return true;
+        case TA_PC_KEY_ENUMERABLE:
+            /* [[GetOwnProperty]] as propertyIsEnumerable: an absent or non-enumerable key is passed over. */
+            if (threw) return ta_pc_reject_cap(state, driver, value);
+            if (value.bits != ta_pack_value(TA_BOOLEAN, 1).bits) {
+                ta_driver_continue(driver, TA_PC_STEP);
+                return true;
+            }
+            return ta_agen_get(state, driver, &(ta_agen_read){locals[TA_PC_ITER], locals[TA_PC_B], TA_PC_GOT_VALUE});
         case TA_PC_GOT_SYM_ITER:
             if (threw) return ta_pc_reject_cap(state, driver, value);
             if (!ta_callable(value)) return ta_pc_reject_type(state, driver, "Value is not iterable");
@@ -1725,6 +1813,16 @@ bool ta_promise_combine_steps(ta_tinyscript_executor *state, ta_frame *driver, c
             ta_driver_continue(driver, TA_PC_STEP);
             return true;
         case TA_PC_STEP:
+            if (ta_promise_keyed_mode((unsigned)ta_list_at(state, state_list, TA_PCS_MODE).number)) {
+                ta_binary64 keys = ta_list_at(state, state_list, TA_PCS_NEXT);
+                const ta_array *list = ta_tag_kind(keys.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(keys)) : NULL;
+                double cursor = ta_list_at(state, state_list, TA_PCS_CURSOR).number;
+                if (!list || cursor >= list->length) return ta_pc_finish(state, driver);
+                ta_binary64 key = locals[TA_PC_B] = ta_list_at(state, keys, (uint32_t)cursor);
+                if (!ta_list_put(state, state_list, &(ta_list_entry){TA_PCS_CURSOR, {.number = cursor + 1}})) return false;
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_PROPERTYISENUMERABLE),
+                    locals[TA_PC_ITER], &key, 1, TA_PC_KEY_ENUMERABLE});
+            }
             return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_list_at(state, state_list, TA_PCS_NEXT), locals[TA_PC_ITER], NULL, 0, TA_PC_STEPPED});
         case TA_PC_STEPPED:
             if (threw) return ta_pc_reject_cap(state, driver, value);
@@ -1736,20 +1834,7 @@ bool ta_promise_combine_steps(ta_tinyscript_executor *state, ta_frame *driver, c
             bool done;
             if (!ta_agen_truth(state, value, &done)) return false;
             if (!done) return ta_agen_get(state, driver, &(ta_agen_read){locals[TA_PC_A], ta_pack_value(TA_STRING, TA_FIELD_VALUE), TA_PC_GOT_VALUE});
-            unsigned mode = (unsigned)ta_list_at(state, state_list, TA_PCS_MODE).number;
-            ta_binary64 record = ta_list_at(state, state_list, TA_PCS_RECORD);
-            if (mode == TA_PROMISE_RACE_MODE) return ta_driver_return(state, driver, ta_list_at(state, record, 0));
-            ta_binary64 remaining = ta_list_at(state, state_list, TA_PCS_REMAINING);
-            double left = ta_list_at(state, remaining, 0).number - 1;
-            if (!ta_list_put(state, remaining, &(ta_list_entry){0, {.number = left}})) return false;
-            if (left != 0) return ta_driver_return(state, driver, ta_list_at(state, record, 0));
-            ta_binary64 values = ta_list_at(state, state_list, TA_PCS_VALUES);
-            if (mode == TA_PROMISE_ANY_MODE) {
-                if (!ta_promise_make_aggregate_error(state, values)) return false;
-                ta_binary64 error = ta_pop_slot(state);
-                return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_list_at(state, record, 2), absent, &error, 1, TA_PC_RETURN_P});
-            }
-            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_list_at(state, record, 1), absent, &values, 1, TA_PC_RESOLVED_ALL});
+            return ta_pc_finish(state, driver);
         }
         case TA_PC_GOT_VALUE: {
             if (threw) return ta_pc_reject_cap(state, driver, value);
@@ -1757,6 +1842,10 @@ bool ta_promise_combine_steps(ta_tinyscript_executor *state, ta_frame *driver, c
             if (mode != TA_PROMISE_RACE_MODE) {
                 ta_binary64 values = ta_list_at(state, state_list, TA_PCS_VALUES);
                 if (!ta_promise_dense_push(state, (uint32_t)ta_unpack_scalar(values), absent)) return false;
+            }
+            if (ta_promise_keyed_mode(mode)) {
+                ta_binary64 keys = ta_list_at(state, ta_list_at(state, state_list, TA_PCS_REMAINING), 1);
+                if (!ta_promise_dense_push(state, (uint32_t)ta_unpack_scalar(keys), locals[TA_PC_B])) return false;
             }
             return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_list_at(state, state_list, TA_PCS_RESOLVE), locals[TA_PC_C], &value, 1, TA_PC_RESOLVED_ITEM});
         }
@@ -1815,7 +1904,7 @@ static bool ta_promise_closure_call(ta_tinyscript_executor *state, const ta_prom
             uint32_t index = (uint32_t)ta_list_at(state, data, 5).number;
             bool rejected = call->id == TA_NATIVE_PROMISE_REJECT_FUNCTION;
             ta_binary64 entry = arg0;
-            if (mode == TA_PROMISE_ALL_SETTLED_MODE) {
+            if (ta_promise_settled_mode(mode)) {
                 if (!ta_promise_make_settled_entry(state, arg0, rejected)) return false;
                 entry = ta_pop_slot(state);
             }
@@ -1824,11 +1913,10 @@ static bool ta_promise_closure_call(ta_tinyscript_executor *state, const ta_prom
             if (!ta_list_put(state, remaining, &(ta_list_entry){0, {.number = left}})) return false;
             if (left != 0) return ta_push_slot(state, absent) && (!call->truth_result || ta_boolean_result(state));
             ta_binary64 settle = ta_list_at(state, record, mode == TA_PROMISE_ANY_MODE ? 2 : 1);
-            ta_binary64 payload = values;
-            if (mode == TA_PROMISE_ANY_MODE) {
-                if (!ta_promise_make_aggregate_error(state, values)) return false;
-                payload = ta_pop_slot(state);
-            }
+            ta_binary64 payload;
+            if (mode == TA_PROMISE_ANY_MODE ? !ta_promise_make_aggregate_error(state, values) :
+                    !ta_promise_combined(state, ta_list_at(state, remaining, 1), values)) return false;
+            payload = ta_pop_slot(state);
             const ta_binary64 operands[2] = {settle, payload};
             return ta_pm_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE, .operands = operands, .count = 2,
                 .truth_result = call->truth_result}, TA_PM_CALL_VOID_START);
@@ -2095,16 +2183,23 @@ static bool ta_promise_dispatch(ta_tinyscript_executor *state, const ta_promise_
             state->hot.value_count = call->base;
             unsigned mode = call->id == TA_NATIVE_PROMISE_ALL ? TA_PROMISE_ALL_MODE :
                 call->id == TA_NATIVE_PROMISE_ALL_SETTLED ? TA_PROMISE_ALL_SETTLED_MODE :
+                call->id == TA_NATIVE_PROMISE_ALL_KEYED ? TA_PROMISE_ALL_KEYED_MODE :
+                call->id == TA_NATIVE_PROMISE_ALL_SETTLED_KEYED ? TA_PROMISE_ALL_SETTLED_KEYED_MODE :
                 call->id == TA_NATIVE_PROMISE_ANY ? TA_PROMISE_ANY_MODE : TA_PROMISE_RACE_MODE;
             ta_binary64 values = absent, remaining = absent;
             if (mode != TA_PROMISE_RACE_MODE) {
                 if (!ta_promise_make_array(state, NULL, 0)) return false;
                 values = ta_pop_slot(state);
-                const ta_binary64 one[1] = {{.number = 1}};
-                if (!ta_promise_make_array(state, one, 1)) return false;
+                ta_binary64 keys = absent;
+                if (ta_promise_keyed_mode(mode)) {
+                    if (!ta_promise_make_array(state, NULL, 0)) return false;
+                    keys = ta_pop_slot(state);
+                }
+                const ta_binary64 count[2] = {{.number = 1}, keys};
+                if (!ta_promise_make_array(state, count, 2)) return false;
                 remaining = ta_pop_slot(state);
             }
-            const ta_binary64 fields[TA_PCS_SLOTS] = {{.number = mode}, absent, absent, absent, values, remaining, {.number = 0}, absent};
+            const ta_binary64 fields[TA_PCS_SLOTS] = {{.number = mode}, absent, absent, absent, values, remaining, {.number = 0}, absent, {.number = 0}};
             if (!ta_promise_make_array(state, fields, TA_PCS_SLOTS)) return false;
             const ta_binary64 operands[3] = {receiver, arg0, ta_pop_slot(state)};
             return ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_PROMISE_COMBINE, .operands = operands, .count = 3,
@@ -2202,8 +2297,11 @@ bool ta_promise_prototype(ta_tinyscript_executor *state)
 /* The Promise constructor's own methods and its @@species accessor. */
 bool ta_promise_statics(ta_tinyscript_executor *state, ta_record *constructor)
 {
+    static const unsigned keyed[] = {TA_NATIVE_PROMISE_ALL_KEYED, TA_NATIVE_PROMISE_ALL_SETTLED_KEYED};
     for (unsigned id = TA_NATIVE_PROMISE_RESOLVE; id <= TA_NATIVE_PROMISE_TRY; ++id)
         if (!ta_hidden_field(state, constructor, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
+    for (unsigned i = 0; i < sizeof keyed / sizeof keyed[0]; ++i)
+        if (!ta_hidden_field(state, constructor, (ta_property_entry){.key = ta_native_key(keyed[i]), .value = ta_pack_value(TA_NATIVE, keyed[i])})) return false;
     return true;
 }
 

@@ -35,6 +35,21 @@ still rejected: refund failed
 0
   </stdout></command>
   </case>
+  <case id="promise-keyed">
+  <description>Promise.allKeyed and allSettledKeyed take an object's own enumerable keys and settle with a null-prototype object of the same keys.</description>
+  <command args="run tests/promise-keyed.js"><stdout>
+keys customer,items,total
+values customer@1 items@2 42
+prototype null
+payment rejected payment unavailable
+invoice fulfilled invoice@4
+rejected refund unavailable
+array 1
+primitive true
+empty 0 1 allSettledKeyed
+0
+  </stdout></command>
+  </case>
   <case id="async">
   <description>async functions, arrows and methods, await in each position (p2-async).</description>
   <command args="run tests/async.js"><stdout>

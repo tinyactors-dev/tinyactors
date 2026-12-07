@@ -24,6 +24,5 @@
   <skip feature="import-defer" reason="stage-3">import defer and import.defer().</skip>
   <skip feature="export-defer" reason="stage-3">Deferred re-exports.</skip>
   <skip feature="import-bytes" reason="stage-3">Importing a file as bytes.</skip>
-  <skip feature="await-dictionary" reason="stage-3">Promise.allKeyed and Promise.allSettledKeyed.</skip>
   <skip feature="error-stack-accessor" reason="stage-3">Error.prototype.stack as an accessor.</skip>
 </skips>
