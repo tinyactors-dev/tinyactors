@@ -4088,6 +4088,15 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     ++ip;
                     continue;
                 }
+                /* A string is true when it is not empty; an array or a function always is. */
+                ta_string_view text;
+                if ((kind == TA_STRING && ta_string_view_at(invocation, ta_unpack_scalar(val), &text)) ||
+                    ((kind == TA_ARRAY || kind == TA_FUNCTION) && ta_identity_valid(invocation, kind, ta_unpack_scalar(val)))) {
+                    locals[ip->dst].number = kind != TA_STRING || text.units.length != 0;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
                 goto slow_intrinsic;
             }
             case TA_BC_VALUE_READ_FIELD: {
