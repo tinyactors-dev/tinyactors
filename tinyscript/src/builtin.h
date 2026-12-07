@@ -1031,6 +1031,9 @@ bool ta_make_resolving_functions(ta_tinyscript_executor *state, ta_binary64 pair
 bool ta_make_promise_closure(ta_tinyscript_executor *state, const ta_promise_closure *closure);
 bool ta_make_realm_native(ta_tinyscript_executor *state, uint32_t native, uint32_t realm);
 const ta_record *ta_cached_function_record(const ta_tinyscript_executor *state, ta_binary64 function);
+/* The [[Prototype]] a generator, async or async generator function's record would take, when the
+ * realm has made it; bits 0 for any other function, or before it is made (when nothing holds it). */
+ta_binary64 ta_function_kind_parent(const ta_tinyscript_executor *state, ta_binary64 function);
 /* The session's function registry, made at its first use and writable: a native's record under index
  * -id, and records a built-in keeps under a native id of its own (builtin-intl.c's cache). */
 ta_record *ta_get_function_registry(ta_tinyscript_executor *state);

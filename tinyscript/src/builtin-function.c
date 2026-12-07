@@ -231,6 +231,19 @@ const ta_record *ta_cached_function_record(const ta_tinyscript_executor *state, 
     return ta_record_at(state, (uint32_t)word);
 }
 
+ta_binary64 ta_function_kind_parent(const ta_tinyscript_executor *state, ta_binary64 function)
+{
+    uint8_t kind = ta_function_info(state, function).callable_kind;
+    /* The registry's index of %GeneratorFunction.prototype%, %AsyncFunction.prototype% and
+     * %AsyncGeneratorFunction.prototype% (ta_generator_function_prototype and its kin). */
+    double index = kind == TA_JS_GENERATOR ? 1 : kind == TA_JS_ASYNC ? 2 : kind == TA_JS_ASYNC_GENERATOR ? 4 : 0;
+    uint64_t word = 0;
+    ta_key key = ta_index_key(index);
+    if (index != 0 && ta_well_known_id(state, TA_WELL_KNOWN_FUNCTION_REGISTRY))
+        (void)ta_record_own(ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_FUNCTION_REGISTRY)), &key, &word);
+    return (ta_binary64){.bits = word};
+}
+
 ta_record *ta_get_function_registry(ta_tinyscript_executor *state)
 {
     if (!ta_well_known_id(state, TA_WELL_KNOWN_FUNCTION_REGISTRY)) {

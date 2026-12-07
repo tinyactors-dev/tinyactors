@@ -675,8 +675,9 @@ bool ta_linked_library(ta_tinyscript_executor *state, const ta_library_call *cal
 const ta_tinyscript_module *ta_linked_closure_module(const ta_tinyscript_executor *state, ta_binary64 closure, uint32_t *realm);
 bool ta_linked_bridge(ta_tinyscript_executor *state, uint32_t base, bool truth_result);
 /* new Function(...) and its kin: the call's arguments, where its result goes, the kind
- * (ta_dynamic_kind of the native), and whether a truth result is wanted. */
-typedef struct { ta_native_arguments args; uint32_t base, kind; bool truth_result; } ta_dynamic_call;
+ * (ta_dynamic_kind of the native), whether a truth result is wanted, and a construct's new target
+ * when it is not the constructor itself (bits 0 for none), which gives the function its prototype. */
+typedef struct { ta_native_arguments args; uint32_t base, kind; bool truth_result; ta_binary64 new_target; } ta_dynamic_call;
 bool ta_dynamic_function(ta_tinyscript_executor *state, const ta_dynamic_call *call);
 uint32_t ta_dynamic_kind(uint32_t native);
 bool ta_indirect_eval(ta_tinyscript_executor *state, const ta_dynamic_call *call);

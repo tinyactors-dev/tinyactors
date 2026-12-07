@@ -12,6 +12,10 @@ static const uint64_t TA_LINKED_BOX_FUNCTION = 1;
 static const uint64_t TA_LINKED_BOX_DIRECT = 2;
 /* evaluateScript's bridge: the program takes undefined, not the Script's completion value. */
 static const uint64_t TA_LINKED_BOX_SCRIPT = 3;
+/* A dynamic function constructed with a new target of its own (ta_dynamic_function): boxed as
+ * TA_LINKED_BOX_FUNCTION, then given the new target's prototype, the new target lying below the
+ * bridge's base; the bits above this are the constructor's native id. */
+static const uint64_t TA_LINKED_BOX_CONSTRUCTED = 0x10000;
 static const uint8_t TA_LINKED_HANDLE_RESULT = 0x7f; /* WASM i32. */
 enum {
     /* The compile kind, the runtime's version, the program's frame width, the parameters' length. */
@@ -34,6 +38,8 @@ enum {
     /* In compile_source's word: the caller takes a Script's completion value (a realm's evalScript,
      * ShadowRealm's evaluate); evaluateScript's takes undefined. */
     TA_LINKED_WORD_COMPLETION = 1024,
+    /* In compile_source's word: a dynamic function's new target lies below the operands. */
+    TA_LINKED_WORD_NEW_TARGET = 2048,
     TA_LINKED_KIND_DEBUG = 0x80, /* Beside a program that keeps its functions' source text (a debug image). */
     TA_LINKED_VERSION = 1,
     TA_LINKED_FIRST_LINKS = 8,
@@ -173,6 +179,13 @@ static ta_linked_instance *ta_linked_closure(const ta_tinyscript_executor *state
     return instance;
 }
 
+/* The constructor of a dynamic function's kind, ta_dynamic_kind's inverse. */
+static uint32_t ta_dynamic_native(uint32_t kind)
+{
+    return kind == TA_LINKED_KIND_ASYNC ? TA_NATIVE_ASYNC_FUNCTION : kind == TA_LINKED_KIND_GENERATOR ? TA_NATIVE_GENERATOR_FUNCTION :
+        kind == TA_LINKED_KIND_ASYNC_GENERATOR ? TA_NATIVE_ASYNC_GENERATOR_FUNCTION : TA_NATIVE_GLOBAL_FUNCTION;
+}
+
 /* A bridge frame under the frame a call is about to start: it keeps the module to go back to. */
 static ta_frame *ta_push_bridge(ta_tinyscript_executor *state, uint32_t base, ta_binary64 callee)
 {
@@ -295,6 +308,15 @@ bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
         return ta_direct_eval_link(state, &(ta_direct_link){ta_pack_value(TA_FUNCTION, value.number), base, truth_result});
     /* A compilation's main returns its function as a closure handle; the program takes a value. */
     if (frame->locals[1].bits == TA_LINKED_BOX_FUNCTION) value = ta_pack_value(TA_FUNCTION, value.number);
+    if (frame->locals[1].bits >= TA_LINKED_BOX_CONSTRUCTED && frame->locals[1].bits < 2 * TA_LINKED_BOX_CONSTRUCTED) {
+        /* CreateDynamicFunction's GetPrototypeFromConstructor, after the parse: the new target's
+         * prototype, or the constructor's in the new target's realm. */
+        value = ta_pack_value(TA_FUNCTION, value.number);
+        uint32_t native = (uint32_t)(frame->locals[1].bits - TA_LINKED_BOX_CONSTRUCTED);
+        ta_binary64 prototype;
+        if (!ta_prototype_from_constructor(state, &(ta_prototype_source){state->hot.values[--base], native}, &prototype) ||
+            !ta_change_parent(state, value, prototype)) return false;
+    }
     state->hot.value_count = base;
     if (mode > TA_RETURN_SAVED) return ta_trap_return(state, mode, value); /* A listing's handle, an own test's answer. */
     if (!ta_push_slot(state, value)) return false;
@@ -1134,7 +1156,9 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
     /* Eval code's and a Script's main return their completion value, which the program takes as it is
      * (evaluateScript's caller takes undefined). */
     bool completion = dynamic && ((uint32_t)word.number & TA_LINKED_WORD_COMPLETION) != 0;
-    ta_frame *bridge = ta_push_bridge(state, state->hot.value_count, (ta_binary64){.bits = kind == TA_LINKED_KIND_EVAL ? 0 :
+    bool constructed = dynamic && ((uint32_t)word.number & TA_LINKED_WORD_NEW_TARGET) != 0;
+    ta_frame *bridge = ta_push_bridge(state, state->hot.value_count, (ta_binary64){.bits = constructed ?
+        TA_LINKED_BOX_CONSTRUCTED + ta_dynamic_native(kind) : kind == TA_LINKED_KIND_EVAL ? 0 :
         kind == TA_LINKED_KIND_DIRECT_EVAL ? TA_LINKED_BOX_DIRECT :
         kind == TA_LINKED_KIND_SCRIPT || kind == TA_LINKED_KIND_EVALUATION || kind == TA_LINKED_KIND_MODULE ?
             (completion ? 0 : TA_LINKED_BOX_SCRIPT) :
@@ -1167,7 +1191,10 @@ bool ta_dynamic_function(ta_tinyscript_executor *state, const ta_dynamic_call *c
         body = ta_pack_value(TA_STRING, ta_pop(state));
     }
     state->hot.value_count = call->base;
-    if (!ta_push_slot(state, parameters) || !ta_push(state, call->kind + (call->truth_result ? 256u : 0u)) || !ta_push_slot(state, body))
+    /* The new target waits below the operands for the function the compile makes (TA_LINKED_BOX_CONSTRUCTED). */
+    uint32_t word = call->kind + (call->truth_result ? 256u : 0u) + (call->new_target.bits ? TA_LINKED_WORD_NEW_TARGET : 0u);
+    if ((call->new_target.bits && !ta_push_slot(state, call->new_target)) ||
+        !ta_push_slot(state, parameters) || !ta_push(state, word) || !ta_push_slot(state, body))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     return ta_compile_source(state, false);
 }

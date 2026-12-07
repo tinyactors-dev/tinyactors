@@ -35,22 +35,16 @@ built-ins/ArrayIteratorPrototype/next/non-own-slots.js
 built-ins/AsyncFromSyncIteratorPrototype/next/for-await-iterator-next-rejected-promise-close.js
 built-ins/AsyncFromSyncIteratorPrototype/next/for-await-next-rejected-promise-close.js
 
-# built-ins/AsyncFunction: 3 failing (runtime-error 3); most often unsupported runtime operation: constructing a subclass of Function
-built-ins/AsyncFunction/AsyncFunction-is-subclass.js
-built-ins/AsyncFunction/is-a-constructor.js
+# built-ins/AsyncFunction: 1 failing (runtime-error 1); most often uncaught exception: Error: newTarget.prototype is undefined Expected SameValue(«[object AsyncFunction]», «[object AsyncFunction]») to be true
 built-ins/AsyncFunction/proto-from-ctor-realm.js
 
-# built-ins/AsyncGeneratorFunction: 4 failing (runtime-error 4); most often unsupported runtime operation: constructing a subclass of Function
-built-ins/AsyncGeneratorFunction/has-instance.js
-built-ins/AsyncGeneratorFunction/is-a-constructor.js
+# built-ins/AsyncGeneratorFunction: 2 failing (runtime-error 2); most often uncaught exception: Error: Expected SameValue(«[object AsyncGeneratorFunction]», «[object AsyncGeneratorFunction]») to be true
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js
 
-# built-ins/Function: 10 failing (runtime-error 10); most often unsupported runtime operation: constructing a subclass of Function
+# built-ins/Function: 8 failing (runtime-error 8); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy-realm.js
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy.js
-built-ins/Function/proto-from-ctor-realm-prototype.js
-built-ins/Function/proto-from-ctor-realm.js
 built-ins/Function/prototype/Symbol.hasInstance/this-val-poisoned-prototype.js
 built-ins/Function/prototype/Symbol.hasInstance/value-get-prototype-of-err.js
 built-ins/Function/prototype/apply/get-index-abrupt.js
@@ -58,13 +52,9 @@ built-ins/Function/prototype/apply/get-length-abrupt.js
 built-ins/Function/prototype/bind/instance-name-error.js
 built-ins/Function/prototype/toString/proxy-non-callable-throws.js
 
-# built-ins/GeneratorFunction: 4 failing (runtime-error 4); most often unsupported runtime operation: constructing a subclass of Function
-built-ins/GeneratorFunction/has-instance.js
-built-ins/GeneratorFunction/is-a-constructor.js
+# built-ins/GeneratorFunction: 2 failing (runtime-error 2); most often uncaught exception: Error: Expected SameValue(«[object GeneratorFunction]», «[object GeneratorFunction]») to be true
 built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/GeneratorFunction/proto-from-ctor-realm.js
-
-# built-ins/Iterator: 2 failing (runtime-error 2); most often unsupported runtime operation: the source uses what compiling at run time does not support
 
 # built-ins/Object: 4 failing (runtime-error 4); most often unsupported runtime operation: a Proxy whose handler is a Proxy (not built yet)
 built-ins/Object/entries/observable-operations.js
@@ -147,8 +137,7 @@ language/comments/S7.4_A6.js
 # language/eval-code: 1 failing (runtime-error 1); most often execution trapped or output failed
 language/eval-code/direct/global-env-rec-eval.js
 
-# language/expressions: 19 failing (9 run now: unsupported 7, runtime-error 2; 10 not run); most often imports-tla_FIXTURE.js: outside the supported profile: import defer of a module with top-level await is not supported
-language/expressions/class/subclass-builtins/subclass-Function.js
+# language/expressions: 10 failing (unsupported 7, runtime-error 2, compile-error 1); most often imports-tla_FIXTURE.js: outside the supported profile: import defer of a module with top-level await is not supported
 language/expressions/dynamic-import/custom-primitive.js
 language/expressions/dynamic-import/import-attributes/2nd-param-await-ident.js
 language/expressions/dynamic-import/import-attributes/2nd-param-with-enumeration-enumerable.js
@@ -159,9 +148,6 @@ language/expressions/dynamic-import/import-defer/sync-dependency-of-deferred-asy
 language/expressions/dynamic-import/import-fulfilled-member-of-errored-cycle.js
 language/expressions/dynamic-import/usage-from-eval.js
 language/expressions/in/private-field-rhs-await-absent.js
-language/expressions/tagged-template/cache-eval-inner-function.js
-
-# language/global-code: 2 failing (runtime-error 2); most often uncaught exception: SyntaxError: Conflicting global declaration
 
 # language/identifiers: 16 failing (unsupported 16); most often test: a function needs more than 4096 locals (its bindings and temporaries)
 language/identifiers/start-unicode-10.0.0-class-escaped.js
@@ -194,7 +180,7 @@ language/literals/regexp/S7.8.5_A2.4_T2.js
 # language/module-code: 1 failing (unsupported 1); most often import-source-binding-name-2_FIXTURE.js: outside the supported profile: no package of this name in a node_modules at or above the module
 language/module-code/source-phase-import/import-source.js
 
-# language/statements: 28 failing (9 run now: runtime-error 9; 19 not run); most often unsupported runtime operation: constructing a subclass of Function
+# language/statements: 18 failing (unsupported 1, runtime-error 17); most often uncaught exception: SyntaxError: A private name must be declared by a class around it
 language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js
 language/statements/class/definition/prototype-getter.js
 language/statements/class/elements/private-field-visible-to-direct-eval-on-initializer.js
@@ -212,19 +198,7 @@ language/statements/class/elements/private-static-setter-visible-to-direct-eval.
 language/statements/class/elements/privatefield-on-proxy.js
 language/statements/class/elements/privategetter-on-proxy.js
 language/statements/class/elements/privatemethods-on-proxy.js
-language/statements/class/subclass-builtins/subclass-Function.js
-language/statements/class/subclass/builtin-objects/Function/instance-length.js
-language/statements/class/subclass/builtin-objects/Function/instance-name.js
-language/statements/class/subclass/builtin-objects/Function/regular-subclassing.js
-language/statements/class/subclass/builtin-objects/Function/super-must-be-called.js
-language/statements/class/subclass/builtin-objects/GeneratorFunction/instance-length.js
-language/statements/class/subclass/builtin-objects/GeneratorFunction/instance-name.js
-language/statements/class/subclass/builtin-objects/GeneratorFunction/instance-prototype.js
-language/statements/class/subclass/builtin-objects/GeneratorFunction/regular-subclassing.js
-language/statements/class/subclass/builtin-objects/GeneratorFunction/super-must-be-called.js
 language/statements/using/syntax/using-for-using-of-of.js
-
-# language/types: 2 failing (runtime-error 2); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 
 # staging/top-level-await: 1 failing (unsupported 1); most often test: outside the supported profile: import() in a program with top-level await is not supported
 staging/top-level-await/tla-hang-entry.js

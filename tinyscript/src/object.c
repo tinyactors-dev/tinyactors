@@ -350,8 +350,14 @@ ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 objec
     if (ta_callable(object)) {
         const ta_record *record = ta_cached_function_record(state, object);
         if (record) return record->prototype;
+        if (kind == TA_FUNCTION && !ta_bound_at(state, object)) { /* A generator's or async function's, without its record yet. */
+            ta_binary64 parent = ta_function_kind_parent(state, object);
+            if (parent.bits) return parent;
+        }
         if (kind == TA_NATIVE && ref < TA_NATIVE_COUNT && ta_constructors[ta_constructor_slots[ref]].error > TA_ERROR_ERROR)
             return ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ERROR);
+        if (ta_source_constructor(object)) /* %AsyncFunction% and its kin inherit from Function itself. */
+            return ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_FUNCTION);
         if (object.bits != ta_function_proto_ref().bits) return ta_function_proto_ref();
     }
     if (kind == TA_ITERATOR) {

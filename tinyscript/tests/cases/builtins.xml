@@ -414,6 +414,34 @@ console.log(constructor() === RegExp, matches("sku-77"), matches("order-1"), num
     <command args="run main.js"><stdout>true true false 1042
 </stdout></command>
   </case>
+  <case id="function-constructor-new-target-prototype">
+    <description>Function and GeneratorFunction constructed with a new target of their own (a subclass, Reflect.construct) give the function the new target's prototype, or the constructor's when it is no object; a generator or async function is an instance of its constructor before anything reads its properties.</description>
+    <file name="main.js">class PricingRule extends Function {
+    describe() { return "rule of " + this.length; }
+}
+const discount = new PricingRule("total", "return total * 0.9");
+console.log(discount instanceof PricingRule, discount instanceof Function, discount.describe(), discount(200));
+function Target() {}
+Target.prototype = { kind: "custom" };
+const custom = Reflect.construct(Function, ["return 7"], Target);
+Target.prototype = null;
+const fallback = Reflect.construct(Function, [], Target);
+console.log(Object.getPrototypeOf(custom).kind, custom(), Object.getPrototypeOf(fallback) === Function.prototype);
+const GeneratorFunction = Object.getPrototypeOf(function* () {}).constructor;
+class Steps extends GeneratorFunction {}
+const steps = new Steps("yield 'packed'; yield 'shipped';");
+console.log(steps instanceof Steps, [...steps()].join());
+function* batches() {}
+async function settle() {}
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+console.log(batches instanceof GeneratorFunction, settle instanceof AsyncFunction, batches instanceof AsyncFunction);
+</file>
+    <command args="run main.js"><stdout>true true rule of 1 180
+custom 7 true
+true packed,shipped
+true true false
+</stdout></command>
+  </case>
   <case id="async-disposable-stack">
   <description>tests/async-disposable-stack.js runs and prints what it should: disposeAsync awaits each resource the last first, a sync @@dispose's result unawaited, errors as SuppressedError, and the refusals.</description>
   <command args="run tests/async-disposable-stack.js"><stdout>0</stdout></command>

@@ -1313,8 +1313,10 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
                 return ta_unsupported(state, "Reflect.construct called through a value on a Proxy with a construct trap");
             continue;
         }
+        /* A dynamic function compiles in its constructor's realm and reads its prototype after (ta_dynamic_function). */
         if (construct && __builtin_expect(state->linked != NULL, 0) && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
-            frame[0].bits != frame[1].bits && !ta_realm_prototype_bridge(state, frame[0], base)) return false;
+            frame[0].bits != frame[1].bits && !ta_dynamic_kind((uint32_t)frame[1].bits) &&
+            !ta_realm_prototype_bridge(state, frame[0], base)) return false;
         if (construct || ta_tag_kind(frame[1].bits) != TA_NATIVE) break;
         uint32_t method = (uint32_t)frame[1].bits;
         if (method == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE && (bound = ta_bound_at(state, frame[0])) != NULL && !ta_realm_native(bound)) {
@@ -1968,27 +1970,28 @@ invoke:;
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_DIRECT_EVAL)
         return ta_direct_eval(state, &(ta_direct_call){args, frame[0], base, truth_result});
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_GLOBAL_EVAL)
-        return ta_indirect_eval(state, &(ta_dynamic_call){args, base, 0, truth_result});
+        return ta_indirect_eval(state, &(ta_dynamic_call){args, base, 0, truth_result, {0}});
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_EVALUATE_SCRIPT)
-        return ta_evaluate_script(state, &(ta_dynamic_call){args, base, 0, truth_result});
+        return ta_evaluate_script(state, &(ta_dynamic_call){args, base, 0, truth_result, {0}});
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_COMPILER_CREATE_REALM)
-        return ta_create_realm(state, &(ta_dynamic_call){args, base, 0, truth_result});
+        return ta_create_realm(state, &(ta_dynamic_call){args, base, 0, truth_result, {0}});
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_REALM_EVAL_SCRIPT) {
         /* Its receiver, the built-in closure's bound state, is the realm's index. */
         if (ta_tag_kind(frame[0].bits) != TA_NUMBER) return ta_language_error(state, TA_ERROR_TYPEERROR, "evalScript of no realm");
-        return ta_realm_eval_script(state, &(ta_dynamic_call){args, base, (uint32_t)frame[0].number, truth_result});
+        return ta_realm_eval_script(state, &(ta_dynamic_call){args, base, (uint32_t)frame[0].number, truth_result, {0}});
     }
     if (ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_dynamic_kind(id)) {
-        /* A subclass's new target would give the function its own prototype: not built yet. */
-        if (construct && frame[0].bits != frame[1].bits) return ta_unsupported(state, "constructing a subclass of Function");
+        /* A subclass's or Reflect.construct's new target gives the function its prototype. */
+        ta_binary64 new_target = {.bits = construct && frame[0].bits != frame[1].bits ? frame[0].bits : 0};
         /* Restartable (CreateDynamicFunction converts every argument before it compiles): a toString
          * of the program's is replayed as the general path below replays one. */
-        if (state->replay != NULL) return ta_dynamic_function(state, &(ta_dynamic_call){args, base, ta_dynamic_kind(id), truth_result});
+        if (state->replay != NULL)
+            return ta_dynamic_function(state, &(ta_dynamic_call){args, base, ta_dynamic_kind(id), truth_result, new_target});
         ta_replay replay = {0};
         uint32_t running = state->hot.status;
         if (shape.replayed && !ta_replay_resume(state, &replay, count)) return false;
         state->replay = &replay;
-        bool made = ta_dynamic_function(state, &(ta_dynamic_call){args, base, ta_dynamic_kind(id), truth_result});
+        bool made = ta_dynamic_function(state, &(ta_dynamic_call){args, base, ta_dynamic_kind(id), truth_result, new_target});
         state->replay = NULL;
         if (made || !replay.requested || state->hot.status != TA_TINYSCRIPT_UNSUPPORTED || state->hot.pending_error) return made;
         state->hot.status = running;
