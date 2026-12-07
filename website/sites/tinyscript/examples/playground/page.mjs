@@ -1,8 +1,8 @@
-// The playground on /playground/: tap one of three curated workloads
-// (Order book, Ant raytracer, Invoice index) or edit its code, then run
-// all five engines (tinyscript, quickjs-ng, quickjs-wasi, djs, Psychoscript)
-// for 20 runs each in this browser. Raytraced ant output is rendered live
-// to a canvas beside the results.
+// The playground on /playground/: pick a realistic workload (Order book,
+// Ant raytracer, or Invoice index), run all five engines in place with zero
+// layout shift, watch the Ant raytracer race pixel-by-pixel at relative speed
+// (fastest = 1.00 s baseline), edit code, or inspect the compiled
+// --target wasm-host WebAssembly binary.
 
 import { engines } from './engines.mjs';
 import { demos } from './demos.mjs';
@@ -11,6 +11,7 @@ import { decode as decodeWASM } from '../anatomy/image.mjs';
 
 const DEFAULT_RUNS = 20;
 const DEADLINE = 10000;
+const BASELINE_RACE_MS = 1000;
 const CACHE_NAME = 'tinyscript-playground-wasm-v1';
 const milliseconds = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 const made = new Map();
@@ -84,172 +85,17 @@ function formatBytes(bytes) {
   return `${bytes} B`;
 }
 
+function formatRatio(ratio, isFastest) {
+  if (isFastest) return '1.0× fastest';
+  if (ratio < 1.005) return 'tied';
+  return `${ratio < 1.1 ? ratio.toFixed(2) : ratio.toFixed(1)}× slower`;
+}
+
 function decodeBase64(text) {
   const binary = atob(text);
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
   return out;
-}
-
-const BASELINE_RACE_MS = 1000;
-
-function renderRaytracerRace(container, racers, { onStop } = {}) {
-  const ordered = [...racers].sort((a, b) => a.medianMs - b.medianMs);
-  const fastest = ordered[0];
-  const fastestMs = Math.max(fastest.medianMs, 0.001);
-  const firstKey = resultKey(fastest.image);
-  const agreementCount = ordered.filter((r) => resultKey(r.image) === firstKey).length;
-  const hex = (Number(fastest.image.checksum) >>> 0).toString(16).padStart(8, '0');
-  const totalPixels = fastest.image.width * fastest.image.height;
-
-  let rafID = 0;
-  function stop() {
-    if (rafID) {
-      cancelAnimationFrame(rafID);
-      rafID = 0;
-    }
-  }
-  if (onStop) onStop(stop);
-
-  const replayBtn = element('button', { class: 'ta-btn ta-btn--secondary bench__race-btn', type: 'button' }, 'Replay race');
-  const finishBtn = element('button', { class: 'ta-btn bench__race-btn', type: 'button' }, 'Finish now');
-
-  const tiles = ordered.map((racer, index) => {
-    const ratio = racer.medianMs / fastestMs;
-    const durationMs = BASELINE_RACE_MS * ratio;
-    const width = racer.image.width;
-    const height = racer.image.height;
-    const rgb = decodeBase64(racer.image.rgb);
-    const canvas = element('canvas', {
-      class: 'bench__race-canvas',
-      width: String(width),
-      height: String(height),
-      role: 'img',
-      'aria-label': `Raytraced ant rendered by ${racer.name} (${width} by ${height} pixels, ${milliseconds.format(racer.medianMs)} ms)`,
-    });
-    const ctx = canvas.getContext('2d');
-    const frame = ctx ? ctx.createImageData(width, height) : null;
-    const badgeText = index === 0
-      ? '1.0× fastest'
-      : ratio < 1.005
-        ? 'tied'
-        : `${ratio < 1.1 ? ratio.toFixed(2) : ratio.toFixed(1)}× slower`;
-    const badge = element('span', {
-      class: index === 0 ? 'bench__race-badge bench__race-badge--lead' : 'bench__race-badge',
-    }, badgeText);
-    const progressFill = element('span', { class: index === 0 ? 'bench__race-fill bench__race-fill--lead' : 'bench__race-fill' });
-    const meta = element('span', { class: 'bench__race-meta' }, `0 / ${totalPixels.toLocaleString('en-US')} px`);
-    const card = element('article', {
-      class: index === 0 ? 'bench__race-card bench__race-card--lead' : 'bench__race-card',
-      'data-engine': racer.id,
-      'data-state': 'painting',
-    },
-    element('header', { class: 'bench__race-card-head' },
-      element('span', { class: 'bench__race-name' }, racer.name),
-      badge),
-    element('div', { class: 'bench__race-frame' }, canvas),
-    element('span', { class: 'bench__race-track' }, progressFill),
-    element('footer', { class: 'bench__race-card-foot' },
-      meta,
-      element('span', { class: 'bench__race-time' }, `${milliseconds.format(racer.medianMs)} ms`)));
-
-    return { racer, index, ratio, durationMs, width, height, rgb, ctx, frame, card, progressFill, meta, painted: -1 };
-  });
-
-  function paintTile(tile, count) {
-    const clamped = Math.max(0, Math.min(totalPixels, count));
-    if (clamped === tile.painted) return;
-    tile.painted = clamped;
-
-    if (tile.ctx && tile.frame) {
-      const dst = tile.frame.data;
-      const rgb = tile.rgb;
-      for (let i = 0; i < totalPixels; i++) {
-        const d = i * 4;
-        if (i < clamped) {
-          const s = i * 3;
-          dst[d] = rgb[s] ?? 0;
-          dst[d + 1] = rgb[s + 1] ?? 0;
-          dst[d + 2] = rgb[s + 2] ?? 0;
-          dst[d + 3] = 255;
-        } else if (i === clamped && clamped > 0 && clamped < totalPixels) {
-          // Active scanline beam highlight at the leading pixel.
-          dst[d] = 255;
-          dst[d + 1] = 255;
-          dst[d + 2] = 255;
-          dst[d + 3] = 255;
-        } else {
-          // Subtle unrendered dark vellum backdrop so painted pixels pop clearly.
-          dst[d] = 35;
-          dst[d + 1] = 32;
-          dst[d + 2] = 28;
-          dst[d + 3] = 255;
-        }
-      }
-      tile.ctx.putImageData(tile.frame, 0, 0);
-    }
-
-    const pct = (clamped / totalPixels) * 100;
-    tile.progressFill.style.width = `${pct.toFixed(2)}%`;
-    if (clamped >= totalPixels) {
-      tile.card.dataset.state = 'done';
-      const simSeconds = (tile.durationMs / 1000).toFixed(2);
-      tile.meta.textContent = `Done · ${simSeconds} s`;
-    } else {
-      tile.card.dataset.state = 'painting';
-      tile.meta.textContent = `${clamped.toLocaleString('en-US')} / ${totalPixels.toLocaleString('en-US')} px`;
-    }
-  }
-
-  function finishAll() {
-    stop();
-    for (const tile of tiles) paintTile(tile, totalPixels);
-    finishBtn.disabled = true;
-  }
-
-  function startRace() {
-    stop();
-    finishBtn.disabled = false;
-    for (const tile of tiles) paintTile(tile, 0);
-    const startTime = performance.now();
-
-    function step(now) {
-      const elapsed = now - startTime;
-      let anyLeft = false;
-      for (const tile of tiles) {
-        const target = Math.floor(totalPixels * (elapsed / tile.durationMs));
-        if (target < totalPixels) anyLeft = true;
-        paintTile(tile, target);
-      }
-      if (anyLeft) {
-        rafID = requestAnimationFrame(step);
-      } else {
-        rafID = 0;
-        finishBtn.disabled = true;
-      }
-    }
-    rafID = requestAnimationFrame(step);
-  }
-
-  replayBtn.addEventListener('click', startRace);
-  finishBtn.addEventListener('click', finishAll);
-
-  const summary = agreementCount > 1
-    ? `${fastest.name} (${milliseconds.format(fastestMs)} ms) renders all ${totalPixels.toLocaleString('en-US')} pixels in 1.00 s; every other engine paints at its measured relative speed. Checksum 0x${hex}, bit-identical across ${agreementCount} engines.`
-    : `${fastest.name} (${milliseconds.format(fastestMs)} ms) renders all ${totalPixels.toLocaleString('en-US')} pixels in 1.00 s. Checksum 0x${hex}.`;
-
-  container.replaceChildren(
-    element('section', { class: 'bench__race', 'aria-label': 'Raytracer pixel-by-pixel speed race' },
-      element('header', { class: 'bench__race-head' },
-        element('div', {},
-          element('h3', { class: 'bench__race-title' }, 'Pixel-by-pixel speed race (64×64)'),
-          element('p', { class: 'bench__race-sub' }, summary)),
-        element('div', { class: 'bench__race-actions' }, replayBtn, finishBtn)),
-      element('div', { class: 'bench__race-grid' }, ...tiles.map((t) => t.card))));
-
-  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduced) finishAll();
-  else startRace();
 }
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
@@ -276,7 +122,7 @@ async function fetchWASM(url, { expectedBytes = 0, onProgress } = {}) {
   } catch (error) {
     if (cached) {
       const buffer = await cached.arrayBuffer();
-      report({ phase: 'cached', loaded: buffer.byteLength, total: buffer.byteLength, status: 304 });
+      report({ phase: 'cached', loaded: buffer.byteLength, total: buffer.byteLength });
       return { buffer, cached: true, bytes: buffer.byteLength };
     }
     throw error;
@@ -284,7 +130,7 @@ async function fetchWASM(url, { expectedBytes = 0, onProgress } = {}) {
 
   if (response.status === 304 && cached) {
     const buffer = await cached.arrayBuffer();
-    report({ phase: 'cached', loaded: buffer.byteLength, total: buffer.byteLength, status: 304 });
+    report({ phase: 'cached', loaded: buffer.byteLength, total: buffer.byteLength });
     return { buffer, cached: true, bytes: buffer.byteLength };
   }
 
@@ -292,8 +138,6 @@ async function fetchWASM(url, { expectedBytes = 0, onProgress } = {}) {
 
   const headerLength = Number(response.headers.get('content-length')) || 0;
   const compressed = Boolean(response.headers.get('content-encoding'));
-  // Prefer the build manifest's exact uncompressed byte count so brotli/gzip
-  // responses (which omit Content-Length on Cloudflare) still show 0-100%.
   const total = expectedBytes > 0 ? expectedBytes : (!compressed && headerLength > 0 ? headerLength : 0);
 
   let merged;
@@ -335,7 +179,219 @@ async function fetchWASM(url, { expectedBytes = 0, onProgress } = {}) {
   return { buffer: merged.buffer, cached: false, bytes: merged.byteLength };
 }
 
-// Loading skeleton shown synchronously while assets.json resolves.
+// Pre-mounted 5-tile raytracer race grid: stays fixed in place while engines
+// measure, then reorders fastest -> slowest and paints all 64x64 pixels live
+// with the fastest engine as the 1.00 s baseline.
+function createRaceController(engineSpecs) {
+  let rafID = 0;
+  let activeTiles = [];
+  let totalPixels = 64 * 64;
+
+  const title = element('h3', { class: 'bench__race-title' }, 'Pixel-by-pixel speed race (64×64)');
+  const sub = element('p', { class: 'bench__race-sub' }, 'Click Run all 5 engines. The fastest engine renders all 4,096 pixels in 1.00 s; every other engine paints at its measured relative speed.');
+  const replayBtn = element('button', { class: 'ta-btn ta-btn--secondary bench__race-btn', type: 'button', disabled: '' }, 'Replay race');
+  const finishBtn = element('button', { class: 'ta-btn bench__race-btn', type: 'button', disabled: '' }, 'Finish now');
+  const grid = element('div', { class: 'bench__race-grid' });
+  const root = element('section', { class: 'bench__race', 'aria-label': 'Raytracer pixel-by-pixel speed race' },
+    element('header', { class: 'bench__race-head' },
+      element('div', {}, title, sub),
+      element('div', { class: 'bench__race-actions' }, replayBtn, finishBtn)),
+    grid);
+
+  const slots = new Map();
+
+  function stop() {
+    if (rafID) {
+      cancelAnimationFrame(rafID);
+      rafID = 0;
+    }
+  }
+
+  function clearCanvas(canvas, ctx, width, height) {
+    if (!ctx) return;
+    ctx.fillStyle = '#23201c';
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  function buildSlot(spec) {
+    const canvas = element('canvas', {
+      class: 'bench__race-canvas',
+      width: '64',
+      height: '64',
+      role: 'img',
+      'aria-label': `${spec.name} raytracer output`,
+    });
+    const ctx = canvas.getContext('2d');
+    clearCanvas(canvas, ctx, 64, 64);
+    const badge = element('span', { class: 'bench__race-badge' }, 'Ready');
+    const fill = element('span', { class: 'bench__race-fill' });
+    const meta = element('span', { class: 'bench__race-meta' }, '0 / 4,096 px');
+    const time = element('span', { class: 'bench__race-time' }, '—');
+    const card = element('article', {
+      class: 'bench__race-card',
+      'data-engine': spec.id,
+      'data-state': 'idle',
+    },
+    element('header', { class: 'bench__race-card-head' },
+      element('span', { class: 'bench__race-name' }, spec.name),
+      badge),
+    element('div', { class: 'bench__race-frame' }, canvas),
+    element('span', { class: 'bench__race-track' }, fill),
+    element('footer', { class: 'bench__race-card-foot' }, meta, time));
+    return { spec, card, canvas, ctx, badge, fill, meta, time, frame: null, rgb: null, durationMs: BASELINE_RACE_MS, painted: -1 };
+  }
+
+  function resetIdle() {
+    stop();
+    activeTiles = [];
+    slots.clear();
+    grid.replaceChildren();
+    for (const spec of engineSpecs) {
+      const slot = buildSlot(spec);
+      slots.set(spec.id, slot);
+      grid.append(slot.card);
+    }
+    sub.textContent = 'Click Run all 5 engines. The fastest engine renders all 4,096 pixels in 1.00 s; every other engine paints at its measured relative speed.';
+    replayBtn.disabled = true;
+    finishBtn.disabled = true;
+  }
+
+  function setStatus(engineID, { badge, meta, time, state = 'working', pct = 0 }) {
+    const slot = slots.get(engineID);
+    if (!slot) return;
+    slot.card.dataset.state = state;
+    if (badge !== undefined) slot.badge.textContent = badge;
+    if (meta !== undefined) slot.meta.textContent = meta;
+    if (time !== undefined) slot.time.textContent = time;
+    slot.fill.style.width = `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`;
+  }
+
+  function paintTile(tile, count) {
+    const clamped = Math.max(0, Math.min(totalPixels, count));
+    if (clamped === tile.painted) return;
+    tile.painted = clamped;
+
+    if (tile.ctx && tile.frame && tile.rgb) {
+      const dst = tile.frame.data;
+      const rgb = tile.rgb;
+      for (let i = 0; i < totalPixels; i++) {
+        const d = i * 4;
+        if (i < clamped) {
+          const s = i * 3;
+          dst[d] = rgb[s] ?? 0;
+          dst[d + 1] = rgb[s + 1] ?? 0;
+          dst[d + 2] = rgb[s + 2] ?? 0;
+          dst[d + 3] = 255;
+        } else if (i === clamped && clamped > 0 && clamped < totalPixels) {
+          dst[d] = 255;
+          dst[d + 1] = 255;
+          dst[d + 2] = 255;
+          dst[d + 3] = 255;
+        } else {
+          dst[d] = 35;
+          dst[d + 1] = 32;
+          dst[d + 2] = 28;
+          dst[d + 3] = 255;
+        }
+      }
+      tile.ctx.putImageData(tile.frame, 0, 0);
+    }
+
+    const pct = (clamped / totalPixels) * 100;
+    tile.fill.style.width = `${pct.toFixed(2)}%`;
+    if (clamped >= totalPixels) {
+      tile.card.dataset.state = 'done';
+      tile.meta.textContent = `Done · ${(tile.durationMs / 1000).toFixed(2)} s`;
+    } else {
+      tile.card.dataset.state = 'painting';
+      tile.meta.textContent = `${clamped.toLocaleString('en-US')} / ${totalPixels.toLocaleString('en-US')} px`;
+    }
+  }
+
+  function finishAll() {
+    stop();
+    for (const tile of activeTiles) paintTile(tile, totalPixels);
+    finishBtn.disabled = true;
+  }
+
+  function startAnimation() {
+    if (!activeTiles.length) return;
+    stop();
+    finishBtn.disabled = false;
+    for (const tile of activeTiles) paintTile(tile, 0);
+    const startTime = performance.now();
+
+    function step(now) {
+      const elapsed = now - startTime;
+      let anyLeft = false;
+      for (const tile of activeTiles) {
+        const target = Math.floor(totalPixels * (elapsed / tile.durationMs));
+        if (target < totalPixels) anyLeft = true;
+        paintTile(tile, target);
+      }
+      if (anyLeft) {
+        rafID = requestAnimationFrame(step);
+      } else {
+        rafID = 0;
+        finishBtn.disabled = true;
+      }
+    }
+    rafID = requestAnimationFrame(step);
+  }
+
+  function launch(racers) {
+    stop();
+    if (!racers.length) return;
+    const ordered = [...racers].sort((a, b) => a.medianMs - b.medianMs);
+    const fastest = ordered[0];
+    const fastestMs = Math.max(fastest.medianMs, 0.001);
+    const firstKey = resultKey(fastest.image);
+    const agreement = ordered.filter((r) => resultKey(r.image) === firstKey).length;
+    const hex = (Number(fastest.image.checksum) >>> 0).toString(16).padStart(8, '0');
+    totalPixels = fastest.image.width * fastest.image.height;
+
+    activeTiles = [];
+    const fragment = document.createDocumentFragment();
+    ordered.forEach((racer, index) => {
+      const slot = slots.get(racer.id);
+      if (!slot) return;
+      const ratio = racer.medianMs / fastestMs;
+      slot.durationMs = BASELINE_RACE_MS * ratio;
+      slot.rgb = decodeBase64(racer.image.rgb);
+      slot.canvas.width = racer.image.width;
+      slot.canvas.height = racer.image.height;
+      slot.frame = slot.ctx ? slot.ctx.createImageData(racer.image.width, racer.image.height) : null;
+      slot.painted = -1;
+      slot.card.classList.toggle('bench__race-card--lead', index === 0);
+      slot.badge.classList.toggle('bench__race-badge--lead', index === 0);
+      slot.fill.classList.toggle('bench__race-fill--lead', index === 0);
+      slot.badge.textContent = formatRatio(ratio, index === 0);
+      slot.time.textContent = `${milliseconds.format(racer.medianMs)} ms`;
+      activeTiles.push(slot);
+      fragment.append(slot.card);
+    });
+    for (const [id, slot] of slots.entries()) {
+      if (!ordered.some((r) => r.id === id)) fragment.append(slot.card);
+    }
+    grid.replaceChildren(fragment);
+
+    sub.textContent = agreement > 1
+      ? `${fastest.name} (${milliseconds.format(fastestMs)} ms) renders all ${totalPixels.toLocaleString('en-US')} pixels in 1.00 s; every other engine paints at its measured relative speed. Checksum 0x${hex}, bit-identical across ${agreement} engines.`
+      : `${fastest.name} (${milliseconds.format(fastestMs)} ms) renders all ${totalPixels.toLocaleString('en-US')} pixels in 1.00 s. Checksum 0x${hex}.`;
+
+    replayBtn.disabled = false;
+    const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) finishAll();
+    else startAnimation();
+  }
+
+  replayBtn.addEventListener('click', startAnimation);
+  finishBtn.addEventListener('click', finishAll);
+  resetIdle();
+
+  return { root, resetIdle, setStatus, launch, stop };
+}
+
 function createSkeleton() {
   const bar = (extra = '') => element('span', { class: `bench__skeleton-block ${extra}`.trim() });
   return element('div', { class: 'bench__skeleton', 'aria-busy': 'true', 'aria-label': 'Loading playground' },
@@ -348,141 +404,111 @@ function createSkeleton() {
       bar('bench__skeleton-button')),
     element('div', { class: 'bench__skeleton-editor' },
       bar('bench__skeleton-line bench__skeleton-line--w60'),
-      bar('bench__skeleton-line bench__skeleton-line--w85 bench__skeleton-line--indent'),
-      bar('bench__skeleton-line bench__skeleton-line--w75 bench__skeleton-line--indent'),
-      bar('bench__skeleton-line bench__skeleton-line--w90 bench__skeleton-line--indent2'),
-      bar('bench__skeleton-line bench__skeleton-line--w50 bench__skeleton-line--indent2'),
-      bar('bench__skeleton-line bench__skeleton-line--w70 bench__skeleton-line--indent'),
-      bar('bench__skeleton-line bench__skeleton-line--w85 bench__skeleton-line--indent'),
-      bar('bench__skeleton-line bench__skeleton-line--w60 bench__skeleton-line--indent'),
-      bar('bench__skeleton-line bench__skeleton-line--w40')));
+      bar('bench__skeleton-line bench__skeleton-line--w85'),
+      bar('bench__skeleton-line bench__skeleton-line--w75'),
+      bar('bench__skeleton-line bench__skeleton-line--w90'),
+      bar('bench__skeleton-line bench__skeleton-line--w50')));
 }
 
-// Per-engine download & initialization progress bar row.
-function createLoaderRow(spec, asset, expectedBytes) {
-  const meta = element('span', { class: 'bench__loader-meta' },
-    expectedBytes ? `${formatBytes(expectedBytes)} · queued` : 'Queued');
-  const fill = element('span', {
-    class: `bench__loader-fill${spec.id === 'tinyscript' ? ' bench__loader-fill--tinyscript' : ''}`,
-    style: 'width: 0%',
-  });
-  const track = element('div', {
-    class: 'bench__loader-track',
-    role: 'progressbar',
-    'aria-label': `Loading ${spec.name}`,
-    'aria-valuemin': '0',
-    'aria-valuemax': '100',
-    'aria-valuenow': '0',
-  }, fill);
-  const row = element('div', { class: 'bench__loader' },
-    element('div', { class: 'bench__loader-head' },
-      element('span', { class: 'bench__loader-title' },
-        element('span', { class: 'bench__loader-name' }, spec.name),
-        element('span', { class: 'bench__loader-asset' }, asset.label)),
-      meta),
-    track);
+function buildWASMCard(bytes, ms, fileStem) {
+  const valid = typeof WebAssembly !== 'undefined' && typeof WebAssembly.validate === 'function'
+    ? WebAssembly.validate(bytes)
+    : true;
+  const decoded = decodeWASM(bytes);
+  const sections = decoded.sections.map((section) => ({
+    name: section.name,
+    bytes: section.end - section.start,
+    rows: section.rows || [],
+  }));
+  const codeSection = sections.find((s) => s.name === 'code');
+  const importSection = sections.find((s) => s.name === 'import');
+  const exportSection = sections.find((s) => s.name === 'export');
+  const functionSection = sections.find((s) => s.name === 'function');
 
-  let fromCache = false;
-  let finalBytes = expectedBytes;
+  const imports = (importSection?.rows ?? []).map((r) => String(r[1]));
+  const exports = (exportSection?.rows ?? []).map((r) => `${r[0]} (${r[1]})`);
+  const downloadURL = URL.createObjectURL(new Blob([bytes], { type: 'application/wasm' }));
 
-  function setIndeterminate(on) {
-    fill.classList.toggle('bench__loader-fill--indeterminate', on);
-    if (on) {
-      track.removeAttribute('aria-valuenow');
-      fill.style.width = '';
-    }
+  const download = element('a', {
+    class: 'ta-btn ta-btn--secondary bench__wasm-download',
+    href: downloadURL,
+    download: `${fileStem}.wasm`,
+  }, `Download ${fileStem}.wasm (${formatBytes(bytes.length)})`);
+
+  const stats = element('dl', { class: 'bench__wasm-stats' },
+    ...[
+      ['Module size', `${bytes.length.toLocaleString('en-US')} B (${formatBytes(bytes.length)})`],
+      ['Code section', codeSection ? `${codeSection.bytes.toLocaleString('en-US')} B (${Math.round((codeSection.bytes / bytes.length) * 100)}%)` : '0 B'],
+      ['Functions', String(functionSection?.rows?.length ?? 0)],
+      ['Imports / Exports', `${imports.length} / ${exports.length}`],
+    ].map(([k, v]) => element('div', { class: 'bench__wasm-stat' },
+      element('dt', {}, k),
+      element('dd', {}, v))));
+
+  const ranked = [...sections].sort((a, b) => b.bytes - a.bytes);
+  const shownSections = ranked.slice(0, 8);
+  const otherSections = ranked.slice(8);
+  if (otherSections.length) {
+    shownSections.push({
+      name: `${otherSections.length} other sections`,
+      bytes: otherSections.reduce((sum, s) => sum + s.bytes, 0),
+      rows: [],
+    });
   }
+  const maxBytes = Math.max(...shownSections.map((s) => s.bytes), 1);
+  const sectionRows = element('ul', { class: 'bench__wasm-sections', role: 'list' },
+    ...shownSections.map((section) => {
+      const pct = Math.max((section.bytes / maxBytes) * 100, 1.5);
+      const share = ((section.bytes / bytes.length) * 100).toFixed(1);
+      const barClass = section.name === 'code'
+        ? 'bench__wasm-bar bench__wasm-bar--code'
+        : section.name.startsWith('tinyscript.')
+          ? 'bench__wasm-bar bench__wasm-bar--meta'
+          : 'bench__wasm-bar';
+      return element('li', { class: 'bench__wasm-section' },
+        element('span', { class: 'bench__wasm-section-name' }, section.name),
+        element('span', { class: 'bench__wasm-section-track' },
+          element('span', { class: barClass, style: `width: ${pct.toFixed(2)}%` })),
+        element('span', { class: 'bench__wasm-section-size' }, `${section.bytes.toLocaleString('en-US')} B (${share}%)`));
+    }));
 
-  return {
-    node: row,
-    update(state) {
-      fill.classList.remove('bench__loader-fill--error');
-      if (state.phase === 'checking') {
-        setIndeterminate(true);
-        meta.textContent = state.total ? `${formatBytes(state.total)} · checking ETag…` : 'Checking ETag…';
-        return;
-      }
-      if (state.phase === 'downloading') {
-        if (state.total > 0) {
-          setIndeterminate(false);
-          const pct = Math.min(100, Math.round((100 * state.loaded) / state.total));
-          fill.style.width = `${pct}%`;
-          track.setAttribute('aria-valuenow', String(pct));
-          meta.textContent = `${formatBytes(state.loaded)} / ${formatBytes(state.total)} · ${pct}%`;
-        } else {
-          setIndeterminate(true);
-          meta.textContent = `${formatBytes(state.loaded)} downloaded…`;
-        }
-        return;
-      }
-      if (state.phase === 'cached') {
-        fromCache = true;
-        finalBytes = state.loaded || finalBytes;
-        setIndeterminate(false);
-        fill.classList.add('bench__loader-fill--cached');
-        fill.style.width = '100%';
-        track.setAttribute('aria-valuenow', '100');
-        meta.textContent = `${formatBytes(finalBytes)} · cached (304)`;
-        return;
-      }
-      if (state.phase === 'compiling') {
-        finalBytes = state.bytes || finalBytes;
-        if (asset.url) {
-          setIndeterminate(false);
-          fill.style.width = '100%';
-          track.setAttribute('aria-valuenow', '100');
-          meta.textContent = fromCache
-            ? `${formatBytes(finalBytes)} · cached (304) · compiling…`
-            : `${formatBytes(finalBytes)} · compiling…`;
-        } else {
-          setIndeterminate(true);
-          meta.textContent = 'Loading modules…';
-        }
-        return;
-      }
-      if (state.phase === 'ready') {
-        setIndeterminate(false);
-        fill.style.width = '100%';
-        track.setAttribute('aria-valuenow', '100');
-        if (fromCache) {
-          fill.classList.add('bench__loader-fill--cached');
-          meta.textContent = `${formatBytes(finalBytes)} · cached (304) · ready`;
-        } else if (finalBytes > 0) {
-          meta.textContent = `${formatBytes(finalBytes)} · ready`;
-        } else {
-          meta.textContent = 'Ready';
-        }
-        return;
-      }
-      if (state.phase === 'error') {
-        setIndeterminate(false);
-        fill.classList.add('bench__loader-fill--error');
-        fill.style.width = '100%';
-        track.setAttribute('aria-valuenow', '100');
-        meta.textContent = 'Failed';
-      }
-    },
+  const chipList = (title, items, limit = 8) => {
+    if (!items.length) return null;
+    const shown = items.slice(0, limit);
+    const extra = items.length - shown.length;
+    return element('div', { class: 'bench__wasm-group' },
+      element('h4', { class: 'bench__wasm-group-title' }, `${title} (${items.length})`),
+      element('ul', { class: 'bench__wasm-chips', role: 'list' },
+        ...shown.map((label) => element('li', { class: 'bench__wasm-chip' }, label)),
+        ...(extra > 0 ? [element('li', { class: 'bench__wasm-chip bench__wasm-chip--more' }, `+${extra} more`)] : [])));
   };
-}
 
-// The kit's comparison bars (style/bars.css): lengths and a ratio, the
-// first bar the subject.
-function bars(names, values, label) {
-  const largest = Math.max(...values);
-  const times = values[1] / values[0];
-  return element('div', { class: `comparison__row${times >= 1 ? '' : ' comparison__row--lost'}` },
-    element('span', { class: 'comparison__label' }, label),
-    element('span', { class: 'comparison__verdict' }, `${(times >= 1 ? times : 1 / times).toFixed(1)}× ${times >= 1 ? 'faster' : 'slower'} than ${names[1]}`),
-    element('span', { class: 'comparison__bars' },
-      ...values.map((value, i) => element('span', {
-        class: `comparison__bar comparison__bar--${i + 1}`, style: `width: ${(100 * value / largest).toFixed(2)}%`,
-        role: 'img', 'aria-label': `${names[i]}: ${Math.round(100 * value / largest)}% of the longest`,
-      }))));
-}
+  const groups = [chipList('Exports', exports, 8), chipList('Runtime imports', imports, 8)].filter(Boolean);
+  const cliFull = `tinyscript compile --target wasm-host --link tinyscript-runtime.wasm ${fileStem}.ts --out ${fileStem}.wasm`;
+  const cliCore = `tinyscript compile --target wasm-host --link tinyscript-runtime-core.wasm ${fileStem}.ts --out ${fileStem}.wasm`;
 
-function legend(names) {
-  return element('ul', { class: 'comparison__legend', role: 'list' },
-    ...names.map((name, i) => element('li', { class: `comparison__key comparison__key--${i + 1}` }, name)));
+  const node = element('section', { class: 'bench__wasm-card', 'aria-label': 'Compiled WebAssembly inspection' },
+    element('header', { class: 'bench__wasm-head' },
+      element('div', {},
+        element('h3', { class: 'bench__wasm-title' }, 'Compiled WebAssembly module'),
+        element('p', { class: 'bench__wasm-sub' },
+          `${valid ? 'Valid WebAssembly 1.0 binary' : 'WebAssembly binary'} · compiled in ${milliseconds.format(ms)} ms with `,
+          element('code', {}, '--target wasm-host'))),
+      download),
+    stats,
+    sectionRows,
+    ...(groups.length ? [element('div', { class: 'bench__wasm-groups' }, ...groups)] : []),
+    element('p', { class: 'bench__wasm-cli' },
+      'Link as one standalone module — full runtime with ',
+      element('code', {}, 'eval'),
+      '/',
+      element('code', {}, 'new Function'),
+      ': ',
+      element('code', {}, cliFull),
+      ' · or half-size compiler-free runtime: ',
+      element('code', {}, cliCore)));
+
+  return { node, downloadURL };
 }
 
 export async function mount(root) {
@@ -493,8 +519,11 @@ export async function mount(root) {
     .then((response) => (response.ok ? response.json() : {}))
     .catch(() => ({}));
 
-  function loadEngine(spec, loaderRow) {
-    if (made.has(spec.id)) return made.get(spec.id);
+  function loadEngine(spec, onPhase) {
+    if (made.has(spec.id)) {
+      onPhase?.({ phase: 'ready', cached: true });
+      return made.get(spec.id);
+    }
     const asset = ASSETS[spec.id] ?? { label: 'engine', url: null, key: null };
     const expectedBytes = manifest[spec.id]?.bytes ?? 0;
 
@@ -504,19 +533,19 @@ export async function mount(root) {
         if (asset.url) {
           const result = await fetchWASM(asset.url(), {
             expectedBytes,
-            onProgress: (state) => loaderRow?.update(state),
+            onProgress: (state) => onPhase?.(state),
           });
           inputs[asset.key] = result.buffer;
-          loaderRow?.update({ phase: 'compiling', bytes: result.bytes });
+          onPhase?.({ phase: 'compiling', bytes: result.bytes });
         } else {
-          loaderRow?.update({ phase: 'compiling' });
+          onPhase?.({ phase: 'compiling' });
         }
         const instance = await spec.make(inputs);
-        loaderRow?.update({ phase: 'ready' });
+        onPhase?.({ phase: 'ready' });
         return instance;
       } catch (error) {
         made.delete(spec.id);
-        loaderRow?.update({ phase: 'error' });
+        onPhase?.({ phase: 'error', error });
         throw error;
       }
     })();
@@ -526,9 +555,18 @@ export async function mount(root) {
   }
 
   let selectedID = demos[0].id;
+  let activeTab = 'results';
+  let running = false;
+  let runToken = 0;
+  let wasmCacheSource = null;
+  let downloadURL = null;
+
   const current = () => demos.find((demo) => demo.id === selectedID) ?? demos[0];
   const edited = () => editor.value !== current().source;
+  const demoRuns = () => current().runs ?? DEFAULT_RUNS;
+  const runLabel = (count) => `${count} ${count === 1 ? 'run' : 'runs'}`;
 
+  // 1. Compact workload selector tiles
   const tileButtons = new Map();
   const tiles = element('div', { class: 'bench__tiles', role: 'radiogroup', 'aria-label': 'Workload' },
     ...demos.map((demo) => {
@@ -543,260 +581,290 @@ export async function mount(root) {
       element('span', { class: 'bench__tile-name' }, demo.name),
       element('span', { class: 'bench__tile-summary' }, demo.summary));
       button.addEventListener('click', () => {
-        if (run.disabled) return;
+        if (running) cancelRun();
         selectedID = demo.id;
-        choose();
+        chooseWorkload();
       });
       tileButtons.set(demo.id, button);
       return button;
     }));
 
-  const editor = element('textarea', { class: 'bench__editor', spellcheck: 'false', 'aria-label': 'Program', rows: '16' });
-  const run = element('button', { class: 'ta-btn ta-btn--primary', type: 'button' });
-  const inspectWASM = element('button', { class: 'ta-btn ta-btn--secondary', type: 'button' }, 'Inspect WebAssembly (--target wasm-host)');
-  const reset = element('button', { class: 'ta-btn', type: 'button' }, 'Reset program');
-  const note = element('span', { class: 'bench__note' });
-  const results = element('tbody');
-  const status = element('p', { class: 'bench__status', role: 'status' });
-  const loaders = element('div', { class: 'bench__loaders', 'aria-live': 'polite' });
-  const preview = element('div', { class: 'bench__preview' });
-  const wasmView = element('div', { class: 'bench__wasm' });
-  const live = element('div', { class: 'bench__live' });
-  let downloadURL = null;
-  let stopRace = null;
+  // 2. Unified action + view tab bar
+  const runSpinner = element('span', { class: 'bench__spinner', 'aria-hidden': 'true' });
+  const runText = element('span', {});
+  const runBtn = element('button', { class: 'ta-btn ta-btn--primary bench__run-btn', type: 'button' }, runSpinner, runText);
+  const stopBtn = element('button', { class: 'ta-btn bench__stop-btn', type: 'button', hidden: '' }, 'Stop');
 
-  function clearPreview() {
-    if (stopRace) {
-      stopRace();
-      stopRace = null;
-    }
-    preview.replaceChildren();
+  const editedDot = element('span', { class: 'bench__dot', hidden: '', 'aria-label': 'Modified' });
+  const tabSpecs = [
+    { id: 'results', label: 'Results' },
+    { id: 'code', label: 'Code', extra: editedDot },
+    { id: 'wasm', label: 'WebAssembly' },
+  ];
+  const tabButtons = new Map();
+  const tabList = element('div', { class: 'bench__tabs', role: 'tablist', 'aria-label': 'Playground view' },
+    ...tabSpecs.map((tab) => {
+      const btn = element('button', {
+        class: 'bench__tab',
+        type: 'button',
+        role: 'tab',
+        id: `bench-tab-${tab.id}`,
+        'aria-controls': `bench-panel-${tab.id}`,
+        'aria-selected': String(tab.id === activeTab),
+      }, tab.label, ...(tab.extra ? [tab.extra] : []));
+      btn.addEventListener('click', () => switchTab(tab.id));
+      tabButtons.set(tab.id, btn);
+      return btn;
+    }));
+
+  const toolbar = element('div', { class: 'bench__bar' },
+    element('div', { class: 'bench__bar-actions' }, runBtn, stopBtn),
+    tabList);
+
+  // 3a. Results panel (default active, always above the fold)
+  const summary = element('p', { class: 'bench__summary', role: 'status' });
+  const race = createRaceController(engines);
+  const raceWrap = element('div', { class: 'bench__race-wrap', hidden: '' }, race.root);
+
+  // Pre-allocated 5-row live scoreboard (zero pop-in layout shifts)
+  const boardBody = element('div', { class: 'bench__board-rows' });
+  const board = element('div', { class: 'bench__board', role: 'region', 'aria-label': 'Engine measurements' },
+    element('div', { class: 'bench__board-head' },
+      element('span', {}, 'Engine'),
+      element('span', {}, 'Duration (shorter is faster)'),
+      element('span', { class: 'bench__board-right' }, 'Time'),
+      element('span', { class: 'bench__board-right' }, 'Result')),
+    boardBody);
+
+  const boardRows = new Map();
+  function createBoardRow(spec) {
+    const nameEl = element('span', { class: 'bench__row-name', title: spec.about }, spec.name);
+    const barFill = element('span', { class: `bench__row-fill bench__row-fill--${spec.id}` });
+    const barTrack = element('span', { class: 'bench__row-track' }, barFill);
+    const ratioEl = element('span', { class: 'bench__row-ratio' }, 'Ready');
+    const barCell = element('div', { class: 'bench__row-bar' }, barTrack, ratioEl);
+    const timeEl = element('span', { class: 'bench__row-time' }, '—');
+    const outEl = element('span', { class: 'bench__row-out' }, '—');
+    const rowEl = element('div', { class: 'bench__row', 'data-engine': spec.id, 'data-state': 'idle' },
+      nameEl, barCell, timeEl, outEl);
+    return { spec, rowEl, barFill, ratioEl, timeEl, outEl };
   }
 
-  function clearWASMView() {
+  function resetBoard() {
+    boardBody.replaceChildren();
+    boardRows.clear();
+    for (const spec of engines) {
+      const row = createBoardRow(spec);
+      boardRows.set(spec.id, row);
+      boardBody.append(row.rowEl);
+    }
+  }
+
+  function updateBoardRow(id, { state, pct, ratio, time, out, lead = false, indeterminate = false }) {
+    const row = boardRows.get(id);
+    if (!row) return;
+    row.rowEl.dataset.state = state;
+    row.rowEl.classList.toggle('bench__row--lead', lead);
+    row.barFill.classList.toggle('bench__row-fill--indeterminate', indeterminate);
+    if (!indeterminate && pct !== undefined) row.barFill.style.width = `${Math.max(0, Math.min(100, pct)).toFixed(2)}%`;
+    else if (indeterminate) row.barFill.style.width = '';
+    if (ratio !== undefined) row.ratioEl.textContent = ratio;
+    if (time !== undefined) row.timeEl.textContent = time;
+    if (out !== undefined) {
+      row.outEl.textContent = out;
+      row.outEl.title = out;
+    }
+  }
+
+  const resultsPanel = element('div', {
+    class: 'bench__panel',
+    id: 'bench-panel-results',
+    role: 'tabpanel',
+    'aria-labelledby': 'bench-tab-results',
+  }, summary, raceWrap, board);
+
+  // 3b. Code panel
+  const codeFile = element('span', { class: 'bench__code-file' });
+  const resetBtn = element('button', { class: 'ta-btn bench__reset-btn', type: 'button', disabled: '' }, 'Reset program');
+  const editor = element('textarea', { class: 'bench__editor', spellcheck: 'false', 'aria-label': 'Program source', rows: '18' });
+  const codePanel = element('div', {
+    class: 'bench__panel',
+    id: 'bench-panel-code',
+    role: 'tabpanel',
+    'aria-labelledby': 'bench-tab-code',
+    hidden: '',
+  },
+  element('div', { class: 'bench__code-head' },
+    codeFile,
+    element('span', { class: 'bench__code-hint' }, '⌘/Ctrl + Enter to run'),
+    resetBtn),
+  editor);
+
+  // 3c. WebAssembly inspection panel
+  const wasmStatus = element('p', { class: 'bench__summary', role: 'status' });
+  const wasmBody = element('div', { class: 'bench__wasm' });
+  const wasmPanel = element('div', {
+    class: 'bench__panel',
+    id: 'bench-panel-wasm',
+    role: 'tabpanel',
+    'aria-labelledby': 'bench-tab-wasm',
+    hidden: '',
+  }, wasmStatus, wasmBody);
+
+  const stage = element('div', { class: 'bench__stage' }, resultsPanel, codePanel, wasmPanel);
+
+  function clearWASM() {
     if (downloadURL) {
       URL.revokeObjectURL(downloadURL);
       downloadURL = null;
     }
-    wasmView.replaceChildren();
+    wasmCacheSource = null;
+    wasmBody.replaceChildren();
+    wasmStatus.textContent = '';
   }
 
-  function renderWASMView(bytes, ms) {
-    clearWASMView();
-    const valid = typeof WebAssembly !== 'undefined' && typeof WebAssembly.validate === 'function'
-      ? WebAssembly.validate(bytes)
-      : true;
-    const decoded = decodeWASM(bytes);
-    const sections = decoded.sections.map((section) => ({
-      name: section.name,
-      bytes: section.end - section.start,
-      rows: section.rows || [],
-    }));
-    const codeSection = sections.find((s) => s.name === 'code');
-    const importSection = sections.find((s) => s.name === 'import');
-    const exportSection = sections.find((s) => s.name === 'export');
-    const functionSection = sections.find((s) => s.name === 'function');
+  function syncEditedState() {
+    const isEdited = edited();
+    editedDot.hidden = !isEdited;
+    resetBtn.disabled = !isEdited;
+    codeFile.textContent = isEdited ? `${current().id}.ts (edited)` : `${current().id}.ts`;
+  }
 
-    const imports = (importSection?.rows ?? []).map((r) => String(r[1]));
-    const exports = (exportSection?.rows ?? []).map((r) => `${r[0]} (${r[1]})`);
-    const fileStem = edited() ? 'program' : current().id;
-    downloadURL = URL.createObjectURL(new Blob([bytes], { type: 'application/wasm' }));
+  function syncRunButton(labelOverride = null) {
+    runBtn.dataset.running = String(running);
+    runBtn.disabled = running;
+    stopBtn.hidden = !running;
+    runText.textContent = labelOverride ?? `Run all ${engines.length} engines (${runLabel(demoRuns())})`;
+  }
 
-    const download = element('a', {
-      class: 'ta-btn ta-btn--secondary bench__wasm-download',
-      href: downloadURL,
-      download: `${fileStem}.wasm`,
-    }, `Download ${fileStem}.wasm (${formatBytes(bytes.length)})`);
-
-    const stats = element('dl', { class: 'bench__wasm-stats' },
-      ...[
-        ['Module size', `${bytes.length.toLocaleString('en-US')} B (${formatBytes(bytes.length)})`],
-        ['Code section', codeSection ? `${codeSection.bytes.toLocaleString('en-US')} B (${Math.round((codeSection.bytes / bytes.length) * 100)}%)` : '0 B'],
-        ['Functions', String(functionSection?.rows?.length ?? 0)],
-        ['Imports / Exports', `${imports.length} / ${exports.length}`],
-      ].map(([k, v]) => element('div', { class: 'bench__wasm-stat' },
-        element('dt', {}, k),
-        element('dd', {}, v))));
-
-    const ranked = [...sections].sort((a, b) => b.bytes - a.bytes);
-    const shownSections = ranked.slice(0, 8);
-    const otherSections = ranked.slice(8);
-    if (otherSections.length) {
-      shownSections.push({
-        name: `${otherSections.length} other sections`,
-        bytes: otherSections.reduce((sum, s) => sum + s.bytes, 0),
-        rows: [],
-      });
+  function switchTab(id) {
+    activeTab = id;
+    for (const [tabID, btn] of tabButtons.entries()) {
+      const selected = tabID === id;
+      btn.setAttribute('aria-selected', String(selected));
+      btn.classList.toggle('bench__tab--active', selected);
     }
-    const maxBytes = Math.max(...shownSections.map((s) => s.bytes), 1);
-    const sectionRows = element('ul', { class: 'bench__wasm-sections', role: 'list' },
-      ...shownSections.map((section) => {
-        const pct = Math.max((section.bytes / maxBytes) * 100, 1.5);
-        const share = ((section.bytes / bytes.length) * 100).toFixed(1);
-        const barClass = section.name === 'code'
-          ? 'bench__wasm-bar bench__wasm-bar--code'
-          : section.name.startsWith('tinyscript.')
-            ? 'bench__wasm-bar bench__wasm-bar--meta'
-            : 'bench__wasm-bar';
-        return element('li', { class: 'bench__wasm-section' },
-          element('span', { class: 'bench__wasm-section-name' }, section.name),
-          element('span', { class: 'bench__wasm-section-track' },
-            element('span', { class: barClass, style: `width: ${pct.toFixed(2)}%` })),
-          element('span', { class: 'bench__wasm-section-size' }, `${section.bytes.toLocaleString('en-US')} B (${share}%)`));
-      }));
-
-    const chipList = (title, items, limit = 8) => {
-      if (!items.length) return null;
-      const shown = items.slice(0, limit);
-      const extra = items.length - shown.length;
-      return element('div', { class: 'bench__wasm-group' },
-        element('h4', { class: 'bench__wasm-group-title' }, `${title} (${items.length})`),
-        element('ul', { class: 'bench__wasm-chips', role: 'list' },
-          ...shown.map((label) => element('li', { class: 'bench__wasm-chip' }, label)),
-          ...(extra > 0 ? [element('li', { class: 'bench__wasm-chip bench__wasm-chip--more' }, `+${extra} more`)] : [])));
-    };
-
-    const groups = [chipList('Exports', exports, 8), chipList('Runtime imports', imports, 8)].filter(Boolean);
-    const cliFull = `tinyscript compile --target wasm-host --link tinyscript-runtime.wasm ${fileStem}.ts --out ${fileStem}.wasm`;
-    const cliCore = `tinyscript compile --target wasm-host --link tinyscript-runtime-core.wasm ${fileStem}.ts --out ${fileStem}.wasm`;
-
-    wasmView.append(
-      element('section', { class: 'bench__wasm-card', 'aria-label': 'Compiled WebAssembly inspection' },
-        element('header', { class: 'bench__wasm-head' },
-          element('div', {},
-            element('h3', { class: 'bench__wasm-title' }, 'Compiled WebAssembly module'),
-            element('p', { class: 'bench__wasm-sub' },
-              `${valid ? 'Valid WebAssembly 1.0 binary' : 'WebAssembly binary'} · compiled in ${milliseconds.format(ms)} ms with `,
-              element('code', {}, '--target wasm-host'))),
-          download),
-        stats,
-        sectionRows,
-        ...(groups.length ? [element('div', { class: 'bench__wasm-groups' }, ...groups)] : []),
-        element('p', { class: 'bench__wasm-cli' },
-          'Link as one standalone module — full runtime with ',
-          element('code', {}, 'eval'),
-          '/',
-          element('code', {}, 'new Function'),
-          ': ',
-          element('code', {}, cliFull),
-          ' · or half-size compiler-free runtime: ',
-          element('code', {}, cliCore))));
+    resultsPanel.hidden = id !== 'results';
+    codePanel.hidden = id !== 'code';
+    wasmPanel.hidden = id !== 'wasm';
+    if (id === 'wasm') compileWASMView();
   }
 
-  const demoRuns = () => current().runs ?? DEFAULT_RUNS;
-  const runLabel = (count) => `${count} ${count === 1 ? 'run' : 'runs'}`;
-
-  function updateNote() {
-    const count = demoRuns();
-    run.textContent = `Run all ${engines.length} engines (${runLabel(count)})`;
-    note.textContent = made.size === engines.length
-      ? `All ${engines.length} engines loaded in memory · ${runLabel(count)} each`
-      : `${engines.map((spec) => spec.name).join(' · ')} · ${runLabel(count)} each`;
+  async function compileWASMView() {
+    const source = editor.value;
+    if (wasmCacheSource === source && wasmBody.childElementCount > 0) return;
+    clearWASM();
+    wasmStatus.textContent = made.has('tinyscript')
+      ? 'Compiling ahead of time with --target wasm-host…'
+      : 'Loading tinyscript compiler and compiling with --target wasm-host…';
+    await nextFrame();
+    try {
+      const tsSpec = engines.find((spec) => spec.id === 'tinyscript');
+      const instance = await loadEngine(tsSpec, (state) => {
+        if (state.phase === 'downloading' && state.total > 0) {
+          const pct = Math.min(100, Math.round((100 * state.loaded) / state.total));
+          wasmStatus.textContent = `Loading tinyscript compiler (${pct}%)…`;
+        }
+      });
+      if (editor.value !== source) return;
+      const { bytes, ms } = instance.compileWASMHost(source);
+      const fileStem = edited() ? 'program' : current().id;
+      const built = buildWASMCard(bytes, ms, fileStem);
+      downloadURL = built.downloadURL;
+      wasmCacheSource = source;
+      wasmBody.replaceChildren(built.node);
+      wasmStatus.textContent = `Compiled ${bytes.length.toLocaleString('en-US')} bytes of standard WebAssembly in ${milliseconds.format(ms)} ms.`;
+    } catch (error) {
+      wasmStatus.textContent = error instanceof Error ? error.message : String(error);
+    }
   }
 
-  function row(spec, outcome) {
-    const cells = outcome.error
-      ? [element('td', { colspan: '3', class: 'bench__error' }, outcome.error)]
-      : [
-        element('td', {}, formatResult(outcome.result)),
-        element('td', {}, `${milliseconds.format(median(outcome.times))} ms`),
-        element('td', {}, String(outcome.times.length)),
-      ];
-    return element('tr', {}, element('th', { scope: 'row', title: spec.about }, spec.name), ...cells);
+  function cancelRun() {
+    runToken += 1;
+    running = false;
+    race.stop();
+    syncRunButton();
+    summary.textContent = 'Run stopped.';
   }
 
-  function choose() {
+  function chooseWorkload() {
     for (const [id, button] of tileButtons.entries()) {
       const active = id === selectedID;
       button.classList.toggle('bench__tile--active', active);
       button.setAttribute('aria-checked', String(active));
     }
     editor.value = current().source;
-    results.replaceChildren();
-    loaders.replaceChildren();
-    clearPreview();
-    clearWASMView();
-    live.replaceChildren();
-    status.textContent = '';
-    updateNote();
+    syncEditedState();
+    clearWASM();
+    resetBoard();
+    const isRaytracer = current().id === 'raytracer';
+    raceWrap.hidden = !isRaytracer;
+    if (isRaytracer) race.resetIdle();
+    else race.stop();
+    summary.textContent = isRaytracer
+      ? 'Ready to render the 64×64 raytraced ant across all 5 engines and race them pixel by pixel.'
+      : `Ready to measure ${current().name} (${runLabel(demoRuns())} per engine) across all ${engines.length} engines.`;
+    syncRunButton();
+    if (activeTab === 'wasm') compileWASMView();
   }
 
-  reset.addEventListener('click', () => {
-    if (!run.disabled && !inspectWASM.disabled) choose();
-  });
-
-  inspectWASM.addEventListener('click', async () => {
-    const source = editor.value;
-    run.disabled = true;
-    inspectWASM.disabled = true;
-    reset.disabled = true;
-    for (const button of tileButtons.values()) button.disabled = true;
-    clearWASMView();
-
-    try {
-      const tsSpec = engines.find((spec) => spec.id === 'tinyscript');
-      if (!made.has('tinyscript')) {
-        loaders.replaceChildren();
-        const loaderRow = createLoaderRow(tsSpec, ASSETS.tinyscript, manifest.tinyscript?.bytes ?? 0);
-        loaders.append(loaderRow.node);
-        status.textContent = 'Loading tinyscript compiler…';
-        await nextFrame();
-        await loadEngine(tsSpec, loaderRow);
-        updateNote();
-      }
-      status.textContent = 'Compiling ahead of time with --target wasm-host…';
-      await nextFrame();
-      const instance = await loadEngine(tsSpec);
-      const { bytes, ms } = instance.compileWASMHost(source);
-      renderWASMView(bytes, ms);
-      status.textContent = `Compiled ${bytes.length.toLocaleString('en-US')} bytes of standard WebAssembly in ${milliseconds.format(ms)} ms.`;
-    } catch (error) {
-      status.textContent = error instanceof Error ? error.message : String(error);
-    } finally {
-      run.disabled = false;
-      inspectWASM.disabled = false;
-      reset.disabled = false;
-      for (const button of tileButtons.values()) button.disabled = false;
-    }
-  });
-
-  run.addEventListener('click', async () => {
+  async function runBenchmark() {
+    if (running) return;
+    if (activeTab !== 'results') switchTab('results');
+    const token = ++runToken;
+    running = true;
     const source = editor.value;
     const runs = demoRuns();
-    run.disabled = true;
-    inspectWASM.disabled = true;
-    for (const button of tileButtons.values()) button.disabled = true;
-    reset.disabled = true;
-    results.replaceChildren();
-    clearPreview();
-    live.replaceChildren();
+    const isRaytracer = current().id === 'raytracer';
+
+    resetBoard();
+    raceWrap.hidden = !isRaytracer;
+    if (isRaytracer) race.resetIdle();
+    else race.stop();
+    syncRunButton('Loading engines…');
 
     const loadErrors = new Map();
     const toLoad = engines.filter((spec) => !made.has(spec.id));
-    loaders.replaceChildren();
     if (toLoad.length > 0) {
-      const loaderRows = new Map();
+      summary.textContent = `Loading ${toLoad.length} engine${toLoad.length === 1 ? '' : 's'}…`;
       for (const spec of toLoad) {
-        const asset = ASSETS[spec.id] ?? { label: 'engine', url: null, key: null };
-        const loaderRow = createLoaderRow(spec, asset, manifest[spec.id]?.bytes ?? 0);
-        loaderRows.set(spec.id, loaderRow);
-        loaders.append(loaderRow.node);
+        updateBoardRow(spec.id, { state: 'loading', pct: 0, ratio: 'Queued…', time: '—', out: '—', indeterminate: true });
+        if (isRaytracer) race.setStatus(spec.id, { badge: 'Loading…', meta: 'Downloading…', time: '—', state: 'working', pct: 15 });
       }
-      status.textContent = `Loading ${toLoad.length} engines…`;
       await nextFrame();
-      const settled = await Promise.allSettled(toLoad.map((spec) => loadEngine(spec, loaderRows.get(spec.id))));
+      const settled = await Promise.allSettled(toLoad.map((spec) => loadEngine(spec, (state) => {
+        if (token !== runToken) return;
+        if (state.phase === 'downloading') {
+          const pct = state.total > 0 ? Math.min(100, Math.round((100 * state.loaded) / state.total)) : 30;
+          updateBoardRow(spec.id, { state: 'loading', pct, ratio: state.total > 0 ? `Downloading ${pct}%` : 'Downloading…', indeterminate: state.total <= 0 });
+          if (isRaytracer) race.setStatus(spec.id, { badge: `${pct}%`, meta: 'Loading…', state: 'working', pct });
+        } else if (state.phase === 'compiling') {
+          updateBoardRow(spec.id, { state: 'loading', pct: 95, ratio: 'Initializing…' });
+          if (isRaytracer) race.setStatus(spec.id, { badge: 'Init…', meta: 'Initializing…', state: 'working', pct: 90 });
+        } else if (state.phase === 'ready') {
+          updateBoardRow(spec.id, { state: 'ready', pct: 0, ratio: 'Loaded' });
+          if (isRaytracer) race.setStatus(spec.id, { badge: 'Ready', meta: 'Waiting…', state: 'idle', pct: 0 });
+        }
+      })));
+      if (token !== runToken) return;
       settled.forEach((entry, index) => {
         if (entry.status === 'rejected') loadErrors.set(toLoad[index].id, entry.reason);
       });
     }
-    updateNote();
 
     const outcomes = [];
     const racers = [];
 
-    for (const spec of engines) {
-      status.textContent = `Running ${runs}× in ${spec.name}…`;
+    for (let i = 0; i < engines.length; i++) {
+      if (token !== runToken) return;
+      const spec = engines[i];
+      syncRunButton(`Running ${spec.name} (${i + 1}/${engines.length})…`);
+      summary.textContent = `Running ${spec.name} (${i + 1} of ${engines.length})…`;
+      updateBoardRow(spec.id, { state: 'running', ratio: `Running ${runLabel(runs)}…`, time: '…', out: '…', indeterminate: true });
+      if (isRaytracer) race.setStatus(spec.id, { badge: 'Measuring…', meta: 'Raytracing…', time: '…', state: 'working', pct: 50 });
       await nextFrame();
+      if (token !== runToken) return;
+
       let outcome;
       if (loadErrors.has(spec.id)) {
         const error = loadErrors.get(spec.id);
@@ -805,78 +873,102 @@ export async function mount(root) {
         try {
           outcome = await (await loadEngine(spec)).run(source, { runs, deadline: DEADLINE });
         } catch (error) {
-          outcome = { error: error.message };
+          outcome = { error: error instanceof Error ? error.message : String(error) };
         }
       }
-      outcomes.push({ spec, outcome });
-      results.append(row(spec, outcome));
+      if (token !== runToken) return;
 
-      if (!outcome.error && isImageResult(outcome.result)) {
-        racers.push({
-          id: spec.id,
-          name: spec.name,
-          image: outcome.result,
-          medianMs: median(outcome.times),
-        });
+      outcomes.push({ spec, outcome });
+      if (outcome.error) {
+        updateBoardRow(spec.id, { state: 'error', pct: 0, ratio: 'Unsupported', time: '—', out: outcome.error });
+        if (isRaytracer) race.setStatus(spec.id, { badge: 'Failed', meta: 'Unsupported', time: '—', state: 'error', pct: 0 });
+      } else {
+        const med = median(outcome.times);
+        const formattedOut = formatResult(outcome.result);
+        updateBoardRow(spec.id, { state: 'done', pct: 100, ratio: 'Measured', time: `${milliseconds.format(med)} ms`, out: formattedOut });
+        if (isImageResult(outcome.result)) {
+          racers.push({ id: spec.id, name: spec.name, image: outcome.result, medianMs: med });
+          if (isRaytracer) race.setStatus(spec.id, { badge: 'Measured', meta: 'Waiting for race…', time: `${milliseconds.format(med)} ms`, state: 'idle', pct: 0 });
+        }
       }
+    }
+
+    if (token !== runToken) return;
+
+    // Sort scoreboard fastest -> slowest and render proportional speed bars
+    const succeeded = outcomes
+      .filter(({ outcome }) => !outcome.error)
+      .map(({ spec, outcome }) => ({ spec, outcome, med: median(outcome.times) }))
+      .sort((a, b) => a.med - b.med);
+    const failed = outcomes.filter(({ outcome }) => outcome.error);
+
+    if (succeeded.length > 0) {
+      const fastestMs = Math.max(succeeded[0].med, 0.001);
+      const slowestMs = Math.max(succeeded[succeeded.length - 1].med, 0.001);
+      const fragment = document.createDocumentFragment();
+      succeeded.forEach((entry, index) => {
+        const ratio = entry.med / fastestMs;
+        const pct = Math.max(2, (entry.med / slowestMs) * 100);
+        updateBoardRow(entry.spec.id, {
+          state: 'done',
+          pct,
+          ratio: formatRatio(ratio, index === 0),
+          time: `${milliseconds.format(entry.med)} ms`,
+          out: formatResult(entry.outcome.result),
+          lead: index === 0,
+        });
+        fragment.append(boardRows.get(entry.spec.id).rowEl);
+      });
+      for (const { spec } of failed) fragment.append(boardRows.get(spec.id).rowEl);
+      boardBody.replaceChildren(fragment);
     }
 
     if (racers.length > 0) {
-      renderRaytracerRace(preview, racers, {
-        onStop(fn) {
-          stopRace = fn;
-        },
-      });
+      raceWrap.hidden = false;
+      race.launch(racers);
     }
 
-    const done = outcomes.filter(({ outcome }) => !outcome.error);
-    const agree = done.length > 0 && done.every(({ outcome }) => resultKey(outcome.result) === resultKey(done[0].outcome.result));
-    if (done.length >= 2) {
-      const names = done.map(({ spec }) => spec.name);
-      const medians = done.map(({ outcome }) => median(outcome.times));
-      const label = edited() ? 'Edited program' : current().name;
-      const metric = runs === 1 ? 'single run' : 'median warm call';
-      live.append(
-        element('p', { class: 'bench__counted-head' }, `Measured right now in this browser (${runLabel(runs)} each): ${metric}, shorter is better.`),
-        legend(names),
-        bars(names, medians, label));
-    }
-
-    if (done.length === 0) {
-      status.textContent = 'Every engine failed: see each row for details.';
+    const agree = succeeded.length > 0 && succeeded.every(({ outcome }) => resultKey(outcome.result) === resultKey(succeeded[0].outcome.result));
+    if (succeeded.length === 0) {
+      summary.textContent = 'Every engine failed — see each row for details.';
     } else if (!agree) {
-      status.textContent = 'The engines returned different results.';
-    } else if (done.length < outcomes.length) {
-      const failed = outcomes.filter(({ outcome }) => outcome.error).map(({ spec }) => spec.name).join(', ');
-      status.textContent = `${done.length} of ${outcomes.length} engines agreed on the result (${failed} could not run this program).`;
+      summary.textContent = 'The engines returned different results.';
     } else {
-      const ts = done.find(({ spec }) => spec.id === 'tinyscript');
-      const wasi = done.find(({ spec }) => spec.id === 'quickjs-wasi');
-      if (ts && wasi) {
-        const ratio = median(wasi.outcome.times) / median(ts.outcome.times);
-        status.textContent = `All ${done.length} engines returned the same result (${runLabel(runs)}). tinyscript was ${(ratio >= 1 ? ratio : 1 / ratio).toFixed(1)}× ${ratio >= 1 ? 'faster' : 'slower'} than quickjs-wasi.`;
-      } else {
-        status.textContent = `All ${done.length} engines returned the same result (${runLabel(runs)}).`;
-      }
+      const ts = succeeded.find(({ spec }) => spec.id === 'tinyscript');
+      const wasi = succeeded.find(({ spec }) => spec.id === 'quickjs-wasi');
+      const failedNames = failed.map(({ spec }) => spec.name).join(', ');
+      const leadNote = ts && wasi
+        ? ` tinyscript was ${(wasi.med / ts.med >= 1 ? wasi.med / ts.med : ts.med / wasi.med).toFixed(1)}× ${wasi.med >= ts.med ? 'faster' : 'slower'} than quickjs-wasi.`
+        : '';
+      summary.textContent = failed.length === 0
+        ? `All ${succeeded.length} engines agreed (${runLabel(runs)} each).${leadNote}`
+        : `${succeeded.length} of ${outcomes.length} engines agreed (${failedNames} could not run this program).${leadNote}`;
     }
 
-    run.disabled = false;
-    inspectWASM.disabled = false;
-    for (const button of tileButtons.values()) button.disabled = false;
-    reset.disabled = false;
+    running = false;
+    syncRunButton();
+  }
+
+  runBtn.addEventListener('click', runBenchmark);
+  stopBtn.addEventListener('click', cancelRun);
+  resetBtn.addEventListener('click', () => {
+    editor.value = current().source;
+    syncEditedState();
+    clearWASM();
+  });
+  editor.addEventListener('input', () => {
+    syncEditedState();
+    wasmCacheSource = null;
+  });
+  editor.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+      event.preventDefault();
+      runBenchmark();
+    }
   });
 
-  const bench = element('div', { class: 'bench' },
-    tiles,
-    element('div', { class: 'bench__controls' }, run, inspectWASM, reset, note),
-    editor,
-    status,
-    loaders,
-    wasmView,
-    preview,
-    element('div', { class: 'table bench__results' }, element('div', { class: 'table__scroll' },
-      element('table', {}, element('thead', {}, element('tr', {}, ...['Engine', 'Result', 'Median', 'Runs'].map((name) => element('th', { scope: 'col' }, name)))), results))),
-    live);
+  const bench = element('div', { class: 'bench' }, tiles, toolbar, stage);
   skeleton.replaceWith(bench);
-  choose();
+  switchTab('results');
+  chooseWorkload();
 }
