@@ -6,7 +6,7 @@
 #include "builtin.h"
 #include "intl.h"
 
-typedef enum { TA_INTL_KIND_LOCALE = 1, TA_INTL_KIND_NUMBERFORMAT, TA_INTL_KIND_PLURALRULES } ta_intl_kind;
+typedef enum { TA_INTL_KIND_LOCALE = 1, TA_INTL_KIND_NUMBERFORMAT, TA_INTL_KIND_PLURALRULES, TA_INTL_KIND_DATETIMEFORMAT } ta_intl_kind;
 /* Every Intl object's first slots: its kind, then its locale (a String). */
 enum { TA_INTL_SLOT_KIND, TA_INTL_SLOT_LOCALE };
 
@@ -59,6 +59,14 @@ typedef struct { const ta_native_invocation *invocation; bool construct; } ta_in
  * a host's map, or null for the built-in "en". */
 typedef struct { ta_binary64 data; ta_bytes locale; } ta_intl_resolved;
 typedef struct { const ta_intl_call *call; const ta_intl_list *requested; } ta_intl_negotiation;
+/* A string-keyed own property of a record, by its ASCII name: its value, or undefined. */
+typedef struct { double record; ta_bytes name; } ta_intl_field;
+bool ta_intl_field_get(ta_tinyscript_executor *state, const ta_intl_field *field, uint64_t *value);
+/* The host's answer for a tag, from the session's cache or asked of the host: a map, or null.
+ * A locale's tag asks intl.localeData; "tz:" and a time zone's name asks intl.timeZone ("tz:"
+ * alone, the host's default zone). false with EFFECT when the call is parked for the answer. */
+typedef struct { const ta_intl_call *call; ta_bytes tag; } ta_intl_ask;
+bool ta_intl_host_data(ta_tinyscript_executor *state, const ta_intl_ask *ask, ta_binary64 *data);
 /* false with EFFECT when the call is parked for the host's answer. */
 bool ta_intl_resolve(ta_tinyscript_executor *state, const ta_intl_negotiation *negotiation, ta_intl_resolved *out);
 /* SupportedLocales (ECMA-402 9.2.10): the requested locales the data covers, pushed as an array;
@@ -102,5 +110,9 @@ typedef struct { ta_binary64 data; const ta_intl_rounded *number; int32_t expone
 bool ta_intl_plural_category(ta_tinyscript_executor *state, const ta_intl_plural_query *query, const char **category);
 bool ta_intl_plural_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
 bool ta_intl_plural_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+
+/* builtin-intl-date.c: Intl.DateTimeFormat. */
+bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
+bool ta_intl_date_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 
 #endif

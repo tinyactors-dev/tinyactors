@@ -1012,6 +1012,31 @@ static int json_cbor(ta_json_reader *reader, ta_json_token token, ta_writer *out
     }
 }
 
+/* A JSON file as CBOR into writer: 1, or 0 when it is unreadable as JSON; -1 when it is missing. */
+static int json_file_cbor(const char *path, ta_writer *writer)
+{
+    ta_tinyscript_bytes json = read_file(path);
+    if (!json.data) return -1;
+    /* The file's UTF-8 as the UTF-16LE the JSON reader reads. */
+    ta_buffer units = {malloc(json.length * 2 + 2), json.length * 2 + 2, 0};
+    int good = units.data != NULL;
+    for (size_t i = 0; good && i < json.length;) {
+        uint32_t point;
+        if (!ta_source_point((ta_bytes){json.data, json.length}, &i, &point)) { good = 0; break; }
+        ta_writer unit_writer = {&units, false};
+        if (point >= 0x10000) {
+            uint8_t pair[4] = {(uint8_t)(0xd800 + ((point - 0x10000) >> 10)), (uint8_t)((0xd800 + ((point - 0x10000) >> 10)) >> 8),
+                               (uint8_t)(0xdc00 + ((point - 0x10000) & 0x3ff)), (uint8_t)((0xdc00 + ((point - 0x10000) & 0x3ff)) >> 8)};
+            ta_write(&unit_writer, (ta_bytes){pair, 4});
+        } else ta_write(&unit_writer, (ta_bytes){(const uint8_t[]){(uint8_t)point, (uint8_t)(point >> 8)}, 2});
+    }
+    ta_json_reader reader = {{units.data, units.length}, 0};
+    good = good && json_cbor(&reader, ta_json_next(&reader), writer) && ta_json_next(&reader).kind == TA_JSON_END;
+    free(units.data);
+    free((void *)json.data);
+    return good && !writer->failed;
+}
+
 /* intl.localeData's answer: DIR/<tag>.json as CBOR, the tag shortened a subtag at a time until a
  * file is found; null when none is, or without --locale-data. */
 static int locale_data(ta_bytes tag, ta_buffer *output)
@@ -1021,27 +1046,8 @@ static int locale_data(ta_bytes tag, ta_buffer *output)
     size_t length = tag.length;
     while (locale_directory && length) {
         snprintf(path, sizeof path, "%s/%.*s.json", locale_directory, (int)length, (const char *)tag.data);
-        ta_tinyscript_bytes json = read_file(path);
-        if (json.data) {
-            /* The file's UTF-8 as the UTF-16LE the JSON reader reads. */
-            ta_buffer units = {malloc(json.length * 2 + 2), json.length * 2 + 2, 0};
-            int good = units.data != NULL;
-            for (size_t i = 0; good && i < json.length;) {
-                uint32_t point;
-                if (!ta_source_point((ta_bytes){json.data, json.length}, &i, &point)) { good = 0; break; }
-                ta_writer unit_writer = {&units, false};
-                if (point >= 0x10000) {
-                    uint8_t pair[4] = {(uint8_t)(0xd800 + ((point - 0x10000) >> 10)), (uint8_t)((0xd800 + ((point - 0x10000) >> 10)) >> 8),
-                                       (uint8_t)(0xdc00 + ((point - 0x10000) & 0x3ff)), (uint8_t)((0xdc00 + ((point - 0x10000) & 0x3ff)) >> 8)};
-                    ta_write(&unit_writer, (ta_bytes){pair, 4});
-                } else ta_write(&unit_writer, (ta_bytes){(const uint8_t[]){(uint8_t)point, (uint8_t)(point >> 8)}, 2});
-            }
-            ta_json_reader reader = {{units.data, units.length}, 0};
-            good = good && json_cbor(&reader, ta_json_next(&reader), &writer) && ta_json_next(&reader).kind == TA_JSON_END;
-            free(units.data);
-            free((void *)json.data);
-            return good && !writer.failed;
-        }
+        int found = json_file_cbor(path, &writer);
+        if (found >= 0) return found;
         while (length && tag.data[length - 1] != '-') --length;
         if (length) --length;
     }
@@ -1049,8 +1055,30 @@ static int locale_data(ta_bytes tag, ta_buffer *output)
     return !writer.failed;
 }
 
+/* --time-zone-data DIR: the directory whose files answer intl.timeZone, DIR/<name>.json
+ * (DIR/America/New_York.json). */
+static const char *time_zone_directory;
+
+/* intl.timeZone's answer: the named zone's file as CBOR; null for the default zone, for a name
+ * with no file, or without --time-zone-data. */
+static int time_zone_data(ta_bytes name, ta_buffer *output)
+{
+    ta_writer writer = {output, false};
+    char path[4096];
+    int dots = 0;
+    for (size_t i = 0; i + 1 < name.length; ++i) dots |= name.data[i] == '.' && name.data[i + 1] == '.';
+    if (time_zone_directory && name.length && !dots) {
+        snprintf(path, sizeof path, "%s/%.*s.json", time_zone_directory, (int)name.length, (const char *)name.data);
+        int found = json_file_cbor(path, &writer);
+        if (found >= 0) return found;
+    }
+    ta_write(&writer, (ta_bytes){(const uint8_t[]){TA_CBOR_NULL}, 1});
+    return !writer.failed;
+}
+
 /* Host protocol version 2: a console.write notification is written out; a clock.now or random.next
- * request is answered with [2, id, value], an intl.localeData request with the locale's data, and
+ * request is answered with [2, id, value], an intl.localeData request with the locale's data, an
+ * intl.timeZone request with the zone's rules, and
  * a console.write request (a tinyscript:host request() of it) with [2, id, null]. */
 static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
 {
@@ -1067,13 +1095,17 @@ static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
     }
     ta_wire_value value = {.kind = TA_WIRE_NULL};
     if (frame.kind != TA_WIRE_REQUEST) return 0;
-    if (ta_equal(frame.method, text("intl.localeData"))) {
-        ta_bytes tag;
-        if (count != 1 || !ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &tag)) return 0;
+    int zone = ta_equal(frame.method, text("intl.timeZone"));
+    if (zone || ta_equal(frame.method, text("intl.localeData"))) {
+        /* A locale's tag, or a time zone's name (null for the default zone). */
+        ta_bytes tag = {0};
+        if (count != 1) return 0;
+        if (zone && arguments.length && arguments.data[0] == TA_CBOR_NULL) arguments.length = 0;
+        else if (!ta_cbor_read_span(&arguments, TA_CBOR_TEXT, &tag)) return 0;
         ta_buffer reply = {malloc(1 << 22), 1 << 22, 0};
         ta_writer writer = {&reply, false};
         ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
-        int good = reply.data && !writer.failed && locale_data(tag, &reply) &&
+        int good = reply.data && !writer.failed && (zone ? time_zone_data(tag, &reply) : locale_data(tag, &reply)) &&
             ta_tinyscript_reply(invocation, (ta_bytes){reply.data, reply.length}) == TA_TINYSCRIPT_OK;
         free(reply.data);
         return good;
@@ -1366,7 +1398,7 @@ static int parse_target(const char *name, uint32_t *out)
 
 static void help(void)
 {
-    puts("Usage: tinyscript run [--script [--global NAME=FILE#EXPORT]] [--target default|bytecode|wasm|wasm-host] [--raw] [--flat] [--max-memory N] [--locale-data DIR] <file|directory|image.wasm> [-- args...]\n"
+    puts("Usage: tinyscript run [--script [--global NAME=FILE#EXPORT]] [--target default|bytecode|wasm|wasm-host] [--raw] [--flat] [--max-memory N] [--locale-data DIR] [--time-zone-data DIR] <file|directory|image.wasm> [-- args...]\n"
          "       tinyscript compile [-g] [--script] [--target default|bytecode|wasm|wasm-host] [--max-memory N] [--entrypoint file] [--out path] [--link tinyscript-runtime.wasm] <file|directory>\n"
          "       tinyscript disassemble <image.wasm>\n"
          "       tinyscript help\n"
@@ -1378,7 +1410,9 @@ static void help(void)
          "called before the Script runs; FILE is read as the Script's imports are, and the Script gets no arguments.\n"
          "--link, with --target wasm-host, writes one module: the program and tinyscript-runtime.wasm merged.\n"
          "--locale-data answers Intl's requests for a locale other than en with DIR/<tag>.json (tools/intl-locale-data.mjs\n"
-         "writes them); without it, every locale but en formats as en.");
+         "writes them); without it, every locale but en formats as en. --time-zone-data answers its requests for a\n"
+         "named time zone with DIR/<name>.json (tools/intl-time-zone-data.mjs writes them); without it, only UTC and\n"
+         "offsets such as +01:00 are time zones.");
 }
 
 static int parse_command(command *options, int compiling)
@@ -1402,6 +1436,8 @@ static int parse_command(command *options, int compiling)
         else if (!compiling && strcmp(argument, "--flat") == 0) options->flat = 1;
         else if (!compiling && strcmp(argument, "--locale-data") == 0 && index + 1 < options->argument_count)
             locale_directory = options->arguments[++index];
+        else if (!compiling && strcmp(argument, "--time-zone-data") == 0 && index + 1 < options->argument_count)
+            time_zone_directory = options->arguments[++index];
         else if (!compiling && strcmp(argument, "--global") == 0 && index + 1 < options->argument_count && !options->global)
             options->global = options->arguments[++index];
         else if (strcmp(argument, "--max-memory") == 0 && index + 1 < options->argument_count) {

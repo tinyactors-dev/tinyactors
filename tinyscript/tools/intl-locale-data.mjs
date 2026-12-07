@@ -108,9 +108,73 @@ for (const width of ['long', 'short', 'narrow']) {
   }
 }
 
-const data = { locale, number, plural, unit };
+// Gregorian calendar data for Intl.DateTimeFormat: date.month.<format|stand-alone>.<width>.<1-12>,
+// date.day.<context>.<width>.<sun-sat>, date.dayPeriod.<context>.<width>.<am|pm|noon|...>,
+// date.era.<eraNames|eraAbbr|eraNarrow>.<0|1>, the styles' patterns (date.dateFormat.<style>,
+// timeFormat, dateTimeFormat), the skeletons' patterns (date.skeleton.<skeleton>), interval
+// patterns (date.interval.<skeleton>.<greatest field>, date.interval.fallback), the GMT formats,
+// and the hour cycle the locale's region prefers (date.hourCycle: h, H, K or k).
+const date = {};
+const gregorian = main('cldr-dates-full', 'ca-gregorian.json').dates.calendars.gregorian;
+for (const [field, table] of [['month', gregorian.months], ['day', gregorian.days], ['dayPeriod', gregorian.dayPeriods]])
+  for (const [context, widths] of Object.entries(table))
+    for (const [width, names] of Object.entries(widths))
+      for (const [key, name] of Object.entries(names)) if (!key.includes('-alt-')) date[`${field}.${context}.${width}.${key}`] = name;
+for (const [width, names] of Object.entries(gregorian.eras))
+  for (const [key, name] of Object.entries(names)) if (!key.includes('-alt-')) date[`era.${width}.${key}`] = name;
+// The styles: date.dateFormat.<style>, timeFormat, their skeletons (dateSkeleton, timeSkeleton),
+// and the patterns joining a date and a time: dateTimeFormat.<style> for a skeleton's parts,
+// dateTimeAtTime.<style> for dateStyle with timeStyle.
+for (const style of ['full', 'long', 'medium', 'short']) {
+  date[`dateFormat.${style}`] = gregorian.dateFormats[style];
+  date[`timeFormat.${style}`] = gregorian.timeFormats[style];
+  date[`dateSkeleton.${style}`] = gregorian.dateSkeletons[style];
+  date[`timeSkeleton.${style}`] = gregorian.timeSkeletons[style];
+  date[`dateTimeFormat.${style}`] = gregorian.dateTimeFormats[style];
+  date[`dateTimeAtTime.${style}`] = (gregorian['dateTimeFormats-atTime'] || {}).standard?.[style] || gregorian.dateTimeFormats[style];
+}
+// date.skeletons and date.intervals list the skeletons, space-separated, since a key is looked up,
+// never enumerated.
+const skeletons = Object.keys(gregorian.dateTimeFormats.availableFormats).filter((skeleton) => !skeleton.includes('-'));
+for (const skeleton of skeletons) date[`skeleton.${skeleton}`] = gregorian.dateTimeFormats.availableFormats[skeleton];
+date.skeletons = skeletons.join(' ');
+const intervals = [];
+for (const [skeleton, fields] of Object.entries(gregorian.dateTimeFormats.intervalFormats)) {
+  if (skeleton === 'intervalFormatFallback') date['interval.fallback'] = fields;
+  else if (!skeleton.includes('-')) {
+    intervals.push(skeleton);
+    for (const [field, pattern] of Object.entries(fields)) if (!field.includes('-')) date[`interval.${skeleton}.${field}`] = pattern;
+  }
+}
+date.intervals = intervals.join(' ');
+const zones = main('cldr-dates-full', 'timeZoneNames.json').dates.timeZoneNames;
+for (const key of ['hourFormat', 'gmtFormat', 'gmtZeroFormat']) date[key] = zones[key];
+const utc = (zones.zone?.Etc?.UTC) || {};
+if (utc.short?.standard) date['utc.short'] = utc.short.standard;
+if (utc.long?.standard) date['utc.long'] = utc.long.standard;
+// The day periods 'B' picks from: date.dayPeriodRules, "name@minute" or "name@from-before" in
+// minutes after midnight, space-separated.
+const periods = read('cldr-core', 'supplemental/dayPeriods.json').supplemental.dayPeriodRuleSet;
+const minutes = (clock) => { const [h, m] = clock.split(':').map(Number); return h * 60 + m; };
+date.dayPeriodRules = Object.entries(periods[locale] || periods[language] || periods.en)
+  .map(([name, rule]) => rule._at ? `${name}@${minutes(rule._at)}` : `${name}@${minutes(rule._from)}-${minutes(rule._before)}`).join(' ');
+// The hour cycles of the locale's region: preferred (date.hourCycle), and the first 12-hour and
+// 24-hour ones it allows (hourCycle12, hourCycle24): h, H, K or k.
+const likely = read('cldr-core', 'supplemental/likelySubtags.json').supplemental.likelySubtags;
+const region = (locale.split('-').find((part) => /^[A-Z]{2}$|^\d{3}$/.test(part))) || (likely[language] || 'und-001').split('-').pop();
+const hours = read('cldr-core', 'supplemental/timeData.json').supplemental.timeData;
+const time = hours[region] || hours['001'];
+const allowed = time._allowed.split(' ');
+date.hourCycle = time._preferred;
+date.hourCycle12 = allowed.find((cycle) => cycle === 'h' || cycle === 'K') || 'h';
+date.hourCycle24 = allowed.find((cycle) => cycle === 'H' || cycle === 'k') || 'H';
+// CLDR puts U+202F NARROW NO-BREAK SPACE before AM and PM; browsers and Node write a space there,
+// which is what programs compare against.
+for (const [key, value] of Object.entries(date)) date[key] = value.replaceAll('\u202f', ' ');
+
+const data = { locale, number, plural, unit, date };
 if (mode !== '--c') {
-  process.stdout.write(JSON.stringify(data, null, 1) + '\n');
+  fs.writeSync(1, JSON.stringify(data, null, 1) + '\n');
   process.exit(0);
 }
 

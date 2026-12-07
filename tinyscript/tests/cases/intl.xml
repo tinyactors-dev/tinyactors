@@ -19,6 +19,9 @@ de-AT,en-US,ja
 other,one,other,other,other other other one,other de
 one,one,other,one,many one other one,many,other fr
 other,other,other,other,other other other other ja
+"Sonntag, 4. Januar 2026 um 15:05" "4. Jan., 15:05" "4.–9. Januar 2026" h23
+"dimanche 4 janvier 2026 à 15:05" "4 janv., 15:05" "4–9 janvier 2026" h23
+"2026年1月4日日曜日 15:05" "1月4日 15:05" "2026年1月4日～9日" h23
 0</stdout></command>
     <command args="run tests/intl-host.js"><stdout>"1,234.5" en
 "-€1,234.50" en
@@ -34,11 +37,30 @@ en-US
 other,one,other,other,other one other one,other en
 other,one,other,other,other one other one,other en
 other,one,other,other,other one other one,other en
+"Sunday, January 4, 2026 at 3:05 PM" "Jan 4, 3:05 PM" "January 4 – 9, 2026" h12
+"Sunday, January 4, 2026 at 3:05 PM" "Jan 4, 3:05 PM" "January 4 – 9, 2026" h12
+"Sunday, January 4, 2026 at 3:05 PM" "Jan 4, 3:05 PM" "January 4 – 9, 2026" h12
 0</stdout></command>
   </case>
   <case id="intl-plural">
     <description>tests/intl-plural.js runs and prints what it should: Intl.PluralRules over the built-in "en" data, cardinal and ordinal, every expected category ICU's.</description>
     <command args="run tests/intl-plural.js"><stdout>0</stdout></command>
   </case>
+  <case id="intl-date">
+    <description>tests/intl-date.js runs and prints what it should: Intl.DateTimeFormat over the built-in "en" data, in UTC and offset time zones, every expected string ICU's.</description>
+    <command args="run tests/intl-date.js"><stdout>0</stdout></command>
+  </case>
+  <case id="intl-time-zone">
+    <description>Intl.DateTimeFormat asks the host for a named time zone's rules (intl.timeZone), and the CLI answers from --time-zone-data's files; without it a named zone is a RangeError, and the default time zone is UTC.</description>
+    <command args="run --time-zone-data tests/intl-zones tests/intl-zone.js"><stdout>Jan 4, 2026, 4:05 AM | 5 AM GMT-04:00 | America/New_York
+Jan 4, 2026, 2:35 PM | 2 PM GMT+05:30 | Asia/Calcutta
+Jan 4, 2026, 10:05 AM | 11 AM GMT+02:00 | Europe/Berlin
+UTC
+0</stdout></command>
+    <command args="run tests/intl-zone.js"><stdout>America/New_York RangeError
+Asia/Kolkata RangeError
+Europe/Berlin RangeError
+UTC
+0</stdout></command>
+  </case>
 </cases>
-

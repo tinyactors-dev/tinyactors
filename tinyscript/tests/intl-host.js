@@ -1,6 +1,8 @@
 // Locale data from the host (intl.localeData): run with --locale-data tests/intl-data, which holds
 // de, fr and ja from CLDR 48 (tools/intl-locale-data.mjs); without it every locale formats as "en".
-// Prints each result and its resolved locale. The expected strings are ICU's (Node 26, CLDR 48).
+// Prints each result and its resolved locale. The expected strings are ICU's (Node 26, CLDR 48),
+// but for ja's date range: CLDR's interval format ("2026年1月4日～9日"), where ICU writes
+// "2026/01/04～2026/01/09".
 export function main() {
   const cases = [
     ["de-DE", {}, 1234.5], ["de-DE", { style: "currency", currency: "EUR" }, -1234.5], ["fr", { style: "percent" }, 0.5],
@@ -19,6 +21,13 @@ export function main() {
     const categories = [0, 1, 2, 1.5, 1000000].map((value) => cardinal.select(value)).join();
     const resolved = cardinal.resolvedOptions();
     console.log(categories, ordinal.select(1), cardinal.selectRange(1, 2), resolved.pluralCategories.join(), resolved.locale);
+  }
+  const date = new Date(Date.UTC(2026, 0, 4, 15, 5)), next = new Date(Date.UTC(2026, 0, 9, 15, 5));
+  for (const locale of ["de-DE", "fr", "ja"]) {
+    const full = new Intl.DateTimeFormat(locale, { timeZone: "UTC", dateStyle: "full", timeStyle: "short" });
+    const parts = new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const range = new Intl.DateTimeFormat(locale, { timeZone: "UTC", dateStyle: "long" });
+    console.log(JSON.stringify(full.format(date)), JSON.stringify(parts.format(date)), JSON.stringify(range.formatRange(date, next)), full.resolvedOptions().hourCycle);
   }
   return 0;
 }

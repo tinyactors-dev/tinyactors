@@ -25,6 +25,7 @@ export const methods = Object.freeze([
   { name: "clock.now", wire: "clock.now", kind: 0, argumentsMin: 0, argumentsMax: 0, thrownReply: false },
   { name: "random.next", wire: "random.next", kind: 0, argumentsMin: 0, argumentsMax: 0, thrownReply: false },
   { name: "intl.localeData", wire: "intl.localeData", kind: 0, argumentsMin: 1, argumentsMax: 1, thrownReply: true },
+  { name: "intl.timeZone", wire: "intl.timeZone", kind: 0, argumentsMin: 1, argumentsMax: 1, thrownReply: true },
   { name: "tinyscript:host request(method, args)", wire: null, kind: 0, argumentsMin: null, argumentsMax: null, thrownReply: true },
   { name: "tinyscript:host requestAsync(method, args)", wire: null, kind: 1, argumentsMin: null, argumentsMax: null, thrownReply: true },
   { name: "tinyscript:host notify(method, args)", wire: null, kind: 4, argumentsMin: null, argumentsMax: null, thrownReply: false },

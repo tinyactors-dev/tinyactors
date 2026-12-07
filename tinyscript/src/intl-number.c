@@ -327,7 +327,7 @@ void ta_intl_emit(ta_intl_output *out, uint32_t type, ta_bytes units)
     uint32_t start = out->units.length;
     ta_intl_append(&out->units, units);
     if (out->units.failed) return;
-    if (out->count && out->spans[out->count - 1].type == type && type == TA_INTL_SPAN_LITERAL) {
+    if (out->count && out->spans[out->count - 1].type == type && type == TA_INTL_SPAN_LITERAL && out->spans[out->count - 1].source == out->source) {
         out->spans[out->count - 1].end = out->units.length;
         return;
     }

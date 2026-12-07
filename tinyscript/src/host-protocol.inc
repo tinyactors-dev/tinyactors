@@ -38,6 +38,7 @@ enum ta_wire_method {
     TA_WIRE_METHOD_CLOCK_NOW,
     TA_WIRE_METHOD_RANDOM_NEXT,
     TA_WIRE_METHOD_INTL_LOCALEDATA,
+    TA_WIRE_METHOD_INTL_TIMEZONE,
     TA_WIRE_METHODS
 };
 typedef struct { const char *name; uint8_t kind, arguments_min, arguments_max; bool thrown_reply; } ta_wire_method_rule;
@@ -46,6 +47,7 @@ static const ta_wire_method_rule ta_wire_method_rules[TA_WIRE_METHODS] = {
     [TA_WIRE_METHOD_CLOCK_NOW] = {"clock.now", TA_WIRE_REQUEST, 0, 0, false},
     [TA_WIRE_METHOD_RANDOM_NEXT] = {"random.next", TA_WIRE_REQUEST, 0, 0, false},
     [TA_WIRE_METHOD_INTL_LOCALEDATA] = {"intl.localeData", TA_WIRE_REQUEST, 1, 1, true},
+    [TA_WIRE_METHOD_INTL_TIMEZONE] = {"intl.timeZone", TA_WIRE_REQUEST, 1, 1, true},
 };
 
 /* The public header's statuses have the values the protocol gives them. */
