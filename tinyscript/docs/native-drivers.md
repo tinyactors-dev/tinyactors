@@ -222,6 +222,14 @@ it reads the URLSearchParams' list again at each index, so a pair appended durin
 visited and one removed is not, and calls `callback(value, name, params)` with `thisArg` as a
 request per pair.
 
+`Map.prototype.forEach` and `Set.prototype.forEach` are the mode `TA_VISIT_COLLECTION`. The
+collection (a subclass instance's boxed one) is the result operand, and the cursor of its ordered
+table (the insertion ordinal after the last entry visited and the slot hint) is held in k and len,
+so each step reads the table again: an entry added during the walk is visited, one deleted is
+not. Each entry calls `callback(value, key, receiver)` with `thisArg` (a Set passes the value as
+both), as a request, or at once in the step when the callback is a pure register block that runs
+fast (`ta_run_fast_function`), until it bails or the fuel is low.
+
 ## The iteration driver
 
 The kind `TA_DRIVER_ITERATE` (`src/visit.c`) is GetIterator, IteratorStepValue and IteratorClose as
@@ -264,6 +272,11 @@ steps, for a built-in that takes an iterable. Its modes:
 - `PARAMS` collects the values as `COLLECT` does, then makes a URLSearchParams of the list with the
   new target it was given: `new URLSearchParams(iterable)` for an object with an `@@iterator` other
   than an array, a URL or a URLSearchParams. Each pair must be an array of two.
+- `GROUP_OBJECT` and `GROUP_MAP` are `Object.groupBy` and `Map.groupBy`: the target, an object with
+  a null prototype or a new Map, is made before the walk; the callback is called with each value
+  and a counter, and the value is appended to its key's group, an array made in C when the key has
+  none (a Map's key `-0` as `+0`). An object key of `Object.groupBy` is converted by a request,
+  `String(key)`; what it or the callback throws closes the iterator.
 
 Each property read (`@@iterator`, `next`, `done`, `value`, an entry's `0` and `1`, `return`, the
 adder) is a plain read in C when the object is an ordinary one and the property is data, a getter's

@@ -12,6 +12,11 @@ export function main() {
     }};
     try { Object.groupBy(iterable, v => { if (v === 2) throw new RangeError("stop"); return "k"; }); return 5; }
     catch (e) { if (e.name !== "RangeError" || closed !== 1) return 6; }
+    // An object key is converted to a property key; what the conversion throws closes the iterator too.
+    const tiers = Object.groupBy([1, 2, 3], v => ({toString() { return v > 1 ? "gold" : "basic"; }}));
+    if (tiers.gold.join() !== "2,3" || tiers.basic.join() !== "1") return 12;
+    try { Object.groupBy(iterable, v => ({toString() { throw new SyntaxError("key"); }})); return 13; }
+    catch (e) { if (e.name !== "SyntaxError" || closed !== 2) return 14; }
     try { Object.groupBy(null, v => v); return 7; } catch (e) { if (e.name !== "TypeError") return 8; }
     try { Object.groupBy([1], 1); return 9; } catch (e) { if (e.name !== "TypeError") return 10; }
     const point = {toString() { return "point"; }};

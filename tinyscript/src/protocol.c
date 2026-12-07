@@ -730,7 +730,8 @@ static void ta_library_text(ta_buffer *units, const char *text)
 
 void ta_library_source(ta_buffer *units)
 {
-    ta_library_text(units, "return [");
+    /* An array callback method's name asks a linked image for the visitors (ta_note_visitors). */
+    ta_library_text(units, "return [x.forEach,");
     for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k) {
         /* String and Number are named by their calls below; search's body makes a regexp, which a
          * linked image cannot hold, so it keeps its stub; a @@ name is reached by its method's. */

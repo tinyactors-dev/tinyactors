@@ -541,13 +541,13 @@
     <member path="Object.values" static-length="1" static-intrinsic="object_values" status="partial" evidence="tests/accessor-enumeration.js" static-result="array">Snapshots own string keys in property order and rechecks enumerability immediately before each read. A suspended getter resumes without repeating earlier reads.</member>
     <member path="Object.entries" static-length="1" static-intrinsic="object_entries" status="partial" evidence="tests/accessor-enumeration.js" static-result="array">Creates a fresh key/value array for each currently enumerable own string key. Getters can change later keys or throw.</member>
     <member path="Object.fromEntries" static-length="1" status="partial" evidence="tests/object-from-entries.js">Makes an ordinary object of the key and value of each entry of an iterable whose Symbol.iterator is built in. A guest iterator, an accessor element and a key that needs ToPrimitive are unsupported (d-native-reentry).</member>
-    <member path="Object.groupBy" static-length="2" status="partial" evidence="tests/object-group-by.js">Walks the iterable on a resumable guest loop, closing it when the callback throws, and groups the values by the property key the callback returns into arrays of an object with a null prototype.</member>
-    <member path="Map.groupBy" static-length="2" status="partial" evidence="tests/global-values.js">Walks the iterable on a resumable guest loop, closing it when the callback throws, and groups the values into arrays of a new Map keyed by what the callback returns, -0 as +0.</member>
-    <member path="Map.forEach" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Visits each entry live, in insertion order, on a resumable guest loop, with the value, the key and the Map; entries added during the walk are visited and deleted ones are not.</member>
+    <member path="Object.groupBy" static-length="2" status="partial" evidence="tests/object-group-by.js">Walks the iterable on the iteration driver (visit.c), each callback call a request, closing the iterator when the callback or the key's conversion throws, and groups the values by the property key the callback returns (an object key converted by String) into arrays of an object with a null prototype.</member>
+    <member path="Map.groupBy" static-length="2" status="partial" evidence="tests/global-values.js">Walks the iterable on the iteration driver (visit.c), each callback call a request, closing the iterator when the callback throws, and groups the values into arrays of a new Map keyed by what the callback returns, -0 as +0.</member>
+    <member path="Map.forEach" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Visits each entry live, in insertion order, on the visit driver (visit.c), with the value, the key and the Map; entries added during the walk are visited and deleted ones are not. A subclass instance walks the Map it boxes and is passed as the third argument. Each call is a request, or runs at once when the callback is a pure register block.</member>
     <member path="Map.getOrInsert" prototype-length="2" status="implemented" evidence="tests/map-set-members.js">Returns the value of the key, -0 read as +0, or inserts the given value and returns it.</member>
     <member path="Map.getOrInsertComputed" prototype-length="2" status="partial" evidence="tests/map-set-members.js">Checks the callback before anything else; for a missing key calls it with the key on a guest body and stores what it returns, overwriting an entry the callback inserted.</member>
     <member path="Map.@@species" getter-name="get [Symbol.species]" status="implemented" evidence="tests/map-set-members.js">A configurable own accessor on the intrinsic Map constructor returns its receiver.</member>
-    <member path="Set.forEach" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Visits each value live, in insertion order, on a resumable guest loop, passing it as value and key with the Set.</member>
+    <member path="Set.forEach" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Visits each value live, in insertion order, on the visit driver (visit.c), passing it as value and key with the Set; values added during the walk are visited and deleted ones are not. Each call is a request, or runs at once when the callback is a pure register block.</member>
     <member path="Set.union" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Reads the argument as a set-like record (size, has, keys, in that order) and returns a new Set of the receiver's values followed by the values its keys iterator gives.</member>
     <member path="Set.intersection" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Returns a new Set of the values in both: the receiver's values the argument's has accepts when the receiver is not larger, else the values of the argument's keys the receiver holds.</member>
     <member path="Set.difference" prototype-length="1" status="partial" evidence="tests/map-set-members.js">Returns a new Set of the receiver's values without those the argument's has accepts when the receiver is not larger, or without the values its keys iterator gives.</member>
@@ -1070,23 +1070,7 @@ for (const key of proxyListing(list, 1, undefined)) {
   if (found === undefined || !found.enumerable) continue;
   listed.push(callback === 6 ? list[key] : callback === 7 ? [key, list[key]] : key);
 }
-return callback === 4 ? described : listed;</body></method><method name="objectGroupBy" path="Object.groupBy" native="STATIC_OBJECT_GROUPBY" result="dynamic" direct="false"><body>if (list === undefined || list === null) throw new TypeError("groupBy requires an iterable");
-requireCallable(callback);
-const result:any = Object.create(null);
-const iterator = invokeCallback(list, list[Symbol.iterator]);
-if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The iterator is not an object");
-const next = iterator.next; let at = 0;
-while (true) {
-  const step = invokeCallback(iterator, next);
-  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
-  if (step.done) return result;
-  const item = step.value; let key:any;
-  try { key = invokeCallback(undefined, callback, item, at); if (typeof key !== "symbol") key = String(key); }
-  catch (error) { const close = iterator.return; if (close !== undefined &amp;&amp; close !== null) invokeCallback(iterator, close); throw error; }
-  let group = result[key];
-  if (group === undefined) { group = []; Object.defineProperty(result, key, {value: group, writable: true, enumerable: true, configurable: true}); }
-  defineResult(group, group.length, item); at++;
-}</body></method>
+return callback === 4 ? described : listed;</body></method>
     <method name="objectToLocaleString" path="Object.toLocaleString" native="PROTO_OBJECT_TOLOCALESTRING" result="dynamic" direct="false"><body>return invokeCallback(list, list.toString);</body></method>
     <method name="jsonParse" path="JSON.parse" result="dynamic" direct="false" native="STATIC_JSON_PARSE"><body>const root = JSON.parse(list);
 if (typeof callback !== "function") return root;
@@ -1191,29 +1175,8 @@ while (true) {
     indent = owner.outer; key = owner.key; depth = depth - 1; frames[depth] = undefined;
   }
 }</body></method>
-    <method name="mapGroupBy" path="Map.groupBy" native="STATIC_MAP_GROUPBY" result="dynamic" direct="false"><body>if (list === undefined || list === null) throw new TypeError("groupBy requires an iterable");
-requireCallable(callback);
-const result = new Map&lt;any, any&gt;();
-const iterator = invokeCallback(list, list[Symbol.iterator]);
-if ((typeof iterator !== "object" || iterator === null) &amp;&amp; typeof iterator !== "function") throw new TypeError("The iterator is not an object");
-const next = iterator.next; let at = 0;
-while (true) {
-  const step = invokeCallback(iterator, next);
-  if ((typeof step !== "object" || step === null) &amp;&amp; typeof step !== "function") throw new TypeError("The iterator result is not an object");
-  if (step.done) return result;
-  const item = step.value; let key:any;
-  try { key = invokeCallback(undefined, callback, item, at); }
-  catch (error) { const close = iterator.return; if (close !== undefined &amp;&amp; close !== null) invokeCallback(iterator, close); throw error; }
-  if (key === 0) key = 0;
-  let group = result.get(key);
-  if (group === undefined) { group = []; result.set(key, group); }
-  defineResult(group, group.length, item); at++;
-}</body></method>
-    <method name="mapForEach" path="Map.forEach" native="PROTO_MAP_FOREACH" result="dynamic" direct="false"><body>requireCallable(callback);
-const pair = Array.isArray(list);
-const self = pair ? list[1] : list;
-for (const entry of pair ? list[0] : list) invokeCallback(option, callback, entry[1], entry[0], self);
-return undefined;</body></method>
+    
+    
     <method name="mapGetOrInsertComputed" path="Map.getOrInsertComputed" native="PROTO_MAP_GETORINSERTCOMPUTED" result="dynamic" direct="false"><body>requireCallable(option);
 let key = callback;
 if (key === 0) key = 0;
@@ -1221,11 +1184,7 @@ if (list.has(key)) return list.get(key);
 const value = invokeCallback(undefined, option, key);
 list.set(key, value);
 return value;</body></method>
-    <method name="setForEach" path="Set.forEach" native="PROTO_SET_FOREACH" result="dynamic" direct="false"><body>requireCallable(callback);
-const pair = Array.isArray(list);
-const self = pair ? list[1] : list;
-for (const item of pair ? list[0] : list) invokeCallback(option, callback, item, item, self);
-return undefined;</body></method>
+    
     <method name="setUnion" path="Set.union" native="PROTO_SET_UNION" result="dynamic" direct="false"><body>const other = callback;
 if ((typeof other !== "object" || other === null) &amp;&amp; typeof other !== "function") throw new TypeError("The set-like argument is not an object");
 const rawSize = other.size;

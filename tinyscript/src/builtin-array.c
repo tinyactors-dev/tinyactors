@@ -1340,7 +1340,7 @@ bool ta_from_makes_array(ta_binary64 constructor)
 /* Whether a member of the wider visitor runs there (d-native-reentry: its callbacks need guest
  * frames), and its visitor arguments. sort and toSorted run there with a callable comparator,
  * Array.from with a mapping function or an ordinary object as items (a guest Symbol.iterator, an
- * array-like) when this makes a plain array; flatMap, toLocaleString and groupBy always. The
+ * array-like) when this makes a plain array; flatMap and toLocaleString always. The
  * natives answer the rest. */
 bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
 {
@@ -1448,22 +1448,14 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             return true;
         }
         case TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING: return true; /* Invoke(this, "toString"): this unboxed. */
-        case TA_NATIVE_PROTO_MAP_FOREACH: case TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED: case TA_NATIVE_PROTO_SET_FOREACH:
-        case TA_NATIVE_PROTO_SET_UNION: case TA_NATIVE_PROTO_SET_INTERSECTION: case TA_NATIVE_PROTO_SET_DIFFERENCE:
-        case TA_NATIVE_PROTO_SET_SYMMETRICDIFFERENCE: case TA_NATIVE_PROTO_SET_ISSUBSETOF: case TA_NATIVE_PROTO_SET_ISSUPERSETOF:
-        case TA_NATIVE_PROTO_SET_ISDISJOINTFROM:
+        case TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED: case TA_NATIVE_PROTO_SET_UNION: case TA_NATIVE_PROTO_SET_INTERSECTION:
+        case TA_NATIVE_PROTO_SET_DIFFERENCE: case TA_NATIVE_PROTO_SET_SYMMETRICDIFFERENCE: case TA_NATIVE_PROTO_SET_ISSUBSETOF:
+        case TA_NATIVE_PROTO_SET_ISSUPERSETOF: case TA_NATIVE_PROTO_SET_ISDISJOINTFROM:
             /* RequireInternalSlot comes first: the guest body then walks the receiver's own entries,
-             * a subclass instance's through the collection it boxes. forEach passes its callback the
-             * instance itself, so it takes the pair [collection, instance]. */
+             * a subclass instance's through the collection it boxes. */
             call->list = ta_collection_value(state, receiver);
             if (ta_tag_kind(call->list.bits) != ta_native_method_at(call->id)->owner)
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
-            if (call->list.bits == receiver.bits ||
-                (call->id != TA_NATIVE_PROTO_MAP_FOREACH && call->id != TA_NATIVE_PROTO_SET_FOREACH))
-                return true;
-            if (!ta_array_from_arguments(state, (ta_native_arguments){(ta_binary64[]){call->list, receiver}, 2}, false))
-                return false;
-            call->list = ta_pop_slot(state);
             return true;
         case TA_NATIVE_STATIC_MATH_SUMPRECISE: /* The guest body walks the iterable; Math is no receiver. */
             call->list = first;
@@ -1476,11 +1468,6 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             call->callback = undefined;
             call->option = ta_pack_value(TA_NUMBER, 0);
             call->route = ta_proxy_object(state, first) != NULL;
-            return true;
-        case TA_NATIVE_STATIC_OBJECT_GROUPBY: case TA_NATIVE_STATIC_MAP_GROUPBY:
-            call->list = first;
-            call->callback = second;
-            call->option = undefined;
             return true;
         case TA_NATIVE_STATIC_ARRAY_FROM:
             call->route = ta_from_makes_array(receiver) &&
