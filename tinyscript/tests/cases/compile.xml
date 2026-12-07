@@ -6,7 +6,8 @@
   <case id="example-cli-image">
     <description>The example CLI compiled with -g and an entry point runs the same, and its image names its functions and calls the first.</description>
     <command args="compile --target wasm -g --entrypoint index.ts --out build/ examples/cli"/>
-    <command args="run build/index.wasm -- hello world"><stdout>hello world</stdout></command>
+    <command args="compile -g --entrypoint index.ts --out bc/ examples/cli"/>
+    <command args="run bc/index.wasm -- hello world"><stdout>hello world</stdout></command>
     <command args="disassemble build/index.wasm">
       <contains>func 0 log_arguments</contains>
       <contains>func 1 main</contains>
@@ -89,7 +90,8 @@ export function main() { const p = JSON.parse, s = JSON["stringify"];
       <contains>constructor_original</contains>
       <contains>i64.const bits=0x405f400000000000</contains>
     </command>
-    <command args="run build/constant-number.wasm"><stdout>125</stdout></command>
+    <command args="compile --out bc/ constant-number.js"/>
+    <command args="run bc/constant-number.wasm"><stdout>125</stdout></command>
   </case>
   <case id="maps-image">
     <description>tests/maps.ts compiled to an image runs.</description>

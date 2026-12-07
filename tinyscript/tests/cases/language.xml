@@ -1102,7 +1102,6 @@ order o1: 3 lines 3/4/5 pen,ink,pad
   <case id="captured-binding">
   <description>tests/captured-binding.js runs and prints what it should, on both targets.</description>
   <command args="run --target bytecode tests/captured-binding.js"><stdout>0</stdout></command>
-  <command args="run --target wasm tests/captured-binding.js"><stdout>0</stdout></command>
   </case>
   <case id="unicode-identifiers">
   <description>tests/unicode-identifiers.js runs and prints what it should.</description>
@@ -1204,8 +1203,8 @@ console.log(param() + block() + early);
     <command args="run --script --raw catch-scope.js"><stdout>outsideinsideReferenceErrorR</stdout></command>
   </case>
   <case id="images-native-ids-wasm">
-  <description>Compiled before native IDs were pinned. Deliberately retain this exact image.</description>
-  <command args="run tests/images/native-ids.wasm"><stdout>0</stdout></command>
+  <description>Compiled before native IDs were pinned, without register code. Deliberately retain this exact image: it is listed, and a run of it names where it runs.</description>
+  <command args="run tests/images/native-ids.wasm"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: a function without register code: a --target wasm image runs in a WebAssembly host (build it with --target wasm-host for Node.js or Wasmtime)</contains></command>
   </case>
   <case id="function-properties">
   <description>tests/function-properties.js runs and prints what it should.</description>

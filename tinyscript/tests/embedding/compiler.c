@@ -494,8 +494,9 @@ static int literal_images(regions memory)
     ta_tinyscript_invoke_request call = {.host_protocol = host_protocol, .name = ta_text("main"), .workspace = {memory.frames, RUN_BYTES, 0}};
     ta_tinyscript_invocation *state;
     ta_tinyscript_outcome outcome;
+    /* The image has no register code: it prepares, and runs in a WebAssembly host only. */
     return check(ta_tinyscript_invoke(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
-                 ta_tinyscript_run(state, 1000, &outcome) == TA_TINYSCRIPT_TRAP, "reject unknown descriptor at runtime");
+                 ta_tinyscript_run(state, 1000, &outcome) == TA_TINYSCRIPT_UNSUPPORTED, "a --target wasm image does not run here");
 }
 
 static int dual_backend_targets(regions memory)
@@ -540,7 +541,8 @@ static int dual_backend_targets(regions memory)
     ta_tinyscript_compile_result compiled = {.image = {memory.image, IMAGE_BYTES, 0}};
     if (!check(ta_tinyscript_compile(&bad, &compiled) == TA_TINYSCRIPT_INVALID, "refuse unknown compile target")) return 0;
 
-    /* Backend B only (--target=wasm): must omit tinyscript.bc and run identically. */
+    /* Backend B only (--target=wasm): omits tinyscript.bc, prepares (to be listed), and runs in a
+     * WebAssembly host only. */
     ta_tinyscript_compile_request wasm_req = {
         .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0},
         .target = TA_TINYSCRIPT_TARGET_WASM};
@@ -555,8 +557,8 @@ static int dual_backend_targets(regions memory)
     ta_tinyscript_invocation *state = NULL;
     ta_tinyscript_outcome outcome;
     if (!check(ta_tinyscript_invoke(prepared.module, &invoke, &state) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 55,
-               "wasm-only target executes main")) return 0;
+               ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_UNSUPPORTED,
+               "wasm-only target does not run here")) return 0;
 
     /* Backend A + B (default): emits tinyscript.bc, preserves fuel stepping and exception positions. */
     ta_tinyscript_compile_request bc_req = {

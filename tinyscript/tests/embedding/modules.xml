@@ -1,6 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <group name="modules">
   <test function="module_evaluation"/>
-  <test function="indirect_calls"/>
   <test function="module_namespace"/>
 </group>

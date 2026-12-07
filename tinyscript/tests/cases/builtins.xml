@@ -587,10 +587,6 @@ warnerrorlog
   <description>A false assertion cannot convert the argument or select a layout.</description>
   <command args="run tests/numeric-coercions.js"><stdout>0</stdout></command>
   </case>
-  <case id="images-iterator-result-tags-wasm">
-  <description>A legacy compiler emitted tag 9 and specialized value/done imports.</description>
-  <command args="run tests/images/iterator-result-tags.wasm"><stdout>0</stdout></command>
-  </case>
   <case id="date-parse-own">
     <description>Date parses what toDateString writes, as local midnight, and a bare number as QuickJS-ng and V8 both read it (a month of 2001, 2000, or a year); other numbers are no date (d-date-parse-own). Output recorded from Node.</description>
     <file name="dates.js">console.log(["5", "0", "12", "13", "49", "50", "100", "2022", " 05 ", "012", "-5", "Sun Dec 04 2022", new Date(1670139203496).toDateString()].map(v =&gt; { const d = new Date(v); return isNaN(d) ? "NaN" : d.toISOString(); }).join(" "));</file>
@@ -608,18 +604,18 @@ warnerrorlog
   </case>
   <case id="console-inspect">
     <description>console.log formats values as util.inspect does in Node (d-console-inspect): quoting, keys, holes, depth, circular references, class instances, functions and classes, getters, errors without a stack, -0 and bigints, one line or one entry a line, numbers in columns. The expected text is Node 22's.</description>
-    <file name="inspect.js"><![CDATA[
+    <file name="inspect.js">
 console.log({ order: { id: 'ORD-1', lines: [{ sku: 'a', qty: 2 }, { sku: 'b', qty: 1 }], customer: { name: 'Ada', address: { city: 'Lyon' } } } });
 console.log([[1, 2, [3, 4, [5, [6]]]], { a: { b: { c: { d: { e: 1 } } } } }]);
-console.log(Array.from({ length: 120 }, (_, i) => i));
-console.log(Array.from({ length: 8 }, (_, i) => -i * 1000));
+console.log(Array.from({ length: 120 }, (_, i) =&gt; i));
+console.log(Array.from({ length: 8 }, (_, i) =&gt; -i * 1000));
 console.log(['a', 'bb', 'ccc', 'dddd', 'eeeee', 'ffffff', 'ggggggg', 'h']);
 console.log([1, 'two', 3, 'four', 5, 'six', 7]);
 console.log([1.5, 22.25, 333, 4444.5, 5, 66, 777, 8, 99, 1000, 11, 12]);
 function charge(amount) { return amount; } charge.currency = 'EUR';
 console.log(charge, [charge], { charge });
 const list = [1, 2, 3]; list.total = 6; console.log(list);
-console.log([console.log, Math.max, charge.bind(null), () => 1, async () => 2, function* gen() {}, class {}, class Base { m() {} }]);
+console.log([console.log, Math.max, charge.bind(null), () =&gt; 1, async () =&gt; 2, function* gen() {}, class {}, class Base { m() {} }]);
 console.log('mixed', 1, -0, 2n, null, undefined, true, Symbol('id'), [1], { x: 'y' });
 console.log(-0); console.log(10n); console.log(Symbol()); console.log(undefined); console.log(null);
 console.log([, , 1, , ], [undefined, null], [[]], [{}], {});
@@ -636,8 +632,8 @@ const e = new TypeError('declined'); if (e.stack) delete e.stack; console.log([e
 const named = new Error('with code'); if (named.stack) delete named.stack; named.code = 'E1'; console.log(named);
 {
 console.log(["it's", 'say "hi"', `both ' and "`, 'all \' " `', 'a\nb', '\x00\x1f\x7f\x9f\\', '\ud800x']);
-console.log(Array.from({length: 30}, (_, i) => i * 3));
-console.log(Array.from({length: 10}, (_, i) => 'item' + i));
+console.log(Array.from({length: 30}, (_, i) =&gt; i * 3));
+console.log(Array.from({length: 10}, (_, i) =&gt; 'item' + i));
 console.log({ a: 1, 'b-c': 2, $ok: 3, _x: 4, [Symbol('s')]: 5, 10: 6, 2: 7 });
 console.log({ a: { b: { c: { d: 1 } } }, arr: [[[[1]]]] });
 console.log([1, , 3, , , 6]);
@@ -654,8 +650,8 @@ console.log([{a: 1, b: 2}, {a: 3, b: 4}]);
 console.log({ k1: 'aaaaaaaaaa', k2: 'bbbbbbbbbb', k3: 'cccccccccc', k4: 'dddddddddd', k5: 'eeeeeeeeee' });
 console.log([-0, 0, 1n, Symbol('q'), undefined, null, NaN, 1e21, true]);
 }
-]]></file>
-    <command args="run --script inspect.js"><stdout><![CDATA[
+</file>
+    <command args="run --script inspect.js"><stdout>
 {
   order: {
     id: 'ORD-1',
@@ -718,15 +714,15 @@ mixed 1 -0 2n null undefined true Symbol(id) [ 1 ] { x: 'y' }
 Symbol()
 undefined
 null
-[ <2 empty items>, 1, <1 empty item> ] [ undefined, null ] [ [] ] [ {} ] {}
+[ &lt;2 empty items&gt;, 1, &lt;1 empty item&gt; ] [ undefined, null ] [ [] ] [ {} ] {}
 {} [Object: null prototype] { a: 1 }
 [
   Payment { amount: 12, lines: [ 1, 2 ] },
   Payment { amount: 12, lines: [ 1, 2 ] }
 ] { payment: Payment { amount: 12, lines: [ 1, 2 ] } }
 [
-  <ref *1> { name: 'a', b: { name: 'b', a: [Circular *1] } },
-  <ref *2> { name: 'b', a: <ref *1> { name: 'a', b: [Circular *2] } }
+  &lt;ref *1&gt; { name: 'a', b: { name: 'b', a: [Circular *1] } },
+  &lt;ref *2&gt; { name: 'b', a: &lt;ref *1&gt; { name: 'a', b: [Circular *2] } }
 ]
 {
   'key with space': 1,
@@ -794,10 +790,10 @@ null
 ]
 { '2': 7, '10': 6, a: 1, 'b-c': 2, '$ok': 3, _x: 4, [Symbol(s)]: 5 }
 { a: { b: { c: [Object] } }, arr: [ [ [Array] ] ] }
-[ 1, <1 empty item>, 3, <2 empty items>, 6 ]
-[ <5 empty items> ]
+[ 1, &lt;1 empty item&gt;, 3, &lt;2 empty items&gt;, 6 ]
+[ &lt;5 empty items&gt; ]
 [Object: null prototype] {}
-<ref *1> { x: 1, self: [Circular *1] }
+&lt;ref *1&gt; { x: 1, self: [Circular *1] }
 Order { id: 1 }
 [class Order]
 [class Sub extends Order]
@@ -828,11 +824,11 @@ zzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
   NaN,       1e+21,
   true
 ]
-]]></stdout></command>
+</stdout></command>
   </case>
   <case id="console-inspect-kinds">
     <description>console.log formats the built-in kinds as util.inspect does in Node (d-console-inspect): Map and Set with their size and entries, WeakMap and WeakSet, Date as its ISO text, RegExp, boxed primitives, promises and their state, typed arrays and ArrayBuffer, arguments objects, subclasses and Symbol.toStringTag read as data, depth and the hundred-entry limit. The expected text is Node 22's.</description>
-    <file name="kinds.js"><![CDATA[
+    <file name="kinds.js">
 const order = { id: 7, total: 12.5 };
 console.log(new Map());
 console.log(new Map([["a", 1], ["b", { c: 2 }]]));
@@ -850,9 +846,9 @@ console.log(new Number(3), new String("ab"), new Boolean(false));
 console.log([new Number(-0), Object(1n), Object(Symbol("s"))]);
 console.log(Promise.resolve(1));
 console.log(Promise.resolve({ a: 1 }));
-console.log(new Promise(() => {}));
-const rejected = Promise.reject(new Error("no")); rejected.catch(() => {});
-console.log(Promise.reject(3).catch(() => {}) && 0);
+console.log(new Promise(() =&gt; {}));
+const rejected = Promise.reject(new Error("no")); rejected.catch(() =&gt; {});
+console.log(Promise.reject(3).catch(() =&gt; {}) &amp;&amp; 0);
 console.log(new Uint8Array(0));
 console.log(new Uint8Array([1, 2, 255]));
 console.log({ bytes: new Uint8Array(3) });
@@ -867,8 +863,8 @@ console.log(new Tags([1]));
 const pattern = /p/; pattern.extra = 1; console.log(pattern);
 const day = new Date(0); day.label = "epoch"; console.log(day);
 console.log(new WeakMap(), new WeakSet());
-console.log(new Map(Array.from({ length: 30 }, (_, i) => [i, i])));
-console.log(new Set(Array.from({ length: 120 }, (_, i) => i)));
+console.log(new Map(Array.from({ length: 30 }, (_, i) =&gt; [i, i])));
+console.log(new Set(Array.from({ length: 120 }, (_, i) =&gt; i)));
 console.log([[new Map([[1, { deep: { deeper: 1 } }]])]]);
 function* steps() { yield 1; }
 console.log(steps());
@@ -882,15 +878,15 @@ console.log(new Bytes(2));
 console.log({ when: new Date(8.64e15), d: new Date(-1) });
 console.log([new Boolean(true), new String("it's")]);
 console.log(new Set([new Set([new Set([new Set([1])])])]));
-]]></file>
-    <command args="run --script kinds.js"><stdout><![CDATA[
+</file>
+    <command args="run --script kinds.js"><stdout>
 Map(0) {}
-Map(2) { 'a' => 1, 'b' => { c: 2 } }
+Map(2) { 'a' =&gt; 1, 'b' =&gt; { c: 2 } }
 Set(0) {}
 Set(3) { 1, 'two', { id: 7, total: 12.5 } }
-{ tags: Set(1) { 'x' }, byID: Map(1) { 1 => { id: 7, total: 12.5 } } }
-Map(1) { { id: 7, total: 12.5 } => Set(2) { 1, 2 } }
-<ref *1> Map(1) { 'self' => [Circular *1] }
+{ tags: Set(1) { 'x' }, byID: Map(1) { 1 =&gt; { id: 7, total: 12.5 } } }
+Map(1) { { id: 7, total: 12.5 } =&gt; Set(2) { 1, 2 } }
+&lt;ref *1&gt; Map(1) { 'self' =&gt; [Circular *1] }
 1970-01-01T00:00:00.000Z
 { placed: 2026-12-05T09:30:00.000Z }
 Invalid Date
@@ -900,51 +896,51 @@ Invalid Date
 [ [Number: -0], [BigInt: 1n], [Symbol: Symbol(s)] ]
 Promise { 1 }
 Promise { { a: 1 } }
-Promise { <pending> }
+Promise { &lt;pending&gt; }
 0
 Uint8Array(0) []
 Uint8Array(3) [ 1, 2, 255 ]
 { bytes: Uint8Array(3) [ 0, 0, 0 ] }
-ArrayBuffer { [Uint8Contents]: <00 00 00 00>, [byteLength]: 4 }
+ArrayBuffer { [Uint8Contents]: &lt;00 00 00 00&gt;, [byteLength]: 4 }
 [Arguments] { '0': 1, '1': 'a' }
 [Arguments] {}
 { items: 2, [Symbol(Symbol.toStringTag)]: 'Cart' }
-Ledger(1) [Map] { 'k' => 1 }
+Ledger(1) [Map] { 'k' =&gt; 1 }
 Tags(1) [Set] { 1 }
 /p/ { extra: 1 }
 1970-01-01T00:00:00.000Z { label: 'epoch' }
-WeakMap { <items unknown> } WeakSet { <items unknown> }
+WeakMap { &lt;items unknown&gt; } WeakSet { &lt;items unknown&gt; }
 Map(30) {
-  0 => 0,
-  1 => 1,
-  2 => 2,
-  3 => 3,
-  4 => 4,
-  5 => 5,
-  6 => 6,
-  7 => 7,
-  8 => 8,
-  9 => 9,
-  10 => 10,
-  11 => 11,
-  12 => 12,
-  13 => 13,
-  14 => 14,
-  15 => 15,
-  16 => 16,
-  17 => 17,
-  18 => 18,
-  19 => 19,
-  20 => 20,
-  21 => 21,
-  22 => 22,
-  23 => 23,
-  24 => 24,
-  25 => 25,
-  26 => 26,
-  27 => 27,
-  28 => 28,
-  29 => 29
+  0 =&gt; 0,
+  1 =&gt; 1,
+  2 =&gt; 2,
+  3 =&gt; 3,
+  4 =&gt; 4,
+  5 =&gt; 5,
+  6 =&gt; 6,
+  7 =&gt; 7,
+  8 =&gt; 8,
+  9 =&gt; 9,
+  10 =&gt; 10,
+  11 =&gt; 11,
+  12 =&gt; 12,
+  13 =&gt; 13,
+  14 =&gt; 14,
+  15 =&gt; 15,
+  16 =&gt; 16,
+  17 =&gt; 17,
+  18 =&gt; 18,
+  19 =&gt; 19,
+  20 =&gt; 20,
+  21 =&gt; 21,
+  22 =&gt; 22,
+  23 =&gt; 23,
+  24 =&gt; 24,
+  25 =&gt; 25,
+  26 =&gt; 26,
+  27 =&gt; 27,
+  28 =&gt; 28,
+  29 =&gt; 29
 }
 Set(120) {
   0,
@@ -1049,22 +1045,22 @@ Set(120) {
   99,
   ... 20 more items
 }
-[ [ Map(1) { 1 => [Object] } ] ]
+[ [ Map(1) { 1 =&gt; [Object] } ] ]
 Object [Generator] {}
 Object [Array Iterator] {}
-Map(2) { 'a' => 1, 'c' => 3 }
+Map(2) { 'a' =&gt; 1, 'c' =&gt; 3 }
 Set(2) { 1, 2 }
-Map(2) { 0 => 'zero', 1 => 'one' }
+Map(2) { 0 =&gt; 'zero', 1 =&gt; 'one' }
 [Object: null prototype] [Bare] {}
 Bytes(2) [Uint8Array] [ 0, 0 ]
 { when: +275760-09-13T00:00:00.000Z, d: 1969-12-31T23:59:59.999Z }
 [ [Boolean: true], [String: "it's"] ]
 Set(1) { Set(1) { Set(1) { [Set] } } }
-]]></stdout></command>
+</stdout></command>
   </case>
   <case id="expando-properties">
     <description>Map, Set, WeakMap, WeakSet, Date, RegExp and typed arrays take own properties: written, read, listed, deleted, enumerated by for-in and printed, a Map's own get shadowing its method, size still a getter only (a TypeError when written), and a copy made by new Map not sharing them. A collection's own properties live in a record beside its table, made by the first write. Before, a write to a Map, a Set, a WeakMap or a WeakSet trapped the engine. The expected text is Node 22's.</description>
-    <file name="expando.js"><![CDATA[
+    <file name="expando.js">
 const cart = new Map([["sku-1", 2]]);
 cart.owner = "ana";
 cart["currency"] = "EUR";
@@ -1081,18 +1077,18 @@ const placed = new Date(0); placed.zone = "UTC"; console.log(placed.zone, placed
 const sku = /^SKU-\d+$/; sku.purpose = "check"; console.log(sku.purpose, sku.test("SKU-12"), sku);
 const bytes = new Uint8Array([1, 2]); bytes.encoding = "raw"; console.log(bytes.encoding, bytes);
 const copy = new Map(cart); console.log(copy.owner, Object.keys(copy));
-cart.get = () => "shadowed"; console.log(cart.get("sku-1"));
+cart.get = () =&gt; "shadowed"; console.log(cart.get("sku-1"));
 for (const key in cart) console.log("for-in", key);
 console.log(Object.entries(tags));
-]]></file>
-    <command args="run --script expando.js"><stdout><![CDATA[
+</file>
+    <command args="run --script expando.js"><stdout>
 ana EUR 1 2 true true
 [ 'owner', 'currency' ] true true [ 'owner' ]
-Map(1) { 'sku-1' => 2, owner: 'ana' }
+Map(1) { 'sku-1' =&gt; 2, owner: 'ana' }
 2 [ 'sku-1', 'sku-2' ] {"owner":"ana"}
 TypeError
 Set(1) { 'new', source: 'import' } true 1
-cache WeakMap { <items unknown>, label: 'cache' }
+cache WeakMap { &lt;items unknown&gt;, label: 'cache' }
 marks
 UTC 1970-01-01T00:00:00.000Z { zone: 'UTC' }
 check true /^SKU-\d+$/ { purpose: 'check' }
@@ -1102,6 +1098,6 @@ shadowed
 for-in owner
 for-in get
 [ [ 'source', 'import' ] ]
-]]></stdout></command>
+</stdout></command>
   </case>
 </cases>

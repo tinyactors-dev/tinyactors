@@ -60,7 +60,7 @@ Examples:
   <case id="cli-run-flag-forms">
     <description>A value follows its flag, after = or as the next argument; a short flag takes it attached too.</description>
     <command args="--target=bytecode tests/conversions.js"><stdout>0</stdout></command>
-    <command args="--target wasm tests/conversions.js"><stdout>0</stdout></command>
+    <command args="--target bytecode tests/conversions.js"><stdout>0</stdout></command>
     <command args="--max-memory=64M tests/conversions.js"><stdout>0</stdout></command>
     <command><arg>-econsole.log("attached")</arg><stdout>attached</stdout></command>
   </case>
@@ -89,7 +89,7 @@ tinyscript: see tinyscript help check
   </case>
   <case id="cli-print">
     <description>-p prints an expression's value as run prints main's result: JSON, or with --raw a string as its text; a trailing semicolon is allowed.</description>
-    <command><arg>-p</arg><arg>[1, 2, 3].map((n) => n * n)</arg><stdout>[1,4,9]</stdout></command>
+    <command><arg>-p</arg><arg>[1, 2, 3].map((n) =&gt; n * n)</arg><stdout>[1,4,9]</stdout></command>
     <command><arg>-p</arg><arg>"order".toUpperCase();</arg><stdout>"ORDER"</stdout></command>
     <command><arg>--raw</arg><arg>-p</arg><arg>"order".toUpperCase()</arg><stdout>ORDER</stdout></command>
     <command><arg>--flat</arg><arg>--print</arg><arg>({ id: 7, lines: [2] })</arg><stdout>
@@ -114,7 +114,7 @@ lines.0 = 2
   </case>
   <case id="cli-build-matches-compile">
     <description>build compiles as compile did: the same code, for the default target and for a wasm-host module written alone.</description>
-    <file name="host.js">export function main() { return [1, 2].map((n) => n * 3).join(","); }</file>
+    <file name="host.js">export function main() { return [1, 2].map((n) =&gt; n * 3).join(","); }</file>
     <command args="build -o built.wasm host.js"/>
     <command args="compile --out compiled.wasm host.js"/>
     <same first="built.wasm" second="compiled.wasm" what="code"/>
@@ -227,7 +227,7 @@ export function main(args: string[]) { console.log(args.join("+")); }
     <description>A WebAssembly module tinyscript did not compile, which the engine cannot run, is named as such, with where to run it.</description>
     <file name="wasi.wasm" encoding="hex">0061736d010000000105016000017f020a0104776173690178000003020100070801046d61696e00010a06010400412a0b</file>
     <command args="wasi.wasm"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: this WebAssembly module is not a tinyscript image: run it with Node.js, Wasmtime or another WebAssembly host</contains></command>
-    <command args="tests/images/native-ids.wasm"><contains stream="stderr" absent="true">not a tinyscript image</contains></command>
+    <command args="tests/images/native-ids.wasm"><exit>failure</exit><contains stream="stderr" absent="true">not a tinyscript image</contains></command>
   </case>
   <case id="cli-mistakes">
     <description>A mistyped command or flag is named, with the nearest one; a flag of another command says which takes it.</description>

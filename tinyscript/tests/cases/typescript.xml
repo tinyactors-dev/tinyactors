@@ -429,6 +429,5 @@ const arrow = (a: number, e: any) =&gt; (a = a + e, a);
 export function main() { return [add(1, 2), add(1, "x"), field(1, { lines: 2 }), arrow(2, 3), arrow(2, "y")].join(","); }
 </file>
     <command args="run written.ts"><stdout>"3,1x,3,5,2y"</stdout></command>
-    <command args="run --target wasm written.ts"><stdout>"3,1x,3,5,2y"</stdout></command>
   </case>
 </cases>

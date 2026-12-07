@@ -92,48 +92,4 @@ static int module_namespace(regions memory)
     return check(ok && count.blocks == 0, "a namespace in a module binding survives a collection and a park");
 }
 
-/* Table 1 contains an ordinary function, an imported clock, a mismatched
- * signature, and null slots. Type indices 0 and 1 are structurally equal. */
-static int indirect_calls(regions memory)
-{
-    static const uint8_t bytes[] = {
-        0,97,115,109,1,0,0,0,
-        1,14,3,96,0,1,124,96,0,1,124,96,1,127,1,124,
-        2,24,1,10,116,105,110,121,115,99,114,105,112,116,9,99,108,111,99,107,95,110,111,119,0,0,
-        3,3,2,1,2,
-        4,8,2,112,0,0,112,1,5,7,
-        7,8,1,4,109,97,105,110,0,2,
-        9,21,2,2,1,65,1,11,0,3,1,0,2,6,1,65,4,11,112,1,208,112,11,
-        10,21,2,11,0,68,0,0,0,0,0,128,49,64,11,7,0,32,0,17,0,1,11,
-    };
-    ta_tinyscript_prepare_request prepare = {{bytes, sizeof bytes}, {memory.module, MODULE_BYTES, 0}};
-    ta_tinyscript_prepare_result image;
-    if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "prepare two function tables")) return 0;
-    for (int i = -1; i < 6; ++i) {
-        double slot = i;
-        ta_tinyscript_invoke_request request = {.host_protocol = host_protocol, .name = ta_text("main"), .arguments = &slot,
-            .argument_count = 1, .workspace = {memory.frames, RUN_BYTES, 0}};
-        ta_tinyscript_invocation *state;
-        if (!check(ta_tinyscript_invoke(image.module, &request, &state) == TA_TINYSCRIPT_OK, "invoke table entry")) return 0;
-        ta_tinyscript_outcome outcome;
-        ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
-        bool replied = false;
-        for (unsigned step = 0; step < 32 && status == TA_TINYSCRIPT_YIELD; ++step) {
-            status = ta_tinyscript_run(state, 1, &outcome);
-            if (status == TA_TINYSCRIPT_EFFECT) {
-                if (!check(i == 2 && !replied && check_request(outcome, "clock.now", (ta_wire_reply){.id = 1}) &&
-                           reply(state, (ta_wire_reply){1, {TA_WIRE_NUMBER, 4321, {0}}}) == TA_TINYSCRIPT_OK,
-                           "indirect clock call suspends exactly once")) return 0;
-                replied = true;
-                status = TA_TINYSCRIPT_YIELD;
-            }
-        }
-        if (i == 1 || i == 2) {
-            if (!check(status == TA_TINYSCRIPT_DONE && outcome.has_result &&
-                       outcome.number == (i == 1 ? 17.5 : 4321), "indirect call returns to caller")) return 0;
-        } else if (!check(status == TA_TINYSCRIPT_TRAP, "invalid, null and mismatched slots trap")) return 0;
-    }
-    return 1;
-}
-
 #include "embedding/modules.inc"

@@ -122,13 +122,13 @@ stage_sources = lambda do |dir|
   dir
 end
 
-# The smoke test: the help, a committed image disassembled and run, and
+# The smoke test: the help, a committed image disassembled, and
 # examples/cli compiled from source and run, straight and as an image
 # (d-release-dev: a CLI that cannot compile its own example is not
 # released).
 SMOKE_IMAGE = ROOT.join('tests/images/native-ids.wasm')
 SMOKE_FILES = { 'native-ids.wasm' => SMOKE_IMAGE.binread, 'index.ts' => ROOT.join('examples/cli/index.ts').read }.freeze
-SMOKE = [%w[help], %w[disassemble native-ids.wasm], %w[run native-ids.wasm],
+SMOKE = [%w[help], %w[disassemble native-ids.wasm],
          %w[run index.ts -- hello world], %w[compile -g --out cli.wasm index.ts], %w[run cli.wasm -- hello world],
          %w[disassemble cli.wasm]].freeze
 
