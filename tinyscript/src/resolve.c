@@ -1446,6 +1446,24 @@ static bool ta_misplaced_await(ta_resolve_walk *walk, const ta_node_view *view)
     return false;
 }
 
+/* A private name is no binding pattern's key and no for-in or for-of target: the grammar has
+ * neither (14.3.3, 14.7.5), though this parser reads both. */
+static bool ta_misplaced_private(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    if (walk->phase != TA_WALK_DECLARE || view->symbol != TA_GRAMMAR_private_property_identifier) return false;
+    bool misplaced = view->parent == TA_GRAMMAR_for_in_of && view->field == TA_GRAMMAR_FIELD_left;
+    if (view->parent == TA_GRAMMAR_property_key) {
+        tinyparse_tree_cursor_storage storage = walk->storage;
+        tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+        misplaced = tinyparse_tree_cursor_goto_parent(cursor) && tinyparse_tree_cursor_goto_parent(cursor) &&
+            ta_symbol(walk->request->syntax, cursor) == TA_GRAMMAR_pattern_property;
+    }
+    if (!misplaced) return false;
+    ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
+        "a private name as a destructuring key or a for-in or for-of target", walk->request->source, view->start, {0}});
+    return true;
+}
+
 /* A yield or an await expression in a function's parameters (15.5.1, 15.6.1, 15.8.1, 15.9.1:
  * FormalParameters Contains YieldExpression or AwaitExpression): an early error. Contains does not
  * look into a function nested in them, an arrow's body included (an arrow's own parameters are its
@@ -1495,6 +1513,7 @@ static bool ta_enter(ta_resolve_walk *walk)
     ta_node_view view = ta_view(walk);
     if (ta_module_await(walk, &view)) return false;
     if (ta_parameter_suspension(walk, &view)) return false;
+    if (ta_misplaced_private(walk, &view)) return false;
     if (ta_super_property(walk, &view)) return false;
     if (ta_rest_comma(walk, &view)) return false;
     ta_enter_context(walk, &view);

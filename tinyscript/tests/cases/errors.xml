@@ -1557,6 +1557,18 @@ export async function main() { return [await f(), await g(), await K.m(), v, new
     <command args="run arrow.js"><exit>failure</exit><contains stream="stderr">arrow.js:1:36: syntax error: await outside an async function</contains></command>
     <command args="run valid.js"><stdout>[[1,2],3,4,5,6]</stdout></command>
   </case>
+  <case id="private-name-misplaced">
+    <description>A private name is no destructuring key and no for-in or for-of target: either is a syntax error, even in a method nothing calls; #x in o still tests.</description>
+    <file name="pattern.js">class Account { #balance = 7; take() { const { #balance: b } = this; return b; } }
+export function main() { return 1; }</file>
+    <file name="loop.js">class Account { #balance = 7; scan() { for (#balance in []) ; } }
+export function main() { return 1; }</file>
+    <file name="valid.js">class Account { #balance = 7; static has(o) { return #balance in o; } }
+export function main() { return [Account.has(new Account()), Account.has({})]; }</file>
+    <command args="run pattern.js"><exit>failure</exit><contains stream="stderr">pattern.js:1:48: syntax error: a private name as a destructuring key</contains></command>
+    <command args="run loop.js"><exit>failure</exit><contains stream="stderr">loop.js:1:45: syntax error: a private name as a destructuring key or a for-in or for-of target</contains></command>
+    <command args="run valid.js"><stdout>[true,false]</stdout></command>
+  </case>
   <case id="html-like-comments">
     <description>HTML-like comments (Annex B.1.1): in a Script, &lt;!-- starts a comment to the line's end and --&gt; at a line's start is one, after white space and comments on its line only; elsewhere --&gt; is a syntax error; in a module either is a syntax error, as Node gives. Code compiled at run time is a Script's. Output recorded from Node.</description>
     <file name="html.js">let c = 0;
