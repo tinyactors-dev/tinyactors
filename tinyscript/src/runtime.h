@@ -383,7 +383,10 @@ struct ta_tinyscript_executor {
     /* The session's copy of an image handle, 0 for none (ta_override_of), valid in its layout_epoch:
      * a copy, once made, stays the handle's for the session. */
     struct { uint32_t image, copy, epoch; } image_overrides[TA_OVERRIDE_CACHE_SIZE];
-    struct { uint32_t native; int32_t name; uint64_t value; } native_fields[64];
+    /* A native's property read: an own one (epoch 0) holds until the built-ins are patched; an
+     * inherited one, from Function.prototype or Object.prototype, while no prototype is written
+     * (the hot state's field_epoch). */
+    struct { uint32_t native, epoch; int32_t name; uint64_t value; } native_fields[64];
     /* The current session's layouts by parent and last key: weak links, rebuilt from its live
      * layouts after a collection, and at its first new layout after it is swapped in. */
     uint32_t layout_buckets[TA_LAYOUT_BUCKETS];

@@ -1116,4 +1116,20 @@ Object = function Order() {};
 export function main() { return [before, Array.isArray([]), Object.name, globalThis.Object.name, config.currency].join(); }</file>
     <command args="run global-key.js"><stdout>"true,replaced,Order,Order,USD"</stdout></command>
   </case>
+  <case id="native-inherited-field">
+    <description>A built-in function reads a property it inherits from Function.prototype or Object.prototype again after that prototype is written: a read inside a loop sees the new value, not one it remembered.</description>
+    <file name="pricing.js">// Every built-in function inherits an order's price rule and rounding from the prototypes it reads.
+Function.prototype.priceRule = Math.max;
+Object.prototype.rounding = Math.floor;
+export function main() {
+  const totals = [];
+  const orders = [[12.5, 9], [3, 7.25], [20.4, 4.5]];
+  for (let index = 0; index &lt; orders.length; index++) {
+    totals.push(Number['rounding'](Number.priceRule(...orders[index])));
+    if (index === 1) { Function.prototype.priceRule = Math.min; Object.prototype.rounding = Math.ceil; }
+  }
+  return totals.join();
+}</file>
+    <command args="run pricing.js"><stdout>"12,7,5"</stdout></command>
+  </case>
 </cases>

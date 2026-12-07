@@ -2376,6 +2376,14 @@ static void ta_bc_cache_array_or_native(ta_tinyscript_executor *invocation, ta_b
         uint32_t slot = ((native_id * UINT32_C(2654435761)) ^ (uint32_t)name) & 63u;
         invocation->native_fields[slot].native = native_id;
         invocation->native_fields[slot].name = name;
+        /* An own property changes only as the realm's built-ins are patched; an inherited one, from
+         * Function.prototype or Object.prototype, also on a prototype write (field_epoch). */
+        const ta_record *own = ta_cached_function_record(invocation, receiver);
+        ta_key key;
+        uint64_t word;
+        bool owned = own != NULL && ta_property_key(invocation, ta_pack_value(TA_STRING, name), &key) &&
+            ta_record_own(own, &key, &word) && word == outcome->result.bits;
+        invocation->native_fields[slot].epoch = owned ? 0 : invocation->hot.field_epoch;
         invocation->native_fields[slot].value = outcome->result.bits;
     } else if (receiver_kind == TA_ARRAY && ta_bc_static_string(name)) {
         const ta_array *array = ta_array_at(invocation, (double)(uint32_t)receiver.bits);
@@ -3705,6 +3713,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     uint32_t nid = (uint32_t)receiver.bits;
                     uint32_t slot = ((nid * UINT32_C(2654435761)) ^ (uint32_t)name) & 63u;
                     if (invocation->native_fields[slot].native == nid && invocation->native_fields[slot].name == name &&
+                        (invocation->native_fields[slot].epoch == 0 || invocation->native_fields[slot].epoch == invocation->hot.field_epoch) &&
                         invocation->native_fields[slot].value != 0) {
                         locals[ip->dst].bits = invocation->native_fields[slot].value;
                         remaining -= cost;
@@ -3988,6 +3997,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     uint32_t nid = (uint32_t)receiver.bits;
                     uint32_t slot = ((nid * UINT32_C(2654435761)) ^ (uint32_t)name) & 63u;
                     if (invocation->native_fields[slot].native == nid && invocation->native_fields[slot].name == name &&
+                        (invocation->native_fields[slot].epoch == 0 || invocation->native_fields[slot].epoch == invocation->hot.field_epoch) &&
                         invocation->native_fields[slot].value != 0) {
                         locals[ip->dst].bits = invocation->native_fields[slot].value;
                         remaining -= cost;
