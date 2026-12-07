@@ -1252,11 +1252,11 @@ bool ta_abort_prototype(ta_tinyscript_executor *state, uint32_t native);
 bool ta_abort_construct(ta_tinyscript_executor *state, const ta_web_call *call);
 /* AbortController's and AbortSignal's members and statics, and a call of either without new. */
 bool ta_abort_method(ta_tinyscript_executor *state, const ta_web_call *call);
-/* An event target's state: its listener list (undefined for none), then an AbortSignal's reason. */
-enum { TA_TARGET_LISTENERS, TA_SIGNAL_REASON, TA_SIGNAL_WIDTH };
-/* The signal aborted with the reason, or an AbortError DOMException for undefined; nothing when it
- * is aborted already (DOM 3.2, "signal abort", before its abort event). */
-bool ta_signal_abort(ta_tinyscript_executor *state, ta_binary64 signal, ta_binary64 reason);
+/* An event target's state: its listener list (undefined for none), then an AbortSignal's reason,
+ * its source signals (an array for a dependent signal) and the dependent signals that follow it. */
+enum { TA_TARGET_LISTENERS, TA_SIGNAL_REASON, TA_SIGNAL_SOURCES, TA_SIGNAL_DEPENDENTS, TA_SIGNAL_WIDTH };
+/* A new AbortSignal, not aborted, pushed. */
+bool ta_signal_new(ta_tinyscript_executor *state);
 
 /* events.c */
 /* EventTarget.prototype or Event.prototype (native is the constructor), pushed; Event's phase
@@ -1270,6 +1270,16 @@ bool ta_events_construct(ta_tinyscript_executor *state, const ta_web_call *call)
 bool ta_events_method(ta_tinyscript_executor *state, const ta_web_call *call);
 /* AbortSignal's onabort getter and setter. */
 bool ta_event_handler(ta_tinyscript_executor *state, const ta_web_call *call);
+/* The signal aborted with the reason, or an AbortError DOMException for undefined, and each
+ * dependent signal that follows it with the same reason (DOM 3.2, "signal abort", before the abort
+ * events); *queue, when queue is not NULL, the array of the signals it aborted, the signal first,
+ * or undefined when it was aborted already. */
+typedef struct { ta_binary64 signal, reason, *queue; } ta_signal_abortion;
+bool ta_signal_abort(ta_tinyscript_executor *state, const ta_signal_abortion *abortion);
+/* A new dependent signal following each AbortSignal of the array signals (DOM 3.2, "create a
+ * dependent abort signal"), pushed; and AbortSignal.any(signals). */
+bool ta_signal_dependent(ta_tinyscript_executor *state, ta_binary64 signals);
+bool ta_signal_any(ta_tinyscript_executor *state, const ta_web_call *call);
 
 /* builtin-fetch.c */
 /* Headers.prototype, pushed. */

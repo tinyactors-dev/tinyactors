@@ -43,5 +43,19 @@ export function main() {
   const sub = new CheckoutController();
   sub.cancel();
   if (!(sub instanceof AbortController) || sub.signal.reason !== "cancelled by the customer") return 19;
+  // AbortSignal.any follows each signal: the first abort wins, and its listeners run after the source's.
+  const shutdown = new AbortController(), deadline = new AbortController();
+  const request = AbortSignal.any([shutdown.signal, deadline.signal]);
+  const nested = AbortSignal.any([request]);
+  const seen = [];
+  shutdown.signal.addEventListener("abort", () => seen.push("shutdown:" + request.aborted));
+  request.addEventListener("abort", (event) => seen.push("request:" + event.target.reason));
+  nested.onabort = () => seen.push("nested:" + nested.reason);
+  if (request.aborted || request === shutdown.signal) return 20;
+  shutdown.abort("restart");
+  deadline.abort("late");
+  if (seen.join("|") !== "shutdown:true|request:restart|nested:restart" || request.reason !== "restart") return 21;
+  if (AbortSignal.any([AbortSignal.abort("declined"), deadline.signal]).reason !== "declined" || AbortSignal.any([]).aborted) return 22;
+  if (!typeError(() => AbortSignal.any([checkout])) || !typeError(() => AbortSignal.any(5))) return 23;
   return 0;
 }

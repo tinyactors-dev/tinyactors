@@ -4,8 +4,9 @@
  * body is a string or null: a string, a URLSearchParams or another primitive makes one; a Blob, a
  * BufferSource, a FormData and a ReadableStream are refused by name, as are the readers that give
  * those (arrayBuffer, blob, bytes, formData, body). text and json give a promise, settled at once.
- * Headers guards are not built. A Request's signal is the AbortSignal it follows itself, until
- * dependent signals are built. In runtime.h's layer, not a builtin-*.c, for the promises. */
+ * Headers guards are not built. A Request's signal is a dependent AbortSignal of its own, which
+ * follows its init's signal or its input Request's. In runtime.h's layer, not a builtin-*.c, for
+ * the promises. */
 #include "builtin.h"
 #include "runtime.h"
 
@@ -345,11 +346,22 @@ static bool ta_request_options(ta_tinyscript_executor *state, const ta_request_i
     if (!ta_member_of(state, &(ta_fetch_member){init, "method", &value})) return false;
     if (ta_tag_kind(value.bits) != TA_VOID && !ta_request_method(state, value, &fields[TA_REQUEST_METHOD])) return false;
     if (!ta_member_of(state, &(ta_fetch_member){init, "signal", &value})) return false;
-    if (ta_tag_kind(value.bits) == TA_NULL) fields[TA_REQUEST_SIGNAL] = ta_pack_value(TA_VOID, 0); /* A signal of its own. */
+    if (ta_tag_kind(value.bits) == TA_NULL) fields[TA_REQUEST_SIGNAL] = ta_pack_value(TA_VOID, 0); /* Follows none. */
     else if (ta_tag_kind(value.bits) != TA_VOID) {
         if (!ta_is_signal(state, value)) return ta_language_error(state, TA_ERROR_TYPEERROR, "The signal member of a RequestInit is not an AbortSignal");
         fields[TA_REQUEST_SIGNAL] = value;
     }
+    return true;
+}
+
+/* *signal replaced by a new dependent signal following it, or following none for undefined. */
+static bool ta_request_signal(ta_tinyscript_executor *state, ta_binary64 *signal)
+{
+    bool follows = ta_tag_kind(signal->bits) != TA_VOID;
+    if (!ta_array_from_arguments(state, (ta_native_arguments){signal, follows ? 1 : 0}, false)) return false;
+    ta_binary64 signals = ta_pop_slot(state);
+    if (!ta_signal_dependent(state, signals)) return false;
+    *signal = ta_pop_slot(state);
     return true;
 }
 
@@ -383,14 +395,8 @@ static bool ta_request_construct(ta_tinyscript_executor *state, const ta_web_cal
         !ta_fetch_matches(state, &(ta_fetch_match){fields[TA_REQUEST_METHOD], "HEAD", false}) &&
         !ta_fetch_matches(state, &(ta_fetch_match){fields[TA_REQUEST_METHOD], "POST", false}))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "The method is unsupported in no-cors mode");
-    /* A signal of its own, unless it follows one: then the one it follows. */
-    if (ta_tag_kind(fields[TA_REQUEST_SIGNAL].bits) == TA_VOID) {
-        if (!ta_abort_construct(state, &(ta_web_call){TA_NATIVE_GLOBAL_ABORTCONTROLLER, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ABORTCONTROLLER),
-                {NULL, 0}}) || !ta_abort_method(state, &(ta_web_call){TA_NATIVE_GET_ABORTCONTROLLER_SIGNAL, *ta_peek(state, 0), {NULL, 0}}))
-            return false;
-        fields[TA_REQUEST_SIGNAL] = ta_pop_slot(state);
-        ta_drop(state, 1);
-    }
+    /* A dependent signal of its own, following the signal it was given, if any (Fetch 5.4, step 30). */
+    if (!ta_request_signal(state, &fields[TA_REQUEST_SIGNAL])) return false;
     if (!ta_member_of(state, &(ta_fetch_member){init, "headers", &value})) return false;
     if (ta_tag_kind(value.bits) == TA_VOID) value = source ? fields[TA_REQUEST_HEADERS] : value;
     if (!ta_fetch_headers(state, value, &fields[TA_REQUEST_HEADERS])) return false;
@@ -534,6 +540,7 @@ static bool ta_fetch_clone(ta_tinyscript_executor *state, const ta_fetch_object 
     ta_binary64 fields[TA_REQUEST_WIDTH];
     for (uint32_t i = 0; i < width; ++i) fields[i] = ta_field(source, i);
     if (!ta_fetch_headers(state, fields[headers], &fields[headers])) return false;
+    if (request && !ta_request_signal(state, &fields[TA_REQUEST_SIGNAL])) return false; /* A clone's signal follows this one's. */
     return ta_fetch_new(state, &(ta_fetch_creation){fields, width, ta_pack_value(TA_VOID, 0),
         request ? TA_NATIVE_GLOBAL_REQUEST : TA_NATIVE_GLOBAL_RESPONSE, object->brand});
 }

@@ -519,7 +519,8 @@ next index (or a step's result, while its `done` is read).
 
 The kind `TA_DRIVER_EVENTS` (`src/events.c`) dispatches an event at an EventTarget: for
 `EventTarget.prototype.dispatchEvent`, and for `AbortController.prototype.abort`, which aborts the
-signal and dispatches a trusted abort event at it. A target's state is an internal array whose
+signal and its dependent signals (`AbortSignal.any`) and dispatches a new trusted abort event at
+each of them that has listeners, the signal first, one dispatch after another. A target's state is an internal array whose
 first element is its listener list, each listener an array of its type, callback, flags and signal.
 The list is replaced, never changed in place, so the list the driver holds is the DOM standard's
 clone: a listener added during the dispatch is not called, and one removed carries the removed
@@ -538,7 +539,8 @@ flag, which the driver checks. A listener whose signal is aborted counts as remo
   no host reports it.
 
 Its operands: the target, the event, the list it holds, the next listener's index, the mode (the
-second pass; an abort's dispatch, which returns undefined), and whether a listener threw and what.
+second pass; an abort's dispatch, which returns undefined; whether a listener threw; the position
+in the abort's queue), the abort's queue of signals, and the first error a listener threw.
 
 ## What a new driver needs
 

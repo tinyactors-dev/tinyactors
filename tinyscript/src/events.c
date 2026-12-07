@@ -28,11 +28,12 @@ enum { TA_LISTENER_TYPE, TA_LISTENER_CALLBACK, TA_LISTENER_FLAGS, TA_LISTENER_SI
  * onabort), whose callback the handler's setter replaces. */
 enum { TA_LISTENER_CAPTURE = 1, TA_LISTENER_ONCE = 2, TA_LISTENER_PASSIVE = 4, TA_LISTENER_REMOVED = 8, TA_LISTENER_HANDLER = 16 };
 /* The driver's operands: the target, the event, the list it dispatches over, the next listener's
- * index, the mode, and whether a listener threw and what. */
-enum { TA_EVENTS_TARGET = 1, TA_EVENTS_EVENT, TA_EVENTS_LIST, TA_EVENTS_INDEX, TA_EVENTS_MODE, TA_EVENTS_THROWN, TA_EVENTS_ERROR };
-/* The mode: the pass over the non-capture listeners (after the capture ones), and an abort's
- * dispatch, which returns undefined. */
-enum { TA_EVENTS_SECOND_PASS = 1, TA_EVENTS_ABORT = 2 };
+ * index, the mode, an abort's queue (the signals aborted, each dispatched an abort event in turn),
+ * and the first error a listener threw. */
+enum { TA_EVENTS_TARGET = 1, TA_EVENTS_EVENT, TA_EVENTS_LIST, TA_EVENTS_INDEX, TA_EVENTS_MODE, TA_EVENTS_QUEUE, TA_EVENTS_ERROR };
+/* The mode: the pass over the non-capture listeners (after the capture ones), an abort's dispatch,
+ * which returns undefined, and whether a listener threw; above them, the position in the queue. */
+enum { TA_EVENTS_SECOND_PASS = 1, TA_EVENTS_ABORT = 2, TA_EVENTS_THREW = 4, TA_EVENTS_QUEUED = 8 };
 /* The steps: the next listener, a listener object's handleEvent read, a listener's call returned. */
 enum { TA_EVENTS_NEXT, TA_EVENTS_HANDLE_READ, TA_EVENTS_CALLED };
 
@@ -115,6 +116,177 @@ static bool ta_listener_live(const ta_tinyscript_executor *state, ta_binary64 li
         ta_tag_kind(ta_events_read(state, ta_target_state(state, signal), TA_SIGNAL_REASON).bits) == TA_VOID;
 }
 
+/* Dependent signals (DOM 3.2, "create a dependent abort signal"). A signal's state holds, after its
+ * reason, its source signals (an array, possibly empty, for a dependent signal; undefined for any
+ * other) and the dependent signals that follow it. A source holds a dependent weakly, through a
+ * weak reference, so a dependent nothing else reaches is collected; while the dependent has
+ * listeners and is not aborted, its sources hold it itself, so its listeners still run. */
+static bool ta_signal_aborted(const ta_tinyscript_executor *state, ta_binary64 signal)
+{
+    return ta_tag_kind(ta_events_read(state, ta_target_state(state, signal), TA_SIGNAL_REASON).bits) != TA_VOID;
+}
+
+/* A source's entry's signal: the entry itself, or its weak reference's target (undefined once
+ * collected). */
+static ta_binary64 ta_dependent_signal(const ta_tinyscript_executor *state, ta_binary64 entry)
+{
+    if (ta_tag_kind(entry.bits) != TA_WEAK_REF) return entry;
+    const ta_object *reference = ta_object_at(state, ta_unpack_scalar(entry), TA_OBJECT_WEAK_REF);
+    return reference ? (ta_binary64){.bits = reference->value.weak_target} : ta_events_undefined();
+}
+
+/* The entry by which a source holds the signal: the signal itself (strong) or a weak reference. */
+typedef struct { ta_binary64 signal; bool strong; ta_binary64 *entry; } ta_dependent_hold;
+
+static bool ta_dependent_entry(ta_tinyscript_executor *state, const ta_dependent_hold *hold)
+{
+    ta_binary64 signal = hold->signal, *entry = hold->entry;
+    *entry = signal;
+    if (hold->strong) return true;
+    /* Not through WeakRef's constructor, which keeps its target alive for the job. */
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_WEAK_REF, .value.weak_target = signal.bits})) return false;
+    *entry = ta_pack_value(TA_WEAK_REF, ta_pop(state));
+    return true;
+}
+
+/* Each of the signal's sources holds it strongly or weakly. */
+static bool ta_signal_hold(ta_tinyscript_executor *state, ta_binary64 signal, bool strong)
+{
+    ta_binary64 sources = ta_events_read(state, ta_target_state(state, signal), TA_SIGNAL_SOURCES);
+    uint32_t count = ta_events_length(state, sources);
+    for (uint32_t i = 0; i < count; ++i) {
+        ta_binary64 dependents = ta_events_read(state, ta_target_state(state, ta_events_read(state, sources, i)), TA_SIGNAL_DEPENDENTS);
+        uint32_t length = ta_events_length(state, dependents);
+        for (uint32_t j = 0; j < length; ++j) {
+            ta_binary64 entry = ta_events_read(state, dependents, j);
+            if (ta_dependent_signal(state, entry).bits != signal.bits || (ta_tag_kind(entry.bits) != TA_WEAK_REF) == strong) continue;
+            if (!ta_dependent_entry(state, &(ta_dependent_hold){signal, strong, &entry}) || !ta_events_store(state, &(ta_events_write){dependents, j, entry})) return false;
+        }
+    }
+    return true;
+}
+
+/* A new array stored at the holder's index. */
+static bool ta_events_new_array(ta_tinyscript_executor *state, ta_binary64 holder, uint32_t index)
+{
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    return ta_events_store(state, &(ta_events_write){holder, index, ta_pack_value(TA_ARRAY, ta_pop(state))});
+}
+
+/* The source added to the dependent's sources, once, and the dependent, weakly, to the source's
+ * dependents. Those drop the entries of the signals collected meanwhile each time their length
+ * reaches a power of two, so an append costs a constant amortized. */
+static bool ta_signal_follow(ta_tinyscript_executor *state, ta_binary64 dependent, ta_binary64 source)
+{
+    ta_binary64 holder = ta_target_state(state, dependent), sources = ta_events_read(state, holder, TA_SIGNAL_SOURCES);
+    uint32_t count = ta_events_length(state, sources);
+    for (uint32_t i = 0; i < count; ++i)
+        if (ta_events_read(state, sources, i).bits == source.bits) return true;
+    if (!ta_events_store(state, &(ta_events_write){sources, count, source})) return false;
+    ta_binary64 origin = ta_target_state(state, source), dependents = ta_events_read(state, origin, TA_SIGNAL_DEPENDENTS), entry;
+    uint32_t kept = ta_events_length(state, dependents);
+    if (kept >= 8 && !(kept & (kept - 1))) { /* Compacted into a new array. */
+        ta_binary64 old = dependents;
+        if (!ta_events_new_array(state, origin, TA_SIGNAL_DEPENDENTS)) return false;
+        dependents = ta_events_read(state, origin, TA_SIGNAL_DEPENDENTS);
+        uint32_t length = kept;
+        kept = 0;
+        for (uint32_t j = 0; j < length; ++j) {
+            ta_binary64 each = ta_events_read(state, old, j);
+            if (ta_tag_kind(ta_dependent_signal(state, each).bits) == TA_VOID) continue;
+            if (!ta_events_store(state, &(ta_events_write){dependents, kept++, each})) return false;
+        }
+    } else if (ta_tag_kind(dependents.bits) != TA_ARRAY) {
+        if (!ta_events_new_array(state, origin, TA_SIGNAL_DEPENDENTS)) return false;
+        dependents = ta_events_read(state, origin, TA_SIGNAL_DEPENDENTS);
+    }
+    return ta_dependent_entry(state, &(ta_dependent_hold){dependent, false, &entry}) && ta_events_store(state, &(ta_events_write){dependents, kept, entry});
+}
+
+bool ta_signal_dependent(ta_tinyscript_executor *state, ta_binary64 signals)
+{
+    if (!ta_signal_new(state)) return false;
+    ta_binary64 result = *ta_peek(state, 0), holder = ta_target_state(state, result);
+    uint32_t count = ta_events_length(state, signals);
+    for (uint32_t i = 0; i < count; ++i) {
+        ta_binary64 signal = ta_events_read(state, signals, i);
+        if (ta_signal_aborted(state, signal))
+            return ta_events_store(state, &(ta_events_write){holder, TA_SIGNAL_REASON,
+                ta_events_read(state, ta_target_state(state, signal), TA_SIGNAL_REASON)});
+    }
+    if (!ta_events_new_array(state, holder, TA_SIGNAL_SOURCES)) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        ta_binary64 signal = ta_events_read(state, signals, i);
+        ta_binary64 sources = ta_events_read(state, ta_target_state(state, signal), TA_SIGNAL_SOURCES);
+        if (ta_tag_kind(sources.bits) != TA_ARRAY) {
+            if (!ta_signal_follow(state, result, signal)) return false;
+            continue;
+        }
+        uint32_t length = ta_events_length(state, sources);
+        for (uint32_t j = 0; j < length; ++j)
+            if (!ta_signal_follow(state, result, ta_events_read(state, sources, j))) return false;
+    }
+    return true;
+}
+
+/* AbortSignal.any(signals): a dependent signal following each, read from an array in C; another
+ * iterable is refused by name, since iterating it calls guest code. */
+bool ta_signal_any(ta_tinyscript_executor *state, const ta_web_call *call)
+{
+    ta_binary64 signals = call->args.count ? call->args.values[0] : ta_events_undefined();
+    uint8_t kind = ta_tag_kind(signals.bits);
+    if (kind != TA_ARRAY) {
+        if (ta_object_type(kind)) return ta_unsupported(state, "AbortSignal.any of an iterable other than an array");
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "AbortSignal.any: the signals are not iterable");
+    }
+    uint32_t count = ta_events_length(state, signals);
+    for (uint32_t i = 0; i < count; ++i) {
+        ta_binary64 signal = ta_events_read(state, signals, i);
+        if (ta_tag_kind(signal.bits) == TA_ACCESSOR) return ta_unsupported(state, "AbortSignal.any of an array with an index getter");
+        if (ta_tag_kind(ta_events_primitive(state, &(ta_events_branded){signal, TA_BRAND_ABORTSIGNAL, TA_BRAND_ABORTSIGNAL}).bits) != TA_ARRAY)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "AbortSignal.any: an element is not an AbortSignal");
+    }
+    return ta_signal_dependent(state, signals);
+}
+
+bool ta_signal_abort(ta_tinyscript_executor *state, const ta_signal_abortion *abortion)
+{
+    ta_binary64 signal = abortion->signal, reason = abortion->reason, holder = ta_target_state(state, signal);
+    if (abortion->queue) *abortion->queue = ta_events_undefined();
+    if (ta_tag_kind(holder.bits) != TA_ARRAY) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ta_signal_aborted(state, signal)) return true;
+    if (ta_tag_kind(reason.bits) == TA_VOID) {
+        if (!ta_exception_new(state, "AbortError", "This operation was aborted")) return false;
+        reason = ta_pop_slot(state);
+    }
+    if (!ta_events_store(state, &(ta_events_write){holder, TA_SIGNAL_REASON, reason}) ||
+        !ta_array_from_arguments(state, (ta_native_arguments){&signal, 1}, false)) return false;
+    ta_binary64 queue = ta_pop_slot(state), dependents = ta_events_read(state, holder, TA_SIGNAL_DEPENDENTS);
+    uint32_t count = 1, length = ta_events_length(state, dependents);
+    for (uint32_t i = 0; i < length; ++i) {
+        ta_binary64 dependent = ta_dependent_signal(state, ta_events_read(state, dependents, i));
+        if (ta_tag_kind(dependent.bits) == TA_VOID || ta_signal_aborted(state, dependent)) continue;
+        if (!ta_events_store(state, &(ta_events_write){ta_target_state(state, dependent), TA_SIGNAL_REASON, reason}) ||
+            !ta_events_store(state, &(ta_events_write){queue, count++, dependent})) return false;
+    }
+    /* Aborted, none follows it any more, and its sources need not keep it. */
+    if (!ta_events_store(state, &(ta_events_write){holder, TA_SIGNAL_DEPENDENTS, ta_events_undefined()})) return false;
+    for (uint32_t i = 0; i < count; ++i)
+        if (!ta_signal_hold(state, ta_events_read(state, queue, i), false)) return false;
+    if (abortion->queue) *abortion->queue = queue;
+    return true;
+}
+
+/* The first position from start in an abort's queue whose signal has listeners, or its length. */
+static uint32_t ta_abort_next(const ta_tinyscript_executor *state, ta_binary64 queue, uint32_t start)
+{
+    uint32_t length = ta_events_length(state, queue);
+    for (; start < length; ++start)
+        if (ta_tag_kind(ta_events_read(state, ta_target_state(state, ta_events_read(state, queue, start)), TA_TARGET_LISTENERS).bits) != TA_VOID)
+            break;
+    return start;
+}
+
 /* The target's list replaced by a new one: its live listeners but dropped, then added unless it is
  * undefined; undefined when none is left. */
 typedef struct { ta_binary64 target, dropped, added; } ta_listener_edit;
@@ -131,7 +303,10 @@ static bool ta_listeners_replace(ta_tinyscript_executor *state, const ta_listene
         if (!ta_events_store(state, &(ta_events_write){list, count++, listener})) return false;
     }
     if (ta_tag_kind(edit->added.bits) != TA_VOID && !ta_events_store(state, &(ta_events_write){list, count++, edit->added})) return false;
-    return ta_events_store(state, &(ta_events_write){holder, TA_TARGET_LISTENERS, count ? list : ta_events_undefined()});
+    if (!ta_events_store(state, &(ta_events_write){holder, TA_TARGET_LISTENERS, count ? list : ta_events_undefined()})) return false;
+    /* A dependent signal with listeners is held by its sources itself (ta_signal_hold). */
+    bool dependent = ta_tag_kind(ta_events_read(state, holder, TA_SIGNAL_SOURCES).bits) == TA_ARRAY;
+    return !dependent || ta_signal_aborted(state, edit->target) || ta_signal_hold(state, edit->target, count != 0);
 }
 
 /* A listener marked removed and taken out of its target's list. */
@@ -378,34 +553,41 @@ static bool ta_events_answer(ta_tinyscript_executor *state, const ta_iterator_me
     return ta_push_slot(state, value) && (!call->truth_result || ta_boolean_result(state));
 }
 
+/* A new trusted abort event, not cancelable, into *event. */
+static bool ta_abort_event(ta_tinyscript_executor *state, ta_binary64 *event)
+{
+    if (!ta_ascii_value(state, ta_text("abort"))) return false;
+    ta_binary64 type = ta_pop_slot(state);
+    if (!ta_event_new(state, &(ta_event_creation){ta_events_undefined(), type, TA_EVENT_INITIALIZED})) return false;
+    *event = ta_pop_slot(state);
+    return true;
+}
+
 /* dispatchEvent(event) and AbortController.prototype.abort(reason) where guest code can run: the
- * listeners, if any, called on the events driver. An abort aborts the signal first and dispatches
- * a trusted abort event at it once it was not aborted already. */
+ * listeners, if any, called on the events driver. An abort aborts the signal and its dependents
+ * first (nothing once it is aborted already), then dispatches a trusted abort event at each of them
+ * that has listeners, the signal first. */
 bool ta_events_start(ta_tinyscript_executor *state, const ta_iterator_method *call)
 {
     ta_binary64 undefined = ta_events_undefined(), receiver = call->frame[0];
-    ta_binary64 first = call->count ? call->frame[2] : undefined, target = receiver, event = first;
+    ta_binary64 first = call->count ? call->frame[2] : undefined, target = receiver, event = first, queue = undefined;
     unsigned mode = 0;
     if (call->id == TA_NATIVE_PROTO_ABORTCONTROLLER_ABORT) {
         target = ta_events_primitive(state, &(ta_events_branded){receiver, TA_BRAND_ABORTCONTROLLER, TA_BRAND_ABORTCONTROLLER});
         if (ta_tag_kind(target.bits) != TA_RECORD) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not an AbortController");
-        if (ta_tag_kind(ta_events_read(state, ta_target_state(state, target), TA_SIGNAL_REASON).bits) != TA_VOID)
-            return ta_events_answer(state, call, undefined);
-        if (!ta_signal_abort(state, target, first)) return false;
-        if (ta_tag_kind(ta_events_read(state, ta_target_state(state, target), TA_TARGET_LISTENERS).bits) == TA_VOID)
-            return ta_events_answer(state, call, undefined);
-        if (!ta_ascii_value(state, ta_text("abort"))) return false;
-        ta_binary64 type = ta_pop_slot(state);
-        if (!ta_event_new(state, &(ta_event_creation){undefined, type, TA_EVENT_INITIALIZED})) return false;
-        event = ta_pop_slot(state);
-        mode = TA_EVENTS_ABORT;
+        if (!ta_signal_abort(state, &(ta_signal_abortion){target, first, &queue})) return false;
+        uint32_t position = ta_abort_next(state, queue, 0);
+        if (position >= ta_events_length(state, queue)) return ta_events_answer(state, call, undefined);
+        if (!ta_abort_event(state, &event)) return false;
+        target = ta_events_read(state, queue, position);
+        mode = TA_EVENTS_ABORT | position * TA_EVENTS_QUEUED;
     } else {
         if (ta_tag_kind(ta_target_state(state, receiver).bits) != TA_ARRAY)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not an EventTarget");
         if (ta_tag_kind(ta_event_fields(state, first).bits) != TA_ARRAY)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "dispatchEvent: parameter 1 is not of type 'Event'");
     }
-    if (!ta_event_begin(state, &(ta_event_dispatch){target, event, mode == TA_EVENTS_ABORT})) return false;
+    if (!ta_event_begin(state, &(ta_event_dispatch){target, event, (mode & TA_EVENTS_ABORT) != 0})) return false;
     ta_binary64 list = ta_events_read(state, ta_target_state(state, target), TA_TARGET_LISTENERS);
     if (ta_tag_kind(list.bits) == TA_VOID) {
         bool result;
@@ -413,7 +595,7 @@ bool ta_events_start(ta_tinyscript_executor *state, const ta_iterator_method *ca
         return ta_events_answer(state, call, ta_pack_value(TA_BOOLEAN, result));
     }
     const ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {target, event, list, ta_pack_value(TA_NUMBER, 0), ta_pack_value(TA_NUMBER, mode),
-        ta_pack_value(TA_BOOLEAN, 0), undefined};
+        queue, undefined};
     state->hot.value_count = call->base;
     if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_EVENTS, .operands = operands,
             .count = TA_DRIVER_SLOTS - 1, .truth_result = call->truth_result})) return false;
@@ -421,15 +603,31 @@ bool ta_events_start(ta_tinyscript_executor *state, const ta_iterator_method *ca
     return true;
 }
 
-/* The dispatch's end: the first error a listener threw, or the result. */
+/* The dispatch's end: an abort's next signal in its queue that has listeners dispatched a new abort
+ * event; else the first error a listener threw, or the result. */
 static bool ta_events_finish(ta_tinyscript_executor *state, ta_frame *driver)
 {
+    ta_binary64 *locals = driver->locals;
     bool result;
-    if (!ta_event_end(state, driver->locals[TA_EVENTS_EVENT], &result)) return false;
-    if (driver->locals[TA_EVENTS_THROWN].bits == ta_pack_value(TA_BOOLEAN, 1).bits)
-        return ta_driver_throw(state, driver, driver->locals[TA_EVENTS_ERROR]);
-    bool abort = (unsigned)driver->locals[TA_EVENTS_MODE].number & TA_EVENTS_ABORT;
-    return ta_driver_return(state, driver, abort ? ta_events_undefined() : ta_pack_value(TA_BOOLEAN, result));
+    if (!ta_event_end(state, locals[TA_EVENTS_EVENT], &result)) return false;
+    unsigned mode = (unsigned)locals[TA_EVENTS_MODE].number;
+    if (mode & TA_EVENTS_ABORT) {
+        uint32_t position = ta_abort_next(state, locals[TA_EVENTS_QUEUE], mode / TA_EVENTS_QUEUED + 1);
+        if (position < ta_events_length(state, locals[TA_EVENTS_QUEUE])) {
+            ta_binary64 event, target = ta_events_read(state, locals[TA_EVENTS_QUEUE], position);
+            if (!ta_abort_event(state, &event) || !ta_event_begin(state, &(ta_event_dispatch){target, event, true})) return false;
+            locals = driver->locals;
+            locals[TA_EVENTS_TARGET] = target;
+            locals[TA_EVENTS_EVENT] = event;
+            locals[TA_EVENTS_LIST] = ta_events_read(state, ta_target_state(state, target), TA_TARGET_LISTENERS);
+            locals[TA_EVENTS_INDEX].number = 0;
+            locals[TA_EVENTS_MODE].number = (mode & (TA_EVENTS_ABORT | TA_EVENTS_THREW)) | position * TA_EVENTS_QUEUED;
+            ta_driver_continue(driver, TA_EVENTS_NEXT);
+            return true;
+        }
+    }
+    if (mode & TA_EVENTS_THREW) return ta_driver_throw(state, driver, locals[TA_EVENTS_ERROR]);
+    return ta_driver_return(state, driver, mode & TA_EVENTS_ABORT ? ta_events_undefined() : ta_pack_value(TA_BOOLEAN, result));
 }
 
 /* The listener the last step took. */
@@ -441,8 +639,9 @@ static ta_binary64 ta_events_current(const ta_tinyscript_executor *state, const 
 /* A listener's error, the first kept (DOM 2.10, inner invoke, step 10: reported). */
 static void ta_events_caught(ta_frame *driver, ta_binary64 error)
 {
-    if (driver->locals[TA_EVENTS_THROWN].bits == ta_pack_value(TA_BOOLEAN, 1).bits) return;
-    driver->locals[TA_EVENTS_THROWN] = ta_pack_value(TA_BOOLEAN, 1);
+    unsigned mode = (unsigned)driver->locals[TA_EVENTS_MODE].number;
+    if (mode & TA_EVENTS_THREW) return;
+    driver->locals[TA_EVENTS_MODE].number = mode | TA_EVENTS_THREW;
     driver->locals[TA_EVENTS_ERROR] = error;
 }
 

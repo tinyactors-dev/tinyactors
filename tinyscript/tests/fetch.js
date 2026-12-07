@@ -29,11 +29,13 @@ export async function main() {
   const moved = new Request("https://shop.example/pay", { method: "PUT", body: "card" });
   const forwarded = new Request(moved);
   if (!moved.bodyUsed || (await forwarded.text()) !== "card") return 12;
-  // A signal given is followed.
+  // A signal given is followed by a signal of the Request's own, as are a clone's and a copy's.
   const controller = new AbortController();
   const cancellable = new Request("https://shop.example/orders", { signal: controller.signal });
+  const copies = [cancellable.clone(), new Request(cancellable)];
+  if (cancellable.signal === controller.signal || cancellable.signal.aborted) return 13;
   controller.abort("customer left");
-  if (!cancellable.signal.aborted || cancellable.signal.reason !== "customer left") return 13;
+  if (!cancellable.signal.aborted || cancellable.signal.reason !== "customer left" || copies.some((copy) => copy.signal.reason !== "customer left")) return 13;
   // A URLSearchParams body is form-encoded.
   const form = new Request("https://shop.example/search", { method: "POST", body: new URLSearchParams({ q: "green tea" }) });
   if (form.headers.get("content-type") !== "application/x-www-form-urlencoded;charset=UTF-8" || (await form.text()) !== "q=green+tea") return 14;

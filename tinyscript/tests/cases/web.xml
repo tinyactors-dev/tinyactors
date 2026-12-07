@@ -84,6 +84,37 @@ payment.abort("again");</file>
 cancelled timeout</stdout>
     </command>
   </case>
+  <case id="abort-any">
+    <description>AbortSignal.any: a dependent signal aborted with its first source's reason, its abort event after the source's, a dependent of a dependent following the original sources, and a Request's signal a dependent of its own, as Node prints.</description>
+    <file name="any.js">const shutdown = new AbortController(), deadline = new AbortController();
+const request = AbortSignal.any([shutdown.signal, deadline.signal]);
+request.addEventListener("abort", (event) =&gt; console.log("request", event.target.reason));
+shutdown.signal.addEventListener("abort", () =&gt; console.log("shutdown", request.aborted));
+AbortSignal.any([request]).onabort = (event) =&gt; console.log("nested", event.target.reason);
+const order = new Request("https://shop.example/orders/41", { signal: request });
+deadline.abort("deadline");
+shutdown.abort("restart");
+console.log(order.signal === request, order.signal.reason);</file>
+    <command args="run any.js">
+      <stdout>request deadline
+nested deadline
+shutdown true
+false deadline</stdout>
+    </command>
+  </case>
+  <case id="abort-any-collected">
+    <description>A source holds its dependent signals weakly: two hundred thousand AbortSignal.any of one long-lived signal fit a small heap, while a dependent nothing reaches but its listener is kept and still hears the abort.</description>
+    <file name="many.js">const server = new AbortController();
+let heard = 0;
+AbortSignal.any([server.signal]).addEventListener("abort", () =&gt; heard++);
+let live = 0;
+for (let i = 0; i &lt; 200000; i++) if (!AbortSignal.any([server.signal]).aborted) live++;
+server.abort("shutdown");
+console.log(heard, live);</file>
+    <command args="run --max-memory 48M many.js">
+      <stdout>1 200000</stdout>
+    </command>
+  </case>
   <case id="events">
     <description>tests/events.js runs and prints what it should: an EventTarget subclass dispatching events to listeners in order, handleEvent objects, preventDefault, passive, once and signal options, stopImmediatePropagation, capture, removal during a dispatch, an Event subclass, returnValue, initEvent, and AbortSignal's abort event and onabort.</description>
     <command args="run tests/events.js">
