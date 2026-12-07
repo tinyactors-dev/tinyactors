@@ -365,7 +365,12 @@ lists from three places:
   `extends` list, `Record<"a" | "b", T>`, `Partial<T>`, `Required<T>`
   and `Readonly<T>`, and a type parameter's constraint (`T extends
   {...}`). Method signatures and index signatures add no field. A field
-  whose type is itself one of these has a nested shape.
+  whose type is itself one of these has a nested shape. A union `A | B`
+  answers a field by the ordinal its members all agree on, and inside a
+  narrowing of the binding by a discriminant (the consequence of
+  `if (event.type === "paid")`, or `case "paid":` of
+  `switch (event.type)`), by the member whose discriminant field has
+  that string literal type; a union in a union's member answers nothing.
 - **Object literals.** `{ id, total: 0 }` lists its fields in order, up
   to the first computed key, spread or `__proto__`. A field whose value is
   another literal has a nested shape.

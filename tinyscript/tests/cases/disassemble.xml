@@ -68,6 +68,42 @@
     <command args="run build/shape-hints.wasm"><stdout>0</stdout></command>
     <command args="disassemble build/shape-hints.wasm"><calls to="shape_read" after="1"/><matches pattern="^func [0-9]+ value_read_field$"/></command>
   </case>
+  <case id="union-narrowing">
+    <description>Inside if (event.type === "paid") and case "shipped": of switch (event.type), a discriminated union's field reads take the slots of the variant the literal names; the discriminant itself, at different slots across variants, is read by name. Objects built in another field order still read right through the guarded slot.</description>
+    <file name="narrow.ts">type Placed = { type: "placed"; order: number; lines: number };
+type Paid = { type: "paid"; order: number; amount: number; fee: number };
+type Shipped = { kind: number; type: "shipped"; carrier: string; weight: number };
+type OrderEvent = Placed | Paid | Shipped;
+
+export function apply(total: number, event: OrderEvent): number {
+    if (event.type === "paid") return total + event.amount - event.fee;
+    if ("placed" == event.type) { return total + event.lines; }
+    switch (event.type) {
+        case "shipped": return total + event.weight + event.carrier.length;
+        case 'paid': return -1;
+    }
+    return total;
+}
+
+export function main(): string {
+    const events: OrderEvent[] = [
+        { type: "placed", order: 1, lines: 3 },
+        { type: "paid", order: 2, amount: 50, fee: 2 },
+        { kind: 1, type: "shipped", carrier: "ups", weight: 4 },
+        { amount: 7, fee: 1, type: "paid", order: 3 } as Paid,
+        { weight: 9, carrier: "dhl", type: "shipped", kind: 2 } as Shipped,
+        { type: "placed", lines: 5, order: 4 } as Placed,
+    ];
+    const out: number[] = [];
+    for (const event of events) out.push(apply(100, event));
+    return out.join(",");
+}
+</file>
+    <command args="run narrow.ts"><stdout>"103,148,107,106,112,105"</stdout></command>
+    <command args="compile --out build/ narrow.ts"/>
+    <command args="run build/narrow.wasm"><stdout>"103,148,107,106,112,105"</stdout></command>
+    <command args="disassemble build/narrow.wasm"><calls in="apply" to="shape_read" slots="2,3,2,3,2"/><calls in="apply" to="value_read_field" min="3"/></command>
+  </case>
   <case id="shape-literal">
     <description>A literal-only JavaScript function's write and following read use the suggested own slot.</description>
     <file name="shape-literal.js">export function main() { const row = {other: 8, score: 0}; row.score = 7; return row.score; }</file>

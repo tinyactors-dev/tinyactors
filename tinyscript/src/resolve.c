@@ -427,12 +427,24 @@ static bool ta_shape_key(const ta_resolve_walk *walk, tinyparse_tree_cursor *key
     return true;
 }
 
-/* One question to a shape: the ordinal of a name, and the node of its value's shape. */
+/* A narrowing of a union by a discriminant field: `x.kind === "a"` or `case "a":` of `switch (x.kind)`
+ * (field kind, literal "a" with its quotes); an empty field for none. */
+typedef struct {
+    ta_bytes field, literal;
+} ta_discriminant;
+
+/* The deepest union a shape's listing looks into (a union in a union's member is one deeper). */
+enum { TA_UNION_DEPTH = 2 };
+
+/* One question to a shape: the ordinal of a name, and the node of its value's shape; a union's
+ * members are asked with the narrowing, at depth below TA_UNION_DEPTH. */
 typedef struct {
     ta_bytes wanted;
     ta_bytes names[TA_LITERAL_FIELDS];
     uint32_t count, ordinal;
     ta_node_key value;
+    ta_discriminant narrowed;
+    uint32_t depth;
 } ta_field_search;
 
 static void ta_shape_field_found(ta_field_search *search, ta_bytes name, ta_node_key value)
@@ -607,6 +619,66 @@ static bool ta_object_fields(const ta_resolve_walk *walk, ta_field_search *searc
     return true;
 }
 
+static void ta_shape_search(const ta_resolve_walk *walk, ta_node_key node, ta_field_search *search);
+
+/* Whether a string's text, quotes and all, says what another's does: the same characters between
+ * its quotes, whichever quotes. */
+static bool ta_same_string(ta_bytes one, ta_bytes other)
+{
+    return one.length >= 2 && other.length >= 2 &&
+        ta_equal((ta_bytes){one.data + 1, one.length - 2}, (ta_bytes){other.data + 1, other.length - 2});
+}
+
+/* Whether a union's member is the one a narrowing names: its discriminant field's type is the
+ * narrowing's string literal. */
+static bool ta_union_member_narrowed(const ta_resolve_walk *walk, ta_node_key member, const ta_field_search *search)
+{
+    ta_field_search discriminant = {.wanted = search->narrowed.field, .ordinal = TA_RESOLVE_NONE, .depth = search->depth + 1};
+    ta_shape_search(walk, member, &discriminant);
+    tinyparse_tree_cursor_storage value;
+    return discriminant.ordinal != TA_RESOLVE_NONE && discriminant.value.symbol != TA_GRAMMAR_NO_SYMBOL &&
+        ta_node_at(walk->request->syntax, discriminant.value, &value) &&
+        ta_same_string(ta_cursor_text(walk, (tinyparse_tree_cursor *)&value), search->narrowed.literal);
+}
+
+/* A union's answer, which ends the listing: the member the narrowing names; without one, or when
+ * no member is named, the ordinal every member gives alike. Fields listed before the union would
+ * shift its members' ordinals: then none. */
+static bool ta_union_fields(const ta_shape_listing *listing, const tinyparse_tree_cursor *union_type)
+{
+    const ta_resolve_walk *walk = listing->walk;
+    ta_field_search *search = listing->search;
+    const ta_syntax *syntax = walk->request->syntax;
+    if (search->count != 0 || search->depth + 1 >= TA_UNION_DEPTH) return false;
+    tinyparse_tree_cursor_storage storage = *(const tinyparse_tree_cursor_storage *)union_type;
+    tinyparse_tree_cursor *member = (tinyparse_tree_cursor *)&storage;
+    if (!tinyparse_tree_cursor_goto_first_child(member)) return false;
+    uint32_t ordinal = TA_RESOLVE_NONE, members = 0;
+    ta_node_key value = {0};
+    bool alike = true;
+    do {
+        if (ta_symbol(syntax, member) != TA_GRAMMAR_intersection_type) continue;
+        ta_node_key key = ta_key_of(syntax, member);
+        ta_field_search asked = {.wanted = search->wanted, .ordinal = TA_RESOLVE_NONE, .narrowed = search->narrowed,
+            .depth = search->depth + 1};
+        ta_shape_search(walk, key, &asked);
+        if (search->narrowed.field.length != 0 && asked.ordinal != TA_RESOLVE_NONE && ta_union_member_narrowed(walk, key, search)) {
+            search->ordinal = asked.ordinal;
+            search->value = asked.value;
+            return false;
+        }
+        if (members++ == 0) {
+            ordinal = asked.ordinal;
+            value = asked.value;
+        } else if (asked.ordinal != ordinal) alike = false;
+    } while (tinyparse_tree_cursor_goto_next_sibling(member));
+    if (alike && ordinal != TA_RESOLVE_NONE) {
+        search->ordinal = ordinal;
+        search->value = value;
+    }
+    return false;
+}
+
 /* Lists one node of a shape's source: its fields, or the nodes it stands for pushed on the stack.
  * False where the listing stops. */
 static bool ta_shape_node(const ta_shape_listing *listing, tinyparse_tree_cursor *cursor)
@@ -616,7 +688,12 @@ static bool ta_shape_node(const ta_shape_listing *listing, tinyparse_tree_cursor
     ta_shape_stack *stack = listing->stack;
     const ta_syntax *syntax = walk->request->syntax;
     switch (ta_symbol(syntax, cursor)) {
-        case TA_GRAMMAR_type: case TA_GRAMMAR_conditional_or_type: case TA_GRAMMAR_union_type:
+        case TA_GRAMMAR_union_type: {
+            tinyparse_tree_cursor_storage members = *(tinyparse_tree_cursor_storage *)cursor;
+            if (!ta_only_child(syntax, (tinyparse_tree_cursor *)&members)) return ta_union_fields(listing, cursor);
+            return ta_shape_push(stack, (tinyparse_tree_cursor *)&members);
+        }
+        case TA_GRAMMAR_type: case TA_GRAMMAR_conditional_or_type:
         case TA_GRAMMAR_primary_type: case TA_GRAMMAR_primary_type_head:
             return ta_only_child(syntax, cursor) && ta_shape_push(stack, cursor);
         case TA_GRAMMAR_parenthesized_type:
@@ -737,8 +814,9 @@ static uint32_t ta_realm_shape(ta_resolve_walk *walk, ta_bytes name)
 /* A shape's answer for a name: its ordinal (TA_RESOLVE_NONE when no shape on the chain lists it)
  * and the one-based shape of its value. A host layout gives the ordinal; the type behind it, the
  * value's shape. */
-static ta_resolved_member ta_shape_member(ta_resolve_walk *walk, uint32_t shape, ta_bytes name)
+static ta_resolved_member ta_shape_member(ta_resolve_walk *walk, uint32_t shape, const ta_field_search *question)
 {
+    ta_bytes name = question->wanted;
     ta_resolved_member member = {.ordinal = TA_RESOLVE_NONE};
     for (uint32_t steps = 0; shape != 0 && steps < TA_LITERAL_FIELDS; ++steps) {
         const ta_resolved_shape entry = walk->out->shapes[shape - 1];
@@ -750,7 +828,7 @@ static ta_resolved_member ta_shape_member(ta_resolve_walk *walk, uint32_t shape,
                     member.ordinal = index;
             continue;
         }
-        ta_field_search search = {.wanted = name, .ordinal = TA_RESOLVE_NONE};
+        ta_field_search search = {.wanted = name, .ordinal = TA_RESOLVE_NONE, .narrowed = question->narrowed};
         ta_shape_search(walk, (ta_node_key){entry.start, entry.symbol}, &search);
         if (search.ordinal == TA_RESOLVE_NONE) continue;
         if (member.ordinal == TA_RESOLVE_NONE) member.ordinal = search.ordinal;
@@ -760,14 +838,115 @@ static ta_resolved_member ta_shape_member(ta_resolve_walk *walk, uint32_t shape,
     return member;
 }
 
+/* Moves into parentheses, to the expression they hold; false when one holds none. */
+static bool ta_unparenthesize(const ta_syntax *syntax, tinyparse_tree_cursor *cursor)
+{
+    while (ta_symbol(syntax, cursor) == TA_GRAMMAR_parenthesized_expression) {
+        if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
+        while (ta_trivia(ta_symbol(syntax, cursor)) || ta_symbol(syntax, cursor) == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS)
+            if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
+    }
+    return true;
+}
+
+/* The field of name an expression reads, `name.field` (in parentheses or not); empty for none. */
+static ta_bytes ta_named_field(const ta_resolve_walk *walk, const tinyparse_tree_cursor *expression, ta_bytes name)
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage storage = *(const tinyparse_tree_cursor_storage *)expression;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    ta_bytes field = {0};
+    if (!ta_unparenthesize(syntax, cursor)) return field;
+    tinyparse_tree_cursor_storage head = storage;
+    if (ta_symbol(syntax, cursor) != TA_GRAMMAR_member_or_call || !ta_goto_field(syntax, (tinyparse_tree_cursor *)&head, TA_GRAMMAR_FIELD_head) ||
+        ta_symbol(syntax, (tinyparse_tree_cursor *)&head) != TA_GRAMMAR_identifier ||
+        !ta_resolve_same_name(ta_cursor_text(walk, (tinyparse_tree_cursor *)&head), name)) return field;
+    tinyparse_tree_cursor *tail = (tinyparse_tree_cursor *)&head;
+    while (tinyparse_tree_cursor_goto_next_sibling(tail)) {
+        if (ta_trivia(ta_symbol(syntax, tail))) continue;
+        tinyparse_tree_cursor_storage property = head, first = head;
+        if (field.length != 0 || ta_symbol(syntax, tail) != TA_GRAMMAR_call_tail ||
+            !ta_goto_field(syntax, (tinyparse_tree_cursor *)&property, TA_GRAMMAR_FIELD_property) ||
+            ta_symbol(syntax, (tinyparse_tree_cursor *)&property) != TA_GRAMMAR_identifier_name ||
+            walk->text.data[ta_leading_start(syntax, (tinyparse_tree_cursor *)&first)] != '.') return (ta_bytes){0};
+        field = ta_cursor_text(walk, (tinyparse_tree_cursor *)&property);
+    }
+    return field;
+}
+
+/* The narrowing a test makes of name: `name.field === "literal"` (or ==, either side); an empty
+ * field for none. */
+static ta_discriminant ta_narrowing_test(const ta_resolve_walk *walk, const tinyparse_tree_cursor *condition, ta_bytes name)
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage storage = *(const tinyparse_tree_cursor_storage *)condition;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    ta_discriminant narrowed = {0};
+    if (!ta_unparenthesize(syntax, cursor)) return narrowed;
+    tinyparse_tree_cursor_storage left = storage, right = storage, comparison = storage;
+    if (ta_symbol(syntax, cursor) != TA_GRAMMAR_equality_expression ||
+        !ta_goto_field(syntax, (tinyparse_tree_cursor *)&left, TA_GRAMMAR_FIELD_left) ||
+        !ta_goto_field(syntax, (tinyparse_tree_cursor *)&right, TA_GRAMMAR_FIELD_right) ||
+        !ta_goto_field(syntax, (tinyparse_tree_cursor *)&comparison, TA_GRAMMAR_FIELD_operator)) return narrowed;
+    ta_bytes text = ta_cursor_text(walk, (tinyparse_tree_cursor *)&comparison);
+    if (!ta_equal(text, ta_text("===")) && !ta_equal(text, ta_text("=="))) return narrowed;
+    tinyparse_tree_cursor *member = (tinyparse_tree_cursor *)&left, *literal = (tinyparse_tree_cursor *)&right;
+    if (ta_symbol(syntax, member) == TA_GRAMMAR_string) {
+        member = (tinyparse_tree_cursor *)&right;
+        literal = (tinyparse_tree_cursor *)&left;
+    }
+    if (ta_symbol(syntax, literal) != TA_GRAMMAR_string) return narrowed;
+    narrowed.field = ta_named_field(walk, member, name);
+    if (narrowed.field.length != 0) narrowed.literal = ta_cursor_text(walk, literal);
+    return narrowed;
+}
+
+/* The innermost narrowing of name around the walk's node: the consequence of an if whose test
+ * narrows it, or a case "literal": of a switch on name.field. Only a prediction: the read checks
+ * the slot it is given. */
+static ta_discriminant ta_narrowing(const ta_resolve_walk *walk, ta_bytes name)
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage storage = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    ta_discriminant narrowed = {0};
+    for (;;) {
+        /* A cursor moved to its parent knows no field: the consequence is told by its start. */
+        uint32_t start = tinyparse_tree_cursor_start_byte(cursor);
+        bool is_case = ta_symbol(syntax, cursor) == TA_GRAMMAR_switch_case;
+        tinyparse_tree_cursor_storage at = storage;
+        if (!tinyparse_tree_cursor_goto_parent(cursor)) return narrowed;
+        tinyparse_tree_cursor_storage consequence = storage;
+        if (ta_symbol(syntax, cursor) == TA_GRAMMAR_if_statement &&
+            ta_goto_field(syntax, (tinyparse_tree_cursor *)&consequence, TA_GRAMMAR_FIELD_consequence) &&
+            tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&consequence) == start) {
+            tinyparse_tree_cursor_storage condition = storage;
+            if (ta_goto_field(syntax, (tinyparse_tree_cursor *)&condition, TA_GRAMMAR_FIELD_condition) &&
+                (narrowed = ta_narrowing_test(walk, (tinyparse_tree_cursor *)&condition, name)).field.length != 0) return narrowed;
+        }
+        tinyparse_tree_cursor_storage value = storage;
+        if (is_case && ta_goto_field(syntax, (tinyparse_tree_cursor *)&at, TA_GRAMMAR_FIELD_value) &&
+            ta_symbol(syntax, (tinyparse_tree_cursor *)&at) == TA_GRAMMAR_string &&
+            tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&value) &&
+            ta_symbol(syntax, (tinyparse_tree_cursor *)&value) == TA_GRAMMAR_switch_statement &&
+            ta_goto_field(syntax, (tinyparse_tree_cursor *)&value, TA_GRAMMAR_FIELD_value) &&
+            (narrowed.field = ta_named_field(walk, (tinyparse_tree_cursor *)&value, name)).length != 0) {
+            narrowed.literal = ta_cursor_text(walk, (tinyparse_tree_cursor *)&at);
+            return narrowed;
+        }
+    }
+}
+
 /* The members of a chain whose head is the name just referred to: each `.name` step whose receiver
- * has a shape that lists the name, up to the first that does not or the first call or index. */
+ * has a shape that lists the name, up to the first that does not or the first call or index. The
+ * head's own step is asked with the narrowing around it. */
 static void ta_note_members(ta_resolve_walk *walk, const ta_node_view *view, uint32_t binding)
 {
     const ta_syntax *syntax = walk->request->syntax;
     if (view->parent != TA_GRAMMAR_member_or_call || view->field != TA_GRAMMAR_FIELD_head) return;
     ta_resolved_source *out = walk->out;
     uint32_t shape = binding != TA_RESOLVE_NONE ? out->bindings[binding].shape : ta_realm_shape(walk, ta_node_text(walk, view));
+    ta_discriminant narrowed = shape != 0 ? ta_narrowing(walk, ta_node_text(walk, view)) : (ta_discriminant){0};
     tinyparse_tree_cursor_storage storage = walk->storage;
     tinyparse_tree_cursor *tail = (tinyparse_tree_cursor *)&storage;
     while (shape != 0 && tinyparse_tree_cursor_goto_next_sibling(tail)) {
@@ -779,7 +958,9 @@ static void ta_note_members(ta_resolve_walk *walk, const ta_node_view *view, uin
         tinyparse_tree_cursor_storage first = storage;
         uint32_t dot = ta_leading_start(syntax, (tinyparse_tree_cursor *)&first);
         if (walk->text.data[dot] != '.') return; /* An optional step. */
-        ta_resolved_member member = ta_shape_member(walk, shape, ta_cursor_text(walk, (tinyparse_tree_cursor *)&property));
+        ta_field_search question = {.wanted = ta_cursor_text(walk, (tinyparse_tree_cursor *)&property), .narrowed = narrowed};
+        narrowed = (ta_discriminant){0};
+        ta_resolved_member member = ta_shape_member(walk, shape, &question);
         if (member.ordinal == TA_RESOLVE_NONE) return;
         member.start = tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&property);
         out->members[out->member_count++] = member;
