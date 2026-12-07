@@ -10,7 +10,7 @@
 
 typedef enum {
     TA_REGEXP_GUEST_SEARCH = 1, TA_REGEXP_GUEST_MATCH, TA_REGEXP_GUEST_SPLIT, TA_REGEXP_GUEST_MATCHALL, TA_REGEXP_GUEST_FLAGS_GETTER,
-    TA_REGEXP_GUEST_REPLACE, TA_REGEXP_GUEST_ITERATOR, TA_REGEXP_GUEST_CONSTRUCT
+    TA_REGEXP_GUEST_REPLACE, TA_REGEXP_GUEST_ITERATOR, TA_REGEXP_GUEST_CONSTRUCT, TA_REGEXP_GUEST_INVOKE
 } ta_regexp_guest_method;
 
 /* The operands: R (split's splitter once constructed), S (the argument until converted), then each
@@ -27,6 +27,10 @@ enum { TA_REGEXP_GUEST_ITERATION = 3, TA_REGEXP_GUEST_MATCHED };
 /* RegExp(pattern, flags): the pattern (R) and the flags (S), whether RegExp is constructed, whether
  * the pattern is a RegExp by IsRegExp, then P and F. */
 enum { TA_REGEXP_GUEST_CONSTRUCTING = 3, TA_REGEXP_GUEST_REGEXP_LIKE, TA_REGEXP_GUEST_P, TA_REGEXP_GUEST_F };
+/* String.prototype's match, matchAll and search on a pattern that is no object: the pattern, then the
+ * RegExp RegExpCreate made of it (R), the string (S), the protocol method's symbol and the flags
+ * RegExpCreate takes. */
+enum { TA_REGEXP_GUEST_SYMBOL = 3, TA_REGEXP_GUEST_CREATE_FLAGS };
 enum { TA_REGEXP_GUEST_TEMPLATE = 3, TA_REGEXP_GUEST_RESULTS = 5, TA_REGEXP_GUEST_PARTS, TA_REGEXP_GUEST_CAPTURES };
 /* replace's numbers: whether it is global, whether matching is full Unicode, the result being
  * replaced, nextSourcePosition, the number of captures, the capture being read, the position, the
@@ -70,6 +74,7 @@ enum {
     TA_REGEXP_GUEST_ITERATOR_INDEX, TA_REGEXP_GUEST_ITERATOR_SET,
     TA_REGEXP_GUEST_CONSTRUCT_MATCH_GOT, TA_REGEXP_GUEST_CONSTRUCT_CONSTRUCTOR_GOT, TA_REGEXP_GUEST_CONSTRUCT_SOURCE_GOT,
     TA_REGEXP_GUEST_CONSTRUCT_FLAGS_GOT, TA_REGEXP_GUEST_CONSTRUCT_PATTERN_TEXT, TA_REGEXP_GUEST_CONSTRUCT_FLAGS_TEXT,
+    TA_REGEXP_GUEST_INVOKE_TEXT, TA_REGEXP_GUEST_INVOKE_CREATED, TA_REGEXP_GUEST_INVOKE_METHOD,
     TA_REGEXP_GUEST_PHASE_COUNT
 };
 /* The step word's fields: a phase and an after below TA_REGEXP_GUEST_PHASES each, and the method. */
@@ -988,6 +993,8 @@ static bool ta_regexp_guest_initialize(ta_tinyscript_executor *state, ta_frame *
     return ta_regexp_guest_string(state, driver, &(ta_regexp_guest_conversion){pattern, step});
 }
 
+/* RegExp(pattern, flags) through guest code, and String.prototype's Invoke of a RegExp it creates
+ * (TA_REGEXP_GUEST_INVOKE), which ends in a call of RegExp too. */
 static bool ta_regexp_guest_construct(ta_tinyscript_executor *state, ta_frame *driver, const ta_regexp_guest_resume *resume)
 {
     ta_binary64 *locals = driver->locals, value = resume->value, pattern = locals[TA_REGEXP_GUEST_R], flags = locals[TA_REGEXP_GUEST_S];
@@ -1041,6 +1048,21 @@ static bool ta_regexp_guest_construct(ta_tinyscript_executor *state, ta_frame *d
                 return ta_regexp_guest_steps_on(state, driver, &(ta_driver_input){TA_DRIVER_INPUT_RETURNED, step, text});
             return ta_regexp_guest_string(state, driver, &(ta_regexp_guest_conversion){text, step});
         }
+        case TA_REGEXP_GUEST_INVOKE_TEXT: {
+            /* rx = RegExpCreate(pattern, flags), then Invoke(rx, @@match, @@matchAll or @@search, « S »). */
+            const ta_binary64 arguments[2] = {locals[TA_REGEXP_GUEST_R], locals[TA_REGEXP_GUEST_CREATE_FLAGS]};
+            locals[TA_REGEXP_GUEST_S] = value;
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_REGEXP),
+                ta_pack_value(TA_VOID, 0), arguments, 2, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_INVOKE_CREATED)});
+        }
+        case TA_REGEXP_GUEST_INVOKE_CREATED:
+            locals[TA_REGEXP_GUEST_R] = value;
+            return ta_regexp_guest_get(state, driver, &(ta_regexp_guest_read){value, locals[TA_REGEXP_GUEST_SYMBOL],
+                ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_INVOKE_METHOD)});
+        case TA_REGEXP_GUEST_INVOKE_METHOD:
+            if (!ta_callable(value)) return ta_language_error(state, TA_ERROR_TYPEERROR, "RegExp protocol method is not callable");
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){value, locals[TA_REGEXP_GUEST_R], &locals[TA_REGEXP_GUEST_S], 1,
+                ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_RETURN)});
         case TA_REGEXP_GUEST_CONSTRUCT_FLAGS_TEXT: {
             const ta_binary64 arguments[2] = {locals[TA_REGEXP_GUEST_P], value};
             return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_REGEXP),
@@ -1073,6 +1095,9 @@ static bool ta_regexp_guest_steps_on(ta_tinyscript_executor *state, ta_frame *dr
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "The result of a RegExp exec must be an object or null");
             return ta_regexp_guest_go(state, driver, &(ta_regexp_guest_resume){method, after, value});
         case TA_REGEXP_GUEST_START:
+            if (method == TA_REGEXP_GUEST_INVOKE)
+                return ta_regexp_guest_string(state, driver, &(ta_regexp_guest_conversion){locals[TA_REGEXP_GUEST_S],
+                    ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_INVOKE_TEXT)});
             if (!ta_object_type(ta_tag_kind(locals[TA_REGEXP_GUEST_R].bits)))
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "RegExp method requires an object");
             if (method == TA_REGEXP_GUEST_FLAGS_GETTER) return ta_regexp_guest_flag(state, driver);
@@ -1116,6 +1141,7 @@ static bool ta_regexp_guest_steps_on(ta_tinyscript_executor *state, ta_frame *dr
         case TA_REGEXP_GUEST_REPLACE: return ta_regexp_guest_replace(state, driver, &resume);
         case TA_REGEXP_GUEST_ITERATOR: return ta_regexp_guest_iterator(state, driver, &resume);
         case TA_REGEXP_GUEST_CONSTRUCT: return ta_regexp_guest_construct(state, driver, &resume);
+        case TA_REGEXP_GUEST_INVOKE: return ta_regexp_guest_construct(state, driver, &resume);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }
@@ -1135,9 +1161,17 @@ bool ta_regexp_guest_start(ta_tinyscript_executor *state, const ta_regexp_guest_
         call->id == TA_NATIVE_PROTO_REGEXP_MATCHALL ? TA_REGEXP_GUEST_MATCHALL :
         call->id == TA_NATIVE_PROTO_REGEXP_REPLACE ? TA_REGEXP_GUEST_REPLACE :
         call->id == TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT ? TA_REGEXP_GUEST_ITERATOR :
-        call->id == TA_NATIVE_GLOBAL_REGEXP ? TA_REGEXP_GUEST_CONSTRUCT : TA_REGEXP_GUEST_FLAGS_GETTER;
+        call->id == TA_NATIVE_GLOBAL_REGEXP ? TA_REGEXP_GUEST_CONSTRUCT :
+        call->id == TA_NATIVE_PROTO_STRING_MATCH || call->id == TA_NATIVE_PROTO_STRING_MATCHALL || call->id == TA_NATIVE_PROTO_STRING_SEARCH ?
+            TA_REGEXP_GUEST_INVOKE : TA_REGEXP_GUEST_FLAGS_GETTER;
     ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {call->frame[0], call->count ? call->frame[2] : undefined, undefined, undefined, undefined, undefined, undefined};
-    if (method == TA_REGEXP_GUEST_CONSTRUCT) {
+    if (method == TA_REGEXP_GUEST_INVOKE) {
+        operands[TA_REGEXP_GUEST_R - 1] = call->count ? call->frame[2] : undefined;
+        operands[TA_REGEXP_GUEST_S - 1] = call->frame[0];
+        operands[TA_REGEXP_GUEST_SYMBOL - 1] = ta_pack_value(TA_SYMBOL, call->id == TA_NATIVE_PROTO_STRING_MATCH ? TA_WELL_KNOWN_MATCH :
+            call->id == TA_NATIVE_PROTO_STRING_MATCHALL ? TA_WELL_KNOWN_MATCHALL : TA_WELL_KNOWN_SEARCH);
+        if (call->id == TA_NATIVE_PROTO_STRING_MATCHALL) operands[TA_REGEXP_GUEST_CREATE_FLAGS - 1] = ta_pack_value(TA_STRING, (double)INT32_MIN + 1 + 'g');
+    } else if (method == TA_REGEXP_GUEST_CONSTRUCT) {
         operands[TA_REGEXP_GUEST_R - 1] = call->frame[2];
         operands[TA_REGEXP_GUEST_S - 1] = call->count > 1 ? call->frame[3] : undefined;
         operands[TA_REGEXP_GUEST_CONSTRUCTING - 1] = ta_pack_value(TA_BOOLEAN, request->construct);

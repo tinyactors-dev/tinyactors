@@ -982,7 +982,8 @@ let found = list.indexOf(callback);
 while (found &gt;= 0) {
   replaced += list.slice(end, found) + `${invokeCallback(undefined, option, callback, found, list)}`;
   end = found + width;
-  found = list.indexOf(callback, found + (width &gt; 0 ? width : 1));
+  const next = found + (width &gt; 0 ? width : 1);
+  found = next &lt;= list.length ? list.indexOf(callback, next) : -1;
 }
 return replaced + list.slice(end);</body></method>
     <method name="stringMatch" path="String.match" native="PROTO_STRING_MATCH" result="dynamic" direct="false"><body>if (callback !== null &amp;&amp; callback !== undefined) {
@@ -1550,12 +1551,12 @@ return -1;</body></method>
     <entry id="56" name="GLOBAL_DECODEURICOMPONENT"/>
     <entry id="57" name="GLOBAL_ENCODEURI"/>
     <entry id="58" name="GLOBAL_ENCODEURICOMPONENT"/>
-    <entry id="59" name="GLOBAL_ESCAPE"/>
+    <entry id="59" name="GLOBAL_ESCAPE" restartable="true"/>
     <entry id="60" name="GLOBAL_ISFINITE" restartable="true"/>
     <entry id="61" name="GLOBAL_ISNAN" restartable="true"/>
     <entry id="62" name="GLOBAL_PARSEFLOAT"/>
     <entry id="63" name="GLOBAL_PARSEINT"/>
-    <entry id="64" name="GLOBAL_UNESCAPE"/>
+    <entry id="64" name="GLOBAL_UNESCAPE" restartable="true"/>
     <entry id="65" name="STATIC_NUMBER_ISFINITE"/>
     <entry id="66" name="STATIC_NUMBER_ISNAN"/>
     <entry id="67" name="STATIC_NUMBER_ISINTEGER"/>
@@ -1676,7 +1677,7 @@ return -1;</body></method>
     <entry id="182" name="PROTO_ARRAY_REDUCERIGHT"/>
     <entry id="183" name="STATIC_OBJECT_DEFINEPROPERTIES"/>
     <entry id="184" name="STATIC_OBJECT_ASSIGN"/>
-    <entry id="185" name="PROTO_STRING_ITERATOR"/>
+    <entry id="185" name="PROTO_STRING_ITERATOR" restartable="true"/>
     <entry id="186" name="PROTO_ITERATOR_ITERATOR"/>
     <entry id="187" name="PROTO_MAP_KEYS"/>
     <entry id="188" name="PROTO_MAP_VALUES"/>

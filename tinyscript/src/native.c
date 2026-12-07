@@ -1156,7 +1156,8 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
         (id == TA_NATIVE_PROTO_REGEXP_SEARCH || id == TA_NATIVE_PROTO_REGEXP_MATCH || id == TA_NATIVE_PROTO_REGEXP_SPLIT ||
          id == TA_NATIVE_PROTO_REGEXP_MATCHALL || id == TA_NATIVE_PROTO_REGEXP_REPLACE || id == TA_NATIVE_GET_REGEXP_FLAGS ||
-         id == TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT)) {
+         id == TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT || id == TA_NATIVE_PROTO_STRING_MATCH || id == TA_NATIVE_PROTO_STRING_MATCHALL ||
+         id == TA_NATIVE_PROTO_STRING_SEARCH)) {
         bool plain; /* Steps that run guest code go on the RegExp driver (regexp-protocol.c). */
         ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
         if (!ta_regexp_protocol_plain(state, &(ta_method_call){id, frame[0], count ? frame[2] : undefined, count > 1 ? frame[3] : undefined}, &plain))

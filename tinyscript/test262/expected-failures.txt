@@ -3,18 +3,10 @@
 # skipped (skips.xml);
 # rewrite it with run.sh --update in the commit that changes the outcome.
 
-# annexB/built-ins: 11 failing (2 run now: runtime-error 2; 9 not run); most often unsupported runtime operation: the source uses what compiling at run time does not support
+# annexB/built-ins: 3 failing (runtime-error 3); most often unsupported runtime operation: the source uses what compiling at run time does not support
 annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
-annexB/built-ins/escape/to-primitive-err.js
-annexB/built-ins/escape/to-primitive-observe.js
-annexB/built-ins/escape/to-string-err.js
-annexB/built-ins/escape/to-string-observe.js
-annexB/built-ins/unescape/to-primitive-err.js
-annexB/built-ins/unescape/to-primitive-observe.js
-annexB/built-ins/unescape/to-string-err.js
-annexB/built-ins/unescape/to-string-observe.js
 
 # built-ins/AggregateError: 6 failing (runtime-error 6); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/AggregateError/message-method-prop-cast.js
@@ -721,13 +713,9 @@ built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
 # built-ins/Set: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected a MyError to be thrown but no exception was thrown at all
 built-ins/Set/set-get-add-method-failure.js
 
-# built-ins/String: 6 failing (runtime-error 5, timeout 1); most often unsupported runtime operation
+# built-ins/String: 2 failing (runtime-error 2); most often unsupported runtime operation: converting an array or a function whose Symbol.toPrimitive, valueOf, toString or join is not the built-in one (a native calls no guest code)
 built-ins/String/S15.5.2.1_A1_T11.js
 built-ins/String/S15.5.2.1_A1_T8.js
-built-ins/String/prototype/Symbol.iterator/this-val-to-str-err.js
-built-ins/String/prototype/match/invoke-builtin-match.js
-built-ins/String/prototype/matchAll/regexp-is-undefined-or-null-invokes-matchAll.js
-built-ins/String/prototype/replaceAll/replaceValue-call-matching-empty.js
 
 # built-ins/StringIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation
 built-ins/StringIteratorPrototype/next/next-missing-internal-slots.js

@@ -1556,6 +1556,21 @@ bool ta_regexp_protocol_plain(ta_tinyscript_executor *state, const ta_method_cal
     ta_binary64 receiver = call->receiver;
     bool guest = ta_has_guest_accessors(state);
     *plain = true;
+    if (call->id == TA_NATIVE_PROTO_STRING_MATCH || call->id == TA_NATIVE_PROTO_STRING_MATCHALL || call->id == TA_NATIVE_PROTO_STRING_SEARCH) {
+        /* String.prototype's match, matchAll and search with a pattern that is no object: Invoke of
+         * RegExpCreate's result, whose method is RegExp.prototype's, a guest call unless built in. */
+        uint32_t prototype = ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_PROTOTYPE);
+        uint8_t kind = ta_tag_kind(receiver.bits);
+        if (kind == TA_VOID || kind == TA_NULL || ta_object_type(ta_tag_kind(call->argument.bits)) || !prototype) return true;
+        unsigned native = call->id == TA_NATIVE_PROTO_STRING_MATCH ? TA_NATIVE_PROTO_REGEXP_MATCH :
+            call->id == TA_NATIVE_PROTO_STRING_MATCHALL ? TA_NATIVE_PROTO_REGEXP_MATCHALL : TA_NATIVE_PROTO_REGEXP_SEARCH;
+        ta_key key = ta_protocol_key(call->id == TA_NATIVE_PROTO_STRING_MATCH ? TA_WELL_KNOWN_MATCH :
+            call->id == TA_NATIVE_PROTO_STRING_MATCHALL ? TA_WELL_KNOWN_MATCHALL : TA_WELL_KNOWN_SEARCH);
+        uint64_t method = ta_tag_prefix(TA_VOID);
+        ta_chain_lookup(state, (ta_key_query){ta_pack_value(TA_RECORD, prototype), &key}, &method);
+        *plain = method == ta_pack_value(TA_NATIVE, native).bits;
+        return true;
+    }
     if (!ta_object_type(ta_tag_kind(receiver.bits))) return true; /* The C path's TypeError. */
     if (call->id == TA_NATIVE_GET_REGEXP_FLAGS) {
         *plain = !guest && !ta_proxy_object(state, receiver);
