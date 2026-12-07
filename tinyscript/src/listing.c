@@ -304,7 +304,7 @@ static bool ta_listing_fields_next(ta_tinyscript_executor *state, ta_frame *driv
     for (;;) {
         unsigned field = (unsigned)locals[TA_LISTING_INDEX].number;
         if (field >= TA_LISTING_FIELDS) return ta_listing_fields_done(state, driver);
-        ta_binary64 name = ta_pack_value(TA_STRING, (uint32_t)ta_listing_fields[field]);
+        ta_binary64 name = ta_pack_value(TA_STRING, ta_listing_fields[field]);
         if (!plain) {
             const ta_binary64 arguments[2] = {answer, name};
             return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_HAS),
@@ -452,7 +452,7 @@ bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
             uint32_t name = keys ? TA_NATIVE_STATIC_REFLECT_OWNKEYS : TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR;
             uint32_t step = keys ? TA_LISTING_KEYS_TRAP : TA_LISTING_FIELDS_TRAP;
             ta_binary64 trap;
-            ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){handler, ta_pack_value(TA_STRING, (uint32_t)TA_NATIVE_NAME_REFERENCE + name),
+            ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){handler, ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)name),
                 step, &trap});
             if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
             return ta_listing_steps(state, driver, &(ta_driver_input){TA_DRIVER_INPUT_RETURNED, step, trap});
@@ -516,7 +516,7 @@ bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
             }
             ta_binary64 field;
             ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){locals[TA_LISTING_ANSWER],
-                ta_pack_value(TA_STRING, (uint32_t)ta_listing_fields[(unsigned)locals[TA_LISTING_INDEX].number]), TA_LISTING_FIELDS_GOT, &field});
+                ta_pack_value(TA_STRING, ta_listing_fields[(unsigned)locals[TA_LISTING_INDEX].number]), TA_LISTING_FIELDS_GOT, &field});
             if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
             return ta_listing_field_keep(state, driver, field) && ta_listing_fields_next(state, driver);
         }

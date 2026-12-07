@@ -817,8 +817,8 @@ static void ta_relocate_object(const ta_relocate_state *state, ta_object *o)
                 const ta_string_box *target_box = (const ta_string_box *)o->value.ordinary.record;
                 if (box->units.data != target_box->immediate && ta_tag_kind(box->boxed.primitive.bits) == TA_STRING) {
                     int32_t ref = (int32_t)(uint32_t)box->boxed.primitive.bits;
-                    if (ref < 0 && (uint32_t)(-ref) <= heap->count) {
-                        const uint8_t *data = ta_relocated_string_data(state, (uint32_t)(-ref));
+                    if (ref < 0 && 0u - (uint32_t)ref <= heap->count) {
+                        const uint8_t *data = ta_relocated_string_data(state, 0u - (uint32_t)ref);
                         if (data) box->units.data = data;
                     }
                 }

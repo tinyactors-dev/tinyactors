@@ -534,10 +534,10 @@ uint32_t ta_frame_local(ta_arena *arena, ta_function *fn, uint8_t type);
 /* Appends a local of the given type to the function; false past TA_MAX_LOCALS or the arena. */
 bool ta_append_local_type(ta_arena *arena, ta_function *fn, uint8_t type);
 /* protocol.c */
-/* A name as the source uses it: after a dot, called, a member of JSON. */
+/* A name as the source uses it: after a dot or not. */
 typedef struct {
     ta_bytes name;
-    bool after_dot, called, of_json;
+    bool after_dot;
 } ta_name_use;
 /* Notes the String and Number globals and the wider visitor's names the program uses. */
 void ta_note_wide_names(ta_program *p, const ta_name_use *use);

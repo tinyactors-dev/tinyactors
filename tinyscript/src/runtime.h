@@ -46,68 +46,9 @@ typedef struct {
     union { double number; uint64_t bits; ta_jump *jumps; };
     union { uint32_t block_end; uint32_t table_index; uint32_t global_slot; };
     uint8_t opcode;
-    bool block_entry;
     bool trims_stack;
     bool carries_value;
-    bool packs_word;
-    uint8_t dispatch_pad; /* Leading undefined pads fused with i32.const + TA_OP_DISPATCH_CALL. */
-    uint8_t fast_op; /* Single-dispatch opcode for ta_executor_run (set once at prepare). */
 } ta_instruction;
-
-enum {
-    TA_FAST_STEP = 0,
-    TA_FAST_DISPATCH_PAD,
-    TA_FAST_PACK_WORD,
-    TA_FAST_DISPATCH_CALL,
-    TA_FAST_LOCAL_GET,
-    TA_FAST_I64_CONST,
-    TA_FAST_NUMBER_CONST,
-    TA_FAST_LOCAL_TEE,
-    TA_FAST_LOCAL_SET,
-    TA_FAST_GLOBAL_GET,
-    TA_FAST_GLOBAL_SET,
-    TA_FAST_DROP,
-    TA_FAST_I32_EQZ,
-    TA_FAST_I32_EQ,
-    TA_FAST_I32_NE,
-    TA_FAST_I32_LT_S,
-    TA_FAST_I32_GT_S,
-    TA_FAST_I32_LE_S,
-    TA_FAST_I32_GE_S,
-    TA_FAST_I32_OR,
-    TA_FAST_I64_EXTEND_I32_U,
-    TA_FAST_I64_OR,
-    TA_FAST_I64_EQ,
-    TA_FAST_I64_NE,
-    TA_FAST_IF,
-    TA_FAST_ELSE,
-    TA_FAST_NOP,
-    TA_FAST_BR_SIMPLE,
-    TA_FAST_BR_IF_SIMPLE,
-    TA_FAST_RETURN,
-    TA_FAST_CALL_GUEST,
-    TA_FAST_INTRINSIC,
-    TA_FAST_VALUE_NUMBER,
-    TA_FAST_VALUE_READ_FIELD,
-    TA_FAST_OBJECT_READ_FIELD,
-    TA_FAST_SHAPE_READ,
-    TA_FAST_SHAPE_WRITE,
-    TA_FAST_GLOBAL_OBJECT,
-    TA_FAST_VALUE_ADD,
-    TA_FAST_VALUE_ARITHMETIC,
-    TA_FAST_VALUE_RELATIONAL,
-    TA_FAST_CELL_READ,
-    TA_FAST_CELL_WRITE,
-    TA_FAST_MODULE_INITIALIZED,
-    TA_FAST_READ_INTRINSIC_BINDING,
-    TA_FAST_STATIC_ORIGINAL,
-    TA_FAST_RESUME_KIND,
-    TA_FAST_VALUE_EQUAL,
-    TA_FAST_VALUE_TRUTH,
-    TA_FAST_NUMBER_INT32,
-    TA_FAST_REQUIRE_OBJECT,
-    TA_FAST_DISPATCH_SLOT
-};
 
 /* Register bytecode opcodes and ta_bc_op live in internal.h (shared with Backend A in emit-bc.c). */
 

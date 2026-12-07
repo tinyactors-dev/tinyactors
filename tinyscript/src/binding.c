@@ -432,8 +432,7 @@ static void ta_note_visitors(ta_program *program, const ta_leaf_list *list, ta_s
         /* A using declaration's disposal may construct SuppressedError(error, suppressed). */
         if (ta_text_is(text, "using") && program->scan_arity < 2) program->scan_arity = 2;
         if (ta_text_is(text, "valueOf") || ta_text_is(text, "toString")) program->names_conversion = true;
-        ta_note_wide_names(program, &(ta_name_use){text, j > 0 && ta_leaf_is(list, j - 1, "."),
-            ta_leaf_is(list, j + 1, "("), j >= 2 && ta_leaf_is(list, j - 2, "JSON")});
+        ta_note_wide_names(program, &(ta_name_use){text, j > 0 && ta_leaf_is(list, j - 1, ".")});
         if (ta_text_is(text, "JSON") && ta_leaf_is(list, j + 1, ".") && j + 3 < list->count &&
             (ta_leaf_is(list, j + 2, "parse") || ta_leaf_is(list, j + 2, "stringify")) && ta_leaf_is(list, j + 3, "(") &&
             program->scan_arity < 3 && ta_json_route(list, j + 4, ta_leaf_is(list, j + 2, "stringify")))
