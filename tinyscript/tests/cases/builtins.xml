@@ -404,6 +404,16 @@ try { Function(first, second, third); } catch (e) { console.log(e.constructor ==
 true first,second
 </stdout></command>
   </case>
+  <case id="function-constructor-names-regexp">
+    <description>A body the Function constructor compiles may name RegExp, construct with it and use a regular expression literal: the realm's RegExp makes the objects, as in the program.</description>
+    <file name="main.js">const constructor = new Function("return RegExp");
+const matches = new Function("sku", "return new RegExp('^sku-[0-9]+$').test(sku)");
+const number = new Function("order", "return /[0-9]+/.exec(order)[0]");
+console.log(constructor() === RegExp, matches("sku-77"), matches("order-1"), number("order-1042"));
+</file>
+    <command args="run main.js"><stdout>true true false 1042
+</stdout></command>
+  </case>
   <case id="async-disposable-stack">
   <description>tests/async-disposable-stack.js runs and prints what it should: disposeAsync awaits each resource the last first, a sync @@dispose's result unawaited, errors as SuppressedError, and the refusals.</description>
   <command args="run tests/async-disposable-stack.js"><stdout>0</stdout></command>

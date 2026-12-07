@@ -324,7 +324,9 @@ bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
     for (unsigned i = 0; i < compilation->source_count; ++i) {
         const ta_source_facts *source = program->sources[i];
         search = search || source->names_search;
-        if (source->names_regexp) program->regex_objects = true;
+        /* Naming RegExp asks for the search protocol in the dispatch, which a linked image's calls
+         * do not take: they take the program's (TA_INTRINSIC_LINKED_CALL_FRAME). */
+        if (source->names_regexp && !program->linked) program->regex_objects = true;
         for (const ta_literal_site *site = source->literals; site; site = site->next)
             if (site->literal.kind == TA_LITERAL_REGEX && !(site->input.length && ta_input_argument(program, site->input) &&
                                                              ta_dfa_literal(program, site->literal)))

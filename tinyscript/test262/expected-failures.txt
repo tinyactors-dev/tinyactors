@@ -75,7 +75,7 @@ built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js
 # built-ins/Error: 7 failing (runtime-error 7); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Error/cause_abrupt.js
 
-# built-ins/Function: 14 failing (runtime-error 14); most often unsupported runtime operation: the source uses what compiling at run time does not support
+# built-ins/Function: 11 failing (runtime-error 11); most often unsupported runtime operation: constructing a subclass of Function
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy-realm.js
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy.js
 built-ins/Function/proto-from-ctor-realm-prototype.js
@@ -84,11 +84,8 @@ built-ins/Function/prototype/Symbol.hasInstance/this-val-poisoned-prototype.js
 built-ins/Function/prototype/Symbol.hasInstance/value-get-prototype-of-err.js
 built-ins/Function/prototype/apply/get-index-abrupt.js
 built-ins/Function/prototype/apply/get-length-abrupt.js
-built-ins/Function/prototype/arguments/prop-desc.js
 built-ins/Function/prototype/bind/get-fn-realm.js
 built-ins/Function/prototype/bind/instance-name-error.js
-built-ins/Function/prototype/caller/prop-desc.js
-built-ins/Function/prototype/toString/built-in-function-object.js
 built-ins/Function/prototype/toString/proxy-non-callable-throws.js
 
 # built-ins/GeneratorFunction: 4 failing (runtime-error 4); most often unsupported runtime operation: constructing a subclass of Function
