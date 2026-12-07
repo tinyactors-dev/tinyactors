@@ -967,6 +967,18 @@ bool ta_value_predicate(ta_tinyscript_executor *state)
 /* Object.fromEntries (20.1.2.7) over an iterable a native iterator walks: each entry's 0 and 1
  * become a data property of a new ordinary object. A guest iterator, an accessor element and a
  * key that needs ToPrimitive are unsupported (d-native-reentry). */
+bool ta_define_entry(ta_tinyscript_executor *state, const ta_data_entry *entry)
+{
+    const ta_binary64 yes = ta_pack_value(TA_BOOLEAN, 1);
+    ta_key key;
+    if (!ta_property_key(state, entry->key, &key)) return false;
+    ta_descriptor_input d = {.fields = (1u << TA_DESC_VALUE) | (1u << TA_DESC_WRITABLE) | (1u << TA_DESC_ENUMERABLE) | (1u << TA_DESC_CONFIGURABLE),
+        .values = {[TA_DESC_VALUE] = entry->value, [TA_DESC_WRITABLE] = yes, [TA_DESC_CONFIGURABLE] = yes, [TA_DESC_ENUMERABLE] = yes}};
+    if (!ta_apply_descriptor(state, (ta_descriptor_definition){TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, entry->target, key, d})) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
 bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable)
 {
     ta_binary64 iterator;
@@ -975,7 +987,6 @@ bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable)
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     ta_binary64 target = ta_pack_value(TA_RECORD, ta_pop(state));
     if (!ta_push_slot(state, target)) return false; /* The result, left on the stack. */
-    const ta_binary64 yes = ta_pack_value(TA_BOOLEAN, 1);
     for (;;) {
         ta_list_step step;
         if (!ta_native_iterator_step(state, iterator, &step)) return false;
@@ -983,13 +994,8 @@ bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable)
         if (!ta_object_type(ta_tag_kind(step.value.bits)))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Object.fromEntries: an entry is not an object");
         ta_list_item name = {.receiver = step.value, .index = 0}, value = {.receiver = step.value, .index = 1};
-        ta_key key;
-        if (!ta_list_read(state, &name) || !ta_list_read(state, &value) || !ta_property_key(state, name.value, &key)) return false;
-        ta_descriptor_input d = {.fields = (1u << TA_DESC_VALUE) | (1u << TA_DESC_WRITABLE) |
-                (1u << TA_DESC_ENUMERABLE) | (1u << TA_DESC_CONFIGURABLE),
-            .values = {[TA_DESC_VALUE] = value.value, [TA_DESC_WRITABLE] = yes, [TA_DESC_CONFIGURABLE] = yes, [TA_DESC_ENUMERABLE] = yes}};
-        if (!ta_apply_descriptor(state, (ta_descriptor_definition){TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, target, key, d})) return false;
-        ta_drop(state, 1);
+        if (!ta_list_read(state, &name) || !ta_list_read(state, &value) ||
+            !ta_define_entry(state, &(ta_data_entry){target, name.value, value.value})) return false;
     }
     return true;
 }

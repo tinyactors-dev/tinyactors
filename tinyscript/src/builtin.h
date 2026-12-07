@@ -1208,6 +1208,9 @@ bool ta_replay_trap_get(ta_tinyscript_executor *state, const ta_trap_read *read,
 /* Object.prototype's __defineGetter__, __defineSetter__, __lookupGetter__ and __lookupSetter__ (Annex B). */
 bool ta_legacy_accessor_method(ta_tinyscript_executor *state, const ta_method_call *call);
 bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable);
+/* CreateDataPropertyOrThrow(target, ToPropertyKey(key), value): an entry of Object.fromEntries. */
+typedef struct { ta_binary64 target, key, value; } ta_data_entry;
+bool ta_define_entry(ta_tinyscript_executor *state, const ta_data_entry *entry);
 bool ta_apply_staged_properties(ta_tinyscript_executor *state);
 bool ta_finish_descriptor(ta_tinyscript_executor *state);
 bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic);

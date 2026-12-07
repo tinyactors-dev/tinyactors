@@ -1827,6 +1827,11 @@ static bool ta_iterate_add(ta_tinyscript_executor *state, const ta_frame *driver
 {
     ta_binary64 adder = driver->locals[TA_ITERATE_ADDER], target = driver->locals[TA_ITERATE_TARGET];
     uint8_t kind = ta_tag_kind(target.bits);
+    if (adder.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_OBJECT_FROMENTRIES).bits) {
+        /* Object.fromEntries: CreateDataPropertyOrThrow(target, ToPropertyKey(key), value). */
+        entry->added = true;
+        return ta_define_entry(state, &(ta_data_entry){target, entry->key, entry->value});
+    }
     entry->added = (kind == TA_SET && adder.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_SET_ADD).bits) ||
         (kind == TA_MAP && adder.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_MAP_SET).bits);
     if (!entry->added) return true;
@@ -1863,6 +1868,9 @@ static bool ta_iterate_native(ta_tinyscript_executor *state, ta_frame *driver, u
             if (!pair) return ta_iterate_on(state, driver, (ta_iterate_at){mode, TA_ITERATE_VALUE_GOT, step.value});
             entry[0].bits = ta_array_element(state, pair, 0);
             entry[1].bits = ta_array_element(state, pair, 1);
+            /* An object key's conversion may be guest code: the protocol's entry phases request it. */
+            if (mode == TA_ITERATE_ENTRIES && ta_object_type(ta_tag_kind(entry[0].bits)))
+                return ta_iterate_on(state, driver, (ta_iterate_at){mode, TA_ITERATE_VALUE_GOT, step.value});
         }
         ta_iterate_entry added = {entry[0], entry[1], false};
         if (!ta_iterate_add(state, driver, &added)) return false;
@@ -1884,7 +1892,7 @@ static bool ta_iterate_added(ta_tinyscript_executor *state, ta_frame *driver, ta
     if ((mode == TA_ITERATE_SOME || mode == TA_ITERATE_EVERY || mode == TA_ITERATE_FIND || mode == TA_ITERATE_HELPER_FILTER) &&
         !ta_iterate_truth(state, at->value, &truth)) return false;
     at->phase = TA_ITERATE_STEP;
-    if ((mode == TA_ITERATE_SET || mode == TA_ITERATE_MAP) && ta_tag_kind(locals[TA_ITERATE_NEXT].bits) == TA_VOID)
+    if ((mode == TA_ITERATE_SET || mode == TA_ITERATE_MAP || mode == TA_ITERATE_ENTRIES) && ta_tag_kind(locals[TA_ITERATE_NEXT].bits) == TA_VOID)
         at->phase = TA_ITERATE_NATIVE_STEP; /* Stepped in C (ta_iterate_native). */
     if ((mode == TA_ITERATE_SOME && truth) || (mode == TA_ITERATE_EVERY && !truth)) {
         locals[TA_ITERATE_TARGET] = ta_pack_value(TA_BOOLEAN, truth);
@@ -1952,7 +1960,7 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
                         "'set' returned for property 'set' of object is not a function");
                 locals[TA_ITERATE_ADDER] = at.value;
                 at.phase = TA_ITERATE_START;
-                if (at.mode == TA_ITERATE_SET || at.mode == TA_ITERATE_MAP) { /* Built-in iteration steps in C. */
+                if (at.mode == TA_ITERATE_SET || at.mode == TA_ITERATE_MAP || at.mode == TA_ITERATE_ENTRIES) { /* Built-in iteration steps in C. */
                     ta_builtin_iteration builtin;
                     if (!ta_builtin_iterator(state, locals[TA_ITERATE_SOURCE], &builtin)) return false;
                     if (ta_tag_kind(builtin.iterator.bits) != TA_VOID) {
@@ -2061,7 +2069,7 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
                 break;
             }
             case TA_ITERATE_VALUE_GOT:
-                if (at.mode == TA_ITERATE_MAP) {
+                if (at.mode == TA_ITERATE_MAP || at.mode == TA_ITERATE_ENTRIES) {
                     if (!ta_object_type(ta_tag_kind(at.value.bits)))
                         return ta_iterate_close_error(state, driver, &(ta_iterate_fault){at.mode, {TA_ERROR_TYPEERROR, "Iterator value is not an entry object"}});
                     locals[TA_ITERATE_VALUE] = at.value;
@@ -2081,6 +2089,12 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
                 at.phase = TA_ITERATE_ENTRY_VALUE;
                 break;
             case TA_ITERATE_ENTRY_VALUE: {
+                if (at.mode == TA_ITERATE_ENTRIES && ta_object_type(ta_tag_kind(locals[TA_ITERATE_KEY].bits))) {
+                    /* ToPropertyKey of an object, as String(key): a request, whose throw closes the iterator. */
+                    locals[TA_ITERATE_VALUE] = at.value;
+                    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_STRING),
+                        undefined, &locals[TA_ITERATE_KEY], 1, ta_iterate_step(at.mode, TA_ITERATE_GROUP_KEYED)});
+                }
                 const ta_binary64 arguments[2] = {locals[TA_ITERATE_KEY], at.value};
                 ta_iterate_entry added = {arguments[0], arguments[1], false};
                 if (!ta_iterate_add(state, driver, &added)) return false;
@@ -2090,7 +2104,12 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
                 at.phase = ta_tag_kind(locals[TA_ITERATE_NEXT].bits) == TA_VOID ? TA_ITERATE_NATIVE_STEP : TA_ITERATE_STEP;
                 continue;
             }
-            case TA_ITERATE_GROUP_KEYED: /* An object key's String: its group. */
+            case TA_ITERATE_GROUP_KEYED: /* An object key's String: its group, or the entry's key. */
+                if (at.mode == TA_ITERATE_ENTRIES) {
+                    if (!ta_define_entry(state, &(ta_data_entry){locals[TA_ITERATE_TARGET], at.value, locals[TA_ITERATE_VALUE]})) return false;
+                    at.phase = ta_tag_kind(locals[TA_ITERATE_NEXT].bits) == TA_VOID ? TA_ITERATE_NATIVE_STEP : TA_ITERATE_STEP;
+                    continue;
+                }
                 if (!ta_iterate_group(state, driver, at.value)) return false;
                 at.phase = TA_ITERATE_STEP;
                 continue;
@@ -2351,6 +2370,7 @@ bool ta_iterate_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
     ta_binary64 value = input->value;
     if (input->how == TA_DRIVER_INPUT_STARTED) {
         if (phase == TA_ITERATE_METHOD) value = driver->locals[TA_ITERATE_NEXT];
+        else if (phase == TA_ITERATE_ADDER_GOT) value = driver->locals[TA_ITERATE_ADDER]; /* ENTRIES' own adder. */
         else if (phase == TA_ITERATE_ITERATOR) value = driver->locals[TA_ITERATE_SOURCE];
         else if (phase == TA_ITERATE_REFUSED) value = driver->locals[TA_ITERATE_THROWN];
     }
@@ -2366,6 +2386,7 @@ bool ta_iterate_start(ta_tinyscript_executor *state, const ta_iterate_request *r
     unsigned phase = request->refused ? TA_ITERATE_REFUSED :
         mode == TA_ITERATE_JOIN && ta_object_type(ta_tag_kind(request->callback.bits)) ? TA_ITERATE_JOIN_CONVERT :
         request->direct ? TA_ITERATE_ITERATOR :
+        mode == TA_ITERATE_ENTRIES ? TA_ITERATE_ADDER_GOT :
         mode == TA_ITERATE_SET || mode == TA_ITERATE_MAP ? TA_ITERATE_ADDER_READ :
         mode >= TA_ITERATE_HELPER_MAP ? TA_ITERATE_ENTER : mode == TA_ITERATE_WRAP_NEXT ? TA_ITERATE_STEP :
         mode == TA_ITERATE_WRAP_RETURN ? TA_ITERATE_RETURN :

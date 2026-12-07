@@ -937,13 +937,14 @@ bool ta_visit_compute_start(ta_tinyscript_executor *state, const ta_collection_v
  * iterable's values (IteratorToList), TYPED a typed array of the type and prototype made of them, SET
  * and MAP add each value or entry to the target with its add or set (AddEntriesFromIterable),
  * GROUP_OBJECT and GROUP_MAP add each value to its group in the target, the null-prototype object or
- * the Map of Object.groupBy and Map.groupBy (GroupBy), JOIN joins Iterator.prototype.join's values and
- * INCLUDES answers Iterator.prototype.includes. method is an iterator method already read
+ * the Map of Object.groupBy and Map.groupBy (GroupBy), JOIN joins Iterator.prototype.join's values,
+ * INCLUDES answers Iterator.prototype.includes, and ENTRIES defines each entry as a data property of
+ * the target, Object.fromEntries' object. method is an iterator method already read
  * (GetIteratorFromMethod), or undefined for GetIterator. */
 typedef enum {
     TA_ITERATE_COLLECT = 1, TA_ITERATE_TYPED, TA_ITERATE_SET, TA_ITERATE_MAP, TA_ITERATE_PARAMS, TA_ITERATE_FOREACH, TA_ITERATE_SOME,
     TA_ITERATE_EVERY, TA_ITERATE_FIND, TA_ITERATE_REDUCE, TA_ITERATE_FROM, TA_ITERATE_WRAP_NEXT, TA_ITERATE_WRAP_RETURN, TA_ITERATE_ARRAY_FROM,
-    TA_ITERATE_GROUP_OBJECT, TA_ITERATE_GROUP_MAP, TA_ITERATE_SUM, TA_ITERATE_JOIN, TA_ITERATE_INCLUDES,
+    TA_ITERATE_GROUP_OBJECT, TA_ITERATE_GROUP_MAP, TA_ITERATE_SUM, TA_ITERATE_JOIN, TA_ITERATE_INCLUDES, TA_ITERATE_ENTRIES,
     TA_ITERATE_HELPER_MAKE, TA_ITERATE_HELPER_MAP, TA_ITERATE_HELPER_FILTER, TA_ITERATE_HELPER_TAKE, TA_ITERATE_HELPER_DROP,
     TA_ITERATE_HELPER_FLATMAP, TA_ITERATE_HELPER_CONCAT, TA_ITERATE_HELPER_RETURN, TA_ITERATE_MODES
 } ta_iterate_mode;

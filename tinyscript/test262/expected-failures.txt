@@ -16,7 +16,7 @@ built-ins/AggregateError/newtarget-proto-custom.js
 built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 
-# built-ins/Array: 219 failing (wrong-output 88, runtime-error 131); most often Test262:AsyncTestFailure:TypeError: Value is not callable
+# built-ins/Array: 219 failing (0 run now: none; 219 not run)
 built-ins/Array/fromAsync/async-iterable-async-mapped-awaits-once.js
 built-ins/Array/fromAsync/async-iterable-input-does-not-await-input.js
 built-ins/Array/fromAsync/async-iterable-input-iteration-err.js
@@ -562,7 +562,7 @@ built-ins/Map/get-set-method-failure.js
 # built-ins/Number: 1 failing (runtime-error 1); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 
-# built-ins/Object: 56 failing (runtime-error 56); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Object: 44 failing (runtime-error 44); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Object/defineProperties/15.2.3.7-6-a-142.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-143.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-144.js
@@ -576,18 +576,6 @@ built-ins/Object/freeze/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/freeze/proxy-with-defineProperty-handler.js
 built-ins/Object/freeze/throws-when-false.js
 built-ins/Object/freeze/typedarray-backed-by-resizable-buffer.js
-built-ins/Object/fromEntries/evaluation-order.js
-built-ins/Object/fromEntries/iterator-closed-for-null-entry.js
-built-ins/Object/fromEntries/iterator-closed-for-string-entry.js
-built-ins/Object/fromEntries/iterator-closed-for-throwing-entry-key-accessor.js
-built-ins/Object/fromEntries/iterator-closed-for-throwing-entry-key-tostring.js
-built-ins/Object/fromEntries/iterator-closed-for-throwing-entry-value-accessor.js
-built-ins/Object/fromEntries/iterator-not-closed-for-next-returning-non-object.js
-built-ins/Object/fromEntries/iterator-not-closed-for-throwing-done-accessor.js
-built-ins/Object/fromEntries/iterator-not-closed-for-throwing-next.js
-built-ins/Object/fromEntries/iterator-not-closed-for-uncallable-next.js
-built-ins/Object/fromEntries/to-property-key.js
-built-ins/Object/fromEntries/uses-keys-not-iterator.js
 built-ins/Object/getOwnPropertyDescriptors/observable-operations.js
 built-ins/Object/isFrozen/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/isSealed/proxy-no-ownkeys-returned-keys-order.js

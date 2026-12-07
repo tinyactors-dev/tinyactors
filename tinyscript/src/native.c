@@ -1550,6 +1550,18 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         if (construct && frame[0].bits != frame[1].bits) return ta_unsupported(state, "constructing a subclass of Function");
         return ta_dynamic_function(state, &(ta_dynamic_call){args, base, ta_dynamic_kind(id), truth_result});
     }
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_STATIC_OBJECT_FROMENTRIES) {
+        /* Object.fromEntries(iterable) runs the iteration driver: each entry defined on a new object. */
+        ta_binary64 iterable = count ? args.values[0] : ta_pack_value(TA_VOID, 0);
+        uint8_t kind = ta_tag_kind(iterable.bits);
+        if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Object.fromEntries: the value is not iterable");
+        if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+        ta_binary64 target = ta_pack_value(TA_RECORD, ta_pop(state)), undef = ta_pack_value(TA_VOID, 0);
+        state->hot.value_count = base;
+        return ta_iterate_start(state, &(ta_iterate_request){.iterable = iterable, .method = undef, .target = target,
+            .prototype = undef, .callback = ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_OBJECT_FROMENTRIES),
+            .mode = TA_ITERATE_ENTRIES, .truth_result = truth_result});
+    }
     if (construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && count) {
         /* A collection or a typed array made from an iterable runs the iteration driver (builtin-iterator.c). */
         ta_native_invocation construction = {frame[0], frame[1], args};
