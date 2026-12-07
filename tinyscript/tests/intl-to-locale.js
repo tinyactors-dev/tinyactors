@@ -18,6 +18,10 @@ const results = [
   () => 12345678901234567890n.toLocaleString(), () => (-1234n).toLocaleString("de-DE", { style: "currency", currency: "EUR" }),
   () => BigInt.prototype.toLocaleString.call(1), () => "I\u0323\u0307 I\u0307 \u0130".toLocaleLowerCase("tr"),
   () => "I\u0300 \u00cc J\u0301".toLocaleLowerCase("lt"), () => "i\u0307 j\u0323\u0307 \u{1d422}\u0307".toLocaleUpperCase("lt"),
+  // Array's and %TypedArray%'s toLocaleString pass the locales and options to each element's.
+  () => [1234.5, null, 2].toLocaleString("en", { minimumFractionDigits: 2 }), () => new Float64Array([0, 1.5]).toLocaleString("en", { maximumFractionDigits: 0 }),
+  () => new BigInt64Array([1234n]).toLocaleString("en", { style: "currency", currency: "USD" }), () => Int8Array.prototype.toLocaleString.call([1]),
+  () => [{ toLocaleString(...args) { return args.length + String(args[0]); } }].toLocaleString(),
 ];
 
 export function main() {

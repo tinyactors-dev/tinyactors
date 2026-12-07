@@ -1415,6 +1415,17 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             else call->list = rest;
             return true;
         }
+        case TA_NATIVE_PROTO_TYPEDARRAY_TOLOCALESTRING: {
+            /* ValidateTypedArray and its length, read once (ECMA-402 19.5.1): the guest body takes
+             * the locales and options as one array and the length as its option. */
+            double length = ta_typed_length(state, receiver);
+            if (length < 0) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a typed array.");
+            if (ta_detached_view(state, receiver)) return ta_detached_error(state);
+            if (!ta_array_from_arguments(state, (ta_native_arguments){call->frame + 2, call->count < 2 ? call->count : 2}, false)) return false;
+            call->callback = ta_pop_slot(state);
+            call->option = (ta_binary64){.number = length};
+            return true;
+        }
         case TA_NATIVE_PROTO_STRING_TOLOCALELOWERCASE: case TA_NATIVE_PROTO_STRING_TOLOCALEUPPERCASE:
         case TA_NATIVE_PROTO_STRING_LOCALECOMPARE: {
             /* The receiver, and localeCompare's that, convert in guest code; the locales and options

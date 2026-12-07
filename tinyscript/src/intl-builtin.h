@@ -69,6 +69,8 @@ typedef struct {
     uint32_t constructor;
     ta_intl_dates dates;
     ta_bytes zone;
+    /* A constructor called without new: the call a park makes again, in place of the construction. */
+    const ta_native_invocation *original;
 } ta_intl_call;
 /* The prototype of an Intl object constructed with new_target, the constructor's own for a
  * new_target whose prototype is no object, or for a call with constructor set. */

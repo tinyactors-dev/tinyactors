@@ -132,6 +132,11 @@ TypeError
 "ị i i"
 "i̇̀ i̇̀ j̇́"
 "I J̣ 𝐢"
+"1,234.50,,2.00"
+"0,2"
+"$1,234.00"
+TypeError
+"2undefined"
 0</stdout></command>
     <command args="run tests/intl-to-locale.js"><stdout>"1/4/2026, 4:05:06 AM"
 "1/4/2026"
@@ -164,6 +169,11 @@ TypeError
 "ị i i"
 "i̇̀ i̇̀ j̇́"
 "I J̣ 𝐢"
+"1,234.50,,2.00"
+"0,2"
+"$1,234.00"
+TypeError
+"2undefined"
 0</stdout></command>
   </case>
   <case id="intl-list">

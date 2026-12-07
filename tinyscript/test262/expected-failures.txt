@@ -1161,7 +1161,7 @@ built-ins/Temporal/ZonedDateTime/prototype/with/options-read-before-algorithmic-
 built-ins/Temporal/ZonedDateTime/prototype/with/order-of-operations.js
 built-ins/Temporal/ZonedDateTime/prototype/withPlainTime/order-of-operations.js
 
-# built-ins/TypedArray: 97 failing (runtime-error 97); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/TypedArray: 75 failing (runtime-error 75); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/TypedArray/from/arylk-get-length-error.js
 built-ins/TypedArray/from/arylk-to-length-error.js
 built-ins/TypedArray/from/iterated-array-changed-by-tonumber.js
@@ -1237,28 +1237,6 @@ built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor-retu
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor-throws.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species.js
-built-ins/TypedArray/prototype/toLocaleString/BigInt/calls-tolocalestring-from-each-value.js
-built-ins/TypedArray/prototype/toLocaleString/BigInt/calls-tostring-from-each-value.js
-built-ins/TypedArray/prototype/toLocaleString/BigInt/calls-valueof-from-each-value.js
-built-ins/TypedArray/prototype/toLocaleString/BigInt/return-abrupt-from-firstelement-tolocalestring.js
-built-ins/TypedArray/prototype/toLocaleString/BigInt/return-abrupt-from-firstelement-tostring.js
-built-ins/TypedArray/prototype/toLocaleString/BigInt/return-abrupt-from-firstelement-valueof.js
-built-ins/TypedArray/prototype/toLocaleString/BigInt/return-abrupt-from-nextelement-tolocalestring.js
-built-ins/TypedArray/prototype/toLocaleString/BigInt/return-abrupt-from-nextelement-tostring.js
-built-ins/TypedArray/prototype/toLocaleString/BigInt/return-abrupt-from-nextelement-valueof.js
-built-ins/TypedArray/prototype/toLocaleString/calls-tolocalestring-from-each-value.js
-built-ins/TypedArray/prototype/toLocaleString/calls-tostring-from-each-value.js
-built-ins/TypedArray/prototype/toLocaleString/calls-valueof-from-each-value.js
-built-ins/TypedArray/prototype/toLocaleString/prop-desc.js
-built-ins/TypedArray/prototype/toLocaleString/return-abrupt-from-firstelement-tolocalestring.js
-built-ins/TypedArray/prototype/toLocaleString/return-abrupt-from-firstelement-tostring.js
-built-ins/TypedArray/prototype/toLocaleString/return-abrupt-from-firstelement-valueof.js
-built-ins/TypedArray/prototype/toLocaleString/return-abrupt-from-nextelement-tolocalestring.js
-built-ins/TypedArray/prototype/toLocaleString/return-abrupt-from-nextelement-tostring.js
-built-ins/TypedArray/prototype/toLocaleString/return-abrupt-from-nextelement-valueof.js
-built-ins/TypedArray/prototype/toLocaleString/this-is-not-object.js
-built-ins/TypedArray/prototype/toLocaleString/this-is-not-typedarray-instance.js
-built-ins/TypedArray/prototype/toLocaleString/user-provided-tolocalestring-shrink.js
 
 # built-ins/TypedArrayConstructors: 82 failing (runtime-error 82); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/byteoffset-to-number-detachbuffer.js
@@ -1407,10 +1385,6 @@ harness/deepEqual-mapset.js
 harness/deepEqual-object.js
 harness/wellKnownIntrinsicObjects.js
 
-# intl402/Array: 2 failing (runtime-error 2); most often uncaught exception: Error: Expected SameValue(«"0"», «"0.000"») to be true
-intl402/Array/prototype/toLocaleString/calls-toLocaleString-number-elements.js
-intl402/Array/prototype/toLocaleString/invoke-element-tolocalestring.js
-
 # intl402/BigInt: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected SameValue(«"88,780,000"», «"88.780.000"») to be true
 intl402/BigInt/prototype/toLocaleString/de-DE.js
 
@@ -1419,13 +1393,11 @@ intl402/Collator/prototype/resolvedOptions/ignorePunctuation-default.js
 intl402/Collator/prototype/resolvedOptions/resolved-collation-unicode-extensions-and-options.js
 intl402/Collator/usage-de.js
 
-# intl402/DateTimeFormat: 59 failing (runtime-error 59); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
+# intl402/DateTimeFormat: 57 failing (runtime-error 57); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
 intl402/DateTimeFormat/canonicalize-calendar.js
 intl402/DateTimeFormat/canonicalize-timezone.js
 intl402/DateTimeFormat/constructor-options-order.js
 intl402/DateTimeFormat/intl-legacy-constructed-symbol-on-unwrap.js
-intl402/DateTimeFormat/intl-legacy-constructed-symbol-property.js
-intl402/DateTimeFormat/intl-legacy-constructed-symbol.js
 intl402/DateTimeFormat/prototype/format/german-weekday-no-year.js
 intl402/DateTimeFormat/prototype/format/numbering-system.js
 intl402/DateTimeFormat/prototype/format/offset-timezone-gmt-same.js
@@ -1489,8 +1461,7 @@ intl402/DurationFormat/constructor-locales-valid.js
 intl402/DurationFormat/constructor-options-order.js
 intl402/DurationFormat/supportedLocalesOf/locales-specific.js
 
-# intl402/FallbackSymbol: 2 failing (runtime-error 2); most often uncaught exception: Error: %Intl%.[[FallbackSymbol]] with description IntlLegacyConstructedSymbol should exist Expected SameValue(«undefined», «undefined») to be false
-intl402/FallbackSymbol/description.js
+# intl402/FallbackSymbol: 1 failing (runtime-error 1); most often uncaught exception: TypeError: Value is not callable
 intl402/FallbackSymbol/per-realm.js
 
 # intl402/Intl: 4 failing (runtime-error 4); most often uncaught exception: Error: non-continental timezone Etc/GMT+1 is not supported
@@ -1509,12 +1480,10 @@ intl402/ListFormat/prototype/formatToParts/es-es-short.js
 # intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js
 
-# intl402/NumberFormat: 35 failing (runtime-error 33, unsupported 2); most often uncaught exception: Error: Compact short: 987654321: length Expected SameValue(«2», «4») to be true
+# intl402/NumberFormat: 33 failing (runtime-error 31, unsupported 2); most often uncaught exception: Error: Compact short: 987654321: length Expected SameValue(«2», «4») to be true
 intl402/NumberFormat/constructor-locales-get-tostring.js
 intl402/NumberFormat/constructor-locales-hasproperty.js
 intl402/NumberFormat/intl-legacy-constructed-symbol-on-unwrap.js
-intl402/NumberFormat/intl-legacy-constructed-symbol-property.js
-intl402/NumberFormat/intl-legacy-constructed-symbol.js
 intl402/NumberFormat/prototype/format/engineering-scientific-de-DE.js
 intl402/NumberFormat/prototype/format/engineering-scientific-zh-TW.js
 intl402/NumberFormat/prototype/format/notation-compact-de-DE.js
@@ -1983,9 +1952,6 @@ intl402/Temporal/ZonedDateTime/prototype/withPlainTime/dst-skipped-cross-midnigh
 intl402/Temporal/ZonedDateTime/prototype/withTimeZone/preserves-calendar.js
 intl402/Temporal/ZonedDateTime/timezone-case-insensitive.js
 intl402/Temporal/ZonedDateTime/timezone-ids-basic.js
-
-# intl402/TypedArray: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected SameValue(«"0"», «"0.000"») to be true (Testing with Float64Array and makePassthrough.)
-intl402/TypedArray/prototype/toLocaleString/calls-toLocaleString-number-elements.js
 
 # language/comments: 6 failing (runtime-error 4, timeout 2); most often uncaught exception: SyntaxError: expected private_property_identifier or `}` here
 language/comments/S7.4_A5.js

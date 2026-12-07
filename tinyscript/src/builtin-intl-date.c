@@ -1766,7 +1766,7 @@ bool ta_intl_date_temporal_string(ta_tinyscript_executor *state, const ta_native
         x.temporal.kind = TA_TEMPORAL_INSTANT;
     }
     ta_bytes zone_name = zone.length ? (ta_bytes){(const uint8_t *)zone.characters, zone.length} : (ta_bytes){0};
-    ta_intl_call call = {invocation, false, invocation->args, TA_NATIVE_INTL_DATETIMEFORMAT, methods[i].dates, zone_name};
+    ta_intl_call call = {invocation, false, invocation->args, TA_NATIVE_INTL_DATETIMEFORMAT, methods[i].dates, zone_name, NULL};
     if (!ta_intl_date_construct(state, &call)) return false;
     /* The DateTimeFormat stays on the stack while it is used. */
     ta_dtf format;

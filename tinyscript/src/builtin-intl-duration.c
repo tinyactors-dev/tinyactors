@@ -300,7 +300,7 @@ static bool ta_df_format_number(ta_tinyscript_executor *state, const ta_df_numbe
              ta_ascii_value(state, ta_text("trunc")) && ta_intl_put_top(state, handle, "roundingMode");
     if (!ok) return false;
     ta_binary64 arguments[2] = {{.bits = slots[TA_INTL_SLOT_LOCALE]}, ta_pack_value(TA_RECORD, handle)};
-    ta_intl_call call = {number->job->invocation, false, {arguments, 2}, TA_NATIVE_INTL_NUMBERFORMAT, TA_INTL_DATES_ANY, {0}};
+    ta_intl_call call = {number->job->invocation, false, {arguments, 2}, TA_NATIVE_INTL_NUMBERFORMAT, TA_INTL_DATES_ANY, {0}, NULL};
     if (!ta_intl_number_construct(state, &call)) return false;
     ta_binary64 format = *ta_stack_at(state, ta_stack_depth(state) - 1);
     out->source = (uint8_t)(unit + 1);

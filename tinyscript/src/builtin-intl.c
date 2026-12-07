@@ -400,10 +400,10 @@ static bool ta_intl_builtin_locale(ta_bytes base) { return ta_equal(base, ta_tex
 static bool ta_intl_park(ta_tinyscript_executor *state, const ta_intl_call *call, ta_bytes tag)
 {
     double cache;
-    const ta_native_invocation *invocation = call->invocation;
+    const ta_native_invocation *invocation = call->original ? call->original : call->invocation;
     uint32_t count = invocation->args.count;
     if (!ta_intl_cache(state, &cache) || !ta_push_slot(state, invocation->method) || !ta_push_slot(state, invocation->receiver) ||
-        !ta_push_slot(state, ta_pack_value(TA_BOOLEAN, call->construct)) || !ta_ascii_value(state, tag) ||
+        !ta_push_slot(state, ta_pack_value(TA_BOOLEAN, call->construct && !call->original)) || !ta_ascii_value(state, tag) ||
         !ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_intl_replaying(state)))) return false;
     for (uint32_t i = 0; i < count; ++i)
         if (!ta_push_slot(state, invocation->args.values[i])) return false;
@@ -961,22 +961,27 @@ bool ta_intl_function_statics(ta_tinyscript_executor *state, uint32_t native, ta
                                                                  .value = ta_pack_value(TA_NATIVE, entry->supported_locales)});
 }
 
-bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation *invocation)
+static bool ta_intl_construct_call(ta_tinyscript_executor *state, const ta_intl_call *call)
 {
-    ta_intl_call call = {invocation, true, invocation->args, 0, TA_INTL_DATES_ANY, {0}};
+    const ta_native_invocation *invocation = call->invocation;
     switch ((uint32_t)invocation->method.bits) {
         case TA_NATIVE_INTL_LOCALE: return ta_intl_locale_construct(state, invocation);
-        case TA_NATIVE_INTL_NUMBERFORMAT: return ta_intl_number_construct(state, &call);
-        case TA_NATIVE_INTL_PLURALRULES: return ta_intl_plural_construct(state, &call);
-        case TA_NATIVE_INTL_DATETIMEFORMAT: return ta_intl_date_construct(state, &call);
-        case TA_NATIVE_INTL_COLLATOR: return ta_intl_collator_construct(state, &call);
-        case TA_NATIVE_INTL_LISTFORMAT: return ta_intl_list_construct(state, &call);
-        case TA_NATIVE_INTL_RELATIVETIMEFORMAT: return ta_intl_relative_construct(state, &call);
-        case TA_NATIVE_INTL_DISPLAYNAMES: return ta_intl_display_construct(state, &call);
-        case TA_NATIVE_INTL_DURATIONFORMAT: return ta_intl_duration_construct(state, &call);
-        case TA_NATIVE_INTL_SEGMENTER: return ta_intl_segmenter_construct(state, &call);
+        case TA_NATIVE_INTL_NUMBERFORMAT: return ta_intl_number_construct(state, call);
+        case TA_NATIVE_INTL_PLURALRULES: return ta_intl_plural_construct(state, call);
+        case TA_NATIVE_INTL_DATETIMEFORMAT: return ta_intl_date_construct(state, call);
+        case TA_NATIVE_INTL_COLLATOR: return ta_intl_collator_construct(state, call);
+        case TA_NATIVE_INTL_LISTFORMAT: return ta_intl_list_construct(state, call);
+        case TA_NATIVE_INTL_RELATIVETIMEFORMAT: return ta_intl_relative_construct(state, call);
+        case TA_NATIVE_INTL_DISPLAYNAMES: return ta_intl_display_construct(state, call);
+        case TA_NATIVE_INTL_DURATIONFORMAT: return ta_intl_duration_construct(state, call);
+        case TA_NATIVE_INTL_SEGMENTER: return ta_intl_segmenter_construct(state, call);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
+}
+
+bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation *invocation)
+{
+    return ta_intl_construct_call(state, &(ta_intl_call){invocation, true, invocation->args, 0, TA_INTL_DATES_ANY, {0}, NULL});
 }
 
 /* Intl.supportedValuesOf (ECMA-402 8.3.2): the values this implementation supports for a key. */
@@ -1151,7 +1156,7 @@ static bool ta_intl_locale_sensitive(ta_tinyscript_executor *state, const ta_nat
         subject[0] = ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
         if (subject[0].number != subject[0].number) return ta_ascii_value(state, ta_text("Invalid Date"));
     }
-    ta_intl_call call = {invocation, false, args, constructor, dates, {0}};
+    ta_intl_call call = {invocation, false, args, constructor, dates, {0}, NULL};
     bool made = constructor == TA_NATIVE_INTL_COLLATOR ? ta_intl_collator_construct(state, &call) :
                 constructor == TA_NATIVE_INTL_NUMBERFORMAT ? ta_intl_number_construct(state, &call) :
                 constructor == TA_NATIVE_INTL_DURATIONFORMAT ? ta_intl_duration_construct(state, &call) : ta_intl_date_construct(state, &call);
@@ -1164,6 +1169,72 @@ static bool ta_intl_locale_sensitive(ta_tinyscript_executor *state, const ta_nat
     return ta_push_slot(state, result);
 }
 
+/* %Intl%.[[FallbackSymbol]] (ECMA-402 9.1), a Symbol described "IntlLegacyConstructedSymbol": the
+ * session's, made at its first use and kept in the cache under "#fallback", which no tag spells. */
+static bool ta_intl_fallback_symbol(ta_tinyscript_executor *state, ta_binary64 *symbol)
+{
+    double cache;
+    if (!ta_intl_cache(state, &cache) || !ta_intl_field_get(state, &(ta_intl_field){cache, ta_text("#fallback")}, &symbol->bits)) return false;
+    if (ta_tag_kind(symbol->bits) == TA_SYMBOL) return true;
+    if (!ta_ascii_value(state, ta_text("IntlLegacyConstructedSymbol")) || !ta_symbol_operation(state, TA_INTRINSIC_SYMBOL_NEW)) return false;
+    *symbol = ta_pack_value(TA_SYMBOL, ta_pop(state));
+    if (!ta_push_slot(state, *symbol) || !ta_intl_field_set(state, &(ta_intl_field){cache, ta_text("#fallback")}, *symbol)) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
+/* Whether a receiver is an object with constructor's prototype in its chain (OrdinaryHasInstance). */
+static bool ta_intl_instance(ta_tinyscript_executor *state, const ta_intl_call *call, bool *instance)
+{
+    ta_binary64 prototype;
+    *instance = false;
+    if (!ta_object_type(ta_tag_kind(call->invocation->receiver.bits))) return true;
+    if (!ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, call->constructor), &prototype) ||
+        !ta_prototype_test(state, prototype, call->invocation->receiver)) return false;
+    *instance = ta_unpack_scalar(ta_pop_slot(state)) != 0;
+    return true;
+}
+
+/* ChainNumberFormat and ChainDateTimeFormat (16.1.1, 11.1.1): the format a call without new made,
+ * on the stack, becomes the [[FallbackSymbol]] property of a receiver that is an instance, and
+ * the receiver the result. */
+static bool ta_intl_chain(ta_tinyscript_executor *state, const ta_intl_call *call)
+{
+    bool instance;
+    ta_binary64 symbol, receiver = call->invocation->receiver;
+    if (!ta_intl_instance(state, call, &instance)) return false;
+    if (!instance) return true;
+    if (!ta_intl_fallback_symbol(state, &symbol) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    double descriptor = ta_pop(state);
+    ta_binary64 format = ta_pop_slot(state);
+    if (!ta_push_slot(state, format) || !ta_push_slot(state, ta_pack_value(TA_RECORD, descriptor)) || !ta_push_slot(state, format) ||
+        !ta_intl_put_top(state, descriptor, "value")) return false;
+    ta_binary64 values[3] = {receiver, symbol, ta_pack_value(TA_RECORD, descriptor)};
+    if (!ta_define_property(state, TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, (ta_native_arguments){values, 3})) return false;
+    ta_drop(state, 3);
+    return ta_push_slot(state, receiver);
+}
+
+/* UnwrapNumberFormat and UnwrapDateTimeFormat (16.5.2, 11.5.6): a receiver without the format's
+ * slots that is an instance gives its [[FallbackSymbol]] property instead. */
+static bool ta_intl_unwrap(ta_tinyscript_executor *state, const ta_intl_call *call, ta_binary64 *receiver)
+{
+    bool number = call->constructor == TA_NATIVE_INTL_NUMBERFORMAT, instance;
+    *receiver = call->invocation->receiver;
+    if (ta_intl_slots(state, *receiver, number ? TA_INTL_KIND_NUMBERFORMAT : TA_INTL_KIND_DATETIMEFORMAT)) return true;
+    if (!ta_intl_instance(state, call, &instance)) return false;
+    if (!instance) return true;
+    ta_binary64 symbol;
+    if (!ta_intl_fallback_symbol(state, &symbol)) return false;
+    ta_key key;
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    if (!ta_property_key(state, symbol, &key)) return false;
+    ta_chain_lookup(state, (ta_key_query){*receiver, &key}, &raw);
+    receiver->bits = raw;
+    return ta_tag_kind(raw) != TA_ACCESSOR ||
+        ta_replay_getter(state, &(ta_getter_read){raw, call->invocation->receiver, "an Intl format unwrapped through a getter"}, receiver);
+}
+
 bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation)
 {
     uint32_t id = (uint32_t)invocation->method.bits;
@@ -1174,7 +1245,18 @@ bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *i
         /* A call without new: NumberFormat, DateTimeFormat and Collator construct, new.target the
          * constructor itself; the others refuse. */
         if (!entry->callable) return ta_language_error(state, TA_ERROR_TYPEERROR, "Intl constructor requires 'new'");
-        return ta_intl_construct(state, &(ta_native_invocation){invocation->method, invocation->method, args});
+        /* Its new target the constructor itself; a park for the host's data makes the call itself again. */
+        ta_native_invocation construction = {invocation->method, invocation->method, args};
+        if (!ta_intl_construct_call(state, &(ta_intl_call){&construction, true, args, 0, TA_INTL_DATES_ANY, {0}, invocation})) return false;
+        return id == TA_NATIVE_INTL_COLLATOR || ta_intl_chain(state, &(ta_intl_call){invocation, false, args, id, TA_INTL_DATES_ANY, {0}, NULL});
+    }
+    if (id == TA_NATIVE_INTL_NUMBERFORMAT_FORMAT || id == TA_NATIVE_INTL_NUMBERFORMAT_RESOLVEDOPTIONS ||
+        id == TA_NATIVE_INTL_DATETIMEFORMAT_FORMAT || id == TA_NATIVE_INTL_DATETIMEFORMAT_RESOLVEDOPTIONS) {
+        uint32_t constructor = id <= TA_NATIVE_INTL_NUMBERFORMAT_BOUNDFORMAT ? TA_NATIVE_INTL_NUMBERFORMAT : TA_NATIVE_INTL_DATETIMEFORMAT;
+        ta_binary64 receiver;
+        if (!ta_intl_unwrap(state, &(ta_intl_call){invocation, false, args, constructor, TA_INTL_DATES_ANY, {0}, NULL}, &receiver)) return false;
+        ta_native_invocation unwrapped = {receiver, invocation->method, args};
+        return constructor == TA_NATIVE_INTL_NUMBERFORMAT ? ta_intl_number_method(state, &unwrapped) : ta_intl_date_method(state, &unwrapped);
     }
     switch (id) {
         case TA_NATIVE_INTL_NUMBERFORMAT_SUPPORTEDLOCALESOF: case TA_NATIVE_INTL_PLURALRULES_SUPPORTEDLOCALESOF:
@@ -1182,12 +1264,14 @@ bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *i
         case TA_NATIVE_INTL_LISTFORMAT_SUPPORTEDLOCALESOF: case TA_NATIVE_INTL_RELATIVETIMEFORMAT_SUPPORTEDLOCALESOF:
         case TA_NATIVE_INTL_DISPLAYNAMES_SUPPORTEDLOCALESOF: case TA_NATIVE_INTL_DURATIONFORMAT_SUPPORTEDLOCALESOF:
         case TA_NATIVE_INTL_SEGMENTER_SUPPORTEDLOCALESOF:
-            return ta_intl_supported_locales(state, &(ta_intl_call){invocation, false, invocation->args, 0, TA_INTL_DATES_ANY, {0}});
+            return ta_intl_supported_locales(state, &(ta_intl_call){invocation, false, invocation->args, 0, TA_INTL_DATES_ANY, {0}, NULL});
         case TA_NATIVE_INTL_GETCANONICALLOCALES: {
             ta_intl_list list;
             return ta_intl_locale_list(state, first, &list) && ta_intl_push_list(state, &list);
         }
         case TA_NATIVE_INTL_SUPPORTEDVALUESOF: return ta_intl_supported_values(state, first);
+        case TA_NATIVE_PROTO_TYPEDARRAY_TOLOCALESTRING: /* Only Array's visitor runs it (native.c), linked by its name. */
+            return ta_unsupported(state, "a typed array's toLocaleString in a program that does not name it");
         default: break;
     }
     if (id >= TA_NATIVE_INTL_LOCALE_TOSTRING && id <= TA_NATIVE_INTL_LOCALE_VARIANTS) return ta_intl_locale_method(state, id, invocation->receiver);

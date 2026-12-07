@@ -74,5 +74,22 @@ export function main() {
     return 12;
   // A missing currency is refused before the unit is read.
   if (!throws(TypeError, () => new Intl.NumberFormat("en", { style: "currency", unit: "test" }))) return 13;
+  // Called without new on an instance (ChainNumberFormat, ChainDateTimeFormat): the format is the
+  // instance's [[FallbackSymbol]] property, one symbol for both, and their methods unwrap it.
+  for (const C of [Intl.NumberFormat, Intl.DateTimeFormat]) {
+    const legacy = Object.create(C.prototype);
+    if (C.call(legacy, "en") !== legacy || C.prototype.resolvedOptions.call(legacy).locale !== "en" ||
+        typeof Object.getOwnPropertyDescriptor(C.prototype, "format").get.call(legacy) !== "function")
+      return 14;
+    const symbols = Object.getOwnPropertySymbols(legacy);
+    const property = Object.getOwnPropertyDescriptor(legacy, symbols[0]);
+    if (symbols.length !== 1 || symbols[0].description !== "IntlLegacyConstructedSymbol" || !(property.value instanceof C) ||
+        property.writable || property.enumerable || property.configurable || Object.getOwnPropertySymbols(C.call({})).length)
+      return 15;
+  }
+  if (Object.getOwnPropertySymbols(Intl.NumberFormat.call(Object.create(Intl.NumberFormat.prototype)))[0] !==
+      Object.getOwnPropertySymbols(Intl.DateTimeFormat.call(Object.create(Intl.DateTimeFormat.prototype)))[0] ||
+      !throws(TypeError, () => Intl.NumberFormat.call(Object.freeze(Object.create(Intl.NumberFormat.prototype)))))
+    return 16;
   return 0;
 }
