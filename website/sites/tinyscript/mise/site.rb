@@ -493,9 +493,14 @@ module Tinyscript
     # test262/expected-failures.txt lists it. The checkout is fetched into
     # build/test262.
     def test262_file = root.join('data/test262.xml')
-    TEST262_AREAS = [['all', 'All of test262, in strict mode', nil], ['language', 'Language syntax and semantics', 'language'],
+    TEST262_AREAS = [['all', 'All of test262, in strict mode (incl. Stage-3 & skipped)', nil], ['language', 'Language syntax and semantics', 'language'],
                      ['built-ins', 'Built-in objects', 'built-ins'], ['annexB', 'Annex B, web compatibility', 'annexB'],
                      ['intl402', 'Internationalization (ECMA-402)', 'intl402']].freeze
+    TEST262_IN_SCOPE_AREAS = [['in-scope', 'In-scope test262 (excludes Stage-3 & skipped)', nil],
+                              ['in-scope-language', 'Language syntax and semantics', 'language'],
+                              ['in-scope-built-ins', 'Built-in objects', 'built-ins'],
+                              ['in-scope-annexB', 'Annex B, web compatibility', 'annexB'],
+                              ['in-scope-intl402', 'Internationalization (ECMA-402)', 'intl402']].freeze
     TEST262_SKIPPED = %w[noStrict raw CanBlockIsTrue].freeze
     TEST262_INDEX_FORMAT = 3
 
@@ -663,13 +668,17 @@ module Tinyscript
         next if meta[:flags].intersect?(TEST262_SKIPPED)
 
         skipped = !match_test262_skip(skips, path, meta[:flags], meta[:features], meta[:includes]).nil?
-        [path, !skipped && !failing.include?(path)]
+        [path, !skipped && !failing.include?(path), skipped]
       end
-      rows = TEST262_AREAS.map do |id, label, area|
-        here = area ? outcomes.select { |path, _| path.start_with?("#{area}/") } : outcomes
-        { id: id, label: label, done: here.count { |_, ok| ok }, of: here.size }
+      in_scope_rows = TEST262_IN_SCOPE_AREAS.map do |id, label, area|
+        here = area ? outcomes.select { |path, _, skipped| !skipped && path.start_with?("#{area}/") } : outcomes.reject { |_, _, skipped| skipped }
+        { id: id, label: label, done: here.count { |_, ok, _| ok }, of: here.size }
       end
-      { test262: pin['commit'], tinyscript: commit, rows: rows }
+      all_rows = TEST262_AREAS.map do |id, label, area|
+        here = area ? outcomes.select { |path, _, _| path.start_with?("#{area}/") } : outcomes
+        { id: id, label: label, done: here.count { |_, ok, _| ok }, of: here.size }
+      end
+      { test262: pin['commit'], tinyscript: commit, rows: in_scope_rows + all_rows }
     end
 
     # The browsable test262 catalogue (Compatibility section, /compatibility/):

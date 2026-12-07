@@ -37,7 +37,7 @@
   <section id="differences">
     <heading>Where the two bets diverge</heading>
     <problem>Shrinking one ES5 engine onto a microcontroller is a very different problem from isolating thousands of untrusted modern JavaScript sessions on a server.</problem>
-    <passage>The first split is the language. Duktape targets ES5.1 with selected ES2015 extras like TypedArrays, Buffers and a Proxy subset — no let, arrow functions, classes, Promises, async/await, ES modules or TypeScript. tinyscript compiles modern strict JavaScript, ES modules and TypeScript hints (<metric src="../../data/test262.xml" row="all"/> of strict-mode test262 mid-rebuild).</passage>
+    <passage>The first split is the language. Duktape targets ES5.1 with selected ES2015 extras like TypedArrays, Buffers and a Proxy subset — no let, arrow functions, classes, Promises, async/await, ES modules or TypeScript. tinyscript compiles modern strict JavaScript, ES modules and TypeScript hints (<metric src="../../data/test262.xml" row="in-scope"/> of strict-mode test262 mid-rebuild).</passage>
     <passage>The second split is hostile-code safety and bounds. Duktape's own sandboxing guide calls 2.x sandboxing "not yet a complete solution" and warns that untrusted bytecode is memory-unsafe. Its optional DUK_USE_EXEC_TIMEOUT_CHECK fires only every 262,144 opcodes by default, skips C built-ins, is explicitly unreliable against malicious code and aborts with RangeError.</passage>
     <passage>tinyscript isolates sessions in caller-owned C11 buffers with explicit host messages and exact fuel metering (including built-ins) that pauses a call and resumes it later. It has no external security audit yet, so treat that as architecture rather than audited proof.</passage>
     <passage>The third split is single-engine footprint vs multi-session server density. Duktape wins minimum footprint for one standalone engine on a 64 kB device, yet isolated sessions require separate heaps at 78 to 118 kB each (27 kB in stripped lowmem). Duktape's shared-heap threads drop per-tenant memory isolation, keep a 96-slot value stack (768 to 1,536 B) idle before user data, and cannot hibernate.</passage>
@@ -45,7 +45,7 @@
     <table>
       <head><cell>Dimension</cell><cell>Duktape</cell><cell>tinyscript</cell></head>
       <row><cell>Primary job</cell><cell>ES5 on bare-metal / tiny C89</cell><cell>Dense modern JS in C11</cell></row>
-      <row><cell>Language today</cell><cell>ES5.1 + partial ES2015/2016</cell><cell><metric src="../../data/test262.xml" row="all"/> strict test262 (mid-rebuild)</cell></row>
+      <row><cell>Language today</cell><cell>ES5.1 + partial ES2015/2016</cell><cell><metric src="../../data/test262.xml" row="in-scope"/> strict test262 in-scope</cell></row>
       <row><cell>1-engine MCU RAM</cell><cell>1.5 to 78 kB (32-bit); 160 kB flash</cell><cell>Server/app C11 (not 64 kB MCU)</cell></row>
       <row><cell>Multi-session RAM</cell><cell>78–118 kB/heap; no hibernation</cell><cell>811 to 1,740 B; 0 B hibernated</cell></row>
       <row><cell>Bounding a call</cell><cell>256K-op timeout skips built-ins</cell><cell>Exact fuel; resumes, built-ins too</cell></row>

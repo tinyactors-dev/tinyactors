@@ -75,7 +75,7 @@ function decodeCBOR(bytes) {
   return read();
 }
 
-// Encode a v1 host reply frame [id, 1, value] for clock.now, random.next, console.write.
+// Encode a v1 host reply frame [1, id, value] for clock.now, random.next, console.write.
 function encodeHostReply(id, value) {
   const out = [];
   const pushUint = (major, n) => {
@@ -86,8 +86,8 @@ function encodeHostReply(id, value) {
     else out.push(hi | 26, (n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
   };
   pushUint(4, 3);
-  pushUint(0, id);
   pushUint(0, 1);
+  pushUint(0, id);
   if (value === null) {
     out.push(0xf6);
   } else {
@@ -174,15 +174,19 @@ export const engines = [
                 }
                 if (status === TS_EFFECT) {
                   const frame = decodeCBOR(readOutputBytes());
-                  const [id, method] = Array.isArray(frame) ? frame : [];
+                  const isNotification = Array.isArray(frame) && frame.length === 3 && frame[0] === 4;
+                  const id = isNotification ? 0 : (Array.isArray(frame) ? frame[1] : 0);
+                  const method = isNotification ? (Array.isArray(frame) ? frame[1] : '') : (Array.isArray(frame) ? frame[2] : '');
                   let replyValue;
                   if (method === 'clock.now') replyValue = Date.now();
                   else if (method === 'random.next') replyValue = Math.random();
                   else if (method === 'console.write') replyValue = null;
                   else throw new Error(`unsupported host effect: ${method}`);
-                  const reply = encodeHostReply(id, replyValue);
-                  const replied = writeAndCall(reply, (ptr, len) => ex.tinyscript_reply(ptr, len));
-                  if (replied !== TS_OK) throw new Error(`host reply failed (status ${replied})`);
+                  if (!isNotification) {
+                    const reply = encodeHostReply(id, replyValue);
+                    const replied = writeAndCall(reply, (ptr, len) => ex.tinyscript_reply(ptr, len));
+                    if (replied !== TS_OK) throw new Error(`host reply failed (status ${replied})`);
+                  }
                   continue;
                 }
                 throw new Error(readOutputText() || `runtime error (status ${status})`);

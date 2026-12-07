@@ -81,7 +81,7 @@
     <problem>Depending on an engine means knowing exactly what runs today.</problem>
     <passage>tinyscript is an early alpha: APIs will change, and its internals are not a contract. It runs every source as strict code, so with is always an error.</passage>
     <passage>Here is the honest number: the share of test262, the ECMAScript conformance suite, that passes today. It goes up with almost every commit.</passage>
-    <progress src="../../data/test262.xml">
+    <progress src="../../data/test262.xml" rows="in-scope in-scope-language in-scope-built-ins in-scope-annexB in-scope-intl402 all">
       <caption>Strict-mode test262 pass rates, derived automatically from <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt">tinyscript's expected-failures list</link>.</caption>
     </progress>
     <actions>

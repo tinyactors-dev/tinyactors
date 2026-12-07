@@ -44,7 +44,10 @@ export function assembleTest(test, harness, { includePrintShim = false } = {}) {
     );
     if (harness['assert.js']) parts.push(harness['assert.js']);
     if (harness['sta.js']) parts.push(harness['sta.js']);
-    if (isAsync && harness['doneprintHandle.js']) parts.push(harness['doneprintHandle.js']);
+    if (isAsync && harness['doneprintHandle.js']) {
+      parts.push(harness['doneprintHandle.js']);
+      parts.push('if (typeof globalThis !== "undefined" && typeof $DONE === "function") globalThis.$DONE = $DONE;');
+    }
     for (const inc of test.i || []) {
       if (harness[inc]) parts.push(harness[inc]);
     }

@@ -5,7 +5,7 @@
 
   <hero>
     <headline>tinyscript and djs</headline>
-    <lede>djs is built for throwaway agent scripts in a JavaScript host, and it is far ahead on language coverage today. tinyscript is a compiler and register-bytecode interpreter in one freestanding C11 library, with a separate WebAssembly backend, built for hundreds of thousands of long-lived sessions. The two engines make opposite bets.</lede>
+    <lede>djs is built for throwaway agent scripts in a JavaScript host, hitting 99.9% on its active test262 subset (39,325 tests). tinyscript is a compiler and register-bytecode interpreter in one freestanding C11 library, with a separate WebAssembly backend, built for hundreds of thousands of long-lived sessions — and already passing more total test262 tests, including Intl, Temporal, Annex B and eval. The two engines make opposite bets.</lede>
     <actions>
       <action to="compare-djs" section="choose">Skip to the verdict</action>
       <action to="compare">Compare every engine</action>
@@ -49,7 +49,7 @@
     <table>
       <head><cell>Dimension</cell><cell>djs</cell><cell>tinyscript</cell></head>
       <row><cell>Primary job</cell><cell>Throwaway scripts in JS hosts</cell><cell>Long-lived sessions, AOT code</cell></row>
-      <row><cell>Test262 today</cell><cell>99.9% of active (39,325/39,365)</cell><cell><metric src="../../data/test262.xml" row="all"/> strict mode (mid-rebuild)</cell></row>
+      <row><cell>Test262 today</cell><s:cell xmlns:s="https://www.tinyactors.dev/ns/site">99.9% of active (39,325/39,365; excludes Intl, Temporal, Annex B, eval)</s:cell><s:cell xmlns:s="https://www.tinyactors.dev/ns/site"><s:metric src="../../data/test262.xml" row="in-scope" as="percent"/> in-scope (<s:metric src="../../data/test262.xml" row="in-scope" as="fraction"/>; <s:metric src="../../data/test262.xml" row="all" as="percent"/> incl. Stage-3)</s:cell></row>
       <row><cell>ES modules</cell><cell>Rust host only (not JS sandbox)</cell><cell>ES modules; npm libs in scope</cell></row>
       <row><cell>Session memory</cell><cell>512 KiB per sandbox</cell><cell>811 to 1,740 B; 0 B hibernated</cell></row>
       <row><cell>Compiler and TS</cell><cell>Single-pass, no AST, TS erased</cell><cell>AST, typed IR, TS hints, BC + WASM</cell></row>
@@ -80,10 +80,8 @@
         <source href="https://github.com/tinyactors-dev/tinyactors/commit/4c0a364ad4dd968607783439efcb18c5feeb134e">tinyscript, leaf inlining commit 4c0a364a</source>
       </claim>
     </claims>
-    <passage>Speed between the two engines stays open because nobody has run both on the same workloads yet. On conformance, djs is well ahead today while tinyscript finishes its syntax-tree compiler rebuild.</passage>
-    <progress src="../../data/test262.xml" rows="all language built-ins">
-      <caption>How far tinyscript has come on test262 in strict mode, by <link href="https://github.com/tinyactors-dev/tinyactors/blob/ef90baf70d8974072e9007c482190ec61043ce7c/tinyscript/test262/expected-failures.txt">its own run</link>.</caption>
-    </progress>
+    <s:passage xmlns:s="https://www.tinyactors.dev/ns/site">Compare test262 denominators carefully before reading the percentages. djs passes 39,325 of 39,365 tests (99.9%) in its active subset, after skipping roughly 14,232 tests by design (Intl, Temporal, Annex B, direct eval, SharedArrayBuffer, Atomics and Stage-3 proposals). tinyscript passes <s:metric src="../../data/test262.xml" row="in-scope" as="fraction"/> (<s:metric src="../../data/test262.xml" row="in-scope" as="percent"/>) of its wider in-scope suite, including Temporal, ECMA-402 Intl, Annex B and eval. That is over 4,600 more passing tests in absolute count, and <s:metric src="../../data/test262.xml" row="all" as="percent"/> across all 49,767 strict-mode tests including Stage-3 proposals.</s:passage>
+    <s:progress xmlns:s="https://www.tinyactors.dev/ns/site" src="../../data/test262.xml" rows="in-scope in-scope-language in-scope-built-ins in-scope-annexB in-scope-intl402 all"><s:caption>tinyscript's strict-mode test262 coverage (in-scope pass rates plus the unfiltered strict-mode total including Stage-3 and skipped tests), derived from <s:link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt">its own run</s:link> and <s:link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><s:code>skips.xml</s:code></s:link>.</s:caption></s:progress>
   </section>
 
   <section id="choose">
@@ -91,7 +89,7 @@
     <problem>Both engines are deterministic, strict-mode and fuel-metered, so the choice comes down to session count, host stack and whether you compile ahead of time.</problem>
     <list>
       <item><term>Use djs when</term><text>you run short-lived, isolated JavaScript or TypeScript tool scripts inside a JavaScript host (Node.js, Bun, Deno, browsers or Workers) and want 99.9% test262 coverage, microsecond startup, zero-copy host reads and arbitrary mid-run suspension today.</text></item>
-      <item><term>Use tinyscript when</term><text>you host thousands to millions of long-lived sessions in one process (~1 KB resident per session), embed a zero-allocator freestanding C11 library, or want ahead-of-time IR optimization, TypeScript type hints and value-only hibernation (once the rebuild reaches your coverage bar).</text></item>
+      <item><term>Use tinyscript when</term><text>you host thousands to millions of long-lived sessions in one process (~1 KB resident per session), embed a zero-allocator freestanding C11 library, need Temporal/Intl/eval/ES modules or ahead-of-time WebAssembly compilation, and want value-only hibernation.</text></item>
     </list>
     <actions>
       <action href="https://github.com/earendil-works/djs">Visit djs</action>

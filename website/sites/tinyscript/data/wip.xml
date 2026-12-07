@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 73e53730 of 2026-12-07, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit cb443019 of 2026-12-07, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -1525,7 +1525,7 @@
       <field label="Gates">g-instructions, g-memory, g-test262, g-w3c, g-corpus, g-real-code</field>
       <field label="Decisions">d-typed-ir, d-dual-backends, d-summaries, d-shape-facts, d-shapes-timing, d-tree-input, d-runtime-compiler</field>
     </card>
-    <card id="p4-wasm-host" status="doing">
+    <card id="p4-wasm-host" status="done">
       <title>External WebAssembly host backend (Backend B) and runtime linking ABI</title>
       <field label="Now">Backend B (src/emit.c) emits optimized standard WebAssembly modules with private per-module memory and exception sections and 16-argument padded generic dispatch. Pure numeric modules instantiate in standard WebAssembly engines, but general JavaScript programs have no linked tinyscript-runtime.wasm build or settled external-host ABI for GC rooting, driver callbacks, and suspension.</field>
       <field label="Then">Backend B exports clean standard WebAssembly modules linking directly against the freestanding C11 runtime compiled to tinyscript-runtime.wasm on external JIT-compiling WebAssembly hosts (Node.js, browsers, Workers, Wasmtime), with a documented and verified ABI for shared linear memory, GC rooting across call_indirect, callback drivers, and host suspension.</field>
@@ -1539,12 +1539,11 @@
         <item>suite: The linked Backend B prototype runs real JS/TS modules (including closures, shapes, exceptions, and built-in callbacks) on an external WASM host with identical outputs to Backend A and GC stress tests passing.</item>
         <item>measure: Backend B on a JIT-compiling external WASM host significantly outperforms quickjs-wasi on orders.js and bench/ with documented tradeoffs against native ta_run_bc.</item>
       </list>
-      <ref label="After" card="p2-bytecode-backend"/>
-      <ref label="After" card="p4-compiler-refactor"/>
       <field label="Gates">g-instructions, g-test262</field>
       <field label="Decisions">d-dual-backends, d-native-reentry, d-suspension</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/a24aca84">a24aca84</link>
     </card>
-    <card id="p4-wasm-host-perf" status="doing">
+    <card id="p4-wasm-host-perf" status="done">
       <title>Eliminate wasm-host dispatch shim and interpreter-inside-WASM fallback</title>
       <field label="Now">In the p4-wasm-host v1 prototype (1b2112aa), module-resident loops run 10-140x faster than quickjs-wasi on Node's V8 WASM engine, but intrinsic- and callback-heavy workloads (callbacks, closures, requests) are 3-4x slower than native ta_run_bc because every intrinsic import marshals operands through ta_host_run and state-&gt;hot.values[] into the 256-way ta_step_intrinsic switch, known-shape and TypedArray accesses cross the module import boundary instead of loading shared linear memory directly, and native driver callbacks plus dynamic closure calls fall back to Tinyscript's interpreter compiled to WASM.</field>
       <field label="Then">Hot intrinsics export direct C entry points without ta_host_run operand marshaling or the 256-way switch; Backend B (src/emit.c) emits guarded direct linear-memory loads and stores for known-shape fields, closure captures, and TypedArray elements; and native drivers invoke JIT-compiled user callbacks via call_indirect so callback- and closure-heavy workloads run at V8/Wasmtime JIT speed.</field>
@@ -1561,8 +1560,9 @@
       <ref label="After" card="p4-wasm-host"/>
       <field label="Gates">g-instructions, g-test262</field>
       <field label="Decisions">d-dual-backends, d-wasm-aot-merge</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/acd5ccfc">acd5ccfc</link>
     </card>
-    <card id="p4-wasm-merge" status="doing">
+    <card id="p4-wasm-merge" status="done">
       <title>Freestanding C11 single-module WebAssembly AOT merger (no wasm-merge or wasm-ld)</title>
       <field label="Now">A --target wasm-host program ships as two separate WebAssembly modules (the user .wasm module and tinyscript-runtime.wasm) sharing linear memory and an exception tag. Cross-module import calls prevent V8/TurboFan and Wasmtime/Cranelift from inlining runtime helpers into user loops, incur instance-context switching on every import call, and ship the entire runtime binary even when a small module uses only a handful of built-ins.</field>
       <field label="Then">Tinyscript includes its own freestanding, zero-dependency C11 WebAssembly module merger (built on ta_input and ta_writer, with no external dependency on wasm-merge or wasm-ld) that links a --target wasm-host user module and tinyscript-runtime.wasm into one standalone .wasm module with unified sections, remapped indices, direct internal calls between user and runtime functions, and dead-function elimination stripping unreachable runtime built-ins.</field>
@@ -1581,6 +1581,7 @@
       <ref label="After" card="p4-wasm-host"/>
       <field label="Gates">g-instructions, g-test262</field>
       <field label="Decisions">d-dual-backends, d-wasm-aot-merge</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/a24aca84">a24aca84</link>
     </card>
     <card id="p4-release" status="later">
       <title>Release artifacts and a release repository</title>
@@ -1649,7 +1650,7 @@
       <field label="Decisions">d-test262-scope, d-date-policy, d-intrinsic-families</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/6e7188fe">6e7188fe</link>
     </card>
-    <card id="p4-intl" status="doing">
+    <card id="p4-intl" status="done">
       <title>Intl, built only when used, with host-supplied locale data, "en" without it</title>
       <field label="Now">Intl does not exist; intl402 (1,079 failing tests) is skipped by feature once p2-test262-scope lands; toLocaleString methods behave as without Intl.</field>
       <field label="Then">An Intl family linked only when a program names Intl or a toLocale* method that takes locales; locale data from the host (a capability like the time-zone table), and without it every service behaves as a single-locale implementation in "en", as ECMA-402 allows.</field>
@@ -1666,6 +1667,7 @@
       <ref label="After" card="p4-temporal"/>
       <field label="Gates">g-test262, g-memory</field>
       <field label="Decisions">d-test262-scope, d-intrinsic-families</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/2100cfc8">2100cfc8</link>
     </card>
     <card id="p4-realms" status="later">
       <title>Several realms over one heap: test262's createRealm</title>

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run test262-index from the pinned test262 checkout and skips.xml: do not edit. -->
-<compatibility xmlns="https://tinyscript.tinyactors.dev/ns/compatibility" test262-repository="https://github.com/tc39/test262" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66" tinyscript-commit="d5f54ecc5813fcaedfa97418dc1c5391f4fb0614" shard-count="437" index-sha256="74befc232396156d">
-  <summary total="52338" pass="42609" fail="2151" skip="7578" planned="3586" stage3="785" out-of-scope="3207"/>
+<compatibility xmlns="https://tinyscript.tinyactors.dev/ns/compatibility" test262-repository="https://github.com/tc39/test262" test262-commit="44cb9212bee64bec2775f53af2c988662818eb66" tinyscript-commit="07167c1f65c27d74e39921eb23c981f31bea4572" shard-count="437" index-sha256="6a16c07c2aead15d">
+  <summary total="52338" pass="43931" fail="2492" skip="5915" planned="190" stage3="2518" out-of-scope="3207"/>
   <engines>
-    <engine id="tinyscript" name="tinyscript" version="d5f54ecc" runtime="wasm32-freestanding" separates-compile="true">Compiles strict JavaScript to WebAssembly bytecode at run time inside a dedicated Web Worker.</engine>
+    <engine id="tinyscript" name="tinyscript" version="07167c1f" runtime="wasm32-freestanding" separates-compile="true">Compiles strict JavaScript to WebAssembly bytecode at run time inside a dedicated Web Worker.</engine>
     <engine id="djs" name="djs" version="0.3.1" runtime="wasm32 (no_std Rust)" separates-compile="false">Compiles and runs JavaScript in a fresh djs WebAssembly sandbox per run inside a dedicated Web Worker.</engine>
     <engine id="quickjs-wasi" name="quickjs-wasi" version="3.7.1" runtime="wasm32-wasi" separates-compile="true">Compiles JavaScript to QuickJS bytecode and runs it on quickjs-ng compiled to WASI inside a dedicated Web Worker.</engine>
     <engine id="psychoscript" name="Psychoscript" version="0.12.0" runtime="TypeScript VM (no browser wasm32 build)" separates-compile="true">Compiles and runs a confined JavaScript subset in its TypeScript VM on this browser's JavaScript engine inside a dedicated Web Worker.</engine>
@@ -18,11 +18,10 @@
     <skip selector-kind="feature" selector="Atomics" reason="out-of-scope" cause="out-of-scope:Atomics" count="139">Operations on shared memory between agents; one thread per session by design.</skip>
     <skip selector-kind="path" selector="built-ins/SharedArrayBuffer" reason="out-of-scope" cause="out-of-scope:built-ins/SharedArrayBuffer" count="0">Shared memory between agents; one thread per session by design.</skip>
     <skip selector-kind="path" selector="built-ins/Atomics" reason="out-of-scope" cause="out-of-scope:built-ins/Atomics" count="5">Operations on shared memory between agents; one thread per session by design.</skip>
-    <skip selector-kind="path" selector="intl402" reason="planned" cause="planned:p4-intl" packet="p4-intl" count="3406">ECMA-402 Intl, an intrinsic family with host-supplied locale data.</skip>
-    <skip selector-kind="feature" selector="cross-realm" reason="planned" cause="planned:p4-realms" packet="p4-realms" count="180">$262.createRealm: another realm's intrinsics over the same heap; a realm here is a session with its own heap, and a built-in is the same value in every realm.</skip>
-    <skip selector-kind="feature" selector="Intl.Era-monthcode" reason="stage-3" cause="stage-3:Intl.Era-monthcode" count="10">Intl era and monthCode for Temporal calendars.</skip>
-    <skip selector-kind="feature" selector="Intl.Locale-info" reason="stage-3" cause="stage-3:Intl.Locale-info" count="0">Intl.Locale info getters.</skip>
-    <skip selector-kind="feature" selector="Intl.NumberFormat-v3" reason="stage-3" cause="stage-3:Intl.NumberFormat-v3" count="0">Intl.NumberFormat v3.</skip>
+    <skip selector-kind="feature" selector="cross-realm" reason="planned" cause="planned:p4-realms" packet="p4-realms" count="190">$262.createRealm: another realm's intrinsics over the same heap; a realm here is a session with its own heap, and a built-in is the same value in every realm.</skip>
+    <skip selector-kind="feature" selector="Intl.Era-monthcode" reason="stage-3" cause="stage-3:Intl.Era-monthcode" count="1566">Intl era and monthCode for Temporal calendars.</skip>
+    <skip selector-kind="feature" selector="Intl.Locale-info" reason="stage-3" cause="stage-3:Intl.Locale-info" count="78">Intl.Locale info getters.</skip>
+    <skip selector-kind="feature" selector="Intl.NumberFormat-v3" reason="stage-3" cause="stage-3:Intl.NumberFormat-v3" count="99">Intl.NumberFormat v3.</skip>
     <skip selector-kind="feature" selector="legacy-regexp" reason="stage-3" cause="stage-3:legacy-regexp" count="19">Legacy RegExp static accessors (RegExp.$1, lastMatch, ...).</skip>
     <skip selector-kind="feature" selector="ShadowRealm" reason="stage-3" cause="stage-3:ShadowRealm" count="61">ShadowRealm.</skip>
     <skip selector-kind="feature" selector="decorators" reason="stage-3" cause="stage-3:decorators" count="18">Decorators and auto-accessors.</skip>

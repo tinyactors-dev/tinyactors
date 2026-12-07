@@ -67,8 +67,8 @@ function encodeHostReply(id, value) {
     else out.push(hi | 26, (n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255);
   };
   pushUint(4, 3);
-  pushUint(0, id);
   pushUint(0, 1);
+  pushUint(0, id);
   if (value === null) {
     out.push(0xf6);
   } else {
@@ -218,13 +218,14 @@ async function getRunner() {
             }
             if (status === TS_EFFECT || status === TS_NOTIFY) {
               const frame = decodeCBOR(readOutputBytes());
-              const isV2 = status === TS_NOTIFY;
-              const id = isV2 ? 0 : (Array.isArray(frame) ? frame[0] : 0);
-              const method = isV2 ? (Array.isArray(frame) ? frame[2] : '') : (Array.isArray(frame) ? frame[1] : '');
-              const args = isV2 ? (Array.isArray(frame) ? frame[3] : []) : (Array.isArray(frame) ? frame[2] : []);
+              const isNotification = status === TS_NOTIFY || (Array.isArray(frame) && frame.length === 3 && frame[0] === 4);
+              const id = isNotification ? 0 : (Array.isArray(frame) ? frame[1] : 0);
+              const method = isNotification ? (Array.isArray(frame) ? frame[1] : '') : (Array.isArray(frame) ? frame[2] : '');
+              const args = isNotification ? (Array.isArray(frame) ? frame[2] : []) : (Array.isArray(frame) ? frame[3] : []);
               let replyValue = null;
               if (method === 'console.write') {
-                const msg = Array.isArray(args) ? args.map(String).join(' ') : String(args ?? '');
+                const decodeArg = (arg) => (arg instanceof Uint8Array ? decoder.decode(arg) : String(arg ?? ''));
+                const msg = Array.isArray(args) ? args.map(decodeArg).join(' ') : decodeArg(args);
                 for (const line of msg.split(/\r?\n/)) {
                   if (line !== '') stdout.push(line);
                 }
@@ -239,7 +240,7 @@ async function getRunner() {
                   outcome: classifyOutcome({ test, refused: true, errorMessage: `unsupported host effect: ${method}`, stdout }),
                 };
               }
-              if (!isV2) {
+              if (!isNotification) {
                 const reply = encodeHostReply(id, replyValue);
                 const replied = writeAndCall(reply, (p, l) => ex.tinyscript_reply(p, l));
                 if (replied !== TS_OK) {

@@ -41,7 +41,7 @@
     <passage>Bounding and snapshots diverge sharply too. V8 terminates runaway calls asynchronously with TerminateExecution (and OOM can crash the host process), while startup snapshots carry compiled machine code and are strictly trusted inputs. tinyscript pauses on exact fuel to continue later, hibernates idle sessions as upgrade-safe pure CBOR values, and suspends in-flight generators or async functions with image-tied frame saves.</passage>
     <table>
       <head><cell>Dimension</cell><cell>V8 isolates</cell><cell>tinyscript</cell></head>
-      <row><cell>Language and speed</cell><cell>Full ES + WASM, 4-tier JIT</cell><cell><metric src="../../data/test262.xml" row="all"/> strict test262; interpreter</cell></row>
+      <row><cell>Language and speed</cell><cell>Full ES + WASM, 4-tier JIT</cell><cell><metric src="../../data/test262.xml" row="in-scope"/> strict test262; interpreter</cell></row>
       <row><cell>Boundary</cell><cell>Needs OS sandbox; JIT surface</cell><cell>No JIT; C11 buffers (unaudited)</cell></row>
       <row><cell>Memory per unit</cell><cell>Few MB (8–128 MB isolated-vm)</cell><cell>811 to 1,740 B; 0 B hibernated</cell></row>
       <row><cell>Bounding a call</cell><cell>Async timer kills execution</cell><cell>Exact fuel; pauses and resumes</cell></row>

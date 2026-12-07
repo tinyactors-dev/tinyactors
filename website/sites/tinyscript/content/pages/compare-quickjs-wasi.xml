@@ -44,7 +44,7 @@
     <passage>quickjs-wasi's ~1.2 MB raw snapshots capture closures and pending promises between calls, but fail if extensions, ordering or wasi-sdk change. tinyscript hibernates idle sessions as pure CBOR values that survive any engine upgrade, while mid-call generators and async functions suspend with frame saves tied to the current compiled image.</passage>
     <table>
       <head><cell>Dimension</cell><cell>quickjs-wasi</cell><cell>tinyscript</cell></head>
-      <row><cell>Language today</cell><cell>QuickJS-ng v0.18.0, ES modules</cell><cell><metric src="../../data/test262.xml" row="all"/> strict test262 (mid-rebuild)</cell></row>
+      <row><cell>Language today</cell><cell>QuickJS-ng v0.18.0, ES modules</cell><cell><metric src="../../data/test262.xml" row="in-scope"/> strict test262 in-scope</cell></row>
       <row><cell>TypeScript</cell><cell>Not built in</cell><cell>Erased, used as compiler hints</cell></row>
       <row><cell>VM / session RAM</cell><cell>~1.2 MB per WASM VM</cell><cell>811 to 1,740 B; 0 B hibernated</cell></row>
       <row><cell>Bounding</cell><cell>10k-tick interrupt aborts call</cell><cell>Exact fuel; call pauses/resumes</cell></row>
