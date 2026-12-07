@@ -1781,8 +1781,11 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         if (shape.replayed && !ta_replay_resume(state, &replay, count)) return false;
         state->replay = &replay;
     }
+    ta_binary64 date_invoke = ta_pack_value(TA_VOID, 0);
     bool ok = !construct && (id == TA_NATIVE_STATIC_REFLECT_GET || id == TA_NATIVE_STATIC_REFLECT_SET) ?
                   ta_reflect_property(state, (ta_reflect_call){id, args}, &access) :
+              !construct && id == TA_NATIVE_PROTO_DATE_TOJSON && ta_tag_kind(frame[1].bits) == TA_NATIVE ?
+                  ta_date_to_json_call(state, frame[0], &date_invoke) :
               construct ? ta_invoke_native_constructor(state, &(ta_native_invocation){frame[0], frame[1], args}) :
                           ta_invoke_native(state, &(ta_native_invocation){frame[0], frame[1], args});
     if (__builtin_expect(restartable, 0)) {
@@ -1791,6 +1794,11 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             state->hot.status = running;
             return ta_replay_start(state, &(ta_replay_request){&replay, frame, count, base, shape, truth_result});
         }
+    }
+    if (ok && ta_tag_kind(date_invoke.bits) != TA_VOID) {
+        state->hot.value_count = base;
+        return ta_invoke_start(state, &(ta_invoke_request){date_invoke,
+            ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + TA_NATIVE_PROTO_DATE_TOISOSTRING), truth_result});
     }
     /* The result, or the value a native throws (ta_throw_pending), on top of the stack. */
     ta_binary64 result = ok || state->hot.pending_error == TA_ERROR_THROW_VALUE ?

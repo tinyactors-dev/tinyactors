@@ -643,27 +643,36 @@ static bool ta_date_set(ta_tinyscript_executor *state, const ta_date_call *call,
 }
 
 /* Date.prototype.toJSON (21.4.4.37): toISOString unless the number conversion is not finite. */
-static bool ta_date_to_json(ta_tinyscript_executor *state, ta_binary64 receiver)
+bool ta_date_to_json_call(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 *invoke_target)
 {
     uint8_t kind = ta_tag_kind(receiver.bits);
     if (kind == TA_NULL || kind == TA_VOID) return ta_language_error(state, TA_ERROR_TYPEERROR, "Date.prototype.toJSON requires an object");
     if (!ta_box_object(state, receiver, TA_BOX_TO_OBJECT)) return false;
     ta_binary64 object = ta_pop_slot(state), primitive = object;
-    if (!ta_push_slot(state, object) || !ta_binary_primitive(state, &primitive, TA_HINT_NUMBER)) return false;
-    if (ta_tag_kind(primitive.bits) == TA_NUMBER && !ta_finite(primitive.number)) {
-        ta_drop(state, 1);
+    if (!ta_binary_primitive(state, &primitive, TA_HINT_NUMBER)) return false;
+    if (ta_tag_kind(primitive.bits) == TA_NUMBER && !ta_finite(primitive.number))
         return ta_push_slot(state, ta_pack_value(TA_NULL, 0));
-    }
-    if (!ta_ascii_value(state, ta_text("toISOString")) || !ta_property_access(state, TA_INTRINSIC_PROPERTY_READ)) return false;
-    ta_binary64 method = ta_pop_slot(state);
-    if (!ta_callable(method)) return ta_language_error(state, TA_ERROR_TYPEERROR, "toISOString is not callable");
-    if (method.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_DATE_TOISOSTRING).bits)
-        return ta_unsupported(state, "Date.prototype.toJSON calling a toISOString of the program's");
+    /* Fast path for an unmodified Date whose toISOString is the intrinsic; anything else (guest
+     * method, getter, Proxy, non-Date) delegates to TA_DRIVER_INVOKE for Invoke(O, "toISOString"). */
     const ta_boxed_record *date = ta_date_record(state, object);
-    if (!date) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a Date object.");
-    double time = date->primitive.number;
-    if (time != time) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid time value");
-    return ta_date_string(state, time, TA_DATE_PART_ISO);
+    if (date != NULL) {
+        ta_key key = ta_native_key(TA_NATIVE_PROTO_DATE_TOISOSTRING);
+        uint64_t method = ta_tag_prefix(TA_VOID);
+        if (ta_chain_lookup(state, (ta_key_query){object, &key}, &method) &&
+            method == ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_DATE_TOISOSTRING).bits) {
+            double time = date->primitive.number;
+            if (time != time) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid time value");
+            return ta_date_string(state, time, TA_DATE_PART_ISO);
+        }
+    }
+    if (invoke_target == NULL) return ta_unsupported(state, "Date.prototype.toJSON calling a toISOString of the program's");
+    *invoke_target = object;
+    return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+}
+
+static bool ta_date_to_json(ta_tinyscript_executor *state, ta_binary64 receiver)
+{
+    return ta_date_to_json_call(state, receiver, NULL);
 }
 
 /* Date.prototype[@@toPrimitive] (21.4.4.45). */

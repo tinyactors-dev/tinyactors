@@ -1311,6 +1311,9 @@ bool ta_date_construct(ta_tinyscript_executor *state, ta_binary64 new_target, ta
 /* A Date native's call: its id, its receiver, its arguments. */
 typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } ta_date_call;
 bool ta_date_method(ta_tinyscript_executor *state, const ta_date_call *call);
+/* Date.prototype.toJSON (21.4.4.37): runs ToObject + ToPrimitive(O, number), returning the ISO
+ * string directly for an unmodified Date or setting *invoke_target to O for TA_DRIVER_INVOKE. */
+bool ta_date_to_json_call(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 *invoke_target);
 /* The reply to a clock effect, on top of the stack: replaced by the form's Date or string. */
 bool ta_date_from_clock(ta_tinyscript_executor *state, enum ta_date_form form);
 /* ToPrimitive by an object's native methods (value.c): the record, the hint, the method (its

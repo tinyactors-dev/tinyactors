@@ -793,13 +793,18 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
             const ta_ordered_table *table = ta_table_at(state, ta_unpack_scalar(actual ? *actual : receiver), owner);
             return table && ta_push_slot(state, ta_pack_value(TA_NUMBER, table->size));
         }
-        /* Its own properties, then its prototype's (a method replaced there, Set.prototype.add = f), then
-         * the intrinsic method of its kind when no prototype record holds the name. */
+        /* Its own properties, then its prototype's (a method replaced there, Set.prototype.add = f,
+         * or an accessor getter), then the intrinsic method of its kind when no prototype record
+         * holds the name. */
         uint64_t chained = ta_tag_prefix(TA_VOID);
-        bool found = ta_chain_lookup(state, (ta_key_query){receiver, &key}, &chained) && ta_tag_kind(chained) != TA_ACCESSOR;
-        unsigned id = found ? 0 : ta_member_function(state, owner, &key);
-        if (found) value.bits = chained;
-        else if (id) { value = ta_pack_value(TA_NATIVE, id); found = true; }
+        bool found = ta_chain_lookup(state, (ta_key_query){receiver, &key}, &chained);
+        if (found) {
+            if (has) return ta_push(state, 1);
+            if (!ta_read_getter(state, actual ? *actual : receiver, &chained)) return false;
+            return ta_push_slot(state, (ta_binary64){.bits = chained});
+        }
+        unsigned id = ta_member_function(state, owner, &key);
+        if (id) { value = ta_pack_value(TA_NATIVE, id); found = true; }
         else found = ta_inherited_method(state, (ta_property_reference){owner, &key}, &value);
         return has ? ta_push(state, found) : ta_push_slot(state, value);
     }

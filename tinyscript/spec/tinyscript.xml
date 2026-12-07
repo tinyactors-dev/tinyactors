@@ -405,7 +405,7 @@
     <member path="Number.valueOf" status="implemented" prototype-length="0" evidence="tests/numeric-formatting.js">Return the receiver’s Number data, including positive zero from the intrinsic Number prototype. Unrelated receivers throw TypeError.</member>
     <member path="Number.toString" status="implemented" prototype-length="1" evidence="tests/numeric-radix.js">Radices 2 through 36 emit a shortest round-tripping binary64 significand. Where more than one exists, choose the closest and then the even significand. Decimal notation follows the ECMAScript exponential thresholds.</member>
     <member path="Number.toLocaleString" status="implemented" prototype-length="0" evidence="tests/intl-to-locale.js">Formats through an Intl.NumberFormat of the locales and options (ECMA-402 16.4.1): the built-in en data, or a locale's data from the host; in a program that never names Intl or a locale method, as toString does.</member>
-    <member path="BigInt.toString" status="implemented" prototype-length="1" evidence="tests/numeric-radix.js">Format the complete immutable integer in any radix from 2 to 36 using lowercase digits. Validate the receiver before coercing the radix.</member>
+    <member path="BigInt.toString" status="implemented" prototype-length="0" evidence="tests/numeric-radix.js">Format the complete immutable integer in any radix from 2 to 36 using lowercase digits. Validate the receiver before coercing the radix.</member>
     <member path="BigInt.valueOf" status="implemented" prototype-length="0" evidence="tests/numeric-radix.js">Return the receiver's BigInt value. Unrelated receivers, including the BigInt prototype object, throw TypeError.</member><member path="BigInt.toLocaleString" status="implemented" prototype-length="0" evidence="tests/intl-to-locale.js">Formats through an Intl.NumberFormat of the locales and options (ECMA-402 21.2.1), as Number.prototype.toLocaleString does; in a program that never names Intl or a locale method, as toString does.</member>
     <member path="Number.Number" status="partial" evidence="tests/intrinsic-constructors.js">The writable realm binding supports ordinary calls, new, aliases and Reflect.construct with a distinct newTarget. Calling returns a primitive Number and construction creates a branded wrapper. A call converts an object through Symbol.toPrimitive, valueOf and toString on guest frames; construction from an object with guest conversion methods is still open.</member>
     <member path="Object.Object" status="partial" evidence="tests/intrinsic-constructors.js">The writable realm binding supports calls, new, aliases and Reflect.construct. Calling or constructing with an object preserves its identity. An alternate newTarget creates a fresh object with that constructor’s prototype. Booleans, Numbers, BigInts, Symbols and strings receive branded wrappers.</member>
@@ -1599,7 +1599,7 @@ return -1;</body></method>
     <entry id="104" name="MAP_ITERATOR_NEXT"/>
     <entry id="105" name="SET_ITERATOR_NEXT"/>
     <entry id="106" name="STRING_ITERATOR_NEXT"/>
-    <entry id="107" name="GLOBAL_BIGINT"/>
+    <entry id="107" name="GLOBAL_BIGINT" restartable="true"/>
     <entry id="108" name="GLOBAL_NUMBER" restartable="true"/>
     <entry id="109" name="GLOBAL_OBJECT"/>
     <entry id="110" name="GLOBAL_STRING" restartable="true"/>

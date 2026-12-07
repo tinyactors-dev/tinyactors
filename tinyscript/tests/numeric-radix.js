@@ -6,7 +6,7 @@ export function main() {
     if (Infinity.toString(36) !== "Infinity" || NaN.toString(3) !== "NaN" || (-Infinity).toString(2) !== "-Infinity") return 5;
     const number = Number.prototype.toString;
     const bigint = BigInt.prototype.toString;
-    if ((10n).toString !== bigint || (10).toString !== number || bigint === number || bigint.length !== 1) return 6;
+    if ((10n).toString !== bigint || (10).toString !== number || bigint === number || bigint.length !== 0) return 6;
     if (Reflect.apply(number, Number.prototype, [2]) !== "0" || String(Number.prototype) !== "0") return 7;
     if (Reflect.apply(bigint, 1295n, [36]) !== "zz" || (-255n).toString(16) !== "-ff" || (0n).toString(2) !== "0") return 8;
     if (((-1n << 257n) + 1n).toString(36) !== "-crebgom451846hbi7tre10ofgijs06b39w51sf0da86q6f3ncv") return 9;
