@@ -323,6 +323,18 @@ typedef struct {
     bool closed;          /* Payloads go to overflow blocks until the next collection. */
 } ta_heap_overflow;
 
+/* A restartable native's conversion journal while its C call runs (d-native-coercion-replay): the
+ * replay driver's window array (journal, a handle) holds, from first on, the (object, primitive)
+ * pairs earlier conversions logged, logged of them; a conversion consumes them in order from cursor
+ * and, past the last, asks for the next (requested, with the object and how to convert it). It
+ * lives on the C stack of ta_call_native. */
+typedef struct {
+    uint32_t journal, first, logged, cursor;
+    ta_binary64 object;
+    uint8_t hint;
+    bool exotic, requested;
+} ta_replay;
+
 /* The executor: the state the run loop and the built-ins work on. One per host thread; the sessions
  * that share it take turns. Its first part is the running session's state, made from the session's
  * record on entry (ta_enter): the part the inline helpers reach first (builtin.h), up to hot.fields,
@@ -403,6 +415,7 @@ struct ta_tinyscript_executor {
     bool packing; /* The collection packs the main block to its live bytes (ta_pack_parked). */
     bool pressure; /* The collection is a running heap's whose gap is spent (ta_collect_under_pressure). */
     ta_tinyscript_invocation *current; /* The session swapped in, or NULL. */
+    ta_replay *replay; /* A restartable native's journal during its C call, else NULL; never kept. */
     /* Where the last thrown value was first thrown, for ta_tinyscript_read_exception: the session
      * that threw it, the value's bits, and the top frame's function and instruction then. A rethrow
      * of the same value (a catch's, a finally's) keeps the first site. Not the session's: it is read
@@ -844,7 +857,7 @@ bool ta_value_update(ta_tinyscript_executor *state);
 enum { TA_DRIVER_SLOTS = 8 };
 typedef enum {
     TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_VISIT, TA_DRIVER_ASYNC, TA_DRIVER_ASSIGN,
-    TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_SORT, TA_DRIVER_JSON, TA_DRIVER_REPLACE, TA_DRIVER_KINDS
+    TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_SORT, TA_DRIVER_JSON, TA_DRIVER_REPLACE, TA_DRIVER_REPLAY, TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
 /* How a driver resumes: its step, and the value its request returned or threw. */
@@ -993,6 +1006,9 @@ bool ta_json_stringify_start(ta_tinyscript_executor *state, const ta_json_string
 typedef struct { uint32_t id; const ta_binary64 *frame; uint32_t count, base; bool truth_result; } ta_replace_request;
 bool ta_replace_start(ta_tinyscript_executor *state, const ta_replace_request *request, bool *started);
 bool ta_replace_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+/* native.c: the replay driver, which converts what a restartable native asked for on guest frames
+ * and calls it again (d-native-coercion-replay). */
+bool ta_replay_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
 /* native.c */
 bool ta_argument_length(ta_tinyscript_executor *state, bool checked);
@@ -1000,8 +1016,9 @@ bool ta_argument_length(ta_tinyscript_executor *state, bool checked);
  * (d-call-overflow): the array handle the dispatch left for this frame. */
 bool ta_take_overflow(ta_tinyscript_executor *state);
 /* A native call's frame: the arguments it holds (width), whether a count follows them, whether it
- * constructs, and whether a bound receiver lies below it. */
-typedef struct { uint32_t width; bool counted, construct, has_receiver; } ta_native_frame;
+ * constructs, whether a bound receiver lies below it, and whether the replay driver at the top
+ * calls a restartable native again with its journal (d-native-coercion-replay). */
+typedef struct { uint32_t width; bool counted, construct, has_receiver, replayed; } ta_native_frame;
 bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape);
 bool ta_json_call(ta_tinyscript_executor *state, uint8_t intrinsic);
 /* Finishes the native that paused (hot.pending), its result pushed as its call would have, or the

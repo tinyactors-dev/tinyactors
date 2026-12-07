@@ -132,7 +132,7 @@ static bool ta_dispatch_native(ta_tinyscript_executor *state, uint32_t callee, b
     for (uint8_t i = 0; i < module->dispatch_hook_count; ++i)
         if (module->dispatch_hook_natives[i] == id) return true;
     *handled = true;
-    return ta_call_native(state, (ta_native_frame){arity, true, false, false});
+    return ta_call_native(state, (ta_native_frame){arity, true, false, false, false});
 }
 
 /* A call of the plain dispatch (ta_plain_dispatch) whose callee is a guest function: the operands
@@ -1397,11 +1397,11 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     case TA_INTRINSIC_CALL_UNARY: return ta_call_unary(invocation);
     case TA_INTRINSIC_CALL_NATIVE_FRAME: case TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME:
         return ta_call_native(invocation, (ta_native_frame){invocation->module->functions[callee].type->count - 3u, true,
-            intrinsic == TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME, false});
+            intrinsic == TA_INTRINSIC_CONSTRUCT_NATIVE_FRAME, false, false});
     case TA_INTRINSIC_CONSTRUCT_BOUND_FRAME:
-        return ta_call_native(invocation, (ta_native_frame){invocation->module->functions[callee].type->count - 4u, true, true, true});
+        return ta_call_native(invocation, (ta_native_frame){invocation->module->functions[callee].type->count - 4u, true, true, true, false});
     case TA_INTRINSIC_CALL_NATIVE: case TA_INTRINSIC_CALL_NATIVE_PAIR:
-        return ta_call_native(invocation, (ta_native_frame){intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR ? 2 : 1, false, false, false});
+        return ta_call_native(invocation, (ta_native_frame){intrinsic == TA_INTRINSIC_CALL_NATIVE_PAIR ? 2 : 1, false, false, false, false});
     case TA_INTRINSIC_FUNCTION_SLOT: case TA_INTRINSIC_DISPATCH_SLOT: {
         ta_binary64 value = invocation->hot.values[--invocation->hot.value_count];
         uint8_t kind = ta_tag_kind(value.bits);
@@ -2274,7 +2274,7 @@ static bool ta_dispatch_padded(ta_tinyscript_executor *state, const ta_instructi
                 for (uint8_t i = 0; i < module->dispatch_hook_count; ++i)
                     if (module->dispatch_hook_natives[i] == id) { hooked = true; break; }
                 if (!hooked)
-                    return ta_call_native(state, (ta_native_frame){supplied, false, false, false});
+                    return ta_call_native(state, (ta_native_frame){supplied, false, false, false, false});
             }
         }
     }

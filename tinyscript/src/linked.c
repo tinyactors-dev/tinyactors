@@ -405,7 +405,7 @@ static bool ta_linked_call_out(ta_tinyscript_executor *state)
     }
     if (!ta_push_bridge(state, base, ta_pack_value(TA_VOID, 0))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     state->module = program;
-    return ta_call_native(state, (ta_native_frame){width, counted, construct, has_receiver});
+    return ta_call_native(state, (ta_native_frame){width, counted, construct, has_receiver, false});
 }
 
 /* The image a compilation makes, refused when it needs what a linked image cannot have. */

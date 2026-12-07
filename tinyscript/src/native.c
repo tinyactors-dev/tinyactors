@@ -687,6 +687,161 @@ static bool ta_wide_overflow(ta_tinyscript_executor *state, const ta_wide_apply 
     return true;
 }
 
+/* The replay driver's operands (d-native-coercion-replay): the window array (the call's frame[0],
+ * its callee and its arguments, then the journal's (object, primitive) pairs), the argument count,
+ * whether the call constructs, the object to convert, how (its hint, plus TA_REPLAY_EXOTIC when its
+ * @@toPrimitive is guest code), OrdinaryToPrimitive's attempt, and how many pairs the journal holds. */
+enum { TA_REPLAY_WINDOW = 1, TA_REPLAY_COUNT, TA_REPLAY_CONSTRUCT, TA_REPLAY_OBJECT, TA_REPLAY_HOW, TA_REPLAY_ATTEMPT, TA_REPLAY_LOGGED };
+enum { TA_REPLAY_EXOTIC = 4 };
+typedef enum { TA_REPLAY_CONVERT, TA_REPLAY_EXOTIC_METHOD, TA_REPLAY_METHOD, TA_REPLAY_CONVERTED, TA_REPLAY_FINISHED } ta_replay_step;
+
+static uint32_t ta_replay_local(const ta_frame *driver, unsigned local)
+{
+    return (uint32_t)driver->locals[local].number;
+}
+
+static const ta_array *ta_replay_window(const ta_tinyscript_executor *state, const ta_frame *driver)
+{
+    return ta_array_at(state, (uint32_t)driver->locals[TA_REPLAY_WINDOW].bits);
+}
+
+/* Calls the native again with its window and the journal, which grew by one pair. */
+static bool ta_replay_call(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    const ta_array *window = ta_replay_window(state, driver);
+    uint32_t count = ta_replay_local(driver, TA_REPLAY_COUNT);
+    bool construct = ta_replay_local(driver, TA_REPLAY_CONSTRUCT) != 0;
+    if (window == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_driver_await(driver, TA_REPLAY_FINISHED);
+    if (construct && !ta_push_slot(state, ta_pack_value(TA_VOID, 0))) return false;
+    for (uint32_t i = 0; i < 2u + count; ++i)
+        if (!ta_push_slot(state, (ta_binary64){.bits = window->elements.values[i]})) return false;
+    return ta_push(state, count) && ta_call_native(state, (ta_native_frame){.width = count, .counted = true,
+        .construct = construct, .has_receiver = construct, .replayed = true});
+}
+
+/* Logs the conversion's primitive as the journal's next pair, in a new window array, and calls again. */
+static bool ta_replay_log(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 primitive)
+{
+    const ta_array *window = ta_replay_window(state, driver);
+    if (window == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint32_t used = window->elements.used, base = state->hot.value_count;
+    for (uint32_t i = 0; i < used; ++i)
+        if (!ta_push_slot(state, (ta_binary64){.bits = window->elements.values[i]}))
+            return false;
+    if (!ta_push_slot(state, driver->locals[TA_REPLAY_OBJECT]) || !ta_push_slot(state, primitive) ||
+        !ta_array_from_arguments(state, (ta_native_arguments){state->hot.values + base, used + 2u}, false)) return false;
+    driver->locals[TA_REPLAY_WINDOW] = ta_pop_slot(state);
+    driver->locals[TA_REPLAY_LOGGED] = (ta_binary64){.number = ta_replay_local(driver, TA_REPLAY_LOGGED) + 1.0};
+    state->hot.value_count = base;
+    return ta_replay_call(state, driver);
+}
+
+/* OrdinaryToPrimitive from the driver's attempt: each method in the hint's order, a getter's first. */
+static bool ta_replay_ordinary(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 object = driver->locals[TA_REPLAY_OBJECT];
+    unsigned hint = ta_replay_local(driver, TA_REPLAY_HOW) & ~(unsigned)TA_REPLAY_EXOTIC;
+    bool text = hint == TA_HINT_STRING || hint == TA_HINT_TEXT;
+    for (uint32_t attempt = ta_replay_local(driver, TA_REPLAY_ATTEMPT); attempt < 2; ++attempt) {
+        driver->locals[TA_REPLAY_ATTEMPT] = (ta_binary64){.number = attempt};
+        ta_key name = ta_native_key(text != (attempt != 0) ? TA_NATIVE_TOSTRING : TA_NATIVE_VALUEOF);
+        uint64_t method = ta_tag_prefix(TA_VOID);
+        if (!ta_record_lookup(state, (ta_record_key){ta_record_at(state, ta_unpack_scalar(object)), &name}, &method)) continue;
+        ta_binary64 callee = {.bits = method};
+        uint32_t step = TA_REPLAY_CONVERTED;
+        if (ta_tag_kind(method) == TA_ACCESSOR) {
+            ta_accessor_descriptor pair;
+            if (!ta_accessor_pair(state, method, &pair)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (!ta_callable(pair.get)) continue;
+            callee = pair.get;
+            step = TA_REPLAY_METHOD;
+        } else if (!ta_callable(callee)) continue;
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){callee, object, NULL, 0, step});
+    }
+    return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert object to primitive value");
+}
+
+/* Calls @@toPrimitive with the hint's name, or, when it is undefined or null, OrdinaryToPrimitive. */
+static bool ta_replay_exotic(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 method)
+{
+    uint8_t kind = ta_tag_kind(method.bits);
+    if (kind == TA_VOID || kind == TA_NULL) return ta_replay_ordinary(state, driver);
+    if (!ta_callable(method)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Symbol.toPrimitive is not a function");
+    unsigned hint = ta_replay_local(driver, TA_REPLAY_HOW) & ~(unsigned)TA_REPLAY_EXOTIC;
+    if (!ta_ascii_value(state, ta_text(hint == TA_HINT_DEFAULT ? "default" : hint == TA_HINT_NUMBER ? "number" : "string"))) return false;
+    ta_binary64 name = ta_pop_slot(state);
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){method, driver->locals[TA_REPLAY_OBJECT], &name, 1, TA_REPLAY_CONVERTED});
+}
+
+bool ta_replay_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
+{
+    if (input->how == TA_DRIVER_INPUT_THREW) return ta_driver_throw(state, driver, input->value);
+    ta_binary64 value = input->value;
+    switch ((ta_replay_step)input->step) {
+        case TA_REPLAY_CONVERT: {
+            if (!(ta_replay_local(driver, TA_REPLAY_HOW) & TA_REPLAY_EXOTIC)) return ta_replay_ordinary(state, driver);
+            ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
+            uint64_t method = ta_tag_prefix(TA_VOID);
+            ta_record_lookup(state, (ta_record_key){ta_record_at(state, ta_unpack_scalar(driver->locals[TA_REPLAY_OBJECT])), &special}, &method);
+            if (ta_tag_kind(method) != TA_ACCESSOR) return ta_replay_exotic(state, driver, (ta_binary64){.bits = method});
+            ta_accessor_descriptor pair;
+            if (!ta_accessor_pair(state, method, &pair)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (!ta_callable(pair.get)) return ta_replay_exotic(state, driver, ta_pack_value(TA_VOID, 0));
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){pair.get, driver->locals[TA_REPLAY_OBJECT], NULL, 0, TA_REPLAY_EXOTIC_METHOD});
+        }
+        case TA_REPLAY_EXOTIC_METHOD: return ta_replay_exotic(state, driver, value);
+        case TA_REPLAY_METHOD:
+            if (ta_callable(value))
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){value, driver->locals[TA_REPLAY_OBJECT], NULL, 0, TA_REPLAY_CONVERTED});
+            driver->locals[TA_REPLAY_ATTEMPT] = (ta_binary64){.number = ta_replay_local(driver, TA_REPLAY_ATTEMPT) + 1.0};
+            return ta_replay_ordinary(state, driver);
+        case TA_REPLAY_CONVERTED:
+            if (!ta_object_type(ta_tag_kind(value.bits))) return ta_replay_log(state, driver, value);
+            if (ta_replay_local(driver, TA_REPLAY_HOW) & TA_REPLAY_EXOTIC)
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Symbol.toPrimitive returned an object");
+            driver->locals[TA_REPLAY_ATTEMPT] = (ta_binary64){.number = ta_replay_local(driver, TA_REPLAY_ATTEMPT) + 1.0};
+            return ta_replay_ordinary(state, driver);
+        case TA_REPLAY_FINISHED: return ta_driver_return(state, driver, value);
+    }
+    return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+}
+
+/* A restartable native's call (window, its count, whether it constructs) that asked for a conversion
+ * needing guest code: the replay driver converts it and calls again, a new driver for a first call,
+ * the driver at the top for its own retry. */
+typedef struct { const ta_replay *replay; const ta_binary64 *frame; uint32_t count, base; ta_native_frame shape; bool truth_result; } ta_replay_request;
+
+static bool ta_replay_start(ta_tinyscript_executor *state, const ta_replay_request *request)
+{
+    const ta_replay *replay = request->replay;
+    ta_binary64 how = {.number = replay->hint | (replay->exotic ? TA_REPLAY_EXOTIC : 0u)};
+    if (request->shape.replayed) {
+        ta_frame *driver = ta_frame_top(state);
+        state->hot.value_count = driver->value_base;
+        driver->locals[TA_REPLAY_OBJECT] = replay->object;
+        driver->locals[TA_REPLAY_HOW] = how;
+        driver->locals[TA_REPLAY_ATTEMPT] = (ta_binary64){.number = 0};
+        ta_driver_continue(driver, TA_REPLAY_CONVERT);
+        return true;
+    }
+    /* The window stays on the stack, rooted, while its array is made above it. */
+    state->hot.value_count = (uint32_t)(request->frame - state->hot.values) + 2u + request->count;
+    if (!ta_push_slot(state, replay->object) ||
+        !ta_array_from_arguments(state, (ta_native_arguments){request->frame, 2u + request->count}, false)) return false;
+    ta_binary64 window = ta_pop_slot(state), object = ta_pop_slot(state);
+    ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
+        [TA_REPLAY_WINDOW - 1] = window, [TA_REPLAY_COUNT - 1] = {.number = request->count},
+        [TA_REPLAY_CONSTRUCT - 1] = {.number = request->shape.construct}, [TA_REPLAY_OBJECT - 1] = object,
+        [TA_REPLAY_HOW - 1] = how, [TA_REPLAY_ATTEMPT - 1] = {.number = 0}, [TA_REPLAY_LOGGED - 1] = {.number = 0},
+    };
+    state->hot.value_count = request->base;
+    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_REPLAY, .operands = operands,
+            .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;
+    ta_driver_continue(ta_frame_top(state), TA_REPLAY_CONVERT);
+    return true;
+}
+
 bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
 {
     uint32_t width = shape.width;
@@ -1173,10 +1328,31 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
     }
     if (construct && id == TA_NATIVE_GLOBAL_PROMISE)
         return ta_promise_native(state, &(ta_promise_native_call){id, frame[0], args, base, truth_result});
+    /* A restartable native's conversions that need guest code are replayed from its journal, or
+     * asked for, which unwinds it to the replay driver (d-native-coercion-replay). */
+    ta_replay replay = {0};
+    uint32_t running = state->hot.status;
+    bool restartable = id < TA_NATIVE_COUNT && ta_native_restartable[id] && ta_tag_kind(frame[1].bits) == TA_NATIVE && state->replay == NULL;
+    if (__builtin_expect(restartable, 0)) {
+        if (shape.replayed) {
+            const ta_frame *driver = ta_frame_top(state);
+            replay.journal = (uint32_t)driver->locals[TA_REPLAY_WINDOW].bits;
+            replay.first = 2u + count;
+            replay.logged = ta_replay_local(driver, TA_REPLAY_LOGGED);
+        }
+        state->replay = &replay;
+    }
     bool ok = !construct && (id == TA_NATIVE_STATIC_REFLECT_GET || id == TA_NATIVE_STATIC_REFLECT_SET) ?
                   ta_reflect_property(state, (ta_reflect_call){id, args}, &access) :
               construct ? ta_invoke_native_constructor(state, &(ta_native_invocation){frame[0], frame[1], args}) :
                           ta_invoke_native(state, &(ta_native_invocation){frame[0], frame[1], args});
+    if (__builtin_expect(restartable, 0)) {
+        state->replay = NULL;
+        if (!ok && replay.requested && state->hot.status == TA_TINYSCRIPT_UNSUPPORTED && !state->hot.pending_error) {
+            state->hot.status = running;
+            return ta_replay_start(state, &(ta_replay_request){&replay, frame, count, base, shape, truth_result});
+        }
+    }
     /* The result, or the value a native throws (ta_throw_pending), on top of the stack. */
     ta_binary64 result = ok || state->hot.pending_error == TA_ERROR_THROW_VALUE ?
         state->hot.values[state->hot.value_count - 1] : ta_pack_value(TA_VOID, 0);

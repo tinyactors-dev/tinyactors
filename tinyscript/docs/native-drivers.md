@@ -393,6 +393,26 @@ are the built-in ones keeps the guest body.
 Its operands: the function, the string, the calls' arguments, the replacements so far, the next call
 and the position's index among a call's arguments.
 
+## The replay driver
+
+The kind `TA_DRIVER_REPLAY` (`src/native.c`) converts the arguments, options and property-bag fields
+of a restartable native: one whose `native-abi` entry is `restartable="true"`
+(`ta_native_restartable`), as Date's constructor and setters, the RegExp methods and every Temporal
+native are. While such a native's C call runs, `state->replay` points to its journal. A conversion
+that needs guest code (`ta_primitive_by_methods`: a valueOf, toString or @@toPrimitive of the
+program's, or a getter for one) takes the primitive the journal logged at its cursor, or, past the
+last, asks for the next and unwinds the native, which has changed nothing yet. `ta_call_native` then
+starts the driver, which runs ToPrimitive on guest frames, logs the object and its primitive, and
+calls the native again from the start; the journal answers its conversions in order, so the same
+object passed twice converts twice, and a throw stops the conversions after it. A retry that asks for
+another conversion continues the same driver. A native marked restartable must make no observable
+change before its last conversion.
+
+Its operands: an array holding the call's `frame[0]`, its callee, its arguments and then the
+journal's (object, primitive) pairs; the argument count; whether the call constructs; the object to
+convert; its hint, with `TA_REPLAY_EXOTIC` when its @@toPrimitive is the program's;
+OrdinaryToPrimitive's attempt; and how many pairs the journal holds.
+
 ## What a new driver needs
 
 1. A kind in `ta_driver_kind` and its steps in `ta_driver_kinds`.

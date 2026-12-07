@@ -143,6 +143,32 @@ static bool ta_primitive_refused(ta_tinyscript_executor *state)
     return state->hot.status == TA_TINYSCRIPT_UNSUPPORTED || state->hot.pending_error ? false : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }
 
+/* A conversion that needs guest code, met by a native: the primitive a restartable native's journal
+ * logged for it at the cursor, or the request for it, which unwinds the native's C call to the replay
+ * driver (d-native-coercion-replay); for any other native, refused. The journal's object must be
+ * this one: a native whose replay meets other objects is not deterministic. Exotic: the conversion
+ * is the object's @@toPrimitive, else its valueOf or toString. */
+static bool ta_primitive_replayed(ta_tinyscript_executor *state, ta_primitive_call call, bool exotic)
+{
+    const char *reason = exotic ? "converting an object whose Symbol.toPrimitive is guest code, where no guest frame runs it" :
+        "converting an object whose conversion method is guest code, where no guest frame runs it";
+    ta_replay *replay = state->replay;
+    if (replay == NULL) return ta_unsupported(state, reason);
+    ta_binary64 object = ta_pack_value(TA_RECORD, call.record->identity);
+    if (replay->cursor < replay->logged) {
+        const ta_array *journal = ta_array_at(state, replay->journal);
+        uint32_t at = replay->first + 2u * replay->cursor++;
+        if (journal == NULL || journal->elements.values[at] != object.bits) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        call.result->bits = journal->elements.values[at + 1];
+        return true;
+    }
+    replay->requested = true;
+    replay->object = object;
+    replay->hint = (uint8_t)call.hint;
+    replay->exotic = exotic;
+    return ta_unsupported(state, reason);
+}
+
 /* ToPrimitive by @@toPrimitive (exotic) or, else, OrdinaryToPrimitive, when the methods are natives. */
 static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_call call)
 {
@@ -164,11 +190,11 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_
             /* A guest method is called on a guest frame: a native conversion that skipped it would
              * answer without the object's own valueOf or toString, so it is refused instead. */
             if (ta_tag_kind(method) == TA_FUNCTION || ta_tag_kind(method) == TA_ACCESSOR)
-                return ta_unsupported(state, "converting an object whose conversion method is guest code, where no guest frame runs it");
+                return ta_primitive_replayed(state, (ta_primitive_call){record, hint, method, result}, false);
             if (ta_tag_kind(method) != TA_NATIVE) continue;
         } else if (ta_tag_kind(method) == TA_FUNCTION || ta_tag_kind(method) == TA_ACCESSOR)
             /* @@toPrimitive is guest code, refused as a guest valueOf or toString is. */
-            return ta_unsupported(state, "converting an object whose Symbol.toPrimitive is guest code, where no guest frame runs it");
+            return ta_primitive_replayed(state, (ta_primitive_call){record, hint, method, result}, true);
         else if (ta_tag_kind(method) != TA_NATIVE) /* GetMethod (7.3.11): a value that is not callable. */
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Symbol.toPrimitive is not a function");
         switch ((uint32_t)method) {
