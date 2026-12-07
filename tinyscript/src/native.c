@@ -121,6 +121,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
     if (ta_temporal_native(id)) return ta_temporal_method(state, &(ta_temporal_call){id, receiver, args});
     if (id >= TA_NATIVE_GLOBAL_REQUEST && id <= TA_NATIVE_PROTO_RESPONSE_TEXT) return ta_fetch_method(state, &(ta_web_call){id, receiver, args});
     if (id >= TA_NATIVE_GLOBAL_EVENTTARGET && id <= TA_NATIVE_GET_EVENT_TYPE) return ta_events_method(state, &(ta_web_call){id, receiver, args});
+    if (id == TA_NATIVE_GLOBAL_SETTIMEOUT || id == TA_NATIVE_GLOBAL_CLEARTIMEOUT) return ta_timer_method(state, &(ta_web_call){id, receiver, args});
     unsigned error = ta_constructors[ta_constructor_slots[id]].error;
     if (error) return ta_invoke_error(state, &(ta_error_construction){error, args, ta_pack_value(TA_VOID, 0)});
     if (id == TA_NATIVE_STATIC_ERROR_ISERROR)
@@ -165,10 +166,10 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
              * several are formatted into one message. The reply leaves the call's undefined result. */
             if (!args.count) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
             if (args.count == 1 ? !ta_push_slot(state, arg) : !ta_console_message(state, args)) return false;
-            state->effect_undefined_result = true;
+            state->effect_result = ta_pack_value(TA_VOID, 0).bits;
             if (ta_effect(state, TA_INTRINSIC_LOG_VALUE)) return true;
             if (state->hot.status != TA_TINYSCRIPT_EFFECT && state->hot.status != TA_TINYSCRIPT_NOTIFY)
-                state->effect_undefined_result = false;
+                state->effect_result = 0;
             return false;
         case TA_NATIVE_STATIC_REFLECT_SET: case TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY: case TA_NATIVE_STATIC_REFLECT_GET: case TA_NATIVE_STATIC_REFLECT_HAS: case TA_NATIVE_STATIC_REFLECT_OWNKEYS:
         case TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF: case TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF:

@@ -1183,6 +1183,73 @@ static int time_zone_data(ta_bytes name, ta_buffer *output)
     return !writer.failed;
 }
 
+/* The program's pending timers (timer.set), each with its deadline on the monotonic clock in
+ * milliseconds, in the order they were set: the first of the earliest deadline fires first. */
+typedef struct { uint64_t id; double deadline; } cli_timer;
+static struct { cli_timer *items; size_t count, capacity; } timers;
+
+static double monotonic_milliseconds(void)
+{
+    struct timespec time;
+    clock_gettime(CLOCK_MONOTONIC, &time);
+    return (double)time.tv_sec * 1000 + (double)time.tv_nsec / 1e6;
+}
+
+static int timer_add(uint64_t id, double delay)
+{
+    if (timers.count == timers.capacity) {
+        size_t capacity = timers.capacity ? timers.capacity * 2 : 16;
+        cli_timer *items = realloc(timers.items, capacity * sizeof *items);
+        if (items == NULL) return 0;
+        timers.items = items;
+        timers.capacity = capacity;
+    }
+    timers.items[timers.count++] = (cli_timer){id, monotonic_milliseconds() + delay};
+    return 1;
+}
+
+static void timer_remove(size_t index)
+{
+    memmove(&timers.items[index], &timers.items[index + 1], (timers.count - index - 1) * sizeof *timers.items);
+    --timers.count;
+}
+
+/* The first timer of the earliest deadline, once it has come: answered [2, id, undefined]. */
+static int timer_fire(ta_tinyscript_invocation *invocation)
+{
+    size_t next = 0;
+    for (size_t index = 1; index < timers.count; ++index)
+        if (timers.items[index].deadline < timers.items[next].deadline) next = index;
+    double wait = timers.items[next].deadline - monotonic_milliseconds();
+    if (wait > 0) {
+        struct timespec pause = {(time_t)(wait / 1000), (long)((wait - (double)(time_t)(wait / 1000) * 1000) * 1e6)};
+        while (nanosleep(&pause, &pause) != 0 && errno == EINTR) {}
+    }
+    uint64_t id = timers.items[next].id;
+    timer_remove(next);
+    uint8_t bytes[TA_WIRE_REPLY_BYTES];
+    ta_buffer output = {bytes, sizeof bytes, 0};
+    ta_writer writer = {&output, false};
+    ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, id});
+    ta_write(&writer, (ta_bytes){(const uint8_t[]){TA_CBOR_UNDEFINED}, 1});
+    return !writer.failed && ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK;
+}
+
+/* A timer.set request, [1, id, "timer.set", [delay]], or a timer.cancel notification, [4, "timer.cancel", [id]]. */
+static int timer_frame(const ta_wire_frame *frame, ta_bytes arguments, uint64_t count)
+{
+    ta_wire_value argument;
+    if (count != 1 || !ta_wire_value_read(&arguments, &argument) || argument.kind != TA_WIRE_NUMBER) return 0;
+    if (frame->kind == TA_WIRE_ASYNC_REQUEST) return ta_equal(frame->method, text("timer.set")) && timer_add(frame->id, argument.number);
+    if (frame->kind != TA_WIRE_NOTIFICATION || !ta_equal(frame->method, text("timer.cancel"))) return 0;
+    for (size_t index = 0; index < timers.count; ++index)
+        if ((double)timers.items[index].id == argument.number) {
+            timer_remove(index);
+            break;
+        }
+    return 1;
+}
+
 /* Host protocol version 2: a console.write notification is written out; a clock.now or random.next
  * request is answered with [2, id, value], an intl.localeData request with the locale's data, an
  * intl.timeZone request with the zone's rules, and
@@ -1194,6 +1261,8 @@ static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
     if (!ta_wire_read_frame(message, &frame)) return 0;
     ta_bytes arguments = frame.arguments;
     if (!ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &count)) return 0;
+    if (ta_equal(frame.method, text("timer.set")) || ta_equal(frame.method, text("timer.cancel")))
+        return timer_frame(&frame, arguments, count);
     /* console.write: the built-in's notification, or a tinyscript:host request of it, answered null. */
     if (ta_equal(frame.method, text("console.write"))) {
         ta_wire_value argument;
@@ -1375,6 +1444,16 @@ static int run_program(const command *options, const program_run *run)
         status = ta_tinyscript_run(invocation, remaining, &outcome);
         remaining -= outcome.instructions;
         if (status == TA_TINYSCRIPT_DONE) {
+            /* Pending timers fire one at a time, each followed by the jobs its reply queued; the
+             * result is the program's once none is left (an async main's promise settles by then). */
+            ta_tinyscript_status jobs = TA_TINYSCRIPT_DONE;
+            while (timers.count && jobs == TA_TINYSCRIPT_DONE)
+                jobs = timer_fire(invocation) ? ta_tinyscript_run_jobs(invocation) : TA_TINYSCRIPT_TRAP;
+            if (jobs == TA_TINYSCRIPT_OK) continue;
+            if (jobs != TA_TINYSCRIPT_DONE) {
+                status = jobs;
+                break;
+            }
             int printed = outcome.has_result ? print_result(options, invocation) : 1;
             if (printed == RESULT_FAILED) {
                 ta_tinyscript_close_realm(invocation);

@@ -230,7 +230,7 @@
   <feature key="web-platform:atob" status="implemented" frequency="0.0082" projects="9" everyday-projects="2" tier="complete" keys="@atob"/>
   <feature key="web-platform:btoa" status="implemented" frequency="0.0046" projects="8" everyday-projects="0" tier="complete" keys="@btoa"/>
   <feature key="web-platform:performance" status="partial" frequency="0.0055" projects="8" everyday-projects="0" tier="complete" keys="@performance"/>
-  <feature key="web-platform:structuredClone" status="planned" frequency="0.0102" projects="7" everyday-projects="2" tier="complete" keys="@structuredClone"/>
+  <feature key="web-platform:structuredClone" status="planned" frequency="0.0102" projects="7" everyday-projects="2" tier="complete" keys="@structuredClone"/><feature key="web-platform:setTimeout" status="partial" frequency="0.0824" projects="11" everyday-projects="10" tier="everyday" keys="@setTimeout"/><feature key="web-platform:clearTimeout" status="implemented" frequency="0.0329" projects="9" everyday-projects="6" tier="everyday" keys="@clearTimeout"/>
   <member area="builtins" path="AggregateError" status="partial" claimed="false" frequency="0.0014" projects="5" everyday-projects="0" tier="complete" keys="@AggregateError"/>
   <member area="builtins" path="AggregateError.AggregateError" status="partial" claimed="true" frequency="0.0014" projects="5" everyday-projects="0" tier="complete" keys="@AggregateError"/>
   <member area="builtins" path="AggregateError.errors" status="implemented" claimed="true" frequency="0.0107" projects="9" everyday-projects="2" tier="complete" keys=".errors"/>
@@ -1324,7 +1324,7 @@
     <key name=".now" share="0.0873" projects="11" everyday-projects="9"/>
     <key name=".output" share="0.0853" projects="10" everyday-projects="9"/>
     <key name="@console.error" share="0.0843" projects="10" everyday-projects="10"/>
-    <key name="@setTimeout" share="0.0824" projects="11" everyday-projects="10"/>
+    
     <key name=".code" share="0.0746" projects="10" everyday-projects="8"/>
     <key name=".object" share="0.0745" projects="9" everyday-projects="7"/>
     <key name=".string" share="0.0744" projects="9" everyday-projects="6"/>
@@ -1376,7 +1376,7 @@
     <key name=".write" share="0.0340" projects="10" everyday-projects="6"/>
     <key name=".current" share="0.0335" projects="10" everyday-projects="7"/>
     <key name="@document" share="0.0333" projects="10" everyday-projects="4"/>
-    <key name="@clearTimeout" share="0.0329" projects="9" everyday-projects="6"/>
+    
     <key name="@process.exitCode" share="0.0329" projects="9" everyday-projects="2"/>
     <key name=".body" share="0.0327" projects="9" everyday-projects="7"/>
     <key name=".destroy" share="0.0327" projects="10" everyday-projects="4"/>

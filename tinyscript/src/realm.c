@@ -180,7 +180,7 @@ static bool ta_at_rest(const ta_tinyscript_executor *executor)
     return ta_heap_packed(executor) &&
         (status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_DONE || status == TA_TINYSCRIPT_THROWN) &&
         !executor->hot.value_count && !executor->frame_count && !executor->hot.pending_error &&
-        !executor->hot.importing_data && !executor->effect_truth_result && !executor->effect_undefined_result &&
+        !executor->hot.importing_data && !executor->effect_truth_result && !executor->effect_result &&
         !executor->effect_date_result && !executor->promise_jobs && !executor->pending_requests &&
         executor->resume_kind == TA_TINYSCRIPT_NEXT &&
         !executor->cli_arguments.count && !executor->effect.request && !executor->effect.instructions &&
@@ -899,7 +899,8 @@ static bool ta_between_calls(ta_tinyscript_executor *realm)
         realm->fuel_credit = 0;
         realm->module = ta_linked_program(realm->module);
         realm->effect = (ta_tinyscript_outcome){0};
-        realm->effect_truth_result = realm->effect_undefined_result = false;
+        realm->effect_truth_result = false;
+        realm->effect_result = 0;
         realm->effect_date_result = 0;
         realm->effect_intl_result = false;
         realm->resume_kind = TA_TINYSCRIPT_NEXT;
@@ -979,6 +980,14 @@ static ta_tinyscript_status ta_executor_run_jobs(ta_tinyscript_executor *realm)
     if (realm->initializing) return (ta_tinyscript_status)realm->hot.status;
     if (!realm->promise_jobs) return TA_TINYSCRIPT_DONE;
     uint32_t previous = realm->hot.status;
+    /* The preceding call's result stays the realm's once the jobs ran: it waits below the driver as an
+     * export's outcome does, so an async main's promise is read after the timers that settle it. */
+    ta_promise_outcome kept = {{.bits = realm->result_bits}, previous == TA_TINYSCRIPT_DONE && realm->effect.has_result, false,
+                               realm->result_type};
+    if (!kept.has_result) kept = (ta_promise_outcome){ta_pack_value(TA_VOID, 0), false, false, TA_VOID};
+    const ta_tinyscript_outcome effect = realm->effect;
+    const uint8_t lane = realm->result_type;
+    const uint64_t bits = realm->result_bits;
     ta_clear_frames(realm);
     realm->hot.value_count = 0;
     realm->result_type = TA_VOID;
@@ -988,12 +997,15 @@ static ta_tinyscript_status ta_executor_run_jobs(ta_tinyscript_executor *realm)
     realm->cli_arguments = (ta_wire_join){0};
     realm->resume_kind = TA_TINYSCRIPT_NEXT;
     realm->hot.status = TA_TINYSCRIPT_YIELD;
-    if (ta_promise_drain(realm, &(ta_promise_outcome){ta_pack_value(TA_VOID, 0), false, false, TA_VOID})) return TA_TINYSCRIPT_OK;
-    /* Nothing ran: the realm stays between calls, its jobs queued. */
+    if (ta_promise_drain(realm, &kept)) return TA_TINYSCRIPT_OK;
+    /* Nothing ran: the realm stays between calls, its jobs queued and its result kept. */
     ta_clear_frames(realm);
     realm->hot.value_count = 0;
     realm->promise_draining = false;
     realm->hot.status = previous;
+    realm->effect = effect;
+    realm->result_type = lane;
+    realm->result_bits = bits;
     return TA_TINYSCRIPT_LIMIT;
 }
 
@@ -2407,9 +2419,9 @@ static ta_tinyscript_status ta_complete_effect(ta_tinyscript_executor *invocatio
             }
         } else if (reply.kind != TA_WIRE_NULL) {
             return TA_TINYSCRIPT_INVALID;
-        } else if (invocation->effect_undefined_result) {
-            if (!ta_push_slot(invocation, ta_pack_value(TA_VOID, 0))) return TA_TINYSCRIPT_LIMIT;
-            invocation->effect_undefined_result = false;
+        } else if (invocation->effect_result) {
+            if (!ta_push_slot(invocation, (ta_binary64){.bits = invocation->effect_result})) return TA_TINYSCRIPT_LIMIT;
+            invocation->effect_result = 0;
         }
     }
     if (invocation->effect_truth_result) {

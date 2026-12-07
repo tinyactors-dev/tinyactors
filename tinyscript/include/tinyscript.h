@@ -427,7 +427,9 @@ ta_tinyscript_status ta_tinyscript_call(ta_tinyscript_invocation *realm, const t
  * left, so a run that would run out ends between jobs and keeps the rest queued, in order. Call this
  * between calls, at the embedder's next stable point and before the realm's next event: OK starts
  * the jobs as a call of their own, which ta_tinyscript_run drives like any call (with its own fuel;
- * DONE with no result once the jobs it started are done, maybe with more left: call again). DONE
+ * DONE once the jobs it started are done, maybe with more left: call again). That DONE keeps the
+ * preceding call's result, if it had one, so read_result and read_settled read it again (an async
+ * main's promise, settled by a timer whose reply queued the jobs). DONE
  * means no job is queued: nothing ran, and the preceding result stays. A run stopped on its fuel is
  * abandoned first (ta_tinyscript_run); INVALID refuses it while a call is suspended or waits on an
  * effect. LIMIT: the driver could not start, and the jobs stay queued. */

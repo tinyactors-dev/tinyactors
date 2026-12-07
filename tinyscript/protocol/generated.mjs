@@ -22,6 +22,8 @@ export const frames = Object.freeze([
 
 export const methods = Object.freeze([
   { name: "console.write", wire: "console.write", kind: 4, argumentsMin: 1, argumentsMax: 1, thrownReply: false },
+  { name: "timer.set", wire: "timer.set", kind: 1, argumentsMin: 1, argumentsMax: 1, thrownReply: false },
+  { name: "timer.cancel", wire: "timer.cancel", kind: 4, argumentsMin: 1, argumentsMax: 1, thrownReply: false },
   { name: "clock.now", wire: "clock.now", kind: 0, argumentsMin: 0, argumentsMax: 0, thrownReply: false },
   { name: "random.next", wire: "random.next", kind: 0, argumentsMin: 0, argumentsMax: 0, thrownReply: false },
   { name: "intl.localeData", wire: "intl.localeData", kind: 0, argumentsMin: 1, argumentsMax: 1, thrownReply: true },

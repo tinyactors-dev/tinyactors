@@ -1268,6 +1268,10 @@ enum { TA_TARGET_LISTENERS, TA_SIGNAL_REASON, TA_SIGNAL_SOURCES, TA_SIGNAL_DEPEN
 /* A new AbortSignal, not aborted, pushed. */
 bool ta_signal_new(ta_tinyscript_executor *state);
 
+/* timers.c */
+/* setTimeout and clearTimeout, as host protocol version 2's timer.set request and timer.cancel notification. */
+bool ta_timer_method(ta_tinyscript_executor *state, const ta_web_call *call);
+
 /* events.c */
 /* EventTarget.prototype or Event.prototype (native is the constructor), pushed; Event's phase
  * constants on a record (the interface object's). */

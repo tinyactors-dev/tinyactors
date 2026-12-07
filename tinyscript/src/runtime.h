@@ -392,7 +392,9 @@ struct ta_tinyscript_executor {
      * reads its arguments or a rest parameter, whose prologue takes it. Zero when none is under way. */
     uint32_t call_overflow;
     bool effect_truth_result;
-    bool effect_undefined_result; /* An effect native's void effect: the reply leaves undefined. */
+    /* An effect native's result, which the reply or the run past its notification leaves: undefined for a
+     * void effect, setTimeout's id; 0 for none. Never a heap value, so the collector does not trace it. */
+    uint64_t effect_result;
     uint8_t effect_date_result; /* A clock effect of Date's: the reply makes its ta_date_form, or 0. */
     bool effect_intl_result; /* Intl's intl.localeData request: the reply is cached and the call made again (intl-host.c). */
     uint32_t resume_kind;

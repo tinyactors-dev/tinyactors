@@ -24,7 +24,7 @@ declare function local:entries($group as map(*), $parent as xs:string) as elemen
 
 (: The web-platform interfaces and globals d-web-platform makes built-ins (d-web-members), from BCD's api key. :)
 declare variable $web := ('AbortController', 'AbortSignal', 'DOMException', 'Event', 'EventTarget', 'Headers', 'Performance', 'Request', 'Response', 'TextDecoder',
-  'TextEncoder', 'URL', 'URLSearchParams', 'atob', 'btoa', 'structuredClone');
+  'TextEncoder', 'URL', 'URLSearchParams', 'atob', 'btoa', 'clearTimeout', 'setTimeout', 'structuredClone');
 
 let $document := json-doc(string($data))
 return <inventory package="@mdn/browser-compat-data" version="{$document?__meta?version}" license="CC0-1.0">{

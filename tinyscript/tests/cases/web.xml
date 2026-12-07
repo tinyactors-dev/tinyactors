@@ -12,7 +12,8 @@
       <exit>failure</exit>
       <contains stream="output">structuredClone of an object with a getter</contains>
     </command>
-  </case>
+  </case><case id="timers"><description>tests/timers.js runs and prints what it should on every target: timers in the order of their deadlines (ties in the order set), extra arguments, clearTimeout before and from another handler, promise jobs before a timer, a timer set from a handler, the clock moved by the timeout, and a TypeError for a handler that is not callable.</description><command args="run tests/timers.js"><stdout>0</stdout></command><command args="run --target bytecode tests/timers.js"><stdout>0</stdout></command><command args="run --target wasm tests/timers.js"><stdout>0</stdout></command></case><case id="timers-after-main"><description>A timer a synchronous main sets fires before main's result is printed (the CLI prints it once no timer is pending), and a cleared one never does.</description><file name="later.js">export function main() { setTimeout(() =&gt; console.log("later"), 2); clearTimeout(setTimeout(() =&gt; console.log("never"), 1)); return 7; }</file><command args="run later.js"><stdout>later
+7</stdout></command></case><case id="timers-code-refusal"><description>setTimeout refuses a string of code by name: a native compiles no code.</description><file name="code.js">setTimeout("tick()", 1);</file><command args="run code.js"><exit>failure</exit><contains stream="output">setTimeout with a string of code</contains></command></case>
   <case id="headers">
     <description>tests/headers.js runs and prints what it should: Headers made from a record, an array of pairs and another Headers, names in lower case, values trimmed, get joining values, set, delete, getSetCookie, a subclass, and TypeErrors for invalid names, values and pairs.</description>
     <command args="run tests/headers.js">

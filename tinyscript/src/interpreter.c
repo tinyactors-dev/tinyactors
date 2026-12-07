@@ -725,9 +725,10 @@ static __attribute__((noinline, cold)) bool ta_notified(ta_tinyscript_executor *
 {
     invocation->effect = (ta_tinyscript_outcome){0};
     invocation->hot.status = TA_TINYSCRIPT_YIELD;
-    if (invocation->effect_undefined_result) {
-        invocation->effect_undefined_result = false;
-        if (!ta_push_slot(invocation, ta_pack_value(TA_VOID, 0))) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
+    if (invocation->effect_result) {
+        ta_binary64 result = {.bits = invocation->effect_result};
+        invocation->effect_result = 0;
+        if (!ta_push_slot(invocation, result)) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
     }
     if (invocation->effect_truth_result) {
         invocation->effect_truth_result = false;

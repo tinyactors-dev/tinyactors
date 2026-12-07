@@ -1654,6 +1654,12 @@
     <item path="atob.worker_support" standard="true" spec="https://html.spec.whatwg.org/multipage/webappapis.html#dom-atob-dev"/>
     <item path="btoa" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Window/btoa" spec="https://html.spec.whatwg.org/multipage/webappapis.html#dom-btoa-dev"/>
     <item path="btoa.worker_support" standard="true" spec="https://html.spec.whatwg.org/multipage/webappapis.html#dom-btoa-dev"/>
+    <item path="clearTimeout" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Window/clearTimeout" spec="https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-cleartimeout-dev"/>
+    <item path="clearTimeout.worker_support" standard="true" spec="https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-cleartimeout-dev"/>
+    <item path="setTimeout" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Window/setTimeout" spec="https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-settimeout-dev"/>
+    <item path="setTimeout.code_param_enforces_trusted_types" standard="true" spec="https://w3c.github.io/trusted-types/dist/spec/#dom-xss-injection-sinks"/>
+    <item path="setTimeout.supports_parameters_for_callback" standard="true" spec="https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-settimeout-dev"/>
+    <item path="setTimeout.worker_support" standard="true" spec="https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-settimeout-dev"/>
     <item path="structuredClone" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Window/structuredClone" spec="https://html.spec.whatwg.org/multipage/structured-data.html#dom-structuredclone"/>
   </area>
 </inventory>

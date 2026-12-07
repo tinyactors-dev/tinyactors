@@ -35,6 +35,8 @@ static const ta_wire_frame_rule ta_wire_frame_rules[TA_WIRE_KINDS] = {
    reply answers it. */
 enum ta_wire_method {
     TA_WIRE_METHOD_CONSOLE_WRITE,
+    TA_WIRE_METHOD_TIMER_SET,
+    TA_WIRE_METHOD_TIMER_CANCEL,
     TA_WIRE_METHOD_CLOCK_NOW,
     TA_WIRE_METHOD_RANDOM_NEXT,
     TA_WIRE_METHOD_INTL_LOCALEDATA,
@@ -44,6 +46,8 @@ enum ta_wire_method {
 typedef struct { const char *name; uint8_t kind, arguments_min, arguments_max; bool thrown_reply; } ta_wire_method_rule;
 static const ta_wire_method_rule ta_wire_method_rules[TA_WIRE_METHODS] = {
     [TA_WIRE_METHOD_CONSOLE_WRITE] = {"console.write", TA_WIRE_NOTIFICATION, 1, 1, false},
+    [TA_WIRE_METHOD_TIMER_SET] = {"timer.set", TA_WIRE_ASYNC_REQUEST, 1, 1, false},
+    [TA_WIRE_METHOD_TIMER_CANCEL] = {"timer.cancel", TA_WIRE_NOTIFICATION, 1, 1, false},
     [TA_WIRE_METHOD_CLOCK_NOW] = {"clock.now", TA_WIRE_REQUEST, 0, 0, false},
     [TA_WIRE_METHOD_RANDOM_NEXT] = {"random.next", TA_WIRE_REQUEST, 0, 0, false},
     [TA_WIRE_METHOD_INTL_LOCALEDATA] = {"intl.localeData", TA_WIRE_REQUEST, 1, 1, true},
