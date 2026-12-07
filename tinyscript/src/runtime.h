@@ -906,6 +906,7 @@ typedef enum {
     TA_DRIVER_SHADOW_REALM, /* ShadowRealm's evaluate and a WrappedFunction's call (shadow-realm.c). */
     TA_DRIVER_SPECIES, /* Array slice, splice and concat, TypedArray subarray and ArrayBuffer slice when a step meets guest code (species.c). */
     TA_DRIVER_TYPED_FILL, /* A typed array's fill from an array-like whose elements run guest code (typed-fill.c). */
+    TA_DRIVER_ELEMENTS, /* Array.prototype's element loops over a Proxy or index accessors (elements.c). */
     TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
@@ -1033,6 +1034,11 @@ bool ta_from_async_steps(ta_tinyscript_executor *state, ta_frame *driver, const 
  * TA_DRIVER_SPECIES when the receiver, its species or an item to concat reads through guest code;
  * driven is false for every other call, which the array native answers. */
 bool ta_species_start(ta_tinyscript_executor *state, const ta_iterator_method *call, bool *driven);
+/* elements.c: reverse, toReversed, with, toSpliced, copyWithin, fill, unshift, shift, push, includes,
+ * indexOf and lastIndexOf on the driver TA_DRIVER_ELEMENTS when the receiver is a Proxy, or an index
+ * accessor or a length getter can meet a step (driven); else the array native answers. */
+bool ta_elements_start(ta_tinyscript_executor *state, const ta_iterator_method *call, bool *driven);
+bool ta_elements_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_species_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 /* Array.from(items, mapfn, thisArg) with a constructor other than Array as this, on the iteration

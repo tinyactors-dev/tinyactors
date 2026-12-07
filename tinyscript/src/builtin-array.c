@@ -303,10 +303,7 @@ bool ta_array_copy_or_at(ta_tinyscript_executor *state, const ta_array_call *cal
     return ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state)));
 }
 
-/* A search's target and an element it meets; includes compares NaN equal to NaN. equal is the answer. */
-typedef struct { ta_binary64 target, element; bool includes, equal; } ta_search_match;
-
-static bool ta_array_search_equal(ta_tinyscript_executor *state, ta_search_match *match)
+bool ta_array_search_equal(ta_tinyscript_executor *state, ta_search_match *match)
 {
     ta_binary64 left = match->target, right = match->element;
     bool includes = match->includes, *equal = &match->equal;

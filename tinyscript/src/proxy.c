@@ -227,6 +227,16 @@ static bool ta_untrapped_write(ta_tinyscript_executor *state, ta_binary64 handle
         ta_unsupported(state, "a Proxy with no set trap but a getOwnPropertyDescriptor or defineProperty trap (not built yet)");
 }
 
+bool ta_proxy_define_target(ta_tinyscript_executor *state, ta_binary64 *receiver)
+{
+    ta_binary64 parts[2];
+    while (ta_proxy_object(state, *receiver)) {
+        if (!ta_proxy_parts(state, *receiver, parts) || !ta_untrapped_write(state, parts[1])) return false;
+        *receiver = parts[0];
+    }
+    return true;
+}
+
 bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *request, ta_accessor_call *call)
 {
     ta_binary64 parts[2];

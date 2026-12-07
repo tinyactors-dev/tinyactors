@@ -1258,6 +1258,11 @@ ta_driver_got ta_driver_get(ta_tinyscript_executor *state, ta_frame *driver, con
     if (!ta_property_key(state, read->key, &key)) return TA_DRIVER_GET_FAILED;
     uint64_t raw = ta_tag_prefix(TA_VOID);
     ta_chain_lookup(state, (ta_key_query){object, &key}, &raw);
+    if (__builtin_expect(raw == ta_proxy_on_chain(), 0)) { /* A Proxy on the chain: Reflect.get runs its trap. */
+        const ta_binary64 arguments[3] = {object, read->key, object};
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GET),
+            ta_pack_value(TA_VOID, 0), arguments, 3, read->step}) ? TA_DRIVER_GET_REQUESTED : TA_DRIVER_GET_FAILED;
+    }
     if (ta_tag_kind(raw) == TA_ACCESSOR) {
         ta_accessor_descriptor pair;
         if (!ta_accessor_pair(state, raw, &pair)) {

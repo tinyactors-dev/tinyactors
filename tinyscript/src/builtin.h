@@ -1255,6 +1255,10 @@ typedef struct { unsigned method; ta_binary64 target; ta_key key; ta_descriptor_
 bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition definition);
 bool ta_default_array_species(const ta_tinyscript_executor *state, ta_binary64 list);
 bool ta_define_array_result(ta_tinyscript_executor *state);
+/* A search's target and an element it meets; includes compares NaN equal to NaN (SameValueZero),
+ * indexOf and lastIndexOf strictly. equal is the answer. */
+typedef struct { ta_binary64 target, element; bool includes, equal; } ta_search_match;
+bool ta_array_search_equal(ta_tinyscript_executor *state, ta_search_match *match);
 /* CreateUnmappedArgumentsObject from the array of a call's supplied arguments (builtin-arguments.c). */
 bool ta_arguments_from_array(ta_tinyscript_executor *state);
 bool ta_define_property(ta_tinyscript_executor *state, unsigned method, ta_native_arguments args);
@@ -1619,6 +1623,10 @@ bool ta_typedarray_store(ta_tinyscript_executor *state, ta_record *record, const
  * or the setter to call (builtin-object.c). */
 typedef struct { ta_binary64 target, receiver; const ta_map_pair *property; } ta_set_request;
 bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, ta_binary64 *result);
+/* OrdinarySet's define on a Proxy receiver (10.1.9.2 steps 2.c-e, proxy.c): with no
+ * getOwnPropertyDescriptor or defineProperty trap at any level it is its last target's, which
+ * *receiver becomes; a handler with either is refused (not built), a revoked one a TypeError. */
+bool ta_proxy_define_target(ta_tinyscript_executor *state, ta_binary64 *receiver);
 /* [[Get]], [[HasProperty]] or [[Set]] (the intrinsic) of a numeric key on a typed array (10.4.5.2,
  * 10.4.5.4, 10.4.5.5): its element, undefined or false for an index that is not valid, never the
  * prototype chain's; target is [[Set]]'s receiver. The result, or the value written, pushed. */

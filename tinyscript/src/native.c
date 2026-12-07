@@ -625,6 +625,10 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
     /* Reflect.set(target, key, value, receiver) walks only the target's chain; the receiver's own properties change. */
     bool own = !direct && !construct && (ta_own_native(id) ||
         (id == TA_NATIVE_STATIC_REFLECT_SET && args.count && !ta_proxy_reached(state, args.values[0])));
+    /* Reflect.set(target, key, value, proxy), as a set trap forwards: the target's OrdinarySet, whose
+     * define is the proxy's target's (ta_proxy_define_target). */
+    own = own || (!construct && !receiver && id == TA_NATIVE_STATIC_REFLECT_SET && args.count > 3 &&
+        !ta_proxy_reached(state, args.values[0]) && !ta_proxy_reached(state, args.values[1]) && !ta_proxy_reached(state, args.values[2]));
     keeper = own || (keeper && !ta_proxy_reached(state, invocation->receiver)); /* A keeper reads its receiver's chain. */
     if (receiver ? !iterator : !keeper) return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
     return construct ? ta_invoke_native_constructor(state, invocation) : ta_invoke_native(state, invocation);
@@ -1206,6 +1210,9 @@ static const uint16_t ta_window_routes[] = {
     TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED, TA_NATIVE_WEAK_MAP_GET_OR_INSERT_COMPUTED,
     TA_NATIVE_PROTO_MAP_FOREACH, TA_NATIVE_PROTO_SET_FOREACH, TA_NATIVE_PROTO_ARRAY_FLATMAP,
     TA_NATIVE_STATIC_OBJECT_KEYS, TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING, TA_NATIVE_ARRAY_ITERATOR_NEXT,
+    TA_NATIVE_PROTO_ARRAY_REVERSE, TA_NATIVE_ARRAY_TO_REVERSED, TA_NATIVE_ARRAY_WITH, TA_NATIVE_PROTO_ARRAY_TOSPLICED,
+    TA_NATIVE_PROTO_ARRAY_COPYWITHIN, TA_NATIVE_PROTO_ARRAY_FILL, TA_NATIVE_PROTO_ARRAY_UNSHIFT, TA_NATIVE_PROTO_ARRAY_SHIFT,
+    TA_NATIVE_ARRAY_APPEND, TA_NATIVE_ARRAY_INCLUDES, TA_NATIVE_ARRAY_INDEX_OF, TA_NATIVE_ARRAY_LAST_INDEX_OF,
 };
 
 /* hot.native_routes: a bit for each native ta_call_window routes, by the ids it names and the tables
@@ -1545,6 +1552,11 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         bool driven; /* A species, a Proxy or a getter of the program's run on the species driver (species.c). */
         if (!ta_species_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}, &driven)) return false;
+        if (driven) return true;
+    }
+    if (__builtin_expect(state->hot.has_proxies || state->hot.has_guest_accessors, 0) && !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+        bool driven; /* A Proxy receiver or an index accessor runs on the element driver (elements.c). */
+        if (!ta_elements_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}, &driven)) return false;
         if (driven) return true;
     }
     if (!construct && id == TA_NATIVE_STATIC_ARRAY_FROMASYNC && ta_tag_kind(frame[1].bits) == TA_NATIVE)

@@ -434,6 +434,10 @@ console.log(constructor() === RegExp, matches("sku-77"), matches("order-1"), num
   <description>tests/iterator-limit.js runs and prints what it should: take and drop with an object limit converted by its valueOf before next is read, and a throwing conversion or a limit out of range closing the iterator.</description>
   <command args="run tests/iterator-limit.js"><stdout>0</stdout></command>
   </case>
+  <case id="array-elements-guest">
+  <description>tests/array-elements-guest.js runs and prints what it should: reverse, toReversed, with, toSpliced, copyWithin, fill, push, unshift, shift, includes, indexOf and lastIndexOf over a Proxy run its get, has, set and deleteProperty traps in the specification's order, an array-like's index getters run, and a push reaches a prototype's index setter.</description>
+  <command args="run tests/array-elements-guest.js"><stdout>0</stdout></command>
+  </case>
   <case id="array-sort-guest">
   <description>tests/array-sort-guest.js runs and prints what it should: sort and toSorted without a comparator keying objects by their guest toString once each, an index's and a prototype's getter and setter, a comparator's object answer, a Symbol's TypeError, a hole made non-configurable, and a long list in bounded steps.</description>
   <command args="run tests/array-sort-guest.js"><stdout>0</stdout></command>

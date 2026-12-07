@@ -317,6 +317,10 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
         same = false;
     }
     if (!ta_object_type(ta_tag_kind(owner.bits))) return true;
+    if (__builtin_expect(ta_proxy_object(state, owner) != NULL, 0)) { /* A proxy receiver's define is its target's. */
+        if (!ta_proxy_define_target(state, &owner)) return false;
+        same = false;
+    }
     if (!ta_function_properties(state, &owner)) return false;
     if (!same) {
         ta_set_lookup lookup = {.setter = ta_pack_value(TA_VOID, 0)};
