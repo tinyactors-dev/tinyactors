@@ -2119,6 +2119,28 @@ static bool ta_tree_direct(const ta_tree_lowering *lowering, const ta_function *
     return true;
 }
 
+/* A call of a const arrow lifted to a definition (ta_tree_lifted) reads the name first, for its
+ * dead zone, as the call would read its callee before the arguments: the read, dropped, then the
+ * call. Any other call as it is; 0 stays 0. */
+static uint32_t ta_tree_callee_zone(ta_tree_lowering *lowering, uint32_t call)
+{
+    if (call == 0) return 0;
+    const ta_tree_frame *chain = ta_tree_frame_at(lowering, lowering->frame_count - 2);
+    tinyparse_tree_cursor_storage head = chain->node;
+    if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &head)) return call;
+    const ta_resolved_source *resolved = lowering->resolved;
+    uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
+        sizeof *resolved->references}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&head));
+    uint32_t binding = reference == TA_RESOLVE_NONE ? TA_RESOLVE_NONE : resolved->references[reference].binding;
+    if (binding == TA_RESOLVE_NONE || !resolved->bindings[binding].lifted || resolved->bindings[binding].kind != TA_BIND_CONST)
+        return call;
+    uint32_t read = ta_tree_read(lowering, &head);
+    if (read == 0) return 0;
+    ta_ir *ir = &lowering->ir;
+    uint32_t body[2] = {ta_ir_drop(ir, (ta_ir_drop_fields){.value = read}), call};
+    return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[call].type, .body = {body, 2}});
+}
+
 /* A call of a top-level function by its name: direct when the arguments fit its signature, else its
  * general entry through the dispatch driver, with undefined as the receiver: other argument types,
  * other counts, defaults or rest, a callee not compiled yet. */
@@ -2133,7 +2155,8 @@ static bool ta_tree_call_leave(ta_tree_lowering *lowering, const ta_tree_frame *
         if (!ta_address_definition(program, definition)) return false;
         uint32_t function = ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){
             .i32 = (int32_t)(TA_FIRST_GUEST_SLOT + definition), .type = TA_FUNCTION}), site);
-        return ta_tree_push(lowering, ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){ta_tree_undefined(ir), function, 0}));
+        return ta_tree_push(lowering, ta_tree_callee_zone(lowering,
+            ta_tree_dispatch(lowering, frame, (ta_tree_dispatch_target){ta_tree_undefined(ir), function, 0})));
     }
     uint32_t arguments[TA_MAX_OPERANDS];
     for (uint32_t index = 0; index < values.count; ++index) {
@@ -2141,10 +2164,10 @@ static bool ta_tree_call_leave(ta_tree_lowering *lowering, const ta_tree_frame *
         arguments[index] = ir->nodes[value].type == callee->parameter_types[index] ? value : ta_ir_box(ir, value, site);
     }
     uint32_t inlined = ta_tree_inline_call(lowering, callee, (ta_tree_inline_site){{arguments, values.count}, site});
-    if (inlined != 0) return ta_tree_push(lowering, inlined);
+    if (inlined != 0) return ta_tree_push(lowering, ta_tree_callee_zone(lowering, inlined));
     if (lowering->ir.failed) return false;
-    return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = definition,
-        .type = callee->result_type, .site = site, .arguments = {arguments, values.count}}));
+    return ta_tree_push(lowering, ta_tree_callee_zone(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+        .definition = definition, .type = callee->result_type, .site = site, .arguments = {arguments, values.count}})));
 }
 
 /* The call's tail walks its arguments only. */

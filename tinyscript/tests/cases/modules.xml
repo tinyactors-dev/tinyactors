@@ -727,4 +727,50 @@ export function main() {
     <command args="run lifted.js"><stdout>"3,6,10,3,true,3,ab,NaN,6,3,early,1,true,7,9,21,number,string,undefined,60"</stdout></command>
     <command args="run --target wasm lifted.js"><stdout>"3,6,10,3,true,3,ab,NaN,6,3,early,1,true,7,9,21,number,string,undefined,60"</stdout></command>
   </case>
+  <case id="lifted-const-arrows">
+    <description>A const arrow that refers to nothing of its function and names no this or arguments is called as a definition of the program; the call still reads the name first, so a call in its dead zone is a ReferenceError.</description>
+    <file name="arrows.js">
+const square = (x) =&gt; x * x;
+const before = () =&gt; late(1);
+let caught = "";
+try { before(); } catch (e) { caught = e.name; }
+const late = (v) =&gt; v + 1;
+const named = v =&gt; v * 2;
+const block = (a, b) =&gt; { if (a &gt; b) return a; return b; };
+const text = (a, b) =&gt; a + b;
+const recurse = (n) =&gt; (n &lt;= 0 ? 0 : n + recurse(n - 1));
+export function main() {
+    const out = [caught];
+    out.push(square(4), late(2), named(5), block(3, 9), text("a", 1), text(1, 2), recurse(4));
+    out.push(square.name, named.name, square.length, square === square);
+    function early() { try { return inner(2); } catch (e) { return e.name; } }
+    out.push(early());
+    const inner = (v) =&gt; v * 10;
+    out.push(early(), inner(3));
+    const self = this;
+    const thisy = () =&gt; this === self;
+    out.push(thisy());
+    let outer = 1;
+    const reads = (v) =&gt; v + outer;
+    outer = 5;
+    out.push(reads(1));
+    {
+        const square = (x) =&gt; -x;
+        out.push(square(2));
+    }
+    const nothing = () =&gt; {};
+    out.push(String(nothing()));
+    const typed = (v) =&gt; typeof v;
+    out.push(typed(1), typed("s"));
+    let total = 0;
+    try { total += clamp(1); } catch (e) { out.push(e.name); }
+    const clamp = (v) =&gt; (v &gt; 20 ? 20 : v);
+    for (let i = 0; i &lt; 10; i++) total += clamp(square(i));
+    out.push(total);
+    return out.join(",");
+}
+    </file>
+    <command args="run arrows.js"><stdout>"ReferenceError,16,3,10,9,a1,3,10,square,named,1,true,ReferenceError,20,30,true,6,-2,undefined,number,string,ReferenceError,130"</stdout></command>
+    <command args="run --target wasm arrows.js"><stdout>"ReferenceError,16,3,10,9,a1,3,10,square,named,1,true,ReferenceError,20,30,true,6,-2,undefined,number,string,ReferenceError,130"</stdout></command>
+  </case>
 </cases>

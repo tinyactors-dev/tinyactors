@@ -1028,7 +1028,13 @@ static uint32_t ta_tree_build(ta_tree_lowering *lowering, const tinyparse_tree_c
      * undefined below ends it, as a block that runs off its end does. */
     if (expression && (body_type == TA_VOID || body_type == TA_IR_NEVER)) expression = false;
     if (expression) {
-        if (function->infer_result) return 0;
+        /* The value is returned as a return statement's is (lower-tree-statement.c): it settles an
+         * inferred result, and a tagged one widens an annotated scalar result. */
+        if (function->infer_result) lowering->returns = lowering->returns == 0 || lowering->returns == body_type ? body_type : TA_DYNAMIC;
+        else if (body_type == TA_DYNAMIC && function->result_type != TA_DYNAMIC) {
+            (void)ta_tree_widen_result(lowering);
+            return 0;
+        } else if (body_type != function->result_type && function->result_type != TA_DYNAMIC) return 0;
         /* An async arrow's value completes its generator (its promise), as a return's does. */
         uint32_t value = ta_ir_return(ir, (ta_ir_return_fields){.site = ta_tree_site(lowering, &body),
             .value = ta_tree_generator_result(lowering, statements)});

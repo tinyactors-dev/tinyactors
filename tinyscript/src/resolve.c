@@ -1545,15 +1545,26 @@ void ta_resolve_lift(ta_resolved_source *resolved)
     for (uint32_t index = 0; index < resolved->binding_count; ++index) {
         ta_resolved_binding *binding = &resolved->bindings[index];
         const ta_resolved_scope *scope = &resolved->scopes[binding->scope];
-        if (binding->kind != TA_BIND_FUNCTION || binding->assigned || scope->kind != TA_SCOPE_FUNCTION) continue;
-        bool alone = true;
-        for (uint32_t other = scope->first_binding; other != TA_RESOLVE_NONE && alone; other = resolved->bindings[other].next)
-            alone = other == index || !ta_resolve_same_name(resolved->bindings[other].name, binding->name);
-        uint32_t function = alone ? ta_resolve_declaration_of(resolved, binding) : TA_RESOLVE_NONE;
+        uint32_t function = TA_RESOLVE_NONE;
+        if (binding->kind == TA_BIND_FUNCTION && !binding->assigned && scope->kind == TA_SCOPE_FUNCTION) {
+            bool alone = true;
+            for (uint32_t other = scope->first_binding; other != TA_RESOLVE_NONE && alone; other = resolved->bindings[other].next)
+                alone = other == index || !ta_resolve_same_name(resolved->bindings[other].name, binding->name);
+            if (alone) function = ta_resolve_declaration_of(resolved, binding);
+        } else if (binding->kind == TA_BIND_CONST && !binding->pattern && !binding->for_head) {
+            /* const f = (...) => ...: the first function after the name, an arrow named by it;
+             * binding.c checks that it is the declarator's value, and that it names no this or
+             * arguments. */
+            uint32_t before = ta_resolve_function_before(resolved, binding->start);
+            function = before == TA_RESOLVE_NONE ? 0 : before + 1;
+            const ta_resolved_function *arrow = function < resolved->function_count ? &resolved->functions[function] : NULL;
+            if (arrow == NULL || arrow->form != TA_FORM_ARROW || !arrow->has_inferred_name || arrow->computed_name ||
+                arrow->inferred_name != binding->start) function = TA_RESOLVE_NONE;
+        }
         if (function == TA_RESOLVE_NONE) continue;
         const ta_resolved_function *entry = &resolved->functions[function];
         /* An eval in the scope's function, or in a function inside it, may write the name. */
-        if (!entry->reaches_out && !entry->nests && !resolved->functions[scope->function].sees_eval)
-            binding->lifted = entry->start + 1;
+        bool eval = scope->function != TA_RESOLVE_NONE && resolved->functions[scope->function].sees_eval;
+        if (!entry->reaches_out && !entry->nests && !eval) binding->lifted = entry->start + 1;
     }
 }

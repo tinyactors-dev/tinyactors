@@ -100,9 +100,34 @@ static bool ta_module_function(const ta_module_reader *reader, const ta_syntax_n
     return true;
 }
 
-/* The nested function declarations a call by name reaches as definitions of the program
- * (ta_resolve_lift): each summarized as a module's function is, but rebound, so no name finds it;
- * the lowering finds it by its start (ta_tree_lifted). Its closure stays for every other use. */
+/* Whether the arrow is the value of a const declarator of binding, and its code names neither
+ * this, super, new.target nor arguments, which are its function's. */
+static bool ta_lifted_arrow(const ta_module_reader *reader, const ta_syntax_node *arrow, const ta_resolved_binding *binding)
+{
+    ta_syntax_node declarator = *arrow, name, declaration;
+    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&declarator.storage) ||
+        ta_node_symbol(&declarator) != TA_GRAMMAR_variable_declarator) return false;
+    name = declarator;
+    declaration = declarator;
+    if (!ta_node_field(&name, TA_GRAMMAR_FIELD_name) || ta_node_start(&name) != binding->start ||
+        !tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&declaration.storage) ||
+        ta_node_symbol(&declaration) != TA_GRAMMAR_lexical_declaration || !ta_node_first(&declaration) ||
+        ta_node_symbol(&declaration) != TA_GRAMMAR_kw_const) return false;
+    ta_node_walk walk;
+    ta_walk_begin(&walk, arrow);
+    while (ta_walk_next(&walk, false)) {
+        ta_grammar_symbol symbol = ta_node_symbol(&walk.node);
+        if (symbol == TA_GRAMMAR_kw_this || symbol == TA_GRAMMAR_kw_super || symbol == TA_GRAMMAR_meta_property ||
+            symbol == TA_GRAMMAR_kw_async ||
+            (symbol == TA_GRAMMAR_identifier && ta_text_is(ta_node_text(reader->tree, &walk.node), "arguments"))) return false;
+    }
+    return true;
+}
+
+/* The nested function declarations and const arrows a call by name reaches as definitions of the
+ * program (ta_resolve_lift): each summarized as a module's function is, but rebound, so no name
+ * finds it; the lowering finds it by its start (ta_tree_lifted). Its closure stays for every other
+ * use. */
 static bool ta_module_lifted(const ta_module_reader *reader)
 {
     const struct ta_tree_facts *facts = reader->tree->facts->tree_facts;
@@ -110,10 +135,14 @@ static bool ta_module_lifted(const ta_module_reader *reader)
     const ta_resolved_source *resolved = &facts->resolved;
     ta_program *program = reader->program;
     for (uint32_t index = 0; index < resolved->binding_count; ++index) {
-        uint32_t lifted = resolved->bindings[index].lifted;
+        const ta_resolved_binding *binding = &resolved->bindings[index];
+        uint32_t lifted = binding->lifted;
         ta_syntax_node node;
-        if (lifted == 0 || !ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1, TA_GRAMMAR_function_declaration}, &node))
-            continue;
+        if (lifted == 0) continue;
+        bool arrow = binding->kind == TA_BIND_CONST;
+        if (!ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1,
+                arrow ? TA_GRAMMAR_arrow_function : TA_GRAMMAR_function_declaration}, &node) ||
+            (arrow && !ta_lifted_arrow(reader, &node, binding))) continue;
         ta_place place = ta_tree_place(reader->compilation, reader->tree, lifted - 1);
         if (!ta_reserve_functions(program, program->function_count + 1)) return ta_error(&place, "functions exceed compilation workspace");
         bool async = false, generator = false;
@@ -127,7 +156,8 @@ static bool ta_module_lifted(const ta_module_reader *reader)
         /* A generator's or an async function's call makes its object in its general entry: no gain. */
         if (async || generator) continue;
         ta_function *function = &program->functions[program->function_count];
-        *function = (ta_function){.source = reader->tree->source, .text_start = lifted - 1, .rebound = true};
+        *function = (ta_function){.source = reader->tree->source, .text_start = lifted - 1, .rebound = true,
+            .name = arrow ? binding->name : (ta_bytes){0}};
         if (!ta_signature(&(ta_signature_request){reader->compilation, reader->tree, &node}, function)) return false;
         function->text_end = ta_node_end(&node);
         ++program->function_count;

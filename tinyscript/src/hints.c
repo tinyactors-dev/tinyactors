@@ -454,10 +454,14 @@ bool ta_signature(const ta_signature_request *request, ta_function *function)
     const ta_syntax_node *node = request->node;
     ta_syntax_node name = *node, body;
     ta_place place = ta_tree_place(compilation, request->tree, ta_node_start(node));
-    if (!ta_node_field(&name, TA_GRAMMAR_FIELD_name)) return ta_error(&place, "expected identifier");
-    function->name = ta_node_text(request->tree, &name);
-    place.offset = ta_node_start(&name);
-    if (ta_reserved_binding(function->name)) return ta_early_error(&place, "reserved word in binding");
+    /* An arrow has no name of its own: the caller gives it the one it gets where it is bound. */
+    bool arrow = ta_node_symbol(node) == TA_GRAMMAR_arrow_function;
+    if (!arrow) {
+        if (!ta_node_field(&name, TA_GRAMMAR_FIELD_name)) return ta_error(&place, "expected identifier");
+        function->name = ta_node_text(request->tree, &name);
+        place.offset = ta_node_start(&name);
+        if (ta_reserved_binding(function->name)) return ta_early_error(&place, "reserved word in binding");
+    }
     ta_parameter_reading reading = {request, function, TA_NUMBER, ta_equal(function->name, ta_text("main")), false};
     if (!ta_read_parameters(&reading, node)) return false;
     if (function->parameter_count == 1 && function->exported && reading.main && reading.plain_arguments) {
@@ -471,8 +475,10 @@ bool ta_signature(const ta_signature_request *request, ta_function *function)
     if (!ta_function_body(node, &body)) return ta_error(&place, "expected function body");
     function->body = ta_node_start(&body);
     function->end = ta_node_end(node);
+    /* An arrow's expression body is the value it returns. */
+    bool returns = (arrow && ta_node_symbol(&body) != TA_GRAMMAR_statement_block) || ta_returns_value(&body);
     if (function->result_type == 0)
-        function->result_type = !ta_returns_value(&body) ? TA_VOID : function->generator ? TA_DYNAMIC : TA_NUMBER;
+        function->result_type = !returns ? TA_VOID : function->generator ? TA_DYNAMIC : TA_NUMBER;
     return true;
 }
 
