@@ -1496,11 +1496,23 @@ export function main() {
   <case id="wide-spread-function-too-many-parameters">
   <description>Function given more parameter names than a function can have is refused, not a SyntaxError.</description>
   <file name="wide.js">export function main() {
-  const keys = []; for (let i = 0; i &lt; 20; i++) keys.push("k" + i);
+  const keys = []; for (let i = 0; i &lt; 30; i++) keys.push("k" + i);
   const F = Function;
   return new F(...keys, "return k0;")();
 }</file>
-  <command args="run wide.js"><exit>failure</exit><contains stream="stderr">a function with more than 16 parameters</contains></command>
+  <command args="run wide.js"><exit>failure</exit><contains stream="stderr">a function with more than 27 parameters</contains></command>
+  </case>
+  <case id="wide-declared-parameters">
+    <description>A function declares up to 27 parameters, as React's createRenderTask declares 17: each reads its argument called directly, spread or through apply, a rest parameter after them takes the others, and its length counts them.</description>
+    <file name="wide-declared.js">function task(request, thenable, node, index, boundary, segment, preamble, hoistable, abort, path, format, context, tree, row, stack, legacy, debug, ...more) {
+  return [request, debug, more, arguments.length];
+}
+export function main() {
+  const order = Array.from({ length: 19 }, (_, i) =&gt; i + 1);
+  return [task(...order), task.apply(null, order), task(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17), task.length];
+}</file>
+    <command args="run wide-declared.js"><stdout>[[1,17,[18,19],19],[1,17,[18,19],19],[1,17,[],17],17]</stdout></command>
+    <command args="run --target wasm-host wide-declared.js"><stdout>[[1,17,[18,19],19],[1,17,[18,19],19],[1,17,[],17],17]</stdout></command>
   </case>
   <case id="wide-spread-replacer">
   <description>A replacer gets each capture it names, 7 and 15 of them: the library's spread call passes as many as it reads.</description>

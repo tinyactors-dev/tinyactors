@@ -447,7 +447,7 @@ static void ta_note_visitors(ta_program *program, const ta_leaf_list *list, ta_s
              * time, the library image's own among it. */
             bool visitor = ta_visitor_name(field, &numeric);
             if (visitor && program->linked) asks = true;
-            if (ta_text_is(field, "apply") || ta_text_is(field, "bind")) program->scan_arity = TA_SOURCE_PARAMETERS;
+            if (ta_text_is(field, "apply") || ta_text_is(field, "bind")) program->scan_arity = TA_SPREAD_WIDTH;
             if (j && ta_leaf_is(list, j - 1, "Math") && (ta_text_is(field, "max") || ta_text_is(field, "min") ||
                                                           ta_text_is(field, "hypot"))) asks = true;
             /* Array.prototype.indexOf and lastIndexOf on an array-like convert its length on the wider
@@ -456,7 +456,7 @@ static void ta_note_visitors(ta_program *program, const ta_leaf_list *list, ta_s
                 asks = true;
             if (ta_leaf_is(list, j + 2, "(")) {
                 if (j && ta_leaf_is(list, j - 1, "Reflect") && (ta_text_is(field, "apply") || ta_text_is(field, "construct"))) {
-                    program->scan_arity = TA_SOURCE_PARAMETERS;
+                    program->scan_arity = TA_SPREAD_WIDTH;
                     stop = true;
                 } else if (visitor) {
                     unsigned supplied = numeric ? 4u : 3u;
@@ -1263,7 +1263,7 @@ static void ta_supplied(ta_compilation *compilation, const ta_syntax_node *argum
         ta_grammar_symbol kind = ta_node_symbol(&child);
         if (kind == TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS || kind == TA_GRAMMAR_TOKEN_COMMA ||
             kind == TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS) continue;
-        count = kind == TA_GRAMMAR_spread_element ? TA_SOURCE_PARAMETERS : count + 1;
+        count = kind == TA_GRAMMAR_spread_element ? TA_SPREAD_WIDTH : count + 1;
     }
     if (count > compilation->supplied_arguments) compilation->supplied_arguments = count;
 }

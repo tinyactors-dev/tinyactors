@@ -381,11 +381,24 @@ static bool ta_cjs_json_specifier(const ta_cjs_lexer *lexer, uint32_t index)
         ta_equal((ta_bytes){lexer->text.data + token->end - 6, 5}, ta_text(".json"));
 }
 
+/* What the wrapper declares: the facts, each re-export's answer (ta_commonjs_reexport), and the
+ * named exports, its own (the facts' names) first, then those its CommonJS re-exports add. */
 typedef struct {
     const ta_cjs_lexer *lexer;
     const ta_cjs_facts *facts;
     ta_bytes name, original;
+    const ta_commonjs_reexport *reexports;
+    const ta_bytes *names;
+    uint32_t own_count, name_count;
 } ta_cjs_wrapping;
+
+/* Whether a name a re-export adds can be written between double quotes as it is. */
+static bool ta_cjs_plain_name(ta_bytes name)
+{
+    for (size_t i = 0; i < name.length; ++i)
+        if (name.data[i] == '"' || name.data[i] == '\\' || name.data[i] == '\n' || name.data[i] == '\r') return false;
+    return name.length != 0 && !ta_equal(name, ta_text("default")) && !ta_equal(name, ta_text("module.exports"));
+}
 
 /* The prefix (one line, so the original's lines keep their numbers), the original and the suffix. */
 static void ta_cjs_write(ta_buffer *out, const ta_cjs_wrapping *wrapping, uint32_t *shift)
@@ -452,7 +465,22 @@ static void ta_cjs_write(ta_buffer *out, const ta_cjs_wrapping *wrapping, uint32
         ta_cjs_put_key(out, lexer, token);
         ta_cjs_put(out, ta_text(" };\n"));
     }
+    /* A CommonJS re-export's names are this module's own, read from its module.exports, as Node
+     * reads them; two re-exports of the same names (React's production and development builds,
+     * chosen by an if) then declare each once. */
+    for (uint32_t k = wrapping->own_count; k < wrapping->name_count; ++k) {
+        ta_cjs_put(out, ta_text("const __tinyscript_cjs_r"));
+        ta_cjs_put_number(out, k);
+        ta_cjs_put(out, ta_text(" = __tinyscript_cjs_exports?.[\""));
+        ta_cjs_put(out, wrapping->names[k]);
+        ta_cjs_put(out, ta_text("\"]; export { __tinyscript_cjs_r"));
+        ta_cjs_put_number(out, k);
+        ta_cjs_put(out, ta_text(" as \""));
+        ta_cjs_put(out, wrapping->names[k]);
+        ta_cjs_put(out, ta_text("\" };\n"));
+    }
     for (uint32_t k = 0; k < facts->reexports.count; ++k) {
+        if (wrapping->reexports[k].commonjs) continue;
         ta_cjs_put(out, ta_text("export * from "));
         ta_cjs_put_key(out, lexer, facts->reexports.items[k]);
         ta_cjs_put(out, ta_text(";\n"));
@@ -467,7 +495,7 @@ bool ta_commonjs_wrap(ta_compilation *compilation, const ta_commonjs_source *sou
     ta_bytes name = source->name;
     bool cjs = name.length >= 4 && ta_equal((ta_bytes){name.data + name.length - 4, 4}, ta_text(".cjs"));
     bool js = name.length >= 3 && ta_equal((ta_bytes){name.data + name.length - 3, 3}, ta_text(".js"));
-    *result = (ta_commonjs_result){source->text, 0, false};
+    *result = (ta_commonjs_result){source->text, 0, false, NULL, 0};
     if (!cjs && !js) return true;
     ta_cjs_lexer lexer = {.text = source->text, .arena = &compilation->arena};
     ta_cjs_facts facts = {0};
@@ -480,7 +508,29 @@ bool ta_commonjs_wrap(ta_compilation *compilation, const ta_commonjs_source *sou
         place.offset = lexer.tokens[facts.refused].start;
         return ta_error(&place, facts.why), false;
     }
-    ta_cjs_wrapping wrapping = {&lexer, &facts, name, source->text};
+    /* Each re-export asked of the importer, then the names: the module's own, and the plain ones
+     * its CommonJS re-exports declare that it does not. */
+    uint32_t reexports = facts.reexports.count, total = facts.names.count;
+    ta_commonjs_reexport *answers = reexports ? ta_allocate(&compilation->arena, reexports * sizeof *answers, _Alignof(ta_commonjs_reexport)) : NULL;
+    if (reexports && answers == NULL) return ta_limit(&place, "CommonJS module exceeds compilation workspace"), false;
+    for (uint32_t k = 0; k < reexports; ++k) {
+        const ta_cjs_token *token = &lexer.tokens[facts.reexports.items[k]];
+        answers[k] = (ta_commonjs_reexport){{lexer.text.data + token->start, token->end - token->start}, token->start, NULL, 0, false};
+        if (!source->reexport(source->context, source->index, &answers[k])) return false;
+        if (answers[k].commonjs) total += answers[k].name_count;
+    }
+    ta_bytes *names = total ? ta_allocate(&compilation->arena, total * sizeof *names, _Alignof(ta_bytes)) : NULL;
+    if (total && names == NULL) return ta_limit(&place, "CommonJS module exceeds compilation workspace"), false;
+    uint32_t count = 0;
+    for (uint32_t k = 0; k < facts.names.count; ++k) names[count++] = ta_cjs_value(&lexer, facts.names.items[k]);
+    for (uint32_t k = 0; k < reexports; ++k)
+        for (uint32_t n = 0; answers[k].commonjs && n < answers[k].name_count; ++n) {
+            ta_bytes added = answers[k].names[n];
+            bool known = !ta_cjs_plain_name(added);
+            for (uint32_t i = 0; i < count && !known; ++i) known = ta_equal(names[i], added);
+            if (!known) names[count++] = added;
+        }
+    ta_cjs_wrapping wrapping = {&lexer, &facts, name, source->text, answers, names, facts.names.count, count};
     uint32_t shift = 0;
     ta_buffer measure = {NULL, 0, 0};
     ta_cjs_write(&measure, &wrapping, &shift);
@@ -488,6 +538,6 @@ bool ta_commonjs_wrap(ta_compilation *compilation, const ta_commonjs_source *sou
     if (data == NULL) return ta_limit(&place, "CommonJS module exceeds compilation workspace"), false;
     ta_buffer out = {data, measure.length, 0};
     ta_cjs_write(&out, &wrapping, &shift);
-    *result = (ta_commonjs_result){{data, out.length}, shift, true};
+    *result = (ta_commonjs_result){{data, out.length}, shift, true, names, count};
     return true;
 }

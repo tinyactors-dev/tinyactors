@@ -704,7 +704,7 @@ bool ta_function_parameter_list(ta_tinyscript_executor *state, ta_binary64 list)
     ta_array *packed = ta_packed_array(state, list);
     if (!packed || packed->length < 2) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     uint32_t length = packed->length;
-    if (length - 1 > TA_SOURCE_PARAMETERS) return ta_unsupported(state, "a function with more than 16 parameters");
+    if (length - 1 > TA_SOURCE_PARAMETERS) return ta_unsupported(state, "a function with more than 27 parameters");
     for (uint32_t i = 0; i + 1 < length; ++i) {
         uint8_t kind = ta_tag_kind(packed->elements.values[i]);
         if (kind == TA_VOID || kind == TA_NULL) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

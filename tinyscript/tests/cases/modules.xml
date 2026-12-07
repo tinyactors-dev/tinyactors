@@ -567,6 +567,26 @@ export async function main() {
     <command args="run phases/main.js"><stdout>["SyntaxError","TypeError","RangeError","SyntaxError",["converted","called"]]</stdout></command>
     <command args="run --target wasm-host phases/main.js"><stdout>["SyntaxError","TypeError","RangeError","SyntaxError",["converted","called"]]</stdout></command>
   </case>
+  <case id="commonjs-reexport-branches">
+    <description>A CommonJS entry that picks one of two CommonJS builds with module.exports = require(...) in each branch of an if, as React's index.js does, exports each name the builds export once, read from what the branch taken required: a named import of it is not ambiguous, and only the chosen build's value is seen.</description>
+    <file name="checkout/node_modules/billing/package.json">{"name": "billing", "main": "index.js"}</file>
+    <file name="checkout/node_modules/billing/index.js">'use strict';
+if (typeof globalThis.debugBilling === "undefined") {
+  module.exports = require('./cjs/billing.production.js');
+} else {
+  module.exports = require('./cjs/billing.development.js');
+}</file>
+    <file name="checkout/node_modules/billing/cjs/billing.production.js">exports.build = "production";
+exports.charge = (cents) =&gt; cents * 2;</file>
+    <file name="checkout/node_modules/billing/cjs/billing.development.js">exports.build = "development";
+exports.charge = (cents) =&gt; cents * 3;
+exports.trace = true;</file>
+    <file name="checkout/main.js">import billing, { build, charge, trace } from "billing";
+export function main() {
+  return [build, charge(21), trace, billing.build];
+}</file>
+    <command args="run checkout/main.js"><stdout>["production",42,null,"production"]</stdout></command>
+  </case>
   <case id="no-such-package">
     <description>A bare specifier no node_modules has is refused.</description>
     <file name="store/package.json">{"name": "store", "type": "module", "exports": {".": "./src/index.js"}}</file>

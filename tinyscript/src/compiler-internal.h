@@ -350,20 +350,34 @@ extern const uint8_t ta_compiler_source[];
 /* A construct outside the supported profile, or a limit: TA_TINYSCRIPT_UNSUPPORTED. */
 bool ta_error(const ta_place *place, const char *message);
 
+/* A re-export of a CommonJS module (module.exports = require(specifier)), asked of the importer: the
+ * specifier as written and where; answered with the named exports of the module it names when that
+ * is CommonJS too (commonjs set), which the re-exporting module declares as its own. */
+typedef struct {
+    ta_bytes specifier;
+    uint32_t offset;
+    const ta_bytes *names;
+    uint32_t name_count;
+    bool commonjs;
+} ta_commonjs_reexport;
 /* A source read for an import, and how to ask whether its package's type is "module" (asked only of a
- * .js source that looks CommonJS). */
+ * .js source that looks CommonJS) and what a re-export names. */
 typedef struct {
     ta_bytes name, text;
     uint32_t index;
     bool (*module_type)(void *context, uint32_t index);
+    /* Fills reexport; false when the compilation failed. */
+    bool (*reexport)(void *context, uint32_t index, ta_commonjs_reexport *reexport);
     void *context;
 } ta_commonjs_source;
 /* The text to compile: the source's own, or, for a CommonJS module, its wrapper's, the original
- * shift bytes in (commonjs.c, d-commonjs-interop). */
+ * shift bytes in, and the named exports the wrapper declares (commonjs.c, d-commonjs-interop). */
 typedef struct {
     ta_bytes text;
     uint32_t shift;
     bool commonjs;
+    const ta_bytes *names;
+    uint32_t name_count;
 } ta_commonjs_result;
 bool ta_commonjs_wrap(ta_compilation *compilation, const ta_commonjs_source *source, ta_commonjs_result *result);
 /* A source of the request's own, wrapped when it is a CommonJS module (imports.c); a Script never is. */

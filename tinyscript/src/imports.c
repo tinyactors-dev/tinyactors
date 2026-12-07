@@ -32,6 +32,8 @@ static ta_place ta_reader_place(const ta_module_reader *reader, uint32_t offset)
 static bool ta_module_typed(void *context, uint32_t index);
 
 static bool ta_commonjs_read(const ta_module_reader *reader, uint32_t index);
+static ta_source_shift *ta_commonjs_shift(const ta_module_reader *reader, uint32_t index);
+static bool ta_commonjs_reexported(void *context, uint32_t index, ta_commonjs_reexport *reexport);
 
 static uint32_t ta_resolve_source(const ta_module_reader *reader, ta_source_path source)
 {
@@ -68,19 +70,56 @@ static uint32_t ta_resolve_source(const ta_module_reader *reader, ta_source_path
 static bool ta_commonjs_read(const ta_module_reader *reader, uint32_t index)
 {
     ta_compilation *compilation = reader->compilation;
-    ta_tinyscript_source *read = &compilation->sources[index];
+    const ta_tinyscript_source read = compilation->sources[index];
     ta_commonjs_result wrapped;
-    ta_commonjs_source source = {read->name, read->text, index, ta_module_typed, (void *)reader};
+    ta_commonjs_source source = {read.name, read.text, index, ta_module_typed, ta_commonjs_reexported, (void *)reader};
     if (!ta_commonjs_wrap(compilation, &source, &wrapped)) return false;
     if (!wrapped.commonjs) return true;
+    /* Its entry, made already when a re-export of it was resolved while it was wrapped. */
+    ta_source_shift *shift = ta_commonjs_shift(reader, index);
+    if (shift == NULL) return false;
+    *shift = (ta_source_shift){shift->next, index, wrapped.shift, wrapped.names, wrapped.name_count};
+    /* Read again: resolving a re-export reads sources, which may move the table. */
+    compilation->sources[index].text = wrapped.text;
+    return true;
+}
+
+/* The source's entry among the compilation's shifts, made (shift 1, no names yet) when it has none. */
+static ta_source_shift *ta_commonjs_shift(const ta_module_reader *reader, uint32_t index)
+{
+    ta_compilation *compilation = reader->compilation;
+    for (ta_source_shift *shift = compilation->shifts; shift != NULL; shift = shift->next)
+        if (shift->source == index) return shift;
     ta_source_shift *shift = ta_allocate(&compilation->arena, sizeof *shift, _Alignof(ta_source_shift));
     if (shift == NULL) {
         ta_place place = ta_reader_place(reader, reader->offset);
-        return ta_limit(&place, "module workspace exhausted");
+        return ta_limit(&place, "module workspace exhausted"), NULL;
     }
-    *shift = (ta_source_shift){compilation->shifts, index, wrapped.shift};
+    *shift = (ta_source_shift){compilation->shifts, index, 1, NULL, 0};
     compilation->shifts = shift;
-    read->text = wrapped.text;
+    return shift;
+}
+
+/* module.exports = require(specifier) in the CommonJS source being wrapped: the module it names,
+ * resolved as a require of that source's is (which reads and wraps it first), and when that one is
+ * CommonJS, its named exports, as Node's cjs-module-lexer follows re-exports. */
+static bool ta_commonjs_reexported(void *context, uint32_t index, ta_commonjs_reexport *reexport)
+{
+    const ta_module_reader *importer = context;
+    ta_compilation *compilation = importer->compilation;
+    /* The source resolves its requires as CommonJS (ta_import_path) while it is wrapped. */
+    if (ta_commonjs_shift(importer, index) == NULL) return false;
+    ta_source_tree tree = {NULL, compilation->sources[index].text, index, importer->program->sources[index]};
+    const ta_module_reader reader = {compilation, &tree, importer->program, reexport->offset};
+    uint32_t target = ta_import_path(&reader, (ta_specifier){reexport->specifier, reexport->offset}, false);
+    if (compilation->status != TA_TINYSCRIPT_OK) return false;
+    reexport->commonjs = false;
+    for (const ta_source_shift *shift = compilation->shifts; target != UINT32_MAX && shift != NULL; shift = shift->next)
+        if (shift->source == target) {
+            /* One still being wrapped (a cycle) has no names yet, as Node's lexer finds none. */
+            *reexport = (ta_commonjs_reexport){reexport->specifier, reexport->offset, shift->names, shift->name_count, true};
+            break;
+        }
     return true;
 }
 

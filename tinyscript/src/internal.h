@@ -70,7 +70,13 @@ enum {
     TA_NAMESPACE = 22, /* A module namespace object (d-namespace-object). */
     TA_PROXY = 23, /* A Proxy exotic object (d-proxy-slice): a handle naming its target and handler. */
     TA_FIRST_GUEST_SLOT = 6, /* Image table references are independent of built-in IDs. */
-    TA_SOURCE_PARAMETERS = 16,
+    /* A function's declared parameters. A call with a spread, apply or bind gets a frame of
+     * TA_SPREAD_WIDTH lanes, its further arguments past the width (a frame is as wide as the widest
+     * declared function, so only a program that declares one wider pays for it). 27 is the most an
+     * image function's TA_MAX_PARAMETERS lanes can be and still fit a uint32_t mask of widths
+     * (emit.c, ta_interpreted_widths). */
+    TA_SOURCE_PARAMETERS = 27,
+    TA_SPREAD_WIDTH = 16,
     TA_MAX_PARAMETERS = TA_SOURCE_PARAMETERS + 4, /* Receiver, callee, new.target and actual count. */
     TA_LITERAL_FIELDS = 32, /* Image layout ordinals and value lanes. */
     /* A function's locals: as many as a frame of the executor's locals holds (TA_LOCAL_CHUNK). */
@@ -80,6 +86,7 @@ enum {
     TA_PAGE_BYTES = 65536,
     TA_INPUT_ADDRESS = TA_PAGE_BYTES,
 };
+_Static_assert(TA_MAX_PARAMETERS < 32, "an image function's width is a bit of a uint32_t mask (emit.c)");
 
 /* SESSION_READ's and SESSION_WRITE's operand (d-eval-module-bindings): a realm slot, or with
  * TA_SESSION_MODULE set a module binding of the program a direct eval's code names: its global's
@@ -215,6 +222,10 @@ typedef struct {
 typedef struct ta_source_shift {
     struct ta_source_shift *next;
     uint32_t source, shift;
+    /* The named exports its wrapper declares (commonjs.c), which a module that re-exports it
+     * (module.exports = require(...)) declares too; NULL while it is being wrapped. */
+    const ta_bytes *names;
+    uint32_t name_count;
 } ta_source_shift;
 
 /* A file a compile looked up by name (d-compile-rounds): its text, missing, or asked of the host
