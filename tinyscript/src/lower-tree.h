@@ -566,6 +566,9 @@ bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_stora
 /* Coverage: whether every node of the subtree at node has a case (cases by symbol); on false node is
  * moved to the first node that has none. */
 bool ta_tree_covered(const ta_syntax *syntax, const ta_tree_case *const *cases, tinyparse_tree_cursor_storage *node);
+/* Whether every node of the source has a case and none is one the parser inserted: then every
+ * subtree is covered, and ta_tree_covered need not walk one. */
+bool ta_tree_covers(const ta_resolved_source *resolved, const ta_tree_case *const *cases);
 /* Fills cases (TA_GRAMMAR_SYMBOL_COUNT entries) from the families' rows. */
 void ta_tree_case_table(const ta_tree_case **cases);
 

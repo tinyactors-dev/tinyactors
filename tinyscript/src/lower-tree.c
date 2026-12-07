@@ -64,6 +64,19 @@ bool ta_tree_covered(const ta_syntax *syntax, const ta_tree_case *const *cases, 
     }
 }
 
+bool ta_tree_covers(const ta_resolved_source *resolved, const ta_tree_case *const *cases)
+{
+    if (resolved->missing) return false;
+    for (uint32_t word = 0; word < sizeof resolved->symbols / sizeof resolved->symbols[0]; ++word)
+        for (uint64_t bits = resolved->symbols[word]; bits != 0; bits &= bits - 1) {
+            uint32_t symbol = word * 64 + (uint32_t)__builtin_ctzll(bits);
+            /* Never entered by a coverage walk: the root, and export, a token only of an export
+             * statement, which its case lowers whole. */
+            if (cases[symbol] == NULL && symbol != TA_GRAMMAR_program && symbol != TA_GRAMMAR_kw_export) return false;
+        }
+    return true;
+}
+
 /* Whether the symbol is a function that lowers from its tree on its own: a declaration (its
  * definition and its generic entry), a function expression or an arrow (their generic entries). */
 static bool ta_tree_function_symbol(ta_grammar_symbol symbol)
@@ -1291,7 +1304,8 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
     const ta_tree_case *cases[TA_GRAMMAR_SYMBOL_COUNT];
     ta_tree_case_table(cases);
     tinyparse_tree_cursor_storage uncovered = declaration;
-    if (!ta_tree_covered(&held->syntax, cases, &uncovered)) return ta_tree_unlowered_at(&error, &uncovered);
+    if (!ta_tree_covers(&facts->tree_facts->resolved, cases) && !ta_tree_covered(&held->syntax, cases, &uncovered))
+        return ta_tree_unlowered_at(&error, &uncovered);
     ta_compilation *compilation = unit->compilation;
     ta_emission_mark mark = ta_mark_emission(body);
     uint8_t result = function->result_type;

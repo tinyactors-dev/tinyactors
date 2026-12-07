@@ -500,7 +500,7 @@ static bool ta_module_statement(ta_module_walk *walk, const tinyparse_tree_curso
     if (ta_symbol(lowering->syntax, (const tinyparse_tree_cursor *)node) == TA_GRAMMAR_with_statement)
         return ta_tree_early_error(lowering, node, "Strict mode code may not include a with statement");
     tinyparse_tree_cursor_storage uncovered = *node;
-    if (!ta_tree_covered(lowering->syntax, lowering->cases, &uncovered)) {
+    if (!ta_tree_covers(lowering->resolved, lowering->cases) && !ta_tree_covered(lowering->syntax, lowering->cases, &uncovered)) {
         const char *misplaced = ta_module_misplaced(walk, &uncovered);
         if (misplaced) return ta_tree_early_error(lowering, &uncovered, misplaced);
         lowering->refused = uncovered;
@@ -528,7 +528,7 @@ static bool ta_module_default(ta_module_walk *walk, const tinyparse_tree_cursor_
     if (module == NULL || module->begin !=
         tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)node)) return ta_module_statement(walk, node);
     tinyparse_tree_cursor_storage uncovered = *node;
-    if (!ta_tree_covered(lowering->syntax, lowering->cases, &uncovered)) {
+    if (!ta_tree_covers(lowering->resolved, lowering->cases) && !ta_tree_covered(lowering->syntax, lowering->cases, &uncovered)) {
         lowering->refused = uncovered;
         lowering->has_refused = true;
         return false;

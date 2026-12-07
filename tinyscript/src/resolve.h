@@ -166,6 +166,11 @@ typedef struct {
     ta_resolved_member *members;
     uint32_t scope_count, binding_count, reference_count, function_count, class_count, element_count,
         call_count, shape_count, member_count;
+    /* The symbols of the nodes the walks enter (an erased type's own, not its contents'), a bit
+     * each, and whether one of them is a node the parser inserted: what the lowering's coverage
+     * check asks of every function in one look (ta_tree_covers). */
+    uint64_t symbols[(TA_GRAMMAR_SYMBOL_COUNT + 63) / 64];
+    bool missing;
 } ta_resolved_source;
 
 typedef struct {

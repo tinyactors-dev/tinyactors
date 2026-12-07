@@ -1505,7 +1505,7 @@ static bool ta_walk(ta_resolve_walk *walk)
  * most), nodes that may open something, and the tree's depth. */
 typedef struct { uint32_t names, owners, types, depth; } ta_resolve_counts;
 
-static ta_resolve_counts ta_count(const ta_syntax *syntax)
+static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *out)
 {
     ta_resolve_counts counts = {0};
     tinyparse_tree_cursor_storage storage;
@@ -1514,6 +1514,9 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax)
     uint32_t depth = 0;
     for (;;) {
         ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
+        if (symbol < TA_GRAMMAR_SYMBOL_COUNT) out->symbols[symbol / 64] |= (uint64_t)1 << (symbol % 64);
+        else out->missing = true; /* No case lowers it: the coverage check refuses it. */
+        if (tinyparse_tree_cursor_flags(cursor) & TINYPARSE_NODE_MISSING) out->missing = true;
         if (ta_identifier_node(symbol)) ++counts.names;
         else if (symbol == TA_GRAMMAR_type_alias_declaration || symbol == TA_GRAMMAR_interface_declaration) ++counts.types;
         else if (ta_function_symbol(symbol) || ta_class_symbol(symbol) || symbol == TA_GRAMMAR_program ||
@@ -1540,8 +1543,8 @@ static void *ta_table(ta_compilation *compilation, uint32_t count, size_t size)
 bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
 {
     ta_compilation *compilation = request->compilation;
-    ta_resolve_counts counts = ta_count(request->syntax);
     *out = (ta_resolved_source){.source = request->source};
+    ta_resolve_counts counts = ta_count(request->syntax, out);
     ta_resolve_walk walk = {.request = request, .out = out, .text = compilation->sources[request->source].text,
         .frame_capacity = counts.depth + 1};
     walk.module = true;
