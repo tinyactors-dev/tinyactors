@@ -656,7 +656,7 @@ typedef struct {
     /* A guest generator's prototype property, an object, by the generator, while no prototype has
      * been written and nothing collected since (field_epoch): ta_generator_prototype marks the
      * function's record a prototype, so a write to it moves field_epoch. */
-    ta_generator_prototype_read generator_prototypes[8];
+    ta_generator_prototype_read generator_prototypes[32];
     /* Layouts ta_put_data_field moved records to, by layout and key; each checked when used, as
      * layouts are collected and their handles reused. */
     ta_shape_step shape_steps[TA_LAYOUT_CACHE_SIZE];
