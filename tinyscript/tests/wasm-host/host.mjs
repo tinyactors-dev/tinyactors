@@ -2,6 +2,9 @@
 // instantiates tinyscript-runtime.wasm, gives it the module's bytes, instantiates the module against
 // the runtime's exports, and calls the module's exports.
 
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 const STATUS = ['OK', 'INVALID', 'UNSUPPORTED', 'LIMIT', 'TRAP', 'YIELD', 'EFFECT', 'DONE', 'SUSPENDED', 'THROWN', 'NOTIFY', 'WAITING'];
 
 // CBOR as the runtime writes a result (ta_tinyscript_read_result_cbor): maps, arrays, text, numbers,
@@ -49,24 +52,77 @@ export function decodeCBOR(bytes) {
     return item();
 }
 
-// The CBOR of a reply: unsigned integers, null and numbers.
+// A JSON text as CBOR, as the CLI's --locale-data and --time-zone-data answer: objects as maps in
+// the file's order (JSON.parse would move integer-like keys first), arrays, text, numbers (whole
+// ones as integers), booleans and null.
+export function jsonCBOR(text) {
+    let at = 0;
+    const space = () => { while (/\s/.test(text[at] ?? '')) at++; };
+    const token = (pattern) => {
+        pattern.lastIndex = at;
+        const match = pattern.exec(text);
+        if (!match) throw new Error(`JSON at ${at}`);
+        at = pattern.lastIndex;
+        return JSON.parse(match[0]);
+    };
+    const expect = (c) => { space(); if (text[at++] !== c) throw new Error(`JSON at ${at - 1}: expected ${c}`); };
+    const value = (out) => {
+        space();
+        const c = text[at];
+        if (c !== '{' && c !== '[') {
+            cborItem(out, token(c === '"' ? /"(?:[^"\\]|\\.)*"/y : /true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y));
+            return;
+        }
+        const object = c === '{', close = object ? '}' : ']', members = [];
+        let count = 0;
+        at++;
+        space();
+        while (text[at] !== close) {
+            if (count) expect(',');
+            if (object) {
+                space();
+                cborItem(members, token(/"(?:[^"\\]|\\.)*"/y));
+                expect(':');
+            }
+            value(members);
+            count++;
+            space();
+        }
+        at++;
+        cborHead(out, object ? 5 : 4, count);
+        for (const b of members) out.push(b);
+    };
+    const bytes = [];
+    value(bytes);
+    return Uint8Array.from(bytes);
+}
+
+function cborHead(bytes, major, n) {
+    if (n < 24) bytes.push((major << 5) | n);
+    else if (n < 256) bytes.push((major << 5) | 24, n);
+    else if (n < 65536) bytes.push((major << 5) | 25, n >> 8, n & 255);
+    else if (n < 2 ** 32) bytes.push((major << 5) | 26, n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255);
+    else { bytes.push((major << 5) | 27); const big = BigInt(n); for (let i = 7; i >= 0; i--) bytes.push(Number((big >> BigInt(8 * i)) & 255n)); }
+}
+
+// One value of a reply: null, booleans, whole numbers as integers, other numbers as binary64, text,
+// arrays and CBOR already encoded (a Uint8Array).
+function cborItem(bytes, v) {
+    if (v === null) bytes.push(0xf6);
+    else if (v === false || v === true) bytes.push(v ? 0xf5 : 0xf4);
+    else if (v instanceof Uint8Array) for (const b of v) bytes.push(b);
+    else if (Array.isArray(v)) { cborHead(bytes, 4, v.length); for (const item of v) cborItem(bytes, item); }
+    else if (typeof v === 'string') { const encoded = new TextEncoder().encode(v); cborHead(bytes, 3, encoded.length); for (const b of encoded) bytes.push(b); }
+    else if (Number.isInteger(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER && !Object.is(v, -0)) cborHead(bytes, 0, v);
+    else if (Number.isInteger(v) && v < 0 && v >= -Number.MAX_SAFE_INTEGER) cborHead(bytes, 1, -1 - v);
+    else if (typeof v === 'number') { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, v); bytes.push(0xfb, ...b); }
+    else throw new Error(`cannot encode ${v}`);
+}
+
+// The CBOR of a reply.
 export function encodeCBOR(value) {
     const bytes = [];
-    const head = (major, n) => {
-        if (n < 24) bytes.push((major << 5) | n);
-        else if (n < 256) bytes.push((major << 5) | 24, n);
-        else if (n < 65536) bytes.push((major << 5) | 25, n >> 8, n & 255);
-        else if (n < 2 ** 32) bytes.push((major << 5) | 26, n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255);
-        else { bytes.push((major << 5) | 27); const big = BigInt(n); for (let i = 7; i >= 0; i--) bytes.push(Number((big >> BigInt(8 * i)) & 255n)); }
-    };
-    const item = (v) => {
-        if (v === null) bytes.push(0xf6);
-        else if (Array.isArray(v)) { head(4, v.length); v.forEach(item); }
-        else if (Number.isInteger(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER) head(0, v);
-        else if (typeof v === 'number') { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, v); bytes.push(0xfb, ...b); }
-        else throw new Error(`cannot encode ${v}`);
-    };
-    item(value);
+    cborItem(bytes, value);
     return Uint8Array.from(bytes);
 }
 
@@ -236,8 +292,43 @@ export class Runtime {
         return decodeCBOR(new Uint8Array(runtime.memory.buffer, at, length).slice());
     }
 
+    // The CBOR of a JSON file, or null when it is missing.
+    static jsonFile(path) {
+        let text;
+        try { text = readFileSync(path, 'utf8'); } catch { return null; }
+        return jsonCBOR(text);
+    }
+
+    // intl.localeData's answer, as tinyscript run --locale-data gives it: localeData/<tag>.json, the
+    // tag shortened a subtag at a time until a file is found; null when none is.
+    localeAnswer(tag) {
+        for (let name = typeof tag === 'string' && this.localeData ? tag : ''; name; name = name.includes('-') ? name.slice(0, name.lastIndexOf('-')) : '') {
+            const data = Runtime.jsonFile(join(this.localeData, `${name}.json`));
+            if (data) return data;
+        }
+        return null;
+    }
+
+    // intl.timeZone's answer, as tinyscript run --time-zone-data gives it: timeZoneData/<name>.json,
+    // each part of the name matched ignoring case; null for the default zone or a name with no file.
+    timeZoneAnswer(name) {
+        if (typeof name !== 'string' || !name || name.includes('..') || !this.timeZoneData) return null;
+        let path = this.timeZoneData;
+        const parts = `${name}.json`.split('/');
+        for (const part of parts) {
+            let entries;
+            try { entries = readdirSync(path); } catch { return null; }
+            const found = entries.find((entry) => entry === part) ?? entries.find((entry) => entry.toLowerCase() === part.toLowerCase());
+            if (!found) return null;
+            path = join(path, found);
+        }
+        return Runtime.jsonFile(path);
+    }
+
     // A host request or notification the runtime stopped at (ta_host_service): console.write is
-    // written to standard output, clock.now and random.next answered, as tinyscript run does.
+    // written to standard output, clock.now and random.next answered, and intl.localeData and
+    // intl.timeZone from the localeData and timeZoneData directories when they are set, as
+    // tinyscript run does.
     service(at) {
         const memory = this.runtime.memory.buffer, fields = new Uint32Array(memory, at, 5);
         const frame = decodeCBOR(new Uint8Array(memory, fields[0], fields[1]).slice());
@@ -245,7 +336,8 @@ export class Runtime {
         const [id, method, args] = kind === 4 ? [0, ...rest] : rest;
         if (method === 'console.write') this.write(args[0]);
         if (kind === 4) return;
-        const value = method === 'clock.now' ? Date.now() : method === 'random.next' ? Math.random() : null;
+        const value = method === 'clock.now' ? Date.now() : method === 'random.next' ? Math.random() :
+            method === 'intl.localeData' ? this.localeAnswer(args[0]) : method === 'intl.timeZone' ? this.timeZoneAnswer(args[0]) : null;
         const reply = encodeCBOR([2, id, value]);
         if (reply.length > fields[3]) throw new Error('reply too large');
         new Uint8Array(memory, fields[2], reply.length).set(reply);

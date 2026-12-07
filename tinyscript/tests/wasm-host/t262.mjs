@@ -12,7 +12,7 @@
 // A pool of workers runs the tests, each with the runtime compiled once; a worker that runs past a
 // test's timeout is stopped and replaced.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -171,20 +171,42 @@ async function work(options) {
         rmSync(caseDirectory, { recursive: true, force: true });
         mkdirSync(caseDirectory);
         const name = basename(test);
+        // As run-one.sh: every fixture beside the test, and the directory as import() candidates.
+        let candidates = [];
         for (const fixture of readdirSync(dirname(source)))
-            if (fixture.endsWith('_FIXTURE.js') || fixture.endsWith('_FIXTURE.json')) symlinkSync(join(dirname(source), fixture), join(caseDirectory, fixture));
+            if (fixture.includes('_FIXTURE') && statSync(join(dirname(source), fixture)).isFile()) {
+                symlinkSync(join(dirname(source), fixture), join(caseDirectory, fixture));
+                candidates = ['--import-candidates', '.'];
+            }
+        const text = readFileSync(source, 'utf8');
         const parts = module ? [] : ['"use strict";\n'];
         const harness = join(options.test262, 'harness');
-        const files = [join(work, 'print.js'), join(harness, 'assert.js'), join(harness, 'sta.js'),
+        // A module test that names $262 imports host-262.js's, with the host's %AbstractModuleSource%.
+        const sourced = module && text.includes('$262');
+        if (sourced) {
+            writeFileSync(join(caseDirectory, 'host-262.js'), readFileSync(join(harnessDirectory, 'host-262.js')));
+            writeFileSync(join(work, 'host.js'), 'import { host262 as $host262 } from "./host-262.js";\n' +
+                'import { AbstractModuleSource as $abstractModuleSource } from "tinyscript:module-source";\n' +
+                '$host262().AbstractModuleSource = $abstractModuleSource;\n');
+        }
+        const files = [join(work, 'print.js'), ...(sourced ? [join(work, 'host.js')] : []), join(harness, 'assert.js'), join(harness, 'sta.js'),
                        ...(async ? [join(harness, 'doneprintHandle.js')] : []), ...meta.includes.map((include) => join(harness, include)), source];
         for (const file of files) parts.push(readFileSync(file, 'utf8'), '\n');
         writeFileSync(join(caseDirectory, name), parts.join(''));
 
         const image = join(caseDirectory, `${name}.wasm`);
-        const global = module ? [] : ['--script', '--global', '$host262=host-262.js#host262'];
+        // A Script test that names AbstractModuleSource gets the host's on $262 (host-source.js).
+        let host = 'host-262.js#host262';
+        if (!module && text.includes('AbstractModuleSource')) {
+            writeFileSync(join(caseDirectory, 'host-source.js'), 'import { host262 } from "./host-262.js";\n' +
+                'import { AbstractModuleSource } from "tinyscript:module-source";\n' +
+                'export function sourced() { const made = host262(); made.AbstractModuleSource = AbstractModuleSource; return made; }\n');
+            host = 'host-source.js#sourced';
+        }
+        const global = module ? [] : ['--script', '--global', `$host262=${host}`];
         if (!module) writeFileSync(join(caseDirectory, 'host-262.js'), readFileSync(join(harnessDirectory, 'host-262.js')));
-        const link = options.merged ? ['--link', options.runtime] : [];
-        const compiled = spawnSync(options.tinyscript, ['compile', '--target', 'wasm-host', ...global, ...link, '--out', image, name],
+        const link = options.merged ? ['--link', options.runtime] : ['--no-link'];
+        const compiled = spawnSync(options.tinyscript, ['build', '--target', 'wasm-host', ...candidates, ...global, ...link, '--out', image, name],
                                    { cwd: caseDirectory, encoding: 'utf8', timeout: options.timeout * 1000 });
         let kind = '', detail = '', output = '';
         if (compiled.status !== 0) {
@@ -197,6 +219,10 @@ async function work(options) {
                 const bytes = readFileSync(image);
                 const runtime = options.merged ? await Runtime.load(bytes) : new Runtime(runtimeModule);
                 runtime.onOutput = (text) => lines.push(text);
+                if (test.startsWith('intl402/')) { /* run-one.sh's --locale-data and --time-zone-data. */
+                    runtime.localeData = join(harnessDirectory, 'intl-data');
+                    runtime.timeZoneData = join(harnessDirectory, 'intl-zones');
+                }
                 if (options.merged) await runtime.openMerged();
                 else await runtime.open(bytes);
                 if (!module) runtime.run('host262');

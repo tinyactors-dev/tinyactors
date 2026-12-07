@@ -376,13 +376,20 @@ Node.js, and the same with `--stress 50`. The rest:
 `mise run wasm-host:t262 [--merged] [--core] [path...]` runs test262
 twice, and compares each test's outcome. The first run uses
 `tinyscript run`, as `mise run t262` does (`test262/run-one.sh`). The
-second compiles each test with `--target wasm-host`, with `--link` when
-merged, and runs it on Node.js (`tests/wasm-host/t262.mjs`). Both runs
-prepare a test the same way: strict mode, the harness files, the skips
-of `test262/skips.xml`, and `$DONE` for async tests. A Script's `$262`
-comes from `test262/host-262.js`, compiled beside the test with
-`compile --script --global`, whose export the host calls before `main`.
-Both runs also classify a result the same way.
+second builds each test with `build --target wasm-host`, with `--link`
+when merged and `--no-link` when split, and runs it on Node.js
+(`tests/wasm-host/t262.mjs`). Both runs prepare a test the same way:
+strict mode, the harness files, the skips of `test262/skips.xml`, and
+`$DONE` for async tests. Every `*_FIXTURE*` file beside the test is
+linked in, and then the directory is passed as `--import-candidates`.
+A Script's `$262` comes from `test262/host-262.js`, compiled beside the
+test with `--script --global`, whose export the host calls before
+`main`. A test that names `AbstractModuleSource` gets the one
+`tinyscript:module-source` exports on its `$262`. An intl402 test's
+host answers `intl.localeData` and `intl.timeZone` from
+`test262/intl-data` and `test262/intl-zones`, as the CLI does with
+`--locale-data` and `--time-zone-data`. Both runs also classify a
+result the same way.
 
 The runner keeps a pool of workers (half the CPUs by default). Each
 worker compiles the runtime once and instantiates it fresh for every
