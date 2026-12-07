@@ -137,8 +137,10 @@ bool ta_reserved_binding(ta_bytes name)
         "true", "false", "var", "break", "continue", "class", "new", "this", "super",
         "yield", "null", "throw", "try", "for", "switch", "with", "debugger", "enum",
     };
+    /* The first byte first: most names differ there, and the word is not measured. */
     for (size_t index = 0; index < sizeof reserved / sizeof reserved[0]; ++index)
-        if (ta_equal(name, ta_text(reserved[index]))) return true;
+        if (name.length != 0 && name.data[0] == (uint8_t)reserved[index][0] && ta_equal(name, ta_text(reserved[index])))
+            return true;
     return false;
 }
 

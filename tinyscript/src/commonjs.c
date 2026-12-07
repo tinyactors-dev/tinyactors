@@ -64,6 +64,8 @@ static bool ta_cjs_is(const ta_cjs_lexer *lexer, uint32_t index, const char *tex
 {
     if (index >= lexer->count) return false;
     const ta_cjs_token *token = &lexer->tokens[index];
+    /* The first byte first: most tokens differ there, and the word is not measured. */
+    if (token->end == token->start || lexer->text.data[token->start] != (uint8_t)text[0]) return false;
     return ta_equal((ta_bytes){lexer->text.data + token->start, token->end - token->start}, ta_text(text));
 }
 

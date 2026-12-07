@@ -54,8 +54,10 @@ static const char *const ta_strict_reserved[] = {
 
 static bool ta_strict_reserved_name(ta_bytes raw)
 {
+    /* The first byte first: most names differ there, and the word is not measured. */
     for (size_t i = 0; i < sizeof ta_strict_reserved / sizeof ta_strict_reserved[0]; ++i)
-        if (ta_equal(raw, ta_text(ta_strict_reserved[i]))) return true;
+        if (raw.length != 0 && raw.data[0] == (uint8_t)ta_strict_reserved[i][0] && ta_equal(raw, ta_text(ta_strict_reserved[i])))
+            return true;
     return false;
 }
 
