@@ -89,7 +89,7 @@ stage_sources = lambda do |dir|
   FileUtils.mkdir_p(dir.join('tools'))
   FileUtils.cp(ROOT.join('tools/main.c'), dir.join('tools'))
   %w[instructions.inc array-visitors.inc unicode.inc grammar-symbols.h grammar-tables.inc ir.inc estree.inc
-     javascript-parser.c typescript-parser.c].each { |name| FileUtils.cp(ROOT.join(build, name), dir.join('generated')) }
+     cli.inc javascript-parser.c typescript-parser.c].each { |name| FileUtils.cp(ROOT.join(build, name), dir.join('generated')) }
   FileUtils.mkdir_p(dir.join('tinyparse/src'))
   FileUtils.cp_r(ROOT.join('../tinyparse/include'), dir.join('tinyparse'))
   Dir[ROOT.join('../tinyparse/src/*.{c,h}').to_s].reject { |file| File.basename(file) == 'cli.c' }
@@ -163,8 +163,10 @@ unless build_only
   gates.call if tests
 end
 
-# 2. Generate: the build's generated files, with the pinned host toolchain.
-Tinyscript.make('all', build: build)
+# 2. Generate: the build's generated files, with the pinned host toolchain. The CLI's tables
+# carry the version --version prints, so they are written again for this one.
+FileUtils.rm_f(ROOT.join(build, 'cli.inc'))
+Tinyscript.make('all', "TINYSCRIPT_VERSION=#{version}", build: build)
 
 notes = out.join('notes.md')
 subject = "release(tinyscript): v#{version}"
