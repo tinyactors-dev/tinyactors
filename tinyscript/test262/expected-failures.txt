@@ -1166,12 +1166,6 @@ built-ins/Temporal/ZonedDateTime/prototype/with/options-read-before-algorithmic-
 built-ins/Temporal/ZonedDateTime/prototype/with/order-of-operations.js
 built-ins/Temporal/ZonedDateTime/prototype/withPlainTime/order-of-operations.js
 
-# built-ins/ThrowTypeError: 4 failing (runtime-error 4); most often uncaught exception: Error: length descriptor should not be configurable
-built-ins/ThrowTypeError/extensible.js
-built-ins/ThrowTypeError/frozen.js
-built-ins/ThrowTypeError/length.js
-built-ins/ThrowTypeError/name.js
-
 # built-ins/TypedArray: 97 failing (runtime-error 97); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/TypedArray/from/arylk-get-length-error.js
 built-ins/TypedArray/from/arylk-to-length-error.js

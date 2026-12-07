@@ -122,12 +122,19 @@ bool ta_make_bound(ta_tinyscript_executor *state, ta_binary64 target, ta_native_
     uint32_t count = args.count ? args.count - 1 : 0;
     ta_key size = ta_fixed_key(TA_FIELD_LENGTH), name = ta_fixed_key(TA_FIELD_NAME);
     double length = 0;
-    if (ta_record_own(source, &size, &value.bits) && ta_tag_kind(value.bits) == TA_NUMBER && value.number > count)
+    /* Get(Target, "length") and Get(Target, "name") (20.2.3.2 steps 4, 6): a getter is guest code. */
+    uint64_t named = ta_tag_prefix(TA_VOID);
+    bool sized = ta_record_own(source, &size, &value.bits);
+    ta_chain_lookup(state, (ta_key_query){target, &name}, &named);
+    if ((sized && ta_tag_kind(value.bits) == TA_ACCESSOR) || ta_tag_kind(named) == TA_ACCESSOR)
+        return ta_unsupported(state, "Function.prototype.bind of a function whose length or name is an accessor (a native calls no guest code)");
+    if (sized && ta_tag_kind(value.bits) == TA_NUMBER && value.number > count)
         length = ta_round_integral(TA_OP_F64_TRUNC, value.number) - count;
+    value.bits = named;
     uint32_t first = ta_stack_depth(state);
     if (!ta_ascii_value(state, ta_text("bound "))) return false;
     ta_stack_at(state, first)->number = ta_unpack_scalar(*ta_stack_at(state, first));
-    if (ta_chain_lookup(state, (ta_key_query){target, &name}, &value.bits) && ta_tag_kind(value.bits) == TA_STRING &&
+    if (ta_tag_kind(value.bits) == TA_STRING &&
         !ta_push(state, ta_unpack_scalar(value))) return false;
     if (!ta_join_text_parts(state, first)) return false;
     ta_binary64 label = ta_pop_slot(state);
@@ -673,8 +680,15 @@ bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver
         registry = ta_get_function_registry(state);
         if (!registry) return false;
         *receiver = ta_record_ref(r);
-        return ta_record_put(registry, &(ta_map_pair){.key = ta_index_key(-(double)native), .value = receiver->bits}, ta_heap_arena(state)) ||
-            ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!ta_record_put(registry, &(ta_map_pair){.key = ta_index_key(-(double)native), .value = receiver->bits}, ta_heap_arena(state)))
+            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        /* %ThrowTypeError% is frozen, its length and name too (10.2.4.1). */
+        if (native != TA_NATIVE_THROW_TYPE_ERROR) return true;
+        ta_binary64 record = *receiver;
+        if (!ta_integrity_level(state, ta_pack_value(TA_NATIVE, native), TA_NATIVE_STATIC_OBJECT_FREEZE)) return false;
+        ta_drop(state, 1);
+        *receiver = record;
+        return true;
     }
     if (ta_constructors[slot].error > TA_ERROR_ERROR && !ta_init_constructor(state, TA_CTOR_ERROR)) return false;
     if (!ta_init_constructor(state, slot)) return false;
