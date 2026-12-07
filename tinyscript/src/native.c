@@ -877,7 +877,7 @@ static bool ta_replay_ordinary(ta_tinyscript_executor *state, ta_frame *driver)
         driver->locals[TA_REPLAY_ATTEMPT] = (ta_binary64){.number = attempt};
         ta_key name = ta_native_key(text != (attempt != 0) ? TA_NATIVE_TOSTRING : TA_NATIVE_VALUEOF);
         uint64_t method = ta_tag_prefix(TA_VOID);
-        if (!ta_record_lookup(state, (ta_record_key){ta_record_at(state, ta_unpack_scalar(object)), &name}, &method)) continue;
+        if (!ta_chain_lookup(state, (ta_key_query){object, &name}, &method)) continue;
         ta_binary64 callee = {.bits = method};
         uint32_t step = TA_REPLAY_CONVERTED;
         if (ta_tag_kind(method) == TA_ACCESSOR) {
@@ -923,7 +923,7 @@ bool ta_replay_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_d
             if (!(ta_replay_local(driver, TA_REPLAY_HOW) & TA_REPLAY_EXOTIC)) return ta_replay_ordinary(state, driver);
             ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
             uint64_t method = ta_tag_prefix(TA_VOID);
-            ta_record_lookup(state, (ta_record_key){ta_record_at(state, ta_unpack_scalar(driver->locals[TA_REPLAY_OBJECT])), &special}, &method);
+            ta_chain_lookup(state, (ta_key_query){driver->locals[TA_REPLAY_OBJECT], &special}, &method);
             if (ta_tag_kind(method) != TA_ACCESSOR) return ta_replay_exotic(state, driver, (ta_binary64){.bits = method});
             ta_accessor_descriptor pair;
             if (!ta_accessor_pair(state, method, &pair)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

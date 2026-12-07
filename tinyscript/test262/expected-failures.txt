@@ -518,10 +518,6 @@ built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
 # built-ins/Set: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected a MyError to be thrown but no exception was thrown at all
 built-ins/Set/set-get-add-method-failure.js
 
-# built-ins/String: 2 failing (runtime-error 2); most often unsupported runtime operation: converting an array or a function whose Symbol.toPrimitive, valueOf, toString or join is not the built-in one (a native calls no guest code)
-built-ins/String/S15.5.2.1_A1_T11.js
-built-ins/String/S15.5.2.1_A1_T8.js
-
 # built-ins/StringIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation
 built-ins/StringIteratorPrototype/next/next-missing-internal-slots.js
 
