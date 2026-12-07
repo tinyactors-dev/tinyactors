@@ -473,37 +473,79 @@ static void ta_write_json_module(ta_buffer *text, ta_bytes json)
     ta_put(text, ta_text("\");\n"));
 }
 
-/* The generated module ("<name>#json") of the JSON source an import names with type "json"; made
- * once per source. Text that is no JSON text is the SyntaxError ParseJSONModule throws, at the
- * import's specifier. UINT32_MAX fails the compilation. */
-static uint32_t ta_json_module(const ta_module_reader *reader, uint32_t source, uint32_t offset)
+/* What an import's attributes ask for: the type attribute's value, if any. */
+typedef struct { ta_bytes type; bool typed; uint32_t offset; } ta_module_request;
+
+/* The length of the well-formed UTF-8 sequence at text[at], or 0 for an ill-formed one (WHATWG
+ * Encoding, UTF-8 decode: no overlong forms, surrogates or code points above U+10FFFF). */
+static size_t ta_utf8_sequence(ta_bytes text, size_t at)
+{
+    uint8_t lead = text.data[at];
+    if (lead < 0x80) return 1;
+    size_t length = lead >= 0xC2 && lead <= 0xDF ? 2 : lead >= 0xE0 && lead <= 0xEF ? 3 : lead >= 0xF0 && lead <= 0xF4 ? 4 : 0;
+    if (length == 0 || at + length > text.length) return 0;
+    uint8_t second = text.data[at + 1];
+    uint8_t low = lead == 0xE0 ? 0xA0 : lead == 0xF0 ? 0x90 : 0x80, high = lead == 0xED ? 0x9F : lead == 0xF4 ? 0x8F : 0xBF;
+    if (second < low || second > high) return 0;
+    for (size_t i = 2; i < length; ++i)
+        if ((text.data[at + i] & 0xC0) != 0x80) return 0;
+    return length;
+}
+
+/* The generated module of a text module (import ... with { type: "text" }): its one export,
+ * default, is its source decoded as UTF-8 (a leading byte order mark dropped, each ill-formed
+ * sequence U+FFFD), held as a string literal. */
+static void ta_write_text_module(ta_buffer *text, ta_bytes source)
+{
+    ta_put(text, ta_text("export default \""));
+    size_t at = source.length >= 3 && source.data[0] == 0xEF && source.data[1] == 0xBB && source.data[2] == 0xBF ? 3 : 0;
+    while (at < source.length) {
+        uint8_t byte = source.data[at];
+        size_t length = ta_utf8_sequence(source, at);
+        if (length == 0) ta_put(text, ta_text("\\uFFFD"));
+        else if (byte == '"' || byte == '\\') ta_put(text, byte == '"' ? ta_text("\\\"") : ta_text("\\\\"));
+        else if (byte == '\n' || byte == '\r') ta_put(text, byte == '\n' ? ta_text("\\n") : ta_text("\\r"));
+        else if (length == 3 && byte == 0xE2 && source.data[at + 1] == 0x80 && (source.data[at + 2] == 0xA8 || source.data[at + 2] == 0xA9))
+            ta_put(text, source.data[at + 2] == 0xA8 ? ta_text("\\u2028") : ta_text("\\u2029"));
+        else ta_put(text, (ta_bytes){&source.data[at], length});
+        at += length ? length : 1;
+    }
+    ta_put(text, ta_text("\";\n"));
+}
+
+/* The generated module ("<name>#json" or "<name>#text") of the source an import names with type
+ * "json" or "text"; made once per source and type. Text that is no JSON text is the SyntaxError
+ * ParseJSONModule throws, at the import's specifier. UINT32_MAX fails the compilation. */
+static uint32_t ta_typed_module(const ta_module_reader *reader, uint32_t source, const ta_module_request *request)
 {
     ta_compilation *compilation = reader->compilation;
     ta_program *program = reader->program;
-    ta_place place = ta_reader_place(reader, offset);
-    ta_bytes name = compilation->sources[source].name, json = compilation->sources[source].text;
-    static const char suffix[] = "#json";
+    ta_place place = ta_reader_place(reader, request->offset);
+    ta_bytes name = compilation->sources[source].name, contents = compilation->sources[source].text;
+    bool json = ta_equal(request->type, ta_text("json"));
+    ta_bytes suffix = json ? ta_text("#json") : ta_text("#text");
     for (uint32_t i = 0; i < compilation->source_count; ++i) {
         ta_bytes other = compilation->sources[i].name;
-        if (other.length == name.length + sizeof suffix - 1 && ta_equal((ta_bytes){other.data, name.length}, name) &&
-            ta_equal((ta_bytes){other.data + name.length, sizeof suffix - 1}, ta_text(suffix))) return i;
+        if (other.length == name.length + suffix.length && ta_equal((ta_bytes){other.data, name.length}, name) &&
+            ta_equal((ta_bytes){other.data + name.length, suffix.length}, suffix)) return i;
     }
-    ta_tinyscript_status valid = ta_json_text(&reader->compilation->arena, json);
+    ta_tinyscript_status valid = json ? ta_json_text(&reader->compilation->arena, contents) : TA_TINYSCRIPT_OK;
     if (valid == TA_TINYSCRIPT_LIMIT) return ta_error(&place, "a JSON module nests deeper than 256"), UINT32_MAX;
     if (valid != TA_TINYSCRIPT_OK) return ta_early_error(&place, "a JSON module's source is not JSON text"), UINT32_MAX;
+    /* Written twice: once to count its bytes (a buffer of no capacity), then into the arena. */
     ta_buffer text = {0};
-    ta_write_json_module(&text, json);
+    (json ? ta_write_json_module : ta_write_text_module)(&text, contents);
     text.capacity = text.length;
     text.data = ta_allocate(&compilation->arena, text.capacity, 1);
     text.length = 0;
-    uint8_t *spelled = ta_allocate(&compilation->arena, name.length + sizeof suffix - 1, 1);
+    uint8_t *spelled = ta_allocate(&compilation->arena, name.length + suffix.length, 1);
     if (!text.data || !spelled || !ta_reserve_sources(compilation, program, compilation->source_count + 1))
         return ta_error(&place, "too many modules"), UINT32_MAX;
-    ta_write_json_module(&text, json);
+    (json ? ta_write_json_module : ta_write_text_module)(&text, contents);
     ta_copy(spelled, name.data, name.length);
-    ta_copy(spelled + name.length, suffix, sizeof suffix - 1);
+    ta_copy(spelled + name.length, suffix.data, suffix.length);
     uint32_t module = compilation->source_count++;
-    compilation->sources[module] = (ta_tinyscript_source){{spelled, name.length + sizeof suffix - 1}, {text.data, text.length}};
+    compilation->sources[module] = (ta_tinyscript_source){{spelled, name.length + suffix.length}, {text.data, text.length}};
     return module;
 }
 
@@ -933,9 +975,6 @@ static bool ta_key_text(const ta_module_reader *reader, const ta_syntax_node *pa
     return true;
 }
 
-/* What an import's attributes ask for: the type attribute's value, if any. */
-typedef struct { ta_bytes type; bool typed; uint32_t offset; } ta_module_request;
-
 /* Import attributes, with { type: "json" }: each key once (ECMA-262 16.2.2.1, WithClause); the
  * type's value goes to request, other keys are skipped. */
 static bool ta_attributes(const ta_module_reader *reader, const ta_syntax_node *attributes, ta_module_request *request)
@@ -973,8 +1012,9 @@ static bool ta_attributes(const ta_module_reader *reader, const ta_syntax_node *
 static uint32_t ta_requested_module(const ta_module_reader *reader, uint32_t source, const ta_module_request *request)
 {
     ta_place place = ta_reader_place(reader, request->offset);
-    if (request->typed && ta_equal(request->type, ta_text("json"))) return ta_json_module(reader, source, request->offset);
-    if (request->typed) return ta_error(&place, "an import attribute type other than json is not supported"), UINT32_MAX;
+    if (request->typed && (ta_equal(request->type, ta_text("json")) || ta_equal(request->type, ta_text("text"))))
+        return ta_typed_module(reader, source, request);
+    if (request->typed) return ta_error(&place, "an import attribute type other than json or text is not supported"), UINT32_MAX;
     if (ta_json_name(reader->compilation->sources[source].name))
         return ta_error(&place, "a .json source is imported with { type: \"json\" }"), UINT32_MAX;
     return source;
@@ -1130,7 +1170,7 @@ static const char ta_import_helper_text[] =
     "    } catch (error) {\n"
     "      return (async () => { throw error; })();\n"
     "    }\n"
-    "    if ((type === undefined ? 0 : type === \"json\" ? 1 : -1) !== expected) refuse();\n"
+    "    if ((type === undefined ? 0 : type === \"json\" ? 1 : type === \"text\" ? 2 : -1) !== expected) refuse();\n"
     "  } else if (expected !== 0) refuse();\n"
     "  return (async () => {\n"
     "    await undefined;\n"
@@ -1292,18 +1332,19 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
     ta_include_module(program, source);
     ta_include_module(program, namespace);
     *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), namespace,
-        request.typed && ta_equal(request.type, ta_text("json"))};
+        !request.typed ? 0 : ta_equal(request.type, ta_text("json")) ? 1 : 2};
     program->dynamic_imports = entry;
     program->evaluate_modules = true;
     return true;
 }
 
-/* Whether a computed import() cannot name the source: a built-in module, or a JSON module (whose
- * type an import() must name) or package.json. */
+/* Whether a computed import() cannot name the source: a built-in module, a JSON source (whose
+ * type an import() must name) or package.json, or a generated JSON or text module. */
 static bool ta_unnamed_by_import(ta_bytes name)
 {
+    ta_bytes end = name.length >= 5 ? (ta_bytes){name.data + name.length - 5, 5} : ta_text("");
     return (name.length >= 11 && ta_equal((ta_bytes){name.data, 11}, ta_text("tinyscript:"))) ||
-           (name.length >= 5 && ta_equal((ta_bytes){name.data + name.length - 5, 5}, ta_text(".json")));
+           ta_equal(end, ta_text(".json")) || ta_equal(end, ta_text("#json")) || ta_equal(end, ta_text("#text"));
 }
 
 void ta_computed_import_candidates(ta_compilation *compilation, ta_program *program)

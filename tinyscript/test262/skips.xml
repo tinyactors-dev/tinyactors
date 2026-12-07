@@ -25,7 +25,6 @@
   <skip feature="source-phase-imports-module-source" reason="stage-3">test262's module-source specifier for source phase imports.</skip>
   <skip feature="import-defer" reason="stage-3">import defer and import.defer().</skip>
   <skip feature="export-defer" reason="stage-3">Deferred re-exports.</skip>
-  <skip feature="import-text" reason="stage-3">Importing a file as text.</skip>
   <skip feature="immutable-arraybuffer" reason="stage-3">Immutable ArrayBuffer.</skip>
   <skip feature="import-bytes" reason="stage-3">Importing a file as bytes.</skip>
   <skip feature="await-dictionary" reason="stage-3">Promise.allKeyed and Promise.allSettledKeyed.</skip>

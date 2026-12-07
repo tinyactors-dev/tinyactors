@@ -147,11 +147,7 @@ static ta_tinyscript_status load_source(void *context, ta_tinyscript_bytes name,
     if (!reserve_source(set)) return TA_TINYSCRIPT_LIMIT;
     char *copy = strndup((const char *)name.data, name.length);
     if (copy == NULL) return TA_TINYSCRIPT_LIMIT;
-    if (!suffix(copy, ".js") && !suffix(copy, ".mjs") && !suffix(copy, ".cjs") && !suffix(copy, ".ts") && !suffix(copy, ".json")) {
-        free(set->unreadable);
-        set->unreadable = copy;
-        return TA_TINYSCRIPT_UNSUPPORTED;
-    }
+    /* Any file: a module, a JSON source, or what an import with { type: "text" } reads. */
     char *path = join_path(set->root, copy, "/");
     if (path == NULL) {
         free(copy);

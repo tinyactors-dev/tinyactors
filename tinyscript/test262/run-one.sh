@@ -82,7 +82,7 @@ for test in "$@"; do
     # A module, or a script's import(), finds its fixtures beside it; a computed import() names
     # them as candidates (the compiler reads them only for one).
     candidates=
-    for fixture in "$(dirname "$source")"/*_FIXTURE.js "$(dirname "$source")"/*_FIXTURE.json; do
+    for fixture in "$(dirname "$source")"/*_FIXTURE*; do
         test -f "$fixture" && ln -s "$fixture" "$work/case/" && candidates=.
     done
     if test "$module" != yes; then

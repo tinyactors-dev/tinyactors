@@ -539,6 +539,20 @@ export const broken = nothing;</file>
     <command args="run --import-candidates candidates/plugins candidates/main.js"><stdout>["TypeError","SyntaxError","kind","charged","TypeError"]</stdout></command>
     <command args="run candidates/main.js"><stdout>["TypeError","TypeError","TypeError","TypeError","TypeError"]</stdout></command>
   </case>
+  <case id="import-text">
+    <description>An import with { type: "text" } of any file, an extensionless one or a module included, is a module whose default export is the file's text as a string: quotes, backslashes, line breaks and non-ASCII text kept. A static import, a namespace import and an import() of the same file share one module.</description>
+    <file name="receipts/template.txt">Order "{id}" \ paid
+Total: 12 €</file>
+    <file name="receipts/LICENSE">MIT</file>
+    <file name="receipts/main.js">import template from "./template.txt" with { type: "text" };
+import * as license from "./LICENSE" with { type: "text" };
+import self from "./main.js" with { type: "text" };
+export async function main() {
+  const again = await import("./template.txt", { with: { type: "text" } });
+  return [template, Object.keys(license), license.default, self.split("\n")[0], again.default === template];
+}</file>
+    <command args="run receipts/main.js"><stdout>["Order \"{id}\" \\ paid\nTotal: 12 €\n",["default"],"MIT\n","import template from \"./template.txt\" with { type: \"text\" };",true]</stdout></command>
+  </case>
   <case id="no-such-package">
     <description>A bare specifier no node_modules has is refused.</description>
     <file name="store/package.json">{"name": "store", "type": "module", "exports": {".": "./src/index.js"}}</file>

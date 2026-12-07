@@ -929,7 +929,7 @@ static bool ta_tree_import_enter(ta_tree_lowering *lowering, ta_tree_frame *fram
 }
 
 /* Then dynamicImport(the namespace module's evaluator, the refusal, the options, the type the
- * compilation resolved: 1 for json, 0 for none), a promise of the module's namespace object (the
+ * compilation resolved: 1 for json, 2 for text, 0 for none), a promise of the module's namespace object (the
  * helper's text, imports.c). */
 static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
@@ -951,7 +951,7 @@ static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame
         ta_tree_definition_value(lowering, evaluator - 1, site),
         ta_tree_definition_value(lowering, program->import_refusal - 1, site),
         options,
-        ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = entry->json ? 1 : 0}), site),
+        ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = entry->type}), site),
         ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = missing, .type = TA_BOOLEAN}), site)};
     if (!arguments[0] || !arguments[1]) return false;
     return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper,
