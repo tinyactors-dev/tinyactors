@@ -1467,7 +1467,9 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
     }
     case TA_INTRINSIC_NUMBER_INT32: return ta_push(invocation, (int32_t)ta_number_word(ta_pop(invocation)));
     case TA_INTRINSIC_JSON_PARSE:
-        return invocation->hot.builtins_patched ? ta_json_call(invocation, TA_INTRINSIC_JSON_PARSE) : ta_parse_json(invocation);
+        return (invocation->hot.builtins_patched ||
+                ta_object_type(ta_tag_kind(invocation->hot.values[invocation->hot.value_count - 2].bits))) ?
+            ta_json_call(invocation, TA_INTRINSIC_JSON_PARSE) : ta_parse_json(invocation);
     case TA_INTRINSIC_JSON_STRINGIFY:
         return ta_json_call(invocation, TA_INTRINSIC_JSON_STRINGIFY);
     case TA_INTRINSIC_CONSTRUCTOR_ORIGINAL: return ta_constructor_original(invocation);

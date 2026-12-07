@@ -186,8 +186,6 @@ built-ins/JSON/parse/reviver-context-source-array-literal.js
 built-ins/JSON/parse/reviver-context-source-object-literal.js
 built-ins/JSON/parse/reviver-context-source-primitive-literal.js
 built-ins/JSON/parse/reviver-forward-modifies-object.js
-built-ins/JSON/parse/text-object-abrupt.js
-built-ins/JSON/parse/text-object.js
 built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js
 
 # built-ins/Number: 1 failing (runtime-error 1); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
@@ -395,14 +393,6 @@ built-ins/TypedArrayConstructors/of/custom-ctor-returns-other-instance.js
 built-ins/TypedArrayConstructors/of/custom-ctor-returns-smaller-instance-throws.js
 built-ins/TypedArrayConstructors/of/custom-ctor.js
 built-ins/TypedArrayConstructors/of/new-instance-using-custom-ctor.js
-
-# built-ins/Uint8Array: 6 failing (runtime-error 6); most often unsupported runtime operation: a Base64 option that is a getter (a native calls no guest code)
-built-ins/Uint8Array/fromBase64/option-coercion.js
-built-ins/Uint8Array/prototype/setFromBase64/detached-buffer.js
-built-ins/Uint8Array/prototype/setFromBase64/option-coercion.js
-built-ins/Uint8Array/prototype/setFromBase64/throws-when-target-is-backed-by-immutable-arraybuffer.js
-built-ins/Uint8Array/prototype/toBase64/detached-buffer.js
-built-ins/Uint8Array/prototype/toBase64/option-coercion.js
 
 # built-ins/WeakRef: 2 failing (runtime-error 2); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
 built-ins/WeakRef/prototype-from-newtarget-abrupt.js

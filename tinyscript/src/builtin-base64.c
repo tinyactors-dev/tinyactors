@@ -195,17 +195,21 @@ bool ta_string_is(ta_tinyscript_executor *state, ta_binary64 value, const char *
 typedef struct { const char *name; ta_binary64 value; } ta_option_read;
 
 /* Get(options, name) of GetOptionsObject's options (undefined when options is undefined): a getter or
- * a Proxy is refused (a native calls no guest code). */
+ * a Proxy replays via TA_DRIVER_REPLAY when called from a restartable Base64 native. */
 static bool ta_base64_option(ta_tinyscript_executor *state, ta_binary64 options, ta_option_read *read)
 {
     read->value = ta_pack_value(TA_VOID, 0);
     if (ta_tag_kind(options.bits) == TA_VOID) return true;
-    if (ta_proxy_object(state, options)) return ta_unsupported(state, "Base64 options that are a Proxy (a native calls no guest code)");
+    if (!ta_ascii_value(state, ta_text(read->name))) return false;
+    ta_binary64 name = ta_pop_slot(state);
+    if (ta_proxy_object(state, options))
+        return ta_replay_trap_get(state, &(ta_trap_read){options, name, "Base64 options that are a Proxy (a native calls no guest code)"}, &read->value);
     ta_key key;
-    if (!ta_ascii_value(state, ta_text(read->name)) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+    if (!ta_property_key(state, name, &key)) return false;
     uint64_t raw = ta_tag_prefix(TA_VOID);
     ta_chain_lookup(state, (ta_key_query){options, &key}, &raw);
-    if (ta_tag_kind(raw) == TA_ACCESSOR) return ta_unsupported(state, "a Base64 option that is a getter (a native calls no guest code)");
+    if (ta_tag_kind(raw) == TA_ACCESSOR)
+        return ta_replay_getter(state, &(ta_getter_read){raw, options, "a Base64 option that is a getter (a native calls no guest code)"}, &read->value);
     read->value.bits = raw;
     return true;
 }
@@ -318,6 +322,7 @@ static bool ta_decode_into(ta_tinyscript_executor *state, const ta_typedarray_ca
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0), string = call->args.count ? call->args.values[0] : undefined;
     if (!ta_uint8_array(state, call->receiver)) return false;
+    if (ta_byte_array_at(state, call->receiver)->immutable) return ta_immutable_error(state);
     if (ta_tag_kind(string.bits) != TA_STRING) return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected a string");
     ta_base64_options options = {.decode = true};
     if (!hex && !ta_read_base64_options(state, call->args.count > 1 ? call->args.values[1] : undefined, &options)) return false;

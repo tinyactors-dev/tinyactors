@@ -1883,7 +1883,7 @@ bool ta_json_call(ta_tinyscript_executor *state, uint8_t intrinsic)
         return ta_call_live_static(state, call);
     ta_binary64 arguments[3];
     for (unsigned i = 0; i < call.count; ++i) arguments[i] = state->hot.values[state->hot.value_count - call.count + i];
-    if (parse && !ta_callable(arguments[1])) return ta_parse_json(state);
+    if (parse && !ta_callable(arguments[1]) && !ta_object_type(ta_tag_kind(arguments[0].bits))) return ta_parse_json(state);
     if (!parse) {
         if (!ta_stringify_json(state)) return false;
         if (state->hot.values[state->hot.value_count - 1].bits != ta_pack_value(TA_NULL, 1).bits) return true;
