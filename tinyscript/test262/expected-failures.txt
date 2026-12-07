@@ -324,22 +324,12 @@ intl402/NumberFormat/intl-legacy-constructed-symbol-on-unwrap.js
 # intl402/Segmenter: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 intl402/Segmenter/ctor-custom-get-prototype-poison-throws.js
 
-# intl402/Temporal: 21 failing (runtime-error 21); most often uncaught exception: RangeError: The calendar of a Temporal object must be the DateTimeFormat's
+# intl402/Temporal: 11 failing (runtime-error 11); most often uncaught exception: RangeError: The calendar of a Temporal object must be the DateTimeFormat's
 intl402/Temporal/Instant/prototype/toLocaleString/dateStyle.js
 intl402/Temporal/PlainDate/prototype/toLocaleString/calendar-mismatch.js
 intl402/Temporal/PlainDate/prototype/toLocaleString/dateStyle.js
 intl402/Temporal/PlainDateTime/prototype/toLocaleString/calendar-mismatch.js
 intl402/Temporal/PlainDateTime/prototype/toLocaleString/dateStyle.js
-intl402/Temporal/PlainMonthDay/from/calendarresolvefields-error-ordering-chinese.js
-intl402/Temporal/PlainMonthDay/from/calendarresolvefields-error-ordering-hebrew.js
-intl402/Temporal/PlainMonthDay/from/calendarresolvefields-error-ordering-islamic.js
-intl402/Temporal/PlainMonthDay/from/chinese-dangi-constrain-rare-leap-months.js
-intl402/Temporal/PlainMonthDay/from/chinese-dangi-leap-month-with-year-from-options-bag-overflow-reject.js
-intl402/Temporal/PlainMonthDay/from/chinese-dangi-leap-month-with-year-from-options-bag.js
-intl402/Temporal/PlainMonthDay/from/chinese-dangi-leap-month-with-year-from-plaindate-overflow-reject.js
-intl402/Temporal/PlainMonthDay/from/chinese-leap-month-codes-common.js
-intl402/Temporal/PlainMonthDay/from/dangi-leap-month-codes-common.js
-intl402/Temporal/PlainMonthDay/from/dont-calculate-month-info-for-out-of-range-year.js
 intl402/Temporal/PlainMonthDay/prototype/toLocaleString/dateStyle.js
 intl402/Temporal/PlainYearMonth/prototype/toLocaleString/dateStyle.js
 intl402/Temporal/ZonedDateTime/links.js

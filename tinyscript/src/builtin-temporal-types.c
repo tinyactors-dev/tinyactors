@@ -436,6 +436,34 @@ typedef struct { const ta_calendar *calendar; int32_t code; double day; ta_overf
 static bool ta_calendar_month_day(ta_tinyscript_executor *state, const ta_month_day_query *query, ta_iso_date *date)
 {
     const ta_calendar *calendar = query->calendar;
+    ta_month_day_query constrained = *query;
+    if (calendar->id == TA_CALENDAR_ID_CHINESE || calendar->id == TA_CALENDAR_ID_DANGI) {
+        /* NonISOMonthDayToISOReferenceDate's Table 6: a leap month's reference year for days 1 to
+         * 29 and for day 30 (0: none since 1900, so the leap month is the month it follows). */
+        static const int16_t years[12][2] = {{0, 0}, {1947, 0}, {1966, 1955}, {1963, 1944}, {1971, 1952}, {1960, 1941},
+                                             {1968, 1938}, {1957, 0}, {2014, 0}, {1984, 0}, {2033, 0}, {0, 0}};
+        double day = query->day;
+        if (day > 30) {
+            if (query->overflow == TA_OVERFLOW_REJECT) return ta_temporal_range_error(state, "Invalid month and day");
+            day = 30;
+        }
+        if (query->code > TA_CALENDAR_LEAP_CODE) {
+            int64_t year = years[query->code - TA_CALENDAR_LEAP_CODE - 1][day == 30];
+            int32_t month = year ? ta_calendar_month_of_code(calendar, &(ta_calendar_code_query){year, query->code, false}) : 0;
+            if (month && day <= ta_calendar_days_in_month(calendar, (ta_calendar_month){year, month})) {
+                *date = ta_calendar_to_iso(calendar, &(ta_calendar_date){year, month, query->code, (int32_t)day});
+                return true;
+            }
+            /* Without the host's table the approximation can lack the year's leap month: the
+             * search below then finds one. */
+            if (!years[query->code - TA_CALENDAR_LEAP_CODE - 1][day == 30]) {
+                if (query->overflow == TA_OVERFLOW_REJECT) return ta_temporal_range_error(state, "Invalid month and day");
+                constrained.code = query->code - TA_CALENDAR_LEAP_CODE;
+            }
+        }
+        constrained.day = day;
+    }
+    query = &constrained;
     int64_t last = ta_calendar_from_iso(calendar, (ta_iso_date){1972, 12, 31}).year;
     int32_t most = 0;
     for (int64_t year = last; year > last - TA_REFERENCE_YEARS; --year) {
@@ -471,6 +499,8 @@ static bool ta_resolve_calendar_bag(ta_tinyscript_executor *state, const ta_reso
     if (!month && !code) return ta_temporal_type_error(state, "month or monthCode is required");
     if (resolve != TA_RESOLVE_YEAR_MONTH && !ta_bag_has(bag, TA_BAG_DAY)) return ta_temporal_type_error(state, "day is required");
     if (resolve == TA_RESOLVE_MONTH_DAY && !code && !year && !era) return ta_temporal_type_error(state, "monthCode or a year is required");
+    /* A month's ordinal names a month only in a year. */
+    if (resolve == TA_RESOLVE_MONTH_DAY && month && !year && !era) return ta_temporal_type_error(state, "month needs a year");
     int32_t code_value = code ? (int32_t)bag->value[TA_BAG_MONTH_CODE] : 0;
     if (code && !ta_calendar_code_valid(calendar.id, code_value)) return ta_temporal_range_error(state, "Invalid monthCode for the calendar");
     double year_value = bag->value[TA_BAG_YEAR];
@@ -488,7 +518,10 @@ static bool ta_resolve_calendar_bag(ta_tinyscript_executor *state, const ta_reso
     double day = resolve == TA_RESOLVE_YEAR_MONTH ? 1 : bag->value[TA_BAG_DAY];
     if (resolve == TA_RESOLVE_MONTH_DAY && !year)
         return ta_calendar_month_day(state, &(ta_month_day_query){&calendar, code_value, day, resolution->overflow}, date);
-    if (!(year_value > -1e7 && year_value < 1e7)) return ta_temporal_range_error(state, "Date out of range");
+    /* A year no date within Temporal's limits has is refused before its months are counted. */
+    int64_t first = ta_calendar_from_iso(&calendar, (ta_iso_date){-271821, 4, 19}).year,
+            final = ta_calendar_from_iso(&calendar, (ta_iso_date){275760, 9, 13}).year;
+    if (!(year_value >= (double)first && year_value <= (double)final)) return ta_temporal_range_error(state, "Date out of range");
     int64_t year_number = (int64_t)year_value;
     int32_t ordinal, count = ta_calendar_months_in_year(&calendar, year_number);
     if (code) {
