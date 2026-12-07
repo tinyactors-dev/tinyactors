@@ -471,6 +471,8 @@ static bool ta_regexp_compile_method(ta_tinyscript_executor *state, const ta_met
     ta_object *object = ta_object_at(state, ta_unpack_scalar(call->receiver), TA_OBJECT_RECORD);
     object->value.ordinary.regexp = regexp;
     object->value.ordinary.brand = TA_BRAND_REGEXP;
+    /* Reads of its source and flags getters are cached per object (ta_read_field): they change here. */
+    ta_invalidate_record_fields(state, ta_record_at(state, ta_unpack_scalar(call->receiver)));
     return ta_regexp_set_index(state, call->receiver, 0) && ta_push_slot(state, call->receiver);
 }
 
