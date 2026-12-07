@@ -1131,6 +1131,16 @@ bool ta_define_property(ta_tinyscript_executor *state, unsigned method, ta_nativ
  * back in the same order, so the native sees the state from before the conversion
  * (d-native-coercion-replay). Outside a restartable call it leaves *value alone. native.c. */
 bool ta_replay_snapshot(ta_tinyscript_executor *state, double *value);
+/* Get through an accessor a native met (raw, a TA_ACCESSOR), on receiver: undefined without a getter;
+ * a guest getter's value, which a restartable native's journal logged at its cursor, or else the
+ * request for it, which unwinds the native to the replay driver; any other native refuses it with
+ * reason. native.c. */
+typedef struct { uint64_t raw; ta_binary64 receiver; const char *reason; } ta_getter_read;
+bool ta_replay_getter(ta_tinyscript_executor *state, const ta_getter_read *read, ta_binary64 *value);
+/* Call(callee, receiver) with no arguments, journaled as a getter is: the value logged at the
+ * cursor, or the request, which unwinds a restartable native; any other native refuses it. */
+typedef struct { ta_binary64 callee, receiver; const char *reason; } ta_replay_invocation;
+bool ta_replay_invoke(ta_tinyscript_executor *state, const ta_replay_invocation *call, ta_binary64 *value);
 /* Object.prototype's __defineGetter__, __defineSetter__, __lookupGetter__ and __lookupSetter__ (Annex B). */
 bool ta_legacy_accessor_method(ta_tinyscript_executor *state, const ta_method_call *call);
 bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable);

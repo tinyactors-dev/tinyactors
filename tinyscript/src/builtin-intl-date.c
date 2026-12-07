@@ -1443,8 +1443,10 @@ static bool ta_dtf_format_value(ta_tinyscript_executor *state, const ta_dtf_form
 static bool ta_dtf_format(ta_tinyscript_executor *state, const ta_dtf_request *request)
 {
     ta_binary64 value = request->args.count ? request->args.values[0] : ta_pack_value(TA_VOID, 0);
-    if (ta_tag_kind(value.bits) == TA_VOID)
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "Intl.DateTimeFormat needs a date here: the current time is not available to it yet");
+    /* No date is now: Date.now's clock effect, made on the replay driver's frame and journaled. */
+    if (ta_tag_kind(value.bits) == TA_VOID &&
+        !ta_replay_invoke(state, &(ta_replay_invocation){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_DATE_NOW), value,
+            "Intl.DateTimeFormat reading the clock outside a call it can make again"}, &value)) return false;
     ta_dtf_formattable x;
     return ta_dtf_to_formattable(state, value, &x) && ta_dtf_format_value(state, &(ta_dtf_formatting){request->format, &x, request->parts, false});
 }

@@ -184,6 +184,9 @@ a and b
 [object Intl.ListFormat]
 0
 1
+g or h
+TypeError
+type style gen iterator next1 next2 next3 return
 TypeError
 RangeError
 TypeError

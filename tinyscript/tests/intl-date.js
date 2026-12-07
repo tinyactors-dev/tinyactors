@@ -57,5 +57,10 @@ export function main() {
       !throws(RangeError, () => format.format(NaN)) || !throws(TypeError, () => format.formatRange(date)) ||
       !throws(TypeError, () => format.formatToParts.call({}, date)))
     return 10;
+  // No date formats now, read from the clock: format, formatToParts and the bound format.
+  const year = new Intl.DateTimeFormat("en", { timeZone: "UTC", year: "numeric" });
+  if (year.format() !== String(new Date().getUTCFullYear()) || year.formatToParts()[0].type !== "year" ||
+      typeof new Intl.DateTimeFormat("en").format.call(undefined) !== "string")
+    return 11;
   return 0;
 }

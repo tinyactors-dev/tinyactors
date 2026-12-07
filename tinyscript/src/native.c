@@ -700,10 +700,12 @@ static bool ta_wide_overflow(ta_tinyscript_executor *state, const ta_wide_apply 
 /* The replay driver's operands (d-native-coercion-replay): the window array (the call's frame[0],
  * its callee and its arguments, then the journal's (object, primitive) pairs), the argument count,
  * whether the call constructs, the object to convert, how (its hint, plus TA_REPLAY_EXOTIC when its
- * @@toPrimitive is guest code), OrdinaryToPrimitive's attempt, and how many pairs the journal holds. */
+ * @@toPrimitive is guest code), OrdinaryToPrimitive's attempt, and how many pairs the journal holds.
+ * A getter's read (TA_REPLAY_GETTER) has the getter as its object and its receiver in the attempt's
+ * slot, since it makes no attempts. */
 enum { TA_REPLAY_WINDOW = 1, TA_REPLAY_COUNT, TA_REPLAY_CONSTRUCT, TA_REPLAY_OBJECT, TA_REPLAY_HOW, TA_REPLAY_ATTEMPT, TA_REPLAY_LOGGED };
-enum { TA_REPLAY_EXOTIC = 4 };
-typedef enum { TA_REPLAY_CONVERT, TA_REPLAY_EXOTIC_METHOD, TA_REPLAY_METHOD, TA_REPLAY_CONVERTED, TA_REPLAY_FINISHED } ta_replay_step;
+enum { TA_REPLAY_EXOTIC = 4, TA_REPLAY_GETTER = 8, TA_REPLAY_RECEIVER = TA_REPLAY_ATTEMPT };
+typedef enum { TA_REPLAY_CONVERT, TA_REPLAY_EXOTIC_METHOD, TA_REPLAY_METHOD, TA_REPLAY_CONVERTED, TA_REPLAY_FINISHED, TA_REPLAY_GOT } ta_replay_step;
 
 static uint32_t ta_replay_local(const ta_frame *driver, unsigned local)
 {
@@ -730,6 +732,32 @@ static bool ta_replay_resume(ta_tinyscript_executor *state, ta_replay *replay, u
     replay->first = 3u + count + stored;
     replay->logged = ta_replay_local(driver, TA_REPLAY_LOGGED);
     return true;
+}
+
+bool ta_replay_invoke(ta_tinyscript_executor *state, const ta_replay_invocation *call, ta_binary64 *value)
+{
+    ta_replay *replay = state->replay;
+    if (replay == NULL) return ta_unsupported(state, call->reason);
+    if (replay->cursor < replay->logged) {
+        const ta_array *journal = ta_array_at(state, replay->journal);
+        uint32_t at = replay->first + 2u * replay->cursor++;
+        if (journal == NULL || journal->elements.values[at] != call->callee.bits) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        value->bits = journal->elements.values[at + 1];
+        return true;
+    }
+    replay->requested = replay->getter = true;
+    replay->object = call->callee;
+    replay->receiver = call->receiver;
+    return ta_unsupported(state, call->reason);
+}
+
+bool ta_replay_getter(ta_tinyscript_executor *state, const ta_getter_read *read, ta_binary64 *value)
+{
+    ta_accessor_descriptor pair;
+    if (!ta_accessor_pair(state, read->raw, &pair)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    *value = ta_pack_value(TA_VOID, 0);
+    if (!ta_callable(pair.get)) return true;
+    return ta_replay_invoke(state, &(ta_replay_invocation){pair.get, read->receiver, read->reason}, value);
 }
 
 /* Pushes the snapshot part of a window: their number, then each. */
@@ -848,6 +876,9 @@ bool ta_replay_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_d
     ta_binary64 value = input->value;
     switch ((ta_replay_step)input->step) {
         case TA_REPLAY_CONVERT: {
+            if (ta_replay_local(driver, TA_REPLAY_HOW) & TA_REPLAY_GETTER)
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){driver->locals[TA_REPLAY_OBJECT],
+                    driver->locals[TA_REPLAY_RECEIVER], NULL, 0, TA_REPLAY_GOT});
             if (!(ta_replay_local(driver, TA_REPLAY_HOW) & TA_REPLAY_EXOTIC)) return ta_replay_ordinary(state, driver);
             ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
             uint64_t method = ta_tag_prefix(TA_VOID);
@@ -871,6 +902,7 @@ bool ta_replay_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_d
             driver->locals[TA_REPLAY_ATTEMPT] = (ta_binary64){.number = ta_replay_local(driver, TA_REPLAY_ATTEMPT) + 1.0};
             return ta_replay_ordinary(state, driver);
         case TA_REPLAY_FINISHED: return ta_driver_return(state, driver, value);
+        case TA_REPLAY_GOT: return ta_replay_log(state, driver, value);
     }
     return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }
@@ -883,26 +915,29 @@ typedef struct { const ta_replay *replay; const ta_binary64 *frame; uint32_t cou
 static bool ta_replay_start(ta_tinyscript_executor *state, const ta_replay_request *request)
 {
     const ta_replay *replay = request->replay;
-    ta_binary64 how = {.number = replay->hint | (replay->exotic ? TA_REPLAY_EXOTIC : 0u)};
+    ta_binary64 how = {.number = replay->getter ? TA_REPLAY_GETTER : replay->hint | (replay->exotic ? TA_REPLAY_EXOTIC : 0u)};
+    ta_binary64 attempt = replay->getter ? replay->receiver : (ta_binary64){.number = 0};
     if (request->shape.replayed) {
         ta_frame *driver = ta_frame_top(state);
         state->hot.value_count = driver->value_base;
         if (replay->snapshot_count != replay->snapshot_stored && !ta_replay_store_snapshots(state, driver, replay)) return false;
         driver->locals[TA_REPLAY_OBJECT] = replay->object;
         driver->locals[TA_REPLAY_HOW] = how;
-        driver->locals[TA_REPLAY_ATTEMPT] = (ta_binary64){.number = 0};
+        driver->locals[TA_REPLAY_ATTEMPT] = attempt;
         ta_driver_continue(driver, TA_REPLAY_CONVERT);
         return true;
     }
     /* The window stays on the stack, rooted, while its array is made above it. */
     state->hot.value_count = (uint32_t)(request->frame - state->hot.values) + 2u + request->count;
-    if (!ta_replay_push_snapshots(state, replay) || !ta_push_slot(state, replay->object) ||
+    if (!ta_replay_push_snapshots(state, replay) || !ta_push_slot(state, replay->object) || !ta_push_slot(state, attempt) ||
         !ta_array_from_arguments(state, (ta_native_arguments){request->frame, 3u + request->count + replay->snapshot_count}, false)) return false;
-    ta_binary64 window = ta_pop_slot(state), object = ta_pop_slot(state);
+    ta_binary64 window = ta_pop_slot(state);
+    attempt = ta_pop_slot(state);
+    ta_binary64 object = ta_pop_slot(state);
     ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
         [TA_REPLAY_WINDOW - 1] = window, [TA_REPLAY_COUNT - 1] = {.number = request->count},
         [TA_REPLAY_CONSTRUCT - 1] = {.number = request->shape.construct}, [TA_REPLAY_OBJECT - 1] = object,
-        [TA_REPLAY_HOW - 1] = how, [TA_REPLAY_ATTEMPT - 1] = {.number = 0}, [TA_REPLAY_LOGGED - 1] = {.number = 0},
+        [TA_REPLAY_HOW - 1] = how, [TA_REPLAY_ATTEMPT - 1] = attempt, [TA_REPLAY_LOGGED - 1] = {.number = 0},
     };
     state->hot.value_count = request->base;
     if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_REPLAY, .operands = operands,

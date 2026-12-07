@@ -337,11 +337,13 @@ typedef struct {
  * conversion (ta_replay_snapshot): stored of them came from the window, which keeps them between
  * the frame and the pairs; an attempt reads them in order and appends those it reads live. */
 enum { TA_REPLAY_SNAPSHOTS = 4 };
+/* A getter that is guest code is journaled as a conversion is: its pair is (the getter, its value),
+ * and a request for it names the getter (object) and its receiver, with getter set. */
 typedef struct {
     uint32_t journal, first, logged, cursor;
-    ta_binary64 object;
+    ta_binary64 object, receiver;
     uint8_t hint;
-    bool exotic, requested;
+    bool exotic, requested, getter;
     uint8_t snapshot_count, snapshot_stored, snapshot_cursor;
     double snapshots[TA_REPLAY_SNAPSHOTS];
 } ta_replay;

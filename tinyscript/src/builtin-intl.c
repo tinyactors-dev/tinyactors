@@ -78,7 +78,8 @@ bool ta_intl_get(ta_tinyscript_executor *state, const ta_intl_option *option, ta
     } else if (!ta_function_properties(state, &holder)) return false;
     uint64_t raw = ta_tag_prefix(TA_VOID);
     if (ta_tag_kind(holder.bits) == TA_RECORD || ta_tag_kind(holder.bits) == TA_ARRAY) ta_chain_lookup(state, (ta_key_query){holder, &key}, &raw);
-    if (ta_tag_kind(raw) == TA_ACCESSOR) return ta_unsupported(state, "an Intl option read through a getter (a native calls no guest code)");
+    if (ta_tag_kind(raw) == TA_ACCESSOR)
+        return ta_replay_getter(state, &(ta_getter_read){raw, object, "an Intl option read through a getter (a native calls no guest code)"}, value);
     value->bits = raw;
     return true;
 }

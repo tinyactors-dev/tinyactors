@@ -35,35 +35,82 @@ bool ta_intl_list_construct(ta_tinyscript_executor *state, const ta_intl_call *c
 
 /* StringListFromIterable (13.5.3): the strings of an iterable, undefined being none; any other
  * value is a TypeError. */
-typedef struct { ta_bytes *items; uint32_t count; } ta_lf_strings;
+typedef struct { ta_bytes *items; uint32_t count, capacity; } ta_lf_strings;
+
+/* Appends a yielded String's units, copied: the string is not kept alive while the next ones are read. */
+static bool ta_lf_append(ta_tinyscript_executor *state, ta_binary64 string, ta_lf_strings *out)
+{
+    ta_string_view view;
+    if (!ta_string_view_at(state, ta_unpack_scalar(string), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (out->count == out->capacity) {
+        out->capacity = out->capacity ? out->capacity * 2 : 8;
+        ta_bytes *items = ta_allocate(ta_heap_arena(state), out->capacity * sizeof *items, _Alignof(ta_bytes));
+        if (!items) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (out->count) ta_copy(items, out->items, out->count * sizeof *items);
+        out->items = items;
+    }
+    ta_intl_text copy = ta_intl_new_text(state);
+    ta_intl_append(&copy, view.units);
+    if (copy.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    out->items[out->count++] = ta_intl_bytes(&copy);
+    return true;
+}
+
+static const char ta_lf_guest[] = "an Intl.ListFormat list whose iterator is guest code, where no guest frame runs it";
+
+/* StringListFromIterable through an iterator method that is guest code: GetIterator and each
+ * IteratorStepValue are calls and reads the replay journal makes on guest frames
+ * (d-native-coercion-replay); a value that is not a String closes the iterator. A return that
+ * throws throws its own error, where IteratorClose would keep the TypeError. */
+static bool ta_lf_guest_strings(ta_tinyscript_executor *state, const ta_replay_invocation *start, ta_lf_strings *out)
+{
+    ta_binary64 iterator, next, result, done, value;
+    if (!ta_replay_invoke(state, start, &iterator)) return false;
+    if (!ta_object_type(ta_tag_kind(iterator.bits)))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Result of the Symbol.iterator method is not an object");
+    if (!ta_intl_get(state, &(ta_intl_option){iterator, "next", NULL}, &next)) return false;
+    for (;;) {
+        if (!ta_callable(next)) return ta_language_error(state, TA_ERROR_TYPEERROR, "The iterator's next is not a function");
+        if (!ta_replay_invoke(state, &(ta_replay_invocation){next, iterator, ta_lf_guest}, &result)) return false;
+        if (!ta_object_type(ta_tag_kind(result.bits)))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Iterator result is not an object");
+        if (!ta_intl_get(state, &(ta_intl_option){result, "done", NULL}, &done) || !ta_push_slot(state, done) ||
+            !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
+        if (ta_pop(state) != 0) return true;
+        if (!ta_intl_get(state, &(ta_intl_option){result, "value", NULL}, &value)) return false;
+        if (ta_tag_kind(value.bits) != TA_STRING) {
+            ta_binary64 close, ignored;
+            if (!ta_intl_get(state, &(ta_intl_option){iterator, "return", NULL}, &close)) return false;
+            if (ta_callable(close) && !ta_replay_invoke(state, &(ta_replay_invocation){close, iterator, ta_lf_guest}, &ignored)) return false;
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Iterable yielded a value that is not a string");
+        }
+        if (!ta_lf_append(state, value, out)) return false;
+    }
+}
 
 static bool ta_lf_strings_of(ta_tinyscript_executor *state, ta_binary64 iterable, ta_lf_strings *out)
 {
     *out = (ta_lf_strings){0};
     if (ta_tag_kind(iterable.bits) == TA_VOID) return true;
+    if (ta_tag_kind(iterable.bits) == TA_RECORD) {
+        /* An object's @@iterator: guest code, or a native whose steps are (a generator's next). */
+        ta_key key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
+        uint64_t raw = ta_tag_prefix(TA_VOID);
+        ta_chain_lookup(state, (ta_key_query){iterable, &key}, &raw);
+        ta_binary64 method = {.bits = raw};
+        if (ta_tag_kind(raw) == TA_ACCESSOR && !ta_replay_getter(state, &(ta_getter_read){raw, iterable, ta_lf_guest}, &method)) return false;
+        if (ta_callable(method))
+            return ta_lf_guest_strings(state, &(ta_replay_invocation){method, iterable, ta_lf_guest}, out);
+    }
     ta_binary64 iterator;
     if (!ta_native_iterator(state, iterable, &iterator)) return false;
     if (ta_tag_kind(iterator.bits) == TA_VOID) return ta_language_error(state, TA_ERROR_TYPEERROR, "The list is not iterable");
-    uint32_t capacity = 0;
     for (;;) {
         ta_list_step step;
         if (!ta_native_iterator_step(state, iterator, &step)) return false;
         if (!step.more) return true;
         if (ta_tag_kind(step.value.bits) != TA_STRING) return ta_language_error(state, TA_ERROR_TYPEERROR, "Iterable yielded a value that is not a string");
-        ta_string_view view;
-        if (!ta_string_view_at(state, ta_unpack_scalar(step.value), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        if (out->count == capacity) {
-            capacity = capacity ? capacity * 2 : 8;
-            ta_bytes *items = ta_allocate(ta_heap_arena(state), capacity * sizeof *items, _Alignof(ta_bytes));
-            if (!items) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            if (out->count) ta_copy(items, out->items, out->count * sizeof *items);
-            out->items = items;
-        }
-        /* The units are copied: the string is not kept alive while the next ones are read. */
-        ta_intl_text copy = ta_intl_new_text(state);
-        ta_intl_append(&copy, view.units);
-        if (copy.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        out->items[out->count++] = ta_intl_bytes(&copy);
+        if (!ta_lf_append(state, step.value, out)) return false;
     }
 }
 

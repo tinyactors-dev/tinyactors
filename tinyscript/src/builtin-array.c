@@ -170,7 +170,8 @@ bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, u
         ta_key key = ta_fixed_key(TA_FIELD_LENGTH);
         ta_binary64 field = ta_pack_value(TA_VOID, 0);
         ta_record_lookup(state, (ta_record_key){record, &key}, &field.bits);
-        if (ta_tag_kind(field.bits) == TA_ACCESSOR) return ta_unsupported(state, "a built-in reading a length getter");
+        if (ta_tag_kind(field.bits) == TA_ACCESSOR &&
+            !ta_replay_getter(state, &(ta_getter_read){field.bits, receiver, "a built-in reading a length getter"}, &field)) return false;
         double n;
         if (!ta_require_number(state, field, &n)) return false;
         *length = !(n > 0) ? 0 : n >= 9007199254740991.0 ? UINT64_C(9007199254740991) : (uint64_t)n;
@@ -450,7 +451,8 @@ bool ta_list_read(ta_tinyscript_executor *state, ta_list_item *item)
         if (array->elements.dense && item->index < array->elements.size) {
             item->present = true;
             item->value.bits = array->elements.values[(uint32_t)item->index];
-            return ta_tag_kind(item->value.bits) != TA_ACCESSOR || ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+            return ta_tag_kind(item->value.bits) != TA_ACCESSOR ||
+                ta_replay_getter(state, &(ta_getter_read){item->value.bits, item->receiver, "a built-in reading an index getter"}, &item->value);
         }
     } else if (kind != TA_RECORD) return true;
     ta_key key = ta_index_key(item->index);
@@ -461,10 +463,11 @@ bool ta_list_read(ta_tinyscript_executor *state, ta_list_item *item)
     }
     uint64_t raw;
     if (!ta_chain_lookup(state, (ta_key_query){receiver, &key}, &raw)) return true;
-    if (ta_tag_kind(raw) == TA_ACCESSOR || ta_tag_kind(raw) == 0) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (ta_tag_kind(raw) == 0) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     item->present = true;
     item->value.bits = raw;
-    return true;
+    return ta_tag_kind(raw) != TA_ACCESSOR ||
+        ta_replay_getter(state, &(ta_getter_read){raw, item->receiver, "a built-in reading an index getter"}, &item->value);
 }
 
 /* Set(O, key, value, true): a refused write is a TypeError. */
