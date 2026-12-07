@@ -1350,6 +1350,7 @@ static bool ta_template_site(ta_closure_walk *walk, const ta_syntax_node *node)
     if (count > TA_SOURCE_PARAMETERS) count = TA_SOURCE_PARAMETERS;
     if (count > compilation->supplied_arguments) compilation->supplied_arguments = count;
     if (program->scan_arity < 3) program->scan_arity = 3;
+    if (program->linked) return true;
     return ta_hidden_binding(walk, ta_template_site_name, node);
 }
 

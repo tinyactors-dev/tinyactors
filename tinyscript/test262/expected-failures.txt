@@ -633,9 +633,6 @@ intl402/Temporal/ZonedDateTime/prototype/with/dangi-calendar-leap-dates.js
 # language/comments: 5 failing (runtime-error 3, timeout 2); most often uncaught exception: SyntaxError: expected private_property_identifier or `}` here
 language/comments/S7.4_A5.js
 language/comments/S7.4_A6.js
-language/comments/hashbang/eval-indirect.js
-language/comments/hashbang/eval.js
-language/comments/hashbang/no-line-separator.js
 
 # language/eval-code: 15 failing (runtime-error 15); most often uncaught exception: Error: Expected a TypeError to be thrown but no exception was thrown at all
 language/eval-code/direct/global-env-rec-eval.js
@@ -684,12 +681,7 @@ language/expressions/instanceof/symbol-hasinstance-get-err.js
 language/expressions/logical-and/tco-right.js
 language/expressions/logical-or/tco-right.js
 language/expressions/super/prop-expr-getsuperbase-before-topropertykey-putvalue.js
-language/expressions/tagged-template/cache-differing-expressions-eval.js
-language/expressions/tagged-template/cache-differing-expressions-new-function.js
 language/expressions/tagged-template/cache-eval-inner-function.js
-language/expressions/tagged-template/cache-identical-source-eval.js
-language/expressions/tagged-template/cache-identical-source-new-function.js
-language/expressions/tagged-template/cache-realm.js
 language/expressions/tagged-template/tco-call.js
 language/expressions/tagged-template/tco-member.js
 language/expressions/tco-pos.js

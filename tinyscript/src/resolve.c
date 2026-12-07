@@ -1245,6 +1245,17 @@ static void ta_visit_undefined(ta_resolve_walk *walk, const ta_node_view *view)
     if (out->scopes[out->bindings[binding].scope].function != walk->function) out->bindings[binding].captured = true;
 }
 
+/* A tagged template in eval / new Function (linked.c) caches its template object in the per-call
+ * $tinyscript$templates array declared in main(), capturing it into any nested function. */
+static void ta_visit_template_site(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    ta_resolved_source *out = walk->out;
+    uint32_t binding = ta_lookup(walk, ta_text("$tinyscript$templates"), view->start);
+    if (binding == TA_RESOLVE_NONE) return;
+    out->references[out->reference_count++] = (ta_resolved_reference){.start = view->start, .binding = binding, .function = walk->function};
+    if (out->scopes[out->bindings[binding].scope].function != walk->function) out->bindings[binding].captured = true;
+}
+
 static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
 {
     if (view->symbol == TA_GRAMMAR_private_property_identifier) {
@@ -1543,6 +1554,8 @@ static bool ta_enter(ta_resolve_walk *walk)
         if (walk->request->compilation->status != TA_TINYSCRIPT_OK) return false;
     }
     else if (view.symbol == TA_GRAMMAR_kw_undefined && walk->phase != TA_WALK_DECLARE) ta_visit_undefined(walk, &view);
+    else if (view.symbol == TA_GRAMMAR_template_string && view.field == TA_GRAMMAR_FIELD_template && walk->phase != TA_WALK_DECLARE)
+        ta_visit_template_site(walk, &view);
     else if (walk->phase == TA_WALK_DECLARE &&
              (view.symbol == TA_GRAMMAR_type_alias_declaration || view.symbol == TA_GRAMMAR_interface_declaration))
         ta_declare_type(walk, &view);
@@ -1609,7 +1622,7 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *o
         /* A node, or an erased one's bytes, each of which holds at most one leaf. */
         out->leaf_bound += ta_erased_symbol(symbol) ?
             1 + tinyparse_tree_cursor_end_byte(cursor) - tinyparse_tree_cursor_start_byte(cursor) : 1;
-        if (ta_identifier_node(symbol)) ++counts.names;
+        if (ta_identifier_node(symbol) || symbol == TA_GRAMMAR_template_string) ++counts.names;
         else if (symbol == TA_GRAMMAR_type_alias_declaration || symbol == TA_GRAMMAR_interface_declaration) ++counts.types;
         else if (ta_function_symbol(symbol) || ta_class_symbol(symbol) || symbol == TA_GRAMMAR_program ||
                  symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_for_statement ||

@@ -286,6 +286,7 @@ typedef struct {
     ta_literal_slot *literals;
     uint32_t literal_capacity, literal_count;
     uint32_t literal_base; /* Added to every literal reference: nonzero in a linked compilation. */
+    uint32_t template_site_count; /* Dense index for linked tagged-template sites ($tinyscript$templates[i]). */
     bool linked; /* Code compiled at run time (ta_compile_call). */
     const ta_image_layout *layouts, *layout_buckets[64];
     ta_buffer data;

@@ -3881,11 +3881,13 @@ static uint32_t ta_tree_template_object(ta_tree_lowering *lowering, const ta_tre
     uint32_t base = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
     uint32_t site = ta_tree_site(lowering, &frame->node), text = 1;
     const ta_module_binding *binding = NULL;
-    for (const ta_module_binding *b = lowering->program->bindings; b && binding == NULL; b = b->next)
-        if (b->source == lowering->place->source_index && b->begin == base && ta_equal(b->name, ta_template_site_name)) binding = b;
+    if (!lowering->program->linked) {
+        for (const ta_module_binding *b = lowering->program->bindings; b && binding == NULL; b = b->next)
+            if (b->source == lowering->place->source_index && b->begin == base && ta_equal(b->name, ta_template_site_name)) binding = b;
+    }
     ta_bytes whole = ta_tree_text(lowering, &frame->node);
     uint32_t cooked = ta_tree_temporary(lowering, TA_ARRAY), raw = ta_tree_temporary(lowering, TA_ARRAY);
-    if (binding == NULL || whole.length < 2 || cooked == UINT32_MAX || raw == UINT32_MAX) return 0;
+    if ((!lowering->program->linked && binding == NULL) || whole.length < 2 || cooked == UINT32_MAX || raw == UINT32_MAX) return 0;
     uint32_t arrays[2] = {
         ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY, .site = site}),
         ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY, .site = site})};
@@ -3915,6 +3917,47 @@ static uint32_t ta_tree_template_object(ta_tree_lowering *lowering, const ta_tre
         .site = site, .arguments = {(uint32_t[]){ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_LITERAL,
             .type = TA_RECORD, .site = site}), key, ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = raw,
             .type = TA_ARRAY}), site)}, 3}});
+    if (lowering->program->linked) {
+        uint32_t table = ta_tree_temporary(lowering, TA_DYNAMIC);
+        uint32_t table_val = ta_tree_read(lowering, &frame->node);
+        if (table == UINT32_MAX || table_val == 0) return 0;
+        if (ir->nodes[table_val].type != TA_DYNAMIC) table_val = ta_ir_box(ir, table_val, site);
+        if (table_val == 0) return 0;
+        uint32_t slot = lowering->program->template_site_count++;
+        uint32_t steps[] = {
+            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cooked, .variable = TA_ARRAY, .value = arrays[0]}),
+            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = raw, .variable = TA_ARRAY, .value = arrays[1]}),
+            ta_tree_native_dropped(lowering, &(ta_tree_native_call){TA_NATIVE_STATIC_OBJECT_FREEZE, 1, site, (uint32_t[]){
+                ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = raw, .type = TA_ARRAY}), site)}}),
+            ta_tree_native_dropped(lowering, &(ta_tree_native_call){TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, 3, site, (uint32_t[]){
+                ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = cooked, .type = TA_ARRAY}), site), name,
+                ta_ir_box(ir, descriptor, site)}}),
+            ta_tree_native_dropped(lowering, &(ta_tree_native_call){TA_NATIVE_STATIC_OBJECT_FREEZE, 1, site, (uint32_t[]){
+                ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = cooked, .type = TA_ARRAY}), site)}}),
+            ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){
+                .intrinsic = TA_INTRINSIC_PROPERTY_WRITE, .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){
+                    ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = table, .type = TA_DYNAMIC}),
+                    ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)slot}), site),
+                    ta_ir_box(ir, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = cooked, .type = TA_ARRAY}), site)}, 3}})}),
+        };
+        for (size_t index = 0; index < sizeof steps / sizeof steps[0]; ++index)
+            if (steps[index] == 0) return 0;
+        uint32_t set_table = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = table, .variable = TA_DYNAMIC, .value = table_val});
+        uint32_t current = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ,
+            .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){
+                ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = table, .type = TA_DYNAMIC}),
+                ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)slot}), site)}, 2}});
+        uint32_t unmade = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+            .left = current, .right = ta_tree_undefined(ir)});
+        uint32_t made = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .site = site, .condition = unmade,
+            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {steps, sizeof steps / sizeof steps[0]}})});
+        uint32_t result = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ,
+            .type = TA_DYNAMIC, .site = site, .arguments = {(uint32_t[]){
+                ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = table, .type = TA_DYNAMIC}),
+                ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)slot}), site)}, 2}});
+        return ir->failed ? 0 : ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .site = site,
+            .body = {(uint32_t[]){set_table, made, result}, 3}});
+    }
     uint32_t steps[] = {
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cooked, .variable = TA_ARRAY, .value = arrays[0]}),
         ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = raw, .variable = TA_ARRAY, .value = arrays[1]}),

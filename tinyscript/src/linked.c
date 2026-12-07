@@ -67,6 +67,27 @@ static const char *const ta_linked_kind_heads[] = {
 };
 static const char ta_linked_middle[] = "\n) {\n";
 static const char ta_linked_tail[] = "\n};}";
+static const char ta_template_decl[] = "const $tinyscript$templates=[];";
+
+static bool ta_has_backtick(ta_bytes units)
+{
+    for (size_t i = 0; i + 1 < units.length; i += 2)
+        if (units.data[i] == '`' && units.data[i + 1] == 0) return true;
+    return false;
+}
+
+static size_t ta_linked_copy_head(uint8_t *dst, ta_bytes head, bool templates)
+{
+    enum { OPEN = sizeof "export function main(){" - 1, DECL = sizeof ta_template_decl - 1 };
+    if (!templates) {
+        ta_copy(dst, head.data, head.length);
+        return head.length;
+    }
+    ta_copy(dst, head.data, OPEN);
+    ta_copy(dst + OPEN, ta_template_decl, DECL);
+    ta_copy(dst + OPEN + DECL, head.data + OPEN, head.length - OPEN);
+    return head.length + DECL;
+}
 /* The head's text before "function anonymous(": what CreateDynamicFunction's source text (20.2.1.1.1)
  * does not have, so a position on its first line is moved back by its length. */
 static const uint32_t TA_LINKED_FUNCTION_START = sizeof "export function main(){return " - 1;
@@ -186,6 +207,7 @@ static bool ta_direct_eval_link(ta_tinyscript_executor *state, const ta_direct_l
     for (uint32_t k = 0; k < closure->count; ++k) {
         const ta_object *cell = ta_cell_at(state, closure->cells[k]);
         ta_binary64 index = cell ? (ta_binary64){.bits = cell->value.cell} : (ta_binary64){0};
+        if (cell && ta_tag_kind(index.bits) == TA_ARRAY) continue; /* $tinyscript$templates stays main()'s own cache. */
         if (!cell || ta_tag_kind(index.bits) != TA_NUMBER) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         /* The records' line of the index, and how many cells come before it. */
         uint32_t wanted = (uint32_t)index.number, line = 0, cell_index = 0;
@@ -703,7 +725,9 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         (ta_bytes){(const uint8_t *)ta_linked_head, sizeof ta_linked_head - 1};
     bool direct = source->kind == TA_LINKED_KIND_DIRECT_EVAL, eval = source->kind == TA_LINKED_KIND_EVAL || direct;
     bool script = source->kind == TA_LINKED_KIND_SCRIPT || source->kind == TA_LINKED_KIND_EVALUATION;
-    size_t text_bytes = head.length + 1 + sizeof ta_linked_middle + sizeof ta_linked_tail + sizeof ta_eval_head + sizeof ta_eval_tail +
+    bool templates = !script && ta_has_backtick(source->body);
+    size_t template_shift = templates ? sizeof ta_template_decl - 1 : 0;
+    size_t text_bytes = head.length + template_shift + 1 + sizeof ta_linked_middle + sizeof ta_linked_tail + sizeof ta_eval_head + sizeof ta_eval_tail +
         sizeof ta_direct_head + sizeof ta_direct_middle + sizeof ta_direct_tail +
         (source->parameters.length + source->body.length) / 2 * 3 + (direct ? source->parameters.length / 2 * 24 : 0);
     bool use_cached = state->compile_cache_bytes >= (2u << 20) && source->kind != TA_LINKED_KIND_LIBRARY &&
@@ -738,7 +762,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         }
         ta_buffer text = {scratch, text_bytes, 0};
         ta_buffer part;
-        ta_wrapped_function wrapped = {.function_start = TA_LINKED_FUNCTION_START};
+        ta_wrapped_function wrapped = {.function_start = TA_LINKED_FUNCTION_START + (uint32_t)template_shift};
         bool encoded;
         if (script) {
             /* The source alone, compiled as a script entry: no wrapper, so its names and positions are
@@ -746,11 +770,12 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             wrapped = (ta_wrapped_function){.script_completes = true, .evaluation = source->kind == TA_LINKED_KIND_EVALUATION};
             encoded = ta_tinyscript_encode_utf8(source->body, &text) == TA_TINYSCRIPT_OK;
         } else if (direct) {
-            ta_copy(text.data, ta_direct_head, sizeof ta_direct_head - 1);
-            text.length = sizeof ta_direct_head - 1;
-            wrapped = (ta_wrapped_function){(uint32_t)sizeof "export function main(){const $tinyscript$eval = " - 1, (uint32_t)text.length - 3, (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true, false, NULL, 0, {0}, false, false};
+            text.length = ta_linked_copy_head(text.data, (ta_bytes){(const uint8_t *)ta_direct_head, sizeof ta_direct_head - 1}, templates);
+            wrapped = (ta_wrapped_function){(uint32_t)(sizeof "export function main(){const $tinyscript$eval = " - 1 + template_shift), (uint32_t)text.length - 3, (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true, false, NULL, 0, {0}, false, false};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
+            /* HashbangComment (12.5) at byte 0 of eval code becomes a line comment inside the wrapper. */
+            if (encoded && part.length >= 2 && part.data[0] == '#' && part.data[1] == '!') part.data[0] = part.data[1] = '/';
             text.length += part.length;
             wrapped.body_close = (uint32_t)text.length + 1;
             ta_copy(text.data + text.length, ta_direct_middle, sizeof ta_direct_middle - 1);
@@ -760,18 +785,17 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
             text.length += sizeof ta_direct_tail - 1;
         } else if (eval) {
             /* function(){ then the source: its parameters (), its body's braces around the source. */
-            ta_copy(text.data, ta_eval_head, sizeof ta_eval_head - 1);
-            text.length = sizeof ta_eval_head - 1;
-            wrapped = (ta_wrapped_function){TA_LINKED_FUNCTION_START, (uint32_t)text.length - 3, (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, false, false, NULL, 0, {0}, false, false};
+            text.length = ta_linked_copy_head(text.data, (ta_bytes){(const uint8_t *)ta_eval_head, sizeof ta_eval_head - 1}, templates);
+            wrapped = (ta_wrapped_function){TA_LINKED_FUNCTION_START + (uint32_t)template_shift, (uint32_t)text.length - 3, (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, false, false, NULL, 0, {0}, false, false};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
+            if (encoded && part.length >= 2 && part.data[0] == '#' && part.data[1] == '!') part.data[0] = part.data[1] = '/';
             text.length += part.length;
             wrapped.body_close = (uint32_t)text.length + 1;
             ta_copy(text.data + text.length, ta_eval_tail, sizeof ta_eval_tail - 1);
             text.length += sizeof ta_eval_tail - 1;
         } else {
-            ta_copy(text.data, head.data, head.length);
-            text.length = head.length;
+            text.length = ta_linked_copy_head(text.data, head, templates);
             wrapped.parameters_open = (uint32_t)text.length - 1;
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->parameters, &part) == TA_TINYSCRIPT_OK;
