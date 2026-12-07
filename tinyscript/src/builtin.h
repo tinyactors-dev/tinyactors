@@ -1291,6 +1291,7 @@ bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable)
 typedef struct { ta_binary64 target, key, value; } ta_data_entry;
 bool ta_define_entry(ta_tinyscript_executor *state, const ta_data_entry *entry);
 bool ta_apply_staged_properties(ta_tinyscript_executor *state);
+bool ta_listing_commit_start(ta_tinyscript_executor *state, ta_binary64 log, uint32_t row);
 bool ta_finish_descriptor(ta_tinyscript_executor *state);
 bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic);
 bool ta_value_predicate(ta_tinyscript_executor *state);

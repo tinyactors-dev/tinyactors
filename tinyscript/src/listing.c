@@ -21,7 +21,7 @@ enum {
     TA_LISTING_START, TA_LISTING_KEYS_TRAP, TA_LISTING_KEYS_ANSWER, TA_LISTING_KEYS_LENGTH, TA_LISTING_KEYS_NUMBER, TA_LISTING_KEYS_ELEMENT,
     TA_LISTING_FIELDS_TRAP, TA_LISTING_FIELDS_ANSWER, TA_LISTING_FIELDS_HAS, TA_LISTING_FIELDS_GOT,
     TA_LISTING_ALL_KEYS, TA_LISTING_ALL_DESCRIPTOR, TA_LISTING_ALL_VALUE, TA_LISTING_KEY_CONVERT, TA_LISTING_KEY_CONVERTED,
-    TA_LISTING_FORWARDED, TA_LISTING_INTEGRITY_EXT, TA_LISTING_INTEGRITY_DEFINED,
+    TA_LISTING_FORWARDED, TA_LISTING_INTEGRITY_EXT, TA_LISTING_INTEGRITY_DEFINED, TA_LISTING_DEFINE_APPLY, TA_LISTING_COMMIT_NEXT,
 };
 /* ToPropertyDescriptor's fields in the order it reads them; the fields array holds, per field,
  * whether it is present and its value. */
@@ -375,16 +375,67 @@ static bool ta_listing_lock_property(ta_tinyscript_executor *state, ta_frame *dr
         ta_pack_value(TA_VOID, 0), arguments, 3, TA_LISTING_INTEGRITY_DEFINED});
 }
 
+static bool ta_listing_define_apply(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 *locals = driver->locals;
+    uint32_t index = (uint32_t)locals[TA_LISTING_INDEX].number;
+    uint32_t total = ta_listing_count(state, locals[TA_LISTING_RESULT]);
+    if (index >= total) return ta_driver_return(state, driver, locals[TA_LISTING_LENGTH]);
+    ta_binary64 key = ta_listing_at(state, locals[TA_LISTING_RESULT], index);
+    ta_binary64 desc = ta_listing_at(state, locals[TA_LISTING_RESULT], index + 1);
+    locals[TA_LISTING_INDEX].number = index + 2;
+    const ta_binary64 arguments[3] = {locals[TA_LISTING_LENGTH], key, desc};
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY),
+        ta_pack_value(TA_VOID, 0), arguments, 3, TA_LISTING_DEFINE_APPLY});
+}
+
+static bool ta_listing_commit_step(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 *locals = driver->locals;
+    const ta_array *log = ta_array_at(state, ta_unpack_scalar(locals[TA_LISTING_ANSWER]));
+    if (!log || !log->descriptor_log || !log->elements.dense) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint32_t row = (uint32_t)locals[TA_LISTING_INDEX].number;
+    if (row >= log->length) {
+        state->hot.value_count = driver->value_base;
+        ta_pop_frame(state);
+        return true;
+    }
+    enum { ROW_WIDTH = TA_DESC_COUNT + 2 };
+    ta_binary64 target = {.bits = log->elements.values[0]};
+    ta_binary64 key = {.bits = log->elements.values[row]};
+    unsigned mask = (unsigned)((ta_binary64){.bits = log->elements.values[row + 1]}).number;
+    ta_binary64 vals[TA_DESC_COUNT];
+    for (unsigned i = 0; i < TA_DESC_COUNT; ++i) vals[i].bits = log->elements.values[row + 2 + i];
+    locals[TA_LISTING_INDEX].number = row + ROW_WIDTH;
+    if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    ta_binary64 desc = ta_pack_value(TA_RECORD, ta_pop(state));
+    ta_record *record = ta_new_record_at(state, ta_unpack_scalar(desc));
+    for (unsigned i = 0; i < TA_DESC_COUNT; ++i) {
+        if (!(mask & (1u << i))) continue;
+        ta_map_pair pair = {.key = ta_fixed_key(ta_listing_fields[i]), .value = vals[i].bits};
+        if (!ta_record_put(record, &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    const ta_binary64 arguments[3] = {target, key, desc};
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY),
+        ta_pack_value(TA_VOID, 0), arguments, 3, TA_LISTING_COMMIT_NEXT});
+}
+
 /* From the next key of every key: names and symbols filter them; keys, values, entries and
  * descriptors request each key's descriptor (string keys only, but for descriptors), and values and
- * entries an enumerable key's value; seal, freeze, isSealed and isFrozen process every key. */
+ * entries an enumerable key's value; seal, freeze, isSealed, isFrozen and defineProperties process every key. */
 static bool ta_listing_all_next(ta_tinyscript_executor *state, ta_frame *driver)
 {
     ta_binary64 *locals = driver->locals;
     unsigned kind = ta_listing_mode_of(driver);
     for (;;) {
         uint32_t index = (uint32_t)locals[TA_LISTING_INDEX].number;
-        if (index >= ta_listing_count(state, locals[TA_LISTING_ANSWER])) return ta_driver_return(state, driver, locals[TA_LISTING_RESULT]);
+        if (index >= ta_listing_count(state, locals[TA_LISTING_ANSWER])) {
+            if (kind == TA_LISTING_DEFINE_PROPS) {
+                locals[TA_LISTING_INDEX].number = 0;
+                return ta_listing_define_apply(state, driver);
+            }
+            return ta_driver_return(state, driver, locals[TA_LISTING_RESULT]);
+        }
         ta_binary64 key = ta_listing_at(state, locals[TA_LISTING_ANSWER], index);
         bool string = ta_tag_kind(key.bits) == TA_STRING;
         locals[TA_LISTING_INDEX].number = index + 1;
@@ -451,7 +502,12 @@ static bool ta_listing_all_descriptor(ta_tinyscript_executor *state, ta_frame *d
 static bool ta_listing_all_value(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value)
 {
     ta_binary64 *locals = driver->locals;
-    if (ta_listing_mode_of(driver) == TA_LISTING_ENTRIES) {
+    unsigned kind = ta_listing_mode_of(driver);
+    if (kind == TA_LISTING_DEFINE_PROPS) {
+        return ta_listing_append(state, locals[TA_LISTING_RESULT], locals[TA_LISTING_KEY]) &&
+            ta_listing_append(state, locals[TA_LISTING_RESULT], value) && ta_listing_all_next(state, driver);
+    }
+    if (kind == TA_LISTING_ENTRIES) {
         if (!ta_iterator_pair(state, locals[TA_LISTING_KEY].bits, value.bits)) return false;
         value = ta_pack_value(TA_ARRAY, ta_pop(state));
     }
@@ -462,10 +518,11 @@ bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
 {
     if (input->how == TA_DRIVER_INPUT_THREW) return ta_driver_throw(state, driver, input->value);
     ta_binary64 *locals = driver->locals, value = input->value;
+    unsigned kind = ta_listing_mode_of(driver);
+    if (kind == TA_LISTING_COMMIT) return ta_listing_commit_step(state, driver);
     const ta_object *proxy = ta_listing_proxy(state, driver);
     if (!proxy) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_binary64 target = proxy->value.proxy.target, handler = proxy->value.proxy.handler;
-    unsigned kind = ta_listing_mode_of(driver);
     switch (input->step) {
         case TA_LISTING_KEY_CONVERT: /* ToPropertyKey of an object key, as String(key) (a request), before [[GetOwnProperty]]. */
             return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_STRING),
@@ -592,8 +649,23 @@ bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
         }
         case TA_LISTING_ALL_DESCRIPTOR: return ta_listing_all_descriptor(state, driver, value);
         case TA_LISTING_ALL_VALUE: return ta_listing_all_value(state, driver, value);
+        case TA_LISTING_DEFINE_APPLY: return ta_listing_define_apply(state, driver);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
+}
+
+bool ta_listing_commit_start(ta_tinyscript_executor *state, ta_binary64 log, uint32_t row)
+{
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
+        [TA_LISTING_PROXY - 1] = undefined, [TA_LISTING_KEY - 1] = undefined, [TA_LISTING_KIND - 1] = {.number = TA_LISTING_COMMIT},
+        [TA_LISTING_ANSWER - 1] = log, [TA_LISTING_INDEX - 1] = {.number = row}, [TA_LISTING_RESULT - 1] = undefined,
+        [TA_LISTING_LENGTH - 1] = {.number = 0},
+    };
+    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_LISTING, .operands = operands,
+            .count = TA_DRIVER_SLOTS - 1, .truth_result = false})) return false;
+    ta_driver_continue(ta_frame_top(state), TA_LISTING_COMMIT_NEXT);
+    return true;
 }
 
 bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *request, bool *started)
@@ -613,7 +685,7 @@ bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *r
     ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
         [TA_LISTING_PROXY - 1] = request->proxy, [TA_LISTING_KEY - 1] = key, [TA_LISTING_KIND - 1] = {.number = request->kind},
         [TA_LISTING_ANSWER - 1] = undefined, [TA_LISTING_INDEX - 1] = {.number = 0}, [TA_LISTING_RESULT - 1] = undefined,
-        [TA_LISTING_LENGTH - 1] = {.number = 0},
+        [TA_LISTING_LENGTH - 1] = request->kind == TA_LISTING_DEFINE_PROPS ? request->key : (ta_binary64){.number = 0},
     };
     if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_LISTING, .operands = operands,
             .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;

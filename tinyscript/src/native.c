@@ -1708,6 +1708,22 @@ invoke:;
             state->hot.value_count = base;
             return ta_driver_start(state, &(ta_driver_start_spec){TA_DRIVER_ASSIGN, operands, 7, truth_result, TA_RETURN_PLAIN});
         }
+        if (!construct && id == TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTIES && ta_tag_kind(frame[1].bits) == TA_NATIVE && count >= 2) {
+            ta_binary64 target = args.values[0], props = args.values[1];
+            if (!ta_object_type(ta_tag_kind(target.bits)))
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Property target must be an object");
+            if (ta_tag_kind(props.bits) == TA_VOID || ta_tag_kind(props.bits) == TA_NULL)
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected property descriptors");
+            if (ta_proxy_object(state, props)) {
+                bool started;
+                if (!ta_listing_start(state, &(ta_listing_request){props, target, TA_LISTING_DEFINE_PROPS, base, truth_result}, &started))
+                    return false;
+                if (started) return true;
+            } else {
+                state->hot.value_count = base;
+                return ta_begin_definitions(state, (ta_definitions){target, props}, truth_result ? ta_pack_value(TA_BOOLEAN, 1) : target);
+            }
+        }
         int kind = construct || !count || ta_tag_kind(frame[1].bits) != TA_NATIVE ? -1 : ta_listing_kind(id);
         if (kind >= 0 && ta_proxy_object(state, args.values[0])) {
             bool started; /* On the listing driver (listing.c). */

@@ -899,7 +899,8 @@ static bool ta_stage_descriptor(ta_tinyscript_executor *state, ta_own_definition
 
 bool ta_apply_staged_properties(ta_tinyscript_executor *state)
 {
-    const ta_array *log = ta_array_at(state, ta_pop(state));
+    double log_ref = ta_pop(state);
+    const ta_array *log = ta_array_at(state, log_ref);
     if (!log || !log->descriptor_log || !log->elements.dense || !log->length || log->length != log->elements.size ||
         (log->length - 1) % TA_DESCRIPTOR_ROW) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_binary64 target = {.bits = log->elements.values[0]};
@@ -913,8 +914,13 @@ bool ta_apply_staged_properties(ta_tinyscript_executor *state)
         ta_descriptor_input input = {.fields = (unsigned)mask.number};
         ta_copy(input.values, cells + 2, TA_DESC_COUNT * sizeof *cells);
         ta_key key;
-        if (!ta_valid_descriptor(state, &input) || !ta_property_key(state, (ta_binary64){.bits = cells[0]}, &key) ||
-            !ta_apply_descriptor(state, (ta_descriptor_definition){TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, target, key, input})) return false;
+        if (!ta_valid_descriptor(state, &input) || !ta_property_key(state, (ta_binary64){.bits = cells[0]}, &key)) return false;
+        bool array_obj_length = ta_tag_kind(target.bits) == TA_ARRAY && key.type == TA_STRING &&
+            ta_equals_ascii(key.tail, ta_text("length")) && ta_desc_has(&input, TA_DESC_VALUE) &&
+            ta_object_type(ta_tag_kind(input.values[TA_DESC_VALUE].bits));
+        if (array_obj_length || ta_proxy_object(state, target))
+            return ta_listing_commit_start(state, ta_pack_value(TA_ARRAY, log_ref), row);
+        if (!ta_apply_descriptor(state, (ta_descriptor_definition){TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, target, key, input})) return false;
         ta_drop(state, 1);
     }
     return true;
