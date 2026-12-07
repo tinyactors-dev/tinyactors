@@ -249,6 +249,18 @@ setter entered
   <description>tests/sharedarraybuffer.js runs and prints what it should.</description>
   <command args="run tests/sharedarraybuffer.js"><stdout>0</stdout></command>
   </case>
+  <case id="native-accessors-without-dispatch">
+    <description>A program that calls no function by value, and so has no dispatcher, still reads a built-in's getter and assigns through its setter.</description>
+    <file name="native-accessors.js">
+export function main() {
+    RegExp.input = "abc";
+    const assigned = (RegExp.input = "xyz");
+    return [Map[Symbol.species] === Map, ArrayBuffer[Symbol.species] === ArrayBuffer,
+        Uint8Array[Symbol.species] === Uint8Array, Promise[Symbol.species] === Promise, assigned, RegExp.input];
+}
+    </file>
+    <command args="run native-accessors.js"><stdout>[true,true,true,true,"xyz","xyz"]</stdout></command>
+  </case>
   <case id="typedarrays">
   <description>tests/typedarrays.js runs and prints what it should.</description>
   <command args="run tests/typedarrays.js"><stdout>0</stdout></command>

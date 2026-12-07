@@ -7,6 +7,7 @@ export function main() {
       Object.getPrototypeOf(fixed) !== SharedArrayBuffer.prototype || !(fixed instanceof SharedArrayBuffer) ||
       fixed instanceof ArrayBuffer || SharedArrayBuffer.length !== 1 || SharedArrayBuffer.name !== "SharedArrayBuffer" ||
       Object.prototype.toString.call(fixed) !== "[object SharedArrayBuffer]" ||
+      SharedArrayBuffer[Symbol.species] !== SharedArrayBuffer ||
       Object.getOwnPropertyDescriptor(SharedArrayBuffer, Symbol.species).get.call(fixed) !== fixed) return 1;
   // Views see the block's bytes, zero at first.
   const words = new Int32Array(fixed);

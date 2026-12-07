@@ -165,9 +165,27 @@ bool ta_accessor_pair(const ta_tinyscript_executor *state, uint64_t raw, ta_acce
     return true;
 }
 
+/* A built-in's accessor in a program without a dispatcher, which calls no function by value but can
+ * still read a built-in's getter (Map[Symbol.species]) or assign through its setter: the native
+ * answers in a call window, as one called through a value does. A setter's result is the value
+ * assigned, saved below the window; a native that starts a frame returns it from there. */
+static bool ta_native_accessor(ta_tinyscript_executor *state, const ta_accessor_call *call)
+{
+    uint32_t frames = state->frame_count;
+    if (call->setter && !ta_push_slot(state, call->result)) return false;
+    if (!ta_push_slot(state, call->receiver) || !ta_push_slot(state, call->target) ||
+        !ta_push_slot(state, call->setter ? call->argument : ta_pack_value(TA_VOID, 0)) ||
+        !ta_call_native(state, (ta_native_frame){1, false, false, false, false})) return false;
+    if (!call->setter) return true;
+    if (state->frame_count == frames) --state->hot.value_count;
+    else ta_frame_top(state)->return_mode = TA_RETURN_SAVED;
+    return true;
+}
+
 bool ta_enter_accessor(ta_tinyscript_executor *state, const ta_accessor_call *call)
 {
-    if (!state->module->dispatch) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (!state->module->dispatch)
+        return ta_tag_kind(call->target.bits) == TA_NATIVE ? ta_native_accessor(state, call) : ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     /* The program's dispatch runs a program accessor in the program's guest realm, under a bridge that
      * gives the caller's back (p4-realms); a linked image's dispatch keeps its own. */
     if (__builtin_expect(state->guest_realm != 0, 0) && !state->module->linked &&
