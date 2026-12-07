@@ -777,6 +777,9 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
         return !writer->failed;
     }
     if (source->evaluator == TA_EVALUATOR_REFUSAL) {
+        /* Twice: unreachable alone is the stub of a function only register code runs, which a
+         * register machine's loader refuses to run (ta_tree_attempt); this one has no register code. */
+        ta_write_byte(writer, TA_OP_UNREACHABLE);
         ta_write_byte(writer, TA_OP_UNREACHABLE);
         ta_write_byte(writer, TA_OP_END);
         return !writer->failed;
@@ -842,7 +845,49 @@ static const ta_dynamic_import *ta_tree_dynamic_import(const ta_tree_lowering *l
     const ta_dynamic_import *entry = program->dynamic_imports;
     while (entry && (entry->source != source || entry->offset != start)) entry = entry->next;
     if (!entry || !program->import_helper || !program->import_refusal) return NULL;
-    return entry->namespace == UINT32_MAX ? (program->import_missing ? entry : NULL) : program->plans[entry->namespace].evaluator ? entry : NULL;
+    if (entry->namespace == TA_IMPORT_MISSING || entry->namespace == TA_IMPORT_COMPUTED) return program->import_missing ? entry : NULL;
+    return program->plans[entry->namespace].evaluator ? entry : NULL;
+}
+
+/* import(expression, options) of a computed specifier: computedImport(the specifier, this module's
+ * name, the names of the modules it can name and their namespace modules' evaluators in two arrays,
+ * the refusal, the options, the missing module's evaluator), which resolves the specifier when it
+ * runs (the helper's text, imports.c). The arrays are made at each call: import() is rare. */
+typedef struct { uint32_t specifier, options, site; } ta_tree_computed_call;
+static bool ta_tree_computed_import(ta_tree_lowering *lowering, ta_tree_computed_call call)
+{
+    ta_program *program = lowering->program;
+    ta_compilation *compilation = lowering->compilation;
+    ta_ir *ir = &lowering->ir;
+    uint32_t specifier = call.specifier, options = call.options, site = call.site;
+    uint32_t helper = ta_find_function(program, program->import_helper - 1, ta_text("computedImport"));
+    if (helper == UINT32_MAX) return false;
+    uint32_t tables[2] = {
+        ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY, .site = site}),
+        ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_NEW, .type = TA_ARRAY, .site = site})};
+    for (uint32_t module = 0; module < compilation->source_count; ++module) {
+        uint32_t target = program->namespace_target[module];
+        if (!target || !program->plans[module].evaluator) continue;
+        ta_bytes name = compilation->sources[target - 1].name;
+        if ((name.length >= 11 && ta_equal((ta_bytes){name.data, 11}, ta_text("tinyscript:"))) ||
+            (name.length >= 5 && ta_equal((ta_bytes){name.data + name.length - 5, 5}, ta_text(".json")))) continue;
+        uint32_t items[2] = {ta_tree_tagged_string(lowering, (ta_literal){.kind = TA_WORD, .text = name}, site),
+            ta_tree_definition_value(lowering, program->plans[module].evaluator - 1, site)};
+        for (uint32_t i = 0; i < 2; ++i) {
+            if (items[i] == 0) return false;
+            tables[i] = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_APPEND,
+                .type = TA_ARRAY, .site = site, .arguments = {(uint32_t[]){tables[i], items[i]}, 2}});
+        }
+    }
+    uint32_t referrer = ta_tree_tagged_string(lowering, (ta_literal){.kind = TA_WORD,
+        .text = compilation->sources[lowering->place->source_index].name}, site);
+    uint32_t arguments[7] = {ir->nodes[specifier].type == TA_DYNAMIC ? specifier : ta_ir_box(ir, specifier, site), referrer,
+        ta_ir_box(ir, tables[0], site), ta_ir_box(ir, tables[1], site),
+        ta_tree_definition_value(lowering, program->import_refusal - 1, site), options,
+        ta_tree_definition_value(lowering, program->import_missing - 1, site)};
+    for (uint32_t i = 0; i < 7; ++i) if (arguments[i] == 0) return false;
+    return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper,
+        .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 7}}));
 }
 
 /* import(specifier, options): its arguments evaluated in order, as ImportCall's are. */
@@ -870,9 +915,10 @@ static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame
     uint32_t options = values.count == 2 ? values.nodes[1] :
         ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
     if (ir->nodes[options].type != TA_DYNAMIC) options = ta_ir_box(ir, options, site);
+    if (entry->namespace == TA_IMPORT_COMPUTED) return ta_tree_computed_import(lowering, (ta_tree_computed_call){values.nodes[0], options, site});
     /* A module the program lacks, or a graph that does not link: its rejection evaluated nothing. */
-    bool missing = entry->namespace == UINT32_MAX || ta_tree_graph_link_error(program, entry->namespace) != NULL;
-    uint32_t evaluator = entry->namespace == UINT32_MAX ? program->import_missing : program->plans[entry->namespace].evaluator;
+    bool missing = entry->namespace == TA_IMPORT_MISSING || ta_tree_graph_link_error(program, entry->namespace) != NULL;
+    uint32_t evaluator = entry->namespace == TA_IMPORT_MISSING ? program->import_missing : program->plans[entry->namespace].evaluator;
     uint32_t arguments[5] = {
         ta_tree_definition_value(lowering, evaluator - 1, site),
         ta_tree_definition_value(lowering, program->import_refusal - 1, site),

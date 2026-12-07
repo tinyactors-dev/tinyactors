@@ -142,9 +142,14 @@ typedef struct {
 typedef struct ta_dynamic_import {
     struct ta_dynamic_import *next;
     uint32_t source, offset;
-    uint32_t namespace; /* The generated namespace module of the imported module; UINT32_MAX: a source the request lacks. */
+    /* The generated namespace module of the imported module; TA_IMPORT_MISSING: a source the request
+     * lacks; TA_IMPORT_COMPUTED: a specifier that is not a string literal, resolved when it runs
+     * among the program's modules (ta_computed_import_targets). */
+    uint32_t namespace;
     bool json; /* Its options name type "json" (an object literal's): the namespace is the JSON module's. */
 } ta_dynamic_import;
+
+static const uint32_t TA_IMPORT_MISSING = UINT32_MAX, TA_IMPORT_COMPUTED = UINT32_MAX - 1;
 
 /* A call site's target before linking: a function's index, UINT32_MAX for
  * a construction, a dispatch, or a lowered library body. */
@@ -202,6 +207,7 @@ typedef struct {
     uint32_t import_helper; /* One-based: the generated module whose dynamicImport an import() calls. */
     uint32_t import_refusal; /* One-based: the function an import() after a failed evaluation calls (it traps). */
     uint32_t import_missing; /* One-based: the evaluator of an import() of a source the request lacks (it throws). */
+    bool computed_imports; /* An import() names a computed specifier: every module gets a namespace module. */
     /* The tables grow in the compilation's arena (ta_grow_table); each
      * capacity counts entries. addressed and table_functions are sized once the closures
      * are known. */
@@ -433,6 +439,9 @@ uint32_t ta_import_path(const ta_module_reader *reader, ta_specifier specifier, 
 bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement);
 /* An import() call: its module read with the program, and the import recorded (ta_dynamic_import). */
 bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node *node);
+/* When an import() names a computed specifier: a namespace module for each module read so far that
+ * has none, which the inventory reads with the other namespace modules. */
+bool ta_computed_import_targets(ta_compilation *compilation, ta_program *program);
 /* Whether the start (the entry, the scripts) or their static imports reach source: the start links and evaluates it. */
 bool ta_statically_reached(const ta_program *program, const ta_tinyscript_compile_request *request, uint32_t source);
 /* An export statement: handled is set when it was all of the statement (no declaration follows). */

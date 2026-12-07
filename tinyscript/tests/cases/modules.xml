@@ -499,6 +499,30 @@ TypeError
     <file name="store/src/orders/crypto.js">import("node:crypto").then(() =&gt; "node", (error) =&gt; error.name).then((outcome) =&gt; console.log(outcome));</file>
     <command args="run store/src/orders/crypto.js"><stdout>TypeError</stdout></command>
   </case>
+  <case id="dynamic-import-computed">
+    <description>An import() of a computed specifier: its value converted to a string when the call runs (a conversion that throws rejects the import()), a relative path resolved against the importing module, then any module of the program by its path; anything else (another module, a node: specifier, a path above the root) rejects with a TypeError, as a missing literal specifier does (Node has node:os and rejects a missing module with an Error).</description>
+    <file name="computed/lib.js">export const total = 41;
+export default function charge() { return "charged"; }</file>
+    <file name="computed/sub/refund.js">export const kind = "refund";</file>
+    <file name="computed/main.js">import { total } from "./lib.js";
+import { kind } from "./sub/refund.js";
+const name = "lib";
+export async function main() {
+  const settle = (p) =&gt; p.then((ns) =&gt; Object.keys(ns).sort().join("+"), (e) =&gt; e.constructor.name);
+  return [total, kind,
+    await settle(import(`./${name}.js`)),
+    await settle(import("./sub/" + "refund.js")),
+    await settle(import({ toString() { return "./sub/../lib.js"; } })),
+    await settle(import({ toString() { throw new RangeError("no"); } })),
+    await settle(import(["node:os"][0])),
+    await settle(import("./" + "missing.js")),
+    await settle(import("../" + "outside.js")),
+    await settle(import(`./main.js`)),
+    (await import("./" + "lib.js")).default()];
+}</file>
+    <command args="run computed/main.js"><stdout>[41,"refund","default+total","kind","default+total","RangeError","TypeError","TypeError","TypeError","main","charged"]</stdout></command>
+    <command args="run --target wasm computed/main.js"><stdout>[41,"refund","default+total","kind","default+total","RangeError","TypeError","TypeError","TypeError","main","charged"]</stdout></command>
+  </case>
   <case id="no-such-package">
     <description>A bare specifier no node_modules has is refused.</description>
     <file name="store/package.json">{"name": "store", "type": "module", "exports": {".": "./src/index.js"}}</file>

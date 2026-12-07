@@ -1543,6 +1543,7 @@ static bool ta_inventory_modules(const ta_module_inventory *base)
         if (!program->namespace_target[index] && !ta_inventory_kept(&(ta_module_inventory){base->compilation, program, base->scanner, index}))
             return false;
     }
+    if (!ta_computed_import_targets(base->compilation, program)) return false;
     for (uint32_t offset = base->index; offset < program->module_count; ++offset) {
         uint32_t index = program->modules[offset];
         if (program->namespace_target[index] && !ta_namespace_text(base->compilation, program, index)) return false;
@@ -1581,15 +1582,28 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
     }
     /* What each import() reaches beyond it gets an evaluator, and a flag; a namespace module always
      * gets one, since it is what the import() calls. */
-    for (const ta_dynamic_import *entry = program->dynamic_imports; entry; entry = entry->next) {
-        if (entry->namespace == UINT32_MAX) continue;
+    /* A computed import() can name any module's namespace module (ta_computed_import_targets): those
+     * come after the literal ones, from the first import()'s place. */
+    const ta_dynamic_import *entry = program->dynamic_imports;
+    for (uint32_t next_namespace = 0;;) {
+        uint32_t target = UINT32_MAX;
+        ta_place at = place;
+        while (entry && target == UINT32_MAX) {
+            if (entry->namespace != TA_IMPORT_MISSING && entry->namespace != TA_IMPORT_COMPUTED) {
+                target = entry->namespace;
+                at = (ta_place){compilation, program->sources[entry->source], entry->source, entry->offset};
+            }
+            entry = entry->next;
+        }
+        while (target == UINT32_MAX && program->computed_imports && next_namespace < sources)
+            if (program->namespace_target[next_namespace++]) target = next_namespace - 1;
+        if (target == UINT32_MAX) break;
         pending = 0;
-        work[pending++] = entry->namespace;
+        work[pending++] = target;
         while (pending) {
             uint32_t source = work[--pending];
             ta_module_plan *plan = &program->plans[source];
-            if (plan->evaluator || (started[source] && source != entry->namespace)) continue;
-            ta_place at = {compilation, program->sources[entry->source], entry->source, entry->offset};
+            if (plan->evaluator || (started[source] && source != target)) continue;
             if (plan->awaits) return ta_error(&at, "import() of a module with top-level await is not supported");
             if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&at, "functions exceed compilation workspace");
             uint32_t end = (uint32_t)compilation->sources[source].text.length;

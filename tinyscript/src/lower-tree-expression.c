@@ -3850,8 +3850,7 @@ static uint32_t ta_tree_native_dropped(ta_tree_lowering *lowering, const ta_tree
     return value == 0 ? 0 : ta_ir_drop(&lowering->ir, (ta_ir_drop_fields){.value = value});
 }
 
-/* An interned string of the text, as a tagged value; 0 when the image cannot hold it. */
-static uint32_t ta_tree_tagged_string(ta_tree_lowering *lowering, ta_literal literal, uint32_t site)
+uint32_t ta_tree_tagged_string(ta_tree_lowering *lowering, ta_literal literal, uint32_t site)
 {
     uint32_t offset;
     if (!ta_intern_string((ta_emitter){lowering->place, lowering->body}, (ta_string_request){.literal = literal}, &offset)) return 0;

@@ -488,6 +488,8 @@ bool ta_tree_name_is(const ta_tree_lowering *lowering, const tinyparse_tree_curs
 /* The name at node, its escapes decoded, as an interned string's constant (i32, typed string); 0
  * when it cannot be interned. */
 uint32_t ta_tree_name_string(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* An interned string of the text, as a tagged value; 0 when the image cannot hold it. */
+uint32_t ta_tree_tagged_string(ta_tree_lowering *lowering, ta_literal literal, uint32_t site);
 
 /* A member target's object and key, each an IR node, evaluated object first. */
 typedef struct {

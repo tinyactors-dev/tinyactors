@@ -1119,6 +1119,27 @@ static const char ta_import_helper_text[] =
     "      throw error;\n"
     "    }\n"
     "  })();\n"
+    "}\n"
+    "export function computedImport(specifier: any, referrer: any, names: any, evaluators: any, refuse: any, options: any, missing: any): any {\n"
+    "  let path: any;\n"
+    "  try {\n"
+    "    path = `${specifier}`;\n"
+    "  } catch (error) {\n"
+    "    return (async () => { throw error; })();\n"
+    "  }\n"
+    "  if (path.startsWith(\"./\") || path.startsWith(\"../\")) {\n"
+    "    const parts = referrer.split(\"/\");\n"
+    "    parts.pop();\n"
+    "    for (const part of path.split(\"/\")) {\n"
+    "      if (part === \"..\") {\n"
+    "        if (parts.length === 0) return dynamicImport(missing, refuse, options, 0, true);\n"
+    "        parts.pop();\n"
+    "      } else if (part !== \".\") parts.push(part);\n"
+    "    }\n"
+    "    path = parts.join(\"/\");\n"
+    "  }\n"
+    "  const index = names.indexOf(path);\n"
+    "  return index < 0 ? dynamicImport(missing, refuse, options, 0, true) : dynamicImport(evaluators[index], refuse, options, 0, false);\n"
     "}\n";
 
 /* The helper module, made the first time an import() is read. */
@@ -1202,8 +1223,16 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
             "import() takes a specifier and an optional options argument");
     if (phased) return ta_error(&place, "import.defer() and import.source() are not supported");
     if (ta_node_symbol(&specifier) != TA_GRAMMAR_string) {
-        place.offset = ta_node_start(&specifier);
-        return ta_error(&place, "import() of a specifier other than a string literal is not supported");
+        /* A computed specifier: resolved when the import() runs, among the program's modules, every
+         * one of which gets a namespace module (ta_computed_import_targets); any other rejects. */
+        ta_dynamic_import *computed = ta_allocate(program->scratch, sizeof *computed, _Alignof(ta_dynamic_import));
+        if (!computed) return ta_error(&place, "imports exceed compilation workspace");
+        if (!ta_import_helper(reader)) return false;
+        *computed = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_COMPUTED, false};
+        program->dynamic_imports = computed;
+        program->computed_imports = true;
+        program->evaluate_modules = true;
+        return true;
     }
     uint32_t source = ta_import_source(reader, &specifier, true);
     place.offset = ta_node_start(&specifier);
@@ -1216,7 +1245,7 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
         ta_dynamic_import *missing = ta_allocate(program->scratch, sizeof *missing, _Alignof(ta_dynamic_import));
         if (!missing) return ta_limit(&place, "imports exceed compilation workspace");
         if (!ta_import_helper(reader)) return false;
-        *missing = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), UINT32_MAX, false};
+        *missing = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_MISSING, false};
         program->dynamic_imports = missing;
         program->evaluate_modules = true;
         return true;
@@ -1240,6 +1269,27 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
     return true;
 }
 
+bool ta_computed_import_targets(ta_compilation *compilation, ta_program *program)
+{
+    if (!program->computed_imports) return true;
+    const ta_dynamic_import *first = program->dynamic_imports;
+    ta_source_tree tree = {.text = compilation->sources[first->source].text, .source = first->source,
+        .facts = program->sources[first->source]};
+    const ta_module_reader reader = {compilation, &tree, program, first->offset};
+    /* The modules read so far, not those this adds: a JSON module needs its type named, and the
+     * helper and the built-in modules are no import()'s to name. */
+    for (uint32_t offset = 0, count = program->module_count; offset < count; ++offset) {
+        uint32_t source = program->modules[offset];
+        ta_bytes name = compilation->sources[source].name;
+        if (program->namespace_target[source] || program->namespace_module[source] || source + 1 == program->import_helper ||
+            (name.length >= 11 && ta_equal((ta_bytes){name.data, 11}, ta_text("tinyscript:"))) ||
+            (name.length >= 5 && ta_equal((ta_bytes){name.data + name.length - 5, 5}, ta_text(".json")))) continue;
+        uint32_t namespace = ta_namespace_module(&reader, source);
+        if (namespace == UINT32_MAX) return false;
+        ta_include_module(program, namespace);
+    }
+    return true;
+}
 
 static const ta_resolved_source *ta_reader_resolved(const ta_module_reader *reader);
 static bool ta_typescript_name(ta_bytes name);
