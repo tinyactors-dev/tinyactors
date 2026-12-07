@@ -289,8 +289,7 @@ language/literals/regexp/S7.8.5_A1.4_T2.js
 language/literals/regexp/S7.8.5_A2.1_T2.js
 language/literals/regexp/S7.8.5_A2.4_T2.js
 
-# language/module-code: 3 failing (unreadable-import 1, runtime-error 1, unsupported 1); most often uncaught exception: Error: Expected SameValue(«true», «false») to be true
-language/module-code/instn-iee-err-circular-as.js
+# language/module-code: 2 failing (runtime-error 1, unsupported 1); most often uncaught exception: Error: Expected SameValue(«true», «false») to be true
 language/module-code/source-phase-import/import-source.js
 language/module-code/top-level-await/async-module-does-not-block-sibling-modules.js
 

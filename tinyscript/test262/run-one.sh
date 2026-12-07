@@ -88,6 +88,13 @@ for test in "$@"; do
     for fixture in "$(dirname "$source")"/*_FIXTURE*; do
         test -f "$fixture" && ln -s "$fixture" "$work/case/" && candidates=.
     done
+    # A fixture may import another test of its directory by name (instn-iee-err-circular).
+    if test -n "$candidates"; then
+        for named in $(grep -ho "['\"]\./[^'\"/]*\.js['\"]" "$work"/case/*_FIXTURE* 2>/dev/null | tr -d "'\"" | sort -u); do
+            other=$(dirname "$source")/${named#./}
+            test -f "$other" && ! test -e "$work/case/${named#./}" && ln -s "$other" "$work/case/"
+        done
+    fi
     if test "$module" != yes; then
         # INTERPRETING.md: a strict run starts the test with the directive.
         printf '"use strict";\n' > "$program"
