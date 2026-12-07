@@ -2515,6 +2515,9 @@ static bool ta_tree_static_enter(ta_tree_lowering *lowering, ta_tree_frame *fram
     if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&opening) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&opening) != TA_GRAMMAR_arguments) return false;
     ta_bytes member = ta_tree_text(lowering, &property);
+    /* Reflect.construct called directly constructs in line (ta_tree_reflect_construction); only its
+     * value is the native. */
+    if (ta_equal(owner, ta_text("Reflect")) && ta_equal(member, ta_text("construct"))) return false;
     for (uint32_t i = 1; i < (uint32_t)(sizeof ta_static_functions / sizeof ta_static_functions[0]); ++i) {
         if (ta_equal(owner, ta_text(ta_static_functions[i].owner)) &&
             ta_equal(member, ta_text(ta_static_functions[i].member))) {
@@ -3416,19 +3419,6 @@ static bool ta_tree_tail_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
     return call != 0;
 }
 
-/* Whether the tail after head is .construct, read and not called: Reflect.construct as a value. */
-static bool ta_tree_reflect_construct(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *head)
-{
-    tinyparse_tree_cursor_storage tail = *head;
-    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&tail;
-    do {
-        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return false;
-    } while (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_call_tail);
-    tinyparse_tree_cursor_storage property = tail;
-    return ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property) &&
-        ta_tree_name_is(lowering, &property, ta_text("construct")) && !ta_tree_called(lowering, &tail);
-}
-
 /* A temporary's word: a count or an address the lowering keeps. */
 static uint32_t ta_tree_word_local(ta_ir *ir, uint32_t slot)
 {
@@ -3655,9 +3645,6 @@ static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
             return true;
         }
     }
-    if (name.kind == TA_TREE_NAME_NONE && ta_tree_name_is(lowering, &head, ta_text("Reflect")) &&
-        ta_tree_reflect_construct(lowering, &head))
-        return ta_tree_unsupported(lowering, &frame->node, "Reflect.construct as a value waits for the library image (d-effect-natives)");
     return true;
 }
 

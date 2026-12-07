@@ -998,6 +998,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
     bool truth_result = false;
     uint8_t trap_mode = TA_TRAP_NONE; /* A Proxy's construct trap, called: its frame checks the result. */
     ta_wide_apply long_list = {0}; /* An apply's list too long for the value stack, to a guest function. */
+    bool constructed = false; /* Reflect.construct called through a value: its receiver saved below the window. */
     for (;;) {
         const ta_bound_function *bound = ta_bound_at(state, frame[1]);
         if (bound) {
@@ -1015,6 +1016,8 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         if (proxy) { /* A callable Proxy's [[Call]] and [[Construct]] (10.5.12, 10.5.13): a trap, or its target. */
             if (++forwards > TA_FRAME_INLINE) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             if (!ta_proxy_call(state, &(ta_proxy_call_frame){frame, &count, &construct, &trap_mode, &receiver})) return false;
+            if (constructed && trap_mode != TA_TRAP_NONE)
+                return ta_unsupported(state, "Reflect.construct called through a value on a Proxy with a construct trap");
             continue;
         }
         if (construct || ta_tag_kind(frame[1].bits) != TA_NATIVE) break;
@@ -1033,6 +1036,41 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             frame[1] = hook;
             count = 1;
             truth_result = true;
+            continue;
+        }
+        if (method == TA_NATIVE_STATIC_REFLECT_CONSTRUCT) {
+            /* Reflect.construct(target, argumentsList[, newTarget]) called as a value constructs in its
+             * window as new does (ECMA-262 28.1.2): newTarget, target, the list's elements, and the
+             * receiver made from newTarget as a guest constructor's is. */
+            if (++forwards > TA_FRAME_INLINE) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            ta_binary64 undef = ta_pack_value(TA_VOID, 0), target = count ? frame[2] : undef;
+            ta_binary64 list = count > 1 ? frame[3] : undef, new_target = count > 2 ? frame[4] : target;
+            if (!ta_require_constructor(state, target) || !ta_require_constructor(state, new_target)) return false;
+            if (!ta_object_type(ta_tag_kind(list.bits)))
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Reflect.construct argument list must be an object");
+            uint64_t length = 0;
+            if (!ta_array_like_length(state, list, &length)) return false;
+            if (length + 2 > room || truth_result) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT); /* And the receiver's slots. */
+            frame[0] = new_target;
+            frame[1] = target;
+            frame[2] = list; /* Rooted in the window while its elements are read over it, last first. */
+            count = (uint32_t)length;
+            ta_cover_window(state, frame + 3 + count);
+            for (uint32_t i = count; i-- > 0;)
+                if (!ta_array_like_index(state, (ta_index_read){.receiver = frame[2], .index = i}, &frame[2 + i].bits)) return false;
+            if (!count) frame[2] = undef;
+            if (!ta_construct_receiver(state, frame[1], frame[0])) return false;
+            receiver = ta_pop_slot(state);
+            /* The window moves up two slots: the receiver saved for the result (TA_RETURN_CONSTRUCTED),
+             * then the receiver as a construct site lays it out below its window. */
+            for (uint32_t i = 2 + count; i-- > 0;) frame[2 + i] = frame[i];
+            frame[0] = frame[1] = receiver;
+            frame += 2;
+            room -= 2;
+            ++base;
+            ta_cover_window(state, frame + 2 + count);
+            construct = has_receiver = constructed = true;
+            shape.construct = shape.has_receiver = true; /* A replay retries the construction. */
             continue;
         }
         if (method != TA_NATIVE_PROTO_FUNCTION_CALL && method != TA_NATIVE_PROTO_FUNCTION_APPLY) {
@@ -1090,6 +1128,8 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         uint32_t slot = ta_function_target(state, ta_unpack_scalar(target));
         if (construct && !has_receiver) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         if (!slot && trap_mode != TA_TRAP_NONE) return ta_unsupported(state, "a Proxy construct trap compiled at run time");
+        if (!slot && constructed) return ta_unsupported(state, "Reflect.construct called through a value on a function compiled at run time");
+        if (constructed) trap_mode = TA_RETURN_CONSTRUCTED;
         if (!slot) return ta_linked_call(state, &(ta_linked_site){base, (uint32_t)(frame - state->hot.values), count,
             construct, truth_result});
         const ta_prepared_function *fn = &state->module->functions[state->module->tables[0].slots[slot] - 1];
@@ -1141,6 +1181,14 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         ta_frame_top(state)->truth_result = truth_result && !realm_bridged; /* The bridge converts it then. */
         ta_frame_top(state)->return_mode = trap_mode;
         return true;
+    }
+    if (constructed) {
+        /* A native constructs its own result: the saved receiver goes, and the window moves back down. */
+        ta_binary64 *slots = frame - 2; /* The saved receiver's. */
+        for (uint32_t i = 0; i < 3 + count; ++i) slots[i] = slots[i + 1];
+        frame = slots + 1;
+        --base;
+        state->hot.value_count = (uint32_t)(frame - state->hot.values) + 2u + count;
     }
     unsigned id = (uint32_t)frame[1].bits;
     if (!construct && id == TA_NATIVE_STATIC_JSON_STRINGIFY && ta_tag_kind(frame[1].bits) == TA_NATIVE) {

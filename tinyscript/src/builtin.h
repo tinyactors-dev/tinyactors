@@ -684,13 +684,15 @@ enum { TA_TRAP_NONE, TA_TRAP_GET, TA_TRAP_HAS, TA_TRAP_SET, TA_TRAP_DELETE, TA_T
  * Reflect's methods: TA_RETURN_EXTENSIBLE answers a boolean that must be the target's; the others
  * answer Reflect's boolean, or with _OBJECT Object's proxy (a falsish trap result a TypeError), once
  * the invariant against the target holds. Saved below the frame, from the bottom: the proxy (_OBJECT
- * only), the target, then setPrototypeOf's prototype, or defineProperty's key and descriptor. */
+ * only), the target, then setPrototypeOf's prototype, or defineProperty's key and descriptor.
+ * TA_RETURN_CONSTRUCTED: a constructor Reflect.construct called through a value started, whose result
+ * is an object it returns or else the receiver saved below the frame, as a construct site's (28.1.2). */
 enum { TA_RETURN_PLAIN = TA_TRAP_NONE, TA_RETURN_SAVED = TA_TRAP_GET, TA_RETURN_HANDLE = TA_TRAP_CONSTRUCT + 1,
        TA_RETURN_ITERATION, TA_RETURN_ENTRY, TA_RETURN_ENTRY_ITERATION, TA_RETURN_PROTOTYPE, TA_RETURN_TAG,
        TA_RETURN_SPREAD, TA_RETURN_OWNED, TA_RETURN_ENUMERABLE, TA_RETURN_OWNED_VALUE, TA_RETURN_ENUMERABLE_VALUE,
        TA_RETURN_GENERATOR_STEP, TA_RETURN_GENERATOR_VALUE, TA_RETURN_REFLECT_SET, TA_RETURN_REFLECT_DELETE,
        TA_RETURN_REFLECT_HAS, TA_RETURN_EXTENSIBLE, TA_RETURN_PREVENT, TA_RETURN_PREVENT_OBJECT, TA_RETURN_REPARENT,
-       TA_RETURN_REPARENT_OBJECT, TA_RETURN_DEFINE, TA_RETURN_DEFINE_OBJECT };
+       TA_RETURN_REPARENT_OBJECT, TA_RETURN_DEFINE, TA_RETURN_DEFINE_OBJECT, TA_RETURN_CONSTRUCTED };
 /* A get, has, set or deleteProperty trap over a target property that is not configurable, or a target
  * that is not extensible: its result is checked against the target (ECMA-262 10.5.7 to 10.5.10), which
  * the trap's entry saves below its frame. A flag of the trap and of its frame's return_mode. */

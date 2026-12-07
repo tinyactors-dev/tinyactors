@@ -167,9 +167,17 @@ eval("2");
     <command args="run date.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: a Date subclass constructed with no arguments</contains></command>
   </case>
   <case id="reflect-construct-value">
-    <description>Reflect.construct read as a value is refused, by name: its call needs a construct path of its own.</description>
-    <file name="construct-value.js">export function main() { const make = Reflect.construct; return 0; }</file>
-    <command args="compile --out build/ construct-value.js"><exit>failure</exit><contains stream="output">Reflect.construct as a value waits for the library image (d-effect-natives)</contains></command>
+    <description>Reflect.construct read as a value is the realm's native: called through it, it constructs as new does, with an optional newTarget, a constructor's object result or its receiver, and a native target's own object.</description>
+    <file name="construct-value.js">export function main() {
+  const make = Reflect.construct;
+  class Order { constructor(id) { this.id = id; } }
+  class Paid extends Order {}
+  function Swap() { this.id = 1; return { id: 2 }; }
+  const paid = make(Order, [7], Paid);
+  return [typeof make, make.length, make.name, make === Reflect.construct, make(Order, [42]).id, paid instanceof Paid,
+    paid.id, make(Swap, []).id, make(Map, [[[1, 3]]]).get(1)].join();
+}</file>
+    <command args="run construct-value.js"><exit>success</exit><stdout>"function,2,construct,true,42,true,7,2,3"</stdout></command>
   </case>
   <case id="bigint-cast-0-5">
     <description>BigInt of 0.5 throws after its other arguments ran.</description>

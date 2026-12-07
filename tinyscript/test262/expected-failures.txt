@@ -581,14 +581,10 @@ built-ins/Proxy/setPrototypeOf/return-abrupt-from-isextensible-target.js
 built-ins/Proxy/setPrototypeOf/return-abrupt-from-target-getprototypeof.js
 built-ins/Proxy/setPrototypeOf/toboolean-trap-result-true-target-is-extensible.js
 
-# built-ins/Reflect: 9 failing (unsupported 3, runtime-error 6); most often test: outside the supported profile: Reflect.construct as a value waits for the library image (d-effect-natives)
+# built-ins/Reflect: 5 failing (runtime-error 5); most often unsupported runtime operation: a built-in reading a length getter
 built-ins/Reflect/apply/arguments-list-is-not-array-like-but-still-valid.js
 built-ins/Reflect/apply/arguments-list-is-not-array-like.js
 built-ins/Reflect/construct/arguments-list-is-not-array-like.js
-built-ins/Reflect/construct/construct.js
-built-ins/Reflect/construct/length.js
-built-ins/Reflect/construct/name.js
-built-ins/Reflect/construct/not-a-constructor.js
 built-ins/Reflect/get/return-abrupt-from-property-key.js
 built-ins/Reflect/set/return-abrupt-from-property-key.js
 

@@ -760,6 +760,10 @@ __attribute__((noinline, cold)) bool ta_trap_return(ta_tinyscript_executor *stat
     }
     if (mode == TA_RETURN_HANDLE) /* A guest body answering a listing intrinsic, whose result is the array's handle. */
         return ta_tag_kind(value.bits) == TA_ARRAY ? ta_push(state, ta_unpack_scalar(value)) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (mode == TA_RETURN_CONSTRUCTED) {
+        ta_binary64 receiver = ta_pop_slot(state); /* Saved below the frame. */
+        return ta_push_slot(state, ta_object_type(ta_tag_kind(value.bits)) ? value : receiver);
+    }
     if (mode == TA_TRAP_CONSTRUCT)
         return ta_object_type(ta_tag_kind(value.bits)) ? ta_push_slot(state, value) :
             ta_language_error(state, TA_ERROR_TYPEERROR, "'construct' on proxy: trap returned a value that is not an object");
