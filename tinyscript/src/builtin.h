@@ -852,7 +852,10 @@ uint32_t ta_integer_count(uint8_t opcode, uint32_t bits);
 
 /* object.c */
 bool ta_managed_store(ta_tinyscript_executor *invocation, const ta_bigint *value);
-bool ta_string_view_at(const ta_tinyscript_executor *invocation, double reference, ta_string_view *view);
+/* The view of a string by its reference: a heap string inline (ta_string_view_at, below), the rest
+ * here. */
+bool ta_string_view_beyond(const ta_tinyscript_executor *invocation, double reference, ta_string_view *view);
+static inline bool ta_string_view_at(const ta_tinyscript_executor *invocation, double reference, ta_string_view *view);
 /* Whether a string value is the ASCII text (builtin-base64.c). */
 bool ta_string_is(ta_tinyscript_executor *state, ta_binary64 value, const char *ascii);
 /* A literal of code compiled at run time, by its reference (d-linked-images). */
@@ -2066,6 +2069,20 @@ static inline ta_object *ta_object_at(const ta_tinyscript_executor *state, doubl
         }
     }
     return ta_image_object_at(state, id, kind);
+}
+
+/* A string in the heap, by the negated handle every string made at run time has, inline; the
+ * shared names, single code points and literals, all far below -2^30, in object.c. */
+static inline bool ta_string_view_at(const ta_tinyscript_executor *invocation, double reference, ta_string_view *view)
+{
+    if (__builtin_expect(reference < 0 && reference > -(double)(UINT32_C(1) << 30), 1)) {
+        const ta_object *object = ta_object_at(invocation, -reference, TA_OBJECT_STRING);
+        if (!object) return false;
+        ta_string_prefix prefix = object->value.string;
+        *view = (ta_string_view){.units = {prefix.storage->data, prefix.length}, .storage = prefix.storage};
+        return true;
+    }
+    return ta_string_view_beyond(invocation, reference, view);
 }
 
 /* The slot of a session handle the caller has checked (at most object_count), of any kind. */

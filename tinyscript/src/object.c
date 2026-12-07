@@ -10,7 +10,7 @@ bool ta_managed_store(ta_tinyscript_executor *invocation, const ta_bigint *value
 
 /* Nonnegative string references address literal records in the image. Negative
  * references encode one code point or address an invocation-owned prefix. */
-bool ta_string_view_at(const ta_tinyscript_executor *invocation, double reference, ta_string_view *view)
+bool ta_string_view_beyond(const ta_tinyscript_executor *invocation, double reference, ta_string_view *view)
 {
     if (reference <= (double)INT32_MIN + 0x110000) {
         uint32_t encoded = (uint32_t)(reference - (double)INT32_MIN);
