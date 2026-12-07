@@ -7,7 +7,7 @@
 #include "intl.h"
 
 typedef enum { TA_INTL_KIND_LOCALE = 1, TA_INTL_KIND_NUMBERFORMAT, TA_INTL_KIND_PLURALRULES, TA_INTL_KIND_DATETIMEFORMAT,
-               TA_INTL_KIND_COLLATOR } ta_intl_kind;
+               TA_INTL_KIND_COLLATOR, TA_INTL_KIND_LISTFORMAT } ta_intl_kind;
 /* Every Intl object's first slots: its kind, then its locale (a String). */
 enum { TA_INTL_SLOT_KIND, TA_INTL_SLOT_LOCALE };
 
@@ -129,6 +129,15 @@ bool ta_intl_plural_method(ta_tinyscript_executor *state, const ta_native_invoca
 /* builtin-intl-date.c: Intl.DateTimeFormat. */
 bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
 bool ta_intl_date_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+
+/* Pops the value on top and puts it in the record at handle as a data property named name. */
+bool ta_intl_put_top(ta_tinyscript_executor *state, double handle, const char *name);
+/* Pushes formatToParts' array of an output: { type, value } for each span. */
+bool ta_intl_push_parts(ta_tinyscript_executor *state, const ta_intl_output *out);
+
+/* builtin-intl-list.c: Intl.ListFormat. */
+bool ta_intl_list_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
+bool ta_intl_list_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 
 /* builtin-intl-collator.c: Intl.Collator. */
 bool ta_intl_collator_construct(ta_tinyscript_executor *state, const ta_intl_call *call);

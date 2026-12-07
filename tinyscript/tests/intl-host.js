@@ -29,5 +29,7 @@ export function main() {
     const range = new Intl.DateTimeFormat(locale, { timeZone: "UTC", dateStyle: "long" });
     console.log(JSON.stringify(full.format(date)), JSON.stringify(parts.format(date)), JSON.stringify(range.formatRange(date, next)), full.resolvedOptions().hourCycle);
   }
+  for (const locale of ["de-DE", "fr", "ja"])
+    console.log(new Intl.ListFormat(locale).format(["a", "b", "c"]), new Intl.ListFormat(locale, { type: "disjunction" }).format(["a", "b"]));
   return 0;
 }

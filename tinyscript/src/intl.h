@@ -136,6 +136,8 @@ typedef enum {
     /* A date's (DateTimeFormat). */
     TA_INTL_SPAN_ERA, TA_INTL_SPAN_YEAR, TA_INTL_SPAN_MONTH, TA_INTL_SPAN_DAY, TA_INTL_SPAN_WEEKDAY, TA_INTL_SPAN_DAY_PERIOD,
     TA_INTL_SPAN_HOUR, TA_INTL_SPAN_MINUTE, TA_INTL_SPAN_SECOND, TA_INTL_SPAN_FRACTIONAL_SECOND, TA_INTL_SPAN_TIME_ZONE_NAME,
+    /* A list's element (ListFormat). */
+    TA_INTL_SPAN_ELEMENT,
     TA_INTL_SPAN_TYPE_COUNT
 } ta_intl_span_type;
 typedef struct { uint8_t type, source; uint32_t start, end; } ta_intl_span;

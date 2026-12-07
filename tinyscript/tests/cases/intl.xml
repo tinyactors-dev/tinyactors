@@ -22,6 +22,9 @@ other,other,other,other,other other other other ja
 "Sonntag, 4. Januar 2026 um 15:05" "4. Jan., 15:05" "4.–9. Januar 2026" h23
 "dimanche 4 janvier 2026 à 15:05" "4 janv., 15:05" "4–9 janvier 2026" h23
 "2026年1月4日日曜日 15:05" "1月4日 15:05" "2026年1月4日～9日" h23
+a, b und c a oder b
+a, b et c a ou b
+a、b、c aまたはb
 0</stdout></command>
     <command args="run tests/intl-host.js"><stdout>"1,234.5" en
 "-€1,234.50" en
@@ -40,6 +43,9 @@ other,one,other,other,other one other one,other en
 "Sunday, January 4, 2026 at 3:05 PM" "Jan 4, 3:05 PM" "January 4 – 9, 2026" h12
 "Sunday, January 4, 2026 at 3:05 PM" "Jan 4, 3:05 PM" "January 4 – 9, 2026" h12
 "Sunday, January 4, 2026 at 3:05 PM" "Jan 4, 3:05 PM" "January 4 – 9, 2026" h12
+a, b, and c a or b
+a, b, and c a or b
+a, b, and c a or b
 0</stdout></command>
   </case>
   <case id="intl-plural">
@@ -118,6 +124,31 @@ TypeError
 TypeError
 TypeError
 RangeError
+TypeError
+TypeError
+0</stdout></command>
+  </case>
+  <case id="intl-list">
+    <description>tests/intl-list.js runs and prints what it should: Intl.ListFormat over the built-in "en" data, every type and style, every expected string ICU's.</description>
+    <command args="run tests/intl-list.js"><stdout> | a | a and b | a, b, and c | a, b, c, d, and e
+ | a | a &amp; b | a, b, &amp; c | a, b, c, d, &amp; e
+ | a | a, b | a, b, c | a, b, c, d, e
+ | a | a or b | a, b, or c | a, b, c, d, or e
+ | a | a or b | a, b, or c | a, b, c, d, or e
+ | a | a or b | a, b, or c | a, b, c, d, or e
+ | a | a, b | a, b, c | a, b, c, d, e
+ | a | a, b | a, b, c | a, b, c, d, e
+ | a | a b | a b c | a b c d e
+[{"type":"element","value":"x"},{"type":"literal","value":", "},{"type":"element","value":"y"},{"type":"literal","value":", and "},{"type":"element","value":"z"}]
+{"locale":"en","type":"unit","style":"long"}
+p and q
+a and b
+[object Intl.ListFormat]
+0
+1
+TypeError
+RangeError
+TypeError
 TypeError
 TypeError
 0</stdout></command>

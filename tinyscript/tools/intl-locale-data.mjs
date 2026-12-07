@@ -172,7 +172,15 @@ date.hourCycle24 = allowed.find((cycle) => cycle === 'H' || cycle === 'k') || 'H
 // which is what programs compare against.
 for (const [key, value] of Object.entries(date)) date[key] = value.replaceAll('\u202f', ' ');
 
-const data = { locale, number, plural, unit, date };
+// List patterns for Intl.ListFormat: list.<conjunction|disjunction|unit>.<long|short|narrow>.
+// <start|middle|end|2>, each with {0} and {1}.
+const list = {};
+const lists = main('cldr-misc-full', 'listPatterns.json').listPatterns;
+for (const [type, name] of [['conjunction', 'standard'], ['disjunction', 'or'], ['unit', 'unit']])
+  for (const [style, suffix] of [['long', ''], ['short', '-short'], ['narrow', '-narrow']])
+    for (const [part, pattern] of Object.entries(lists[`listPattern-type-${name}${suffix}`] || {})) list[`${type}.${style}.${part}`] = pattern;
+
+const data = { locale, number, plural, unit, date, list };
 if (mode !== '--c') {
   fs.writeSync(1, JSON.stringify(data, null, 1) + '\n');
   process.exit(0);
