@@ -417,6 +417,24 @@ journal's (object, primitive) pairs; the argument count; whether the call constr
 convert; its hint, with `TA_REPLAY_EXOTIC` when its @@toPrimitive is the program's;
 OrdinaryToPrimitive's attempt; and how many pairs the journal holds.
 
+## The dispose driver
+
+The kind `TA_DRIVER_DISPOSE` (`src/disposable.c`) runs DisposableStack.prototype's `use` and `dispose`.
+A stack is a boxed record whose primitive is an internal array of its resources, three values each
+(the value, the method, and whether the method is called on the value, with it, or with nothing),
+or undefined once disposed; `adopt`, `defer`, `move` and the `disposed` getter run in C.
+
+- `use(value)` answers null and undefined at once; for an object it reads `value[@@dispose]` with
+  `ta_driver_get` (a getter or a proxy is a request), refuses a method that is not callable, pushes
+  the resource and returns the value.
+- `dispose()` answers at once when the stack is disposed or holds nothing. Otherwise it marks the
+  stack disposed first, then calls each resource's method, the last pushed first, one request a
+  step. The first error is kept; each later one becomes `new SuppressedError(later, kept)`, made
+  in C. Past the last resource the kept error is thrown, or undefined returned.
+
+Its operands: the stack, the resources taken by `dispose`, the next resource (counting down),
+whether an error is kept and which, and `use`'s value.
+
 ## What a new driver needs
 
 1. A kind in `ta_driver_kind` and its steps in `ta_driver_kinds`.

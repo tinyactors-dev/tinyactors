@@ -96,7 +96,8 @@ const ta_binary64 *ta_boxed_primitive(const ta_tinyscript_executor *state, ta_bi
     const ta_object *object = ta_object_at(state, ta_unpack_scalar(receiver), TA_OBJECT_RECORD);
     if (!object || !object->value.ordinary.boxed || object->value.ordinary.brand == TA_BRAND_DATE ||
         object->value.ordinary.brand == TA_BRAND_COLLECTION || object->value.ordinary.brand == TA_BRAND_FINALIZATION ||
-        object->value.ordinary.brand == TA_BRAND_ITERATOR_HELPER || object->value.ordinary.brand == TA_BRAND_INTL) return NULL;
+        object->value.ordinary.brand == TA_BRAND_ITERATOR_HELPER || object->value.ordinary.brand == TA_BRAND_INTL ||
+        object->value.ordinary.brand == TA_BRAND_DISPOSABLE) return NULL;
     return &((const ta_boxed_record *)object->value.ordinary.record)->primitive;
 }
 

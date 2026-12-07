@@ -214,11 +214,13 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * A TA_BRAND_ITERATOR_HELPER record is a boxed record whose primitive is the array of its state
  * (ta_iterator_helper_slots), traced as any box's primitive is. A TA_BRAND_INTL record (builtin-intl.c)
  * is a boxed record whose primitive is the array of its internal slots, traced likewise. A
- * TA_BRAND_TEMPORAL record is a ta_temporal_box, which holds no reference. */
+ * TA_BRAND_TEMPORAL record is a ta_temporal_box, which holds no reference. A TA_BRAND_DISPOSABLE record
+ * (disposable.c) is a boxed record whose primitive is the array of its resources, or undefined once
+ * disposed, traced as any box's primitive is. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_ITERATOR_HELPER, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
        TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
        TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION, TA_BRAND_URL, TA_BRAND_URLSEARCHPARAMS,
-       TA_BRAND_INTL, TA_BRAND_TEMPORAL };
+       TA_BRAND_INTL, TA_BRAND_TEMPORAL, TA_BRAND_DISPOSABLE };
 
 /* A promise: an ordinary record and its internal slots (ECMA-262 27.2.6): its state (0 pending,
  * 1 fulfilled, 2 rejected), its result, whether a handler was ever attached, and the handle of a
@@ -1304,6 +1306,11 @@ typedef struct { uint32_t id; ta_binary64 receiver; ta_native_arguments args; } 
 bool ta_finalization_construct(ta_tinyscript_executor *state, const ta_registry_call *call);
 bool ta_finalization_method(ta_tinyscript_executor *state, const ta_registry_call *call);
 bool ta_finalization_prototype(ta_tinyscript_executor *state);
+/* disposable.c: DisposableStack, constructed (receiver: new.target), its methods but use and dispose
+ * (ta_disposable_start), its disposed getter, and its prototype, pushed. */
+bool ta_disposable_construct(ta_tinyscript_executor *state, const ta_registry_call *call);
+bool ta_disposable_method(ta_tinyscript_executor *state, const ta_registry_call *call);
+bool ta_disposable_prototype(ta_tinyscript_executor *state);
 /* new Int8Array(...) and the others: the call's id is the constructor, its receiver the new target. */
 bool ta_typedarray_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call);
 /* The element type of a typed array constructor, or -1 for another native. */

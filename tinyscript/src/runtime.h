@@ -869,7 +869,7 @@ bool ta_value_update(ta_tinyscript_executor *state);
 enum { TA_DRIVER_SLOTS = 8 };
 typedef enum {
     TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_VISIT, TA_DRIVER_ASYNC, TA_DRIVER_ASSIGN,
-    TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_SORT, TA_DRIVER_JSON, TA_DRIVER_REPLACE, TA_DRIVER_REPLAY, TA_DRIVER_KINDS
+    TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_SORT, TA_DRIVER_JSON, TA_DRIVER_REPLACE, TA_DRIVER_REPLAY, TA_DRIVER_DISPOSE, TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
 /* How a driver resumes: its step, and the value its request returned or threw. */
@@ -984,6 +984,11 @@ bool ta_sum_precise_start(ta_tinyscript_executor *state, const ta_iterator_metho
  * walked, each value's callback a request, the groups made in C; the frame and count as above. */
 bool ta_group_by_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_iterate_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+/* disposable.c: DisposableStack.prototype's use and dispose, the frame and count as ta_iterator_method's:
+ * answered at once when no guest code can run, else on the driver TA_DRIVER_DISPOSE, which reads use's
+ * @@dispose and calls dispose's methods, the last pushed first, as requests. */
+bool ta_disposable_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
+bool ta_disposable_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* Get(object, key) in a driver's step: a plain property is read in C (VALUE, into *value); a getter
  * is called and a proxy or an exotic object is read through Reflect.get, each a request whose
  * outcome step takes (REQUESTED); FAILED with an error pending. */

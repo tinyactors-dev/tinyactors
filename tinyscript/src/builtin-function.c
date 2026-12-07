@@ -488,7 +488,8 @@ unsigned ta_well_known_family(unsigned id)
     if (native == TA_NATIVE_GLOBAL_DATE) return TA_FAMILY_DATE;
     if (native == TA_NATIVE_GLOBAL_DOMEXCEPTION) return TA_FAMILY_WEB;
     if (native == TA_NATIVE_GLOBAL_URL || native == TA_NATIVE_GLOBAL_URLSEARCHPARAMS) return TA_FAMILY_URL;
-    if (kind == TA_MAP || kind == TA_SET || kind == TA_WEAK_MAP || kind == TA_WEAK_SET || kind == TA_WEAK_REF) return TA_FAMILY_COLLECTIONS;
+    if (kind == TA_MAP || kind == TA_SET || kind == TA_WEAK_MAP || kind == TA_WEAK_SET || kind == TA_WEAK_REF ||
+        native == TA_NATIVE_GLOBAL_DISPOSABLESTACK) return TA_FAMILY_COLLECTIONS;
     return ta_typedarray_type(native) >= 0 || native == TA_NATIVE_GLOBAL_TYPEDARRAY || native == TA_NATIVE_GLOBAL_ARRAYBUFFER ||
         native == TA_NATIVE_GLOBAL_DATAVIEW || native == TA_NATIVE_GLOBAL_TEXTENCODER || native == TA_NATIVE_GLOBAL_TEXTDECODER ?
         TA_FAMILY_TYPED : 0;
@@ -530,6 +531,9 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (native == TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY) {
             if (!ta_finalization_prototype(state)) return false;
+            prototype = ta_pack_value(TA_RECORD, ta_pop(state));
+        } else if (native == TA_NATIVE_GLOBAL_DISPOSABLESTACK) {
+            if (!ta_disposable_prototype(state)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (native == TA_NATIVE_GLOBAL_DATAVIEW) {
             if (!ta_dataview_prototype(state)) return false;
@@ -848,6 +852,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
     if (id == TA_NATIVE_GLOBAL_DATAVIEW) return ta_dataview_construct(state, &(ta_typedarray_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_PROXY) return ta_proxy_construct(state, args);
     if (id == TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY) return ta_finalization_construct(state, &(ta_registry_call){id, new_target, args});
+    if (id == TA_NATIVE_GLOBAL_DISPOSABLESTACK) return ta_disposable_construct(state, &(ta_registry_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_DOMEXCEPTION) return ta_exception_construct(state, new_target, args);
     if (id == TA_NATIVE_GLOBAL_URL || id == TA_NATIVE_GLOBAL_URLSEARCHPARAMS) return ta_url_construct(state, &(ta_web_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_TEXTENCODER || id == TA_NATIVE_GLOBAL_TEXTDECODER)
