@@ -2670,10 +2670,19 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
  * still uninitialized. */
 static __attribute__((noinline)) bool ta_bc_namespace_read(ta_tinyscript_executor *invocation, ta_bc_cache_outcome *read)
 {
-    ta_key key;
-    if (!ta_bc_static_string((int32_t)read->second.bits) || !ta_property_key(invocation, read->second, &key)) return false;
-    const ta_namespace_entry *entry = ta_module_namespace_find(invocation, read->first, &key);
-    return entry != NULL && ta_module_namespace_read(invocation, entry, &read->result);
+    int32_t name = (int32_t)read->second.bits;
+    const ta_object *object = ta_object_at(invocation, ta_unpack_scalar(read->first), TA_OBJECT_NAMESPACE);
+    if (!object || !ta_bc_static_string(name)) return false;
+    const ta_namespace_descriptor *descriptor = &invocation->module->namespaces[object->value.namespace_index];
+    ta_namespace_read *cached = &invocation->hot.namespace_reads[((uint32_t)name ^ object->value.namespace_index * 7u) & (TA_NAMESPACE_CACHE_SIZE - 1u)];
+    if (cached->descriptor != descriptor || cached->name != name) {
+        ta_key key;
+        if (!ta_property_key(invocation, read->second, &key)) return false;
+        const ta_namespace_entry *entry = ta_module_namespace_find(invocation, read->first, &key);
+        if (!entry) return false;
+        *cached = (ta_namespace_read){descriptor, name, (uint32_t)(entry - descriptor->exports)};
+    }
+    return ta_module_namespace_read(invocation, &descriptor->exports[cached->export_index], &read->result);
 }
 
 /* A tail call (PrepareForTailCall 15.10.3): the caller's frame, at the top, and the call; next, the

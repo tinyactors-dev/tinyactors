@@ -389,6 +389,7 @@ static void ta_clear_caches(ta_tinyscript_executor *executor, bool same_module)
         ta_zero(executor->layout_fields, sizeof executor->layout_fields);
         ta_zero(executor->image_overrides, sizeof executor->image_overrides);
         ta_zero(executor->native_fields, sizeof executor->native_fields);
+        ta_zero(executor->hot.namespace_reads, sizeof executor->hot.namespace_reads);
         executor->layout_epoch = 1;
     }
     executor->layouts_indexed = false;
@@ -739,6 +740,7 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         executor->hot.keyless.prototype = 0;
         executor->hot.plain_chain.parent = 0;
         ta_zero(executor->hot.inherited, sizeof executor->hot.inherited);
+        ta_zero(executor->hot.namespace_reads, sizeof executor->hot.namespace_reads);
         executor->hot.field_epoch = 1;
         ta_zero(executor->layout_fields, sizeof executor->layout_fields);
         ta_zero(executor->native_fields, sizeof executor->native_fields);

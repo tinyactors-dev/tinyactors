@@ -1488,6 +1488,7 @@ static void ta_linked_drop(ta_tinyscript_executor *state, uint32_t index)
     ta_linked_instance **at = &instance->entry->instances;
     while (*at != instance) at = &(*at)->next;
     *at = instance->next;
+    ta_zero(state->hot.namespace_reads, sizeof state->hot.namespace_reads);
     ta_linked_release(state, instance, sizeof *instance);
 }
 
