@@ -131,12 +131,16 @@ int ta_internal_sign(const ta_internal_duration *internal);
 bool ta_round_time_duration(ta_wide *time, const ta_rounding *rounding);
 
 /* What a difference or a round needs beyond the durations: the start date-time, the destination
- * in local nanoseconds, the largest unit and the rounding. */
+ * in local nanoseconds, the largest unit and the rounding; zoned when they are a zoned date-time's
+ * local times in a zone of that offset (nanoseconds): days then round as a calendar unit, a time
+ * unit within its day, and every bound must be a valid instant. */
 typedef struct {
     ta_iso_date_time origin;
     ta_wide destination;
     ta_temporal_unit largest;
     ta_rounding rounding;
+    bool zoned;
+    int64_t offset;
 } ta_relative_rounding;
 /* DifferenceISODateTime. */
 ta_internal_duration ta_iso_date_time_difference(const ta_iso_date_time *one, const ta_iso_date_time *two, ta_temporal_unit largest);

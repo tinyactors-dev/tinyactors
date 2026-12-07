@@ -102,6 +102,25 @@ static bool ta_valid_epoch(ta_tinyscript_executor *state, ta_wide epoch)
     return ta_epoch_valid(epoch) || ta_temporal_range_error(state, "Instant out of range");
 }
 
+/* GetStartOfDay: the exact time of the date's midnight in the zone, a RangeError when it is no
+ * valid instant. The zone is the one an exact time's local date was taken in. */
+typedef struct { ta_iso_date date; ta_time_zone zone; } ta_zoned_date;
+static bool ta_start_of_day(ta_tinyscript_executor *state, ta_zoned_date day, ta_wide *epoch)
+{
+    ta_iso_date_time midnight = {day.date, {0, 0, 0, 0, 0, 0}};
+    *epoch = ta_zone_epoch(&midnight, day.zone);
+    return ta_valid_epoch(state, *epoch);
+}
+
+/* The start of a zoned date-time's day and of the next: both must be valid instants. */
+typedef struct { ta_wide start, end; } ta_day_bounds;
+static bool ta_day_bounds_of(ta_tinyscript_executor *state, const ta_temporal_slots *zoned, ta_day_bounds *bounds)
+{
+    ta_iso_date today = ta_temporal_local(zoned->value.epoch, zoned->zone).date;
+    return ta_start_of_day(state, (ta_zoned_date){today, zoned->zone}, &bounds->start) &&
+        ta_start_of_day(state, (ta_zoned_date){ta_iso_add_days(today, 1), zoned->zone}, &bounds->end);
+}
+
 /* A time zone from a string that is no identifier: an ISO string's annotation, Z or offset. */
 static bool ta_zone_from_iso(ta_bytes units, ta_time_zone *zone, bool *found)
 {
@@ -844,7 +863,12 @@ static bool ta_getter_value(ta_tinyscript_executor *state, const ta_temporal_slo
         case TA_GET_DAYOFYEAR: number = ta_iso_day_of_year(date); break;
         case TA_GET_WEEKOFYEAR: number = ta_iso_week_of(date).week; break;
         case TA_GET_YEAROFWEEK: number = (double)ta_iso_week_of(date).year; break;
-        case TA_GET_HOURSINDAY: number = 24; break;
+        case TA_GET_HOURSINDAY: {
+            ta_day_bounds bounds;
+            if (!ta_day_bounds_of(state, slots, &bounds)) return false;
+            number = ta_wide_ratio(ta_wide_subtract(bounds.end, bounds.start), ta_wide_of(ta_unit_nanoseconds(TA_UNIT_HOUR)));
+            break;
+        }
         case TA_GET_DAYSINWEEK: number = 7; break;
         case TA_GET_DAYSINMONTH: number = ta_iso_days_in_month(date.year, date.month); break;
         case TA_GET_DAYSINYEAR: number = ta_iso_leap(date.year) ? 366 : 365; break;
@@ -1073,6 +1097,8 @@ static bool ta_add(ta_tinyscript_executor *state, const ta_temporal_operation *o
     /* AddDurationToYearMonth: years and months only. */
     for (unsigned field = TA_DURATION_WEEKS; field < TA_DURATION_FIELDS; ++field)
         if (duration.field[field] != 0) return ta_temporal_range_error(state, "A year-month adds only years and months");
+    /* It adds from the month's first day, which must be in range (not April -271821's). */
+    if (!ta_iso_date_within_limits((ta_iso_date){result.year, result.month, 1})) return ta_temporal_range_error(state, "Date out of range");
     double year = (double)result.year + duration.field[TA_DURATION_YEARS], month = result.month + duration.field[TA_DURATION_MONTHS];
     if (!(year > -3e6 && year < 3e6) || !(month > -1e11 && month < 1e11)) return ta_temporal_range_error(state, "Year and month out of range");
     return ta_make_year_month(state, ta_iso_balance_year_month((int64_t)year, (int64_t)month));
@@ -1102,7 +1128,7 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
                 if (other.zone.kind != slots->zone.kind || other.zone.minutes != slots->zone.minutes)
                     return ta_temporal_range_error(state, "until and since in days or larger need the same time zone");
                 ta_iso_date_time one = ta_temporal_local(slots->value.epoch, slots->zone), two = ta_temporal_local(other.value.epoch, slots->zone);
-                ta_relative_rounding relative = {one, ta_wide_of(0), settings.largest, settings.rounding};
+                ta_relative_rounding relative = {one, ta_wide_of(0), settings.largest, settings.rounding, true, ta_zone_offset(slots->zone)};
                 if (!ta_date_time_difference_rounded(&two, &relative, &result)) return ta_temporal_range_error(state, "Date out of range");
                 break;
             }
@@ -1126,7 +1152,7 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
             if (!ta_to_date_time(state, (ta_temporal_input){first, undefined}, &two) || !ta_temporal_options(state, options_value, &options)) return false;
             request.options = options;
             if (!ta_temporal_difference_settings(state, &request, &settings)) return false;
-            ta_relative_rounding relative = {one, ta_wide_of(0), settings.largest, settings.rounding};
+            ta_relative_rounding relative = {one, ta_wide_of(0), settings.largest, settings.rounding, false, 0};
             if (!ta_date_time_difference_rounded(&two, &relative, &result)) return ta_temporal_range_error(state, "Date out of range");
             break;
         }
@@ -1141,14 +1167,14 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
             request.fallback_smallest = year_month ? TA_UNIT_MONTH : TA_UNIT_DAY;
             request.default_largest = year_month ? TA_UNIT_YEAR : TA_UNIT_DAY;
             if (!ta_temporal_difference_settings(state, &request, &settings)) return false;
+            if (!ta_iso_compare_date(one, two)) break;
             if (year_month && (!ta_iso_date_within_limits(one) || !ta_iso_date_within_limits(two)))
                 return ta_temporal_range_error(state, "Date out of range");
-            if (!ta_iso_compare_date(one, two)) break;
             result.date = ta_iso_date_until(one, two, settings.largest);
             if (year_month) result.date.weeks = result.date.days = 0;
             if (settings.rounding.unit != (year_month ? TA_UNIT_MONTH : TA_UNIT_DAY) || settings.rounding.increment != 1) {
                 ta_iso_date_time origin = {one, ta_midnight}, destination = {two, ta_midnight};
-                ta_relative_rounding relative = {origin, ta_iso_epoch_nanoseconds(&destination), settings.largest, settings.rounding};
+                ta_relative_rounding relative = {origin, ta_iso_epoch_nanoseconds(&destination), settings.largest, settings.rounding, false, 0};
                 if (!ta_round_relative(&result, &relative, NULL)) return ta_temporal_range_error(state, "Date out of range");
             }
             if (since) ta_negate_internal(&result);
@@ -1189,6 +1215,14 @@ static bool ta_round(ta_tinyscript_executor *state, const ta_temporal_slots *slo
     if (slots->kind == TA_TEMPORAL_PLAIN_TIME) return ta_make_time(state, ta_round_time(slots->value.plain.time, &rounding).time);
     ta_iso_date_time local = slots->kind == TA_TEMPORAL_ZONED_DATE_TIME ? ta_temporal_local(slots->value.epoch, slots->zone) :
         (ta_iso_date_time){slots->value.plain.date, slots->value.plain.time};
+    if (slots->kind == TA_TEMPORAL_ZONED_DATE_TIME && rounding.unit == TA_UNIT_DAY) {
+        /* Rounded within the day, between its start and the next day's, both valid instants. */
+        ta_day_bounds bounds;
+        if (!ta_day_bounds_of(state, slots, &bounds)) return false;
+        ta_wide progress = ta_wide_subtract(slots->value.epoch, bounds.start);
+        ta_wide rounded = ta_round_wide_positive(progress, ta_wide_subtract(bounds.end, bounds.start), rounding.mode);
+        return ta_make_zoned(state, ta_wide_add(bounds.start, rounded), slots->zone);
+    }
     ta_iso_date_time rounded = ta_round_date_time(&local, &rounding);
     if (slots->kind == TA_TEMPORAL_PLAIN_DATE_TIME) return ta_make_date_time(state, &rounded);
     return ta_make_zoned(state, ta_zone_epoch(&rounded, slots->zone), slots->zone);

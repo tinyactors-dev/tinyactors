@@ -577,7 +577,9 @@ static bool ta_relative_target(const ta_iso_date_time *origin, const ta_duration
 /* A zoned relative-to's target must be a valid instant. */
 static bool ta_relative_valid(const ta_relative_to *relative, const ta_iso_date_time *target)
 {
-    if (relative->kind != TA_RELATIVE_ZONED) return ta_iso_date_time_within_limits(target);
+    /* A plain target's date was checked as it was added; its date-time is checked by the
+     * difference, after an empty one. */
+    if (relative->kind != TA_RELATIVE_ZONED) return true;
     ta_wide local = ta_iso_epoch_nanoseconds(target);
     return ta_epoch_valid(ta_wide_subtract(local, ta_wide_of(ta_zone_offset(relative->zone))));
 }
@@ -617,6 +619,8 @@ static bool ta_duration_compare(ta_tinyscript_executor *state, ta_native_argumen
     ta_wide time_one = ta_wide_add(internal_one.time, ta_wide_multiply(day, (int64_t)ta_wide_number(days)));
     if (!ta_wide_from_number(days_two, &days)) return ta_temporal_range_error(state, "Duration out of range");
     ta_wide time_two = ta_wide_add(internal_two.time, ta_wide_multiply(day, (int64_t)ta_wide_number(days)));
+    /* Add24HourDaysToTimeDuration: the sum stays within the maximum time duration. */
+    if (!ta_time_duration_valid(time_one) || !ta_time_duration_valid(time_two)) return ta_temporal_range_error(state, "Duration out of range");
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, ta_wide_compare(time_one, time_two)));
 }
 
@@ -625,17 +629,18 @@ typedef struct { const ta_duration *duration; const ta_relative_to *relative; ta
 static bool ta_duration_relative_round(ta_tinyscript_executor *state, const ta_duration_relative *request, ta_duration *out)
 {
     const ta_duration *duration = request->duration;
+    bool zoned = request->relative->kind == TA_RELATIVE_ZONED;
     ta_iso_date_time origin = ta_relative_origin(request->relative), target;
     if (!ta_relative_target(&origin, duration, &target) || !ta_relative_valid(request->relative, &target))
         return ta_temporal_range_error(state, "Date out of range");
     if (request->total) {
-        ta_relative_rounding settings = {origin, ta_wide_of(0), request->rounding.unit, request->rounding};
+        ta_relative_rounding settings = {origin, ta_wide_of(0), request->rounding.unit, request->rounding, zoned, ta_zone_offset(request->relative->zone)};
         if (!ta_date_time_difference_total(&target, &settings, request->total))
             return ta_temporal_range_error(state, "Date out of range");
         return true;
     }
     ta_internal_duration internal;
-    ta_relative_rounding settings = {origin, ta_wide_of(0), request->largest, request->rounding};
+    ta_relative_rounding settings = {origin, ta_wide_of(0), request->largest, request->rounding, zoned, ta_zone_offset(request->relative->zone)};
     if (!ta_date_time_difference_rounded(&target, &settings, &internal) ||
         !ta_duration_from_internal(&internal, request->largest, out)) return ta_temporal_range_error(state, "Duration out of range");
     return true;

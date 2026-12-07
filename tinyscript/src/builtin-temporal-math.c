@@ -116,9 +116,21 @@ ta_wide_division ta_wide_divide(ta_wide dividend, ta_wide divisor)
 
 double ta_wide_number(ta_wide value)
 {
-    ta_unsigned_wide magnitude = ta_magnitude(value);
-    double number = (double)magnitude.high * 18446744073709551616.0 + (double)magnitude.low;
-    return value.high < 0 ? -number : number;
+    return ta_wide_ratio(value, ta_wide_of(1));
+}
+
+static int ta_bit_length(ta_unsigned_wide value)
+{
+    int bits = 0;
+    for (uint64_t word = value.high ? value.high : value.low; word; word >>= 1) ++bits;
+    return value.high ? 64 + bits : bits;
+}
+
+static ta_unsigned_wide ta_shift_left(ta_unsigned_wide value, int count)
+{
+    if (count >= 64) return (ta_unsigned_wide){value.low << (count - 64), 0};
+    if (count == 0) return value;
+    return (ta_unsigned_wide){value.high << count | value.low >> (64 - count), value.low << count};
 }
 
 bool ta_wide_from_number(double value, ta_wide *out)
@@ -150,10 +162,33 @@ bool ta_wide_from_number(double value, ta_wide *out)
     return true;
 }
 
+/* The Number nearest value / divisor, ties to even: the quotient scaled to 55 or 56 bits, with a
+ * sticky bit for a remainder, rounded to 53 bits and scaled back by a power of two (exact: the
+ * magnitudes here are far from subnormals). A divisor of more than 72 bits is first shifted down,
+ * with the dividend, which no exact time or duration reaches. */
 double ta_wide_ratio(ta_wide value, ta_wide divisor)
 {
-    ta_wide_division division = ta_wide_divide(value, divisor);
-    return ta_wide_number(division.quotient) + ta_wide_number(division.remainder) / ta_wide_number(divisor);
+    if (ta_wide_zero(value)) return 0;
+    bool negative = (value.high < 0) != (divisor.high < 0);
+    ta_unsigned_wide numerator = ta_magnitude(value), denominator = ta_magnitude(divisor);
+    for (int excess = ta_bit_length(denominator) - 72; excess > 0; --excess) {
+        numerator = (ta_unsigned_wide){numerator.high >> 1, numerator.low >> 1 | numerator.high << 63};
+        denominator = (ta_unsigned_wide){denominator.high >> 1, denominator.low >> 1 | denominator.high << 63};
+    }
+    if (!numerator.high && !numerator.low) return 0;
+    int shift = 55 - (ta_bit_length(numerator) - ta_bit_length(denominator));
+    if (shift >= 0) numerator = ta_shift_left(numerator, shift);
+    else denominator = ta_shift_left(denominator, -shift);
+    ta_wide_division division = ta_wide_divide(ta_signed(numerator, false), ta_signed(denominator, false));
+    uint64_t quotient = division.quotient.low;
+    int extra = ta_bit_length((ta_unsigned_wide){0, quotient}) - 53;
+    uint64_t mantissa = quotient >> extra, rest = quotient & ((UINT64_C(1) << extra) - 1), half = UINT64_C(1) << (extra - 1);
+    bool sticky = !ta_wide_zero(division.remainder);
+    if (rest > half || (rest == half && (sticky || (mantissa & 1)))) ++mantissa;
+    double number = (double)mantissa;
+    for (int exponent = extra - shift; exponent > 0; --exponent) number *= 2;
+    for (int exponent = extra - shift; exponent < 0; ++exponent) number *= 0.5;
+    return negative ? -number : number;
 }
 
 /* --- Units -------------------------------------------------------------------------------------- */
@@ -634,13 +669,24 @@ ta_internal_duration ta_iso_date_time_difference(const ta_iso_date_time *one, co
 typedef struct { ta_internal_duration duration; ta_wide nudged; double total; bool expanded; int sign; } ta_nudge;
 
 /* The epoch nanoseconds of the origin's date plus a date duration, at the origin's time. */
-static bool ta_relative_end(const ta_iso_date_time *origin, const ta_date_duration *duration, ta_wide *out)
+static bool ta_relative_end(const ta_relative_rounding *relative, const ta_date_duration *duration, ta_wide *out)
 {
-    ta_iso_date date = origin->date;
+    ta_iso_date date = relative->origin.date;
     if (!ta_iso_date_add(&date, duration, TA_OVERFLOW_CONSTRAIN)) return false;
-    ta_iso_date_time end = {date, origin->time};
+    ta_iso_date_time end = {date, relative->origin.time};
     *out = ta_iso_epoch_nanoseconds(&end);
-    return true;
+    return !relative->zoned || ta_epoch_valid(ta_wide_subtract(*out, ta_wide_of(relative->offset)));
+}
+
+/* A rounding window's bound: the date duration with the unit at r and the smaller units zero. */
+static ta_date_duration ta_window_bound(const ta_date_duration *date, ta_temporal_unit unit, double r)
+{
+    switch (unit) {
+        case TA_UNIT_YEAR: return (ta_date_duration){r, 0, 0, 0};
+        case TA_UNIT_MONTH: return (ta_date_duration){date->years, r, 0, 0};
+        case TA_UNIT_WEEK: return (ta_date_duration){date->years, date->months, r, 0};
+        default: return (ta_date_duration){date->years, date->months, date->weeks, r};
+    }
 }
 
 /* NudgeToCalendarUnit. */
@@ -648,21 +694,11 @@ static bool ta_nudge_calendar(const ta_internal_duration *duration, const ta_rel
 {
     int sign = nudge->sign;
     const ta_date_duration *date = &duration->date;
-    double increment = relative->rounding.increment, r1, r2;
-    ta_date_duration start, end;
-    switch (relative->rounding.unit) {
-        case TA_UNIT_YEAR:
-            r1 = ta_round_number(date->years, increment, TA_ROUND_TRUNC);
-            r2 = r1 + increment * sign;
-            start = (ta_date_duration){r1, 0, 0, 0};
-            end = (ta_date_duration){r2, 0, 0, 0};
-            break;
-        case TA_UNIT_MONTH:
-            r1 = ta_round_number(date->months, increment, TA_ROUND_TRUNC);
-            r2 = r1 + increment * sign;
-            start = (ta_date_duration){date->years, r1, 0, 0};
-            end = (ta_date_duration){date->years, r2, 0, 0};
-            break;
+    ta_temporal_unit unit = relative->rounding.unit;
+    double increment = relative->rounding.increment, r1;
+    switch (unit) {
+        case TA_UNIT_YEAR: r1 = ta_round_number(date->years, increment, TA_ROUND_TRUNC); break;
+        case TA_UNIT_MONTH: r1 = ta_round_number(date->months, increment, TA_ROUND_TRUNC); break;
         case TA_UNIT_WEEK: {
             ta_iso_date weeks_start = relative->origin.date;
             ta_date_duration years_months = {date->years, date->months, 0, 0};
@@ -670,23 +706,33 @@ static bool ta_nudge_calendar(const ta_internal_duration *duration, const ta_rel
             ta_iso_date weeks_end = ta_iso_add_days(weeks_start, (int64_t)date->days);
             ta_date_duration until = ta_iso_date_until(weeks_start, weeks_end, TA_UNIT_WEEK);
             r1 = ta_round_number(date->weeks + until.weeks, increment, TA_ROUND_TRUNC);
-            r2 = r1 + increment * sign;
-            start = (ta_date_duration){date->years, date->months, r1, 0};
-            end = (ta_date_duration){date->years, date->months, r2, 0};
             break;
         }
-        default:
-            r1 = ta_round_number(date->days, increment, TA_ROUND_TRUNC);
-            r2 = r1 + increment * sign;
-            start = (ta_date_duration){date->years, date->months, date->weeks, r1};
-            end = (ta_date_duration){date->years, date->months, date->weeks, r2};
-            break;
+        default: r1 = ta_round_number(date->days, increment, TA_ROUND_TRUNC); break;
     }
+    double r2 = r1 + increment * sign;
+    ta_date_duration start = ta_window_bound(date, unit, r1), end = ta_window_bound(date, unit, r2);
     ta_wide start_ns, end_ns;
-    if (!ta_relative_end(&relative->origin, &start, &start_ns) || !ta_relative_end(&relative->origin, &end, &end_ns)) return false;
+    if (!ta_relative_end(relative, &start, &start_ns) || !ta_relative_end(relative, &end, &end_ns)) return false;
+    /* A destination past the window's end (a constrained month end, as from 31 January) moves
+     * the window one increment on. */
+    bool shifted = ta_wide_sign(ta_wide_subtract(relative->destination, end_ns)) * sign > 0;
+    if (shifted) {
+        r1 = r2;
+        r2 = r1 + increment * sign;
+        start = end;
+        start_ns = end_ns;
+        end = ta_window_bound(date, unit, r2);
+        if (!ta_relative_end(relative, &end, &end_ns)) return false;
+    }
     ta_wide numerator = ta_wide_subtract(relative->destination, start_ns), denominator = ta_wide_subtract(end_ns, start_ns);
     if (ta_wide_zero(denominator)) return false;
-    nudge->total = r1 + ta_wide_ratio(numerator, denominator) * increment * sign;
+    /* The total as one exact quotient, (r1 × window + progress × increment × sign) / window, so
+     * that it is rounded once. */
+    if (r1 > -0x1p40 && r1 < 0x1p40 && increment < 0x1p33)
+        nudge->total = ta_wide_ratio(ta_wide_add(ta_wide_multiply(denominator, (int64_t)r1), ta_wide_multiply(numerator, (int64_t)(increment * sign))),
+                                     denominator);
+    else nudge->total = r1 + ta_wide_ratio(numerator, denominator) * increment * sign;
     if (sign < 0) {
         numerator = ta_wide_negate(numerator);
         denominator = ta_wide_negate(denominator);
@@ -700,7 +746,7 @@ static bool ta_nudge_calendar(const ta_internal_duration *duration, const ta_rel
         bool odd = count < 9007199254740992.0 && ((int64_t)count & 1);
         up = ta_round_up(ta_unsigned_rounding(relative->rounding.mode, sign < 0), half, odd);
     }
-    nudge->expanded = up;
+    nudge->expanded = up || shifted; /* past the truncated value either way: bubble */
     nudge->duration = (ta_internal_duration){up ? end : start, ta_wide_of(0)};
     nudge->nudged = up ? end_ns : start_ns;
     return true;
@@ -729,6 +775,30 @@ static bool ta_nudge_time(const ta_internal_duration *duration, const ta_relativ
     return true;
 }
 
+/* NudgeToZonedTime: the time rounded within the day the date part ends on, which carries into the
+ * next day when it reaches that day's length; both days' starts must be valid instants. */
+static bool ta_nudge_zoned_time(const ta_internal_duration *duration, const ta_relative_rounding *relative, ta_nudge *nudge)
+{
+    int sign = nudge->sign;
+    ta_date_duration date = duration->date, next = date;
+    next.days += sign;
+    ta_wide start, end;
+    if (!ta_relative_end(relative, &date, &start) || !ta_relative_end(relative, &next, &end)) return false;
+    ta_wide span = ta_wide_subtract(end, start), rounded = duration->time;
+    if (!ta_round_time_duration(&rounded, &relative->rounding)) return false;
+    ta_wide beyond = ta_wide_subtract(rounded, span);
+    nudge->expanded = ta_wide_sign(beyond) != -sign;
+    if (nudge->expanded) {
+        date = next;
+        rounded = beyond;
+        if (!ta_round_time_duration(&rounded, &relative->rounding)) return false;
+        nudge->nudged = ta_wide_add(end, rounded);
+    } else nudge->nudged = ta_wide_add(start, rounded);
+    nudge->total = ta_wide_ratio(duration->time, ta_wide_of(ta_unit_nanoseconds(relative->rounding.unit)));
+    nudge->duration = (ta_internal_duration){date, rounded};
+    return true;
+}
+
 /* BubbleRelativeDuration. */
 static bool ta_bubble(ta_internal_duration *duration, const ta_nudge *nudge, const ta_relative_rounding *relative)
 {
@@ -743,7 +813,7 @@ static bool ta_bubble(ta_internal_duration *duration, const ta_nudge *nudge, con
         else if (unit == TA_UNIT_MONTH) end = (ta_date_duration){duration->date.years, duration->date.months + sign, 0, 0};
         else end = (ta_date_duration){duration->date.years, duration->date.months, duration->date.weeks + sign, 0};
         ta_wide end_ns;
-        if (!ta_relative_end(&relative->origin, &end, &end_ns)) return false;
+        if (!ta_relative_end(relative, &end, &end_ns)) return false;
         if (ta_wide_sign(ta_wide_subtract(nudged, end_ns)) == -sign) break;
         *duration = (ta_internal_duration){end, ta_wide_of(0)};
     }
@@ -755,7 +825,10 @@ bool ta_round_relative(ta_internal_duration *duration, const ta_relative_roundin
     int sign = ta_internal_sign(duration) < 0 ? -1 : 1;
     ta_nudge nudge = {.sign = sign};
     ta_temporal_unit smallest = relative->rounding.unit;
-    if (ta_unit_calendar(smallest) ? !ta_nudge_calendar(duration, relative, &nudge) : !ta_nudge_time(duration, relative, &nudge)) return false;
+    bool calendar = ta_unit_calendar(smallest) || (relative->zoned && smallest == TA_UNIT_DAY);
+    bool zoned_time = !calendar && relative->zoned && ta_unit_date(relative->largest);
+    if (calendar ? !ta_nudge_calendar(duration, relative, &nudge) :
+        zoned_time ? !ta_nudge_zoned_time(duration, relative, &nudge) : !ta_nudge_time(duration, relative, &nudge)) return false;
     if (total) *total = nudge.total;
     *duration = nudge.duration;
     if (nudge.expanded && smallest != TA_UNIT_WEEK)
@@ -767,7 +840,8 @@ bool ta_date_time_difference_rounded(const ta_iso_date_time *two, const ta_relat
 {
     const ta_iso_date_time *one = &settings->origin;
     *out = (ta_internal_duration){{0, 0, 0, 0}, ta_wide_of(0)};
-    if (!ta_iso_compare_date_time(one, two)) return true;
+    /* A zoned difference rounds even when empty: the day it rounds in must be in range. */
+    if (!ta_iso_compare_date_time(one, two) && !settings->zoned) return true;
     if (!ta_iso_date_time_within_limits(one) || !ta_iso_date_time_within_limits(two)) return false;
     *out = ta_iso_date_time_difference(one, two, settings->largest);
     if (settings->rounding.unit == TA_UNIT_NANOSECOND && settings->rounding.increment == 1) return true;
@@ -782,11 +856,13 @@ bool ta_date_time_difference_total(const ta_iso_date_time *two, const ta_relativ
     const ta_iso_date_time *one = &settings->origin;
     ta_temporal_unit unit = settings->largest;
     *total = 0;
-    if (!ta_iso_compare_date_time(one, two)) return true;
+    /* Zoned, days total as a calendar unit, and even an empty difference needs its day in range. */
+    bool calendar = ta_unit_calendar(unit) || (settings->zoned && unit == TA_UNIT_DAY);
+    if (!ta_iso_compare_date_time(one, two) && !(settings->zoned && calendar)) return true;
     if (!ta_iso_date_time_within_limits(one) || !ta_iso_date_time_within_limits(two)) return false;
     ta_internal_duration difference = ta_iso_date_time_difference(one, two, unit);
-    if (ta_unit_calendar(unit)) {
-        ta_relative_rounding relative = {*one, ta_iso_epoch_nanoseconds(two), unit, {1, unit, TA_ROUND_TRUNC}};
+    if (calendar) {
+        ta_relative_rounding relative = {*one, ta_iso_epoch_nanoseconds(two), unit, {1, unit, TA_ROUND_TRUNC}, settings->zoned, settings->offset};
         ta_nudge nudge = {.sign = ta_internal_sign(&difference) < 0 ? -1 : 1};
         if (!ta_nudge_calendar(&difference, &relative, &nudge)) return false;
         *total = nudge.total;

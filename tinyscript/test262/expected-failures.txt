@@ -2158,11 +2158,9 @@ built-ins/Symbol/for/to-string-err.js
 built-ins/Symbol/prototype/Symbol.toPrimitive/removed-symbol-wrapper-ordinary-toprimitive.js
 built-ins/Symbol/prototype/description/this-val-non-symbol.js
 
-# built-ins/Temporal: 376 failing (runtime-error 376); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
-built-ins/Temporal/Duration/compare/duration-out-of-range-added-to-relativeto.js
+# built-ins/Temporal: 350 failing (runtime-error 350); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/Temporal/Duration/compare/options-read-before-algorithmic-validation.js
 built-ins/Temporal/Duration/compare/order-of-operations.js
-built-ins/Temporal/Duration/compare/relativeto-plaindate-add24hourdaystonormalizedtimeduration-out-of-range.js
 built-ins/Temporal/Duration/compare/relativeto-propertybag-infinity-throws-rangeerror.js
 built-ins/Temporal/Duration/from/get-property-throws.js
 built-ins/Temporal/Duration/from/infinity-throws-rangeerror.js
@@ -2174,16 +2172,10 @@ built-ins/Temporal/Duration/negative-infinity-throws-rangeerror.js
 built-ins/Temporal/Duration/prototype/add/infinity-throws-rangeerror.js
 built-ins/Temporal/Duration/prototype/add/negative-infinity-throws-rangeerror.js
 built-ins/Temporal/Duration/prototype/add/order-of-operations.js
-built-ins/Temporal/Duration/prototype/round/case-where-relativeto-affects-rounding-mode-half-even.js
 built-ins/Temporal/Duration/prototype/round/largestunit-wrong-type.js
-built-ins/Temporal/Duration/prototype/round/next-day-out-of-range.js
 built-ins/Temporal/Duration/prototype/round/options-read-before-algorithmic-validation.js
 built-ins/Temporal/Duration/prototype/round/order-of-operations.js
-built-ins/Temporal/Duration/prototype/round/precision-exact-in-balance-time-duration.js
-built-ins/Temporal/Duration/prototype/round/relativeto-date-limits.js
 built-ins/Temporal/Duration/prototype/round/relativeto-infinity-throws-rangeerror.js
-built-ins/Temporal/Duration/prototype/round/relativeto-string-limits.js
-built-ins/Temporal/Duration/prototype/round/rounding-window.js
 built-ins/Temporal/Duration/prototype/round/roundingincrement-wrong-type.js
 built-ins/Temporal/Duration/prototype/round/roundingmode-wrong-type.js
 built-ins/Temporal/Duration/prototype/round/smallestunit-wrong-type.js
@@ -2199,13 +2191,7 @@ built-ins/Temporal/Duration/prototype/toString/roundingmode-wrong-type.js
 built-ins/Temporal/Duration/prototype/toString/smallestunit-wrong-type.js
 built-ins/Temporal/Duration/prototype/total/options-read-before-algorithmic-validation.js
 built-ins/Temporal/Duration/prototype/total/order-of-operations.js
-built-ins/Temporal/Duration/prototype/total/precision-exact-mathematical-values-5.js
-built-ins/Temporal/Duration/prototype/total/precision-exact-mathematical-values-6.js
-built-ins/Temporal/Duration/prototype/total/precision-exact-mathematical-values-7.js
-built-ins/Temporal/Duration/prototype/total/relativeto-date-limits.js
 built-ins/Temporal/Duration/prototype/total/relativeto-infinity-throws-rangeerror.js
-built-ins/Temporal/Duration/prototype/total/relativeto-string-limits.js
-built-ins/Temporal/Duration/prototype/total/rounding-window.js
 built-ins/Temporal/Duration/prototype/total/string-shorthand-no-object-prototype-pollution.js
 built-ins/Temporal/Duration/prototype/total/unit-wrong-type.js
 built-ins/Temporal/Duration/prototype/with/infinity-throws-rangeerror.js
@@ -2437,7 +2423,6 @@ built-ins/Temporal/PlainYearMonth/prototype/add/negative-infinity-throws-rangeer
 built-ins/Temporal/PlainYearMonth/prototype/add/options-read-before-algorithmic-validation.js
 built-ins/Temporal/PlainYearMonth/prototype/add/order-of-operations.js
 built-ins/Temporal/PlainYearMonth/prototype/add/overflow-wrong-type.js
-built-ins/Temporal/PlainYearMonth/prototype/add/throws-if-year-outside-valid-iso-range.js
 built-ins/Temporal/PlainYearMonth/prototype/equals/infinity-throws-rangeerror.js
 built-ins/Temporal/PlainYearMonth/prototype/since/infinity-throws-rangeerror.js
 built-ins/Temporal/PlainYearMonth/prototype/since/largestunit-wrong-type.js
@@ -2446,13 +2431,11 @@ built-ins/Temporal/PlainYearMonth/prototype/since/order-of-operations.js
 built-ins/Temporal/PlainYearMonth/prototype/since/roundingincrement-wrong-type.js
 built-ins/Temporal/PlainYearMonth/prototype/since/roundingmode-wrong-type.js
 built-ins/Temporal/PlainYearMonth/prototype/since/smallestunit-wrong-type.js
-built-ins/Temporal/PlainYearMonth/prototype/since/throws-if-year-outside-valid-iso-range.js
 built-ins/Temporal/PlainYearMonth/prototype/subtract/infinity-throws-rangeerror.js
 built-ins/Temporal/PlainYearMonth/prototype/subtract/negative-infinity-throws-rangeerror.js
 built-ins/Temporal/PlainYearMonth/prototype/subtract/options-read-before-algorithmic-validation.js
 built-ins/Temporal/PlainYearMonth/prototype/subtract/order-of-operations.js
 built-ins/Temporal/PlainYearMonth/prototype/subtract/overflow-wrong-type.js
-built-ins/Temporal/PlainYearMonth/prototype/subtract/throws-if-year-outside-valid-iso-range.js
 built-ins/Temporal/PlainYearMonth/prototype/toJSON/basic.js
 built-ins/Temporal/PlainYearMonth/prototype/toPlainDate/infinity-throws-rangeerror.js
 built-ins/Temporal/PlainYearMonth/prototype/toPlainDate/order-of-operations.js
@@ -2465,7 +2448,6 @@ built-ins/Temporal/PlainYearMonth/prototype/until/order-of-operations.js
 built-ins/Temporal/PlainYearMonth/prototype/until/roundingincrement-wrong-type.js
 built-ins/Temporal/PlainYearMonth/prototype/until/roundingmode-wrong-type.js
 built-ins/Temporal/PlainYearMonth/prototype/until/smallestunit-wrong-type.js
-built-ins/Temporal/PlainYearMonth/prototype/until/throws-if-year-outside-valid-iso-range.js
 built-ins/Temporal/PlainYearMonth/prototype/with/infinity-throws-rangeerror.js
 built-ins/Temporal/PlainYearMonth/prototype/with/options-read-before-algorithmic-validation.js
 built-ins/Temporal/PlainYearMonth/prototype/with/order-of-operations.js
@@ -2488,10 +2470,6 @@ built-ins/Temporal/ZonedDateTime/prototype/add/overflow-wrong-type.js
 built-ins/Temporal/ZonedDateTime/prototype/equals/infinity-throws-rangeerror.js
 built-ins/Temporal/ZonedDateTime/prototype/equals/order-of-operations.js
 built-ins/Temporal/ZonedDateTime/prototype/getTimeZoneTransition/order-of-operations.js
-built-ins/Temporal/ZonedDateTime/prototype/hoursInDay/get-start-of-day-throws.js
-built-ins/Temporal/ZonedDateTime/prototype/hoursInDay/next-day-out-of-range.js
-built-ins/Temporal/ZonedDateTime/prototype/round/day-rounding-out-of-range.js
-built-ins/Temporal/ZonedDateTime/prototype/round/get-start-of-day-throws.js
 built-ins/Temporal/ZonedDateTime/prototype/round/options-read-before-algorithmic-validation.js
 built-ins/Temporal/ZonedDateTime/prototype/round/order-of-operations.js
 built-ins/Temporal/ZonedDateTime/prototype/round/roundingincrement-wrong-type.js
@@ -2502,8 +2480,6 @@ built-ins/Temporal/ZonedDateTime/prototype/since/infinity-throws-rangeerror.js
 built-ins/Temporal/ZonedDateTime/prototype/since/largestunit-wrong-type.js
 built-ins/Temporal/ZonedDateTime/prototype/since/options-read-before-algorithmic-validation.js
 built-ins/Temporal/ZonedDateTime/prototype/since/order-of-operations.js
-built-ins/Temporal/ZonedDateTime/prototype/since/rounding-at-limits.js
-built-ins/Temporal/ZonedDateTime/prototype/since/roundingincrement-addition-out-of-range.js
 built-ins/Temporal/ZonedDateTime/prototype/since/roundingincrement-wrong-type.js
 built-ins/Temporal/ZonedDateTime/prototype/since/roundingmode-wrong-type.js
 built-ins/Temporal/ZonedDateTime/prototype/since/smallestunit-wrong-type.js
@@ -2523,8 +2499,6 @@ built-ins/Temporal/ZonedDateTime/prototype/until/infinity-throws-rangeerror.js
 built-ins/Temporal/ZonedDateTime/prototype/until/largestunit-wrong-type.js
 built-ins/Temporal/ZonedDateTime/prototype/until/options-read-before-algorithmic-validation.js
 built-ins/Temporal/ZonedDateTime/prototype/until/order-of-operations.js
-built-ins/Temporal/ZonedDateTime/prototype/until/rounding-at-limits.js
-built-ins/Temporal/ZonedDateTime/prototype/until/roundingincrement-addition-out-of-range.js
 built-ins/Temporal/ZonedDateTime/prototype/until/roundingincrement-wrong-type.js
 built-ins/Temporal/ZonedDateTime/prototype/until/roundingmode-wrong-type.js
 built-ins/Temporal/ZonedDateTime/prototype/until/smallestunit-wrong-type.js
