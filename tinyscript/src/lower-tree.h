@@ -197,6 +197,9 @@ struct ta_tree_lowering {
     /* While an auto-accessor's getter and setter are made: the cell local + 1 of its storage's
      * private name, which each captures as accessor.storage; else 0. */
     uint32_t accessor_storage;
+    /* While a decorated class evaluates: the local + 1 of its decorator record (decoratorsBegin's,
+     * the decorators helper's), else 0. */
+    uint32_t decorations;
     /* While an enum member's initializer lowers at run time (lower-tree-enum.c): the enum's object's
      * local + 1 and its first declaration, whose members its initializers name; enum_object 0 otherwise. */
     uint32_t enum_object, enum_group, enum_member; /* enum_member: the member whose initializer it is. */

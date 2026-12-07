@@ -88,12 +88,19 @@ typedef struct {
     bool writable;
 } ta_capture;
 
+enum { TA_FIELD_DECORATED = 1, TA_FIELD_EXTRA };
+
 typedef struct ta_class_field {
     struct ta_class_field *next;
     uint32_t index, after, initializer;
     /* An auto-accessor's (accessor x, decorators proposal): its getter's and setter's closures,
      * one-based, over hidden storage the field's entry holds; 0 for any other field. */
     uint32_t getter, setter;
+    /* A decorated class's (decorators proposal): TA_FIELD_DECORATED for a decorated field or
+     * auto-accessor, whose value passes through its decorators' initializers, its element record
+     * the entry after its own (it takes two); TA_FIELD_EXTRA for an entry that runs its placement's
+     * extra initializers, first after the brand, its key the class's decorator record; else 0. */
+    uint8_t decorated;
     uint8_t kind;
     bool brand; /* The class's private brand: its table's first entry, added before its fields. */
 } ta_class_field;
@@ -219,6 +226,7 @@ typedef struct {
     ta_bytes position_section; /* tinyscript.positions's body after its version (ta_image.positions). */
     ta_dynamic_import *dynamic_imports;
     uint32_t import_helper; /* One-based: the generated module whose dynamicImport an import() calls. */
+    uint32_t decorator_helper; /* One-based: the generated module a decorated class calls (imports.c). */
     uint32_t import_refusal; /* One-based: the function an import() after a failed evaluation calls (it traps). */
     uint32_t import_missing; /* One-based: the evaluator of an import() of a source the request lacks (it throws). */
     bool computed_imports; /* An import() names a computed specifier: every module gets a namespace module. */
@@ -476,6 +484,8 @@ uint32_t ta_import_path(const ta_module_reader *reader, ta_specifier specifier, 
 bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement);
 /* An import() call: its module read with the program, and the import recorded (ta_dynamic_import). */
 bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node *node);
+/* The decorators helper module, added the first time a decorator is read. */
+bool ta_decorator_helper(const ta_module_reader *reader);
 /* When an import() names a computed specifier: a namespace module for each module read so far that
  * has none, which the inventory reads with the other namespace modules. */
 bool ta_computed_import_targets(ta_compilation *compilation, ta_program *program);

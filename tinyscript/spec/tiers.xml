@@ -98,6 +98,7 @@
   <feature key="language:async" status="partial" frequency="0.4451" projects="11" everyday-projects="11" tier="everyday" keys="arrow_function/async await_expression for_in_statement/await function/async function_declaration/async function_expression/async generator_function/async generator_function_declaration/async method_definition/async"/>
   <feature key="language:classes" status="partial" frequency="0.1959" projects="11" everyday-projects="11" tier="everyday" keys="abstract_class_declaration class class_declaration"/>
   <feature key="language:control flow" status="partial" frequency="0.8144" projects="11" everyday-projects="11" tier="everyday" keys="break_statement continue_statement do_statement for_statement if_statement return_statement while_statement"/>
+  <feature key="language:decorators" status="partial" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" measured="false"/>
   <feature key="language:dynamic import" status="planned" frequency="0.0341" projects="8" everyday-projects="3" tier="complete" keys="import"/>
   <feature key="language:exceptions" status="partial" frequency="0.3768" projects="11" everyday-projects="11" tier="everyday" keys="throw_statement try_statement"/>
   <feature key="language:function" status="partial" frequency="0.6323" projects="11" everyday-projects="11" tier="everyday" keys="function function_declaration function_expression"/>

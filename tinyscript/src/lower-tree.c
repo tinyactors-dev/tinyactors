@@ -1299,7 +1299,9 @@ bool ta_tree_function(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
     const ta_tree_case *cases[TA_GRAMMAR_SYMBOL_COUNT];
     ta_tree_case_table(cases);
     tinyparse_tree_cursor_storage uncovered = declaration;
-    if (!ta_tree_covers(&facts->tree_facts->resolved, cases) && !ta_tree_covered(&held->syntax, cases, &uncovered))
+    /* An auto-accessor's getter or setter lowers nothing of its field: the compiler makes its body. */
+    if (member != TA_TREE_MEMBER_AUTO_ACCESSOR && !ta_tree_covers(&facts->tree_facts->resolved, cases) &&
+        !ta_tree_covered(&held->syntax, cases, &uncovered))
         return ta_tree_unlowered_at(&error, &uncovered);
     ta_compilation *compilation = unit->compilation;
     ta_emission_mark mark = ta_mark_emission(body);

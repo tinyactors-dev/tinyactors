@@ -36,6 +36,66 @@ static uint32_t ta_class_undefined(ta_ir *ir)
     return ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
 }
 
+/* A number as a tagged value: a decorators helper's kind or placement. */
+static uint32_t ta_class_tagged_number(ta_ir *ir, double number)
+{
+    return ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = number}), 0);
+}
+
+/* A call of the decorators helper's function name (imports.c, ta_decorator_helper) on tagged
+ * arguments, as a statement when its result is dropped; 0 when the program has no helper. */
+typedef struct {
+    const char *name;
+    ta_ir_children arguments;
+    bool statement;
+} ta_class_helper_call;
+
+static uint32_t ta_class_decorators_call(ta_tree_lowering *lowering, const ta_class_helper_call *call)
+{
+    const ta_program *program = lowering->program;
+    if (!program->decorator_helper) return 0;
+    uint32_t helper = ta_find_function(program, program->decorator_helper - 1, ta_text(call->name));
+    if (helper == UINT32_MAX) return 0;
+    ta_ir *ir = &lowering->ir;
+    uint32_t value = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper,
+        .type = program->functions[helper].result_type, .arguments = call->arguments});
+    if (value == 0 || !call->statement || ir->nodes[value].type == TA_VOID) return value;
+    return ta_ir_drop(ir, (ta_ir_drop_fields){.value = value});
+}
+
+/* The class's decorator record, read from its local. */
+static uint32_t ta_class_record(ta_tree_lowering *lowering)
+{
+    return ta_ir_local_get(&lowering->ir, (ta_ir_local_get_fields){.local = lowering->decorations - 1, .type = TA_DYNAMIC});
+}
+
+/* A decorator's value, its expression after the @ evaluated (decorators proposal,
+ * DecoratorEvaluation), tagged; 0 refuses. */
+static uint32_t ta_class_decorator_value(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *decorator)
+{
+    tinyparse_tree_cursor_storage child = *decorator;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return 0; /* The @. */
+    do {
+        if (!tinyparse_tree_cursor_goto_next_sibling(cursor)) return 0;
+    } while (ta_trivia_symbol(ta_symbol(lowering->syntax, cursor)));
+    uint32_t height = lowering->value_count;
+    if (!ta_tree_lower(lowering, &child) || lowering->value_count != height + 1) return 0;
+    uint32_t value = lowering->values[--lowering->value_count];
+    return lowering->ir.nodes[value].type == TA_DYNAMIC ? value : ta_ir_box(&lowering->ir, value, ta_tree_site(lowering, &child));
+}
+
+/* Whether an element or a class has a decorator of its own. */
+static bool ta_class_decorated(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    tinyparse_tree_cursor_storage child = *node;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    if (tinyparse_tree_cursor_goto_first_child(cursor)) do {
+        if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_decorator) return true;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return false;
+}
+
 /* An uninitialized binding's mark (ta_tree_cell_new's). */
 static uint32_t ta_class_tdz(ta_ir *ir)
 {
@@ -234,6 +294,17 @@ static bool ta_class_define_fields(ta_tree_lowering *lowering, const ta_class_pl
     if (arity + 3 > TA_MAX_OPERANDS) return false;
     for (const ta_class_field *field = placement->fields; field != NULL; field = field->next) {
         if ((field->kind == TA_FIELD_INSTANCE) != placement->instance) continue;
+        /* A decorated class's placement runs its extra initializers first, its entry's key the
+         * class's decorator record. */
+        if (field->decorated == TA_FIELD_EXTRA) {
+            uint32_t arguments[3] = {ta_class_list_read(ir, placement, 2 * field->index),
+                ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = placement->receiver, .type = TA_DYNAMIC}),
+                ta_class_tagged_number(ir, placement->instance ? 0 : 1)};
+            uint32_t extra = ta_class_decorators_call(lowering, &(ta_class_helper_call){"decoratorsExtra", {arguments, 3}, true});
+            if (extra == 0) return false;
+            ta_ir_attach(ir, sequence, extra);
+            continue;
+        }
         uint32_t value = ta_class_undefined(ir);
         if (field->initializer) {
             uint32_t arguments[TA_MAX_OPERANDS + 3];
@@ -249,6 +320,14 @@ static bool ta_class_define_fields(ta_tree_lowering *lowering, const ta_class_pl
         if (field->kind == TA_FIELD_BLOCK) {
             ta_ir_attach(ir, sequence, ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}));
             continue;
+        }
+        /* A decorated field's value through its decorators' initializers, its element record the
+         * entry after its own. */
+        if (field->decorated == TA_FIELD_DECORATED) {
+            uint32_t arguments[3] = {ta_class_list_read(ir, placement, 2 * field->index + 2),
+                ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = placement->receiver, .type = TA_DYNAMIC}), value};
+            value = ta_class_decorators_call(lowering, &(ta_class_helper_call){"decoratorsValue", {arguments, 3}, false});
+            if (value == 0) return false;
         }
         uint32_t arguments[4] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = placement->receiver, .type = TA_DYNAMIC}),
             ta_class_list_read(ir, placement, 2 * field->index), value, ta_class_word(ir, ta_class_names_value(lowering, field))};
@@ -1108,6 +1187,61 @@ typedef struct {
     uint32_t value; /* The class so far: TA_INTRINSIC_CLASS_METHOD's result. */
 } ta_class_evaluation;
 
+/* A decorated element's key (decorators proposal, ClassElementEvaluation): its decorators
+ * evaluated in order, then its key, each recorded on a new element record of the class's
+ * (decoratorsElement, decoratorsAdd, decoratorsDescribe) as the class so far is kept. The key is
+ * left in a local, and the record in *record when it is wanted. A private element's decorators
+ * are not supported yet. 0 refuses. */
+typedef enum { TA_DECORATED_METHOD, TA_DECORATED_GETTER, TA_DECORATED_SETTER, TA_DECORATED_ACCESSOR, TA_DECORATED_FIELD } ta_decorated_kind;
+
+typedef struct {
+    const tinyparse_tree_cursor_storage *element, *key;
+    ta_class_evaluation *evaluation;
+    ta_decorated_kind kind;
+    bool is_static;
+} ta_class_decoration;
+
+static uint32_t ta_class_decorated_key(ta_tree_lowering *lowering, const ta_class_decoration *decoration, uint32_t *record)
+{
+    ta_ir *ir = &lowering->ir;
+    tinyparse_tree_cursor_storage leaf = *decoration->key;
+    if (lowering->decorations == 0 || (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&leaf) &&
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&leaf) == TA_GRAMMAR_private_property_identifier)) return 0;
+    uint32_t class_value = ta_class_temporary(lowering, TA_FUNCTION), element = ta_class_temporary(lowering, TA_DYNAMIC);
+    uint32_t key = ta_class_temporary(lowering, TA_DYNAMIC);
+    if (class_value == UINT32_MAX || element == UINT32_MAX || key == UINT32_MAX) return 0;
+    uint32_t sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_FUNCTION});
+    ta_ir_attach(ir, sequence, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = class_value, .variable = TA_FUNCTION,
+        .value = decoration->evaluation->value}));
+    uint32_t begun = ta_class_record(lowering);
+    uint32_t made = ta_class_decorators_call(lowering, &(ta_class_helper_call){"decoratorsElement", {&begun, 1}, false});
+    if (made == 0) return 0;
+    ta_ir_attach(ir, sequence, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = element, .variable = TA_DYNAMIC, .value = made}));
+    tinyparse_tree_cursor_storage child = *decoration->element;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    if (tinyparse_tree_cursor_goto_first_child(cursor)) do {
+        if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_decorator) continue;
+        uint32_t arguments[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = element, .type = TA_DYNAMIC}),
+            ta_class_decorator_value(lowering, &child)};
+        uint32_t added = arguments[1] == 0 ? 0 : ta_class_decorators_call(lowering, &(ta_class_helper_call){"decoratorsAdd", {arguments, 2}, true});
+        if (added == 0) return 0;
+        ta_ir_attach(ir, sequence, added);
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    uint32_t name = ta_class_key(lowering, decoration->key);
+    if (name == 0) return 0;
+    ta_ir_attach(ir, sequence, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = key, .variable = TA_DYNAMIC, .value = name}));
+    uint32_t described[4] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = element, .type = TA_DYNAMIC}),
+        ta_class_tagged_number(ir, decoration->kind), ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = key, .type = TA_DYNAMIC}),
+        ta_class_tagged_number(ir, decoration->is_static ? 1 : 0)};
+    uint32_t describe = ta_class_decorators_call(lowering, &(ta_class_helper_call){"decoratorsDescribe", {described, 4}, true});
+    if (describe == 0) return 0;
+    ta_ir_attach(ir, sequence, describe);
+    ta_ir_attach(ir, sequence, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = class_value, .type = TA_FUNCTION}));
+    decoration->evaluation->value = sequence;
+    if (record != NULL) *record = element;
+    return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = key, .type = TA_DYNAMIC});
+}
+
 /* A method element, for its early errors: the key, the parameters and the flags gathered. */
 typedef struct {
     tinyparse_tree_cursor_storage key;        /* property_key */
@@ -1188,7 +1322,9 @@ static bool ta_class_method(ta_tree_lowering *lowering, const tinyparse_tree_cur
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
     if (!keyed) return false;
     if (!ta_class_early(lowering, method, &(ta_class_element){key, parameters, flags})) return false;
-    uint32_t name = ta_class_key(lowering, &key);
+    ta_decorated_kind kind = flags & TA_METHOD_GET ? TA_DECORATED_GETTER : flags & TA_METHOD_SET ? TA_DECORATED_SETTER : TA_DECORATED_METHOD;
+    uint32_t name = ta_class_decorated(lowering, method) ? ta_class_decorated_key(lowering, &(ta_class_decoration){method, &key,
+        evaluation, kind, (flags & TA_METHOD_STATIC) != 0}, NULL) : ta_class_key(lowering, &key);
     uint32_t closure = ta_tree_member_closure(lowering, &(ta_tree_member_site){method, id});
     if (name == 0 || closure == 0) return false;
     uint32_t arguments[4] = {evaluation->value, name, closure, ta_class_word(ir, (int32_t)flags)};
@@ -1230,7 +1366,11 @@ typedef struct {
     uint32_t statements[TA_CLASS_STATEMENTS]; /* The self cell, the field lists, the value kept. */
     uint32_t count;
     uint32_t kept; /* The local the value is in. */
+    /* The local the class's bindings and its value take: kept, or a decorated class's result of
+     * its class decorators (decoratorsFinish), whose static fields are still the original's. */
+    uint32_t bound;
     uint32_t statics; /* A statement, or 0. */
+    uint32_t done; /* A decorated class's extra initializers, after its static fields; or 0. */
 } ta_class_site;
 
 static bool ta_class_add(ta_class_site *site, uint32_t statement)
@@ -1415,9 +1555,12 @@ static bool ta_class_register(ta_tree_lowering *lowering, const ta_class_registr
     if (list == UINT32_MAX) return false;
     uint32_t name = ta_class_undefined(ir);
     tinyparse_tree_cursor_storage key = *registration->element, value = *registration->element;
+    uint32_t record = UINT32_MAX;
     if (field->kind != TA_FIELD_BLOCK) {
         if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &key)) return false;
-        name = ta_class_key(lowering, &key);
+        name = field->decorated == TA_FIELD_DECORATED ? ta_class_decorated_key(lowering, &(ta_class_decoration){registration->element,
+            &key, evaluation, field->getter ? TA_DECORATED_ACCESSOR : TA_DECORATED_FIELD, is_static}, &record) :
+            ta_class_key(lowering, &key);
         if (name == 0) return false;
     }
     if (!ta_class_field_early(lowering, &key, registration)) return false;
@@ -1435,11 +1578,19 @@ static bool ta_class_register(ta_tree_lowering *lowering, const ta_class_registr
         ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = list, .type = TA_ARRAY}), ta_class_word(ir, is_static)};
     evaluation->value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_FIELD_REGISTER,
         .type = TA_FUNCTION, .site = ta_tree_site(lowering, registration->element), .arguments = {arguments, 5}});
+    if (field->decorated != TA_FIELD_DECORATED) return true;
+    /* A decorated field's element record: the entry after its own, which its definition reads. */
+    if (record == UINT32_MAX) return false;
+    uint32_t entry[5] = {evaluation->value, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = record, .type = TA_DYNAMIC}),
+        ta_class_word(ir, 0), ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = list, .type = TA_ARRAY}), ta_class_word(ir, is_static)};
+    evaluation->value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_FIELD_REGISTER,
+        .type = TA_FUNCTION, .arguments = {entry, 5}});
     return true;
 }
 
 /* A brand registered first on its placement's list (its class's methods' brand, 15.7.14 step 33's
- * PrivateMethods added before any field): no initializer, its key the brand. */
+ * PrivateMethods added before any field): no initializer, its key the brand. A decorated class's
+ * entry for its extra initializers comes after it, its key the class's decorator record. */
 static bool ta_class_register_brand(ta_tree_lowering *lowering, const ta_class_registration *registration,
                                     ta_class_evaluation *evaluation)
 {
@@ -1447,9 +1598,10 @@ static bool ta_class_register_brand(ta_tree_lowering *lowering, const ta_class_r
     bool is_static = registration->field->kind != TA_FIELD_INSTANCE;
     uint32_t list = is_static ? registration->lists->statics : registration->lists->instance;
     uint32_t brand = registration->lists->brands[is_static];
-    if (list == UINT32_MAX || brand == UINT32_MAX) return false;
-    uint32_t arguments[5] = {evaluation->value, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = brand, .type = TA_DYNAMIC}),
-        ta_class_word(ir, 0), ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = list, .type = TA_ARRAY}), ta_class_word(ir, is_static)};
+    bool extra = registration->field->decorated == TA_FIELD_EXTRA;
+    if (list == UINT32_MAX || (extra ? lowering->decorations == 0 : brand == UINT32_MAX)) return false;
+    uint32_t key = extra ? ta_class_record(lowering) : ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = brand, .type = TA_DYNAMIC});
+    uint32_t arguments[5] = {evaluation->value, key, ta_class_word(ir, 0), ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = list, .type = TA_ARRAY}), ta_class_word(ir, is_static)};
     evaluation->value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_FIELD_REGISTER,
         .type = TA_FUNCTION, .site = ta_tree_site(lowering, registration->element), .arguments = {arguments, 5}});
     return true;
@@ -1602,7 +1754,56 @@ static bool ta_class_left_hand_side(const ta_syntax *syntax, const tinyparse_tre
     return true;
 }
 
+/* A decorated class's record (decoratorsBegin) and its class decorators, evaluated before anything
+ * else of the class (decorators proposal, DecoratorListEvaluation): an export statement's around
+ * it, then its own, each recorded (decoratorsClass). While the class evaluates,
+ * lowering->decorations names the record's local; it stays 0 for a class without decorators. */
+static bool ta_class_decorations(ta_tree_lowering *lowering, ta_class_site *site, const ta_class_plan *plan)
+{
+    lowering->decorations = 0;
+    bool elements = false;
+    for (const ta_class_field *field = plan->fields; field != NULL; field = field->next)
+        elements = elements || field->decorated == TA_FIELD_EXTRA;
+    tinyparse_tree_cursor_storage holders[2] = {*site->node, *site->node};
+    bool exported = tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&holders[0]) &&
+        ta_class_symbol_is(lowering->syntax, &holders[0], TA_GRAMMAR_export_statement) && ta_class_decorated(lowering, &holders[0]);
+    if (!elements && !exported && !ta_class_decorated(lowering, site->node)) return true;
+    ta_ir *ir = &lowering->ir;
+    uint32_t record = ta_class_temporary(lowering, TA_DYNAMIC);
+    if (record == UINT32_MAX) return false;
+    uint32_t begun = ta_class_decorators_call(lowering, &(ta_class_helper_call){"decoratorsBegin", {NULL, 0}, false});
+    if (begun == 0) return false;
+    uint32_t sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
+    ta_ir_attach(ir, sequence, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = record, .variable = TA_DYNAMIC, .value = begun}));
+    lowering->decorations = record + 1;
+    for (uint32_t holder = exported ? 0 : 1; holder < 2; ++holder) {
+        tinyparse_tree_cursor_storage child = holders[holder];
+        tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+        if (!tinyparse_tree_cursor_goto_first_child(cursor)) continue;
+        do {
+            if (ta_symbol(lowering->syntax, cursor) != TA_GRAMMAR_decorator) continue;
+            uint32_t arguments[2] = {ta_class_record(lowering), ta_class_decorator_value(lowering, &child)};
+            uint32_t added = arguments[1] == 0 ? 0 :
+                ta_class_decorators_call(lowering, &(ta_class_helper_call){"decoratorsClass", {arguments, 2}, true});
+            if (added == 0) return false;
+            ta_ir_attach(ir, sequence, added);
+        } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    }
+    return ta_class_add(site, sequence);
+}
+
+static bool ta_class_evaluate(ta_tree_lowering *lowering, ta_class_site *site);
+
+/* The class evaluated, the decorator record of a class around it kept for the rest of that one. */
 static bool ta_class_value(ta_tree_lowering *lowering, ta_class_site *site)
+{
+    uint32_t outer = lowering->decorations;
+    bool evaluated = ta_class_evaluate(lowering, site);
+    lowering->decorations = outer;
+    return evaluated;
+}
+
+static bool ta_class_evaluate(ta_tree_lowering *lowering, ta_class_site *site)
 {
     ta_ir *ir = &lowering->ir;
     tinyparse_tree_cursor_storage body = *site->node, heritage = {0};
@@ -1610,9 +1811,11 @@ static bool ta_class_value(ta_tree_lowering *lowering, ta_class_site *site)
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     do {
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
-        if (symbol == TA_GRAMMAR_decorator) return ta_class_refuse(lowering, &body);
         if (symbol == TA_GRAMMAR_class_heritage && ta_class_extends(lowering, &body)) heritage = body;
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    const ta_class_plan *plan = ta_class_plan_of(lowering, site->node);
+    if (plan == NULL) return false;
+    if (!ta_class_decorations(lowering, site, plan)) return false;
     body = *site->node;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_body, &body)) return false;
     /* A named class expression's own name: uninitialized while the class evaluates (15.7.14, step 3). */
@@ -1626,8 +1829,6 @@ static bool ta_class_value(ta_tree_lowering *lowering, ta_class_site *site)
             if (statement != 0 && !ta_class_add(site, statement)) return false;
         }
     }
-    const ta_class_plan *plan = ta_class_plan_of(lowering, site->node);
-    if (plan == NULL) return false;
     uint32_t head = ta_tree_site(lowering, site->node);
     ta_class_lists lists = {plan->fields, UINT32_MAX, UINT32_MAX, UINT32_MAX,
         {UINT32_MAX, UINT32_MAX}};
@@ -1669,7 +1870,7 @@ static bool ta_class_value(ta_tree_lowering *lowering, ta_class_site *site)
     /* The elements in order: methods installed, fields and static blocks registered (the fields
      * list holds them in the same order). */
     const ta_class_field *field = lists.fields;
-    for (; field != NULL && field->brand; field = field->next)
+    for (; field != NULL && (field->brand || field->decorated == TA_FIELD_EXTRA); field = field->next)
         if (!ta_class_register_brand(lowering, &(ta_class_registration){site->node, field, &lists}, &evaluation)) return false;
     tinyparse_tree_cursor_storage member = body;
     cursor = (tinyparse_tree_cursor *)&member;
@@ -1683,12 +1884,26 @@ static bool ta_class_value(ta_tree_lowering *lowering, ta_class_site *site)
                 !ta_class_register(lowering, &(ta_class_registration){&member, field, &lists}, &evaluation))
                 return ta_class_refuse(lowering, &member);
             field = field->next;
-        } else if (symbol == TA_GRAMMAR_decorator) return ta_class_refuse(lowering, &member);
+        }
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
     /* The class as a value: tagged, as every operator takes it, and kept. */
     site->kept = ta_class_temporary(lowering, TA_DYNAMIC);
     if (site->kept == UINT32_MAX || !ta_class_add(site, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = site->kept,
         .variable = TA_DYNAMIC, .value = ta_ir_box(ir, evaluation.value, head)}))) return false;
+    site->bound = site->kept;
+    if (lowering->decorations != 0) {
+        /* The elements' decorators and the class's applied (decoratorsFinish); its bindings take
+         * the result, and its extra initializers run after its static fields. */
+        site->bound = ta_class_temporary(lowering, TA_DYNAMIC);
+        if (site->bound == UINT32_MAX) return false;
+        uint32_t arguments[2] = {ta_class_record(lowering), ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = site->kept, .type = TA_DYNAMIC})};
+        uint32_t finished = ta_class_decorators_call(lowering, &(ta_class_helper_call){"decoratorsFinish", {arguments, 2}, false});
+        if (finished == 0 || !ta_class_add(site, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = site->bound,
+            .variable = TA_DYNAMIC, .value = finished}))) return false;
+        uint32_t done[2] = {ta_class_record(lowering), ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = site->bound, .type = TA_DYNAMIC})};
+        site->done = ta_class_decorators_call(lowering, &(ta_class_helper_call){"decoratorsDone", {done, 2}, true});
+        if (site->done == 0) return false;
+    }
     if (lists.statics != UINT32_MAX) {
         site->statics = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
         if (!ta_class_define_fields(lowering, &(ta_class_placement){lists.fields, false, site->kept, lists.statics}, site->statics))
@@ -1699,7 +1914,7 @@ static bool ta_class_value(ta_tree_lowering *lowering, ta_class_site *site)
 
 static uint32_t ta_class_kept(ta_tree_lowering *lowering, const ta_class_site *site)
 {
-    return ta_ir_local_get(&lowering->ir, (ta_ir_local_get_fields){.local = site->kept, .type = TA_DYNAMIC});
+    return ta_ir_local_get(&lowering->ir, (ta_ir_local_get_fields){.local = site->bound, .type = TA_DYNAMIC});
 }
 
 /* class C { ... } as a statement: C initialized with the class, then its static elements
@@ -1748,6 +1963,7 @@ static bool ta_class_declaration(ta_tree_lowering *lowering, ta_tree_frame *fram
         ta_tree_initialize(lowering, &name, kept);
     if (!ta_class_add(&site, initialize)) return false;
     if (site.statics != 0 && !ta_class_add(&site, site.statics)) return false;
+    if (site.done != 0 && !ta_class_add(&site, site.done)) return false;
     return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {site.statements, site.count}}));
 }
 
@@ -1763,6 +1979,7 @@ static bool ta_class_expression(ta_tree_lowering *lowering, ta_tree_frame *frame
     if (binding != TA_RESOLVE_NONE && lowering->resolved->bindings[binding].captured &&
         !ta_class_add(&site, ta_tree_initialize(lowering, &name, ta_class_kept(lowering, &site)))) return false;
     if (site.statics != 0 && !ta_class_add(&site, site.statics)) return false;
+    if (site.done != 0 && !ta_class_add(&site, site.done)) return false;
     if (!ta_class_add(&site, ta_class_kept(lowering, &site))) return false;
     return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {site.statements, site.count}}));
 }
@@ -1810,6 +2027,9 @@ static const ta_tree_case ta_tree_class_rows[] = {
     {TA_GRAMMAR_class_static_block, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_kw_static, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_accessor, TA_TREE_WALKED, NULL, NULL},
+    /* A decorator: its expression, which the class's evaluation lowers (ta_class_decorator_value). */
+    {TA_GRAMMAR_decorator, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_TOKEN_AT, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_class_heritage, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_extends, TA_TREE_WALKED, NULL, NULL},
     /* TypeScript's heritage: the class's evaluation reads the extended value (ta_class_heritage_value);

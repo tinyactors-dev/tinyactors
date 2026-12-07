@@ -1167,6 +1167,42 @@ export function main() {
 console.log(typeof Symbol.metadata, Symbol.metadata.description, d.writable, d.enumerable, d.configurable, Symbol.keyFor(Symbol.metadata));</file>
     <command args="run symbol-metadata.js"><stdout>symbol Symbol.metadata false false false undefined</stdout></command>
   </case>
+  <case id="decorators">
+    <description>Decorators (stage 3) on a class and on its methods, fields and auto-accessors: each element's last decorator first, static methods before instance ones and fields after them, then the class's; a method decorator's function replaces the method, a field's initializer and an accessor's init transform the initial value, addInitializer runs a method's at construction, a static one's before the static fields and the class's after them, and refuses once its decorator returned; context.metadata is the class's Symbol.metadata, inheriting its parent's; a decorator's result of the wrong kind is a TypeError.</description>
+    <file name="decorators.js">const log = [];
+function logged(value, context) {
+  log.push(context.kind + " " + String(context.name) + " " + context.static);
+  if (context.kind === "method") return function (...args) { log.push("call " + context.name); return value.apply(this, args); };
+  if (context.kind === "field") return (initial) =&gt; initial * 10;
+  if (context.kind === "accessor") return { init: (initial) =&gt; initial + 1 };
+  if (context.kind === "class") context.addInitializer(function () { log.push("class " + this.name + " ready"); });
+}
+let kept;
+function tag(value, context) {
+  kept = context;
+  context.metadata.tags = (context.metadata.tags ?? 0) + 1;
+  context.addInitializer(function () { log.push("initializer of " + context.name); });
+}
+@logged
+class Order {
+  @logged @tag total() { return 42; }
+  @logged quantity = 3;
+  @logged accessor price = 5;
+  @logged static count = 1;
+  @tag static make() { return new Order(); }
+}
+class Refund extends Order { @tag reason = "late"; }
+export function main() {
+  const order = Order.make();
+  log.push(order.total(), order.quantity, order.price, Order.count, Order[Symbol.metadata].tags);
+  log.push(Object.getPrototypeOf(Refund[Symbol.metadata]) === Order[Symbol.metadata], new Refund().reason);
+  try { kept.addInitializer(() =&gt; {}); } catch (e) { log.push(e.constructor.name); }
+  try { class Bad { @((value, context) =&gt; 1) total() {} } } catch (e) { log.push(e.message); }
+  return log;
+}</file>
+    <command args="run decorators.js"><stdout>["method total false","accessor price false","field count true","field quantity false","class Order undefined","initializer of make","class Order ready","initializer of total","call total",42,30,6,10,2,"initializer of total","initializer of reason",true,"late","TypeError","A method decorator must return a function or undefined"]</stdout></command>
+    <command args="run --target wasm-host decorators.js"><stdout>["method total false","accessor price false","field count true","field quantity false","class Order undefined","initializer of make","class Order ready","initializer of total","call total",42,30,6,10,2,"initializer of total","initializer of reason",true,"late","TypeError","A method decorator must return a function or undefined"]</stdout></command>
+  </case>
   <case id="delete">
   <description>tests/delete.js runs and prints what it should.</description>
   <command args="run tests/delete.js"><stdout>0</stdout></command>

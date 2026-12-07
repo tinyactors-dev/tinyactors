@@ -1369,6 +1369,149 @@ static bool ta_import_helper(const ta_module_reader *reader)
     return true;
 }
 
+/* The decorators helper (decorators proposal, stage 3), a generated module added to a program the
+ * first time a decorator is read, so a program without one pays nothing. A decorated class's
+ * evaluation (lower-tree-class.c) calls it: decoratorsBegin for the class's record, decoratorsClass
+ * for each class decorator, decoratorsElement, decoratorsAdd and decoratorsDescribe for each
+ * decorated element as its decorators and key are evaluated, then decoratorsFinish once every
+ * element is defined: it makes the metadata object, applies the elements' decorators (static
+ * methods and accessors first, then instance ones, then static fields, then instance fields; each
+ * element's last decorator first), defines Symbol.metadata and applies the class decorators, whose
+ * result the class's bindings take. A field's or an auto-accessor's initial value passes through
+ * decoratorsValue as it is defined; decoratorsExtra runs a placement's extra initializers before
+ * its fields, and decoratorsDone the class's after its static fields. Each decorator is called
+ * with this undefined, and addInitializer refuses once its decorator returned. */
+static const char ta_decorator_helper_name[] = "tinyscript:decorators.ts";
+static const char ta_decorator_helper_text[] =
+    "export function decoratorsBegin(): any {\n"
+    "  return { classDecorators: [], elements: [], instanceExtra: [], staticExtra: [], classExtra: [], metadata: undefined };\n"
+    "}\n"
+    "export function decoratorsClass(record: any, decorator: any): any { record.classDecorators.push(decorator); }\n"
+    "export function decoratorsElement(record: any): any {\n"
+    "  const element = { decorators: [], kind: \"\", key: undefined, isStatic: false, inits: [], extra: [] };\n"
+    "  record.elements.push(element);\n"
+    "  return element;\n"
+    "}\n"
+    "export function decoratorsAdd(element: any, decorator: any): any { element.decorators.push(decorator); }\n"
+    "export function decoratorsDescribe(element: any, kind: any, key: any, isStatic: any): any {\n"
+    "  element.kind = [\"method\", \"getter\", \"setter\", \"accessor\", \"field\"][kind];\n"
+    "  element.key = typeof key === \"number\" ? String(key) : key;\n"
+    "  element.isStatic = !!isStatic;\n"
+    "}\n"
+    "export function decoratorsValue(element: any, receiver: any, value: any): any {\n"
+    "  for (const init of element.inits) value = init.call(receiver, value);\n"
+    "  for (const extra of element.extra) extra.call(receiver);\n"
+    "  return value;\n"
+    "}\n"
+    "export function decoratorsExtra(record: any, receiver: any, isStatic: any): any {\n"
+    "  for (const extra of isStatic ? record.staticExtra : record.instanceExtra) extra.call(receiver);\n"
+    "}\n"
+    "export function decoratorsDone(record: any, value: any): any {\n"
+    "  for (const extra of record.classExtra) extra.call(value);\n"
+    "}\n"
+    "function context(record: any, fields: any, extra: any): any {\n"
+    "  const state = { done: false };\n"
+    "  fields.metadata = record.metadata;\n"
+    "  fields.addInitializer = function (initializer: any): any {\n"
+    "    if (state.done) throw new TypeError(\"addInitializer is called after its decorator returned\");\n"
+    "    if (typeof initializer !== \"function\") throw new TypeError(\"An initializer must be a function\");\n"
+    "    extra.push(initializer);\n"
+    "  };\n"
+    "  return [fields, state];\n"
+    "}\n"
+    "function elementContext(record: any, element: any, extra: any): any {\n"
+    "  const key = element.key, kind = element.kind;\n"
+    "  const access: any = { has(object: any): any { return key in object; } };\n"
+    "  if (kind !== \"setter\") access.get = function (object: any): any { return object[key]; };\n"
+    "  if (kind !== \"method\" && kind !== \"getter\") access.set = function (object: any, value: any): any { object[key] = value; };\n"
+    "  return context(record, { kind, name: key, static: element.isStatic, private: false, access }, extra);\n"
+    "}\n"
+    "function decorated(result: any, what: any): any {\n"
+    "  if (result !== undefined && typeof result !== \"function\") throw new TypeError(what + \" decorator must return a function or undefined\");\n"
+    "  return result;\n"
+    "}\n";
+/* Its second part: C compilers need not take a longer string literal, so the text is joined. */
+static const char ta_decorator_helper_apply[] =
+    "function decorate(record: any, element: any, klass: any): any {\n"
+    "  const decorators = element.decorators, kind = element.kind;\n"
+    "  if (kind === \"field\") {\n"
+    "    for (let i = decorators.length - 1; i >= 0; i--) {\n"
+    "      const [fields, state] = elementContext(record, element, element.extra);\n"
+    "      const init = decorated(decorators[i].call(undefined, undefined, fields), \"A field\");\n"
+    "      state.done = true;\n"
+    "      if (init !== undefined) element.inits.unshift(init);\n"
+    "    }\n"
+    "    return;\n"
+    "  }\n"
+    "  const target = element.isStatic ? klass : klass.prototype;\n"
+    "  const extra = element.isStatic ? record.staticExtra : record.instanceExtra;\n"
+    "  const descriptor: any = Object.getOwnPropertyDescriptor(target, element.key);\n"
+    "  if (kind === \"accessor\") {\n"
+    "    let get = descriptor.get, set = descriptor.set;\n"
+    "    for (let i = decorators.length - 1; i >= 0; i--) {\n"
+    "      const [fields, state] = elementContext(record, element, extra);\n"
+    "      const result = decorators[i].call(undefined, { get, set }, fields);\n"
+    "      state.done = true;\n"
+    "      if (result === undefined) continue;\n"
+    "      if (typeof result !== \"object\" || result === null) throw new TypeError(\"An accessor decorator must return an object or undefined\");\n"
+    "      if (decorated(result.get, \"An accessor's get\") !== undefined) get = result.get;\n"
+    "      if (decorated(result.set, \"An accessor's set\") !== undefined) set = result.set;\n"
+    "      if (decorated(result.init, \"An accessor's init\") !== undefined) element.inits.unshift(result.init);\n"
+    "    }\n"
+    "    Object.defineProperty(target, element.key, { get, set });\n"
+    "    return;\n"
+    "  }\n"
+    "  const slot = kind === \"getter\" ? \"get\" : kind === \"setter\" ? \"set\" : \"value\";\n"
+    "  let value = descriptor[slot];\n"
+    "  for (let i = decorators.length - 1; i >= 0; i--) {\n"
+    "    const [fields, state] = elementContext(record, element, extra);\n"
+    "    const result = decorated(decorators[i].call(undefined, value, fields), \"A method\");\n"
+    "    state.done = true;\n"
+    "    if (result !== undefined) value = result;\n"
+    "  }\n"
+    "  const changed: any = {};\n"
+    "  changed[slot] = value;\n"
+    "  Object.defineProperty(target, element.key, changed);\n"
+    "}\n"
+    "export function decoratorsFinish(record: any, klass: any): any {\n"
+    "  const parent = Object.getPrototypeOf(klass);\n"
+    "  const inherited = parent === null ? undefined : parent[Symbol.metadata];\n"
+    "  record.metadata = Object.create(inherited === undefined ? null : inherited);\n"
+    "  for (const fieldPass of [false, true])\n"
+    "    for (const staticPass of [true, false])\n"
+    "      for (const element of record.elements)\n"
+    "        if (element.isStatic === staticPass && (element.kind === \"field\") === fieldPass) decorate(record, element, klass);\n"
+    "  Object.defineProperty(klass, Symbol.metadata, { value: record.metadata, writable: true, enumerable: true, configurable: true });\n"
+    "  let value = klass;\n"
+    "  for (let i = record.classDecorators.length - 1; i >= 0; i--) {\n"
+    "    const [fields, state] = context(record, { kind: \"class\", name: klass.name }, record.classExtra);\n"
+    "    const result = decorated(record.classDecorators[i].call(undefined, value, fields), \"A class\");\n"
+    "    state.done = true;\n"
+    "    if (result !== undefined) value = result;\n"
+    "  }\n"
+    "  return value;\n"
+    "}\n";
+
+/* The decorators helper module, made the first time a decorator is read. */
+bool ta_decorator_helper(const ta_module_reader *reader)
+{
+    ta_compilation *compilation = reader->compilation;
+    ta_program *program = reader->program;
+    if (program->decorator_helper) return true;
+    ta_place place = ta_reader_place(reader, reader->offset);
+    if (!ta_reserve_sources(compilation, program, compilation->source_count + 1)) return ta_error(&place, "too many modules");
+    size_t first = sizeof ta_decorator_helper_text - 1, second = sizeof ta_decorator_helper_apply - 1;
+    uint8_t *text = ta_allocate(program->scratch, first + second, 1);
+    if (!text) return ta_limit(&place, "modules exceed compilation workspace");
+    ta_copy(text, ta_decorator_helper_text, first);
+    ta_copy(text + first, ta_decorator_helper_apply, second);
+    uint32_t index = compilation->source_count++;
+    compilation->sources[index] = (ta_tinyscript_source){ta_text(ta_decorator_helper_name), {text, first + second}};
+    program->decorator_helper = index + 1;
+    ta_include_module(program, index);
+    return true;
+}
+
 /* A pair's value whose key is name (an identifier or a string without escapes), in an object node. */
 /* Which pair a search wants: the reader of its tree, and the key. */
 typedef struct { const ta_module_reader *reader; const char *name; } ta_pair_query;

@@ -849,7 +849,7 @@ static bool ta_class_named_key(ta_literal key, const char *name)
 /* A class element read from its node: static, a getter's or setter's accessor, whether its head is
  * its key alone, and its key. */
 typedef struct {
-    bool is_static, plain, auto_accessor;
+    bool is_static, plain, auto_accessor, decorated;
     uint8_t accessor;
     ta_syntax_node key;
     bool keyed;
@@ -863,6 +863,7 @@ static ta_element_head ta_element(const ta_syntax_node *element)
         ta_grammar_symbol symbol = ta_node_symbol(&child);
         if (symbol == TA_GRAMMAR_kw_static) head.is_static = true;
         else if (symbol == TA_GRAMMAR_kw_accessor) head.auto_accessor = true;
+        else if (symbol == TA_GRAMMAR_decorator) head.decorated = true;
         /* A TypeScript field named by a contextual modifier (static = 1) has an identifier_name key. */
         else if ((symbol == TA_GRAMMAR_property_key || symbol == TA_GRAMMAR_identifier_name) &&
                  ta_node_symbol(element) == TA_GRAMMAR_field_definition) {
@@ -1045,6 +1046,21 @@ static bool ta_open_class(ta_closure_walk *walk, const ta_syntax_node *node)
     for (bool more = ta_node_first(&part); more; more = ta_node_next(&part))
         if (ta_node_symbol(&part) == TA_GRAMMAR_class_heritage && ta_heritage_extends(&part)) derived = true;
     ta_syntax_node element = body;
+    /* A class with a decorated element runs each placement's extra initializers (addInitializer)
+     * before its fields: an entry of each list of its own. */
+    bool decorated = false;
+    for (bool more = ta_node_first(&element); more; more = ta_node_next(&element))
+        decorated = decorated || ((ta_node_symbol(&element) == TA_GRAMMAR_method_definition ||
+            ta_node_symbol(&element) == TA_GRAMMAR_field_definition) && ta_element(&element).decorated);
+    for (uint8_t kind = TA_FIELD_INSTANCE; decorated && kind <= TA_FIELD_STATIC; ++kind) {
+        ta_class_field *extra = ta_allocate(program->scratch, sizeof *extra, _Alignof(ta_class_field));
+        if (!extra) return ta_error(&place, "class exceeds workspace");
+        *extra = (ta_class_field){.index = field_index[kind != TA_FIELD_INSTANCE]++, .kind = kind, .decorated = TA_FIELD_EXTRA,
+            .after = ta_node_start(&body)};
+        *next = extra;
+        next = &extra->next;
+    }
+    element = body;
     for (bool more = ta_node_first(&element); more; more = ta_node_next(&element)) {
         ta_grammar_symbol symbol = ta_node_symbol(&element);
         if (symbol == TA_GRAMMAR_method_definition) {
@@ -1070,6 +1086,11 @@ static bool ta_open_class(ta_closure_walk *walk, const ta_syntax_node *node)
         uint8_t kind = symbol == TA_GRAMMAR_class_static_block ? TA_FIELD_BLOCK :
             ta_element(&element).is_static ? TA_FIELD_STATIC : TA_FIELD_INSTANCE;
         *field = (ta_class_field){.index = field_index[kind != TA_FIELD_INSTANCE]++, .kind = kind, .after = ta_node_end(&element)};
+        /* A decorated field's element record is the entry after its own. */
+        if (kind != TA_FIELD_BLOCK && ta_element(&element).decorated) {
+            field->decorated = TA_FIELD_DECORATED;
+            ++field_index[kind != TA_FIELD_INSTANCE];
+        }
         *next = field;
         next = &field->next;
         if (!ta_class_initializer(walk, &element, field)) return false;
@@ -1422,6 +1443,8 @@ static bool ta_visit(ta_closure_walk *walk, const ta_syntax_node *node, uint32_t
         if (!walk->tree->facts->promise) walk->tree->facts->promise = start + 1;
         return ta_read_dynamic_import(&(ta_module_reader){walk->scan->compilation, walk->tree, walk->scan->program, start}, node);
     }
+    else if (symbol == TA_GRAMMAR_decorator)
+        return ta_decorator_helper(&(ta_module_reader){walk->scan->compilation, walk->tree, walk->scan->program, start});
     else if (symbol == TA_GRAMMAR_kw_await && ta_innermost(walk, start) == 0 && walk->owner == TA_OWNER_MODULE)
         walk->scan->program->plans[walk->tree->source].awaits = true;
     else if (symbol == TA_GRAMMAR_type_alias_declaration || symbol == TA_GRAMMAR_interface_declaration)
