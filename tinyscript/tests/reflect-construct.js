@@ -25,5 +25,12 @@ export function main() {
     let effects = 0;
     const attempt = () => { effects += 1; return 0; };
     try { Reflect.construct(bad, attempt(), bad, attempt()); return 17; } catch (e) { if (effects !== 2) return 18; }
+    // A list that is no array: its length getter runs once, its throw is the call's.
+    class Shipment { constructor(...parcels) { this.parcels = parcels; } }
+    const reads = [];
+    const manifest = { get length() { reads.push("length"); return 2; }, get 0() { reads.push("0"); return "p1"; }, 1: "p2" };
+    if (Reflect.construct(Shipment, manifest).parcels.join() !== "p1,p2" || reads.join() !== "length,0") return 19;
+    if (Reflect.construct(Shipment, { length: { valueOf() { return 1; } }, 0: "p3" }).parcels.join() !== "p3") return 20;
+    try { Reflect.construct(Shipment, { get length() { throw new RangeError("no manifest"); } }); return 21; } catch (e) { if (e.name !== "RangeError") return 22; }
     return 0;
 }

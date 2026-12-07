@@ -88,8 +88,11 @@ bool ta_argument_length(ta_tinyscript_executor *state, bool checked)
     ta_binary64 list = state->hot.values[--state->hot.value_count];
     if (!ta_function_properties(state, &list)) return false;
     uint8_t kind = ta_tag_kind(list.bits);
-    if (!ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Argument list must be an object");
     double length = 0;
+    if (kind == TA_NUMBER) { /* A length the caller read (Reflect.construct's): only bounded here. */
+        length = list.number;
+        if (checked && length >= (double)width + 1) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    } else if (!ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Argument list must be an object");
     if (kind == TA_ARRAY) {
         const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
         if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);

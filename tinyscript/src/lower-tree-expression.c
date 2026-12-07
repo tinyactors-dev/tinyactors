@@ -3101,8 +3101,9 @@ static bool ta_tree_reflect_construct_call(ta_tree_lowering *lowering, const ta_
 
 /* Reflect.construct(target, argumentsList[, newTarget]) (28.1.2): the arguments evaluated in order,
  * target and newTarget (target when absent) required to be constructors, the list's length read as
- * CreateListFromArrayLike does (a TypeError for no object; a list longer than the frame's width
- * refuses at run time), then the construct driver called with newTarget and the list's elements. */
+ * CreateListFromArrayLike does (a TypeError for no object, then Get(list, "length") and its ToNumber
+ * on this frame; a list longer than the frame's width refuses at run time), then the construct
+ * driver called with newTarget and the list's elements. */
 static uint32_t ta_tree_reflect_construction(ta_tree_lowering *lowering, const ta_tree_frame *frame)
 {
     ta_ir *ir = &lowering->ir;
@@ -3110,7 +3111,7 @@ static uint32_t ta_tree_reflect_construction(ta_tree_lowering *lowering, const t
     uint32_t arity = lowering->program->arity, site = ta_tree_site(lowering, &frame->node);
     enum { TA_REFLECT_EXTRA = 8 }; /* Arguments after newTarget: evaluated, then ignored. */
     if (ta_tree_by_list(lowering, &frame->node) || values.count > 3 + TA_REFLECT_EXTRA || arity + 3 > TA_MAX_OPERANDS) return 0;
-    uint32_t steps[8 + TA_REFLECT_EXTRA], count = 0, kept[3];
+    uint32_t steps[9 + TA_REFLECT_EXTRA], count = 0, kept[3];
     for (uint32_t index = 0; index < 3; ++index) {
         if (index == 2 && values.count < 3) { kept[2] = kept[0]; break; }
         uint32_t value = index < values.count ? values.nodes[index] : ta_tree_undefined(ir);
@@ -3134,10 +3135,20 @@ static uint32_t ta_tree_reflect_construction(ta_tree_lowering *lowering, const t
     }
     uint32_t length = ta_tree_temporary(lowering, TA_BOOLEAN);
     if (length == UINT32_MAX) return 0;
+    /* The list an object, then its length read and converted here, where a getter or a valueOf runs
+     * on this frame; the intrinsic bounds the number. */
+    uint32_t list = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept[1], .type = TA_DYNAMIC});
+    steps[count++] = ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){
+        .intrinsic = TA_INTRINSIC_REQUIRE_OBJECT, .type = TA_DYNAMIC, .site = site, .arguments = {&list, 1}})});
+    uint32_t field = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PROPERTY_READ, .type = TA_DYNAMIC,
+        .site = site, .arguments = {(uint32_t[]){ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept[1], .type = TA_DYNAMIC}),
+            ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = TA_FIELD_LENGTH, .type = TA_STRING}), site)}, 2}});
+    uint32_t number = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_TO_NUMBER,
+        .type = TA_NUMBER, .site = site, .arguments = {&field, 1}});
     steps[count++] = ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = length, .variable = TA_BOOLEAN,
         .value = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_BOUNDED_ARGUMENT_LENGTH,
-            .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){ta_ir_local_get(ir, (ta_ir_local_get_fields){
-                .local = kept[1], .type = TA_DYNAMIC}), ta_tree_word(ir, (int32_t)arity), ta_tree_undefined(ir)}, 3}})});
+            .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){ta_ir_box(ir, number, site), ta_tree_word(ir, (int32_t)arity),
+                ta_tree_undefined(ir)}, 3}})});
     uint32_t lanes[TA_MAX_OPERANDS + 3];
     lanes[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept[2], .type = TA_DYNAMIC});
     lanes[1] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = kept[0], .type = TA_DYNAMIC});

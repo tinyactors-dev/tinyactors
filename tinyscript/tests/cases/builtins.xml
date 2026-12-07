@@ -553,7 +553,7 @@ warnerrorlog
   <command args="run tests/symbol-boxes.js"><stdout>0</stdout></command>
   </case>
   <case id="reflect-construct">
-  <description>tests/reflect-construct.js runs and prints what it should.</description>
+  <description>tests/reflect-construct.js runs and prints what it should: among the rest, a list that is no array read through its length getter and index getter once each on the caller's frame, a length object converted through its valueOf, and a length getter's throw passed on.</description>
   <command args="run tests/reflect-construct.js"><stdout>0</stdout></command>
   </case>
   <case id="reflect-properties">

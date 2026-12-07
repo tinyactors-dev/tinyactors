@@ -57,9 +57,6 @@ built-ins/Proxy/setPrototypeOf/return-abrupt-from-isextensible-target.js
 built-ins/Proxy/setPrototypeOf/return-abrupt-from-target-getprototypeof.js
 built-ins/Proxy/setPrototypeOf/toboolean-trap-result-true-target-is-extensible.js
 
-# built-ins/Reflect: 4 failing (runtime-error 4); most often unsupported runtime operation: a built-in reading a length getter
-built-ins/Reflect/construct/arguments-list-is-not-array-like.js
-
 # built-ins/TypedArray: 5 failing (runtime-error 5); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/TypedArray/prototype/set/target-grow-mid-iteration.js
 built-ins/TypedArray/prototype/set/target-grow-source-length-getter.js
