@@ -276,7 +276,9 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_PROXY_REVOKE: return ta_proxy_revoke(state, arg);
         case TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor FinalizationRegistry requires 'new'");
         case TA_NATIVE_GLOBAL_DISPOSABLESTACK: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor DisposableStack requires 'new'");
-        case TA_NATIVE_GET_DISPOSABLESTACK_DISPOSED: return ta_disposable_method(state, &(ta_registry_call){id, receiver, args});
+        case TA_NATIVE_GLOBAL_ASYNCDISPOSABLESTACK: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor AsyncDisposableStack requires 'new'");
+        case TA_NATIVE_GET_DISPOSABLESTACK_DISPOSED: case TA_NATIVE_GET_ASYNCDISPOSABLESTACK_DISPOSED:
+            return ta_disposable_method(state, &(ta_registry_call){id, receiver, args});
         case TA_NATIVE_GLOBAL_TYPEDARRAY: return ta_language_error(state, TA_ERROR_TYPEERROR, "Abstract class TypedArray not directly constructable");
         case TA_NATIVE_GLOBAL_DATAVIEW: case TA_NATIVE_GET_DATAVIEW_BUFFER: case TA_NATIVE_GET_DATAVIEW_BYTELENGTH:
         case TA_NATIVE_GET_DATAVIEW_BYTEOFFSET:
@@ -391,7 +393,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
     if (ta_native_methods[id].owner == TA_TYPEDARRAY) return ta_typedarray_method(state, &(ta_typedarray_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_ARRAYBUFFER) return ta_arraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_FINALIZATIONREGISTRY) return ta_finalization_method(state, &(ta_registry_call){id, receiver, args});
-    if (ta_native_methods[id].owner == TA_DISPOSABLESTACK) return ta_disposable_method(state, &(ta_registry_call){id, receiver, args});
+    if (ta_native_methods[id].owner == TA_DISPOSABLESTACK || ta_native_methods[id].owner == TA_ASYNCDISPOSABLESTACK) return ta_disposable_method(state, &(ta_registry_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_DATAVIEW) return ta_dataview_method(state, &(ta_typedarray_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_URL || ta_native_methods[id].owner == TA_URLSEARCHPARAMS)
         return ta_url_method(state, &(ta_web_call){id, receiver, args});
@@ -1131,7 +1133,8 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         return ta_visit_params_start(state, &(ta_visit_request){frame[0], count ? frame[2] : undef, count > 1 ? frame[3] : undef,
             0, base, count > 1, truth_result, false});
     }
-    if (!construct && (id == TA_NATIVE_PROTO_DISPOSABLESTACK_USE || id == TA_NATIVE_PROTO_DISPOSABLESTACK_DISPOSE) &&
+    if (!construct && (id == TA_NATIVE_PROTO_DISPOSABLESTACK_USE || id == TA_NATIVE_PROTO_DISPOSABLESTACK_DISPOSE ||
+                       id == TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_USE || id == TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_DISPOSEASYNC) &&
         ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_disposable_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* disposable.c */
     if (!construct && (id == TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED || id == TA_NATIVE_WEAK_MAP_GET_OR_INSERT_COMPUTED) &&

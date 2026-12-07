@@ -57,7 +57,8 @@ enum {
     TA_FINALIZATIONREGISTRY = 265, /* Method owner of FinalizationRegistry.prototype's methods (builtin-collection.c). */
     TA_URL = 266, /* Method owners of URL.prototype's and URLSearchParams.prototype's methods */
     TA_URLSEARCHPARAMS = 267, /* (builtin-url.c). */
-    TA_DISPOSABLESTACK = 268, /* Method owner of DisposableStack.prototype's methods (disposable.c). */
+    TA_DISPOSABLESTACK = 268, /* Method owners of DisposableStack.prototype's and */
+    TA_ASYNCDISPOSABLESTACK = 269, /* AsyncDisposableStack.prototype's methods (disposable.c). */
     TA_REGEXPSTRING = 21, /* Iterator source only: a RegExp String Iterator. */
     TA_NAMESPACE = 22, /* A module namespace object (d-namespace-object). */
     TA_PROXY = 23, /* A Proxy exotic object (d-proxy-slice): a handle naming its target and handler. */
@@ -273,7 +274,7 @@ typedef struct ta_literal_site {
 /* The families of intrinsics an image builds only when its program can reach them, as the bits of
  * tinyscript.intrinsics (d-intrinsic-families): typed (ArrayBuffer, DataView, %TypedArray%, the typed
  * arrays, TextEncoder and TextDecoder), proxy (Proxy), collections (Map, Set, WeakMap, WeakSet and
- * WeakRef; since the section's version 2; and DisposableStack, which no older image names), date (Date; since version 3), web (DOMException, which atob,
+ * WeakRef; since the section's version 2; and DisposableStack and AsyncDisposableStack, which no older image names), date (Date; since version 3), web (DOMException, which atob,
  * btoa and a host's reply can throw; since version 4) and url (URL and URLSearchParams, whose
  * prototype has native setters; since version 5). TA_FAMILIES_KNOWN[v] is
  * the bits version v knows: an image of an older version builds the families it could not name. */

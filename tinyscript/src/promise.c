@@ -24,14 +24,13 @@ enum ta_promise_closure_kind {
     TA_PROMISE_CLOSURE_ALL_ELEM = 2,
     TA_PROMISE_CLOSURE_FINALLY = 3,
     TA_PROMISE_CLOSURE_THUNK = 4,
-    TA_PROMISE_CLOSURE_FROM_SYNC = 5
+    TA_PROMISE_CLOSURE_FROM_SYNC = 5,
+    TA_PROMISE_CLOSURE_RESUME = 6 /* A native driver's await settled (ta_promise_await_driver). */
 };
 
 static bool ta_promise_resolution(ta_tinyscript_executor *state, const ta_promise_native_call *call);
 static bool ta_promise_resolving(ta_tinyscript_executor *state, ta_binary64 promise);
 static bool ta_promise_claim(ta_tinyscript_executor *state, ta_binary64 pair, ta_binary64 *promise);
-typedef struct { ta_binary64 promise, value; bool rejected; } ta_promise_conclusion;
-static bool ta_promise_conclude(ta_tinyscript_executor *state, const ta_promise_conclusion *conclusion);
 typedef struct { ta_binary64 promise, value; uint32_t step; bool settled; } ta_promise_resolve_request;
 static bool ta_promise_resolve_from(ta_tinyscript_executor *state, ta_frame *driver, ta_promise_resolve_request *request);
 /* Starts the async kind over a body: the call's run (whose result is the promise), or a job's. */
@@ -347,7 +346,7 @@ static bool ta_promise_then(ta_tinyscript_executor *state, const ta_promise_reac
 /* FulfillPromise and RejectPromise (27.2.1.4, 27.2.1.7): the state and result are set, and each
  * pending reaction's job is queued, in order. Leaves nothing on the stack. */
 
-static bool ta_promise_conclude(ta_tinyscript_executor *state, const ta_promise_conclusion *conclusion)
+bool ta_promise_conclude(ta_tinyscript_executor *state, const ta_promise_conclusion *conclusion)
 {
     ta_promise_record *promise = ta_promise_record_at(state, conclusion->promise);
     if (!promise) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -1854,8 +1853,41 @@ static bool ta_promise_closure_call(ta_tinyscript_executor *state, const ta_prom
             }
             return ta_push_slot(state, absent) && (!call->truth_result || ta_boolean_result(state));
         }
+        case TA_PROMISE_CLOSURE_RESUME: { /* [kind, driver kind, step, operands...]: the driver again, the settled value last. */
+            ta_binary64 operands[TA_DRIVER_SLOTS - 1];
+            for (unsigned i = 0; i < TA_DRIVER_SLOTS - 2; ++i) operands[i] = ta_list_at(state, data, 3 + i);
+            operands[TA_DRIVER_SLOTS - 2] = arg0;
+            uint32_t step = (uint32_t)ta_list_at(state, data, 2).number;
+            if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = (uint8_t)ta_list_at(state, data, 1).number, .operands = operands,
+                    .count = TA_DRIVER_SLOTS - 1, .truth_result = call->truth_result})) return false;
+            ta_driver_continue(ta_frame_top(state), step);
+            return true;
+        }
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
+}
+
+bool ta_promise_make(ta_tinyscript_executor *state)
+{
+    return ta_promise_new(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE));
+}
+
+bool ta_promise_await_driver(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_await_spec *spec)
+{
+    ta_binary64 handlers[2];
+    const uint32_t steps[2] = {spec->fulfilled, spec->rejected};
+    enum { TA_RESUME_FIELDS = 3 + TA_DRIVER_SLOTS - 2 };
+    for (unsigned i = 0; i < 2; ++i) {
+        ta_binary64 items[TA_RESUME_FIELDS] = {{.number = TA_PROMISE_CLOSURE_RESUME}, {.number = spec->kind}, {.number = steps[i]}};
+        for (unsigned k = 0; k < TA_DRIVER_SLOTS - 2; ++k) items[3 + k] = spec->operands[k];
+        if (!ta_promise_make_array(state, items, TA_RESUME_FIELDS) ||
+            !ta_make_promise_closure(state, &(ta_promise_closure){TA_NATIVE_PROMISE_RESOLVE_FUNCTION, ta_pop_slot(state), 1})) return false;
+        handlers[i] = ta_pop_slot(state);
+    }
+    ta_await_request request = {spec->value, ta_pack_value(TA_VOID, 0), handlers[0], handlers[1], spec->step, false};
+    if (!ta_promise_await_from(state, driver, &request)) return false;
+    *spec->waiting = !request.done;
+    return true;
 }
 
 /* Fast path for Promise.race([p1, p2, ...]) and Promise.all([p1, p2, ...]) on dense arrays of

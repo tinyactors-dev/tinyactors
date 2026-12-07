@@ -432,8 +432,20 @@ or undefined once disposed; `adopt`, `defer`, `move` and the `disposed` getter r
   step. The first error is kept; each later one becomes `new SuppressedError(later, kept)`, made
   in C. Past the last resource the kept error is thrown, or undefined returned.
 
-Its operands: the stack, the resources taken by `dispose`, the next resource (counting down),
-whether an error is kept and which, and `use`'s value.
+AsyncDisposableStack takes the same kind. Its `use` reads `@@asyncDispose`, then `@@dispose` when that
+is undefined; null and undefined push a resource with no method. `disposeAsync()` returns a promise:
+rejected with a TypeError for another receiver, fulfilled at once when there is nothing to dispose.
+Otherwise the driver calls each method and awaits its result (a `@@dispose`'s result is not awaited;
+undefined is, as its wrapper's promise would be), and settles the promise at the end. An await ends
+the driver's run: `ta_promise_await_driver` (`src/promise.c`) gives the awaited promise a reaction
+whose handlers are two internal closures holding the driver's operands, and the job that calls one
+starts the driver again at the step for how the promise settled, with the settled value as its last
+operand. A resource with no method owes one await, paid at the end when nothing else awaited. The
+call's run returns the promise; a job's run returns undefined.
+
+Its operands: the stack (`disposeAsync`: its promise), the resources taken by `dispose`, the next
+resource (counting down), whether an error is kept and which, `use`'s value (`disposeAsync`: its
+flags: an await owed, an await paid, a job's run), and the value a resumed run's await settled with.
 
 ## What a new driver needs
 

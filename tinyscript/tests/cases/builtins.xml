@@ -297,6 +297,10 @@ setter entered
   <description>tests/disposable-stack.js runs and prints what it should: use, adopt, defer, move and dispose, disposal in reverse order, SuppressedError, and the refusals.</description>
   <command args="run tests/disposable-stack.js"><stdout>0</stdout></command>
   </case>
+  <case id="async-disposable-stack">
+  <description>tests/async-disposable-stack.js runs and prints what it should: disposeAsync awaits each resource the last first, a sync @@dispose's result unawaited, errors as SuppressedError, and the refusals.</description>
+  <command args="run tests/async-disposable-stack.js"><stdout>0</stdout></command>
+  </case>
   <case id="web">
   <description>JSON.parse(text) lowers to its intrinsic; a patched member is called, and an argument that runs code keeps the generic call.</description>
   <command args="run tests/web.js"><stdout>0</stdout></command>

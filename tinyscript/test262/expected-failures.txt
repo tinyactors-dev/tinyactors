@@ -322,110 +322,9 @@ built-ins/ArrayBuffer/toindex-length.js
 built-ins/ArrayIteratorPrototype/next/next-reads-index-before-length.js
 built-ins/ArrayIteratorPrototype/next/non-own-slots.js
 
-# built-ins/AsyncDisposableStack: 103 failing (runtime-error 103); most often unsupported runtime operation: AsyncDisposableStack
-built-ins/AsyncDisposableStack/constructor.js
-built-ins/AsyncDisposableStack/instance-extensible.js
-built-ins/AsyncDisposableStack/is-a-constructor.js
-built-ins/AsyncDisposableStack/length.js
-built-ins/AsyncDisposableStack/name.js
-built-ins/AsyncDisposableStack/newtarget-prototype-is-not-object.js
-built-ins/AsyncDisposableStack/prop-desc.js
-built-ins/AsyncDisposableStack/proto.js
+# built-ins/AsyncDisposableStack: 2 failing (runtime-error 2); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
 built-ins/AsyncDisposableStack/prototype-from-newtarget-abrupt.js
 built-ins/AsyncDisposableStack/prototype-from-newtarget-custom.js
-built-ins/AsyncDisposableStack/prototype-from-newtarget.js
-built-ins/AsyncDisposableStack/prototype/Symbol.asyncDispose.js
-built-ins/AsyncDisposableStack/prototype/Symbol.toStringTag.js
-built-ins/AsyncDisposableStack/prototype/adopt/adds-value-onDisposeAsync.js
-built-ins/AsyncDisposableStack/prototype/adopt/allows-any-value.js
-built-ins/AsyncDisposableStack/prototype/adopt/length.js
-built-ins/AsyncDisposableStack/prototype/adopt/name.js
-built-ins/AsyncDisposableStack/prototype/adopt/not-a-constructor.js
-built-ins/AsyncDisposableStack/prototype/adopt/prop-desc.js
-built-ins/AsyncDisposableStack/prototype/adopt/puts-value-onDisposeAsync-on-top-of-stack.js
-built-ins/AsyncDisposableStack/prototype/adopt/returns-value.js
-built-ins/AsyncDisposableStack/prototype/adopt/this-does-not-have-internal-asyncdisposablestate-throws.js
-built-ins/AsyncDisposableStack/prototype/adopt/this-not-object-throws.js
-built-ins/AsyncDisposableStack/prototype/adopt/throws-if-disposed.js
-built-ins/AsyncDisposableStack/prototype/adopt/throws-if-onDisposeAsync-not-callable.js
-built-ins/AsyncDisposableStack/prototype/constructor.js
-built-ins/AsyncDisposableStack/prototype/defer/adds-onDisposeAsync.js
-built-ins/AsyncDisposableStack/prototype/defer/length.js
-built-ins/AsyncDisposableStack/prototype/defer/name.js
-built-ins/AsyncDisposableStack/prototype/defer/not-a-constructor.js
-built-ins/AsyncDisposableStack/prototype/defer/prop-desc.js
-built-ins/AsyncDisposableStack/prototype/defer/puts-onDisposeAsync-on-top-of-stack.js
-built-ins/AsyncDisposableStack/prototype/defer/returns-undefined.js
-built-ins/AsyncDisposableStack/prototype/defer/this-does-not-have-internal-asyncdisposablestate-throws.js
-built-ins/AsyncDisposableStack/prototype/defer/this-not-object-throws.js
-built-ins/AsyncDisposableStack/prototype/defer/throws-if-disposed.js
-built-ins/AsyncDisposableStack/prototype/defer/throws-if-onDisposeAsync-not-callable.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/Symbol.asyncDispose-method-not-async.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/disposes-resources-in-reverse-order.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/does-not-reinvoke-disposers-if-already-disposed.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/does-not-reinvoke-disposers-if-dispose-already-started.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/does-not-reject-if-already-disposed.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/explicit-await-for-null.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/explicit-await-for-undefined.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/explicit-await-skipped-when-empty.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/length.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/name.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/not-a-constructor.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/prop-desc.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/rejects-with-error-as-is-if-only-one-error-during-disposal.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/rejects-with-suppressederror-if-multiple-errors-during-disposal.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/resolves-to-undefined.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/returns-promise.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/sets-state-to-disposed.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/this-does-not-have-internal-asyncdisposablestate-rejects.js
-built-ins/AsyncDisposableStack/prototype/disposeAsync/this-not-object-rejects.js
-built-ins/AsyncDisposableStack/prototype/disposed/does-not-have-asyncdisposablestate-internal-slot.js
-built-ins/AsyncDisposableStack/prototype/disposed/getter.js
-built-ins/AsyncDisposableStack/prototype/disposed/length.js
-built-ins/AsyncDisposableStack/prototype/disposed/name.js
-built-ins/AsyncDisposableStack/prototype/disposed/returns-false-when-not-disposed.js
-built-ins/AsyncDisposableStack/prototype/disposed/returns-true-when-disposed.js
-built-ins/AsyncDisposableStack/prototype/disposed/this-not-object-throw.js
-built-ins/AsyncDisposableStack/prototype/move/does-not-dispose-resources.js
-built-ins/AsyncDisposableStack/prototype/move/length.js
-built-ins/AsyncDisposableStack/prototype/move/name.js
-built-ins/AsyncDisposableStack/prototype/move/not-a-constructor.js
-built-ins/AsyncDisposableStack/prototype/move/prop-desc.js
-built-ins/AsyncDisposableStack/prototype/move/returns-new-asyncdisposablestack-that-contains-moved-resources.js
-built-ins/AsyncDisposableStack/prototype/move/returns-new-asyncdisposablestack-that-is-still-pending.js
-built-ins/AsyncDisposableStack/prototype/move/returns-new-asyncdisposablestack.js
-built-ins/AsyncDisposableStack/prototype/move/sets-state-to-disposed.js
-built-ins/AsyncDisposableStack/prototype/move/still-returns-new-asyncdisposablestack-when-subclassed.js
-built-ins/AsyncDisposableStack/prototype/move/this-does-not-have-internal-asyncdisposablestate-throws.js
-built-ins/AsyncDisposableStack/prototype/move/this-not-object-throws.js
-built-ins/AsyncDisposableStack/prototype/move/throws-if-disposed.js
-built-ins/AsyncDisposableStack/prototype/prop-desc.js
-built-ins/AsyncDisposableStack/prototype/proto.js
-built-ins/AsyncDisposableStack/prototype/use/Symbol.asyncDispose-getter.js
-built-ins/AsyncDisposableStack/prototype/use/Symbol.dispose-getter.js
-built-ins/AsyncDisposableStack/prototype/use/adds-async-disposable-value.js
-built-ins/AsyncDisposableStack/prototype/use/adds-sync-disposable-value.js
-built-ins/AsyncDisposableStack/prototype/use/allows-null-value.js
-built-ins/AsyncDisposableStack/prototype/use/allows-undefined-value.js
-built-ins/AsyncDisposableStack/prototype/use/gets-value-Symbol.asyncDispose-property-once.js
-built-ins/AsyncDisposableStack/prototype/use/gets-value-Symbol.dispose-property-after-trying-Symbol.asyncDispose.js
-built-ins/AsyncDisposableStack/prototype/use/gets-value-Symbol.dispose-property-once.js
-built-ins/AsyncDisposableStack/prototype/use/length.js
-built-ins/AsyncDisposableStack/prototype/use/name.js
-built-ins/AsyncDisposableStack/prototype/use/not-a-constructor.js
-built-ins/AsyncDisposableStack/prototype/use/prop-desc.js
-built-ins/AsyncDisposableStack/prototype/use/puts-value-on-top-of-stack.js
-built-ins/AsyncDisposableStack/prototype/use/returns-value.js
-built-ins/AsyncDisposableStack/prototype/use/this-does-not-have-internal-asyncdisposablestate-throws.js
-built-ins/AsyncDisposableStack/prototype/use/this-not-object-throws.js
-built-ins/AsyncDisposableStack/prototype/use/throws-if-disposed.js
-built-ins/AsyncDisposableStack/prototype/use/throws-if-value-Symbol.asyncDispose-property-is-null-or-undefined.js
-built-ins/AsyncDisposableStack/prototype/use/throws-if-value-Symbol.asyncDispose-property-not-callable.js
-built-ins/AsyncDisposableStack/prototype/use/throws-if-value-Symbol.dispose-property-is-null-or-undefined.js
-built-ins/AsyncDisposableStack/prototype/use/throws-if-value-Symbol.dispose-property-not-callable.js
-built-ins/AsyncDisposableStack/prototype/use/throws-if-value-missing-Symbol.asyncDispose-and-Symbol.dispose.js
-built-ins/AsyncDisposableStack/prototype/use/throws-if-value-not-object.js
-built-ins/AsyncDisposableStack/undefined-newtarget-throws.js
 
 # built-ins/AsyncFromSyncIteratorPrototype: 2 failing (wrong-output 2); most often Test262:AsyncTestFailure:Test262Error: Test262Error: Expected SameValue(«0», «1») to be true
 built-ins/AsyncFromSyncIteratorPrototype/next/for-await-iterator-next-rejected-promise-close.js
@@ -481,14 +380,9 @@ built-ins/Date/prototype/toJSON/to-object.js
 built-ins/Date/prototype/toJSON/to-primitive-symbol.js
 built-ins/Date/prototype/toJSON/to-primitive-value-of.js
 
-# built-ins/DisposableStack: 7 failing (runtime-error 7); most often unsupported runtime operation: AsyncDisposableStack
+# built-ins/DisposableStack: 2 failing (runtime-error 2); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
 built-ins/DisposableStack/prototype-from-newtarget-abrupt.js
 built-ins/DisposableStack/prototype-from-newtarget-custom.js
-built-ins/DisposableStack/prototype/adopt/this-does-not-have-internal-disposablestate-throws.js
-built-ins/DisposableStack/prototype/defer/this-does-not-have-internal-disposablestate-throws.js
-built-ins/DisposableStack/prototype/dispose/this-does-not-have-internal-disposablestate-throws.js
-built-ins/DisposableStack/prototype/move/this-does-not-have-internal-disposablestate-throws.js
-built-ins/DisposableStack/prototype/use/this-does-not-have-internal-disposablestate-throws.js
 
 # built-ins/Error: 3 failing (runtime-error 3); most often execution trapped or output failed
 built-ins/Error/cause_abrupt.js

@@ -101,7 +101,8 @@ static __attribute__((noinline)) void ta_trace_brand(ta_heap_trace *trace, const
     if (object->value.ordinary.brand == TA_BRAND_DATE || object->value.ordinary.brand == TA_BRAND_COLLECTION ||
         object->value.ordinary.brand == TA_BRAND_TEXTENCODER || object->value.ordinary.brand == TA_BRAND_TEXTDECODER ||
         object->value.ordinary.brand == TA_BRAND_FINALIZATION || object->value.ordinary.brand == TA_BRAND_INTL ||
-        object->value.ordinary.brand == TA_BRAND_TEMPORAL || object->value.ordinary.brand == TA_BRAND_DISPOSABLE) return;
+        object->value.ordinary.brand == TA_BRAND_TEMPORAL || object->value.ordinary.brand == TA_BRAND_DISPOSABLE ||
+        object->value.ordinary.brand == TA_BRAND_ASYNC_DISPOSABLE) return;
     if (object->value.ordinary.brand == TA_BRAND_UINT8ARRAY) {
         const ta_byte_box *box = (const ta_byte_box *)object->value.ordinary.record;
         if (box->store) ta_mark_id(trace, box->store);

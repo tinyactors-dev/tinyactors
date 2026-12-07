@@ -499,7 +499,7 @@ static void ta_note_families(const ta_leaf_list *list, uint32_t j, ta_source_fac
     /* URL and URLSearchParams: their prototype's native setters make a write look for a setter on the
      * chain (ta_has_native_setters), which only a program that names them pays. */
     if (ta_text_is(text, "URL") || ta_text_is(text, "URLSearchParams")) facts->families |= TA_FAMILY_URL;
-    static const char *const collections[] = {"Map", "Set", "WeakMap", "WeakSet", "WeakRef", "DisposableStack"};
+    static const char *const collections[] = {"Map", "Set", "WeakMap", "WeakSet", "WeakRef", "DisposableStack", "AsyncDisposableStack"};
     for (size_t i = 0; i < sizeof collections / sizeof collections[0]; ++i)
         if (ta_text_is(text, collections[i])) facts->families |= TA_FAMILY_COLLECTIONS;
     if (ta_text_is(text, "Temporal")) facts->families |= TA_FAMILY_TEMPORAL;

@@ -984,7 +984,18 @@ bool ta_sum_precise_start(ta_tinyscript_executor *state, const ta_iterator_metho
  * walked, each value's callback a request, the groups made in C; the frame and count as above. */
 bool ta_group_by_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_iterate_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
-/* disposable.c: DisposableStack.prototype's use and dispose, the frame and count as ta_iterator_method's:
+/* promise.c, for a native driver that awaits: a new %Promise%, pushed; FulfillPromise or
+ * RejectPromise; and Await(value) from a driver that then ends its step. When value settles, a new
+ * driver of kind starts at fulfilled or rejected with the first TA_DRIVER_SLOTS - 2 of operands and
+ * the settled value as its last operand, from a promise job. *waiting is false when the reaction is
+ * attached already; true when reading value's constructor or then needs guest code, a request
+ * whose outcome step takes (returned: attached; threw: Await threw that). */
+bool ta_promise_make(ta_tinyscript_executor *state);
+typedef struct { ta_binary64 promise, value; bool rejected; } ta_promise_conclusion;
+bool ta_promise_conclude(ta_tinyscript_executor *state, const ta_promise_conclusion *conclusion);
+typedef struct { ta_binary64 value; const ta_binary64 *operands; uint8_t kind; uint32_t fulfilled, rejected, step; bool *waiting; } ta_driver_await_spec;
+bool ta_promise_await_driver(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_await_spec *spec);
+/* disposable.c: DisposableStack.prototype's use and dispose, and AsyncDisposableStack.prototype's use and disposeAsync, the frame and count as ta_iterator_method's:
  * answered at once when no guest code can run, else on the driver TA_DRIVER_DISPOSE, which reads use's
  * @@dispose and calls dispose's methods, the last pushed first, as requests. */
 bool ta_disposable_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
