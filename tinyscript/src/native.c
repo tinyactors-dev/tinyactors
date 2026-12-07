@@ -1354,6 +1354,8 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             ((items == TA_ARRAY || items == TA_ITERATOR) && ta_has_guest_accessors(state)))
             return ta_array_from_start(state, &(ta_iterator_method){id, frame, count, base, truth_result});
     }
+    if (!construct && id == TA_NATIVE_STATIC_ARRAY_OF && ta_tag_kind(frame[1].bits) == TA_NATIVE && !ta_from_makes_array(frame[0]))
+        return ta_array_of_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
     if (!construct && (id == TA_NATIVE_STATIC_OBJECT_GROUPBY || id == TA_NATIVE_STATIC_MAP_GROUPBY) && ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_group_by_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
     if (!construct && (id == TA_NATIVE_PROTO_URLSEARCHPARAMS_FOREACH || id == TA_NATIVE_PROTO_HEADERS_FOREACH) &&

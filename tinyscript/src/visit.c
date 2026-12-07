@@ -2538,6 +2538,24 @@ bool ta_array_from_start(ta_tinyscript_executor *state, const ta_iterator_method
         .prototype = ta_iterate_number(0), .callback = record, .mode = TA_ITERATE_ARRAY_FROM, .truth_result = call->truth_result});
 }
 
+/* Array.of with a this that is a constructor other than Array (23.1.2.3): Array.from's array-like
+ * steps over the arguments, kept in an array no guest code sees: Construct(C, « len »), each
+ * CreateDataPropertyOrThrow, then Set(A, "length", len, true). */
+bool ta_array_of_start(ta_tinyscript_executor *state, const ta_iterator_method *call)
+{
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    if (!ta_array_from_arguments(state, (ta_native_arguments){call->frame + 2, call->count}, false)) return false;
+    ta_binary64 items = ta_pop_slot(state);
+    const ta_binary64 parts[TA_FROM_PARTS] = {call->frame[0], undefined, undefined, ta_iterate_number(0)};
+    if (!ta_push_slot(state, items) || !ta_array_from_arguments(state, (ta_native_arguments){parts, TA_FROM_PARTS}, false)) return false;
+    ta_binary64 record = ta_pop_slot(state);
+    state->hot.value_count = call->base;
+    if (!ta_iterate_start(state, &(ta_iterate_request){.iterable = items, .method = undefined, .target = undefined,
+            .prototype = ta_iterate_number(0), .callback = record, .mode = TA_ITERATE_ARRAY_FROM, .truth_result = call->truth_result})) return false;
+    ta_driver_continue(ta_frame_top(state), ta_iterate_step(TA_ITERATE_ARRAY_FROM, TA_ITERATE_AF_LIKE));
+    return true;
+}
+
 bool ta_sum_precise_start(ta_tinyscript_executor *state, const ta_iterator_method *call)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0), items = call->count ? call->frame[2] : undefined;

@@ -1021,6 +1021,7 @@ bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_m
 /* Array.from(items, mapfn, thisArg) with a constructor other than Array as this, on the iteration
  * driver: the frame and count as ta_iterator_method's (its id unused). */
 bool ta_array_from_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
+bool ta_array_of_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 /* Math.sumPrecise(items) on the iteration driver: items' iterator walked (a built-in one in C), each
  * value a Number added exactly in C, any other value a TypeError that closes the iterator. */
 bool ta_sum_precise_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
