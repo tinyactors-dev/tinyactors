@@ -287,8 +287,8 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
         if (typed && ta_typed_indices(typed) && ta_numeric_key(&property->key)) {
             /* A typed array's [[Set]] of a numeric key (10.4.5.5): its element when it is the receiver;
              * else nothing for an index that is not valid, and an ordinary set on the receiver for one that is. */
-            /* An immutable one's element is read-only: false for it, as for a valid index below. */
-            if (ta_immutable_view(typed) && (holder.bits == owner.bits || ta_typed_valid_index(typed, &property->key))) return true;
+            /* An immutable one's [[Set]] is false for every numeric key, whatever the receiver. */
+            if (ta_immutable_view(typed)) return true;
             if (holder.bits == owner.bits) {
                 ta_record *element = ta_writable_record(state, typed);
                 if (!element) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -670,6 +670,13 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition
         }
         bool accepted = ta_typed_valid_index(record, &key) && ta_desc_bool(&input, TA_DESC_CONFIGURABLE, true) &&
             ta_desc_bool(&input, TA_DESC_ENUMERABLE, true) && !accessor && ta_desc_bool(&input, TA_DESC_WRITABLE, true);
+        if (ta_desc_has(&input, TA_DESC_VALUE)) {
+            /* The index is checked before the value converts: a retry after a guest conversion
+             * that detached the buffer keeps the answer of the first check. */
+            double kept = accepted;
+            if (!ta_replay_snapshot(state, &kept)) return false;
+            accepted = kept != 0;
+        }
         if (accepted && ta_desc_has(&input, TA_DESC_VALUE)) {
             ta_record *element = ta_writable_record(state, record);
             if (!element) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);

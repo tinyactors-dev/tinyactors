@@ -430,6 +430,13 @@ static bool ta_chain_find(const ta_tinyscript_executor *state, ta_key_query quer
         } else if (id) {
             const ta_record *record = ta_record_at(state, id);
             found = record && ta_record_own(record, key, value);
+            /* A typed array answers every numeric key itself (10.4.5), never its chain: an element
+             * it holds as a BigInt, or an index it does not hold, is for its [[Get]], [[Set]] or
+             * [[HasProperty]], which the general path runs from the mark a Proxy gives. */
+            if (!found && record && __builtin_expect(ta_typed_indices(record), 0) && ta_numeric_key(key)) {
+                *value = ta_proxy_on_chain();
+                found = true;
+            }
         } else if (key->type == TA_STRING && ta_equal(key->tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name})) {
             *value = ta_tag_prefix(0);
             found = true;

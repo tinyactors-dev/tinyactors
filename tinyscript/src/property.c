@@ -750,15 +750,28 @@ static inline bool ta_private_reference(const ta_tinyscript_executor *state, uin
         intrinsic == TA_INTRINSIC_PROPERTY_WRITE || intrinsic == TA_INTRINSIC_PROPERTY_READ);
 }
 
-/* An access whose lookup met a Proxy on the chain of request's proxy (ta_proxy_on_chain): that
- * proxy's [[Get]], [[Set]] or [[HasProperty]], with the original receiver. */
+/* An access whose lookup met a Proxy or a typed array's numeric key on the chain of request's proxy
+ * (ta_proxy_on_chain): that object's [[Get]], [[Set]] or [[HasProperty]], with the original receiver. */
 static __attribute__((noinline, cold)) bool ta_proxy_chain_access(ta_tinyscript_executor *state, ta_proxy_request request, ta_accessor_call *call)
 {
     ta_key key;
     if (!ta_property_key(state, request.name, &key)) return false;
-    if (!ta_chain_holder(state, (ta_key_query){request.proxy, &key}, &request.proxy) || !ta_proxy_object(state, request.proxy))
-        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_chain_holder(state, (ta_key_query){request.proxy, &key}, &request.proxy)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ta_byte_array_at(state, request.proxy))
+        return ta_typedarray_access(state, &(ta_typed_access){request.intrinsic, request.proxy, request.receiver, request.value, &key, call});
+    if (!ta_proxy_object(state, request.proxy)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     return ta_proxy_access(state, &request, call);
+}
+
+/* Whether a write of a numeric key to receiver, whose parent is parent, meets a typed array on the
+ * chain before an object holding the key: that typed array's [[Set]] answers (10.4.5.5), never
+ * the receiver's own definition. A parent that is Object.prototype (0) or Array.prototype (0 in an
+ * array) has none on its chain, so only another parent is looked through. */
+static bool ta_typed_parent(const ta_tinyscript_executor *state, ta_key_query query, ta_binary64 parent)
+{
+    uint64_t met;
+    return parent.bits && parent.bits != ta_pack_value(TA_RECORD, 0).bits && ta_numeric_key(query.key) &&
+        ta_chain_lookup(state, query, &met) && met == ta_proxy_on_chain();
 }
 
 static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_access_request request, ta_accessor_call *call)
@@ -883,6 +896,8 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
             uint64_t raw;
             if (ta_chain_lookup(state, (ta_key_query){receiver, &pair.key}, &raw) && ta_tag_kind(raw) == TA_ACCESSOR) {
                 if (record && ta_typed_indices(record) && ta_numeric_key(&pair.key)) return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key, call});
+                if (raw == ta_proxy_on_chain()) /* A typed array on the chain (no Proxy: it was looked for above). */
+                    return ta_proxy_chain_access(state, (ta_proxy_request){intrinsic, receiver, name, value, actual ? *actual : original, false}, call);
                 ta_accessor_descriptor accessor;
                 if (!ta_accessor_pair(state, raw, &accessor)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
                 if (!ta_callable(accessor.set)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Property has no setter");
@@ -916,6 +931,8 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
         if (write) {
             if (__builtin_expect(ta_typed_indices(record), 0) && ta_numeric_key(&pair.key)) /* [[Set]] of a typed array's (10.4.5.5). */
                 return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key, call});
+            if (__builtin_expect(ta_typed_parent(state, (ta_key_query){receiver, &pair.key}, record->prototype), 0))
+                return ta_proxy_chain_access(state, (ta_proxy_request){intrinsic, receiver, name, value, actual ? *actual : original, false}, call);
             ta_record *writable = ta_writable_record_key(state, record, &pair.key);
             if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             if (!ta_put_data_field(state, writable, &pair)) return false;
@@ -942,6 +959,8 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
         return ta_push_slot(state, value);
     }
     if (write) {
+        if (__builtin_expect(ta_typed_parent(state, (ta_key_query){receiver, &pair.key}, array->prototype), 0))
+            return ta_proxy_chain_access(state, (ta_proxy_request){intrinsic, receiver, name, value, actual ? *actual : original, false}, call);
         ta_array *writable = ta_writable_array(state, array, ta_unpack_scalar(receiver));
         if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         if (!ta_array_put(state, writable, &pair)) return false;
@@ -974,7 +993,7 @@ bool ta_record_write_plain(ta_tinyscript_executor *state, ta_record_write *write
     if (!record || ta_typed_indices(record)) return true;
     ta_map_pair pair = {.value = write->value.bits};
     if (!ta_property_key(state, write->name, &pair.key)) return false;
-    if (pair.key.type != TA_STRING || ta_equal(pair.key.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name}) ||
+    if (pair.key.type != TA_STRING || ta_numeric_key(&pair.key) || ta_equal(pair.key.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name}) ||
         ta_error_stack_key(state, &pair.key) || ta_readonly_property(state, write->receiver, &pair.key)) return true;
     /* A setter on the chain runs instead (the general path's set plan). */
     uint64_t raw;

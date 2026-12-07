@@ -98,7 +98,7 @@ built-ins/GeneratorFunction/proto-from-ctor-realm.js
 built-ins/Iterator/zip/result-is-iterator.js
 built-ins/Iterator/zipKeyed/result-is-iterator.js
 
-# built-ins/Object: 43 failing (runtime-error 43); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Object: 17 failing (0 run now: none; 17 not run)
 built-ins/Object/entries/observable-operations.js
 built-ins/Object/getOwnPropertyDescriptors/observable-operations.js
 built-ins/Object/keys/property-traps-order-with-proxied-array.js
@@ -153,15 +153,12 @@ built-ins/TypedArray/prototype/set/this-backed-by-resizable-buffer.js
 built-ins/TypedArray/prototype/slice/resize-count-bytes-to-zero.js
 built-ins/TypedArray/prototype/slice/speciesctor-destination-backed-by-immutable-buffer.js
 
-# built-ins/TypedArrayConstructors: 10 failing (runtime-error 10); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/TypedArrayConstructors: 7 failing (runtime-error 7); most often unsupported runtime operation: a Proxy with no set trap but a getOwnPropertyDescriptor or defineProperty trap (not built yet)
 built-ins/TypedArrayConstructors/ctors/object-arg/iterated-array-with-modified-array-iterator.js
-built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/tonumber-value-detached-buffer.js
-built-ins/TypedArrayConstructors/internals/DefineOwnProperty/tonumber-value-detached-buffer.js
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/abrupt-from-ordinary-has-parent-hasproperty.js
 built-ins/TypedArrayConstructors/internals/HasProperty/abrupt-from-ordinary-has-parent-hasproperty.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-canonical-invalid-index-prototype-chain-set.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-valid-index-prototype-chain-set.js
-built-ins/TypedArrayConstructors/internals/Set/immutable-buffer-key-is-canonical-prototype-chain-strict.js
 built-ins/TypedArrayConstructors/internals/Set/key-is-canonical-invalid-index-prototype-chain-set.js
 built-ins/TypedArrayConstructors/internals/Set/key-is-valid-index-prototype-chain-set.js
 

@@ -1243,6 +1243,25 @@ for-in get
 [ [ 'source', 'import' ] ]
 </stdout></command>
   </case>
+  <case id="typed-array-on-chain">
+    <description>A typed array on an object's chain answers every numeric key itself (10.4.5): an index it holds is read through it and written as the receiver's own; an index it does not hold reads as undefined, is not in the object and is never created by a write; a BigInt element reads through it; and an accessor of the same index on its prototype is never reached. Before, a write past its length created the property, and a BigInt element or a missing index read the prototype's accessor. The expected text is Node 22's.</description>
+    <file name="chain.js">"use strict";
+const cents = new Int32Array([1250, 499]);
+const invoice = Object.create(cents);
+invoice[1] = 520; invoice[7] = 1; invoice.note = "late";
+console.log(cents.join(), Object.keys(invoice).join(), invoice[7], 7 in invoice, 1 in invoice);
+const lines = Object.setPrototypeOf([], cents); lines[4] = 3;
+console.log(lines.length, Object.hasOwn(lines, 4));
+const totals = Object.create(new BigInt64Array([9000n])); totals[0] += 1n;
+console.log(totals[0], Object.getPrototypeOf(totals)[0]);
+Object.defineProperty(Int32Array.prototype, 3, { get() { return "prototype"; }, set(v) { throw new Error("unreachable"); }, configurable: true });
+invoice[3] = 2;
+console.log(invoice[3], Object.hasOwn(invoice, 3), Reflect.set(cents, 3, 2, invoice));</file>
+    <command args="run --script chain.js"><stdout>1250,499 1,note undefined false true
+0 false
+9001n 9000n
+undefined false true</stdout></command>
+  </case>
   <case id="global-key-then-builtin">
     <description>A new key on globalThis leaves the built-ins as they were, and a built-in replaced after it is still seen, by a bare name and through the global object.</description>
     <file name="global-key.js">globalThis.config ??= { currency: 'EUR' };

@@ -1095,9 +1095,9 @@ bool ta_typedarray_access(ta_tinyscript_executor *state, const ta_typed_access *
     if (access->intrinsic == TA_INTRINSIC_PROPERTY_HAS) return ta_push(state, valid);
     if (access->intrinsic != TA_INTRINSIC_PROPERTY_WRITE)
         return valid ? ta_push_element(state, box, (size_t)access->key->value) : ta_push_slot(state, ta_pack_value(TA_VOID, 0));
-    /* An immutable one's [[Set]] is false for its own elements and for a valid index of another
-     * receiver (OrdinarySet meets a read-only element); a strict assignment throws. */
-    if (box->immutable && (valid || access->target.bits == access->receiver.bits)) return ta_immutable_error(state);
+    /* An immutable one's [[Set]] is false for every numeric key, whatever the receiver; a strict
+     * assignment throws. */
+    if (box->immutable) return ta_immutable_error(state);
     /* [[Set]] (10.4.5.5) with another receiver: an invalid index is ignored; a valid one is an
      * ordinary set on that receiver (OrdinarySet, as Reflect.set makes it). */
     if (access->target.bits != access->receiver.bits) {
