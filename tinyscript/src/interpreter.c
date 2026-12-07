@@ -2745,11 +2745,35 @@ static __attribute__((noinline)) ta_bc_step_result ta_bc_intrinsic_slow(ta_tinys
     return TA_BC_STEP_CONTINUE;
 }
 
+/* A string's UTF-16 units, read at once for the references most strings have: a code unit (single,
+ * its storage), a string the session made, or the image's literal; ta_string_view_at reads the rest
+ * (a code point past the first plane and the names every image shares, just above them). */
+static inline __attribute__((always_inline)) bool ta_bc_string_units(const ta_tinyscript_executor *invocation, double ref, ta_string_view *view)
+{
+    if (ref < 0 && ref > (double)TA_PROTO_NAME_REFERENCE + 4096.0) {
+        const ta_object *object = ta_object_at(invocation, -ref, TA_OBJECT_STRING);
+        if (!object) return false;
+        view->units = (ta_bytes){object->value.string.storage->data, object->value.string.length};
+        return true;
+    }
+    if (ref >= 0 && ref < (double)TA_LINKED_BASE) return ta_literal_utf16_at(invocation->module->data, (uint32_t)ref, &view->units);
+    if (ref > (double)INT32_MIN && ref <= (double)INT32_MIN + 0x10000) {
+        uint32_t unit = (uint32_t)(ref - (double)INT32_MIN) - 1u;
+        view->single[0] = (uint8_t)unit;
+        view->single[1] = (uint8_t)(unit >> 8);
+        view->units = (ta_bytes){view->single, 2};
+        return true;
+    }
+    return ta_string_view_at(invocation, ref, view);
+}
+
 static __attribute__((noinline)) int ta_bc_strings_equal(const ta_tinyscript_executor *invocation, double left_ref, double right_ref)
 {
+    /* Two code points (or empty strings) are the same string only by the same reference. */
+    if (left_ref <= (double)INT32_MIN + 0x110000 && right_ref <= (double)INT32_MIN + 0x110000) return left_ref == right_ref;
     ta_string_view left_view, right_view;
-    if (!ta_string_view_at(invocation, left_ref, &left_view) ||
-        !ta_string_view_at(invocation, right_ref, &right_view)) return -1;
+    if (!ta_bc_string_units(invocation, left_ref, &left_view) ||
+        !ta_bc_string_units(invocation, right_ref, &right_view)) return -1;
     return left_view.units.length == right_view.units.length && ta_equal(left_view.units, right_view.units);
 }
 
