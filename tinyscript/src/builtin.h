@@ -1307,6 +1307,7 @@ bool ta_error_from_reply(ta_tinyscript_executor *state, ta_binary64 data);
 
 /* builtin-json.c */
 bool ta_parse_json(ta_tinyscript_executor *state);
+bool ta_parse_json_source(ta_tinyscript_executor *state, ta_binary64 *snapshot);
 bool ta_stringify_json(ta_tinyscript_executor *state);
 bool ta_bc_json_stringify(ta_tinyscript_executor *state, ta_binary64 value, ta_binary64 *result);
 bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argument);

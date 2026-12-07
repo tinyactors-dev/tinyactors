@@ -54,9 +54,34 @@ static bool ta_json_string_value(ta_tinyscript_executor *state, const ta_json_to
 
 typedef struct ta_json_frame {
     struct ta_json_frame *previous;
-    ta_binary64 container, key;
+    ta_binary64 container, key, snapshot;
     bool object;
 } ta_json_frame;
+
+static bool ta_json_raw_slice(ta_tinyscript_executor *state, ta_bytes raw, ta_binary64 *value)
+{
+    if (raw.length <= 2) {
+        double ref = INT32_MIN;
+        if (raw.length == 2) ref += 1u + raw.data[0] + ((uint32_t)raw.data[1] << 8);
+        *value = ta_pack_value(TA_STRING, ref);
+        return true;
+    }
+    ta_buffer *storage = ta_allocate(ta_heap_arena(state), sizeof *storage, _Alignof(ta_buffer));
+    uint8_t *units = ta_allocate(ta_heap_arena(state), raw.length, 1);
+    if (!storage || !units) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_copy(units, raw.data, raw.length);
+    *storage = (ta_buffer){units, raw.length, raw.length};
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_STRING, .value.string = {storage, (uint32_t)raw.length, 0}})) return false;
+    *value = ta_pack_value(TA_STRING, ta_pop(state));
+    return true;
+}
+
+static bool ta_json_snap_pair(ta_tinyscript_executor *state, const ta_binary64 pair[2], ta_binary64 *out)
+{
+    if (!ta_array_from_arguments(state, (ta_native_arguments){pair, 2}, false)) return false;
+    *out = ta_pop_slot(state);
+    return true;
+}
 
 /* The reader and the token it read last. */
 typedef struct { ta_json_reader *reader; ta_json_token *token; } ta_json_cursor;
@@ -74,8 +99,10 @@ static bool ta_json_member(ta_tinyscript_executor *state, ta_json_frame *frame, 
 }
 
 /* JSON containers are built directly in the guest heap. Frames are reused
- * across siblings, so scratch space depends on nesting depth. */
-bool ta_parse_json(ta_tinyscript_executor *state)
+ * across siblings, so scratch space depends on nesting depth. When snapshot
+ * is non-NULL, builds a parallel parse-node tree ([original, payload]) for
+ * JSON.parse reviver context.source (25.5.1.1). */
+static bool ta_parse_json_with(ta_tinyscript_executor *state, ta_binary64 *snapshot)
 {
     ta_binary64 reviver = ta_pop_slot(state), source = ta_pop_slot(state);
     if (ta_tag_kind(source.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
@@ -87,30 +114,60 @@ bool ta_parse_json(ta_tinyscript_executor *state)
     ta_json_frame local_frames[16];
     uint32_t local_used = 0;
     ta_json_frame *frame = NULL, *spare = NULL;
-    ta_binary64 value;
+    ta_binary64 value, snap = ta_pack_value(TA_VOID, 0);
     for (;;) {
         switch (token.kind) {
             case TA_JSON_TEXT:
                 if (!ta_json_string_value(state, &token, &value)) return false;
+                if (snapshot) {
+                    ta_binary64 raw_str;
+                    if (!ta_json_raw_slice(state, (ta_bytes){token.text.data - 2, token.text.length + 4}, &raw_str) ||
+                        !ta_json_snap_pair(state, (const ta_binary64[2]){value, raw_str}, &snap)) return false;
+                }
                 break;
             case TA_JSON_NUMBER:
                 if (!ta_parse_number(token.text, TA_NUMBER_STRING, &value.number)) return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid JSON text");
+                if (snapshot) {
+                    ta_binary64 raw_str;
+                    if (!ta_json_raw_slice(state, token.text, &raw_str) ||
+                        !ta_json_snap_pair(state, (const ta_binary64[2]){value, raw_str}, &snap)) return false;
+                }
                 break;
-            case TA_JSON_TRUE: case TA_JSON_FALSE: value = ta_pack_value(TA_BOOLEAN, token.kind == TA_JSON_TRUE); break;
-            case TA_JSON_NULL: value = ta_pack_value(TA_NULL, 0); break;
+            case TA_JSON_TRUE: case TA_JSON_FALSE:
+                value = ta_pack_value(TA_BOOLEAN, token.kind == TA_JSON_TRUE);
+                if (snapshot) {
+                    if (!ta_ascii_value(state, ta_text(token.kind == TA_JSON_TRUE ? "true" : "false")) ||
+                        !ta_json_snap_pair(state, (const ta_binary64[2]){value, ta_pop_slot(state)}, &snap)) return false;
+                }
+                break;
+            case TA_JSON_NULL:
+                value = ta_pack_value(TA_NULL, 0);
+                if (snapshot) {
+                    if (!ta_ascii_value(state, ta_text("null")) ||
+                        !ta_json_snap_pair(state, (const ta_binary64[2]){value, ta_pop_slot(state)}, &snap)) return false;
+                }
+                break;
             case TA_JSON_OBJECT: case TA_JSON_ARRAY: {
                 bool object = token.kind == TA_JSON_OBJECT;
                 if (object ? !ta_literal_operation(state, TA_INTRINSIC_OBJECT_LITERAL) :
                              !ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
                 value = ta_pack_value(object ? TA_RECORD : TA_ARRAY, ta_pop(state));
+                ta_binary64 children = ta_pack_value(TA_VOID, 0);
+                if (snapshot) {
+                    if (object ? !ta_new_record(state, NULL, NULL) : !ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+                    children = ta_pack_value(object ? TA_RECORD : TA_ARRAY, ta_pop(state));
+                }
                 token = ta_json_next(&reader);
-                if (token.kind == (object ? TA_JSON_CLOSE_OBJECT : TA_JSON_CLOSE_ARRAY)) break;
+                if (token.kind == (object ? TA_JSON_CLOSE_OBJECT : TA_JSON_CLOSE_ARRAY)) {
+                    if (snapshot && !ta_json_snap_pair(state, (const ta_binary64[2]){value, children}, &snap)) return false;
+                    break;
+                }
                 ta_json_frame *next = spare;
                 if (next) spare = next->previous;
                 else if (local_used < sizeof local_frames / sizeof local_frames[0]) next = &local_frames[local_used++];
                 else next = ta_allocate(ta_heap_arena(state), sizeof *next, _Alignof(ta_json_frame));
                 if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-                *next = (ta_json_frame){.previous = frame, .container = value, .object = object};
+                *next = (ta_json_frame){.previous = frame, .container = value, .snapshot = children, .object = object};
                 frame = next;
                 if (!ta_json_member(state, frame, (ta_json_cursor){&reader, &token})) return false;
                 continue;
@@ -123,12 +180,23 @@ bool ta_parse_json(ta_tinyscript_executor *state)
                 ta_map_pair pair = {.value = value.bits};
                 if (!ta_property_key(state, frame->key, &pair.key)) return false;
                 if (!ta_put_data_field(state, ta_new_record_at(state, ref), &pair)) return false;
+                if (snapshot) {
+                    ta_map_pair spair = {.key = pair.key, .value = snap.bits};
+                    if (!ta_put_data_field(state, ta_new_record_at(state, ta_unpack_scalar(frame->snapshot)), &spair)) return false;
+                }
             } else {
                 ta_array *array = ta_new_array_at(state, ref);
                 if (array->length == UINT32_MAX) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-                ta_map_pair pair = {.key = ta_index_key(array->length), .value = value.bits};
+                uint32_t index = array->length;
+                ta_map_pair pair = {.key = ta_index_key(index), .value = value.bits};
                 if (!ta_array_put(state, array, &pair)) return false;
                 ++array->length;
+                if (snapshot) {
+                    ta_array *sarr = ta_new_array_at(state, ta_unpack_scalar(frame->snapshot));
+                    ta_map_pair spair = {.key = ta_index_key(index), .value = snap.bits};
+                    if (!ta_array_put(state, sarr, &spair)) return false;
+                    ++sarr->length;
+                }
             }
             token = ta_json_next(&reader);
             if (token.kind == TA_JSON_COMMA) {
@@ -139,6 +207,7 @@ bool ta_parse_json(ta_tinyscript_executor *state)
             if (token.kind != (frame->object ? TA_JSON_CLOSE_OBJECT : TA_JSON_CLOSE_ARRAY))
                 return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid JSON text");
             value = frame->container;
+            if (snapshot && !ta_json_snap_pair(state, (const ta_binary64[2]){value, frame->snapshot}, &snap)) return false;
             ta_json_frame *finished = frame;
             frame = finished->previous;
             finished->previous = spare;
@@ -148,9 +217,20 @@ bool ta_parse_json(ta_tinyscript_executor *state)
             if (ta_json_next(&reader).kind != TA_JSON_END) return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid JSON text");
             uint8_t kind = ta_tag_kind(reviver.bits);
             if (kind == TA_FUNCTION || kind == TA_NATIVE) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+            if (snapshot) *snapshot = snap;
             return ta_push_slot(state, value);
         }
     }
+}
+
+bool ta_parse_json(ta_tinyscript_executor *state)
+{
+    return ta_parse_json_with(state, NULL);
+}
+
+bool ta_parse_json_source(ta_tinyscript_executor *state, ta_binary64 *snapshot)
+{
+    return ta_parse_json_with(state, snapshot);
 }
 
 typedef struct ta_json_container {
