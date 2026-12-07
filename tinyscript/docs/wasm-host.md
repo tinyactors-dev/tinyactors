@@ -263,9 +263,14 @@ the runtime keeps one host frame per entry from the engine:
   calls `run_interpreted/N`, which starts it on the run loop above the
   callback's host frame, as for any other caller.
 
-`bench/reduction.js`, whose time is in callbacks a driver calls, went
-from 0.77 to 0.27 ms on Node.js (2026-12-07, the machine of the speed
-table).
+A callback that is a single pure register block never reaches the
+hook: the visit driver and sort run it inline, on the runtime's
+interpreter (`ta_run_fast_function`), without the driver's round trip
+per element. With that inline path turned off on the wasm host,
+`callbacks` goes from 0.46 to 0.25 ms and `closures` from 0.82 to
+0.39 ms, while `reduction` goes from 0.71 to about 1.0 ms. Its
+callback is trivial, so the driver's per-element round trip outweighs
+what the engine saves.
 
 ## Collection
 
@@ -348,32 +353,32 @@ module's globals.
 ## Speed
 
 Median warm milliseconds of one call of `main` (11 runs), on
-2026-12-06, an Intel Xeon at 2.60 GHz (4 CPUs, an Amp orb), Node.js
-26.13.1: `tinyscript run` and QuickJS-ng natively
+2026-12-07 (`main` at 4b7480ab), an Intel Xeon at 2.60 GHz (4 CPUs, an
+Amp orb), Node.js 26.13.1: `tinyscript run` and QuickJS-ng natively
 (`build/benchmark/engines`), the `--target wasm-host` module with
 `tinyscript-runtime.wasm` on Node.js (`tests/wasm-host/bench.mjs`), and
 quickjs-wasi on Node.js (`bench/quickjs-wasi/run.mjs`).
 
 | Workload | tinyscript (native) | QuickJS-ng (native) | wasm-host (Node.js) | quickjs-wasi (Node.js) |
 |---|---:|---:|---:|---:|
-| scalar | 3.26 | 9.71 | 0.21 | 11.5 |
-| checksum | 0.21 | 0.45 | 0.36 | 2.34 |
-| calls | 2.72 | 12.1 | 0.21 | 19.2 |
-| reconnect | 11.7 | 37.6 | 0.78 | 42.2 |
-| deadline | 2.60 | 7.74 | 0.13 | 13.6 |
-| collector | 0.31 | 1.18 | (an exported generator) | (differs) |
-| fragments | 0.08 | 0.20 | 0.33 | 0.49 |
-| deduplicate | 1.24 | 6.20 | 1.27 | 9.82 |
-| offsets | 0.39 | 2.53 | 0.69 | 4.60 |
-| recent | 0.38 | 0.99 | 0.97 | 4.53 |
-| backlog | 0.40 | 0.65 | 1.09 | 2.01 |
-| policy | 0.27 | 0.57 | 0.29 | 3.79 |
-| callbacks | 0.43 | 0.85 | 0.23 | 3.06 |
-| closures | 0.75 | 0.95 | 0.43 | 2.69 |
-| reduction | 0.13 | 0.29 | 0.78 | 0.77 |
-| requests | 1.04 | 2.98 | 2.58 | 4.10 |
-| telemetry | 0.06 | 0.14 | 0.34 | 0.82 |
-| dispatch | 5.90 | 12.0 | 1.85 | 17.7 |
+| scalar | 1.80 | 7.96 | 0.19 | 15.1 |
+| checksum | 0.27 | 0.58 | 0.51 | 1.98 |
+| calls | 2.21 | 16.0 | 0.27 | 25.0 |
+| reconnect | 9.63 | 38.4 | 0.68 | 48.1 |
+| deadline | 2.14 | 7.24 | 0.15 | 10.5 |
+| collector | 0.40 | 1.69 | (an exported generator) | (differs) |
+| fragments | 0.08 | 0.20 | 0.36 | 0.97 |
+| deduplicate | 1.25 | 6.65 | 1.42 | 8.48 |
+| offsets | 0.29 | 2.35 | 0.73 | 5.92 |
+| recent | 0.24 | 0.96 | 0.56 | 3.04 |
+| backlog | 0.39 | 0.65 | 0.87 | 2.20 |
+| policy | 0.36 | 0.78 | 0.33 | 2.02 |
+| callbacks | 0.41 | 0.89 | 0.46 | 3.37 |
+| closures | 0.61 | 0.96 | 0.82 | 3.91 |
+| reduction | 0.14 | 0.28 | 0.71 | 0.72 |
+| requests | 1.04 | 3.13 | 1.96 | 4.32 |
+| telemetry | 0.05 | 0.12 | 0.34 | 0.88 |
+| dispatch | 3.56 | 11.9 | 1.96 | 16.3 |
 
 Code that stays in the module (numbers, calls, shapes the compiler
 resolved) runs 10 to 100 times faster than quickjs-wasi and faster than
@@ -392,7 +397,7 @@ can intercept is made by `ta_record_write_plain` (`src/property.c`), the
 general plan's record write without the tests that cannot pass there.
 A write to a dense array at an index it holds, or one past its end,
 stores the element in place. Measured the same way, these two cut
-`requests` from 2.20 to 1.24 ms (the table predates them). Code whose
+`requests` from 2.20 to 1.24 ms. Code whose
 work is in other intrinsics (collections, strings) pays a call through
 `ta_host_run` per intrinsic and lands between the native interpreter
 and quickjs-wasi.
