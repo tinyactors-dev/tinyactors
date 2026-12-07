@@ -1041,7 +1041,7 @@ static void ta_branch(ta_tinyscript_executor *invocation, ta_frame *frame,
  * stack. The free gap between payloads and handles provides planner space.
  * A large live set can exhaust this scratch. Defer the next attempt so a
  * nearly full heap can continue executing allocation-free guest code. */
-static void ta_collect_under_pressure(ta_tinyscript_executor *state)
+void ta_collect_under_pressure(ta_tinyscript_executor *state)
 {
     if (state->hot.managed.spill) {
         state->pressure = true;

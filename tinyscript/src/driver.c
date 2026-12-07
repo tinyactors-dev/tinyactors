@@ -129,6 +129,11 @@ bool ta_driver_resume(ta_tinyscript_executor *state, const ta_instruction *op)
 {
     ta_frame *driver = ta_frame_top(state);
     unsigned at = (unsigned)(op - ta_driver_code);
+    /* No step holds a pointer into the heap yet, and a result is on the value stack: a step that
+     * builds a large result collects as a guest loop's intrinsics do. A throw may be only in the
+     * executor's thrown value, which is no root, so it does not. */
+    if (__builtin_expect(at != TA_DRIVER_THREW && state->hot.managed.capacity - state->hot.managed.used < state->collect_below, 0))
+        ta_collect_under_pressure(state);
     ta_driver_input input = {.how = at == TA_DRIVER_RETURNED ? TA_DRIVER_INPUT_RETURNED : at == TA_DRIVER_THREW ?
         TA_DRIVER_INPUT_THREW : TA_DRIVER_INPUT_STARTED, .value = ta_pack_value(TA_VOID, 0)};
     if (at != TA_DRIVER_CONTINUE && state->hot.value_count > driver->value_base)

@@ -931,7 +931,7 @@ enum {
     TA_ITERATE_FLAT_STEP, TA_ITERATE_FLAT_RESULT, TA_ITERATE_FLAT_DONE, TA_ITERATE_FLAT_VALUE, TA_ITERATE_FLAT_CLOSE,
     TA_ITERATE_FLAT_CLOSE_METHOD, TA_ITERATE_FLAT_CLOSED, TA_ITERATE_CONCAT_ITEM, TA_ITERATE_AF_MADE, TA_ITERATE_AF_LIKE,
     TA_ITERATE_AF_LIKE_LENGTH, TA_ITERATE_AF_LIKE_MADE, TA_ITERATE_AF_LIKE_GET, TA_ITERATE_AF_LIKE_GOT, TA_ITERATE_AF_LIKE_MAPPED,
-    TA_ITERATE_AF_LENGTH, TA_ITERATE_AF_LENGTH_SET, TA_ITERATE_GROUP_KEYED, TA_ITERATE_PHASES = 48
+    TA_ITERATE_AF_LENGTH, TA_ITERATE_AF_LENGTH_SET, TA_ITERATE_GROUP_KEYED, TA_ITERATE_AF_NATIVE, TA_ITERATE_PHASES = 48
 };
 
 static uint32_t ta_iterate_step(unsigned mode, unsigned phase)
@@ -1128,14 +1128,21 @@ static bool ta_from_set_part(ta_tinyscript_executor *state, ta_frame *driver, ta
     return true;
 }
 
-/* A = Construct(C) for an iterable, Construct(C, « len ») for an array-like (at->value, a number). */
+/* A = Construct(C) for an iterable, Construct(C, « len ») for an array-like (at->value, a number);
+ * with a C that is no constructor, an array made in C (ArrayCreate, whose length the end sets). */
 static bool ta_from_construct(ta_tinyscript_executor *state, ta_frame *driver, const ta_iterate_at *at)
 {
     ta_binary64 constructor = ta_from_part(state, driver, TA_FROM_CONSTRUCTOR);
+    bool like = at->phase == TA_ITERATE_AF_LIKE_MADE;
+    if (ta_from_makes_array(constructor)) {
+        if (like && at->value.number > UINT32_MAX) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
+        if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+        driver->locals[TA_ITERATE_THROWN] = ta_pack_value(TA_VOID, 0);
+        return ta_iterate_on(state, driver, (ta_iterate_at){at->mode, at->phase, ta_pack_value(TA_ARRAY, ta_pop(state))});
+    }
     if (!ta_construct_receiver(state, constructor, constructor)) return false;
     ta_binary64 receiver = ta_pop_slot(state);
     driver->locals[TA_ITERATE_THROWN] = receiver; /* What the construction makes when it returns no object. */
-    bool like = at->phase == TA_ITERATE_AF_LIKE_MADE;
     return ta_driver_construct(state, driver, &(ta_driver_call_spec){constructor, receiver, &at->value, like ? 1 : 0,
         ta_iterate_step(at->mode, at->phase)});
 }
@@ -1143,9 +1150,15 @@ static bool ta_from_construct(ta_tinyscript_executor *state, ta_frame *driver, c
 /* CreateDataPropertyOrThrow(A, k, value) without the throw: accepted false where it would; k counts up. */
 typedef struct { ta_binary64 value; bool accepted; } ta_from_element;
 
+static bool ta_from_append(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value);
+
 static bool ta_from_define(ta_tinyscript_executor *state, ta_frame *driver, ta_from_element *element)
 {
     ta_binary64 value = element->value;
+    if (ta_from_makes_array(ta_from_part(state, driver, TA_FROM_CONSTRUCTOR))) { /* Its own array: always accepted. */
+        element->accepted = true;
+        return ta_from_append(state, driver, value);
+    }
     ta_key key;
     if (!ta_property_key(state, driver->locals[TA_ITERATE_KEY], &key)) return false;
     ta_binary64 yes = ta_pack_value(TA_BOOLEAN, 1);
@@ -1156,6 +1169,62 @@ static bool ta_from_define(ta_tinyscript_executor *state, ta_frame *driver, ta_f
     element->accepted = ta_unpack_scalar(ta_pop_slot(state)) != 0;
     driver->locals[TA_ITERATE_KEY].number += 1;
     return true;
+}
+
+/* Array.from's mapping function run here on the value, when it is a fast function and the fuel
+ * lasts (ta_run_fast_function); mapped is false when its call must be a request. */
+typedef struct { ta_binary64 value; bool mapped; } ta_from_mapping;
+
+static bool ta_from_fast_map(ta_tinyscript_executor *state, const ta_frame *driver, ta_from_mapping *mapping)
+{
+    mapping->mapped = false;
+    ta_binary64 mapfn = ta_from_part(state, driver, TA_FROM_MAPFN);
+    const ta_prepared_function *fn = ta_visit_fast_function(state, mapfn);
+    if (!fn || state->native.journal.fuel < 4) return true;
+    const ta_binary64 arguments[2] = {mapping->value, driver->locals[TA_ITERATE_KEY]};
+    ta_cell_undo_log undo = {0};
+    uint32_t limit = state->native.journal.fuel - 2 > UINT32_MAX ? UINT32_MAX : (uint32_t)(state->native.journal.fuel - 2);
+    ta_fast_call call = {.callee = mapfn, .receiver = ta_from_part(state, driver, TA_FROM_THIS), .arguments = arguments,
+        .count = 2, .budget = limit, .undo = &undo};
+    if (!ta_run_fast_function(state, fn, &call)) return state->hot.status == TA_TINYSCRIPT_YIELD && !state->hot.pending_error;
+    state->native.journal.fuel -= (uint64_t)call.cost + 2;
+    mapping->value = call.result;
+    mapping->mapped = true;
+    return true;
+}
+
+/* An element of Array.from's own array (no constructor made it), at the next index. */
+static bool ta_from_append(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value)
+{
+    if (!ta_push_slot(state, driver->locals[TA_ITERATE_TARGET]) || !ta_push_slot(state, driver->locals[TA_ITERATE_KEY]) ||
+        !ta_push_slot(state, value) || !ta_define_array_result(state)) return false;
+    ta_drop(state, 1);
+    driver->locals[TA_ITERATE_KEY].number += 1;
+    return true;
+}
+
+/* Array.from over items whose iteration is built in, stepped in C (each step reads the items as they
+ * are then), each value through the mapping function: here when it is fast, else a request whose
+ * result ta_iterate_added defines before it steps here again. Done, the length is set. */
+static bool ta_from_native(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    for (unsigned taken = 0;; ++taken) {
+        if (taken == TA_VISIT_SKIP) { /* This step's share: the run loop resumes at a safe point. */
+            ta_driver_continue(driver, ta_iterate_step(TA_ITERATE_ARRAY_FROM, TA_ITERATE_AF_NATIVE));
+            return true;
+        }
+        ta_list_step step;
+        if (!ta_native_iterator_step(state, driver->locals[TA_ITERATE_SOURCE], &step)) return false;
+        if (!step.more) return ta_iterate_on(state, driver, (ta_iterate_at){TA_ITERATE_ARRAY_FROM, TA_ITERATE_AF_LENGTH, ta_pack_value(TA_VOID, 0)});
+        ta_from_mapping mapping = {step.value, false};
+        if (!ta_from_fast_map(state, driver, &mapping)) return false;
+        if (!mapping.mapped) {
+            const ta_binary64 arguments[2] = {step.value, driver->locals[TA_ITERATE_KEY]};
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_from_part(state, driver, TA_FROM_MAPFN),
+                ta_from_part(state, driver, TA_FROM_THIS), arguments, 2, ta_iterate_step(TA_ITERATE_ARRAY_FROM, TA_ITERATE_ADDED)});
+        }
+        if (!ta_from_append(state, driver, mapping.value)) return false;
+    }
 }
 
 /* A value the iteration took: added, passed to the callback, or yielded. */
@@ -1293,6 +1362,7 @@ static bool ta_iterate_added(ta_tinyscript_executor *state, ta_frame *driver, ta
             at->phase = TA_ITERATE_PHASES;
             return ta_iterate_close_error(state, driver, &(ta_iterate_fault){mode, {TA_ERROR_TYPEERROR, "Cannot define the array's element"}});
         }
+        if (ta_tag_kind(locals[TA_ITERATE_NEXT].bits) == TA_VOID) at->phase = TA_ITERATE_AF_NATIVE; /* Stepped in C. */
     } else if (mode == TA_ITERATE_GROUP_OBJECT && ta_object_type(ta_tag_kind(at->value.bits))) {
         /* ToPropertyKey of an object, as String(key): a request, whose throw closes the iterator. */
         at->phase = TA_ITERATE_PHASES;
@@ -1327,6 +1397,7 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
 {
     ta_binary64 *locals = driver->locals, undefined = ta_pack_value(TA_VOID, 0);
     ta_binary64 return_key = ta_iterate_key(TA_NATIVE_NAME_REFERENCE + TA_NATIVE_GENERATOR_RETURN);
+    unsigned indices = 0; /* An array-like's elements read in this step. */
     for (;;) {
         ta_driver_got got = TA_DRIVER_GET_VALUE;
         switch (at.phase) {
@@ -1639,13 +1710,22 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
                     at.phase = TA_ITERATE_AF_LENGTH;
                     continue;
                 }
+                if (++indices > TA_VISIT_SKIP) { /* This step's share: the run loop resumes at a safe point. */
+                    ta_driver_continue(driver, ta_iterate_step(at.mode, TA_ITERATE_AF_LIKE_GET));
+                    return true;
+                }
                 got = ta_driver_get(state, driver, &(ta_driver_read){locals[TA_ITERATE_SOURCE], locals[TA_ITERATE_KEY],
                     ta_iterate_step(at.mode, TA_ITERATE_AF_LIKE_GOT), &at.value});
                 at.phase = TA_ITERATE_AF_LIKE_GOT;
                 break;
+            case TA_ITERATE_AF_NATIVE: return ta_from_native(state, driver);
             case TA_ITERATE_AF_LIKE_GOT: {
                 ta_binary64 mapfn = ta_from_part(state, driver, TA_FROM_MAPFN);
-                if (ta_tag_kind(mapfn.bits) != TA_VOID) {
+                ta_from_mapping mapping = {at.value, false};
+                if (!ta_from_fast_map(state, driver, &mapping)) return false;
+                if (mapping.mapped) {
+                    at.value = mapping.value;
+                } else if (ta_tag_kind(mapfn.bits) != TA_VOID) {
                     const ta_binary64 arguments[2] = {at.value, locals[TA_ITERATE_KEY]};
                     return ta_driver_call(state, driver, &(ta_driver_call_spec){mapfn, ta_from_part(state, driver, TA_FROM_THIS), arguments, 2,
                         ta_iterate_step(at.mode, TA_ITERATE_AF_LIKE_MAPPED)});
@@ -1765,6 +1845,20 @@ static bool ta_iterator_concat(ta_tinyscript_executor *state, const ta_iterator_
     return ta_push_slot(state, made) && (!call->truth_result || ta_boolean_result(state));
 }
 
+/* Whether method, read as items' @@iterator, is the built-in one for items of that kind. */
+static bool ta_native_iterable(ta_binary64 method, uint8_t kind)
+{
+    if (ta_tag_kind(method.bits) != TA_NATIVE) return false;
+    uint32_t id = (uint32_t)method.bits;
+    switch (kind) {
+        case TA_ARRAY: return id == TA_NATIVE_ARRAY_VALUES;
+        case TA_STRING: return id == TA_NATIVE_PROTO_STRING_ITERATOR;
+        case TA_MAP: return id == TA_NATIVE_PROTO_MAP_ENTRIES;
+        case TA_SET: return id == TA_NATIVE_PROTO_SET_VALUES;
+        default: return id == TA_NATIVE_PROTO_ITERATOR_ITERATOR; /* TA_ITERATOR */
+    }
+}
+
 bool ta_array_from_start(ta_tinyscript_executor *state, const ta_iterator_method *call)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
@@ -1774,8 +1868,30 @@ bool ta_array_from_start(ta_tinyscript_executor *state, const ta_iterator_method
     const ta_binary64 parts[TA_FROM_PARTS] = {call->frame[0], mapfn, option, ta_iterate_number(0)};
     if (!ta_array_from_arguments(state, (ta_native_arguments){parts, TA_FROM_PARTS}, false)) return false;
     ta_binary64 record = ta_pop_slot(state);
+    /* A plain array from items whose iteration is built in (no getter can run while it reads them,
+     * nor a proxy's trap): their iterator is stepped in C (ta_from_native). The @@iterator read is
+     * not observable then; any other @@iterator found is taken as read. */
+    uint8_t kind = ta_tag_kind(items.bits);
+    ta_binary64 method = undefined;
+    if (ta_from_makes_array(call->frame[0]) && !ta_has_guest_accessors(state) && !ta_proxy_object(state, items) &&
+        (kind == TA_ARRAY || kind == TA_STRING || kind == TA_MAP || kind == TA_SET || kind == TA_ITERATOR)) {
+        if (!ta_push_slot(state, items) || !ta_push_slot(state, ta_pack_value(TA_SYMBOL, TA_WELL_KNOWN_ITERATOR)) ||
+            !ta_property_access(state, TA_INTRINSIC_PROPERTY_READ)) return false;
+        method = ta_pop_slot(state);
+        if (ta_native_iterable(method, kind)) {
+            ta_binary64 iterator;
+            if (!ta_native_iterator(state, items, &iterator) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+            ta_binary64 target = ta_pack_value(TA_ARRAY, ta_pop(state));
+            state->hot.value_count = call->base;
+            if (!ta_iterate_start(state, &(ta_iterate_request){.iterable = iterator, .method = undefined, .target = target,
+                    .prototype = ta_iterate_number(0), .callback = record, .mode = TA_ITERATE_ARRAY_FROM, .direct = true,
+                    .truth_result = call->truth_result})) return false;
+            ta_driver_continue(ta_frame_top(state), ta_iterate_step(TA_ITERATE_ARRAY_FROM, TA_ITERATE_AF_NATIVE));
+            return true;
+        }
+    }
     state->hot.value_count = call->base;
-    return ta_iterate_start(state, &(ta_iterate_request){.iterable = items, .method = undefined, .target = undefined,
+    return ta_iterate_start(state, &(ta_iterate_request){.iterable = items, .method = method, .target = undefined,
         .prototype = ta_iterate_number(0), .callback = record, .mode = TA_ITERATE_ARRAY_FROM, .truth_result = call->truth_result});
 }
 

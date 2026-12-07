@@ -891,8 +891,14 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
     }
     if (!construct && id >= TA_NATIVE_PROTO_ITERATOR_MAP && id <= TA_NATIVE_ITERATOR_WRAP_RETURN && ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_iterator_method_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
-    if (!construct && id == TA_NATIVE_STATIC_ARRAY_FROM && ta_tag_kind(frame[1].bits) == TA_NATIVE && !ta_from_makes_array(frame[0]))
-        return ta_array_from_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
+    if (!construct && id == TA_NATIVE_STATIC_ARRAY_FROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+        /* On the iteration driver (visit.c) unless C walks the items: a plain array's result, no
+         * mapping function, and items whose iteration is built in, with no getter to meet. */
+        uint8_t items = count ? ta_tag_kind(frame[2].bits) : TA_VOID;
+        if (!ta_from_makes_array(frame[0]) || (count > 1 && ta_tag_kind(frame[3].bits) != TA_VOID) || items == TA_RECORD ||
+            ((items == TA_ARRAY || items == TA_ITERATOR) && ta_has_guest_accessors(state)))
+            return ta_array_from_start(state, &(ta_iterator_method){id, frame, count, base, truth_result});
+    }
     if (!construct && (id == TA_NATIVE_STATIC_OBJECT_GROUPBY || id == TA_NATIVE_STATIC_MAP_GROUPBY) && ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_group_by_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
     if (!construct && id == TA_NATIVE_PROTO_URLSEARCHPARAMS_FOREACH && ta_tag_kind(frame[1].bits) == TA_NATIVE) {

@@ -1338,10 +1338,8 @@ bool ta_from_makes_array(ta_binary64 constructor)
 }
 
 /* Whether a member of the wider visitor runs there (d-native-reentry: its callbacks need guest
- * frames), and its visitor arguments. sort and toSorted run there with a callable comparator,
- * Array.from with a mapping function or an ordinary object as items (a guest Symbol.iterator, an
- * array-like) when this makes a plain array; flatMap and toLocaleString always. The
- * natives answer the rest. */
+ * frames), and its visitor arguments. sort and toSorted run there with a callable comparator;
+ * flatMap and toLocaleString always. The natives answer the rest. */
 bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0), receiver = call->frame[0];
@@ -1469,14 +1467,8 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             call->option = ta_pack_value(TA_NUMBER, 0);
             call->route = ta_proxy_object(state, first) != NULL;
             return true;
-        case TA_NATIVE_STATIC_ARRAY_FROM:
-            call->route = ta_from_makes_array(receiver) &&
-                (ta_tag_kind(second.bits) != TA_VOID || ta_tag_kind(first.bits) == TA_RECORD ||
-                 ((ta_tag_kind(first.bits) == TA_ARRAY || ta_tag_kind(first.bits) == TA_ITERATOR) &&
-                  ta_has_guest_accessors(state))); /* an element may be a getter */
-            call->list = first;
-            call->callback = second;
-            call->option = third;
+        case TA_NATIVE_STATIC_ARRAY_FROM: /* The iteration driver takes every call that needs guest code (native.c). */
+            call->route = false;
             return true;
         case TA_NATIVE_PROTO_ARRAY_SORT: case TA_NATIVE_PROTO_ARRAY_TOSORTED:
             call->route = ta_callable(first);

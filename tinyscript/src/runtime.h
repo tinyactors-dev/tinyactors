@@ -747,6 +747,9 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
 typedef struct { ta_binary64 value; ta_buffer scratch; } ta_cbor_export;
 ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_cbor_export source, ta_buffer *output);
 bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tinyscript_collection *result);
+/* interpreter.c: a collection at a boundary where every operand lives in a frame or the value stack,
+ * once the heap's gap is below collect_below: an intrinsic's step, a driver's step. */
+void ta_collect_under_pressure(ta_tinyscript_executor *state);
 
 /* object.c */
 bool ta_text_index(ta_bytes units, const ta_key *key);

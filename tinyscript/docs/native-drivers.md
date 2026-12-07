@@ -38,6 +38,9 @@ outstanding, and 4 otherwise.** The handler covers only position 2, so it catche
 throws and never an error a step raises itself. The unwinder gives the driver's handler the thrown
 value on the value stack, as it gives a tagged catch its payload, so a collection while the run is
 paused between the unwind and the resume finds it there (the executor's thrown value is no root).
+A step that resumes from a result or with no request first collects when the heap's gap is low,
+as an intrinsic's step does, so a driver that builds a large result in a fixed heap reclaims what
+its earlier steps left; one that resumes from a throw does not.
 
 The frame has `TA_DRIVER_SLOTS` (8) locals. Local 0 holds the driver's kind and its step
 (`kind + 256 * step`); locals 1 to 7 hold its operands as values. The collector roots them as it
@@ -287,12 +290,22 @@ steps, for a built-in that takes an iterable. Its modes:
   and a counter, and the value is appended to its key's group, an array made in C when the key has
   none (a Map's key `-0` as `+0`). An object key of `Object.groupBy` is converted by a request,
   `String(key)`; what it or the callback throws closes the iterator.
+- `ARRAY_FROM` is `Array.from` whenever it needs guest code: a mapping function, items that are an
+  ordinary object (a guest `@@iterator` or an array-like), an element that may be a getter, or a
+  `this` that is a constructor (which makes the result, with the length for an array-like, each
+  value defined with CreateDataPropertyOrThrow and `length` set last, a setter as a request). With
+  no constructor the result is an array made in C. Items whose `@@iterator` is the built-in one (an
+  array, a string, a Map, a Set or one of their iterators) are stepped in C, each step reading the
+  items as they are then, and an array-like is read index by index; each mapping call is a request,
+  or runs in the step when the mapping function is a pure register block (`ta_run_fast_function`).
+  A step reads at most 256 values, so the run loop's safe points come between them. Items that
+  are a Proxy are unsupported.
 
 Each property read (`@@iterator`, `next`, `done`, `value`, an entry's `0` and `1`, `return`, the
 adder) is a plain read in C when the object is an ordinary one and the property is data, a getter's
 call when it is an accessor, and `Reflect.get` for a proxy or an exotic object (`ta_driver_get`);
 the calls of the iterator method, `next` and the adder are requests. Each value costs at least
-`next`'s call, so no step loops over the iterable. What the adder throws, an entry that is not an
+`next`'s call, so no step loops over the iterable (but `ARRAY_FROM`'s C stepping, 256 values a step). What the adder throws, an entry that is not an
 object and what reading an entry throws close the iterator: its `return` is read and called, what
 either throws is dropped, and the original exception is thrown. What the iterator's own methods
 throw is thrown as it is.
