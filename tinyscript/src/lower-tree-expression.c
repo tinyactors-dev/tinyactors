@@ -189,6 +189,22 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
         if (!ta_tree_operand(rt) || (right = ta_ir_box(ir, right, site)) == 0) return 0;
         rt = TA_DYNAMIC;
     }
+    /* A numeric operator but + between a Number and a tagged value: the tagged one's ToNumber, then
+     * the Numbers' operation. Its ToNumeric would give a BigInt only to throw the TypeError mixing
+     * throws, which ToNumber throws as well (13.15.3 ApplyStringOrNumericBinaryOperator). A tagged
+     * left converts only after the right is evaluated, so only before a right without effects: a
+     * constant or a local. */
+    uint8_t right_kind = ir->nodes[right].kind;
+    if ((ta_bitwise_operator(opcode) || opcode == TA_OP_F64_SUB || opcode == TA_OP_F64_MUL || opcode == TA_OP_F64_DIV ||
+         opcode == TA_NUMERIC_REMAINDER || opcode == TA_NUMERIC_POWER) &&
+        ((lt == TA_NUMBER && rt == TA_DYNAMIC) ||
+         (lt == TA_DYNAMIC && rt == TA_NUMBER && (right_kind == TA_IR_F64_CONST || right_kind == TA_IR_LOCAL_GET)))) {
+        uint32_t *tagged = lt == TA_DYNAMIC ? &left : &right;
+        *tagged = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_NUMERIC_PLUS,
+            .type = TA_NUMBER, .site = site, .arguments = {(uint32_t[]){*tagged}, 1}});
+        if (*tagged == 0) return 0;
+        lt = rt = TA_NUMBER;
+    }
     bool numbers = lt == TA_NUMBER && rt == TA_NUMBER, dynamic = lt == TA_DYNAMIC || rt == TA_DYNAMIC;
     if (ta_bitwise_operator(opcode)) {
         if (numbers) {

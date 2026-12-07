@@ -813,4 +813,27 @@ export function main() {
     <command args="run expressions.js"><stdout>"ReferenceError,16,3,6,3,0,true,10,201,function1,square,late,arrowLet,1,ReferenceError,20,30,5,2,8,3,ReferenceError,130"</stdout></command>
     <command args="run --target wasm expressions.js"><stdout>"ReferenceError,16,3,6,3,0,true,10,201,function1,square,late,arrowLet,1,ReferenceError,20,30,5,2,8,3,ReferenceError,130"</stdout></command>
   </case>
+  <case id="number-with-tagged-operand">
+    <description>A numeric operator other than + between a Number and a tagged value converts the tagged one with ToNumber and computes on Numbers: the accumulator stays a Number, a BigInt operand still throws a TypeError, and an object's valueOf runs once, in operand order.</description>
+    <file name="accumulate.js">
+export function main() {
+    const items = ["1.5", "2", "3", null, true, 4];
+    let total = 0;
+    for (const v of items) total -= Number(v ?? 1) * 2;
+    const order = [];
+    const left = { valueOf() { order.push("left"); return 6; } };
+    const right = { valueOf() { order.push("right"); return 3; } };
+    const out = [total, 10 - items[1], items[5] * 2.5, items[0] / 3, 7 % items[5], 2 ** items[5], items[5] | 1, items[1] &lt;&lt; 2, -1 &gt;&gt;&gt; items[5]];
+    out.push(left - 1, 9 / right, order.join(" "));
+    const big = [1n];
+    try { out.push(big[0] - 1); } catch (e) { out.push(e.name); }
+    try { out.push(2 * big[0]); } catch (e) { out.push(e.name); }
+    try { out.push(2 &amp; big[0]); } catch (e) { out.push(e.name); }
+    out.push(String(big[0] * big[0] - big[0]));
+    return out.join(",");
+}
+    </file>
+    <command args="run accumulate.js"><stdout>"-25,8,10,0.5,3,16,5,8,268435455,5,3,left right,TypeError,TypeError,TypeError,0"</stdout></command>
+    <command args="run --target wasm accumulate.js"><stdout>"-25,8,10,0.5,3,16,5,8,268435455,5,3,left right,TypeError,TypeError,TypeError,0"</stdout></command>
+  </case>
 </cases>
