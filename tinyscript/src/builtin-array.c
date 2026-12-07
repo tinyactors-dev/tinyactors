@@ -1359,12 +1359,6 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             call->route = call->count && ta_object_type(ta_tag_kind(first.bits));
             call->list = first;
             return true;
-        case TA_NATIVE_STATIC_JSON_PARSE: /* jsonParse(text, reviver): a callable reviver is guest code. */
-            call->list = first;
-            call->callback = second;
-            call->option = undefined;
-            call->route = ta_callable(second);
-            return true;
         case TA_NATIVE_STATIC_JSON_STRINGIFY: /* jsonStringify(value, replacer, space): its native answered null. */
             call->list = first;
             call->callback = second;

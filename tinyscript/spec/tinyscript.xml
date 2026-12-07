@@ -1072,33 +1072,7 @@ for (const key of proxyListing(list, 1, undefined)) {
 }
 return callback === 4 ? described : listed;</body></method>
     <method name="objectToLocaleString" path="Object.toLocaleString" native="PROTO_OBJECT_TOLOCALESTRING" result="dynamic" direct="false"><body>return invokeCallback(list, list.toString);</body></method>
-    <method name="jsonParse" path="JSON.parse" result="dynamic" direct="false" native="STATIC_JSON_PARSE"><body>const root = JSON.parse(list);
-if (typeof callback !== "function") return root;
-const top:any = {}; top[""] = root;
-const frames:any = [{holder: top, name: "", node: undefined, keys: null, extent: 0, position: -1}];
-let depth = 1;
-while (true) {
-  const frame = frames[depth - 1];
-  if (frame.position &lt; 0) {
-    const node = frame.holder[frame.name];
-    frame.node = node; frame.position = 0;
-    if (typeof node === "object" &amp;&amp; node !== null) {
-      if (Array.isArray(node)) { const size = +node.length; frame.extent = size &gt; 0 ? size - size % 1 : 0; }
-      else { frame.keys = Object.keys(node); frame.extent = frame.keys.length; }
-    }
-  }
-  if (frame.position &lt; frame.extent) {
-    const at = frame.position; frame.position = at + 1;
-    frames[depth] = {holder: frame.node, name: frame.keys === null ? String(at) : frame.keys[at], node: undefined, keys: null, extent: 0, position: -1};
-    depth = depth + 1;
-    continue;
-  }
-  const revived = invokeCallback(frame.holder, callback, frame.name, frame.node);
-  depth = depth - 1; frames[depth] = undefined;
-  if (depth === 0) return revived;
-  if (revived === undefined) Reflect.deleteProperty(frame.holder, frame.name);
-  else Reflect.defineProperty(frame.holder, frame.name, {value: revived, writable: true, enumerable: true, configurable: true});
-}</body></method>
+    
     <method name="jsonStringify" path="JSON.stringify" result="dynamic" direct="false" native="STATIC_JSON_STRINGIFY"><body>let replacerFunction:any = undefined; let properties:any = undefined; let tag:any = undefined; let item:any = undefined; let k = 0;
 if (typeof callback === "function") replacerFunction = callback;
 else if (Array.isArray(callback)) {
