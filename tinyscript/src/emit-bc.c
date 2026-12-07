@@ -34,6 +34,10 @@ enum {
      * with the constants, and the wide slots start at TA_BC_MAX_FRAME. */
     TA_BC_WIDE_LOCALS = 224u,
     TA_BC_MAX_WIDE_FRAME = 0xffffu,
+    /* The locals a function written as several trees (ta_bc_series) is taken to add after the
+     * current tree when its constants are placed: past them its frame no longer fits, and the
+     * function keeps its stack code only. */
+    TA_BC_SERIES_GROWTH = 64u,
 };
 
 typedef struct {
@@ -207,13 +211,15 @@ static __attribute__((noinline)) uint16_t ta_bc_pool_constant(ta_bc_emitter *emi
 
 /* A constant's register: one of the frame's while the function's locals leave room for it and
  * TA_BC_TEMP_RESERVE temporaries, else a pooled one's temporary. A function written as several
- * trees (ta_bc_series) can take locals until its last tree, up to a window of TA_BC_WIDE_LOCALS: its
- * constants are pooled. */
+ * trees (ta_bc_series) can take locals until its last tree: its constants leave room for
+ * TA_BC_SERIES_GROWTH more than the current tree has, up to a window of TA_BC_WIDE_LOCALS. */
 static uint16_t ta_bc_add_constant(ta_bc_emitter *emitter, uint64_t bits)
 {
     for (uint32_t index = 0; index < emitter->constant_count; ++index)
         if (emitter->constants[index] == bits) return (uint16_t)(TA_BC_CONST_TAG | index);
-    uint32_t locals = emitter->body->bc_series ? TA_BC_WIDE_LOCALS : emitter->local_count;
+    uint32_t locals = emitter->local_count;
+    if (emitter->body->bc_series)
+        locals = locals + TA_BC_SERIES_GROWTH < TA_BC_WIDE_LOCALS ? locals + TA_BC_SERIES_GROWTH : TA_BC_WIDE_LOCALS;
     if (locals + emitter->temp_reserve + emitter->constant_count >= TA_BC_MAX_FRAME)
         return ta_bc_pool_constant(emitter, bits);
     uint32_t index = emitter->constant_count++;
