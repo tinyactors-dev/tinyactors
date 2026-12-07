@@ -2723,6 +2723,27 @@ static __attribute__((noinline)) bool ta_bc_namespace_read(ta_tinyscript_executo
     return ta_module_namespace_read(invocation, &descriptor->exports[cached->export_index], &read->result);
 }
 
+/* String.prototype's methods from charCodeAt to toWellFormed on a string receiver whose arguments are
+ * strings, numbers or undefined: converting them runs no guest code and their results are no longer
+ * than the receiver, so with that much room on the heap they answer without the dispatch. */
+static __attribute__((noinline)) bool ta_bc_text_method(ta_tinyscript_executor *invocation, const ta_method_call *call, ta_binary64 *out)
+{
+    ta_binary64 arguments[2] = {call->argument, call->second};
+    for (uint32_t i = 0; i < 2; ++i) {
+        uint8_t kind = ta_tag_kind(arguments[i].bits);
+        if (kind != TA_STRING && kind != TA_NUMBER && kind != TA_VOID) return false;
+    }
+    ta_string_view view;
+    if (!ta_string_view_at(invocation, ta_unpack_scalar(call->receiver), &view)) return false;
+    const ta_arena *arena = ta_heap_arena(invocation);
+    if (arena->capacity - arena->used < view.units.length + 512u || invocation->hot.value_count + 4u > TA_VALUE_DEPTH) return false;
+    uint32_t base = invocation->hot.value_count;
+    if (!ta_invoke_text_method(invocation, call)) return false;
+    *out = invocation->hot.values[invocation->hot.value_count - 1u];
+    invocation->hot.value_count = base;
+    return true;
+}
+
 /* Whether RegExp.prototype.test on the record runs the built-in exec (RegExpExec, 22.2.7.1): its only
  * own property is lastIndex, its prototype the realm's RegExp.prototype, whose exec, found on its
  * chain, is the built-in. That last is remembered until a prototype is written (field_epoch). */
@@ -5179,6 +5200,18 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         }
                     }
                     if (!hooked) {
+                        if (nid >= TA_NATIVE_STRING_CHAR_CODE_AT && nid <= TA_NATIVE_STRING_TO_WELL_FORMED && supplied <= 2u &&
+                            ta_tag_kind(locals[regs[0]].bits) == TA_STRING) {
+                            ta_binary64 undefined = ta_pack_value(TA_VOID, 0), out;
+                            ta_method_call text = {nid, locals[regs[0]], supplied ? locals[regs[2]] : undefined,
+                                                   supplied > 1u ? locals[regs[3]] : undefined};
+                            if (ta_bc_text_method(invocation, &text, &out)) {
+                                locals[ip->dst] = out;
+                                remaining -= cost;
+                                ++ip;
+                                continue;
+                            }
+                        }
                         if (nid == TA_NATIVE_STATIC_MATH_IMUL && supplied >= 2u &&
                             ta_tag_kind(locals[regs[2]].bits) == TA_NUMBER &&
                             ta_tag_kind(locals[regs[3]].bits) == TA_NUMBER) {
