@@ -588,9 +588,10 @@ static bool ta_nf_spans(ta_tinyscript_executor *state, const ta_nf_job *job, ta_
     static const char *const symbol_keys[] = {"decimal", "group", "minusSign", "plusSign", "percentSign", "perMille", "exponential", "infinity", "nan", "approximatelySign"};
     ta_bytes *symbol_slots[] = {&symbols.decimal, &symbols.group, &symbols.minus, &symbols.plus, &symbols.percent, &symbols.permille,
                                 &symbols.exponential, &symbols.infinity, &symbols.nan, &symbols.approximately};
-    for (size_t i = 0; i < sizeof symbol_keys / sizeof symbol_keys[0]; ++i)
-        if (!ta_nf_text(state, &(ta_nf_lookup){format, ta_text(symbol_keys[i])}, symbol_slots[i])) return false;
     const ta_intl_numbering *system = ta_intl_numbering_at((size_t)ta_nf_slot(format, TA_NF_NUMBERING));
+    ta_bytes numbering = system ? ta_text(system->name) : ta_text("latn");
+    for (size_t i = 0; i < sizeof symbol_keys / sizeof symbol_keys[0]; ++i)
+        if (!ta_intl_symbol(state, &(ta_intl_symbol_key){format->data, numbering, symbol_keys[i]}, symbol_slots[i])) return false;
     if (system && !ta_equal(ta_text(system->name), ta_text("latn"))) symbols.digits = system->digits;
     ta_bytes pattern_units;
     if (style == TA_NF_CURRENCY_STYLE && (unsigned)ta_nf_slot(format, TA_NF_CURRENCY_DISPLAY) != TA_NF_NAME) {

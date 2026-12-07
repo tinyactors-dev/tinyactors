@@ -1125,10 +1125,9 @@ intl402/Collator/prototype/resolvedOptions/ignorePunctuation-default.js
 intl402/Collator/prototype/resolvedOptions/resolved-collation-unicode-extensions-and-options.js
 intl402/Collator/usage-de.js
 
-# intl402/DateTimeFormat: 35 failing (runtime-error 35); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
+# intl402/DateTimeFormat: 34 failing (9 run now: runtime-error 9; 25 not run); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
 intl402/DateTimeFormat/canonicalize-calendar.js
 intl402/DateTimeFormat/intl-legacy-constructed-symbol-on-unwrap.js
-intl402/DateTimeFormat/prototype/format/numbering-system.js
 intl402/DateTimeFormat/prototype/format/related-year-zh.js
 intl402/DateTimeFormat/prototype/format/temporal-objects-format-with-era.js
 intl402/DateTimeFormat/prototype/format/temporal-objects-no-time-clip-non-latin-numerals.js
@@ -1175,7 +1174,7 @@ intl402/Intl/getCanonicalLocales/has-property.js
 # intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js
 
-# intl402/NumberFormat: 3 failing (runtime-error 1, unsupported 2); most often test: outside the supported profile: not lowered yet: spread_element
+# intl402/NumberFormat: 3 failing (0 run now: none; 3 not run)
 intl402/NumberFormat/constructor-locales-get-tostring.js
 intl402/NumberFormat/constructor-locales-hasproperty.js
 intl402/NumberFormat/intl-legacy-constructed-symbol-on-unwrap.js

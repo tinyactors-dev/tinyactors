@@ -69,5 +69,11 @@ export function main() {
   if (seconds.formatRange(new Date(Date.UTC(2021, 7, 4, 0, 30, 45)), new Date(Date.UTC(2021, 7, 4, 23, 30, 45))) !==
       "8/4/2021, 12:30:45 AM\u2009\u2013\u200911:30:45 PM")
     return 12;
+  // Seconds with a fraction and nothing else, which no CLDR skeleton matches; arab digits write
+  // their own decimal separator.
+  const fraction = { second: "numeric", fractionalSecondDigits: 2, timeZone: "UTC" };
+  if (new Intl.DateTimeFormat("en", fraction).format(1789) !== "1.78" ||
+      new Intl.DateTimeFormat("en-u-nu-arab", fraction).format(1789) !== "\u0661\u066b\u0667\u0668")
+    return 13;
   return 0;
 }

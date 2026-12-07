@@ -489,6 +489,29 @@ bool ta_intl_zone_rules(ta_tinyscript_executor *state, ta_bytes name, ta_binary6
         "a time zone's rules asked for outside a call that can be made again"}, rules);
 }
 
+bool ta_intl_symbol(ta_tinyscript_executor *state, const ta_intl_symbol_key *key, ta_bytes *units)
+{
+    /* The arab and arabext systems' own symbols, ICU's root ones, which any locale writes them with;
+     * the other systems write the locale's. */
+    static const struct { const char *system, *key, *text; } own[] = {
+        {"arab", "decimal", "\xd9\xab"}, {"arab", "group", "\xd9\xac"}, {"arab", "percentSign", "\xd9\xaa\xd8\x9c"},
+        {"arab", "plusSign", "\xd8\x9c+"}, {"arab", "minusSign", "\xd8\x9c-"}, {"arab", "exponential", "\xd8\xa7\xd8\xb3"},
+        {"arab", "perMille", "\xd8\x89"},
+        {"arabext", "decimal", "\xd9\xab"}, {"arabext", "group", "\xd9\xac"}, {"arabext", "percentSign", "\xd9\xaa"},
+        {"arabext", "plusSign", "\xe2\x80\x8e+\xe2\x80\x8e"}, {"arabext", "minusSign", "\xe2\x80\x8e-\xe2\x80\x8e"},
+        {"arabext", "exponential", "\xc3\x97\xdb\xb1\xdb\xb0^"}, {"arabext", "perMille", "\xd8\x89"},
+    };
+    for (size_t i = 0; i < sizeof own / sizeof own[0]; ++i) {
+        if (!ta_equal(key->numbering, ta_text(own[i].system)) || !ta_equal(ta_text(key->key), ta_text(own[i].key))) continue;
+        ta_intl_text text = ta_intl_new_text(state);
+        ta_intl_utf8_units(&text, ta_text(own[i].text));
+        if (text.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        *units = ta_intl_bytes(&text);
+        return true;
+    }
+    return ta_intl_data_text(state, &(ta_intl_data_key){key->data, ta_text("number"), ta_text(key->key), false}, units);
+}
+
 bool ta_intl_resume(ta_tinyscript_executor *state, ta_binary64 data)
 {
     double cache;

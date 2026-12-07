@@ -121,6 +121,10 @@ bool ta_intl_supported_locales(ta_tinyscript_executor *state, const ta_intl_call
  * plural category a language lacks. */
 typedef struct { ta_binary64 data; ta_bytes section, key; bool whole; } ta_intl_data_key;
 bool ta_intl_data_text(ta_tinyscript_executor *state, const ta_intl_data_key *key, ta_bytes *units);
+/* A number symbol ("decimal", "group", "minusSign", ...) as a numbering system writes it: the arab
+ * and arabext systems their own, the others the locale data's. */
+typedef struct { ta_binary64 data; ta_bytes numbering; const char *key; } ta_intl_symbol_key;
+bool ta_intl_symbol(ta_tinyscript_executor *state, const ta_intl_symbol_key *key, ta_bytes *units);
 /* An ISO 4217 code's minor digits (2 unless CLDR says otherwise). */
 uint32_t ta_intl_currency_digits(ta_bytes code);
 /* Pushes a String of UTF-16 units. */

@@ -310,7 +310,8 @@ static bool ta_dtf_adjust_pattern(ta_tinyscript_executor *state, const ta_dtf_ad
             fraction_placed = true;
         }
     }
-    if (fraction && !fraction_placed) {
+    /* With no seconds in the pattern the fraction goes after them, where the subset fallback adds them. */
+    if (fraction && !fraction_placed && !ta_dtf_find(adjust->request, TA_DTF_C_SECOND)) {
         ta_intl_put_unit(out, ' ');
         ta_dtf_put_field(out, *fraction);
     }
@@ -380,6 +381,11 @@ static bool ta_dtf_part_pattern(ta_tinyscript_executor *state, const ta_dtf_buil
             if (field.letter == 'j') field.letter = 'H';
             if (out->length) ta_intl_put_unit(out, ' ');
             ta_dtf_put_field(out, field);
+            const ta_dtf_field *fraction = ta_dtf_find(request, TA_DTF_C_FRACTION);
+            if (class == TA_DTF_C_SECOND && fraction) {
+                ta_intl_append(out, build->decimal);
+                ta_dtf_put_field(out, *fraction);
+            }
             if (class == TA_DTF_C_HOUR12) {
                 ta_intl_put_unit(out, ' ');
                 ta_intl_put_unit(out, 'a');
@@ -1061,7 +1067,7 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
     } else if (hour_cycle != TA_DTF_UNSET) hour = (uint8_t)ta_dtf_hour_letters[hour_cycle];
     else if (!ta_dtf_data_letter(state, &(ta_dtf_lookup){data, ta_text("hourCycle")}, &hour)) return false;
     ta_bytes decimal;
-    if (!ta_intl_data_text(state, &(ta_intl_data_key){data, ta_text("number"), ta_text("decimal"), false}, &decimal)) return false;
+    if (!ta_intl_symbol(state, &(ta_intl_symbol_key){data, numbering.value.length ? numbering.value : ta_text("latn"), "decimal"}, &decimal)) return false;
     /* The skeleton requested, then the pattern. */
     ta_intl_text request_text = ta_intl_new_text(state), pattern = ta_intl_new_text(state), explicit = ta_intl_new_text(state);
     ta_intl_put(&explicit, hour);
@@ -1205,7 +1211,7 @@ static bool ta_dtf_handle(ta_tinyscript_executor *state, const ta_dtf_formattabl
 
 /* What formatting one DateTimeFormat needs: its pattern and the skeleton it was made from (and
  * whether that is a style's), zone and data. */
-typedef struct { ta_bytes pattern, request, zone_name; ta_binary64 zone, data; bool utc, styled; const uint32_t *digits; } ta_dtf_setup;
+typedef struct { ta_bytes pattern, request, zone_name, numbering; ta_binary64 zone, data; bool utc, styled; const uint32_t *digits; } ta_dtf_setup;
 
 /* A format's classes, as ta_dtf_class bits. */
 enum {
@@ -1343,7 +1349,7 @@ static bool ta_dtf_temporal_format(ta_tinyscript_executor *state, const ta_dtf_s
     ta_intl_text request = ta_intl_new_text(state), pattern = ta_intl_new_text(state);
     ta_dtf_write_skeleton(&skeleton, &request);
     ta_dtf_plan plan;
-    if (!ta_intl_data_text(state, &(ta_intl_data_key){out->data, ta_text("number"), ta_text("decimal"), false}, &decimal) ||
+    if (!ta_intl_symbol(state, &(ta_intl_symbol_key){out->data, out->numbering, "decimal"}, &decimal) ||
         !ta_dtf_skeleton_pattern(state, &(ta_dtf_build){out->data, &skeleton, decimal, &pattern, out->styled}, &plan)) return false;
     if (request.failed || pattern.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     out->request = ta_intl_bytes(&request);
@@ -1371,6 +1377,7 @@ static bool ta_dtf_setup_of(ta_tinyscript_executor *state, const ta_dtf_setup_qu
         !ta_dtf_ascii(state, numbering_units, &numbering)) return false;
     const ta_intl_numbering *system = ta_intl_numbering_of(numbering);
     out->digits = system && !ta_equal(numbering, ta_text("latn")) ? system->digits : NULL;
+    out->numbering = numbering;
     if (!query->kind) return true;
     if (query->kind == TA_TEMPORAL_PLAIN_YEAR_MONTH || query->kind == TA_TEMPORAL_PLAIN_MONTH_DAY) {
         /* Their calendar, iso8601 (the only one), must be the DateTimeFormat's. */
@@ -1654,7 +1661,7 @@ static bool ta_dtf_format_range(ta_tinyscript_executor *state, const ta_dtf_requ
         /* The request's plan: one skeleton, or a date and a time joined. */
         ta_bytes decimal;
         ta_dtf_skeleton skeleton;
-        if (!ta_intl_data_text(state, &(ta_intl_data_key){setup.data, ta_text("number"), ta_text("decimal"), false}, &decimal)) return false;
+        if (!ta_intl_symbol(state, &(ta_intl_symbol_key){setup.data, setup.numbering, "decimal"}, &decimal)) return false;
         ta_dtf_parse_skeleton(setup.request, &skeleton);
         ta_intl_text scratch = ta_intl_new_text(state), interval = ta_intl_new_text(state);
         ta_dtf_plan plan;

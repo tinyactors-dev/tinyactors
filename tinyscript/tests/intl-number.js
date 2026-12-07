@@ -97,5 +97,8 @@ export function main() {
   if (new Intl.NumberFormat("en", options).format(0.25) !== "25%" || read.slice(0, 3).join() !== "localeMatcher,numberingSystem,style" ||
       Intl.supportedValuesOf("unit").indexOf("kilometer") < 0 || Intl.supportedValuesOf("currency").indexOf("EUR") < 0)
     return 17;
+  if (new Intl.NumberFormat("en-u-nu-arab").format(-1234.5) !== "\u061c-\u0661\u066c\u0662\u0663\u0664\u066b\u0665" ||
+      new Intl.NumberFormat("en-u-nu-deva").format(1234.5) !== "\u0967,\u0968\u0969\u096a.\u096b")
+    return 18;
   return 0;
 }
