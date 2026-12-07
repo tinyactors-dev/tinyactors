@@ -66,8 +66,6 @@ built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/GeneratorFunction/proto-from-ctor-realm.js
 
 # built-ins/Iterator: 2 failing (runtime-error 2); most often unsupported runtime operation: the source uses what compiling at run time does not support
-built-ins/Iterator/zip/result-is-iterator.js
-built-ins/Iterator/zipKeyed/result-is-iterator.js
 
 # built-ins/Object: 17 failing (0 run now: none; 17 not run)
 built-ins/Object/entries/observable-operations.js

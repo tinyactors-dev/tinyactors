@@ -5115,6 +5115,31 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                 continue;
                             }
                         }
+                        /* Tests of a value's kind, and %IteratorPrototype%[@@iterator], which returns its
+                         * receiver: answered here as ta_invoke_native answers them, a proxy left to it. */
+                        ta_binary64 first = supplied ? locals[regs[2]] : ta_pack_value(TA_VOID, 0);
+                        bool answered = true;
+                        ta_binary64 answer = {0};
+                        switch (nid) {
+                            case TA_NATIVE_STATIC_ARRAY_ISARRAY:
+                                answered = ta_proxy_object(invocation, first) == NULL;
+                                answer = ta_pack_value(TA_BOOLEAN, ta_tag_kind(first.bits) == TA_ARRAY);
+                                break;
+                            case TA_NATIVE_STATIC_NUMBER_ISFINITE: case TA_NATIVE_STATIC_NUMBER_ISNAN:
+                            case TA_NATIVE_STATIC_NUMBER_ISINTEGER: case TA_NATIVE_STATIC_NUMBER_ISSAFEINTEGER:
+                                answer = ta_pack_value(TA_BOOLEAN, ta_number_predicate(first,
+                                    nid == TA_NATIVE_STATIC_NUMBER_ISFINITE ? TA_NUMBER_ISFINITE : nid == TA_NATIVE_STATIC_NUMBER_ISNAN ? TA_NUMBER_ISNAN :
+                                    nid == TA_NATIVE_STATIC_NUMBER_ISINTEGER ? TA_NUMBER_ISINTEGER : TA_NUMBER_ISSAFEINTEGER));
+                                break;
+                            case TA_NATIVE_PROTO_ITERATOR_ITERATOR: answer = locals[regs[0]]; break;
+                            default: answered = false; break;
+                        }
+                        if (answered) {
+                            locals[ip->dst] = answer;
+                            remaining -= cost;
+                            ++ip;
+                            continue;
+                        }
                     }
                 }
                 ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
