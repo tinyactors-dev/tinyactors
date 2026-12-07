@@ -10,5 +10,6 @@
   <test function="resumable_compile"/>
   <test function="literal_images"/>
   <test function="dual_backend_targets"/>
+  <test function="export_parameter_widening"/>
   <test function="typed_exports"/>
 </group>

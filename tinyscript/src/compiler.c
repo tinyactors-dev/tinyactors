@@ -134,9 +134,77 @@ static uint32_t ta_definition_function(const ta_program *program, const ta_funct
         function->text_start);
 }
 
+static bool ta_name_byte(uint8_t byte)
+{
+    return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') ||
+        byte == '_' || byte == '$' || byte >= 0x80;
+}
+
+static bool ta_space_byte(uint8_t byte)
+{
+    return byte == ' ' || byte == '\t' || byte == '\n' || byte == '\r';
+}
+
+/* A reference in a function's text: the source's text, the function, and the reference's extent. */
+typedef struct {
+    ta_bytes text;
+    const ta_program *program;
+    const ta_function *function;
+} ta_parameter_site;
+
+/* Whether the parameter whose reference spans [start, end) is passed on as it is: called (b(...)), or
+ * a whole argument of a call or a construction (new Int32Array(b), new Map(b), o.m(b), g(b)) whose
+ * callee is not a function of the program, whose own parameters say what it takes. Read from the
+ * text: the argument's neighbours, and the callee before the parenthesis that opens its list. */
+static bool ta_passed_on(const ta_parameter_site *site, size_t start, size_t end)
+{
+    ta_bytes text = site->text;
+    size_t after = end;
+    while (after < text.length && ta_space_byte(text.data[after])) ++after;
+    if (after < text.length && text.data[after] == '(') return true;
+    if (after + 2 < text.length && text.data[after] == '?' && text.data[after + 1] == '.' && text.data[after + 2] == '(') return true;
+    if (after >= text.length || (text.data[after] != ')' && text.data[after] != ',')) return false;
+    size_t before = start;
+    while (before > 0 && ta_space_byte(text.data[before - 1])) --before;
+    if (before == 0 || (text.data[before - 1] != '(' && text.data[before - 1] != ',')) return false;
+    /* The parenthesis that opens the list: brackets the arguments before it open and close are skipped. */
+    uint32_t depth = 0;
+    size_t open = before;
+    while (open > site->function->body) {
+        uint8_t byte = text.data[--open];
+        if (byte == ')' || byte == ']' || byte == '}') ++depth;
+        else if ((byte == '(' || byte == '[' || byte == '{') && depth-- == 0) break;
+    }
+    if (open <= site->function->body || text.data[open] != '(') return false;
+    size_t callee_end = open;
+    while (callee_end > 0 && ta_space_byte(text.data[callee_end - 1])) --callee_end;
+    if (callee_end == 0) return false;
+    uint8_t last = text.data[callee_end - 1];
+    if (last == ')' || last == ']') return true; /* f()(b), a[i](b): a callee the program computes. */
+    if (!ta_name_byte(last)) return false; /* (b), a parenthesized expression. */
+    size_t callee_start = callee_end;
+    while (callee_start > 0 && ta_name_byte(text.data[callee_start - 1])) --callee_start;
+    ta_bytes callee = {text.data + callee_start, callee_end - callee_start};
+    static const char *const keywords[] = {"if", "while", "for", "switch", "return", "typeof", "void", "delete",
+        "await", "yield", "in", "of", "instanceof", "case", "do", "else", "throw", "catch", "with", "function"};
+    for (size_t k = 0; k < sizeof keywords / sizeof *keywords; ++k)
+        if (ta_equal(callee, ta_text(keywords[k]))) return false;
+    size_t mark = callee_start;
+    while (mark > 0 && ta_space_byte(text.data[mark - 1])) --mark;
+    bool member = mark > 0 && text.data[mark - 1] == '.';
+    /* Math's functions and Number convert their argument to a number, as the parameter's type does. */
+    if (!member && ta_equal(callee, ta_text("Number"))) return false;
+    if (member && mark >= 5 && ta_equal((ta_bytes){text.data + mark - 5, 4}, ta_text("Math")) &&
+        (mark == 5 || !ta_name_byte(text.data[mark - 6]))) return false;
+    bool construct = mark >= 3 && ta_equal((ta_bytes){text.data + mark - 3, 3}, ta_text("new")) &&
+        (mark == 3 || !ta_name_byte(text.data[mark - 4]));
+    return member || construct || ta_callable(site->program, site->function->source, callee) == UINT32_MAX;
+}
+
 /* A property access accepts an arbitrary receiver. Inferring a numeric export ABI from a parameter
  * the function's own code reads a member of (p.x, p[i]) would reject records at the host boundary
- * just because Number also has prototype methods: such a parameter is dynamic. */
+ * just because Number also has prototype methods: such a parameter is dynamic. So is one the code
+ * passes on to what takes any value (ta_passed_on). */
 static void ta_widen_parameters(const ta_compilation *compilation, const ta_program *program, ta_function *function)
 {
     const ta_resolved_source *resolved;
@@ -153,7 +221,11 @@ static void ta_widen_parameters(const ta_compilation *compilation, const ta_prog
                 !ta_equal((ta_bytes){text.data + reference->start, name.length}, name)) continue;
             while (after < text.length && (text.data[after] == ' ' || text.data[after] == '\t' ||
                                            text.data[after] == '\n' || text.data[after] == '\r')) ++after;
-            if (after < text.length && (text.data[after] == '.' || text.data[after] == '['))
+            bool start_ok = reference->start == 0 || !ta_name_byte(text.data[reference->start - 1]);
+            bool end_ok = (size_t)reference->start + name.length >= text.length || !ta_name_byte(text.data[reference->start + name.length]);
+            if (!start_ok || !end_ok) continue;
+            if ((after < text.length && (text.data[after] == '.' || text.data[after] == '[')) ||
+                (function->exported && ta_passed_on(&(ta_parameter_site){text, program, function}, reference->start, (size_t)reference->start + name.length)))
                 function->parameter_types[j] = TA_DYNAMIC;
         }
     }

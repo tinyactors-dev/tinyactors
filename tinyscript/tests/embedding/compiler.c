@@ -656,6 +656,41 @@ static int dynamic_roundtrip(const ta_tinyscript_module *module, regions memory)
     return 1;
 }
 
+/* An unannotated export parameter the body passes on to what takes any value (new Set(b), a call of
+ * it) takes any value from the host; one only arithmetic reads stays a number, which a raw double
+ * reaches. */
+static int export_parameter_widening(regions memory)
+{
+    ta_tinyscript_source input = {ta_text("lines.js"), ta_text(
+        "export function distinct(skus) { return new Set(skus).size; } "
+        "export function cents(total) { return Math.round(total * 100); }")};
+    ta_tinyscript_compile_request request = {
+        .sources = &input, .source_count = 1, .workspace = {memory.compilation, COMPILE_BYTES, 0}};
+    ta_tinyscript_compile_result code = {.image = {memory.image, IMAGE_BYTES, 0}};
+    if (!check(ta_tinyscript_compile(&request, &code) == TA_TINYSCRIPT_OK, "compile exports with unannotated parameters")) return 0;
+    ta_tinyscript_prepare_request prepare = {{code.image.data, code.image.length}, {memory.module, MODULE_BYTES, 0}};
+    ta_tinyscript_prepare_result image;
+    if (!check(ta_tinyscript_prepare(&prepare, &image) == TA_TINYSCRIPT_OK, "prepare exports with unannotated parameters")) return 0;
+    const uint8_t units[] = {'a', 0, 'b', 0, 'c', 0, 'a', 0};
+    ta_tinyscript_value skus = {.kind = TA_TINYSCRIPT_STRING_VALUE, .bytes = {units, sizeof units}};
+    ta_tinyscript_invoke_request call = {.host_protocol = host_protocol, .name = ta_text("distinct"), .argument_count = 1,
+                                         .workspace = {memory.frames, RUN_BYTES, 0}, .values = &skus};
+    ta_tinyscript_invocation *state;
+    ta_tinyscript_outcome outcome;
+    if (!check(ta_tinyscript_invoke_values(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(state, 100000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 3,
+               "a parameter passed to new Set takes the host's string as it is")) return 0;
+    double total = 12.345;
+    call = (ta_tinyscript_invoke_request){.host_protocol = host_protocol, .name = ta_text("cents"), .argument_count = 1,
+                                          .workspace = {memory.frames, RUN_BYTES, 0}, .arguments = &total};
+    if (!check(ta_tinyscript_invoke(image.module, &call, &state) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(state, 100000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 1235,
+               "a parameter only arithmetic and Math read stays a number a raw double reaches")) return 0;
+    call.name = ta_text("distinct");
+    return check(ta_tinyscript_invoke(image.module, &call, &state) == TA_TINYSCRIPT_UNSUPPORTED,
+                 "a widened parameter is no scalar entry point");
+}
+
 static int typed_exports(regions memory)
 {
     ta_tinyscript_source input = {ta_text("values.ts"), ta_text(
