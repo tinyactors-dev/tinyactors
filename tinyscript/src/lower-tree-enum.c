@@ -525,7 +525,12 @@ bool ta_tree_enum_scan(const ta_resolve_request *request, struct ta_tree_facts *
     ta_enum_scan scan = {.request = request, .resolved = &facts->resolved, .text = compilation->sources[request->source].text,
         .table = &facts->enums};
     ta_enum_counts counts = {0};
-    if (!ta_enum_walk(&scan, &counts)) return false;
+    /* The resolve walk saw every symbol but an ambient declaration's contents: without an enum or an
+     * ambient declaration there, the source declares no enum. */
+    const uint64_t *seen = facts->resolved.symbols;
+    bool may_declare = (seen[TA_GRAMMAR_enum_declaration / 64] >> (TA_GRAMMAR_enum_declaration % 64) & 1) ||
+        (seen[TA_GRAMMAR_ambient_declaration / 64] >> (TA_GRAMMAR_ambient_declaration % 64) & 1);
+    if (may_declare && !ta_enum_walk(&scan, &counts)) return false;
     bool imports = false;
     for (uint32_t binding = 0; binding < facts->resolved.binding_count; ++binding)
         imports = imports || facts->resolved.bindings[binding].kind == TA_BIND_IMPORT;

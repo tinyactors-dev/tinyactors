@@ -147,34 +147,6 @@ static void ta_tree_switch_zones(const ta_syntax *syntax, ta_resolved_source *re
     }
 }
 
-/* A declaration where a statement stands alone, the body of a loop, an if, an else or a label: a
- * let, const or using declaration, a class, or a function (strict code has no Annex B.3.2 or
- * B.3.3), an early error (14.6.1, 14.7.1.1, 14.13.1). Its start, or TA_RESOLVE_NONE. */
-static uint32_t ta_tree_lone_declaration(const ta_syntax *syntax)
-{
-    tinyparse_tree_cursor_storage storage;
-    tinyparse_tree_cursor_init(&storage, syntax->tree);
-    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
-    for (;;) {
-        ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
-        ta_grammar_field field = TA_GRAMMAR_NO_FIELD;
-        if (symbol == TA_GRAMMAR_for_statement || symbol == TA_GRAMMAR_while_statement || symbol == TA_GRAMMAR_do_statement ||
-            symbol == TA_GRAMMAR_labeled_statement || symbol == TA_GRAMMAR_with_statement) field = TA_GRAMMAR_FIELD_body;
-        else if (symbol == TA_GRAMMAR_if_statement) field = TA_GRAMMAR_FIELD_consequence;
-        else if (symbol == TA_GRAMMAR_else_clause) field = TA_GRAMMAR_FIELD_alternative;
-        tinyparse_tree_cursor_storage body = storage;
-        if (field != TA_GRAMMAR_NO_FIELD && ta_goto_field(syntax, (tinyparse_tree_cursor *)&body, field)) {
-            ta_grammar_symbol held = ta_symbol(syntax, (tinyparse_tree_cursor *)&body);
-            if (held == TA_GRAMMAR_lexical_declaration || held == TA_GRAMMAR_class_declaration ||
-                held == TA_GRAMMAR_abstract_class_declaration || held == TA_GRAMMAR_function_declaration)
-                return tinyparse_tree_cursor_start_byte((tinyparse_tree_cursor *)&body);
-        }
-        if (tinyparse_tree_cursor_goto_first_child(cursor)) continue;
-        while (!tinyparse_tree_cursor_goto_next_sibling(cursor))
-            if (!tinyparse_tree_cursor_goto_parent(cursor)) return TA_RESOLVE_NONE;
-    }
-}
-
 static bool ta_identifier_byte(uint8_t byte)
 {
     return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') ||
@@ -222,10 +194,9 @@ bool ta_tree_scan(const ta_resolve_request *request, ta_source_facts *source)
             "arguments in a class field initializer or static block", request->source, start, {0}});
         return false;
     }
-    start = ta_tree_lone_declaration(request->syntax);
-    if (start != TA_RESOLVE_NONE) {
+    if (facts->resolved.lone != 0) {
         ta_fail(request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
-            "a declaration as the body of a loop, an if or a label", request->source, start, {0}});
+            "a declaration as the body of a loop, an if or a label", request->source, facts->resolved.lone - 1, {0}});
         return false;
     }
     ta_tree_switch_zones(request->syntax, &facts->resolved);

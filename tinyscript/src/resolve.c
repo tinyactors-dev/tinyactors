@@ -1442,6 +1442,19 @@ static bool ta_parameter_suspension(ta_resolve_walk *walk, const ta_node_view *v
     return false;
 }
 
+/* A let, const or using declaration, a class or a function where a statement stands alone: the body
+ * of a loop, a label or a with, an if's consequence or an else's alternative. */
+static bool ta_lone_declaration(const ta_node_view *view)
+{
+    ta_grammar_symbol symbol = view->symbol, parent = view->parent;
+    if (symbol != TA_GRAMMAR_lexical_declaration && symbol != TA_GRAMMAR_class_declaration &&
+        symbol != TA_GRAMMAR_abstract_class_declaration && symbol != TA_GRAMMAR_function_declaration) return false;
+    if (parent == TA_GRAMMAR_for_statement || parent == TA_GRAMMAR_while_statement || parent == TA_GRAMMAR_do_statement ||
+        parent == TA_GRAMMAR_labeled_statement || parent == TA_GRAMMAR_with_statement) return view->field == TA_GRAMMAR_FIELD_body;
+    if (parent == TA_GRAMMAR_if_statement) return view->field == TA_GRAMMAR_FIELD_consequence;
+    return parent == TA_GRAMMAR_else_clause && view->field == TA_GRAMMAR_FIELD_alternative;
+}
+
 static bool ta_enter(ta_resolve_walk *walk)
 {
     ta_node_view view = ta_view(walk);
@@ -1459,6 +1472,7 @@ static bool ta_enter(ta_resolve_walk *walk)
     else if (walk->phase == TA_WALK_DECLARE &&
              (view.symbol == TA_GRAMMAR_type_alias_declaration || view.symbol == TA_GRAMMAR_interface_declaration))
         ta_declare_type(walk, &view);
+    if (walk->phase == TA_WALK_DECLARE && walk->out->lone == 0 && ta_lone_declaration(&view)) walk->out->lone = view.start + 1;
     return true;
 }
 

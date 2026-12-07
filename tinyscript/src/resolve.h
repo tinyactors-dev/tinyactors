@@ -171,6 +171,9 @@ typedef struct {
      * check asks of every function in one look (ta_tree_covers). */
     uint64_t symbols[(TA_GRAMMAR_SYMBOL_COUNT + 63) / 64];
     bool missing;
+    /* The first declaration where a statement stands alone, the body of a loop, an if, an else or a
+     * label (an early error, 14.6.1, 14.7.1.1, 14.13.1): its start + 1, or 0. */
+    uint32_t lone;
 } ta_resolved_source;
 
 typedef struct {
