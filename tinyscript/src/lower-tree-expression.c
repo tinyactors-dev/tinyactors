@@ -231,6 +231,43 @@ static bool ta_tree_nullish_constant(const ta_ir *ir, uint32_t node)
     return at->kind == TA_IR_I64_CONST && (at->bits == ta_tag_prefix(TA_NULL) || at->bits == ta_tag_prefix(TA_VOID));
 }
 
+/* The type name (TA_NAME_*) a string constant spells, TA_NAME_COUNT for another constant's text, and
+ * TA_NAME_COUNT + 1 for a node that is no string constant. */
+static unsigned ta_tree_type_name_constant(const ta_tree_lowering *lowering, uint32_t node)
+{
+    const ta_ir_node *at = &lowering->ir.nodes[node];
+    if (at->kind != TA_IR_I32_CONST || at->type != TA_STRING) return TA_NAME_COUNT + 1;
+    int32_t word = (int32_t)(uint32_t)at->bits;
+    if (word >= TA_NAME_REFERENCE && word < TA_NAME_REFERENCE + TA_NAME_COUNT) return (unsigned)(word - TA_NAME_REFERENCE);
+    const ta_program *program = lowering->body->program;
+    uint32_t start = (uint32_t)word - program->literal_base;
+    if ((uint32_t)word < program->literal_base || start + 4u > program->data.length) return TA_NAME_COUNT + 1;
+    const uint8_t *entry = program->data.data + start;
+    ta_bytes units = {entry + 4, 2u * ((uint32_t)entry[0] | (uint32_t)entry[1] << 8 | (uint32_t)entry[2] << 16 | (uint32_t)entry[3] << 24)};
+    if (units.length > program->data.length - start - 4u) return TA_NAME_COUNT + 1;
+    for (unsigned name = 0; name < TA_NAME_COUNT; ++name)
+        if (ta_equal(units, ta_type_name_units(name))) return name;
+    return TA_NAME_COUNT;
+}
+
+/* typeof x compared with a string constant: its type name's word compared with the one typeof gives,
+ * no string comparison; a constant that names no type is never equal, typeof still evaluated. */
+static uint32_t ta_tree_typeof_test(ta_tree_lowering *lowering, const uint32_t operands[2], bool negate)
+{
+    ta_ir *ir = &lowering->ir;
+    for (unsigned side = 0; side < 2; ++side) {
+        const ta_ir_node *call = &ir->nodes[operands[side]];
+        unsigned name = ta_tree_type_name_constant(lowering, operands[1 - side]);
+        if (call->kind != TA_IR_CALL_INTRINSIC || call->index != TA_INTRINSIC_VALUE_TYPEOF || name > TA_NAME_COUNT) continue;
+        if (name == TA_NAME_COUNT)
+            return ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_BOOLEAN, .body = {(uint32_t[]){
+                ta_ir_drop(ir, (ta_ir_drop_fields){.value = operands[side]}), ta_tree_word(ir, negate)}, 2}});
+        return ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = negate ? TA_OP_I32_NE : TA_OP_I32_EQ, .type = TA_BOOLEAN,
+            .left = operands[side], .right = ta_tree_word(ir, TA_NAME_REFERENCE + (int32_t)name)});
+    }
+    return 0;
+}
+
 /* A binary operation by its operands' types; 0 when it is not lowered. */
 static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_operation_input *input)
 {
@@ -343,6 +380,8 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
             return ta_tree_negated(ir, ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_EQUAL,
                 .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){left, right}, 2}}), negate);
         }
+        uint32_t typeof_test = lt == TA_STRING && rt == TA_STRING ? ta_tree_typeof_test(lowering, (uint32_t[]){left, right}, negate) : 0;
+        if (typeof_test) return typeof_test;
         if (lt == TA_STRING && rt == TA_STRING)
             return ta_tree_negated(ir, ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_STRING_EQUAL,
                 .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){left, right}, 2}}), negate);
