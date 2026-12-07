@@ -2216,20 +2216,6 @@ static inline bool ta_callable(ta_binary64 v)
     return kind == TA_FUNCTION || kind == TA_NATIVE;
 }
 
-static inline bool ta_record_lookup(const ta_tinyscript_executor *state, ta_record_key query, uint64_t *value)
-{
-    const ta_record *record = query.record;
-    return record && (ta_record_own(record, query.key, value) || ta_chain_lookup(state, (ta_key_query){record->prototype, query.key}, value));
-}
-
-/* Positive function references name image entries. Negative references name
- * fresh closure objects, including distinct evaluations of the same arrow. */
-static inline ta_closure *ta_closure_at(const ta_tinyscript_executor *state, double ref)
-{
-    const ta_object *slot = ta_object_at(state, -ref, TA_OBJECT_CLOSURE);
-    return slot ? slot->value.closure : NULL;
-}
-
 /* A Proxy's object (d-proxy-slice): a TA_PROXY value, or a callable proxy, a TA_FUNCTION whose
  * negative reference names a TA_OBJECT_PROXY as a bound function's names its record; else NULL. */
 static inline const ta_object *ta_proxy_object(const ta_tinyscript_executor *state, ta_binary64 value)
@@ -2240,6 +2226,40 @@ static inline const ta_object *ta_proxy_object(const ta_tinyscript_executor *sta
     if (kind != TA_FUNCTION || (int32_t)value.bits >= 0) return NULL;
     return ta_object_at(state, -ta_unpack_scalar(value), TA_OBJECT_PROXY);
 }
+
+/* What a lookup finds where it meets a Proxy on the chain before the key: an accessor no object holds,
+ * so every fast path that leaves an accessor to the general path does so, and the general path
+ * (property.c) gives the access to that proxy with the original receiver (10.1.8.1, 10.1.9.2,
+ * 10.1.7.1). ta_chain_holder answers the proxy. */
+static inline uint64_t ta_proxy_on_chain(void)
+{
+    return ta_pack_value(TA_ACCESSOR, 0).bits;
+}
+
+/* A lookup that starts at a parent, which ta_chain_lookup takes as its receiver: the mark when that
+ * parent is a Proxy. */
+static inline bool ta_proxy_parent(const ta_tinyscript_executor *state, ta_binary64 parent, uint64_t *value)
+{
+    if (!ta_proxy_object(state, parent)) return false;
+    *value = ta_proxy_on_chain();
+    return true;
+}
+
+static inline bool ta_record_lookup(const ta_tinyscript_executor *state, ta_record_key query, uint64_t *value)
+{
+    const ta_record *record = query.record;
+    return record && (ta_record_own(record, query.key, value) || ta_chain_lookup(state, (ta_key_query){record->prototype, query.key}, value) ||
+        ta_proxy_parent(state, record->prototype, value));
+}
+
+/* Positive function references name image entries. Negative references name
+ * fresh closure objects, including distinct evaluations of the same arrow. */
+static inline ta_closure *ta_closure_at(const ta_tinyscript_executor *state, double ref)
+{
+    const ta_object *slot = ta_object_at(state, -ref, TA_OBJECT_CLOSURE);
+    return slot ? slot->value.closure : NULL;
+}
+
 
 static inline const ta_bound_function *ta_bound_at(const ta_tinyscript_executor *state, ta_binary64 value)
 {
@@ -2465,7 +2485,12 @@ static inline void ta_invalidate_record_fields(ta_tinyscript_executor *state, co
 
 static inline void ta_mark_prototype(ta_tinyscript_executor *state, ta_binary64 parent)
 {
-    if (ta_tag_kind(parent.bits) != TA_RECORD) return;
+    if (ta_tag_kind(parent.bits) != TA_RECORD) {
+        /* A lookup past a proxy finds an accessor (ta_proxy_on_chain): the fast paths that assume
+         * none on a chain stop assuming it. */
+        if (ta_proxy_object(state, parent)) ta_note_guest_accessor(state);
+        return;
+    }
     ta_hot_state *hot = ta_hot(state);
     uint32_t ref = (uint32_t)parent.bits;
     if (ref - 1u < hot->object_count) {

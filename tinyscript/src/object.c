@@ -401,8 +401,15 @@ static bool ta_chain_find(const ta_tinyscript_executor *state, ta_key_query quer
     for (; ta_tag_kind(object.bits) != TA_NULL; object = ta_parent_ref(state, object)) {
         bool found = false;
         uint32_t id = (uint32_t)object.bits;
-        /* A Proxy's properties are its traps' (d-proxy-slice): no lookup reads them; the paths that meet one refuse. */
-        if (ta_proxy_object(state, object)) return false;
+        /* A Proxy's properties are its traps' (d-proxy-slice): no lookup reads them. The receiver itself
+         * has none here (its callers run its traps); one met as a parent gives the mark the general path
+         * gives to the proxy (ta_proxy_on_chain), and the natives that would meet one refuse. */
+        if (ta_proxy_object(state, object)) {
+            if (object.bits == query.receiver.bits) return false;
+            *value = ta_proxy_on_chain();
+            if (holder) *holder = object;
+            return true;
+        }
         if (ta_tag_kind(object.bits) == TA_ARRAY) {
             if (id) found = ta_array_own(ta_array_at(state, id), key, value);
             else {
@@ -453,7 +460,7 @@ bool ta_array_lookup(const ta_tinyscript_executor *state, ta_array_key query, ui
     const ta_key *key = query.key;
     if (ta_array_own(array, key, value)) return true;
     ta_binary64 parent = array->prototype.bits ? array->prototype : ta_pack_value(TA_ARRAY, state->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE]);
-    return ta_chain_lookup(state, (ta_key_query){parent, key}, value);
+    return ta_chain_lookup(state, (ta_key_query){parent, key}, value) || ta_proxy_parent(state, parent, value);
 }
 
 uint64_t ta_array_element(const ta_tinyscript_executor *state, const ta_array *array, double index)

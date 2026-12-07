@@ -963,7 +963,7 @@ bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
     bool create = intrinsic == TA_INTRINSIC_OBJECT_CREATE;
     ta_binary64 parent = create ? first : arg;
     uint8_t kind = ta_tag_kind(parent.bits);
-    if (kind != TA_NULL && kind != TA_RECORD && kind != TA_ARRAY && !ta_callable(parent))
+    if (kind != TA_NULL && kind != TA_RECORD && kind != TA_ARRAY && kind != TA_PROXY && !ta_callable(parent))
         return kind == TA_NAMESPACE ? ta_unsupported(state, "a module namespace object as a prototype") :
             ta_object_type(kind) ? ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED) :
             ta_language_error(state, TA_ERROR_TYPEERROR, "Prototype must be an object or null");

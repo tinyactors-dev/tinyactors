@@ -551,12 +551,40 @@ static bool ta_proxy_method_native(uint32_t id)
     }
 }
 
-/* Whether a native call's receiver or an argument is a Proxy (d-proxy-slice). */
+/* Whether value is a Proxy or has one on its prototype chain, where a native's lookups stop
+ * without running its traps (ta_proxy_on_chain). */
+static bool ta_proxy_reached(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    if (!state->hot.has_proxies || !ta_object_type(ta_tag_kind(value.bits))) return false;
+    for (ta_binary64 object = value; ta_tag_kind(object.bits) != TA_NULL; object = ta_parent_ref(state, object))
+        if (ta_proxy_object(state, object)) return true;
+    return false;
+}
+
+/* Whether a native call's receiver or an argument is a Proxy or inherits from one (d-proxy-slice). */
 static bool ta_native_meets_proxy(const ta_tinyscript_executor *state, const ta_native_invocation *invocation)
 {
-    if (ta_proxy_object(state, invocation->receiver)) return true;
+    if (ta_proxy_reached(state, invocation->receiver)) return true;
     for (uint32_t i = 0; i < invocation->args.count; ++i)
-        if (ta_proxy_object(state, invocation->args.values[i])) return true;
+        if (ta_proxy_reached(state, invocation->args.values[i])) return true;
+    return false;
+}
+
+/* The natives that read only an object's own properties or its prototype slot, which a Proxy on its
+ * chain leaves as they are: they run for an object that inherits from one. */
+static bool ta_own_native(uint32_t id)
+{
+    static const uint16_t owners[] = {
+        TA_NATIVE_STATIC_OBJECT_GETPROTOTYPEOF, TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF, TA_NATIVE_STATIC_OBJECT_SETPROTOTYPEOF,
+        TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF, TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYDESCRIPTOR,
+        TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR, TA_NATIVE_STATIC_OBJECT_HASOWN, TA_NATIVE_HASOWNPROPERTY,
+        TA_NATIVE_PROPERTYISENUMERABLE, TA_NATIVE_STATIC_OBJECT_KEYS, TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYNAMES,
+        TA_NATIVE_STATIC_OBJECT_GETOWNPROPERTYSYMBOLS, TA_NATIVE_STATIC_REFLECT_OWNKEYS, TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY,
+        TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY, TA_NATIVE_STATIC_OBJECT_ISEXTENSIBLE, TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE,
+        TA_NATIVE_STATIC_OBJECT_PREVENTEXTENSIONS, TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS, TA_NATIVE_STATIC_OBJECT_CREATE,
+    };
+    for (size_t i = 0; i < sizeof owners / sizeof owners[0]; ++i)
+        if (owners[i] == id) return true;
     return false;
 }
 
@@ -587,6 +615,17 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
     for (size_t i = 0; i < sizeof keepers / sizeof keepers[0]; ++i) keeper = keeper || keepers[i] == id;
     /* An array iterator keeps its receiver; its steps read a proxy by its traps (array-step.c). */
     bool iterator = id == TA_NATIVE_ARRAY_KEYS || id == TA_NATIVE_ARRAY_VALUES || id == TA_NATIVE_ARRAY_ENTRIES;
+    /* A proxy only on a chain leaves the natives that read own properties as they are; Object.create
+     * and setPrototypeOf of an ordinary object keep a proxy as its prototype (10.1.2, 10.1.12). */
+    bool direct = receiver;
+    for (uint32_t i = 0; i < args.count; ++i) direct = direct || ta_proxy_object(state, args.values[i]);
+    bool first = args.count && ta_proxy_object(state, args.values[0]), second = args.count > 1 && ta_proxy_object(state, args.values[1]);
+    bool reparent = id == TA_NATIVE_STATIC_OBJECT_SETPROTOTYPEOF || id == TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF;
+    keeper = keeper || (!construct && !receiver && ((id == TA_NATIVE_STATIC_OBJECT_CREATE && !second) || (reparent && !first)));
+    /* Reflect.set(target, key, value, receiver) walks only the target's chain; the receiver's own properties change. */
+    bool own = !direct && !construct && (ta_own_native(id) ||
+        (id == TA_NATIVE_STATIC_REFLECT_SET && args.count && !ta_proxy_reached(state, args.values[0])));
+    keeper = own || (keeper && !ta_proxy_reached(state, invocation->receiver)); /* A keeper reads its receiver's chain. */
     if (receiver ? !iterator : !keeper) return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
     return construct ? ta_invoke_native_constructor(state, invocation) : ta_invoke_native(state, invocation);
 }

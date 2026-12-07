@@ -262,6 +262,18 @@ bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *requ
                 return ta_unsupported(state, "a Proxy with no set trap whose target's __proto__ setter would reach its setPrototypeOf trap");
             /* A data property is written on the target, as defining it on the proxy (no defineProperty
              * trap) would; only a setter is given the receiver. */
+            if (ta_tag_kind(found) != TA_ACCESSOR && request->receiver.bits != request->proxy.bits && !request->reflect) {
+                /* A proxy on another object's chain: the target's OrdinarySet defines the property on
+                 * that receiver (10.1.9.2), or runs a setter found further down. */
+                ta_map_pair pair = {.key = property, .value = request->value.bits};
+                ta_binary64 result;
+                if (!ta_set_property_on(state, (ta_set_request){target, request->receiver, &pair}, &result)) return false;
+                if (ta_callable(result))
+                    return ta_set_plan(state, call, (ta_accessor_call){.receiver = request->receiver, .target = result, .argument = request->value, .result = request->value});
+                if (result.bits != ta_pack_value(TA_BOOLEAN, 1).bits)
+                    return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only property");
+                return ta_push_slot(state, request->value);
+            }
             if (ta_tag_kind(found) != TA_ACCESSOR) {
                 if (request->reflect) /* Reflect.set(target, key, value): false where the write fails. */
                     return ta_reflect_property(state, (ta_reflect_call){TA_NATIVE_STATIC_REFLECT_SET,

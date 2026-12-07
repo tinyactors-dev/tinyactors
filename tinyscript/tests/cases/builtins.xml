@@ -191,6 +191,16 @@ total
 inherited</stdout></command>
     <command args="run proxy-for-in-function.js"><stdout>"id,extra"</stdout></command>
   </case>
+  <case id="proxy-prototype">
+    <description>A Proxy as an object's or an array's prototype answers what the object does not hold itself: its get, has and set traps run with the object as the receiver, a set without a trap defines the property on the object, and a field read in a loop asks the trap each time, at the top level and inside a function, as Node gives them.</description>
+    <file name="proxy-prototype.js">export function main() { const log = []; const defaults = new Proxy({ currency: "EUR", status: "open" }, { get(t, k, r) { log.push("get " + String(k)); return k === "owner" ? r.id : t[k]; }, has(t, k) { log.push("has " + String(k)); return k in t; }, set(t, k, v, r) { log.push("set " + String(k)); return Reflect.set(t, k, v, r); } }); const order = Object.create(defaults); order.id = 7; const seen = []; for (let i = 0; i &lt; 3; ++i) seen.push(order.currency); seen.push(order.owner, "status" in order, "id" in order, order.id); order.total = 12; seen.push(Object.keys(order).join(), Object.getPrototypeOf(order) === defaults); const quiet = Object.setPrototypeOf({ id: 8 }, new Proxy({ tax: 0.2 }, {})); quiet.note = "gift"; seen.push(quiet.tax, Object.keys(quiet).join()); const lines = Object.setPrototypeOf([], new Proxy({ 0: "default line" }, {})); seen.push(lines[0], lines.length); return seen.join("|") + " :: " + log.join(","); }</file>
+    <file name="proxy-prototype-top.js">const log = []; const defaults = new Proxy({ currency: "EUR" }, { get(t, k, r) { log.push("get " + String(k)); return t[k]; } }); const order = Object.create(defaults); order.id = 1; console.log(order.currency, order.currency, order.id, "currency" in order); console.log(log.join(","));</file>
+    <command args="run proxy-prototype.js"><stdout>"EUR|EUR|EUR|7|true|true|7|id,total|true|0.2|id,note|default line|0 :: set id,get currency,get currency,get currency,get owner,has status,set total"</stdout></command>
+    <file name="proxy-prototype-loop.js">export function main() { const log = []; const defaults = new Proxy({ currency: "EUR" }, { has(t, k) { log.push("has " + String(k)); return k in t; }, set(t, k, v, r) { log.push("set " + String(k)); return Reflect.set(t, k, v, r); } }); const order = Object.create(defaults); let n = 0; for (let i = 0; i &lt; 3; ++i) { if ("currency" in order) n++; order.total = i; } const items = Object.setPrototypeOf([1], defaults); for (let i = 0; i &lt; 2; ++i) items[3] = i; return n + " " + order.total + " " + items.length + " " + log.join(","); }</file>
+    <command args="run proxy-prototype-top.js"><stdout>EUR EUR 1 true
+get currency,get currency</stdout></command>
+    <command args="run proxy-prototype-loop.js"><stdout>"3 2 4 has currency,set total,has currency,has currency,set 3"</stdout></command>
+  </case>
   <case id="object-assign">
     <description>Object.assign reads and writes in order.</description>
     <command args="run tests/object-assign.js"><stdout>

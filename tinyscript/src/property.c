@@ -61,6 +61,7 @@ bool ta_ancestor(const ta_tinyscript_executor *state, ta_binary64 target, ta_bin
 {
     while (ta_tag_kind(current.bits) != TA_NULL) {
         if (current.bits == target.bits) return true;
+        if (ta_proxy_object(state, current)) return false; /* The walk ends at a proxy (10.1.2.1 step 8.c.i). */
         current = ta_parent_ref(state, current);
     }
     return false;
@@ -356,6 +357,7 @@ bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
     }
     read->value = ta_tag_prefix(TA_VOID);
     ta_record_lookup(state, (ta_record_key){record, &key}, &read->value);
+    if (__builtin_expect(read->value == ta_proxy_on_chain(), 0)) return true; /* Never cached: the general path reads it. */
     if (!ta_read_getter(state, ta_record_ref(record), &read->value)) return false;
     /* Named writes invalidate this cache regardless of which ancestor owns
      * the property. Typed Array writes can change indices and length without
@@ -576,9 +578,17 @@ bool ta_readonly_property(const ta_tinyscript_executor *state, ta_binary64 recei
         const ta_key *stored = ta_stored_key(&array->elements, key);
         return stored && stored->read_only;
     }
-    if (!ta_callable(holder) && ta_tag_kind(holder.bits) != TA_RECORD) return false;
-    if (!ta_callable(holder) && ta_numeric_key(key) && ta_immutable_view(ta_record_at(state, (uint32_t)holder.bits))) return true;
-    const ta_key *stored = ta_own_key(ta_callable(holder) ? ta_cached_function_record(state, holder) : ta_record_at(state, (uint32_t)holder.bits), key);
+    const ta_key *stored;
+    if (ta_callable(holder)) {
+        const ta_record *storage = ta_cached_function_record(state, holder);
+        if (!storage) return false; /* A callable proxy on the chain (ta_proxy_on_chain) holds no record. */
+        stored = ta_own_key(storage, key);
+    } else {
+        if (ta_tag_kind(holder.bits) != TA_RECORD) return false; /* A proxy on the chain among them. */
+        const ta_record *record = ta_record_at(state, (uint32_t)holder.bits);
+        if (ta_numeric_key(key) && ta_immutable_view(record)) return true;
+        stored = ta_own_key(record, key);
+    }
     return stored && (stored->host_owned || stored->read_only);
 }
 /* Function identity and callability remain on the tagged function. Ordinary
@@ -740,6 +750,17 @@ static inline bool ta_private_reference(const ta_tinyscript_executor *state, uin
         intrinsic == TA_INTRINSIC_PROPERTY_WRITE || intrinsic == TA_INTRINSIC_PROPERTY_READ);
 }
 
+/* An access whose lookup met a Proxy on the chain of request's proxy (ta_proxy_on_chain): that
+ * proxy's [[Get]], [[Set]] or [[HasProperty]], with the original receiver. */
+static __attribute__((noinline, cold)) bool ta_proxy_chain_access(ta_tinyscript_executor *state, ta_proxy_request request, ta_accessor_call *call)
+{
+    ta_key key;
+    if (!ta_property_key(state, request.name, &key)) return false;
+    if (!ta_chain_holder(state, (ta_key_query){request.proxy, &key}, &request.proxy) || !ta_proxy_object(state, request.proxy))
+        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return ta_proxy_access(state, &request, call);
+}
+
 static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_access_request request, ta_accessor_call *call)
 {
     uint32_t intrinsic = request.intrinsic;
@@ -848,6 +869,11 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
      * its chain: each is claimed once found, and a plain write reaches ta_put_data_field, which claims
      * it with the test it makes anyway. */
     if (write) {
+        /* A key neither the receiver nor its chain holds before a Proxy: that proxy's [[Set]] (10.1.9.2 step 2.b). */
+        uint64_t met;
+        if (__builtin_expect(state->hot.has_proxies, 0) && !(record && ta_typed_indices(record) && ta_numeric_key(&pair.key)) &&
+            ta_chain_lookup(state, (ta_key_query){receiver, &pair.key}, &met) && met == ta_proxy_on_chain())
+            return ta_proxy_chain_access(state, (ta_proxy_request){intrinsic, receiver, name, value, actual ? *actual : original, false}, call);
         /* Iterator.prototype's @@toStringTag and constructor are accessors with native setters: a write
          * of either key looks for them, once the prototype is made. */
         bool iterator_tag = ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE) &&
@@ -898,6 +924,8 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
             if (__builtin_expect(ta_typed_indices(record), 0) && ta_numeric_key(&pair.key)) /* Its own answer, never its chain's. */
                 return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key, call});
             bool found = ta_record_lookup(state, (ta_record_key){record, &pair.key}, &value.bits);
+            if (__builtin_expect(value.bits == ta_proxy_on_chain(), 0))
+                return ta_proxy_chain_access(state, (ta_proxy_request){intrinsic, receiver, name, value, actual ? *actual : original, false}, call);
             if (has) return ta_push(state, found);
             if (!ta_read_getter(state, actual ? *actual : receiver, &value.bits)) return false;
         }
@@ -923,6 +951,8 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
             writable->length = (uint32_t)n + 1;
     } else {
         bool found = ta_array_lookup(state, (ta_array_key){array, &pair.key}, &value.bits);
+        if (__builtin_expect(value.bits == ta_proxy_on_chain(), 0))
+            return ta_proxy_chain_access(state, (ta_proxy_request){intrinsic, receiver, name, value, actual ? *actual : original, false}, call);
         if (has) return ta_push(state, found);
         if (found && !ta_read_getter(state, actual ? *actual : receiver, &value.bits)) return false;
         if (intrinsic == TA_INTRINSIC_ARRAY_LOOKUP_METHOD) {

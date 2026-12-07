@@ -1366,6 +1366,9 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
             if (field) return ta_push_slot(invocation, (ta_binary64){.bits = *field});
         }
         if (!ta_read_field(invocation, &read)) return ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP);
+        if (__builtin_expect(read.value == ta_proxy_on_chain(), 0)) /* A Proxy on its chain: the general read runs its trap. */
+            return ta_push_slot(invocation, ta_pack_value(TA_RECORD, ref)) && ta_push_slot(invocation, ta_pack_value(TA_STRING, name)) &&
+                ta_vm_property_on(invocation, TA_INTRINSIC_PROPERTY_READ, NULL);
         if (!ta_push_slot(invocation, (ta_binary64){.bits = read.value})) return false;
         if (ta_tag_kind(read.value) != TA_ACCESSOR) return true;
         ta_accessor_call call = {0};
