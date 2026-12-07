@@ -3425,7 +3425,9 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
         if (frame->position > 0 && ta_bc_op_writes_dst(invocation->module, &bc[frame->position - 1u]))
             locals[bc[frame->position - 1u].dst] = returned;
     }
-    for (; remaining != 0;) {
+    for (;;) {
+        /* Every instruction costs at least one (ta_bc_validate_op), so this test also stops the run
+         * when no fuel is left. */
         uint64_t cost = ip->cost;
         if (__builtin_expect(remaining < cost, 0)) {
             invocation->fuel_credit = (uint32_t)remaining;
@@ -5286,8 +5288,6 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
         run->spent = fuel - remaining;
         return;
     }
-    frame->position = (uint32_t)(ip - bc);
-    run->spent = fuel - remaining;
 }
 
 ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_t fuel,
