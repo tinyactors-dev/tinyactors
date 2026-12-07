@@ -907,19 +907,17 @@ static bool ta_tree_comma(ta_tree_lowering *lowering, ta_tree_frame *frame)
     ta_ir *ir = &lowering->ir;
     ta_ir_children values = ta_tree_values(lowering, frame);
     if (values.count == 0) return false;
-    enum { TA_TREE_COMMA_MAX = 64 };
-    uint32_t body[TA_TREE_COMMA_MAX];
-    if (values.count > TA_TREE_COMMA_MAX) return false;
-    for (uint32_t index = 0; index < values.count; ++index) {
+    /* The last operand is the value: a call of a function that returns nothing is undefined, as
+     * its value is anywhere else. Minified code chains any number of operands. */
+    uint32_t last = values.nodes[values.count - 1];
+    if (ir->nodes[last].type == TA_VOID) last = ta_ir_box(ir, last, ta_tree_site(lowering, &frame->node));
+    uint32_t sequence = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = ir->nodes[last].type});
+    for (uint32_t index = 0; index + 1 < values.count; ++index) {
         uint32_t value = values.nodes[index];
-        uint8_t type = ir->nodes[value].type;
-        if (index + 1 == values.count) {
-            if (type == TA_VOID) return false;
-            body[index] = value;
-        } else body[index] = type == TA_VOID ? value : ta_ir_drop(ir, (ta_ir_drop_fields){.value = value});
+        ta_ir_attach(ir, sequence, ir->nodes[value].type == TA_VOID ? value : ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}));
     }
-    uint8_t type = ir->nodes[values.nodes[values.count - 1]].type;
-    return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = type, .body = {body, values.count}}));
+    ta_ir_attach(ir, sequence, last);
+    return !ir->failed && ta_tree_push(lowering, sequence);
 }
 
 /* typeof of a name no binding declares (13.5.1.2 step 2 and 3): "undefined" when the global object

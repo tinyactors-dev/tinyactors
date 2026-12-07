@@ -1556,4 +1556,18 @@ s:1,2,3 key a spread b
 hi ana &amp; bo &amp; team
 </stdout></command>
   </case>
+  <case id="comma-void-last-operand">
+    <description>A comma expression whose last operand calls a function that returns nothing is undefined, in any value position, as minified bundles (Preact) write it: a short-circuit or conditional operand, an initializer, an array element; the operands before it run in order.</description>
+    <file name="comma-void.js">const log = [];
+function note(entry) { log.push(entry); }
+function settle(order, paid) {
+  paid || (note("unpaid"), note(order.id));
+  const shipped = order.items &amp;&amp; (note("items"), note(order.items.length));
+  return [order.id &gt; 0 ? (note("valid"), note(order.id)) : 0, shipped, (0, note("done"))];
+}
+export function main() {
+  return [settle({ id: 7, items: [1, 2] }, false), log];
+}</file>
+    <command args="run comma-void.js"><stdout>[[null,null,null],["unpaid",7,"items",2,"valid",7,"done"]]</stdout></command>
+  </case>
 </cases>
