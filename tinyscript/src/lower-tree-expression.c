@@ -1953,8 +1953,9 @@ static bool ta_tree_call_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
     if (!ta_tree_tail_first(lowering, (tinyparse_tree_cursor *)&first) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_arguments) return false;
     ta_tree_name name = ta_tree_resolve(lowering, &head);
-    if (name.kind != TA_TREE_NAME_FUNCTION) return false;
-    frame->state[0] = name.index;
+    uint32_t definition = name.kind == TA_TREE_NAME_FUNCTION ? name.index : ta_tree_lifted(lowering, &head);
+    if (definition == UINT32_MAX) return false;
+    frame->state[0] = definition;
     return true;
 }
 

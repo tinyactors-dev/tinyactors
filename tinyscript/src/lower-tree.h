@@ -240,6 +240,11 @@ bool ta_tree_push(ta_tree_lowering *lowering, uint32_t node);
 
 /* What the identifier at node means at this point of the function. */
 ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* The definition of the program a call of the identifier at node reaches, a nested function
+ * declaration lifted to one (ta_resolve_lift, binding.c); UINT32_MAX for none. */
+uint32_t ta_tree_lifted(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node);
+/* The definition the source's binding is lifted to (ta_resolved_binding.lifted); UINT32_MAX for none. */
+uint32_t ta_lifted_definition(const ta_program *program, uint32_t source, const ta_resolved_binding *binding);
 /* Binds the binding declared by the identifier at node to a new frame local of type; the local's
  * slot, or UINT32_MAX when the frame is full or the identifier declares nothing of this function. */
 uint32_t ta_tree_declare(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node, uint8_t type);

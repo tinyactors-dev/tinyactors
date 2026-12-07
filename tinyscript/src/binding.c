@@ -100,6 +100,41 @@ static bool ta_module_function(const ta_module_reader *reader, const ta_syntax_n
     return true;
 }
 
+/* The nested function declarations a call by name reaches as definitions of the program
+ * (ta_resolve_lift): each summarized as a module's function is, but rebound, so no name finds it;
+ * the lowering finds it by its start (ta_tree_lifted). Its closure stays for every other use. */
+static bool ta_module_lifted(const ta_module_reader *reader)
+{
+    const struct ta_tree_facts *facts = reader->tree->facts->tree_facts;
+    if (facts == NULL) return true;
+    const ta_resolved_source *resolved = &facts->resolved;
+    ta_program *program = reader->program;
+    for (uint32_t index = 0; index < resolved->binding_count; ++index) {
+        uint32_t lifted = resolved->bindings[index].lifted;
+        ta_syntax_node node;
+        if (lifted == 0 || !ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1, TA_GRAMMAR_function_declaration}, &node))
+            continue;
+        ta_place place = ta_tree_place(reader->compilation, reader->tree, lifted - 1);
+        if (!ta_reserve_functions(program, program->function_count + 1)) return ta_error(&place, "functions exceed compilation workspace");
+        bool async = false, generator = false;
+        ta_syntax_node part = node;
+        for (bool more = ta_node_first(&part); more; more = ta_node_next(&part)) {
+            ta_grammar_symbol symbol = ta_node_symbol(&part);
+            if (symbol == TA_GRAMMAR_kw_async) async = true;
+            else if (symbol == TA_GRAMMAR_TOKEN_ASTERISK) generator = true;
+            else if (symbol == TA_GRAMMAR_formal_parameters) break;
+        }
+        /* A generator's or an async function's call makes its object in its general entry: no gain. */
+        if (async || generator) continue;
+        ta_function *function = &program->functions[program->function_count];
+        *function = (ta_function){.source = reader->tree->source, .text_start = lifted - 1, .rebound = true};
+        if (!ta_signature(&(ta_signature_request){reader->compilation, reader->tree, &node}, function)) return false;
+        function->text_end = ta_node_end(&node);
+        ++program->function_count;
+    }
+    return true;
+}
+
 static bool ta_module_class(const ta_module_reader *reader, const ta_syntax_node *node, ta_module_export kind)
 {
     ta_program *program = reader->program;
@@ -276,7 +311,8 @@ static bool ta_module_statements(const ta_source_tree *tree, ta_source_scan *sca
         }
         if (!good) return false;
     }
-    return true;
+    /* Code compiled at run time may be sloppy, where a plain call's this is the global object. */
+    return !scan->module || ta_module_lifted(&(ta_module_reader){scan->compilation, tree, program, 0});
 }
 
 /* ---- The source's leaves: what the program names ---- */
@@ -1032,6 +1068,11 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
     entry.closure = program->closures[id - 1];
     entry.owner = TA_OWNER_CLOSURE | (id - 1);
     entry.arrow = fn.arrow;
+    /* A declaration lifted to a definition (ta_module_lifted) as well: what its code names is both's. */
+    if (fn.declaration)
+        for (uint32_t index = 0; index < program->function_count; ++index)
+            if (program->functions[index].rebound && program->functions[index].source == walk->tree->source &&
+                program->functions[index].text_start == found.start) entry.definition = &program->functions[index];
     walk->scopes[walk->depth++] = entry;
     return true;
 }
@@ -1077,7 +1118,7 @@ static void ta_names_arguments(ta_closure_walk *walk, uint32_t offset)
             continue;
         }
         if (entry->definition) entry->definition->names_arguments = true;
-        else if (entry->closure && !entry->closure->initializer && !entry->closure->static_block)
+        if (entry->closure && !entry->closure->initializer && !entry->closure->static_block)
             entry->closure->source.names_arguments = true;
         return;
     }

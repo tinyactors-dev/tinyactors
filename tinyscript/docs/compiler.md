@@ -477,6 +477,16 @@ Cases share helpers the frame provides:
   outer locals it uses as cells, in the order `closure_capture` lists
   them, and binds its parameters through `ta_tree_bind`, as a declaration
   does.
+- **A closed nested declaration is also a definition.** A function
+  declaration directly in a function's body, the only binding of its name
+  there, never written, with no function or class inside it, and whose code
+  refers to no binding of an enclosing function and makes no direct eval
+  (`ta_resolve_lift`), is summarized as a module's function is
+  (`ta_module_lifted`). A call by its name is then a direct call, with
+  number-speculated parameters and inlining as for a top-level function;
+  every other use of the name (a read, `new`, a property) still sees the
+  closure the outer function makes. Only in modules: code compiled at run
+  time may be sloppy.
 - **The library's own functions**, such as the visitors behind
   `Array.prototype.map` or the promise jobs, are lowered from their trees
   like the program's (`lower-tree-library.c`). When a library function

@@ -1498,3 +1498,62 @@ uint32_t ta_resolve_redeclared(const ta_resolved_source *resolved, const char **
     }
     return TA_RESOLVE_NONE;
 }
+
+/* The last function to start at or before offset (the table is in document order), or TA_RESOLVE_NONE. */
+static uint32_t ta_resolve_function_before(const ta_resolved_source *resolved, uint32_t offset)
+{
+    uint32_t low = 0, high = resolved->function_count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (resolved->functions[middle].start <= offset) low = middle + 1;
+        else high = middle;
+    }
+    return low == 0 ? TA_RESOLVE_NONE : low - 1;
+}
+
+/* The declaration whose name binding is: the last function to start before the name, a declaration
+ * whose parameters come after it. */
+static uint32_t ta_resolve_declaration_of(const ta_resolved_source *resolved, const ta_resolved_binding *binding)
+{
+    uint32_t function = ta_resolve_function_before(resolved, binding->start);
+    if (function == TA_RESOLVE_NONE) return TA_RESOLVE_NONE;
+    const ta_resolved_function *entry = &resolved->functions[function];
+    return entry->form == TA_FORM_DECLARATION && binding->start < entry->parameters ? function : TA_RESOLVE_NONE;
+}
+
+void ta_resolve_lift(ta_resolved_source *resolved)
+{
+    /* A reference to a binding of an enclosing function (or of a block of the module) reaches out
+     * of every function from its own up to that binding's. */
+    for (uint32_t at = 0; at < resolved->reference_count; ++at) {
+        const ta_resolved_reference *reference = &resolved->references[at];
+        if (reference->binding == TA_RESOLVE_NONE) continue;
+        const ta_resolved_scope *scope = &resolved->scopes[resolved->bindings[reference->binding].scope];
+        if (scope->kind == TA_SCOPE_MODULE) continue;
+        for (uint32_t function = reference->function; function != scope->function && function != TA_RESOLVE_NONE;
+             function = resolved->functions[function].parent)
+            resolved->functions[function].reaches_out = true;
+    }
+    /* A lifted body is lowered as a module's function, whose closures and classes the inventory
+     * gives to another owner: only a function with none inside is lifted. */
+    for (uint32_t at = 0; at < resolved->function_count; ++at)
+        if (resolved->functions[at].parent != TA_RESOLVE_NONE) resolved->functions[resolved->functions[at].parent].nests = true;
+    for (uint32_t at = 0; at < resolved->class_count; ++at)
+        for (uint32_t function = ta_resolve_function_before(resolved, resolved->classes[at].start);
+             function != TA_RESOLVE_NONE; function = resolved->functions[function].parent)
+            if (resolved->functions[function].end >= resolved->classes[at].end) resolved->functions[function].nests = true;
+    for (uint32_t index = 0; index < resolved->binding_count; ++index) {
+        ta_resolved_binding *binding = &resolved->bindings[index];
+        const ta_resolved_scope *scope = &resolved->scopes[binding->scope];
+        if (binding->kind != TA_BIND_FUNCTION || binding->assigned || scope->kind != TA_SCOPE_FUNCTION) continue;
+        bool alone = true;
+        for (uint32_t other = scope->first_binding; other != TA_RESOLVE_NONE && alone; other = resolved->bindings[other].next)
+            alone = other == index || !ta_resolve_same_name(resolved->bindings[other].name, binding->name);
+        uint32_t function = alone ? ta_resolve_declaration_of(resolved, binding) : TA_RESOLVE_NONE;
+        if (function == TA_RESOLVE_NONE) continue;
+        const ta_resolved_function *entry = &resolved->functions[function];
+        /* An eval in the scope's function, or in a function inside it, may write the name. */
+        if (!entry->reaches_out && !entry->nests && !resolved->functions[scope->function].sees_eval)
+            binding->lifted = entry->start + 1;
+    }
+}

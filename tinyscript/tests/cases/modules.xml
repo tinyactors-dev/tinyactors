@@ -684,4 +684,47 @@ module.exports = require(name);
       <contains stream="stderr">import defer and import source are not supported</contains>
     </command>
   </case>
+  <case id="lifted-nested-functions">
+    <description>A nested function declaration that refers to nothing of its function is called as a definition of the program; every other use of its name still sees the function's own closure.</description>
+    <file name="lifted.js">
+function scale(x) { return x * 100; }
+export function main() {
+    const out = [];
+    out.push(early(2));
+    function early(v) { return v + 1; }
+    function scale(x) { return x * 2; }
+    out.push(scale(3));
+    function self(n) { return n &lt;= 0 ? 0 : n + self(n - 1); }
+    out.push(self(4));
+    function count() { return arguments.length; }
+    out.push(count(1, 2, 3));
+    function who() { return this === undefined; }
+    out.push(who());
+    function text(a, b) { return a + b; }
+    out.push(text(1, 2), text("a", "b"), text(1));
+    function initial(a, b = 5) { return a + b; }
+    out.push(initial(1), initial(1, 2));
+    out.push(early.name, early.length, early === early);
+    early.tag = 7;
+    out.push(early.tag);
+    {
+        const scale = (x) =&gt; x * 3;
+        out.push(scale(3));
+    }
+    let outer = 10;
+    function reads(v) { return v + outer; }
+    outer = 20;
+    out.push(reads(1));
+    function mixed(v) { return typeof v; }
+    out.push(mixed(1), mixed("s"), mixed(undefined));
+    let total = 0;
+    for (let i = 0; i &lt; 10; i++) total += clamp(scale(i));
+    function clamp(v) { return v &gt; 8 ? 8 : v; }
+    out.push(total);
+    return out.join(",");
+}
+    </file>
+    <command args="run lifted.js"><stdout>"3,6,10,3,true,3,ab,NaN,6,3,early,1,true,7,9,21,number,string,undefined,60"</stdout></command>
+    <command args="run --target wasm lifted.js"><stdout>"3,6,10,3,true,3,ab,NaN,6,3,early,1,true,7,9,21,number,string,undefined,60"</stdout></command>
+  </case>
 </cases>

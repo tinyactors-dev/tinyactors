@@ -77,6 +77,9 @@ typedef struct {
     bool captured; /* A function other than its own refers to it. */
     bool enumeration; /* A TypeScript enum's name (lower-tree-enum.c); merged declarations share it. */
     bool assigned; /* Written by name: an assignment's left side, an update's operand, a for-in or for-of head. */
+    /* A function declaration at a function's top level that a call by its name may reach as a
+     * definition of the program (ta_resolve_lift): one past its declaration's start; 0 otherwise. */
+    uint32_t lifted;
 } ta_resolved_binding;
 
 /* An identifier that reads or writes a name: the binding it finds, or TA_RESOLVE_NONE for a name the
@@ -98,6 +101,8 @@ typedef struct {
     bool computed_name;     /* or a key evaluated at run time; neither: no inferred name. */
     bool has_inferred_name;
     bool sees_eval; /* It or a function inside it makes a direct eval: its closure captures every name in scope. */
+    bool reaches_out; /* It or a function inside it refers to a binding of neither, nor the module's (ta_resolve_lift). */
+    bool nests; /* A function or a class is inside it (ta_resolve_lift). */
     uint32_t parent; /* The enclosing function; TA_RESOLVE_NONE at the top level. */
     uint32_t scope;
 } ta_resolved_function;
@@ -193,6 +198,13 @@ bool ta_resolve_same_name(ta_bytes left, ta_bytes right);
  * 14.2.1, Annex B.3.4). The start of the declaring identifier at fault, with *message set; or
  * TA_RESOLVE_NONE. */
 uint32_t ta_resolve_redeclared(const ta_resolved_source *resolved, const char **message);
+
+/* Marks the function declarations a call may reach as definitions of the program, as a module's
+ * own are (ta_resolved_binding.lifted): one directly in a function's body, the only binding of its
+ * name in that scope, never written, whose code and the functions in it refer to no binding of an
+ * enclosing function and make no direct eval. Its closure stays for every other use of the name.
+ * Call after the eval zones are marked (sees_eval). */
+void ta_resolve_lift(ta_resolved_source *resolved);
 
 
 #endif
