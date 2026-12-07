@@ -1138,6 +1138,129 @@ static double ta_iterate_count(ta_tinyscript_executor *state, ta_frame *driver, 
 
 static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_iterate_at at);
 
+/* Math.sumPrecise (21.3.2.34) as Shewchuk's exact summation over non-overlapping partials, as the
+ * guest body did: the partials an internal array of numbers in the target operand, the overflow
+ * count (multiples of 2^1024) in the key operand, the state below in the callback operand. */
+enum { TA_SUM_PARTIALS = TA_ITERATE_TARGET, TA_SUM_OVERFLOW = TA_ITERATE_KEY, TA_SUM_STATE = TA_ITERATE_CALLBACK };
+enum { TA_SUM_EMPTY, TA_SUM_FINITE, TA_SUM_NOT_A_NUMBER, TA_SUM_PLUS_INFINITY, TA_SUM_MINUS_INFINITY };
+static const double ta_sum_half_max = 8.98846567431158e+307; /* 2^1023 */
+
+static double ta_sum_magnitude(double value)
+{
+    return value < 0 ? -value : value;
+}
+
+static double ta_sum_partial(const ta_tinyscript_executor *state, const ta_array *partials, uint32_t index)
+{
+    return ((ta_binary64){.bits = ta_array_element(state, partials, index)}).number;
+}
+
+static bool ta_sum_store(ta_tinyscript_executor *state, ta_array *partials, const ta_map_pair *pair)
+{
+    return ta_array_put(state, partials, pair) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+}
+
+/* One value into the partials: x + each partial as an exact (hi, lo), the nonzero los kept in order,
+ * an overflow to infinity taken out as a multiple of 2^1024. */
+static bool ta_sum_add(ta_tinyscript_executor *state, ta_frame *driver, double value)
+{
+    ta_binary64 *locals = driver->locals;
+    unsigned sum = (unsigned)locals[TA_SUM_STATE].number;
+    if (sum == TA_SUM_NOT_A_NUMBER) return true;
+    if (value != value) sum = TA_SUM_NOT_A_NUMBER;
+    else if (value - value != 0) /* An infinity. */
+        sum = sum == (value > 0 ? TA_SUM_MINUS_INFINITY : TA_SUM_PLUS_INFINITY) ? TA_SUM_NOT_A_NUMBER :
+            value > 0 ? TA_SUM_PLUS_INFINITY : TA_SUM_MINUS_INFINITY;
+    else if (sum < TA_SUM_NOT_A_NUMBER && (value != 0 || 1 / value > 0)) { /* -0 adds nothing. */
+        sum = TA_SUM_FINITE;
+        ta_array *partials = ta_new_array_at(state, ta_unpack_scalar(locals[TA_SUM_PARTIALS]));
+        if (!partials) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        uint32_t count = partials->length, used = 0;
+        double x = value;
+        for (uint32_t i = 0; i < count; ++i) {
+            double y = ta_sum_partial(state, partials, i);
+            if (ta_sum_magnitude(x) < ta_sum_magnitude(y)) { double swap = x; x = y; y = swap; }
+            double hi = x + y, lo = y - (hi - x);
+            if (hi - hi != 0) {
+                double sign = hi > 0 ? 1 : -1;
+                locals[TA_SUM_OVERFLOW].number += sign;
+                x = (x - sign * ta_sum_half_max) - sign * ta_sum_half_max;
+                if (ta_sum_magnitude(x) < ta_sum_magnitude(y)) { double swap = x; x = y; y = swap; }
+                hi = x + y;
+                lo = y - (hi - x);
+            }
+            if (lo != 0 && !ta_sum_store(state, partials, &(ta_map_pair){.key = ta_index_key(used++), .value = ta_iterate_number(lo).bits}))
+                return false;
+            x = hi;
+        }
+        if (x != 0 && !ta_sum_store(state, partials, &(ta_map_pair){.key = ta_index_key(used++), .value = ta_iterate_number(x).bits}))
+            return false;
+        ta_array_resize(partials, used); /* The partials past the kept ones dropped; none is permanent. */
+    }
+    locals[TA_SUM_STATE] = ta_iterate_number(sum);
+    return true;
+}
+
+/* The partials' sum rounded once, with the overflow's multiples of 2^1024 in it. */
+static bool ta_sum_result(ta_tinyscript_executor *state, const ta_frame *driver, double *result)
+{
+    const ta_binary64 *locals = driver->locals;
+    unsigned sum = (unsigned)locals[TA_SUM_STATE].number;
+    double infinity = ta_binary64_infinity();
+    if (sum != TA_SUM_FINITE) {
+        *result = sum == TA_SUM_NOT_A_NUMBER ? ta_binary64_nan() : sum == TA_SUM_PLUS_INFINITY ? infinity :
+            sum == TA_SUM_MINUS_INFINITY ? -infinity : -0.0;
+        return true;
+    }
+    const ta_array *partials = ta_array_at(state, ta_unpack_scalar(locals[TA_SUM_PARTIALS]));
+    if (!partials) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    double overflow = locals[TA_SUM_OVERFLOW].number, hi = 0, lo = 0;
+    int64_t n = (int64_t)partials->length - 1;
+    double pending = 0; /* A lo the overflow's rounding gave back, read as the partial above n. */
+    bool has_pending = false;
+    if (overflow != 0) {
+        double next = n >= 0 ? ta_sum_partial(state, partials, (uint32_t)n) : 0;
+        --n;
+        if (overflow > 1 || overflow < -1 || (overflow > 0 && next > 0) || (overflow < 0 && next < 0)) {
+            *result = overflow > 0 ? infinity : -infinity;
+            return true;
+        }
+        double big = overflow * ta_sum_half_max, half = next / 2;
+        hi = big + half;
+        lo = (half - (hi - big)) * 2;
+        double below = n >= 0 ? ta_sum_partial(state, partials, (uint32_t)n) : 0;
+        if (hi * 2 == infinity) {
+            *result = hi == ta_sum_half_max && lo == -9.9792015476736e+291 && n >= 0 && below < 0 ? 1.7976931348623157e+308 : infinity;
+            return true;
+        }
+        if (hi * 2 == -infinity) {
+            *result = hi == -ta_sum_half_max && lo == 9.9792015476736e+291 && n >= 0 && below > 0 ? -1.7976931348623157e+308 : -infinity;
+            return true;
+        }
+        if (lo != 0) { pending = lo; has_pending = true; lo = 0; }
+        hi *= 2;
+    }
+    /* The partials from the top: partials[n] then lower, the pending lo first when there is one. */
+    double partial_at_n = 0;
+    for (;;) {
+        double y;
+        if (has_pending) { y = pending; has_pending = false; }
+        else if (n >= 0) { y = ta_sum_partial(state, partials, (uint32_t)n); --n; }
+        else break;
+        double x = hi;
+        hi = x + y;
+        lo = y - (hi - x);
+        if (lo != 0) break;
+    }
+    if (n >= 0) partial_at_n = ta_sum_partial(state, partials, (uint32_t)n);
+    if (n >= 0 && ((lo < 0 && partial_at_n < 0) || (lo > 0 && partial_at_n > 0))) {
+        double y = lo * 2, x = hi + y;
+        if (y == x - hi) hi = x;
+    }
+    *result = hi;
+    return true;
+}
+
 /* The iterator is done: the list, the collection, a typed array or a URLSearchParams made of the
  * list, a method's answer, or a helper's last result. */
 static bool ta_iterate_finish(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
@@ -1155,6 +1278,10 @@ static bool ta_iterate_finish(ta_tinyscript_executor *state, ta_frame *driver, u
                     {&locals[TA_ITERATE_TARGET], 1}})) return false;
             return ta_driver_return(state, driver, ta_pop_slot(state));
         case TA_ITERATE_ARRAY_FROM: return ta_iterate_on(state, driver, (ta_iterate_at){mode, TA_ITERATE_AF_LENGTH, undefined});
+        case TA_ITERATE_SUM: {
+            double result;
+            return ta_sum_result(state, driver, &result) && ta_driver_return(state, driver, ta_iterate_number(result));
+        }
         case TA_ITERATE_FOREACH: case TA_ITERATE_FIND: return ta_driver_return(state, driver, undefined);
         case TA_ITERATE_SOME: return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 0));
         case TA_ITERATE_EVERY: return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 1));
@@ -1335,6 +1462,13 @@ static bool ta_iterate_value(ta_tinyscript_executor *state, ta_frame *driver, ta
             }
             break;
         }
+        case TA_ITERATE_SUM:
+            if (ta_tag_kind(at->value.bits) != TA_NUMBER) {
+                at->phase = TA_ITERATE_PHASES;
+                return ta_iterate_close_error(state, driver, &(ta_iterate_fault){at->mode, {TA_ERROR_TYPEERROR, "Math.sumPrecise: a value of the iterable is not a Number"}});
+            }
+            if (!ta_sum_add(state, driver, at->value.number)) return false;
+            break;
         case TA_ITERATE_HELPER_TAKE: return ta_iterate_yield(state, driver, (ta_iterate_yielded){at->value, false});
         case TA_ITERATE_HELPER_DROP: {
             uint64_t *slots = ta_iterate_slots(state, driver);
@@ -1462,6 +1596,12 @@ static bool ta_iterate_native(ta_tinyscript_executor *state, ta_frame *driver, u
         ta_list_step step;
         if (!ta_native_iterator_step(state, locals[TA_ITERATE_SOURCE], &step)) return false;
         if (!step.more) return ta_iterate_finish(state, driver, mode);
+        if (mode == TA_ITERATE_SUM) {
+            ta_iterate_at at = {mode, TA_ITERATE_NATIVE_STEP, step.value};
+            if (!ta_iterate_value(state, driver, &at)) return false;
+            if (at.phase == TA_ITERATE_PHASES) return true; /* Closed with its TypeError. */
+            continue;
+        }
         ta_binary64 entry[2] = {step.value, ta_pack_value(TA_VOID, 0)};
         if (!set) {
             const ta_array *pair = ta_tag_kind(step.value.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(step.value)) : NULL;
@@ -2030,6 +2170,24 @@ bool ta_array_from_start(ta_tinyscript_executor *state, const ta_iterator_method
     state->hot.value_count = call->base;
     return ta_iterate_start(state, &(ta_iterate_request){.iterable = items, .method = builtin.method, .target = undefined,
         .prototype = ta_iterate_number(0), .callback = record, .mode = TA_ITERATE_ARRAY_FROM, .truth_result = call->truth_result});
+}
+
+bool ta_sum_precise_start(ta_tinyscript_executor *state, const ta_iterator_method *call)
+{
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0), items = call->count ? call->frame[2] : undefined;
+    ta_builtin_iteration builtin = {undefined, undefined};
+    if (!ta_builtin_iterator(state, items, &builtin) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    ta_binary64 partials = ta_pack_value(TA_ARRAY, ta_pop(state));
+    bool native = ta_tag_kind(builtin.iterator.bits) != TA_VOID; /* Stepped in C (ta_iterate_native). */
+    state->hot.value_count = call->base;
+    if (!ta_iterate_start(state, &(ta_iterate_request){.iterable = native ? builtin.iterator : items, .method = builtin.method,
+            .target = partials, .prototype = ta_iterate_number(0), .callback = ta_iterate_number(TA_SUM_EMPTY), .mode = TA_ITERATE_SUM,
+            .direct = native, .truth_result = call->truth_result})) return false;
+    if (native) {
+        ta_frame_top(state)->locals[TA_ITERATE_NEXT] = undefined;
+        ta_driver_continue(ta_frame_top(state), ta_iterate_step(TA_ITERATE_SUM, TA_ITERATE_NATIVE_STEP));
+    }
+    return true;
 }
 
 bool ta_group_by_start(ta_tinyscript_executor *state, const ta_iterator_method *call)

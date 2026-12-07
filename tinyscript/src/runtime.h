@@ -944,7 +944,7 @@ bool ta_visit_compute_start(ta_tinyscript_executor *state, const ta_collection_v
 typedef enum {
     TA_ITERATE_COLLECT = 1, TA_ITERATE_TYPED, TA_ITERATE_SET, TA_ITERATE_MAP, TA_ITERATE_PARAMS, TA_ITERATE_FOREACH, TA_ITERATE_SOME,
     TA_ITERATE_EVERY, TA_ITERATE_FIND, TA_ITERATE_REDUCE, TA_ITERATE_FROM, TA_ITERATE_WRAP_NEXT, TA_ITERATE_WRAP_RETURN, TA_ITERATE_ARRAY_FROM,
-    TA_ITERATE_GROUP_OBJECT, TA_ITERATE_GROUP_MAP,
+    TA_ITERATE_GROUP_OBJECT, TA_ITERATE_GROUP_MAP, TA_ITERATE_SUM,
     TA_ITERATE_HELPER_MAKE, TA_ITERATE_HELPER_MAP, TA_ITERATE_HELPER_FILTER, TA_ITERATE_HELPER_TAKE, TA_ITERATE_HELPER_DROP,
     TA_ITERATE_HELPER_FLATMAP, TA_ITERATE_HELPER_CONCAT, TA_ITERATE_HELPER_RETURN, TA_ITERATE_MODES
 } ta_iterate_mode;
@@ -965,6 +965,9 @@ bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_m
 /* Array.from(items, mapfn, thisArg) with a constructor other than Array as this, on the iteration
  * driver: the frame and count as ta_iterator_method's (its id unused). */
 bool ta_array_from_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
+/* Math.sumPrecise(items) on the iteration driver: items' iterator walked (a built-in one in C), each
+ * value a Number added exactly in C, any other value a TypeError that closes the iterator. */
+bool ta_sum_precise_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 /* Object.groupBy(items, callback) and Map.groupBy (id) on the iteration driver: items' iterator
  * walked, each value's callback a request, the groups made in C; the frame and count as above. */
 bool ta_group_by_start(ta_tinyscript_executor *state, const ta_iterator_method *call);

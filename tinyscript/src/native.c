@@ -1052,6 +1052,8 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
     }
     if (!construct && id >= TA_NATIVE_PROTO_ITERATOR_MAP && id <= TA_NATIVE_ITERATOR_WRAP_RETURN && ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_iterator_method_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
+    if (!construct && id == TA_NATIVE_STATIC_MATH_SUMPRECISE && ta_tag_kind(frame[1].bits) == TA_NATIVE)
+        return ta_sum_precise_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
     if (!construct && id == TA_NATIVE_STATIC_ARRAY_FROM && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         /* On the iteration driver (visit.c) unless C walks the items: a plain array's result, no
          * mapping function, and items whose iteration is built in, with no getter to meet. */

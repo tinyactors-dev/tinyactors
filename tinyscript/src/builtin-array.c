@@ -1456,11 +1456,6 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             if (ta_tag_kind(call->list.bits) != ta_native_method_at(call->id)->owner)
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
             return true;
-        case TA_NATIVE_STATIC_MATH_SUMPRECISE: /* The guest body walks the iterable; Math is no receiver. */
-            call->list = first;
-            call->callback = undefined;
-            call->option = undefined;
-            return true;
         case TA_NATIVE_STATIC_OBJECT_KEYS: /* Guest code only for a Proxy's traps: proxyListing, kind 0. The other
                                            * listings share this mode (ta_proxy_listing_call, native.c). */
             call->list = first;

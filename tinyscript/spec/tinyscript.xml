@@ -446,7 +446,7 @@
     <member path="Math.log2" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
     <member path="Math.sin" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
     <member path="Math.sinh" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
-    <member path="Math.sumPrecise" static-length="1" status="implemented" evidence="tests/math-functions.js">Walks the iterable in guest code, refuses a value that is not a Number with TypeError (closing the iterator), and adds the values exactly, rounding once: NaN, an Infinity, or -0 for no finite value but -0.</member>
+    <member path="Math.sumPrecise" static-length="1" status="implemented" evidence="tests/math-functions.js">Walks the iterable on the iteration driver (a built-in iterable in C), refuses a value that is not a Number with TypeError (closing the iterator), and adds the values exactly in C, rounding once: NaN, an Infinity, or -0 for no finite value but -0.</member>
     <member path="Math.tan" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
     <member path="Math.tanh" static-length="1" status="partial" evidence="tests/math-functions.js">Computes with the fdlibm port V8 uses, so results match V8 to the bit. Object arguments use the shared numeric conversion.</member>
     <member path="Date.now" status="partial" evidence="tests/embedding/host.c" static-length="0">Reads the embedder clock through CBOR.</member>
@@ -1343,77 +1343,7 @@ while (true) {
     return false;
   }
 }</body></method>
-    <method name="mathSumPrecise" path="Math.sumPrecise" native="STATIC_MATH_SUMPRECISE" result="dynamic" direct="false"><body>const partials = [];
-let count = 0;
-let overflow = 0;
-let state = 0;
-for (const value of list) {
-  if (typeof value !== "number") throw new TypeError("Math.sumPrecise: a value of the iterable is not a Number");
-  if (state === 2) continue;
-  if (value !== value) state = 2;
-  else if (value === Infinity) state = state === 4 ? 2 : 3;
-  else if (value === -Infinity) state = state === 3 ? 2 : 4;
-  else if (state &lt; 2 &amp;&amp; (value !== 0 || 1 / value &gt; 0)) {
-    state = 1;
-    let x = value;
-    let used = 0;
-    for (let i = 0; i &lt; count; i++) {
-      let y = partials[i];
-      if (Math.abs(x) &lt; Math.abs(y)) { const swap = x; x = y; y = swap; }
-      let hi = x + y;
-      let lo = y - (hi - x);
-      if (hi === Infinity || hi === -Infinity) {
-        const sign = hi &gt; 0 ? 1 : -1;
-        overflow += sign;
-        x = (x - sign * 8.98846567431158e+307) - sign * 8.98846567431158e+307;
-        if (Math.abs(x) &lt; Math.abs(y)) { const swap = x; x = y; y = swap; }
-        hi = x + y;
-        lo = y - (hi - x);
-      }
-      if (lo !== 0) { partials[used] = lo; used++; }
-      x = hi;
-    }
-    count = used;
-    if (x !== 0) { partials[count] = x; count++; }
-  }
-}
-if (state === 2) return NaN;
-if (state === 3) return Infinity;
-if (state === 4) return -Infinity;
-if (state === 0) return -0;
-let n = count - 1;
-let hi = 0;
-let lo = 0;
-if (overflow !== 0) {
-  const next = n &gt;= 0 ? partials[n] : 0;
-  n--;
-  if (overflow &gt; 1 || overflow &lt; -1 || (overflow &gt; 0 &amp;&amp; next &gt; 0) || (overflow &lt; 0 &amp;&amp; next &lt; 0))
-    return overflow &gt; 0 ? Infinity : -Infinity;
-  const big = overflow * 8.98846567431158e+307;
-  const half = next / 2;
-  hi = big + half;
-  lo = (half - (hi - big)) * 2;
-  if (hi * 2 === Infinity)
-    return hi === 8.98846567431158e+307 &amp;&amp; lo === -9.9792015476736e+291 &amp;&amp; n &gt;= 0 &amp;&amp; partials[n] &lt; 0 ? 1.7976931348623157e+308 : Infinity;
-  if (hi * 2 === -Infinity)
-    return hi === -8.98846567431158e+307 &amp;&amp; lo === 9.9792015476736e+291 &amp;&amp; n &gt;= 0 &amp;&amp; partials[n] &gt; 0 ? -1.7976931348623157e+308 : -Infinity;
-  if (lo !== 0) { n++; partials[n] = lo; lo = 0; }
-  hi *= 2;
-}
-while (n &gt;= 0) {
-  const x = hi;
-  const y = partials[n];
-  n--;
-  hi = x + y;
-  lo = y - (hi - x);
-  if (lo !== 0) break;
-}
-if (n &gt;= 0 &amp;&amp; ((lo &lt; 0 &amp;&amp; partials[n] &lt; 0) || (lo &gt; 0 &amp;&amp; partials[n] &gt; 0))) {
-  const y = lo * 2;
-  const x = hi + y;
-  if (y === x - hi) hi = x;
-}
-return hi;</body></method>
+    
     <method name="mathMax" path="Math.max" native="STATIC_MATH_MAX" result="dynamic" direct="false"><body>const numbers = [];
 for (let i = 0; i &lt; list.length; i++) numbers[i] = +list[i];
 return Reflect.apply(Math.max, undefined, numbers);</body></method>

@@ -56,6 +56,10 @@ export function main() {
       !same(sum([Infinity, -Infinity]), NaN) || sum([Infinity, 1]) !== Infinity || sum([-Infinity, NaN, "x" === "y" ? 1 : 2]) === sum([]) ||
       sum([1.7976931348623157e+308, 1.7976931348623157e+308, -1.7976931348623157e+308]) !== 1.7976931348623157e+308 ||
       sum([1.7976931348623157e+308, 1.7976931348623157e+308]) !== Infinity) return 10;
+  const long = []; /* Longer than a C step: exact across steps. */
+  for (let i = 0; i < 1000; i++) long.push(i % 2 ? 0.1 : 1e16);
+  long.push(-5e18);
+  if (sum(long) !== 50 || sum(new Array(1000).fill(0.1)) !== 100) return 15;
   let closed = 0;
   const iterable = {
     [Symbol.iterator]() {

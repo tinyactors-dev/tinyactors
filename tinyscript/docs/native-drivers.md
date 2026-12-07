@@ -310,6 +310,10 @@ steps, for a built-in that takes an iterable. Its modes:
   or runs in the step when the mapping function is a pure register block (`ta_run_fast_function`).
   A step reads at most 256 values, so the run loop's safe points come between them. Items that
   are a Proxy are unsupported.
+- `SUM` is `Math.sumPrecise`: each value must be a Number, else a TypeError closes the iterator,
+  and is added exactly in C (Shewchuk's non-overlapping partials, kept in an internal array in the
+  target operand, with a count of overflows past 2^1024); the iterator's end rounds the partials
+  once. Items whose iteration is built in are stepped in C, 256 values a step.
 
 Each property read (`@@iterator`, `next`, `done`, `value`, an entry's `0` and `1`, `return`, the
 adder) is a plain read in C when the object is an ordinary one and the property is data, a getter's
