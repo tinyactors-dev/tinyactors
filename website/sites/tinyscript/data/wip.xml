@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 6864f95e of 2026-12-07, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 5237c723 of 2026-12-07, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -599,7 +599,7 @@
       <field label="Gates">g-test262, g-corpus, g-w3c</field>
       <field label="Decisions">d-tree-input, d-typed-ir, d-old-compiler-oracle, d-behavior-not-bytes, d-parallel-lowering</field>
     </card>
-    <card id="p1-lower-statements" status="doing">
+    <card id="p1-lower-statements" status="todo">
       <title>Statements and control flow lowered from the tree</title>
       <field label="Now">Control flow is lowered form by form from tokens, with hand-written branch depths; p2-control's last steps found refusals and per-form gaps (a label on an if, more than four exits through one finally, o.x then a line break then ++c).</field>
       <field label="Then">Every statement lowers from the tree through the IR: blocks, if, switch, loops of every kind with labels, break and continue through finally and iterator loops with any number of exits, try, throw, return; p2-control's refusals are its test cases.</field>

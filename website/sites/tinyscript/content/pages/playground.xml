@@ -14,7 +14,7 @@
 
   <section id="run">
     <heading>Run a workload in your browser</heading>
-    <p>Tap a workload tile or edit the program below, then run it across all five engines for 20 runs each. Click Inspect WebAssembly to compile your code ahead of time with --target wasm-host, inspect every section, and download the .wasm module.</p>
+    <p>Tap a workload tile or edit the program below, then run it across all five engines in your browser. For the Ant raytracer, every engine races pixel by pixel in a live grid scaled to its measured speed; click Inspect WebAssembly to compile any snippet with --target wasm-host.</p>
     <playground src="../../examples/playground/page.mjs">
       <description>Three workload tiles (Order book, Ant raytracer, Invoice index), an editor with the program's source, a button that compares tinyscript, quickjs-ng, quickjs-wasi, djs, and Psychoscript across 20 runs each, a live canvas for raytraced output, a table, and live comparison bars.</description>
     </playground>
@@ -26,13 +26,7 @@
     <comparison src="../../data/speed.xml">
       <caption>Median warm call per workload, native tinyscript and QuickJS-ng 0.17.0 built with clang 22 at -O2, and quickjs-wasi 3.7.1 on Node.js 22, on a 4-core Xeon, from <link href="https://github.com/tinyactors-dev/tinyactors/blob/544f093687d2184ac7343800642202fddf9d6c44/tinyscript/bench/report.xml">tinyscript's benchmark report</link>.</caption>
     </comparison>
-    <claims>
-      <claim>
-        <statement>Fewer instructions on 17 of 18</statement>
-        <p>At commit <code>18ad163d</code>, tinyscript retired fewer instructions than upstream QuickJS on 17 of 18 workloads, counted by Callgrind.</p>
-        <source href="https://github.com/tinyactors-dev/tinyactors/blob/e0af6be68f233fbd647c7ff4dca83323ee784c77/tinyscript/bench/RESULTS.md">tinyscript, <code>bench/RESULTS.md</code></source>
-      </claim>
-    </claims>
+    <claims><claim><statement>Fastest engine sets the 1s baseline</statement><p>On the Ant raytracer, the fastest engine paints all 4,096 pixels in one second while every other engine renders at its measured relative speed.</p><source href="https://github.com/tinyactors-dev/tinyactors/blob/f9d1135d12759b78b07f6a17447cfa3d3d02ec4f/tinyscript/docs/wasm-host.md">tinyscript, <code>docs/wasm-host.md</code></source></claim></claims>
   </section>
 
   <section id="profiles">

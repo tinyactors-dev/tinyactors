@@ -43,6 +43,18 @@
    and benchmark bars sweep cleanly into view without layout shift. Without JS
    or under prefers-reduced-motion, bars remain immediately at final width. */
 
+.progress__row {
+  grid-template-rows: 1fr auto auto;
+}
+.hero .progress {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 560px) {
+  .hero .progress {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .progress__row--lead .progress__fill {
   background: var(--accent);
 }
@@ -342,6 +354,63 @@ main:has(.hero__author) .progress {
   border: 1px solid var(--fg-1); image-rendering: pixelated; background: #F0DB4F;
 }
 .bench__preview-caption { font: var(--type-body-sm); color: var(--fg-2); font-variant-numeric: tabular-nums; max-width: 42ch; }
+.bench__race {
+  display: grid; gap: var(--space-4); padding: var(--space-4) var(--space-5);
+  background: var(--surface-0); border: 1px solid var(--border-2);
+  border-top: 2px solid var(--accent); border-radius: var(--radius-2); min-width: 0;
+}
+.bench__race-head {
+  display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+  gap: var(--space-3); min-width: 0;
+}
+.bench__race-title { margin: 0; font: var(--type-h4, 600 var(--fs-18)/1.3 var(--font-sans)); color: var(--fg-1); }
+.bench__race-sub { margin: var(--space-1) 0 0; font: var(--type-body-sm); color: var(--fg-2); max-width: 68ch; font-variant-numeric: tabular-nums; }
+.bench__race-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.bench__race-btn { white-space: nowrap; }
+.bench__race-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: var(--space-3); min-width: 0;
+}
+.bench__race-card {
+  display: grid; gap: var(--space-2); padding: var(--space-3);
+  background: var(--surface-1); border: 1px solid var(--border-1); border-radius: var(--radius-2); min-width: 0;
+}
+.bench__race-card--lead {
+  border-color: var(--border-2); border-top: 2px solid var(--accent); background: var(--surface-0);
+}
+.bench__race-card-head,
+.bench__race-card-foot {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); min-width: 0;
+}
+.bench__race-name { font: var(--type-body-sm); font-weight: 600; color: var(--fg-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bench__race-badge {
+  font-family: var(--font-mono); font-size: 11px; color: var(--fg-3);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.bench__race-badge--lead { color: var(--accent); font-weight: 600; }
+.bench__race-frame {
+  border: 1px solid var(--border-2); border-radius: var(--radius-1, 3px); overflow: hidden;
+  background: #23201c; aspect-ratio: 1;
+}
+.bench__race-canvas {
+  display: block; width: 100%; height: 100%; image-rendering: pixelated;
+}
+.bench__race-track {
+  display: block; height: 4px; background: var(--surface-2); border-radius: 2px; overflow: hidden;
+}
+.bench__race-fill {
+  display: block; height: 100%; width: 0%; background: var(--fg-3); border-radius: 2px;
+}
+.bench__race-fill--lead { background: var(--accent); }
+.bench__race-meta,
+.bench__race-time {
+  font-family: var(--font-mono); font-size: 11px; color: var(--fg-2);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.bench__race-card[data-state="done"] .bench__race-meta { color: var(--fg-1); font-weight: 500; }
+.bench__race-card--lead[data-state="done"] .bench__race-meta { color: var(--accent); }
+@media (max-width: 640px) {
+  .bench__race-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .bench__wasm:empty { display: none; }
 .bench__wasm-card {
   display: grid; gap: var(--space-4); padding: var(--space-4) var(--space-5);

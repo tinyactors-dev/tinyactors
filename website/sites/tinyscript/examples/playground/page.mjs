@@ -91,36 +91,165 @@ function decodeBase64(text) {
   return out;
 }
 
-function renderPreview(container, image, engineName, agreementCount) {
-  const canvas = element('canvas', {
-    class: 'bench__canvas',
-    width: String(image.width),
-    height: String(image.height),
-    role: 'img',
-    'aria-label': `Raytraced ant rendered by ${engineName} (${image.width} by ${image.height} pixels)`,
-  });
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const rgb = decodeBase64(image.rgb);
-    const frame = ctx.createImageData(image.width, image.height);
-    const dst = frame.data;
-    const pixels = image.width * image.height;
-    for (let i = 0, s = 0, d = 0; i < pixels; i++, s += 3, d += 4) {
-      dst[d] = rgb[s] ?? 0;
-      dst[d + 1] = rgb[s + 1] ?? 0;
-      dst[d + 2] = rgb[s + 2] ?? 0;
-      dst[d + 3] = 255;
+const BASELINE_RACE_MS = 1000;
+
+function renderRaytracerRace(container, racers, { onStop } = {}) {
+  const ordered = [...racers].sort((a, b) => a.medianMs - b.medianMs);
+  const fastest = ordered[0];
+  const fastestMs = Math.max(fastest.medianMs, 0.001);
+  const firstKey = resultKey(fastest.image);
+  const agreementCount = ordered.filter((r) => resultKey(r.image) === firstKey).length;
+  const hex = (Number(fastest.image.checksum) >>> 0).toString(16).padStart(8, '0');
+  const totalPixels = fastest.image.width * fastest.image.height;
+
+  let rafID = 0;
+  function stop() {
+    if (rafID) {
+      cancelAnimationFrame(rafID);
+      rafID = 0;
     }
-    ctx.putImageData(frame, 0, 0);
   }
-  const hex = (Number(image.checksum) >>> 0).toString(16).padStart(8, '0');
-  const note = agreementCount > 1
-    ? `${image.width}×${image.height} RGB raytrace · checksum 0x${hex} · bit-identical across ${agreementCount} engines`
-    : `${image.width}×${image.height} RGB raytrace rendered by ${engineName} · checksum 0x${hex}`;
+  if (onStop) onStop(stop);
+
+  const replayBtn = element('button', { class: 'ta-btn ta-btn--secondary bench__race-btn', type: 'button' }, 'Replay race');
+  const finishBtn = element('button', { class: 'ta-btn bench__race-btn', type: 'button' }, 'Finish now');
+
+  const tiles = ordered.map((racer, index) => {
+    const ratio = racer.medianMs / fastestMs;
+    const durationMs = BASELINE_RACE_MS * ratio;
+    const width = racer.image.width;
+    const height = racer.image.height;
+    const rgb = decodeBase64(racer.image.rgb);
+    const canvas = element('canvas', {
+      class: 'bench__race-canvas',
+      width: String(width),
+      height: String(height),
+      role: 'img',
+      'aria-label': `Raytraced ant rendered by ${racer.name} (${width} by ${height} pixels, ${milliseconds.format(racer.medianMs)} ms)`,
+    });
+    const ctx = canvas.getContext('2d');
+    const frame = ctx ? ctx.createImageData(width, height) : null;
+    const badgeText = index === 0
+      ? '1.0× fastest'
+      : ratio < 1.005
+        ? 'tied'
+        : `${ratio < 1.1 ? ratio.toFixed(2) : ratio.toFixed(1)}× slower`;
+    const badge = element('span', {
+      class: index === 0 ? 'bench__race-badge bench__race-badge--lead' : 'bench__race-badge',
+    }, badgeText);
+    const progressFill = element('span', { class: index === 0 ? 'bench__race-fill bench__race-fill--lead' : 'bench__race-fill' });
+    const meta = element('span', { class: 'bench__race-meta' }, `0 / ${totalPixels.toLocaleString('en-US')} px`);
+    const card = element('article', {
+      class: index === 0 ? 'bench__race-card bench__race-card--lead' : 'bench__race-card',
+      'data-engine': racer.id,
+      'data-state': 'painting',
+    },
+    element('header', { class: 'bench__race-card-head' },
+      element('span', { class: 'bench__race-name' }, racer.name),
+      badge),
+    element('div', { class: 'bench__race-frame' }, canvas),
+    element('span', { class: 'bench__race-track' }, progressFill),
+    element('footer', { class: 'bench__race-card-foot' },
+      meta,
+      element('span', { class: 'bench__race-time' }, `${milliseconds.format(racer.medianMs)} ms`)));
+
+    return { racer, index, ratio, durationMs, width, height, rgb, ctx, frame, card, progressFill, meta, painted: -1 };
+  });
+
+  function paintTile(tile, count) {
+    const clamped = Math.max(0, Math.min(totalPixels, count));
+    if (clamped === tile.painted) return;
+    tile.painted = clamped;
+
+    if (tile.ctx && tile.frame) {
+      const dst = tile.frame.data;
+      const rgb = tile.rgb;
+      for (let i = 0; i < totalPixels; i++) {
+        const d = i * 4;
+        if (i < clamped) {
+          const s = i * 3;
+          dst[d] = rgb[s] ?? 0;
+          dst[d + 1] = rgb[s + 1] ?? 0;
+          dst[d + 2] = rgb[s + 2] ?? 0;
+          dst[d + 3] = 255;
+        } else if (i === clamped && clamped > 0 && clamped < totalPixels) {
+          // Active scanline beam highlight at the leading pixel.
+          dst[d] = 255;
+          dst[d + 1] = 255;
+          dst[d + 2] = 255;
+          dst[d + 3] = 255;
+        } else {
+          // Subtle unrendered dark vellum backdrop so painted pixels pop clearly.
+          dst[d] = 35;
+          dst[d + 1] = 32;
+          dst[d + 2] = 28;
+          dst[d + 3] = 255;
+        }
+      }
+      tile.ctx.putImageData(tile.frame, 0, 0);
+    }
+
+    const pct = (clamped / totalPixels) * 100;
+    tile.progressFill.style.width = `${pct.toFixed(2)}%`;
+    if (clamped >= totalPixels) {
+      tile.card.dataset.state = 'done';
+      const simSeconds = (tile.durationMs / 1000).toFixed(2);
+      tile.meta.textContent = `Done · ${simSeconds} s`;
+    } else {
+      tile.card.dataset.state = 'painting';
+      tile.meta.textContent = `${clamped.toLocaleString('en-US')} / ${totalPixels.toLocaleString('en-US')} px`;
+    }
+  }
+
+  function finishAll() {
+    stop();
+    for (const tile of tiles) paintTile(tile, totalPixels);
+    finishBtn.disabled = true;
+  }
+
+  function startRace() {
+    stop();
+    finishBtn.disabled = false;
+    for (const tile of tiles) paintTile(tile, 0);
+    const startTime = performance.now();
+
+    function step(now) {
+      const elapsed = now - startTime;
+      let anyLeft = false;
+      for (const tile of tiles) {
+        const target = Math.floor(totalPixels * (elapsed / tile.durationMs));
+        if (target < totalPixels) anyLeft = true;
+        paintTile(tile, target);
+      }
+      if (anyLeft) {
+        rafID = requestAnimationFrame(step);
+      } else {
+        rafID = 0;
+        finishBtn.disabled = true;
+      }
+    }
+    rafID = requestAnimationFrame(step);
+  }
+
+  replayBtn.addEventListener('click', startRace);
+  finishBtn.addEventListener('click', finishAll);
+
+  const summary = agreementCount > 1
+    ? `${fastest.name} (${milliseconds.format(fastestMs)} ms) renders all ${totalPixels.toLocaleString('en-US')} pixels in 1.00 s; every other engine paints at its measured relative speed. Checksum 0x${hex}, bit-identical across ${agreementCount} engines.`
+    : `${fastest.name} (${milliseconds.format(fastestMs)} ms) renders all ${totalPixels.toLocaleString('en-US')} pixels in 1.00 s. Checksum 0x${hex}.`;
+
   container.replaceChildren(
-    element('figure', { class: 'bench__preview-card' },
-      canvas,
-      element('figcaption', { class: 'bench__preview-caption' }, note)));
+    element('section', { class: 'bench__race', 'aria-label': 'Raytracer pixel-by-pixel speed race' },
+      element('header', { class: 'bench__race-head' },
+        element('div', {},
+          element('h3', { class: 'bench__race-title' }, 'Pixel-by-pixel speed race (64×64)'),
+          element('p', { class: 'bench__race-sub' }, summary)),
+        element('div', { class: 'bench__race-actions' }, replayBtn, finishBtn)),
+      element('div', { class: 'bench__race-grid' }, ...tiles.map((t) => t.card))));
+
+  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduced) finishAll();
+  else startRace();
 }
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
@@ -434,6 +563,15 @@ export async function mount(root) {
   const wasmView = element('div', { class: 'bench__wasm' });
   const live = element('div', { class: 'bench__live' });
   let downloadURL = null;
+  let stopRace = null;
+
+  function clearPreview() {
+    if (stopRace) {
+      stopRace();
+      stopRace = null;
+    }
+    preview.replaceChildren();
+  }
 
   function clearWASMView() {
     if (downloadURL) {
@@ -576,7 +714,7 @@ export async function mount(root) {
     editor.value = current().source;
     results.replaceChildren();
     loaders.replaceChildren();
-    preview.replaceChildren();
+    clearPreview();
     clearWASMView();
     live.replaceChildren();
     status.textContent = '';
@@ -630,7 +768,7 @@ export async function mount(root) {
     for (const button of tileButtons.values()) button.disabled = true;
     reset.disabled = true;
     results.replaceChildren();
-    preview.replaceChildren();
+    clearPreview();
     live.replaceChildren();
 
     const loadErrors = new Map();
@@ -654,8 +792,7 @@ export async function mount(root) {
     updateNote();
 
     const outcomes = [];
-    let firstImage = null;
-    let imageAgreement = 0;
+    const racers = [];
 
     for (const spec of engines) {
       status.textContent = `Running ${runs}× in ${spec.name}…`;
@@ -675,14 +812,21 @@ export async function mount(root) {
       results.append(row(spec, outcome));
 
       if (!outcome.error && isImageResult(outcome.result)) {
-        if (!firstImage) {
-          firstImage = { image: outcome.result, engine: spec.name, key: resultKey(outcome.result) };
-          imageAgreement = 1;
-        } else if (resultKey(outcome.result) === firstImage.key) {
-          imageAgreement += 1;
-        }
-        renderPreview(preview, firstImage.image, firstImage.engine, imageAgreement);
+        racers.push({
+          id: spec.id,
+          name: spec.name,
+          image: outcome.result,
+          medianMs: median(outcome.times),
+        });
       }
+    }
+
+    if (racers.length > 0) {
+      renderRaytracerRace(preview, racers, {
+        onStop(fn) {
+          stopRace = fn;
+        },
+      });
     }
 
     const done = outcomes.filter(({ outcome }) => !outcome.error);
