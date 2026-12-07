@@ -49,6 +49,12 @@ export function main() {
     const held = {};
     if (emptyMap.getOrInsert(held, 1) !== 1 || emptyMap.getOrInsert(held, 2) !== 1 || emptyMap.get(held) !== 1) return 15;
     try { emptyMap.getOrInsert(global, 1); return 16; } catch (e) { if (e.name !== "TypeError") return 17; }
+    const computed = {};
+    let calls = 0;
+    if (emptyMap.getOrInsertComputed(held, () => { calls++; return 3; }) !== 1 || calls !== 0) return 18;
+    const value = emptyMap.getOrInsertComputed(computed, (key: object) => { emptyMap.set(key, "inner"); return key === computed ? "outer" : "?"; });
+    if (value !== "outer" || emptyMap.get(computed) !== "outer") return 19;
+    try { emptyMap.getOrInsertComputed(global, () => { calls++; }); return 20; } catch (e) { if (e.name !== "TypeError" || calls !== 0) return 21; }
     return 0;
 }
 

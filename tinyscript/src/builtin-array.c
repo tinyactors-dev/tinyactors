@@ -1447,7 +1447,7 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             return true;
         }
         case TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING: return true; /* Invoke(this, "toString"): this unboxed. */
-        case TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED: case TA_NATIVE_PROTO_SET_UNION: case TA_NATIVE_PROTO_SET_INTERSECTION:
+        case TA_NATIVE_PROTO_SET_UNION: case TA_NATIVE_PROTO_SET_INTERSECTION:
         case TA_NATIVE_PROTO_SET_DIFFERENCE: case TA_NATIVE_PROTO_SET_SYMMETRICDIFFERENCE: case TA_NATIVE_PROTO_SET_ISSUBSETOF:
         case TA_NATIVE_PROTO_SET_ISSUPERSETOF: case TA_NATIVE_PROTO_SET_ISDISJOINTFROM:
             /* RequireInternalSlot comes first: the guest body then walks the receiver's own entries,

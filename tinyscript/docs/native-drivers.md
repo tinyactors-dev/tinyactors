@@ -243,6 +243,13 @@ not. Each entry calls `callback(value, key, receiver)` with `thisArg` (a Set pas
 both), as a request, or at once in the step when the callback is a pure register block that runs
 fast (`ta_run_fast_function`), until it bails or the fuel is low.
 
+`Map.prototype.getOrInsertComputed` and `WeakMap.prototype.getOrInsertComputed` are the mode
+`TA_VISIT_COMPUTE`. The start checks the receiver, a WeakMap's key (an object or a symbol not in
+the registry), then the callback, and reads -0 as +0. A present key's value is answered with no
+driver; for a missing key the callback runs at once when it runs fast, else the driver's one
+request is `callback(key)`. Its value is then stored for the key, overwriting an entry the callback
+added, and returned.
+
 ## The iteration driver
 
 The kind `TA_DRIVER_ITERATE` (`src/visit.c`) is GetIterator, IteratorStepValue and IteratorClose as

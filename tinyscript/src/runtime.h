@@ -917,6 +917,10 @@ bool ta_visit_flatmap_start(ta_tinyscript_executor *state, const ta_visit_reques
  * request unless it runs fast; the callback's third argument is the receiver. */
 typedef struct { ta_binary64 receiver, callback, option; uint8_t owner; uint32_t base; bool truth_result; } ta_collection_visit;
 bool ta_visit_collection_start(ta_tinyscript_executor *state, const ta_collection_visit *request);
+/* getOrInsertComputed(key, callback) of Map and WeakMap (owner TA_MAP or TA_WEAK_MAP), option the
+ * key: a present key's value is answered at once; a missing key's callback runs here when it runs
+ * fast, else as the visit driver's request; its value is stored for the key and returned. */
+bool ta_visit_compute_start(ta_tinyscript_executor *state, const ta_collection_visit *request);
 
 /* visit.c: the iteration driver, TA_DRIVER_ITERATE. COLLECT returns an array of an
  * iterable's values (IteratorToList), TYPED a typed array of the type and prototype made of them, SET

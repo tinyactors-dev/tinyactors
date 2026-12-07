@@ -2,7 +2,7 @@
  * and their instructions. */
 #include "builtin.h"
 
-static bool ta_can_be_held_weakly(ta_tinyscript_executor *state, const ta_key *key)
+bool ta_can_be_held_weakly(ta_tinyscript_executor *state, const ta_key *key)
 {
     if (ta_object_type(key->type)) return true;
     ta_symbol symbol;

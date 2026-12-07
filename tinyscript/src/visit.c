@@ -23,6 +23,7 @@ enum {
     TA_VISIT_PARAMS, /* URLSearchParams.prototype.forEach: (value, name, params) per pair of its live list. */
     TA_VISIT_COLLECTION, /* Map's and Set's forEach: (value, key, receiver) per live entry, its cursor in len and k. */
     TA_VISIT_FLATMAP, /* Array.prototype.flatMap: each mapped value appended to A, an array's elements one level deep. */
+    TA_VISIT_COMPUTE, /* getOrInsertComputed of Map and WeakMap: the callback's value for a missing key, stored. */
     TA_VISIT_MODES
 };
 /* A phase: the next index to visit, an index getter's result, a callback's result; a typed array's
@@ -321,6 +322,18 @@ static bool ta_visit_run_fast(ta_tinyscript_executor *state, const ta_prepared_f
     return true;
 }
 
+/* getOrInsertComputed's value stored for its key in the Map or WeakMap after the callback ran: an
+ * entry the callback inserted for the key is overwritten (24.1.3.8, 24.3.3.4). */
+typedef struct { ta_binary64 map, key, value; } ta_map_entry;
+
+static bool ta_compute_store(ta_tinyscript_executor *state, const ta_map_entry *entry)
+{
+    ta_map_pair pair = {.key = {.type = ta_tag_kind(entry->key.bits), .value = ta_unpack_scalar(entry->key)}, .value = entry->value.bits};
+    ta_ordered_table *map = ta_table_at(state, ta_unpack_scalar(entry->map), ta_tag_kind(entry->map.bits));
+    if (!map || !ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return ta_map_put(map, &pair, ta_heap_arena(state)) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+}
+
 /* Map's and Set's forEach from the cursor (len, k): the next live entry's callback(value, key,
  * receiver) with thisArg, the collection read again at each entry, so entries the callback adds are
  * visited and those it deletes are not (24.1.3.5, 24.2.3.6). A fast callback runs here, entry after
@@ -473,6 +486,9 @@ static bool ta_visit_next(ta_tinyscript_executor *state, ta_frame *driver, unsig
             ta_visit_step(mode, TA_VISIT_CALLED)});
     }
     if (mode == TA_VISIT_COLLECTION) return ta_visit_entry(state, driver);
+    if (mode == TA_VISIT_COMPUTE)
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){driver->locals[TA_VISIT_CALLBACK], ta_pack_value(TA_VOID, 0),
+            &driver->locals[TA_VISIT_VALUE], 1, ta_visit_step(mode, TA_VISIT_CALLED)});
     if (ta_visit_fast(state, driver, mode)) return true;
     if (state->hot.status != TA_TINYSCRIPT_YIELD || state->hot.pending_error) return false;
     ta_binary64 *locals = driver->locals;
@@ -714,6 +730,9 @@ static bool ta_visit_called(ta_tinyscript_executor *state, const ta_visit *visit
     ta_binary64 *locals = driver->locals;
     bool truth = false;
     if (mode == TA_VISIT_COLLECTION) return ta_visit_entry(state, driver); /* Its cursor moved past the entry already. */
+    if (mode == TA_VISIT_COMPUTE)
+        return ta_compute_store(state, &(ta_map_entry){locals[TA_VISIT_RESULT], locals[TA_VISIT_VALUE], value}) &&
+            ta_driver_return(state, driver, value);
     if (mode == TA_VISIT_FLATMAP) return ta_flat_mapped(state, driver, value);
     if (mode != TA_VISIT_FOREACH && mode != TA_VISIT_MAP && mode != TA_VISIT_FROM && mode != TA_VISIT_PARAMS && !ta_visit_reduces(mode)) {
         if (!ta_push_slot(state, value) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
@@ -2478,6 +2497,50 @@ bool ta_visit_collection_start(ta_tinyscript_executor *state, const ta_collectio
     if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_VISIT, .operands = operands,
             .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;
     ta_driver_continue(ta_frame_top(state), ta_visit_step(TA_VISIT_COLLECTION, TA_VISIT_NEXT));
+    return true;
+}
+
+bool ta_visit_compute_start(ta_tinyscript_executor *state, const ta_collection_visit *request)
+{
+    ta_binary64 collection = ta_collection_value(state, request->receiver), key = request->option, value;
+    if (ta_tag_kind(collection.bits) != request->owner)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
+    ta_key lookup = {.type = ta_tag_kind(key.bits), .value = ta_unpack_scalar(key)};
+    if (request->owner == TA_WEAK_MAP && !ta_can_be_held_weakly(state, &lookup))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid weak collection key");
+    if (!ta_callable(request->callback)) return ta_language_error(state, TA_ERROR_TYPEERROR, "The callback is not a function");
+    if (ta_tag_kind(key.bits) == TA_NUMBER && key.number == 0) { /* -0 is +0. */
+        key = ta_pack_value(TA_NUMBER, 0);
+        lookup.value = 0;
+    }
+    const ta_ordered_table *map = ta_table_at(state, ta_unpack_scalar(collection), request->owner);
+    if (!map || !ta_make_key(state, &lookup)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    bool answered = ta_map_get(map, &lookup, &value.bits); /* Present: its value, no call. */
+    const ta_prepared_function *fn = answered ? NULL : ta_visit_fast_function(state, request->callback);
+    if (fn && state->native.journal.fuel >= 4) { /* A fast callback runs here (ta_visit_run_fast). */
+        ta_cell_undo_log undo = {0};
+        uint32_t limit = state->native.journal.fuel - 2 > UINT32_MAX ? UINT32_MAX : (uint32_t)(state->native.journal.fuel - 2);
+        ta_fast_call call = {.callee = request->callback, .receiver = ta_pack_value(TA_VOID, 0), .arguments = &key, .count = 1,
+            .budget = limit, .undo = &undo};
+        answered = ta_visit_run_fast(state, fn, &call);
+        if (!answered && (state->hot.status != TA_TINYSCRIPT_YIELD || state->hot.pending_error)) return false;
+        if (answered) {
+            state->native.journal.fuel -= (uint64_t)call.cost + 2;
+            value = call.result;
+            if (!ta_compute_store(state, &(ta_map_entry){collection, key, value})) return false;
+        }
+    }
+    state->hot.value_count = request->base;
+    if (answered) return ta_push_slot(state, value) && (!request->truth_result || ta_boolean_result(state));
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
+        [TA_VISIT_LIST - 1] = request->receiver, [TA_VISIT_CALLBACK - 1] = request->callback, [TA_VISIT_THIS - 1] = undefined,
+        [TA_VISIT_LENGTH - 1] = {.number = 0}, [TA_VISIT_INDEX - 1] = {.number = 0}, [TA_VISIT_RESULT - 1] = collection,
+        [TA_VISIT_VALUE - 1] = key,
+    };
+    if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_VISIT, .operands = operands,
+            .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;
+    ta_driver_continue(ta_frame_top(state), ta_visit_step(TA_VISIT_COMPUTE, TA_VISIT_NEXT));
     return true;
 }
 

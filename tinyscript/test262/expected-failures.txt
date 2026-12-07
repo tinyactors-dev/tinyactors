@@ -2257,22 +2257,8 @@ built-ins/Uint8Array/prototype/setFromBase64/option-coercion.js
 built-ins/Uint8Array/prototype/toBase64/detached-buffer.js
 built-ins/Uint8Array/prototype/toBase64/option-coercion.js
 
-# built-ins/WeakMap: 15 failing (runtime-error 15); most often uncaught exception: TypeError: Value is not callable
+# built-ins/WeakMap: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected a Test262Error to be thrown but no exception was thrown at all
 built-ins/WeakMap/get-set-method-failure.js
-built-ins/WeakMap/prototype/getOrInsertComputed/adds-object-element.js
-built-ins/WeakMap/prototype/getOrInsertComputed/adds-symbol-element.js
-built-ins/WeakMap/prototype/getOrInsertComputed/adds-value-different-callbackfn.js
-built-ins/WeakMap/prototype/getOrInsertComputed/callbackfn-throws.js
-built-ins/WeakMap/prototype/getOrInsertComputed/check-callback-fn-args.js
-built-ins/WeakMap/prototype/getOrInsertComputed/check-state-after-callback-fn-throws.js
-built-ins/WeakMap/prototype/getOrInsertComputed/does-not-evaluate-callbackfn-if-key-present.js
-built-ins/WeakMap/prototype/getOrInsertComputed/getOrInsertComputed.js
-built-ins/WeakMap/prototype/getOrInsertComputed/not-a-constructor.js
-built-ins/WeakMap/prototype/getOrInsertComputed/overwrites-mutation-from-callbackfn.js
-built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-not-present-object-key.js
-built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-not-present-symbol-key.js
-built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-object-key.js
-built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-symbol-key.js
 
 # built-ins/WeakRef: 2 failing (runtime-error 2); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
 built-ins/WeakRef/prototype-from-newtarget-abrupt.js

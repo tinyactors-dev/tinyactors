@@ -297,7 +297,8 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_THROW_TYPE_ERROR: /* %ThrowTypeError%: the callee of a strict function's arguments object. */
             return ta_language_error(state, TA_ERROR_TYPEERROR, "'callee' may not be accessed on the arguments object of a strict function");
         case TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING:
-        case TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED: case TA_NATIVE_PROTO_SET_UNION: case TA_NATIVE_PROTO_SET_INTERSECTION: case TA_NATIVE_PROTO_SET_DIFFERENCE:
+        case TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED: case TA_NATIVE_WEAK_MAP_GET_OR_INSERT_COMPUTED:
+        case TA_NATIVE_PROTO_SET_UNION: case TA_NATIVE_PROTO_SET_INTERSECTION: case TA_NATIVE_PROTO_SET_DIFFERENCE:
         case TA_NATIVE_PROTO_SET_SYMMETRICDIFFERENCE: case TA_NATIVE_PROTO_SET_ISSUBSETOF: case TA_NATIVE_PROTO_SET_ISSUPERSETOF:
         case TA_NATIVE_PROTO_SET_ISDISJOINTFROM: case TA_NATIVE_STATIC_MATH_SUMPRECISE:
             return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED); /* Only the wider visitor runs these. */
@@ -907,6 +908,12 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         ta_binary64 undef = ta_pack_value(TA_VOID, 0);
         return ta_visit_params_start(state, &(ta_visit_request){frame[0], count ? frame[2] : undef, count > 1 ? frame[3] : undef,
             0, base, count > 1, truth_result, false});
+    }
+    if (!construct && (id == TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED || id == TA_NATIVE_WEAK_MAP_GET_OR_INSERT_COMPUTED) &&
+        ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+        ta_binary64 undef = ta_pack_value(TA_VOID, 0); /* A missing key's callback on the visit driver (visit.c). */
+        return ta_visit_compute_start(state, &(ta_collection_visit){frame[0], count > 1 ? frame[3] : undef, count ? frame[2] : undef,
+            id == TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED ? TA_MAP : TA_WEAK_MAP, base, truth_result});
     }
     if (!construct && (id == TA_NATIVE_PROTO_MAP_FOREACH || id == TA_NATIVE_PROTO_SET_FOREACH) && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         ta_binary64 undef = ta_pack_value(TA_VOID, 0); /* Each entry's callback on the visit driver (visit.c). */

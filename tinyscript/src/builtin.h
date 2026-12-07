@@ -1027,6 +1027,8 @@ bool ta_bigint_width(ta_tinyscript_executor *state, bool signed_result);
 
 /* builtin-collection.c */
 bool ta_table_consume(ta_tinyscript_executor *state, ta_ordered_table *table, ta_binary64 element);
+/* CanBeHeldWeakly (9.13): an object, or a symbol not in the registry. */
+bool ta_can_be_held_weakly(ta_tinyscript_executor *state, const ta_key *key);
 /* Whether new Map, Set, WeakMap or WeakSet (the construction's method, its receiver the new target)
  * of its first argument runs the iteration driver: an iterable other than those ta_construct_table
  * takes, or an adder on the collection's prototype other than the intrinsic one. */
