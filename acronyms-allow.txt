@@ -216,3 +216,13 @@ registerDomEvent  tinyactors-support/obsidian/**/*                         # Obs
 Ir             tinyscript/bench/**                                       # Callgrind's event name
 # Linux's /proc/<pid>/status field; Tinyscript's memory bench reads it.
 RssAnon        tinyscript/{bench/memory/sessions.c,docs/memory.md}       # /proc status field
+
+# The Temporal / ECMA-402 specification names `calendarId`, `timeZoneId`, and
+# `CanonicalizeUnicodeLocaleId`; Apple's OS is `iOS`.
+calendarId                  tinyscript/**/*                              # Temporal API getter
+timeZoneId                  tinyscript/**/*                              # Temporal API function
+CanonicalizeUnicodeLocaleId tinyscript/**/*                              # ECMA-402 abstract operation
+iOS                         tinyscript/docs/**/*                         # Apple's OS name
+
+# TypeScript compiler API method `ts.parseJsonText`.
+parseJsonText               experiments/types-as-facts/**/*              # TypeScript compiler API method

@@ -105,13 +105,13 @@ export function keyOf(value) {
 // whether its layout is fixed are flow-insensitive and only ever weaken;
 // whether it is proved, checked or stale is the environment's (`proof`).
 
-let cellIds = 0;
+let cellIDs = 0;
 
 function makeCell(R, key, init) {
   let cell = R.cells.get(key);
   if (cell === undefined) {
     cell = {
-      id: ++cellIds, key, kind: init.kind, fields: new Map(), fixed: init.fixed, escaped: !!init.escaped,
+      id: ++cellIDs, key, kind: init.kind, fields: new Map(), fixed: init.fixed, escaped: !!init.escaped,
       origin: init.origin, initial: init.initial, elem: undefined,
     };
     R.cells.set(key, cell);
@@ -227,8 +227,8 @@ function sameEnv(left, right) {
 
 // ---------------------------------------------------------------- from TypeScript's types to facts
 
-let varIds = 0;
-const freshVar = () => ({ k: "var", v: { id: ++varIds, ref: null } });
+let varIDs = 0;
+const freshVar = () => ({ k: "var", v: { id: ++varIDs, ref: null } });
 const resolve = (value) => {
   while (value && value.k === "var" && value.v.ref) value = value.v.ref;
   return value;
@@ -991,7 +991,7 @@ export const A = {
   },
 
   lambda(E, names, body) {
-    return { k: "lambda", id: ++varIds, names, body };
+    return { k: "lambda", id: ++varIDs, names, body };
   },
 
   call($, E, callee, args, site) {
