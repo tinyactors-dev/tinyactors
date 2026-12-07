@@ -1551,15 +1551,17 @@ void ta_resolve_lift(ta_resolved_source *resolved)
             for (uint32_t other = scope->first_binding; other != TA_RESOLVE_NONE && alone; other = resolved->bindings[other].next)
                 alone = other == index || !ta_resolve_same_name(resolved->bindings[other].name, binding->name);
             if (alone) function = ta_resolve_declaration_of(resolved, binding);
-        } else if (binding->kind == TA_BIND_CONST && !binding->pattern && !binding->for_head) {
-            /* const f = (...) => ...: the first function after the name, an arrow named by it;
-             * binding.c checks that it is the declarator's value, and that it names no this or
-             * arguments. */
+        } else if ((binding->kind == TA_BIND_CONST || (binding->kind == TA_BIND_LET && !binding->assigned)) &&
+                   !binding->pattern && !binding->for_head && scope->kind != TA_SCOPE_CLASS) {
+            /* const f = (...) => ... or function (...) { ... }, or a let never written: the first
+             * function after the name, an arrow or an anonymous function expression named by it;
+             * binding.c checks that it is the declarator's value (an arrow naming no this or
+             * arguments). */
             uint32_t before = ta_resolve_function_before(resolved, binding->start);
             function = before == TA_RESOLVE_NONE ? 0 : before + 1;
-            const ta_resolved_function *arrow = function < resolved->function_count ? &resolved->functions[function] : NULL;
-            if (arrow == NULL || arrow->form != TA_FORM_ARROW || !arrow->has_inferred_name || arrow->computed_name ||
-                arrow->inferred_name != binding->start) function = TA_RESOLVE_NONE;
+            const ta_resolved_function *value = function < resolved->function_count ? &resolved->functions[function] : NULL;
+            if (value == NULL || (value->form != TA_FORM_ARROW && value->form != TA_FORM_FUNCTION) || !value->has_inferred_name ||
+                value->computed_name || value->inferred_name != binding->start) function = TA_RESOLVE_NONE;
         }
         if (function == TA_RESOLVE_NONE) continue;
         const ta_resolved_function *entry = &resolved->functions[function];

@@ -773,4 +773,44 @@ export function main() {
     <command args="run arrows.js"><stdout>"ReferenceError,16,3,10,9,a1,3,10,square,named,1,true,ReferenceError,20,30,true,6,-2,undefined,number,string,ReferenceError,130"</stdout></command>
     <command args="run --target wasm arrows.js"><stdout>"ReferenceError,16,3,10,9,a1,3,10,square,named,1,true,ReferenceError,20,30,true,6,-2,undefined,number,string,ReferenceError,130"</stdout></command>
   </case>
+  <case id="lifted-function-expressions">
+    <description>An anonymous function expression held by a const, and an arrow or a function expression held by a let never written, are called as definitions of the program as const arrows are: the call reads the name first, a function expression keeps its own this and arguments, and a let written again stays a closure.</description>
+    <file name="expressions.js">
+const square = function (x) { return x * x; };
+const before = function () { return late(1); };
+let caught = "";
+try { before(); } catch (e) { caught = e.name; }
+let late = function (v) { return v + 1; };
+let arrowLet = (v) =&gt; v * 3;
+const args = function () { return arguments.length; };
+const thisOf = function () { return this === undefined; };
+const recurse = function (n) { return n &lt;= 0 ? 0 : n + recurse(n - 1); };
+let written = (v) =&gt; v + 100;
+written = (v) =&gt; v + 200;
+const named = function inner(v) { return typeof inner + v; };
+export function main() {
+    const out = [caught];
+    out.push(square(4), late(2), arrowLet(2), args(1, 2, 3), args(), thisOf(), recurse(4), written(1), named(1));
+    out.push(square.name, late.name, arrowLet.name, square.length);
+    function early() { try { return inner(2); } catch (e) { return e.name; } }
+    out.push(early());
+    let inner = function (v) { return v * 10; };
+    out.push(early(), inner(3));
+    let local = (a, b) =&gt; a - b;
+    out.push(local(9, 4));
+    const rest = function (...xs) { return xs.length; };
+    out.push(rest(1, 2));
+    const dflt = function (a, b = 7) { return a + b; };
+    out.push(dflt(1), dflt(1, 2));
+    let total = 0;
+    try { total += clamp(1); } catch (e) { out.push(e.name); }
+    let clamp = function (v) { return v &gt; 20 ? 20 : v; };
+    for (let i = 0; i &lt; 10; i++) total += clamp(square(i));
+    out.push(total);
+    return out.join(",");
+}
+    </file>
+    <command args="run expressions.js"><stdout>"ReferenceError,16,3,6,3,0,true,10,201,function1,square,late,arrowLet,1,ReferenceError,20,30,5,2,8,3,ReferenceError,130"</stdout></command>
+    <command args="run --target wasm expressions.js"><stdout>"ReferenceError,16,3,6,3,0,true,10,201,function1,square,late,arrowLet,1,ReferenceError,20,30,5,2,8,3,ReferenceError,130"</stdout></command>
+  </case>
 </cases>

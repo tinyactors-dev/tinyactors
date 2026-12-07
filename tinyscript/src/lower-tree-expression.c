@@ -2119,7 +2119,7 @@ static bool ta_tree_direct(const ta_tree_lowering *lowering, const ta_function *
     return true;
 }
 
-/* A call of a const arrow lifted to a definition (ta_tree_lifted) reads the name first, for its
+/* A call of a const or let function lifted to a definition (ta_tree_lifted) reads the name first, for its
  * dead zone, as the call would read its callee before the arguments: the read, dropped, then the
  * call. Any other call as it is; 0 stays 0. */
 static uint32_t ta_tree_callee_zone(ta_tree_lowering *lowering, uint32_t call)
@@ -2132,7 +2132,7 @@ static uint32_t ta_tree_callee_zone(ta_tree_lowering *lowering, uint32_t call)
     uint32_t reference = ta_resolve_find((ta_resolve_table){resolved->references, resolved->reference_count,
         sizeof *resolved->references}, tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&head));
     uint32_t binding = reference == TA_RESOLVE_NONE ? TA_RESOLVE_NONE : resolved->references[reference].binding;
-    if (binding == TA_RESOLVE_NONE || !resolved->bindings[binding].lifted || resolved->bindings[binding].kind != TA_BIND_CONST)
+    if (binding == TA_RESOLVE_NONE || !resolved->bindings[binding].lifted || resolved->bindings[binding].kind == TA_BIND_FUNCTION)
         return call;
     uint32_t read = ta_tree_read(lowering, &head);
     if (read == 0) return 0;

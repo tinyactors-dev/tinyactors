@@ -486,10 +486,13 @@ Cases share helpers the frame provides:
   number-speculated parameters and inlining as for a top-level function;
   every other use of the name (a read, `new`, a property) still sees the
   closure the outer function makes. Only in modules: code compiled at run
-  time may be sloppy. A `const f = (...) => ...` binding (at any level) is
-  lifted the same way when the arrow is the declarator's value and names
-  no `this`, `super`, `new.target` or `arguments`; a call of it reads the
-  name first, so a call in its dead zone is still a ReferenceError.
+  time may be sloppy. A `const f = (...) => ...` or
+  `const f = function (...) {...}` binding (at any level), or a `let`
+  one never written, is lifted the same way when the function is the
+  declarator's value, a function expression has no name of its own, and an
+  arrow names no `this`, `super`, `new.target` or `arguments`; a call of it
+  reads the name first, so a call in its dead zone is still a
+  ReferenceError.
 - **The library's own functions**, such as the visitors behind
   `Array.prototype.map` or the promise jobs, are lowered from their trees
   like the program's (`lower-tree-library.c`). When a library function

@@ -202,7 +202,8 @@ uint32_t ta_resolve_redeclared(const ta_resolved_source *resolved, const char **
 /* Marks the function declarations a call may reach as definitions of the program, as a module's
  * own are (ta_resolved_binding.lifted): one directly in a function's body, the only binding of its
  * name in that scope, never written, whose code and the functions in it refer to no binding of an
- * enclosing function and make no direct eval. Its closure stays for every other use of the name.
+ * enclosing function and make no direct eval; or, as well, the arrow or anonymous function
+ * expression named by a const or a let never written. Its closure stays for every other use of the name.
  * Call after the eval zones are marked (sees_eval). */
 void ta_resolve_lift(ta_resolved_source *resolved);
 

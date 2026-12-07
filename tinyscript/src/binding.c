@@ -100,11 +100,12 @@ static bool ta_module_function(const ta_module_reader *reader, const ta_syntax_n
     return true;
 }
 
-/* Whether the arrow is the value of a const declarator of binding, and its code names neither
- * this, super, new.target nor arguments, which are its function's. */
-static bool ta_lifted_arrow(const ta_module_reader *reader, const ta_syntax_node *arrow, const ta_resolved_binding *binding)
+/* Whether the arrow or anonymous function expression is the value of a const or let declarator of
+ * binding, and an arrow's code names neither this, super, new.target nor arguments, which are its
+ * function's. */
+static bool ta_lifted_value(const ta_module_reader *reader, const ta_syntax_node *value, const ta_resolved_binding *binding)
 {
-    ta_syntax_node declarator = *arrow, name, declaration;
+    ta_syntax_node declarator = *value, name, declaration;
     if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&declarator.storage) ||
         ta_node_symbol(&declarator) != TA_GRAMMAR_variable_declarator) return false;
     name = declarator;
@@ -112,9 +113,12 @@ static bool ta_lifted_arrow(const ta_module_reader *reader, const ta_syntax_node
     if (!ta_node_field(&name, TA_GRAMMAR_FIELD_name) || ta_node_start(&name) != binding->start ||
         !tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&declaration.storage) ||
         ta_node_symbol(&declaration) != TA_GRAMMAR_lexical_declaration || !ta_node_first(&declaration) ||
-        ta_node_symbol(&declaration) != TA_GRAMMAR_kw_const) return false;
+        ta_node_symbol(&declaration) != (binding->kind == TA_BIND_CONST ? TA_GRAMMAR_kw_const : TA_GRAMMAR_kw_let))
+        return false;
+    name = *value;
+    if (ta_node_symbol(value) == TA_GRAMMAR_function_expression) return !ta_node_field(&name, TA_GRAMMAR_FIELD_name);
     ta_node_walk walk;
-    ta_walk_begin(&walk, arrow);
+    ta_walk_begin(&walk, value);
     while (ta_walk_next(&walk, false)) {
         ta_grammar_symbol symbol = ta_node_symbol(&walk.node);
         if (symbol == TA_GRAMMAR_kw_this || symbol == TA_GRAMMAR_kw_super || symbol == TA_GRAMMAR_meta_property ||
@@ -124,7 +128,8 @@ static bool ta_lifted_arrow(const ta_module_reader *reader, const ta_syntax_node
     return true;
 }
 
-/* The nested function declarations and const arrows a call by name reaches as definitions of the
+/* The nested function declarations, and the arrows and anonymous function expressions of a const or
+ * of a let never written, a call by name reaches as definitions of the
  * program (ta_resolve_lift): each summarized as a module's function is, but rebound, so no name
  * finds it; the lowering finds it by its start (ta_tree_lifted). Its closure stays for every other
  * use. */
@@ -139,10 +144,12 @@ static bool ta_module_lifted(const ta_module_reader *reader)
         uint32_t lifted = binding->lifted;
         ta_syntax_node node;
         if (lifted == 0) continue;
-        bool arrow = binding->kind == TA_BIND_CONST;
-        if (!ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1,
-                arrow ? TA_GRAMMAR_arrow_function : TA_GRAMMAR_function_declaration}, &node) ||
-            (arrow && !ta_lifted_arrow(reader, &node, binding))) continue;
+        bool value = binding->kind != TA_BIND_FUNCTION;
+        if (value ? !(ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1, TA_GRAMMAR_arrow_function}, &node) ||
+                      ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1, TA_GRAMMAR_function_expression}, &node)) ||
+                        !ta_lifted_value(reader, &node, binding)
+                  : !ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1, TA_GRAMMAR_function_declaration}, &node))
+            continue;
         ta_place place = ta_tree_place(reader->compilation, reader->tree, lifted - 1);
         if (!ta_reserve_functions(program, program->function_count + 1)) return ta_error(&place, "functions exceed compilation workspace");
         bool async = false, generator = false;
@@ -157,7 +164,7 @@ static bool ta_module_lifted(const ta_module_reader *reader)
         if (async || generator) continue;
         ta_function *function = &program->functions[program->function_count];
         *function = (ta_function){.source = reader->tree->source, .text_start = lifted - 1, .rebound = true,
-            .name = arrow ? binding->name : (ta_bytes){0}};
+            .name = value ? binding->name : (ta_bytes){0}};
         if (!ta_signature(&(ta_signature_request){reader->compilation, reader->tree, &node}, function)) return false;
         function->text_end = ta_node_end(&node);
         ++program->function_count;
@@ -1098,8 +1105,8 @@ static bool ta_enter_function(ta_closure_walk *walk, const ta_syntax_node *node,
     entry.closure = program->closures[id - 1];
     entry.owner = TA_OWNER_CLOSURE | (id - 1);
     entry.arrow = fn.arrow;
-    /* A declaration lifted to a definition (ta_module_lifted) as well: what its code names is both's. */
-    if (fn.declaration)
+    /* A function lifted to a definition (ta_module_lifted) as well: what its code names is both's. */
+    if (fn.declaration || found.form == TA_FORM_FUNCTION)
         for (uint32_t index = 0; index < program->function_count; ++index)
             if (program->functions[index].rebound && program->functions[index].source == walk->tree->source &&
                 program->functions[index].text_start == found.start) entry.definition = &program->functions[index];

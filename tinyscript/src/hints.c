@@ -454,10 +454,12 @@ bool ta_signature(const ta_signature_request *request, ta_function *function)
     const ta_syntax_node *node = request->node;
     ta_syntax_node name = *node, body;
     ta_place place = ta_tree_place(compilation, request->tree, ta_node_start(node));
-    /* An arrow has no name of its own: the caller gives it the one it gets where it is bound. */
+    /* An arrow or an anonymous function expression has no name of its own: the caller gives it the
+     * one it gets where it is bound. */
     bool arrow = ta_node_symbol(node) == TA_GRAMMAR_arrow_function;
-    if (!arrow) {
-        if (!ta_node_field(&name, TA_GRAMMAR_FIELD_name)) return ta_error(&place, "expected identifier");
+    bool named = ta_node_field(&name, TA_GRAMMAR_FIELD_name);
+    if (!arrow && !(ta_node_symbol(node) == TA_GRAMMAR_function_expression && !named)) {
+        if (!named) return ta_error(&place, "expected identifier");
         function->name = ta_node_text(request->tree, &name);
         place.offset = ta_node_start(&name);
         if (ta_reserved_binding(function->name)) return ta_early_error(&place, "reserved word in binding");
