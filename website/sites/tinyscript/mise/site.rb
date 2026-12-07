@@ -1036,7 +1036,113 @@ module Tinyscript
       { measured: measured, tinyscript: spec['commit'], rows: rows }
     end
 
-    # Both progress files (mise run progress).
+    # Ahead-of-time WebAssembly speed comparison (data/wasm-host.xml, bars.xsd),
+    # parsed directly from tinyscript/docs/wasm-host.md's Speed table and
+    # labeled from tinyscript/bench/workloads.xml via sxml so it never drifts.
+    WORKLOAD_LABELS_QUERY = <<~XQUERY
+      declare namespace b = "https://www.tinyactors.dev/ns/tinyscript/bench";
+      map:merge(
+        for $w in /b:workloads/b:workload
+        return map { string($w/@id): normalize-space(string($w)) }
+      )
+    XQUERY
+
+    def wasm_host_file = root.join('data/wasm-host.xml')
+
+    def wasm_host_xml
+      md_path = Kit::REPO.join('tinyscript/docs/wasm-host.md')
+      md = md_path.read
+      wl_path = Kit::REPO.join('tinyscript/bench/workloads.xml')
+      labels_json, ok = capture('sxml', 'xquery', "--context-item=#{wl_path}", '--method=json', "--expression=#{WORKLOAD_LABELS_QUERY}")
+      fail!("reading bench/workloads.xml with sxml failed:\n#{labels_json}") unless ok
+      labels = JSON.parse(labels_json)
+
+      speed_section = md[/^## Speed\s*\n(.*?)(?:\n## |\z)/m, 1] or fail!('docs/wasm-host.md has no ## Speed section')
+      meta_line = speed_section.lines.take_while { |l| !l.start_with?('|') }.map(&:strip).reject(&:empty?).join(' ')
+      table = speed_section.lines.drop_while { |l| !l.start_with?('| ') }.take_while { |l| l.start_with?('|') }
+      rows = table.drop(2).filter_map do |line|
+        cols = line.split('|').map(&:strip).reject(&:empty?)
+        next unless cols.size >= 6
+
+        id, native_ts, native_qjs, wasm_host, _merged, qjs_wasi = cols
+        next unless [native_ts, native_qjs, wasm_host, qjs_wasi].all? { |v| v.match?(/\A\d+(?:\.\d+)?\z/) }
+
+        label = labels.fetch(id, id)
+        <<~ROW
+          <row id=#{id.encode(xml: :attr)} label=#{label.encode(xml: :attr)}>
+            <value>#{wasm_host}</value>
+            <value>#{qjs_wasi}</value>
+            <value>#{native_ts}</value>
+            <value>#{native_qjs}</value>
+          </row>
+        ROW
+      end
+      fail!('docs/wasm-host.md Speed table produced no numeric rows') if rows.empty?
+
+      body = <<~XML
+        <competitor>tinyscript (wasm-host)</competitor>
+        <competitor>quickjs-wasi</competitor>
+        <competitor>tinyscript (native)</competitor>
+        <competitor>QuickJS-ng (native)</competitor>
+        #{rows.join}
+      XML
+      about = "#{meta_line} — from tinyscript/docs/wasm-host.md at #{tinyscript_head_commit[0, 8]}"
+      bars_xml('comparison', ' better="lower" measure="time"', about, body, 'progress')
+    end
+
+    # Live parity & spec implementation counts (data/parity.xml, bars.xsd),
+    # derived directly from tinyscript/docs/wasm-host.md,
+    # tinyscript/tests/wasm-host/t262-divergences.txt, and
+    # tinyscript/spec/tinyscript.xml via sxml.
+    SPEC_FEATURES_QUERY = <<~XQUERY
+      let $features := //feature
+      return map {
+        'implemented': count($features[@status = 'implemented']),
+        'total': count($features)
+      }
+    XQUERY
+
+    def parity_file = root.join('data/parity.xml')
+
+    def tinyscript_head_commit
+      out, ok = capture('git', 'log', '-1', '--format=%H', 'HEAD', '--', 'tinyscript', chdir: Kit::REPO)
+      ok && !out.strip.empty? ? out.strip : spec['commit']
+    end
+
+    def parity_xml
+      md = Kit::REPO.join('tinyscript/docs/wasm-host.md').read
+      ladder = md.match(/(\d+) of the (\d+) that `tinyscript run` runs/) or fail!('docs/wasm-host.md has no ladder parity count')
+      t262_native = md.match(/\|\s*`tinyscript run`\s*\|\s*([\d,]+)\s*\|/) or fail!('docs/wasm-host.md has no test262 parity table')
+      native_pass = Integer(t262_native[1].delete(','))
+      divergences = Kit::REPO.join('tinyscript/tests/wasm-host/t262-divergences.txt')
+                             .readlines(chomp: true)
+                             .map(&:strip)
+                             .reject { |line| line.empty? || line.start_with?('#') }
+                             .size
+      parity_pass = [native_pass - divergences, 0].max
+
+      spec_path = Kit::REPO.join('tinyscript/spec/tinyscript.xml')
+      feat_json, ok = capture('sxml', 'xquery', "--context-item=#{spec_path}", '--method=json', "--expression=#{SPEC_FEATURES_QUERY}")
+      fail!("reading spec/tinyscript.xml with sxml failed:\n#{feat_json}") unless ok
+      feat = JSON.parse(feat_json)
+
+      rows = [
+        { id: 'ladder', label: 'Test programs matching native on Node.js', done: Integer(ladder[1]), of: Integer(ladder[2]) },
+        { id: 'test262-parity', label: 'test262 passes matching native on Node.js', done: parity_pass, of: native_pass },
+        { id: 'features', label: 'Specification features implemented', done: feat['implemented'], of: feat['total'] }
+      ]
+      about = "Live wasm-host parity (docs/wasm-host.md, t262-divergences.txt: #{divergences} divergences) and spec features at #{tinyscript_head_commit[0, 8]}"
+      progress_xml({ rows: rows }, about)
+    end
+
+    def sync_live_data!
+      { wasm_host_file => wasm_host_xml, parity_file => parity_xml }.each do |file, xml|
+        file.dirname.mkpath
+        file.write(xml) unless file.file? && file.read == xml
+      end
+    end
+
+    # All progress and live comparison files (mise run progress).
     def progress!
       { test262_file => [test262, method(:test262_xml)], real_code_file => [real_code, method(:real_code_xml)] }.each do |file, (data, xml)|
         file.dirname.mkpath
@@ -1044,6 +1150,8 @@ module Tinyscript
         lead = data[:rows].first
         puts "tinyscript: #{lead[:label]}: #{lead[:done]} of #{lead[:of]}, in #{file.relative_path_from(root)}"
       end
+      sync_live_data!
+      puts "tinyscript: updated #{wasm_host_file.relative_path_from(root)} and #{parity_file.relative_path_from(root)}"
     end
 
     # The content against this site's schema and the tokens against
@@ -1051,6 +1159,7 @@ module Tinyscript
     def sources
       spec!
       @wip ||= wip! || true
+      @live_data ||= sync_live_data! || true
       super.merge(
         spec_schema => [spec_file],
         research_schema => [research_file],

@@ -4,8 +4,36 @@
 
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FIGURES = [...document.querySelectorAll('.progress, .comparison')];
+const PROOF_PANELS = [...document.querySelectorAll('.proof-panel')];
 
 if (!REDUCED && FIGURES.length) setup(FIGURES);
+if (!REDUCED && PROOF_PANELS.length) setupProofPanels(PROOF_PANELS);
+
+function setupProofPanels(panels) {
+  function preparePanel(panel) {
+    const rows = [...panel.querySelectorAll('.proof-row')];
+    rows.forEach((row, i) => row.style.setProperty('--bar-delay', `${i * 75}ms`));
+    panel.dataset.barsAnimate = 'pending';
+  }
+
+  function revealPanel(panel) {
+    panel.dataset.barsAnimate = 'pending';
+    void panel.offsetWidth;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        panel.dataset.barsAnimate = 'visible';
+      });
+    });
+  }
+
+  for (const panel of panels) {
+    preparePanel(panel);
+    if (!panel.hidden) revealPanel(panel);
+    panel.addEventListener('ta-panel-shown', () => revealPanel(panel));
+    const replay = panel.querySelector('.proof-card__replay');
+    if (replay) replay.addEventListener('click', () => revealPanel(panel));
+  }
+}
 
 function easeOutExpo(t) {
   return t >= 1 ? 1 : 1 - Math.pow(2, -9 * t);

@@ -227,5 +227,5 @@
 
   <!-- The specification the reference is made from, at a commit of main,
        where tinyscript is developed. -->
-  <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="main" commit="741d0cc373ba62a3deaeea67a5320deb63c8aa35" src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
+  <spec repository="https://github.com/tinyactors-dev/tinyactors" branch="main" commit="d5f54ecc5813fcaedfa97418dc1c5391f4fb0614" src="tinyscript/spec/tinyscript.xml" schema="tinyscript/spec/tinyscript.xsd"/>
 </site>

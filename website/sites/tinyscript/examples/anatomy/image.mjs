@@ -467,7 +467,9 @@ const DECODERS = {
       const ops = r.u(`entry ${i}: register ops`);
       const args = r.u(`entry ${i}: arg bytes`);
       const handlers = r.u(`entry ${i}: catch handlers`);
+      const pool = r.u(`entry ${i}: pooled constants`);
       if (consts > 0) r.skip(consts * 8, `entry ${i}: constant pool`, `${consts} × 8 bytes`);
+      if (pool > 0) r.skip(pool * 8, `entry ${i}: pooled constants`, `${pool} × 8 bytes`);
       if (ops > 0) r.skip(ops * 8, `entry ${i}: register instructions`, `${ops} × 8 bytes`);
       if (args > 0) r.skip(args, `entry ${i}: call argument indices`, `${args} bytes`);
       for (let h = 0; h < handlers; h++) {
