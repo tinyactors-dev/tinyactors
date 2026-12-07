@@ -223,4 +223,17 @@ tinyscript: unsupported runtime operation: super() in eval code of a constructor
   <command args="run eval-initializer.js"><stdout>5 6 undefined order
 0</stdout></command>
   </case>
+  <case id="linked-regexp-literal">
+    <description>A regular expression literal in code compiled at run time is a new RegExp each evaluation, of its source and flags (escapes, named groups, the u flag, non-ASCII text); a pattern that does not parse is a SyntaxError when the code is compiled.</description>
+    <file name="linked-regexp.js">export function main() {
+  const make = () =&gt; eval("/(?&lt;id&gt;\\d+)\\/(\\w+)/gi");
+  const a = make(), b = make();
+  a.lastIndex = 4;
+  let early;
+  try { eval("/(/"); } catch (e) { early = e.constructor.name; }
+  return [a !== b, b.lastIndex, String(b), b.exec("order 42/Refund").groups.id,
+    eval("'café ☕'.replace(/é/u, 'e')"), eval("/[\\u{1F600}]/u.test('😀')"), early];
+}</file>
+    <command args="run linked-regexp.js"><stdout>[true,0,"/(?&lt;id&gt;\\d+)\\/(\\w+)/gi","42","cafe ☕",true,"SyntaxError"]</stdout></command>
+  </case>
 </cases>

@@ -281,7 +281,7 @@ static bool ta_input_argument(const ta_program *program, ta_bytes name)
 
 bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
 {
-    bool search = false;
+    bool search = false, literals_made = false;
     for (unsigned i = 0; i < compilation->source_count; ++i) {
         const ta_source_facts *source = program->sources[i];
         search = search || source->names_search;
@@ -289,11 +289,15 @@ bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
         for (const ta_literal_site *site = source->literals; site; site = site->next)
             if (site->literal.kind == TA_LITERAL_REGEX && !(site->input.length && ta_input_argument(program, site->input) &&
                                                              ta_dfa_literal(program, site->literal)))
-                program->regex_objects = true;
+                literals_made = true;
     }
-    program->regex_objects |= search;
-    if (!program->regex_objects) return true;
+    /* A linked image makes a literal's RegExp at run time (ta_tree_regex), with no pattern of the
+     * image's: its patterns are compiled only for their early errors. */
+    program->regex_objects |= search || (literals_made && !program->linked);
+    if (!program->regex_objects && !literals_made) return true;
     if (!program->arity) program->arity = 1;
+    /* It calls RegExp(source, flags) for each literal. */
+    if (program->linked && program->arity < 2) program->arity = 2;
     ta_body literals = {.program = program};
     for (unsigned i = 0; i < compilation->source_count; ++i) {
         ta_place place = {compilation, program->sources[i], i, 0};
@@ -304,7 +308,7 @@ bool ta_collect_regexes(ta_compilation *compilation, ta_program *program)
             if (!ta_collect_pattern((ta_emitter){&place, &literals}, site->literal)) return false;
         }
     }
-    return ta_regexp_section(program);
+    return program->linked || ta_regexp_section(program);
 }
 
 bool ta_emit_string(ta_emitter at, ta_literal literal)

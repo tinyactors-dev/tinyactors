@@ -715,13 +715,6 @@ built-ins/Reflect/construct/not-a-constructor.js
 built-ins/Reflect/get/return-abrupt-from-property-key.js
 built-ins/Reflect/set/return-abrupt-from-property-key.js
 
-# built-ins/RegExp: 5 failing (runtime-error 5); most often unsupported runtime operation: the source uses what compiling at run time does not support
-built-ins/RegExp/prototype/source/value-empty.js
-built-ins/RegExp/prototype/source/value-line-terminator.js
-built-ins/RegExp/prototype/source/value-slash.js
-built-ins/RegExp/prototype/source/value-u.js
-built-ins/RegExp/prototype/source/value.js
-
 # built-ins/RegExpStringIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation
 built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
 
@@ -1418,12 +1411,11 @@ language/identifiers/start-unicode-9.0.0-class.js
 # language/import: 1 failing (unsupported 1); most often test: outside the supported profile: no package of this name in a node_modules at or above the module
 language/import/dup-bound-names.js
 
-# language/literals: 5 failing (runtime-error 5); most often unsupported runtime operation: the source uses what compiling at run time does not support
+# language/literals: 4 failing (timeout 4); most often instruction budget exhausted
 language/literals/regexp/S7.8.5_A1.1_T2.js
 language/literals/regexp/S7.8.5_A1.4_T2.js
 language/literals/regexp/S7.8.5_A2.1_T2.js
 language/literals/regexp/S7.8.5_A2.4_T2.js
-language/literals/regexp/mongolian-vowel-separator-eval.js
 
 # language/module-code: 21 failing (unreadable-import 2, runtime-error 3, unsupported 16); most often test: outside the supported profile: import() of a module with top-level await is not supported
 language/module-code/early-dup-export-star-as-dflt.js
@@ -1447,16 +1439,6 @@ language/module-code/top-level-await/module-graphs-does-not-hang.js
 language/module-code/top-level-await/rejection-order.js
 language/module-code/top-level-await/syntax/await-expr-dyn-import.js
 language/module-code/top-level-await/unobservable-global-async-evaluation-count-reset.js
-
-# language/statementList: 8 failing (runtime-error 8); most often unsupported runtime operation: the source uses what compiling at run time does not support
-language/statementList/eval-block-regexp-literal-flags.js
-language/statementList/eval-block-regexp-literal.js
-language/statementList/eval-block-with-statment-regexp-literal-flags.js
-language/statementList/eval-block-with-statment-regexp-literal.js
-language/statementList/eval-class-regexp-literal-flags.js
-language/statementList/eval-class-regexp-literal.js
-language/statementList/eval-fn-regexp-literal-flags.js
-language/statementList/eval-fn-regexp-literal.js
 
 # language/statements: 75 failing (unsupported 1, runtime-error 74); most often uncaught exception: RangeError: Maximum call stack size exceeded
 language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js
