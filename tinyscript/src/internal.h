@@ -188,11 +188,13 @@ enum { TA_WORD, TA_LITERAL_NUMBER, TA_LITERAL_STRING, TA_LITERAL_REGEX, TA_TEMPL
 enum { TA_PLANNED_DIRECT_EVAL = 65535 };
 
 /* The frame names a direct eval's code reaches in its caller as an arrow does in its function, in the
- * order of an arrow's captures of them (lower-tree-function.c). */
+ * order of an arrow's captures of them (lower-tree-function.c). class.initializer, whose cell nothing
+ * reads, says the caller is a field's initializer, where the code naming arguments is an early error
+ * (19.2.1.1 PerformEval, step 7). */
 enum { TA_EVAL_FRAME_THIS, TA_EVAL_FRAME_NEW_TARGET, TA_EVAL_FRAME_ARGUMENTS, TA_EVAL_FRAME_SUPER_HOME,
-       TA_EVAL_FRAME_SUPER_CALLEE, TA_EVAL_FRAME_CLASS_FIELDS, TA_EVAL_FRAME_NAMES };
+       TA_EVAL_FRAME_SUPER_CALLEE, TA_EVAL_FRAME_CLASS_FIELDS, TA_EVAL_FRAME_INITIALIZER, TA_EVAL_FRAME_NAMES };
 static const char *const ta_eval_frame_names[TA_EVAL_FRAME_NAMES] = {"this", "new.target", "arguments", "super.home",
-    "super.callee", "class.fields"};
+    "super.callee", "class.fields", "class.initializer"};
 
 /* The refusals a compile at run time reports by their own reason: the compiler's message, matched by
  * its text before the compile's scratch is released (linked.c); any other refusal is reported as

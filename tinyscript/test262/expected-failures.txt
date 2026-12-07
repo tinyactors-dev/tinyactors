@@ -874,25 +874,13 @@ language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
-# language/expressions: 52 failing (10 run now: wrong-output 1, unsupported 7, runtime-error 2; 42 not run); most often test: outside the supported profile: import() of a module with top-level await is not supported
+# language/expressions: 40 failing (1 run now: runtime-error 1; 39 not run); most often unsupported runtime operation: constructing a subclass of Function
 language/expressions/async-arrow-function/prototype.js
 language/expressions/call/eval-spread-empty-leading.js
 language/expressions/call/eval-spread-empty-trailing.js
 language/expressions/call/eval-spread.js
 language/expressions/call/tco-call-args.js
 language/expressions/call/tco-member-args.js
-language/expressions/class/elements/arrow-body-direct-eval-err-contains-arguments.js
-language/expressions/class/elements/arrow-body-private-derived-cls-direct-eval-contains-superproperty-1.js
-language/expressions/class/elements/arrow-body-private-derived-cls-direct-eval-contains-superproperty-2.js
-language/expressions/class/elements/arrow-body-private-direct-eval-err-contains-newtarget.js
-language/expressions/class/elements/direct-eval-err-contains-arguments.js
-language/expressions/class/elements/nested-direct-eval-err-contains-arguments.js
-language/expressions/class/elements/nested-private-derived-cls-direct-eval-contains-superproperty-1.js
-language/expressions/class/elements/nested-private-derived-cls-direct-eval-contains-superproperty-2.js
-language/expressions/class/elements/nested-private-direct-eval-err-contains-newtarget.js
-language/expressions/class/elements/private-derived-cls-direct-eval-contains-superproperty-1.js
-language/expressions/class/elements/private-derived-cls-direct-eval-contains-superproperty-2.js
-language/expressions/class/elements/private-direct-eval-err-contains-newtarget.js
 language/expressions/class/subclass-builtins/subclass-Function.js
 language/expressions/coalesce/tco-pos-null.js
 language/expressions/coalesce/tco-pos-undefined.js
@@ -1027,24 +1015,12 @@ language/module-code/top-level-await/rejection-order.js
 language/module-code/top-level-await/syntax/await-expr-dyn-import.js
 language/module-code/top-level-await/unobservable-global-async-evaluation-count-reset.js
 
-# language/statements: 74 failing (29 run now: runtime-error 29; 45 not run); most often uncaught exception: SyntaxError: expected `||`, `??`, `?` or `,` here
+# language/statements: 62 failing (30 run now: runtime-error 30; 32 not run); most often uncaught exception: SyntaxError: A private name must be declared by a class around it
 language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js
 language/statements/block/tco-stmt-list.js
 language/statements/block/tco-stmt.js
 language/statements/class/definition/prototype-getter.js
-language/statements/class/elements/arrow-body-direct-eval-err-contains-arguments.js
-language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-contains-superproperty-1.js
-language/statements/class/elements/arrow-body-private-derived-cls-direct-eval-contains-superproperty-2.js
-language/statements/class/elements/arrow-body-private-direct-eval-err-contains-newtarget.js
 language/statements/class/elements/class-field-is-observable-by-proxy.js
-language/statements/class/elements/direct-eval-err-contains-arguments.js
-language/statements/class/elements/nested-direct-eval-err-contains-arguments.js
-language/statements/class/elements/nested-private-derived-cls-direct-eval-contains-superproperty-1.js
-language/statements/class/elements/nested-private-derived-cls-direct-eval-contains-superproperty-2.js
-language/statements/class/elements/nested-private-direct-eval-err-contains-newtarget.js
-language/statements/class/elements/private-derived-cls-direct-eval-contains-superproperty-1.js
-language/statements/class/elements/private-derived-cls-direct-eval-contains-superproperty-2.js
-language/statements/class/elements/private-direct-eval-err-contains-newtarget.js
 language/statements/class/elements/private-field-visible-to-direct-eval-on-initializer.js
 language/statements/class/elements/private-field-visible-to-direct-eval.js
 language/statements/class/elements/private-getter-visible-to-direct-eval-on-initializer.js

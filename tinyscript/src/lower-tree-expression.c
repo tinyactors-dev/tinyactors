@@ -3124,7 +3124,7 @@ static bool ta_tree_eval_frame_cells(ta_tree_lowering *lowering, uint32_t cells[
 {
     ta_ir *ir = &lowering->ir;
     const uint32_t kept[TA_EVAL_FRAME_NAMES] = {lowering->this_cell, lowering->new_target_cell, lowering->arguments_cell,
-        lowering->home_cell, lowering->callee_cell, 0};
+        lowering->home_cell, lowering->callee_cell, 0, 0};
     for (uint32_t which = 0; which < TA_EVAL_FRAME_NAMES; ++which)
         if (kept[which] != 0) cells[which] = ta_tree_local_cell(lowering, kept[which] - 1);
     uint32_t values[TA_EVAL_FRAME_NAMES] = {0};
@@ -3136,6 +3136,7 @@ static bool ta_tree_eval_frame_cells(ta_tree_lowering *lowering, uint32_t cells[
     if (kept[TA_EVAL_FRAME_ARGUMENTS] == 0 && lowering->arguments)
         values[TA_EVAL_FRAME_ARGUMENTS] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->arguments - 1, .type = TA_DYNAMIC});
     if (kept[TA_EVAL_FRAME_SUPER_HOME] == 0 && own != NULL && own->method) cells[TA_EVAL_FRAME_SUPER_HOME] = ta_tree_home_cell(lowering);
+    if (own != NULL && own->initializer) values[TA_EVAL_FRAME_INITIALIZER] = ta_tree_undefined(ir);
     /* super() in the derived constructor itself: its function object, as an arrow's (ta_tree_function). */
     if (kept[TA_EVAL_FRAME_SUPER_CALLEE] == 0 && own != NULL && !own->initializer && !own->static_block &&
         own->source.callable_kind == TA_JS_DERIVED && lowering->body->generic_source != NULL && (lexical == NULL || !lexical->arrow))
@@ -3157,6 +3158,13 @@ static bool ta_tree_eval_frame_cells(ta_tree_lowering *lowering, uint32_t cells[
         }
     }
     return !ir->failed;
+}
+
+/* A class's private name (#x), which a direct eval's code does not name through the records: it is
+ * no declaration the code could make. */
+static bool ta_tree_private_binding(const ta_resolved_binding *binding)
+{
+    return binding->name.length != 0 && binding->name.data[0] == '#';
 }
 
 /* eval(source, ...) called by its bare name (19.2.1.1 PerformEval, direct, strict): the callee and the
@@ -3182,7 +3190,7 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
     uint32_t offset = tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)&frame->node);
     for (uint32_t i = 0; i < lowering->local_count; ++i) {
         const ta_tree_local *local = &lowering->locals[i];
-        if (local->binding == TA_RESOLVE_NONE) continue;
+        if (local->binding == TA_RESOLVE_NONE || ta_tree_private_binding(&resolved->bindings[local->binding])) continue;
         const ta_resolved_binding *binding = &resolved->bindings[local->binding];
         uint8_t kind = !local->cell ? 'u' : binding->kind == TA_BIND_CONST || binding->kind == TA_BIND_SELF ||
             binding->kind == TA_BIND_IMPORT ? 'c' : 'l';
@@ -3195,7 +3203,7 @@ static uint32_t ta_tree_direct_eval_call(ta_tree_lowering *lowering, const ta_tr
     for (uint32_t at = inner; at != TA_RESOLVE_NONE; at = resolved->scopes[at].parent)
         for (uint32_t b = resolved->scopes[at].first_binding; b != TA_RESOLVE_NONE; b = resolved->bindings[b].next) {
             /* A script's top-level binding is the realm's: eval code reads it by its name. */
-            if (ta_tree_script_binding(lowering, b)) continue;
+            if (ta_tree_script_binding(lowering, b) || ta_tree_private_binding(&resolved->bindings[b])) continue;
             ta_tree_eval_binding module;
             ta_tree_eval_entry entry = {resolved->bindings[b].name, 'u', 0, true};
             if (ta_tree_eval_module(lowering, b, &module))

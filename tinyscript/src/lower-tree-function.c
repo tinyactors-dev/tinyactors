@@ -292,6 +292,9 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
                 return (void)ta_tree_early_error(lowering, site->node, "super outside a method"), 0;
             if (record == 0 && which == TA_EVAL_FRAME_SUPER_CALLEE)
                 return (void)ta_tree_early_error(lowering, site->node, "super() is only valid in a derived class constructor"), 0;
+            /* arguments, its arrows' too, where the caller is a field's initializer (19.2.1.1 PerformEval). */
+            if (record == 0 && which == TA_EVAL_FRAME_ARGUMENTS && wrapped->frame_records[TA_EVAL_FRAME_INITIALIZER] != 0)
+                return (void)ta_tree_early_error(lowering, site->node, "arguments in eval code of a class field initializer"), 0;
             if (record == 0) continue;
             cell = ta_tree_cell_new(lowering, ta_ir_box(ir, ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = (double)(record - 1)}), 0));
         } else if (kept != 0) cell = ta_tree_cell_handle(lowering, kept - 1);

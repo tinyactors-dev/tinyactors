@@ -178,6 +178,33 @@ export function main() {
   <command args="run eval-arguments.js"><stdout>4 payment 42 2
 0</stdout></command>
   </case>
+  <case id="direct-eval-field-initializer">
+    <description>A direct eval in a field's initializer, of a class with private fields too: its code runs, reads new.target as undefined and calls functions that have their own arguments; code naming the initializer's arguments, in an arrow of it too, is a SyntaxError and runs nothing.</description>
+    <file name="eval-initializer.js">let ran = 0;
+class Order {
+  #id = 7;
+  total = eval("ran++; 40 + 2");
+  target = eval("new.target");
+  count = eval("(function () { return arguments.length; })(1, 2)");
+  id() { return this.#id; }
+}
+class Refund {
+  #reason = eval("ran++; () =&gt; arguments");
+}
+class Credit {
+  amount = eval("ran++; arguments.length");
+}
+export function main() {
+  const order = new Order();
+  const errors = [];
+  for (const make of [() =&gt; new Refund(), () =&gt; new Credit()])
+    try { make(); } catch (e) { errors.push(e.constructor.name); }
+  console.log(order.total, order.target, order.count, order.id(), errors.join(), ran);
+  return 0;
+}</file>
+    <command args="run eval-initializer.js"><stdout>42 undefined 2 7 SyntaxError,SyntaxError 1
+0</stdout></command>
+  </case>
   <case id="direct-eval-new-target">
   <description>A direct eval's code reads its caller's new.target: constructed or called, through an arrow around the eval, and from a closure made in eval code; at a script's top level new.target in eval code is a SyntaxError.</description>
   <file name="eval-target.js">function Order() { this.seen = eval("new.target"); }
