@@ -74,6 +74,9 @@ says who the document is for.
   correctness gates, benchmarks and releases.
 - [Architecture](explanation/architecture.md): how the source is organized and
   which properties a change must keep.
+- [Multi-backend plan and runtime contract](explanation/multi-backend-contract.md):
+  the shared two-tier compiler plan and the flat primitive runtime contract
+  shared by the C VM, generated C parser, and future zero-FFI backends.
 - [Test case format](../test/README.md): the `.test` files of the test suite.
 
 ## Records

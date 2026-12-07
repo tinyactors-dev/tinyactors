@@ -149,25 +149,21 @@ filling pass, because an arena block cannot grow once it is handed out.
 
 ## Generated parsers
 
-`tinyparse c --parser` and `--parser-lib` walk the IR of named rules and
-tokens and emit the recursive-descent parser a person would write: one C
-function per rule (`json_parser_parse_Value_15` in the std.json parser of
-`examples/embed`) and one per token (`json_parser_scan_String_3`), with
-sequences, choices and repeats as ordinary control flow. A generated parser
-carries no rule memo.
-
-It recurses natively, so deep input could overflow the C stack. Each rule
-body is wrapped in a depth guard, `TP_PARSER_DEPTH_LIMIT` (1000 nested rule
-calls). The limit is measured against the generated parsers with the largest
-frames, std.javascript and std.tsx, which need between 256 and 384 KiB of C
-stack at the limit, under the 512 KiB bound the gates run with. Past the limit
-the rule fails and the parse ends in a syntax error instead of a crash.
+`tinyparse c --parser` and `--parser-lib` compile a grammar into a stackless
+single-switch C11 state machine (`SL-Single-Switch`): all reachable rules,
+collapsed precedence ladders, and entry points live in one executor function
+with direct `goto` calls, an arena-backed frame and savepoint stack, and one
+`switch (fr->pc)` return dispatcher. Because rule calls never recurse on the C
+stack, nesting depth is bounded only by the host's memory grant, with no fixed
+depth limit.
 
 A generated parser includes `src/internal.h` and links against
-`libtinyparse.a`, calling the same tree builder, token matcher, extras
-handling, recovery and injection functions the VM calls. That shared code is
-what makes the next constraint achievable: every generated parser builds the
-VM's tree, byte for byte.
+`libtinyparse.a`, sharing the tree builder, held-extras queue, recovery, and
+injection helpers with the VM. Every generated parser builds the VM's tree,
+byte for byte. See [Multi-backend plan and runtime
+contract](multi-backend-contract.md) for the two-tier shared plan (`src/plan.c`)
+that unifies optimizations across the VM, the generated C parser, and future
+zero-FFI target backends.
 
 A generated parser reads its grammar in place. The generator packs the
 compiled grammar, loads it back as a program would, freezes it (fills every
@@ -194,7 +190,7 @@ Most of them have a gate that fails when they break; the gates are listed in
 | No global mutable state | a `static` in the library or in a generated parser is a `const` table or a function | `gate:no-statics` |
 | The library depends on no other project | the library links no other project's code | `gate:vm-diff`, the `dist/self-contained` case |
 | The public API is `include/tinyparse.h` alone | every public function is declared with `TINYPARSE_API`; strings are length-prefixed `tinyparse_string` values; internal names start with `tp_` | `mise run dist`, `gate:exports` |
-| Deep input does not overflow the C stack | the VM's frames live in the arena; a generated parser stops at its depth guard | `gate:vm-nocrash`, `gate:parser-nocrash` |
+| Deep input does not overflow the C stack | both the VM and stackless generated parsers keep call frames and savepoints in the parser arena | `gate:vm-nocrash`, `gate:parser-nocrash` |
 | Every engine builds the same tree | the VM with its rule memo off, adaptive or forced on, and every generated parser, agree on the tree, the diagnostics and the exit status | `gate:vm-diff`, `gate:cc-diff`, `gate:diag-diff` |
 
 ## Toolchain
