@@ -16,6 +16,9 @@ enum { TA_DESCRIPTOR_CLASSES = 2, TA_DESCRIPTOR_FLAGS = 7, TA_DESCRIPTOR_PROGRAM
  * direct-mapped, so RegExps of one pattern share a program; the RegExps hold their entries, so an
  * entry the cache drops lives while one refers to it. */
 enum { TA_REGEXP_ENTRY_PROGRAM = TA_REGEXP_FACT_SET + 1, TA_REGEXP_ENTRY_FIELDS, TA_REGEXP_CACHE_SLOTS = 8 };
+/* The cache's slots past its entries: the legacy features' array, then the prototype and the field
+ * epoch of the last check that found its RegExps' protocol plain (ta_regexp_chain_known). */
+enum { TA_REGEXP_PLAIN_PROTOTYPE = TA_REGEXP_CACHE_SLOTS + 1, TA_REGEXP_PLAIN_EPOCH, TA_REGEXP_CACHE_LENGTH };
 /* The cache's slot after its entries holds what the RegExp legacy features read (Annex B, the
  * constructor's input, lastMatch, ... and $1 to $9): an array of input, which RegExp.input sets,
  * the string the last successful match ran on, the start and end of its groups 0 to 9 and of its
@@ -127,6 +130,8 @@ bool ta_regexp_prototype(ta_tinyscript_executor *state)
         key.read_only = true;
         if (!ta_hidden_field(state, proto, (ta_property_entry){.key = key, .value = (ta_binary64){.bits = ta_tag_prefix(0) | (TA_REGEX_FLAG_GETTER + bit)}})) return false;
     }
+    /* Every RegExp it makes has it as prototype: a write to it moves the field epoch. */
+    proto->is_prototype = true;
     ta_set_well_known(state, TA_WELL_KNOWN_REGEXP_PROTOTYPE, proto->identity);
     return ta_push(state, proto->identity);
 }
@@ -321,7 +326,7 @@ static bool ta_regexp_cache(ta_tinyscript_executor *state, uint32_t *cache)
 {
     *cache = ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_CACHE);
     if (*cache) return true;
-    if (!ta_regexp_array(state, TA_REGEXP_CACHE_SLOTS + 1)) return false;
+    if (!ta_regexp_array(state, TA_REGEXP_CACHE_LENGTH)) return false;
     *cache = (uint32_t)ta_unpack_scalar(ta_pop_slot(state));
     ta_set_well_known(state, TA_WELL_KNOWN_REGEXP_CACHE, *cache);
     return true;
@@ -1711,6 +1716,43 @@ static void ta_regexp_flag_key(uint32_t bit, ta_regexp_flag_name *name)
     name->key.hash = ta_key_hash_compute(&name->key);
 }
 
+/* %RegExp.prototype%, when receiver is a record of it with no own accessor, and the prototype is
+ * marked as one, so that a write to it, as to any prototype, moves the field epoch; else 0. */
+static uint32_t ta_regexp_plain_prototype(ta_tinyscript_executor *state, ta_binary64 receiver)
+{
+    uint32_t prototype = ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_PROTOTYPE);
+    const ta_record *record = ta_tag_kind(receiver.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(receiver)) : NULL;
+    const ta_record *held = prototype ? ta_record_at(state, prototype) : NULL;
+    if (!record || !held || !held->is_prototype || record->prototype.bits != ta_pack_value(TA_RECORD, prototype).bits ||
+        record->indices != TA_INDICES_NONE || record->field_count >= TA_RECORD_TABLE) return 0;
+    for (uint32_t i = 0; i < record->field_count; ++i)
+        if (ta_tag_kind(ta_record_pairs(record)[i].value) == TA_ACCESSOR) return 0;
+    return prototype;
+}
+
+/* Whether a check found no guest accessor among the flags, @@match and the flag getters on the
+ * chain of a RegExp of receiver's prototype, while no prototype has been written since. */
+static bool ta_regexp_chain_known(ta_tinyscript_executor *state, ta_binary64 receiver)
+{
+    uint32_t cache = ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_CACHE), prototype;
+    const ta_array *slots = cache ? ta_array_at(state, cache) : NULL;
+    if (!slots || slots->length < TA_REGEXP_CACHE_LENGTH || !(prototype = ta_regexp_plain_prototype(state, receiver))) return false;
+    return slots->elements.values[TA_REGEXP_PLAIN_PROTOTYPE] == ta_pack_value(TA_NUMBER, prototype).bits &&
+           slots->elements.values[TA_REGEXP_PLAIN_EPOCH] == ta_pack_value(TA_NUMBER, ta_hot_view(state)->field_epoch).bits;
+}
+
+/* Notes that the check found none for receiver, when its own properties had no part in it. */
+static void ta_regexp_chain_note(ta_tinyscript_executor *state, ta_binary64 receiver)
+{
+    uint32_t cache = ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_CACHE), prototype = ta_regexp_plain_prototype(state, receiver);
+    const ta_array *slots = cache ? ta_array_at(state, cache) : NULL;
+    if (!prototype || !slots || slots->length < TA_REGEXP_CACHE_LENGTH) return;
+    ta_array *writable = ta_writable_array(state, slots, cache);
+    if (!writable) return;
+    writable->elements.values[TA_REGEXP_PLAIN_PROTOTYPE] = ta_pack_value(TA_NUMBER, prototype).bits;
+    writable->elements.values[TA_REGEXP_PLAIN_EPOCH] = ta_pack_value(TA_NUMBER, ta_hot_view(state)->field_epoch).bits;
+}
+
 /* Whether a property of an object is a guest accessor on its chain (a built-in getter is none). */
 static bool ta_regexp_guest_field(ta_tinyscript_executor *state, ta_binary64 object, const ta_key *key)
 {
@@ -1770,7 +1812,7 @@ bool ta_regexp_protocol_plain(ta_tinyscript_executor *state, const ta_method_cal
     uint64_t method = ta_tag_prefix(TA_VOID);
     if (!ta_regexp_descriptor(state, receiver) || !ta_chain_lookup(state, (ta_key_query){receiver, &key}, &method) ||
         method != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_EXEC).bits) return true;
-    if (guest) {
+    if (guest && !ta_regexp_chain_known(state, receiver)) {
         /* Guest accessors exist: flags and the flag getters it reads, and @@match, must be built in. */
         key = ta_fixed_key(TA_FIELD_REGEX_FLAGS);
         if (ta_regexp_guest_field(state, receiver, &key)) return true;
@@ -1781,6 +1823,7 @@ bool ta_regexp_protocol_plain(ta_tinyscript_executor *state, const ta_method_cal
             ta_regexp_flag_key(bit, &name);
             if (ta_regexp_guest_field(state, receiver, &name.key)) return true;
         }
+        ta_regexp_chain_note(state, receiver);
     }
     /* split's limit converts after its splitter is constructed: one that runs guest code may recompile R. */
     if (call->id == TA_NATIVE_PROTO_REGEXP_SPLIT && ta_object_type(ta_tag_kind(call->second.bits))) return true;
