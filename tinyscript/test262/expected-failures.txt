@@ -934,22 +934,6 @@ built-ins/encodeURIComponent/S15.1.3.4_A6_T1.js
 # built-ins/global: 1 failing (runtime-error 1); most often unsupported runtime operation: the source uses what compiling at run time does not support
 built-ins/global/S10.2.3_A1.3_T3.js
 
-# built-ins/isFinite: 6 failing (runtime-error 6); most often unsupported runtime operation: converting an object whose Symbol.toPrimitive is guest code, where no guest frame runs it
-built-ins/isFinite/return-abrupt-from-tonumber-number.js
-built-ins/isFinite/toprimitive-call-abrupt.js
-built-ins/isFinite/toprimitive-get-abrupt.js
-built-ins/isFinite/toprimitive-result-is-object-throws.js
-built-ins/isFinite/toprimitive-result-is-symbol-throws.js
-built-ins/isFinite/toprimitive-valid-result.js
-
-# built-ins/isNaN: 6 failing (runtime-error 6); most often unsupported runtime operation: converting an object whose Symbol.toPrimitive is guest code, where no guest frame runs it
-built-ins/isNaN/return-abrupt-from-tonumber-number.js
-built-ins/isNaN/toprimitive-call-abrupt.js
-built-ins/isNaN/toprimitive-get-abrupt.js
-built-ins/isNaN/toprimitive-result-is-object-throws.js
-built-ins/isNaN/toprimitive-result-is-symbol-throws.js
-built-ins/isNaN/toprimitive-valid-result.js
-
 # built-ins/parseFloat: 1 failing (runtime-error 1); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/parseFloat/S15.1.2.3_A1_T7.js
 

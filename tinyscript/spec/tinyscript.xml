@@ -1551,8 +1551,8 @@ return -1;</body></method>
     <entry id="57" name="GLOBAL_ENCODEURI"/>
     <entry id="58" name="GLOBAL_ENCODEURICOMPONENT"/>
     <entry id="59" name="GLOBAL_ESCAPE"/>
-    <entry id="60" name="GLOBAL_ISFINITE"/>
-    <entry id="61" name="GLOBAL_ISNAN"/>
+    <entry id="60" name="GLOBAL_ISFINITE" restartable="true"/>
+    <entry id="61" name="GLOBAL_ISNAN" restartable="true"/>
     <entry id="62" name="GLOBAL_PARSEFLOAT"/>
     <entry id="63" name="GLOBAL_PARSEINT"/>
     <entry id="64" name="GLOBAL_UNESCAPE"/>
