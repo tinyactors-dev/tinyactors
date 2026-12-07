@@ -16,19 +16,24 @@ bool ta_arguments_from_array(ta_tinyscript_executor *state)
     const ta_array *list = ta_array_at(state, list_handle);
     if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     uint32_t count = list->length;
-    for (uint32_t index = 0; index < count; ++index) {
-        ta_map_pair item = {.key = ta_index_key(index), .value = ta_array_element(state, list, index)};
-        if (!ta_put_data_field(state, record, &item)) return false;
-    }
-    if (!ta_hidden_field(state, record, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_LENGTH), .value = ta_pack_value(TA_NUMBER, count)}) ||
-        !ta_hidden_field(state, record, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), .value = ta_realm_intrinsic(state, TA_NATIVE_ARRAY_VALUES, ta_running_realm(state))}))
-        return false;
     ta_binary64 thrower = ta_realm_intrinsic(state, TA_NATIVE_THROW_TYPE_ERROR, ta_running_realm(state));
-    ta_key callee = ta_fixed_key(TA_FIELD_CALLEE);
-    callee.permanent = true;
-    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = {thrower, thrower}}) ||
-        !ta_hidden_field(state, record, (ta_property_entry){.key = callee, .value = ta_pack_value(TA_ACCESSOR, ta_pop(state))}))
-        return false;
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = {thrower, thrower}})) return false;
+    /* Its table at once: the indices in order, then the three hidden fields (a fresh record has
+     * none of these keys, so nothing is looked up). */
+    ta_arena *arena = ta_heap_arena(state);
+    ta_ordered_table table;
+    if (!ta_map_prepare_indexed(&table, (ta_indexed_table_spec){count, 3u}, arena)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    for (uint32_t index = 0; index < count; ++index) table.values[index] = ta_array_element(state, list, index);
+    ta_map_pair hidden[3] = {
+        {.key = ta_fixed_key(TA_FIELD_LENGTH), .value = ta_pack_value(TA_NUMBER, count).bits},
+        {.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR), .value = ta_realm_intrinsic(state, TA_NATIVE_ARRAY_VALUES, ta_running_realm(state)).bits},
+        {.key = ta_fixed_key(TA_FIELD_CALLEE), .value = ta_pack_value(TA_ACCESSOR, ta_pop(state)).bits}};
+    hidden[2].key.permanent = true;
+    for (unsigned i = 0; i < 3; ++i) {
+        hidden[i].key.hidden = true;
+        if (!ta_map_define(&table, &hidden[i], arena)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+    if (!ta_record_take_table(record, &table, arena)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     uint32_t handle = (uint32_t)ta_pop(state);
     return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
 }
