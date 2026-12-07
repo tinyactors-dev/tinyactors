@@ -122,14 +122,14 @@ static const uint64_t *ta_plain_own_slot(const ta_record *record, ta_slot_guess 
         key = &record->compact.shape->keys[slot];
         value = slot < TA_SHAPE_INLINE ? &record->compact.values[slot] : &record->compact.overflow[slot - TA_SHAPE_INLINE];
     } else if (record->field_count == TA_RECORD_TABLE) {
-        const ta_ordered_table *table = &record->properties;
+        const ta_ordered_table *table = record->table;
         if (table->dense || slot >= table->used) return NULL;
         key = &table->entries[slot].key;
         value = &table->values[slot];
     } else {
         if (slot >= record->field_count) return NULL;
-        key = &record->fields[slot].key;
-        value = &record->fields[slot].value;
+        key = &ta_record_pairs(record)[slot].key;
+        value = &ta_record_pairs(record)[slot].value;
     }
     if (key->type != TA_STRING || key->value != name || ta_tag_kind(*value) == 0 || ta_tag_kind(*value) == TA_ACCESSOR) return NULL;
     return write && (key->read_only || key->host_owned) ? NULL : value;
@@ -302,7 +302,7 @@ bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
     }
     if (record->field_count < TA_RECORD_TABLE) {
         for (uint32_t i = 0; i < record->field_count; ++i) {
-            const ta_map_pair *field = &record->fields[i];
+            const ta_map_pair *field = &ta_record_pairs(record)[i];
             if (field->key.type == TA_STRING && field->key.value == read->name) {
                 read->value = field->value;
                 return ta_read_getter(state, ta_record_ref(record), &read->value);

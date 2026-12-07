@@ -15,11 +15,11 @@ void ta_record_own_source(const ta_record *record, ta_own_source *source)
         source->compact = record;
         source->slots = record->compact.shape->count;
     } else if (record->field_count == TA_RECORD_TABLE) {
-        source->table = &record->properties;
-        source->slots = record->properties.used;
+        source->table = record->table;
+        source->slots = record->table->used;
     } else {
         source->named = record->field_count;
-        ta_copy(source->fixed, record->fields, source->named * sizeof *source->fixed);
+        ta_copy(source->fixed, ta_record_pairs(record), source->named * sizeof *source->fixed);
     }
 }
 
@@ -668,14 +668,18 @@ bool ta_remove_own_record(ta_tinyscript_executor *state, ta_record *record, cons
             ta_map_pair entry = {.key = shape->keys[i], .value = ta_field_value(record, i)};
             if (!ta_map_put(&table, &entry, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
-        record->properties = table;
-        record->field_count = TA_RECORD_TABLE;
+        if (!ta_record_take_table(record, &table, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     } else if (record->field_count == TA_RECORD_TABLE) {
-        if (ta_map_delete(&record->properties, key, &state->hot.managed) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (ta_map_delete(record->table, key, &state->hot.managed) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     } else {
+        ta_map_pair *pairs = ta_record_pairs(record);
         for (uint32_t i = 0; i < record->field_count; ++i) {
-            if (!ta_same_property(&record->fields[i].key, key)) continue;
-            for (uint32_t j = i + 1; j < record->field_count; ++j) record->fields[j - 1] = record->fields[j];
+            if (!ta_same_property(&pairs[i].key, key)) continue;
+            /* The pair left of two moves inline; its block is garbage. */
+            if (record->field_count == TA_INLINE_FIELDS) {
+                ta_map_pair kept = pairs[1u - i];
+                record->pair = kept;
+            }
             --record->field_count;
             break;
         }

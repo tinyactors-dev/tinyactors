@@ -96,7 +96,7 @@ typedef struct {
 
 enum ta_regexp_string { TA_REGEXP_STRING_GLOBAL = 1, TA_REGEXP_STRING_UNICODE = 2, TA_REGEXP_STRING_LAST = 4 };
 
-enum { TA_INLINE_FIELDS = 2, TA_RECORD_TABLE = TA_INLINE_FIELDS + 1, TA_RECORD_SHAPED, TA_SHAPE_INLINE = 6, TA_SHAPE_FIELDS = TA_LITERAL_FIELDS, TA_LAYOUT_BUCKETS = 32 };
+enum { TA_INLINE_FIELDS = 2, TA_RECORD_TABLE = TA_INLINE_FIELDS + 1, TA_RECORD_SHAPED, TA_SHAPE_INLINE = 4, TA_SHAPE_FIELDS = TA_LITERAL_FIELDS, TA_LAYOUT_BUCKETS = 32 };
 
 /* Shared layouts contain only immutable image-backed string keys and private names. The
  * object's own values and its prototype remain independent of the layout. */
@@ -105,18 +105,29 @@ typedef struct {
     ta_key keys[];
 } ta_record_shape;
 
+/* A record's own properties, by field_count: one pair inline; two in a block of their own
+ * (ta_record_pairs); TA_RECORD_SHAPED, a shared layout's values, past TA_SHAPE_INLINE in overflow;
+ * TA_RECORD_TABLE, a table of its own. */
 typedef struct ta_record {
     ta_binary64 prototype;
     union {
-        ta_map_pair fields[TA_INLINE_FIELDS];
+        ta_map_pair pair;
+        ta_map_pair *pairs;
         struct { const ta_record_shape *shape; uint64_t values[TA_SHAPE_INLINE]; uint64_t *overflow; } compact;
-        ta_ordered_table properties;
+        ta_ordered_table *table;
     };
     uint32_t identity;
     uint8_t field_count;
     uint8_t indices; /* TA_INDICES_*: the exotic integer indices of a String or a typed array object. */
     bool nonextensible : 1, has_own_accessors : 1, builtin_namespace : 1, is_prototype : 1;
 } ta_record;
+_Static_assert(sizeof(void *) != 8 || sizeof(ta_record) == 64, "a record is 64 bytes");
+
+/* The pairs of a record of at most TA_INLINE_FIELDS: its inline one, or its block of two. */
+static inline ta_map_pair *ta_record_pairs(const ta_record *r)
+{
+    return r->field_count == 1 ? (ta_map_pair *)(uintptr_t)&r->pair : r->pairs;
+}
 
 /* BYTES: a typed array of Numbers; BIGINT: one of BigInts (BigInt64Array, BigUint64Array), whose
  * element read makes a BigInt, so only a reader that may allocate claims it (ta_exotic_index does not). */
@@ -141,7 +152,7 @@ static inline bool ta_numeric_key(const ta_key *key)
 static inline uint32_t ta_overflow_capacity(uint32_t count)
 {
     if (count <= TA_SHAPE_INLINE) return 0;
-    uint32_t capacity = 8;
+    uint32_t capacity = 2;
     while (capacity < count - TA_SHAPE_INLINE) capacity *= 2;
     return capacity;
 }
@@ -818,6 +829,8 @@ bool ta_record_own(const ta_record *r, const ta_key *key, uint64_t *value);
  * [[DefineOwnProperty]]) or keeps the existing ones (a [[Set]]). */
 typedef struct { ta_arena *arena; bool define; } ta_store_mode;
 bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_store_mode storage);
+/* Makes a record of a table of its properties, the table's struct out of line in arena. */
+bool ta_record_take_table(ta_record *r, const ta_ordered_table *table, ta_arena *arena);
 bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const ta_map_pair *pair);
 ta_binary64 ta_function_proto_ref(void);
 ta_binary64 ta_parent_ref(const ta_tinyscript_executor *state, ta_binary64 object);

@@ -123,7 +123,20 @@ __attribute__((noinline)) ta_record *ta_writable_image_record(ta_tinyscript_exec
     if (!copy) return NULL;
     ta_copy(copy, record, bytes);
     copy->is_prototype = true;
-    if (copy->field_count == TA_RECORD_TABLE && !ta_copy_table(&copy->properties, arena)) return NULL;
+    /* Its blocks are the image's, which every session shares: the copy takes its own. */
+    if (copy->field_count == TA_RECORD_TABLE) {
+        ta_ordered_table *table = ta_allocate(arena, sizeof *table, _Alignof(ta_ordered_table));
+        if (!table) return NULL;
+        *table = *record->table;
+        if (!ta_copy_table(table, arena)) return NULL;
+        copy->table = table;
+    }
+    if (copy->field_count == TA_INLINE_FIELDS) {
+        ta_map_pair *pairs = ta_allocate(arena, TA_INLINE_FIELDS * sizeof *pairs, _Alignof(ta_map_pair));
+        if (!pairs) return NULL;
+        ta_copy(pairs, record->pairs, TA_INLINE_FIELDS * sizeof *pairs);
+        copy->pairs = pairs;
+    }
     if (copy->field_count == TA_RECORD_SHAPED && copy->compact.shape->count > TA_SHAPE_INLINE) {
         size_t overflow = ta_overflow_capacity(copy->compact.shape->count) * sizeof(uint64_t);
         uint64_t *values = ta_allocate(arena, overflow, _Alignof(uint64_t));
@@ -167,12 +180,12 @@ static void ta_image_read_only_keys(ta_key_filter *keys, const ta_object *top, u
             for (uint32_t i = 0; i < record->compact.shape->count; ++i)
                 if (record->compact.shape->keys[i].read_only) ta_key_filter_add(keys, &record->compact.shape->keys[i]);
         } else if (record->field_count == TA_RECORD_TABLE) {
-            const ta_ordered_table *table = &record->properties;
+            const ta_ordered_table *table = record->table;
             for (uint32_t i = 0; !table->dense && i < table->used; ++i)
                 if (table->entries[i].key.read_only) ta_key_filter_add(keys, &table->entries[i].key);
         } else {
             for (uint32_t i = 0; i < record->field_count; ++i)
-                if (record->fields[i].key.read_only) ta_key_filter_add(keys, &record->fields[i].key);
+                if (ta_record_pairs(record)[i].key.read_only) ta_key_filter_add(keys, &ta_record_pairs(record)[i].key);
         }
     }
 }
@@ -215,8 +228,14 @@ bool ta_build_image(ta_tinyscript_module *module, ta_arena *arena)
     image->has_guest_accessors = state->hot.has_guest_accessors;
     uint32_t count = state->hot.object_count - TA_IMAGE_BASE;
     ta_heap heap = {.payload = state->hot.managed, .end = (ta_object *)end, .count = count, .root = state->hot.root};
+    /* The collector's scratch, its marks and its move plan: the builder's executor, dead now, or the
+     * free part of the arena between the payloads and the slots when that is larger. */
+    ta_buffer scratch = {(uint8_t *)state, executor_bytes, 0};
+    uintptr_t gap = (start + state->hot.managed.used + 7u) & ~(uintptr_t)7u;
+    uintptr_t slots_start = end - (uintptr_t)count * sizeof(ta_object);
+    if (slots_start > gap && slots_start - gap > executor_bytes) scratch = (ta_buffer){(uint8_t *)gap, slots_start - gap, 0};
     ta_heap_trace trace;
-    if (!ta_heap_begin(&trace, heap, (ta_buffer){(uint8_t *)state, executor_bytes, 0})) return false;
+    if (!ta_heap_begin(&trace, heap, scratch)) return false;
     ta_heap_keep_all(&trace);
     if (!ta_heap_plan(&trace) || !ta_heap_apply(&trace, NULL) || trace.heap.count != count) return false;
     uintptr_t payloads = (start + trace.heap.payload.used + _Alignof(ta_object) - 1) & ~(uintptr_t)(_Alignof(ta_object) - 1);

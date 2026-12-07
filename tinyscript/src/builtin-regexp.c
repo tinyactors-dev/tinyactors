@@ -192,9 +192,9 @@ static bool ta_regexp_set_index(ta_tinyscript_executor *state, ta_binary64 regex
         if (handle >= 0) {
             ta_record *record = ta_new_record_at(state, handle);
             if (record && record->field_count > 0 && record->field_count < TA_RECORD_TABLE &&
-                record->fields[0].key.type == TA_STRING && record->fields[0].key.value == (double)TA_FIELD_LAST_INDEX &&
-                !record->fields[0].key.read_only && ta_tag_kind(record->fields[0].value) != TA_ACCESSOR) {
-                record->fields[0].value = ta_pack_value(TA_NUMBER, index).bits;
+                ta_record_pairs(record)[0].key.type == TA_STRING && ta_record_pairs(record)[0].key.value == (double)TA_FIELD_LAST_INDEX &&
+                !ta_record_pairs(record)[0].key.read_only && ta_tag_kind(ta_record_pairs(record)[0].value) != TA_ACCESSOR) {
+                ta_record_pairs(record)[0].value = ta_pack_value(TA_NUMBER, index).bits;
                 return true;
             }
         }
@@ -835,9 +835,9 @@ static bool ta_regexp_step(ta_tinyscript_executor *state, ta_regexp_subject *sub
     if (ta_tag_kind(subject->regexp.bits) == TA_RECORD) {
         const ta_record *record = ta_record_at(state, ta_unpack_scalar(subject->regexp));
         if (record && record->field_count > 0 && record->field_count < TA_RECORD_TABLE &&
-            record->fields[0].key.type == TA_STRING && record->fields[0].key.value == (double)TA_FIELD_LAST_INDEX &&
-            ta_tag_kind(record->fields[0].value) == TA_NUMBER) {
-            number = (ta_binary64){.bits = record->fields[0].value}.number;
+            ta_record_pairs(record)[0].key.type == TA_STRING && ta_record_pairs(record)[0].key.value == (double)TA_FIELD_LAST_INDEX &&
+            ta_tag_kind(ta_record_pairs(record)[0].value) == TA_NUMBER) {
+            number = (ta_binary64){.bits = ta_record_pairs(record)[0].value}.number;
             fast_index = true;
         }
     }
@@ -897,8 +897,8 @@ bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op)
     if (handle <= 0 || handle > (double)TA_IMAGE_BASE) return false;
     ta_record *record = ta_new_record_at(state, handle);
     if (!record || record->field_count == 0 || record->field_count >= TA_RECORD_TABLE ||
-        record->fields[0].key.type != TA_STRING || record->fields[0].key.value != (double)TA_FIELD_LAST_INDEX ||
-        record->fields[0].key.read_only || ta_tag_kind(record->fields[0].value) != TA_NUMBER)
+        ta_record_pairs(record)[0].key.type != TA_STRING || ta_record_pairs(record)[0].key.value != (double)TA_FIELD_LAST_INDEX ||
+        ta_record_pairs(record)[0].key.read_only || ta_tag_kind(ta_record_pairs(record)[0].value) != TA_NUMBER)
         return false;
     ta_string_view view;
     double input_ref = ta_unpack_scalar(op->right);
@@ -909,7 +909,7 @@ bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op)
         return false;
     ta_arena *arena = ta_heap_arena(state);
     if (arena->capacity - arena->used < 6144u) return false;
-    double number = (ta_binary64){.bits = record->fields[0].value}.number;
+    double number = (ta_binary64){.bits = ta_record_pairs(record)[0].value}.number;
     double last_index = !(number > 0) ? 0 : number > 9007199254740991.0 ? 9007199254740991.0 : (double)(uint64_t)number;
     bool global = (engine.flags & TA_REGEXP_GLOBAL) != 0, sticky = (engine.flags & TA_REGEXP_STICKY) != 0;
     uint32_t start = !global && !sticky ? 0 : last_index > (double)UINT32_MAX ? UINT32_MAX : (uint32_t)last_index;
@@ -925,7 +925,7 @@ bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op)
         matched = status == TA_REGEXP_MATCHED;
     }
     if (global || sticky)
-        record->fields[0].value = ta_pack_value(TA_NUMBER, matched ? engine.slots[1] : 0).bits;
+        ta_record_pairs(record)[0].value = ta_pack_value(TA_NUMBER, matched ? engine.slots[1] : 0).bits;
     if (!matched) {
         op->result = ta_pack_value(TA_NULL, 0);
         return true;

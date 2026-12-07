@@ -197,10 +197,10 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
             if (r->field_count == TA_RECORD_SHAPED) {
                 if (r->compact.shape->identity <= INT32_MAX) ta_mark_id(trace, r->compact.shape->identity);
                 for (uint32_t i = 0; i < r->compact.shape->count; ++i) ta_mark_word(trace, ta_field_value(r, i));
-            } else if (r->field_count == TA_RECORD_TABLE) ta_mark_table(trace, &r->properties);
+            } else if (r->field_count == TA_RECORD_TABLE) ta_mark_table(trace, r->table);
             else for (uint32_t i = 0; i < r->field_count; ++i) {
-                ta_mark_typed(trace, r->fields[i].key.type, r->fields[i].key.value);
-                ta_mark_word(trace, r->fields[i].value);
+                ta_mark_typed(trace, ta_record_pairs(r)[i].key.type, ta_record_pairs(r)[i].key.value);
+                ta_mark_word(trace, ta_record_pairs(r)[i].value);
             }
             break;
         }
@@ -320,7 +320,11 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
         case TA_OBJECT_RECORD: return ta_span(p, (ta_heap_span){.data = obj->value.ordinary.record, .bytes = ta_record_size(obj), .align = obj->value.ordinary.boxed ? _Alignof(ta_boxed_record) :
                 obj->value.ordinary.brand == TA_BRAND_GENERATOR ? _Alignof(ta_generator_record) : _Alignof(ta_record)}) &&
             (obj->value.ordinary.brand != TA_BRAND_GENERATOR || ta_generator_spans(p, (const ta_generator_record *)obj->value.ordinary.record)) &&
-            (obj->value.ordinary.record->field_count != TA_RECORD_TABLE || ta_table_spans(p, &obj->value.ordinary.record->properties)) &&
+            (obj->value.ordinary.record->field_count != TA_RECORD_TABLE ||
+             (ta_span(p, (ta_heap_span){.data = obj->value.ordinary.record->table, .bytes = sizeof(ta_ordered_table), .align = _Alignof(ta_ordered_table)}) &&
+              ta_table_spans(p, obj->value.ordinary.record->table))) &&
+            (obj->value.ordinary.record->field_count != TA_INLINE_FIELDS ||
+             ta_span(p, (ta_heap_span){.data = obj->value.ordinary.record->pairs, .bytes = TA_INLINE_FIELDS * sizeof(ta_map_pair), .align = _Alignof(ta_map_pair)})) &&
             (obj->value.ordinary.record->field_count != TA_RECORD_SHAPED ||
              obj->value.ordinary.record->compact.shape->count <= TA_SHAPE_INLINE ||
              ta_span(p, (ta_heap_span){.data = obj->value.ordinary.record->compact.overflow, .bytes = ta_overflow_capacity(obj->value.ordinary.record->compact.shape->count) * sizeof(uint64_t), .align = _Alignof(uint64_t)}));
@@ -447,10 +451,17 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
                 record->compact.shape = ta_moved(p, record->compact.shape);
                 if (record->compact.shape->count > TA_SHAPE_INLINE)
                     record->compact.overflow = ta_moved(p, record->compact.overflow);
-            } else if (o->value.ordinary.record->field_count == TA_RECORD_TABLE) ta_fix_table(p, &o->value.ordinary.record->properties);
-            else for (uint32_t i = 0; i < o->value.ordinary.record->field_count; ++i) {
-                ta_key *key = &o->value.ordinary.record->fields[i].key;
+            } else if (o->value.ordinary.record->field_count == TA_RECORD_TABLE) {
+                ta_record *record = o->value.ordinary.record;
+                record->table = ta_moved(p, record->table);
+                ta_fix_table(p, record->table);
+            } else {
+                if (o->value.ordinary.record->field_count == TA_INLINE_FIELDS)
+                    o->value.ordinary.record->pairs = ta_moved(p, o->value.ordinary.record->pairs);
+                for (uint32_t i = 0; i < o->value.ordinary.record->field_count; ++i) {
+                ta_key *key = &ta_record_pairs(o->value.ordinary.record)[i].key;
                 if (key->tail.length) key->tail.data = ta_moved(p, key->tail.data);
+            }
             }
             break;
         case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE:
@@ -601,7 +612,11 @@ static size_t ta_object_bound(size_t used, const ta_object *obj)
                 if (gen->async_state) used = ta_align_size(used, (ta_copy_span){sizeof *gen->async_state, _Alignof(ta_async_generator_state)});
                 if (gen->frame) used = ta_align_size(used, (ta_copy_span){sizeof *gen->frame + gen->frame->capacity * sizeof *gen->frame->slots, _Alignof(ta_generator_frame)});
             }
-            if (rec->field_count == TA_RECORD_TABLE) used = ta_table_bound(used, &rec->properties);
+            if (rec->field_count == TA_RECORD_TABLE) {
+                used = ta_align_size(used, (ta_copy_span){sizeof(ta_ordered_table), _Alignof(ta_ordered_table)});
+                used = ta_table_bound(used, rec->table);
+            } else if (rec->field_count == TA_INLINE_FIELDS)
+                used = ta_align_size(used, (ta_copy_span){TA_INLINE_FIELDS * sizeof(ta_map_pair), _Alignof(ta_map_pair)});
             else if (rec->field_count == TA_RECORD_SHAPED && rec->compact.shape->count > TA_SHAPE_INLINE)
                 used = ta_align_size(used, (ta_copy_span){ta_overflow_capacity(rec->compact.shape->count) * sizeof(uint64_t), _Alignof(uint64_t)});
             return used;
@@ -752,7 +767,12 @@ static void ta_copy_live_object(ta_copy_cursor *cursor, ta_object *o)
                 ta_string_box *target_box = (ta_string_box *)slot.target;
                 if (old_box->units.data == old_box->immediate) staged_box->units.data = target_box->immediate;
             }
-            if (staged->field_count == TA_RECORD_TABLE) ta_copy_table_buffers(cursor, &staged->properties);
+            if (staged->field_count == TA_RECORD_TABLE) {
+                ta_copy_slot table = ta_copy_bump(cursor, staged->table, (ta_copy_span){sizeof(ta_ordered_table), _Alignof(ta_ordered_table)});
+                staged->table = table.target;
+                ta_copy_table_buffers(cursor, table.write);
+            } else if (staged->field_count == TA_INLINE_FIELDS)
+                staged->pairs = ta_copy_bump(cursor, staged->pairs, (ta_copy_span){TA_INLINE_FIELDS * sizeof(ta_map_pair), _Alignof(ta_map_pair)}).target;
             else if (staged->field_count == TA_RECORD_SHAPED && staged->compact.shape->count > TA_SHAPE_INLINE)
                 staged->compact.overflow = ta_copy_bump(cursor, staged->compact.overflow,
                     (ta_copy_span){ta_overflow_capacity(staged->compact.shape->count) * sizeof(uint64_t), _Alignof(uint64_t)}).target;
@@ -833,8 +853,12 @@ static void ta_relocate_object(const ta_relocate_state *state, ta_object *o)
                 uint32_t shape_id = record->compact.shape->identity;
                 if (shape_id && shape_id <= heap->count)
                     record->compact.shape = heap->end[-(ptrdiff_t)shape_id].value.shape;
-            } else if (record->field_count == TA_RECORD_TABLE) ta_relocate_table(state, &record->properties);
-            else for (uint32_t i = 0; i < record->field_count; ++i) ta_relocate_key(state, &record->fields[i].key);
+            } else if (record->field_count == TA_RECORD_TABLE) ta_relocate_table(state, ta_staged_ptr(state, record->table));
+            else if (record->field_count == 1) ta_relocate_key(state, &record->pair.key);
+            else if (record->field_count == TA_INLINE_FIELDS) {
+                ta_map_pair *pairs = ta_staged_ptr(state, record->pairs);
+                for (uint32_t i = 0; i < TA_INLINE_FIELDS; ++i) ta_relocate_key(state, &pairs[i].key);
+            }
             break;
         }
         default: break;

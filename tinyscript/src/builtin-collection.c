@@ -95,14 +95,14 @@ static size_t ta_inherited_array_indices(const ta_tinyscript_executor *state, ta
             if (record->field_count == TA_RECORD_SHAPED) continue;
             if (record->field_count != TA_RECORD_TABLE) {
                 for (uint32_t i = 0; i < record->field_count; ++i) {
-                    const ta_key *key = &record->fields[i].key;
+                    const ta_key *key = &ta_record_pairs(record)[i].key;
                     if (!ta_array_index_in_span(key, first, array->length)) continue;
                     if (indices) indices[count] = (uint32_t)key->value;
                     ++count;
                 }
                 continue;
             }
-            table = &record->properties;
+            table = record->table;
         }
         for (uint32_t i = 0; i < table->used; ++i) {
             ta_key key = table->dense ? ta_index_key(i) : table->entries[i].key;

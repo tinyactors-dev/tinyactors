@@ -188,9 +188,9 @@ const ta_key *ta_own_key(const ta_record *record, const ta_key *key)
         uint32_t i = ta_shape_find(shape, key);
         return i < shape->count ? shape->keys + i : NULL;
     }
-    if (record->field_count == TA_RECORD_TABLE) return ta_stored_key(&record->properties, key);
+    if (record->field_count == TA_RECORD_TABLE) return ta_stored_key(record->table, key);
     for (uint32_t i = 0; i < record->field_count; ++i)
-        if (ta_same_property(&record->fields[i].key, key)) return &record->fields[i].key;
+        if (ta_same_property(&ta_record_pairs(record)[i].key, key)) return &ta_record_pairs(record)[i].key;
     return NULL;
 }
 
@@ -203,13 +203,23 @@ bool ta_record_own(const ta_record *r, const ta_key *key, uint64_t *value)
         *value = ta_field_value(r, i);
         return true;
     }
-    if (r->field_count == TA_RECORD_TABLE) return ta_map_get(&r->properties, key, value);
+    if (r->field_count == TA_RECORD_TABLE) return ta_map_get(r->table, key, value);
     for (uint32_t i = 0; i < r->field_count; ++i) {
-        if (!ta_same_property(&r->fields[i].key, key)) continue;
-        *value = r->fields[i].value;
+        if (!ta_same_property(&ta_record_pairs(r)[i].key, key)) continue;
+        *value = ta_record_pairs(r)[i].value;
         return true;
     }
     return false;
+}
+
+bool ta_record_take_table(ta_record *r, const ta_ordered_table *table, ta_arena *arena)
+{
+    ta_ordered_table *own = ta_allocate(arena, sizeof *own, _Alignof(ta_ordered_table));
+    if (!own) return false;
+    *own = *table;
+    r->table = own;
+    r->field_count = TA_RECORD_TABLE;
+    return true;
 }
 
 bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_store_mode storage)
@@ -228,30 +238,35 @@ bool ta_record_store(ta_record *r, const ta_map_pair *pair, ta_store_mode storag
             ta_map_pair previous = {.key = shape->keys[i], .value = ta_field_value(r, i)};
             if (!ta_map_put(&table, &previous, arena)) return false;
         }
-        if (!ta_map_define(&table, pair, arena)) return false;
-        r->properties = table;
-        r->field_count = TA_RECORD_TABLE;
-        return true;
+        return ta_map_define(&table, pair, arena) && ta_record_take_table(r, &table, arena);
     }
     if (r->field_count == TA_RECORD_TABLE)
-        return define ? ta_map_define(&r->properties, pair, arena) : ta_map_put(&r->properties, pair, arena);
+        return define ? ta_map_define(r->table, pair, arena) : ta_map_put(r->table, pair, arena);
     for (uint32_t i = 0; i < r->field_count; ++i) {
-        if (!ta_same_property(&r->fields[i].key, &pair->key)) continue;
-        if (define) r->fields[i].key = pair->key;
-        r->fields[i].value = pair->value;
+        if (!ta_same_property(&ta_record_pairs(r)[i].key, &pair->key)) continue;
+        if (define) ta_record_pairs(r)[i].key = pair->key;
+        ta_record_pairs(r)[i].value = pair->value;
         return true;
     }
-    if (r->field_count < TA_INLINE_FIELDS) {
-        r->fields[r->field_count++] = *pair;
+    if (r->field_count == 0) {
+        r->pair = *pair;
+        r->field_count = 1;
+        return true;
+    }
+    if (r->field_count == 1) {
+        /* The second pair moves both to a block of their own. */
+        ta_map_pair *pairs = ta_allocate(arena, TA_INLINE_FIELDS * sizeof *pairs, _Alignof(ta_map_pair));
+        if (!pairs) return false;
+        pairs[0] = r->pair;
+        pairs[1] = *pair;
+        r->pairs = pairs;
+        r->field_count = TA_INLINE_FIELDS;
         return true;
     }
     ta_ordered_table table = {.mapped = true};
     for (uint32_t i = 0; i < TA_INLINE_FIELDS; ++i)
-        if (!ta_map_put(&table, &r->fields[i], arena)) return false;
-    if (!ta_map_put(&table, pair, arena)) return false;
-    r->properties = table;
-    r->field_count = TA_RECORD_TABLE;
-    return true;
+        if (!ta_map_put(&table, &r->pairs[i], arena)) return false;
+    return ta_map_put(&table, pair, arena) && ta_record_take_table(r, &table, arena);
 }
 
 /* A key a layout holds: an image-backed string of a plain data property, or a class's private
@@ -279,10 +294,10 @@ bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const t
             uint32_t i = ta_shape_find(shape, &pair->key);
             if (i < shape->count) { *ta_field_address(record, i) = pair->value; return true; }
         } else if (record->field_count == TA_INLINE_FIELDS &&
-                   ta_layout_field(&record->fields[0].key) && ta_layout_field(&record->fields[1].key) &&
+                   ta_layout_field(&ta_record_pairs(record)[0].key) && ta_layout_field(&ta_record_pairs(record)[1].key) &&
                    !ta_own_key(record, &pair->key)) {
-            shape = ta_extend_shape(state, NULL, &record->fields[0].key);
-            if (shape) shape = ta_extend_shape(state, shape, &record->fields[1].key);
+            shape = ta_extend_shape(state, NULL, &ta_record_pairs(record)[0].key);
+            if (shape) shape = ta_extend_shape(state, shape, &ta_record_pairs(record)[1].key);
             if (!shape) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         }
     }
@@ -290,7 +305,7 @@ bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const t
         const ta_record_shape *next = ta_extend_shape(state, shape, &pair->key);
         if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         if (record->field_count == TA_INLINE_FIELDS) {
-            uint64_t first = record->fields[0].value, second = record->fields[1].value;
+            uint64_t first = ta_record_pairs(record)[0].value, second = ta_record_pairs(record)[1].value;
             record->compact.values[0] = first;
             record->compact.values[1] = second;
         }
@@ -655,7 +670,7 @@ bool ta_new_record(ta_tinyscript_executor *state, const ta_record *proto, const 
     ta_record *obj = ta_record_storage(state, proto);
     if (!obj) return false;
     obj->field_count = first != NULL;
-    if (first) obj->fields[0] = *first;
+    if (first) ta_record_pairs(obj)[0] = *first;
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD, .value.ordinary.record = obj});
 }
 
@@ -726,8 +741,14 @@ bool ta_construct_literal(ta_tinyscript_executor *state, unsigned count)
     ta_record *record = ta_record_storage(state, state->hot.root);
     if (!record) return false;
     if (count <= TA_INLINE_FIELDS) {
+        ta_map_pair *pairs = &record->pair;
+        if (count == TA_INLINE_FIELDS) {
+            pairs = ta_allocate(&state->hot.managed, TA_INLINE_FIELDS * sizeof *pairs, _Alignof(ta_map_pair));
+            if (!pairs) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            record->pairs = pairs;
+        }
         for (unsigned i = 0; i < count; ++i)
-            record->fields[i] = (ta_map_pair){.key = shape->keys[i], .value = state->hot.values[base + 1 + i].bits};
+            pairs[i] = (ta_map_pair){.key = shape->keys[i], .value = state->hot.values[base + 1 + i].bits};
         record->field_count = (uint8_t)count;
     } else {
         if (count > TA_SHAPE_INLINE) {

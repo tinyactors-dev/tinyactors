@@ -419,11 +419,13 @@ static size_t ledger_taken(regions memory, const char *name)
  * makes, never one of the overflow path's opening 4 KiB for a few units. It took 4 KiB twice an
  * event, the number's text and the concatenation's room: 297,312 bytes over the 16 events against
  * 85,145 for an entry noted by a literal; sized, 195,228 (its second handle an entry moves the main
- * block, d-pinned-main). */
+ * block, d-pinned-main). With 64-byte records, 123,720 against 40,856: the difference, not the
+ * ratio, tells the two apart, below the two 4 KiB blocks an event that the overflow path took. */
 static int number_text_in_packed_heap(regions memory)
 {
+    enum { TA_EVENTS = 16, TA_OPENING_BLOCK = 4096 };
     size_t plain = ledger_taken(memory, "post"), noted = ledger_taken(memory, "postNoted");
-    return check(plain && noted && noted < plain * 3, "a number's text in a packed heap takes blocks of its size");
+    return check(plain && noted && noted < plain + TA_EVENTS * 2 * TA_OPENING_BLOCK, "a number's text in a packed heap takes blocks of its size");
 }
 
 /* A collection roots only the well-known slots a session keeps: the image fills the others with its

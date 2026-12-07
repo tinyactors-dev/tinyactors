@@ -341,7 +341,7 @@ static bool ta_json_open_container(ta_tinyscript_executor *state, ta_json_contai
             } else if (frame->record->field_count < TA_RECORD_TABLE) {
                 bool simple = true;
                 for (uint32_t i = 0; i < frame->record->field_count; ++i) {
-                    const ta_key *k = &frame->record->fields[i].key;
+                    const ta_key *k = &ta_record_pairs(frame->record)[i].key;
                     if (k->type != TA_STRING || k->hidden || k->private_name) { simple = false; break; }
                 }
                 if (simple) {
@@ -381,7 +381,7 @@ static bool ta_json_select(ta_tinyscript_executor *state, const ta_json_containe
         return true;
     }
     if (frame->fast_inline) {
-        *position.member = frame->record->fields[i];
+        *position.member = ta_record_pairs(frame->record)[i];
         return true;
     }
     const ta_own_source *own = &frame->members->own;
@@ -661,7 +661,7 @@ bool ta_bc_json_stringify(ta_tinyscript_executor *state, ta_binary64 value, ta_b
                     field.key = *key;
                     field.value = ta_field_value(record, i);
                 } else {
-                    field = record->fields[i];
+                    field = ta_record_pairs(record)[i];
                     if (field.key.type == TA_NUMBER) return false;
                     if (field.key.type != TA_STRING || field.key.hidden) continue;
                 }

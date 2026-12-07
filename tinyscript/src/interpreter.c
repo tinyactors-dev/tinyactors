@@ -2704,7 +2704,7 @@ static __attribute__((noinline)) bool ta_bc_object_keys(ta_tinyscript_executor *
     if (obj == NULL) return false;
     const ta_record *record = obj->value.ordinary.record;
     if (record->indices != TA_INDICES_NONE) return false;
-    uint32_t max_count = record->field_count == TA_RECORD_TABLE ? record->properties.size
+    uint32_t max_count = record->field_count == TA_RECORD_TABLE ? record->table->size
         : record->field_count == TA_RECORD_SHAPED ? record->compact.shape->count : record->field_count;
     size_t need = sizeof(ta_array) + (size_t)max_count * sizeof(uint64_t) + sizeof(ta_object) + 64u;
     if (hot->managed.capacity - hot->managed.used < need ||
@@ -2714,8 +2714,8 @@ static __attribute__((noinline)) bool ta_bc_object_keys(ta_tinyscript_executor *
     if (max_count && values == NULL) { hot->managed.used = saved_used; return false; }
     uint32_t count = 0;
     if (record->field_count == TA_RECORD_TABLE) {
-        const ta_key_entry *entries = record->properties.entries;
-        for (uint32_t i = 0; i < record->properties.used; ++i) {
+        const ta_key_entry *entries = record->table->entries;
+        for (uint32_t i = 0; i < record->table->used; ++i) {
             const ta_key *k = &entries[i].key;
             if (!k->type || k->hidden || k->private_name || k->type == TA_SYMBOL) continue;
             if (k->type != TA_STRING) { hot->managed.used = saved_used; return false; }
@@ -2731,7 +2731,7 @@ static __attribute__((noinline)) bool ta_bc_object_keys(ta_tinyscript_executor *
         }
     } else {
         for (uint32_t i = 0; i < record->field_count; ++i) {
-            const ta_key *k = &record->fields[i].key;
+            const ta_key *k = &ta_record_pairs(record)[i].key;
             if (!k->type || k->hidden || k->private_name || k->type == TA_SYMBOL) continue;
             if (k->type != TA_STRING) { hot->managed.used = saved_used; return false; }
             values[count++] = ta_pack_value(TA_STRING, k->value).bits;
@@ -3509,7 +3509,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             }
                         } else if (record->field_count < TA_RECORD_TABLE) {
                             for (uint32_t k = 0; k < record->field_count; ++k) {
-                                const ta_map_pair *field = &record->fields[k];
+                                const ta_map_pair *field = &ta_record_pairs(record)[k];
                                 if (field->key.type == TA_STRING && (int32_t)field->key.value == name &&
                                     __builtin_expect(ta_tag_kind(field->value) != TA_ACCESSOR, 1)) {
                                     locals[ip->dst].bits = field->value;
@@ -3890,7 +3890,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                     cache_ref = (uint32_t)record->prototype.bits;
                             } else if (record->field_count < TA_RECORD_TABLE && !ta_typed_indices(record)) {
                                 for (uint32_t k = 0; k < record->field_count; ++k) {
-                                    const ta_map_pair *field = &record->fields[k];
+                                    const ta_map_pair *field = &ta_record_pairs(record)[k];
                                     if (field->key.type == TA_STRING && (int32_t)field->key.value == name &&
                                         __builtin_expect(ta_tag_kind(field->value) != TA_ACCESSOR, 1)) {
                                         locals[ip->dst].bits = field->value;
@@ -3989,7 +3989,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                     }
                                 } else if (record->field_count < TA_RECORD_TABLE) {
                                     for (uint32_t k = 0; k < record->field_count; ++k) {
-                                        ta_map_pair *field = &record->fields[k];
+                                        ta_map_pair *field = &ta_record_pairs(record)[k];
                                         if (field->key.type == TA_STRING && (int32_t)field->key.value == name) {
                                             if (__builtin_expect(!field->key.read_only && !field->key.host_owned &&
                                                                  ta_tag_kind(field->value) != TA_ACCESSOR, 1)) {
@@ -4279,27 +4279,33 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 uint32_t count = (uint32_t)ip->a - 1u;
                 uint32_t descriptor = (uint32_t)(int32_t)locals[regs[0]].number;
                 ta_hot_state *hot = &invocation->hot;
-                if (__builtin_expect(count <= TA_SHAPE_INLINE && descriptor < invocation->module->layout_count &&
+                /* Two pairs, or values past the inline ones, take a block right after the record. */
+                size_t extra = count == TA_INLINE_FIELDS ? TA_INLINE_FIELDS * sizeof(ta_map_pair) :
+                    count > TA_SHAPE_INLINE ? ta_overflow_capacity(count) * sizeof(uint64_t) : 0;
+                if (__builtin_expect(count <= TA_SHAPE_FIELDS && descriptor < invocation->module->layout_count &&
                     hot->root != NULL && !hot->importing_data &&
-                    hot->managed.capacity - hot->managed.used >= sizeof(ta_record) + sizeof(ta_object) + 16u &&
+                    hot->managed.capacity - hot->managed.used >= sizeof(ta_record) + extra + sizeof(ta_object) + 16u &&
                     (hot->free_head != 0 || hot->object_count < TA_IMAGE_BASE - 1u), 1)) {
                     const ta_record_shape *shape = invocation->module->literal_layouts[descriptor];
                     if (__builtin_expect(shape->count == count, 1)) {
                         size_t addr = (size_t)(uintptr_t)(hot->managed.data + hot->managed.used);
                         size_t pad = (_Alignof(ta_record) - (addr & (_Alignof(ta_record) - 1u))) & (_Alignof(ta_record) - 1u);
                         ta_record *record = (ta_record *)(void *)(hot->managed.data + hot->managed.used + pad);
-                        hot->managed.used += pad + sizeof(ta_record);
+                        void *block = record + 1;
+                        hot->managed.used += pad + sizeof(ta_record) + extra;
                         record->prototype = ta_record_ref(hot->root);
                         record->indices = TA_INDICES_NONE;
                         record->nonextensible = record->has_own_accessors = record->builtin_namespace = record->is_prototype = false;
                         if (count <= TA_INLINE_FIELDS) {
+                            ta_map_pair *pairs = count == TA_INLINE_FIELDS ? block : &record->pair;
+                            if (count == TA_INLINE_FIELDS) record->pairs = pairs;
                             for (uint32_t k = 0; k < count; ++k)
-                                record->fields[k] = (ta_map_pair){.key = shape->keys[k], .value = locals[regs[1u + k]].bits};
+                                pairs[k] = (ta_map_pair){.key = shape->keys[k], .value = locals[regs[1u + k]].bits};
                             record->field_count = (uint8_t)count;
                         } else {
                             record->compact.shape = shape;
-                            record->compact.overflow = NULL;
-                            for (uint32_t k = 0; k < count; ++k) record->compact.values[k] = locals[regs[1u + k]].bits;
+                            record->compact.overflow = count > TA_SHAPE_INLINE ? block : NULL;
+                            for (uint32_t k = 0; k < count; ++k) *ta_field_address(record, k) = locals[regs[1u + k]].bits;
                             record->field_count = TA_RECORD_SHAPED;
                         }
                         uint32_t id = hot->free_head;
