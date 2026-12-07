@@ -2560,6 +2560,38 @@ static inline bool ta_bc_op_writes_dst(const ta_tinyscript_module *module, const
            module->functions[op->aux].type->result != TA_VOID;
 }
 
+/* instanceof's @@hasInstance lookup (TA_INTRINSIC_INSTANCE_METHOD) on a callable that is neither a
+ * Proxy nor bound: a walk of its chain that reads no accessor, VOID where the ordinary method
+ * applies. False leaves the operand to the intrinsic. */
+static __attribute__((noinline)) bool ta_bc_instance_method(const ta_tinyscript_executor *invocation, ta_binary64 target, ta_binary64 *method)
+{
+    uint8_t kind = ta_tag_kind(target.bits);
+    if ((kind != TA_FUNCTION && kind != TA_NATIVE) || invocation->hot.has_proxies || ta_bound_at(invocation, target)) return false;
+    ta_key key = ta_protocol_key(TA_WELL_KNOWN_HASINSTANCE);
+    uint64_t found = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(invocation, (ta_key_query){target, &key}, &found);
+    uint8_t found_kind = ta_tag_kind(found);
+    if (found_kind == TA_ACCESSOR) return false;
+    bool ordinary = found == ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_FUNCTION_HASINSTANCE).bits;
+    method->bits = ordinary || found_kind == TA_NULL || found_kind == TA_VOID ? ta_tag_prefix(TA_VOID) : found;
+    return true;
+}
+
+/* OrdinaryHasInstance (TA_INTRINSIC_ORDINARY_INSTANCE) of candidate over a callable that is neither
+ * a Proxy nor bound and whose prototype is an own data property holding an object: 1 or 0, or -1
+ * to leave it to the intrinsic. */
+static __attribute__((noinline)) int ta_bc_ordinary_instance(const ta_tinyscript_executor *invocation, ta_binary64 candidate, ta_binary64 target)
+{
+    uint8_t kind = ta_tag_kind(target.bits);
+    if ((kind != TA_FUNCTION && kind != TA_NATIVE) || invocation->hot.has_proxies || ta_bound_at(invocation, target)) return -1;
+    if (!ta_object_type(ta_tag_kind(candidate.bits))) return 0;
+    const ta_record *record = ta_cached_function_record(invocation, target);
+    ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
+    uint64_t prototype;
+    if (!record || !ta_record_own(record, &key, &prototype) || !ta_object_type(ta_tag_kind(prototype))) return -1;
+    return ta_ancestor(invocation, (ta_binary64){.bits = prototype}, ta_parent_ref(invocation, candidate));
+}
+
 static __attribute__((noinline)) ta_bc_step_result ta_bc_intrinsic_slow(ta_tinyscript_executor *invocation, ta_bc_step *step)
 {
     ta_frame *frame = step->frame;
@@ -3453,6 +3485,24 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 unsigned name = ta_type_name(ta_tag_kind(locals[ip->a].bits));
                 if (__builtin_expect(name != TA_NAME_COUNT, 1)) {
                     locals[ip->dst].number = (double)(TA_NAME_REFERENCE + (int32_t)name);
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_INSTANCE_METHOD: {
+                if (ta_bc_instance_method(invocation, locals[ip->a], &locals[ip->dst])) {
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_ORDINARY_INSTANCE: {
+                int instance = ta_bc_ordinary_instance(invocation, locals[ip->a], locals[ip->b]);
+                if (instance >= 0) {
+                    locals[ip->dst].number = (double)instance;
                     remaining -= cost;
                     ++ip;
                     continue;

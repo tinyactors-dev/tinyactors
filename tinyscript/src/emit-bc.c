@@ -515,6 +515,8 @@ static uint8_t ta_bc_intrinsic_opcode(uint32_t intrinsic)
         case TA_INTRINSIC_OBJECT_LITERAL: return TA_BC_OBJECT_LITERAL;
         case TA_INTRINSIC_STRING_EQUAL: return TA_BC_STRING_EQUAL;
         case TA_INTRINSIC_VALUE_TYPEOF: return TA_BC_VALUE_TYPEOF;
+        case TA_INTRINSIC_INSTANCE_METHOD: return TA_BC_INSTANCE_METHOD;
+        case TA_INTRINSIC_ORDINARY_INSTANCE: return TA_BC_ORDINARY_INSTANCE;
         default: return 0;
     }
 }

@@ -1691,6 +1691,7 @@ static const char *const ta_bc_names[TA_BC_OPCODE_COUNT] = {
     [TA_BC_ARRAY_NEW] = "array_new", [TA_BC_ARRAY_APPEND] = "array_append", [TA_BC_ARRAY_READ] = "array_read",
     [TA_BC_ARRAY_WRITE] = "array_write", [TA_BC_ARRAY_LENGTH] = "array_length", [TA_BC_SHAPE_LITERAL] = "shape_literal",
     [TA_BC_OBJECT_LITERAL] = "object_literal", [TA_BC_STRING_EQUAL] = "string_equal", [TA_BC_VALUE_TYPEOF] = "value_typeof",
+    [TA_BC_INSTANCE_METHOD] = "instance_method", [TA_BC_ORDINARY_INSTANCE] = "ordinary_instance",
     [TA_BC_CALL_INTRINSIC] = "call_intrinsic", [TA_BC_CALL_GUEST] = "call_guest", [TA_BC_DISPATCH_CALL] = "dispatch_call",
     [TA_BC_THROW] = "throw", [TA_BC_TRAP] = "trap", [TA_BC_SCALAR] = "scalar", [TA_BC_CALL_INDIRECT] = "call_indirect",
     [TA_BC_CONST] = "const", [TA_BC_WIDE_GET] = "wide_get", [TA_BC_WIDE_SET] = "wide_set",
