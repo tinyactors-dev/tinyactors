@@ -1249,6 +1249,17 @@ bool ta_define_property(ta_tinyscript_executor *state, unsigned method, ta_nativ
 bool ta_replay_snapshot(ta_tinyscript_executor *state, double *value);
 /* Ends a restartable native's replayable conversions: later ones are refused (a no-op elsewhere). */
 void ta_replay_close(ta_tinyscript_executor *state);
+/* A typed array's fill from an array-like that met an element whose Get or conversion can be guest
+ * code: the source, the target, the next index, the length, the target's offset and the answer.
+ * ta_replay_fill asks a restartable native's caller to run the rest on the driver
+ * TA_DRIVER_TYPED_FILL (typed-fill.c) once the native returns unsupported; false, asking nothing,
+ * outside a restartable native. */
+typedef struct {
+    ta_binary64 source, target, answer;
+    double index, length, offset;
+    bool requested;
+} ta_typed_fill;
+bool ta_replay_fill(ta_tinyscript_executor *state, const ta_typed_fill *fill);
 /* Get through an accessor a native met (raw, a TA_ACCESSOR), on receiver: undefined without a getter;
  * a guest getter's value, which a restartable native's journal logged at its cursor, or else the
  * request for it, which unwinds the native to the replay driver; any other native refuses it with

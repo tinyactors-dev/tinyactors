@@ -1858,7 +1858,7 @@ return -1;</body></method>
     <entry id="801" name="CONSOLE_WARN"/>
     <entry id="802" name="CONSOLE_ERROR"/>
     <entry id="803" name="GLOBAL_UINT8ARRAY" restartable="true"/>
-    <entry id="804" name="STATIC_TYPEDARRAY_FROM"/>
+    <entry id="804" name="STATIC_TYPEDARRAY_FROM" restartable="true"/>
     <entry id="805" name="STATIC_TYPEDARRAY_OF"/>
     <entry id="806" name="PROTO_TYPEDARRAY_AT" restartable="true"/>
     <entry id="807" name="PROTO_TYPEDARRAY_COPYWITHIN" restartable="true"/>

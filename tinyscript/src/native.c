@@ -810,6 +810,14 @@ static bool ta_replay_push_snapshots(ta_tinyscript_executor *state, const ta_rep
     return true;
 }
 
+bool ta_replay_fill(ta_tinyscript_executor *state, const ta_typed_fill *fill)
+{
+    if (state->replay == NULL) return false;
+    state->replay->fill = *fill;
+    state->replay->fill.requested = true;
+    return true;
+}
+
 void ta_replay_close(ta_tinyscript_executor *state)
 {
     if (state->replay != NULL) state->replay->closed = true;
@@ -1790,6 +1798,12 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
                           ta_invoke_native(state, &(ta_native_invocation){frame[0], frame[1], args});
     if (__builtin_expect(restartable, 0)) {
         state->replay = NULL;
+        /* A typed array's fill that met guest code runs its rest on a driver of its own (typed-fill.c). */
+        if (!ok && replay.fill.requested && state->hot.status == TA_TINYSCRIPT_UNSUPPORTED && !state->hot.pending_error) {
+            state->hot.status = running;
+            state->hot.value_count = base;
+            return ta_typed_fill_start(state, &(ta_typed_fill_request){&replay.fill, truth_result});
+        }
         if (!ok && replay.requested && state->hot.status == TA_TINYSCRIPT_UNSUPPORTED && !state->hot.pending_error) {
             state->hot.status = running;
             return ta_replay_start(state, &(ta_replay_request){&replay, frame, count, base, shape, truth_result});

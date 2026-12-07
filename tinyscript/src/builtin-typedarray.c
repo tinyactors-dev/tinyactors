@@ -366,6 +366,7 @@ static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill 
 {
     uint64_t length;
     if (!ta_array_like_length(state, fill->source, &length)) return false;
+    bool made = !fill->target;
     if (!fill->target) {
         fill->target = ta_new_typed(state, (ta_array_shape){(double)length, fill->type, fill->prototype});
         if (!fill->target) return false;
@@ -373,8 +374,17 @@ static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill 
         return ta_language_error(state, TA_ERROR_RANGEERROR, "offset is out of bounds");
     for (uint64_t index = 0; index < length; ++index) {
         ta_binary64 element;
-        if (!ta_array_like_index(state, (ta_index_read){.receiver = fill->source, .index = index}, &element.bits)) return false;
-        if (ta_tag_kind(element.bits) == TA_ACCESSOR) return ta_unsupported(state, "a typed array made from an object whose element is an accessor");
+        if (!ta_array_like_index(state, (ta_index_read){.receiver = fill->source, .index = index, .getter = true}, &element.bits)) return false;
+        uint8_t kind = ta_tag_kind(element.bits);
+        if (kind == TA_ACCESSOR || ta_object_type(kind)) {
+            /* Its Get or its conversion can be guest code: a restartable native's rest runs on the fill
+             * driver, from this element on (typed-fill.c). */
+            ta_binary64 target = ta_pack_value(TA_RECORD, fill->target->ordinary.identity);
+            if (ta_replay_fill(state, &(ta_typed_fill){fill->source, target, made ? target : ta_pack_value(TA_VOID, 0),
+                    (double)index, (double)length, (double)fill->offset, true}))
+                return ta_unsupported(state, "a typed array filled from elements that run guest code");
+        }
+        if (kind == TA_ACCESSOR) return ta_unsupported(state, "a typed array made from an object whose element is an accessor");
         /* A conversion runs no guest code, so the target keeps its bytes and its length. */
         if (!ta_store_value(state, element, (ta_element_slot){ta_element_at(fill->target, fill->offset + index), fill->target->type})) return false;
     }

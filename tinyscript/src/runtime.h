@@ -294,6 +294,7 @@ typedef struct {
     bool exotic, requested, getter, trap, closed;
     uint8_t snapshot_count, snapshot_stored, snapshot_cursor;
     double snapshots[TA_REPLAY_SNAPSHOTS];
+    ta_typed_fill fill;
 } ta_replay;
 
 /* The executor: the state the run loop and the built-ins work on. One per host thread; the sessions
@@ -903,6 +904,7 @@ typedef enum {
     TA_DRIVER_FROM_ASYNC, /* Array.fromAsync (from-async.c). */
     TA_DRIVER_SHADOW_REALM, /* ShadowRealm's evaluate and a WrappedFunction's call (shadow-realm.c). */
     TA_DRIVER_SPECIES, /* Array slice, splice and concat, TypedArray subarray and ArrayBuffer slice when a step meets guest code (species.c). */
+    TA_DRIVER_TYPED_FILL, /* A typed array's fill from an array-like whose elements run guest code (typed-fill.c). */
     TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
@@ -1105,6 +1107,9 @@ bool ta_setlike_start(ta_tinyscript_executor *state, const ta_iterator_method *c
 bool ta_setlike_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* array-step.c: the steps of an array iterator's step over a Proxy (ta_array_step_start, builtin.h). */
 bool ta_array_step_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+bool ta_typed_fill_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+typedef struct { const ta_typed_fill *fill; bool truth_result; } ta_typed_fill_request;
+bool ta_typed_fill_start(ta_tinyscript_executor *state, const ta_typed_fill_request *request);
 /* invoke.c: Invoke(value, key) with no arguments on the driver TA_DRIVER_INVOKE (Object.prototype.
  * toLocaleString's Invoke(this, "toString")), and the frame's truth conversion. */
 typedef struct { ta_binary64 value, key; bool truth_result; } ta_invoke_request;

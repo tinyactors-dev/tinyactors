@@ -1591,10 +1591,12 @@ c += 1; --&gt; not a comment</file>
     <command args="run --script close.js"><exit>failure</exit><contains stream="stderr">close.js:3:9: syntax error: an HTML-like comment --&gt; that does not begin its line</contains></command>
   </case>
   <case id="to-primitive-guest-native">
-    <description>A native that converts an object whose Symbol.toPrimitive is a guest function refuses, naming it, as it refuses a guest valueOf or toString, never a trap of the engine.</description>
+    <description>A typed array filled from an element whose Symbol.toPrimitive is a guest function converts it on the fill driver; Reflect.set, whose native converts it in place, refuses, naming it, as it refuses a guest valueOf or toString, never a trap of the engine.</description>
     <file name="to-primitive.js">"use strict";
-console.log(new Uint8Array([1]).set([{ [Symbol.toPrimitive]: function () { return 0; } }]));</file>
-    <command args="run --script to-primitive.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: converting an object whose Symbol.toPrimitive is guest code, where no guest frame runs it</contains></command>
+const target = new Uint8Array(2);
+console.log(target.set([1, { [Symbol.toPrimitive]: function (hint) { return hint === "number" ? 7 : 0; } }]), target.join());
+Reflect.set(target, 0, { [Symbol.toPrimitive]: function () { return 0; } });</file>
+    <command args="run --script to-primitive.js"><stdout>undefined 1,7</stdout><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: converting an object whose Symbol.toPrimitive is guest code, where no guest frame runs it</contains></command>
   </case>
   <case id="to-primitive-guest-max">
     <description>Math.max converts an object whose Symbol.toPrimitive is a guest function on a guest frame, never a trap of the engine.</description>
