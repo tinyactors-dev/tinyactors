@@ -347,9 +347,16 @@ the exception a close rethrows.
 ## The sort driver
 
 The kind `TA_DRIVER_SORT` (`src/visit.c`) sorts with a callable comparator: %TypedArray%.prototype's
-`sort` and `toSorted`, and Array.prototype's `sort` and `toSorted` of a plain array (no getter among
-its elements or holes, not a proxy, a writable length; any other receiver keeps the guest body). The
-values are read first (a typed array's every element; an array's present elements for `sort`, every
+`sort` and `toSorted`, and Array.prototype's `sort` and `toSorted`. A plain array (no getter among
+its elements or holes, not a proxy, a writable length) is read in C before the driver starts. Any
+other receiver, after ToObject, is read as the driver's first steps: LengthOfArrayLike (the Get with
+`ta_driver_get`, an object's ToNumber a request of `Number`; `toSorted`'s ArrayCreate refuses a length
+past 2^32 - 1), then each index's HasProperty for `sort` and Get, a getter a request, an exotic
+object's (a proxy, a String object, a typed array, a function) `Reflect.has` and `Reflect.get`
+requests; `sort` of such a receiver (the mode `TA_SORT_ARRAYLIKE`) writes back with `Reflect.set` and
+deletes the indices past its values with `Reflect.deleteProperty`, one request per index, a false
+answer a TypeError. `sort` of a proxy keeps the guest body: no request writes a proxy with
+Set(O, P, V, true). The values are read first (a typed array's every element; an array's present elements for `sort`, every
 index for `toSorted`, its undefined values counted apart), then merged bottom-up, which is stable:
 each comparison is the comparator's call with `(x, y)` and `undefined` as `this`, a request, or a
 transactional fast call when the comparator is a loop-free `fast_entry` function. Its answer is

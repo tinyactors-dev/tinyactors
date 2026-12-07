@@ -2538,7 +2538,16 @@ bool ta_visit_from_start(ta_tinyscript_executor *state, const ta_typed_from *fro
  * object is [the array written, its length, the count of its undefined values]: those were left out
  * of the values and are written after them, and sort deletes the indices past them (its holes). */
 enum { TA_SORT_OBJECT = 1, TA_SORT_COMPARE, TA_SORT_FROM, TA_SORT_INTO, TA_SORT_WIDTH, TA_SORT_LEFT, TA_SORT_RIGHT };
-enum { TA_SORT_MERGE, TA_SORT_COMPARED, TA_SORT_PHASES = 4 };
+/* A receiver that is no plain array (ta_sort_read) is read before the merge, with the object its
+ * receiver, the values being collected, and these: its length, the next index, and the count of
+ * undefined values. sort's writes (ta_sort_write) keep the next index in the left cursor. */
+enum { TA_SORT_READ_LENGTH = TA_SORT_WIDTH, TA_SORT_READ_INDEX = TA_SORT_LEFT, TA_SORT_READ_UNDEFINEDS = TA_SORT_RIGHT };
+/* A phase: the merge, the comparator's answer; such a receiver's length read, its value and its
+ * ToNumber, the next index, its HasProperty and its Get answered; a write's and a delete's answer. */
+enum {
+    TA_SORT_MERGE, TA_SORT_COMPARED, TA_SORT_LENGTH_GET, TA_SORT_LENGTH_GOT, TA_SORT_LENGTH_NUMBER, TA_SORT_ELEMENT,
+    TA_SORT_ELEMENT_HAS, TA_SORT_ELEMENT_GOT, TA_SORT_WRITTEN, TA_SORT_DELETED, TA_SORT_PHASES = 16
+};
 
 static uint32_t ta_sort_step(unsigned mode, unsigned phase)
 {
@@ -2570,11 +2579,36 @@ static uint32_t ta_sort_count(const ta_tinyscript_executor *state, ta_binary64 l
     return array ? array->elements.size : 0;
 }
 
+/* sort's writes to a receiver that is no plain array, from the index in the left cursor: Set(obj, j,
+ * value, true) of each sorted value, then of each undefined value, then DeletePropertyOrThrow of
+ * each index up to the length, each a request of Reflect.set or Reflect.deleteProperty whose false
+ * is a TypeError (TA_SORT_WRITTEN, TA_SORT_DELETED). */
+static bool ta_sort_write(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 *locals = driver->locals, record = locals[TA_SORT_OBJECT], values = locals[TA_SORT_FROM];
+    ta_binary64 target = ta_sort_at(state, record, 0);
+    double total = ta_sort_at(state, record, 1).number, written = ta_sort_count(state, values) + ta_sort_at(state, record, 2).number;
+    double index = locals[TA_SORT_LEFT].number;
+    if (index >= total) return ta_driver_return(state, driver, target);
+    if (index < written) {
+        const ta_binary64 arguments[3] = {target, {.number = index}, ta_sort_at(state, values, (uint32_t)index)};
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_SET),
+            ta_pack_value(TA_VOID, 0), arguments, 3, ta_sort_step(TA_SORT_ARRAYLIKE, TA_SORT_WRITTEN)});
+    }
+    const ta_binary64 arguments[2] = {target, {.number = index}};
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_DELETEPROPERTY),
+        ta_pack_value(TA_VOID, 0), arguments, 2, ta_sort_step(TA_SORT_ARRAYLIKE, TA_SORT_DELETED)});
+}
+
 /* The values sorted: written to the object, then the undefined values and the holes of an array. */
 static bool ta_sort_finish(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
 {
     ta_binary64 *locals = driver->locals, object = locals[TA_SORT_OBJECT], values = locals[TA_SORT_FROM];
     uint32_t count = ta_sort_count(state, values);
+    if (mode == TA_SORT_ARRAYLIKE) {
+        locals[TA_SORT_LEFT].number = 0;
+        return ta_sort_write(state, driver);
+    }
     if (mode == TA_SORT_TYPED || mode == TA_SORT_TYPED_COPY) {
         for (uint32_t index = 0; index < count; ++index)
             if (!ta_typed_write(state, &(ta_typed_slot){object, index, ta_sort_at(state, values, index)})) return false;
@@ -2681,16 +2715,47 @@ static bool ta_sort_merge(ta_tinyscript_executor *state, ta_frame *driver, unsig
     }
 }
 
+static bool ta_sort_read(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode);
+static bool ta_sort_length(ta_tinyscript_executor *state, const ta_visit *sort, const ta_visit_outcome *outcome);
+static bool ta_sort_keep(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value);
+
 bool ta_sort_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
 {
     unsigned mode = input->step / TA_SORT_PHASES, phase = input->step % TA_SORT_PHASES;
     if (mode == 0 || mode >= TA_SORT_MODES) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (input->how == TA_DRIVER_INPUT_THREW) return ta_driver_throw(state, driver, input->value);
-    if (input->how == TA_DRIVER_INPUT_RETURNED && phase == TA_SORT_COMPARED) {
-        bool right;
-        if (!ta_sort_answer(state, input->value, &right) || !ta_sort_take(state, driver, right)) return false;
+    ta_binary64 *locals = driver->locals;
+    switch (phase) {
+        case TA_SORT_COMPARED: {
+            bool right;
+            if (!ta_sort_answer(state, input->value, &right) || !ta_sort_take(state, driver, right)) return false;
+            return ta_sort_merge(state, driver, mode);
+        }
+        case TA_SORT_LENGTH_GET: case TA_SORT_LENGTH_GOT: case TA_SORT_LENGTH_NUMBER:
+            return ta_sort_length(state, &(ta_visit){driver, mode}, &(ta_visit_outcome){phase, input->value});
+        case TA_SORT_ELEMENT: return ta_sort_read(state, driver, mode);
+        case TA_SORT_ELEMENT_HAS: {
+            bool present;
+            if (!ta_iterate_truth(state, input->value, &present)) return false;
+            if (!present) {
+                locals[TA_SORT_READ_INDEX].number += 1;
+                return ta_sort_read(state, driver, mode);
+            }
+            const ta_binary64 arguments[3] = {locals[TA_SORT_OBJECT], locals[TA_SORT_READ_INDEX], locals[TA_SORT_OBJECT]};
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GET),
+                ta_pack_value(TA_VOID, 0), arguments, 3, ta_sort_step(mode, TA_SORT_ELEMENT_GOT)});
+        }
+        case TA_SORT_ELEMENT_GOT: return ta_sort_keep(state, driver, input->value) && ta_sort_read(state, driver, mode);
+        case TA_SORT_WRITTEN: case TA_SORT_DELETED: {
+            bool done;
+            if (!ta_iterate_truth(state, input->value, &done)) return false;
+            if (!done) return ta_language_error(state, TA_ERROR_TYPEERROR, phase == TA_SORT_WRITTEN ?
+                "Cannot assign to a read-only property" : "Cannot delete a non-configurable property");
+            locals[TA_SORT_LEFT].number += 1;
+            return ta_sort_write(state, driver);
+        }
+        default: return ta_sort_merge(state, driver, mode);
     }
-    return ta_sort_merge(state, driver, mode);
 }
 
 /* An array of len elements of a list, with nothing in it: the array a merge writes into. */
@@ -2715,6 +2780,103 @@ static bool ta_sort_append(ta_tinyscript_executor *state, ta_binary64 list, ta_b
     return true;
 }
 
+/* The values read: the object becomes [the array written, its length, its undefined values' count]
+ * (toSorted's array made here, sort writing its receiver), and the merge starts. */
+static bool ta_sort_begin(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
+{
+    ta_binary64 *locals = driver->locals, target = locals[TA_SORT_OBJECT], into;
+    if (mode == TA_SORT_ARRAY_COPY) {
+        if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+        target = ta_pack_value(TA_ARRAY, ta_pop(state));
+    }
+    const ta_binary64 record[3] = {target, ta_pack_value(TA_NUMBER, locals[TA_SORT_READ_LENGTH].number),
+        ta_pack_value(TA_NUMBER, locals[TA_SORT_READ_UNDEFINEDS].number)};
+    if (!ta_array_from_arguments(state, (ta_native_arguments){record, 3}, false)) return false;
+    locals[TA_SORT_OBJECT] = ta_pop_slot(state);
+    if (!ta_sort_copy(state, locals[TA_SORT_FROM], &into)) return false;
+    uint32_t count = ta_sort_count(state, locals[TA_SORT_FROM]);
+    locals[TA_SORT_INTO] = into;
+    locals[TA_SORT_WIDTH].number = 1;
+    locals[TA_SORT_LEFT].number = 0;
+    locals[TA_SORT_RIGHT].number = count < 1 ? count : 1;
+    return ta_sort_merge(state, driver, mode);
+}
+
+/* A value read: an undefined one counted (it sorts last, uncompared), any other kept. */
+static bool ta_sort_keep(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value)
+{
+    ta_binary64 *locals = driver->locals;
+    locals[TA_SORT_READ_INDEX].number += 1;
+    if (ta_tag_kind(value.bits) == TA_VOID) {
+        locals[TA_SORT_READ_UNDEFINEDS].number += 1;
+        return true;
+    }
+    return ta_sort_append(state, locals[TA_SORT_FROM], value);
+}
+
+/* SortIndexedProperties' reads of a receiver that is no plain array, from the next index: sort's
+ * HasProperty skips an absent index (toSorted reads every index); a getter, and an exotic object's
+ * HasProperty and Get (ta_visit_exotic), are requests. */
+static bool ta_sort_read(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
+{
+    ta_binary64 *locals = driver->locals, list = locals[TA_SORT_OBJECT];
+    bool every = mode == TA_SORT_ARRAY_COPY;
+    for (unsigned read = 0;; ++read) {
+        double index = locals[TA_SORT_READ_INDEX].number;
+        if (index >= locals[TA_SORT_READ_LENGTH].number) return ta_sort_begin(state, driver, mode);
+        if (read == TA_VISIT_SKIP) {
+            ta_driver_continue(driver, ta_sort_step(mode, TA_SORT_ELEMENT));
+            return true;
+        }
+        if (ta_visit_exotic(state, list)) {
+            const ta_binary64 arguments[3] = {list, {.number = index}, list};
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){
+                ta_pack_value(TA_NATIVE, every ? TA_NATIVE_STATIC_REFLECT_GET : TA_NATIVE_STATIC_REFLECT_HAS), ta_pack_value(TA_VOID, 0),
+                arguments, every ? 3 : 2, ta_sort_step(mode, every ? TA_SORT_ELEMENT_GOT : TA_SORT_ELEMENT_HAS)});
+        }
+        ta_visit_element element = ta_visit_read(state, list, index);
+        if (!element.present && !every) {
+            locals[TA_SORT_READ_INDEX].number += 1;
+            continue;
+        }
+        ta_binary64 value = ta_pack_value(TA_VOID, 0);
+        if (element.present && ta_tag_kind(element.raw) == TA_ACCESSOR) {
+            ta_accessor_descriptor pair;
+            if (!ta_accessor_pair(state, element.raw, &pair)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (ta_callable(pair.get))
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){pair.get, list, NULL, 0, ta_sort_step(mode, TA_SORT_ELEMENT_GOT)});
+        } else if (element.present) value.bits = element.raw;
+        if (!ta_sort_keep(state, driver, value)) return false;
+    }
+}
+
+/* LengthOfArrayLike(obj) as steps: the Get, an object's ToNumber a request of Number, ToLength;
+ * toSorted's ArrayCreate(len) refuses a length past 2^32 - 1 before any element is read. */
+static bool ta_sort_length(ta_tinyscript_executor *state, const ta_visit *sort, const ta_visit_outcome *outcome)
+{
+    ta_frame *driver = sort->driver;
+    ta_binary64 *locals = driver->locals, value = outcome->value;
+    unsigned mode = sort->mode, phase = outcome->phase;
+    if (phase == TA_SORT_LENGTH_GET) {
+        ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){locals[TA_SORT_OBJECT], ta_pack_value(TA_STRING, TA_FIELD_LENGTH),
+            ta_sort_step(mode, TA_SORT_LENGTH_GOT), &value});
+        if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+        phase = TA_SORT_LENGTH_GOT;
+    }
+    if (phase == TA_SORT_LENGTH_GOT) {
+        if (ta_object_type(ta_tag_kind(value.bits)))
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_NUMBER),
+                ta_pack_value(TA_VOID, 0), &value, 1, ta_sort_step(mode, TA_SORT_LENGTH_NUMBER)});
+        if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_TO_NUMBER)) return false;
+        value = ta_pop_slot(state);
+    }
+    double n = value.number;
+    double length = !(n >= 1) ? 0 : n >= 9007199254740991.0 ? 9007199254740991.0 : (double)(uint64_t)n;
+    if (mode == TA_SORT_ARRAY_COPY && length > 4294967295.0) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
+    locals[TA_SORT_READ_LENGTH].number = length;
+    return ta_sort_read(state, driver, mode);
+}
+
 bool ta_sort_start(ta_tinyscript_executor *state, const ta_sort_request *request, bool *started)
 {
     *started = false;
@@ -2727,13 +2889,39 @@ bool ta_sort_start(ta_tinyscript_executor *state, const ta_sort_request *request
         if (length < 0) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a typed array.");
         if (ta_detached_view(state, receiver)) return ta_detached_error(state);
     } else {
-        /* A plain array whose elements and holes read no getter; anything else stays with the guest body. */
-        const ta_array *array = ta_tag_kind(receiver.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(receiver)) : NULL;
-        if (!array || array->length_read_only || ta_proxy_object(state, receiver)) return true;
-        length = array->length;
-        for (double index = 0; index < length; ++index) {
+        /* A plain array whose elements and holes read no getter is read here; any other receiver is
+         * read as steps (ta_sort_length), sort's writes too. sort of a proxy stays with the guest
+         * body: no request writes it with Set(O, P, V, true). */
+        uint8_t kind = ta_tag_kind(receiver.bits);
+        if (kind == TA_NULL || kind == TA_VOID) return ta_language_error(state, TA_ERROR_TYPEERROR, "Array method requires a receiver");
+        if (!ta_object_type(kind)) {
+            if (!ta_box_object(state, receiver, TA_BOX_TO_OBJECT)) return false;
+            receiver = ta_pop_slot(state);
+        }
+        bool proxy = ta_proxy_object(state, receiver) != NULL;
+        if (proxy && request->mode == TA_SORT_ARRAY) return true;
+        const ta_array *array = kind == TA_ARRAY && !proxy ? ta_array_at(state, ta_unpack_scalar(receiver)) : NULL;
+        bool plain = array && !array->length_read_only;
+        length = plain ? array->length : 0;
+        for (double index = 0; plain && index < length; ++index) {
             ta_visit_element element = ta_visit_read(state, receiver, index);
-            if (element.present && ta_tag_kind(element.raw) == TA_ACCESSOR) return true;
+            plain = !(element.present && ta_tag_kind(element.raw) == TA_ACCESSOR);
+        }
+        if (!plain) {
+            state->hot.value_count = request->base;
+            if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+            unsigned mode = request->mode == TA_SORT_ARRAY ? TA_SORT_ARRAYLIKE : TA_SORT_ARRAY_COPY;
+            ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+            ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
+                [TA_SORT_OBJECT - 1] = receiver, [TA_SORT_COMPARE - 1] = request->compare,
+                [TA_SORT_FROM - 1] = ta_pack_value(TA_ARRAY, ta_pop(state)), [TA_SORT_INTO - 1] = undefined,
+                [TA_SORT_READ_LENGTH - 1] = {.number = 0}, [TA_SORT_READ_INDEX - 1] = {.number = 0}, [TA_SORT_READ_UNDEFINEDS - 1] = {.number = 0},
+            };
+            if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_SORT, .operands = operands,
+                    .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;
+            ta_driver_continue(ta_frame_top(state), ta_sort_step(mode, TA_SORT_LENGTH_GET));
+            *started = true;
+            return true;
         }
     }
     state->hot.value_count = request->base;

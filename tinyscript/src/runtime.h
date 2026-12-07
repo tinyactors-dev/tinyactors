@@ -1015,11 +1015,11 @@ typedef struct { ta_binary64 object, key; uint32_t step; ta_binary64 *value; } t
 ta_driver_got ta_driver_get(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_read *read);
 
 /* visit.c: the sort driver, TA_DRIVER_SORT: %TypedArray%.prototype.sort and toSorted, and
- * Array.prototype.sort and toSorted of a plain array, with a callable comparator (a stable merge
- * sort whose comparisons are requests). Not started (*started false) for a comparator that is not
- * callable, or an array receiver it does not take (a getter among its elements, a proxy, a length
- * that is read-only): the native or the guest body answers. */
-typedef enum { TA_SORT_TYPED = 1, TA_SORT_TYPED_COPY, TA_SORT_ARRAY, TA_SORT_ARRAY_COPY, TA_SORT_MODES } ta_sort_mode;
+ * Array.prototype.sort and toSorted, with a callable comparator (a stable merge sort whose
+ * comparisons are requests). Not started (*started false) for a comparator that is not callable, or
+ * for sort of a proxy: the native or the guest body answers. TA_SORT_ARRAYLIKE is sort of any other
+ * receiver that is no plain array, whose reads and writes are requests. */
+typedef enum { TA_SORT_TYPED = 1, TA_SORT_TYPED_COPY, TA_SORT_ARRAY, TA_SORT_ARRAY_COPY, TA_SORT_ARRAYLIKE, TA_SORT_MODES } ta_sort_mode;
 typedef struct { ta_binary64 receiver, compare; unsigned mode; uint32_t base; bool truth_result; } ta_sort_request;
 bool ta_sort_start(ta_tinyscript_executor *state, const ta_sort_request *request, bool *started);
 bool ta_sort_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
