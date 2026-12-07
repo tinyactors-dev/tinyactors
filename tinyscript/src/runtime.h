@@ -150,6 +150,7 @@ typedef struct {
     const double *constants;
     uint32_t constant_count;
     const double *pool; /* Constants past the register window, which TA_BC_CONST loads. */
+    uint32_t pool_count;
     /* The slots a frame of it takes: its locals, then with register code its temporaries and
      * constants; at most TA_MAX_LOCALS. */
     uint32_t frame_width;
@@ -237,6 +238,10 @@ struct ta_tinyscript_module {
     ta_bytes bc_position_records; /* tinyscript.bc-positions after its version, for register-code stack traces. */
     ta_bytes refused_section; /* The name of a tinyscript.* section this runtime does not know. */
     size_t decoding_length; /* The section or function body being decoded, for a refusal's cause. */
+    /* Each defined function's instructions in the image while undecoded: a function with register
+     * code is never decoded, unless disassembled into spare, the prepare workspace's free part. */
+    ta_bytes *bodies;
+    ta_arena spare;
     const ta_record_shape **literal_layouts;
     uint32_t layout_count;
     const uint32_t *literal_index; /* Open-addressed offset+1 table over module->data UTF-16 literals. */
@@ -753,6 +758,8 @@ uint32_t ta_integer_binary(uint8_t opcode, uint32_t left, uint32_t right);
 bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena);
 bool ta_finish_abi(ta_tinyscript_module *module);
 bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena);
+/* After the register code is loaded: the image's literals by their text, for JSON.parse's keys. */
+void ta_prepare_literal_index(ta_tinyscript_module *module, ta_arena *arena);
 
 /* realm.c */
 ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_t fuel, ta_tinyscript_outcome *outcome);

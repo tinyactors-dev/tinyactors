@@ -326,6 +326,16 @@ static void ta_literal_index_scan(const ta_tinyscript_module *module, ta_literal
     }
     for (uint32_t f = module->import_count; f < module->function_count; ++f) {
         const ta_prepared_function *fn = &module->functions[f];
+        /* Register code names its literals in its constants: a string's reference, or a name's
+         * offset as a number. */
+        for (uint32_t k = 0; fn->bc && k < fn->constant_count + fn->pool_count; ++k) {
+            ta_binary64 constant = {.number = k < fn->constant_count ? fn->constants[k] : fn->pool[k - fn->constant_count]};
+            if (ta_tag_kind(constant.bits) == TA_STRING && (int32_t)constant.bits >= 0)
+                ta_literal_index_visit(module, build, (uint32_t)(int32_t)constant.bits);
+            else if (constant.number >= 0 && constant.number < (double)module->data.length &&
+                     constant.number == (double)(uint32_t)constant.number)
+                ta_literal_index_visit(module, build, (uint32_t)constant.number);
+        }
         for (uint32_t j = 0; j < fn->count; ++j) {
             const ta_instruction *op = &fn->instructions[j];
             if (op->opcode == TA_OP_I64_CONST && ta_tag_kind(op->bits) == TA_STRING) {
@@ -344,7 +354,7 @@ static void ta_literal_index_scan(const ta_tinyscript_module *module, ta_literal
     }
 }
 
-static void ta_prepare_literal_index(ta_tinyscript_module *module, ta_arena *arena)
+void ta_prepare_literal_index(ta_tinyscript_module *module, ta_arena *arena)
 {
     module->length_offset = -1;
     if (!module->explicit_abi || module->data.length < 4) return;
@@ -398,10 +408,7 @@ bool ta_module_literal_find(const ta_tinyscript_executor *state, ta_bytes units,
  * The high identity bit separates image layouts from managed layout handles. */
 bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
 {
-    if (!module->layout_records.data) {
-        ta_prepare_literal_index(module, arena);
-        return true;
-    }
+    if (!module->layout_records.data) return true;
     ta_input input = {.bytes = module->layout_records};
     uint32_t total = ta_unsigned(&input);
     if (!total || total > (input.bytes.length - input.position) / 2 ||
@@ -429,9 +436,7 @@ bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena)
             shape->keys[shape->count++] = key;
         }
     }
-    if (input.failed || input.position != input.bytes.length) return false;
-    ta_prepare_literal_index(module, arena);
-    return true;
+    return !input.failed && input.position == input.bytes.length;
 }
 
 ta_bytes ta_module_data(const ta_tinyscript_executor *state)

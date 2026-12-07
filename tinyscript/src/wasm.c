@@ -10,7 +10,7 @@ typedef struct {
 } ta_control;
 
 typedef struct {
-    ta_tinyscript_module *module;
+    const ta_tinyscript_module *module;
     ta_prepared_function *function;
     ta_instruction *instructions;
     uint8_t *jump_top; /* Temporary destinations grow down in the reserved instruction space. */
@@ -19,6 +19,7 @@ typedef struct {
     uint32_t value_count;
     uint32_t control_count;
     uint32_t count;
+    bool writes_memory; /* The body stores to linear memory. */
 } ta_validation;
 
 uint8_t ta_byte(ta_input *input)
@@ -448,7 +449,7 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
         uint8_t lane = ta_memory_ops[opcode - TA_OP_I32_LOAD].lane;
         if (!state->module->memory_declared) return false;
         if (opcode >= TA_OP_I32_STORE) {
-            state->module->memory_writable = true;
+            state->writes_memory = true;
             return ta_pop_type(state, lane) && ta_pop_type(state, TA_BOOLEAN);
         }
         return ta_pop_type(state, TA_BOOLEAN) && ta_push_type(state, lane);
@@ -649,10 +650,10 @@ static uint32_t ta_label_destination(const ta_validation *state, uint32_t openin
     return label->opcode == TA_OP_LOOP ? opening + 1 : label->block_end;
 }
 
-static bool ta_decode_body(ta_input *input, ta_validation *state, ta_arena *arena)
+/* A function body's locals: their types, exactly as many as it declares; the runs are read once to
+ * count them. */
+static bool ta_decode_locals(ta_input *input, ta_prepared_function *function, ta_arena *arena)
 {
-    ta_prepared_function *function = state->function;
-    /* Its locals' types, exactly as many as it declares: the runs are read once to count them. */
     size_t start = input->position;
     uint32_t runs = ta_unsigned(input), total = function->type->count;
     if (runs > TA_MAX_LOCALS) return false;
@@ -676,7 +677,13 @@ static bool ta_decode_body(ta_input *input, ta_validation *state, ta_arena *aren
         function->root_count = function->local_count;
         function->frame_width = function->local_count;
     }
-    if (input->failed) return false;
+    return !input->failed;
+}
+
+/* A function body's instructions, after its locals. */
+static bool ta_decode_body(ta_input *input, ta_validation *state, ta_arena *arena)
+{
+    ta_prepared_function *function = state->function;
     size_t capacity = input->bytes.length - input->position;
     if (capacity > UINT32_MAX || capacity > SIZE_MAX / sizeof(ta_instruction)) return false;
     size_t mark = arena->used;
@@ -729,13 +736,75 @@ static bool ta_decode_code(ta_input *input, ta_tinyscript_module *module, ta_are
     uint32_t count = ta_unsigned(input);
     if (module->function_count < module->import_count || count != module->function_count - module->import_count)
         return false;
+    module->bodies = ta_allocate(arena, (count ? count : 1) * sizeof *module->bodies, _Alignof(ta_bytes));
+    if (module->bodies == NULL) return false;
+    /* The locals now; the instructions once tinyscript.bc says which functions run without them
+     * (ta_decode_bodies). */
     for (uint32_t index = module->import_count; index < module->function_count; ++index) {
         uint32_t length = ta_unsigned(input);
         ta_input body = {ta_slice(input, length), 0, false};
-        ta_validation state = {.module = module, .function = &module->functions[index]};
         module->decoding_length = length;
-        if (input->failed || !ta_decode_body(&body, &state, arena)) return false;
+        if (input->failed || !ta_decode_locals(&body, &module->functions[index], arena)) return false;
+        module->bodies[index - module->import_count] = (ta_bytes){body.bytes.data + body.position, length - body.position};
     }
+    return true;
+}
+
+/* A function's instructions, decoded and validated on first need; nothing for one already decoded. */
+static bool ta_decode_pending(ta_tinyscript_module *module, uint32_t index, ta_arena *arena)
+{
+    ta_bytes *pending = &module->bodies[index - module->import_count];
+    if (pending->data == NULL) return true;
+    ta_input body = {*pending, 0, false};
+    ta_validation state = {.module = module, .function = &module->functions[index]};
+    module->decoding_length = pending->length;
+    if (!ta_decode_body(&body, &state, arena)) return false;
+    module->memory_writable |= state.writes_memory;
+    *pending = (ta_bytes){0};
+    return true;
+}
+
+/* Marks in listed the functions tinyscript.bc carries register code for. A malformed section marks
+ * what it reached: its loader refuses it later. */
+static void ta_bc_listed(const ta_tinyscript_module *module, uint8_t *listed)
+{
+    ta_input input = {module->bc_records, 0, false};
+    uint32_t defined_count = module->function_count - module->import_count;
+    uint32_t entry_count = ta_unsigned(&input);
+    for (uint32_t entry = 0; entry < entry_count && !input.failed; ++entry) {
+        uint32_t fields[7];
+        for (uint32_t k = 0; k < 7u; ++k) fields[k] = ta_unsigned(&input);
+        uint32_t def_index = fields[0], const_count = fields[2], op_count = fields[3], arg_count = fields[4];
+        uint32_t handler_count = fields[5], pool_count = fields[6];
+        if (input.failed || def_index >= defined_count || handler_count > op_count) return;
+        listed[def_index] = 1;
+        input.position += ((size_t)const_count + pool_count) * 8u + (size_t)op_count * 8u + (size_t)arg_count;
+        if (input.position > input.bytes.length) return;
+        for (uint32_t k = 0; k < handler_count * 3u; ++k) ta_unsigned(&input);
+        input.position += handler_count * 2u;
+        if (input.position > input.bytes.length) return;
+    }
+}
+
+/* The instructions of every function without register code, and of those prepare.c reads as
+ * patterns: the dispatch and each table's slot 1 (ta_plain_dispatch). A function with register code
+ * keeps its body undecoded unless its loader declines it (ta_prepare_module). */
+static bool ta_decode_bodies(ta_tinyscript_module *module, ta_arena *arena)
+{
+    uint32_t defined_count = module->function_count - module->import_count;
+    if (defined_count == 0) return true;
+    uint8_t *listed = ta_allocate(arena, defined_count, 1);
+    if (listed == NULL) return false;
+    ta_zero(listed, defined_count);
+    if (module->bc_records.length) ta_bc_listed(module, listed);
+    if (module->dispatch > module->import_count && module->dispatch <= module->function_count)
+        listed[module->dispatch - 1 - module->import_count] = 0;
+    for (uint32_t t = 0; t < module->table_count; ++t) {
+        uint32_t entry = module->tables[t].length > 1 ? module->tables[t].slots[1] : 0;
+        if (entry > module->import_count && entry <= module->function_count) listed[entry - 1 - module->import_count] = 0;
+    }
+    for (uint32_t def = 0; def < defined_count; ++def)
+        if (!listed[def] && !ta_decode_pending(module, module->import_count + def, arena)) return false;
     return true;
 }
 
@@ -1001,7 +1070,8 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
         }
         if (section.failed || section.position != section.bytes.length) return false;
     }
-    return (code || module->function_count == module->import_count) && !input->failed && ta_finish_abi(module) &&
+    return (code || module->function_count == module->import_count) && !input->failed &&
+        (!code || ta_decode_bodies(module, arena)) && ta_finish_abi(module) &&
         ta_bind_source_text(module, arena) && ta_prepare_layouts(module, arena);
 }
 
@@ -1436,6 +1506,7 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         fn->constants = state.constant_count ? constants : NULL;
         fn->constant_count = state.constant_count;
         fn->pool = pool;
+        fn->pool_count = state.pool_count;
         fn->root_count = root_count;
         fn->const_base = root_count;
         fn->frame_width = root_count + state.constant_count;
@@ -1482,8 +1553,25 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         result->diagnostic = (ta_tinyscript_diagnostic){"invalid module namespace descriptor in the image", 0, 0, {0}};
         return TA_TINYSCRIPT_INVALID;
     }
+    uint32_t dispatch_arity = module->plain_dispatch ? module->functions[module->dispatch - 1].type->count - 3u : 0;
+    if (module->bc_records.length && !ta_load_bc_section(module, &arena, dispatch_arity)) {
+        result->diagnostic = (ta_tinyscript_diagnostic){"invalid tinyscript.bc section", 0, 0, {0}};
+        return TA_TINYSCRIPT_INVALID;
+    }
+    /* The functions whose register code the loader declined run on the stack machine. */
+    for (uint32_t i = module->import_count; i < module->function_count; ++i) {
+        if (module->functions[i].bc != NULL || ta_decode_pending(module, i, &arena)) continue;
+        if (arena.capacity - arena.used < (module->decoding_length + 1) * sizeof(ta_instruction)) {
+            result->diagnostic = (ta_tinyscript_diagnostic){"the prepare workspace is too small for this image", 0, 0, {0}};
+            return TA_TINYSCRIPT_LIMIT;
+        }
+        result->diagnostic = (ta_tinyscript_diagnostic){"invalid function body in the image", 0, 0, {0}};
+        return TA_TINYSCRIPT_INVALID;
+    }
+    ta_prepare_literal_index(module, &arena);
     for (uint32_t i = module->import_count; i < module->function_count; ++i) {
         ta_prepared_function *fn = &module->functions[i];
+        if (fn->bc != NULL) continue;
         for (uint32_t j = 0; j < fn->count; ++j) {
             ta_instruction *op = &fn->instructions[j];
             /* This common NaN-boxing expression has one input and no effects.
@@ -1508,7 +1596,6 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         }
     }
     /* The plain dispatch's calls get their opcode. */
-    uint32_t dispatch_arity = module->plain_dispatch ? module->functions[module->dispatch - 1].type->count - 3u : 0;
     uint64_t undef_bits = ta_pack_value(TA_VOID, 0).bits;
     for (uint32_t i = module->import_count; module->plain_dispatch && i < module->function_count; ++i) {
         ta_prepared_function *fn = &module->functions[i];
@@ -1537,10 +1624,6 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
             }
             if (fused) fn->instructions[j - 1 - pad].dispatch_pad = (uint8_t)pad;
         }
-    }
-    if (module->bc_records.length && !ta_load_bc_section(module, &arena, dispatch_arity)) {
-        result->diagnostic = (ta_tinyscript_diagnostic){"invalid tinyscript.bc section", 0, 0, {0}};
-        return TA_TINYSCRIPT_INVALID;
     }
     for (uint32_t i = module->import_count; i < module->function_count; ++i) {
         ta_prepared_function *fn = &module->functions[i];
@@ -1619,6 +1702,8 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         return TA_TINYSCRIPT_LIMIT;
     }
     module->slot_functions = module->functions;
+    /* A linked prepare's caller takes the rest of its workspace. */
+    if (!call->linked) module->spare = arena;
     call->used = arena.used;
     result->module = module;
     return TA_TINYSCRIPT_OK;
@@ -1688,8 +1773,19 @@ ta_tinyscript_status ta_tinyscript_disassemble(const ta_tinyscript_module *modul
     if (module == NULL || output == NULL || output->data == NULL) return TA_TINYSCRIPT_INVALID;
     output->length = 0;
     ta_writer writer = {output, false};
-    for (uint32_t index = 0; index < module->function_count; ++index)
-        ta_disassemble_function(&writer, &module->functions[index], index);
+    for (uint32_t index = 0; index < module->function_count && !writer.failed; ++index) {
+        ta_prepared_function function = module->functions[index];
+        ta_bytes pending = index >= module->import_count ? module->bodies[index - module->import_count] : (ta_bytes){0};
+        if (pending.data != NULL) {
+            /* Register code runs without its instructions: decode a copy, in the workspace's free part. */
+            ta_arena scratch = module->spare;
+            ta_input body = {pending, 0, false};
+            ta_validation state = {.module = module, .function = &function};
+            function.handler_count = 0;
+            if (!ta_decode_body(&body, &state, &scratch)) writer.failed = true;
+        }
+        if (!writer.failed) ta_disassemble_function(&writer, &function, index);
+    }
     if (writer.failed) {
         output->length = 0;
         return TA_TINYSCRIPT_LIMIT;
