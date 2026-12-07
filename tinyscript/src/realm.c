@@ -596,7 +596,9 @@ static ta_tinyscript_status ta_open_growing(const ta_tinyscript_realm_request *r
     /* The record, its slots aligned after it (the allocator's blocks are 8-aligned), and globals. */
     size_t record = ((ta_session_bytes(module) + 7) & ~(size_t)7) + ((size_t)request->slot_count + module->mutable_globals) * 8;
     size_t heap = TA_HEAP_INITIAL + (module->memory_writable ? (size_t)module->pages * TA_PAGE_BYTES : 0);
-    size_t ceiling = request->workspace.capacity < TA_HEAP_CEILING ? request->workspace.capacity : TA_HEAP_CEILING;
+    /* The embedder's cap, or none for capacity 0: then only what the session record counts bounds it. */
+    size_t cap = request->workspace.capacity;
+    size_t ceiling = cap && cap < TA_HEAP_CEILING ? cap : TA_HEAP_CEILING;
     if (record > ceiling || heap > ceiling - record) return TA_TINYSCRIPT_LIMIT;
     uint8_t *record_block = allocator.allocate(allocator.context, record, 8);
     uint8_t *heap_block = record_block ? allocator.allocate(allocator.context, heap, 8) : NULL;
@@ -1986,7 +1988,8 @@ static bool ta_collect_young(ta_tinyscript_executor *state, ta_heap_trace *trace
     size_t handles = (size_t)high * sizeof(ta_object);
     size_t bytes = in_main ? (young ? TA_OVERFLOW_HEADER + young : 0)
                            : ((young + handles + memory + sizeof(ta_object) + 7) & ~(size_t)7);
-    if (bytes > spill->ceiling - (spill->total - freed)) return false;
+    /* The new block is taken while the old ones are still held: the ceiling bounds both at once. */
+    if (bytes > spill->ceiling - spill->total) return false;
     uint8_t *block = bytes ? allocator->allocate(allocator->context, bytes, 8) : NULL;
     if (bytes && !block) return false;
     uint8_t *destination = !block ? spill->main : in_main ? block + TA_OVERFLOW_HEADER : block;
@@ -2059,9 +2062,10 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
     spill->pinned_used = 0;
     spill->pinned_main = false;
     size_t least = live / 4 > TA_HEAP_MINIMUM_FREE ? live / 4 : TA_HEAP_MINIMUM_FREE;
-    /* All the ceiling leaves beside the record block. */
-    size_t room = spill->ceiling - (spill->total - spill->main_bytes);
-    for (ta_overflow *block = state->overflow.blocks; block; block = block->next) room += block->bytes;
+    /* What the ceiling leaves while every block is still held: the new block is taken before the old
+     * ones go back, so the embedder's cap bounds the move's peak too. */
+    size_t room = spill->ceiling - spill->total, held = spill->main_bytes;
+    for (ta_overflow *block = state->overflow.blocks; block; block = block->next) held += block->bytes;
     size_t total = spill->main_bytes;
     /* A running heap whose gap is spent grows to twice its live bytes and uses all of its next gap
      * (d-heap-gap); every other collection keeps d-heap-sizing-small's band of live / 2. */
@@ -2134,7 +2138,7 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
         ta_spill_allocator(spill)->release(context, old->start, old->bytes);
     }
     ta_spill_allocator(spill)->release(context, spill->main, spill->main_bytes);
-    spill->total = (uint32_t)(spill->ceiling - room + total); /* total is at most room. */
+    spill->total = (uint32_t)(spill->total - held + total); /* total is at most room. */
     spill->main = block;
     spill->main_bytes = (uint32_t)total;
     state->overflow.blocks = NULL;

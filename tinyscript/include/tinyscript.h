@@ -196,8 +196,8 @@ typedef struct {
     ta_tinyscript_bytes name;
     const double *arguments;
     uint32_t argument_count;
-    /* Exclusive to this invocation; or no data and a ceiling, with an executor that has an allocator:
-     * its heap grows from the allocator up to the ceiling, as a realm's does. */
+    /* Exclusive to this invocation; or no data, with an executor that has an allocator: its heap
+     * grows from the allocator as a realm's does, capped at capacity when it is nonzero. */
     ta_tinyscript_buffer workspace;
     ta_tinyscript_bytes input; /* UTF-8 bytes for args[0], borrowed until completion. */
     const ta_tinyscript_bytes *cli_arguments; /* Borrowed array and bytes, until completion. */
@@ -314,7 +314,9 @@ ta_tinyscript_status ta_tinyscript_invoke_values(const ta_tinyscript_module *mod
 /* A realm runs one export at a time. Its prepared image and exclusive
  * workspace outlive every call. A realm opened with no workspace data, on an executor with an
  * allocator, takes its heap from the allocator instead: opened small, grown and shrunk as its live
- * size changes, never past workspace.capacity bytes in all (TA_TINYSCRIPT_LIMIT beyond). Slots
+ * size changes. A workspace.capacity of 0 sets no cap; any other is the embedder's cap: the realm
+ * never holds more than that many bytes in all, a collection's move included (TA_TINYSCRIPT_LIMIT
+ * beyond). Slots
  * initially hold JavaScript undefined.
  * Saved guest objects retain identity across calls and explicit collection. */
 /* A time zone's rules, made by the host from tzdata: from each transition's instant (milliseconds
@@ -329,7 +331,7 @@ typedef struct {
 } ta_tinyscript_time_zone;
 typedef struct {
     const ta_tinyscript_module *module;
-    ta_tinyscript_buffer workspace; /* Exclusive to the realm; or no data and a ceiling. */
+    ta_tinyscript_buffer workspace; /* Exclusive to the realm; or no data and a cap (0: none). */
     uint32_t slot_count;
     ta_tinyscript_executor *executor; /* Borrowed; outlives the realm. */
     /* Date's local time, borrowed with its transitions for the realm's life; NULL: UTC. */

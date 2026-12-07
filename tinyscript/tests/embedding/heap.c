@@ -79,7 +79,7 @@ static int growing_heap(regions memory)
     ta_tinyscript_outcome out;
     size_t opened = 0;
     int parsed = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
-            .workspace = {NULL, 16u << 20, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
+            .workspace = {NULL, 0, 0}, .slot_count = 1}, &realm) == TA_TINYSCRIPT_OK &&
         (opened = count.bytes) < 24 * 1024 &&
         ta_tinyscript_write_slot(realm, 0, &response) == TA_TINYSCRIPT_OK &&
         run_to_end(realm, (slot_call){.name = "parse", .slot = 0}, &out) == TA_TINYSCRIPT_DONE &&
@@ -112,12 +112,14 @@ static int growing_heap(regions memory)
     if (realm) ta_tinyscript_close_realm(realm);
     parsed = parsed && check(count.blocks == 0 && count.bytes == 0, "closing a realm gives back every block");
     ta_tinyscript_invocation *bounded = NULL;
+    enum { CAP = 256 * 1024 };
+    count.most = 0; /* The capped realm's own peak: every block of the first one went back. */
     const ta_tinyscript_value many = {.kind = TA_TINYSCRIPT_NUMBER_VALUE, .number = 1000000};
     int limited = check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor, .module = module,
-            .workspace = {NULL, 256 * 1024, 0}, .slot_count = 1}, &bounded) == TA_TINYSCRIPT_OK &&
+            .workspace = {NULL, CAP, 0}, .slot_count = 1}, &bounded) == TA_TINYSCRIPT_OK &&
         ta_tinyscript_write_slot(bounded, 0, &many) == TA_TINYSCRIPT_OK &&
-        run_to_end(bounded, (slot_call){.name = "keep", .slot = 0}, &out) == TA_TINYSCRIPT_LIMIT && count.most <= 16u << 20,
-        "a realm past its ceiling stops with LIMIT");
+        run_to_end(bounded, (slot_call){.name = "keep", .slot = 0}, &out) == TA_TINYSCRIPT_LIMIT && count.most <= CAP,
+        "a realm past its cap stops with LIMIT, never holding more than the cap");
     if (bounded) ta_tinyscript_close_realm(bounded);
     limited = limited && check(count.blocks == 0, "closing a realm stopped at its ceiling gives back every block");
     free(text);
