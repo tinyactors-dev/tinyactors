@@ -578,6 +578,8 @@ typedef struct { uint32_t layout, prototype, epoch; int32_t name; uint64_t value
 /* A name a record of the prototype may add as a plain data field: no key of it on the chain is
  * read-only or an accessor (ta_record_write_plain). */
 typedef struct { uint32_t prototype, epoch; int32_t name; } ta_plain_add;
+/* A layout's step: the layout of from with one more key, name (ta_put_data_field). */
+typedef struct { uint32_t from, to; int32_t name; } ta_shape_step;
 /* An export a named read of a module namespace found: by its descriptor and the read's static name. */
 typedef struct { const void *descriptor; int32_t name; uint32_t export_index; } ta_namespace_read;
 enum { TA_FIELD_CACHE_WAY_BITS = 4, TA_FIELD_CACHE_WAYS = 1 << TA_FIELD_CACHE_WAY_BITS, TA_FIELD_CACHE_SIZE = 32 * TA_FIELD_CACHE_WAYS, TA_IMAGE_KEY_CACHE = 128, TA_LAYOUT_CACHE_SIZE = 256,
@@ -647,6 +649,9 @@ typedef struct {
     /* Names records of a prototype add as plain fields, while no prototype has been written since
      * (field_epoch). */
     ta_plain_add plain_adds[TA_PLAIN_ADD_CACHE_SIZE];
+    /* Layouts ta_put_data_field moved records to, by layout and key; each checked when used, as
+     * layouts are collected and their handles reused. */
+    ta_shape_step shape_steps[TA_LAYOUT_CACHE_SIZE];
     /* Exports found by name (ta_bc_namespace_read); cleared when a linked image is dropped or a
      * session of another module comes in. */
     ta_namespace_read namespace_reads[TA_NAMESPACE_CACHE_SIZE];

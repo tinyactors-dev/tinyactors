@@ -294,11 +294,21 @@ bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const t
         if (record->nonextensible && !ta_own_key(record, &pair->key))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot add a property to a non-extensible object");
     }
-    const ta_record_shape *shape = NULL;
+    const ta_record_shape *shape = NULL, *next = NULL;
+    ta_shape_step *step = NULL;
     if (ta_layout_field(&pair->key) && !state->hot.importing_data) {
         if (record->field_count == TA_RECORD_SHAPED) {
             shape = record->compact.shape;
-            uint32_t i = ta_shape_find(shape, &pair->key);
+            step = &state->hot.shape_steps[ta_layout_cache_index(shape->identity, (int32_t)pair->key.value)];
+            /* A step to a layout whose parent is this one and whose last key is this key: the key is
+             * not the record's, and the layout is the one ta_extend_shape finds. */
+            const ta_object *held = step->from == shape->identity && step->name == (int32_t)pair->key.value ?
+                ta_session_object_at(state, step->to, TA_OBJECT_LAYOUT) : NULL;
+            if (held && held->value.shape->parent == shape->identity && held->value.shape->count == shape->count + 1 &&
+                ta_same_property(&held->value.shape->keys[shape->count], &pair->key) &&
+                ta_same_attributes(&held->value.shape->keys[shape->count], &pair->key))
+                next = held->value.shape;
+            uint32_t i = next ? shape->count : ta_shape_find(shape, &pair->key);
             if (i < shape->count) { *ta_field_address(record, i) = pair->value; return true; }
         } else if (record->field_count == TA_INLINE_FIELDS &&
                    ta_layout_field(&ta_record_pairs(record)[0].key) && ta_layout_field(&ta_record_pairs(record)[1].key) &&
@@ -309,8 +319,11 @@ bool ta_put_data_field(ta_tinyscript_executor *state, ta_record *record, const t
         }
     }
     if (shape && shape->count < TA_SHAPE_FIELDS) {
-        const ta_record_shape *next = ta_extend_shape(state, shape, &pair->key);
-        if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (!next) {
+            next = ta_extend_shape(state, shape, &pair->key);
+            if (!next) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            if (step) *step = (ta_shape_step){shape->identity, next->identity, (int32_t)pair->key.value};
+        }
         if (record->field_count == TA_INLINE_FIELDS) {
             uint64_t first = ta_record_pairs(record)[0].value, second = ta_record_pairs(record)[1].value;
             record->compact.values[0] = first;
