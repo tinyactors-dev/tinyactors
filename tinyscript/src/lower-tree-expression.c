@@ -352,6 +352,29 @@ static uint32_t ta_tree_operation(ta_tree_lowering *lowering, const ta_tree_oper
             uint32_t test = ta_tree_nullish(ir, ta_tree_keep(lowering, null_left ? right : left, &kept), &kept);
             return test ? ta_tree_negated(ir, test, opcode == TA_ABSTRACT_NE) : 0;
         }
+        /* A string constant == a tagged value: strict equality when the value is a string (7.2.15
+         * step 1), which the register machine compares without a call; the full comparison else. */
+        bool constant_left = lt == TA_STRING && ir->nodes[left].kind == TA_IR_I32_CONST;
+        bool constant_right = rt == TA_STRING && ir->nodes[right].kind == TA_IR_I32_CONST;
+        if ((constant_left && rt == TA_DYNAMIC) || (constant_right && lt == TA_DYNAMIC)) {
+            uint32_t text = constant_left ? left : right;
+            ta_tree_kept kept;
+            uint32_t value = ta_tree_keep(lowering, constant_left ? right : left, &kept);
+            if (value == 0) return 0;
+            uint32_t string = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_EQ, .type = TA_BOOLEAN,
+                .left = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_TYPEOF, .type = TA_STRING,
+                    .site = site, .arguments = {(uint32_t[]){value}, 1}}),
+                .right = ta_tree_word(ir, TA_NAME_REFERENCE + (int32_t)TA_NAME_STRING)});
+            uint32_t copy = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)(uint32_t)ir->nodes[text].bits, .type = TA_STRING});
+            uint32_t strict = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_EQUAL,
+                .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){text, ta_tree_kept_value(ir, &kept)}, 2}});
+            uint32_t loose = ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_LOOSE_EQUAL,
+                .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){copy, ta_tree_kept_value(ir, &kept)}, 2}});
+            uint32_t test = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_BOOLEAN, .site = site, .condition = string,
+                .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&strict, 1}}),
+                .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&loose, 1}})});
+            return ta_tree_negated(ir, test, opcode == TA_ABSTRACT_NE);
+        }
         if (lt != rt || lt == TA_DYNAMIC)
             return ta_tree_negated(ir, ta_tree_intrinsic(ir, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_VALUE_LOOSE_EQUAL,
                 .type = TA_BOOLEAN, .site = site, .arguments = {(uint32_t[]){left, right}, 2}}), opcode == TA_ABSTRACT_NE);
