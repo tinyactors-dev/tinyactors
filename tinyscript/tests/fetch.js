@@ -78,5 +78,20 @@ export async function main() {
   if (!Object.keys(Request.prototype).includes("signal") || !Object.keys(Response.prototype).includes("ok")) return 33;
   class PaymentResponse extends Response { get captured() { return this.status === 201; } }
   if (!new PaymentResponse("", { status: 201 }).captured) return 34;
+  // A BufferSource body is a copy of its bytes, with no Content-Type; bytes and arrayBuffer read any body.
+  const receipt = new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x22, 0x69, 0x64, 0x22, 0x3a, 0x34, 0x31, 0x7d]);
+  const binary = new Response(receipt);
+  receipt[4] = 0;
+  if (binary.headers.get("content-type") !== null || (await binary.text()) !== "{\"id\":41}") return 35;
+  const window = await new Response(new DataView(receipt.buffer, 3, 4)).bytes();
+  if (!(window instanceof Uint8Array) || window.join() !== "123,0,105,100") return 36;
+  const encoded = new Response("añ€");
+  if ((await encoded.bytes()).join() !== "97,195,177,226,130,172" || !encoded.bodyUsed) return 37;
+  const none = await new Response(null).arrayBuffer();
+  if (!(none instanceof ArrayBuffer) || none.byteLength !== 0) return 38;
+  const upload = new Request("https://shop.example/orders", { method: "POST", body: new Uint16Array([0x41, 0x42]) });
+  const replay = upload.clone();
+  if (new Uint8Array(await upload.arrayBuffer()).join() !== "65,0,66,0" || (await replay.text()) !== "A\u0000B\u0000") return 39;
+  if ((await new Response(new TextEncoder().encode('{"total":120}')).json()).total !== 120) return 40;
   return 0;
 }

@@ -1421,8 +1421,10 @@ bool ta_disposable_method(ta_tinyscript_executor *state, const ta_registry_call 
 bool ta_disposable_prototype(ta_tinyscript_executor *state, uint32_t native);
 /* new Int8Array(...) and the others: the call's id is the constructor, its receiver the new target. */
 bool ta_typedarray_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call);
-/* The element type of a typed array constructor, or -1 for another native. */
+/* The element type of a typed array constructor, or -1 for another native; and the constructor of
+ * an element type (0 for none). */
 int ta_typedarray_type(uint32_t native);
+uint32_t ta_typedarray_constructor(unsigned type);
 /* A typed array's [[TypedArrayName]]. */
 const char *ta_typedarray_name(const ta_record *record);
 bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_call *call);

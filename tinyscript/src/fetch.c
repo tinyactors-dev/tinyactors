@@ -1,9 +1,11 @@
 /* Web-platform built-ins of the Fetch standard: Request and Response (5.4, 5.5), as values; fetch
  * itself is a host capability. A Request or Response is a boxed record of brand TA_BRAND_REQUEST or
  * TA_BRAND_RESPONSE whose primitive is the array of its fields (TA_REQUEST_*, TA_RESPONSE_*). A
- * body is a string or null: a string, a URLSearchParams or another primitive makes one; a Blob, a
- * BufferSource, a FormData and a ReadableStream are refused by name, as are the readers that give
- * those (arrayBuffer, blob, bytes, formData, body). text and json give a promise, settled at once.
+ * body is null, a string (from a string, a URLSearchParams or another primitive) or an ArrayBuffer
+ * holding a copy of a BufferSource's bytes, which nothing else sees; a Blob, a FormData and a
+ * ReadableStream are refused by name, as are the readers that give those (blob, formData, body).
+ * text, json, arrayBuffer and bytes give a promise, settled at once: a string reads as its UTF-8
+ * and bytes as their UTF-8 decoding.
  * Headers guards are not built. A Request's signal is a dependent AbortSignal of its own, which
  * follows its init's signal or its input Request's. In runtime.h's layer, not a builtin-*.c, for
  * the promises. */
@@ -154,6 +156,55 @@ static bool ta_fetch_headers(ta_tinyscript_executor *state, ta_binary64 init, ta
     return true;
 }
 
+/* The bytes of a store, NULL for none. */
+static const uint8_t *ta_store_bytes(const ta_tinyscript_executor *state, uint32_t store)
+{
+    return store ? ((const ta_object *)ta_handle_slot(state, store))->value.string.storage->data : NULL;
+}
+
+/* The bytes a BufferSource (an ArrayBuffer, a typed array or a DataView) holds now, into *bytes;
+ * false, with no error, for another value. A detached buffer or a view out of bounds holds none. */
+static bool ta_buffer_source(const ta_tinyscript_executor *state, ta_binary64 value, ta_bytes *bytes)
+{
+    *bytes = (ta_bytes){0};
+    if (ta_tag_kind(value.bits) != TA_RECORD) return false;
+    const ta_byte_box *typed = ta_byte_array_at(state, value);
+    if (typed) {
+        *bytes = typed->bytes;
+        return true;
+    }
+    const ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
+    if (!object) return false;
+    if (object->value.ordinary.brand == TA_BRAND_ARRAYBUFFER) {
+        const ta_buffer_box *buffer = (const ta_buffer_box *)object->value.ordinary.record;
+        if (!buffer->detached) *bytes = (ta_bytes){ta_store_bytes(state, buffer->store), buffer->length};
+        return true;
+    }
+    if (object->value.ordinary.brand != TA_BRAND_DATAVIEW) return false;
+    const ta_data_view_box *view = (const ta_data_view_box *)object->value.ordinary.record;
+    const ta_object *owner = ta_object_at(state, view->buffer, TA_OBJECT_RECORD);
+    const ta_buffer_box *buffer = owner ? (const ta_buffer_box *)owner->value.ordinary.record : NULL;
+    if (!buffer || buffer->detached || view->offset > buffer->length) return true;
+    size_t length = view->tracking ? buffer->length - view->offset : view->length;
+    if (view->offset + length <= buffer->length) *bytes = (ta_bytes){ta_store_bytes(state, buffer->store) + view->offset, length};
+    return true;
+}
+
+/* A new ArrayBuffer holding a copy of a BufferSource's bytes, pushed. */
+static bool ta_buffer_copy_of(ta_tinyscript_executor *state, ta_binary64 source)
+{
+    ta_bytes bytes;
+    ta_buffer_source(state, source, &bytes);
+    ta_binary64 length = ta_pack_value(TA_NUMBER, (double)bytes.length);
+    if (!ta_arraybuffer_construct(state, &(ta_typedarray_call){TA_NATIVE_GLOBAL_ARRAYBUFFER, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAYBUFFER),
+            {&length, 1}})) return false;
+    ta_bytes copy;
+    ta_buffer_source(state, *ta_peek(state, 0), &copy);
+    ta_buffer_source(state, source, &bytes); /* Read again: the allocation may have moved the stores. */
+    if (bytes.length) ta_copy((uint8_t *)(uintptr_t)copy.data, bytes.data, bytes.length);
+    return true;
+}
+
 /* A body and its type (Fetch 5.2, "extract a body"), the type NULL for none. */
 typedef struct { ta_binary64 body; const char *type; } ta_fetch_body;
 
@@ -170,8 +221,14 @@ static bool ta_extract_body(ta_tinyscript_executor *state, ta_binary64 init, ta_
             return true;
         }
     }
+    ta_bytes bytes;
+    if (ta_buffer_source(state, init, &bytes)) { /* A BufferSource: a copy of its bytes, no type. */
+        if (!ta_buffer_copy_of(state, init)) return false;
+        out->body = ta_pop_slot(state);
+        return true;
+    }
     if (ta_object_type(kind))
-        return ta_unsupported(state, "a body that is an object other than a URLSearchParams (Blob, BufferSource, FormData and ReadableStream bodies)");
+        return ta_unsupported(state, "a body that is an object other than a URLSearchParams or a BufferSource (Blob, FormData and ReadableStream bodies)");
     out->type = "text/plain;charset=UTF-8";
     return ta_fetch_string(state, init, &out->body);
 }
@@ -199,10 +256,47 @@ static bool ta_fetch_error(ta_tinyscript_executor *state, unsigned kind, const c
     return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
 }
 
-/* text() and json() (Fetch 5.2, "consume body"): a promise, fulfilled with the body's text or its
- * JSON value, or rejected with a TypeError for a body already read or the SyntaxError of JSON that
- * does not parse. Reading marks a body used; a null body reads as "". */
-typedef struct { ta_binary64 receiver; double ref; unsigned body, used; bool json; } ta_body_read;
+/* How a body is read: text(), json(), arrayBuffer() or bytes(). */
+enum { TA_BODY_TEXT, TA_BODY_JSON, TA_BODY_ARRAYBUFFER, TA_BODY_BYTES };
+
+/* A body as a string, pushed: a string as it is, bytes UTF-8 decoded (a BOM dropped, an invalid
+ * sequence replaced), through a TextDecoder. */
+static bool ta_body_text(ta_tinyscript_executor *state, ta_binary64 body)
+{
+    if (ta_tag_kind(body.bits) == TA_STRING) return ta_push_slot(state, body);
+    if (!ta_typedarray_construct(state, &(ta_typedarray_call){TA_NATIVE_GLOBAL_UINT8ARRAY, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_UINT8ARRAY),
+            {&body, 1}}) ||
+        !ta_encoding_construct(state, &(ta_web_call){TA_NATIVE_GLOBAL_TEXTDECODER, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TEXTDECODER), {NULL, 0}}))
+        return false;
+    ta_binary64 decoder = ta_pop_slot(state), view = ta_pop_slot(state);
+    return ta_encoding_method(state, &(ta_web_call){TA_NATIVE_PROTO_TEXTDECODER_DECODE, decoder, {&view, 1}});
+}
+
+/* A body as a new Uint8Array (bytes) or ArrayBuffer, pushed: a string's UTF-8 through a TextEncoder,
+ * a copy of bytes, nothing for null. */
+static bool ta_body_bytes(ta_tinyscript_executor *state, ta_binary64 body, bool array)
+{
+    if (ta_tag_kind(body.bits) == TA_STRING) {
+        if (!ta_encoding_construct(state, &(ta_web_call){TA_NATIVE_GLOBAL_TEXTENCODER, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TEXTENCODER), {NULL, 0}}))
+            return false;
+        ta_binary64 encoder = ta_pop_slot(state);
+        if (!ta_encoding_method(state, &(ta_web_call){TA_NATIVE_PROTO_TEXTENCODER_ENCODE, encoder, {&body, 1}})) return false;
+        if (array) return true;
+        ta_binary64 view = ta_pop_slot(state);
+        return ta_typedarray_method(state, &(ta_typedarray_call){TA_NATIVE_GET_TYPEDARRAY_BUFFER, view, {NULL, 0}});
+    }
+    if (!ta_buffer_copy_of(state, body)) return false;
+    if (!array) return true;
+    ta_binary64 buffer = ta_pop_slot(state);
+    return ta_typedarray_construct(state, &(ta_typedarray_call){TA_NATIVE_GLOBAL_UINT8ARRAY, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_UINT8ARRAY),
+        {&buffer, 1}});
+}
+
+/* text(), json(), arrayBuffer() and bytes() (Fetch 5.2, "consume body"): a promise, fulfilled with
+ * the body's text, its JSON value, an ArrayBuffer or a Uint8Array of its bytes, or rejected with a
+ * TypeError for a body already read or the SyntaxError of JSON that does not parse. Reading marks a
+ * body used; a null body reads as "" or no bytes. */
+typedef struct { ta_binary64 receiver; double ref; unsigned body, used, as; } ta_body_read;
 
 static bool ta_consume_body(ta_tinyscript_executor *state, const ta_body_read *read)
 {
@@ -222,8 +316,11 @@ static bool ta_consume_body(ta_tinyscript_executor *state, const ta_body_read *r
             if (!writable) return false;
             writable->elements.values[read->used] = ta_pack_value(TA_BOOLEAN, true).bits;
         }
-        outcome = body;
-        if (read->json) {
+        if (read->as >= TA_BODY_ARRAYBUFFER) {
+            if (!ta_body_bytes(state, body, read->as == TA_BODY_BYTES)) return false;
+        } else if (!ta_body_text(state, body)) return false;
+        outcome = body = ta_pop_slot(state);
+        if (read->as == TA_BODY_JSON) {
             uint32_t base = state->hot.value_count, running = state->hot.status;
             if (!ta_push_slot(state, body) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0))) return false;
             if (ta_parse_json(state)) outcome = ta_pop_slot(state);
@@ -595,10 +692,15 @@ bool ta_fetch_method(ta_tinyscript_executor *state, const ta_web_call *call)
             if (ta_tag_kind(ta_field(fields, body).bits) == TA_NULL) return ta_push_slot(state, ta_pack_value(TA_NULL, 0));
             return ta_unsupported(state, "a body as a ReadableStream");
         case TA_NATIVE_PROTO_REQUEST_CLONE: case TA_NATIVE_PROTO_RESPONSE_CLONE: return ta_fetch_clone(state, &object);
-        case TA_NATIVE_PROTO_REQUEST_TEXT: case TA_NATIVE_PROTO_RESPONSE_TEXT: case TA_NATIVE_PROTO_REQUEST_JSON: case TA_NATIVE_PROTO_RESPONSE_JSON:
-            return ta_consume_body(state, &(ta_body_read){call->receiver, ref, body, used,
-                id == TA_NATIVE_PROTO_REQUEST_JSON || id == TA_NATIVE_PROTO_RESPONSE_JSON});
-        default: return ta_unsupported(state, "a body read as an ArrayBuffer, a Blob, bytes or a FormData");
+        case TA_NATIVE_PROTO_REQUEST_TEXT: case TA_NATIVE_PROTO_RESPONSE_TEXT:
+            return ta_consume_body(state, &(ta_body_read){call->receiver, ref, body, used, TA_BODY_TEXT});
+        case TA_NATIVE_PROTO_REQUEST_JSON: case TA_NATIVE_PROTO_RESPONSE_JSON:
+            return ta_consume_body(state, &(ta_body_read){call->receiver, ref, body, used, TA_BODY_JSON});
+        case TA_NATIVE_PROTO_REQUEST_ARRAYBUFFER: case TA_NATIVE_PROTO_RESPONSE_ARRAYBUFFER:
+            return ta_consume_body(state, &(ta_body_read){call->receiver, ref, body, used, TA_BODY_ARRAYBUFFER});
+        case TA_NATIVE_PROTO_REQUEST_BYTES: case TA_NATIVE_PROTO_RESPONSE_BYTES:
+            return ta_consume_body(state, &(ta_body_read){call->receiver, ref, body, used, TA_BODY_BYTES});
+        default: return ta_unsupported(state, "a body read as a Blob or a FormData");
     }
 }
 

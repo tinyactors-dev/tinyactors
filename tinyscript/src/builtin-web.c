@@ -325,8 +325,9 @@ static bool ta_btoa(ta_tinyscript_executor *state, ta_binary64 argument)
 
 /* structuredClone (HTML 2.7.3 to 2.7.6): StructuredSerializeInternal and StructuredDeserialize in one
  * walk, which makes each copy as it meets its source. memory maps a source object's handle index to
- * its copy, made before the copy's members, so shared and cyclic references come out the same shape.
- * A native calls no guest code, so a getter is refused, and so are the binary types for now. */
+ * its copy, made before the copy's members, so shared and cyclic references come out the same shape:
+ * two views of one ArrayBuffer come out as two views of its one copy. A native calls no guest code,
+ * so a getter is refused. */
 enum { TA_CLONE_DEPTH = 2048 };
 typedef struct { ta_ordered_table memory; uint32_t depth; } ta_clone;
 
@@ -441,6 +442,76 @@ static bool ta_clone_table(ta_tinyscript_executor *state, ta_clone *clone, ta_bi
     }
 }
 
+static ta_buffer_box *ta_clone_buffer_box(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    ta_object *object = ta_tag_kind(value.bits) == TA_RECORD ? ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD) : NULL;
+    return object && object->value.ordinary.brand == TA_BRAND_ARRAYBUFFER ? (ta_buffer_box *)object->value.ordinary.record : NULL;
+}
+
+/* A new ArrayBuffer with a copy of source's bytes, resizable with its maximum when it is, pushed. */
+static bool ta_buffer_copy(ta_tinyscript_executor *state, ta_binary64 source)
+{
+    const ta_buffer_box *from = ta_clone_buffer_box(state, source);
+    ta_binary64 length = ta_pack_value(TA_NUMBER, from->length);
+    if (!ta_arraybuffer_construct(state, &(ta_typedarray_call){TA_NATIVE_GLOBAL_ARRAYBUFFER, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAYBUFFER),
+            {&length, 1}})) return false;
+    from = ta_clone_buffer_box(state, source);
+    ta_buffer_box *copy = ta_clone_buffer_box(state, *ta_peek(state, 0));
+    if (!copy) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (from->length)
+        ta_copy(((const ta_object *)ta_handle_slot(state, copy->store))->value.string.storage->data,
+            ((const ta_object *)ta_handle_slot(state, from->store))->value.string.storage->data, from->length);
+    copy->resizable = from->resizable;
+    copy->max_length = from->resizable ? from->max_length : from->length;
+    return true;
+}
+
+/* An ArrayBuffer: a DataCloneError once detached, else a copy (HTML 2.7.3, step 13). */
+static bool ta_clone_buffer(ta_tinyscript_executor *state, ta_clone *clone, ta_binary64 source)
+{
+    if (ta_clone_buffer_box(state, source)->detached) return ta_throw_exception(state, "DataCloneError", "An ArrayBuffer is detached and could not be cloned.");
+    return ta_buffer_copy(state, source) && ta_clone_note(state, clone, source);
+}
+
+/* A typed array or a DataView (step 14): its ArrayBuffer cloned (once, through memory), then a view
+ * of the same type, offset and length over the copy, length-tracking when it was; a DataCloneError
+ * for a view out of its buffer's bounds or of a detached one. */
+static bool ta_clone_view(ta_tinyscript_executor *state, ta_clone *clone, ta_binary64 source)
+{
+    ta_byte_box *typed = ta_byte_array_at(state, source);
+    ta_binary64 buffer, arguments[3];
+    uint32_t constructor = TA_NATIVE_GLOBAL_DATAVIEW, count = 3;
+    bool tracking;
+    if (typed) {
+        if (typed->detached || typed->out_of_bounds)
+            return ta_throw_exception(state, "DataCloneError", "A typed array is out of its buffer's bounds and could not be cloned.");
+        tracking = typed->tracking;
+        constructor = ta_typedarray_constructor(typed->type);
+        static const uint32_t getters[] = {TA_NATIVE_GET_TYPEDARRAY_BUFFER, TA_NATIVE_GET_TYPEDARRAY_BYTEOFFSET, TA_NATIVE_GET_TYPEDARRAY_LENGTH};
+        for (unsigned i = 0; i < 3; ++i) {
+            if (!ta_typedarray_method(state, &(ta_typedarray_call){getters[i], source, {NULL, 0}})) return false;
+            arguments[i] = ta_pop_slot(state);
+        }
+        buffer = arguments[0];
+    } else {
+        const ta_object *object = ta_object_at(state, ta_unpack_scalar(source), TA_OBJECT_RECORD);
+        const ta_data_view_box *view = (const ta_data_view_box *)object->value.ordinary.record;
+        buffer = ta_pack_value(TA_RECORD, view->buffer);
+        const ta_buffer_box *bytes = ta_clone_buffer_box(state, buffer);
+        tracking = view->tracking;
+        if (!bytes || bytes->detached || view->offset > bytes->length || (!tracking && view->offset + view->length > bytes->length))
+            return ta_throw_exception(state, "DataCloneError", "A DataView is out of its buffer's bounds and could not be cloned.");
+        arguments[1] = ta_pack_value(TA_NUMBER, view->offset);
+        arguments[2] = ta_pack_value(TA_NUMBER, view->length);
+    }
+    if (!ta_clone_value(state, clone, buffer)) return false;
+    arguments[0] = ta_pop_slot(state);
+    if (tracking) count = 2;
+    ta_typedarray_call make = {constructor, ta_pack_value(TA_NATIVE, constructor), {arguments, count}};
+    bool made = typed ? ta_typedarray_construct(state, &make) : ta_dataview_construct(state, &make);
+    return made && ta_clone_note(state, clone, source);
+}
+
 /* An object of a record kind: a wrapper, a Date, a RegExp, an error, or an ordinary object, which
  * comes out as an object of Object.prototype with its own data properties. */
 static bool ta_clone_record(ta_tinyscript_executor *state, ta_clone *clone, ta_binary64 source)
@@ -449,8 +520,8 @@ static bool ta_clone_record(ta_tinyscript_executor *state, ta_clone *clone, ta_b
     if (!object) return ta_clone_refused(state);
     uint8_t brand = object->value.ordinary.brand;
     if (brand == TA_BRAND_COLLECTION) return ta_clone_value(state, clone, ta_collection_value(state, source));
-    if (brand == TA_BRAND_ARRAYBUFFER || brand == TA_BRAND_UINT8ARRAY || brand == TA_BRAND_DATAVIEW)
-        return ta_unsupported(state, "structuredClone of an ArrayBuffer, a typed array or a DataView");
+    if (brand == TA_BRAND_ARRAYBUFFER) return ta_clone_buffer(state, clone, source);
+    if (brand == TA_BRAND_UINT8ARRAY || brand == TA_BRAND_DATAVIEW) return ta_clone_view(state, clone, source);
     bool made;
     if (brand == TA_BRAND_DATE) {
         ta_binary64 time = ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
@@ -511,26 +582,57 @@ static bool ta_clone_value(ta_tinyscript_executor *state, ta_clone *clone, ta_bi
     return ok;
 }
 
-/* structuredClone(value, {transfer}): a transfer list is refused unless it is empty. */
+/* structuredClone(value, {transfer}) (HTML 2.7.10): the transfer list, an array read in C, holds
+ * ArrayBuffers, each once and none detached, else a DataCloneError; each gets its copy in memory
+ * before the walk, so the clone's references to it are to the copy, and is detached after it
+ * (transferToFixedLength(0), which copies nothing). */
 static bool ta_structured_clone(ta_tinyscript_executor *state, ta_native_arguments args)
 {
     if (!args.count) return ta_language_error(state, TA_ERROR_TYPEERROR, "1 argument required, but only 0 present.");
+    uint64_t transfer = ta_tag_prefix(TA_VOID);
     if (args.count > 1) {
         uint8_t kind = ta_tag_kind(args.values[1].bits);
         if (kind != TA_VOID && kind != TA_NULL && !ta_object_type(kind))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "The options are not an object");
-        uint64_t transfer = ta_tag_prefix(TA_VOID);
         ta_key key;
         if (ta_object_type(kind)) {
             if (!ta_ascii_value(state, ta_text("transfer")) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
             ta_chain_lookup(state, (ta_key_query){args.values[1], &key}, &transfer);
+            ta_accessor_descriptor accessor;
+            if (ta_tag_kind(transfer) == TA_ACCESSOR || ta_accessor_pair(state, transfer, &accessor))
+                return ta_unsupported(state, "structuredClone's transfer option as a getter (a native calls no guest code)");
         }
-        const ta_array *list = ta_tag_kind(transfer) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = transfer})) : NULL;
-        if (ta_tag_kind(transfer) != TA_VOID && !(list && list->length == 0))
-            return ta_unsupported(state, "structuredClone's transfer option");
     }
+    ta_binary64 list = {.bits = transfer};
+    uint8_t kind = ta_tag_kind(transfer);
+    if (kind != TA_VOID && kind != TA_ARRAY) {
+        if (ta_object_type(kind)) return ta_unsupported(state, "structuredClone's transfer option as an iterable other than an array");
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "The transfer option is not iterable");
+    }
+    const ta_array *array = kind == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(list)) : NULL;
+    uint32_t count = array ? array->length : 0;
     ta_clone clone = {.memory = {.mapped = true}};
-    return ta_clone_value(state, &clone, args.values[0]);
+    for (uint32_t i = 0; i < count; ++i) {
+        ta_binary64 item = {.bits = ta_array_element(state, ta_array_at(state, ta_unpack_scalar(list)), i)};
+        if (ta_tag_kind(item.bits) == TA_ACCESSOR) return ta_unsupported(state, "structuredClone's transfer list with an index getter");
+        const ta_buffer_box *buffer = ta_clone_buffer_box(state, item);
+        if (!buffer) return ta_throw_exception(state, "DataCloneError", "Only ArrayBuffers can be transferred.");
+        uint64_t seen;
+        ta_key source = ta_index_key(ta_handle_index(state, ta_unpack_scalar(item)));
+        if (ta_map_get(&clone.memory, &source, &seen))
+            return ta_throw_exception(state, "DataCloneError", "An ArrayBuffer is listed twice in the transfer list.");
+        if (buffer->detached) return ta_throw_exception(state, "DataCloneError", "A detached ArrayBuffer cannot be transferred.");
+        if (!ta_buffer_copy(state, item) || !ta_clone_note(state, &clone, item)) return false;
+        ta_drop(state, 1);
+    }
+    if (!ta_clone_value(state, &clone, args.values[0])) return false;
+    ta_binary64 zero = ta_pack_value(TA_NUMBER, 0);
+    for (uint32_t i = 0; i < count; ++i) {
+        ta_binary64 item = {.bits = ta_array_element(state, ta_array_at(state, ta_unpack_scalar(list)), i)};
+        if (!ta_arraybuffer_method(state, &(ta_typedarray_call){TA_NATIVE_PROTO_ARRAYBUFFER_TRANSFERTOFIXEDLENGTH, item, {&zero, 1}})) return false;
+        ta_drop(state, 1);
+    }
+    return true;
 }
 
 bool ta_web_method(ta_tinyscript_executor *state, const ta_web_call *call)

@@ -1,7 +1,7 @@
 // structuredClone (the HTML standard's structured clone). Returns 0, or the number of the first check
 // that failed.
-function refused(value) {
-  try { structuredClone(value); } catch (error) {
+function refused(value, transfer = []) {
+  try { structuredClone(value, { transfer }); } catch (error) {
     return error instanceof DOMException && error.name === "DataCloneError" && error.code === 25;
   }
   return false;
@@ -65,5 +65,24 @@ export function main() {
   if (!refused(Promise.resolve(1)) || !refused({ order: new Proxy({}, {}) }) || !refused([new WeakSet()])) return 21;
   try { structuredClone(); return 22; } catch (error) { if (!(error instanceof TypeError)) return 22; }
   if (structuredClone(order, { transfer: [] }).id !== 41 || structuredClone(order, undefined).id !== 41) return 23;
+  // Binary data: views of one buffer come out over one copy, of the same type, offset and length.
+  const buffer = new ArrayBuffer(8, { maxByteLength: 16 });
+  const bytes = new Uint8Array(buffer);
+  bytes.set([1, 2, 3, 4, 5, 6, 7, 8]);
+  const packet = { bytes, floats: new Float32Array(buffer, 4, 1), view: new DataView(buffer, 2, 4), tail: new Uint16Array(buffer, 2), raw: buffer };
+  const packetCopy = structuredClone(packet);
+  if (packetCopy.bytes === bytes || packetCopy.bytes.join() !== "1,2,3,4,5,6,7,8" || packetCopy.raw !== packetCopy.bytes.buffer || packetCopy.view.buffer !== packetCopy.raw) return 24;
+  if (packetCopy.floats.byteOffset !== 4 || packetCopy.floats.length !== 1 || packetCopy.view.byteOffset !== 2 || packetCopy.view.getUint8(0) !== 3) return 25;
+  if (!packetCopy.raw.resizable || packetCopy.raw.maxByteLength !== 16) return 26;
+  packetCopy.raw.resize(12);
+  bytes[0] = 99;
+  if (packetCopy.tail.length !== 5 || packetCopy.bytes[0] !== 1 || structuredClone(new BigInt64Array([1n, -2n])).join() !== "1,-2") return 27;
+  // A transferred buffer is detached; its clone holds the bytes.
+  const sent = new Uint8Array([9, 8, 7]);
+  const moved = structuredClone({ data: sent, buffer: sent.buffer }, { transfer: [sent.buffer] });
+  if (moved.data.join() !== "9,8,7" || moved.buffer !== moved.data.buffer || !sent.buffer.detached || sent.length !== 0) return 28;
+  if (!refused(sent) || !refused(1, [sent.buffer]) || !refused(1, [{}])) return 29;
+  const twice = new ArrayBuffer(1);
+  if (!refused(1, [twice, twice]) || twice.detached) return 30;
   return 0;
 }

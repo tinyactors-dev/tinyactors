@@ -52,11 +52,18 @@ stop</stdout>
     </command>
   </case>
   <case id="fetch-binary-body">
-    <description>A Response body that is bytes is refused by name: BufferSource, Blob, FormData and ReadableStream bodies are not built.</description>
-    <file name="bytes.js">new Response(new Uint8Array([1, 2, 3]));</file>
-    <command args="run bytes.js">
+    <description>A Response body that is bytes (a typed array, a DataView or an ArrayBuffer) is a copy of them with no Content-Type, read back with text, bytes and arrayBuffer as Node does; a body that is another object (a Blob, a FormData, a ReadableStream) is refused by name.</description>
+    <file name="bytes.mjs">const receipt = new Uint8Array([0x6f, 0x6b, 0x21]);
+const response = new Response(receipt);
+receipt[0] = 0;
+console.log(response.headers.get("content-type"), await response.clone().text(), Array.from(await response.bytes()).join());
+console.log((await new Response(new DataView(receipt.buffer, 1)).arrayBuffer()).byteLength);
+new Response({ items: 3 });</file>
+    <command args="run bytes.mjs">
       <exit>failure</exit>
-      <contains stream="output">a body that is an object other than a URLSearchParams</contains>
+      <stdout>null ok! 111,107,33
+2</stdout>
+      <contains stream="output">a body that is an object other than a URLSearchParams or a BufferSource</contains>
     </command>
   </case>
   <case id="fetch-request-only">

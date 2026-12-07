@@ -24,6 +24,11 @@ static const char *const ta_element_names[TA_ELEMENT_COUNT] = {
     "Float32Array", "Float64Array", "Float16Array", "BigInt64Array", "BigUint64Array",
 };
 
+uint32_t ta_typedarray_constructor(unsigned type)
+{
+    return type < TA_ELEMENT_COUNT ? ta_element_constructors[type] : 0;
+}
+
 int ta_typedarray_type(uint32_t native)
 {
     for (int type = 0; type < TA_ELEMENT_COUNT; ++type)
