@@ -174,6 +174,9 @@ typedef struct {
     /* The first declaration where a statement stands alone, the body of a loop, an if, an else or a
      * label (an early error, 14.6.1, 14.7.1.1, 14.13.1): its start + 1, or 0. */
     uint32_t lone;
+    /* At least the source's leaves (binding.c's ta_read_leaves): its nodes the walks enter, and the
+     * bytes of the erased ones, whose contents they do not. */
+    uint32_t leaf_bound;
 } ta_resolved_source;
 
 typedef struct {

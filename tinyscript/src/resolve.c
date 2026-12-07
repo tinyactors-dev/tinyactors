@@ -1536,6 +1536,9 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *o
         if (symbol < TA_GRAMMAR_SYMBOL_COUNT) out->symbols[symbol / 64] |= (uint64_t)1 << (symbol % 64);
         else out->missing = true; /* No case lowers it: the coverage check refuses it. */
         if (tinyparse_tree_cursor_flags(cursor) & TINYPARSE_NODE_MISSING) out->missing = true;
+        /* A node, or an erased one's bytes, each of which holds at most one leaf. */
+        out->leaf_bound += ta_erased_symbol(symbol) ?
+            1 + tinyparse_tree_cursor_end_byte(cursor) - tinyparse_tree_cursor_start_byte(cursor) : 1;
         if (ta_identifier_node(symbol)) ++counts.names;
         else if (symbol == TA_GRAMMAR_type_alias_declaration || symbol == TA_GRAMMAR_interface_declaration) ++counts.types;
         else if (ta_function_symbol(symbol) || ta_class_symbol(symbol) || symbol == TA_GRAMMAR_program ||

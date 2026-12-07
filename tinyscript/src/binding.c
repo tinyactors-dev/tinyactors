@@ -572,7 +572,12 @@ static bool ta_read_leaves(const ta_source_tree *tree, ta_source_scan *scan)
     ta_compilation *compilation = scan->compilation;
     ta_syntax_node root = ta_root(tree);
     ta_node_walk walk;
-    uint32_t count = 0;
+    uint32_t count = 0, bound = tree->facts->tree_facts->resolved.leaf_bound;
+    ta_leaf *leaves = ta_allocate(&compilation->arena, (size_t)bound * sizeof *leaves + 1, _Alignof(ta_leaf));
+    if (!leaves) {
+        ta_place place = ta_tree_place(compilation, tree, 0);
+        return ta_error(&place, "source exceeds compilation workspace");
+    }
     ta_walk_begin(&walk, &root);
     /* HTML-like comments (<!-- and a line's -->) are Annex B's, for Script code only (B.1.1): in a
      * module they are a SyntaxError. */
@@ -583,19 +588,16 @@ static bool ta_read_leaves(const ta_source_tree *tree, ta_source_scan *scan)
             return ta_early_error(&place, "an HTML-like comment in a module");
         }
         skip = ta_leaf_node(&walk.node);
-        count += skip;
+        if (!skip) continue;
+        if (count == bound) { /* Never: every leaf is a node the bound counts, or in an erased one's bytes. */
+            ta_place place = ta_tree_place(compilation, tree, ta_node_start(&walk.node));
+            return ta_error(&place, "more leaves than the resolve pass counted");
+        }
+        leaves[count++] = (ta_leaf){ta_node_start(&walk.node), ta_node_end(&walk.node), (uint16_t)symbol};
     }
-    ta_leaf *leaves = ta_allocate(&compilation->arena, (size_t)count * sizeof *leaves + 1, _Alignof(ta_leaf));
-    if (!leaves) {
-        ta_place place = ta_tree_place(compilation, tree, 0);
-        return ta_error(&place, "source exceeds compilation workspace");
-    }
-    count = 0;
-    ta_walk_begin(&walk, &root);
-    for (bool skip = false; ta_walk_next(&walk, skip);) {
-        skip = ta_leaf_node(&walk.node);
-        if (skip) leaves[count++] = (ta_leaf){ta_node_start(&walk.node), ta_node_end(&walk.node), (uint16_t)ta_node_symbol(&walk.node)};
-    }
+    /* What is left above the leaves goes back to the arena. */
+    ta_arena_trim(&compilation->arena, (const uint8_t *)leaves + (size_t)bound * sizeof *leaves + 1,
+        (size_t)(bound - count) * sizeof *leaves);
     ta_leaf_list list = {tree, leaves, count};
     /* A legacy octal (07) or a leading-zero decimal (08) is sloppy code's; all code here is strict,
      * where either is an early error (ECMA-262 12.9.3.1). */
