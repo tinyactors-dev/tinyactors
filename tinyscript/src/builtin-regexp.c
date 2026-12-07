@@ -1476,6 +1476,13 @@ static bool ta_regexp_split(ta_tinyscript_executor *state, const ta_method_call 
     if ((flags & (TA_REGEX_FLAGS_IRREGULAR | TA_REGEX_FLAGS_NULLISH)) ||
         (flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) == (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS))
         return ta_language_error(state, TA_ERROR_SYNTAXERROR, "Invalid regular expression flags");
+    /* The splitter's RegExpExec calls the exec it inherits: one that is not the built-in is guest code. */
+    ta_key exec = ta_native_key(TA_NATIVE_PROTO_REGEXP_EXEC);
+    uint64_t method = ta_tag_prefix(TA_VOID);
+    ta_binary64 prototype = ta_pack_value(TA_RECORD, ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_PROTOTYPE));
+    if (!ta_chain_lookup(state, (ta_key_query){prototype, &exec}, &method) ||
+        method != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_EXEC).bits)
+        return ta_unsupported(state, "RegExp.prototype[Symbol.split] when RegExp.prototype.exec is not the built-in one (a native calls no guest code)");
     ta_regexp_splitter splitter = {.input = ta_unpack_scalar(*ta_peek(state, 0)), .limit = UINT32_MAX,
                                    .full_unicode = (flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) != 0};
     uint32_t compiled = TA_REGEXP_IGNORE_CASE | TA_REGEXP_MULTILINE | TA_REGEXP_DOT_ALL | TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS;

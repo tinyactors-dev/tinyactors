@@ -81,7 +81,9 @@ bool ta_join_levels_settle(ta_tinyscript_executor *state, ta_join_levels *levels
 
 bool ta_string_codes(ta_tinyscript_executor *state, ta_native_arguments args, bool points)
 {
+    /* The units gather in levels, so a long argument list does not take a stack slot per unit. */
     uint32_t first = ta_stack_depth(state);
+    ta_join_levels levels = {{0}};
     for (uint32_t i = 0; i < args.count; ++i) {
         double number;
         if (!ta_require_number(state, args.values[i], &number)) return false;
@@ -91,7 +93,7 @@ bool ta_string_codes(ta_tinyscript_executor *state, ta_native_arguments args, bo
                 return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid code point");
             code = (uint32_t)number;
         } else code = ta_number_word(number) & 0xffffu;
-        if (!ta_push(state, (double)INT32_MIN + 1 + code)) return false;
+        if (!ta_push(state, (double)INT32_MIN + 1 + code) || !ta_join_levels_settle(state, &levels, 1)) return false;
     }
     return ta_join_text_parts(state, first);
 }

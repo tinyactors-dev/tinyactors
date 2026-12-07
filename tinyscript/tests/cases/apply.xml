@@ -1,0 +1,19 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="apply">
+  <case id="apply-wide">
+    <description>apply with a list longer than the value stack holds: natives that take their arguments in runs (fromCodePoint, fromCharCode, Math.max and Math.min, push) answer as one call would, and a guest function gets the elements past its width in its overflow array (a rest parameter, arguments) or drops them (formals only).</description>
+    <file name="wide.js">function rest(...xs) { return xs.length + ':' + xs[xs.length - 1]; }
+function args() { return arguments.length + ':' + arguments[arguments.length - 1]; }
+function two(a, b) { return a + b; }
+export function main() {
+  const a = [];
+  for (let i = 0; i &lt; 10000; i++) a[i] = 65 + (i % 26);
+  a[7777] = 0x1F600; a[8888] = 1;
+  const s = String.fromCodePoint.apply(null, a), t = [0];
+  return [s.length, s.codePointAt(7777), s.slice(-2), String.fromCharCode.apply(null, a).length, Math.max.apply(null, a),
+    Math.min.apply(null, a), Array.prototype.push.apply(t, a), t[10000], rest.apply(null, a), args.apply(null, a), two.apply(null, a)].join(' ');
+}</file>
+    <command args="run --raw wide.js">
+      <stdout>10001 128512 OP 10000 128512 1 10001 80 10000:80 10000:80 131</stdout>
+    </command>
+  </case>
+</cases>
