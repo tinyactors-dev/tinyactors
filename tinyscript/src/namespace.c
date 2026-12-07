@@ -83,9 +83,9 @@ bool ta_module_namespace_converts(const ta_tinyscript_executor *state, ta_binary
     return false;
 }
 
-/* An export's value: its function, or its binding's global boxed by its type. An uninitialized
- * binding is a ReferenceError, as reading it in its module would be. */
-static bool ta_module_namespace_value(ta_tinyscript_executor *state, const ta_namespace_entry *entry, ta_binary64 *value)
+/* An export's value: its function, or its binding's global boxed by its type; false for a binding
+ * still uninitialized. */
+bool ta_module_namespace_read(const ta_tinyscript_executor *state, const ta_namespace_entry *entry, ta_binary64 *value)
 {
     if (!entry->binding) {
         *value = ta_pack_value(TA_FUNCTION, entry->slot);
@@ -94,8 +94,7 @@ static bool ta_module_namespace_value(ta_tinyscript_executor *state, const ta_na
     const ta_global *globals = state->module->globals;
     if (entry->flag) {
         const ta_global *flag = &globals[entry->flag - 1];
-        if ((flag->slot ? state->globals[flag->slot - 1] : flag->initial).number == 0)
-            return ta_language_error(state, TA_ERROR_REFERENCEERROR, "Module binding is uninitialized");
+        if ((flag->slot ? state->globals[flag->slot - 1] : flag->initial).number == 0) return false;
     }
     const ta_global *global = &globals[entry->binding - 1];
     ta_binary64 raw = global->slot ? state->globals[global->slot - 1] : global->initial;
@@ -103,6 +102,13 @@ static bool ta_module_namespace_value(ta_tinyscript_executor *state, const ta_na
     else if (entry->type == TA_VOID) *value = ta_pack_value(TA_VOID, 0);
     else *value = ta_pack_value(entry->type, raw.number);
     return true;
+}
+
+/* An export's value; an uninitialized binding is a ReferenceError, as reading it in its module would be. */
+static bool ta_module_namespace_value(ta_tinyscript_executor *state, const ta_namespace_entry *entry, ta_binary64 *value)
+{
+    return ta_module_namespace_read(state, entry, value) ||
+        ta_language_error(state, TA_ERROR_REFERENCEERROR, "Module binding is uninitialized");
 }
 
 bool ta_module_namespace_access(ta_tinyscript_executor *state, uint32_t intrinsic, const ta_binary64 *operands)

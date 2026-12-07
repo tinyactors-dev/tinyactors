@@ -827,6 +827,7 @@ bool ta_vm_property_on(ta_tinyscript_executor *state, uint32_t intrinsic, const 
 /* namespace.c (d-namespace-object) */
 bool ta_module_namespace_new(ta_tinyscript_executor *state);
 const ta_namespace_entry *ta_module_namespace_find(const ta_tinyscript_executor *state, ta_binary64 receiver, const ta_key *key);
+bool ta_module_namespace_read(const ta_tinyscript_executor *state, const ta_namespace_entry *entry, ta_binary64 *value);
 /* Whether the namespace exports toString or valueOf, which OrdinaryToPrimitive would call: a conversion
  * of it is refused, not the TypeError a namespace without them throws. */
 bool ta_module_namespace_converts(const ta_tinyscript_executor *state, ta_binary64 receiver);

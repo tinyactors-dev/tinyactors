@@ -2570,6 +2570,17 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
     return true;
 }
 
+/* A named field read on a module namespace (read's first, its second the name): the export's live
+ * value, as its module reads it. False for the general path: a name that is no export, or a binding
+ * still uninitialized. */
+static __attribute__((noinline)) bool ta_bc_namespace_read(ta_tinyscript_executor *invocation, ta_bc_cache_outcome *read)
+{
+    ta_key key;
+    if (!ta_bc_static_string((int32_t)read->second.bits) || !ta_property_key(invocation, read->second, &key)) return false;
+    const ta_namespace_entry *entry = ta_module_namespace_find(invocation, read->first, &key);
+    return entry != NULL && ta_module_namespace_read(invocation, entry, &read->result);
+}
+
 static inline bool ta_bc_op_writes_dst(const ta_tinyscript_module *module, const ta_bc_op *op)
 {
     if (op->opcode == TA_BC_DISPATCH_CALL || op->opcode == TA_BC_SCALAR) return true;
@@ -3747,6 +3758,14 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     double string_length;
                     if (ta_bc_string_length(invocation, receiver, &string_length)) {
                         locals[ip->dst] = ta_pack_value(TA_NUMBER, string_length);
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                } else if (rkind == TA_NAMESPACE) {
+                    ta_bc_cache_outcome read = {.first = receiver, .second = ta_pack_value(TA_STRING, name)};
+                    if (ta_bc_namespace_read(invocation, &read)) {
+                        locals[ip->dst] = read.result;
                         remaining -= cost;
                         ++ip;
                         continue;
