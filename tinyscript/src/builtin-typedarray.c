@@ -803,6 +803,7 @@ bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_cal
     ta_binary64 receiver = call->receiver;
     ta_native_arguments args = call->args;
     if (id == TA_NATIVE_STATIC_TYPEDARRAY_FROM || id == TA_NATIVE_STATIC_TYPEDARRAY_OF) return ta_typedarray_static(state, call);
+    if (ta_base64_native(id)) return ta_base64_method(state, call);
     if (id >= TA_NATIVE_GET_TYPEDARRAY_BUFFER && id <= TA_NATIVE_GET_TYPEDARRAY_LENGTH) return ta_bytes_getter(state, id, receiver);
     /* get %TypedArray%.prototype[@@toStringTag] (23.2.3.38): the receiver's [[TypedArrayName]], and undefined, not a
      * TypeError, for any value that is not a typed array. */
@@ -1013,7 +1014,7 @@ static bool ta_typedarray_base(ta_tinyscript_executor *state)
     if (!ta_hidden_field(state, typed, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_TYPEDARRAY)}))
         return false;
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
-        if (ta_native_method_at(id)->owner == TA_TYPEDARRAY && !ta_hidden_field(state, typed, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)}))
+        if (ta_native_method_at(id)->owner == TA_TYPEDARRAY && !ta_base64_native(id) && !ta_hidden_field(state, typed, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)}))
             return false;
     /* @@iterator is values, and toString is Array.prototype.toString, the same function objects
      * (23.2.3.37, 23.2.3.35). */
@@ -1053,6 +1054,7 @@ bool ta_typedarray_prototype(ta_tinyscript_executor *state, uint32_t native)
     ta_record *prototype = ta_new_record_at(state, handle);
     if (!ta_hidden_field(state, prototype, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, native)}) ||
         !ta_bytes_per_element(state, ta_new_record_at(state, handle), native)) return false;
+    if (native == TA_NATIVE_GLOBAL_UINT8ARRAY && !ta_base64_install(state, ta_new_record_at(state, handle), false)) return false;
     return ta_push(state, handle);
 }
 

@@ -561,6 +561,7 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
             if (!ta_hidden_field(state, record, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
         }
         if (ta_typedarray_type(native) >= 0 && !ta_bytes_per_element(state, record, native)) return false;
+        if (native == TA_NATIVE_GLOBAL_UINT8ARRAY && !ta_base64_install(state, record, true)) return false;
         if (native == TA_NATIVE_GLOBAL_DOMEXCEPTION && !ta_exception_constants_on(state, record)) return false;
         bool promise = native == TA_NATIVE_GLOBAL_PROMISE, buffer = native == TA_NATIVE_GLOBAL_ARRAYBUFFER, typed = native == TA_NATIVE_GLOBAL_TYPEDARRAY;
         if (promise && !ta_promise_statics(state, record)) return false;

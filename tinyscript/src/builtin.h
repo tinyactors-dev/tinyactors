@@ -1347,6 +1347,11 @@ bool ta_detached_error(ta_tinyscript_executor *state);
 /* A new Uint8Array of length zero bytes with the prototype (Uint8Array.prototype when it is not an
  * object), pushed; its record, or NULL when it failed (a RangeError for a length out of range). */
 ta_byte_box *ta_new_byte_array(ta_tinyscript_executor *state, double length, ta_binary64 prototype);
+/* Uint8Array's Base64 and hex natives (builtin-base64.c): whether an id is one, its call, and their
+ * installation on the constructor (fromBase64, fromHex) or on Uint8Array.prototype (the rest). */
+bool ta_base64_native(uint32_t id);
+bool ta_base64_method(ta_tinyscript_executor *state, const ta_typedarray_call *call);
+bool ta_base64_install(ta_tinyscript_executor *state, ta_record *record, bool constructor);
 /* A Uint8Array's elements joined by commas, pushed: Array.prototype.toString's answer for it. */
 bool ta_typedarray_text(ta_tinyscript_executor *state, const ta_record *record);
 /* A typed array constructor's and its prototype's BYTES_PER_ELEMENT (native is the constructor). */
