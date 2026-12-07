@@ -72,6 +72,7 @@ struct ta_linked_instance {
     ta_linked_entry *entry;
     const ta_tinyscript_module *program;
     uint32_t links;
+    uint32_t session_links; /* During a collection: how many of the running session's links name it. */
     bool seen; /* Found by the running session's last collection. */
 };
 
@@ -959,6 +960,7 @@ static ta_linked_instance *ta_linked_instance_for(ta_tinyscript_executor *state,
         instance->entry = entry;
         instance->program = program;
         instance->links = 0;
+        instance->session_links = 0;
         instance->seen = false;
         entry->instances = instance;
     }
@@ -1250,9 +1252,17 @@ void ta_linked_collecting(const ta_tinyscript_executor *state, ta_heap *heap)
     heap->literal_count = cache->range_count;
 }
 
-static void ta_linked_mark_module(const ta_tinyscript_module *module)
+/* An instance the session keeps, and how many of its links remain unseen after it. */
+static void ta_linked_keep(ta_linked_instance *instance, uint32_t *unseen)
 {
-    if (module && module->linked) ((ta_linked_instance *)(uintptr_t)module)->seen = true;
+    if (instance->seen) return;
+    instance->seen = true;
+    *unseen -= instance->session_links;
+}
+
+static void ta_linked_mark_module(const ta_tinyscript_module *module, uint32_t *unseen)
+{
+    if (module && module->linked) ta_linked_keep((ta_linked_instance *)(uintptr_t)module, unseen);
 }
 
 /* After a collection that traced the session's values (ta_linked_collecting): the session keeps an
@@ -1263,23 +1273,33 @@ void ta_linked_collected(ta_tinyscript_executor *state)
     ta_linked_cache *cache = state->linked;
     const ta_tinyscript_invocation *session = state->current;
     const ta_tinyscript_module *program = ta_linked_program(state->module);
-    for (uint32_t i = 0; i < cache->link_count; ++i) cache->links[i].instance->seen = false;
-    ta_linked_mark_module(state->module);
-    for (uint32_t i = 0; i < state->frame_count; ++i)
+    for (uint32_t i = 0; i < cache->link_count; ++i) {
+        cache->links[i].instance->seen = false;
+        cache->links[i].instance->session_links = 0;
+    }
+    /* The scans stop once each of the session's links names an instance found. */
+    uint32_t unseen = 0;
+    for (uint32_t i = 0; i < cache->link_count; ++i) {
+        if (cache->links[i].session != session) continue;
+        ++cache->links[i].instance->session_links;
+        ++unseen;
+    }
+    ta_linked_mark_module(state->module, &unseen);
+    for (uint32_t i = 0; unseen && i < state->frame_count; ++i)
         if (ta_frame_at(state, i)->function == &cache->bridge)
-            ta_linked_mark_module((const ta_tinyscript_module *)(uintptr_t)ta_frame_at(state, i)->locals[0].bits);
-    for (uint32_t id = 1; id <= state->hot.object_count; ++id) {
+            ta_linked_mark_module((const ta_tinyscript_module *)(uintptr_t)ta_frame_at(state, i)->locals[0].bits, &unseen);
+    for (uint32_t id = 1; unseen && id <= state->hot.object_count; ++id) {
         const ta_object *object = &state->hot.objects[-(ptrdiff_t)id];
         ta_linked_instance *instance = object->kind == TA_OBJECT_CLOSURE ? ta_linked_closure_instance(object->value.closure) : NULL;
-        if (instance) instance->seen = true;
+        if (instance) ta_linked_keep(instance, &unseen);
     }
-    for (ta_linked_entry *entry = cache->entries; entry; entry = entry->next) {
+    for (ta_linked_entry *entry = unseen ? cache->entries : NULL; entry; entry = entry->next) {
         const ta_heap_literal_range *range = ta_linked_range(cache, entry->literal_base);
         if (!range || !range->seen) continue;
         for (ta_linked_instance *instance = entry->instances; instance; instance = instance->next)
-            if (instance->program == program) instance->seen = true;
+            if (instance->program == program) ta_linked_keep(instance, &unseen);
     }
-    for (uint32_t i = cache->link_count; i; --i)
+    for (uint32_t i = unseen ? cache->link_count : 0; i; --i)
         if (cache->links[i - 1].session == session && !cache->links[i - 1].instance->seen) ta_linked_drop(state, i - 1);
     ta_linked_trim(state, 0);
 }
