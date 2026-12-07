@@ -232,7 +232,11 @@ static uint32_t ta_search_regexp_methods(const ta_search_tree *tree)
     };
     uint32_t is_builtin = ta_search_binary(ir, TA_OP_I64_EQ, (uint32_t[]){ta_search_local(ir, method, TA_DYNAMIC),
         ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = native_exec, .type = TA_DYNAMIC})});
-    ta_ir_attach(ir, dispatched, ta_search_when(ir, is_builtin, (ta_ir_children){has_automaton, 2}));
+    /* The register machine reads memory a word at a time through its stack machine, so its targets run
+     * the built-in exec in C instead; a WebAssembly target runs the automaton. */
+    uint32_t target = body->program->target;
+    bool automaton = target == TA_TINYSCRIPT_TARGET_WASM || target == TA_TINYSCRIPT_TARGET_WASM_HOST;
+    if (automaton) ta_ir_attach(ir, dispatched, ta_search_when(ir, is_builtin, (ta_ir_children){has_automaton, 2}));
     uint32_t matched = ta_search_not(ir, ta_search_nullish(ir, result));
     uint32_t exec_steps[] = {
         dispatched,
@@ -248,7 +252,8 @@ static uint32_t ta_search_regexp_methods(const ta_search_tree *tree)
     ta_ir_attach_all(ir, dfa, (ta_ir_children){exec_steps, sizeof exec_steps / sizeof exec_steps[0]});
     uint32_t found = ta_search_binary(ir, TA_OP_F64_GE, (uint32_t[]){ta_search_local(ir, answer, TA_NUMBER),
         ta_ir_f64_const(ir, (ta_ir_f64_const_fields){.f64 = 0})});
-    uint32_t matcher = ta_search_matcher(tree, text, descriptor);
+    uint32_t matcher = automaton ? ta_search_matcher(tree, text, descriptor) : 0;
+    if (automaton && matcher == 0) return 0;
     uint32_t steps[] = {
         ta_search_refuse(tree, ta_search_binary(ir, TA_OP_I32_OR, (uint32_t[]){ta_search_not_object(ir, 0), ta_search_nullish(ir, 0)}),
             "RegExp method requires an object"),
@@ -259,17 +264,19 @@ static uint32_t ta_search_regexp_methods(const ta_search_tree *tree)
         ta_search_when(ir, ta_search_not(ir, ta_search_type(ir, method, TA_NAME_FUNCTION)), (ta_ir_children){(uint32_t[]){
             ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = method, .variable = TA_DYNAMIC, .value = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = native_exec, .type = TA_DYNAMIC})})}, 1}),
         dfa,
-        matcher == 0 ? 0 : ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = answer, .variable = TA_NUMBER, .value = matcher}),
-        ta_search_restore_index(ir, (ta_last_index){last_key, previous}),
-        ta_search_when(ir, ta_search_native(ir, TA_NATIVE_PROTO_REGEXP_TEST), (ta_ir_children){(uint32_t[]){
-            ta_search_return(ir, found)}, 1}),
-        ta_search_return(ir, ta_search_local(ir, answer, TA_NUMBER)),
+        automaton ? ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = answer, .variable = TA_NUMBER, .value = matcher}) : 0,
+        automaton ? ta_search_restore_index(ir, (ta_last_index){last_key, previous}) : 0,
+        automaton ? ta_search_when(ir, ta_search_native(ir, TA_NATIVE_PROTO_REGEXP_TEST), (ta_ir_children){(uint32_t[]){
+            ta_search_return(ir, found)}, 1}) : 0,
+        automaton ? ta_search_return(ir, ta_search_local(ir, answer, TA_NUMBER)) : 0,
     };
-    for (uint32_t i = 0; i < sizeof steps / sizeof steps[0]; ++i)
+    /* Without the automaton, the dispatch in dfa returns: nothing follows it. */
+    uint32_t count = automaton ? sizeof steps / sizeof steps[0] : 7;
+    for (uint32_t i = 0; i < count; ++i)
         if (steps[i] == 0) return 0;
     uint32_t regexp = ta_search_binary(ir, TA_OP_I32_OR, (uint32_t[]){ta_search_native(ir, TA_NATIVE_PROTO_REGEXP_SEARCH),
         ta_search_native(ir, TA_NATIVE_PROTO_REGEXP_TEST)});
-    return ta_search_when(ir, regexp, (ta_ir_children){steps, sizeof steps / sizeof steps[0]});
+    return ta_search_when(ir, regexp, (ta_ir_children){steps, count});
 }
 
 /* String.prototype.search (22.1.3.22): a receiver's own @@search, else the pattern's: an argument's
