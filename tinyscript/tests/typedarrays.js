@@ -127,5 +127,20 @@ export function main() {
       totals.indexOf(-1n) !== -1 || ledger.toSorted().join() !== "-9223372036854775808,-6,0,5,9223372036854775807" ||
       totals.toSorted().join() !== "0,3,18446744073709551615" || new BigUint64Array(2).fill(-1n).join() !== "18446744073709551615,18446744073709551615" ||
       ledger.with(1, 7n)[1] !== 7n || ledger[1] !== -6n || mixed !== "TypeErrorTypeError") return 28;
+  // A length read many times answers what the chain says once a prototype changes it: a data
+  // property on the type's prototype, then a getter on %TypedArray%.prototype, then the original.
+  const prices = new Float64Array(6);
+  const total = (array) => { let sum = 0; for (let i = 0; i < array.length; i++) sum += array[i] = i * 1.5; return sum; };
+  const intrinsic = Object.getPrototypeOf(Float64Array.prototype);
+  const getter = Object.getOwnPropertyDescriptor(intrinsic, "length");
+  const lengths = [total(prices), total(prices)];
+  Object.defineProperty(Float64Array.prototype, "length", { value: 2, configurable: true });
+  lengths.push(total(prices));
+  delete Float64Array.prototype.length;
+  Object.defineProperty(intrinsic, "length", { get() { return 3; }, configurable: true });
+  lengths.push(total(prices), new Int8Array(9).length);
+  Object.defineProperty(intrinsic, "length", getter);
+  lengths.push(total(prices), prices.length);
+  if (lengths.join() !== "22.5,22.5,1.5,4.5,3,22.5,6") return 29;
   return 0;
 }

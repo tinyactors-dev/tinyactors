@@ -2951,6 +2951,34 @@ static void ta_bc_cache_array_or_native(ta_tinyscript_executor *invocation, ta_b
     }
 }
 
+/* Remembers, by element type, that a typed array's prototype reads "length" through
+ * %TypedArray%.prototype's intrinsic getter: the first own "length" on its chain is that accessor.
+ * The getter's call leaves the register loop, so the read's slow path never sees its result: the
+ * fast path asks here when it misses. */
+static __attribute__((noinline, cold)) void ta_bc_cache_typed_length(ta_tinyscript_executor *invocation, const ta_byte_box *box)
+{
+    ta_key length;
+    if (!ta_property_key(invocation, ta_pack_value(TA_STRING, invocation->module->length_offset), &length)) return;
+    ta_binary64 link = box->ordinary.prototype;
+    while (ta_tag_kind(link.bits) == TA_RECORD) {
+        const ta_record *record = ta_record_at(invocation, (uint32_t)link.bits);
+        if (record == NULL || record->indices != TA_INDICES_NONE) return;
+        ta_own_source source = {0};
+        ta_record_own_source(record, &source);
+        for (uint32_t slot = 0; slot < source.named + source.slots; ++slot) {
+            ta_map_pair pair = ta_own_slot(&source, slot);
+            if (!ta_same_property(&pair.key, &length)) continue;
+            ta_accessor_descriptor accessor;
+            if (ta_tag_kind(pair.value) != TA_ACCESSOR || !ta_accessor_pair(invocation, pair.value, &accessor) ||
+                accessor.get.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GET_TYPEDARRAY_LENGTH).bits) return;
+            invocation->hot.typed_lengths[box->type].prototype = (uint32_t)box->ordinary.prototype.bits;
+            invocation->hot.typed_lengths[box->type].epoch = invocation->hot.field_epoch;
+            return;
+        }
+        link = record->prototype;
+    }
+}
+
 static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_executor *invocation,
                                                               const ta_bc_cache_outcome *outcome)
 {
@@ -4004,6 +4032,21 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                     goto next_bc_op;
                                 }
                             }
+                            /* A typed array's length, while its chain reads it through the intrinsic getter. */
+                            if (record->field_count == 0 && ta_typed_indices(record) && name == invocation->module->length_offset) {
+                                const ta_byte_box *box = (const ta_byte_box *)record;
+                                if (invocation->hot.typed_lengths[box->type].epoch != invocation->hot.field_epoch ||
+                                    invocation->hot.typed_lengths[box->type].prototype != (uint32_t)record->prototype.bits)
+                                    ta_bc_cache_typed_length(invocation, box);
+                                if (invocation->hot.typed_lengths[box->type].epoch == invocation->hot.field_epoch &&
+                                    invocation->hot.typed_lengths[box->type].prototype == (uint32_t)record->prototype.bits &&
+                                    ta_tag_kind(record->prototype.bits) == TA_RECORD) {
+                                    locals[ip->dst] = ta_pack_value(TA_NUMBER, (double)(box->bytes.length / ta_element_size(box->type)));
+                                    remaining -= cost;
+                                    ++ip;
+                                    continue;
+                                }
+                            }
                         }
                     }
                     const ta_field_read *cached = &invocation->hot.fields[ta_field_cache_index(ref, name)];
@@ -4384,6 +4427,20 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             }
                         }
                     }
+                } else if (rkind == TA_RECORD && kkind == TA_NUMBER) {
+                    /* A Number typed array's element at an integer index below its length. */
+                    const ta_object *obj = ta_session_object_at(invocation, (uint32_t)receiver.bits, TA_OBJECT_RECORD);
+                    if (obj != NULL && obj->value.ordinary.record->indices == TA_INDICES_BYTES) {
+                        const ta_byte_box *box = (const ta_byte_box *)obj->value.ordinary.record;
+                        size_t size = ta_element_size(box->type);
+                        double d = key.number;
+                        if (d >= 0 && d < (double)(box->bytes.length / size) && d == (double)(size_t)d) {
+                            locals[ip->dst] = ta_pack_value(TA_NUMBER, ta_element_number(box->bytes.data + (size_t)d * size, box->type));
+                            remaining -= cost;
+                            ++ip;
+                            continue;
+                        }
+                    }
                 }
                 goto slow_intrinsic;
             next_prop_read:
@@ -4436,6 +4493,23 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                } else if (ta_tag_kind(receiver.bits) == TA_RECORD && ta_tag_kind(key.bits) == TA_NUMBER && ta_tag_kind(value.bits) == TA_NUMBER) {
+                    /* A Number stored in a Number typed array's element at an integer index below its length. */
+                    const ta_object *obj = ta_session_object_at(invocation, (uint32_t)receiver.bits, TA_OBJECT_RECORD);
+                    if (obj != NULL && obj->value.ordinary.record->indices == TA_INDICES_BYTES) {
+                        const ta_byte_box *box = (const ta_byte_box *)obj->value.ordinary.record;
+                        double d = key.number;
+                        if (d >= 0 && d < (double)(box->bytes.length / ta_element_size(box->type)) && d == (double)(size_t)d) {
+                            ta_record *record = ta_writable_record(invocation, &box->ordinary);
+                            if (record != NULL &&
+                                ta_typedarray_store(invocation, record, &(ta_map_pair){.key = ta_index_key(d), .value = value.bits})) {
+                                locals[ip->dst] = value;
+                                remaining -= cost;
+                                ++ip;
+                                continue;
                             }
                         }
                     }

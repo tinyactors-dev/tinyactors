@@ -508,6 +508,9 @@ typedef struct {
     uint32_t field_epoch;
     struct { uint32_t epoch; int32_t name; uint64_t value; } array_fields[TA_ARRAY_CACHE_SIZE];
     struct { uint32_t object, epoch; int32_t name; uint8_t present; } has_fields[TA_HAS_CACHE_SIZE];
+    /* By element type: a prototype whose chain reads a typed array's "length" through the intrinsic
+     * getter, while no prototype has been written since (field_epoch). */
+    struct { uint32_t prototype, epoch; } typed_lengths[TA_ELEMENT_COUNT];
 } ta_hot_state;
 
 static inline ta_hot_state *ta_hot(ta_tinyscript_executor *invocation)
@@ -1897,6 +1900,7 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
     if (++hot->field_epoch == 0) {
         ta_zero(hot->array_fields, sizeof hot->array_fields);
         ta_zero(hot->has_fields, sizeof hot->has_fields);
+        ta_zero(hot->typed_lengths, sizeof hot->typed_lengths);
         hot->field_epoch = 1;
     }
 }
