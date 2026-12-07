@@ -43,7 +43,8 @@ append() {
 
 for test in "$@"; do
     source=$TEST262/test/$test
-    eval "$(awk -f "$here/frontmatter.awk" "$source" < /dev/null)"
+    # A test may end its lines with CR alone (line-terminator-normalisation-CR.js): awk reads lines.
+    eval "$(tr '\r' '\n' < "$source" | awk -f "$here/frontmatter.awk")"
     featurelist=$(printf '%s' "$features" | tr ' ' ',')
     # The first entry of the skip table that selects the test (skips.xml).
     skip=; why=

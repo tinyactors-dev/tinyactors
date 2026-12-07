@@ -995,6 +995,9 @@ uint32_t ta_function_realm(const ta_tinyscript_executor *state, ta_binary64 func
 uint32_t ta_constructor_realm_root(ta_tinyscript_executor *state, ta_binary64 constructor);
 /* realm.c: the running guest realm, 0 for the program's. */
 uint32_t ta_running_realm(const ta_tinyscript_executor *state);
+/* realm.c: a guest error of kind thrown by [[Construct]] for a derived constructor's result (10.2.2
+ * steps 10 to 12), after the constructor's context is removed: of the caller's realm. */
+bool ta_construct_error(ta_tinyscript_executor *state, unsigned kind, const char *message);
 /* realm.c: a native as a guest realm holds it, its function object there (ta_realm_native); the
  * native itself in the program's realm (0), or where the realm holds none. */
 ta_binary64 ta_realm_intrinsic(ta_tinyscript_executor *state, uint32_t native, uint32_t realm);

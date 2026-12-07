@@ -476,6 +476,21 @@ uint32_t ta_running_realm(const ta_tinyscript_executor *state)
     return state->guest_realm;
 }
 
+/* The constructor's frame is the top one; when the call crossed realms, the bridge below it gives
+ * the caller's realm back, where the error is made. */
+bool ta_construct_error(ta_tinyscript_executor *state, unsigned kind, const char *message)
+{
+    const ta_frame *below = state->frame_count >= 2 ? ta_frame_at(state, state->frame_count - 2) : NULL;
+    uint32_t running = state->guest_realm;
+    if (!below || !state->linked || below->function != &state->linked->bridge || below->guest_realm == running)
+        return ta_language_error(state, kind, message);
+    ta_binary64 value;
+    if (!ta_guest_realm_switch(state, below->guest_realm)) return false;
+    bool made = ta_iterate_error_value(state, &(ta_iterate_error){kind, message}, &value);
+    if (!ta_guest_realm_switch(state, running) || !made) return false;
+    return ta_throw_pending(state, value);
+}
+
 ta_binary64 ta_realm_intrinsic(ta_tinyscript_executor *state, uint32_t native, uint32_t realm)
 {
     ta_binary64 shared = ta_pack_value(TA_NATIVE, native);

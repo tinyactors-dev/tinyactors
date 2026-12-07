@@ -379,6 +379,21 @@ export function discounted(total) { return total - total * rate; }
     at main.js:2:28
 </stderr></command>
   </case>
+  <case id="function-constructor-converts-arguments">
+    <description>The Function constructor converts each argument with ToString before it compiles, a toString of the program's included (replayed on the replay driver): the parameters and the body come from the objects' texts, in order, and a throw from one stops the conversions after it.</description>
+    <file name="main.js">const parameter = { toString() { return "order"; } };
+const body = { toString() { return "return order.total * 2;"; } };
+console.log(new Function(parameter, body)({ total: 21 }));
+let converted = [];
+const first = { toString() { converted.push("first"); return "a"; } };
+const second = { toString() { converted.push("second"); throw new RangeError("no body"); } };
+const third = { toString() { converted.push("third"); return ""; } };
+try { Function(first, second, third); } catch (e) { console.log(e.constructor === RangeError, converted.join()); }
+</file>
+    <command args="run main.js"><stdout>42
+true first,second
+</stdout></command>
+  </case>
   <case id="async-disposable-stack">
   <description>tests/async-disposable-stack.js runs and prints what it should: disposeAsync awaits each resource the last first, a sync @@dispose's result unawaited, errors as SuppressedError, and the refusals.</description>
   <command args="run tests/async-disposable-stack.js"><stdout>0</stdout></command>

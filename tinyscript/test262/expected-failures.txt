@@ -114,7 +114,7 @@ built-ins/Error/prototype/toString/tostring-get-throws.js
 built-ins/FinalizationRegistry/prototype-from-newtarget-abrupt.js
 built-ins/FinalizationRegistry/prototype-from-newtarget-custom.js
 
-# built-ins/Function: 46 failing (runtime-error 46); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/Function: 31 failing (runtime-error 31); most often uncaught exception: SyntaxError: duplicate parameter
 built-ins/Function/15.3.2.1-11-1.js
 built-ins/Function/15.3.2.1-11-2-s.js
 built-ins/Function/15.3.2.1-11-3.js
@@ -124,18 +124,8 @@ built-ins/Function/15.3.2.1-11-6-s.js
 built-ins/Function/15.3.2.1-11-7-s.js
 built-ins/Function/15.3.2.1-11-8-s.js
 built-ins/Function/15.3.2.1-11-9-s.js
-built-ins/Function/S15.3.2.1_A1_T1.js
-built-ins/Function/S15.3.2.1_A1_T2.js
-built-ins/Function/S15.3.2.1_A2_T4.js
-built-ins/Function/S15.3.2.1_A2_T5.js
-built-ins/Function/S15.3.2.1_A3_T1.js
-built-ins/Function/S15.3.2.1_A3_T10.js
-built-ins/Function/S15.3.2.1_A3_T2.js
-built-ins/Function/S15.3.2.1_A3_T3.js
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy-realm.js
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy.js
-built-ins/Function/internals/Construct/derived-return-val-realm.js
-built-ins/Function/internals/Construct/derived-this-uninitialized-realm.js
 built-ins/Function/length/S15.3.5.1_A1_T3.js
 built-ins/Function/length/S15.3.5.1_A2_T3.js
 built-ins/Function/length/S15.3.5.1_A3_T3.js
@@ -146,8 +136,6 @@ built-ins/Function/prototype/Symbol.hasInstance/this-val-poisoned-prototype.js
 built-ins/Function/prototype/Symbol.hasInstance/value-get-prototype-of-err.js
 built-ins/Function/prototype/apply/S15.3.4.3_A5_T1.js
 built-ins/Function/prototype/apply/S15.3.4.3_A5_T2.js
-built-ins/Function/prototype/apply/S15.3.4.3_A7_T3.js
-built-ins/Function/prototype/apply/S15.3.4.3_A7_T4.js
 built-ins/Function/prototype/apply/get-index-abrupt.js
 built-ins/Function/prototype/apply/get-length-abrupt.js
 built-ins/Function/prototype/arguments/prop-desc.js
@@ -155,11 +143,8 @@ built-ins/Function/prototype/bind/get-fn-realm.js
 built-ins/Function/prototype/bind/instance-name-error.js
 built-ins/Function/prototype/call/S15.3.4.4_A5_T1.js
 built-ins/Function/prototype/call/S15.3.4.4_A5_T2.js
-built-ins/Function/prototype/call/S15.3.4.4_A6_T3.js
-built-ins/Function/prototype/call/S15.3.4.4_A6_T4.js
 built-ins/Function/prototype/caller/prop-desc.js
 built-ins/Function/prototype/toString/built-in-function-object.js
-built-ins/Function/prototype/toString/line-terminator-normalisation-CR.js
 built-ins/Function/prototype/toString/proxy-non-callable-throws.js
 
 # built-ins/GeneratorFunction: 4 failing (runtime-error 4); most often unsupported runtime operation: constructing a subclass of Function

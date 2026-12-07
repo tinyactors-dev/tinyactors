@@ -1629,7 +1629,7 @@ return -1;</body></method>
     <entry id="134" name="SET_OBJECT_PROTO"/>
     <entry id="135" name="GET_REGEXP_SOURCE"/>
     <entry id="136" name="GET_REGEXP_FLAGS"/>
-    <entry id="137" name="GLOBAL_FUNCTION"/>
+    <entry id="137" name="GLOBAL_FUNCTION" restartable="true"/>
     <entry id="138" name="PROTO_FUNCTION_PROTOTYPE"/>
     <entry id="139" name="PROTO_FUNCTION_CALL"/>
     <entry id="140" name="PROTO_FUNCTION_APPLY"/>
@@ -1768,7 +1768,7 @@ return -1;</body></method>
     <entry id="590" name="ASYNC_GENERATOR_NEXT"/>
     <entry id="591" name="ASYNC_GENERATOR_RETURN"/>
     <entry id="592" name="ASYNC_GENERATOR_THROW"/>
-    <entry id="593" name="ASYNC_ITERATOR"/><entry id="594" name="ASYNC_FUNCTION"/><entry id="595" name="GENERATOR_FUNCTION"/><entry id="596" name="ASYNC_GENERATOR_FUNCTION"/><entry id="597" name="GLOBAL_EVAL"/><entry id="598" name="DIRECT_EVAL"/><entry id="599" name="EVALUATE_SCRIPT"/><entry id="609" name="PROMISE_RESOLVE_FUNCTION"/><entry id="610" name="PROMISE_REJECT_FUNCTION"/>
+    <entry id="593" name="ASYNC_ITERATOR"/><entry id="594" name="ASYNC_FUNCTION" restartable="true"/><entry id="595" name="GENERATOR_FUNCTION" restartable="true"/><entry id="596" name="ASYNC_GENERATOR_FUNCTION" restartable="true"/><entry id="597" name="GLOBAL_EVAL"/><entry id="598" name="DIRECT_EVAL"/><entry id="599" name="EVALUATE_SCRIPT"/><entry id="609" name="PROMISE_RESOLVE_FUNCTION"/><entry id="610" name="PROMISE_REJECT_FUNCTION"/>
     <entry id="673" name="PROTO_MAP_FOREACH"/>
     <entry id="674" name="PROTO_MAP_GETORINSERT"/>
     <entry id="675" name="PROTO_MAP_GETORINSERTCOMPUTED"/>

@@ -1781,7 +1781,18 @@ invoke:;
     if (ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_dynamic_kind(id)) {
         /* A subclass's new target would give the function its own prototype: not built yet. */
         if (construct && frame[0].bits != frame[1].bits) return ta_unsupported(state, "constructing a subclass of Function");
-        return ta_dynamic_function(state, &(ta_dynamic_call){args, base, ta_dynamic_kind(id), truth_result});
+        /* Restartable (CreateDynamicFunction converts every argument before it compiles): a toString
+         * of the program's is replayed as the general path below replays one. */
+        if (state->replay != NULL) return ta_dynamic_function(state, &(ta_dynamic_call){args, base, ta_dynamic_kind(id), truth_result});
+        ta_replay replay = {0};
+        uint32_t running = state->hot.status;
+        if (shape.replayed && !ta_replay_resume(state, &replay, count)) return false;
+        state->replay = &replay;
+        bool made = ta_dynamic_function(state, &(ta_dynamic_call){args, base, ta_dynamic_kind(id), truth_result});
+        state->replay = NULL;
+        if (made || !replay.requested || state->hot.status != TA_TINYSCRIPT_UNSUPPORTED || state->hot.pending_error) return made;
+        state->hot.status = running;
+        return ta_replay_start(state, &(ta_replay_request){&replay, frame, count, base, shape, truth_result});
     }
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id == TA_NATIVE_STATIC_OBJECT_FROMENTRIES) {
         /* Object.fromEntries(iterable) runs the iteration driver: each entry defined on a new object. */

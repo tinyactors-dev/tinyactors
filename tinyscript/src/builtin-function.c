@@ -1107,9 +1107,9 @@ bool ta_derived_receiver(ta_tinyscript_executor *state, bool bind)
         cell->value.cell = result.bits;
     } else if (!ta_object_type(ta_tag_kind(result.bits))) {
         if (ta_tag_kind(result.bits) != TA_VOID)
-            return ta_language_error(state, TA_ERROR_TYPEERROR, "Derived constructor returned a primitive");
+            return ta_construct_error(state, TA_ERROR_TYPEERROR, "Derived constructor returned a primitive");
         if (cell->value.cell == ta_tag_prefix(0))
-            return ta_language_error(state, TA_ERROR_REFERENCEERROR, "super() has not initialized this");
+            return ta_construct_error(state, TA_ERROR_REFERENCEERROR, "super() has not initialized this");
         result.bits = cell->value.cell;
     }
     return ta_push_slot(state, result);
