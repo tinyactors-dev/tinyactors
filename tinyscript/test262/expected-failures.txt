@@ -3,11 +3,10 @@
 # skipped (skips.xml);
 # rewrite it with run.sh --update in the commit that changes the outcome.
 
-# annexB/built-ins: 12 failing (3 run now: runtime-error 3; 9 not run); most often unsupported runtime operation: the source uses what compiling at run time does not support
+# annexB/built-ins: 11 failing (2 run now: runtime-error 2; 9 not run); most often unsupported runtime operation: the source uses what compiling at run time does not support
 annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
-annexB/built-ins/RegExp/prototype/Symbol.split/toint32-limit-recompiles-source.js
 annexB/built-ins/escape/to-primitive-err.js
 annexB/built-ins/escape/to-primitive-observe.js
 annexB/built-ins/escape/to-string-err.js

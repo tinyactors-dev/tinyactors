@@ -1598,6 +1598,8 @@ bool ta_regexp_protocol_plain(ta_tinyscript_executor *state, const ta_method_cal
             if (ta_regexp_guest_field(state, receiver, &key)) return true;
         }
     }
+    /* split's limit converts after its splitter is constructed: one that runs guest code may recompile R. */
+    if (call->id == TA_NATIVE_PROTO_REGEXP_SPLIT && ta_object_type(ta_tag_kind(call->second.bits))) return true;
     if (call->id == TA_NATIVE_PROTO_REGEXP_SPLIT || call->id == TA_NATIVE_PROTO_REGEXP_MATCHALL) {
         /* SpeciesConstructor answers %RegExp% by plain reads: no constructor, or %RegExp% with its own @@species. */
         key = ta_fixed_key(TA_FIELD_CONSTRUCTOR);
