@@ -52,6 +52,14 @@ export function main() {
   if (format.formatRange(3, 5) !== "3–5" || format.formatRange(3, 3.0001) !== "~3") return 4;
   const range = format.formatRangeToParts(1, 2).map((part) => part.source).join();
   if (range !== "startRange,shared,endRange") return 5;
+  // ICU's collapse: a unit or a middle affix of more than one code point is written once; a repeated
+  // affix spaces the separator.
+  const usd = new Intl.NumberFormat("en", { style: "currency", currency: "USD" }), km = new Intl.NumberFormat("en", { style: "unit", unit: "kilometer" });
+  if (usd.formatRange(3, 5) !== "$3.00 – $5.00" || usd.formatRange(-5, -3) !== "-$5.00–3.00" || format.formatRange(-5, -3) !== "-5 – -3" ||
+      km.formatRange(3, 5) !== "3–5 km" || km.formatRange(-3, 5) !== "-3 – 5 km" ||
+      new Intl.NumberFormat("en", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).formatRange(-2.9, -3.1) !== "~-$3")
+    return 19;
+  if (km.formatRangeToParts(3, 5).map((part) => part.source).join() !== "startRange,shared,endRange,shared,shared") return 20;
   const resolved = new Intl.NumberFormat("en-GB", { style: "currency", currency: "usd" }).resolvedOptions();
   if (Object.keys(resolved).join() !== "locale,numberingSystem,style,currency,currencyDisplay,currencySign,minimumIntegerDigits," +
       "minimumFractionDigits,maximumFractionDigits,useGrouping,notation,signDisplay,roundingIncrement,roundingMode,roundingPriority,trailingZeroDisplay")

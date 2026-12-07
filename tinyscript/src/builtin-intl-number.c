@@ -729,6 +729,149 @@ static bool ta_nf_format(ta_tinyscript_executor *state, const ta_nf_request *req
     return request->parts ? ta_nf_push_parts(state, &out, false) : ta_intl_units_value(state, ta_intl_bytes(&out.units));
 }
 
+/* One side of a range, as ICU's number range formatter splits it: the outer modifier (a unit, or a
+ * currency or compact notation spelled as a word) and the literals that join it, the middle one (the
+ * sign, a currency symbol or code, a percent sign, short compact notation and their literals) and
+ * the number between them, with its exponent (the inner one). Each part is a range of spans:
+ * [0, outer_prefix), [outer_prefix, first), [first, last), [last, outer_suffix), [outer_suffix, count). */
+typedef struct { const ta_intl_output *out; uint32_t outer_prefix, first, last, outer_suffix; bool inner; } ta_nf_side;
+typedef struct { const ta_nf_side *side; uint32_t from, to; } ta_nf_part;
+
+static bool ta_nf_body(uint32_t type)
+{
+    return type == TA_INTL_SPAN_INTEGER || type == TA_INTL_SPAN_GROUP || type == TA_INTL_SPAN_DECIMAL || type == TA_INTL_SPAN_FRACTION ||
+        type == TA_INTL_SPAN_NAN || type == TA_INTL_SPAN_INFINITY || type == TA_INTL_SPAN_EXPONENT_SEPARATOR ||
+        type == TA_INTL_SPAN_EXPONENT_MINUS || type == TA_INTL_SPAN_EXPONENT_INTEGER;
+}
+
+static ta_bytes ta_nf_span_text(const ta_intl_output *out, uint32_t index)
+{
+    const ta_intl_span *span = &out->spans[index];
+    return (ta_bytes){out->units.data + span->start, span->end - span->start};
+}
+
+/* Whether a span is outer: a unit other than a percent sign, a currency's name, a long compact word. */
+static bool ta_nf_outer(const ta_nf *format, const ta_intl_output *out, uint32_t index)
+{
+    uint32_t type = out->spans[index].type;
+    if (type == TA_INTL_SPAN_UNIT) return !ta_equal(ta_nf_span_text(out, index), (ta_bytes){(const uint8_t *)"%\0", 2});
+    if (type == TA_INTL_SPAN_CURRENCY) return (unsigned)ta_nf_slot(format, TA_NF_CURRENCY_DISPLAY) == TA_NF_NAME;
+    return type == TA_INTL_SPAN_COMPACT && ta_nf_slot(format, TA_NF_COMPACT_DISPLAY) == 1;
+}
+
+static void ta_nf_split(const ta_nf *format, ta_nf_side *side)
+{
+    const ta_intl_output *out = side->out;
+    uint32_t count = out->count;
+    side->first = count;
+    side->last = 0;
+    side->inner = false;
+    for (uint32_t i = 0; i < count; ++i)
+        if (ta_nf_body(out->spans[i].type)) {
+            if (side->first == count) side->first = i;
+            side->last = i + 1;
+            side->inner |= out->spans[i].type >= TA_INTL_SPAN_EXPONENT_SEPARATOR && out->spans[i].type <= TA_INTL_SPAN_EXPONENT_INTEGER;
+        }
+    if (side->first == count) side->first = side->last = 0;
+    side->outer_prefix = 0;
+    for (uint32_t i = 0; i < side->first; ++i)
+        if (ta_nf_outer(format, out, i)) side->outer_prefix = i + 1;
+    while (side->outer_prefix && side->outer_prefix < side->first && out->spans[side->outer_prefix].type == TA_INTL_SPAN_LITERAL) ++side->outer_prefix;
+    side->outer_suffix = count;
+    for (uint32_t i = count; i > side->last; --i)
+        if (ta_nf_outer(format, out, i - 1)) side->outer_suffix = i - 1;
+    while (side->outer_suffix < count && side->outer_suffix > side->last && out->spans[side->outer_suffix - 1].type == TA_INTL_SPAN_LITERAL)
+        --side->outer_suffix;
+}
+
+/* Whether two parts hold the same spans: their types and texts. */
+static bool ta_nf_same_part(const ta_nf_part *a, const ta_nf_part *b)
+{
+    if (a->to - a->from != b->to - b->from) return false;
+    for (uint32_t i = 0; i < a->to - a->from; ++i)
+        if (a->side->out->spans[a->from + i].type != b->side->out->spans[b->from + i].type ||
+            !ta_equal(ta_nf_span_text(a->side->out, a->from + i), ta_nf_span_text(b->side->out, b->from + i))) return false;
+    return true;
+}
+
+static uint32_t ta_nf_code_points(const ta_nf_part *part)
+{
+    uint32_t points = 0;
+    for (uint32_t i = part->from; i < part->to; ++i) {
+        ta_bytes text = ta_nf_span_text(part->side->out, i);
+        for (size_t at = 0; at + 1 < text.length; at += 2) {
+            uint32_t unit = text.data[at] | (uint32_t)text.data[at + 1] << 8;
+            points += unit < 0xDC00 || unit > 0xDFFF;
+        }
+    }
+    return points;
+}
+
+static void ta_nf_emit_part(ta_intl_output *out, const ta_nf_part *part)
+{
+    for (uint32_t i = part->from; i < part->to; ++i)
+        ta_intl_emit(out, part->side->out->spans[i].type, ta_nf_span_text(part->side->out, i));
+}
+
+/* PatternProps white space, which ICU's range spacing does not add beside. */
+static bool ta_nf_pattern_space(uint32_t unit)
+{
+    return (unit >= 0x9 && unit <= 0xD) || unit == 0x20 || unit == 0x85 || unit == 0x200E || unit == 0x200F || unit == 0x2028 || unit == 0x2029;
+}
+
+/* The range of two sides that format apart (FormatNumericRangeToParts), collapsed and spaced as
+ * ICU's auto collapse does: equal outer modifiers are written once, then equal middle ones when they
+ * are more than one code point, each with the source shared; a modifier written twice puts spaces
+ * around the range separator. */
+static void ta_nf_range_pair(const ta_nf_side sides[2], ta_bytes pattern, ta_intl_output *out)
+{
+    const ta_nf_side *a = &sides[0], *b = &sides[1];
+    ta_nf_part outer[2][2] = {{{a, 0, a->outer_prefix}, {a, a->outer_suffix, a->out->count}},
+                              {{b, 0, b->outer_prefix}, {b, b->outer_suffix, b->out->count}}};
+    ta_nf_part middle[2][2] = {{{a, a->outer_prefix, a->first}, {a, a->last, a->outer_suffix}},
+                               {{b, b->outer_prefix, b->first}, {b, b->last, b->outer_suffix}}};
+    bool collapse_outer = ta_nf_same_part(&outer[0][0], &outer[1][0]) && ta_nf_same_part(&outer[0][1], &outer[1][1]);
+    uint32_t middle_points = ta_nf_code_points(&middle[0][0]) + ta_nf_code_points(&middle[0][1]);
+    bool collapse_middle = collapse_outer && ta_nf_same_part(&middle[0][0], &middle[1][0]) &&
+        ta_nf_same_part(&middle[0][1], &middle[1][1]) && middle_points > 1;
+    bool spaced = a->inner || (!collapse_middle && middle_points) ||
+        (!collapse_outer && ta_nf_code_points(&outer[0][0]) + ta_nf_code_points(&outer[0][1]));
+    /* The range pattern's text before {0}, between {0} and {1}, and after {1}. */
+    size_t count = pattern.length / 2, marks[2] = {count, count};
+    for (size_t i = 0; i + 2 < count; ++i) {
+        uint32_t unit = pattern.data[2 * i] | (uint32_t)pattern.data[2 * i + 1] << 8, digit = pattern.data[2 * i + 2];
+        if (unit == '{' && (digit == '0' || digit == '1') && pattern.data[2 * i + 3] == 0) marks[digit - '0'] = i;
+    }
+    if (marks[0] == count || marks[1] == count || marks[1] < marks[0] + 3) marks[0] = 0, marks[1] = 3; /* No such pattern: "{0}{1}". */
+    ta_bytes separator = {pattern.data + 2 * (marks[0] + 3), 2 * (marks[1] - marks[0] - 3)};
+    out->source = 0;
+    ta_intl_emit(out, TA_INTL_SPAN_LITERAL, (ta_bytes){pattern.data, 2 * marks[0]});
+    if (collapse_outer) ta_nf_emit_part(out, &outer[0][0]);
+    if (collapse_middle) ta_nf_emit_part(out, &middle[0][0]);
+    for (unsigned side = 0; side < 2; ++side) {
+        const ta_nf_side *one = &sides[side];
+        if (side) {
+            size_t units = separator.length / 2;
+            bool before = spaced && (!units || !ta_nf_pattern_space(separator.data[0] | (uint32_t)separator.data[1] << 8));
+            bool after = spaced && (!units || !ta_nf_pattern_space(separator.data[separator.length - 2] | (uint32_t)separator.data[separator.length - 1] << 8));
+            out->source = 0;
+            if (before) ta_intl_emit(out, TA_INTL_SPAN_LITERAL, (ta_bytes){(const uint8_t *)" \0", 2});
+            ta_intl_emit(out, TA_INTL_SPAN_LITERAL, separator);
+            if (after) ta_intl_emit(out, TA_INTL_SPAN_LITERAL, (ta_bytes){(const uint8_t *)" \0", 2});
+        }
+        out->source = one->out->source;
+        if (!collapse_outer) ta_nf_emit_part(out, &outer[side][0]);
+        if (!collapse_middle) ta_nf_emit_part(out, &middle[side][0]);
+        ta_nf_emit_part(out, &(ta_nf_part){one, one->first, one->last});
+        if (!collapse_middle) ta_nf_emit_part(out, &middle[side][1]);
+        if (!collapse_outer) ta_nf_emit_part(out, &outer[side][1]);
+    }
+    out->source = 0;
+    if (collapse_middle) ta_nf_emit_part(out, &middle[1][1]);
+    if (collapse_outer) ta_nf_emit_part(out, &outer[1][1]);
+    ta_intl_emit(out, TA_INTL_SPAN_LITERAL, (ta_bytes){pattern.data + 2 * (marks[1] + 3), pattern.length - 2 * (marks[1] + 3)});
+}
+
 /* formatRange and formatRangeToParts (15.5.21, 15.5.22): the two values through pattern.range, or
  * one with the approximately sign when they format alike. */
 static bool ta_nf_format_range(ta_tinyscript_executor *state, const ta_nf_request *request)
@@ -746,45 +889,29 @@ static bool ta_nf_format_range(ta_tinyscript_executor *state, const ta_nf_reques
     ta_intl_output left = {.units = ta_intl_new_text(state), .source = 1}, right = {.units = ta_intl_new_text(state), .source = 2};
     if (!ta_nf_spans(state, &first, &left) || !ta_nf_spans(state, &second, &right)) return false;
     ta_intl_output out = {.units = ta_intl_new_text(state)};
-    bool same = ta_equal(ta_intl_bytes(&left.units), ta_intl_bytes(&right.units));
-    if (same) {
-        /* FormatApproximately: the approximately sign before the number. */
-        ta_intl_output approximate = {.units = ta_intl_new_text(state)};
-        ta_intl_emit(&approximate, TA_INTL_SPAN_APPROXIMATELY, (ta_bytes){0});
+    if (ta_equal(ta_intl_bytes(&left.units), ta_intl_bytes(&right.units))) {
+        /* FormatApproximately: the approximately sign where ICU writes it, before the sign, or before
+         * all when there is none; an accounting negative, whose parentheses stand for its sign, has none. */
         ta_bytes sign;
         if (!ta_nf_text(state, &(ta_nf_lookup){format, ta_text("approximatelySign")}, &sign)) return false;
-        bool placed = false;
-        for (uint32_t i = 0; i < left.count; ++i) {
-            const ta_intl_span *span = &left.spans[i];
-            bool numeric = span->type != TA_INTL_SPAN_LITERAL && span->type != TA_INTL_SPAN_CURRENCY && span->type != TA_INTL_SPAN_MINUS &&
-                span->type != TA_INTL_SPAN_PLUS && span->type != TA_INTL_SPAN_PERCENT;
-            if (!placed && numeric) {
-                ta_intl_emit(&out, TA_INTL_SPAN_APPROXIMATELY, sign);
-                placed = true;
+        uint32_t at = 0;
+        for (uint32_t i = 0; i < left.count; ++i)
+            if (left.spans[i].type == TA_INTL_SPAN_MINUS || left.spans[i].type == TA_INTL_SPAN_PLUS) {
+                at = i;
+                break;
             }
-            ta_intl_emit(&out, span->type, (ta_bytes){left.units.data + span->start, span->end - span->start});
+        bool shown = at || !left.count || left.spans[0].type != TA_INTL_SPAN_LITERAL;
+        for (uint32_t i = 0; i < left.count; ++i) {
+            if (i == at && shown) ta_intl_emit(&out, TA_INTL_SPAN_APPROXIMATELY, sign);
+            ta_intl_emit(&out, left.spans[i].type, ta_nf_span_text(&left, i));
         }
     } else {
         ta_bytes pattern;
         if (!ta_nf_text(state, &(ta_nf_lookup){format, ta_text("pattern.range")}, &pattern)) return false;
-        size_t count = pattern.length / 2;
-        size_t literal = 0;
-        for (size_t i = 0; i < count; ++i) {
-            uint32_t unit = pattern.data[2 * i] | (uint32_t)pattern.data[2 * i + 1] << 8;
-            uint32_t next = i + 2 < count ? (pattern.data[2 * i + 2] | (uint32_t)pattern.data[2 * i + 3] << 8) : 0;
-            if (unit != '{' || (next != '0' && next != '1')) continue;
-            ta_intl_emit(&out, TA_INTL_SPAN_LITERAL, (ta_bytes){pattern.data + 2 * literal, 2 * (i - literal)});
-            const ta_intl_output *side = next == '0' ? &left : &right;
-            out.source = side->source;
-            for (uint32_t s = 0; s < side->count; ++s) {
-                const ta_intl_span *span = &side->spans[s];
-                ta_intl_emit(&out, span->type, (ta_bytes){side->units.data + span->start, span->end - span->start});
-            }
-            out.source = 0;
-            i += 2;
-            literal = i + 1;
-        }
-        ta_intl_emit(&out, TA_INTL_SPAN_LITERAL, (ta_bytes){pattern.data + 2 * literal, pattern.length - 2 * literal});
+        ta_nf_side sides[2] = {{.out = &left}, {.out = &right}};
+        ta_nf_split(format, &sides[0]);
+        ta_nf_split(format, &sides[1]);
+        ta_nf_range_pair(sides, pattern, &out);
     }
     if (out.units.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     return parts ? ta_nf_push_parts(state, &out, true) : ta_intl_units_value(state, ta_intl_bytes(&out.units));
