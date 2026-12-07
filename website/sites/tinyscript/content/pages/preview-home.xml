@@ -1,4 +1,4 @@
-<page xmlns="https://www.tinyactors.dev/ns/site" id="preview-home" path="/preview/home/" preview="true">
+<?xml version="1.0" encoding="UTF-8"?><page xmlns="https://www.tinyactors.dev/ns/site" id="preview-home" path="/preview/home/" preview="true">
   <title>tinyscript · Fast, sandboxed JS and TypeScript, native or WebAssembly</title>
   <description>Compile strict JavaScript and erasable TypeScript once into zero-JIT C11 register bytecode for ~1 KB sessions, or one standalone WebAssembly module.</description>
   <purpose kind="pitch" for="embedder agent-builder platform script-author"/>
@@ -70,7 +70,7 @@ const rows = request("queue.read", [{ queue: "orders" }, 32]);</code>
   <section id="conformance" answers="embedder.maturity script-author.coverage agent-builder.real-code script-author.rewrite">
     <heading>99.9% test262, zero bundled ICU or tzdata</heading>
     <p>tinyscript passes <metric src="../../data/test262.xml" row="in-scope" as="fraction"/> (<metric src="../../data/test262.xml" row="in-scope" as="percent"/>) in-scope strict-mode tests with zero feature skips and 31 remaining failures. Across all 49,767 strict-mode tests it reaches <metric src="../../data/test262.xml" row="all" as="percent"/>, ahead of <code>quickjs-wasi</code> (82.2%) and <code>djs</code> (79.3%).</p>
-    <p>Both competitors skip <code>Temporal</code> and ECMA-402 <code>Intl</code>; tinyscript runs them by fetching zones and locales from your host. Unbuilt exotic cross-product paths return explicit <code>UNSUPPORTED</code> rather than wrong answers while Phase <code>p5</code> unifies reentrant built-ins in bytecode.</p>
+    <p>Both competitors skip <s:code xmlns:s="https://www.tinyactors.dev/ns/site">Temporal</s:code> and ECMA-402 <s:code xmlns:s="https://www.tinyactors.dev/ns/site">Intl</s:code>; tinyscript runs them by fetching zones and locales from your host. Unbuilt exotic cross-product paths return explicit <s:code xmlns:s="https://www.tinyactors.dev/ns/site">UNSUPPORTED</s:code> rather than wrong answers.</p>
     <progress src="../../data/test262.xml" rows="all language built-ins annexB intl402 in-scope">
       <caption>tinyscript · strict-mode test262 @ <code>44cb9212</code>, from <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/expected-failures.txt"><code>expected-failures.txt</code></link> and <link href="https://github.com/tinyactors-dev/tinyactors/blob/main/tinyscript/test262/skips.xml"><code>skips.xml</code></link>.</caption>
     </progress>

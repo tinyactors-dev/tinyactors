@@ -127,7 +127,9 @@ function prepareFigure(figure) {
 function revealFigure(figure) {
   if (figure.dataset.barsAnimate === 'visible') return;
   figure.dataset.barsAnimate = 'visible';
-  if (figure.classList.contains('progress')) animateProgress(figure);
+  if (figure.classList.contains('progress') && !figure.closest('[data-bars-static-numbers]')) {
+    animateProgress(figure);
+  }
 }
 
 function inInitialViewport(el) {

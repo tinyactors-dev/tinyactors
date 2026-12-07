@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 280eb026 of 2026-12-07, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 73e52e11 of 2026-12-07, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -1728,7 +1728,7 @@
       <field label="Decisions">d-wide-ids, d-bc-builtins</field>
       <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/fc252296a2f3">fc252296</link>
     </card>
-    <card id="p5-bc-builtins-core" status="done">
+    <card id="p5-bc-builtins-core" status="doing">
       <title>Precompiled privileged bytecode built-ins pipeline, program/module split, and sync pilot</title>
       <field label="Now">Reentrant built-ins rely on 24 handwritten C driver state machines (driver.c) and runtime-compiled guest visitors (ta_build_visitors). state-&gt;module conflates the session's invariant user program with the active code module, ta_linked_bridge requires state-&gt;linked != NULL, and lower-tree.c:1330 refuses library functions used as values.</field>
       <field label="Then">A build-time host tool compiles builtins/*.ts into static const register bytecode (build/builtins-bc.inc) with zero runtime compile cost and zero bytes per idle session; state-&gt;program is cleanly separated from executing state-&gt;module; static const ta_bridge_function and TA_BUILTINS_FLAG closures support arbitrary nested User-Builtin-User calls, async resume, realms, error sites, and wasm-host; and a sync pilot (sync Invoke/dispose in builtins/invoke.ts) proves the whole pipeline end-to-end.</field>
@@ -1747,7 +1747,6 @@
       <ref label="After" card="p5-wide-intrinsics"/>
       <field label="Gates">g-instructions, g-memory, g-test262, g-w3c</field>
       <field label="Decisions">d-bc-builtins, d-transparent-compiler, d-ahead-of-time</field>
-      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/54d0c59736b4">54d0c597</link>
     </card>
     <card id="p5-bc-proxy" status="todo">
       <title>Generic ECMA-262 Proxy §10.5, Reflect, Object.* and namespace operations in bytecode</title>

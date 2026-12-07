@@ -1347,46 +1347,25 @@ node protocol/harness.mjs --side=engine \
     <xsl:variable name="real-data" select="doc(resolve-uri('../data/real-libraries.xml', base-uri($site)))/b:comparison"/>
     <xsl:variable name="t262-data" select="doc(resolve-uri('../data/test262.xml', base-uri($site)))/b:progress"/>
     <xsl:variable name="parity-data" select="doc(resolve-uri('../data/parity.xml', base-uri($site)))/b:progress"/>
-    <xsl:variable name="t262-qjs" select="doc(resolve-uri('../data/test262-quickjs-wasi.xml', base-uri($site)))/b:progress"/>
-    <xsl:variable name="t262-djs" select="doc(resolve-uri('../data/test262-djs.xml', base-uri($site)))/b:progress"/>
     <xsl:variable name="hero-libs" select="('zod', 'valibot', 'diff', 'marked')"/>
-    <xsl:variable name="t262-in-scope" select="$t262-data/b:row[@id = 'in-scope'][1]"/>
-    <xsl:variable name="t262-all" select="$t262-data/b:row[@id = 'all'][1]"/>
-    <xsl:variable name="t262-qjs-all" select="$t262-qjs/b:row[@id = 'all'][1]"/>
-    <xsl:variable name="t262-djs-all" select="$t262-djs/b:row[@id = 'all'][1]"/>
-    <xsl:variable name="t262-parity" select="$parity-data/b:row[@id = 'test262-parity'][1]"/>
-    <div class="zine-banner">
-      <div class="wrap zine-banner__inner">
-        <a class="zine-banner__link" href="/news/">
-          <span class="zine-banner__badge">0882661E</span>
-          <span>AOT TypeScript → WebAssembly · <xsl:value-of select="format-number((xs:double($t262-in-scope/@done) * 100) div xs:double($t262-in-scope/@of), '0.00')"/>% in-scope test262 · native beats QuickJS-ng on 4/7 real npm libraries →</span>
-        </a>
-      </div>
-    </div>
+    <xsl:variable name="sha" select="replace(normalize-space(string($real-data/b:about)), '.*tinyscript ([0-9a-f]{7,12}).*', '$1')"/>
+    <xsl:variable name="headline-text" select="normalize-space(string(s:headline))"/>
     <section class="hero hero--split zine-hero" aria-labelledby="title">
-      <svg class="zine-hero__rings" viewBox="0 0 640 520" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
-        <g fill="none" stroke="#120D09" stroke-width="1.5" opacity="0.16">
-          <circle cx="470" cy="135" r="95" stroke-dasharray="6 5"/>
-          <circle cx="470" cy="135" r="165"/>
-          <circle cx="470" cy="135" r="235" stroke-dasharray="10 6"/>
-          <circle cx="470" cy="135" r="305"/>
-          <circle cx="470" cy="135" r="375" stroke-dasharray="4 6"/>
-        </g>
-      </svg>
       <div class="wrap zine-hero__wrap">
         <div class="zine-hero__grid">
           <div class="zine-hero__copy">
-            <div class="zine-hero__brandrow">
-              <div class="zine-emblem" aria-hidden="true">
-                <img src="/assets/brand/logo-mark.svg" alt="" width="64" height="64" decoding="async"/>
-              </div>
-              <div class="zine-hero__meta">
-                <span class="zine-kicker">ZERO-JIT C11 + STANDALONE WASM</span>
-                <span class="zine-hero__submeta">~1 KB sessions · 99.94% strict test262 · zero bundled ICU</span>
-              </div>
-            </div>
             <h1 id="title" class="zine-hero__headline">
-                  Fast, sandboxed JS &amp; TypeScript, <em>native or WebAssembly.</em></h1>
+              <xsl:choose>
+                <xsl:when test="contains($headline-text, ', native or WebAssembly')">
+                  <xsl:value-of select="substring-before($headline-text, ', native or WebAssembly')"/>
+                  <xsl:text>, </xsl:text>
+                  <em>native or WebAssembly</em>
+                </xsl:when>
+                <xsl:otherwise>
+                  <xsl:apply-templates select="s:headline/node()"/>
+                </xsl:otherwise>
+              </xsl:choose>
+            </h1>
             <p class="zine-hero__lede">
               <xsl:apply-templates select="s:lede/node()"/>
             </p>
@@ -1434,10 +1413,6 @@ node protocol/harness.mjs --side=engine \
             </div>
           </div>
           <div class="zine-hero__console">
-            <div class="zine-console-top">
-              <span class="zine-console-top__label">MEASURED BENCHMARKS · 0882661E</span>
-              <span class="zine-console-top__badge">4-ENGINE LIVE DATA</span>
-            </div>
             <ta-tabs data-local="true" class="proof-card zine-proof-dark">
               <div class="proof-card__tabs" role="tablist" aria-label="Measured real npm libraries and conformance">
                 <button class="proof-card__tab" type="button" role="tab" id="zine-tab-real" aria-controls="zine-panel-real" aria-selected="true" tabindex="0">Real Libraries</button>
@@ -1490,7 +1465,7 @@ node protocol/harness.mjs --side=engine \
                   </xsl:for-each>
                 </ul>
                 <div class="proof-panel__foot">
-                  <button class="proof-card__replay" type="button">↻ Replay</button>
+                  <span class="zine-console-sha">Measured at <xsl:value-of select="$sha"/></span>
                   <a class="proof-card__link" href="#chess">Play XState + JSX chess ↓</a>
                 </div>
               </div>
@@ -1538,7 +1513,7 @@ node protocol/harness.mjs --side=engine \
                   </xsl:for-each>
                 </ul>
                 <div class="proof-panel__foot">
-                  <button class="proof-card__replay" type="button">↻ Replay</button>
+                  <span class="zine-console-sha">Measured at <xsl:value-of select="$sha"/></span>
                   <a class="proof-card__link" href="#wasm-aot">See all 7 libraries ↓</a>
                 </div>
               </div>
@@ -1597,7 +1572,7 @@ node protocol/harness.mjs --side=engine \
                   </li>
                 </ul>
                 <div class="proof-panel__foot">
-                  <button class="proof-card__replay" type="button">↻ Replay</button>
+                  <span class="zine-console-sha">Measured at <xsl:value-of select="$sha"/></span>
                   <a class="proof-card__link" href="/architecture/">Read the memory model →</a>
                 </div>
               </div>
@@ -1627,7 +1602,7 @@ node protocol/harness.mjs --side=engine \
                   </xsl:for-each>
                 </ul>
                 <div class="proof-panel__foot">
-                  <button class="proof-card__replay" type="button">↻ Replay</button>
+                  <span class="zine-console-sha">Measured at <xsl:value-of select="$sha"/></span>
                   <a class="proof-card__link" href="/compatibility/">Browse all test262 →</a>
                 </div>
               </div>
@@ -1636,304 +1611,13 @@ node protocol/harness.mjs --side=engine \
         </div>
       </div>
     </section>
-    <section class="zine-monument" aria-label="Headline measurements">
-      <div class="wrap">
-        <dl class="zine-monument__grid">
-          <div class="zine-monument__cell">
-            <dt class="zine-monument__val zine-monument__val--yellow"><xsl:value-of select="format-number((xs:double($t262-in-scope/@done) * 100) div xs:double($t262-in-scope/@of), '0.00')"/>%</dt>
-            <dd class="zine-monument__label"><strong><xsl:value-of select="format-number(xs:integer($t262-in-scope/@done), '#,##0')"/> of <xsl:value-of select="format-number(xs:integer($t262-in-scope/@of), '#,##0')"/></strong> in-scope strict test262 · zero feature skips</dd>
-          </div>
-          <div class="zine-monument__cell">
-            <dt class="zine-monument__val zine-monument__val--mint">3.1×</dt>
-            <dd class="zine-monument__label"><strong>Faster than quickjs-wasi</strong> on Valibot &amp; jsdiff; beats QuickJS-ng on 4/7 npm libs</dd>
-          </div>
-          <div class="zine-monument__cell">
-            <dt class="zine-monument__val">~1 KB</dt>
-            <dd class="zine-monument__label"><strong>Per idle session</strong> in caller-owned memory · 465× denser than djs</dd>
-          </div>
-          <div class="zine-monument__cell">
-            <dt class="zine-monument__val zine-monument__val--ochre"><xsl:value-of select="format-number((xs:double($t262-parity/@done) * 100) div xs:double($t262-parity/@of), '0.0')"/>%</dt>
-            <dd class="zine-monument__label"><strong><xsl:value-of select="format-number(xs:integer($t262-parity/@done), '#,##0')"/> / <xsl:value-of select="format-number(xs:integer($t262-parity/@of), '#,##0')"/></strong> Node.js WASM parity + dynamic runtime compile</dd>
-          </div>
-        </dl>
+    <xsl:if test="exists(s:latest-post)">
+      <div class="zine-latest">
+        <xsl:apply-templates select="s:latest-post"/>
       </div>
-    </section>
-    <section id="capabilities" class="section zine-band zine-band--vellum zine-capabilities" aria-labelledby="capabilities-heading">
-      <div class="wrap">
-        <div class="zine-cap__head">
-          <div>
-            <span class="zine-stamp">ONE ENGINE · FOUR CAPABILITIES</span>
-            <h2 id="capabilities-heading" class="zine-cap__title">Compile once. <span>Run native C11 or standalone WASM.</span></h2>
-          </div>
-          <p class="zine-cap__lede">Strict JavaScript and erasable TypeScript lower through one typed IR into zero-JIT register bytecode or a single self-contained WebAssembly module.</p>
-        </div>
-        <ta-tabs data-local="true" class="zine-split-tabs">
-          <div class="zine-rail" role="tablist" aria-label="Tinyscript capabilities">
-            <button class="zine-rail__btn" type="button" role="tab" id="cap-tab-vm" aria-controls="cap-panel-vm" aria-selected="true" tabindex="0">01 · native vm</button>
-            <button class="zine-rail__btn" type="button" role="tab" id="cap-tab-wasm" aria-controls="cap-panel-wasm" aria-selected="false" tabindex="-1">02 · wasm aot</button>
-            <button class="zine-rail__btn" type="button" role="tab" id="cap-tab-cbor" aria-controls="cap-panel-cbor" aria-selected="false" tabindex="-1">03 · effects &amp; cbor</button>
-            <button class="zine-rail__btn" type="button" role="tab" id="cap-tab-t262" aria-controls="cap-panel-t262" aria-selected="false" tabindex="-1">04 · test262</button>
-          </div>
-          <div class="zine-split-stage">
-            <div class="zine-cap-card proof-panel" id="cap-panel-vm" role="tabpanel" aria-labelledby="cap-tab-vm">
-              <div class="zine-cap-card__slab zine-cap-card__slab--yellow">
-                <svg class="zine-starburst" viewBox="0 0 100 100" aria-hidden="true">
-                  <polygon points="50,3 59,17 75,10 75,27 92,29 83,44 97,54 82,63 89,79 72,78 70,95 55,85 45,96 36,83 20,89 22,72 6,69 16,55 4,43 19,35 13,19 30,22 35,6 47,17" fill="#120D09" stroke="#FAF6EE" stroke-width="2.4"/>
-                  <text x="50" y="46" text-anchor="middle" fill="#F0DB4F" font-size="11.5" font-weight="800" font-family="system-ui,sans-serif">~1 KB</text>
-                  <text x="50" y="61" text-anchor="middle" fill="#FAF6EE" font-size="10.5" font-weight="700" font-family="system-ui,sans-serif">SESSION</text>
-                </svg>
-                <h3 class="zine-cap-card__h3">Zero-JIT C11 VM</h3>
-                <p class="zine-cap-card__p">One shared read-only bytecode image serves 100,000 isolated realms in caller-supplied buffers. Runs everywhere C11 runs — including iOS.</p>
-                <p class="zine-cap-card__replaces">Replaces <code>quickjs</code><code>duktape</code><code>v8-isolates</code></p>
-                <div class="zine-cap-card__cmd">
-                  <code>$ tinyscript app.ts --fuel 100000</code>
-                </div>
-                <a class="zine-cap-card__more" href="/docs/embedding/">Embedding docs →</a>
-              </div>
-              <div class="zine-cap-card__proof">
-                <span class="proof-panel__title">RAM for 10,000 parked sessions (lower is better)</span>
-                <ul class="proof-rows" role="list">
-                  <li class="proof-row">
-                    <div class="proof-row__top">
-                      <span class="proof-row__label">tinyscript (~1 KB/session)</span>
-                      <span class="proof-row__verdict">465× less</span>
-                    </div>
-                    <div class="proof-bar-line">
-                      <span class="proof-bar-track">
-                        <span class="proof-bar proof-bar--ts" style="width: 4%"/>
-                      </span>
-                      <span class="proof-bar-val proof-bar-val--ts">11 MB</span>
-                    </div>
-                  </li>
-                  <li class="proof-row">
-                    <div class="proof-row__top">
-                      <span class="proof-row__label">djs (512 KB/sandbox)</span>
-                      <span class="proof-row__verdict">5.1 GB</span>
-                    </div>
-                    <div class="proof-bar-line">
-                      <span class="proof-bar-track">
-                        <span class="proof-bar proof-bar--other" style="width: 44%"/>
-                      </span>
-                      <span class="proof-bar-val">5.1 GB</span>
-                    </div>
-                  </li>
-                  <li class="proof-row">
-                    <div class="proof-row__top">
-                      <span class="proof-row__label">quickjs-wasi (1.2 MB/VM)</span>
-                      <span class="proof-row__verdict">12.0 GB</span>
-                    </div>
-                    <div class="proof-bar-line">
-                      <span class="proof-bar-track">
-                        <span class="proof-bar proof-bar--other" style="width: 100%"/>
-                      </span>
-                      <span class="proof-bar-val">12.0 GB</span>
-                    </div>
-                  </li>
-                </ul>
-                <div class="proof-panel__foot">
-                  <button class="proof-card__replay" type="button">↻ Replay</button>
-                  <a class="proof-card__link" href="/architecture/">Read the memory model →</a>
-                </div>
-              </div>
-            </div>
-            <div class="zine-cap-card proof-panel" id="cap-panel-wasm" role="tabpanel" aria-labelledby="cap-tab-wasm" hidden="hidden">
-              <div class="zine-cap-card__slab zine-cap-card__slab--pine">
-                <svg class="zine-starburst" viewBox="0 0 100 100" aria-hidden="true">
-                  <polygon points="50,3 59,17 75,10 75,27 92,29 83,44 97,54 82,63 89,79 72,78 70,95 55,85 45,96 36,83 20,89 22,72 6,69 16,55 4,43 19,35 13,19 30,22 35,6 47,17" fill="#F0DB4F" stroke="#120D09" stroke-width="2.4"/>
-                  <text x="50" y="46" text-anchor="middle" fill="#120D09" font-size="11.5" font-weight="800" font-family="system-ui,sans-serif">SINGLE</text>
-                  <text x="50" y="61" text-anchor="middle" fill="#120D09" font-size="11.5" font-weight="800" font-family="system-ui,sans-serif">.WASM</text>
-                </svg>
-                <h3 class="zine-cap-card__h3">AOT TypeScript → WASM</h3>
-                <p class="zine-cap-card__p">Compile strict JS and TypeScript ahead of time into one standalone WebAssembly module — with optional runtime compile &amp; ShadowRealm, or half-size --core.</p>
-                <p class="zine-cap-card__replaces">Replaces <code>quickjs-wasi</code><code>assemblyscript</code></p>
-                <div class="zine-cap-card__cmd">
-                  <code>$ tinyscript build --target wasm-host app.ts</code>
-                </div>
-                <a class="zine-cap-card__more" href="#wasm-aot">See all 7 library numbers ↓</a>
-              </div>
-              <div class="zine-cap-card__proof">
-                <span class="proof-panel__title">Real npm workloads: tinyscript vs quickjs-wasi (ms)</span>
-                <ul class="proof-rows" role="list">
-                  <xsl:for-each select="('valibot', 'diff', 'marked')">
-                    <xsl:variable name="id" select="."/>
-                    <xsl:variable name="row" select="$real-data/b:row[@id = $id][1]"/>
-                    <xsl:if test="exists($row)">
-                      <xsl:variable name="ts" select="xs:double($row/b:value[1])"/>
-                      <xsl:variable name="other" select="xs:double($row/b:value[4])"/>
-                      <xsl:variable name="maxv" select="max(($ts, $other))"/>
-                      <li class="proof-row">
-                        <div class="proof-row__top">
-                          <span class="proof-row__label">
-                            <xsl:value-of select="normalize-space($row/@label)"/>
-                          </span>
-                          <span class="proof-row__verdict"><xsl:value-of select="format-number($other div $ts, '0.0')"/>× faster</span>
-                        </div>
-                        <div class="proof-row__bars">
-                          <div class="proof-bar-line">
-                            <span class="proof-bar-track">
-                              <span class="proof-bar proof-bar--ts" style="width: {format-number(($ts div $maxv) * 100, '0.##')}%"/>
-                            </span>
-                            <span class="proof-bar-val proof-bar-val--ts"><xsl:value-of select="format-number($ts, '0.0#')"/> ms</span>
-                          </div>
-                          <div class="proof-bar-line">
-                            <span class="proof-bar-track">
-                              <span class="proof-bar proof-bar--other" style="width: 100%"/>
-                            </span>
-                            <span class="proof-bar-val"><xsl:value-of select="format-number($other, '0.0#')"/> ms</span>
-                          </div>
-                        </div>
-                      </li>
-                    </xsl:if>
-                  </xsl:for-each>
-                </ul>
-                <div class="proof-panel__foot">
-                  <button class="proof-card__replay" type="button">↻ Replay</button>
-                  <a class="proof-card__link" href="/compare/quickjs-wasi/">Compare quickjs-wasi →</a>
-                </div>
-              </div>
-            </div>
-            <div class="zine-cap-card proof-panel" id="cap-panel-cbor" role="tabpanel" aria-labelledby="cap-tab-cbor" hidden="hidden">
-              <div class="zine-cap-card__slab zine-cap-card__slab--umber">
-                <svg class="zine-starburst" viewBox="0 0 100 100" aria-hidden="true">
-                  <polygon points="50,3 59,17 75,10 75,27 92,29 83,44 97,54 82,63 89,79 72,78 70,95 55,85 45,96 36,83 20,89 22,72 6,69 16,55 4,43 19,35 13,19 30,22 35,6 47,17" fill="#5FAE8F" stroke="#120D09" stroke-width="2.4"/>
-                  <text x="50" y="46" text-anchor="middle" fill="#120D09" font-size="11.5" font-weight="800" font-family="system-ui,sans-serif">0 C</text>
-                  <text x="50" y="61" text-anchor="middle" fill="#120D09" font-size="11" font-weight="800" font-family="system-ui,sans-serif">STACK</text>
-                </svg>
-                <h3 class="zine-cap-card__h3">Fuel &amp; CBOR Effects</h3>
-                <p class="zine-cap-card__p">Guest code owns zero I/O. Every external call crosses a typed CBOR boundary so a realm parks cleanly with zero pinned C stack frames.</p>
-                <p class="zine-cap-card__replaces">Replaces <code>asyncify</code><code>worker-threads</code></p>
-                <div class="zine-cap-card__cmd">
-                  <code>[1, 4, "chess.render", {{"fen": "..."}}]</code>
-                </div>
-                <a class="zine-cap-card__more" href="/docs/protocol/">Host protocol docs →</a>
-              </div>
-              <div class="zine-cap-card__proof">
-                <span class="proof-panel__title">Deterministic execution guarantees</span>
-                <ul class="proof-rows" role="list">
-                  <li class="proof-row">
-                    <div class="proof-row__top">
-                      <span class="proof-row__label">Fuel metering on every loop &amp; allocation</span>
-                      <span class="proof-row__verdict">100% bounded</span>
-                    </div>
-                    <div class="proof-bar-line">
-                      <span class="proof-bar-track">
-                        <span class="proof-bar proof-bar--ts" style="width: 100%"/>
-                      </span>
-                      <span class="proof-bar-val proof-bar-val--ts">STATUS_YIELD</span>
-                    </div>
-                  </li>
-                  <li class="proof-row">
-                    <div class="proof-row__top">
-                      <span class="proof-row__label">Live C stack frames while parked</span>
-                      <span class="proof-row__verdict">0 bytes</span>
-                    </div>
-                    <div class="proof-bar-line">
-                      <span class="proof-bar-track">
-                        <span class="proof-bar proof-bar--ts" style="width: 4%"/>
-                      </span>
-                      <span class="proof-bar-val proof-bar-val--ts">0 frames</span>
-                    </div>
-                  </li>
-                  <li class="proof-row">
-                    <div class="proof-row__top">
-                      <span class="proof-row__label">Live hot-seat chess demo below</span>
-                      <span class="proof-row__verdict">XState + JSX</span>
-                    </div>
-                    <div class="proof-bar-line">
-                      <span class="proof-bar-track">
-                        <span class="proof-bar proof-bar--ts" style="width: 92%"/>
-                      </span>
-                      <span class="proof-bar-val proof-bar-val--ts">4 ES modules</span>
-                    </div>
-                  </li>
-                </ul>
-                <div class="proof-panel__foot">
-                  <button class="proof-card__replay" type="button">↻ Replay</button>
-                  <a class="proof-card__link" href="#chess">Play live chess ↓</a>
-                </div>
-              </div>
-            </div>
-            <div class="zine-cap-card proof-panel" id="cap-panel-t262" role="tabpanel" aria-labelledby="cap-tab-t262" hidden="hidden">
-              <div class="zine-cap-card__slab zine-cap-card__slab--ochre">
-                <svg class="zine-starburst" viewBox="0 0 100 100" aria-hidden="true">
-                  <polygon points="50,3 59,17 75,10 75,27 92,29 83,44 97,54 82,63 89,79 72,78 70,95 55,85 45,96 36,83 20,89 22,72 6,69 16,55 4,43 19,35 13,19 30,22 35,6 47,17" fill="#120D09" stroke="#FAF6EE" stroke-width="2.4"/>
-                  <text x="50" y="46" text-anchor="middle" fill="#F0DB4F" font-size="11.5" font-weight="800" font-family="system-ui,sans-serif">99.9%</text>
-                  <text x="50" y="61" text-anchor="middle" fill="#FAF6EE" font-size="10.5" font-weight="700" font-family="system-ui,sans-serif">STRICT</text>
-                </svg>
-                <h3 class="zine-cap-card__h3">Real JavaScript, not a subset</h3>
-                <p class="zine-cap-card__p">Zero feature skips: ES2025, Temporal, ShadowRealm, Atomics, and host-pluggable Intl with zero bundled ICU tables. Right or explicit UNSUPPORTED, never wrong.</p>
-                <p class="zine-cap-card__replaces">Replaces <code>hand-rolled-dsls</code><code>lua-bridges</code></p>
-                <div class="zine-cap-card__cmd">
-                  <code>$ mise run t262 built-ins/Temporal</code>
-                </div>
-                <a class="zine-cap-card__more" href="/compatibility/">Browse test262 →</a>
-              </div>
-              <div class="zine-cap-card__proof">
-                <span class="proof-panel__title">Full strict-mode test262 (49,767 tests, higher is better)</span>
-                <ul class="proof-rows" role="list">
-                  <xsl:variable name="p-ts" select="(xs:double($t262-all/@done) * 100) div xs:double($t262-all/@of)"/>
-                  <xsl:variable name="p-qjs" select="(xs:double($t262-qjs-all/@done) * 100) div xs:double($t262-qjs-all/@of)"/>
-                  <xsl:variable name="p-djs" select="(xs:double($t262-djs-all/@done) * 100) div xs:double($t262-djs-all/@of)"/>
-                  <li class="proof-row">
-                    <div class="proof-row__top">
-                      <span class="proof-row__label">tinyscript (C11 / WASM)</span>
-                      <span class="proof-row__verdict"><xsl:value-of select="format-number($p-ts, '0.0')"/>%</span>
-                    </div>
-                    <div class="proof-bar-line">
-                      <span class="proof-bar-track">
-                        <span class="proof-bar proof-bar--ts" style="width: {format-number($p-ts, '0.##')}%"/>
-                      </span>
-                      <span class="proof-bar-val proof-bar-val--ts">
-                        <xsl:value-of select="format-number(xs:integer($t262-all/@done), '#,##0')"/>
-                      </span>
-                    </div>
-                  </li>
-                  <li class="proof-row">
-                    <div class="proof-row__top">
-                      <span class="proof-row__label">quickjs-wasi (v0.18.0)</span>
-                      <span class="proof-row__verdict"><xsl:value-of select="format-number($p-qjs, '0.0')"/>%</span>
-                    </div>
-                    <div class="proof-bar-line">
-                      <span class="proof-bar-track">
-                        <span class="proof-bar proof-bar--other" style="width: {format-number($p-qjs, '0.##')}%"/>
-                      </span>
-                      <span class="proof-bar-val">
-                        <xsl:value-of select="format-number(xs:integer($t262-qjs-all/@done), '#,##0')"/>
-                      </span>
-                    </div>
-                  </li>
-                  <li class="proof-row">
-                    <div class="proof-row__top">
-                      <span class="proof-row__label">djs (0.3.1)</span>
-                      <span class="proof-row__verdict"><xsl:value-of select="format-number($p-djs, '0.0')"/>%</span>
-                    </div>
-                    <div class="proof-bar-line">
-                      <span class="proof-bar-track">
-                        <span class="proof-bar proof-bar--other" style="width: {format-number($p-djs, '0.##')}%"/>
-                      </span>
-                      <span class="proof-bar-val">
-                        <xsl:value-of select="format-number(xs:integer($t262-djs-all/@done), '#,##0')"/>
-                      </span>
-                    </div>
-                  </li>
-                </ul>
-                <div class="proof-panel__foot">
-                  <button class="proof-card__replay" type="button">↻ Replay</button>
-                  <a class="proof-card__link" href="#conformance">Full 3-engine breakdown ↓</a>
-                </div>
-              </div>
-            </div>
-          </div>
-        </ta-tabs>
-      </div>
-    </section>
-    <div class="zine-latest">
-      <xsl:apply-templates select="s:latest-post"/>
-    </div>
+    </xsl:if>
   </xsl:template>
   <xsl:template xmlns:b="https://www.tinyactors.dev/ns/bars" match="s:section[parent::s:page[@id = 'preview-home']]" exclude-result-prefixes="b">
-    <xsl:variable name="idx" select="count(preceding-sibling::s:section) + 1"/>
-    <xsl:variable name="num" select="format-number($idx, '00')"/>
     <xsl:variable name="t262-data" select="doc(resolve-uri('../data/test262.xml', base-uri($site)))/b:progress"/>
     <xsl:variable name="t262-in-scope" select="$t262-data/b:row[@id = 'in-scope'][1]"/>
     <xsl:choose>
@@ -1941,7 +1625,6 @@ node protocol/harness.mjs --side=engine \
         <section id="{@id}" class="section zine-band zine-band--yellow zine-closing-band" aria-labelledby="{@id}-heading">
           <div class="wrap zine-closing-band__inner">
             <div class="zine-closing-band__copy">
-              <span class="zine-stamp zine-stamp--ink">START BUILDING</span>
               <h2 id="{@id}-heading">
                 <a class="section__anchor" href="#{@id}">
                   <xsl:apply-templates select="s:heading/node()"/>
@@ -1950,9 +1633,6 @@ node protocol/harness.mjs --side=engine \
               <xsl:apply-templates select="s:p"/>
             </div>
             <div class="zine-closing-band__right">
-              <div class="zine-closing-band__mark" aria-hidden="true">
-                <img src="/assets/brand/logo-mark.svg" alt="" width="88" height="88" decoding="async"/>
-              </div>
               <div class="zine-closing-band__actions">
                 <xsl:apply-templates select="s:actions"/>
               </div>
@@ -1965,7 +1645,6 @@ node protocol/harness.mjs --side=engine \
           <div class="wrap">
             <div class="home-band__head">
               <header class="section__head">
-                <span class="zine-stamp zine-stamp--yellow"><xsl:value-of select="$num"/> · LIVE ACTOR DEMO</span>
                 <h2 id="{@id}-heading">
                   <a class="section__anchor" href="#{@id}">
                     <xsl:apply-templates select="s:heading/node()"/>
@@ -1983,12 +1662,11 @@ node protocol/harness.mjs --side=engine \
         </section>
       </xsl:when>
       <xsl:when test="count(s:progress) gt 1">
-        <section id="{@id}" class="section home-section home-section--conformance zine-band zine-band--ink" aria-labelledby="{@id}-heading">
+        <section id="{@id}" class="section home-section home-section--conformance zine-band zine-band--ink" data-bars-static-numbers="true" aria-labelledby="{@id}-heading">
           <div class="wrap">
             <div class="zine-conf-head">
               <div class="zine-conf-head__stat">
-                <span class="zine-stamp zine-stamp--yellow"><xsl:value-of select="$num"/> · CONFORMANCE</span>
-                <div class="zine-conf-giant"><xsl:value-of select="format-number((xs:double($t262-in-scope/@done) * 100) div xs:double($t262-in-scope/@of), '0.00')"/>%</div>
+                <div class="zine-conf-giant"><xsl:value-of select="format-number((xs:double($t262-in-scope/@done) * 100) div xs:double($t262-in-scope/@of), '0.0')"/>%</div>
                 <p class="zine-conf-sub"><xsl:value-of select="format-number(xs:integer($t262-in-scope/@done), '#,##0')"/> / <xsl:value-of select="format-number(xs:integer($t262-in-scope/@of), '#,##0')"/> in-scope strict test262 · zero feature skips</p>
               </div>
               <div class="zine-conf-head__copy">
@@ -2025,7 +1703,6 @@ node protocol/harness.mjs --side=engine \
             <div class="home-split">
               <div class="home-split__copy">
                 <header class="section__head">
-                  <span class="zine-stamp"><xsl:value-of select="$num"/> · MEASURED</span>
                   <h2 id="{@id}-heading">
                     <a class="section__anchor" href="#{@id}">
                       <xsl:apply-templates select="s:heading/node()"/>
@@ -2047,11 +1724,10 @@ node protocol/harness.mjs --side=engine \
         </section>
       </xsl:when>
       <xsl:when test="exists(s:features)">
-        <section id="{@id}" class="section home-section home-section--band zine-band zine-band--vellum" aria-labelledby="{@id}-heading">
+        <section id="{@id}" class="section home-section home-section--band zine-band {if (@id = 'instructions') then 'zine-band--sand' else 'zine-band--vellum'}" aria-labelledby="{@id}-heading">
           <div class="wrap">
             <div class="home-band__head">
               <header class="section__head">
-                <span class="zine-stamp"><xsl:value-of select="$num"/> · COMPARISON</span>
                 <h2 id="{@id}-heading">
                   <a class="section__anchor" href="#{@id}">
                     <xsl:apply-templates select="s:heading/node()"/>
@@ -2072,7 +1748,6 @@ node protocol/harness.mjs --side=engine \
         <section id="{@id}" class="section home-section home-section--faq zine-band zine-band--sand" aria-labelledby="{@id}-heading">
           <div class="wrap">
             <header class="section__head">
-              <span class="zine-stamp"><xsl:value-of select="$num"/> · QUESTIONS</span>
               <h2 id="{@id}-heading">
                 <a class="section__anchor" href="#{@id}">
                   <xsl:apply-templates select="s:heading/node()"/>
@@ -2086,12 +1761,11 @@ node protocol/harness.mjs --side=engine \
         </section>
       </xsl:when>
       <xsl:when test="exists(s:claims | s:progress)">
-        <section id="{@id}" class="section home-section home-section--split {if (@id = 'fuel') then 'home-section--flip zine-band--vellum' else 'zine-band--sand'} zine-band" aria-labelledby="{@id}-heading">
+        <section id="{@id}" class="section home-section home-section--split {if (@id = 'fuel') then 'home-section--flip zine-band--vellum' else if (@id = 'typescript') then 'zine-band--vellum' else 'zine-band--sand'} zine-band" aria-labelledby="{@id}-heading">
           <div class="wrap">
             <div class="home-split">
               <div class="home-split__copy">
                 <header class="section__head">
-                  <span class="zine-stamp"><xsl:value-of select="$num"/> · ARCHITECTURE</span>
                   <h2 id="{@id}-heading">
                     <a class="section__anchor" href="#{@id}">
                       <xsl:apply-templates select="s:heading/node()"/>
@@ -2113,7 +1787,6 @@ node protocol/harness.mjs --side=engine \
             <div class="home-editorial">
               <div class="home-editorial__head">
                 <header class="section__head">
-                  <span class="zine-stamp"><xsl:value-of select="$num"/> · LANGUAGE</span>
                   <h2 id="{@id}-heading">
                     <a class="section__anchor" href="#{@id}">
                       <xsl:apply-templates select="s:heading/node()"/>
