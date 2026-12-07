@@ -733,6 +733,7 @@ bool ta_replay_invoke(ta_tinyscript_executor *state, const ta_replay_invocation 
         value->bits = journal->elements.values[at + 1];
         return true;
     }
+    if (replay->closed) return ta_unsupported(state, call->reason);
     replay->requested = replay->getter = true;
     replay->object = call->callee;
     replay->receiver = call->receiver;
@@ -755,6 +756,11 @@ static bool ta_replay_push_snapshots(ta_tinyscript_executor *state, const ta_rep
     for (uint32_t i = 0; i < replay->snapshot_count; ++i)
         if (!ta_push_slot(state, (ta_binary64){.number = replay->snapshots[i]})) return false;
     return true;
+}
+
+void ta_replay_close(ta_tinyscript_executor *state)
+{
+    if (state->replay != NULL) state->replay->closed = true;
 }
 
 bool ta_replay_snapshot(ta_tinyscript_executor *state, double *value)

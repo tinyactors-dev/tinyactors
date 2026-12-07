@@ -1143,6 +1143,8 @@ bool ta_define_property(ta_tinyscript_executor *state, unsigned method, ta_nativ
  * back in the same order, so the native sees the state from before the conversion
  * (d-native-coercion-replay). Outside a restartable call it leaves *value alone. native.c. */
 bool ta_replay_snapshot(ta_tinyscript_executor *state, double *value);
+/* Ends a restartable native's replayable conversions: later ones are refused (a no-op elsewhere). */
+void ta_replay_close(ta_tinyscript_executor *state);
 /* Get through an accessor a native met (raw, a TA_ACCESSOR), on receiver: undefined without a getter;
  * a guest getter's value, which a restartable native's journal logged at its cursor, or else the
  * request for it, which unwinds the native to the replay driver; any other native refuses it with

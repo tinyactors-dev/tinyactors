@@ -335,7 +335,9 @@ typedef struct {
  * and, past the last, asks for the next (requested, with the object and how to convert it). It
  * lives on the C stack of ta_call_native. Its snapshots are values the native read before a
  * conversion (ta_replay_snapshot): stored of them came from the window, which keeps them between
- * the frame and the pairs; an attempt reads them in order and appends those it reads live. */
+ * the frame and the pairs; an attempt reads them in order and appends those it reads live. Once
+ * closed (ta_replay_close), a conversion past the logged ones is refused instead of requested: the
+ * native's later conversions interleave with reads a retry would repeat after them. */
 enum { TA_REPLAY_SNAPSHOTS = 4 };
 /* A getter that is guest code is journaled as a conversion is: its pair is (the getter, its value),
  * and a request for it names the getter (object) and its receiver, with getter set. */
@@ -343,7 +345,7 @@ typedef struct {
     uint32_t journal, first, logged, cursor;
     ta_binary64 object, receiver;
     uint8_t hint;
-    bool exotic, requested, getter;
+    bool exotic, requested, getter, closed;
     uint8_t snapshot_count, snapshot_stored, snapshot_cursor;
     double snapshots[TA_REPLAY_SNAPSHOTS];
 } ta_replay;

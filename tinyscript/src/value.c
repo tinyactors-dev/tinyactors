@@ -191,6 +191,7 @@ static bool ta_primitive_replayed(ta_tinyscript_executor *state, ta_primitive_ca
         call.result->bits = journal->elements.values[at + 1];
         return true;
     }
+    if (replay->closed) return ta_unsupported(state, reason);
     replay->requested = true;
     replay->object = object;
     replay->hint = (uint8_t)call.hint;

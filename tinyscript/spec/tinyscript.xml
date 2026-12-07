@@ -1932,17 +1932,17 @@ return -1;</body></method>
     <entry id="40" name="WEAK_SET_HAS"/>
     <entry id="41" name="WEAK_SET_DELETE"/>
     <entry id="42" name="WEAK_REF_DEREF"/>
-    <entry id="43" name="ARRAY_APPEND"/>
-    <entry id="44" name="ARRAY_POP"/>
-    <entry id="45" name="ARRAY_INDEX_OF"/>
-    <entry id="46" name="ARRAY_LAST_INDEX_OF"/>
-    <entry id="47" name="ARRAY_INCLUDES"/>
+    <entry id="43" name="ARRAY_APPEND" restartable="true"/>
+    <entry id="44" name="ARRAY_POP" restartable="true"/>
+    <entry id="45" name="ARRAY_INDEX_OF" restartable="true"/>
+    <entry id="46" name="ARRAY_LAST_INDEX_OF" restartable="true"/>
+    <entry id="47" name="ARRAY_INCLUDES" restartable="true"/>
     <entry id="48" name="ARRAY_KEYS"/>
     <entry id="49" name="ARRAY_VALUES"/>
     <entry id="50" name="ARRAY_ENTRIES"/>
-    <entry id="51" name="ARRAY_AT"/>
-    <entry id="52" name="ARRAY_WITH"/>
-    <entry id="53" name="ARRAY_TO_REVERSED"/>
+    <entry id="51" name="ARRAY_AT" restartable="true"/>
+    <entry id="52" name="ARRAY_WITH" restartable="true"/>
+    <entry id="53" name="ARRAY_TO_REVERSED" restartable="true"/>
     <entry id="54" name="GLOBAL_ARRAY"/>
     <entry id="55" name="GLOBAL_DECODEURI"/>
     <entry id="56" name="GLOBAL_DECODEURICOMPONENT"/>
@@ -2094,19 +2094,19 @@ return -1;</body></method>
     <entry id="202" name="PROTO_STRING_TOLOCALEUPPERCASE"/>
     <entry id="203" name="PROTO_STRING_LOCALECOMPARE"/>
     <entry id="204" name="PROTO_STRING_NORMALIZE"/>
-    <entry id="225" name="PROTO_ARRAY_JOIN"/>
-    <entry id="226" name="PROTO_ARRAY_TOSTRING"/>
-    <entry id="227" name="PROTO_ARRAY_REVERSE"/>
-    <entry id="228" name="PROTO_ARRAY_SHIFT"/>
-    <entry id="229" name="PROTO_ARRAY_UNSHIFT"/>
-    <entry id="230" name="PROTO_ARRAY_SLICE"/>
-    <entry id="231" name="PROTO_ARRAY_SPLICE"/>
-    <entry id="232" name="PROTO_ARRAY_FILL"/>
-    <entry id="233" name="PROTO_ARRAY_COPYWITHIN"/>
+    <entry id="225" name="PROTO_ARRAY_JOIN" restartable="true"/>
+    <entry id="226" name="PROTO_ARRAY_TOSTRING" restartable="true"/>
+    <entry id="227" name="PROTO_ARRAY_REVERSE" restartable="true"/>
+    <entry id="228" name="PROTO_ARRAY_SHIFT" restartable="true"/>
+    <entry id="229" name="PROTO_ARRAY_UNSHIFT" restartable="true"/>
+    <entry id="230" name="PROTO_ARRAY_SLICE" restartable="true"/>
+    <entry id="231" name="PROTO_ARRAY_SPLICE" restartable="true"/>
+    <entry id="232" name="PROTO_ARRAY_FILL" restartable="true"/>
+    <entry id="233" name="PROTO_ARRAY_COPYWITHIN" restartable="true"/>
     <entry id="234" name="PROTO_ARRAY_FLAT"/>
-    <entry id="235" name="PROTO_ARRAY_TOSPLICED"/>
-    <entry id="236" name="PROTO_ARRAY_SORT"/>
-    <entry id="237" name="PROTO_ARRAY_TOSORTED"/>
+    <entry id="235" name="PROTO_ARRAY_TOSPLICED" restartable="true"/>
+    <entry id="236" name="PROTO_ARRAY_SORT" restartable="true"/>
+    <entry id="237" name="PROTO_ARRAY_TOSORTED" restartable="true"/>
     <entry id="238" name="STATIC_ARRAY_FROM"/>
     <entry id="239" name="STATIC_OBJECT_FROMENTRIES"/>
     <entry id="240" name="PROTO_ARRAY_CONCAT"/>
