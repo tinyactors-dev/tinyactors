@@ -937,6 +937,24 @@ export function main() { return [caught, self.order]; }</file>
     <command args="run defer-evaluating/self.js"><stdout>["TypeError",1]</stdout></command>
     <command args="run --target wasm-host defer-evaluating/self.js"><stdout>["TypeError",1]</stdout></command>
   </case>
+  <case id="import-with-top-level-await">
+    <description>A program with a top-level await may import() a module the start leaves to the import(), or one the start finished before the importing module began; an import() of a module the start may not have evaluated yet is refused at compile time.</description>
+    <file name="tla-import/main.js">import { rate } from "./rates.js";
+const tax = await Promise.resolve(0.2);
+const pricing = await import("./pricing.js");
+const again = await import("./rates.js");
+export function main() { return [rate, tax, pricing.total(100), again.rate === rate]; }</file>
+    <file name="tla-import/rates.js">export const rate = 3;</file>
+    <file name="tla-import/pricing.js">import { rate } from "./rates.js";
+export function total(amount) { return amount * rate; }</file>
+    <file name="tla-import/early.js">import "./first.js";
+await 0;
+export function main() { return 1; }</file>
+    <file name="tla-import/first.js">export const later = import("./early.js");</file>
+    <command args="run tla-import/main.js"><stdout>[3,0.2,300,true]</stdout></command>
+    <command args="run --target wasm-host tla-import/main.js"><stdout>[3,0.2,300,true]</stdout></command>
+    <command args="run tla-import/early.js"><exit>failure</exit><contains stream="stderr">may not have evaluated yet is not supported</contains></command>
+  </case>
   <case id="import-defer-early-read">
     <description>A deferred namespace read before the start reaches its module, which another module imports eagerly, evaluates the module then, and the start does not evaluate it again.</description>
     <file name="defer-early/reader.js">import defer * as order from "./order.js";

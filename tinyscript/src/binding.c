@@ -1605,6 +1605,48 @@ static bool ta_inventory_modules(const ta_module_inventory *base)
     return true;
 }
 
+/* With a top-level await the start runs its modules over several jobs, and a job an import()
+ * queues may run between two of them: its module must be one the start leaves to the import()'s
+ * evaluator, or one evaluated before the module whose code makes the import() begins, which the
+ * start, evaluating its modules in order (ta_compile_initializers), has finished by then. Any other
+ * import() is refused, a computed one too, since it may name any module. */
+static bool ta_settled_imports(ta_compilation *compilation, ta_program *program, const bool *started)
+{
+    uint32_t sources = compilation->source_count, root = compilation->request->entry_source;
+    uint32_t *order = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *order, _Alignof(uint32_t));
+    bool *visited = ta_allocate(program->scratch, (size_t)sources + 1, _Alignof(bool));
+    struct ta_visit { uint32_t source; const ta_dependency *next; } *stack =
+        ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *stack, _Alignof(struct ta_visit));
+    ta_place place = {compilation, program->sources[root], root, 0};
+    if (!order || !visited || !stack) return ta_limit(&place, "imports exceed compilation workspace");
+    ta_zero(visited, sources);
+    /* Each module's place in the start's order, as ta_compile_initializers visits them. */
+    uint32_t depth = 1, finished = 0;
+    stack[0] = (struct ta_visit){root, program->plans[root].dependency};
+    visited[root] = true;
+    while (depth) {
+        struct ta_visit *top = &stack[depth - 1];
+        if (top->next) {
+            uint32_t target = top->next->source;
+            top->next = top->next->next;
+            if (!visited[target]) { visited[target] = true; stack[depth++] = (struct ta_visit){target, program->plans[target].dependency}; }
+            continue;
+        }
+        order[top->source] = finished++;
+        --depth;
+    }
+    for (const ta_dynamic_import *entry = program->dynamic_imports; entry; entry = entry->next) {
+        if (entry->namespace == TA_IMPORT_MISSING || entry->namespace == TA_IMPORT_SOURCE) continue;
+        place = (ta_place){compilation, program->sources[entry->source], entry->source, entry->offset};
+        if (entry->namespace == TA_IMPORT_COMPUTED)
+            return ta_error(&place, "an import() of a computed specifier in a program with top-level await is not supported");
+        uint32_t module = program->namespace_target[entry->namespace] ? program->namespace_target[entry->namespace] - 1 : entry->namespace;
+        if (started[module] && (!started[entry->source] || order[module] >= order[entry->source]))
+            return ta_error(&place, "import() of a module the top-level await's start may not have evaluated yet is not supported");
+    }
+    return true;
+}
+
 /* What import() needs once every module is read: the modules the start evaluates (those the entry
  * reaches by its imports), and for each import()ed namespace module and each module only it reaches,
  * an evaluator, a function that evaluates the module once (its flag global), its dependencies first;
@@ -1614,7 +1656,6 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
     if (!program->dynamic_imports) return true;
     const ta_dynamic_import *first = program->dynamic_imports;
     ta_place place = {compilation, program->sources[first->source], first->source, first->offset};
-    if (program->module_body) return ta_error(&place, "import() in a program with top-level await is not supported");
     uint32_t sources = compilation->source_count;
     bool *started = ta_allocate(program->scratch, (size_t)sources + 1, _Alignof(bool));
     uint32_t *work = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *work, _Alignof(uint32_t));
@@ -1629,6 +1670,7 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
         for (const ta_dependency *d = program->plans[source].dependency; d; d = d->next)
             if (!started[d->source]) { started[d->source] = true; work[pending++] = d->source; }
     }
+    if (program->module_body && !ta_settled_imports(compilation, program, started)) return false;
     /* A module the start evaluates that an import defer names, and what it imports, gets an evaluator
      * and a flag too: a read of its deferred namespace before the start reaches it evaluates it then
      * (EnsureDeferredNamespaceEvaluation), and the start calls the evaluator in its place. */

@@ -380,9 +380,8 @@ language/global-code/script-decl-lex-restricted-global.js
 language/identifiers/start-unicode-10.0.0-class-escaped.js
 language/identifiers/start-unicode-10.0.0-class.js
 
-# language/import: 42 failing (runtime-error 32, unsupported 10); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# language/import: 41 failing (runtime-error 32, unsupported 9); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 language/import/dup-bound-names.js
-language/import/import-defer/deferred-namespace-object/identity.js
 language/import/import-defer/errors/get-other-while-dep-evaluating-async/main.js
 language/import/import-defer/errors/get-other-while-evaluating-async/main.js
 language/import/import-defer/errors/get-self-while-evaluating-async/main.js
@@ -430,7 +429,7 @@ language/literals/regexp/S7.8.5_A1.4_T2.js
 language/literals/regexp/S7.8.5_A2.1_T2.js
 language/literals/regexp/S7.8.5_A2.4_T2.js
 
-# language/module-code: 13 failing (unreadable-import 1, runtime-error 1, unsupported 11); most often test: outside the supported profile: import() of a module with top-level await is not supported
+# language/module-code: 11 failing (unreadable-import 1, runtime-error 1, unsupported 9); most often test: outside the supported profile: import() of a module with top-level await is not supported
 language/module-code/instn-iee-err-circular-as.js
 language/module-code/source-phase-import/import-source.js
 language/module-code/top-level-await/async-module-does-not-block-sibling-modules.js
@@ -440,9 +439,7 @@ language/module-code/top-level-await/dynamic-import-of-waiting-module.js
 language/module-code/top-level-await/dynamic-import-rejection.js
 language/module-code/top-level-await/dynamic-import-resolution.js
 language/module-code/top-level-await/fulfillment-order.js
-language/module-code/top-level-await/module-graphs-does-not-hang.js
 language/module-code/top-level-await/rejection-order.js
-language/module-code/top-level-await/syntax/await-expr-dyn-import.js
 language/module-code/top-level-await/unobservable-global-async-evaluation-count-reset.js
 
 # language/statements: 62 failing (30 run now: runtime-error 30; 32 not run); most often uncaught exception: SyntaxError: A private name must be declared by a class around it
