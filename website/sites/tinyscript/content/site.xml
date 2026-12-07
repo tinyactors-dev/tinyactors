@@ -145,42 +145,7 @@
     </voice>
   </voices>
 
-  <nav>
-    <link to="why">Why tinyscript</link>
-    <link to="architecture">Architecture</link>
-    <group label="Docs">
-      <link to="docs-embedding">Embedding</link>
-      <link to="docs-protocol">Host protocol</link>
-      <link to="docs-anatomy">Anatomy of an image</link>
-      <group label="Reference">
-        <link to="reference">All areas</link>
-        <link to="reference-language">Language</link>
-        <link to="reference-statements">Statements and declarations</link>
-        <link to="reference-expressions">Expressions</link>
-        <link to="reference-operators">Operators</link>
-        <link to="reference-built-in">Built-in objects</link>
-        <link to="reference-web-platform">Web platform APIs</link>
-        <link to="reference-typescript">TypeScript</link>
-      </group>
-    </group>
-    <link to="glossary">Glossary</link>
-    <link to="playground">Playground</link><s:link xmlns:s="https://www.tinyactors.dev/ns/site" to="compatibility">Compatibility</s:link>
-    <group label="Compare">
-      <link to="compare">All engines</link>
-      <link to="compare-djs">djs</link>
-      <group label="Psychoscript">
-        <link to="compare-psychoscript">Overview</link>
-        <link to="compare-psychoscript-support">Support map</link>
-      </group>
-      <link to="compare-quickjs-wasi">quickjs-wasi</link>
-      <link to="compare-isolates">V8 isolates</link>
-      <link to="compare-scriptc">scriptc</link>
-      <link to="compare-duktape">Duktape</link>
-      <link to="compare-assemblyscript">AssemblyScript</link>
-    </group>
-    <link to="news">News</link>
-    <link to="wip">WIP</link>
-  </nav>
+  <nav><group label="Docs"><link to="docs-embedding">Embedding</link><link to="docs-protocol">Host protocol</link><link to="docs-anatomy">Anatomy of an image</link><link to="architecture">Architecture</link><link to="why">Why tinyscript</link><link to="compatibility">Compatibility</link><link to="glossary">Glossary</link><link to="wip">WIP</link><group label="Reference"><link to="reference">All areas</link><link to="reference-language">Language</link><link to="reference-statements">Statements and declarations</link><link to="reference-expressions">Expressions</link><link to="reference-operators">Operators</link><link to="reference-built-in">Built-in objects</link><link to="reference-web-platform">Web platform APIs</link><link to="reference-typescript">TypeScript</link></group></group><link to="playground">Playground</link><group label="Compare"><link to="compare">All engines</link><link to="compare-djs">djs</link><group label="Psychoscript"><link to="compare-psychoscript">Overview</link><link to="compare-psychoscript-support">Support map</link></group><link to="compare-quickjs-wasi">quickjs-wasi</link><link to="compare-isolates">V8 isolates</link><link to="compare-scriptc">scriptc</link><link to="compare-duktape">Duktape</link><link to="compare-assemblyscript">AssemblyScript</link></group><link to="news">News</link></nav>
 
   <pages>
     <page src="pages/home.xml"/>

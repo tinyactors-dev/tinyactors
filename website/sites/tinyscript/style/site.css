@@ -1,5 +1,16 @@
 /* tinyscript.tinyactors.dev's own styles, after the kit's (website/kit/style/). */
 
+/* Minimal top navigation bar (4 primary links + GitHub mark) */
+.site-nav { align-items: center; gap: var(--space-6); }
+.site-nav a { transition: color 120ms ease; }
+.site-nav__icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; margin-left: var(--space-1);
+  border-radius: var(--radius-2); color: var(--fg-2);
+}
+.site-nav__icon:hover { color: var(--fg-1); background: var(--surface-1); }
+.site-nav__icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 /* ---------------------------------------------------- floating navigation
    Same bottom-right floating button and popover as tinyactors.dev's presence
    menu, using tinyscript's mark and supporting every level down to each
