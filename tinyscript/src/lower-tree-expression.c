@@ -2408,6 +2408,22 @@ static bool ta_tree_type_assertion(ta_tree_lowering *lowering, ta_tree_frame *fr
  * the first body's of a kernel, which runs only while every method it calls is the original
  * (ta_tree_math_guard, d-patched-builtins), Number(value) likewise while the global Number is the original. */
 enum { TA_TREE_MATH_NUMBER = 0xffff };
+
+/* Whether this Math call or Number(value) is lowered by its operation. A body that has called a
+ * function or an intrinsic that may run guest code before its first such call is no kernel: it
+ * reads Math generically from here on, as the lowering ta_tree_math_guard would ask for, instead
+ * of lowering the whole function again. */
+static bool ta_tree_math_fast(ta_tree_lowering *lowering)
+{
+    if (lowering->math_generic || lowering->generic == NULL) return false;
+    if (lowering->math_name_count == 0 && !lowering->math_number && !ta_tree_kernel(&lowering->ir)) {
+        lowering->math_generic = true;
+        lowering->widening->generic_math = true;
+        return false;
+    }
+    return true;
+}
+
 static bool ta_tree_math_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     tinyparse_tree_cursor_storage head = frame->node, tail = frame->node;
@@ -2432,7 +2448,7 @@ static bool ta_tree_math_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
     }
     if (number) { /* Number(value): its first tail is the call (ta_tree_number_call). */
         if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) != TA_GRAMMAR_arguments) return false;
-        if (!lowering->math_generic && lowering->generic != NULL) lowering->math_number = true;
+        if (ta_tree_math_fast(lowering)) lowering->math_number = true;
         frame->state[0] = TA_TREE_MATH_NUMBER;
         return true;
     }
@@ -2440,7 +2456,7 @@ static bool ta_tree_math_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
         !ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &property) ||
         ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&property) != TA_GRAMMAR_identifier_name ||
         !ta_tree_called(lowering, &tail)) return false;
-    if (lowering->math_generic || lowering->generic == NULL) return false;
+    if (!ta_tree_math_fast(lowering)) return false;
     for (size_t row = 0; row < sizeof ta_math_methods / sizeof ta_math_methods[0]; ++row) {
         if (ta_math_methods[row].opcode == TA_OP_F32_DEMOTE_F64 ||
             !ta_tree_name_is(lowering, &property, ta_text(ta_math_methods[row].name))) continue;

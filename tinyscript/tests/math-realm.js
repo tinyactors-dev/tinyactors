@@ -9,6 +9,12 @@ function largest(left, right) {
 
 function sum(a, b) { return a + b; }
 
+/* A call before the first Math call: no kernel, so Math.abs is read after the call replaced it. */
+function replacedFirst(value) {
+  const replaced = replaceDuringCall(Math);
+  return Math.abs(value) + replaced + Number("1");
+}
+
 export function main() {
   const maths = globalThis.Math;
   if (typeof maths !== "object" || Object.keys(maths).length !== 0 ||
@@ -37,5 +43,7 @@ export function main() {
   if (largest(-2, 5) !== 5) return 12;
   maths.max = () => "replaced";
   if (largest(2, 5) !== "replaced") return 13;
+  maths.abs = abs;
+  if (replacedFirst(3) !== -104) return 15;
   return 0;
 }

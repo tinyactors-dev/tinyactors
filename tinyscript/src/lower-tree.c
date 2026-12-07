@@ -1165,6 +1165,16 @@ static bool ta_tree_kernel_intrinsic(uint32_t intrinsic)
     return false;
 }
 
+bool ta_tree_kernel(const ta_ir *ir)
+{
+    for (uint32_t node = 0; node < ir->count; ++node) {
+        uint8_t kind = ir->nodes[node].kind;
+        if (kind == TA_IR_CALL_DEFINITION || kind == TA_IR_CALL_INDIRECT ||
+            (kind == TA_IR_CALL_INTRINSIC && !ta_tree_kernel_intrinsic(ir->nodes[node].index))) return false;
+    }
+    return true;
+}
+
 /* What ta_tree_math_guard takes: the lowering as it was before the first body, and that body. */
 typedef struct {
     const ta_tree_lowering *start;
@@ -1182,13 +1192,7 @@ static uint32_t ta_tree_math_guard(ta_tree_lowering *lowering, ta_tree_math_bodi
 {
     ta_ir *ir = &lowering->ir;
     ta_tree_widening *widening = lowering->widening;
-    bool kernel = lowering->generic != NULL;
-    for (uint32_t node = 0; kernel && node < ir->count; ++node) {
-        uint8_t kind = ir->nodes[node].kind;
-        kernel = kind != TA_IR_CALL_DEFINITION && kind != TA_IR_CALL_INDIRECT &&
-            (kind != TA_IR_CALL_INTRINSIC || ta_tree_kernel_intrinsic(ir->nodes[node].index));
-    }
-    if (!kernel) {
+    if (lowering->generic == NULL || !ta_tree_kernel(ir)) {
         widening->generic_math = true;
         widening->asked = true;
         return 0;

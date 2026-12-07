@@ -569,6 +569,9 @@ bool ta_tree_covered(const ta_syntax *syntax, const ta_tree_case *const *cases, 
 /* Whether every node of the source has a case and none is one the parser inserted: then every
  * subtree is covered, and ta_tree_covered need not walk one. */
 bool ta_tree_covers(const ta_resolved_source *resolved, const ta_tree_case *const *cases);
+/* Whether the code lowered so far is a kernel's: it calls no function and no intrinsic that may
+ * run guest code (ta_tree_math_guard). */
+bool ta_tree_kernel(const ta_ir *ir);
 /* Fills cases (TA_GRAMMAR_SYMBOL_COUNT entries) from the families' rows. */
 void ta_tree_case_table(const ta_tree_case **cases);
 
