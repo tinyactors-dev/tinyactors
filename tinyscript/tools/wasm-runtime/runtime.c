@@ -211,6 +211,10 @@ static void ta_host_enter(ta_tinyscript_executor *state)
     state->resume_kind = TA_TINYSCRIPT_NEXT;
     state->started = true;
     state->collect_below = 0;
+    /* The engine's code is not metered, so an intrinsic it calls takes as many steps as a nested run
+     * may (d-native-fuel): with none, a compile would pause and finish in the next run, after its
+     * caller's failure branch (ShadowRealm's evaluate turned its SyntaxError into a TypeError). */
+    state->native.journal.fuel = UINT64_MAX / 2;
     ta_host.home = ta_host.base = 0;
     ta_host.stack = ta_wasm_stack_top();
 }
