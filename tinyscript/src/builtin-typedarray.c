@@ -55,6 +55,11 @@ bool ta_detached_error(ta_tinyscript_executor *state)
     return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform this operation on a detached ArrayBuffer");
 }
 
+bool ta_immutable_error(ta_tinyscript_executor *state)
+{
+    return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot write to, resize or detach an immutable ArrayBuffer");
+}
+
 /* IsTypedArrayOutOfBounds (10.4.5.12): its ArrayBuffer was detached, or a resize left it outside. */
 static bool ta_out_of_bounds(const ta_byte_box *box)
 {
@@ -218,6 +223,14 @@ static bool ta_new_store(ta_tinyscript_executor *state, size_t length, uint32_t 
     return true;
 }
 
+/* The ArrayBuffer a value is, or NULL. */
+static ta_buffer_box *ta_buffer_at(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) != TA_RECORD) return NULL;
+    ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
+    return object && object->value.ordinary.brand == TA_BRAND_ARRAYBUFFER ? (ta_buffer_box *)object->value.ordinary.record : NULL;
+}
+
 /* What a new typed array views: its element type and byte length, a stretch of a store or, for no
  * store, new zero bytes; and the ArrayBuffer of the store when there is one already (0 for none). */
 typedef struct { size_t length; uint32_t store, offset, buffer; uint8_t type; bool tracking; } ta_byte_view;
@@ -236,6 +249,9 @@ static ta_byte_box *ta_new_bytes(ta_tinyscript_executor *state, ta_byte_view vie
     }
     *box = (ta_byte_box){.ordinary = {.prototype = prototype, .indices = ta_bigint_type(view.type) ? TA_INDICES_BIGINT : TA_INDICES_BYTES}, .store = view.store, .offset = view.offset,
         .buffer = view.buffer, .declared = (uint32_t)view.length, .type = view.type, .tracking = view.tracking};
+    if (view.buffer) box->immutable = ta_buffer_at(state, ta_pack_value(TA_RECORD, view.buffer))->immutable;
+    /* An immutable view's elements are read-only, for a write that reaches them through the chain. */
+    if (box->immutable) ta_note_read_only_field(state);
     if (view.length) {
         const ta_object *store = ta_handle_slot(state, view.store);
         box->bytes = (ta_bytes){store->value.string.storage->data + view.offset, view.length};
@@ -243,14 +259,6 @@ static ta_byte_box *ta_new_bytes(ta_tinyscript_executor *state, ta_byte_view vie
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD,
             .value.ordinary = {.record = &box->ordinary, .brand = TA_BRAND_UINT8ARRAY}})) return NULL;
     return ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state))) ? box : NULL;
-}
-
-/* The ArrayBuffer a value is, or NULL. */
-static ta_buffer_box *ta_buffer_at(const ta_tinyscript_executor *state, ta_binary64 value)
-{
-    if (ta_tag_kind(value.bits) != TA_RECORD) return NULL;
-    ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
-    return object && object->value.ordinary.brand == TA_BRAND_ARRAYBUFFER ? (ta_buffer_box *)object->value.ordinary.record : NULL;
 }
 
 /* A new ArrayBuffer over the store (0 for none) of length bytes, with the prototype
@@ -930,6 +938,12 @@ bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_cal
     if (entry < 0) return ta_bounds_error(state, box);
     size_t length = (size_t)entry;
     ta_binary64 first = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
+    /* ValidateTypedArray for a write: the methods that change the receiver refuse an immutable one
+     * before they read an argument; sort checks its comparator first. */
+    bool writes = id == TA_NATIVE_PROTO_TYPEDARRAY_FILL || id == TA_NATIVE_PROTO_TYPEDARRAY_COPYWITHIN ||
+        id == TA_NATIVE_PROTO_TYPEDARRAY_REVERSE || id == TA_NATIVE_PROTO_TYPEDARRAY_SET ||
+        (id == TA_NATIVE_PROTO_TYPEDARRAY_SORT && (ta_tag_kind(first.bits) == TA_VOID || ta_callable(first)));
+    if (writes && box->immutable) return ta_immutable_error(state);
     switch (id) {
         case TA_NATIVE_PROTO_TYPEDARRAY_AT: {
             double relative;
@@ -975,6 +989,7 @@ bool ta_typedarray_store(ta_tinyscript_executor *state, ta_record *record, const
     /* TypedArraySetElement (10.4.5.16): converted first, then stored if the index is still valid. A
      * conversion runs no guest code and moves nothing, so the record stays good. */
     const ta_byte_box *box = (const ta_byte_box *)record;
+    if (box->immutable) return ta_immutable_error(state); /* Its [[Set]] is false, before any conversion. */
     uint8_t buffer[8];
     if (!ta_store_value(state, (ta_binary64){.bits = pair->value}, (ta_element_slot){buffer, box->type})) return false;
     if (ta_valid_index(box, &pair->key)) ta_copy(ta_element_at(box, (size_t)pair->key.value), buffer, ta_element_size(box->type));
@@ -1000,6 +1015,9 @@ bool ta_typedarray_access(ta_tinyscript_executor *state, const ta_typed_access *
     if (access->intrinsic == TA_INTRINSIC_PROPERTY_HAS) return ta_push(state, valid);
     if (access->intrinsic != TA_INTRINSIC_PROPERTY_WRITE)
         return valid ? ta_push_element(state, box, (size_t)access->key->value) : ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    /* An immutable one's [[Set]] is false for its own elements and for a valid index of another
+     * receiver (OrdinarySet meets a read-only element); a strict assignment throws. */
+    if (box->immutable && (valid || access->target.bits == access->receiver.bits)) return ta_immutable_error(state);
     /* [[Set]] (10.4.5.5) with another receiver: an invalid index is ignored; a valid one is an
      * ordinary set on that receiver (OrdinarySet, as Reflect.set makes it). */
     if (access->target.bits != access->receiver.bits) {
@@ -1061,6 +1079,8 @@ bool ta_typed_species_result(ta_tinyscript_executor *state, const ta_typed_speci
     const ta_byte_box *made = ta_byte_array_at(state, species->made), *exemplar = ta_byte_array_at(state, species->exemplar);
     if (!made) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a typed array.");
     if (ta_out_of_bounds(made)) return ta_bounds_error(state, made);
+    /* Every caller writes the result's elements. */
+    if (made->immutable) return ta_immutable_error(state);
     if ((double)ta_count(made) < species->length)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "The species constructor made a typed array that is too short");
     if (exemplar && ta_bigint_type(made->type) != ta_bigint_type(exemplar->type))
@@ -1334,6 +1354,7 @@ static bool ta_buffer_transfer(ta_tinyscript_executor *state, const ta_typedarra
         return false;
     const ta_buffer_box *source = ta_buffer_at(state, call->receiver);
     if (source->detached) return ta_detached_error(state);
+    if (source->immutable) return ta_immutable_error(state);
     bool resizable = source->resizable && call->id == TA_NATIVE_PROTO_ARRAYBUFFER_TRANSFER;
     uint32_t most = source->max_length;
     if (resizable && length > most) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array buffer length");
@@ -1352,7 +1373,37 @@ static bool ta_buffer_transfer(ta_tinyscript_executor *state, const ta_typedarra
     ta_buffer_box *buffer = ta_buffer_at(state, ta_pack_value(TA_RECORD, made));
     buffer->resizable = resizable;
     buffer->max_length = resizable ? most : (uint32_t)count;
+    buffer->immutable = call->id == TA_NATIVE_PROTO_ARRAYBUFFER_TRANSFERTOIMMUTABLE;
     ta_detach_store(state, (ta_store_owner){(uint32_t)ta_unpack_scalar(call->receiver), old});
+    return true;
+}
+
+/* ArrayBuffer.prototype.sliceToImmutable (the immutable ArrayBuffer proposal): a new immutable
+ * ArrayBuffer with a copy of the bytes from start to end, resolved against the length before the
+ * conversions; a TypeError when they detach the buffer, a RangeError when they shrink it below end. */
+static bool ta_buffer_slice_immutable(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+{
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    ta_native_arguments args = call->args;
+    if (ta_buffer_at(state, call->receiver)->detached) return ta_detached_error(state);
+    double before = ta_buffer_at(state, call->receiver)->length;
+    if (!ta_replay_snapshot(state, &before)) return false;
+    size_t length = (size_t)before, start = 0, end = length;
+    if (!ta_relative_argument(state, args.count ? args.values[0] : undefined, (ta_relative_index){length, &start}) ||
+        !ta_relative_argument(state, args.count > 1 ? args.values[1] : undefined, (ta_relative_index){length, &end})) return false;
+    const ta_buffer_box *source = ta_buffer_at(state, call->receiver);
+    if (source->detached) return ta_detached_error(state);
+    size_t count = end > start ? end - start : 0;
+    if (count && end > source->length) return ta_language_error(state, TA_ERROR_RANGEERROR, "The ArrayBuffer is shorter than the end of the slice");
+    uint32_t store = 0;
+    if (count && !ta_new_store(state, count, &store)) return false;
+    source = ta_buffer_at(state, call->receiver);
+    if (count)
+        ta_copy(((const ta_object *)ta_handle_slot(state, store))->value.string.storage->data,
+            ((const ta_object *)ta_handle_slot(state, source->store))->value.string.storage->data + start, count);
+    uint32_t made = ta_new_buffer(state, (ta_buffer_shape){store, (uint32_t)count, undefined});
+    if (!made) return false;
+    ta_buffer_at(state, ta_pack_value(TA_RECORD, made))->immutable = true;
     return true;
 }
 
@@ -1370,9 +1421,12 @@ bool ta_arraybuffer_method(ta_tinyscript_executor *state, const ta_typedarray_ca
             return ta_push_slot(state, ta_pack_value(TA_NUMBER, buffer->detached ? 0 : buffer->resizable ? buffer->max_length : buffer->length));
         case TA_NATIVE_GET_ARRAYBUFFER_RESIZABLE: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, buffer->resizable));
         case TA_NATIVE_GET_ARRAYBUFFER_DETACHED: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, buffer->detached));
+        case TA_NATIVE_GET_ARRAYBUFFER_IMMUTABLE: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, buffer->immutable));
         case TA_NATIVE_PROTO_ARRAYBUFFER_SLICE: return ta_buffer_slice(state, call);
+        case TA_NATIVE_PROTO_ARRAYBUFFER_SLICETOIMMUTABLE: return ta_buffer_slice_immutable(state, call);
         case TA_NATIVE_PROTO_ARRAYBUFFER_RESIZE: return ta_buffer_resize(state, call);
         case TA_NATIVE_PROTO_ARRAYBUFFER_TRANSFER: case TA_NATIVE_PROTO_ARRAYBUFFER_TRANSFERTOFIXEDLENGTH:
+        case TA_NATIVE_PROTO_ARRAYBUFFER_TRANSFERTOIMMUTABLE:
             return ta_buffer_transfer(state, call);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
@@ -1393,6 +1447,7 @@ bool ta_arraybuffer_prototype(ta_tinyscript_executor *state)
     static const struct { const char *name; uint32_t getter; } getters[] = {
         {"byteLength", TA_NATIVE_GET_ARRAYBUFFER_BYTELENGTH}, {"maxByteLength", TA_NATIVE_GET_ARRAYBUFFER_MAXBYTELENGTH},
         {"resizable", TA_NATIVE_GET_ARRAYBUFFER_RESIZABLE}, {"detached", TA_NATIVE_GET_ARRAYBUFFER_DETACHED},
+        {"immutable", TA_NATIVE_GET_ARRAYBUFFER_IMMUTABLE},
     };
     for (size_t index = 0; index < sizeof getters / sizeof getters[0]; ++index) {
         ta_key key;
@@ -1496,6 +1551,9 @@ static bool ta_view_value(ta_tinyscript_executor *state, const ta_typedarray_cal
     double index, number = 0;
     uint64_t bits = 0;
     bool little, big = type == TA_ELEMENT_BIGINT64 || type == TA_ELEMENT_BIGUINT64;
+    /* SetViewValue checks the buffer can be written before it reads an argument. */
+    if (store && ((const ta_buffer_box *)ta_record_at(state, ta_data_view_at(state, call->receiver)->buffer))->immutable)
+        return ta_immutable_error(state);
     if (!ta_index_of(state, args.count ? args.values[0] : undefined, &index)) return false;
     ta_binary64 value = args.count > 1 ? args.values[1] : undefined;
     if (store && !(big ? ta_bigint_bits_of(state, value, &bits) : ta_number_of(state, value, &number))) return false;

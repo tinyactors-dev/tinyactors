@@ -4013,7 +4013,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     if (obj != NULL && obj->value.ordinary.record->indices == TA_INDICES_BYTES) {
                         const ta_byte_box *box = (const ta_byte_box *)obj->value.ordinary.record;
                         double d = key.number;
-                        if (d >= 0 && d < (double)(box->bytes.length / ta_element_size(box->type)) && d == (double)(size_t)d) {
+                        if (!box->immutable && d >= 0 && d < (double)(box->bytes.length / ta_element_size(box->type)) && d == (double)(size_t)d) {
                             const ta_byte_box *writable = (const ta_byte_box *)ta_writable_record(invocation, &box->ordinary);
                             if (writable != NULL) {
                                 size_t size = ta_element_size(writable->type);

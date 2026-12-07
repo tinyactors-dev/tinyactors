@@ -387,16 +387,24 @@ typedef struct {
     bool detached; /* Its ArrayBuffer was detached: no store, no bytes (ta_detach_store). */
     bool tracking; /* It views a resizable ArrayBuffer from its offset to the end, whatever the length (length-tracking). */
     bool out_of_bounds; /* A resize left it outside its ArrayBuffer: no bytes until a resize brings it back (IsTypedArrayOutOfBounds). */
+    bool immutable; /* It views an immutable ArrayBuffer: its elements are read-only and permanent. */
 } ta_byte_box;
 
 /* An ArrayBuffer (ECMA-262 25.1): an ordinary record and the store of its bytes (0 for none), the
  * same store the typed arrays made from it view; a detached one has neither store nor length. A
- * resizable one has its maximum length; a resize gives it a new store of the new length. */
+ * resizable one has its maximum length; a resize gives it a new store of the new length. An
+ * immutable one (transferToImmutable, sliceToImmutable) is never written, resized or detached. */
 typedef struct {
     ta_record ordinary;
     uint32_t store, length, max_length;
-    bool detached, resizable;
+    bool detached, resizable, immutable;
 } ta_buffer_box;
+
+/* Whether a record is a typed array over an immutable ArrayBuffer. */
+static inline bool ta_immutable_view(const ta_record *record)
+{
+    return record && ta_typed_indices(record) && ((const ta_byte_box *)(const void *)record)->immutable;
+}
 
 /* A DataView (25.3): an ordinary record, the handle of its ArrayBuffer and the stretch it views;
  * a tracking one views a resizable ArrayBuffer from its offset to the end, whatever the length. */
@@ -1553,6 +1561,7 @@ ta_byte_box *ta_byte_array_at(const ta_tinyscript_executor *state, ta_binary64 v
  * writing its elements gives (IsTypedArrayOutOfBounds, IsDetachedBuffer). */
 bool ta_detached_view(const ta_tinyscript_executor *state, ta_binary64 value);
 bool ta_detached_error(ta_tinyscript_executor *state);
+bool ta_immutable_error(ta_tinyscript_executor *state);
 /* A new Uint8Array of length zero bytes with the prototype (Uint8Array.prototype when it is not an
  * object), pushed; its record, or NULL when it failed (a RangeError for a length out of range). */
 ta_byte_box *ta_new_byte_array(ta_tinyscript_executor *state, double length, ta_binary64 prototype);

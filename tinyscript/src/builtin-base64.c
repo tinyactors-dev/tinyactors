@@ -323,6 +323,7 @@ static bool ta_decode_into(ta_tinyscript_executor *state, const ta_typedarray_ca
     if (!hex && !ta_read_base64_options(state, call->args.count > 1 ? call->args.values[1] : undefined, &options)) return false;
     ta_byte_box *box;
     if (!ta_uint8_bytes(state, call->receiver, &box)) return false;
+    if (box->immutable) return ta_immutable_error(state);
     ta_decode_request request = {.hex = hex, .url = options.url, .last = options.last, .out = (uint8_t *)(uintptr_t)box->bytes.data,
                                  .most = box->bytes.length};
     ta_decode_result result = ta_decode(state, string, &request);

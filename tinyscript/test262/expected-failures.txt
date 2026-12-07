@@ -247,13 +247,14 @@ built-ins/Array/prototype/unshift/set-length-array-length-is-non-writable.js
 built-ins/Array/prototype/with/length-decreased-while-iterating.js
 built-ins/Array/prototype/with/length-increased-while-iterating.js
 
-# built-ins/ArrayBuffer: 13 failing (runtime-error 13); most often unsupported runtime operation: a species constructor other than the default (a native calls no guest code)
+# built-ins/ArrayBuffer: 14 failing (runtime-error 14); most often unsupported runtime operation: a species constructor other than the default (a native calls no guest code)
 built-ins/ArrayBuffer/data-allocation-after-object-creation.js
 built-ins/ArrayBuffer/options-maxbytelength-data-allocation-after-object-creation.js
 built-ins/ArrayBuffer/options-maxbytelength-object.js
 built-ins/ArrayBuffer/options-maxbytelength-poisoned.js
 built-ins/ArrayBuffer/prototype-from-newtarget.js
 built-ins/ArrayBuffer/prototype/slice/species-is-not-constructor.js
+built-ins/ArrayBuffer/prototype/slice/species-returns-immutable-arraybuffer.js
 built-ins/ArrayBuffer/prototype/slice/species-returns-larger-arraybuffer.js
 built-ins/ArrayBuffer/prototype/slice/species-returns-not-arraybuffer.js
 built-ins/ArrayBuffer/prototype/slice/species-returns-same-arraybuffer.js
@@ -619,7 +620,7 @@ built-ins/Symbol/for/description.js
 built-ins/Symbol/for/to-string-err.js
 built-ins/Symbol/prototype/description/this-val-non-symbol.js
 
-# built-ins/TypedArray: 74 failing (runtime-error 74); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/TypedArray: 75 failing (runtime-error 75); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/TypedArray/from/arylk-get-length-error.js
 built-ins/TypedArray/from/arylk-to-length-error.js
 built-ins/TypedArray/from/iterated-array-changed-by-tonumber.js
@@ -669,6 +670,7 @@ built-ins/TypedArray/prototype/slice/coerced-start-end-shrink.js
 built-ins/TypedArray/prototype/slice/resize-count-bytes-to-zero.js
 built-ins/TypedArray/prototype/slice/return-abrupt-from-end.js
 built-ins/TypedArray/prototype/slice/return-abrupt-from-start.js
+built-ins/TypedArray/prototype/slice/speciesctor-destination-backed-by-immutable-buffer.js
 built-ins/TypedArray/prototype/slice/tointeger-end.js
 built-ins/TypedArray/prototype/slice/tointeger-start.js
 built-ins/TypedArray/prototype/sort/sort-tonumber.js
@@ -695,7 +697,7 @@ built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor-thro
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species.js
 
-# built-ins/TypedArrayConstructors: 78 failing (runtime-error 78); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/TypedArrayConstructors: 82 failing (runtime-error 82); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/byteoffset-to-number-detachbuffer.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/byteoffset-to-number-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/custom-proto-access-throws.js
@@ -742,6 +744,7 @@ built-ins/TypedArrayConstructors/from/BigInt/property-abrupt-completion.js
 built-ins/TypedArrayConstructors/from/BigInt/set-value-abrupt-completion.js
 built-ins/TypedArrayConstructors/from/arylk-get-length-error.js
 built-ins/TypedArrayConstructors/from/arylk-to-length-error.js
+built-ins/TypedArrayConstructors/from/custom-ctor-returns-immutable-arraybuffer.js
 built-ins/TypedArrayConstructors/from/property-abrupt-completion.js
 built-ins/TypedArrayConstructors/from/set-value-abrupt-completion.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/detached-buffer-throws-realm.js
@@ -756,6 +759,8 @@ built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-valid-index-prototy
 built-ins/TypedArrayConstructors/internals/Set/BigInt/tonumber-value-detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/tonumber-value-throws.js
 built-ins/TypedArrayConstructors/internals/Set/detached-buffer.js
+built-ins/TypedArrayConstructors/internals/Set/immutable-buffer-key-is-canonical-prototype-chain-strict.js
+built-ins/TypedArrayConstructors/internals/Set/immutable-buffer-key-is-canonical-strict.js
 built-ins/TypedArrayConstructors/internals/Set/key-is-canonical-invalid-index-prototype-chain-set.js
 built-ins/TypedArrayConstructors/internals/Set/key-is-out-of-bounds-receiver-is-proto.js
 built-ins/TypedArrayConstructors/internals/Set/key-is-valid-index-prototype-chain-set.js
@@ -770,15 +775,17 @@ built-ins/TypedArrayConstructors/of/BigInt/custom-ctor.js
 built-ins/TypedArrayConstructors/of/BigInt/new-instance-using-custom-ctor.js
 built-ins/TypedArrayConstructors/of/argument-number-value-throws.js
 built-ins/TypedArrayConstructors/of/custom-ctor-does-not-instantiate-ta-throws.js
+built-ins/TypedArrayConstructors/of/custom-ctor-returns-immutable-arraybuffer.js
 built-ins/TypedArrayConstructors/of/custom-ctor-returns-other-instance.js
 built-ins/TypedArrayConstructors/of/custom-ctor-returns-smaller-instance-throws.js
 built-ins/TypedArrayConstructors/of/custom-ctor.js
 built-ins/TypedArrayConstructors/of/new-instance-using-custom-ctor.js
 
-# built-ins/Uint8Array: 5 failing (runtime-error 5); most often unsupported runtime operation: a Base64 option that is a getter (a native calls no guest code)
+# built-ins/Uint8Array: 6 failing (runtime-error 6); most often unsupported runtime operation: a Base64 option that is a getter (a native calls no guest code)
 built-ins/Uint8Array/fromBase64/option-coercion.js
 built-ins/Uint8Array/prototype/setFromBase64/detached-buffer.js
 built-ins/Uint8Array/prototype/setFromBase64/option-coercion.js
+built-ins/Uint8Array/prototype/setFromBase64/throws-when-target-is-backed-by-immutable-arraybuffer.js
 built-ins/Uint8Array/prototype/toBase64/detached-buffer.js
 built-ins/Uint8Array/prototype/toBase64/option-coercion.js
 

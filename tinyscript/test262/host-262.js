@@ -11,9 +11,12 @@ import { evaluateScript } from "tinyscript:compiler";
 export function host262() {
   // Read now, before a test can replace it.
   var transfer = ArrayBuffer.prototype.transfer;
+  var detached = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "detached").get;
   var host = {
-    // DetachArrayBuffer (ECMA-262 25.1.3.5): transfer detaches its receiver.
+    // DetachArrayBuffer (ECMA-262 25.1.3.5): transfer detaches its receiver. Detaching a
+    // detached buffer does nothing, where transfer would throw.
     detachArrayBuffer: function (buffer) {
+      if (detached.call(buffer)) return null;
       transfer.call(buffer);
       return null;
     },

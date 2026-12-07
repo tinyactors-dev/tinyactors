@@ -536,6 +536,7 @@ bool ta_readonly_property(const ta_tinyscript_executor *state, ta_binary64 recei
         return stored && stored->read_only;
     }
     if (!ta_callable(holder) && ta_tag_kind(holder.bits) != TA_RECORD) return false;
+    if (!ta_callable(holder) && ta_numeric_key(key) && ta_immutable_view(ta_record_at(state, (uint32_t)holder.bits))) return true;
     const ta_key *stored = ta_own_key(ta_callable(holder) ? ta_cached_function_record(state, holder) : ta_record_at(state, (uint32_t)holder.bits), key);
     return stored && (stored->host_owned || stored->read_only);
 }

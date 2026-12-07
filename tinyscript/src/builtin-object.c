@@ -154,8 +154,10 @@ bool ta_integrity_level(ta_tinyscript_executor *state, ta_binary64 argument, uin
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     /* A typed array's elements are configurable and writable, and a definition that changes either
-     * fails (10.4.5.3): sealing or freezing one with elements throws, and it is neither sealed nor frozen. */
-    if (source.byte_indices && source.indices) {
+     * fails (10.4.5.3): sealing or freezing one with elements throws, and it is neither sealed nor frozen.
+     * An immutable one's elements are already read-only and permanent. */
+    if (source.byte_indices && source.indices &&
+        !(kind == TA_RECORD && ta_immutable_view(ta_record_at(state, (uint32_t)target.bits)))) {
         if (!modify) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot freeze or seal a typed array with elements");
     }
@@ -276,6 +278,8 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
         if (typed && ta_typed_indices(typed) && ta_numeric_key(&property->key)) {
             /* A typed array's [[Set]] of a numeric key (10.4.5.5): its element when it is the receiver;
              * else nothing for an index that is not valid, and an ordinary set on the receiver for one that is. */
+            /* An immutable one's element is read-only: false for it, as for a valid index below. */
+            if (ta_immutable_view(typed) && (holder.bits == owner.bits || ta_typed_valid_index(typed, &property->key))) return true;
             if (holder.bits == owner.bits) {
                 ta_record *element = ta_writable_record(state, typed);
                 if (!element) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -441,9 +445,9 @@ static bool ta_descriptor_for(ta_tinyscript_executor *state, ta_binary64 receive
     ta_binary64 value;
     const ta_record *owner = ta_tag_kind(receiver.bits) == TA_RECORD ? ta_record_at(state, (uint32_t)receiver.bits) : NULL;
     bool element = owner && ta_typed_indices(owner) && ta_numeric_key(key);
-    if (element) { /* A typed array's element (10.4.5.1): writable, enumerable and configurable. */
+    if (element) { /* A typed array's element (10.4.5.1): writable, enumerable and configurable, unless immutable. */
         if (!ta_typed_get(state, (ta_typed_element){owner, key}, &value.bits)) return false;
-        flags.permanent = false;
+        flags.permanent = flags.read_only = ta_immutable_view(owner);
     } else if (owner) {
         if (!ta_record_own(owner, key, &value.bits))
             return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -642,7 +646,19 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition
     bool accessor = ta_desc_has(&input, TA_DESC_GET) || ta_desc_has(&input, TA_DESC_SET);
     if (record && __builtin_expect(ta_typed_indices(record), 0) && ta_numeric_key(&key)) {
         /* A typed array's numeric key (10.4.5.3): only a valid index, kept configurable, enumerable,
-         * writable and data; a value is stored as [[Set]] stores it. */
+         * writable and data; a value is stored as [[Set]] stores it. An immutable one's elements are
+         * read-only and permanent: only a descriptor that changes nothing is accepted. */
+        if (ta_immutable_view(record)) {
+            bool same = ta_typed_valid_index(record, &key) && !ta_desc_bool(&input, TA_DESC_CONFIGURABLE, false) &&
+                ta_desc_bool(&input, TA_DESC_ENUMERABLE, true) && !accessor && !ta_desc_bool(&input, TA_DESC_WRITABLE, false);
+            if (same && ta_desc_has(&input, TA_DESC_VALUE)) {
+                ta_binary64 current;
+                if (!ta_typed_get(state, (ta_typed_element){record, &key}, &current.bits) ||
+                    !ta_same_value(state, current, input.values[TA_DESC_VALUE])) return false;
+                same = ta_unpack_scalar(ta_pop_slot(state)) != 0;
+            }
+            return ta_definition_result(state, (ta_definition_answer){method, target, same});
+        }
         bool accepted = ta_typed_valid_index(record, &key) && ta_desc_bool(&input, TA_DESC_CONFIGURABLE, true) &&
             ta_desc_bool(&input, TA_DESC_ENUMERABLE, true) && !accessor && ta_desc_bool(&input, TA_DESC_WRITABLE, true);
         if (accepted && ta_desc_has(&input, TA_DESC_VALUE)) {

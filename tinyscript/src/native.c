@@ -274,6 +274,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
             return ta_typedarray_method(state, &(ta_typedarray_call){id, receiver, args});
         case TA_NATIVE_GLOBAL_ARRAYBUFFER: case TA_NATIVE_STATIC_ARRAYBUFFER_ISVIEW: case TA_NATIVE_GET_ARRAYBUFFER_BYTELENGTH:
         case TA_NATIVE_GET_ARRAYBUFFER_MAXBYTELENGTH: case TA_NATIVE_GET_ARRAYBUFFER_RESIZABLE: case TA_NATIVE_GET_ARRAYBUFFER_DETACHED:
+        case TA_NATIVE_GET_ARRAYBUFFER_IMMUTABLE:
             return ta_arraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
         case TA_NATIVE_GET_ITERATOR_TOSTRINGTAG: case TA_NATIVE_SET_ITERATOR_TOSTRINGTAG:
             return ta_iterator_tag(state, &(ta_method_call){id, receiver, arg, ta_pack_value(TA_VOID, 0)});
@@ -1191,6 +1192,8 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         /* A comparator, or a proxy's traps, run on the sort driver (visit.c). */
         unsigned mode = id == TA_NATIVE_PROTO_TYPEDARRAY_SORT ? TA_SORT_TYPED : id == TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED ?
             TA_SORT_TYPED_COPY : id == TA_NATIVE_PROTO_ARRAY_SORT ? TA_SORT_ARRAY : TA_SORT_ARRAY_COPY;
+        const ta_byte_box *sorted = mode == TA_SORT_TYPED ? ta_byte_array_at(state, frame[0]) : NULL;
+        if (sorted && sorted->immutable && (!count || ta_callable(frame[2]))) return ta_immutable_error(state);
         bool driven;
         if (!ta_sort_start(state, &(ta_sort_request){frame[0], count ? frame[2] : ta_pack_value(TA_VOID, 0), mode, base, truth_result}, &driven))
             return false;

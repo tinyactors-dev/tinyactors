@@ -623,6 +623,10 @@ ta_own_attributes ta_own_attributes_of(const ta_tinyscript_executor *state, ta_k
         const ta_record *record = ta_record_at(state, ref);
         if (!record) return TA_PROPERTY_INVALID;
         stored = ta_own_key(record, key);
+        if (stored && ta_immutable_view(record) && ta_numeric_key(key)) { /* An element of an immutable buffer. */
+            flags->read_only = flags->permanent = true;
+            return TA_PROPERTY_ENUMERABLE;
+        }
     } else if (kind == TA_ARRAY) {
         const ta_array *array = ta_array_at(state, ref);
         if (!array) return TA_PROPERTY_INVALID;
