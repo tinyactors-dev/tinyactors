@@ -112,6 +112,46 @@
   }
 }
 
+/* ---------------------------------------------------- news post reading column
+   Give news posts one consistent, centered editorial column (~760px) so the
+   hero, headings, prose, lists, code blocks, and embedded charts share the
+   exact same horizontal edges instead of alternating between 680px and 1120px. */
+main:has(.hero__author) {
+  --news-column: 48rem;
+}
+main:has(.hero__author) .wrap {
+  max-width: calc(var(--news-column) + 2 * var(--space-6));
+}
+main:has(.hero__author) .section__body > .prose,
+main:has(.hero__author) .section__body > .items,
+main:has(.hero__author) .section__body > .problem,
+main:has(.hero__author) .image {
+  max-width: none;
+}
+main:has(.hero__author) .hero__lede {
+  max-width: none;
+}
+main:has(.hero__author) .comparison__row {
+  grid-template-columns: 1fr auto;
+}
+main:has(.hero__author) .comparison__bars {
+  grid-column: 1 / -1;
+  grid-row: auto;
+}
+main:has(.hero__author) .comparison__verdict {
+  grid-column: auto;
+  grid-row: auto;
+  text-align: right;
+}
+main:has(.hero__author) .progress {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 560px) {
+  main:has(.hero__author) .progress {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* The reference's area tables (four columns): a feature's notes are sentences, so its column
    wraps in body text; the kit's cells are measurements, set in one line. */
 .reference .table td:nth-child(3):nth-last-child(2) { white-space: normal; font-family: var(--font-sans); font-size: var(--fs-14); min-width: 36ch; line-height: 1.5; }
