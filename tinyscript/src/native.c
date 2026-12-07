@@ -1576,7 +1576,8 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         if (!ta_species_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}, &driven)) return false;
         if (driven) return true;
     }
-    if (__builtin_expect(state->hot.has_proxies || state->hot.has_guest_accessors, 0) && !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+    if (__builtin_expect(state->hot.has_proxies || state->hot.has_guest_accessors, 0) && !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        !ta_elements_plain(state, frame[0])) {
         bool driven; /* A Proxy receiver or an index accessor runs on the element driver (elements.c). */
         if (!ta_elements_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}, &driven)) return false;
         if (driven) return true;

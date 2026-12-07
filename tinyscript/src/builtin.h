@@ -622,6 +622,10 @@ typedef struct {
     /* A prototype whose Object.keys lists nothing (a for-in reaching Object.prototype), while no
      * prototype has been written since (field_epoch). */
     struct { uint32_t prototype, epoch; } keyless;
+    /* A prototype whose chain holds no index accessor and no Proxy, while no prototype has been
+     * written since (field_epoch): an array that inherits from it and has no accessor of its own
+     * runs Array.prototype's element methods in the native (ta_elements_plain). */
+    struct { uint64_t parent; uint32_t epoch; } plain_chain;
     /* A read a record of the layout with the prototype finds on its chain, not on itself (the layout
      * holds no such key), while no prototype has been written since (field_epoch). */
     ta_inherited_read inherited[TA_INHERITED_CACHE_SIZE];
@@ -2514,6 +2518,7 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
         ta_zero(hot->typed_lengths, sizeof hot->typed_lengths);
         ta_zero(hot->inherited, sizeof hot->inherited);
         hot->keyless.prototype = 0;
+        hot->plain_chain.parent = 0;
         hot->field_epoch = 1;
     }
 }
@@ -2537,6 +2542,23 @@ static inline void ta_invalidate_record_fields(ta_tinyscript_executor *state, co
     uint32_t has = ta_object_cache_set(id, TA_HAS_CACHE_SIZE);
     for (unsigned i = has; i < has + TA_FIELD_CACHE_WAYS; ++i)
         if (hot->has_fields[i].object == id) hot->has_fields[i].object = 0;
+}
+
+/* An array's prototype as ta_parent_ref answers it. */
+static inline uint64_t ta_array_parent(const ta_tinyscript_executor *state, const ta_array *array)
+{
+    return array->prototype.bits ? array->prototype.bits : ta_pack_value(TA_ARRAY, ta_hot_view(state)->well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE]).bits;
+}
+
+/* Whether receiver is an array with no accessor of its own whose chain is plain_chain's: the element
+ * methods meet no getter or Proxy there, and run in the native. */
+static inline bool ta_elements_plain(const ta_tinyscript_executor *state, ta_binary64 receiver)
+{
+    if (ta_tag_kind(receiver.bits) != TA_ARRAY) return false;
+    const ta_hot_state *hot = ta_hot_view(state);
+    const ta_array *array = ta_array_at(state, ta_unpack_scalar(receiver));
+    return array && !array->has_own_accessors && hot->plain_chain.epoch == hot->field_epoch &&
+        hot->plain_chain.parent == ta_array_parent(state, array);
 }
 
 static inline void ta_mark_prototype(ta_tinyscript_executor *state, ta_binary64 parent)

@@ -36,6 +36,15 @@ export function main() {
   if (JSON.stringify(Array.prototype.toReversed.call(order)) !== '["c","b","a"]') return 12;
   if (reads.join() !== "0,2,2,0") return 13;
 
+  // A plain cart's searches run in the native, which remembers its chain as plain; an index getter
+  // added to Array.prototype afterwards is still met through the cart's hole.
+  const cart = ["sku-1", , "sku-3"];
+  if (cart.indexOf("sku-2") !== -1 || cart.includes("sku-2")) return 15;
+  Object.defineProperty(Array.prototype, "1", { get() { return "sku-2"; }, configurable: true });
+  const found = cart.indexOf("sku-2");
+  delete Array.prototype[1];
+  if (found !== 1 || cart.includes("sku-2")) return 16;
+
   // A push past the array's end reaches a setter on Array.prototype, which keeps the value.
   const kept = [];
   Object.defineProperty(Array.prototype, "5", { set(v) { kept.push(v); }, configurable: true });

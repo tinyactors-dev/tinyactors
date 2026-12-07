@@ -652,17 +652,45 @@ static unsigned ta_elements_mode(uint32_t id)
     return mode;
 }
 
-/* Whether object holds an accessor under an index key: found; false with an error pending. */
+/* Whether object holds an accessor under an index key: found; false with an error pending. An
+ * array's accessors are marked on it (one under a name counts too). */
 static bool ta_elements_index_accessor(ta_tinyscript_executor *state, ta_binary64 object, bool *found)
 {
-    ta_own_source data = {0};
     *found = false;
+    if (ta_tag_kind(object.bits) == TA_ARRAY) {
+        const ta_array *array = ta_array_at(state, ta_unpack_scalar(object));
+        *found = !array || array->has_own_accessors;
+        return true;
+    }
+    ta_own_source data = {0};
     if (!ta_own_source_for(state, object, &data)) return false;
     if (data.byte_indices || data.string.units.length) return true; /* A typed array's or a String's indices are data. */
     for (uint32_t slot = 0; slot < data.named + data.slots && !*found; ++slot) {
         ta_map_pair item;
         if (!ta_own_slot_value(state, (ta_own_position){&data, slot}, &item)) return false;
         *found = item.key.type == TA_NUMBER && ta_tag_kind(item.value) == TA_ACCESSOR;
+    }
+    return true;
+}
+
+/* What a receiver's chain, from its prototype, holds: an index accessor, a Proxy. */
+typedef struct { bool accessor, proxy; } ta_elements_chain;
+
+/* The chain from parent, remembered as plain_chain when it holds neither (ta_elements_plain). */
+static bool ta_elements_chain_of(ta_tinyscript_executor *state, ta_binary64 parent, ta_elements_chain *chain)
+{
+    *chain = (ta_elements_chain){false, false};
+    ta_hot_state *hot = ta_hot(state);
+    if (hot->plain_chain.parent == parent.bits && hot->plain_chain.epoch == hot->field_epoch) return true;
+    for (ta_binary64 object = parent; ta_tag_kind(object.bits) != TA_NULL && !chain->proxy; object = ta_parent_ref(state, object)) {
+        uint8_t holder = ta_tag_kind(object.bits);
+        chain->proxy = ta_proxy_object(state, object) != NULL;
+        if (chain->proxy || chain->accessor || (holder != TA_RECORD && holder != TA_ARRAY) || !(uint32_t)object.bits) continue;
+        if (!ta_elements_index_accessor(state, object, &chain->accessor)) return false;
+    }
+    if (!chain->accessor && !chain->proxy) {
+        hot->plain_chain.parent = parent.bits;
+        hot->plain_chain.epoch = hot->field_epoch;
     }
     return true;
 }
@@ -678,16 +706,13 @@ static bool ta_elements_guest(ta_tinyscript_executor *state, const ta_iterator_m
     uint8_t kind = ta_tag_kind(receiver.bits);
     *guest = ta_proxy_object(state, receiver) != NULL;
     if (*guest || !state->hot.has_guest_accessors || (kind != TA_RECORD && kind != TA_ARRAY)) return true;
-    for (ta_binary64 object = receiver; ta_tag_kind(object.bits) != TA_NULL; object = ta_parent_ref(state, object)) {
-        uint8_t holder = ta_tag_kind(object.bits);
-        if (ta_proxy_object(state, object)) {
-            *guest = false;
-            return true;
-        }
-        if ((holder != TA_RECORD && holder != TA_ARRAY) || !(uint32_t)object.bits || *guest ||
-            (mode == TA_ELEMENTS_PUSH && object.bits == receiver.bits && holder == TA_ARRAY)) continue;
-        if (!ta_elements_index_accessor(state, object, guest)) return false;
-    }
+    bool own = false;
+    if (!(mode == TA_ELEMENTS_PUSH && kind == TA_ARRAY) && (uint32_t)receiver.bits && !ta_elements_index_accessor(state, receiver, &own))
+        return false;
+    ta_elements_chain chain;
+    if (!ta_elements_chain_of(state, ta_parent_ref(state, receiver), &chain)) return false;
+    if (chain.proxy) return true;
+    *guest = own || chain.accessor;
     if (*guest || kind == TA_ARRAY) return true;
     ta_key length = ta_fixed_key(TA_FIELD_LENGTH);
     uint64_t raw = ta_tag_prefix(TA_VOID);
