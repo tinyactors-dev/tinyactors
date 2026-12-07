@@ -1857,10 +1857,15 @@ bool ta_regexp_protocol_plain(ta_tinyscript_executor *state, const ta_method_cal
         }
     }
     *plain = false;
-    ta_key key = ta_native_key(TA_NATIVE_PROTO_REGEXP_EXEC);
-    uint64_t method = ta_tag_prefix(TA_VOID);
-    if (!ta_regexp_descriptor(state, receiver) || !ta_chain_lookup(state, (ta_key_query){receiver, &key}, &method) ||
-        method != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_EXEC).bits) return true;
+    ta_key key;
+    if (!ta_regexp_descriptor(state, receiver)) return true;
+    /* A RegExp whose exec is known to be the built-in (ta_plain_regexp) needs no lookup. */
+    if (!(ta_tag_kind(receiver.bits) == TA_RECORD && ta_plain_regexp(state, receiver))) {
+        key = ta_native_key(TA_NATIVE_PROTO_REGEXP_EXEC);
+        uint64_t method = ta_tag_prefix(TA_VOID);
+        if (!ta_chain_lookup(state, (ta_key_query){receiver, &key}, &method) || method != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_EXEC).bits)
+            return true;
+    }
     if (guest && !ta_regexp_chain_known(state, receiver)) {
         /* Guest accessors exist: flags and the flag getters it reads, and @@match, must be built in. */
         key = ta_fixed_key(TA_FIELD_REGEX_FLAGS);

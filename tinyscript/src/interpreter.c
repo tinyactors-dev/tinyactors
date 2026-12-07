@@ -2779,7 +2779,7 @@ static __attribute__((noinline)) bool ta_bc_text_method(ta_tinyscript_executor *
 /* Whether RegExp.prototype.test on the record runs the built-in exec (RegExpExec, 22.2.7.1): its only
  * own property is lastIndex, its prototype the realm's RegExp.prototype, whose exec, found on its
  * chain, is the built-in. That last is remembered until a prototype is written (field_epoch). */
-static __attribute__((noinline)) bool ta_bc_plain_regexp(ta_tinyscript_executor *invocation, ta_binary64 receiver)
+bool ta_plain_regexp(ta_tinyscript_executor *invocation, ta_binary64 receiver)
 {
     uint32_t prototype = invocation->hot.well_known[TA_WELL_KNOWN_REGEXP_PROTOTYPE];
     const ta_record *record = ta_record_at(invocation, ta_unpack_scalar(receiver));
@@ -5235,7 +5235,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         ta_tag_kind(locals[regs[2]].bits) == TA_STRING &&
                         !(invocation->hot.managed.spill != NULL &&
                           invocation->hot.managed.capacity - invocation->hot.managed.used < invocation->collect_below) &&
-                        invocation->hot.value_count < TA_VALUE_DEPTH && ta_bc_plain_regexp(invocation, locals[regs[0]])) {
+                        invocation->hot.value_count < TA_VALUE_DEPTH && ta_plain_regexp(invocation, locals[regs[0]])) {
                         ta_bc_binary_op op = {.left = locals[regs[0]], .right = locals[regs[2]]};
                         if (ta_bc_regexp_exec(invocation, &op, TA_REGEXP_EXEC_FOR_TEST)) {
                             locals[ip->dst] = ta_pack_value(TA_BOOLEAN, ta_tag_kind(op.result.bits) != TA_NULL);
