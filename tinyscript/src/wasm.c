@@ -1448,9 +1448,12 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
             /* Tight prepare workspace: leave this function to the stack machine, keep advancing. */
             arena->used = before;
             input.position += payload_bytes;
-            for (uint32_t k = 0; k < handler_count * 3u; ++k) ta_unsigned(&input);
-            input.position += handler_count * 2u;
-            if (input.position > input.bytes.length) return false;
+            /* Each catch: its start, end and target, then its destination and tag bytes. */
+            for (uint32_t k = 0; k < handler_count; ++k) {
+                for (unsigned field = 0; field < 3u; ++field) ta_unsigned(&input);
+                input.position += 2u;
+            }
+            if (input.failed || input.position > input.bytes.length) return false;
             continue;
         }
         for (uint32_t k = 0; k < const_count; ++k) {
