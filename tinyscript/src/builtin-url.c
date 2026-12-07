@@ -1734,6 +1734,8 @@ static bool ta_params_construct(ta_tinyscript_executor *state, const ta_web_call
 bool ta_params_entry(ta_tinyscript_executor *state, ta_binary64 params, ta_params_pair *entry)
 {
     ta_params_box *box = ta_params_at(state, params);
+    const ta_object *object = !box && ta_tag_kind(params.bits) == TA_RECORD ? ta_object_at(state, ta_unpack_scalar(params), TA_OBJECT_RECORD) : NULL;
+    if (object && object->value.ordinary.brand == TA_BRAND_HEADERS) return ta_headers_pair(state, params, entry);
     if (!box) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a URLSearchParams");
     ta_url_context context = {state};
     ta_url_list list;

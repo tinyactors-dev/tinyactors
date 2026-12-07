@@ -1353,10 +1353,17 @@ bool ta_url_construct(ta_tinyscript_executor *state, const ta_web_call *call);
 /* Whether init is an iterable new URLSearchParams collects with the iteration driver: an object
  * other than an array, a URL or a URLSearchParams that has an @@iterator, or an exotic object. */
 bool ta_params_iterates(ta_tinyscript_executor *state, ta_binary64 init);
-/* The pair at index of a URLSearchParams's list as it is now, its name and value strings made;
- * present is false past its end. A TypeError for a value that is no URLSearchParams. */
+/* The pair at index of a URLSearchParams's list as it is now, its name and value strings made, or of
+ * a Headers' pairs (ta_headers_pair), for the visit driver's forEach; present is false past its end.
+ * A TypeError for a value that is neither. */
 typedef struct { uint32_t index; bool present; ta_binary64 name, value; } ta_params_pair;
 bool ta_params_entry(ta_tinyscript_executor *state, ta_binary64 params, ta_params_pair *entry);
+/* builtin-fetch.c */
+/* The pair at entry->index of a Headers' "sort and combine" (Fetch 5.2): the names in order, each
+ * once with its values joined by ", ", but for set-cookie, whose values are a pair each. Read from
+ * the list as it is now, as WebIDL's pair iterator and forEach do at each step; present is false
+ * past its end. A TypeError for a value that is no Headers. */
+bool ta_headers_pair(ta_tinyscript_executor *state, ta_binary64 headers, ta_params_pair *entry);
 /* URL's and URLSearchParams's methods, getters, setters and statics, and a call of either without new. */
 bool ta_url_method(ta_tinyscript_executor *state, const ta_web_call *call);
 

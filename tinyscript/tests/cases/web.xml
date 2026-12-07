@@ -28,11 +28,21 @@ x-order-id=ord-41</stdout>
     </command>
   </case>
   <case id="headers-foreach">
-    <description>Headers.prototype.forEach is refused by name: it calls guest code, and no native driver runs it yet.</description>
-    <file name="each.js">new Headers({ "X-Order-ID": "ord-41" }).forEach((value, name) =&gt; console.log(name, value));</file>
+    <description>Headers.prototype.forEach runs on the visit driver: the sorted and combined pairs as they are at each step (a header appended during the walk is visited), Set-Cookie values apart, this the second argument, and a callback's exception thrown, as Node does.</description>
+    <file name="each.js">const headers = new Headers({ "X-Order-ID": "ord-41", Accept: "json", "Set-Cookie": "a=1" });
+headers.append("set-cookie", "b=2");
+headers.forEach(function (value, name) {
+  console.log(this.prefix + name + "=" + value);
+  if (name === "accept") headers.append("Zeta", "late");
+}, { prefix: "#" });
+try { headers.forEach(() =&gt; { throw new Error("stop"); }); } catch (error) { console.log(error.message); }</file>
     <command args="run each.js">
-      <exit>failure</exit>
-      <contains stream="output">Headers.prototype.forEach</contains>
+      <stdout>#accept=json
+#set-cookie=a=1
+#set-cookie=b=2
+#x-order-id=ord-41
+#zeta=late
+stop</stdout>
     </command>
   </case>
   <case id="fetch">

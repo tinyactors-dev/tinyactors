@@ -1159,8 +1159,11 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
     }
     if (!construct && (id == TA_NATIVE_STATIC_OBJECT_GROUPBY || id == TA_NATIVE_STATIC_MAP_GROUPBY) && ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_group_by_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
-    if (!construct && id == TA_NATIVE_PROTO_URLSEARCHPARAMS_FOREACH && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+    if (!construct && (id == TA_NATIVE_PROTO_URLSEARCHPARAMS_FOREACH || id == TA_NATIVE_PROTO_HEADERS_FOREACH) &&
+        ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+        ta_params_pair probe = {.index = UINT32_MAX}; /* Headers.prototype.forEach's TypeError for another receiver. */
+        if (id == TA_NATIVE_PROTO_HEADERS_FOREACH && !ta_headers_pair(state, frame[0], &probe)) return false;
         return ta_visit_params_start(state, &(ta_visit_request){frame[0], count ? frame[2] : undef, count > 1 ? frame[3] : undef,
             0, base, count > 1, truth_result, false});
     }

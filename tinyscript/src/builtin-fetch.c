@@ -263,11 +263,9 @@ static bool ta_text_before(const ta_tinyscript_executor *state, ta_binary64 a, t
     return left.units.length < right.units.length;
 }
 
-/* The pair at entry->index of the Headers' "sort and combine" (Fetch 5.2): the names in order, each
- * once with its values joined by ", ", but for set-cookie, whose values are a pair each. Read from
- * the list as it is now, as WebIDL's pair iterator does at each step. */
-static bool ta_headers_pair(ta_tinyscript_executor *state, ta_binary64 headers, ta_params_pair *entry)
+bool ta_headers_pair(ta_tinyscript_executor *state, ta_binary64 headers, ta_params_pair *entry)
 {
+    if (!ta_headers_at(state, headers)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a Headers");
     ta_header_list list;
     if (!ta_header_list_of(state, headers, &list)) return false;
     uint32_t count = list.count / 2, *order = ta_allocate(ta_heap_arena(state), (size_t)(count + 1) * sizeof *order, _Alignof(uint32_t));
@@ -382,7 +380,8 @@ bool ta_headers_method(ta_tinyscript_executor *state, const ta_web_call *call)
     uint32_t id = call->id;
     if (id == TA_NATIVE_GLOBAL_HEADERS) return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor Headers requires 'new'");
     if (!ta_headers_at(state, call->receiver)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a Headers");
-    if (id == TA_NATIVE_PROTO_HEADERS_FOREACH) return ta_unsupported(state, "Headers.prototype.forEach");
+    if (id == TA_NATIVE_PROTO_HEADERS_FOREACH) /* Where guest code can run, forEach is the visit driver's (visit.c). */
+        return ta_unsupported(state, "Headers.prototype.forEach where no guest code can run");
     if (id == TA_NATIVE_PROTO_HEADERS_ENTRIES || id == TA_NATIVE_PROTO_HEADERS_KEYS || id == TA_NATIVE_PROTO_HEADERS_VALUES)
         return ta_pairs_iterator(state, &(ta_pairs_iteration){call->receiver, id == TA_NATIVE_PROTO_HEADERS_KEYS ? TA_ITER_KEYS :
             id == TA_NATIVE_PROTO_HEADERS_VALUES ? TA_ITER_VALUES : TA_ITER_ENTRIES});

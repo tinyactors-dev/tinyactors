@@ -53,5 +53,14 @@ export function main() {
   const seen = [];
   for (const [name, value] of new Headers({ "Content-Type": "text/plain", Allow: "GET" })) seen.push(name + "=" + value);
   if (seen.join("&") !== "allow=GET&content-type=text/plain" || new Map(new Headers({ A: "1" })).get("a") !== "1") return 24;
+  // forEach visits the sorted pairs as they are at each step, with its second argument as this.
+  const visited = [];
+  const order = new Headers({ "X-Order-ID": "ord-41", Accept: "json" });
+  order.forEach(function (value, name, target) {
+    visited.push(this.tag + name + "=" + value + (target === order));
+    if (name === "accept") order.append("Zeta", "late");
+  }, { tag: "#" });
+  if (visited.join("|") !== "#accept=jsontrue|#x-order-id=ord-41true|#zeta=latetrue" || Headers.prototype.forEach.length !== 1) return 25;
+  if (!typeError(() => order.forEach(5)) || !typeError(() => Headers.prototype.forEach.call(new URLSearchParams("a=1"), () => {}))) return 26;
   return 0;
 }
