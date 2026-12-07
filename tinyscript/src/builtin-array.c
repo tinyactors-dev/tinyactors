@@ -1511,14 +1511,6 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             return true;
         }
         case TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING: return true; /* Invoke(this, "toString"): this unboxed. */
-        case TA_NATIVE_PROTO_SET_UNION: case TA_NATIVE_PROTO_SET_INTERSECTION:
-        case TA_NATIVE_PROTO_SET_DIFFERENCE: case TA_NATIVE_PROTO_SET_SYMMETRICDIFFERENCE: case TA_NATIVE_PROTO_SET_ISSUBSETOF:
-        case TA_NATIVE_PROTO_SET_ISSUPERSETOF: case TA_NATIVE_PROTO_SET_ISDISJOINTFROM:
-            /* In C or on the set-like driver (setlike.c), before this. */
-        case TA_NATIVE_STATIC_OBJECT_KEYS: /* A Proxy's listing runs on the listing driver (listing.c), before this. */
-        case TA_NATIVE_STATIC_JSON_STRINGIFY: /* In C or on the JSON driver (visit.c), before this. */
-            call->route = false;
-            return true;
         case TA_NATIVE_STATIC_ARRAY_FROM: /* The iteration driver takes every call that needs guest code (native.c). */
             call->route = false;
             return true;

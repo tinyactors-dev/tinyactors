@@ -1557,8 +1557,7 @@ bool ta_proxy_listing(ta_tinyscript_executor *state, uint32_t op)
  * library's bodies call TA_INTRINSIC_JSON_*_LIBRARY. When the work needs guest code (a callable
  * reviver; a replacer, a toJSON or an accessor, for which the serializer answers its null of payload 1
  * having run nothing), the call goes where a generic call of the native goes (ta_call_native): the
- * library's jsonParse or jsonStringify body, linked into the program or in the library image, or the
- * native's TypeError where neither runs (d-native-reentry). */
+ * JSON driver (visit.c) (d-native-reentry). */
 bool ta_json_call(ta_tinyscript_executor *state, uint8_t intrinsic)
 {
     bool parse = intrinsic == TA_INTRINSIC_JSON_PARSE || intrinsic == TA_INTRINSIC_JSON_PARSE_TWO;
