@@ -115,12 +115,12 @@ static bool ta_visit_put(ta_tinyscript_executor *state, const ta_visit_definitio
     return true;
 }
 
-/* Whether the receiver is a typed array, which only %TypedArray%.prototype's methods drive: Array's
- * methods leave a typed array to the guest visitor (ta_visit_length). Every index below len is
- * present, its Get undefined once out of bounds; map's and filter's results are typed arrays. */
+/* Whether %TypedArray%.prototype's method drives a typed array: an Array method's visit, the kind
+ * TA_DRIVER_VISIT_ARRAYLIKE, reads one as an array-like instead. Every index below len is present,
+ * its Get undefined once out of bounds; map's and filter's results are typed arrays. */
 static bool ta_visit_typed(const ta_tinyscript_executor *state, const ta_frame *driver)
 {
-    return ta_byte_array_at(state, driver->locals[TA_VISIT_LIST]) != NULL;
+    return ta_driver_kind_of(driver) == TA_DRIVER_VISIT && ta_byte_array_at(state, driver->locals[TA_VISIT_LIST]) != NULL;
 }
 
 /* The element at index of the receiver, as HasProperty and Get read it: false in *present when no
@@ -676,6 +676,14 @@ static bool ta_visit_next(ta_tinyscript_executor *state, ta_frame *driver, unsig
         ta_binary64 value = ta_pack_value(TA_VOID, 0);
         if (typed) {
             if (!ta_typed_read(state, &(ta_typed_slot){.array = locals[TA_VISIT_LIST], .index = k}, &value)) return false;
+        } else if (ta_byte_array_at(state, locals[TA_VISIT_LIST])) {
+            /* An Array method's typed receiver: HasProperty is IsValidIntegerIndex, false past a
+             * shrunk buffer's end; its elements have no getters. */
+            if (!(k < ta_typed_length(state, locals[TA_VISIT_LIST])) && !(mode >= TA_VISIT_FIND && mode <= TA_VISIT_FINDLASTINDEX)) {
+                locals[TA_VISIT_INDEX].number += reverse ? -1 : 1;
+                continue;
+            }
+            if (!ta_typed_read(state, &(ta_typed_slot){.array = locals[TA_VISIT_LIST], .index = k}, &value)) return false;
         } else if (ta_visit_exotic(state, locals[TA_VISIT_LIST])) {
             /* HasProperty, then Get, as requests; the find methods and from Get every index. */
             bool finds = (mode >= TA_VISIT_FIND && mode <= TA_VISIT_FINDLASTINDEX) || mode == TA_VISIT_FROM;
@@ -1087,10 +1095,10 @@ bool ta_visit_start(ta_tinyscript_executor *state, const ta_visit_request *reque
         if (ta_detached_view(state, list)) return ta_detached_error(state);
     } else {
         if (!ta_visit_length(state, list, &length)) return false;
-        /* An array method given a typed array is left to the guest visitor: the driver reads a typed
-         * receiver as %TypedArray%'s methods do (ta_visit_typed), with no HasProperty. */
-        if (length < 0 && ta_byte_array_at(state, list)) return true;
-        if (length < 0) { /* LengthOfArrayLike as steps, before the callback's check (ta_visit_generic). */
+        if (length < 0) {
+            /* LengthOfArrayLike as steps, before the callback's check (ta_visit_generic), on the kind
+             * that marks an Array method's visit: a typed receiver is then read as an array-like,
+             * with HasProperty, not as %TypedArray%'s methods read it (ta_visit_typed). */
             state->hot.value_count = request->base;
             bool reduces = ta_visit_reduces(mode);
             ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
@@ -1099,7 +1107,7 @@ bool ta_visit_start(ta_tinyscript_executor *state, const ta_visit_request *reque
                 [TA_VISIT_LENGTH - 1] = {.number = 0}, [TA_VISIT_INDEX - 1] = {.number = 0},
                 [TA_VISIT_RESULT - 1] = reduces ? (ta_binary64){.number = request->provided} : undefined, [TA_VISIT_VALUE - 1] = undefined,
             };
-            if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_VISIT, .operands = operands,
+            if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_VISIT_ARRAYLIKE, .operands = operands,
                     .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;
             ta_driver_continue(ta_frame_top(state), ta_visit_step(mode, TA_VISIT_LENGTH_READ));
             *started = true;

@@ -78,5 +78,15 @@ export function main() {
     catch (e) { if (!(e instanceof TypeError) || !read) return 28; }
     const doubled = Array.prototype.map.call(new Proxy([1, 2], {}), v => v * 2);
     if (!Array.isArray(doubled) || doubled.join() !== "2,4") return 29;
+    // An Array method on a typed array reads it as an array-like: an index past a shrunk buffer's
+    // end is absent (skipped), and map's result is an array.
+    const buffer = new ArrayBuffer(4, {maxByteLength: 8});
+    const bytes = new Uint8Array(buffer);
+    bytes.set([5, 6, 7, 8]);
+    const visited = [];
+    Array.prototype.forEach.call(bytes, (v, i) => { visited.push(v); if (i === 0) buffer.resize(2); });
+    if (visited.join() !== "5,6") return 30;
+    const mapped = Array.prototype.map.call(bytes, v => v + 1);
+    if (!Array.isArray(mapped) || mapped.join() !== "6,7") return 31;
     return 0;
 }

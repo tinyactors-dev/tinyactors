@@ -178,9 +178,10 @@ LengthOfArrayLike as steps: `length` read with `ta_driver_get`, an object's ToNu
 `Number`, then the callback's check, then for `map`, `filter` and `flatMap` ArraySpeciesCreate, a
 proxy's IsArray a request of `Array.isArray`. Its elements are read as requests: `Reflect.has`,
 then `Reflect.get` for a present index (the `find` methods `Reflect.get` every index), so a proxy's
-traps run in the order the specification gives. Only a typed array given to an Array method still
-runs the guest visitor, since the driver reads a typed receiver as %TypedArray%'s methods do.
-Deciding reads nothing observable, so either path runs the method from its start.
+traps run in the order the specification gives. This visit runs as the kind
+`TA_DRIVER_VISIT_ARRAYLIKE`, with the same steps: a typed array given to an Array method is read
+there as an array-like, an index past a shrunk buffer's end absent, where %TypedArray%'s methods
+(the kind `TA_DRIVER_VISIT`) read every index below the length.
 
 `map`, `filter` and `flatMap` make their result by ArraySpeciesCreate. When the receiver is no
 array, or an array whose `constructor` and `%Array%[@@species]` are the built-in ones by plain

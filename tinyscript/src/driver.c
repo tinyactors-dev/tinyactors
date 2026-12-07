@@ -42,6 +42,7 @@ static const ta_driver_steps ta_driver_kinds[TA_DRIVER_KINDS] = {
     [TA_DRIVER_COPY] = ta_copy_steps,
     [TA_DRIVER_ASSIGN] = ta_copy_steps,
     [TA_DRIVER_VISIT] = ta_visit_steps,
+    [TA_DRIVER_VISIT_ARRAYLIKE] = ta_visit_steps,
     [TA_DRIVER_ASYNC] = ta_promise_async_steps,
     [TA_DRIVER_AWAIT] = ta_promise_await_steps,
     [TA_DRIVER_ASYNC_GENERATOR] = ta_promise_async_generator_steps,
@@ -83,6 +84,11 @@ void ta_driver_await(ta_frame *driver, uint32_t step)
     unsigned kind = (unsigned)driver->locals[0].number % TA_DRIVER_STEP;
     driver->locals[0] = (ta_binary64){.number = kind + (double)step * (double)TA_DRIVER_STEP};
     driver->position = TA_DRIVER_RETURNED;
+}
+
+ta_driver_kind ta_driver_kind_of(const ta_frame *driver)
+{
+    return (ta_driver_kind)((unsigned)driver->locals[0].number % TA_DRIVER_STEP);
 }
 
 void ta_driver_continue(ta_frame *driver, uint32_t step)
