@@ -1217,24 +1217,10 @@ intl402/Intl/supportedValuesOf/units-accepted-by-NumberFormat.js
 # intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js
 
-# intl402/NumberFormat: 13 failing (runtime-error 11, unsupported 2); most often uncaught exception: Error: Expected SameValue(«"(US$ 987.00)"», «"(US$987.00)"») to be true
+# intl402/NumberFormat: 3 failing (runtime-error 1, unsupported 2); most often test: outside the supported profile: not lowered yet: spread_element
 intl402/NumberFormat/constructor-locales-get-tostring.js
 intl402/NumberFormat/constructor-locales-hasproperty.js
 intl402/NumberFormat/intl-legacy-constructed-symbol-on-unwrap.js
-intl402/NumberFormat/prototype/format/notation-compact-de-DE.js
-intl402/NumberFormat/prototype/format/notation-compact-ja-JP.js
-intl402/NumberFormat/prototype/format/notation-compact-zh-TW.js
-intl402/NumberFormat/prototype/format/signDisplay-currency-ko-KR.js
-intl402/NumberFormat/prototype/format/signDisplay-currency-zh-TW.js
-intl402/NumberFormat/prototype/formatToParts/notation-compact-de-DE.js
-intl402/NumberFormat/prototype/formatToParts/notation-compact-ja-JP.js
-intl402/NumberFormat/prototype/formatToParts/notation-compact-zh-TW.js
-intl402/NumberFormat/prototype/formatToParts/signDisplay-currency-ko-KR.js
-intl402/NumberFormat/prototype/formatToParts/signDisplay-currency-zh-TW.js
-
-# intl402/PluralRules: 2 failing (runtime-error 2); most often uncaught exception: Error: Actual [one, other] and expected [zero, one, two, few, many, other] should have the same contents. pluralCategories order or contents incorrect for 'ar' locale
-intl402/PluralRules/prototype/resolvedOptions/plural-categories-order.js
-intl402/PluralRules/prototype/select/notation.js
 
 # intl402/Segmenter: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 intl402/Segmenter/ctor-custom-get-prototype-poison-throws.js

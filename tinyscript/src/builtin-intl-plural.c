@@ -77,6 +77,25 @@ bool ta_intl_plural_construct(ta_tinyscript_executor *state, const ta_intl_call 
     return ta_intl_object(state, prototype, TA_PR_SLOTS);
 }
 
+/* A value rounded at an exponent as the digits of the whole value, which the rules' operands other
+ * than e read (UTS 35: 1.5c6 has i = 1500000). */
+static bool ta_pr_unscaled(ta_tinyscript_executor *state, const ta_intl_scaled *scaled, ta_intl_rounded *out)
+{
+    ta_bytes integer = scaled->rounded.integer, fraction = scaled->rounded.fraction;
+    int64_t point = (int64_t)integer.length + scaled->exponent, total = (int64_t)(integer.length + fraction.length);
+    int64_t integer_length = point > 0 ? point : 1, fraction_length = total - point > 0 ? total - point : 0;
+    uint8_t *digits = ta_allocate(ta_heap_arena(state), (size_t)(integer_length + fraction_length), 1);
+    if (!digits) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    /* Digit k of the whole value, counted from its point: past either end of the rounded digits, 0. */
+    for (int64_t k = -integer_length; k < fraction_length; ++k) {
+        int64_t at = point + k;
+        uint8_t digit = at < 0 || at >= total ? '0' : at < (int64_t)integer.length ? integer.data[at] : fraction.data[at - (int64_t)integer.length];
+        digits[k + integer_length] = digit;
+    }
+    *out = (ta_intl_rounded){{digits, (size_t)integer_length}, {digits + integer_length, (size_t)fraction_length}};
+    return true;
+}
+
 /* ResolvePlural (17.5.3): the value rounded by the digit options, then its category. */
 typedef struct { const uint64_t *slots; ta_binary64 value; } ta_pr_select;
 
@@ -88,11 +107,17 @@ static bool ta_pr_resolve(ta_tinyscript_executor *state, const ta_pr_select *sel
     if (!ta_intl_numeric_value(state, ta_pack_value(TA_NUMBER, number), &decimal)) return false;
     *category = "other";
     if (decimal.special != TA_INTL_FINITE) return true;
-    ta_intl_rounding rounding = ta_intl_rounding_of(select->slots + TA_PR_DIGITS);
-    ta_intl_rounded rounded;
-    if (!ta_intl_round(ta_heap_arena(state), &(ta_intl_round_input){&decimal, &rounding}, &rounded)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    /* Rounded at the notation's exponent, which the rules read as their operand e. */
+    ta_binary64 data = {.bits = select->slots[TA_PR_DATA]};
+    unsigned notation = (unsigned)ta_unpack_scalar((ta_binary64){.bits = select->slots[TA_PR_NOTATION]});
+    bool long_display = ta_unpack_scalar((ta_binary64){.bits = select->slots[TA_PR_COMPACT_DISPLAY]}) == 1;
+    ta_intl_scaled scaled;
+    if (!ta_intl_scale(state, &(ta_intl_scale_query){data, &decimal, select->slots + TA_PR_DIGITS, (uint8_t)notation,
+                                                     ta_text(long_display ? "long" : "short")}, &scaled)) return false;
+    ta_intl_rounded whole;
+    if (!ta_pr_unscaled(state, &scaled, &whole)) return false;
     bool ordinal = ta_unpack_scalar((ta_binary64){.bits = select->slots[TA_PR_TYPE]}) == 1;
-    return ta_intl_plural_category(state, &(ta_intl_plural_query){{.bits = select->slots[TA_PR_DATA]}, &rounded, 0, ordinal}, category);
+    return ta_intl_plural_category(state, &(ta_intl_plural_query){data, &whole, scaled.exponent, ordinal}, category);
 }
 
 /* resolvedOptions (17.3.4). */

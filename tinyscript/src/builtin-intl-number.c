@@ -371,11 +371,25 @@ static bool ta_nf_currency(ta_tinyscript_executor *state, const ta_nf *format, t
     }
     if (!text.length) text = ta_nf_ascii_units(state, ta_intl_bytes(&code));
     out->symbols->currency = text;
-    /* Next to a letter, the pattern that keeps a space between the symbol and the digits. */
-    uint32_t first = text.data[0] | (uint32_t)text.data[1] << 8, last = text.data[text.length - 2] | (uint32_t)text.data[text.length - 1] << 8;
-    bool letter = (first < 0x80 && ((first | 32) >= 'a' && (first | 32) <= 'z')) || (last < 0x80 && ((last | 32) >= 'a' && (last | 32) <= 'z'));
+    /* When the symbol's end next to the digits is a letter, the pattern that keeps a space between
+     * them: its last unit when the plain pattern puts it before the digits, else its first. */
     bool accounting = ta_nf_slot(format, TA_NF_CURRENCY_SIGN) == 1;
-    const char *key = accounting ? (letter ? "pattern.accountingAlpha" : "pattern.accounting") : (letter ? "pattern.currencyAlpha" : "pattern.currency");
+    ta_bytes plain;
+    if (!ta_nf_text(state, &(ta_nf_lookup){format, ta_text(accounting ? "pattern.accounting" : "pattern.currency")}, &plain)) return false;
+    bool before = false;
+    for (size_t i = 0; i + 1 < plain.length; i += 2) {
+        uint32_t unit = plain.data[i] | (uint32_t)plain.data[i + 1] << 8;
+        if (unit == 0xa4) before = true;
+        if (unit == '#' || unit == '0') break;
+    }
+    size_t at = before ? text.length - 2 : 0;
+    uint32_t edge = text.data[at] | (uint32_t)text.data[at + 1] << 8;
+    bool letter = edge < 0x80 && (edge | 32) >= 'a' && (edge | 32) <= 'z';
+    if (!letter) {
+        out->pattern = plain;
+        return true;
+    }
+    const char *key = accounting ? "pattern.accountingAlpha" : "pattern.currencyAlpha";
     return ta_nf_text(state, &(ta_nf_lookup){format, ta_text(key)}, &out->pattern);
 }
 
@@ -389,12 +403,6 @@ ta_intl_rounding ta_intl_rounding_of(const uint64_t *digits)
         .min_significant = (uint8_t)values[TA_INTL_DIGIT_MIN_SIGNIFICANT], .max_significant = (uint8_t)values[TA_INTL_DIGIT_MAX_SIGNIFICANT],
         .strip_if_integer = values[TA_INTL_DIGIT_TRAILING] == 1, .increment = (uint16_t)values[TA_INTL_DIGIT_INCREMENT],
     };
-}
-
-static bool ta_nf_round(ta_tinyscript_executor *state, const ta_nf_job *job, ta_intl_rounded *out)
-{
-    ta_intl_rounding rounding = ta_intl_rounding_of(job->format->slots + TA_NF_DIGITS);
-    return ta_intl_round(ta_heap_arena(state), &(ta_intl_round_input){&job->value, &rounding}, out) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
 }
 
 /* The number of integer digits of a rounded value (its magnitude + 1), 0 for zero. */
@@ -526,6 +534,50 @@ static bool ta_nf_around(ta_tinyscript_executor *state, const ta_nf_unit_request
     return true;
 }
 
+/* ComputeExponent (15.5.6) and the value rounded at the exponent: scientific and engineering
+ * notation's, or the magnitude of the compact pattern of kind ("short", "long", "currency") for the
+ * value's magnitude, once more when rounding reaches the next power of ten. A compact pattern of a
+ * single "0" is CLDR's mark of a magnitude with no compact form: the number as it is. */
+bool ta_intl_scale(ta_tinyscript_executor *state, const ta_intl_scale_query *query, ta_intl_scaled *out)
+{
+    const ta_intl_decimal *value = query->value;
+    ta_intl_rounding rounding = ta_intl_rounding_of(query->digits);
+    out->exponent = 0;
+    for (int pass = 0; pass < 2; ++pass) {
+        int32_t magnitude = value->count ? value->exponent - 1 : 0;
+        /* Rounding reached the next power of ten: the exponent of that. */
+        if (pass) magnitude = out->exponent + ta_nf_integer_digits(&out->rounded) - 1;
+        if (query->notation == TA_NF_SCIENTIFIC) out->exponent = magnitude;
+        else if (query->notation == TA_NF_ENGINEERING) out->exponent = magnitude >= 0 ? magnitude / 3 * 3 : -((2 - magnitude) / 3 * 3);
+        else if (query->notation == TA_NF_COMPACT) {
+            out->exponent = 0;
+            if (magnitude >= 3) {
+                int32_t capped = magnitude > 14 ? 14 : magnitude;
+                uint8_t power[24];
+                power[0] = '1';
+                for (int32_t i = 1; i <= capped; ++i) power[i] = '0';
+                ta_bytes parts[] = {ta_text("compact"), query->kind, {power, (size_t)capped + 1}, ta_text("other")};
+                ta_bytes units;
+                if (!ta_intl_data_text(state, &(ta_intl_data_key){query->data, ta_text("number"), ta_nf_key(state, parts, 4), false}, &units)) return false;
+                ta_intl_pattern read;
+                ta_intl_pattern_read(units, &read);
+                if (units.length && read.zeros && (read.zeros > 1 || read.prefix.length || read.suffix.length))
+                    out->exponent = capped - (read.zeros - 1);
+            }
+        }
+        ta_intl_decimal scaled = *value;
+        if (scaled.count) scaled.exponent -= out->exponent;
+        if (!ta_intl_round(ta_heap_arena(state), &(ta_intl_round_input){&scaled, &rounding}, &out->rounded))
+            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        if (query->notation == TA_NF_STANDARD || !value->count) break;
+        int32_t digits = ta_nf_integer_digits(&out->rounded);
+        bool overflow = query->notation == TA_NF_SCIENTIFIC ? digits > 1 : query->notation == TA_NF_ENGINEERING ? digits > 3 : false;
+        if (query->notation == TA_NF_COMPACT && digits > 0 && out->exponent + digits - 1 > magnitude) overflow = true;
+        if (!overflow || pass) break;
+    }
+    return true;
+}
+
 /* PartitionNumberPattern (15.5.4): the value's spans into out. */
 static bool ta_nf_spans(ta_tinyscript_executor *state, const ta_nf_job *job, ta_intl_output *out)
 {
@@ -555,53 +607,20 @@ static bool ta_nf_spans(ta_tinyscript_executor *state, const ta_nf_job *job, ta_
     int32_t exponent = 0;
     ta_intl_rounded rounded = {0};
     bool compact = notation == TA_NF_COMPACT;
+    bool long_display = ta_nf_slot(format, TA_NF_COMPACT_DISPLAY) == 1;
+    ta_bytes kind = style == TA_NF_CURRENCY_STYLE ? ta_text("currency") : long_display ? ta_text("long") : ta_text("short");
     if (value.special == TA_INTL_FINITE) {
-        for (int pass = 0; pass < 2; ++pass) {
-            int32_t magnitude = value.count ? value.exponent - 1 : 0;
-            if (pass) {
-                /* Rounding reached the next power of ten: the exponent of that. */
-                magnitude = exponent + ta_nf_integer_digits(&rounded) - 1;
-            }
-            if (notation == TA_NF_SCIENTIFIC) exponent = magnitude;
-            else if (notation == TA_NF_ENGINEERING) exponent = magnitude >= 0 ? magnitude / 3 * 3 : -((2 - magnitude) / 3 * 3);
-            else if (compact) {
-                exponent = 0;
-                affixes = pattern;
-                if (magnitude >= 3) {
-                    int32_t capped = magnitude > 14 ? 14 : magnitude;
-                    uint8_t power[24];
-                    power[0] = '1';
-                    for (int32_t i = 1; i <= capped; ++i) power[i] = '0';
-                    bool long_display = ta_nf_slot(format, TA_NF_COMPACT_DISPLAY) == 1;
-                    ta_bytes kind = style == TA_NF_CURRENCY_STYLE ? ta_text("currency") : long_display ? ta_text("long") : ta_text("short");
-                    ta_bytes parts[] = {ta_text("compact"), kind, {power, (size_t)capped + 1}, ta_text("other")};
-                    ta_bytes compact_units;
-                    if (!ta_nf_text(state, &(ta_nf_lookup){format, ta_nf_key(state, parts, 4)}, &compact_units)) return false;
-                    ta_intl_pattern read;
-                    ta_intl_pattern_read(compact_units, &read);
-                    if (compact_units.length && read.zeros) {
-                        exponent = capped - (read.zeros - 1);
-                        affixes = read;
-                    }
-                }
-            }
-            ta_intl_decimal scaled = value;
-            if (scaled.count) scaled.exponent -= exponent;
-            if (!ta_nf_round(state, &(ta_nf_job){format, scaled}, &rounded)) return false;
-            if (notation == TA_NF_STANDARD || !value.count) break;
-            int32_t digits = ta_nf_integer_digits(&rounded);
-            bool overflow = notation == TA_NF_SCIENTIFIC ? digits > 1 : notation == TA_NF_ENGINEERING ? digits > 3 : false;
-            if (compact && digits > 0 && exponent + digits - 1 > magnitude) overflow = true;
-            if (!overflow || pass) break;
-        }
+        ta_intl_scaled scaled;
+        if (!ta_intl_scale(state, &(ta_intl_scale_query){format->data, &value, format->slots + TA_NF_DIGITS, (uint8_t)notation, kind}, &scaled))
+            return false;
+        exponent = scaled.exponent;
+        rounded = scaled.rounded;
         if (compact && exponent != 0) {
             /* The compact pattern of the rounded value's plural category. */
             int32_t magnitude = exponent + ta_nf_integer_digits(&rounded) - 1, capped = magnitude > 14 ? 14 : magnitude;
             uint8_t power[24];
             power[0] = '1';
             for (int32_t i = 1; i <= capped; ++i) power[i] = '0';
-            bool long_display = ta_nf_slot(format, TA_NF_COMPACT_DISPLAY) == 1;
-            ta_bytes kind = style == TA_NF_CURRENCY_STYLE ? ta_text("currency") : long_display ? ta_text("long") : ta_text("short");
             ta_bytes parts[] = {ta_text("compact"), kind, {power, (size_t)capped + 1}, {0}};
             if (!ta_nf_plural(state, &(ta_intl_plural_query){format->data, &rounded, exponent, false}, &parts[3])) return false;
             ta_bytes compact_units;

@@ -14,6 +14,7 @@ export function main() {
   const cases = [
     ["de-DE", {}, 1234.5], ["de-DE", { style: "currency", currency: "EUR" }, -1234.5], ["fr", { style: "percent" }, 0.5],
     ["fr-CA", {}, 1234567.5], ["ja-JP", { style: "currency", currency: "JPY" }, 1234], ["de", { notation: "compact" }, 1234567],
+    ["de", { notation: "compact" }, 98765], ["ja", { notation: "compact" }, 9876],
     [["xx", "de"], {}, 0.5],
   ];
   for (const [locales, options, value] of cases) {
@@ -21,6 +22,9 @@ export function main() {
     console.log(JSON.stringify(format.format(value)), format.resolvedOptions().locale);
   }
   console.log(Intl.NumberFormat.supportedLocalesOf(["de-AT", "xx", "en-US", "ja"]).join());
+  // A compact plural reads the whole value and its exponent: 1.5 M is fr's "many", like 1 M.
+  const compact = new Intl.PluralRules("fr", { notation: "compact" });
+  console.log(compact.select(1e6), compact.select(1.5e6), compact.select(1500), new Intl.PluralRules("fr").select(1.5e6));
   for (const [locale, unit, unitDisplay, value] of [["de", "kilometer-per-hour", "long", 5], ["fr", "liter", "short", 2.5], ["ja", "celsius", "narrow", 21]])
     console.log(JSON.stringify(new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay }).format(value)));
   for (const locale of ["de-DE", "fr", "ja"]) {

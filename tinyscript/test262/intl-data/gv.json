@@ -1,0 +1,1 @@
+{"locale":"gv","plural":{"cardinal.one":"v = 0 and i % 10 = 1","cardinal.two":"v = 0 and i % 10 = 2","cardinal.few":"v = 0 and i % 100 = 0,20,40,60,80","cardinal.many":"v != 0","cardinal.other":""}}

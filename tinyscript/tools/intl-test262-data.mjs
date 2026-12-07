@@ -39,9 +39,9 @@ const out = path.join(tools, '..', 'test262');
 // "section.key" prefixes it keeps (all of its sections when there is no list).
 const hours = ['date.hourCycle', 'date.timeFormat.', 'date.timeSkeleton.'];
 const locales = [
-  ['ar', 'ar', hours], ['de', 'de', ['number.', 'plural.', 'unit.', 'date.']], ['en-IN', 'en-IN', ['number.']], ['es', 'es', ['list.']], ['fr', 'fr', hours],
+  ['ar', 'ar', [...hours, 'plural.']], ['de', 'de', ['number.', 'plural.', 'unit.', 'date.']], ['en-IN', 'en-IN', ['number.']], ['es', 'es', ['list.']], ['fa', 'fa', ['plural.']], ['fr', 'fr', [...hours, 'plural.']], ['gv', 'gv', ['plural.']],
   ['hi', 'hi', hours], ['it', 'it', hours], ['ja', 'ja', ['number.', 'plural.', 'unit.', ...hours]],
-  ['ko', 'ko', ['number.', 'plural.', 'unit.', ...hours]], ['pl', 'pl', ['number.', 'plural.', 'relative.']], ['sr', 'sr', []],
+  ['ko', 'ko', ['number.', 'plural.', 'unit.', ...hours]], ['pl', 'pl', ['number.', 'plural.', 'relative.']], ['sl', 'sl', ['plural.']], ['sr', 'sr', []],
   ['zh', 'zh', hours], ['zh-TW', 'zh-Hant', ['number.', 'plural.', 'unit.']],
 ];
 const currencies = new Set(['USD', 'EUR', 'CLF', 'KMF', 'IQD', 'CNY', 'JPY']);

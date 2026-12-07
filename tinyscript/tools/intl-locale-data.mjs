@@ -206,7 +206,9 @@ for (const name of ['year', 'quarter', 'month', 'week', 'day', 'hour', 'minute',
 // names.field.<dateTimeField>.<long|short|narrow>; and the patterns that join a language and its
 // qualifiers (names.pattern, "{0} ({1})") and the qualifiers (names.separator, "{0}, {1}").
 const names = {};
-const display = (file, table) => main('cldr-localenames-full', file).localeDisplayNames[table];
+// A locale CLDR names nothing in (gv has no scripts.json) has no names of that kind.
+const display = (file, table) =>
+  fs.existsSync(path.join(cldr, 'cldr-localenames-full', 'main', locale, file)) ? main('cldr-localenames-full', file).localeDisplayNames[table] ?? {} : {};
 for (const [type, file, table] of [['language', 'languages.json', 'languages'], ['region', 'territories.json', 'territories'],
   ['script', 'scripts.json', 'scripts'], ['variant', 'variants.json', 'variants']])
   for (const [code, name] of Object.entries(display(file, table))) {
@@ -215,7 +217,7 @@ for (const [type, file, table] of [['language', 'languages.json', 'languages'], 
     else if (alt === 'short') names[`${type}.${base}.short`] = name;
   }
 const calendarTypes = { gregorian: 'gregory', 'ethiopic-amete-alem': 'ethioaa' };
-for (const [type, name] of Object.entries(display('localeDisplayNames.json', 'types').calendar))
+for (const [type, name] of Object.entries(display('localeDisplayNames.json', 'types').calendar ?? {}))
   if (!type.includes('-alt-')) names[`calendar.${calendarTypes[type] || type}`] = name;
 for (const [field, cldrField] of [['era', 'era'], ['year', 'year'], ['quarter', 'quarter'], ['month', 'month'], ['weekOfYear', 'week'],
   ['weekday', 'weekday'], ['day', 'day'], ['dayPeriod', 'dayperiod'], ['hour', 'hour'], ['minute', 'minute'], ['second', 'second'],
@@ -225,8 +227,8 @@ for (const [field, cldrField] of [['era', 'era'], ['year', 'year'], ['quarter', 
     if (name) names[`field.${field}.${style}`] = name;
   }
 const patterns = display('localeDisplayNames.json', 'localeDisplayPattern');
-names.pattern = patterns.localePattern;
-names.separator = patterns.localeSeparator;
+if (patterns.localePattern) names.pattern = patterns.localePattern;
+if (patterns.localeSeparator) names.separator = patterns.localeSeparator;
 
 const data = { locale, number, plural, unit, date, list, relative, names };
 if (mode !== '--c') {

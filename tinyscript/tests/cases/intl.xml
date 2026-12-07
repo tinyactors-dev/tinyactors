@@ -12,8 +12,11 @@
 "1 234 567,5" fr
 "￥1,234" ja
 "1,2 Mio." de
+"98.765" de
+"9876" ja
 "0,5" de
 de-AT,en-US,ja
+many many other other
 "5 Kilometer pro Stunde"
 "2,5 l"
 "21°C"
@@ -46,8 +49,11 @@ ja | Grüß/ /Gott/,/ /l'été/!
 "1,234,567.5" en
 "¥1,234" en
 "1.2M" en
+"99K" en
+"9.9K" en
 "0.5" en
 en-US
+other other other other
 "5 kilometers per hour"
 "2.5 L"
 "21°C"
