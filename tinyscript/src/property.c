@@ -361,7 +361,10 @@ bool ta_read_field(ta_tinyscript_executor *state, ta_field_read *read)
      * the property. Typed Array writes can change indices and length without
      * a named write; always read those two forms from their backing store. */
     if (key.type == TA_STRING && !ta_equals_ascii(key.tail, ta_text("length")) &&
-        !ta_equals_ascii(key.tail, ta_text("lastIndex"))) *cached = *read;
+        !ta_equals_ascii(key.tail, ta_text("lastIndex"))) {
+        ta_note_cached_record(&state->hot, read->object);
+        *cached = *read;
+    }
     return true;
 }
 

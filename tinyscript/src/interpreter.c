@@ -2438,6 +2438,16 @@ static __attribute__((noinline, cold)) void ta_bc_cache_typed_length(ta_tinyscri
     }
 }
 
+/* A name whose value the field cache must not hold, since it changes without a write the cache
+ * sees: "length" or "lastIndex" (tail, UTF-16). Its length rules out most names before a compare. */
+static inline bool ta_bc_live_name(ta_bytes tail)
+{
+    static const char length[] = "length", last_index[] = "lastIndex";
+    if (tail.length == 2 * (sizeof length - 1)) return ta_equals_ascii(tail, (ta_bytes){(const uint8_t *)length, sizeof length - 1});
+    return tail.length == 2 * (sizeof last_index - 1) &&
+           ta_equals_ascii(tail, (ta_bytes){(const uint8_t *)last_index, sizeof last_index - 1});
+}
+
 static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_executor *invocation,
                                                               const ta_bc_cache_outcome *outcome)
 {
@@ -2464,6 +2474,7 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
                 uint32_t proto_ref = (uint32_t)record->prototype.bits;
                 if (proto_ref != 0) {
                     ta_field_read *cached = &invocation->hot.fields[ta_field_cache_index(proto_ref, symbol)];
+                    ta_note_cached_record(&invocation->hot, proto_ref);
                     cached->object = proto_ref;
                     cached->name = symbol;
                     cached->value = outcome->result.bits;
@@ -2494,12 +2505,12 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
         if (ref != 0 && !ta_has_guest_accessors(invocation) &&
             !ta_bc_chain_has_proxy(invocation, record->prototype) &&
             ta_tag_kind(outcome->result.bits) != TA_ACCESSOR &&
-            key.type == TA_STRING && !ta_equals_ascii(key.tail, ta_text("length")) &&
-            !ta_equals_ascii(key.tail, ta_text("lastIndex"))) {
+            key.type == TA_STRING && !ta_bc_live_name(key.tail)) {
             uint32_t cache_ref = (record->field_count == 0 && ta_tag_kind(record->prototype.bits) == TA_RECORD &&
                                   (uint32_t)record->prototype.bits != 0)
                 ? (uint32_t)record->prototype.bits : ref;
             ta_field_read *cached = &invocation->hot.fields[ta_field_cache_index(cache_ref, name)];
+            ta_note_cached_record(&invocation->hot, cache_ref);
             cached->object = cache_ref;
             cached->name = name;
             cached->value = outcome->result.bits;
@@ -2533,6 +2544,7 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
         if (record == NULL || ta_typed_indices(record) ||
             ta_bc_chain_has_proxy(invocation, record->prototype)) return;
         uint32_t slot = ta_has_cache_index(ref, name);
+        ta_note_cached_record(&invocation->hot, ref);
         invocation->hot.has_fields[slot].object = ref;
         invocation->hot.has_fields[slot].epoch = invocation->hot.field_epoch;
         invocation->hot.has_fields[slot].name = name;
@@ -2573,9 +2585,11 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
         if (record->field_count == TA_RECORD_SHAPED && ta_shape_find(record->compact.shape, &key) < record->compact.shape->count) {
             read->opcode = TA_BC_PROPERTY_READ; /* Its slot in the layout cache, as the property read's. */
         } else {
-            if (key.type == TA_STRING && !ta_equals_ascii(key.tail, ta_text("length")) && !ta_equals_ascii(key.tail, ta_text("lastIndex")))
+            if (key.type == TA_STRING && !ta_bc_live_name(key.tail)) {
+                ta_note_cached_record(&invocation->hot, (uint32_t)read->first.bits);
                 invocation->hot.fields[ta_field_cache_index((uint32_t)read->first.bits, (int32_t)read->second.bits)] =
                     (ta_field_read){.object = (uint32_t)read->first.bits, .name = (int32_t)read->second.bits, .value = value};
+            }
             return true;
         }
     }

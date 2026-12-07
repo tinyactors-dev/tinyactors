@@ -575,7 +575,7 @@ enum {
  * Keep both hits and misses per invocation; clear them on either mutation. */
 typedef struct { uint32_t object; int32_t name; uint64_t value; } ta_field_read;
 enum { TA_FIELD_CACHE_SIZE = 32, TA_IMAGE_KEY_CACHE = 128, TA_LAYOUT_CACHE_SIZE = 256,
-    TA_ARRAY_CACHE_SIZE = 64, TA_HAS_CACHE_SIZE = 32, TA_OVERRIDE_CACHE_SIZE = 64 };
+    TA_ARRAY_CACHE_SIZE = 64, TA_HAS_CACHE_SIZE = 32, TA_OVERRIDE_CACHE_SIZE = 64, TA_CACHED_RECORD_WORDS = 16 };
 
 /* The part of the executor the inline helpers below reach, its first member, so a helper finds
  * it from the opaque pointer: first the running session's own fields (up to fields), then the
@@ -602,6 +602,9 @@ typedef struct {
     const ta_object *image_top; /* The image heap's object table top (handle TA_IMAGE_BASE + k at image_top - k). */
     uint32_t image_count;
     ta_field_read fields[TA_FIELD_CACHE_SIZE];
+    /* Records fields or has_fields may hold an entry of, by bit id & (64 * TA_CACHED_RECORD_WORDS - 1),
+     * set as an entry is made and cleared only with both caches: a record whose bit is clear has none. */
+    uint64_t cached_records[TA_CACHED_RECORD_WORDS];
     /* The image's, swapped in with the session's own entries over them (ta_image_heap). */
     uint32_t well_known[TA_WELL_KNOWN_COUNT];
     /* From here on, initialized by live range or cache sentinel. */
@@ -2355,6 +2358,7 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
 {
     ta_hot_state *hot = ta_hot(state);
     for (unsigned i = 0; i < TA_FIELD_CACHE_SIZE; ++i) hot->fields[i].object = 0;
+    ta_zero(hot->cached_records, sizeof hot->cached_records);
     if (++hot->field_epoch == 0) {
         ta_zero(hot->array_fields, sizeof hot->array_fields);
         ta_zero(hot->has_fields, sizeof hot->has_fields);
@@ -2363,11 +2367,18 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
     }
 }
 
+/* Notes that fields or has_fields now holds an entry of the record id. */
+static inline void ta_note_cached_record(ta_hot_state *hot, uint32_t id)
+{
+    hot->cached_records[(id >> 6) & (TA_CACHED_RECORD_WORDS - 1u)] |= UINT64_C(1) << (id & 63u);
+}
+
 static inline void ta_invalidate_record_fields(ta_tinyscript_executor *state, const ta_record *record)
 {
     if (!record || record->is_prototype) { ta_invalidate_fields(state); return; }
     ta_hot_state *hot = ta_hot(state);
     uint32_t id = record->identity;
+    if (!(hot->cached_records[(id >> 6) & (TA_CACHED_RECORD_WORDS - 1u)] >> (id & 63u) & 1u)) return;
     for (unsigned i = 0; i < TA_FIELD_CACHE_SIZE; ++i)
         if (hot->fields[i].object == id) hot->fields[i].object = 0;
     for (unsigned i = 0; i < TA_HAS_CACHE_SIZE; ++i)
