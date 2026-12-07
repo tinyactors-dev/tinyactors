@@ -30,5 +30,4 @@
   <skip feature="import-bytes" reason="stage-3">Importing a file as bytes.</skip>
   <skip feature="await-dictionary" reason="stage-3">Promise.allKeyed and Promise.allSettledKeyed.</skip>
   <skip feature="error-stack-accessor" reason="stage-3">Error.prototype.stack as an accessor.</skip>
-  <skip feature="Iterator.prototype.join" reason="stage-3">Iterator.prototype.join.</skip>
 </skips>

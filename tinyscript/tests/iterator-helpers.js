@@ -72,6 +72,13 @@ function main() {
   joined.next(); joined.next();
   if (!joined.return().done || current.log.returned !== 1 || !joined.next().done) return 21;
   if (!throws(TypeError, () => Iterator.concat(1)) || !throws(TypeError, () => Iterator.concat({}))) return 22;
+  // join: the separator converted before next is read, nullish values as "", a throwing conversion closing the iterator.
+  if (lines().map((line) => line.sku).join() !== "a1,b2,c3" || lines().map((line) => line.qty).join(" + ") !== "2 + 0 + 1") return 23;
+  if ([1, null, undefined, { toString() { return "x"; } }].values().join({ toString() { return "|"; } }) !== "1|||x" || [].values().join() !== "") return 24;
+  const priced = ledger([{ toString() { throw new RangeError("no price"); } }]);
+  if (!throws(RangeError, () => priced.iterator.join()) || priced.log.returned !== 1) return 25;
+  const unread = ledger([1]);
+  if (!throws(TypeError, () => unread.iterator.join(Symbol())) || unread.log.next !== 0 || unread.log.returned !== 1) return 26;
   return 0;
 }
 

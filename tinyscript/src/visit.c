@@ -1171,7 +1171,8 @@ enum { TA_ITERATE_TYPE = TA_ITERATE_ADDER, TA_ITERATE_PROTOTYPE = TA_ITERATE_KEY
  * completion (the read of return, the method, its result); a helper's next or return entered; a
  * flatMap's inner iterator: its @@iterator, the iterator, its next method, the next call, its
  * result, done, value, and its close (the read of return, the method, its result); Array.from's
- * steps; a group key's String conversion. */
+ * steps; a group key's String conversion; join's separator conversion, its answer, and a value's
+ * conversion. */
 enum {
     TA_ITERATE_ADDER_READ, TA_ITERATE_ADDER_GOT, TA_ITERATE_START, TA_ITERATE_METHOD, TA_ITERATE_ITERATOR, TA_ITERATE_NEXT_METHOD,
     TA_ITERATE_STEP, TA_ITERATE_RESULT, TA_ITERATE_DONE, TA_ITERATE_VALUE_GOT, TA_ITERATE_ENTRY_KEY, TA_ITERATE_ENTRY_VALUE,
@@ -1181,6 +1182,7 @@ enum {
     TA_ITERATE_FLAT_CLOSE_METHOD, TA_ITERATE_FLAT_CLOSED, TA_ITERATE_CONCAT_ITEM, TA_ITERATE_AF_MADE, TA_ITERATE_AF_LIKE,
     TA_ITERATE_AF_LIKE_LENGTH, TA_ITERATE_AF_LIKE_MADE, TA_ITERATE_AF_LIKE_GET, TA_ITERATE_AF_LIKE_GOT, TA_ITERATE_AF_LIKE_MAPPED,
     TA_ITERATE_AF_LENGTH, TA_ITERATE_AF_LENGTH_SET, TA_ITERATE_GROUP_KEYED, TA_ITERATE_AF_NATIVE, TA_ITERATE_NATIVE_STEP,
+    TA_ITERATE_JOIN_CONVERT, TA_ITERATE_JOIN_SEPARATOR, TA_ITERATE_JOIN_VALUE,
     TA_ITERATE_PHASES = 48
 };
 
@@ -1454,8 +1456,19 @@ static bool ta_sum_result(ta_tinyscript_executor *state, const ta_frame *driver,
     return true;
 }
 
+/* A value of join converted to a string (undefined for undefined and null), kept in the target list. */
+static bool ta_join_keep(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 text)
+{
+    const ta_array *list = ta_array_at(state, ta_unpack_scalar(driver->locals[TA_ITERATE_TARGET]));
+    if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_push_slot(state, driver->locals[TA_ITERATE_TARGET]) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, list->length)) ||
+        !ta_push_slot(state, text) || !ta_define_array_result(state)) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
 /* The iterator is done: the list, the collection, a typed array or a URLSearchParams made of the
- * list, a method's answer, or a helper's last result. */
+ * list, a method's answer, join's string, or a helper's last result. */
 static bool ta_iterate_finish(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
 {
     ta_binary64 *locals = driver->locals, undefined = ta_pack_value(TA_VOID, 0);
@@ -1474,6 +1487,22 @@ static bool ta_iterate_finish(ta_tinyscript_executor *state, ta_frame *driver, u
         case TA_ITERATE_SUM: {
             double result;
             return ta_sum_result(state, driver, &result) && ta_driver_return(state, driver, ta_iterate_number(result));
+        }
+        case TA_ITERATE_JOIN: {
+            /* The kept strings with the separator between, an undefined or null value adding nothing. */
+            uint32_t first = ta_stack_depth(state);
+            ta_join_levels levels = {0};
+            for (double i = 0;; ++i) {
+                const ta_array *list = ta_array_at(state, ta_unpack_scalar(locals[TA_ITERATE_TARGET]));
+                if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                if (i >= list->length) break;
+                ta_binary64 text = {.bits = ta_array_element(state, list, i)};
+                uint32_t before = ta_stack_depth(state);
+                if ((i > 0 && !ta_push(state, ta_unpack_scalar(locals[TA_ITERATE_CALLBACK]))) ||
+                    (ta_tag_kind(text.bits) == TA_STRING && !ta_push(state, ta_unpack_scalar(text))) ||
+                    !ta_join_levels_settle(state, &levels, ta_stack_depth(state) - before)) return false;
+            }
+            return ta_join_text_parts(state, first) && ta_driver_return(state, driver, ta_pop_slot(state));
         }
         case TA_ITERATE_FOREACH: case TA_ITERATE_FIND: return ta_driver_return(state, driver, undefined);
         case TA_ITERATE_SOME: return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 0));
@@ -1662,6 +1691,23 @@ static bool ta_iterate_value(ta_tinyscript_executor *state, ta_frame *driver, ta
             }
             if (!ta_sum_add(state, driver, at->value.number)) return false;
             break;
+        case TA_ITERATE_JOIN: { /* Undefined and null join as "", an object's ToString is a request, a symbol's a TypeError. */
+            uint8_t kind = ta_tag_kind(at->value.bits);
+            if (ta_object_type(kind))
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_STRING), undefined,
+                    &at->value, 1, ta_iterate_step(at->mode, TA_ITERATE_JOIN_VALUE)});
+            if (kind == TA_SYMBOL) {
+                at->phase = TA_ITERATE_PHASES;
+                return ta_iterate_close_error(state, driver, &(ta_iterate_fault){at->mode, {TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string"}});
+            }
+            ta_binary64 text = at->value;
+            if (kind != TA_STRING && kind != TA_VOID && kind != TA_NULL) {
+                if (!ta_value_string(state, at->value)) return false;
+                text = ta_pack_value(TA_STRING, ta_pop(state));
+            }
+            if (!ta_join_keep(state, driver, text)) return false;
+            break;
+        }
         case TA_ITERATE_HELPER_TAKE: return ta_iterate_yield(state, driver, (ta_iterate_yielded){at->value, false});
         case TA_ITERATE_HELPER_DROP: {
             uint64_t *slots = ta_iterate_slots(state, driver);
@@ -1901,6 +1947,18 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
                 }
                 continue;
             case TA_ITERATE_NATIVE_STEP: return ta_iterate_native(state, driver, at.mode);
+            case TA_ITERATE_JOIN_CONVERT: /* An object separator's ToString, a request, before the iterator's next is read. */
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_STRING), undefined,
+                    &locals[TA_ITERATE_CALLBACK], 1, ta_iterate_step(at.mode, TA_ITERATE_JOIN_SEPARATOR)});
+            case TA_ITERATE_JOIN_SEPARATOR:
+                locals[TA_ITERATE_CALLBACK] = at.value;
+                at.value = locals[TA_ITERATE_SOURCE];
+                at.phase = TA_ITERATE_ITERATOR;
+                continue;
+            case TA_ITERATE_JOIN_VALUE: /* An object value's ToString answered. */
+                if (!ta_join_keep(state, driver, at.value)) return false;
+                at.phase = TA_ITERATE_STEP;
+                continue;
             case TA_ITERATE_START: {
                 ta_binary64 iterable = locals[TA_ITERATE_SOURCE];
                 uint8_t kind = ta_tag_kind(iterable.bits);
@@ -2267,6 +2325,7 @@ bool ta_iterate_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
          * iterator (IfAbruptCloseIterator); what the iterator's own methods throw, what its return
          * throws while closing, and what a normal close throws, does not. */
         if (phase == TA_ITERATE_ADDED || phase == TA_ITERATE_ENTRY_KEY || phase == TA_ITERATE_ENTRY_VALUE || phase == TA_ITERATE_GROUP_KEYED ||
+            phase == TA_ITERATE_JOIN_SEPARATOR || phase == TA_ITERATE_JOIN_VALUE ||
             (phase >= TA_ITERATE_FLAT_METHOD && phase <= TA_ITERATE_CONCAT_ITEM))
             return ta_iterate_close(state, driver, &(ta_iterate_at){mode, phase, input->value});
         if (phase == TA_ITERATE_CLOSE_METHOD || phase == TA_ITERATE_CLOSED)
@@ -2288,12 +2347,14 @@ bool ta_iterate_start(ta_tinyscript_executor *state, const ta_iterate_request *r
 {
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0), target = request->target;
     unsigned mode = request->mode;
-    unsigned phase = request->refused ? TA_ITERATE_REFUSED : request->direct ? TA_ITERATE_ITERATOR :
+    unsigned phase = request->refused ? TA_ITERATE_REFUSED :
+        mode == TA_ITERATE_JOIN && ta_object_type(ta_tag_kind(request->callback.bits)) ? TA_ITERATE_JOIN_CONVERT :
+        request->direct ? TA_ITERATE_ITERATOR :
         mode == TA_ITERATE_SET || mode == TA_ITERATE_MAP ? TA_ITERATE_ADDER_READ :
         mode >= TA_ITERATE_HELPER_MAP ? TA_ITERATE_ENTER : mode == TA_ITERATE_WRAP_NEXT ? TA_ITERATE_STEP :
         mode == TA_ITERATE_WRAP_RETURN ? TA_ITERATE_RETURN :
         ta_tag_kind(request->method.bits) != TA_VOID ? TA_ITERATE_METHOD : TA_ITERATE_START;
-    if (mode == TA_ITERATE_COLLECT || mode == TA_ITERATE_TYPED || mode == TA_ITERATE_PARAMS) {
+    if (mode == TA_ITERATE_COLLECT || mode == TA_ITERATE_TYPED || mode == TA_ITERATE_PARAMS || mode == TA_ITERATE_JOIN) {
         if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
         target = ta_pack_value(TA_ARRAY, ta_pop(state));
     }
@@ -2483,6 +2544,19 @@ bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_m
             if (!ta_callable(first)) refusal.message = "The reducer is not a function";
             break;
         case TA_NATIVE_PROTO_ITERATOR_TOARRAY: request.mode = TA_ITERATE_COLLECT; break;
+        case TA_NATIVE_PROTO_ITERATOR_JOIN: {
+            /* The separator: a comma for undefined, ToString of a primitive now; an object's is the
+             * driver's first request, before next is read. A symbol's TypeError closes the iterator. */
+            request.mode = TA_ITERATE_JOIN;
+            uint8_t kind = ta_tag_kind(first.bits);
+            if (kind == TA_VOID) request.callback = ta_pack_value(TA_STRING, (double)INT32_MIN + 1 + ',');
+            else if (kind == TA_SYMBOL) refusal.message = "Cannot convert a Symbol to a string";
+            else if (kind != TA_STRING && !ta_object_type(kind)) {
+                if (!ta_value_string(state, first)) return false;
+                request.callback = ta_pack_value(TA_STRING, ta_pop(state));
+            }
+            break;
+        }
         default:
             request.mode = id == TA_NATIVE_PROTO_ITERATOR_FOREACH ? TA_ITERATE_FOREACH : id == TA_NATIVE_PROTO_ITERATOR_SOME ? TA_ITERATE_SOME :
                 id == TA_NATIVE_PROTO_ITERATOR_EVERY ? TA_ITERATE_EVERY : TA_ITERATE_FIND;
