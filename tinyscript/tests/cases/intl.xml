@@ -83,13 +83,19 @@ en | Grüß/ /Gott/,/ /l'été/!
     <command args="run tests/intl-date.js"><stdout>0</stdout></command>
   </case>
   <case id="intl-time-zone">
-    <description>Intl.DateTimeFormat asks the host for a named time zone's rules (intl.timeZone), and the CLI answers from --time-zone-data's files, matching the name ignoring case; without it a named zone is a RangeError, the Etc/GMT zones still work, and the default time zone is UTC.</description>
+    <description>Intl.DateTimeFormat and Temporal ask the host for a named time zone's rules (intl.timeZone), Temporal resolving the gap and overlap of a transition from them, and the CLI answers from --time-zone-data's files, matching the name ignoring case; without it a named zone is a RangeError, the Etc/GMT zones still work, and the default time zone is UTC.</description>
     <command args="run --time-zone-data tests/intl-zones tests/intl-zone.js"><stdout>Jan 4, 2026, 4:05 AM | 5 AM GMT-04:00 | America/New_York
-Jan 4, 2026, 2:35 PM | 2 PM GMT+05:30 | Asia/Calcutta
+Jan 4, 2026, 2:35 PM | 2 PM GMT+05:30 | Asia/Kolkata
 Jan 4, 2026, 10:05 AM | 11 AM GMT+02:00 | Europe/Berlin
 Jan 4, 2026, 10:05 AM | 11 AM GMT+02:00 | Europe/Berlin
 Jan 4, 2026, 4:05 AM | 4 AM GMT-05:00 | Etc/GMT+5
 UTC
+2026-03-29T01:30:00+01:00[Europe/Berlin] 23 2026-03-29T03:30:00+02:00[Europe/Berlin]
+2026-03-29T03:00:00+02:00[Europe/Berlin] 2026-03-29T00:00:00+01:00[Europe/Berlin]
+2026-10-25T02:30:00+02:00[Europe/Berlin]
+2026-10-25T02:30:00+01:00[Europe/Berlin]
+P1DT1H
+2026-03-29T06:00:00+05:30[Asia/Kolkata] true
 0</stdout></command>
     <command args="run tests/intl-zone.js"><stdout>America/New_York RangeError
 Asia/Kolkata RangeError
@@ -97,6 +103,7 @@ Europe/Berlin RangeError
 europe/BERLIN RangeError
 Jan 4, 2026, 4:05 AM | 4 AM GMT-05:00 | Etc/GMT+5
 UTC
+Temporal RangeError
 0</stdout></command>
   </case>
   <case id="intl-collator">

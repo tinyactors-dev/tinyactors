@@ -88,6 +88,9 @@ bool ta_intl_field_get(ta_tinyscript_executor *state, const ta_intl_field *field
  * alone, the host's default zone). false with EFFECT when the call is parked for the answer. */
 typedef struct { const ta_intl_call *call; ta_bytes tag; } ta_intl_ask;
 bool ta_intl_host_data(ta_tinyscript_executor *state, const ta_intl_ask *ask, ta_binary64 *data);
+/* A time zone's rules for Temporal (ASCII name): the session's cache's, or asked of the host by a
+ * journaled call of the loader (d-native-coercion-replay), which a restartable native makes. */
+bool ta_intl_zone_rules(ta_tinyscript_executor *state, ta_bytes name, ta_binary64 *rules);
 /* false with EFFECT when the call is parked for the host's answer. */
 bool ta_intl_resolve(ta_tinyscript_executor *state, const ta_intl_negotiation *negotiation, ta_intl_resolved *out);
 /* ResolveLocale's choice for one relevant extension key (9.2.7): the matched tag's keyword when

@@ -426,6 +426,22 @@ bool ta_intl_host_data(ta_tinyscript_executor *state, const ta_intl_ask *ask, ta
         ta_intl_field_set(state, &(ta_intl_field){cache, tag}, *data);
 }
 
+bool ta_intl_zone_rules(ta_tinyscript_executor *state, ta_bytes name, ta_binary64 *rules)
+{
+    ta_intl_text tag = ta_intl_new_text(state);
+    ta_intl_append(&tag, ta_text("tz:"));
+    ta_intl_append(&tag, name);
+    if (tag.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    double cache;
+    if (!ta_intl_cache(state, &cache) || !ta_intl_field_get(state, &(ta_intl_field){cache, ta_intl_bytes(&tag)}, &rules->bits)) return false;
+    if (ta_tag_kind(rules->bits) != TA_VOID) return true;
+    /* Asked by calling the loader on the replay driver's frame, which parks for the host's answer. */
+    if (!ta_ascii_value(state, ta_intl_bytes(&tag))) return false;
+    ta_binary64 receiver = ta_pop_slot(state);
+    return ta_replay_invoke(state, &(ta_replay_invocation){ta_pack_value(TA_NATIVE, TA_NATIVE_INTL_LOCALE_DATA), receiver,
+        "a time zone's rules asked for outside a call that can be made again"}, rules);
+}
+
 bool ta_intl_resume(ta_tinyscript_executor *state, ta_binary64 data)
 {
     double cache;
@@ -1275,6 +1291,14 @@ bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *i
             return ta_intl_locale_list(state, first, &list) && ta_intl_push_list(state, &list);
         }
         case TA_NATIVE_INTL_SUPPORTEDVALUESOF: return ta_intl_supported_values(state, first);
+        case TA_NATIVE_INTL_LOCALE_DATA: { /* The loader ta_intl_zone_rules calls: the host's answer for the tag it is called on. */
+            ta_intl_text tag = ta_intl_new_text(state);
+            ta_binary64 data;
+            if (ta_tag_kind(invocation->receiver.bits) != TA_STRING || !ta_intl_ascii(state, invocation->receiver, &tag))
+                return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            ta_intl_call call = {invocation, false, args, 0, TA_INTL_DATES_ANY, {0}, NULL};
+            return ta_intl_host_data(state, &(ta_intl_ask){&call, ta_intl_bytes(&tag)}, &data) && ta_push_slot(state, data);
+        }
         case TA_NATIVE_PROTO_TYPEDARRAY_TOLOCALESTRING: /* Only Array's visitor runs it (native.c), linked by its name. */
             return ta_unsupported(state, "a typed array's toLocaleString in a program that does not name it");
         default: break;

@@ -484,9 +484,6 @@ static bool ta_dtf_offset(ta_tinyscript_executor *state, const ta_dtf_instant *i
 
 /* The names that are UTC, as IANA spells them: a DateTimeFormat keeps the one it was given, case
  * normalized (GetAvailableNamedTimeZoneIdentifier), and formats each as UTC. */
-static const char *const ta_dtf_utc_names[] = {"UTC", "Etc/UTC", "GMT", "Etc/GMT", "Etc/UCT", "UCT", "Etc/Universal", "Universal",
-                                               "Etc/Zulu", "Zulu", "Etc/Greenwich", "Greenwich", "GMT0", "Etc/GMT0", "GMT+0",
-                                               "GMT-0", "Etc/GMT+0", "Etc/GMT-0", NULL};
 
 /* Whether ASCII text is a name, ignoring case. */
 static bool ta_dtf_same_name(ta_bytes text, const char *name)
@@ -549,9 +546,9 @@ static bool ta_dtf_time_zone(ta_tinyscript_executor *state, const ta_intl_ask *a
     ta_bytes text = ask->tag;
     *out = (ta_dtf_zone){ta_text("UTC"), ta_pack_value(TA_NUMBER, 0)};
     if (text.data) {
-        for (size_t i = 0; ta_dtf_utc_names[i]; ++i)
-            if (ta_dtf_same_name(text, ta_dtf_utc_names[i])) {
-                out->name = ta_text(ta_dtf_utc_names[i]);
+        for (size_t i = 0; ta_utc_names[i]; ++i)
+            if (ta_dtf_same_name(text, ta_utc_names[i])) {
+                out->name = ta_text(ta_utc_names[i]);
                 return true;
             }
         int32_t minutes;
@@ -597,9 +594,9 @@ static bool ta_dtf_time_zone(ta_tinyscript_executor *state, const ta_intl_ask *a
     }
     ta_intl_text name = ta_intl_new_text(state);
     if (!ta_intl_ascii(state, (ta_binary64){.bits = id}, &name)) return false;
-    for (size_t i = 0; ta_dtf_utc_names[i]; ++i)
-        if (ta_dtf_same_name(ta_intl_bytes(&name), ta_dtf_utc_names[i])) {
-            out->name = ta_text(ta_dtf_utc_names[i]);
+    for (size_t i = 0; ta_utc_names[i]; ++i)
+        if (ta_dtf_same_name(ta_intl_bytes(&name), ta_utc_names[i])) {
+            out->name = ta_text(ta_utc_names[i]);
             return true;
         }
     *out = (ta_dtf_zone){ta_intl_bytes(&name), data};
@@ -1368,7 +1365,7 @@ static bool ta_dtf_setup_of(ta_tinyscript_executor *state, const ta_dtf_setup_qu
     out->zone = (ta_binary64){.bits = format->slots[TA_DTF_ZONE]};
     out->data = format->data;
     out->utc = false;
-    for (size_t i = 0; ta_dtf_utc_names[i]; ++i) out->utc = out->utc || ta_equal(out->zone_name, ta_text(ta_dtf_utc_names[i]));
+    for (size_t i = 0; ta_utc_names[i]; ++i) out->utc = out->utc || ta_equal(out->zone_name, ta_text(ta_utc_names[i]));
     ta_bytes numbering_units, numbering;
     if (!ta_dtf_slot_units(state, (ta_binary64){.bits = format->slots[TA_DTF_NUMBERING]}, &numbering_units) ||
         !ta_dtf_ascii(state, numbering_units, &numbering)) return false;
@@ -1788,7 +1785,7 @@ bool ta_intl_date_temporal_string(ta_tinyscript_executor *state, const ta_native
     ta_dtf_formattable x = {*slots, 0};
     ta_temporal_text zone = {{0}, 0};
     if (x.temporal.kind == TA_TEMPORAL_ZONED_DATE_TIME) {
-        ta_format_zone(&zone, x.temporal.zone);
+        ta_format_zone(state, &zone, x.temporal.zone);
         x.temporal.kind = TA_TEMPORAL_INSTANT;
     }
     ta_bytes zone_name = zone.length ? (ta_bytes){(const uint8_t *)zone.characters, zone.length} : (ta_bytes){0};

@@ -15,5 +15,17 @@ export function main() {
     }
   }
   console.log(new Intl.DateTimeFormat("en").resolvedOptions().timeZone);
+  // Temporal reads the same rules: Berlin's spring-forward gap and fall-back overlap of 2026.
+  try {
+    const zoned = Temporal.ZonedDateTime.from("2026-03-29T01:30[Europe/Berlin]");
+    console.log(zoned.toString(), zoned.hoursInDay, zoned.add({ hours: 1 }).toString());
+    console.log(zoned.getTimeZoneTransition("next").toString(), zoned.startOfDay().toString());
+    for (const disambiguation of ["earlier", "later"])
+      console.log(Temporal.PlainDateTime.from("2026-10-25T02:30").toZonedDateTime("europe/berlin", { disambiguation }).toString());
+    console.log(zoned.until(zoned.add({ days: 1, hours: 1 }), { largestUnit: "days" }).toString());
+    console.log(zoned.withTimeZone("Asia/Kolkata").toString(), zoned.equals(zoned.withTimeZone("EUROPE/BERLIN")));
+  } catch (error) {
+    console.log("Temporal", error.name);
+  }
   return 0;
 }

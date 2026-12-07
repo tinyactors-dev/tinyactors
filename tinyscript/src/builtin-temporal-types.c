@@ -48,20 +48,18 @@ static const ta_iso_time ta_midnight = {0, 0, 0, 0, 0, 0};
 
 /* --- Exact times and time zones ------------------------------------------------------------------- */
 
-int64_t ta_zone_offset(ta_time_zone zone)
+/* GetEpochNanosecondsFor: a RangeError when the time is rejected or no valid instant. */
+static bool ta_epoch_for(ta_tinyscript_executor *state, const ta_zone_query *query, ta_wide *epoch)
 {
-    return zone.kind != TA_ZONE_UTC ? (int64_t)zone.minutes * 60000000000 : 0;
+    if (!ta_iso_date_time_within_limits(&query->local) || !ta_zone_epoch_for(state, query, epoch) || !ta_epoch_valid(*epoch))
+        return ta_temporal_range_error(state, "Date-time out of range, or skipped or repeated in the time zone");
+    return true;
 }
 
-ta_iso_date_time ta_temporal_local(ta_wide epoch, ta_time_zone zone)
+/* A zoned date-time's offset now. */
+static int64_t ta_zoned_offset(const ta_tinyscript_executor *state, const ta_temporal_slots *zoned)
 {
-    return ta_iso_from_epoch_nanoseconds(ta_wide_add(epoch, ta_wide_of(ta_zone_offset(zone))));
-}
-
-/* GetEpochNanosecondsFor a local date-time: one candidate in a fixed-offset zone. */
-static ta_wide ta_zone_epoch(const ta_iso_date_time *local, ta_time_zone zone)
-{
-    return ta_wide_subtract(ta_iso_epoch_nanoseconds(local), ta_wide_of(ta_zone_offset(zone)));
+    return ta_zone_offset_at(state, zoned->zone, zoned->value.epoch);
 }
 
 static bool ta_push_bigint_wide(ta_tinyscript_executor *state, ta_wide value)
@@ -107,39 +105,49 @@ static bool ta_valid_epoch(ta_tinyscript_executor *state, ta_wide epoch)
 typedef struct { ta_iso_date date; ta_time_zone zone; } ta_zoned_date;
 static bool ta_start_of_day(ta_tinyscript_executor *state, ta_zoned_date day, ta_wide *epoch)
 {
-    ta_iso_date_time midnight = {day.date, {0, 0, 0, 0, 0, 0}};
-    *epoch = ta_zone_epoch(&midnight, day.zone);
-    return ta_valid_epoch(state, *epoch);
+    ta_zone_query midnight = {day.zone, {day.date, {0, 0, 0, 0, 0, 0}}, TA_DISAMBIGUATE_COMPATIBLE};
+    if (!ta_iso_date_time_within_limits(&midnight.local) || !ta_zone_start_of_day(state, &midnight, epoch))
+        return ta_temporal_range_error(state, "Instant out of range");
+    return true;
 }
 
 /* The start of a zoned date-time's day and of the next: both must be valid instants. */
 typedef struct { ta_wide start, end; } ta_day_bounds;
 static bool ta_day_bounds_of(ta_tinyscript_executor *state, const ta_temporal_slots *zoned, ta_day_bounds *bounds)
 {
-    ta_iso_date today = ta_temporal_local(zoned->value.epoch, zoned->zone).date;
+    ta_iso_date today = ta_temporal_local(state, zoned->zone, zoned->value.epoch).date;
     return ta_start_of_day(state, (ta_zoned_date){today, zoned->zone}, &bounds->start) &&
         ta_start_of_day(state, (ta_zoned_date){ta_iso_add_days(today, 1), zoned->zone}, &bounds->end);
 }
 
-/* A time zone from a string that is no identifier: an ISO string's annotation, Z or offset. */
-static bool ta_zone_from_iso(ta_bytes units, ta_time_zone *zone, bool *found)
+/* A parse's named zone annotation, resolved (ASCII: the grammar takes only ASCII names). */
+typedef struct { ta_bytes units; const ta_iso_parse *parsed; } ta_zone_text;
+static bool ta_parsed_named_zone(ta_tinyscript_executor *state, const ta_zone_text *text, ta_time_zone *zone)
+{
+    const ta_iso_parse *parsed = text->parsed;
+    char name[256];
+    if (parsed->zone_length >= sizeof name) return ta_temporal_range_error(state, "Unknown time zone");
+    for (uint32_t i = 0; i < parsed->zone_length; ++i) name[i] = (char)text->units.data[2 * (parsed->zone_start + i)];
+    return ta_temporal_named_zone(state, (ta_bytes){(const uint8_t *)name, parsed->zone_length}, zone);
+}
+
+/* A time zone from a string that is no identifier: an ISO string's annotation, Z or offset; a
+ * RangeError when it has none. */
+static bool ta_zone_from_iso(ta_tinyscript_executor *state, ta_bytes units, ta_time_zone *zone)
 {
     static const ta_parse_goal goals[] = {TA_PARSE_DATE_TIME, TA_PARSE_TIME, TA_PARSE_MONTH_DAY, TA_PARSE_YEAR_MONTH};
     ta_iso_parse parsed;
-    *found = false;
     for (unsigned index = 0; index < sizeof goals / sizeof goals[0]; ++index) {
         if (!ta_iso_parse_text(units, goals[index], &parsed)) continue;
-        if (parsed.zone == TA_PARSED_ZONE_NAMED) return false;
+        if (parsed.zone == TA_PARSED_ZONE_NAMED) return ta_parsed_named_zone(state, &(ta_zone_text){units, &parsed}, zone);
         if (parsed.zone != TA_PARSED_ZONE_NONE) *zone = ta_iso_zone_of(&parsed);
         else if (parsed.utc) *zone = (ta_time_zone){TA_ZONE_UTC, 0};
-        else if (parsed.has_offset) {
-            if (parsed.offset_sub_minute || parsed.offset % 60000000000) return false;
+        else if (parsed.has_offset && !parsed.offset_sub_minute && parsed.offset % 60000000000 == 0)
             *zone = (ta_time_zone){TA_ZONE_OFFSET, (int32_t)(parsed.offset / 60000000000)};
-        } else return false;
-        *found = true;
+        else break;
         return true;
     }
-    return false;
+    return ta_temporal_range_error(state, "Unknown or invalid time zone");
 }
 
 bool ta_temporal_zone(ta_tinyscript_executor *state, ta_binary64 value, ta_time_zone *zone)
@@ -151,11 +159,11 @@ bool ta_temporal_zone(ta_tinyscript_executor *state, ta_binary64 value, ta_time_
     }
     if (ta_tag_kind(value.bits) != TA_STRING) return ta_temporal_type_error(state, "A time zone must be a string");
     ta_bytes units;
-    bool found;
+    ta_iso_parse parsed;
     if (!ta_temporal_units(state, value, &units)) return false;
-    if (ta_iso_parse_zone_name(units, zone)) return true;
-    if (!ta_zone_from_iso(units, zone, &found) || !found) return ta_temporal_range_error(state, "Unknown or invalid time zone");
-    return true;
+    ta_parsed_zone kind = ta_iso_parse_zone_name(units, zone, &parsed);
+    if (kind == TA_PARSED_ZONE_NAMED) return ta_parsed_named_zone(state, &(ta_zone_text){units, &parsed}, zone);
+    return kind != TA_PARSED_ZONE_NONE || ta_zone_from_iso(state, units, zone);
 }
 
 /* --- Calendars -------------------------------------------------------------------------------------- */
@@ -246,10 +254,13 @@ static bool ta_month_code(ta_tinyscript_executor *state, ta_binary64 value, doub
 }
 
 /* The fields a Temporal object's getters would answer, read from its slots. */
-static void ta_bag_of_object(const ta_temporal_slots *slots, unsigned wanted, ta_bag *bag)
+typedef struct { const ta_temporal_slots *slots; unsigned wanted; } ta_bag_source;
+static void ta_bag_of_object(const ta_tinyscript_executor *state, const ta_bag_source *source, ta_bag *bag)
 {
+    const ta_temporal_slots *slots = source->slots;
+    unsigned wanted = source->wanted;
     ta_iso_date_time local = {slots->value.plain.date, slots->value.plain.time};
-    if (slots->kind == TA_TEMPORAL_ZONED_DATE_TIME) local = ta_temporal_local(slots->value.epoch, slots->zone);
+    if (slots->kind == TA_TEMPORAL_ZONED_DATE_TIME) local = ta_temporal_local(state, slots->zone, slots->value.epoch);
     unsigned available = 0;
     switch (slots->kind) {
         case TA_TEMPORAL_PLAIN_DATE: available = TA_BAGS_DATE; break;
@@ -264,7 +275,7 @@ static void ta_bag_of_object(const ta_temporal_slots *slots, unsigned wanted, ta
         local.time.minute, local.date.month, local.date.month, local.time.nanosecond, 0, local.time.second, 0, (double)local.date.year};
     bag->present = available & wanted;
     for (unsigned index = 0; index < TA_BAG_COUNT; ++index) bag->value[index] = values[index];
-    bag->offset = slots->kind == TA_TEMPORAL_ZONED_DATE_TIME ? ta_zone_offset(slots->zone) : 0;
+    bag->offset = slots->kind == TA_TEMPORAL_ZONED_DATE_TIME ? ta_zoned_offset(state, slots) : 0;
 }
 
 /* PrepareCalendarFields: each wanted field the bag names, in alphabetical order, converted. */
@@ -276,7 +287,7 @@ static bool ta_read_bag(ta_tinyscript_executor *state, ta_bag_request request, t
     *bag = (ta_bag){.present = 0};
     const ta_temporal_slots *slots = ta_temporal_at(state, item, 0);
     if (slots) {
-        ta_bag_of_object(slots, wanted, bag);
+        ta_bag_of_object(state, &(ta_bag_source){slots, wanted}, bag);
         return true;
     }
     for (unsigned field = 0; field < TA_BAG_COUNT; ++field) {
@@ -464,7 +475,7 @@ static bool ta_to_date(ta_tinyscript_executor *state, ta_temporal_input input, t
     if (ta_object_type(ta_tag_kind(item.bits))) {
         const ta_temporal_slots *slots = ta_temporal_at(state, item, 0);
         if (slots && (slots->kind == TA_TEMPORAL_PLAIN_DATE || slots->kind == TA_TEMPORAL_PLAIN_DATE_TIME || slots->kind == TA_TEMPORAL_ZONED_DATE_TIME)) {
-            *date = slots->kind == TA_TEMPORAL_ZONED_DATE_TIME ? ta_temporal_local(slots->value.epoch, slots->zone).date : slots->value.plain.date;
+            *date = slots->kind == TA_TEMPORAL_ZONED_DATE_TIME ? ta_temporal_local(state, slots->zone, slots->value.epoch).date : slots->value.plain.date;
             return ta_read_overflow(state, options, &overflow);
         }
         ta_bag bag;
@@ -487,7 +498,7 @@ static bool ta_to_date_time(ta_tinyscript_executor *state, ta_temporal_input inp
     if (ta_object_type(ta_tag_kind(item.bits))) {
         const ta_temporal_slots *slots = ta_temporal_at(state, item, 0);
         if (slots && (slots->kind == TA_TEMPORAL_PLAIN_DATE || slots->kind == TA_TEMPORAL_PLAIN_DATE_TIME || slots->kind == TA_TEMPORAL_ZONED_DATE_TIME)) {
-            if (slots->kind == TA_TEMPORAL_ZONED_DATE_TIME) *value = ta_temporal_local(slots->value.epoch, slots->zone);
+            if (slots->kind == TA_TEMPORAL_ZONED_DATE_TIME) *value = ta_temporal_local(state, slots->zone, slots->value.epoch);
             else *value = (ta_iso_date_time){slots->value.plain.date, slots->kind == TA_TEMPORAL_PLAIN_DATE ? ta_midnight : slots->value.plain.time};
             return ta_read_overflow(state, options, &overflow);
         }
@@ -512,7 +523,7 @@ static bool ta_to_time(ta_tinyscript_executor *state, ta_temporal_input input, t
     if (ta_object_type(ta_tag_kind(item.bits))) {
         const ta_temporal_slots *slots = ta_temporal_at(state, item, 0);
         if (slots && (slots->kind == TA_TEMPORAL_PLAIN_TIME || slots->kind == TA_TEMPORAL_PLAIN_DATE_TIME || slots->kind == TA_TEMPORAL_ZONED_DATE_TIME)) {
-            *time = slots->kind == TA_TEMPORAL_ZONED_DATE_TIME ? ta_temporal_local(slots->value.epoch, slots->zone).time : slots->value.plain.time;
+            *time = slots->kind == TA_TEMPORAL_ZONED_DATE_TIME ? ta_temporal_local(state, slots->zone, slots->value.epoch).time : slots->value.plain.time;
             return ta_read_overflow(state, options, &overflow);
         }
         ta_bag bag;
@@ -574,17 +585,18 @@ static bool ta_to_month_day(ta_tinyscript_executor *state, ta_temporal_input inp
 
 /* The disambiguation and offset options. */
 typedef enum { TA_OFFSET_PREFER, TA_OFFSET_USE, TA_OFFSET_IGNORE, TA_OFFSET_REJECT } ta_offset_option;
-/* The disambiguation option: every choice gives one answer in a fixed-offset zone, but a wrong one
- * is a RangeError. */
-static bool ta_disambiguation(ta_tinyscript_executor *state, ta_binary64 options)
+/* The disambiguation option (ta_disambiguation). */
+static bool ta_disambiguation_option(ta_tinyscript_executor *state, ta_binary64 options, uint8_t *disambiguation)
 {
     static const char *const disambiguations[] = {"compatible", "earlier", "later", "reject", NULL};
-    int disambiguation;
-    return ta_temporal_option(state, &(ta_option_request){options, "disambiguation", disambiguations, 0}, &disambiguation);
+    int choice;
+    if (!ta_temporal_option(state, &(ta_option_request){options, "disambiguation", disambiguations, 0}, &choice)) return false;
+    *disambiguation = (uint8_t)choice;
+    return true;
 }
 
-/* The offset option (its fallback set in choice before) and the overflow option. */
-typedef struct { ta_offset_option offset; ta_overflow overflow; } ta_zoned_choice;
+/* The disambiguation option, the offset option (its fallback set in choice before) and the overflow option. */
+typedef struct { ta_offset_option offset; ta_overflow overflow; uint8_t disambiguation; } ta_zoned_choice;
 static bool ta_zoned_options(ta_tinyscript_executor *state, ta_binary64 options, ta_zoned_choice *choice)
 {
     ta_offset_option fallback = choice->offset;
@@ -592,7 +604,7 @@ static bool ta_zoned_options(ta_tinyscript_executor *state, ta_binary64 options,
     ta_overflow *overflow = &choice->overflow;
     static const char *const offsets[] = {"prefer", "use", "ignore", "reject", NULL};
     int option;
-    if (!ta_disambiguation(state, options) ||
+    if (!ta_disambiguation_option(state, options, &choice->disambiguation) ||
         !ta_temporal_option(state, &(ta_option_request){options, "offset", offsets, (int)fallback}, &option) ||
         !ta_temporal_overflow(state, options, overflow)) return false;
     *offset = (ta_offset_option)option;
@@ -607,14 +619,16 @@ typedef struct {
     int64_t offset;
     ta_time_zone zone;
     ta_offset_option option;
-    bool match_minutes;
+    bool match_minutes, start_of_day;
+    uint8_t disambiguation;
 } ta_offset_request;
 
-/* InterpretISODateTimeOffset in a fixed-offset zone. */
+/* InterpretISODateTimeOffset. */
 static bool ta_interpret_offset(ta_tinyscript_executor *state, const ta_offset_request *request, ta_wide *epoch)
 {
     if (!ta_iso_date_time_within_limits(&request->local)) return ta_temporal_range_error(state, "Date-time out of range");
-    int64_t zone = ta_zone_offset(request->zone);
+    if (request->start_of_day) return ta_start_of_day(state, (ta_zoned_date){request->local.date, request->zone}, epoch);
+    ta_zone_query query = {request->zone, request->local, request->disambiguation};
     if (request->behaviour == TA_BEHAVIOUR_EXACT || (request->behaviour == TA_BEHAVIOUR_OPTION && request->option == TA_OFFSET_USE)) {
         *epoch = ta_wide_subtract(ta_iso_epoch_nanoseconds(&request->local), ta_wide_of(request->offset));
         return ta_valid_epoch(state, *epoch);
@@ -623,12 +637,23 @@ static bool ta_interpret_offset(ta_tinyscript_executor *state, const ta_offset_r
         /* CheckISODaysRange on the wall-clock date, before the offset is matched. */
         int64_t days = ta_iso_epoch_days(request->local.date);
         if (days < -100000000 || days > 100000000) return ta_temporal_range_error(state, "Date-time out of range");
-        int64_t rounded = (zone >= 0 ? zone + 30000000000 : zone - 30000000000) / 60000000000 * 60000000000;
-        bool matches = zone == request->offset || (request->match_minutes && rounded == request->offset);
-        if (!matches && request->option == TA_OFFSET_REJECT) return ta_temporal_range_error(state, "Offset does not match the time zone");
+        /* The instant with that wall-clock time whose offset is the one given (to the minute, when
+         * that is how it was written). */
+        ta_wide utc = ta_iso_epoch_nanoseconds(&request->local);
+        ta_zone_candidates possible;
+        ta_zone_possible(state, &query, &possible);
+        for (unsigned i = 0; i < possible.count; ++i) {
+            ta_wide difference = ta_wide_subtract(utc, possible.epochs[i]);
+            int64_t offset = (int64_t)difference.low;
+            int64_t rounded = (offset >= 0 ? offset + 30000000000 : offset - 30000000000) / 60000000000 * 60000000000;
+            if (offset == request->offset || (request->match_minutes && rounded == request->offset)) {
+                *epoch = possible.epochs[i];
+                return ta_valid_epoch(state, *epoch);
+            }
+        }
+        if (request->option == TA_OFFSET_REJECT) return ta_temporal_range_error(state, "Offset does not match the time zone");
     }
-    *epoch = ta_zone_epoch(&request->local, request->zone);
-    return ta_valid_epoch(state, *epoch);
+    return ta_epoch_for(state, &query, epoch);
 }
 
 /* ToTemporalZonedDateTime. */
@@ -636,7 +661,7 @@ static bool ta_to_zoned(ta_tinyscript_executor *state, ta_temporal_input input, 
 {
     ta_binary64 item = input.item, options_value = input.options;
     ta_binary64 options;
-    ta_zoned_choice choice = {TA_OFFSET_REJECT, TA_OVERFLOW_CONSTRAIN};
+    ta_zoned_choice choice = {TA_OFFSET_REJECT, TA_OVERFLOW_CONSTRAIN, TA_DISAMBIGUATE_COMPATIBLE};
     ta_offset_request request = {.behaviour = TA_BEHAVIOUR_OPTION};
     if (ta_object_type(ta_tag_kind(item.bits))) {
         const ta_temporal_slots *slots = ta_temporal_at(state, item, TA_TEMPORAL_ZONED_DATE_TIME);
@@ -657,16 +682,20 @@ static bool ta_to_zoned(ta_tinyscript_executor *state, ta_temporal_input input, 
     } else {
         if (ta_tag_kind(item.bits) != TA_STRING) return ta_temporal_type_error(state, "Expected a zoned date-time, an object or a string");
         ta_iso_parse parsed;
+        ta_bytes units;
         if (!ta_parse_argument(state, (ta_parse_request){item, TA_PARSE_ZONED}, &parsed)) return false;
-        if (parsed.zone == TA_PARSED_ZONE_NAMED) return ta_temporal_range_error(state, "Unknown time zone");
         request.zone = ta_iso_zone_of(&parsed);
+        if (parsed.zone == TA_PARSED_ZONE_NAMED &&
+            (!ta_temporal_units(state, item, &units) || !ta_parsed_named_zone(state, &(ta_zone_text){units, &parsed}, &request.zone))) return false;
         request.behaviour = parsed.utc ? TA_BEHAVIOUR_EXACT : parsed.has_offset ? TA_BEHAVIOUR_OPTION : TA_BEHAVIOUR_WALL;
         request.offset = parsed.offset;
         request.match_minutes = !parsed.offset_sub_minute;
+        request.start_of_day = !parsed.has_time;
         request.local = (ta_iso_date_time){parsed.date, parsed.time};
         if (!ta_temporal_options(state, options_value, &options) || !ta_zoned_options(state, options, &choice)) return false;
     }
     request.option = choice.offset;
+    request.disambiguation = choice.disambiguation;
     *zoned = (ta_temporal_slots){.kind = TA_TEMPORAL_ZONED_DATE_TIME, .zone = request.zone};
     return ta_interpret_offset(state, &request, &zoned->value.epoch);
 }
@@ -727,10 +756,11 @@ bool ta_temporal_relative_to(ta_tinyscript_executor *state, ta_binary64 options,
         if (!ta_iso_parse_text(units, TA_PARSE_ZONED, &parsed) && !ta_iso_parse_text(units, TA_PARSE_DATE_TIME, &parsed))
             return ta_temporal_range_error(state, "Invalid ISO 8601 string");
         if (parsed.calendar_other) return ta_temporal_range_error(state, "Only the iso8601 calendar is supported");
-        if (parsed.zone == TA_PARSED_ZONE_NAMED) return ta_temporal_range_error(state, "Unknown time zone");
         zoned = parsed.zone != TA_PARSED_ZONE_NONE;
         if (!zoned && parsed.utc) return ta_temporal_range_error(state, "A UTC designator needs a time zone annotation");
         request.zone = ta_iso_zone_of(&parsed);
+        if (parsed.zone == TA_PARSED_ZONE_NAMED && !ta_parsed_named_zone(state, &(ta_zone_text){units, &parsed}, &request.zone)) return false;
+        request.start_of_day = !parsed.has_time;
         request.behaviour = parsed.utc ? TA_BEHAVIOUR_EXACT : parsed.has_offset ? TA_BEHAVIOUR_OPTION : TA_BEHAVIOUR_WALL;
         request.offset = parsed.offset;
         request.match_minutes = true;
@@ -824,14 +854,14 @@ static bool ta_getter_value(ta_tinyscript_executor *state, const ta_temporal_slo
 {
     ta_iso_date_time local = {slots->value.plain.date, slots->value.plain.time};
     bool zoned = slots->kind == TA_TEMPORAL_ZONED_DATE_TIME;
-    if (zoned || slots->kind == TA_TEMPORAL_INSTANT) local = ta_temporal_local(slots->value.epoch, slots->zone);
+    if (zoned || slots->kind == TA_TEMPORAL_INSTANT) local = ta_temporal_local(state, slots->zone, slots->value.epoch);
     ta_iso_date date = local.date;
     ta_temporal_text text = {.length = 0};
     double number;
     switch (getter) {
         case TA_GET_CALENDARID: return ta_ascii_value(state, ta_text("iso8601"));
         case TA_GET_TIMEZONEID:
-            ta_format_zone(&text, slots->zone);
+            ta_format_zone(state, &text, slots->zone);
             return ta_temporal_push_text(state, &text);
         case TA_GET_ERA: case TA_GET_ERAYEAR: return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
         case TA_GET_MONTHCODE:
@@ -839,7 +869,7 @@ static bool ta_getter_value(ta_tinyscript_executor *state, const ta_temporal_slo
             ta_text_digits(&text, date.month, 2);
             return ta_temporal_push_text(state, &text);
         case TA_GET_OFFSET:
-            ta_format_offset(&text, ta_zone_offset(slots->zone), true);
+            ta_format_offset(&text, ta_zoned_offset(state, slots), true);
             return ta_temporal_push_text(state, &text);
         case TA_GET_EPOCHNANOSECONDS: return ta_push_bigint_wide(state, slots->value.epoch);
         case TA_GET_EPOCHMILLISECONDS: {
@@ -872,7 +902,7 @@ static bool ta_getter_value(ta_tinyscript_executor *state, const ta_temporal_slo
         case TA_GET_DAYSINMONTH: number = ta_iso_days_in_month(date.year, date.month); break;
         case TA_GET_DAYSINYEAR: number = ta_iso_leap(date.year) ? 366 : 365; break;
         case TA_GET_MONTHSINYEAR: number = 12; break;
-        case TA_GET_OFFSETNANOSECONDS: number = (double)ta_zone_offset(slots->zone); break;
+        case TA_GET_OFFSETNANOSECONDS: number = (double)ta_zoned_offset(state, slots); break;
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, number));
@@ -979,16 +1009,16 @@ static bool ta_exact_string(ta_tinyscript_executor *state, const ta_exact_format
     ta_wide increment = ta_wide_multiply(ta_wide_of(ta_unit_nanoseconds(precision->unit)), (int64_t)precision->increment);
     ta_wide epoch = ta_round_wide_positive(format->epoch, increment, format->rounding.mode);
     if (!ta_valid_epoch(state, epoch)) return false;
-    ta_iso_date_time local = ta_temporal_local(epoch, format->zone);
+    ta_iso_date_time local = ta_temporal_local(state, format->zone, epoch);
     ta_temporal_text text = {.length = 0};
     ta_format_date(&text, local.date);
     ta_text_put(&text, "T");
     ta_format_time(&text, local.time, precision->digits);
     if (!format->zoned && format->zone.kind == TA_ZONE_UTC && !format->show_offset) ta_text_put(&text, "Z");
-    else if (format->show_offset) ta_format_offset(&text, ta_zone_offset(format->zone), false);
+    else if (format->show_offset) ta_format_offset(&text, ta_zone_offset_at(state, format->zone, epoch), false);
     if (format->zoned && format->zone_name != TA_SHOW_NEVER) {
         ta_text_put(&text, format->zone_name == TA_SHOW_CRITICAL ? "[!" : "[");
-        ta_format_zone(&text, format->zone);
+        ta_format_zone(state, &text, format->zone);
         ta_text_put(&text, "]");
     }
     if (format->zoned) ta_format_calendar(&text, format->calendar);
@@ -1061,20 +1091,6 @@ static bool ta_add_date_time(ta_iso_date_time *value, const ta_duration *duratio
     return true;
 }
 
-/* AddZonedDateTime in a fixed-offset zone; false when the date is out of range (the epoch is
- * checked as the result is made). */
-static bool ta_add_zoned(ta_temporal_slots *zoned, const ta_duration *duration, ta_overflow overflow)
-{
-    ta_internal_duration internal = ta_duration_internal(duration);
-    ta_wide epoch = zoned->value.epoch;
-    if (internal.date.years != 0 || internal.date.months != 0 || internal.date.weeks != 0 || internal.date.days != 0) {
-        ta_iso_date_time local = ta_temporal_local(epoch, zoned->zone);
-        if (!ta_iso_date_add(&local.date, &internal.date, overflow)) return false;
-        epoch = ta_zone_epoch(&local, zoned->zone);
-    }
-    zoned->value.epoch = ta_wide_add(epoch, internal.time);
-    return true;
-}
 
 /* add and subtract. */
 static bool ta_add(ta_tinyscript_executor *state, const ta_temporal_operation *operation)
@@ -1095,9 +1111,10 @@ static bool ta_add(ta_tinyscript_executor *state, const ta_temporal_operation *o
     }
     if (!ta_read_overflow(state, ta_argument_at(operation->args, 1), &overflow)) return false;
     if (slots->kind == TA_TEMPORAL_ZONED_DATE_TIME) {
-        ta_temporal_slots zoned = *slots;
-        if (!ta_add_zoned(&zoned, &duration, overflow)) return ta_temporal_range_error(state, "Date out of range");
-        return ta_make_zoned(state, zoned.value.epoch, zoned.zone);
+        ta_internal_duration internal = ta_duration_internal(&duration);
+        ta_wide epoch = slots->value.epoch;
+        if (!ta_zoned_add(state, &(ta_zoned_addition){slots->zone, &internal, overflow}, &epoch)) return ta_temporal_range_error(state, "Date out of range");
+        return ta_make_zoned(state, epoch, slots->zone);
     }
     if (slots->kind == TA_TEMPORAL_PLAIN_DATE_TIME) {
         ta_iso_date_time value = {slots->value.plain.date, slots->value.plain.time};
@@ -1140,11 +1157,10 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
             request.default_largest = slots->kind == TA_TEMPORAL_INSTANT ? TA_UNIT_SECOND : TA_UNIT_HOUR;
             if (!ta_temporal_difference_settings(state, &request, &settings)) return false;
             if (slots->kind == TA_TEMPORAL_ZONED_DATE_TIME && ta_unit_date(settings.largest)) {
-                if (other.zone.kind != slots->zone.kind || other.zone.minutes != slots->zone.minutes)
+                if (!ta_zone_equal(state, slots->zone, other.zone))
                     return ta_temporal_range_error(state, "until and since in days or larger need the same time zone");
-                ta_iso_date_time one = ta_temporal_local(slots->value.epoch, slots->zone), two = ta_temporal_local(other.value.epoch, slots->zone);
-                ta_relative_rounding relative = {one, ta_wide_of(0), settings.largest, settings.rounding, true, ta_zone_offset(slots->zone)};
-                if (!ta_date_time_difference_rounded(&two, &relative, &result)) return ta_temporal_range_error(state, "Date out of range");
+                ta_zoned_difference difference = {slots->value.epoch, other.value.epoch, slots->zone, settings.largest, settings.rounding, NULL};
+                if (!ta_zoned_difference_rounded(state, &difference, &result)) return ta_temporal_range_error(state, "Date out of range");
                 break;
             }
             result.time = ta_wide_subtract(other.value.epoch, slots->value.epoch);
@@ -1167,7 +1183,7 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
             if (!ta_to_date_time(state, (ta_temporal_input){first, undefined}, &two) || !ta_temporal_options(state, options_value, &options)) return false;
             request.options = options;
             if (!ta_temporal_difference_settings(state, &request, &settings)) return false;
-            ta_relative_rounding relative = {one, ta_wide_of(0), settings.largest, settings.rounding, false, 0};
+            ta_relative_rounding relative = {one, ta_wide_of(0), settings.largest, settings.rounding, false, state, {TA_ZONE_UTC, 0}};
             if (!ta_date_time_difference_rounded(&two, &relative, &result)) return ta_temporal_range_error(state, "Date out of range");
             break;
         }
@@ -1189,7 +1205,7 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
             if (year_month) result.date.weeks = result.date.days = 0;
             if (settings.rounding.unit != (year_month ? TA_UNIT_MONTH : TA_UNIT_DAY) || settings.rounding.increment != 1) {
                 ta_iso_date_time origin = {one, ta_midnight}, destination = {two, ta_midnight};
-                ta_relative_rounding relative = {origin, ta_iso_epoch_nanoseconds(&destination), settings.largest, settings.rounding, false, 0};
+                ta_relative_rounding relative = {origin, ta_iso_epoch_nanoseconds(&destination), settings.largest, settings.rounding, false, state, {TA_ZONE_UTC, 0}};
                 if (!ta_round_relative(&result, &relative, NULL)) return ta_temporal_range_error(state, "Date out of range");
             }
             if (since) ta_negate_internal(&result);
@@ -1228,7 +1244,7 @@ static bool ta_round(ta_tinyscript_executor *state, const ta_temporal_slots *slo
                                       [TA_UNIT_MICROSECOND] = 1000, [TA_UNIT_NANOSECOND] = 1000};
     if (!ta_temporal_validate_increment(state, (ta_increment_check){rounding.increment, maximums[rounding.unit], rounding.unit == TA_UNIT_DAY})) return false;
     if (slots->kind == TA_TEMPORAL_PLAIN_TIME) return ta_make_time(state, ta_round_time(slots->value.plain.time, &rounding).time);
-    ta_iso_date_time local = slots->kind == TA_TEMPORAL_ZONED_DATE_TIME ? ta_temporal_local(slots->value.epoch, slots->zone) :
+    ta_iso_date_time local = slots->kind == TA_TEMPORAL_ZONED_DATE_TIME ? ta_temporal_local(state, slots->zone, slots->value.epoch) :
         (ta_iso_date_time){slots->value.plain.date, slots->value.plain.time};
     if (slots->kind == TA_TEMPORAL_ZONED_DATE_TIME && rounding.unit == TA_UNIT_DAY) {
         /* Rounded within the day, between its start and the next day's, both valid instants. */
@@ -1240,7 +1256,11 @@ static bool ta_round(ta_tinyscript_executor *state, const ta_temporal_slots *slo
     }
     ta_iso_date_time rounded = ta_round_date_time(&local, &rounding);
     if (slots->kind == TA_TEMPORAL_PLAIN_DATE_TIME) return ta_make_date_time(state, &rounded);
-    return ta_make_zoned(state, ta_zone_epoch(&rounded, slots->zone), slots->zone);
+    /* The rounded wall-clock time, at the offset the date-time had when it can. */
+    ta_offset_request request = {rounded, TA_BEHAVIOUR_OPTION, ta_zoned_offset(state, slots), slots->zone, TA_OFFSET_PREFER, false, false,
+                                 TA_DISAMBIGUATE_COMPATIBLE};
+    ta_wide epoch;
+    return ta_interpret_offset(state, &request, &epoch) && ta_make_zoned(state, epoch, slots->zone);
 }
 
 /* --- with, conversions and comparisons ------------------------------------------------------------- */
@@ -1256,7 +1276,7 @@ static bool ta_plain_with(ta_tinyscript_executor *state, const ta_temporal_slots
         [TA_TEMPORAL_PLAIN_MONTH_DAY] = 1u << TA_BAG_MONTH_CODE | 1u << TA_BAG_DAY};
     if (!ta_reject_temporal_like(state, item)) return false;
     ta_bag fields, partial;
-    ta_bag_of_object(slots, existing_of[slots->kind], &fields);
+    ta_bag_of_object(state, &(ta_bag_source){slots, existing_of[slots->kind]}, &fields);
     if (!ta_read_bag(state, (ta_bag_request){item, fields_of[slots->kind]}, &partial)) return false;
     if (!partial.present) return ta_temporal_type_error(state, "A property bag names no field");
     ta_merge_bag(&fields, &partial);
@@ -1284,17 +1304,18 @@ static bool ta_zoned_with(ta_tinyscript_executor *state, const ta_temporal_slots
     unsigned wanted = TA_BAGS_DATE | TA_BAGS_TIME | 1u << TA_BAG_OFFSET;
     if (!ta_reject_temporal_like(state, item)) return false;
     ta_bag fields, partial;
-    ta_bag_of_object(slots, wanted, &fields);
+    ta_bag_of_object(state, &(ta_bag_source){slots, wanted}, &fields);
     if (!ta_read_bag(state, (ta_bag_request){item, wanted}, &partial)) return false;
     if (!partial.present) return ta_temporal_type_error(state, "A property bag names no field");
     ta_merge_bag(&fields, &partial);
     ta_binary64 options;
-    ta_zoned_choice choice = {TA_OFFSET_PREFER, TA_OVERFLOW_CONSTRAIN};
+    ta_zoned_choice choice = {TA_OFFSET_PREFER, TA_OVERFLOW_CONSTRAIN, TA_DISAMBIGUATE_COMPATIBLE};
     ta_offset_request request = {.behaviour = TA_BEHAVIOUR_OPTION, .offset = fields.offset, .zone = slots->zone};
     if (!ta_temporal_options(state, options_value, &options) || !ta_zoned_options(state, options, &choice) ||
         !ta_resolve_bag(state, (ta_resolution){&fields, TA_RESOLVE_DATE, choice.overflow}, &request.local.date) ||
         !ta_resolve_time(state, (ta_resolution){&fields, TA_RESOLVE_DATE, choice.overflow}, &request.local.time)) return false;
     request.option = choice.offset;
+    request.disambiguation = choice.disambiguation;
     ta_wide epoch;
     return ta_interpret_offset(state, &request, &epoch) && ta_make_zoned(state, epoch, slots->zone);
 }
@@ -1304,6 +1325,7 @@ static bool ta_date_to_zoned(ta_tinyscript_executor *state, ta_iso_date date, ta
 {
     ta_time_zone zone;
     ta_iso_date_time local = {date, ta_midnight};
+    bool timed = false; /* A plainTime given: else the zone's start of the day. */
     if (ta_object_type(ta_tag_kind(item.bits)) && !ta_temporal_at(state, item, 0)) {
         ta_binary64 zone_value, time_value;
         if (!ta_temporal_get(state, (ta_temporal_property){item, "timeZone"}, &zone_value)) return false;
@@ -1311,11 +1333,13 @@ static bool ta_date_to_zoned(ta_tinyscript_executor *state, ta_iso_date date, ta
             if (!ta_temporal_zone(state, item, &zone)) return false;
         } else {
             if (!ta_temporal_zone(state, zone_value, &zone) || !ta_temporal_get(state, (ta_temporal_property){item, "plainTime"}, &time_value)) return false;
-            if (ta_tag_kind(time_value.bits) != TA_VOID && !ta_to_time(state, (ta_temporal_input){time_value, ta_pack_value(TA_VOID, 0)}, &local.time)) return false;
+            timed = ta_tag_kind(time_value.bits) != TA_VOID;
+            if (timed && !ta_to_time(state, (ta_temporal_input){time_value, ta_pack_value(TA_VOID, 0)}, &local.time)) return false;
         }
     } else if (!ta_temporal_zone(state, item, &zone)) return false;
-    if (!ta_iso_date_time_within_limits(&local)) return ta_temporal_range_error(state, "Date-time out of range");
-    return ta_make_zoned(state, ta_zone_epoch(&local, zone), zone);
+    ta_wide epoch;
+    if (!timed) return ta_start_of_day(state, (ta_zoned_date){date, zone}, &epoch) && ta_make_zoned(state, epoch, zone);
+    return ta_epoch_for(state, &(ta_zone_query){zone, local, TA_DISAMBIGUATE_COMPATIBLE}, &epoch) && ta_make_zoned(state, epoch, zone);
 }
 
 /* toPlainDate on a year-month or a month-day: the fields it lacks from a bag. */
@@ -1451,7 +1475,8 @@ bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_ca
         return ta_getter_value(state, &slots, (ta_getter)getter);
     }
     ta_iso_date_time local = {slots.value.plain.date, slots.value.plain.time};
-    if (kind == TA_TEMPORAL_ZONED_DATE_TIME) local = ta_temporal_local(slots.value.epoch, slots.zone);
+    if (kind == TA_TEMPORAL_ZONED_DATE_TIME) local = ta_temporal_local(state, slots.zone, slots.value.epoch);
+    ta_wide epoch;
     switch ((ta_operation)operation) {
         case TA_DO_WITH:
             return kind == TA_TEMPORAL_ZONED_DATE_TIME ? ta_zoned_with(state, &slots, &call->args) : ta_plain_with(state, &slots, &call->args);
@@ -1459,7 +1484,9 @@ bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_ca
             local.time = ta_midnight;
             if (ta_tag_kind(first.bits) != TA_VOID && !ta_to_time(state, (ta_temporal_input){first, undefined}, &local.time)) return false;
             if (kind == TA_TEMPORAL_PLAIN_DATE_TIME) return ta_make_date_time(state, &local);
-            return ta_make_zoned(state, ta_zone_epoch(&local, slots.zone), slots.zone);
+            if (ta_tag_kind(first.bits) == TA_VOID) return ta_start_of_day(state, (ta_zoned_date){local.date, slots.zone}, &epoch) &&
+                ta_make_zoned(state, epoch, slots.zone);
+            return ta_epoch_for(state, &(ta_zone_query){slots.zone, local, TA_DISAMBIGUATE_COMPATIBLE}, &epoch) && ta_make_zoned(state, epoch, slots.zone);
         case TA_DO_WITHTIMEZONE: {
             ta_time_zone zone;
             return ta_temporal_zone(state, first, &zone) && ta_make_zoned(state, slots.value.epoch, zone);
@@ -1475,8 +1502,7 @@ bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_ca
         case TA_DO_EQUALS: {
             ta_temporal_slots other = {.kind = (uint8_t)kind};
             if (!ta_to_kind(state, first, &other)) return false;
-            bool equal = !ta_slots_compare(&slots, &other) &&
-                (kind != TA_TEMPORAL_ZONED_DATE_TIME || (slots.zone.kind == other.zone.kind && slots.zone.minutes == other.zone.minutes));
+            bool equal = !ta_slots_compare(&slots, &other) && (kind != TA_TEMPORAL_ZONED_DATE_TIME || ta_zone_equal(state, slots.zone, other.zone));
             return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, equal));
         }
         case TA_DO_TOSTRING: return ta_string_of(state, &slots, first);
@@ -1495,11 +1521,11 @@ bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_ca
         case TA_DO_TOPLAINMONTHDAY: return ta_make_month_day(state, (ta_iso_date){1972, local.date.month, local.date.day});
         case TA_DO_TOZONEDDATETIME: {
             if (kind == TA_TEMPORAL_PLAIN_DATE) return ta_date_to_zoned(state, local.date, first);
-            ta_time_zone zone;
+            ta_zone_query query = {.local = local};
             ta_binary64 options;
-            if (!ta_temporal_zone(state, first, &zone) || !ta_temporal_options(state, second, &options) ||
-                !ta_disambiguation(state, options)) return false;
-            return ta_make_zoned(state, ta_zone_epoch(&local, zone), zone);
+            if (!ta_temporal_zone(state, first, &query.zone) || !ta_temporal_options(state, second, &options) ||
+                !ta_disambiguation_option(state, options, &query.disambiguation)) return false;
+            return ta_epoch_for(state, &query, &epoch) && ta_make_zoned(state, epoch, query.zone);
         }
         case TA_DO_TOZONEDDATETIMEISO: {
             ta_time_zone zone;
@@ -1507,8 +1533,7 @@ bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_ca
         }
         case TA_DO_TOINSTANT: return ta_make_instant(state, slots.value.epoch);
         case TA_DO_STARTOFDAY:
-            local.time = ta_midnight;
-            return ta_make_zoned(state, ta_zone_epoch(&local, slots.zone), slots.zone);
+            return ta_start_of_day(state, (ta_zoned_date){local.date, slots.zone}, &epoch) && ta_make_zoned(state, epoch, slots.zone);
         case TA_DO_GETTIMEZONETRANSITION: {
             static const char *const directions[] = {"next", "previous", NULL};
             int direction;
@@ -1521,7 +1546,9 @@ bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_ca
             } else if (!ta_temporal_options(state, first, &options)) return false;
             if (!ta_temporal_option(state, &(ta_option_request){options, "direction", directions, -1}, &direction)) return false;
             if (direction < 0) return ta_temporal_range_error(state, "direction is required");
-            return ta_push_slot(state, ta_pack_value(TA_NULL, 0));
+            if (!ta_zone_transition(state, &(ta_zone_transition_query){slots.zone, slots.value.epoch, direction == 0}, &epoch))
+                return ta_push_slot(state, ta_pack_value(TA_NULL, 0));
+            return ta_make_zoned(state, epoch, slots.zone);
         }
         default: return ta_temporal_type_error(state, "Temporal objects have no valueOf: use compare or toString");
     }
@@ -1582,8 +1609,11 @@ bool ta_temporal_type_construct(ta_tinyscript_executor *state, const ta_temporal
             ta_bytes units;
             if (!ta_epoch_argument(state, ta_argument_at(&call->args, 0), &slots.value.epoch)) return false;
             if (ta_tag_kind(zone.bits) != TA_STRING) return ta_temporal_type_error(state, "A time zone must be a string");
+            ta_iso_parse parsed;
             if (!ta_temporal_units(state, zone, &units)) return false;
-            if (!ta_iso_parse_zone_name(units, &slots.zone)) return ta_temporal_range_error(state, "Unknown or invalid time zone");
+            ta_parsed_zone parsed_kind = ta_iso_parse_zone_name(units, &slots.zone, &parsed);
+            if (parsed_kind == TA_PARSED_ZONE_NONE) return ta_temporal_range_error(state, "Unknown or invalid time zone");
+            if (parsed_kind == TA_PARSED_ZONE_NAMED && !ta_parsed_named_zone(state, &(ta_zone_text){units, &parsed}, &slots.zone)) return false;
             if (!ta_calendar_name(state, ta_argument_at(&call->args, 2))) return false;
             break;
         }

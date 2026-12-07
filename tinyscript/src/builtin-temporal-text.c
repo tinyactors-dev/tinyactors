@@ -200,6 +200,8 @@ static bool ta_scan_zone(ta_iso_scan *scan, ta_iso_parse *out)
     bool utc = scan->at - start == 3 && ta_lower(ta_scan_char(scan, start)) == 'u' && ta_lower(ta_scan_char(scan, start + 1)) == 't' &&
         ta_lower(ta_scan_char(scan, start + 2)) == 'c';
     out->zone = utc ? TA_PARSED_ZONE_UTC : TA_PARSED_ZONE_NAMED;
+    out->zone_start = start;
+    out->zone_length = scan->at - start;
     /* Etc/GMT-14 to Etc/GMT+12, in any case: a fixed offset of whole hours. */
     static const char etc[] = "etc/gmt";
     uint32_t size = scan->at - start, at = 0;
@@ -397,13 +399,13 @@ bool ta_iso_parse_offset(ta_bytes units, int64_t *nanoseconds)
     return true;
 }
 
-bool ta_iso_parse_zone_name(ta_bytes units, ta_time_zone *zone)
+ta_parsed_zone ta_iso_parse_zone_name(ta_bytes units, ta_time_zone *zone, ta_iso_parse *parsed)
 {
     ta_iso_scan scan = {units, 0, (uint32_t)(units.length / 2)};
-    ta_iso_parse parsed = {.zone = TA_PARSED_ZONE_NONE};
-    if (!ta_scan_zone(&scan, &parsed) || !ta_at_end(&scan) || parsed.zone == TA_PARSED_ZONE_NAMED) return false;
-    *zone = ta_iso_zone_of(&parsed);
-    return true;
+    *parsed = (ta_iso_parse){.zone = TA_PARSED_ZONE_NONE};
+    if (!ta_scan_zone(&scan, parsed) || !ta_at_end(&scan)) return TA_PARSED_ZONE_NONE;
+    *zone = ta_iso_zone_of(parsed);
+    return (ta_parsed_zone)parsed->zone;
 }
 
 /* A duration component's digits as a Number. */
@@ -559,15 +561,6 @@ void ta_format_offset(ta_temporal_text *text, int64_t nanoseconds, bool exact)
         ta_text_digits(text, seconds % 60, 2);
         ta_format_fraction(text, fraction, -1);
     }
-}
-
-void ta_format_zone(ta_temporal_text *text, ta_time_zone zone)
-{
-    if (zone.kind == TA_ZONE_UTC) ta_text_put(text, "UTC");
-    else if (zone.kind == TA_ZONE_ETC) {
-        ta_text_put(text, zone.minutes > 0 ? "Etc/GMT-" : "Etc/GMT+");
-        ta_text_digits(text, (zone.minutes > 0 ? zone.minutes : -zone.minutes) / 60, 1);
-    } else ta_format_offset(text, (int64_t)zone.minutes * 60000000000, true);
 }
 
 /* A duration field's magnitude, an integer below 2^53 or near it, in decimal. */

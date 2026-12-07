@@ -674,8 +674,12 @@ static bool ta_relative_end(const ta_relative_rounding *relative, const ta_date_
     ta_iso_date date = relative->origin.date;
     if (!ta_iso_date_add(&date, duration, TA_OVERFLOW_CONSTRAIN)) return false;
     ta_iso_date_time end = {date, relative->origin.time};
-    *out = ta_iso_epoch_nanoseconds(&end);
-    return !relative->zoned || ta_epoch_valid(ta_wide_subtract(*out, ta_wide_of(relative->offset)));
+    if (!relative->zoned) {
+        *out = ta_iso_epoch_nanoseconds(&end);
+        return true;
+    }
+    if (!ta_iso_date_time_within_limits(&end)) return false;
+    return ta_zone_epoch_for(relative->state, &(ta_zone_query){relative->zone, end, TA_DISAMBIGUATE_COMPATIBLE}, out) && ta_epoch_valid(*out);
 }
 
 /* A rounding window's bound: the date duration with the unit at r and the smaller units zero. */
@@ -840,8 +844,7 @@ bool ta_date_time_difference_rounded(const ta_iso_date_time *two, const ta_relat
 {
     const ta_iso_date_time *one = &settings->origin;
     *out = (ta_internal_duration){{0, 0, 0, 0}, ta_wide_of(0)};
-    /* A zoned difference rounds even when empty: the day it rounds in must be in range. */
-    if (!ta_iso_compare_date_time(one, two) && !settings->zoned) return true;
+    if (!ta_iso_compare_date_time(one, two)) return true;
     if (!ta_iso_date_time_within_limits(one) || !ta_iso_date_time_within_limits(two)) return false;
     *out = ta_iso_date_time_difference(one, two, settings->largest);
     if (settings->rounding.unit == TA_UNIT_NANOSECOND && settings->rounding.increment == 1) return true;
@@ -856,19 +859,26 @@ bool ta_date_time_difference_total(const ta_iso_date_time *two, const ta_relativ
     const ta_iso_date_time *one = &settings->origin;
     ta_temporal_unit unit = settings->largest;
     *total = 0;
-    /* Zoned, days total as a calendar unit, and even an empty difference needs its day in range. */
-    bool calendar = ta_unit_calendar(unit) || (settings->zoned && unit == TA_UNIT_DAY);
-    if (!ta_iso_compare_date_time(one, two) && !(settings->zoned && calendar)) return true;
+    if (!ta_iso_compare_date_time(one, two)) return true;
     if (!ta_iso_date_time_within_limits(one) || !ta_iso_date_time_within_limits(two)) return false;
     ta_internal_duration difference = ta_iso_date_time_difference(one, two, unit);
-    if (calendar) {
-        ta_relative_rounding relative = {*one, ta_iso_epoch_nanoseconds(two), unit, {1, unit, TA_ROUND_TRUNC}, settings->zoned, settings->offset};
-        ta_nudge nudge = {.sign = ta_internal_sign(&difference) < 0 ? -1 : 1};
-        if (!ta_nudge_calendar(&difference, &relative, &nudge)) return false;
+    ta_relative_rounding relative = *settings;
+    relative.destination = ta_iso_epoch_nanoseconds(two);
+    return ta_total_relative(&difference, &relative, total);
+}
+
+bool ta_total_relative(const ta_internal_duration *difference, const ta_relative_rounding *relative, double *total)
+{
+    ta_temporal_unit unit = relative->largest;
+    if (ta_unit_calendar(unit) || (relative->zoned && unit == TA_UNIT_DAY)) {
+        ta_relative_rounding calendar = *relative;
+        calendar.rounding = (ta_rounding){1, unit, TA_ROUND_TRUNC};
+        ta_nudge nudge = {.sign = ta_internal_sign(difference) < 0 ? -1 : 1};
+        if (!ta_nudge_calendar(difference, &calendar, &nudge)) return false;
         *total = nudge.total;
         return true;
     }
-    ta_wide time = ta_wide_add(difference.time, ta_wide_multiply(ta_day_nanoseconds(), (int64_t)difference.date.days));
+    ta_wide time = ta_wide_add(difference->time, ta_wide_multiply(ta_day_nanoseconds(), (int64_t)difference->date.days));
     *total = ta_wide_ratio(time, ta_wide_of(ta_unit_nanoseconds(unit)));
     return true;
 }

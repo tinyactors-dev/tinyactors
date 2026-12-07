@@ -1,7 +1,8 @@
 /* Temporal (p4-temporal): the types its files share. builtin-temporal-math.c holds the arithmetic of
  * exact times, ISO dates and durations, builtin-temporal-text.c the ISO 8601 grammar, and
- * builtin-temporal.c the objects, their prototypes and the conversions of arguments. Only the
- * iso8601 calendar exists; time zones are UTC and fixed offsets. */
+ * builtin-temporal.c the objects, their prototypes and the conversions of arguments, and
+ * builtin-temporal-zone.c the time zones. Only the iso8601 calendar exists; time zones are UTC,
+ * fixed offsets and the named zones whose rules the host gives (intl.timeZone). */
 #ifndef TA_TINYSCRIPT_TEMPORAL_H
 #define TA_TINYSCRIPT_TEMPORAL_H
 
@@ -34,10 +35,11 @@ typedef enum { TA_ROUND_CEIL, TA_ROUND_FLOOR, TA_ROUND_EXPAND, TA_ROUND_TRUNC, T
 
 typedef enum { TA_OVERFLOW_CONSTRAIN, TA_OVERFLOW_REJECT } ta_overflow;
 
-/* A time zone: UTC, an offset in whole minutes (an offset time zone identifier), or an Etc/GMT zone. */
-/* An Etc/GMT zone ("Etc/GMT+5") is a fixed offset with that name; its minutes are the offset's
- * (-300), the opposite of the name's sign. */
-typedef enum { TA_ZONE_UTC, TA_ZONE_OFFSET, TA_ZONE_ETC } ta_zone_kind;
+/* A time zone: UTC (minutes: which of its identifiers named it, ta_utc_names), an offset in whole
+ * minutes (an offset time zone identifier), an Etc/GMT zone, or a named zone (minutes: its index in
+ * the session's table of zones, builtin-temporal-zone.c). An Etc/GMT zone ("Etc/GMT+5") is a fixed
+ * offset with that name; its minutes are the offset's (-300), the opposite of the name's sign. */
+typedef enum { TA_ZONE_UTC, TA_ZONE_OFFSET, TA_ZONE_ETC, TA_ZONE_NAMED } ta_zone_kind;
 typedef struct { uint8_t kind; int32_t minutes; } ta_time_zone;
 
 /* The kinds of Temporal objects, their brand's payload (ta_temporal_box). */
@@ -132,26 +134,30 @@ int ta_internal_sign(const ta_internal_duration *internal);
 /* RoundTimeDuration: false when the result exceeds the maximum time duration. */
 bool ta_round_time_duration(ta_wide *time, const ta_rounding *rounding);
 
-/* What a difference or a round needs beyond the durations: the start date-time, the destination
- * in local nanoseconds, the largest unit and the rounding; zoned when they are a zoned date-time's
- * local times in a zone of that offset (nanoseconds): days then round as a calendar unit, a time
- * unit within its day, and every bound must be a valid instant. */
+/* What a difference or a round needs beyond the durations: the start date-time, the destination,
+ * the largest unit and the rounding. Without a zone the destination is a local date-time's
+ * nanoseconds; zoned, it is an exact time, the origin is local time in the zone (a named one in the
+ * state's table), days round as a calendar unit and a time unit within its day, and each bound is
+ * the exact time of a wall-clock time in the zone, which must be a valid instant. */
 typedef struct {
     ta_iso_date_time origin;
     ta_wide destination;
     ta_temporal_unit largest;
     ta_rounding rounding;
     bool zoned;
-    int64_t offset;
+    const ta_tinyscript_executor *state;
+    ta_time_zone zone;
 } ta_relative_rounding;
 /* DifferenceISODateTime. */
 ta_internal_duration ta_iso_date_time_difference(const ta_iso_date_time *one, const ta_iso_date_time *two, ta_temporal_unit largest);
 /* RoundRelativeDuration, without a time zone; total receives the unrounded value in the smallest
  * unit when not NULL. False: a RangeError. */
 bool ta_round_relative(ta_internal_duration *duration, const ta_relative_rounding *relative, double *total);
-/* DifferencePlainDateTimeWithRounding, from the settings' origin to two. */
+/* TotalRelativeDuration of a difference in the relative's largest unit. False: a RangeError. */
+bool ta_total_relative(const ta_internal_duration *difference, const ta_relative_rounding *relative, double *total);
+/* DifferencePlainDateTimeWithRounding, from the settings' origin to two (no zone). */
 bool ta_date_time_difference_rounded(const ta_iso_date_time *two, const ta_relative_rounding *settings, ta_internal_duration *out);
-/* DifferencePlainDateTimeWithTotal, from the settings' origin to two, in the settings' largest unit. */
+/* DifferencePlainDateTimeWithTotal, from the settings' origin to two, in the settings' largest unit (no zone). */
 bool ta_date_time_difference_total(const ta_iso_date_time *two, const ta_relative_rounding *settings, double *total);
 
 /* --- builtin-temporal-text.c ----------------------------------------------------------------- */
@@ -165,6 +171,7 @@ typedef struct {
     int64_t offset; /* the offset's nanoseconds */
     uint8_t zone; /* ta_parsed_zone: the time zone annotation */
     int32_t zone_minutes; /* an offset or Etc/GMT annotation's minutes */
+    uint32_t zone_start, zone_length; /* a named annotation's units */
     bool calendar_other; /* a u-ca annotation other than iso8601 */
 } ta_iso_parse;
 
@@ -176,8 +183,9 @@ bool ta_iso_parse_text(ta_bytes units, ta_parse_goal goal, ta_iso_parse *out);
 bool ta_iso_parse_duration(ta_bytes units, ta_duration *out);
 /* An offset string (±HH:MM[:SS[.fff]] and the basic forms), in nanoseconds. */
 bool ta_iso_parse_offset(ta_bytes units, int64_t *nanoseconds);
-/* A time zone identifier: UTC, an offset of whole minutes or an Etc/GMT zone. */
-bool ta_iso_parse_zone_name(ta_bytes units, ta_time_zone *zone);
+/* A time zone identifier: UTC, an offset of whole minutes or an Etc/GMT zone; NAMED with the name's
+ * units in the parse for any other name the grammar takes, NONE for text it does not. */
+ta_parsed_zone ta_iso_parse_zone_name(ta_bytes units, ta_time_zone *zone, ta_iso_parse *parsed);
 /* The time zone of a parse whose annotation is not a named zone (UTC when it has none). */
 ta_time_zone ta_iso_zone_of(const ta_iso_parse *parsed);
 /* A calendar identifier or an ISO string's calendar: true for iso8601. */
@@ -193,7 +201,6 @@ void ta_format_year(ta_temporal_text *text, int64_t year);
 /* A time; precision is the fractional digits (0 to 9), -1 for auto, -2 to stop at minutes. */
 void ta_format_time(ta_temporal_text *text, ta_iso_time time, int precision);
 void ta_format_offset(ta_temporal_text *text, int64_t nanoseconds, bool exact);
-void ta_format_zone(ta_temporal_text *text, ta_time_zone zone);
 /* TemporalDurationToString; precision as ta_format_time. */
 void ta_format_duration(ta_temporal_text *text, const ta_duration *duration, int precision);
 
@@ -267,10 +274,43 @@ typedef enum { TA_RELATIVE_NONE, TA_RELATIVE_PLAIN, TA_RELATIVE_ZONED } ta_relat
 typedef struct { uint8_t kind; ta_iso_date date; ta_wide epoch; ta_time_zone zone; } ta_relative_to;
 bool ta_temporal_relative_to(ta_tinyscript_executor *state, ta_binary64 options, ta_relative_to *relative);
 
-/* Time zones: an offset's nanoseconds, the local date-time of an exact time, ToTemporalTimeZoneIdentifier. */
-int64_t ta_zone_offset(ta_time_zone zone);
-ta_iso_date_time ta_temporal_local(ta_wide epoch, ta_time_zone zone);
+/* ToTemporalTimeZoneIdentifier. */
 bool ta_temporal_zone(ta_tinyscript_executor *state, ta_binary64 value, ta_time_zone *zone);
+
+/* --- builtin-temporal-zone.c ------------------------------------------------------------------ */
+
+extern const char *const ta_utc_names[]; /* NULL-terminated */
+/* GetOffsetNanosecondsFor, and GetISODateTimeFor: the local date-time of an exact time. */
+int64_t ta_zone_offset_at(const ta_tinyscript_executor *state, ta_time_zone zone, ta_wide epoch);
+ta_iso_date_time ta_temporal_local(const ta_tinyscript_executor *state, ta_time_zone zone, ta_wide epoch);
+typedef enum { TA_DISAMBIGUATE_COMPATIBLE, TA_DISAMBIGUATE_EARLIER, TA_DISAMBIGUATE_LATER, TA_DISAMBIGUATE_REJECT } ta_disambiguation;
+/* A wall-clock time in a zone, and how an ambiguous or skipped one is resolved. */
+typedef struct { ta_time_zone zone; ta_iso_date_time local; uint8_t disambiguation; } ta_zone_query;
+/* GetPossibleEpochNanoseconds: the instants with that wall-clock time, ascending (none when it is
+ * skipped, two when it repeats). */
+typedef struct { ta_wide epochs[4]; unsigned count; } ta_zone_candidates;
+void ta_zone_possible(const ta_tinyscript_executor *state, const ta_zone_query *query, ta_zone_candidates *out);
+/* GetEpochNanosecondsFor; false (a RangeError for the caller) when rejected or out of range. */
+bool ta_zone_epoch_for(const ta_tinyscript_executor *state, const ta_zone_query *query, ta_wide *epoch);
+/* GetStartOfDay of the query's date; false when it is no valid instant. */
+bool ta_zone_start_of_day(const ta_tinyscript_executor *state, const ta_zone_query *query, ta_wide *epoch);
+/* GetNamedTimeZoneNextTransition or ...PreviousTransition: false when there is none. */
+typedef struct { ta_time_zone zone; ta_wide epoch; bool next; } ta_zone_transition_query;
+bool ta_zone_transition(const ta_tinyscript_executor *state, const ta_zone_transition_query *query, ta_wide *found);
+/* TimeZoneEquals. */
+bool ta_zone_equal(const ta_tinyscript_executor *state, ta_time_zone one, ta_time_zone two);
+/* The zone's identifier as timeZoneId gives it. */
+void ta_format_zone(const ta_tinyscript_executor *state, ta_temporal_text *text, ta_time_zone zone);
+/* A named zone (ASCII), or a UTC alias: asks the host for its rules when the session has not, the
+ * request journaled (d-native-coercion-replay); a RangeError when the host does not know it. */
+bool ta_temporal_named_zone(ta_tinyscript_executor *state, ta_bytes name, ta_time_zone *zone);
+/* DifferenceZonedDateTimeWithRounding from one to two in the zone, or with total set
+ * DifferenceZonedDateTimeWithTotal in the rounding's unit; false: a RangeError. */
+typedef struct { ta_wide one, two; ta_time_zone zone; ta_temporal_unit largest; ta_rounding rounding; double *total; } ta_zoned_difference;
+bool ta_zoned_difference_rounded(const ta_tinyscript_executor *state, const ta_zoned_difference *request, ta_internal_duration *out);
+/* AddZonedDateTime; false when out of range or rejected (a RangeError). */
+typedef struct { ta_time_zone zone; const ta_internal_duration *duration; ta_overflow overflow; } ta_zoned_addition;
+bool ta_zoned_add(const ta_tinyscript_executor *state, const ta_zoned_addition *addition, ta_wide *epoch);
 
 /* builtin-temporal-types.c: the methods and constructors of every type but Duration. */
 bool ta_temporal_type_method(ta_tinyscript_executor *state, const ta_temporal_call *call, ta_temporal_kind kind);
