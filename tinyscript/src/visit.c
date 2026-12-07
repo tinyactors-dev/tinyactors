@@ -1173,7 +1173,7 @@ enum { TA_ITERATE_TYPE = TA_ITERATE_ADDER, TA_ITERATE_PROTOTYPE = TA_ITERATE_KEY
  * flatMap's inner iterator: its @@iterator, the iterator, its next method, the next call, its
  * result, done, value, and its close (the read of return, the method, its result); Array.from's
  * steps; a group key's String conversion; join's separator conversion, its answer, and a value's
- * conversion. */
+ * conversion; take's and drop's limit converted, and its answer. */
 enum {
     TA_ITERATE_ADDER_READ, TA_ITERATE_ADDER_GOT, TA_ITERATE_START, TA_ITERATE_METHOD, TA_ITERATE_ITERATOR, TA_ITERATE_NEXT_METHOD,
     TA_ITERATE_STEP, TA_ITERATE_RESULT, TA_ITERATE_DONE, TA_ITERATE_VALUE_GOT, TA_ITERATE_ENTRY_KEY, TA_ITERATE_ENTRY_VALUE,
@@ -1183,7 +1183,7 @@ enum {
     TA_ITERATE_FLAT_CLOSE_METHOD, TA_ITERATE_FLAT_CLOSED, TA_ITERATE_CONCAT_ITEM, TA_ITERATE_AF_MADE, TA_ITERATE_AF_LIKE,
     TA_ITERATE_AF_LIKE_LENGTH, TA_ITERATE_AF_LIKE_MADE, TA_ITERATE_AF_LIKE_GET, TA_ITERATE_AF_LIKE_GOT, TA_ITERATE_AF_LIKE_MAPPED,
     TA_ITERATE_AF_LENGTH, TA_ITERATE_AF_LENGTH_SET, TA_ITERATE_GROUP_KEYED, TA_ITERATE_AF_NATIVE, TA_ITERATE_NATIVE_STEP,
-    TA_ITERATE_JOIN_CONVERT, TA_ITERATE_JOIN_SEPARATOR, TA_ITERATE_JOIN_VALUE,
+    TA_ITERATE_JOIN_CONVERT, TA_ITERATE_JOIN_SEPARATOR, TA_ITERATE_JOIN_VALUE, TA_ITERATE_LIMIT,
     TA_ITERATE_PHASES = 48
 };
 
@@ -1308,6 +1308,14 @@ static bool ta_iterate_close_error(ta_tinyscript_executor *state, ta_frame *driv
     ta_binary64 value;
     if (!ta_iterate_error_value(state, &fault->error, &value)) return false;
     return ta_iterate_close(state, driver, &(ta_iterate_at){fault->mode, TA_ITERATE_CLOSE_METHOD, value});
+}
+
+/* take's and drop's limit after ToNumber: its ToIntegerOrInfinity, or the RangeError's message for NaN,
+ * a negative limit or one past 2^53 - 1. */
+static const char *ta_iterate_limit(double number, double *integer)
+{
+    *integer = number != number ? -1 : ta_round_integral(TA_OP_F64_TRUNC, number) + 0.0;
+    return *integer < 0 || (*integer > 9007199254740991.0 && *integer - *integer == 0) ? "The limit must be a number that is not negative" : NULL;
 }
 
 /* ToBoolean of a callback's result. */
@@ -2051,6 +2059,18 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
                 at.value = locals[TA_ITERATE_SOURCE];
                 at.phase = TA_ITERATE_ITERATOR;
                 continue;
+            case TA_ITERATE_LIMIT: { /* take's or drop's object limit: Number(limit), a request answered here, before next is read. */
+                if (ta_object_type(ta_tag_kind(at.value.bits)))
+                    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_NUMBER), undefined,
+                        &at.value, 1, ta_iterate_step(at.mode, TA_ITERATE_LIMIT)});
+                double integer;
+                const char *refusal = ta_iterate_limit(at.value.number, &integer);
+                if (refusal) return ta_iterate_close_error(state, driver, &(ta_iterate_fault){at.mode, {TA_ERROR_RANGEERROR, refusal}});
+                locals[TA_ITERATE_CALLBACK] = ta_iterate_number(integer);
+                at.value = locals[TA_ITERATE_SOURCE];
+                at.phase = TA_ITERATE_ITERATOR;
+                continue;
+            }
             case TA_ITERATE_JOIN_VALUE: /* An object value's ToString answered. */
                 if (!ta_list_append(state, locals[TA_ITERATE_TARGET], at.value)) return false;
                 at.phase = TA_ITERATE_STEP;
@@ -2435,7 +2455,7 @@ bool ta_iterate_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
          * iterator (IfAbruptCloseIterator); what the iterator's own methods throw, what its return
          * throws while closing, and what a normal close throws, does not. */
         if (phase == TA_ITERATE_ADDED || phase == TA_ITERATE_ENTRY_KEY || phase == TA_ITERATE_ENTRY_VALUE || phase == TA_ITERATE_GROUP_KEYED ||
-            phase == TA_ITERATE_JOIN_SEPARATOR || phase == TA_ITERATE_JOIN_VALUE ||
+            phase == TA_ITERATE_JOIN_SEPARATOR || phase == TA_ITERATE_JOIN_VALUE || phase == TA_ITERATE_LIMIT ||
             (phase >= TA_ITERATE_FLAT_METHOD && phase <= TA_ITERATE_CONCAT_ITEM))
             return ta_iterate_close(state, driver, &(ta_iterate_at){mode, phase, input->value});
         if (phase == TA_ITERATE_CLOSE_METHOD || phase == TA_ITERATE_CLOSED)
@@ -2448,6 +2468,7 @@ bool ta_iterate_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
         else if (phase == TA_ITERATE_ADDER_GOT) value = driver->locals[TA_ITERATE_ADDER]; /* ENTRIES' own adder. */
         else if (phase == TA_ITERATE_ITERATOR) value = driver->locals[TA_ITERATE_SOURCE];
         else if (phase == TA_ITERATE_REFUSED) value = driver->locals[TA_ITERATE_THROWN];
+        else if (phase == TA_ITERATE_LIMIT) value = driver->locals[TA_ITERATE_CALLBACK];
     }
     if (ta_iterate_on(state, driver, (ta_iterate_at){mode, phase, value})) return true;
     ta_iterate_complete(state, driver, mode);
@@ -2460,6 +2481,8 @@ bool ta_iterate_start(ta_tinyscript_executor *state, const ta_iterate_request *r
     unsigned mode = request->mode;
     unsigned phase = request->refused ? TA_ITERATE_REFUSED :
         mode == TA_ITERATE_JOIN && ta_object_type(ta_tag_kind(request->callback.bits)) ? TA_ITERATE_JOIN_CONVERT :
+        mode == TA_ITERATE_HELPER_MAKE && ta_object_type(ta_tag_kind(request->callback.bits)) &&
+            ((unsigned)request->prototype.number == TA_HELPER_TAKE || (unsigned)request->prototype.number == TA_HELPER_DROP) ? TA_ITERATE_LIMIT :
         request->direct ? TA_ITERATE_ITERATOR :
         mode == TA_ITERATE_ENTRIES ? TA_ITERATE_ADDER_GOT :
         mode == TA_ITERATE_SET || mode == TA_ITERATE_MAP ? TA_ITERATE_ADDER_READ :
@@ -2649,7 +2672,7 @@ bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_m
             if (!ta_callable(first)) refusal.message = "The iterator helper's argument is not a function";
             break;
         case TA_NATIVE_PROTO_ITERATOR_TAKE: case TA_NATIVE_PROTO_ITERATOR_DROP: {
-            /* ToNumber, then ToIntegerOrInfinity: a RangeError for NaN or a negative limit. */
+            /* ToNumber, then ToIntegerOrInfinity: a RangeError for NaN, a negative limit or one past 2^53 - 1. */
             request.mode = TA_ITERATE_HELPER_MAKE;
             request.prototype = ta_iterate_number(id == TA_NATIVE_PROTO_ITERATOR_TAKE ? TA_HELPER_TAKE : TA_HELPER_DROP);
             ta_binary64 limit = first;
@@ -2658,13 +2681,11 @@ bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_m
                 refusal.message = "Cannot convert the limit to a number";
                 break;
             }
+            if (ta_object_type(kind)) break; /* Its ToNumber is the driver's first request (TA_ITERATE_LIMIT). */
             if (kind != TA_NUMBER && !ta_to_numeric(state, &limit)) return false;
-            if (ta_tag_kind(limit.bits) == TA_BIGINT) {
-                refusal.message = "Cannot convert the limit to a number";
-                break;
-            }
-            double integer = limit.number != limit.number ? -1 : ta_round_integral(TA_OP_F64_TRUNC, limit.number) + 0.0;
-            if (integer < 0 || (integer > 9007199254740991.0 && integer - integer == 0)) refusal = (ta_iterate_error){TA_ERROR_RANGEERROR, "The limit must be a number that is not negative"};
+            double integer;
+            const char *range = ta_iterate_limit(limit.number, &integer);
+            if (range) refusal = (ta_iterate_error){TA_ERROR_RANGEERROR, range};
             request.callback = ta_iterate_number(integer);
             break;
         }

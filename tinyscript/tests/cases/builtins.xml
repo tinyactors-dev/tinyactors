@@ -337,6 +337,10 @@ export function main() {
   <description>tests/buffer-species.js runs and prints what it should: subarray and ArrayBuffer slice with a subclass's or another species, the start converted before the constructor is read, the species' arguments, and the TypeErrors of a species answering the same, a short or no buffer, or another content type.</description>
   <command args="run tests/buffer-species.js"><stdout>0</stdout></command>
   </case>
+  <case id="iterator-limit">
+  <description>tests/iterator-limit.js runs and prints what it should: take and drop with an object limit converted by its valueOf before next is read, and a throwing conversion or a limit out of range closing the iterator.</description>
+  <command args="run tests/iterator-limit.js"><stdout>0</stdout></command>
+  </case>
   <case id="array-sort-guest">
   <description>tests/array-sort-guest.js runs and prints what it should: sort and toSorted without a comparator keying objects by their guest toString once each, an index's and a prototype's getter and setter, a comparator's object answer, a Symbol's TypeError, a hole made non-configurable, and a long list in bounded steps.</description>
   <command args="run tests/array-sort-guest.js"><stdout>0</stdout></command>

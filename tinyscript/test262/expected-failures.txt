@@ -186,7 +186,7 @@ built-ins/GeneratorFunction/is-a-constructor.js
 built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/GeneratorFunction/proto-from-ctor-realm.js
 
-# built-ins/Iterator: 18 failing (runtime-error 18); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/Iterator: 10 failing (runtime-error 10); most often unsupported runtime operation
 built-ins/Iterator/concat/arguments-checked-in-order.js
 built-ins/Iterator/concat/get-iterator-method-only-once.js
 built-ins/Iterator/concat/get-iterator-method-throws.js
@@ -194,15 +194,7 @@ built-ins/Iterator/from/iterable-primitives.js
 built-ins/Iterator/proto-from-ctor-realm.js
 built-ins/Iterator/prototype/constructor/prop-desc.js
 built-ins/Iterator/prototype/constructor/weird-setter.js
-built-ins/Iterator/prototype/drop/argument-effect-order.js
-built-ins/Iterator/prototype/drop/argument-validation-failure-closes-underlying.js
-built-ins/Iterator/prototype/drop/limit-tonumber-throws.js
-built-ins/Iterator/prototype/drop/limit-tonumber.js
 built-ins/Iterator/prototype/flatMap/iterable-primitives-are-not-flattened.js
-built-ins/Iterator/prototype/take/argument-effect-order.js
-built-ins/Iterator/prototype/take/argument-validation-failure-closes-underlying.js
-built-ins/Iterator/prototype/take/limit-tonumber-throws.js
-built-ins/Iterator/prototype/take/limit-tonumber.js
 built-ins/Iterator/zip/result-is-iterator.js
 built-ins/Iterator/zipKeyed/result-is-iterator.js
 
