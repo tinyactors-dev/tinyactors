@@ -370,7 +370,7 @@
       <impact>Wastes instruction count and call-frame bandwidth across all indirect calls in real programs (g-speed) and inflates generated WASM size.</impact>
     </finding>
 
-    <finding id="f-visitor-double-parse" section="s-oddities" kind="oddity" severity="low" area="frontend" verdict="confirmed" status="open" addressed-by="p4-compiler-refactor">
+    <finding id="f-visitor-double-parse" section="s-oddities" kind="oddity" severity="low" area="frontend" verdict="confirmed" status="addressed" addressed-by="p4-compiler-refactor">
       <title>Built-in Array visitors are compiled from embedded TS source strings and parsed twice each</title>
       <summary>ta_compile_visitor invokes the full scan-and-lower pipeline on embedded Array.prototype.ts strings at compile time, double-parsing every visitor.</summary>
       <claim>
@@ -381,6 +381,7 @@
         <ref path="tinyscript/src/lower-protocol.c" lines="544-573">ta_compile_visitor releases held tree, calls ta_scan, then calls ta_tree_function on "Array.prototype.ts".</ref>
       </evidence>
       <impact>Adds avoidable compile-time latency and workspace pressure during runtime compilation (g-runtime-compile).</impact>
+    <notes>Status 2026-12-07: each visitor is parsed once. ta_compile_visitor (protocol.c) scans its source and ta_tree_function lowers from the tree the scan holds: compiling [3,1,2].map(...).filter(...) makes three ta_parse_source calls (the program and two visitors) and no parse under ta_tree_function (Callgrind).</notes>
     </finding>
 
     <finding id="f-resolve-quirks" section="s-oddities" kind="oddity" severity="low" area="resolve" verdict="confirmed" status="open" addressed-by="p4-compiler-refactor">
