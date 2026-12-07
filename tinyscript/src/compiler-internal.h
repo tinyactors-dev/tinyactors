@@ -133,6 +133,9 @@ typedef struct {
     /* A module evaluated only when an import() asks for it (ta_plan_dynamic_imports): one-based, its
      * evaluator function and the global that marks it evaluated; 0 for a module the start evaluates. */
     uint32_t evaluator, evaluated;
+    /* A "<name>#deferred" module's (import defer): name's source, one-based, which the start loads
+     * and links as it does an import's but leaves to the deferred namespace to evaluate; else 0. */
+    uint32_t deferred;
     const char *link_error; /* A module only an import() reaches that does not link: why (ta_link_error). */
     ta_tinyscript_diagnostic early; /* An early error found reading the module, kept until its reach is known. */
     bool has_early;
@@ -197,9 +200,6 @@ typedef struct {
     uint32_t binding_count, flag_count, start_function;
     uint32_t module_body; /* One-based: the async body a top-level await runs the module steps in, or 0. */
     bool evaluate_modules, script_entries, regex_objects, needs_descriptors;
-    /* The first import defer or import source, refused once every module of the graph has read
-     * (a module it names that does not parse is reported first); 0 when none, else its offset + 1. */
-    uint32_t phase_import_source, phase_import_at;
     ta_compiled_pattern *patterns;
     uint32_t pattern_count;
     ta_bytes regexps; /* tinyscript.regexp's body after its version (ta_image.regexps). */

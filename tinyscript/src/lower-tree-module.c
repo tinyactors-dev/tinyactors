@@ -206,6 +206,8 @@ ta_tree_name ta_tree_global_name(ta_tree_lowering *lowering, const tinyparse_tre
     return (ta_tree_name){TA_TREE_NAME_GLOBAL, TA_DYNAMIC, key, ta_tree_site(lowering, node)};
 }
 
+static uint32_t ta_tree_definition_value(ta_tree_lowering *lowering, uint32_t definition, uint32_t site);
+
 /* A namespace's function exports are read from their table slots: their addresses are taken. */
 static bool ta_tree_namespace_addresses(ta_program *program, const ta_namespace_plan *plan)
 {
@@ -217,10 +219,42 @@ static bool ta_tree_namespace_addresses(ta_program *program, const ta_namespace_
     return true;
 }
 
+/* __deferred__() of a "<name>#deferred" module (ta_deferred_module): deferredNamespace(the evaluator
+ * of name's namespace module, a namespace object of name, whose keys it reads before evaluation). */
+static uint32_t ta_tree_deferred_new(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
+{
+    ta_program *program = lowering->program;
+    const ta_compilation *compilation = lowering->compilation;
+    ta_bytes name = compilation->sources[lowering->place->source_index].name, suffix = ta_text("#deferred");
+    if (!program->import_helper || name.length <= suffix.length ||
+        !ta_equal((ta_bytes){name.data + name.length - suffix.length, suffix.length}, suffix) ||
+        !ta_equal(ta_tree_text(lowering, node), ta_text("__deferred__()"))) return 0;
+    name.length -= suffix.length;
+    uint32_t target = 0;
+    while (target < compilation->source_count && !ta_equal(compilation->sources[target].name, name)) ++target;
+    if (target == compilation->source_count || !program->namespace_module[target]) return 0;
+    uint32_t module = program->namespace_module[target] - 1;
+    const ta_namespace_plan *plan = program->namespaces;
+    while (plan && plan->module != module) plan = plan->next;
+    uint32_t helper = ta_find_function(program, program->import_helper - 1, ta_text("deferredNamespace"));
+    if (!plan || !program->plans[module].evaluator || helper == UINT32_MAX || !ta_tree_namespace_addresses(program, plan)) return 0;
+    ta_ir *ir = &lowering->ir;
+    uint32_t site = ta_tree_site(lowering, node);
+    uint32_t index = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)plan->index, .type = TA_BOOLEAN});
+    uint32_t arguments[2] = {ta_tree_definition_value(lowering, program->plans[module].evaluator - 1, site),
+        ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NAMESPACE_NEW, .type = TA_DYNAMIC,
+            .site = site, .arguments = {&index, 1}})};
+    if (!arguments[0]) return 0;
+    return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper,
+        .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 2}});
+}
+
 uint32_t ta_tree_namespace_new(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     ta_program *program = lowering->program;
     uint32_t source = lowering->place->source_index;
+    uint32_t deferred = ta_tree_deferred_new(lowering, node);
+    if (deferred != 0) return deferred;
     if (!program->namespace_target || !program->namespace_target[source] ||
         !ta_equal(ta_tree_text(lowering, node), ta_text("__namespace__()"))) return 0;
     const ta_namespace_plan *plan = program->namespaces;
@@ -807,8 +841,12 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
     } else {
         uint32_t module = source->source;
         const ta_module_plan *plan = &program->plans[module];
-        const ta_module_binding *namespace = program->namespace_target[module] ?
-            ta_own_binding(program, module, ta_text("namespace")) : NULL;
+        /* A namespace module's evaluator returns its namespace object, a deferred module's
+         * ("<name>#deferred") its deferred namespace object. */
+        ta_bytes name = reader->compilation->sources[module].name, deferred = ta_text("#deferred");
+        bool returns = program->namespace_target[module] || (name.length > deferred.length &&
+            ta_equal((ta_bytes){name.data + name.length - deferred.length, deferred.length}, deferred));
+        const ta_module_binding *namespace = returns ? ta_own_binding(program, module, ta_text("namespace")) : NULL;
         if (plan->evaluated) {
             /* Evaluated already: it returns at once; else it marks itself, then runs its dependencies. */
             uint32_t value = !namespace ?
@@ -970,6 +1008,7 @@ static const ta_tree_case ta_tree_module_rows[] = {
     {TA_GRAMMAR_import_expression, TA_TREE_WALKED, ta_tree_import_enter, ta_tree_import_call},
     {TA_GRAMMAR_kw_import, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_source, TA_TREE_WALKED, NULL, NULL}, /* import.source(): the phase, read by the inventory. */
+    {TA_GRAMMAR_kw_defer, TA_TREE_WALKED, NULL, NULL}, /* import.defer(): the phase, read by the inventory. */
     {TA_GRAMMAR_kw_meta, TA_TREE_OPAQUE, NULL, NULL}, /* import.meta: read by its meta_property (ta_tree_import_meta). */
 };
 const ta_tree_cases ta_tree_module_cases = {ta_tree_module_rows, sizeof ta_tree_module_rows / sizeof ta_tree_module_rows[0]};

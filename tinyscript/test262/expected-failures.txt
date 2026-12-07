@@ -1121,7 +1121,7 @@ language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
-# language/expressions: 51 failing (0 run now: none; 51 not run)
+# language/expressions: 71 failing (26 run now: wrong-output 1, runtime-error 2, unsupported 23; 45 not run); most often test: outside the supported profile: import.defer() of a computed specifier is not supported
 language/expressions/async-arrow-function/prototype.js
 language/expressions/call/eval-spread-empty-leading.js
 language/expressions/call/eval-spread-empty-trailing.js
@@ -1150,10 +1150,30 @@ language/expressions/coalesce/tco-pos-undefined.js
 language/expressions/comma/tco-final.js
 language/expressions/conditional/tco-cond.js
 language/expressions/conditional/tco-pos.js
+language/expressions/dynamic-import/catch/nested-arrow-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/nested-async-arrow-function-await-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/nested-async-arrow-function-return-await-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/nested-async-function-await-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/nested-async-function-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/nested-async-function-return-await-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/nested-async-gen-await-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/nested-async-gen-return-await-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/nested-block-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/nested-block-labeled-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/nested-do-while-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/nested-else-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/nested-function-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/nested-if-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/nested-while-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
+language/expressions/dynamic-import/catch/top-level-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/custom-primitive.js
 language/expressions/dynamic-import/eval-self-once-script.js
 language/expressions/dynamic-import/import-attributes/2nd-param-await-ident.js
 language/expressions/dynamic-import/import-attributes/2nd-param-with-enumeration-enumerable.js
+language/expressions/dynamic-import/import-defer/import-defer-async-module/main.js
+language/expressions/dynamic-import/import-defer/import-defer-transitive-async-module/main.js
+language/expressions/dynamic-import/import-defer/import-defer-transitive-async-module/promise-prototype-then-not-called.js
+language/expressions/dynamic-import/import-defer/sync-dependency-of-deferred-async-module/main.js
 language/expressions/dynamic-import/import-fulfilled-member-of-errored-cycle.js
 language/expressions/dynamic-import/usage-from-eval.js
 language/expressions/in/private-field-rhs-await-absent.js
@@ -1196,8 +1216,54 @@ language/identifiers/start-unicode-8.0.0-class.js
 language/identifiers/start-unicode-9.0.0-class-escaped.js
 language/identifiers/start-unicode-9.0.0-class.js
 
-# language/import: 1 failing (unsupported 1); most often test: outside the supported profile: no package of this name in a node_modules at or above the module
+# language/import: 47 failing (runtime-error 38, unsupported 9); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 language/import/dup-bound-names.js
+language/import/import-defer/deferred-namespace-object/identity.js
+language/import/import-defer/errors/get-other-while-dep-evaluating-async/main.js
+language/import/import-defer/errors/get-other-while-dep-evaluating/main.js
+language/import/import-defer/errors/get-other-while-evaluating-async/main.js
+language/import/import-defer/errors/get-other-while-evaluating/main.js
+language/import/import-defer/errors/get-self-while-evaluating-async/main.js
+language/import/import-defer/errors/get-self-while-evaluating.js
+language/import/import-defer/errors/module-throws/defer-import-after-evaluation.js
+language/import/import-defer/errors/module-throws/third-party-evaluation-after-defer-import.js
+language/import/import-defer/errors/resolution-error/import-defer-of-missing-module-fails.js
+language/import/import-defer/evaluation-top-level-await/async-cycle-dependency-of-deferred-module/main.js
+language/import/import-defer/evaluation-top-level-await/flattening-order/main.js
+language/import/import-defer/evaluation-top-level-await/import-defer-async-module/main.js
+language/import/import-defer/evaluation-top-level-await/import-defer-transitive-async-module/main.js
+language/import/import-defer/evaluation-top-level-await/sync-dependency-of-deferred-async-module/main.js
+language/import/import-defer/evaluation-triggers/ignore-exported-then-get-in-prototype.js
+language/import/import-defer/evaluation-triggers/ignore-exported-then-hasProperty-in-prototype.js
+language/import/import-defer/evaluation-triggers/ignore-exported-then-super-get.js
+language/import/import-defer/evaluation-triggers/ignore-exported-then-super-property-define.js
+language/import/import-defer/evaluation-triggers/ignore-exported-then-super-property-set-exported.js
+language/import/import-defer/evaluation-triggers/ignore-not-exported-then-get-in-prototype.js
+language/import/import-defer/evaluation-triggers/ignore-not-exported-then-hasProperty-in-prototype.js
+language/import/import-defer/evaluation-triggers/ignore-not-exported-then-super-get.js
+language/import/import-defer/evaluation-triggers/ignore-not-exported-then-super-property-define.js
+language/import/import-defer/evaluation-triggers/ignore-not-exported-then-super-property-set-exported.js
+language/import/import-defer/evaluation-triggers/ignore-private-name-access.js
+language/import/import-defer/evaluation-triggers/ignore-symbol-other-get-in-prototype.js
+language/import/import-defer/evaluation-triggers/ignore-symbol-other-hasProperty-in-prototype.js
+language/import/import-defer/evaluation-triggers/ignore-symbol-other-super-get.js
+language/import/import-defer/evaluation-triggers/ignore-symbol-other-super-property-define.js
+language/import/import-defer/evaluation-triggers/ignore-symbol-other-super-property-set-exported.js
+language/import/import-defer/evaluation-triggers/ignore-symbol-toStringTag-get-in-prototype.js
+language/import/import-defer/evaluation-triggers/ignore-symbol-toStringTag-hasProperty-in-prototype.js
+language/import/import-defer/evaluation-triggers/ignore-symbol-toStringTag-super-get.js
+language/import/import-defer/evaluation-triggers/ignore-symbol-toStringTag-super-property-define.js
+language/import/import-defer/evaluation-triggers/ignore-symbol-toStringTag-super-property-set-exported.js
+language/import/import-defer/evaluation-triggers/trigger-exported-string-get-in-prototype.js
+language/import/import-defer/evaluation-triggers/trigger-exported-string-hasProperty-in-prototype.js
+language/import/import-defer/evaluation-triggers/trigger-exported-string-super-get.js
+language/import/import-defer/evaluation-triggers/trigger-exported-string-super-property-define.js
+language/import/import-defer/evaluation-triggers/trigger-exported-string-super-property-set-exported.js
+language/import/import-defer/evaluation-triggers/trigger-not-exported-string-get-in-prototype.js
+language/import/import-defer/evaluation-triggers/trigger-not-exported-string-hasProperty-in-prototype.js
+language/import/import-defer/evaluation-triggers/trigger-not-exported-string-super-get.js
+language/import/import-defer/evaluation-triggers/trigger-not-exported-string-super-property-define.js
+language/import/import-defer/evaluation-triggers/trigger-not-exported-string-super-property-set-exported.js
 
 # language/literals: 4 failing (timeout 4); most often instruction budget exhausted
 language/literals/regexp/S7.8.5_A1.1_T2.js

@@ -1116,6 +1116,38 @@ static uint32_t ta_namespace_module(const ta_module_reader *reader, uint32_t sou
     return module;
 }
 
+/* The generated module "<name>#deferred" of an import defer of source: its one export, namespace,
+ * is source's deferred namespace object (import defer), which the import helper's deferredNamespace
+ * makes over the evaluator of source's namespace module: a Proxy whose string keys but "then"
+ * evaluate the module on first use. Made once per source; it imports nothing, so the start leaves
+ * source to the evaluator unless another module imports it eagerly. */
+static uint32_t ta_deferred_module(const ta_module_reader *reader, uint32_t source)
+{
+    ta_compilation *compilation = reader->compilation;
+    ta_program *program = reader->program;
+    ta_bytes name = compilation->sources[source].name, suffix = ta_text("#deferred");
+    for (uint32_t i = 0; i < compilation->source_count; ++i) {
+        ta_bytes other = compilation->sources[i].name;
+        if (other.length == name.length + suffix.length && ta_equal((ta_bytes){other.data, name.length}, name) &&
+            ta_equal((ta_bytes){other.data + name.length, suffix.length}, suffix)) return i;
+    }
+    static const char text[] = "export const namespace = __deferred__();\n";
+    uint8_t *spelled = ta_reserve_sources(compilation, program, compilation->source_count + 1) ?
+        ta_allocate(&compilation->arena, name.length + suffix.length, 1) : NULL;
+    if (!spelled) {
+        ta_place place = ta_reader_place(reader, reader->offset);
+        ta_error(&place, "too many modules");
+        return UINT32_MAX;
+    }
+    ta_copy(spelled, name.data, name.length);
+    ta_copy(spelled + name.length, suffix.data, suffix.length);
+    uint32_t module = compilation->source_count++;
+    compilation->sources[module] = (ta_tinyscript_source){{spelled, name.length + suffix.length},
+        {(const uint8_t *)text, sizeof text - 1}};
+    program->plans[module].deferred = source + 1;
+    return module;
+}
+
 static ta_bytes ta_namespace_binding(void)
 {
     return ta_text("namespace");
@@ -1255,6 +1287,32 @@ static const char ta_import_helper_text[] =
     "      new TypeError(\"import.source() names a module that does not exist\");\n"
     "  })();\n"
     "}\n"
+    "export function deferredNamespace(evaluate: any, shape: any): any {\n"
+    "  let state = 0, real: any;\n"
+    "  const t = Object.create(null);\n"
+    "  for (const k of Reflect.ownKeys(shape))\n"
+    "    if (typeof k === \"string\" && k !== \"then\") Object.defineProperty(t, k, { writable: true, enumerable: true });\n"
+    "  Object.defineProperty(t, Symbol.toStringTag, { value: \"Deferred Module\" });\n"
+    "  Object.preventExtensions(t);\n"
+    "  const at = (k: any) => {\n"
+    "    if (typeof k === \"symbol\" || k === \"then\") return t;\n"
+    "    if (state === 2) throw real;\n"
+    "    if (state === 0) {\n"
+    "      try { real = evaluate(); } catch (e) { state = 2; real = e; throw e; }\n"
+    "      state = 1;\n"
+    "    }\n"
+    "    return real;\n"
+    "  };\n"
+    "  return new Proxy(t, {\n"
+    "    get: (_: any, k: any) => at(k)[k],\n"
+    "    has: (_: any, k: any) => k in at(k),\n"
+    "    getOwnPropertyDescriptor: (_: any, k: any) => Reflect.getOwnPropertyDescriptor(at(k), k),\n"
+    "    defineProperty: (_: any, k: any, d: any) => Reflect.defineProperty(at(k), k, d),\n"
+    "    deleteProperty: (_: any, k: any) => Reflect.deleteProperty(at(k), k),\n"
+    "    ownKeys: () => { at(\"\"); return Reflect.ownKeys(t); },\n"
+    "    set: () => false,\n"
+    "  });\n"
+    "}\n"
     "export function computedImport(specifier: any, referrer: any, names: any, evaluators: any, linked: any, refuse: any, options: any, missing: any): any {\n"
     "  let path: any;\n"
     "  try {\n"
@@ -1371,7 +1429,29 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
         program->evaluate_modules = true;
         return true;
     }
-    if (phased) return ta_error(&place, "import.defer() is not supported");
+    if (phased && ta_node_symbol(&specifier) == TA_GRAMMAR_string) {
+        /* import.defer(m): a promise of m's deferred namespace object, the one import defer * binds
+         * (ta_deferred_module). The deferred module's evaluator returns it; the namespace module's is
+         * what the object calls when a key first needs m evaluated. */
+        uint32_t source = ta_import_source(reader, &specifier, true);
+        place.offset = ta_node_start(&specifier);
+        if (source == UINT32_MAX && reader->compilation->status != TA_TINYSCRIPT_OK) return false;
+        if (source == UINT32_MAX || source == TA_SOURCE_MISSING) return ta_error(&place, "import.defer() of a module the program lacks is not supported");
+        ta_include_module(program, source);
+        uint32_t namespace = ta_namespace_module(reader, source), module = ta_deferred_module(reader, source);
+        if (namespace == UINT32_MAX || module == UINT32_MAX || !ta_import_helper(reader)) return false;
+        ta_include_module(program, namespace);
+        ta_include_module(program, module);
+        for (uint32_t i = 0; i < 2; ++i) {
+            ta_dynamic_import *entry = ta_allocate(program->scratch, sizeof *entry, _Alignof(ta_dynamic_import));
+            if (!entry) return ta_limit(&place, "imports exceed compilation workspace");
+            *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), i ? module : namespace, 0};
+            program->dynamic_imports = entry;
+        }
+        program->evaluate_modules = true;
+        return true;
+    }
+    if (phased) return ta_error(&place, "import.defer() of a computed specifier is not supported");
     if (ta_node_symbol(&specifier) != TA_GRAMMAR_string) {
         /* A computed specifier: resolved when the import() runs, among the program's modules, every
          * one of which gets a namespace module (ta_computed_import_targets); any other rejects. */
@@ -1420,14 +1500,15 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
 }
 
 /* Whether a computed import() cannot name the source: a built-in module, a JSON source (whose
- * type an import() must name) or package.json, or a generated JSON, text or bytes module. */
+ * type an import() must name) or package.json, or a generated JSON, text, bytes or deferred module. */
 static bool ta_unnamed_by_import(ta_bytes name)
 {
     ta_bytes end = name.length >= 5 ? (ta_bytes){name.data + name.length - 5, 5} : ta_text("");
     ta_bytes end6 = name.length >= 6 ? (ta_bytes){name.data + name.length - 6, 6} : ta_text("");
+    ta_bytes end9 = name.length >= 9 ? (ta_bytes){name.data + name.length - 9, 9} : ta_text("");
     return (name.length >= 11 && ta_equal((ta_bytes){name.data, 11}, ta_text("tinyscript:"))) ||
            ta_equal(end, ta_text(".json")) || ta_equal(end, ta_text("#json")) || ta_equal(end, ta_text("#text")) ||
-           ta_equal(end6, ta_text("#bytes"));
+           ta_equal(end6, ta_text("#bytes")) || ta_equal(end9, ta_text("#deferred"));
 }
 
 void ta_computed_import_candidates(ta_compilation *compilation, ta_program *program)
@@ -1486,27 +1567,31 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
 {
     ta_program *program = reader->program;
     uint32_t start = program->import_count;
-    bool type_only = false, bindings = false, has_source = false, has_attributes = false;
+    bool type_only = false, bindings = false, has_source = false, has_attributes = false, deferred = false;
     uint32_t namespace_import = UINT32_MAX;
     ta_syntax_node child = *statement, specifier = *statement, attributes = *statement;
     if (!ta_plain_keywords(reader, statement)) return false;
     for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
         ta_grammar_symbol symbol = ta_node_symbol(&child);
         if (symbol == TA_GRAMMAR_kw_type) type_only = true;
-        /* An import phase (import defer, import source): its deferred or source-only evaluation is not
-         * built. import defer * as ns reads its module as an eager import would, and the compile refuses
-         * it once the graph has read (ta_compile_program), so a module that does not parse is reported
-         * first (LoadRequestedModules loads deferred modules too). import source binds no namespace
-         * to read with, and is refused here. */
+        /* An import phase: import source binds no namespace to read with, and is refused here;
+         * import defer * as ns binds its module's deferred namespace object (ta_deferred_module). */
         else if (symbol == TA_GRAMMAR_kw_source) {
             ta_place place = ta_reader_place(reader, ta_node_start(&child));
-            return ta_error(&place, "import defer and import source are not supported");
+            return ta_error(&place, "import source is not supported");
         } else if (symbol == TA_GRAMMAR_kw_defer) {
+            deferred = true;
+        } else if (symbol == TA_GRAMMAR_namespace_import) { /* import defer's, outside a clause. */
+            ta_syntax_node name = child;
             ta_place place = ta_reader_place(reader, ta_node_start(&child));
-            if (!program->phase_import_at) {
-                program->phase_import_source = place.source_index;
-                program->phase_import_at = place.offset + 1;
-            }
+            if (!ta_plain_keywords(reader, &child)) return false;
+            if (!ta_last_identifier(&child, &name)) return ta_error(&place, "expected identifier");
+            ta_import *item = ta_new_import(reader, ta_node_start(&child));
+            if (!item) return false;
+            item->original = ta_namespace_binding();
+            if (!ta_import_binding(reader, &name, &item->name)) return false;
+            namespace_import = program->import_count - 1;
+            bindings = true;
         } else if (symbol == TA_GRAMMAR_import_attributes) {
             attributes = child;
             has_attributes = true;
@@ -1558,6 +1643,24 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
     place.offset = ta_node_start(&specifier);
     if (source == UINT32_MAX) return ta_error(&place, "import must name a supplied relative JS or TS file");
     source = ta_requested_module(reader, source, &request);
+    if (source != UINT32_MAX && deferred) {
+        /* The module is read with the program but is no dependency: its namespace module gets an
+         * evaluator, as an import()'s does (ta_plan_dynamic_imports), which the deferred namespace
+         * calls when a key first needs the module evaluated. */
+        if (namespace_import == UINT32_MAX) return ta_early_error(&place, "import defer takes only a namespace import");
+        ta_include_module(program, source);
+        uint32_t namespace = ta_namespace_module(reader, source), module = ta_deferred_module(reader, source);
+        ta_dynamic_import *entry = ta_allocate(program->scratch, sizeof *entry, _Alignof(ta_dynamic_import));
+        if (namespace == UINT32_MAX || module == UINT32_MAX) return false;
+        if (!entry) return ta_limit(&place, "imports exceed compilation workspace");
+        if (!ta_import_helper(reader) || !ta_add_dependency(reader, module)) return false;
+        ta_include_module(program, namespace);
+        *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(statement), namespace, 0};
+        program->dynamic_imports = entry;
+        program->evaluate_modules = true;
+        program->imports[namespace_import].target = module;
+        return true;
+    }
     if (source == UINT32_MAX || !ta_add_dependency(reader, source)) return false;
     uint32_t namespace = source;
     if (namespace_import != UINT32_MAX) {
@@ -2129,6 +2232,8 @@ bool ta_statically_reached(const ta_program *program, const ta_tinyscript_compil
         if (at == source) return true;
         for (const ta_dependency *d = program->plans[at].dependency; d; d = d->next)
             if (!seen[d->source]) { seen[d->source] = true; work[pending++] = d->source; }
+        uint32_t deferred = program->plans[at].deferred; /* Loaded and linked, if not evaluated. */
+        if (deferred && !seen[deferred - 1]) { seen[deferred - 1] = true; work[pending++] = deferred - 1; }
     }
     return false;
 }

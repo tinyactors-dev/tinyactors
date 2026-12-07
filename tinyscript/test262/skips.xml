@@ -20,6 +20,4 @@
   <skip feature="Intl.NumberFormat-v3" reason="stage-3">Intl.NumberFormat v3.</skip>
   <skip feature="ShadowRealm" reason="stage-3">ShadowRealm.</skip>
   <skip feature="decorators" reason="stage-3">Decorators and auto-accessors.</skip>
-  <skip feature="import-defer" reason="stage-3">import defer and import.defer().</skip>
-  <skip feature="export-defer" reason="stage-3">Deferred re-exports.</skip>
 </skips>

@@ -791,12 +791,6 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
     if (!compiler) compiler = ta_scanner_open(&compilation.arena, (compilation.arena.capacity - compilation.arena.used) / 2);
     if (!compiler || !ta_inventory(&compilation, program, compiler))
         return compilation.status != TA_TINYSCRIPT_OK ? compilation.status : TA_TINYSCRIPT_LIMIT;
-    if (program->phase_import_at) {
-        ta_place phase = {&compilation, program->sources[program->phase_import_source], program->phase_import_source,
-            program->phase_import_at - 1};
-        ta_error(&phase, "import defer and import source are not supported");
-        return compilation.status;
-    }
     size_t available = compilation.arena.capacity - compilation.arena.used;
     size_t capacity = available / 4;
     if (capacity > result->image.capacity) capacity = result->image.capacity;

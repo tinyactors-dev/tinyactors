@@ -567,6 +567,23 @@ export async function main() {
 }</file>
     <command args="run receipts/main.js"><stdout>[[226,130,172,32,49,50,10],true,1,true,true,"TypeError"]</stdout></command>
   </case>
+  <case id="import-defer">
+    <description>import defer * as ns binds a deferred namespace object that evaluates its module when a string key other than "then" is first used, once; symbols and then do not evaluate it. import.defer() gives the same object, and two deferred imports of a module share it.</description>
+    <file name="orders/log.js">globalThis.log = [];</file>
+    <file name="orders/pricing.js">log.push("pricing");
+export const rate = 2;
+export function total(n) { return n * rate; }</file>
+    <file name="orders/main.js">import "./log.js";
+import defer * as pricing from "./pricing.js";
+import defer * as again from "./pricing.js";
+export async function main() {
+  const before = log.length, tag = pricing[Symbol.toStringTag], then = pricing.then, still = log.length;
+  const total = pricing.total(21);
+  const dynamic = await import.defer("./pricing.js");
+  return [before, tag, then, still, total, log.join(), pricing === again, dynamic === pricing, Object.isExtensible(pricing)];
+}</file>
+    <command args="run orders/main.js"><stdout>[0,"Deferred Module",null,0,42,"pricing",true,true,false]</stdout></command>
+  </case>
   <case id="import-source-call">
     <description>import.source() converts its specifier when it is called, then rejects: with a SyntaxError for a module of the program (a source text module has no source phase), with a TypeError for a specifier that names none, and with the conversion's own error when that throws.</description>
     <file name="phases/plugin.js">export const plugin = 1;</file>
@@ -783,15 +800,6 @@ module.exports = require(name);
     <command args="run main.js">
       <exit>failure</exit>
       <contains stream="stderr">broken.js:1:9: syntax error</contains>
-    </command>
-  </case>
-  <case id="import-defer-refused">
-    <description>An import defer of a module that parses is refused, not imported eagerly.</description>
-    <file name="orders.js">export default 7;</file>
-    <file name="main.js">import defer * as orders from "./orders.js"; console.log(orders.default);</file>
-    <command args="run main.js">
-      <exit>failure</exit>
-      <contains stream="stderr">import defer and import source are not supported</contains>
     </command>
   </case>
   <case id="lifted-nested-functions">
