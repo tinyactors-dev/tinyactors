@@ -158,6 +158,17 @@ static bool ta_ensure_function_prototype(ta_tinyscript_executor *state)
             id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE) continue;
         if (!ta_hidden_field(state, r, (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)})) return false;
     }
+    /* caller and arguments (AddRestrictedFunctionProperties, 10.2.4): one accessor whose get and set
+     * are %ThrowTypeError%, configurable and not enumerable. */
+    ta_binary64 thrower = ta_pack_value(TA_NATIVE, TA_NATIVE_THROW_TYPE_ERROR);
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = {thrower, thrower}})) return false;
+    ta_binary64 restricted = ta_pack_value(TA_ACCESSOR, ta_pop(state));
+    static const char *const names[] = {"caller", "arguments"};
+    for (unsigned at = 0; at < sizeof names / sizeof names[0]; ++at) {
+        ta_key key;
+        if (!ta_ascii_value(state, ta_text(names[at])) || !ta_property_key(state, ta_pop_slot(state), &key) ||
+            !ta_hidden_field(state, r, (ta_property_entry){.key = key, .value = restricted})) return false;
+    }
     ta_set_well_known(state, TA_WELL_KNOWN_FUNCTION_PROTOTYPE, r->identity);
     return true;
 }
