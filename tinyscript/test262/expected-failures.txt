@@ -487,22 +487,10 @@ intl402/Temporal/ZonedDateTime/prototype/with/dangi-calendar-leap-dates.js
 language/comments/S7.4_A5.js
 language/comments/S7.4_A6.js
 
-# language/eval-code: 15 failing (runtime-error 15); most often uncaught exception: Error: Expected a TypeError to be thrown but no exception was thrown at all
+# language/eval-code: 3 failing (runtime-error 3); most often uncaught exception: Error: non strict mode Expected SameValue(«"outside"», «"inside"») to be true
 language/eval-code/direct/global-env-rec-eval.js
 language/eval-code/direct/lex-env-heritage.js
-language/eval-code/indirect/always-non-strict.js
-language/eval-code/indirect/non-definable-global-function.js
-language/eval-code/indirect/non-definable-global-generator.js
-language/eval-code/indirect/non-definable-global-var.js
 language/eval-code/indirect/realm.js
-language/eval-code/indirect/var-env-func-init-global-new.js
-language/eval-code/indirect/var-env-func-init-global-update-configurable.js
-language/eval-code/indirect/var-env-func-init-multi.js
-language/eval-code/indirect/var-env-func-non-strict.js
-language/eval-code/indirect/var-env-global-lex-non-strict.js
-language/eval-code/indirect/var-env-var-init-global-exstng.js
-language/eval-code/indirect/var-env-var-init-global-new.js
-language/eval-code/indirect/var-env-var-non-strict.js
 
 # language/expressions: 35 failing (10 run now: wrong-output 1, unsupported 7, runtime-error 2; 25 not run); most often test: outside the supported profile: import() of a module with top-level await is not supported
 language/expressions/async-arrow-function/prototype.js
