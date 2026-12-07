@@ -634,12 +634,13 @@ enum { TA_REGEX_FLAGS_IRREGULAR = 1 << TA_REGEX_FLAG_GETTERS, TA_REGEX_FLAGS_NUL
 /* A guest call a property access plans: an accessor (receiver, the getter or setter, the setter's
  * argument and the assignment's result), or a Proxy's trap (trap is its mode, TA_TRAP_GET to
  * TA_TRAP_DELETE: receiver is the handler and target the trap, whose arguments wait on the value
- * stack below the plan's placeholder). The mode fills the padding after setter: every property
- * access zeroes one of these, so it must not grow. */
+ * stack below the plan's placeholder). The mode and arity fill the padding after setter: every
+ * property access zeroes one of these, so it must not grow. arity: the trap's argument count when
+ * its mode is a TA_RETURN_ mode of its own (an Object or Reflect method's trap), else 0. */
 typedef struct {
     ta_binary64 receiver, target, argument, result;
     bool setter;
-    uint8_t trap;
+    uint8_t trap, arity;
 } ta_accessor_call;
 /* How a trap's frame converts its result on return: a get's as it is; a has's to a raw truth; a
  * set's to a TypeError when falsy, else the assignment's value; a deleteProperty's to a TypeError
@@ -659,12 +660,18 @@ enum { TA_TRAP_NONE, TA_TRAP_GET, TA_TRAP_HAS, TA_TRAP_SET, TA_TRAP_DELETE, TA_T
  * (false where the trap answers falsish, else true once a checked trap's invariant holds), with the
  * assignment's value (and a checked trap's target and key) saved below the frame; TA_RETURN_REFLECT_DELETE:
  * Reflect.deleteProperty's deleteProperty trap, the same with no value saved; TA_RETURN_REFLECT_HAS:
- * Reflect.has's has trap, its result a boolean (a checked trap's target and key saved below the frame). */
+ * Reflect.has's has trap, its result a boolean (a checked trap's target and key saved below the frame).
+ * The isExtensible, preventExtensions, setPrototypeOf and defineProperty traps of Object's and
+ * Reflect's methods: TA_RETURN_EXTENSIBLE answers a boolean that must be the target's; the others
+ * answer Reflect's boolean, or with _OBJECT Object's proxy (a falsish trap result a TypeError), once
+ * the invariant against the target holds. Saved below the frame, from the bottom: the proxy (_OBJECT
+ * only), the target, then setPrototypeOf's prototype, or defineProperty's key and descriptor. */
 enum { TA_RETURN_PLAIN = TA_TRAP_NONE, TA_RETURN_SAVED = TA_TRAP_GET, TA_RETURN_HANDLE = TA_TRAP_CONSTRUCT + 1,
        TA_RETURN_ITERATION, TA_RETURN_ENTRY, TA_RETURN_ENTRY_ITERATION, TA_RETURN_PROTOTYPE, TA_RETURN_TAG,
        TA_RETURN_SPREAD, TA_RETURN_OWNED, TA_RETURN_ENUMERABLE, TA_RETURN_OWNED_VALUE, TA_RETURN_ENUMERABLE_VALUE,
        TA_RETURN_GENERATOR_STEP, TA_RETURN_GENERATOR_VALUE, TA_RETURN_REFLECT_SET, TA_RETURN_REFLECT_DELETE,
-       TA_RETURN_REFLECT_HAS };
+       TA_RETURN_REFLECT_HAS, TA_RETURN_EXTENSIBLE, TA_RETURN_PREVENT, TA_RETURN_PREVENT_OBJECT, TA_RETURN_REPARENT,
+       TA_RETURN_REPARENT_OBJECT, TA_RETURN_DEFINE, TA_RETURN_DEFINE_OBJECT };
 /* A get, has, set or deleteProperty trap over a target property that is not configurable, or a target
  * that is not extensible: its result is checked against the target (ECMA-262 10.5.7 to 10.5.10), which
  * the trap's entry saves below its frame. A flag of the trap and of its frame's return_mode. */
@@ -739,6 +746,10 @@ void ta_promise_drained(ta_tinyscript_executor *state, ta_promise_outcome *outco
 bool ta_promise_next(ta_tinyscript_executor *state, bool room);
 
 typedef struct { unsigned fields; ta_binary64 values[TA_DESC_COUNT]; } ta_descriptor_input;
+/* ToPropertyDescriptor (6.2.6.5) of an object whose fields read without guest code. */
+bool ta_to_descriptor(ta_tinyscript_executor *state, ta_binary64 input, ta_descriptor_input *out);
+/* FromPropertyDescriptor (6.2.6.4): a new object holding the fields present, pushed. */
+bool ta_descriptor_object(ta_tinyscript_executor *state, const ta_descriptor_input *input);
 
 typedef struct { ta_own_source own; ta_property_order order; } ta_json_object_members;
 

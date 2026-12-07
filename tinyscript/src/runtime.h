@@ -748,6 +748,10 @@ bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *requ
 bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 name);
 /* Reflect.deleteProperty(proxy, name): the same, answering a boolean (TA_RETURN_REFLECT_DELETE). */
 bool ta_proxy_reflect_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 name);
+/* Object's and Reflect's isExtensible, preventExtensions, setPrototypeOf and defineProperty with a
+ * proxy as their object: its trap on a guest frame (started), whose return mode answers; with no
+ * trap down the chain, *object is the last target, whose method the caller runs. */
+bool ta_proxy_object_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation, ta_proxy_answer answer);
 /* Whether the proxy's handler has no get trap, so that ToPrimitive reads @@toPrimitive, toString
  * and valueOf as its target would: false when it has one; a TypeError once revoked. */
 bool ta_proxy_untrapped_get(ta_tinyscript_executor *state, ta_binary64 proxy, bool *untrapped);

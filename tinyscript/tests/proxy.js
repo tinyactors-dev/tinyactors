@@ -267,5 +267,24 @@ export function main() {
   if (!Array.isArray(basket) || Object.prototype.toString.call(basket) !== "[object Array]") return 53;
   const sealedCart = new Proxy(new Proxy(Object.freeze({total: 10}), {}), {get() { return 11; }});
   try { sealedCart.total; return 54; } catch (error) { if (!(error instanceof TypeError)) return 54; }
+  // Object's and Reflect's isExtensible, preventExtensions, setPrototypeOf and defineProperty run the
+  // traps, Object's answering the proxy; without a trap the target answers.
+  const invoice = {number: 7}, audit = [];
+  const reviewed = new Proxy(invoice, {
+    defineProperty(t, k, d) { audit.push(k + ":" + Object.keys(d).join("/")); return Reflect.defineProperty(t, k, d); },
+    setPrototypeOf(t, p) { audit.push("prototype"); return Reflect.setPrototypeOf(t, p); },
+    preventExtensions(t) { audit.push("prevent"); return Reflect.preventExtensions(t); },
+    isExtensible(t) { audit.push("extensible"); return Reflect.isExtensible(t); },
+  });
+  if (Object.defineProperty(reviewed, "paid", {value: true, enumerable: true}) !== reviewed || invoice.paid !== true) return 55;
+  if (Object.setPrototypeOf(reviewed, null) !== reviewed || Object.getPrototypeOf(invoice) !== null) return 56;
+  if (Object.preventExtensions(reviewed) !== reviewed || Object.isExtensible(reviewed) || Reflect.isExtensible(invoice)) return 57;
+  if (audit.join() !== "paid:value/enumerable,prototype,prevent,extensible") return 58;
+  const declining = new Proxy({}, {defineProperty() { return false; }, preventExtensions() { return true; }});
+  if (Reflect.defineProperty(declining, "due", {value: 1})) return 59;
+  try { Object.defineProperty(declining, "due", {value: 1}); return 60; } catch (error) { if (!(error instanceof TypeError)) return 60; }
+  try { Reflect.preventExtensions(declining); return 61; } catch (error) { if (!(error instanceof TypeError)) return 61; }
+  const ledgerCopy = {};
+  if (!Reflect.defineProperty(new Proxy(new Proxy(ledgerCopy, {}), {}), "entries", {value: 3}) || ledgerCopy.entries !== 3) return 62;
   return 0;
 }

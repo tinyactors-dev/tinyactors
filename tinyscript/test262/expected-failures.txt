@@ -18,7 +18,7 @@ annexB/built-ins/unescape/to-primitive-observe.js
 annexB/built-ins/unescape/to-string-err.js
 annexB/built-ins/unescape/to-string-observe.js
 
-# built-ins/AggregateError: 6 failing (runtime-error 6); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/AggregateError: 6 failing (runtime-error 6); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/AggregateError/message-method-prop-cast.js
 built-ins/AggregateError/message-tostring-abrupt-symbol.js
 built-ins/AggregateError/message-tostring-abrupt.js
@@ -26,7 +26,7 @@ built-ins/AggregateError/newtarget-proto-custom.js
 built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 
-# built-ins/Array: 220 failing (wrong-output 88, runtime-error 132); most often Test262:AsyncTestFailure:TypeError: Value is not callable
+# built-ins/Array: 218 failing (wrong-output 88, runtime-error 130); most often Test262:AsyncTestFailure:TypeError: Value is not callable
 built-ins/Array/fromAsync/async-iterable-async-mapped-awaits-once.js
 built-ins/Array/fromAsync/async-iterable-input-does-not-await-input.js
 built-ins/Array/fromAsync/async-iterable-input-iteration-err.js
@@ -163,7 +163,6 @@ built-ins/Array/prototype/copyWithin/return-abrupt-from-has-start.js
 built-ins/Array/prototype/copyWithin/return-abrupt-from-set-target-value.js
 built-ins/Array/prototype/fill/return-abrupt-from-setting-property-value.js
 built-ins/Array/prototype/fill/typed-array-resize.js
-built-ins/Array/prototype/filter/create-revoked-proxy.js
 built-ins/Array/prototype/flat/proxy-access-count.js
 built-ins/Array/prototype/flat/target-array-non-extensible.js
 built-ins/Array/prototype/flat/target-array-with-non-configurable-property.js
@@ -174,7 +173,6 @@ built-ins/Array/prototype/includes/values-are-not-cached.js
 built-ins/Array/prototype/indexOf/calls-only-has-on-prototype-after-length-zeroed.js
 built-ins/Array/prototype/join/S15.4.4.5_A3.2_T2.js
 built-ins/Array/prototype/lastIndexOf/calls-only-has-on-prototype-after-length-zeroed.js
-built-ins/Array/prototype/map/create-revoked-proxy.js
 built-ins/Array/prototype/push/set-length-array-is-frozen.js
 built-ins/Array/prototype/push/set-length-array-length-is-non-writable.js
 built-ins/Array/prototype/reverse/get_if_present_with_delete.js
@@ -275,7 +273,7 @@ built-ins/AsyncDisposableStack/prototype-from-newtarget-custom.js
 built-ins/AsyncFromSyncIteratorPrototype/next/for-await-iterator-next-rejected-promise-close.js
 built-ins/AsyncFromSyncIteratorPrototype/next/for-await-next-rejected-promise-close.js
 
-# built-ins/AsyncFunction: 2 failing (runtime-error 2); most often uncaught exception: Error: Prototype of constructor is Function Expected SameValue(«function () { [native code] }», «function Function() { [native code] }») to be true
+# built-ins/AsyncFunction: 2 failing (runtime-error 2); most often unsupported runtime operation: the source uses what compiling at run time does not support
 built-ins/AsyncFunction/AsyncFunction-is-subclass.js
 built-ins/AsyncFunction/is-a-constructor.js
 
@@ -329,7 +327,7 @@ built-ins/Date/prototype/toJSON/to-primitive-value-of.js
 built-ins/DisposableStack/prototype-from-newtarget-abrupt.js
 built-ins/DisposableStack/prototype-from-newtarget-custom.js
 
-# built-ins/Error: 3 failing (runtime-error 3); most often execution trapped or output failed
+# built-ins/Error: 3 failing (runtime-error 3); most often unsupported runtime operation: an error's name or message getter (a native calls no guest code)
 built-ins/Error/cause_abrupt.js
 built-ins/Error/constructor.js
 built-ins/Error/prototype/toString/tostring-get-throws.js
@@ -597,15 +595,12 @@ built-ins/Iterator/zipKeyed/suspended-start-iterator-close-calls-return.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-next.js
 built-ins/Iterator/zipKeyed/suspended-yield-iterator-close-calls-return.js
 
-# built-ins/JSON: 11 failing (runtime-error 11); most often uncaught exception: TypeError: Cannot destructure undefined or null
-built-ins/JSON/parse/revived-proxy.js
-built-ins/JSON/parse/reviver-array-define-prop-err.js
+# built-ins/JSON: 8 failing (runtime-error 8); most often uncaught exception: TypeError: Cannot destructure undefined or null
 built-ins/JSON/parse/reviver-call-args-after-forward-modification.js
 built-ins/JSON/parse/reviver-context-source-array-literal.js
 built-ins/JSON/parse/reviver-context-source-object-literal.js
 built-ins/JSON/parse/reviver-context-source-primitive-literal.js
 built-ins/JSON/parse/reviver-forward-modifies-object.js
-built-ins/JSON/parse/reviver-object-define-prop-err.js
 built-ins/JSON/parse/text-object-abrupt.js
 built-ins/JSON/parse/text-object.js
 built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js
@@ -617,7 +612,7 @@ built-ins/Map/get-set-method-failure.js
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 60 failing (runtime-error 60); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Object: 56 failing (runtime-error 56); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Object/defineProperties/15.2.3.7-6-a-142.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-143.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-144.js
@@ -647,8 +642,6 @@ built-ins/Object/getOwnPropertyDescriptors/observable-operations.js
 built-ins/Object/isFrozen/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/isSealed/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/keys/property-traps-order-with-proxied-array.js
-built-ins/Object/preventExtensions/abrupt-completion.js
-built-ins/Object/preventExtensions/throws-when-false.js
 built-ins/Object/prototype/__defineGetter__/define-abrupt.js
 built-ins/Object/prototype/__defineSetter__/define-abrupt.js
 built-ins/Object/prototype/__lookupGetter__/lookup-own-get-err.js
@@ -675,31 +668,13 @@ built-ins/Object/seal/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/seal/proxy-with-defineProperty-handler.js
 built-ins/Object/seal/seal-proxy.js
 built-ins/Object/seal/throws-when-false.js
-built-ins/Object/setPrototypeOf/set-error.js
 built-ins/Object/values/observable-operations.js
-built-ins/Object/values/order-after-define-property.js
 
 # built-ins/Promise: 1 failing (runtime-error 1); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
 built-ins/Promise/get-prototype-abrupt.js
 
-# built-ins/Proxy: 79 failing (runtime-error 79); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Proxy: 31 failing (runtime-error 31); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Proxy/create-handler-is-revoked-proxy.js
-built-ins/Proxy/defineProperty/call-parameters.js
-built-ins/Proxy/defineProperty/null-handler.js
-built-ins/Proxy/defineProperty/return-boolean-and-define-target.js
-built-ins/Proxy/defineProperty/return-is-abrupt.js
-built-ins/Proxy/defineProperty/targetdesc-configurable-desc-not-configurable.js
-built-ins/Proxy/defineProperty/targetdesc-not-compatible-descriptor-not-configurable-target.js
-built-ins/Proxy/defineProperty/targetdesc-not-compatible-descriptor.js
-built-ins/Proxy/defineProperty/targetdesc-not-configurable-writable-desc-not-writable.js
-built-ins/Proxy/defineProperty/targetdesc-undefined-not-configurable-descriptor.js
-built-ins/Proxy/defineProperty/targetdesc-undefined-target-is-not-extensible.js
-built-ins/Proxy/defineProperty/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/defineProperty/trap-is-not-callable.js
-built-ins/Proxy/defineProperty/trap-is-null-target-is-proxy.js
-built-ins/Proxy/defineProperty/trap-is-undefined-target-is-proxy.js
-built-ins/Proxy/defineProperty/trap-is-undefined.js
-built-ins/Proxy/defineProperty/trap-return-is-false.js
 built-ins/Proxy/deleteProperty/targetdesc-is-configurable-target-is-not-extensible.js
 built-ins/Proxy/get/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/get/trap-is-null-target-is-proxy.js
@@ -715,28 +690,7 @@ built-ins/Proxy/has/call-object-create.js
 built-ins/Proxy/has/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/has/trap-is-null-target-is-proxy.js
 built-ins/Proxy/has/trap-is-undefined-target-is-proxy.js
-built-ins/Proxy/isExtensible/call-parameters.js
-built-ins/Proxy/isExtensible/null-handler.js
-built-ins/Proxy/isExtensible/return-is-abrupt.js
-built-ins/Proxy/isExtensible/return-is-boolean.js
-built-ins/Proxy/isExtensible/return-is-different-from-target.js
-built-ins/Proxy/isExtensible/return-same-result-from-target.js
-built-ins/Proxy/isExtensible/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/isExtensible/trap-is-not-callable.js
-built-ins/Proxy/isExtensible/trap-is-null-target-is-proxy.js
-built-ins/Proxy/isExtensible/trap-is-undefined-target-is-proxy.js
-built-ins/Proxy/isExtensible/trap-is-undefined.js
-built-ins/Proxy/preventExtensions/call-parameters.js
-built-ins/Proxy/preventExtensions/null-handler.js
-built-ins/Proxy/preventExtensions/return-false.js
-built-ins/Proxy/preventExtensions/return-is-abrupt.js
-built-ins/Proxy/preventExtensions/return-true-target-is-extensible.js
-built-ins/Proxy/preventExtensions/return-true-target-is-not-extensible.js
-built-ins/Proxy/preventExtensions/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/preventExtensions/trap-is-not-callable.js
-built-ins/Proxy/preventExtensions/trap-is-null-target-is-proxy.js
 built-ins/Proxy/preventExtensions/trap-is-undefined-target-is-proxy.js
-built-ins/Proxy/preventExtensions/trap-is-undefined.js
 built-ins/Proxy/revocable/handler-is-revoked-proxy.js
 built-ins/Proxy/revocable/tco-fn-realm.js
 built-ins/Proxy/set/call-parameters-prototype-dunder-proto.js
@@ -746,24 +700,13 @@ built-ins/Proxy/set/trap-is-missing-receiver-multiple-calls-index.js
 built-ins/Proxy/set/trap-is-missing-receiver-multiple-calls.js
 built-ins/Proxy/set/trap-is-null-receiver.js
 built-ins/Proxy/set/trap-is-undefined-target-is-proxy.js
-built-ins/Proxy/setPrototypeOf/call-parameters.js
 built-ins/Proxy/setPrototypeOf/internals-call-order.js
-built-ins/Proxy/setPrototypeOf/not-extensible-target-not-same-target-prototype.js
-built-ins/Proxy/setPrototypeOf/not-extensible-target-same-target-prototype.js
-built-ins/Proxy/setPrototypeOf/null-handler.js
 built-ins/Proxy/setPrototypeOf/return-abrupt-from-get-trap.js
 built-ins/Proxy/setPrototypeOf/return-abrupt-from-isextensible-target.js
 built-ins/Proxy/setPrototypeOf/return-abrupt-from-target-getprototypeof.js
-built-ins/Proxy/setPrototypeOf/return-abrupt-from-trap.js
-built-ins/Proxy/setPrototypeOf/toboolean-trap-result-false.js
 built-ins/Proxy/setPrototypeOf/toboolean-trap-result-true-target-is-extensible.js
-built-ins/Proxy/setPrototypeOf/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/setPrototypeOf/trap-is-not-callable.js
-built-ins/Proxy/setPrototypeOf/trap-is-null-target-is-proxy.js
-built-ins/Proxy/setPrototypeOf/trap-is-undefined-or-null.js
-built-ins/Proxy/setPrototypeOf/trap-is-undefined-target-is-proxy.js
 
-# built-ins/Reflect: 14 failing (unsupported 3, runtime-error 11); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Reflect: 9 failing (unsupported 3, runtime-error 6); most often test: outside the supported profile: Reflect.construct as a value waits for the library image (d-effect-natives)
 built-ins/Reflect/apply/arguments-list-is-not-array-like-but-still-valid.js
 built-ins/Reflect/apply/arguments-list-is-not-array-like.js
 built-ins/Reflect/construct/arguments-list-is-not-array-like.js
@@ -771,13 +714,8 @@ built-ins/Reflect/construct/construct.js
 built-ins/Reflect/construct/length.js
 built-ins/Reflect/construct/name.js
 built-ins/Reflect/construct/not-a-constructor.js
-built-ins/Reflect/defineProperty/return-abrupt-from-result.js
 built-ins/Reflect/get/return-abrupt-from-property-key.js
-built-ins/Reflect/isExtensible/return-abrupt-from-result.js
-built-ins/Reflect/preventExtensions/return-abrupt-from-result.js
-built-ins/Reflect/preventExtensions/return-boolean-from-proxy-object.js
 built-ins/Reflect/set/return-abrupt-from-property-key.js
-built-ins/Reflect/setPrototypeOf/return-abrupt-from-result.js
 
 # built-ins/RegExp: 60 failing (runtime-error 60); most often unsupported runtime operation
 built-ins/RegExp/from-regexp-like-get-ctor-err.js
@@ -883,7 +821,7 @@ built-ins/String/prototype/toUpperCase/S15.5.4.18_A1_T9.js
 # built-ins/StringIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation
 built-ins/StringIteratorPrototype/next/next-missing-internal-slots.js
 
-# built-ins/SuppressedError: 6 failing (runtime-error 6); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/SuppressedError: 6 failing (runtime-error 6); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/SuppressedError/message-method-prop-cast.js
 built-ins/SuppressedError/message-tostring-abrupt-symbol.js
 built-ins/SuppressedError/message-tostring-abrupt.js
@@ -1489,7 +1427,7 @@ language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
-# language/expressions: 55 failing (9 run now: wrong-output 1, unsupported 3, runtime-error 5; 46 not run); most often unsupported runtime operation: converting an array or a function whose Symbol.toPrimitive, valueOf, toString or join is not the built-in one (a native calls no guest code)
+# language/expressions: 55 failing (wrong-output 1, unsupported 6, runtime-error 47, compile-error 1); most often uncaught exception: RangeError: Maximum call stack size exceeded
 language/expressions/addition/S11.6.1_A2.2_T3.js
 language/expressions/async-arrow-function/prototype.js
 language/expressions/call/eval-spread-empty-leading.js
@@ -1611,7 +1549,7 @@ language/statementList/eval-class-regexp-literal.js
 language/statementList/eval-fn-regexp-literal-flags.js
 language/statementList/eval-fn-regexp-literal.js
 
-# language/statements: 75 failing (43 run now: runtime-error 43; 32 not run); most often uncaught exception: SyntaxError: expected `||`, `??`, `?` or `,` here
+# language/statements: 75 failing (unsupported 1, runtime-error 74); most often uncaught exception: RangeError: Maximum call stack size exceeded
 language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js
 language/statements/block/tco-stmt-list.js
 language/statements/block/tco-stmt.js

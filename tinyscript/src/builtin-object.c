@@ -528,7 +528,22 @@ static bool ta_desc_bool(const ta_descriptor_input *d, unsigned field, bool fall
     return ta_desc_has(d, field) ? ta_unpack_scalar(d->values[field]) != 0 : fallback;
 }
 
-static bool ta_to_descriptor(ta_tinyscript_executor *state, ta_binary64 input, ta_descriptor_input *out)
+bool ta_descriptor_object(ta_tinyscript_executor *state, const ta_descriptor_input *input)
+{
+    /* FromPropertyDescriptor's order: value, writable, get, set, enumerable, configurable. */
+    static const struct { unsigned field; int32_t name; } order[] = {
+        {TA_DESC_VALUE, TA_FIELD_VALUE}, {TA_DESC_WRITABLE, TA_FIELD_WRITABLE}, {TA_DESC_GET, TA_FIELD_GET},
+        {TA_DESC_SET, TA_FIELD_SET}, {TA_DESC_ENUMERABLE, TA_FIELD_ENUMERABLE}, {TA_DESC_CONFIGURABLE, TA_FIELD_CONFIGURABLE},
+    };
+    if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    ta_record *record = ta_new_record_at(state, ta_pop(state));
+    for (size_t i = 0; i < sizeof order / sizeof order[0]; ++i)
+        if (ta_desc_has(input, order[i].field) &&
+            !ta_descriptor_field(state, record, (ta_descriptor_entry){order[i].name, input->values[order[i].field]})) return false;
+    return ta_push_slot(state, ta_record_ref(record));
+}
+
+bool ta_to_descriptor(ta_tinyscript_executor *state, ta_binary64 input, ta_descriptor_input *out)
 {
     static const int32_t names[] = {TA_FIELD_ENUMERABLE, TA_FIELD_CONFIGURABLE, TA_FIELD_VALUE,
         TA_FIELD_WRITABLE, TA_FIELD_GET, TA_FIELD_SET};

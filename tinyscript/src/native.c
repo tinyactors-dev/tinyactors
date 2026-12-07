@@ -514,6 +514,19 @@ static bool ta_proxy_call(ta_tinyscript_executor *state, const ta_proxy_call_fra
     return true;
 }
 
+/* The natives whose proxy argument runs its isExtensible, preventExtensions, setPrototypeOf or
+ * defineProperty trap (ta_proxy_object_method). */
+static bool ta_proxy_method_native(uint32_t id)
+{
+    switch (id) {
+        case TA_NATIVE_STATIC_OBJECT_ISEXTENSIBLE: case TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE:
+        case TA_NATIVE_STATIC_OBJECT_PREVENTEXTENSIONS: case TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS:
+        case TA_NATIVE_STATIC_OBJECT_SETPROTOTYPEOF: case TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF:
+        case TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY: case TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY: return true;
+        default: return false;
+    }
+}
+
 /* Whether a native call's receiver or an argument is a Proxy (d-proxy-slice). */
 static bool ta_native_meets_proxy(const ta_tinyscript_executor *state, const ta_native_invocation *invocation)
 {
@@ -1378,6 +1391,28 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             ta_binary64 proxy = args.values[0], key = count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0);
             state->hot.value_count = base;
             return ta_proxy_reflect_delete(state, proxy, key);
+        }
+        if (!construct && !truth_result && ta_tag_kind(frame[1].bits) == TA_NATIVE && count && ta_proxy_object(state, args.values[0]) &&
+            ta_proxy_method_native(id) && !(count > 1 && ta_proxy_object(state, args.values[1])) &&
+            !(count > 2 && ta_proxy_object(state, args.values[2]))) {
+            /* Object's and Reflect's isExtensible, preventExtensions, setPrototypeOf and defineProperty
+             * of a proxy: its trap on a guest frame, or the last target's method. */
+            ta_binary64 copied[3];
+            uint32_t kept = count < 3 ? count : 3;
+            for (uint32_t i = 0; i < kept; ++i) copied[i] = args.values[i];
+            ta_native_invocation call = {frame[0], frame[1], {copied, kept}};
+            ta_binary64 proxy = copied[0], object = proxy;
+            bool started;
+            state->hot.value_count = base;
+            if (!ta_proxy_object_method(state, &call, (ta_proxy_answer){&object, &started})) return false;
+            if (started) return true;
+            copied[0] = object; /* The last target's method; Object's answers the proxy, Reflect's and isExtensible a boolean. */
+            if (!ta_invoke_native(state, &call)) return false;
+            if (id == TA_NATIVE_STATIC_OBJECT_ISEXTENSIBLE || id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY ||
+                id == TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE || id == TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS ||
+                id == TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF) return true;
+            ta_drop(state, 1);
+            return ta_push_slot(state, proxy);
         }
         bool prototype = id == TA_NATIVE_STATIC_OBJECT_GETPROTOTYPEOF || id == TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF;
         if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && ((prototype && count && ta_proxy_object(state, args.values[0])) ||
