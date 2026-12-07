@@ -1092,6 +1092,9 @@ static bool ta_open(ta_resolve_walk *walk, const ta_node_view *view)
 bool ta_resolve_same_name(ta_bytes left, ta_bytes right)
 {
     if (ta_equal(left, right)) return true;
+    /* Two names whose first bytes differ, neither an escape, differ in their first code point. */
+    if (left.length != 0 && right.length != 0 && left.data[0] != right.data[0] && left.data[0] != '\\' && right.data[0] != '\\')
+        return false;
     bool escaped = false;
     for (size_t at = 0; at < left.length && !escaped; ++at) escaped = left.data[at] == '\\';
     for (size_t at = 0; at < right.length && !escaped; ++at) escaped = right.data[at] == '\\';
@@ -1578,17 +1581,14 @@ uint32_t ta_resolve_find(ta_resolve_table table, uint32_t start)
     const uint8_t *bytes = table.entries;
     size_t size = table.size;
     uint32_t count = table.count, low = 0, high = count;
+    /* Each entry starts with its uint32_t start, read in place. */
     while (low < high) {
         uint32_t mid = low + (high - low) / 2;
-        uint32_t at;
-        ta_copy(&at, bytes + (size_t)mid * size, sizeof at);
-        if (at < start) low = mid + 1;
+        if (*(const uint32_t *)(const void *)(bytes + (size_t)mid * size) < start) low = mid + 1;
         else high = mid;
     }
     if (low == count) return TA_RESOLVE_NONE;
-    uint32_t at;
-    ta_copy(&at, bytes + (size_t)low * size, sizeof at);
-    return at == start ? low : TA_RESOLVE_NONE;
+    return *(const uint32_t *)(const void *)(bytes + (size_t)low * size) == start ? low : TA_RESOLVE_NONE;
 }
 
 /* Whether a binding is lexical where it is declared: let, const, class and a catch parameter, and
