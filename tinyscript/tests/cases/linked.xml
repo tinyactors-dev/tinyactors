@@ -101,6 +101,8 @@ try { $262.evalScript("var lexical;"); } catch (e) { console.log(e.name); }</fil
   <command args="run --script --global $262=host.js#make test.js"><stdout>4 5 true object
 SyntaxError</stdout></command>
   <command args="run --global $262=host.js#make test.js"><exit>failure</exit></command>
+  <command args="compile --target wasm-host --script --global $262=host.js#make --out test.wasm test.js"><exit>success</exit></command>
+  <command args="compile --target wasm-host --global $262=host.js#make --out test.wasm test.js"><exit>failure</exit></command>
   </case>
   <case id="run-time-syntax-error-message">
   <description>Source compiled at run time that does not parse throws a SyntaxError with the message the compiler gives the same text ahead of time: through indirect eval, direct eval, Function's body and parameters, and evaluateScript.</description>

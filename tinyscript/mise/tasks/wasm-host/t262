@@ -1,0 +1,113 @@
+#!/usr/bin/env ruby
+#MISE description="Run test262 on Node.js's WebAssembly engine (--target wasm-host) and compare each test's outcome with tinyscript run's"
+#MISE depends=["tools"]
+#USAGE long_about """
+#USAGE Builds Tinyscript and its runtimes (--build, default build), runs the test262 paths given
+#USAGE (relative to test262's test/ directory, globs allowed; default every directory run.sh runs)
+#USAGE twice: with tinyscript run, as mise run t262 does (test262/run-one.sh), and compiled with
+#USAGE --target wasm-host on Node.js's WebAssembly engine (tests/wasm-host/t262.mjs, a pool of
+#USAGE workers, each with the runtime compiled once). Both prepare and classify a test the same way:
+#USAGE strict mode, the harness, $262, test262/skips.xml.
+#USAGE
+#USAGE It prints how many of tinyscript run's passes also pass on the engine, and the tests whose
+#USAGE outcome differs, grouped by the engine's reason. A test tinyscript run passes and the engine
+#USAGE fails must be listed in tests/wasm-host/t262-divergences.txt with its category; the run fails
+#USAGE on one that is not listed, and on a listed test that no longer differs (the list only
+#USAGE shrinks). With --core, the core runtime's refusals to compile at run time are counted apart.
+#USAGE
+#USAGE   mise run wasm-host:t262 built-ins/Array
+#USAGE   mise run wasm-host:t262 --merged 'language/statements/class/*.js'
+#USAGE """
+#USAGE arg "[path]..." var=#true help="test262 paths, relative to its test/ directory"
+#USAGE flag "--merged" help="link each test and the runtime into one module (compile --link)"
+#USAGE flag "--core" help="run against tinyscript-runtime-core.wasm, the runtime without the compile at run time"
+#USAGE flag "--build <dir>" help="the build directory (default build)"
+#USAGE flag "--jobs <n>" help="parallel processes and workers (default: half the CPUs)"
+# vim:ft=ruby
+
+require 'optparse'
+require_relative '../../lib/tinyscript'
+require_relative '../../lib/tinyscript/test262'
+require_relative '../../lib/tinyscript/workspace'
+
+$stdout.sync = true
+
+workspace = Tinyscript::Workspace.current
+root = Tinyscript::ROOT
+options = { build: 'build', jobs: Tinyscript.jobs }
+paths = OptionParser.new do |parser|
+  parser.on('--merged') { options[:merged] = true }
+  parser.on('--core') { options[:core] = true }
+  parser.on('--build DIR') { |directory| options[:build] = directory }
+  parser.on('--jobs N', Integer) { |jobs| options[:jobs] = jobs }
+end.parse(ARGV)
+paths = Tinyscript::Test262::DIRECTORIES if paths.empty?
+
+sxml = Tinyscript.sxml(workspace)
+system('mise', 'run', 'wasm-host:build', '--build', options[:build], chdir: root.to_s) || exit(1)
+checkout = Tinyscript::Test262.checkout(workspace ? workspace.repository : root.join('..'), root: root, sxml: sxml)
+build = root.join(options[:build])
+output = build.join('test262-wasm-host')
+FileUtils.mkdir_p(output)
+tests = Tinyscript::Test262.tests(checkout, paths: paths)
+abort 'wasm-host:t262: no tests under those paths' if tests.empty?
+output.join('tests.txt').write(tests.map { |test| "#{test}\n" }.join)
+output.join('skips.tsv').write(Tinyscript::Test262.skips(root, sxml: sxml).map { |row| "#{row.join("\t")}\n" }.join)
+
+started = Time.now
+puts "wasm-host:t262: #{tests.size} tests with tinyscript run"
+native = Tinyscript::Test262.run(tests, root: root, checkout: checkout, tinyscript: build.join('tinyscript'),
+                                 results: output.join('native.tsv'), jobs: options[:jobs])
+puts "wasm-host:t262: tinyscript run took #{(Time.now - started).round} s"
+
+mode = [options[:merged] ? 'merged' : 'split', options[:core] ? 'core' : nil].compact.join('-')
+runtime = build.join(options[:core] ? 'tinyscript-runtime-core.wasm' : 'tinyscript-runtime.wasm')
+results = output.join("#{mode}.tsv")
+system(*Toolchain::Tool[:node].command(root.join('tests/wasm-host/t262.mjs').to_s,
+                                       '--tinyscript', build.join('tinyscript').to_s, '--runtime', runtime.to_s,
+                                       '--test262', checkout.to_s, '--skips', output.join('skips.tsv').to_s,
+                                       '--tests', output.join('tests.txt').to_s, '--out', results.to_s,
+                                       '--jobs', options[:jobs].to_s, *(options[:merged] ? ['--merged'] : [])),
+       chdir: root.to_s) || abort('wasm-host:t262: the engine run failed')
+
+rows = ->(rows) { rows.to_h { |row| [row[0], row] } }
+before = rows.call(native)
+after = rows.call(results.readlines(chomp: true).map { |line| line.split("\t", 5) })
+listed = root.join('tests/wasm-host/t262-divergences.txt').readlines(chomp: true)
+             .reject { |line| line.strip.empty? || line.start_with?('#') }
+             .to_h { |line| line.split(' ', 2) }
+refusal = ->(row) { options[:core] && row[4].to_s.include?('compiling at run time') }
+
+passes = tests.select { |test| before.dig(test, 1) == 'pass' }
+kept = passes.select { |test| after.dig(test, 1) == 'pass' }
+lost = (passes - kept).reject { |test| refusal.call(after[test]) }
+refused = passes - kept - lost
+gained = tests.select { |test| before.dig(test, 1) == 'fail' && after.dig(test, 1) == 'pass' }
+counts = ->(table) { table.values.group_by { |row| row[1] }.transform_values(&:size) }
+[['tinyscript run', before], ["wasm-host (#{mode})", after]].each do |name, table|
+  count = counts.call(table.slice(*tests))
+  puts "wasm-host:t262: #{name}: #{count.fetch('pass', 0)} pass, #{count.fetch('fail', 0)} fail, #{count.fetch('skip', 0)} skipped"
+end
+share = passes.empty? ? 100.0 : 100.0 * kept.size / passes.size
+puts "wasm-host:t262: #{kept.size} of tinyscript run's #{passes.size} passes pass on the engine (#{format('%.2f', share)}%)"
+puts "wasm-host:t262: #{refused.size} refuse to compile at run time (the core runtime)" if options[:core]
+puts "wasm-host:t262: #{gained.size} pass on the engine only" unless gained.empty?
+gained.each { |test| puts "  engine only: #{test}" }
+
+# The divergences, grouped by the engine's reason and the first words of its detail.
+lost.group_by { |test| "#{after.dig(test, 2)}: #{after.dig(test, 4).to_s[0, 100]}" }.sort_by { |_, group| -group.size }
+    .each do |cause, group|
+  puts "wasm-host:t262: #{group.size} pass with tinyscript run, fail on the engine: #{cause}"
+  group.first(5).each { |test| puts "  #{listed.key?(test) ? 'listed' : 'new'}: #{test}" }
+end
+output.join("#{mode}-divergences.txt").write(lost.map { |test| "#{test} #{after.dig(test, 2)}: #{after.dig(test, 4)}\n" }.join)
+
+ran = tests.to_h { |test| [test, true] }
+unlisted = lost.reject { |test| listed.key?(test) }
+stale = listed.keys.select { |test| ran[test] && !lost.include?(test) }
+puts "wasm-host:t262: #{unlisted.size} divergence(s) not in tests/wasm-host/t262-divergences.txt"
+unlisted.first(50).each { |test| puts "  diverges: #{test}" }
+puts "wasm-host:t262: #{stale.size} listed test(s) no longer diverge, to remove from the list"
+stale.each { |test| puts "  agrees: #{test}" }
+puts "wasm-host:t262: results in #{results}, every divergence in #{output.join("#{mode}-divergences.txt")}"
+exit 1 unless unlisted.empty? && stale.empty?

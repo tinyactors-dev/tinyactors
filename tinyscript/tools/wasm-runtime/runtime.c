@@ -99,7 +99,9 @@ static const ta_tinyscript_allocator ta_host_allocator = {NULL, ta_host_allocate
 
 /* Throws tinyscript.exception with the value's bits: the module's try_table catches it, as it
  * catches its own throw. */
-_Noreturn void ta_wasm_throw(uint64_t bits);
+_Noreturn void ta_wasm_throw(uint64_t bits, uint32_t stack);
+uint32_t ta_wasm_stack_pointer(void);
+uint32_t ta_wasm_stack_top(void);
 
 /* -- The session -------------------------------------------------------------------------------- */
 
@@ -139,6 +141,7 @@ static struct {
      * value stack's height beneath its operands. 0 and 0 for an export's call; a native's call of a
      * module function pushes another above the native's frame (ta_host_external_call). */
     uint32_t home, base;
+    uint32_t stack; /* The C stack pointer where the engine called in, which a throw to it restores. */
     size_t collect_at; /* The heap's used bytes that make the next export's call collect first. */
     /* The host frame (ta_host_frame): under an intrinsic's operands, where a guest frame it starts
      * returns or a value it throws is caught. */
@@ -202,6 +205,7 @@ static void ta_host_enter(ta_tinyscript_executor *state)
     state->collect_below = 0;
     ta_host.home = ta_host.base = 0;
     ta_host.inside = false;
+    ta_host.stack = ta_wasm_stack_top();
 }
 
 /* Prepares the module's bytes (a --target wasm-host module) and opens its realm, ready for the
@@ -410,7 +414,7 @@ static _Noreturn void ta_host_stopped(ta_tinyscript_executor *state)
     if (status == TA_TINYSCRIPT_THROWN) {
         uint64_t bits = state->result_bits;
         ta_host_unwind(state);
-        ta_wasm_throw(bits);
+        ta_wasm_throw(bits, ta_host.stack);
     }
     ta_host_trap(status);
 }
@@ -503,6 +507,12 @@ static ta_binary64 ta_host_run(const ta_host_call *call)
     if (slot == TA_HOST_NO_SLOT) ta_host_trap(TA_TINYSCRIPT_INVALID);
     for (uint32_t i = 0; i < call->count; ++i)
         if (!ta_push_slot(state, call->operands[i])) ta_host_stopped(state);
+    /* A module namespace reads its bindings from the realm's globals, which the module holds while
+     * the engine runs: a module with one copies them over first, as a run of the runtime's would. */
+    if (ta_host.module->namespace_count && !ta_host.inside) {
+        ta_host_globals_in(state);
+        ta_host.inside = false;
+    }
     bool ok = ta_step_intrinsic(state, slot);
     ta_frame *home = ta_frame_at(state, ta_host.home);
     if (__builtin_expect(ok && state->frame_count == ta_host.home + 1 && home->position == TA_HOST_RETURNED, 1)) {
@@ -567,7 +577,7 @@ static ta_binary64 ta_host_settle(const ta_host_call *call, bool ok)
     if (position == TA_HOST_CAUGHT) {
         uint64_t thrown = state->thrown.bits;
         ta_host_unwind(state);
-        ta_wasm_throw(thrown);
+        ta_wasm_throw(thrown, ta_host.stack);
     }
     ta_binary64 result = call->returns ? state->hot.values[state->hot.value_count - 1] : (ta_binary64){0};
     state->hot.value_count = ta_host.base;
@@ -586,7 +596,7 @@ static bool ta_host_external_call(ta_tinyscript_executor *state, uint32_t functi
     uint32_t slot = ta_host.function_slots[function];
     uint32_t width = ta_host.module->functions[function].type->count;
     if (slot == TA_HOST_NO_SLOT || state->hot.value_count < width) return false;
-    uint32_t window = state->hot.value_count - width, home = ta_host.home, base = ta_host.base;
+    uint32_t window = state->hot.value_count - width, home = ta_host.home, base = ta_host.base, stack = ta_host.stack;
     bool inside = ta_host.inside;
     ta_frame *frame = ta_push_frame(state, ta_host.frame.frame_width);
     if (!frame) return true; /* With the RangeError pending. */
@@ -595,11 +605,13 @@ static bool ta_host_external_call(ta_tinyscript_executor *state, uint32_t functi
     ta_host.home = state->frame_count - 1;
     ta_host.base = state->hot.value_count;
     ta_host_globals_out(state);
+    ta_host.stack = ta_wasm_stack_pointer();
     uint32_t thrown = ta_host.call(slot, &state->hot.values[window].bits);
     ta_cut_frames(state, ta_host.home);
     state->hot.value_count = ta_host.base;
     ta_host.home = home;
     ta_host.base = base;
+    ta_host.stack = stack;
     if (inside) ta_host_globals_in(state);
     state->hot.status = TA_TINYSCRIPT_YIELD;
     if (!ta_push_slot(state, state->hot.values[window])) return true;

@@ -196,7 +196,15 @@ engine.
 - **A thrown value** (from the intrinsic, or a pending error it left,
   thrown as the run loop throws one) is caught by the host frame and
   thrown to the engine as the `exception` tag with the value's bits; the
-  module's `try_table` catches it as it catches its own throws.
+  module's `try_table` catches it as it catches its own throws. The throw
+  leaves the runtime's C frames without their epilogues, so it first puts
+  the C stack pointer back where it was when the engine called in
+  (`throw.s`): the top of the stack for an export's call, or where the
+  callback's call left it (below).
+- **A module namespace** reads its bindings from the realm's globals,
+  which the module holds while the engine runs. In a module with a
+  namespace object, each intrinsic that takes the general path first
+  copies the module's globals into the realm's.
 - **A guest frame the intrinsic starts** (a getter, a coercion, a host
   request's continuation; a callback a native calls runs on the engine,
   below) runs on the runtime's own run loop until it returns to
@@ -281,13 +289,61 @@ export.
 ## What does not run yet
 
 `mise run wasm-host:test --all` runs every `tests/*.js` and `tests/*.ts`:
-312 of the 313 that `tinyscript run` runs give the same output on
+317 of the 318 that `tinyscript run` runs give the same output on
 Node.js. The rest:
 
 - regular expressions matched by a load table are refused at compile
   time;
 - the call-depth limit (`call-depth.js`: the engine's stack runs out
   first).
+
+## test262
+
+`mise run wasm-host:t262 [--merged] [--core] [path...]` runs test262
+twice, and compares each test's outcome. The first run uses
+`tinyscript run`, as `mise run t262` does (`test262/run-one.sh`). The
+second compiles each test with `--target wasm-host`, with `--link` when
+merged, and runs it on Node.js (`tests/wasm-host/t262.mjs`). Both runs
+prepare a test the same way: strict mode, the harness files, the skips
+of `test262/skips.xml`, and `$DONE` for async tests. A Script's `$262`
+comes from `test262/host-262.js`, compiled beside the test with
+`compile --script --global`, whose export the host calls before `main`.
+Both runs also classify a result the same way.
+
+The runner keeps a pool of workers (half the CPUs by default). Each
+worker compiles the runtime once and instantiates it fresh for every
+test. A worker that runs past a test's timeout is stopped and replaced.
+On the machine of the speed table, 52,338 tests take about 13 minutes
+split. A merged module is compiled per test, about 9 tests a second per
+worker.
+
+A test that `tinyscript run` passes and the engine fails is a divergence.
+It must be listed with its category in
+`tests/wasm-host/t262-divergences.txt`, and the list only shrinks: the
+task fails on an unlisted divergence and on a listed test that now
+agrees. With `--core`, the core runtime's refusals to compile at run time
+are counted apart.
+
+On 2026-12-07 (`main` at 86107c21 and the changes landed with this
+text), every directory run.sh runs, split, on Node.js 22:
+
+| | pass | fail | skipped |
+|---|---:|---:|---:|
+| `tinyscript run` | 41,533 | 3,227 | 7,578 |
+| wasm-host, split | 41,535 | 3,225 | 7,578 |
+
+All 41,533 of `tinyscript run`'s passes pass on the engine, and the list
+of divergences is empty. Two tests pass only on the engine:
+`strict-equals/S11.9.4_A2.4_T1.js` and
+`strict-does-not-equals/S11.9.5_A2.4_T1.js`. In `x === (x = 1)` on a
+Script's global, the register code reads `x` after the assignment.
+
+The first run found 32 divergences, which are now fixed. 18 were URI
+tests that throw tens of thousands of errors in one call: each throw to
+the engine lowered the runtime's C stack pointer, until it ran off the
+stack. 14 were module tests that read the module's own bindings through
+its namespace object, which read the runtime's stale copy of the
+module's globals.
 
 ## Speed
 

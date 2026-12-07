@@ -1,0 +1,4 @@
+# test262 tests tinyscript run passes and a --target wasm-host module fails on Node.js's
+# WebAssembly engine (mise run wasm-host:t262), one per line: the path, then its category
+# (docs/wasm-host.md, "test262"). The run fails on a divergence not listed here and on a listed
+# test that no longer diverges: the list only shrinks.

@@ -1399,7 +1399,7 @@ static int parse_target(const char *name, uint32_t *out)
 static void help(void)
 {
     puts("Usage: tinyscript run [--script [--global NAME=FILE#EXPORT]] [--target default|bytecode|wasm|wasm-host] [--raw] [--flat] [--max-memory N] [--locale-data DIR] [--time-zone-data DIR] <file|directory|image.wasm> [-- args...]\n"
-         "       tinyscript compile [-g] [--script] [--target default|bytecode|wasm|wasm-host] [--max-memory N] [--entrypoint file] [--out path] [--link tinyscript-runtime.wasm] <file|directory>\n"
+         "       tinyscript compile [-g] [--script [--global NAME=FILE#EXPORT]] [--target default|bytecode|wasm|wasm-host] [--max-memory N] [--entrypoint file] [--out path] [--link tinyscript-runtime.wasm] <file|directory>\n"
          "       tinyscript disassemble <image.wasm>\n"
          "       tinyscript help\n"
          "\n"
@@ -1408,6 +1408,7 @@ static void help(void)
          "or image buffer compiles again with it doubled, up to --max-memory (bytes, or with K, M or G; the default\n"
          "is the machine's memory). --global binds the realm's global NAME to what the module FILE's EXPORT returns,\n"
          "called before the Script runs; FILE is read as the Script's imports are, and the Script gets no arguments.\n"
+         "A compile with --global exports EXPORT beside the Script's main, for its host to call before main.\n"
          "--link, with --target wasm-host, writes one module: the program and tinyscript-runtime.wasm merged.\n"
          "--locale-data answers Intl's requests for a locale other than en with DIR/<tag>.json (tools/intl-locale-data.mjs\n"
          "writes them); without it, every locale but en formats as en. --time-zone-data answers its requests for a\n"
@@ -1438,7 +1439,7 @@ static int parse_command(command *options, int compiling)
             locale_directory = options->arguments[++index];
         else if (!compiling && strcmp(argument, "--time-zone-data") == 0 && index + 1 < options->argument_count)
             time_zone_directory = options->arguments[++index];
-        else if (!compiling && strcmp(argument, "--global") == 0 && index + 1 < options->argument_count && !options->global)
+        else if (strcmp(argument, "--global") == 0 && index + 1 < options->argument_count && !options->global)
             options->global = options->arguments[++index];
         else if (strcmp(argument, "--max-memory") == 0 && index + 1 < options->argument_count) {
             char *end = NULL;
