@@ -77,6 +77,18 @@ int ta_intl_compare(ta_bytes left, ta_bytes right);
 /* A u extension keyword's value in a parsed locale, or false. */
 bool ta_intl_keyword_value(const ta_intl_locale *locale, const char *key, ta_bytes *value);
 
+/* ---- Text segmentation (intl-segment.c) ---- */
+
+/* UAX #29's boundaries in UTF-16 text (units little-endian, as a String's storage holds them):
+ * the boundary after the one at from (the text's length at its end), the boundary at or before
+ * at (the start of the segment holding it), and whether a word segment is word-like (it has a
+ * letter, a digit, kana or an ideograph). */
+typedef enum { TA_SEGMENT_GRAPHEME, TA_SEGMENT_WORD, TA_SEGMENT_SENTENCE } ta_segment_granularity;
+typedef struct { ta_bytes units; ta_segment_granularity granularity; } ta_segment_text;
+uint32_t ta_segment_next(const ta_segment_text *text, uint32_t from);
+uint32_t ta_segment_start(const ta_segment_text *text, uint32_t at);
+bool ta_segment_word_like(const ta_segment_text *text, uint32_t start, uint32_t end);
+
 /* ---- Numbers (intl-number.c) ---- */
 
 /* Appends a UTF-16 unit, little-endian, as a String's storage holds it. */

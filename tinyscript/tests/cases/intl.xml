@@ -34,6 +34,9 @@ anglais britannique | chinois (traditionnel, Taïwan) | États-Unis | euro | jou
 1 Stunde, 2 Minuten, 3 Sekunden und 450 Millisekunden | 1:02:03,45
 1 heure, 2 minutes, 3 secondes et 450 millisecondes | 1:02:03,45
 1 時間 2 分 3 秒 450 ミリ秒 | 1:02:03.45
+de | Grüß/ /Gott/,/ /l'été/!
+fr | Grüß/ /Gott/,/ /l'été/!
+ja | Grüß/ /Gott/,/ /l'été/!
 0</stdout></command>
     <command args="run tests/intl-host.js"><stdout>"1,234.5" en
 "-€1,234.50" en
@@ -64,6 +67,9 @@ British English | Chinese (Traditional, Taiwan) | United States | Euro | day of 
 1 hour, 2 minutes, 3 seconds, 450 milliseconds | 1:02:03.45
 1 hour, 2 minutes, 3 seconds, 450 milliseconds | 1:02:03.45
 1 hour, 2 minutes, 3 seconds, 450 milliseconds | 1:02:03.45
+en | Grüß/ /Gott/,/ /l'été/!
+en | Grüß/ /Gott/,/ /l'été/!
+en | Grüß/ /Gott/,/ /l'été/!
 0</stdout></command>
   </case>
   <case id="intl-plural">
@@ -367,6 +373,29 @@ RangeError
 RangeError
 RangeError
 RangeError
+0</stdout></command>
+  </case>
+  <case id="intl-segmenter">
+    <description>tests/intl-segmenter.js runs and prints what it should: Intl.Segmenter by grapheme, word and sentence (UAX #29), containing and iteration, every segment ICU's.</description>
+    <command args="run tests/intl-segmenter.js"><stdout>{"locale":"en","granularity":"grapheme"}
+"é"@0 "a"@2 "👍🏽"@3 "🇩🇪"@7 "x"@11 "\r\n"@12 "👨‍👩‍👧"@14
+
+{"locale":"en","granularity":"word"}
+"The"@0w " "@3- "quick"@4w " "@9- "("@10- "\""@11- "brown"@12w "\""@17- ")"@18- " "@19- "fox"@20w " "@23- "can't"@24w " "@29- "jump"@30w " "@34- "32.3"@35w " "@39- "feet"@40w ","@44- " "@45- "right"@46w "?"@51-
+"e.g"@0w "."@3- " "@4- "U.S.A"@5w "."@10- " "@11- "3,000.5"@12w " "@19- "don't_stop"@20w " "@30- "ア"@31w
+"Hello there. "@0 "How are you? "@13 "I'm fine! "@26 "Mr. "@36 "Smith said \"Go.\" then left.\n"@40 "New line"@68
+world 7 Hello, world true
+, undefined undefined Hello
+0 Hello
+[object Segmenter String Iterator] function true
+{"value":{"segment":"Hello","index":0,"input":"Hello, world","isWordLike":true},"done":false}
+4 Hello|,| |world
+true
+[object Intl.Segmenter] en-US
+0 1 Segmenter
+RangeError
+TypeError
+TypeError
 0</stdout></command>
   </case>
 </cases>

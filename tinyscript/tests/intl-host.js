@@ -44,5 +44,9 @@ export function main() {
     const duration = { hours: 1, minutes: 2, seconds: 3, milliseconds: 450 };
     console.log(new Intl.DurationFormat(locale, { style: "long" }).format(duration), "|", new Intl.DurationFormat(locale, { style: "digital" }).format(duration));
   }
+  for (const locale of ["de-DE", "fr", "ja"]) {
+    const words = new Intl.Segmenter(locale, { granularity: "word" });
+    console.log(words.resolvedOptions().locale, "|", Array.from(words.segment("Grüß Gott, l'été!"), (s) => s.segment).join("/"));
+  }
   return 0;
 }

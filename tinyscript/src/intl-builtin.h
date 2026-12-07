@@ -8,7 +8,8 @@
 
 typedef enum { TA_INTL_KIND_LOCALE = 1, TA_INTL_KIND_NUMBERFORMAT, TA_INTL_KIND_PLURALRULES, TA_INTL_KIND_DATETIMEFORMAT,
                TA_INTL_KIND_COLLATOR, TA_INTL_KIND_LISTFORMAT, TA_INTL_KIND_RELATIVETIMEFORMAT,
-               TA_INTL_KIND_DISPLAYNAMES, TA_INTL_KIND_DURATIONFORMAT } ta_intl_kind;
+               TA_INTL_KIND_DISPLAYNAMES, TA_INTL_KIND_DURATIONFORMAT, TA_INTL_KIND_SEGMENTER,
+               TA_INTL_KIND_SEGMENTS, TA_INTL_KIND_SEGMENTITERATOR } ta_intl_kind;
 /* Every Intl object's first slots: its kind, then its locale (a String). */
 enum { TA_INTL_SLOT_KIND, TA_INTL_SLOT_LOCALE };
 
@@ -164,6 +165,10 @@ bool ta_intl_display_method(ta_tinyscript_executor *state, const ta_native_invoc
 /* builtin-intl-duration.c: Intl.DurationFormat. */
 bool ta_intl_duration_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
 bool ta_intl_duration_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+
+/* builtin-intl-segmenter.c: Intl.Segmenter, its Segments objects and their iterators. */
+bool ta_intl_segmenter_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
+bool ta_intl_segmenter_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 
 /* builtin-intl-collator.c: Intl.Collator. */
 bool ta_intl_collator_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
