@@ -806,9 +806,8 @@ static double ta_arithmetic(uint8_t opcode, double left, double right)
 
 double ta_integer_value(uint32_t bits)
 {
-    int32_t number;
-    ta_copy(&number, &bits, sizeof bits);
-    return (double)number;
+    /* The bits as a two's complement int32, by arithmetic: no copy of them through memory. */
+    return bits & UINT32_C(0x80000000) ? (double)bits - 4294967296.0 : (double)bits;
 }
 
 static bool ta_truncate_integer(ta_tinyscript_executor *state, uint8_t opcode)
@@ -3175,6 +3174,21 @@ static bool ta_bc_far_jump_taken(const ta_bc_op *ip, const ta_binary64 *locals)
  * when it trapped. */
 static bool ta_bc_scalar(ta_tinyscript_executor *invocation, ta_frame *frame, const ta_bc_op *ip)
 {
+    const ta_tinyscript_module *module = invocation->module;
+    if (ip->c >= TA_OP_I32_LOAD && ip->c <= TA_OP_I64_LOAD32_U && !module->memory_writable) {
+        /* A load from the image's data, read-only here: its bytes at once, as ta_access_memory reads them. */
+        unsigned index = ip->c - TA_OP_I32_LOAD, width = 1u << ta_memory_ops[index].align;
+        uint64_t address = (uint64_t)ta_integer_bits(frame->locals[ip->a].number);
+        if (address + width <= module->data.length && address + width <= (uint64_t)invocation->pages * TA_PAGE_BYTES) {
+            uint64_t bits = 0;
+            for (unsigned i = 0; i < width; ++i) bits |= (uint64_t)module->data.data[address + i] << (8 * i);
+            if (ta_memory_ops[index].sign_extend) bits = ta_extend_sign(bits, width * 8);
+            ta_binary64 value = {.bits = bits};
+            if (ta_memory_ops[index].lane == TA_BOOLEAN) value.number = ta_integer_value((uint32_t)bits);
+            frame->locals[ip->dst] = value;
+            return true;
+        }
+    }
     uint32_t base = frame->value_base;
     if (__builtin_expect(base + 2u > TA_VALUE_DEPTH, 0)) return ta_runtime_error(invocation, TA_TINYSCRIPT_LIMIT);
     ta_binary64 *values = invocation->hot.values;
