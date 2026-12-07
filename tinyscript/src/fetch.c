@@ -159,7 +159,7 @@ static bool ta_fetch_headers(ta_tinyscript_executor *state, ta_binary64 init, ta
 /* The bytes of a store, NULL for none. */
 static const uint8_t *ta_store_bytes(const ta_tinyscript_executor *state, uint32_t store)
 {
-    return store ? ((const ta_object *)ta_handle_slot(state, store))->value.string.storage->data : NULL;
+    return store ? ta_store_data(state, store) : NULL;
 }
 
 /* The bytes a BufferSource (an ArrayBuffer, a typed array or a DataView) holds now, into *bytes;

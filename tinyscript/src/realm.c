@@ -939,6 +939,32 @@ bool ta_new_shared(ta_tinyscript_executor *state, ta_tinyscript_shared_block *bl
     return ta_store_object(state, (ta_object){.kind = TA_OBJECT_SHARED, .value.shared = block});
 }
 
+/* The block as a handle, which holds the reference just taken; a handle that cannot be made gives
+ * it back. */
+static bool ta_hold_shared(ta_tinyscript_executor *state, ta_tinyscript_shared_block *block, uint32_t *store)
+{
+    if (!ta_new_shared(state, block)) {
+        state->shared.release(state->shared.context, block);
+        return false;
+    }
+    *store = (uint32_t)ta_pop(state);
+    return true;
+}
+
+bool ta_new_shared_block(ta_tinyscript_executor *state, const ta_tinyscript_shared_request *request, uint32_t *store)
+{
+    if (!state->shared.create) return ta_unsupported(state, "SharedArrayBuffer needs the host's shared memory (ta_tinyscript_shared_memory)");
+    ta_tinyscript_shared_block *block = state->shared.create(state->shared.context, request);
+    if (!block) return ta_language_error(state, TA_ERROR_RANGEERROR, "Array buffer allocation failed");
+    return ta_hold_shared(state, block, store);
+}
+
+bool ta_open_shared(ta_tinyscript_executor *state, uint64_t id, uint32_t *store)
+{
+    ta_tinyscript_shared_block *block = state->shared.open ? state->shared.open(state->shared.context, id) : NULL;
+    return block && ta_hold_shared(state, block, store);
+}
+
 /* Whether a session has held shared memory, read where its state lies: the executor while it is
  * current, its parked copy, or what it keeps at rest. */
 static bool ta_session_has_shared(const ta_tinyscript_invocation *realm)
@@ -1434,6 +1460,19 @@ static ta_tinyscript_status ta_cbor_scalar(ta_tinyscript_executor *state, ta_byt
         *value = ta_pop_slot(state);
         return TA_TINYSCRIPT_OK;
     }
+    if (major == TA_CBOR_TAG && state->protocol == 2) {
+        /* Host protocol version 2's shared tag over [id]: the host's block as a SharedArrayBuffer. */
+        ta_bytes rest = *input;
+        uint64_t tag, count, id;
+        if (ta_cbor_read_head(&rest, TA_CBOR_TAG, &tag) && tag == TA_CBOR_TAG_SHARED) {
+            if (!ta_cbor_read_head(&rest, TA_CBOR_ARRAY, &count) || count != 1 || !ta_cbor_read_head(&rest, TA_CBOR_UNSIGNED, &id))
+                return TA_TINYSCRIPT_INVALID;
+            if (!ta_shared_buffer_open(state, id)) return TA_TINYSCRIPT_INVALID;
+            *input = rest;
+            *value = ta_pop_slot(state);
+            return TA_TINYSCRIPT_OK;
+        }
+    }
     ta_wire_value scalar;
     if (head != TA_CBOR_FLOAT64 && major != TA_CBOR_TAG) return TA_TINYSCRIPT_UNSUPPORTED;
     if (!ta_wire_value_read(input, &scalar)) return TA_TINYSCRIPT_INVALID;
@@ -1623,8 +1662,17 @@ ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_cbor_expor
         /* Host protocol version 2: a Uint8Array is a byte string of the bytes it views; another
          * typed array is outside the value table. */
         const ta_byte_box *box = kind == TA_RECORD && realm->protocol == 2 ? ta_byte_array_at(realm, value) : NULL;
-        if (box) {
-            if (box->type != TA_ELEMENT_UINT8) return TA_TINYSCRIPT_UNSUPPORTED;
+        /* A SharedArrayBuffer is its block's id under the shared tag, in a request only; a view over
+         * one is never copied (d-shared-memory). */
+        const ta_tinyscript_shared_block *block = kind == TA_RECORD && realm->hot.has_shared ? ta_shared_buffer_of(realm, value) : NULL;
+        if (block) {
+            if (!source.shared || realm->protocol != 2) return TA_TINYSCRIPT_UNSUPPORTED;
+            ta_cbor_head(&writer, TA_CBOR_TAG, TA_CBOR_TAG_SHARED);
+            ta_cbor_head(&writer, TA_CBOR_ARRAY, 1);
+            ta_cbor_head(&writer, TA_CBOR_UNSIGNED, block->id);
+            if (writer.failed) return TA_TINYSCRIPT_LIMIT;
+        } else if (box) {
+            if (box->type != TA_ELEMENT_UINT8 || ta_shared_store(realm, box->store)) return TA_TINYSCRIPT_UNSUPPORTED;
             ta_cbor_head(&writer, TA_CBOR_BYTES, box->bytes.length);
             if (box->bytes.length) ta_write(&writer, box->bytes);
             if (writer.failed) return TA_TINYSCRIPT_LIMIT;
@@ -1715,7 +1763,7 @@ static ta_tinyscript_status ta_executor_read_cbor_slot(ta_tinyscript_executor *r
     if (!ta_between_calls(realm) || slot >= realm->slot_count || !output || (output->capacity && !output->data) ||
         (scratch.capacity && !scratch.data)) return TA_TINYSCRIPT_INVALID;
     ta_buffer packet = {output->data, output->capacity, 0};
-    ta_tinyscript_status status = ta_export_cbor(realm, (ta_cbor_export){realm->slots[slot], scratch}, &packet);
+    ta_tinyscript_status status = ta_export_cbor(realm, (ta_cbor_export){realm->slots[slot], scratch, false}, &packet);
     if (status == TA_TINYSCRIPT_OK) output->length = packet.length;
     return status;
 }
@@ -1899,7 +1947,7 @@ static ta_tinyscript_status ta_write_globals_part(ta_tinyscript_executor *realm,
             ta_cbor_head(out->writer, TA_CBOR_UNSIGNED, ta_global_attributes(&pair.key));
         }
         if (status == TA_TINYSCRIPT_OK && !out->writer->failed)
-            status = ta_global_value(realm, out->writer, (ta_cbor_export){{.bits = pair.value}, out->scratch});
+            status = ta_global_value(realm, out->writer, (ta_cbor_export){{.bits = pair.value}, out->scratch, false});
         if (status == TA_TINYSCRIPT_UNSUPPORTED || status == TA_TINYSCRIPT_INVALID) ta_refuse_global(realm, &pair.key, out->refused);
         if (status != TA_TINYSCRIPT_OK) return status;
     }
@@ -2917,7 +2965,7 @@ static ta_tinyscript_status ta_executor_read_result_cbor(ta_tinyscript_executor 
     if (ta_promise_settled_state(realm, value, &settlement) && settlement.state == TA_TINYSCRIPT_PROMISE_FULFILLED)
         value = settlement.result;
     ta_buffer packet = {output->data, output->capacity, 0};
-    ta_tinyscript_status status = ta_export_cbor(realm, (ta_cbor_export){value, scratch}, &packet);
+    ta_tinyscript_status status = ta_export_cbor(realm, (ta_cbor_export){value, scratch, false}, &packet);
     if (status == TA_TINYSCRIPT_OK) output->length = packet.length;
     return status;
 }

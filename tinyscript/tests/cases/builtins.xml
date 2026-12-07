@@ -245,6 +245,10 @@ setter entered
   <description>tests/arraybuffer.js runs and prints what it should.</description>
   <command args="run tests/arraybuffer.js"><stdout>0</stdout></command>
   </case>
+  <case id="sharedarraybuffer">
+  <description>tests/sharedarraybuffer.js runs and prints what it should.</description>
+  <command args="run tests/sharedarraybuffer.js"><stdout>0</stdout></command>
+  </case>
   <case id="typedarrays">
   <description>tests/typedarrays.js runs and prints what it should.</description>
   <command args="run tests/typedarrays.js"><stdout>0</stdout></command>

@@ -223,12 +223,29 @@ static bool ta_new_store(ta_tinyscript_executor *state, size_t length, uint32_t 
     return true;
 }
 
-/* The ArrayBuffer a value is, or NULL. */
+uint8_t *ta_store_data(const ta_tinyscript_executor *state, uint32_t store)
+{
+    if (!store) return NULL;
+    const ta_object *object = ta_handle_slot(state, store);
+    return object->kind == TA_OBJECT_SHARED ? object->value.shared->data : object->value.string.storage->data;
+}
+
+ta_tinyscript_shared_block *ta_shared_store(const ta_tinyscript_executor *state, uint32_t store)
+{
+    const ta_object *object = store ? ta_handle_slot(state, store) : NULL;
+    return object && object->kind == TA_OBJECT_SHARED ? object->value.shared : NULL;
+}
+
+/* The ArrayBuffer or SharedArrayBuffer a value is, or NULL. A SharedArrayBuffer's length is read
+ * from its block again, which another session may have grown. */
 static ta_buffer_box *ta_buffer_at(const ta_tinyscript_executor *state, ta_binary64 value)
 {
     if (ta_tag_kind(value.bits) != TA_RECORD) return NULL;
     ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
-    return object && object->value.ordinary.brand == TA_BRAND_ARRAYBUFFER ? (ta_buffer_box *)object->value.ordinary.record : NULL;
+    if (!object || object->value.ordinary.brand != TA_BRAND_ARRAYBUFFER) return NULL;
+    ta_buffer_box *buffer = (ta_buffer_box *)object->value.ordinary.record;
+    if (__builtin_expect(buffer->shared, 0)) buffer->length = (uint32_t)ta_shared_length(ta_shared_store(state, buffer->store));
+    return buffer;
 }
 
 /* What a new typed array views: its element type and byte length, a stretch of a store or, for no
@@ -253,8 +270,7 @@ static ta_byte_box *ta_new_bytes(ta_tinyscript_executor *state, ta_byte_view vie
     /* An immutable view's elements are read-only, for a write that reaches them through the chain. */
     if (box->immutable) ta_note_read_only_field(state);
     if (view.length) {
-        const ta_object *store = ta_handle_slot(state, view.store);
-        box->bytes = (ta_bytes){store->value.string.storage->data + view.offset, view.length};
+        box->bytes = (ta_bytes){ta_store_data(state, view.store) + view.offset, view.length};
     }
     if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_RECORD,
             .value.ordinary = {.record = &box->ordinary, .brand = TA_BRAND_UINT8ARRAY}})) return NULL;
@@ -765,6 +781,7 @@ static bool ta_species_read(ta_tinyscript_executor *state, ta_key_query query, t
     if (ta_tag_kind(raw) == TA_ACCESSOR) {
         ta_accessor_descriptor accessor;
         if (!ta_accessor_pair(state, raw, &accessor) || (accessor.get.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ARRAYBUFFER_SPECIES).bits &&
+            accessor.get.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GET_SHAREDARRAYBUFFER_SPECIES).bits &&
             accessor.get.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GET_TYPEDARRAY_SPECIES).bits))
             return ta_unsupported(state, "a constructor or species that is a guest accessor (a native calls no guest code)");
         raw = holder.bits;
@@ -1256,8 +1273,8 @@ static bool ta_buffer_slice(ta_tinyscript_executor *state, const ta_typedarray_c
     size_t copied = start >= source->length ? 0 : source->length - start;
     if (copied > count) copied = count;
     if (copied) {
-        const uint8_t *from = ((const ta_object *)ta_handle_slot(state, source->store))->value.string.storage->data + start;
-        ta_copy(((const ta_object *)ta_handle_slot(state, store))->value.string.storage->data, from, copied);
+        const uint8_t *from = ta_store_data(state, source->store) + start;
+        ta_copy(ta_store_data(state, store), from, copied);
     }
     return ta_new_buffer(state, (ta_buffer_shape){store, (uint32_t)count, undefined}) != 0;
 }
@@ -1303,7 +1320,7 @@ static void ta_resize_views(ta_tinyscript_executor *state, uint32_t handle)
 {
     const ta_buffer_box *buffer = ta_buffer_at(state, ta_pack_value(TA_RECORD, handle));
     size_t total = buffer->length;
-    uint8_t *data = buffer->store ? ((const ta_object *)ta_handle_slot(state, buffer->store))->value.string.storage->data : NULL;
+    uint8_t *data = buffer->store ? ta_store_data(state, buffer->store) : NULL;
     uint32_t count = ta_hot_view(state)->object_count;
     for (uint32_t id = 1; id <= count; ++id) {
         ta_object *object = ta_handle_slot(state, id);
@@ -1335,8 +1352,8 @@ static bool ta_buffer_resize(ta_tinyscript_executor *state, const ta_typedarray_
     ta_buffer_box *buffer = ta_buffer_at(state, call->receiver);
     size_t kept = buffer->length < (size_t)length ? buffer->length : (size_t)length;
     if (kept)
-        ta_copy(((const ta_object *)ta_handle_slot(state, store))->value.string.storage->data,
-            ((const ta_object *)ta_handle_slot(state, buffer->store))->value.string.storage->data, kept);
+        ta_copy(ta_store_data(state, store),
+            ta_store_data(state, buffer->store), kept);
     buffer->store = store;
     buffer->length = (uint32_t)length;
     ta_resize_views(state, handle);
@@ -1365,8 +1382,8 @@ static bool ta_buffer_transfer(ta_tinyscript_executor *state, const ta_typedarra
     source = ta_buffer_at(state, call->receiver);
     size_t kept = source->length < count ? source->length : count;
     if (kept)
-        ta_copy(((const ta_object *)ta_handle_slot(state, store))->value.string.storage->data,
-            ((const ta_object *)ta_handle_slot(state, source->store))->value.string.storage->data, kept);
+        ta_copy(ta_store_data(state, store),
+            ta_store_data(state, source->store), kept);
     uint32_t old = source->store;
     uint32_t made = ta_new_buffer(state, (ta_buffer_shape){store, (uint32_t)count, ta_pack_value(TA_VOID, 0)});
     if (!made) return false;
@@ -1399,8 +1416,8 @@ static bool ta_buffer_slice_immutable(ta_tinyscript_executor *state, const ta_ty
     if (count && !ta_new_store(state, count, &store)) return false;
     source = ta_buffer_at(state, call->receiver);
     if (count)
-        ta_copy(((const ta_object *)ta_handle_slot(state, store))->value.string.storage->data,
-            ((const ta_object *)ta_handle_slot(state, source->store))->value.string.storage->data + start, count);
+        ta_copy(ta_store_data(state, store),
+            ta_store_data(state, source->store) + start, count);
     uint32_t made = ta_new_buffer(state, (ta_buffer_shape){store, (uint32_t)count, undefined});
     if (!made) return false;
     ta_buffer_at(state, ta_pack_value(TA_RECORD, made))->immutable = true;
@@ -1414,7 +1431,8 @@ bool ta_arraybuffer_method(ta_tinyscript_executor *state, const ta_typedarray_ca
         return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, call->args.count && (ta_byte_array_at(state, call->args.values[0]) ||
             ta_data_view_at(state, call->args.values[0]))));
     const ta_buffer_box *buffer = ta_buffer_at(state, call->receiver);
-    if (!buffer) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not an ArrayBuffer");
+    /* A SharedArrayBuffer has ArrayBuffer's brand but none of its methods (IsSharedArrayBuffer). */
+    if (!buffer || buffer->shared) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not an ArrayBuffer");
     switch (call->id) {
         case TA_NATIVE_GET_ARRAYBUFFER_BYTELENGTH: return ta_push_slot(state, ta_pack_value(TA_NUMBER, buffer->length));
         case TA_NATIVE_GET_ARRAYBUFFER_MAXBYTELENGTH: /* 0 once detached. */
@@ -1432,27 +1450,31 @@ bool ta_arraybuffer_method(ta_tinyscript_executor *state, const ta_typedarray_ca
     }
 }
 
-/* ArrayBuffer.prototype (25.1.6), over Object.prototype: the constructor, the methods, the getters
- * and @@toStringTag; its handle pushed. */
-bool ta_arraybuffer_prototype(ta_tinyscript_executor *state)
+/* ArrayBuffer.prototype (25.1.6) or SharedArrayBuffer.prototype (25.2.5), over Object.prototype: the
+ * constructor, its owner's methods, the getters and @@toStringTag; its handle pushed. */
+typedef struct { const char *name; uint32_t getter; } ta_buffer_getter;
+typedef struct {
+    uint32_t constructor;
+    uint16_t owner;
+    const char *tag;
+    const ta_buffer_getter *getters;
+    size_t getter_count;
+} ta_buffer_kind;
+
+static bool ta_buffer_prototype(ta_tinyscript_executor *state, const ta_buffer_kind *kind)
 {
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     double handle = ta_pop(state);
     if (!ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR),
-            .value = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAYBUFFER)})) return false;
+            .value = ta_pack_value(TA_NATIVE, kind->constructor)})) return false;
     for (unsigned id = 1; id < TA_NATIVE_COUNT; ++id)
-        if (ta_native_method_at(id)->owner == TA_ARRAYBUFFER &&
+        if (ta_native_method_at(id)->owner == kind->owner &&
             !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_native_key(id), .value = ta_pack_value(TA_NATIVE, id)}))
             return false;
-    static const struct { const char *name; uint32_t getter; } getters[] = {
-        {"byteLength", TA_NATIVE_GET_ARRAYBUFFER_BYTELENGTH}, {"maxByteLength", TA_NATIVE_GET_ARRAYBUFFER_MAXBYTELENGTH},
-        {"resizable", TA_NATIVE_GET_ARRAYBUFFER_RESIZABLE}, {"detached", TA_NATIVE_GET_ARRAYBUFFER_DETACHED},
-        {"immutable", TA_NATIVE_GET_ARRAYBUFFER_IMMUTABLE},
-    };
-    for (size_t index = 0; index < sizeof getters / sizeof getters[0]; ++index) {
+    for (size_t index = 0; index < kind->getter_count; ++index) {
         ta_key key;
-        ta_accessor_descriptor accessor = {ta_pack_value(TA_NATIVE, getters[index].getter), ta_pack_value(TA_VOID, 0)};
-        if (!ta_ascii_value(state, ta_text(getters[index].name)) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+        ta_accessor_descriptor accessor = {ta_pack_value(TA_NATIVE, kind->getters[index].getter), ta_pack_value(TA_VOID, 0)};
+        if (!ta_ascii_value(state, ta_text(kind->getters[index].name)) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
         key.read_only = true;
         if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = accessor}) ||
             !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = key, .value = ta_pack_value(TA_ACCESSOR, ta_pop(state))}))
@@ -1460,9 +1482,148 @@ bool ta_arraybuffer_prototype(ta_tinyscript_executor *state)
     }
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
-    if (!ta_ascii_value(state, ta_text("ArrayBuffer")) ||
+    if (!ta_ascii_value(state, ta_text(kind->tag)) ||
         !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
     return ta_push(state, handle);
+}
+
+bool ta_arraybuffer_prototype(ta_tinyscript_executor *state)
+{
+    static const ta_buffer_getter getters[] = {
+        {"byteLength", TA_NATIVE_GET_ARRAYBUFFER_BYTELENGTH}, {"maxByteLength", TA_NATIVE_GET_ARRAYBUFFER_MAXBYTELENGTH},
+        {"resizable", TA_NATIVE_GET_ARRAYBUFFER_RESIZABLE}, {"detached", TA_NATIVE_GET_ARRAYBUFFER_DETACHED},
+        {"immutable", TA_NATIVE_GET_ARRAYBUFFER_IMMUTABLE},
+    };
+    return ta_buffer_prototype(state, &(ta_buffer_kind){TA_NATIVE_GLOBAL_ARRAYBUFFER, TA_ARRAYBUFFER, "ArrayBuffer",
+        getters, sizeof getters / sizeof getters[0]});
+}
+
+bool ta_sharedarraybuffer_prototype(ta_tinyscript_executor *state)
+{
+    static const ta_buffer_getter getters[] = {
+        {"byteLength", TA_NATIVE_GET_SHAREDARRAYBUFFER_BYTELENGTH}, {"maxByteLength", TA_NATIVE_GET_SHAREDARRAYBUFFER_MAXBYTELENGTH},
+        {"growable", TA_NATIVE_GET_SHAREDARRAYBUFFER_GROWABLE},
+    };
+    return ta_buffer_prototype(state, &(ta_buffer_kind){TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER, TA_SHAREDARRAYBUFFER, "SharedArrayBuffer",
+        getters, sizeof getters / sizeof getters[0]});
+}
+
+/* A new SharedArrayBuffer over a shared store (a TA_OBJECT_SHARED handle), its length and maximum the
+ * block's, with SharedArrayBuffer.prototype, pushed. Two SharedArrayBuffers of one session may hold
+ * one store: the store's handle holds the block. */
+static bool ta_shared_buffer_over(ta_tinyscript_executor *state, uint32_t store, ta_binary64 prototype)
+{
+    if (!ta_object_type(ta_tag_kind(prototype.bits)) &&
+        !ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER), &prototype)) return false;
+    const ta_tinyscript_shared_block *block = ta_shared_store(state, store);
+    uint32_t made = ta_new_buffer(state, (ta_buffer_shape){store, (uint32_t)ta_shared_length(block), prototype});
+    if (!made) return false;
+    ta_buffer_box *buffer = (ta_buffer_box *)ta_record_at(state, made);
+    buffer->shared = true;
+    buffer->resizable = block->growable != 0;
+    buffer->max_length = (uint32_t)block->max_length;
+    return true;
+}
+
+bool ta_sharedarraybuffer_share(ta_tinyscript_executor *state, ta_binary64 source)
+{
+    return ta_shared_buffer_over(state, ta_buffer_at(state, source)->store, ta_pack_value(TA_VOID, 0));
+}
+
+bool ta_shared_buffer_open(ta_tinyscript_executor *state, uint64_t id)
+{
+    uint32_t store;
+    return ta_open_shared(state, id, &store) && ta_shared_buffer_over(state, store, ta_pack_value(TA_VOID, 0));
+}
+
+const ta_tinyscript_shared_block *ta_shared_buffer_of(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    if (ta_tag_kind(value.bits) != TA_RECORD) return NULL;
+    const ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
+    if (!object || object->value.ordinary.brand != TA_BRAND_ARRAYBUFFER) return NULL;
+    const ta_buffer_box *buffer = (const ta_buffer_box *)object->value.ordinary.record;
+    return buffer->shared ? ta_shared_store(state, buffer->store) : NULL;
+}
+
+/* new SharedArrayBuffer(length, options) (25.2.3.1): length zero bytes in a new block of the host's,
+ * growable up to a maxByteLength option that is not undefined. */
+bool ta_sharedarraybuffer_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+{
+    ta_binary64 prototype = ta_pack_value(TA_VOID, 0), undefined = ta_pack_value(TA_VOID, 0);
+    double length, most = 0;
+    if (!ta_index_of(state, call->args.count ? call->args.values[0] : undefined, &length)) return false;
+    ta_binary64 options = call->args.count > 1 ? call->args.values[1] : undefined;
+    bool growable = false;
+    if (ta_object_type(ta_tag_kind(options.bits))) {
+        ta_key key;
+        if (!ta_ascii_value(state, ta_text("maxByteLength")) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+        uint64_t raw = ta_tag_prefix(TA_VOID);
+        ta_chain_lookup(state, (ta_key_query){options, &key}, &raw);
+        if (ta_tag_kind(raw) == TA_ACCESSOR) return ta_unsupported(state, "a SharedArrayBuffer option that is an accessor (a native calls no guest code)");
+        growable = ta_tag_kind(raw) != TA_VOID;
+        if (growable && !ta_index_of(state, (ta_binary64){.bits = raw}, &most)) return false;
+        if (growable && length > most) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array buffer max length");
+    }
+    if (length > ta_most_bytes || most > ta_most_bytes) return ta_language_error(state, TA_ERROR_RANGEERROR, "Array buffer allocation failed");
+    if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
+    uint32_t store;
+    if (!ta_new_shared_block(state, &(ta_tinyscript_shared_request){(size_t)length, growable ? (size_t)most : (size_t)length, growable}, &store))
+        return false;
+    return ta_shared_buffer_over(state, store, prototype);
+}
+
+/* SharedArrayBuffer.prototype.grow (25.2.5.3): the block's length raised in place, never lowered. */
+static bool ta_shared_grow_method(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+{
+    if (!ta_buffer_at(state, call->receiver)->resizable)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Method SharedArrayBuffer.prototype.grow called on incompatible receiver: not growable");
+    double length;
+    if (!ta_index_of(state, call->args.count ? call->args.values[0] : ta_pack_value(TA_VOID, 0), &length)) return false;
+    const ta_buffer_box *buffer = ta_buffer_at(state, call->receiver);
+    if (length > buffer->max_length) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid length parameter");
+    if (!ta_shared_grow(ta_shared_store(state, buffer->store), (size_t)length))
+        return ta_language_error(state, TA_ERROR_RANGEERROR, "SharedArrayBuffer.prototype.grow: Invalid length parameter");
+    ta_resize_views(state, (uint32_t)ta_unpack_scalar(call->receiver));
+    return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+}
+
+/* SharedArrayBuffer.prototype.slice (25.2.5.6): a new SharedArrayBuffer in a new block with a copy of
+ * the bytes from start to end. */
+static bool ta_shared_slice(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+{
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    ta_native_arguments args = call->args;
+    double before = ta_buffer_at(state, call->receiver)->length;
+    if (!ta_replay_snapshot(state, &before)) return false;
+    size_t length = (size_t)before, start = 0, end = length;
+    if (!ta_relative_argument(state, args.count ? args.values[0] : undefined, (ta_relative_index){length, &start}) ||
+        !ta_relative_argument(state, args.count > 1 ? args.values[1] : undefined, (ta_relative_index){length, &end}) ||
+        !ta_default_species(state, call->receiver, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER))) return false;
+    size_t count = end > start ? end - start : 0;
+    uint32_t store;
+    if (!ta_new_shared_block(state, &(ta_tinyscript_shared_request){count, count, 0}, &store)) return false;
+    const ta_buffer_box *source = ta_buffer_at(state, call->receiver);
+    size_t copied = start >= source->length ? 0 : source->length - start;
+    if (copied > count) copied = count;
+    if (copied) ta_copy(ta_store_data(state, store), ta_store_data(state, source->store) + start, copied);
+    return ta_shared_buffer_over(state, store, undefined);
+}
+
+bool ta_sharedarraybuffer_method(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+{
+    if (call->id == TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor SharedArrayBuffer requires 'new'");
+    const ta_buffer_box *buffer = ta_buffer_at(state, call->receiver);
+    if (!buffer || !buffer->shared) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a SharedArrayBuffer");
+    switch (call->id) {
+        case TA_NATIVE_GET_SHAREDARRAYBUFFER_BYTELENGTH: return ta_push_slot(state, ta_pack_value(TA_NUMBER, buffer->length));
+        case TA_NATIVE_GET_SHAREDARRAYBUFFER_MAXBYTELENGTH:
+            return ta_push_slot(state, ta_pack_value(TA_NUMBER, buffer->resizable ? buffer->max_length : buffer->length));
+        case TA_NATIVE_GET_SHAREDARRAYBUFFER_GROWABLE: return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, buffer->resizable));
+        case TA_NATIVE_PROTO_SHAREDARRAYBUFFER_GROW: return ta_shared_grow_method(state, call);
+        case TA_NATIVE_PROTO_SHAREDARRAYBUFFER_SLICE: return ta_shared_slice(state, call);
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
 }
 
 /* new DataView(buffer, byteOffset, byteLength) (25.3.2.1): a view of the buffer from the offset, to
@@ -1565,7 +1726,7 @@ static bool ta_view_value(ta_tinyscript_executor *state, const ta_typedarray_cal
     size_t size = ta_element_size((uint8_t)type);
     if (index + (double)size > (double)length) return ta_language_error(state, TA_ERROR_RANGEERROR, "Offset is outside the bounds of the DataView");
     const ta_buffer_box *buffer = (const ta_buffer_box *)ta_record_at(state, view->buffer); /* Its store is not 0: the view has bytes. */
-    uint8_t *at = (uint8_t *)(uintptr_t)((const ta_object *)ta_handle_slot(state, buffer->store))->value.string.storage->data +
+    uint8_t *at = (uint8_t *)(uintptr_t)ta_store_data(state, buffer->store) +
         view->offset + (size_t)index;
     uint8_t element[8];
     if (store) {

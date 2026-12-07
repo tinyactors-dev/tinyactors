@@ -518,7 +518,7 @@ static bool ta_host_request(ta_tinyscript_executor *state)
     ta_wire_prefix(&writer, &(ta_wire_head){4, state->protocol == 2 ? TA_WIRE_REQUEST : TA_HOST_PROTOCOL_VERSION,
                                             state->next_request});
     ta_tinyscript_status status = ta_cbor_write_text(&writer, name.units);
-    if (status == TA_TINYSCRIPT_OK) status = ta_export_cbor(state, (ta_cbor_export){args, state->host_scratch}, &packet);
+    if (status == TA_TINYSCRIPT_OK) status = ta_export_cbor(state, (ta_cbor_export){args, state->host_scratch, true}, &packet);
     if (status == TA_TINYSCRIPT_UNSUPPORTED)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Host request contains a value outside the CBOR data model");
     if (status != TA_TINYSCRIPT_OK) return ta_runtime_error(state, status);
@@ -565,7 +565,7 @@ static __attribute__((noinline, cold)) bool ta_host_send(ta_tinyscript_executor 
     ta_writer writer = {&packet, false};
     ta_wire_prefix(&writer, &(ta_wire_head){async ? 4 : 3, async ? TA_WIRE_ASYNC_REQUEST : TA_WIRE_NOTIFICATION, id});
     ta_tinyscript_status status = ta_cbor_write_text(&writer, name.units);
-    if (status == TA_TINYSCRIPT_OK) status = ta_export_cbor(state, (ta_cbor_export){args, state->host_scratch}, &packet);
+    if (status == TA_TINYSCRIPT_OK) status = ta_export_cbor(state, (ta_cbor_export){args, state->host_scratch, true}, &packet);
     if (status == TA_TINYSCRIPT_UNSUPPORTED)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Host request contains a value outside the CBOR data model");
     if (status != TA_TINYSCRIPT_OK) return ta_runtime_error(state, status);

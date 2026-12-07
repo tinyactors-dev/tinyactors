@@ -35,6 +35,8 @@ typedef struct {
     uint32_t count;
 } ta_wire_join;
 
+/* Host protocol v2's shared type: a SharedArrayBuffer's block id (d-shared-memory). */
+enum { TA_CBOR_TAG_SHARED = 42000 };
 enum { TA_CBOR_UNSIGNED = 0, TA_CBOR_NEGATIVE = 1, TA_CBOR_BYTES = 2, TA_CBOR_TEXT = 3, TA_CBOR_ARRAY = 4, TA_CBOR_MAP = 5, TA_CBOR_TAG = 6,
        TA_CBOR_POSITIVE_BIGNUM = 2, TA_CBOR_NEGATIVE_BIGNUM = 3,
        TA_CBOR_NULL = 0xf6, TA_CBOR_UNDEFINED = 0xf7, TA_CBOR_FLOAT64 = 0xfb };

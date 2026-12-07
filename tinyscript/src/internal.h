@@ -68,6 +68,7 @@ enum {
     TA_EVENT = 276, /* Event.prototype's methods (events.c). */
     TA_MESSAGEPORT = 277, /* Method owner of MessagePort.prototype's methods (events.c). */
     TA_SHADOWREALM = 278, /* Method owner of ShadowRealm.prototype's methods (shadow-realm.c). */
+    TA_SHAREDARRAYBUFFER = 279, /* Method owner of SharedArrayBuffer.prototype's methods (builtin-typedarray.c). */
     TA_REGEXPSTRING = 21, /* Iterator source only: a RegExp String Iterator. */
     TA_NAMESPACE = 22, /* A module namespace object (d-namespace-object). */
     TA_PROXY = 23, /* A Proxy exotic object (d-proxy-slice): a handle naming its target and handler. */

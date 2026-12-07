@@ -539,7 +539,7 @@ unsigned ta_well_known_family(unsigned id)
     if (kind == TA_MAP || kind == TA_SET || kind == TA_WEAK_MAP || kind == TA_WEAK_SET || kind == TA_WEAK_REF ||
         native == TA_NATIVE_GLOBAL_DISPOSABLESTACK || native == TA_NATIVE_GLOBAL_ASYNCDISPOSABLESTACK) return TA_FAMILY_COLLECTIONS;
     return ta_typedarray_type(native) >= 0 || native == TA_NATIVE_GLOBAL_TYPEDARRAY || native == TA_NATIVE_GLOBAL_ARRAYBUFFER ||
-        native == TA_NATIVE_GLOBAL_DATAVIEW || native == TA_NATIVE_GLOBAL_TEXTENCODER || native == TA_NATIVE_GLOBAL_TEXTDECODER ?
+        native == TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER || native == TA_NATIVE_GLOBAL_DATAVIEW || native == TA_NATIVE_GLOBAL_TEXTENCODER || native == TA_NATIVE_GLOBAL_TEXTDECODER ?
         TA_FAMILY_TYPED : 0;
 }
 
@@ -601,8 +601,8 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         } else if (native == TA_NATIVE_GLOBAL_DATAVIEW) {
             if (!ta_dataview_prototype(state)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
-        } else if (native == TA_NATIVE_GLOBAL_ARRAYBUFFER) {
-            if (!ta_arraybuffer_prototype(state)) return false;
+        } else if (native == TA_NATIVE_GLOBAL_ARRAYBUFFER || native == TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER) {
+            if (!(native == TA_NATIVE_GLOBAL_ARRAYBUFFER ? ta_arraybuffer_prototype(state) : ta_sharedarraybuffer_prototype(state))) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (kind == TA_RECORD) {
             if (!ta_ensure_root(state)) return false;
@@ -642,11 +642,11 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         if (native == TA_NATIVE_GLOBAL_UINT8ARRAY && !ta_base64_install(state, record, true)) return false;
         if (native == TA_NATIVE_GLOBAL_DOMEXCEPTION && !ta_exception_constants_on(state, record)) return false;
         if (native == TA_NATIVE_GLOBAL_EVENT && !ta_event_constants_on(state, record)) return false;
-        bool promise = native == TA_NATIVE_GLOBAL_PROMISE, buffer = native == TA_NATIVE_GLOBAL_ARRAYBUFFER, typed = native == TA_NATIVE_GLOBAL_TYPEDARRAY;
+        bool promise = native == TA_NATIVE_GLOBAL_PROMISE, buffer = native == TA_NATIVE_GLOBAL_ARRAYBUFFER || native == TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER, typed = native == TA_NATIVE_GLOBAL_TYPEDARRAY;
         if (promise && !ta_promise_statics(state, record)) return false;
         if (kind == TA_REGEXP && !ta_regexp_legacy_install(state, record)) return false;
         if (kind == TA_ARRAY || kind == TA_REGEXP || kind == TA_MAP || kind == TA_SET || promise || buffer || typed) {
-            ta_accessor_descriptor getter = {ta_pack_value(TA_NATIVE, typed ? TA_NATIVE_GET_TYPEDARRAY_SPECIES : buffer ? TA_NATIVE_GET_ARRAYBUFFER_SPECIES : kind == TA_ARRAY ? TA_NATIVE_GET_ARRAY_SPECIES :
+            ta_accessor_descriptor getter = {ta_pack_value(TA_NATIVE, typed ? TA_NATIVE_GET_TYPEDARRAY_SPECIES : buffer ? (native == TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER ? TA_NATIVE_GET_SHAREDARRAYBUFFER_SPECIES : TA_NATIVE_GET_ARRAYBUFFER_SPECIES) : kind == TA_ARRAY ? TA_NATIVE_GET_ARRAY_SPECIES :
                                              kind == TA_REGEXP ? TA_NATIVE_GET_REGEXP_SPECIES : kind == TA_MAP ? TA_NATIVE_GET_MAP_SPECIES :
                                              kind == TA_SET ? TA_NATIVE_GET_SET_SPECIES : TA_NATIVE_GET_PROMISE_SPECIES),
                                              ta_pack_value(TA_VOID, 0)};
@@ -936,6 +936,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
     if (ta_typedarray_type(id) >= 0) return ta_typedarray_construct(state, &(ta_typedarray_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_TYPEDARRAY) return ta_language_error(state, TA_ERROR_TYPEERROR, "Abstract class TypedArray not directly constructable");
     if (id == TA_NATIVE_GLOBAL_ARRAYBUFFER) return ta_arraybuffer_construct(state, &(ta_typedarray_call){id, new_target, args});
+    if (id == TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER) return ta_sharedarraybuffer_construct(state, &(ta_typedarray_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_DATAVIEW) return ta_dataview_construct(state, &(ta_typedarray_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_PROXY) return ta_proxy_construct(state, args);
     if (id == TA_NATIVE_GLOBAL_FINALIZATIONREGISTRY) return ta_finalization_construct(state, &(ta_registry_call){id, new_target, args});

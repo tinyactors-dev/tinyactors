@@ -402,6 +402,9 @@ typedef struct {
     ta_record ordinary;
     uint32_t store, length, max_length;
     bool detached, resizable, immutable;
+    /* A SharedArrayBuffer (d-shared-memory): store is a TA_OBJECT_SHARED handle, resizable means
+     * growable, and length is this session's last reading of the block's length. */
+    bool shared;
 } ta_buffer_box;
 
 /* Whether a record is a typed array over an immutable ArrayBuffer. */
@@ -1633,6 +1636,30 @@ bool ta_base64_install(ta_tinyscript_executor *state, ta_record *record, bool co
 bool ta_typedarray_text(ta_tinyscript_executor *state, const ta_record *record);
 /* A typed array constructor's and its prototype's BYTES_PER_ELEMENT (native is the constructor). */
 bool ta_bytes_per_element(ta_tinyscript_executor *state, ta_record *record, uint32_t native);
+/* The bytes of a store, a string object's or a shared block's; NULL for none. */
+uint8_t *ta_store_data(const ta_tinyscript_executor *state, uint32_t store);
+/* The shared block a store is (a TA_OBJECT_SHARED handle), or NULL. */
+ta_tinyscript_shared_block *ta_shared_store(const ta_tinyscript_executor *state, uint32_t store);
+/* SharedArrayBuffer (25.2): its prototype, its handle pushed; new SharedArrayBuffer(length,
+ * options), the call's receiver the new target; its methods and getters, and a call without new. A
+ * shared copy of a SharedArrayBuffer's block in a new SharedArrayBuffer, pushed (structuredClone). */
+bool ta_sharedarraybuffer_prototype(ta_tinyscript_executor *state);
+bool ta_sharedarraybuffer_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call);
+bool ta_sharedarraybuffer_method(ta_tinyscript_executor *state, const ta_typedarray_call *call);
+bool ta_sharedarraybuffer_share(ta_tinyscript_executor *state, ta_binary64 source);
+/* The block a host's id names as a new SharedArrayBuffer, pushed; false (no error) when the host has
+ * none. The block a SharedArrayBuffer value holds, or NULL for any other value. */
+bool ta_shared_buffer_open(ta_tinyscript_executor *state, uint64_t id);
+const ta_tinyscript_shared_block *ta_shared_buffer_of(const ta_tinyscript_executor *state, ta_binary64 value);
+/* A new block from the executor's shared memory as a TA_OBJECT_SHARED handle, in *store: UNSUPPORTED
+ * on an executor without shared memory, a RangeError when the host refuses. ta_open_shared: the
+ * block of a host's id, one more reference, in *store; false (no error) when the host has none. */
+bool ta_new_shared_block(ta_tinyscript_executor *state, const ta_tinyscript_shared_request *request, uint32_t *store);
+bool ta_open_shared(ta_tinyscript_executor *state, uint64_t id, uint32_t *store);
+/* A shared block's length, read, and raised to length (atomics.c): false when length is below the
+ * current one, which stays. */
+size_t ta_shared_length(const ta_tinyscript_shared_block *block);
+bool ta_shared_grow(ta_tinyscript_shared_block *block, size_t length);
 /* ArrayBuffer.prototype, its handle pushed. */
 bool ta_arraybuffer_prototype(ta_tinyscript_executor *state);
 /* new ArrayBuffer(length, options); the call's receiver is the new target. */

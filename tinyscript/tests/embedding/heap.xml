@@ -16,4 +16,5 @@
   <test function="structured_slots"/>
   <test function="module_binding_roots"/>
   <test function="abandoned_runs"/>
+  <test function="shared_blocks"/>
 </group>

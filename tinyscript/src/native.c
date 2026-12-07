@@ -210,6 +210,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
             return ta_regexp_legacy(state, &(ta_method_call){id, receiver, arg, {0}});
         case TA_NATIVE_GET_ARRAY_SPECIES: case TA_NATIVE_GET_REGEXP_SPECIES: case TA_NATIVE_GET_PROMISE_SPECIES:
         case TA_NATIVE_GET_MAP_SPECIES: case TA_NATIVE_GET_SET_SPECIES: case TA_NATIVE_GET_ARRAYBUFFER_SPECIES:
+        case TA_NATIVE_GET_SHAREDARRAYBUFFER_SPECIES:
         case TA_NATIVE_GET_TYPEDARRAY_SPECIES:
             return ta_push_slot(state, receiver);
         case TA_NATIVE_GLOBAL_PROMISE: return ta_language_error(state, TA_ERROR_TYPEERROR, "Promise constructor requires new");
@@ -284,6 +285,9 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_GET_ARRAYBUFFER_MAXBYTELENGTH: case TA_NATIVE_GET_ARRAYBUFFER_RESIZABLE: case TA_NATIVE_GET_ARRAYBUFFER_DETACHED:
         case TA_NATIVE_GET_ARRAYBUFFER_IMMUTABLE:
             return ta_arraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
+        case TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER: case TA_NATIVE_GET_SHAREDARRAYBUFFER_BYTELENGTH:
+        case TA_NATIVE_GET_SHAREDARRAYBUFFER_MAXBYTELENGTH: case TA_NATIVE_GET_SHAREDARRAYBUFFER_GROWABLE:
+            return ta_sharedarraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
         case TA_NATIVE_GET_ITERATOR_TOSTRINGTAG: case TA_NATIVE_SET_ITERATOR_TOSTRINGTAG:
             return ta_iterator_tag(state, &(ta_method_call){id, receiver, arg, ta_pack_value(TA_VOID, 0)});
         case TA_NATIVE_GET_ERROR_STACK: case TA_NATIVE_SET_ERROR_STACK:
@@ -419,6 +423,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
     if (ta_native_methods[id].owner == TA_DATE) return ta_date_method(state, &(ta_date_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_TYPEDARRAY) return ta_typedarray_method(state, &(ta_typedarray_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_ARRAYBUFFER) return ta_arraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
+    if (ta_native_methods[id].owner == TA_SHAREDARRAYBUFFER) return ta_sharedarraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_FINALIZATIONREGISTRY) return ta_finalization_method(state, &(ta_registry_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_DISPOSABLESTACK || ta_native_methods[id].owner == TA_ASYNCDISPOSABLESTACK) return ta_disposable_method(state, &(ta_registry_call){id, receiver, args});
     if (ta_native_methods[id].owner == TA_SHADOWREALM) return ta_shadow_realm_method(state, &(ta_registry_call){id, receiver, args});

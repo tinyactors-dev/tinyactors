@@ -459,8 +459,8 @@ static bool ta_buffer_copy(ta_tinyscript_executor *state, ta_binary64 source)
     ta_buffer_box *copy = ta_clone_buffer_box(state, *ta_peek(state, 0));
     if (!copy) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (from->length)
-        ta_copy(((const ta_object *)ta_handle_slot(state, copy->store))->value.string.storage->data,
-            ((const ta_object *)ta_handle_slot(state, from->store))->value.string.storage->data, from->length);
+        ta_copy(ta_store_data(state, copy->store),
+            ta_store_data(state, from->store), from->length);
     copy->resizable = from->resizable;
     copy->max_length = from->resizable ? from->max_length : from->length;
     return true;
@@ -469,6 +469,8 @@ static bool ta_buffer_copy(ta_tinyscript_executor *state, ta_binary64 source)
 /* An ArrayBuffer: a DataCloneError once detached, else a copy (HTML 2.7.3, step 13). */
 static bool ta_clone_buffer(ta_tinyscript_executor *state, ta_clone *clone, ta_binary64 source)
 {
+    /* A SharedArrayBuffer is shared, not copied: the clone holds the same block (HTML 2.7.3, step 13.2). */
+    if (ta_clone_buffer_box(state, source)->shared) return ta_sharedarraybuffer_share(state, source) && ta_clone_note(state, clone, source);
     if (ta_clone_buffer_box(state, source)->detached) return ta_throw_exception(state, "DataCloneError", "An ArrayBuffer is detached and could not be cloned.");
     return ta_buffer_copy(state, source) && ta_clone_note(state, clone, source);
 }

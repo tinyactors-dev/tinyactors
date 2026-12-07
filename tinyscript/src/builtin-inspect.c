@@ -697,7 +697,7 @@ static bool ta_inspect_buffer(ta_inspect *inspect, ta_inspect_entries *entries, 
     static const char hex[] = "0123456789abcdef";
     const ta_object *object = ta_object_at(inspect->state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
     const ta_buffer_box *box = (const ta_buffer_box *)object->value.ordinary.record;
-    const uint8_t *bytes = box->store ? ta_handle_slot(inspect->state, box->store)->value.string.storage->data : NULL;
+    const uint8_t *bytes = ta_store_data(inspect->state, box->store);
     uint32_t shown = box->length < TA_INSPECT_ARRAY_MAX ? box->length : TA_INSPECT_ARRAY_MAX;
     if (!ta_inspect_entry(inspect, entries) || !ta_inspect_ascii(inspect, "[Uint8Contents]: <")) return false;
     for (uint32_t i = 0; i < shown; ++i) {

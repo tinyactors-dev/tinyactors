@@ -625,4 +625,104 @@ static int abandoned_runs(regions memory)
     return passed;
 }
 
+/* A host's shared memory for one test: up to eight blocks of 32 bytes, each with the references
+ * the engine holds, and the calls counted. */
+typedef struct {
+    ta_tinyscript_shared_block blocks[8];
+    uint64_t words[8][4];
+    uint32_t references[8];
+    uint32_t count, created, opened, released;
+} shared_host;
+
+static ta_tinyscript_shared_block *shared_create(void *context, const ta_tinyscript_shared_request *request)
+{
+    shared_host *host = context;
+    if (host->count == 8 || request->max_length > sizeof host->words[0]) return NULL;
+    uint32_t at = host->count++;
+    host->blocks[at] = (ta_tinyscript_shared_block){(uint8_t *)host->words[at], request->max_length, request->length, at + 1u, request->growable};
+    host->references[at] = 1;
+    ++host->created;
+    return &host->blocks[at];
+}
+
+static ta_tinyscript_shared_block *shared_open(void *context, uint64_t id)
+{
+    shared_host *host = context;
+    if (id == 0 || id > host->count || host->references[id - 1] == 0) return NULL;
+    ++host->references[id - 1];
+    ++host->opened;
+    return &host->blocks[id - 1];
+}
+
+static void shared_release(void *context, ta_tinyscript_shared_block *block)
+{
+    shared_host *host = context;
+    --host->references[block->id - 1];
+    ++host->released;
+}
+
+/* SharedArrayBuffer's blocks go back to the host that lent them: a collection releases the ones
+ * no value reaches and keeps a global's; a value naming a block opens it (version 2), and a
+ * refused import gives back what it opened; reading the globals of a session that holds shared
+ * memory is INVALID; closing the realm releases the rest. Without the host's shared memory, new
+ * SharedArrayBuffer is UNSUPPORTED. */
+static int shared_blocks(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/shared-blocks.js");
+    if (!module) return 0;
+    ta_tinyscript_invocation *realm;
+    ta_buffer workspace = {memory.frames, RUN_BYTES, 0}, scratch = {memory.other_frames, RUN_BYTES, 0};
+    ta_tinyscript_outcome out;
+    if (!check(ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = executor(),
+            .module = module, .workspace = workspace, .slot_count = 2}, &realm) == TA_TINYSCRIPT_OK &&
+            run_export(realm, (export_call){.name = "drop"}, &out) == TA_TINYSCRIPT_UNSUPPORTED &&
+            ta_tinyscript_close_realm(realm) == TA_TINYSCRIPT_OK,
+            "new SharedArrayBuffer without the host's shared memory is UNSUPPORTED")) return 0;
+    shared_host *host = calloc(1, sizeof *host);
+    void *storage = malloc(RUN_BYTES);
+    ta_tinyscript_executor *lender;
+    if (!host || !storage || !check(ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {storage, RUN_BYTES, 0},
+            .shared = {host, shared_create, shared_open, shared_release}}, &lender) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {storage, RUN_BYTES, 0},
+            .shared = {host, shared_create, NULL, shared_release}}, &(ta_tinyscript_executor *){NULL}) == TA_TINYSCRIPT_INVALID,
+            "an executor takes the host's shared memory whole")) return 0;
+    ta_tinyscript_collection collected;
+    ta_tinyscript_status status = ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = lender,
+        .module = module, .workspace = workspace, .slot_count = 2}, &realm);
+    if (!check(status == TA_TINYSCRIPT_OK && run_export(realm, (export_call){.name = "drop"}, &out) == TA_TINYSCRIPT_DONE &&
+            ta_tinyscript_end_job(realm) == TA_TINYSCRIPT_OK && host->created == 3 && host->released == 0 &&
+            ta_tinyscript_collect(realm, scratch, &collected) == TA_TINYSCRIPT_OK && host->released == 3,
+            "a collection releases the blocks of SharedArrayBuffers no value reaches")) return 0;
+    uint8_t bytes[256];
+    ta_buffer globals = {bytes, sizeof bytes, 0};
+    if (!check(run_export(realm, (export_call){.name = "keep"}, &out) == TA_TINYSCRIPT_DONE && ta_tinyscript_end_job(realm) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_collect(realm, scratch, &collected) == TA_TINYSCRIPT_OK && host->created == 4 && host->released == 3 &&
+            host->references[3] == 1 && host->words[3][0] == 7 &&
+            ta_tinyscript_read_globals(realm, &(ta_tinyscript_globals_read){.scratch = scratch}, &globals) == TA_TINYSCRIPT_INVALID,
+            "a global's SharedArrayBuffer keeps its block, and its session's globals are not state")) return 0;
+    if (host_protocol == 2) {
+        /* {"b": tag 42000 over [4]}, the kept block; then the tag in an array whose second item is not UTF-8. */
+        static const uint8_t named[] = {0xa1, 0x61, 'b', 0xd9, 0xa4, 0x10, 0x81, 0x04}, refused[] = {0x82, 0xd9, 0xa4, 0x10, 0x81, 0x04, 0x62, 0xc0, 0x80};
+        static const uint32_t argument[] = {1};
+        if (!check(ta_tinyscript_write_cbor_slot(realm, &(ta_tinyscript_cbor_write){.slot = 1, .message = {named, sizeof named}, .scratch = scratch}) == TA_TINYSCRIPT_OK &&
+                host->opened == 1 && host->references[3] == 2 &&
+                run_export(realm, (export_call){.name = "read", .slots = argument, .count = 1}, &out) == TA_TINYSCRIPT_DONE && out.number == 7,
+                "a value naming a block opens it, over the same bytes")) return 0;
+        if (!check(ta_tinyscript_end_job(realm) == TA_TINYSCRIPT_OK &&
+                ta_tinyscript_write_cbor_slot(realm, &(ta_tinyscript_cbor_write){.slot = 0, .message = {refused, sizeof refused}, .scratch = scratch}) == TA_TINYSCRIPT_INVALID &&
+                host->opened == 2 && host->references[3] == 2 && host->released == 4,
+                "a refused import gives back the block it opened")) return 0;
+        static const uint8_t unknown[] = {0xd9, 0xa4, 0x10, 0x81, 0x09};
+        if (!check(ta_tinyscript_write_cbor_slot(realm, &(ta_tinyscript_cbor_write){.slot = 0, .message = {unknown, sizeof unknown}, .scratch = scratch}) == TA_TINYSCRIPT_INVALID,
+                "a value naming a block the host does not know is INVALID")) return 0;
+    }
+    uint32_t held = host->created + host->opened;
+    if (!check(ta_tinyscript_close_realm(realm) == TA_TINYSCRIPT_OK && host->released == held &&
+            host->references[3] == 0 && ta_tinyscript_close_executor(lender) == TA_TINYSCRIPT_OK,
+            "closing the realm gives back every block it holds")) return 0;
+    free(storage);
+    free(host);
+    return 1;
+}
+
 #include "embedding/heap.inc"

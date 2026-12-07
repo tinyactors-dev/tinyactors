@@ -1510,12 +1510,63 @@ static void cli_release(void *context, void *pointer, size_t size)
     free(pointer);
 }
 
+/* SharedArrayBuffer's blocks: from calloc, counted references, named by a growing id. One thread for
+ * now; the test262 agents (tools/agents.c) share them across threads. */
+typedef struct cli_block {
+    ta_tinyscript_shared_block block;
+    struct cli_block *next;
+    uint32_t references;
+} cli_block;
+static struct { cli_block *blocks; uint64_t next_id; } cli_shared;
+
+static ta_tinyscript_shared_block *cli_shared_create(void *context, const ta_tinyscript_shared_request *request)
+{
+    (void)context;
+    cli_block *made = calloc(1, sizeof *made);
+    uint8_t *data = made ? calloc(request->max_length ? request->max_length : 1, 1) : NULL;
+    if (!data) {
+        free(made);
+        return NULL;
+    }
+    made->block = (ta_tinyscript_shared_block){data, request->max_length, request->length, ++cli_shared.next_id, request->growable};
+    made->references = 1;
+    made->next = cli_shared.blocks;
+    cli_shared.blocks = made;
+    return &made->block;
+}
+
+static ta_tinyscript_shared_block *cli_shared_open(void *context, uint64_t id)
+{
+    (void)context;
+    for (cli_block *block = cli_shared.blocks; block; block = block->next)
+        if (block->block.id == id) {
+            ++block->references;
+            return &block->block;
+        }
+    return NULL;
+}
+
+static void cli_shared_release(void *context, ta_tinyscript_shared_block *released)
+{
+    (void)context;
+    for (cli_block **at = &cli_shared.blocks; *at; at = &(*at)->next) {
+        if (&(*at)->block != released) continue;
+        cli_block *block = *at;
+        if (--block->references) return;
+        *at = block->next;
+        free(block->block.data);
+        free(block);
+        return;
+    }
+}
+
 static int execute(const command *options, const ta_tinyscript_module *module)
 {
     void *storage = malloc(EXECUTOR_BYTES);
     ta_tinyscript_executor *executor = NULL;
     if (!storage || ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){
             .workspace = {storage, EXECUTOR_BYTES, 0}, .allocator = {NULL, cli_allocate, cli_release},
+            .shared = {NULL, cli_shared_create, cli_shared_open, cli_shared_release},
             .compile_cache_bytes = COMPILE_CACHE_BYTES}, &executor) != TA_TINYSCRIPT_OK) {
         free(storage);
         return message("could not open the executor");

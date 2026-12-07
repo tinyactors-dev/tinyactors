@@ -767,7 +767,9 @@ void ta_prepare_literal_index(ta_tinyscript_module *module, ta_arena *arena);
 /* realm.c */
 ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_t fuel, ta_tinyscript_outcome *outcome);
 /* A value to write as CBOR, and the scratch its frames take. */
-typedef struct { ta_binary64 value; ta_buffer scratch; } ta_cbor_export;
+/* shared: a SharedArrayBuffer may be written, as host protocol v2's shared tag (a request's
+ * arguments); the slot and result readers leave it false, so they refuse one (d-shared-memory). */
+typedef struct { ta_binary64 value; ta_buffer scratch; bool shared; } ta_cbor_export;
 ta_tinyscript_status ta_export_cbor(ta_tinyscript_executor *realm, ta_cbor_export source, ta_buffer *output);
 bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tinyscript_collection *result);
 /* interpreter.c: a collection at a boundary where every operand lives in a frame or the value stack,
