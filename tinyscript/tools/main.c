@@ -1405,11 +1405,24 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
     uint8_t *converted = runtime_image(&image);
     /* The image heap: about 260 KB while it is built for a standalone module, which builds every family. */
     size_t size = image.length * 32 + 131072 + 262144;
-    void *workspace = malloc(size);
-    ta_tinyscript_prepare_request request = {image, {workspace, size, 0}};
+    /* A workspace too small is a LIMIT: prepare again with it doubled, up to the cap (the machine's
+     * memory, or --max-memory), so a larger image or more built-ins never trip this first guess. */
+    size_t cap = options->flags.max_memory ? options->flags.max_memory : machine_memory();
+    void *workspace = NULL;
     ta_tinyscript_prepare_result result = {0};
-    ta_tinyscript_status status = ta_tinyscript_prepare(&request, &result);
+    ta_tinyscript_status status = TA_TINYSCRIPT_LIMIT;
+    for (; status == TA_TINYSCRIPT_LIMIT; size *= 2) {
+        free(workspace);
+        workspace = malloc(size);
+        if (workspace == NULL) break;
+        ta_tinyscript_prepare_request request = {image, {workspace, size, 0}};
+        result = (ta_tinyscript_prepare_result){0};
+        status = ta_tinyscript_prepare(&request, &result);
+        if (status == TA_TINYSCRIPT_OK || size > cap / 2) break;
+    }
     if (status != TA_TINYSCRIPT_OK) {
+        if (status == TA_TINYSCRIPT_LIMIT)
+            fprintf(stderr, "tinyscript: preparing the image needs more than %zu MiB (--max-memory raises the cap)\n", size >> 20);
         if (result.diagnostic.message != NULL)
             fprintf(stderr, "tinyscript: image byte %u: %s\n", result.diagnostic.offset, result.diagnostic.message);
         free(workspace);
@@ -1418,8 +1431,14 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
     }
     int code;
     if (disassemble) {
-        ta_tinyscript_buffer output = {malloc(size), size, 0};
-        status = ta_tinyscript_disassemble(result.module, &output);
+        /* The listing's buffer grows the same way. */
+        ta_tinyscript_buffer output = {NULL, size, 0};
+        for (status = TA_TINYSCRIPT_LIMIT; status == TA_TINYSCRIPT_LIMIT && output.capacity <= SIZE_MAX / 2; output.capacity *= 2) {
+            free(output.data);
+            output = (ta_tinyscript_buffer){malloc(output.capacity), output.capacity, 0};
+            status = output.data != NULL ? ta_tinyscript_disassemble(result.module, &output) : TA_TINYSCRIPT_INVALID;
+            if (status != TA_TINYSCRIPT_LIMIT) break;
+        }
         code = status == TA_TINYSCRIPT_OK && print_text((ta_tinyscript_bytes){output.data, output.length}) ?
             0 : message("could not disassemble image");
         free(output.data);
