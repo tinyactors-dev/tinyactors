@@ -2434,17 +2434,37 @@ static void ta_bc_cache_array_or_native(ta_tinyscript_executor *invocation, ta_b
             invocation->hot.array_fields[slot].name = name;
             invocation->hot.array_fields[slot].value = TA_ARRAY_LENGTH_MARK;
         } else if (array->elements.dense && array->prototype.bits == 0 &&
-                   ta_tag_kind(outcome->result.bits) == TA_NATIVE &&
-                   !ta_has_guest_accessors(invocation)) {
+                   ta_tag_kind(outcome->result.bits) == TA_NATIVE) {
             uint32_t array_proto = invocation->hot.well_known[TA_WELL_KNOWN_ARRAY_PROTOTYPE];
             if (array_proto != 0 && ta_bc_chain_has_proxy(invocation, ta_pack_value(TA_ARRAY, (double)array_proto)))
                 return;
             if (invocation->hot.root != NULL && ta_bc_chain_has_proxy(invocation, invocation->hot.root->prototype))
                 return;
+            /* With a guest accessor anywhere, kept when the array's chain holds it as a data property:
+             * no getter ran for it. */
+            ta_key key;
+            uint64_t raw = ta_tag_prefix(TA_VOID);
+            if (ta_has_guest_accessors(invocation) && (!ta_property_key(invocation, ta_pack_value(TA_STRING, name), &key) ||
+                !ta_array_lookup(invocation, (ta_array_key){array, &key}, &raw) ||
+                raw != outcome->result.bits)) return;
             invocation->hot.array_fields[slot].epoch = invocation->hot.field_epoch;
             invocation->hot.array_fields[slot].name = name;
             invocation->hot.array_fields[slot].value = outcome->result.bits;
         }
+    } else if (receiver_kind == TA_STRING && ta_bc_static_string(name) && ta_tag_kind(outcome->result.bits) == TA_NATIVE) {
+        /* A string's own properties are its indices and length, never a function: a native came from
+         * String.prototype's chain, kept when that chain holds it as a data property, past no proxy. */
+        uint32_t string_proto = invocation->hot.well_known[TA_WELL_KNOWN_STRING_PROTOTYPE];
+        if (string_proto == 0 || ta_bc_chain_has_proxy(invocation, ta_pack_value(TA_RECORD, (double)string_proto))) return;
+        ta_key key;
+        uint64_t raw = ta_tag_prefix(TA_VOID);
+        if (ta_has_guest_accessors(invocation) && (!ta_property_key(invocation, ta_pack_value(TA_STRING, name), &key) ||
+            !ta_chain_lookup(invocation, (ta_key_query){ta_pack_value(TA_RECORD, (double)string_proto), &key}, &raw) ||
+            raw != outcome->result.bits)) return;
+        uint32_t slot = ta_array_cache_index(name);
+        invocation->hot.string_fields[slot].epoch = invocation->hot.field_epoch;
+        invocation->hot.string_fields[slot].name = name;
+        invocation->hot.string_fields[slot].value = outcome->result.bits;
     }
 }
 
@@ -4147,6 +4167,15 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     double string_length;
                     if (ta_bc_string_length(invocation, receiver, &string_length)) {
                         locals[ip->dst] = ta_pack_value(TA_NUMBER, string_length);
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                } else if (rkind == TA_STRING) {
+                    uint32_t slot = ta_array_cache_index(name);
+                    if (invocation->hot.string_fields[slot].epoch == invocation->hot.field_epoch &&
+                        invocation->hot.string_fields[slot].name == name) {
+                        locals[ip->dst].bits = invocation->hot.string_fields[slot].value;
                         remaining -= cost;
                         ++ip;
                         continue;

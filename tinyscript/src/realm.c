@@ -734,6 +734,7 @@ static ta_tinyscript_executor *ta_executor_in(ta_arena *arena)
         ta_zero(executor->hot.cached_records, sizeof executor->hot.cached_records);
         executor->hot.cached_sets = 0;
         ta_zero(executor->hot.array_fields, sizeof executor->hot.array_fields);
+        ta_zero(executor->hot.string_fields, sizeof executor->hot.string_fields);
         ta_zero(executor->hot.has_fields, sizeof executor->hot.has_fields);
         ta_load_native_routes(executor);
         ta_zero(executor->hot.typed_lengths, sizeof executor->hot.typed_lengths);

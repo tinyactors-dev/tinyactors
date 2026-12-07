@@ -620,6 +620,9 @@ typedef struct {
     struct { int32_t name; ta_key key; } image_keys[TA_IMAGE_KEY_CACHE];
     uint32_t field_epoch;
     struct { uint32_t epoch; int32_t name; uint64_t value; } array_fields[TA_ARRAY_CACHE_SIZE];
+    /* A method a string primitive reads by name from String.prototype's chain, while no prototype has been
+     * written since (epoch, field_epoch). */
+    struct { uint32_t epoch; int32_t name; uint64_t value; } string_fields[TA_ARRAY_CACHE_SIZE];
     struct { uint32_t object, epoch; int32_t name; uint8_t present; } has_fields[TA_HAS_CACHE_SIZE];
     /* By element type: a prototype whose chain reads a typed array's "length" through the intrinsic
      * getter, while no prototype has been written since (field_epoch). */
@@ -2539,6 +2542,7 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
     ta_zero(hot->cached_records, sizeof hot->cached_records);
     if (++hot->field_epoch == 0) {
         ta_zero(hot->array_fields, sizeof hot->array_fields);
+        ta_zero(hot->string_fields, sizeof hot->string_fields);
         ta_zero(hot->has_fields, sizeof hot->has_fields);
         ta_zero(hot->typed_lengths, sizeof hot->typed_lengths);
         ta_zero(hot->inherited, sizeof hot->inherited);
