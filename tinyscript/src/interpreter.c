@@ -2550,6 +2550,25 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
     }
 }
 
+/* A record's property read that missed the caches (read's first and second: the receiver and its
+ * static name or well-known symbol), answered by the lookup the general path makes for a record,
+ * ta_record_lookup, without its operand stack; then the caches are filled as after that path. False
+ * when the general path must answer: an accessor, a raw getter, a typed array's numeric key. */
+static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *invocation, ta_bc_cache_outcome *read)
+{
+    const ta_record *record = ta_record_at(invocation, (double)(uint32_t)read->first.bits);
+    ta_key key;
+    if (record == NULL || !ta_property_key(invocation, read->second, &key) ||
+        (ta_typed_indices(record) && ta_numeric_key(&key))) return false;
+    uint64_t value = ta_tag_prefix(TA_VOID);
+    ta_record_lookup(invocation, (ta_record_key){record, &key}, &value);
+    if (ta_tag_kind(value) == TA_ACCESSOR ||
+        value - ta_tag_prefix(0) < (uint64_t)TA_REGEX_FLAG_GETTER + TA_REGEX_FLAG_GETTERS) return false;
+    read->result.bits = value;
+    ta_bc_cache_slow_result(invocation, read);
+    return true;
+}
+
 static inline bool ta_bc_op_writes_dst(const ta_tinyscript_module *module, const ta_bc_op *op)
 {
     if (op->opcode == TA_BC_DISPATCH_CALL || op->opcode == TA_BC_SCALAR) return true;
@@ -3886,6 +3905,16 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                             ++ip;
                             continue;
                         }
+                    }
+                }
+                if (rkind == TA_RECORD && (kkind == TA_STRING ? ta_bc_static_string((int32_t)key.bits)
+                                                              : kkind == TA_SYMBOL && (int32_t)key.bits < 0 && (int32_t)key.bits >= -64)) {
+                    ta_bc_cache_outcome read = {.opcode = TA_BC_PROPERTY_READ, .first = receiver, .second = key};
+                    if (ta_bc_record_read(invocation, &read)) {
+                        locals[ip->dst] = read.result;
+                        remaining -= cost;
+                        ++ip;
+                        continue;
                     }
                 }
                 goto slow_intrinsic;
