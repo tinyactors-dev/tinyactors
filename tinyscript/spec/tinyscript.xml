@@ -1638,7 +1638,7 @@ return -1;</body></method>
     <entry id="143" name="STATIC_OBJECT_DEFINEPROPERTY" restartable="true"/>
     <entry id="144" name="STATIC_REFLECT_DEFINEPROPERTY" restartable="true"/>
     <entry id="145" name="PROTO_FUNCTION_BIND"/>
-    <entry id="146" name="STATIC_REFLECT_SET"/>
+    <entry id="146" name="STATIC_REFLECT_SET" restartable="true"/>
     <entry id="147" name="STATIC_OBJECT_FREEZE"/>
     <entry id="148" name="STATIC_OBJECT_SEAL"/>
     <entry id="149" name="STATIC_OBJECT_ISFROZEN"/>

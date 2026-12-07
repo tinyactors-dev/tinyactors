@@ -151,12 +151,11 @@ built-ins/Proxy/setPrototypeOf/return-abrupt-from-isextensible-target.js
 built-ins/Proxy/setPrototypeOf/return-abrupt-from-target-getprototypeof.js
 built-ins/Proxy/setPrototypeOf/toboolean-trap-result-true-target-is-extensible.js
 
-# built-ins/Reflect: 5 failing (runtime-error 5); most often unsupported runtime operation: a built-in reading a length getter
+# built-ins/Reflect: 4 failing (runtime-error 4); most often unsupported runtime operation: a built-in reading a length getter
 built-ins/Reflect/apply/arguments-list-is-not-array-like-but-still-valid.js
 built-ins/Reflect/apply/arguments-list-is-not-array-like.js
 built-ins/Reflect/construct/arguments-list-is-not-array-like.js
 built-ins/Reflect/get/return-abrupt-from-property-key.js
-built-ins/Reflect/set/return-abrupt-from-property-key.js
 
 # built-ins/RegExpStringIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation
 built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
@@ -176,7 +175,7 @@ built-ins/TypedArray/prototype/set/this-backed-by-resizable-buffer.js
 built-ins/TypedArray/prototype/slice/resize-count-bytes-to-zero.js
 built-ins/TypedArray/prototype/slice/speciesctor-destination-backed-by-immutable-buffer.js
 
-# built-ins/TypedArrayConstructors: 14 failing (runtime-error 14); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/TypedArrayConstructors: 10 failing (runtime-error 10); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/TypedArrayConstructors/ctors/object-arg/iterated-array-with-modified-array-iterator.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/BigInt/tonumber-value-detached-buffer.js
 built-ins/TypedArrayConstructors/internals/DefineOwnProperty/tonumber-value-detached-buffer.js
@@ -184,13 +183,9 @@ built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/abrupt-from-ordina
 built-ins/TypedArrayConstructors/internals/HasProperty/abrupt-from-ordinary-has-parent-hasproperty.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-canonical-invalid-index-prototype-chain-set.js
 built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-valid-index-prototype-chain-set.js
-built-ins/TypedArrayConstructors/internals/Set/BigInt/tonumber-value-detached-buffer.js
 built-ins/TypedArrayConstructors/internals/Set/immutable-buffer-key-is-canonical-prototype-chain-strict.js
-built-ins/TypedArrayConstructors/internals/Set/immutable-buffer-key-is-canonical-strict.js
 built-ins/TypedArrayConstructors/internals/Set/key-is-canonical-invalid-index-prototype-chain-set.js
-built-ins/TypedArrayConstructors/internals/Set/key-is-out-of-bounds-receiver-is-proto.js
 built-ins/TypedArrayConstructors/internals/Set/key-is-valid-index-prototype-chain-set.js
-built-ins/TypedArrayConstructors/internals/Set/tonumber-value-detached-buffer.js
 
 # built-ins/decodeURI: 1 failing (runtime-error 1); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/decodeURI/S15.1.3.1_A6_T1.js
