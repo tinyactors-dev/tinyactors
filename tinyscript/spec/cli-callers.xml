@@ -6,7 +6,7 @@
     <use legacy="run" modern="tinyscript FILE" count="23">command cases</use>
   </caller>
   <caller file="tests/cases/builtins.xml">
-    <use legacy="run" modern="tinyscript FILE" count="122">command cases</use>
+    <use legacy="run" modern="tinyscript FILE" count="124">command cases</use>
   </caller>
   <caller file="tests/cases/compile.xml">
     <use legacy="run" modern="tinyscript FILE" count="55">command cases</use>
@@ -65,6 +65,9 @@
   <caller file="tests/cases/wasm.xml">
     <use legacy="run" modern="tinyscript FILE" count="6">command cases</use>
     <use legacy="disassemble" modern="tinyscript inspect" count="4">command cases</use>
+  </caller>
+  <caller file="tests/cases/web.xml">
+    <use legacy="run" modern="tinyscript FILE" count="2">command cases</use>
   </caller>
   <caller file="test262/run-one.sh">
     <use legacy="run" modern="tinyscript FILE" count="2">calls the tool</use>

@@ -75,7 +75,8 @@ declare function local:caller($file as xs:string, $uses as element(use)*) as map
 };
 
 let $found := (
-  for $uri in sort(uri-collection('tests/cases/?select=*.xml'))
+  (: tests/cases/cli.xml calls the hidden commands to test that they stay; it is not a caller to move. :)
+  for $uri in sort(uri-collection('tests/cases/?select=*.xml'))[not(ends-with(., '/cli.xml'))]
   let $commands := doc($uri)//c:command
   let $first := $commands ! (if (@args) then tokenize(normalize-space(@args), ' ')[1] else string(c:arg[1]))
   return local:caller('tests/cases/' || tokenize($uri, '/')[last()], (

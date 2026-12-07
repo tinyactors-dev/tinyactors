@@ -195,6 +195,18 @@ static void cli_store(cli_options *options, cli_option_name name, const cli_valu
     }
 }
 
+/* The value a choice option holds (0 for any other option). */
+static uint32_t cli_choice_of(const cli_options *options, cli_option_name name)
+{
+    switch (name) {
+</xsl:text>
+    <xsl:for-each select="$options[@type = 'choice']">
+      <xsl:value-of select="'    case ' || cli:constant('CLI_OPTION_', @name) || ': return options->' || cli:identifier(@name) || ';&#xA;'"/>
+    </xsl:for-each>
+    <xsl:text>    default: return 0;
+    }
+}
+
 /* An option that needs another, or one of that option's values (required_text names it). */
 typedef struct {
     cli_option_name option, required;

@@ -30,23 +30,28 @@ typedef struct {
     char *unreadable; /* An import the resolver could not read, for its own diagnostic. */
 } source_set;
 
+#include "cli.inc"
+
+/* One invocation: what spec/cli.xml's tables parsed from the command line, and the input at hand. */
 typedef struct {
-    const char *path;
-    const char *entry;
-    const char *output;
-    int first_argument;
-    int argument_count;
-    char **arguments;
-    uint32_t debug;
-    uint32_t target; /* --target: TA_TINYSCRIPT_TARGET_DEFAULT, _BYTECODE, or _WASM. */
-    int script; /* Compile the entry as a Script (ECMA-262 16.1), not as a module. */
-    int raw; /* --raw: a string result, and in --flat every string, printed as its text. */
-    size_t max_memory; /* --max-memory: what a compile's workspace and image together may take; 0: the machine's memory. */
-    int flat; /* --flat: one path = value line per leaf of the result. */
-    /* --global NAME=FILE#EXPORT, with --script: the realm's global NAME is what FILE's EXPORT returns,
-     * called before the Script runs; FILE is a module, read as an import of the Script is. */
-    const char *global;
-    const char *link; /* --link RUNTIME, with --target wasm-host: one module with tinyscript-runtime.wasm. */
+    /* The flags. --max-memory caps what a compile's workspace and image together, and a program's
+     * heap, may take (0: the machine's memory). --global NAME=FILE#EXPORT, with --script: the realm's
+     * global NAME is what FILE's EXPORT returns, called before the Script runs; FILE is a module, read
+     * as an import of the Script is. */
+    cli_options flags;
+    const cli_command_spec *spec;
+    bool named; /* The command was named, not taken as the default. */
+    char **operands; /* Pointers into argv. */
+    uint32_t operand_count;
+    char **program_arguments; /* What follows FILE, for the program's main. */
+    uint32_t program_argument_count;
+    const char *tool; /* argv[0]: tinyscript-runtime.wasm is looked for beside it. */
+    const char *path; /* The operand at hand: a source, a directory or an image. */
+    /* A source given as text (-e, -p, standard input) in place of path, its name, and the bytes a
+     * wrapper put before and after what the user wrote, which diagnostics do not count. */
+    ta_tinyscript_bytes source;
+    const char *source_name;
+    size_t source_prefix, source_suffix;
 } command;
 
 /* A --global's three parts: the global's name, the module's file and its export. */
@@ -121,17 +126,23 @@ static ta_tinyscript_bytes read_file(const char *path)
     return (ta_tinyscript_bytes){bytes, length};
 }
 
+/* Room for one more source in the set: 0 when it cannot grow. */
+static int reserve_source(source_set *set)
+{
+    if (set->count < set->capacity) return 1;
+    uint32_t capacity = set->capacity ? set->capacity * 2 : 64;
+    ta_tinyscript_source *grown = capacity > set->capacity ? realloc(set->sources, capacity * sizeof *grown) : NULL;
+    if (grown == NULL) return 0;
+    set->sources = grown;
+    set->capacity = capacity;
+    return 1;
+}
+
 static ta_tinyscript_status load_source(void *context, ta_tinyscript_bytes name,
                                         ta_tinyscript_bytes *source)
 {
     source_set *set = context;
-    if (set->count == set->capacity) {
-        uint32_t capacity = set->capacity ? set->capacity * 2 : 64;
-        ta_tinyscript_source *grown = capacity > set->capacity ? realloc(set->sources, capacity * sizeof *grown) : NULL;
-        if (grown == NULL) return TA_TINYSCRIPT_LIMIT;
-        set->sources = grown;
-        set->capacity = capacity;
-    }
+    if (!reserve_source(set)) return TA_TINYSCRIPT_LIMIT;
     char *copy = strndup((const char *)name.data, name.length);
     if (copy == NULL) return TA_TINYSCRIPT_LIMIT;
     if (!suffix(copy, ".js") && !suffix(copy, ".mjs") && !suffix(copy, ".cjs") && !suffix(copy, ".ts") && !suffix(copy, ".json")) {
@@ -221,10 +232,25 @@ static char *source_root(const char *path, const char **entry)
 
 static int source_input(const command *options, source_set *set, const char **entry)
 {
+    if (options->source.data != NULL) {
+        /* A source given as text: an entry in the current directory, whose imports are read there. */
+        set->root = realpath(".", NULL);
+        *entry = options->source_name;
+        char *name = strdup(options->source_name);
+        uint8_t *bytes = malloc(options->source.length + 1);
+        if (set->root == NULL || name == NULL || bytes == NULL || !reserve_source(set)) {
+            free(name);
+            free(bytes);
+            return 0;
+        }
+        memcpy(bytes, options->source.data, options->source.length);
+        set->sources[set->count++] = (ta_tinyscript_source){text(name), {bytes, options->source.length}};
+        return 1;
+    }
     int directory = is_directory(options->path);
     if (directory) {
         set->root = strdup(options->path);
-        *entry = options->entry;
+        *entry = options->flags.entrypoint;
         if (*entry == NULL) {
             char *candidate = join_path(options->path, "index.ts", "/");
             if (candidate == NULL) return 0;
@@ -233,7 +259,7 @@ static int source_input(const command *options, source_set *set, const char **en
             free(candidate);
         }
     } else {
-        if (options->entry != NULL) return 0;
+        if (options->flags.entrypoint != NULL) return 0;
         set->root = source_root(options->path, entry);
     }
     ta_tinyscript_bytes source;
@@ -282,15 +308,17 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
     source_set set = {0};
     if (!source_input(options, &set, entry)) {
         free_sources(&set);
-        message("could not read source files");
+        if (options->source.data == NULL && access(options->path, R_OK) != 0)
+            fprintf(stderr, "tinyscript: cannot read %s: %s\n", options->path, strerror(errno));
+        else message("could not read source files");
         return (ta_tinyscript_bytes){0};
     }
     /* With --global, its module is source 0, whose exports the image exports, and the Script follows. */
     host_global global;
     uint32_t script_source = 0;
-    if (options->global) {
+    if (options->flags.global) {
         ta_tinyscript_bytes loaded;
-        if (!host_global_parts(options->global, &global) || set.count != 1 ||
+        if (!host_global_parts(options->flags.global, &global) || set.count != 1 ||
             load_source(&set, global.file, &loaded) != TA_TINYSCRIPT_OK || set.count != 2) {
             free_sources(&set);
             message("could not read the --global module");
@@ -304,14 +332,14 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
     /* A Script is the program's main entry: the CLI starts it as it starts a module's main. */
     const ta_tinyscript_script script = {.source = script_source, .export_name = text("main")};
     ta_tinyscript_compile_request request = {
-        .sources = set.sources, .source_count = set.count, .debug = options->debug,
+        .sources = set.sources, .source_count = set.count, .debug = options->flags.debug,
         .resolve = load_source, .resolve_context = &set,
-        .scripts = options->script ? &script : NULL, .script_count = options->script ? 1 : 0,
-        .target = options->target,
+        .scripts = options->flags.script ? &script : NULL, .script_count = options->flags.script ? 1 : 0,
+        .target = options->flags.target,
     };
     /* A limit compiles again with the buffer that ran out doubled, until both together would pass
      * the cap: the machine's memory, or --max-memory (d-no-arbitrary-limits). */
-    size_t cap = options->max_memory ? options->max_memory : machine_memory();
+    size_t cap = options->flags.max_memory ? options->flags.max_memory : machine_memory();
     compile_sizes sizes = {COMPILE_BYTES, ARTIFACT_BYTES, NULL};
     ta_tinyscript_compile_result result;
     ta_tinyscript_status status;
@@ -345,7 +373,12 @@ static ta_tinyscript_bytes compile(const command *options, const char **entry)
             ta_tinyscript_source source = *found;
             size_t line = 1;
             size_t column = 1;
-            for (size_t index = 0; index < diagnostic.offset && index < source.text.length; ++index) {
+            /* -p's wrapper is not the user's: its prefix is not counted, and a place in its suffix is
+             * the expression's end. */
+            bool wrapped = options->source_name != NULL && strcmp((const char *)source.name.data, options->source_name) == 0;
+            size_t start = wrapped && diagnostic.offset >= options->source_prefix ? options->source_prefix : 0;
+            size_t end = wrapped ? source.text.length - options->source_suffix : source.text.length;
+            for (size_t index = start; index < diagnostic.offset && index < end; ++index) {
                 if (source.text.data[index] == '\n') { ++line; column = 1; }
                 else ++column;
             }
@@ -410,18 +443,28 @@ static int link_runtime(const char *runtime_path, ta_tinyscript_bytes *image)
     return 1;
 }
 
-static char *output_path(const command *options, const char *entry)
+/* The name an image of path takes: its last component, a file's without its extension. */
+static char *image_stem(const char *path, bool directory)
 {
-    const char *base = strrchr(entry, '/');
-    base = base != NULL ? base + 1 : entry;
-    const char *dot = strrchr(base, '.');
-    char *stem = dot != NULL ? strndup(base, (size_t)(dot - base)) : strdup(base);
+    size_t length = strlen(path);
+    while (length > 1 && path[length - 1] == '/') --length;
+    size_t start = length;
+    while (start > 0 && path[start - 1] != '/') --start;
+    char *component = strndup(path + start, length - start);
+    if (component == NULL || directory) return component;
+    char *dot = strrchr(component, '.');
+    if (dot != NULL && dot != component) *dot = '\0';
+    return component;
+}
+
+/* Where an image named stem goes: stem.wasm in the current directory, or as --out says. */
+static char *output_path(const command *options, const char *stem)
+{
     if (stem == NULL) return NULL;
     char *name = join_path(stem, "wasm", ".");
-    free(stem);
     if (name == NULL) return NULL;
-    if (options->output == NULL) return name;
-    const char *path = options->output;
+    if (options->flags.out == NULL) return name;
+    const char *path = options->flags.out;
     size_t length = strlen(path);
     if (!is_directory(path) && !(length && path[length - 1] == '/')) {
         free(name);
@@ -810,7 +853,7 @@ static int value_cbor(ta_tinyscript_value value, ta_buffer *cbor)
 /* Prints a result's CBOR in the form the command asked for; 0 when it cannot be written. */
 static int print_cbor_result(const command *options, ta_bytes cbor)
 {
-    result_writer writer = {.raw = options->raw, .flat = options->flat};
+    result_writer writer = {.raw = options->flags.raw, .flat = options->flags.flat};
     int good = write_result(&writer, cbor);
     if (good) good = print_text((ta_bytes){(const uint8_t *)writer.out.data, writer.out.length});
     else fprintf(stderr, "tinyscript: main's result cannot be written as JSON: %s\n",
@@ -1201,7 +1244,7 @@ static ta_tinyscript_status run_call(ta_tinyscript_invocation *invocation, uint6
 static int bind_host_global(const command *options, ta_tinyscript_invocation *invocation, uint64_t *remaining)
 {
     host_global global;
-    if (!host_global_parts(options->global, &global)) return 0;
+    if (!host_global_parts(options->flags.global, &global)) return 0;
     uint8_t *units = malloc(2 * global.name.length);
     if (!units) return 0;
     for (size_t i = 0; i < global.name.length; ++i) units[2 * i] = global.name.data[i], units[2 * i + 1] = 0;
@@ -1220,15 +1263,15 @@ static int bind_host_global(const command *options, ta_tinyscript_invocation *in
 static int run_program(const command *options, const program_run *run)
 {
     const ta_tinyscript_module *module = run->module;
-    uint32_t count = (uint32_t)(options->argument_count - options->first_argument);
+    uint32_t count = options->program_argument_count;
     ta_bytes *arguments = count == 0 ? NULL : calloc(count, sizeof *arguments);
     if (count != 0 && arguments == NULL) return message("could not allocate invocation arguments");
     for (uint32_t index = 0; index < count; ++index)
-        arguments[index] = text(options->arguments[(size_t)options->first_argument + index]);
+        arguments[index] = text(options->program_arguments[index]);
     /* The program's heap grows from the executor's allocator up to the cap: the machine's memory, or
      * --max-memory (d-no-arbitrary-limits). */
     void *workspace = NULL;
-    size_t cap = options->max_memory ? options->max_memory : machine_memory();
+    size_t cap = options->flags.max_memory ? options->flags.max_memory : machine_memory();
     ta_tinyscript_invoke_request request = {
         .name = text("main"), .workspace = {NULL, cap, 0},
         .cli_arguments = arguments, .cli_argument_count = count,
@@ -1237,7 +1280,7 @@ static int run_program(const command *options, const program_run *run)
     };
     ta_tinyscript_invocation *invocation = NULL;
     /* With --global, a realm with the slots the binding takes, whose calls the CLI makes itself. */
-    ta_tinyscript_status status = options->global ? (count ? TA_TINYSCRIPT_INVALID :
+    ta_tinyscript_status status = options->flags.global ? (count ? TA_TINYSCRIPT_INVALID :
         ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.module = module, .workspace = {NULL, cap, 0}, .slot_count = 2,
             .executor = run->executor, .host_protocol = 2}, &invocation)) :
         ta_tinyscript_start_program(module, &request, &invocation);
@@ -1257,7 +1300,7 @@ static int run_program(const command *options, const program_run *run)
         return message("could not initialize host transport");
     }
     uint64_t remaining = UINT64_C(1000000000);
-    if (options->global && !bind_host_global(options, invocation, &remaining)) {
+    if (options->flags.global && !bind_host_global(options, invocation, &remaining)) {
         ta_tinyscript_close_realm(invocation);
         free(workspace);
         free(arguments);
@@ -1388,111 +1431,465 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
     return code;
 }
 
-static int parse_target(const char *name, uint32_t *out)
+/* The command line from the command's name on: spec/cli.xml's tables parse it. */
+typedef struct {
+    int count;
+    char **items;
+} argument_list;
+
+/* A -p expression becomes main's return value; the prefix stays on the expression's first line. */
+static const char print_prefix[] = "export function main() { return (";
+static const char print_suffix[] = "\n); }\n";
+static const char eval_name[] = "[eval].ts";
+static const char stdin_name[] = "[stdin].ts";
+static const char runtime_name[] = "tinyscript-runtime.wasm";
+
+static bool given(const command *options, cli_option_name name)
 {
-    if (strcmp(name, "default") == 0) { *out = TA_TINYSCRIPT_TARGET_DEFAULT; return 1; }
-    if (strcmp(name, "bytecode") == 0) { *out = TA_TINYSCRIPT_TARGET_BYTECODE; return 1; }
-    if (strcmp(name, "wasm") == 0) { *out = TA_TINYSCRIPT_TARGET_WASM; return 1; }
-    if (strcmp(name, "wasm-host") == 0) { *out = TA_TINYSCRIPT_TARGET_WASM_HOST; return 1; }
+    return (options->flags.given >> name) & 1u;
+}
+
+static bool takes(const cli_command_spec *spec, int name)
+{
+    return (spec->options >> name) & 1u;
+}
+
+/* The name closest to a word that names nothing, when it is close enough to be a slip. */
+typedef struct {
+    const char *best;
+    size_t distance;
+} suggestion;
+
+/* The Levenshtein distance between two names; SIZE_MAX when there is no memory to count it. */
+static size_t edit_distance(const char *left, const char *right)
+{
+    size_t left_length = strlen(left), right_length = strlen(right);
+    size_t *row = malloc((right_length + 1) * sizeof *row);
+    if (row == NULL) return SIZE_MAX;
+    for (size_t column = 0; column <= right_length; ++column) row[column] = column;
+    for (size_t line = 1; line <= left_length; ++line) {
+        size_t diagonal = row[0];
+        row[0] = line;
+        for (size_t column = 1; column <= right_length; ++column) {
+            size_t above = row[column];
+            size_t replaced = diagonal + (left[line - 1] != right[column - 1]);
+            size_t inserted = (above < row[column - 1] ? above : row[column - 1]) + 1;
+            row[column] = replaced < inserted ? replaced : inserted;
+            diagonal = above;
+        }
+    }
+    size_t distance = row[right_length];
+    free(row);
+    return distance;
+}
+
+static void consider(suggestion *found, const char *word, const char *candidate)
+{
+    size_t distance = edit_distance(word, candidate);
+    if (distance <= 2 && distance < strlen(word) && distance < found->distance) *found = (suggestion){candidate, distance};
+}
+
+static const cli_command_spec *find_command(const char *name)
+{
+    for (size_t index = 0; index < sizeof cli_commands / sizeof cli_commands[0]; ++index)
+        if (strcmp(cli_commands[index].name, name) == 0) return &cli_commands[index];
+    return NULL;
+}
+
+static suggestion closest_command(const char *word)
+{
+    suggestion found = {NULL, SIZE_MAX};
+    for (size_t index = 0; index < sizeof cli_commands / sizeof cli_commands[0]; ++index)
+        if (!cli_commands[index].hidden) consider(&found, word, cli_commands[index].name);
+    return found;
+}
+
+/* --max-memory's bytes, or K, M or G of them. */
+static int parse_size(const char *text, size_t *size)
+{
+    char *end = NULL;
+    errno = 0;
+    unsigned long long amount = strtoull(text, &end, 10);
+    unsigned shift = *end == 'G' ? 30 : *end == 'M' ? 20 : *end == 'K' ? 10 : 0;
+    if (end == text || text[0] == '-' || errno != 0 || amount == 0 || (shift && end[1] != '\0') || (!shift && *end != '\0') ||
+        amount > (SIZE_MAX >> shift)) return 0;
+    *size = (size_t)amount << shift;
+    return 1;
+}
+
+static int parse_value(const cli_option_spec *spec, const char *text, cli_value *value)
+{
+    *value = (cli_value){.text = text};
+    if (spec->kind == CLI_SIZE && !parse_size(text, &value->size)) {
+        fprintf(stderr, "tinyscript: --%s takes bytes, or K, M or G of them, not %s\n", spec->name, text);
+        return 0;
+    }
+    if (spec->kind != CLI_CHOICE) return 1;
+    for (uint32_t index = 0; index < spec->choice_count; ++index)
+        if (strcmp(spec->choices[index].name, text) == 0) {
+            value->choice = spec->choices[index].value;
+            return 1;
+        }
+    fprintf(stderr, "tinyscript: --%s takes ", spec->name);
+    for (uint32_t index = 0; index < spec->choice_count; ++index)
+        fprintf(stderr, "%s%s", index == 0 ? "" : index + 1 == spec->choice_count ? " or " : ", ", spec->choices[index].name);
+    fprintf(stderr, ", not %s\n", text);
     return 0;
 }
 
-static void help(void)
+/* A long flag's name, ended by = or the argument's end; CLI_OPTION_COUNT when no option has it. */
+static int find_long_option(const char *start, size_t length)
 {
-    puts("Usage: tinyscript run [--script [--global NAME=FILE#EXPORT]] [--target default|bytecode|wasm|wasm-host] [--raw] [--flat] [--max-memory N] [--locale-data DIR] [--time-zone-data DIR] <file|directory|image.wasm> [-- args...]\n"
-         "       tinyscript compile [-g] [--script [--global NAME=FILE#EXPORT]] [--target default|bytecode|wasm|wasm-host] [--max-memory N] [--entrypoint file] [--out path] [--link tinyscript-runtime.wasm] <file|directory>\n"
-         "       tinyscript disassemble <image.wasm>\n"
-         "       tinyscript help\n"
-         "\n"
-         "run prints main's result as JSON; --raw prints a string result as its text, --flat one\n"
-         "path = value line per leaf (with --raw, strings as their text). A compile that runs out of its workspace\n"
-         "or image buffer compiles again with it doubled, up to --max-memory (bytes, or with K, M or G; the default\n"
-         "is the machine's memory). --global binds the realm's global NAME to what the module FILE's EXPORT returns,\n"
-         "called before the Script runs; FILE is read as the Script's imports are, and the Script gets no arguments.\n"
-         "A compile with --global exports EXPORT beside the Script's main, for its host to call before main.\n"
-         "--link, with --target wasm-host, writes one module: the program and tinyscript-runtime.wasm merged.\n"
-         "--locale-data answers Intl's requests for a locale other than en with DIR/<tag>.json (tools/intl-locale-data.mjs\n"
-         "writes them); without it, every locale but en formats as en. --time-zone-data answers its requests for a\n"
-         "named time zone with DIR/<name>.json (tools/intl-time-zone-data.mjs writes them); without it, only UTC and\n"
-         "offsets such as +01:00 are time zones.");
+    for (int name = 0; name < CLI_OPTION_COUNT; ++name)
+        if (strlen(cli_option_specs[name].name) == length && strncmp(cli_option_specs[name].name, start, length) == 0) return name;
+    return CLI_OPTION_COUNT;
 }
 
-static int parse_command(command *options, int compiling)
+static int unknown_flag(const command *options, const char *start, size_t length)
 {
-    options->first_argument = options->argument_count;
-    for (int index = 2; index < options->argument_count; ++index) {
-        const char *argument = options->arguments[index];
-        if (!compiling && strcmp(argument, "--") == 0) {
-            options->first_argument = index + 1;
-            break;
+    char *word = strndup(start, length);
+    suggestion found = {NULL, SIZE_MAX};
+    for (int name = 0; word != NULL && name < CLI_OPTION_COUNT; ++name)
+        if (takes(options->spec, name)) consider(&found, word, cli_option_specs[name].name);
+    fprintf(stderr, "tinyscript: unknown flag --%.*s", (int)length, start);
+    if (found.best != NULL) fprintf(stderr, " (did you mean --%s?)", found.best);
+    fputc('\n', stderr);
+    free(word);
+    return 0;
+}
+
+/* A flag the option table knows but this command does not take: which visible command does. */
+static int misplaced_flag(const command *options, int name)
+{
+    const char *owner = NULL;
+    for (size_t index = 0; owner == NULL && index < sizeof cli_commands / sizeof cli_commands[0]; ++index)
+        if (!cli_commands[index].hidden && takes(&cli_commands[index], name)) owner = cli_commands[index].name;
+    fprintf(stderr, "tinyscript: %s does not take --%s", options->named ? options->spec->name : "running a file",
+            cli_option_specs[name].name);
+    if (owner != NULL) fprintf(stderr, " (%s does)", owner);
+    fputc('\n', stderr);
+    return 0;
+}
+
+/* The flag at *index, and its value: after = or attached to a short flag, else the next argument. */
+static int parse_flag(command *options, const argument_list *list, int *index)
+{
+    const char *argument = list->items[*index];
+    const char *value = NULL;
+    int name = CLI_OPTION_COUNT;
+    if (argument[1] == '-') {
+        const char *start = argument + 2, *equals = strchr(start, '=');
+        size_t length = equals != NULL ? (size_t)(equals - start) : strlen(start);
+        value = equals != NULL ? equals + 1 : NULL;
+        name = find_long_option(start, length);
+        if (name == CLI_OPTION_COUNT) return unknown_flag(options, start, length);
+    } else {
+        for (int candidate = 0; candidate < CLI_OPTION_COUNT; ++candidate)
+            if (cli_option_specs[candidate].short_name == argument[1]) name = candidate;
+        if (name == CLI_OPTION_COUNT) {
+            fprintf(stderr, "tinyscript: unknown flag -%c\n", argument[1]);
+            return 0;
         }
-        if (compiling && strcmp(argument, "-g") == 0) options->debug = 1;
-        else if (strcmp(argument, "--script") == 0) options->script = 1;
-        else if (strcmp(argument, "--target") == 0 && index + 1 < options->argument_count) {
-            if (!parse_target(options->arguments[++index], &options->target)) return 0;
-        }
-        else if (strncmp(argument, "--target=", 9) == 0) {
-            if (!parse_target(argument + 9, &options->target)) return 0;
-        }
-        else if (!compiling && strcmp(argument, "--raw") == 0) options->raw = 1;
-        else if (!compiling && strcmp(argument, "--flat") == 0) options->flat = 1;
-        else if (!compiling && strcmp(argument, "--locale-data") == 0 && index + 1 < options->argument_count)
-            locale_directory = options->arguments[++index];
-        else if (!compiling && strcmp(argument, "--time-zone-data") == 0 && index + 1 < options->argument_count)
-            time_zone_directory = options->arguments[++index];
-        else if (strcmp(argument, "--global") == 0 && index + 1 < options->argument_count && !options->global)
-            options->global = options->arguments[++index];
-        else if (strcmp(argument, "--max-memory") == 0 && index + 1 < options->argument_count) {
-            char *end = NULL;
-            unsigned long long amount = strtoull(options->arguments[++index], &end, 10);
-            unsigned shift = *end == 'G' ? 30 : *end == 'M' ? 20 : *end == 'K' ? 10 : 0;
-            if (end == options->arguments[index] || (shift && end[1] != '\0') || (!shift && *end != '\0') || amount == 0) return 0;
-            options->max_memory = (size_t)amount << shift;
-        }
-        else if (compiling && strcmp(argument, "--entrypoint") == 0 && index + 1 < options->argument_count)
-            options->entry = options->arguments[++index];
-        else if (compiling && strcmp(argument, "--out") == 0 && index + 1 < options->argument_count)
-            options->output = options->arguments[++index];
-        else if (compiling && strcmp(argument, "--link") == 0 && index + 1 < options->argument_count)
-            options->link = options->arguments[++index];
-        else if (argument[0] == '-' || options->path != NULL) return 0;
-        else options->path = argument;
+        value = argument[2] != '\0' ? argument + 2 : NULL;
     }
-    /* A --global's module and the Script beside it: only a Script entry takes one. */
+    if (!takes(options->spec, name)) return misplaced_flag(options, name);
+    const cli_option_spec *spec = &cli_option_specs[name];
+    cli_value parsed = {0};
+    if (spec->kind == CLI_FLAG && value != NULL) {
+        fprintf(stderr, "tinyscript: --%s takes no value\n", spec->name);
+        return 0;
+    }
+    if (spec->kind != CLI_FLAG) {
+        if (value == NULL && *index + 1 >= list->count) {
+            fprintf(stderr, "tinyscript: --%s needs a value\n", spec->name);
+            return 0;
+        }
+        if (value == NULL) value = list->items[++*index];
+        if (!parse_value(spec, value, &parsed)) return 0;
+    }
+    cli_store(&options->flags, (cli_option_name)name, &parsed);
+    return 1;
+}
+
+/* What the flags need of each other and the operands' count, once all are read. */
+static int check_arguments(const command *options)
+{
+    const cli_command_spec *spec = options->spec;
+    const char *command_name = options->named ? spec->name : "tinyscript";
+    if (options->operand_count < spec->min_operands) {
+        fprintf(stderr, "tinyscript: %s needs a %s\n", command_name, spec->action == CLI_ACTION_HELP ? "COMMAND" : "FILE");
+        return 0;
+    }
+    if (options->operand_count > spec->max_operands) {
+        fprintf(stderr, "tinyscript: %s takes one %s, not %s\n", command_name, spec->action == CLI_ACTION_HELP ? "COMMAND" : "FILE",
+                options->operands[spec->max_operands]);
+        return 0;
+    }
+    if (given(options, CLI_OPTION_EVAL) && given(options, CLI_OPTION_PRINT)) {
+        fputs("tinyscript: -e and -p are two programs; give one\n", stderr);
+        return 0;
+    }
+    for (size_t index = 0; index < sizeof cli_requirements / sizeof cli_requirements[0]; ++index) {
+        const cli_requirement *requirement = &cli_requirements[index];
+        if (!given(options, requirement->option)) continue;
+        if (given(options, requirement->required) && (requirement->required_text == NULL ||
+            cli_choice_of(&options->flags, requirement->required) == requirement->required_value)) continue;
+        fprintf(stderr, "tinyscript: --%s needs --%s%s%s\n", cli_option_specs[requirement->option].name,
+                cli_option_specs[requirement->required].name, requirement->required_text ? " " : "",
+                requirement->required_text ? requirement->required_text : "");
+        return 0;
+    }
     host_global parts;
-    if (options->global && (!options->script || !host_global_parts(options->global, &parts))) return 0;
-    if (options->link && options->target != TA_TINYSCRIPT_TARGET_WASM_HOST) return 0;
-    return options->path != NULL;
+    if (given(options, CLI_OPTION_GLOBAL) && !host_global_parts(options->flags.global, &parts)) {
+        fputs("tinyscript: --global takes NAME=FILE#EXPORT\n", stderr);
+        return 0;
+    }
+    return 1;
+}
+
+/* Flags until the first operand. For a command whose program takes arguments (rest), the first
+ * operand is FILE and what follows is the program's, a -- right after FILE skipped; with -e or -p
+ * every operand is the program's. A -- before FILE ends the flags. */
+static int parse_arguments(command *options, argument_list list)
+{
+    options->operands = calloc((size_t)list.count + 1, sizeof *options->operands);
+    if (options->operands == NULL) {
+        message("could not allocate the operands");
+        return 0;
+    }
+    bool operands_only = false;
+    for (int index = 0; index < list.count; ++index) {
+        char *argument = list.items[index];
+        if (!operands_only && strcmp(argument, "--") == 0) {
+            operands_only = true;
+            continue;
+        }
+        if (!operands_only && argument[0] == '-' && argument[1] != '\0') {
+            if (!parse_flag(options, &list, &index)) return 0;
+            continue;
+        }
+        if (!options->spec->rest) {
+            options->operands[options->operand_count++] = argument;
+            continue;
+        }
+        int first = index;
+        if (!given(options, CLI_OPTION_EVAL) && !given(options, CLI_OPTION_PRINT)) {
+            options->operands[options->operand_count++] = argument;
+            first = index + 1;
+            if (!operands_only && first < list.count && strcmp(list.items[first], "--") == 0) ++first;
+        }
+        options->program_arguments = list.items + first;
+        options->program_argument_count = (uint32_t)(list.count - first);
+        break;
+    }
+    /* --help answers whatever else the command line lacks. */
+    return options->flags.help || check_arguments(options);
+}
+
+/* All of a stream, as standard input gives a program. */
+static int read_stream(FILE *stream, ta_tinyscript_bytes *bytes)
+{
+    size_t capacity = 65536, length = 0;
+    uint8_t *data = malloc(capacity);
+    while (data != NULL) {
+        length += fread(data + length, 1, capacity - length, stream);
+        if (length < capacity) break;
+        uint8_t *grown = capacity <= SIZE_MAX / 2 ? realloc(data, capacity * 2) : NULL;
+        if (grown == NULL) free(data);
+        data = grown;
+        capacity *= 2;
+    }
+    if (data == NULL || ferror(stream)) {
+        free(data);
+        return 0;
+    }
+    *bytes = (ta_tinyscript_bytes){data, length};
+    return 1;
+}
+
+/* A file in the directory of the running tool (argv[0], or the PATH entry that holds it); NULL when
+ * it is not there. */
+static char *beside_tool(const char *tool, const char *name)
+{
+    char *found = strchr(tool, '/') != NULL ? realpath(tool, NULL) : NULL;
+    for (const char *search = strchr(tool, '/') == NULL ? getenv("PATH") : NULL; search != NULL && found == NULL;) {
+        const char *colon = strchr(search, ':');
+        size_t length = colon != NULL ? (size_t)(colon - search) : strlen(search);
+        char *directory = length ? strndup(search, length) : strdup(".");
+        char *candidate = directory != NULL ? join_path(directory, tool, "/") : NULL;
+        if (candidate != NULL && access(candidate, X_OK) == 0) found = realpath(candidate, NULL);
+        free(candidate);
+        free(directory);
+        search = colon != NULL ? colon + 1 : NULL;
+    }
+    if (found == NULL) return NULL;
+    *strrchr(found, '/') = '\0';
+    char *path = join_path(found, name, "/");
+    free(found);
+    if (path != NULL && access(path, R_OK) != 0) {
+        free(path);
+        return NULL;
+    }
+    return path;
+}
+
+/* FILE as an image (.wasm) or a source; a source given as text when options->source holds one. */
+static ta_tinyscript_bytes program_image(const command *options)
+{
+    if (options->source.data != NULL || !suffix(options->path, ".wasm")) {
+        const char *entry = NULL;
+        return compile(options, &entry);
+    }
+    ta_tinyscript_bytes image = read_file(options->path);
+    if (image.data == NULL) fprintf(stderr, "tinyscript: cannot read %s: %s\n", options->path, strerror(errno));
+    return image;
+}
+
+static int run_action(command *options)
+{
+    locale_directory = options->flags.locale_data;
+    time_zone_directory = options->flags.time_zone_data;
+    char *wrapped = NULL;
+    ta_tinyscript_bytes input = {0};
+    if (options->flags.print != NULL) {
+        /* The expression without the semicolons and spaces it may end with, as main's result. */
+        size_t length = strlen(options->flags.print);
+        while (length && (options->flags.print[length - 1] == ';' || strchr(" \t\r\n", options->flags.print[length - 1]))) --length;
+        size_t total = sizeof print_prefix - 1 + length + sizeof print_suffix;
+        wrapped = malloc(total);
+        if (wrapped == NULL) return message("could not allocate the program");
+        snprintf(wrapped, total, "%s%.*s%s", print_prefix, (int)length, options->flags.print, print_suffix);
+        options->source = text(wrapped);
+        options->source_prefix = sizeof print_prefix - 1;
+        options->source_suffix = sizeof print_suffix - 1;
+        options->source_name = eval_name;
+    } else if (options->flags.eval != NULL) {
+        options->source = text(options->flags.eval);
+        options->source_name = eval_name;
+    } else if (options->operand_count == 0 || strcmp(options->operands[0], "-") == 0) {
+        if (options->operand_count == 0 && isatty(STDIN_FILENO))
+            return message("no program to run: give a FILE, -e CODE, or a program on standard input");
+        if (!read_stream(stdin, &input)) return message("cannot read standard input");
+        options->source = input;
+        options->source_name = stdin_name;
+    } else {
+        options->path = options->operands[0];
+    }
+    ta_tinyscript_bytes image = program_image(options);
+    int code = image.data != NULL ? process_image(options, image, 0) : 1;
+    free((void *)image.data);
+    free((void *)input.data);
+    free(wrapped);
+    return code;
+}
+
+/* build and compile: an image written to a file. build names it after FILE, a directory included,
+ * and links a wasm-host module with the runtime beside the tool unless --no-link; compile names it
+ * after the entry and links only with --link. */
+static int build_action(command *options)
+{
+    options->path = options->operands[0];
+    bool building = options->spec->action == CLI_ACTION_BUILD;
+    if (suffix(options->path, ".wasm")) return message("an image is built already; build takes a source");
+    char *runtime = NULL;
+    const char *link = options->flags.link;
+    if (building && link == NULL && !options->flags.no_link && options->flags.target == TA_TINYSCRIPT_TARGET_WASM_HOST) {
+        link = runtime = beside_tool(options->tool, runtime_name);
+        if (runtime == NULL)
+            return message("no tinyscript-runtime.wasm beside tinyscript to link with: --link names one, --no-link writes the module alone");
+    }
+    const char *entry = NULL;
+    ta_tinyscript_bytes image = compile(options, &entry);
+    int result = 1;
+    if (image.data != NULL && link != NULL && !link_runtime(link, &image)) {
+        result = message("cannot link the module with the runtime");
+    } else if (image.data != NULL) {
+        char *stem = building ? image_stem(options->path, is_directory(options->path)) : image_stem(entry, false);
+        char *path = output_path(options, stem);
+        result = path != NULL ? write_image(image, path) : message("cannot construct output path");
+        free(path);
+        free(stem);
+    }
+    free((void *)image.data);
+    free(runtime);
+    return result;
+}
+
+/* check: each FILE compiled and dropped; the diagnostics are compile's. */
+static int check_action(command *options)
+{
+    int failed = 0;
+    for (uint32_t index = 0; index < options->operand_count; ++index) {
+        options->path = options->operands[index];
+        const char *entry = NULL;
+        ta_tinyscript_bytes image = compile(options, &entry);
+        if (image.data == NULL) failed = 1;
+        free((void *)image.data);
+    }
+    return failed;
+}
+
+/* inspect: an image disassembled, a source's compiled with its functions named first. */
+static int inspect_action(command *options)
+{
+    options->path = options->operands[0];
+    options->flags.debug = true;
+    ta_tinyscript_bytes image = program_image(options);
+    int code = image.data != NULL ? process_image(options, image, 1) : 1;
+    free((void *)image.data);
+    return code;
+}
+
+static int help_action(const command *options)
+{
+    if (options->operand_count == 0) return fputs(cli_help, stdout) < 0;
+    const cli_command_spec *spec = find_command(options->operands[0]);
+    if (spec != NULL) return fputs(spec->help, stdout) < 0;
+    suggestion found = closest_command(options->operands[0]);
+    fprintf(stderr, "tinyscript: no command %s%s%s%s\n", options->operands[0], found.best ? " (did you mean " : "",
+            found.best ? found.best : "", found.best ? "?)" : "");
+    return 1;
+}
+
+/* A first argument that is neither a command nor a file, when it looks like a misspelt command: a
+ * word without a dot or slash that names nothing on disk. */
+static int unknown_command(const char *word)
+{
+    struct stat status;
+    if (word[0] == '-' || strchr(word, '.') != NULL || strchr(word, '/') != NULL || stat(word, &status) == 0) return 0;
+    suggestion found = closest_command(word);
+    fprintf(stderr, "tinyscript: no command or file %s%s%s%s\n", word, found.best ? " (did you mean " : "",
+            found.best ? found.best : "", found.best ? "?)" : "");
+    return 1;
 }
 
 int main(int count, char **arguments)
 {
-    if (count < 2 || strcmp(arguments[1], "help") == 0 || strcmp(arguments[1], "--help") == 0) {
-        help();
-        return 0;
-    }
-    int compiling = strcmp(arguments[1], "compile") == 0;
-    int disassemble = strcmp(arguments[1], "disassemble") == 0;
-    if (!compiling && !disassemble && strcmp(arguments[1], "run") != 0)
-        return message("unknown command; use tinyscript help");
-    command options = {.argument_count = count, .arguments = arguments};
-    if (!parse_command(&options, compiling)) return message("invalid arguments; use tinyscript help");
-    const char *entry = NULL;
-    ta_tinyscript_bytes image = !compiling && (disassemble || suffix(options.path, ".wasm")) ?
-        read_file(options.path) : compile(&options, &entry);
-    if (image.data == NULL) return 1;
-    int result;
-    if (compiling && options.link && !link_runtime(options.link, &image)) {
-        free((void *)image.data);
-        return message("cannot link the module with the runtime");
-    }
-    if (compiling) {
-        char *path = output_path(&options, entry);
-        result = path != NULL ? write_image(image, path) : message("cannot construct output path");
-        free(path);
+    command options = {.tool = arguments[0]};
+    options.spec = count > 1 ? find_command(arguments[1]) : NULL;
+    options.named = options.spec != NULL;
+    if (!options.named) options.spec = &cli_commands[CLI_DEFAULT_COMMAND];
+    /* Nothing to do and nothing piped in: the help. */
+    if (count < 2 && isatty(STDIN_FILENO)) return fputs(cli_help, stdout) < 0;
+    if (!options.named && count > 1 && unknown_command(arguments[1])) return 1;
+    int skip = options.named ? 2 : 1;
+    int code;
+    if (!parse_arguments(&options, (argument_list){count - skip, arguments + skip})) {
+        fprintf(stderr, "tinyscript: see tinyscript help%s%s\n", options.named ? " " : "", options.named ? options.spec->name : "");
+        code = 1;
+    } else if (options.flags.help) {
+        code = fputs(options.named ? options.spec->help : cli_help, stdout) < 0;
     } else {
-        result = process_image(&options, image, disassemble);
+        switch (options.spec->action) {
+        case CLI_ACTION_RUN: code = run_action(&options); break;
+        case CLI_ACTION_BUILD:
+        case CLI_ACTION_COMPILE: code = build_action(&options); break;
+        case CLI_ACTION_CHECK: code = check_action(&options); break;
+        case CLI_ACTION_INSPECT: code = inspect_action(&options); break;
+        case CLI_ACTION_HELP: code = help_action(&options); break;
+        default: code = 1; break;
+        }
     }
-    free((void *)image.data);
-    return result;
+    free(options.operands);
+    return code;
 }

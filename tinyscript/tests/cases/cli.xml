@@ -1,0 +1,182 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="cli">
+  <case id="cli-help">
+    <description>The help lists the commands a person types, and not the ones they replace, which stay callable.</description>
+    <command args="--help">
+      <matches pattern="^Usage: tinyscript \[flags\] FILE \[ARGS\.\.\.\]$"/>
+      <matches pattern="^  build +Compile a program to an image$"/>
+      <matches pattern="^  check +Check that programs compile$"/>
+      <matches pattern="^  inspect +Disassemble an image"/>
+      <matches pattern="^ +(run|compile|disassemble) " absent="true"/>
+      <matches pattern="^  -e, --eval CODE "/>
+      <matches pattern="--entrypoint" absent="true"/>
+    </command>
+    <command args="help"><matches pattern="^  build +Compile a program to an image$"/></command>
+    <command args="-h"><matches pattern="^Usage: tinyscript \[flags\] FILE"/></command>
+  </case>
+  <case id="cli-command-help">
+    <description>A command's help is the same from help COMMAND and from COMMAND --help, and names its flags and examples.</description>
+    <file name="expected.txt">
+Usage: tinyscript check [flags] FILE...
+
+Check that programs compile. Compiles each FILE and its imports, reports each
+early error or construct outside the supported profile, and writes nothing. It
+prints nothing when every FILE compiles.
+
+Flags:
+      --script        compile the entry as a Script, not a module
+      --target NAME   the backend: default, bytecode, wasm (ahead-of-time
+                      WebAssembly) or wasm-host (for an external WebAssembly
+                      host)
+      --max-memory N  cap a compile's buffers and the program's heap at N bytes
+                      (K, M or G); default: the machine's memory
+  -h, --help          show this help
+
+Examples:
+  tinyscript check app.ts         check app.ts and what it imports
+  tinyscript check --script *.js  check Scripts
+    </file>
+    <command args="help check"><stdout file="expected.txt"/></command>
+    <command args="check --help"><stdout file="expected.txt"/></command>
+    <command args="build -h"><matches pattern="^  -o, --out PATH "/><matches pattern="^      --no-link "/></command>
+  </case>
+  <case id="cli-help-legacy">
+    <description>A hidden command's help says what replaced it.</description>
+    <command args="help compile"><contains>Replaced by tinyscript build; kept for the callers that use it.</contains></command>
+    <command args="disassemble --help"><contains>Replaced by tinyscript inspect</contains></command>
+    <command args="help run"><contains>Replaced by tinyscript FILE</contains></command>
+  </case>
+  <case id="cli-run-file">
+    <description>tinyscript FILE runs it, the arguments after FILE going to main; a -- right after FILE is skipped, as run skipped it.</description>
+    <command args="examples/cli hello world"><stdout>hello world</stdout></command>
+    <command args="examples/cli -- hello world"><stdout>hello world</stdout></command>
+    <command args="run examples/cli -- hello world"><stdout>hello world</stdout></command>
+  </case>
+  <case id="cli-run-flags-after-file">
+    <description>Flags before FILE are the tool's; after it, they are the program's arguments, as Bun and Node pass them.</description>
+    <command args="examples/cli --raw -e x"><stdout>--raw -e x</stdout></command>
+    <command args="examples/cli -- -- x"><stdout>-- x</stdout></command>
+  </case>
+  <case id="cli-run-flag-forms">
+    <description>A value follows its flag, after = or as the next argument; a short flag takes it attached too.</description>
+    <command args="--target=bytecode tests/conversions.js"><stdout>0</stdout></command>
+    <command args="--target wasm tests/conversions.js"><stdout>0</stdout></command>
+    <command args="--max-memory=64M tests/conversions.js"><stdout>0</stdout></command>
+    <command><arg>-econsole.log("attached")</arg><stdout>attached</stdout></command>
+  </case>
+  <case id="cli-run-command-name">
+    <description>A file named as a command runs as ./NAME; the bare name is the command.</description>
+    <file name="check/index.js">console.log("the directory");</file>
+    <command args="./check"><stdout>the directory</stdout></command>
+    <command args="check"><exit>failure</exit><stderr>
+tinyscript: check needs a FILE
+tinyscript: see tinyscript help check
+</stderr></command>
+  </case>
+  <case id="cli-eval">
+    <description>-e runs code as a TypeScript module, its imports read from the current directory, and gives it the arguments that follow.</description>
+    <file name="lib.js">export const price = 21;</file>
+    <command><arg>-e</arg><arg>console.log(6 * 7)</arg><stdout>42</stdout></command>
+    <command><arg>-e</arg><arg>const total: number = 40; console.log(total + 2)</arg><stdout>42</stdout></command>
+    <command><arg>--eval</arg><arg>import { price } from "./lib.js"; console.log(price * 2)</arg><stdout>42</stdout></command>
+    <command><arg>-e</arg><arg>export function main(args: string[]) { console.log(args.join("+")) }</arg><arg>order</arg><arg>314</arg><stdout>order+314</stdout></command>
+  </case>
+  <case id="cli-eval-errors">
+    <description>-e's diagnostics point into the code as [eval].ts, and -p's into the expression, its wrapper not counted.</description>
+    <command><arg>-e</arg><arg>let total = ;</arg><exit>failure</exit><matches stream="stderr" pattern="^tinyscript: \[eval\]\.ts:1:11: syntax error: "/></command>
+    <command><arg>-p</arg><arg>1 +</arg><exit>failure</exit><matches stream="stderr" pattern="^tinyscript: \[eval\]\.ts:1:3: syntax error: "/></command>
+    <command><arg>-p</arg><arg>(1, 2</arg><arg>x</arg><exit>failure</exit><matches stream="stderr" pattern="^tinyscript: \[eval\]\.ts:1:6: syntax error: "/></command>
+  </case>
+  <case id="cli-print">
+    <description>-p prints an expression's value as run prints main's result: JSON, or with --raw a string as its text; a trailing semicolon is allowed.</description>
+    <command><arg>-p</arg><arg>[1, 2, 3].map((n) => n * n)</arg><stdout>[1,4,9]</stdout></command>
+    <command><arg>-p</arg><arg>"order".toUpperCase();</arg><stdout>"ORDER"</stdout></command>
+    <command><arg>--raw</arg><arg>-p</arg><arg>"order".toUpperCase()</arg><stdout>ORDER</stdout></command>
+    <command><arg>--flat</arg><arg>--print</arg><arg>({ id: 7, lines: [2] })</arg><stdout>
+id = 7
+lines.0 = 2
+</stdout></command>
+    <command><arg>-e</arg><arg>1</arg><arg>-p</arg><arg>2</arg><exit>failure</exit><contains stream="stderr">-e and -p are two programs; give one</contains></command>
+  </case>
+  <case id="cli-build">
+    <description>build writes NAME.wasm in the current directory, NAME being the file's name without its extension, or a directory's own name.</description>
+    <command args="build tests/conversions.js"><stdout/></command>
+    <command args="conversions.wasm"><stdout>0</stdout></command>
+    <command args="build examples/cli"/>
+    <command args="cli.wasm hello image"><stdout>hello image</stdout></command>
+  </case>
+  <case id="cli-build-out">
+    <description>-o names the image, or a directory for it; flags may follow FILE; -g names the image's functions.</description>
+    <command args="build -g -o out/ examples/cli"/>
+    <command args="inspect out/cli.wasm"><contains>func 0 log_arguments</contains><contains>func 1 main</contains></command>
+    <command args="build tests/conversions.js -o checkout.wasm"/>
+    <command args="checkout.wasm"><stdout>0</stdout></command>
+  </case>
+  <case id="cli-build-matches-compile">
+    <description>build compiles as compile did: the same code, for the default target and for a wasm-host module written alone.</description>
+    <file name="host.js">export function main() { return [1, 2].map((n) => n * 3).join(","); }</file>
+    <command args="build -o built.wasm host.js"/>
+    <command args="compile --out compiled.wasm host.js"/>
+    <same first="built.wasm" second="compiled.wasm" what="code"/>
+    <command args="build --target wasm-host --no-link -o module.wasm host.js"/>
+    <command args="compile --target wasm-host --out legacy.wasm host.js"/>
+    <same first="module.wasm" second="legacy.wasm" what="code"/>
+    <command args="module.wasm"><stdout>"3,6"</stdout></command>
+  </case>
+  <case id="cli-build-wasm-host-links">
+    <description>build --target wasm-host links with the tinyscript-runtime.wasm beside the tool, or says how to choose when there is none.</description>
+    <file name="host.js">export function main() { return 6 * 7; }</file>
+    <command args="build --target wasm-host host.js">
+      <exit>any</exit>
+      <one-of>
+        <expect><exit>success</exit></expect>
+        <expect><exit>failure</exit><contains stream="stderr">no tinyscript-runtime.wasm beside tinyscript to link with: --link names one, --no-link writes the module alone</contains></expect>
+      </one-of>
+    </command>
+    <command args="build --link tinyscript-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">--link needs --target wasm-host</contains></command>
+    <command args="build --target wasm-host --link missing-runtime.wasm host.js"><exit>failure</exit><contains stream="stderr">cannot link the module with the runtime</contains></command>
+  </case>
+  <case id="cli-build-refusals">
+    <description>build takes one source: an image is refused, and so is a second file.</description>
+    <command args="build tests/images/native-ids.wasm"><exit>failure</exit><contains stream="stderr">an image is built already; build takes a source</contains></command>
+    <command args="build tests/conversions.js tests/var.js"><exit>failure</exit><contains stream="stderr">build takes one FILE, not tests/var.js</contains></command>
+  </case>
+  <case id="cli-check">
+    <description>check compiles each file and writes nothing: silent when all compile, every failing file reported when not.</description>
+    <file name="good.ts">export function main(): number { return 1; }</file>
+    <file name="bad.js">let total = ;</file>
+    <file name="worse.js">export function main() { return ) }</file>
+    <command args="check good.ts tests/conversions.js"><output/></command>
+    <command args="check good.ts bad.js worse.js">
+      <exit>failure</exit>
+      <matches stream="stderr" pattern="^tinyscript: bad\.js:1:11: syntax error: "/>
+      <matches stream="stderr" pattern="^tinyscript: worse\.js:1:"/>
+      <stdout/>
+    </command>
+    <file name="script.js">var total = 1; with ({}) {}</file>
+    <command args="check --script script.js"><exit>failure</exit><matches stream="stderr" pattern="^tinyscript: script\.js:1:"/></command>
+    <command args="check --script tests/await-script.js"><output/></command>
+  </case>
+  <case id="cli-inspect">
+    <description>inspect disassembles an image, and a source compiled with its functions named; disassemble stays, and reads a source too.</description>
+    <command args="inspect examples/cli/index.ts"><contains>func 0 log_arguments</contains><contains>func 1 main</contains></command>
+    <command args="disassemble examples/cli/index.ts"><contains>func 1 main</contains></command>
+    <command args="inspect tests/images/native-ids.wasm"><matches pattern="^func "/></command>
+    <command args="inspect --target wasm bench/scalar.js"><contains line="true">func 0 main</contains></command>
+  </case>
+  <case id="cli-mistakes">
+    <description>A mistyped command or flag is named, with the nearest one; a flag of another command says which takes it.</description>
+    <command args="biuld tests/var.js"><exit>failure</exit><stderr>tinyscript: no command or file biuld (did you mean build?)</stderr></command>
+    <command args="build --outt x.wasm tests/var.js"><exit>failure</exit><stderr>
+tinyscript: unknown flag --outt (did you mean --out?)
+tinyscript: see tinyscript help build
+</stderr></command>
+    <command args="--out x.wasm tests/var.js"><exit>failure</exit><contains stream="stderr">running a file does not take --out (build does)</contains></command>
+    <command args="build --target wasm-hst tests/var.js"><exit>failure</exit><contains stream="stderr">--target takes default, bytecode, wasm or wasm-host, not wasm-hst</contains></command>
+    <command args="--raw=yes tests/var.js"><exit>failure</exit><contains stream="stderr">--raw takes no value</contains></command>
+    <command args="build -o"><exit>failure</exit><contains stream="stderr">--out needs a value</contains></command>
+    <command args="--global x tests/var.js"><exit>failure</exit><contains stream="stderr">--global needs --script</contains></command>
+    <command args="--script --global x tests/var.js"><exit>failure</exit><contains stream="stderr">--global takes NAME=FILE#EXPORT</contains></command>
+    <command args="missing.js"><exit>failure</exit><stderr>tinyscript: cannot read missing.js: No such file or directory</stderr></command>
+    <command args="help biuld"><exit>failure</exit><stderr>tinyscript: no command biuld (did you mean build?)</stderr></command>
+  </case>
+</cases>
