@@ -169,9 +169,6 @@ language/identifiers/start-unicode-10.0.0-class.js
 
 # language/import: 19 failing (runtime-error 14, unsupported 5); most often unsupported runtime operation
 language/import/dup-bound-names.js
-language/import/import-defer/errors/get-other-while-dep-evaluating-async/main.js
-language/import/import-defer/errors/get-other-while-evaluating-async/main.js
-language/import/import-defer/errors/get-self-while-evaluating-async/main.js
 language/import/import-defer/errors/module-throws/defer-import-after-evaluation.js
 language/import/import-defer/evaluation-top-level-await/async-cycle-dependency-of-deferred-module/main.js
 language/import/import-defer/evaluation-triggers/ignore-exported-then-super-property-define.js

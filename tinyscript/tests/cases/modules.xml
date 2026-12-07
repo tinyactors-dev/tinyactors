@@ -1018,6 +1018,17 @@ export function main() { return "alone"; }</file>
     <command args="run tla-siblings/alone.js"><stdout>"alone"</stdout></command>
     <command args="run --target wasm-host tla-siblings/alone.js"><stdout>"alone"</stdout></command>
   </case>
+  <case id="import-defer-while-evaluating-async">
+    <description>A module with a top-level await that defers itself reads its deferred namespace while it is suspended (evaluating-async): a TypeError; once it is evaluated, its importer reads it.</description>
+    <file name="defer-async/main.js">import defer * as invoice from "./invoice.js";
+export function main() { return [globalThis.early, invoice.total]; }</file>
+    <file name="defer-async/invoice.js">import defer * as self from "./invoice.js";
+await Promise.resolve(0);
+try { self.total; globalThis.early = "read"; } catch (e) { globalThis.early = e.constructor.name; }
+export const total = 1;</file>
+    <command args="run defer-async/main.js"><stdout>["TypeError",1]</stdout></command>
+    <command args="run --target wasm-host defer-async/main.js"><stdout>["TypeError",1]</stdout></command>
+  </case>
   <case id="script-imports-itself">
     <description>A Script whose import() names its own file gets a module of the same text, evaluated once as a module of its own: the text runs twice, as the Script and as the module, and the module's import() of itself gets its own namespace.</description>
     <file name="script-self/checkout.js">console.log("checkout ran");

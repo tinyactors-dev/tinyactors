@@ -1655,7 +1655,7 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
             /* The host's one module source (type 2): its module evaluated with the importer's. */
             uint32_t host = ta_import_path(reader, (ta_specifier){ta_text("\"tinyscript:module-source\""), ta_node_start(&specifier)}, false);
             if (host == UINT32_MAX || !ta_add_dependency(reader, host)) return false;
-            *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_SOURCE, 2};
+            *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_SOURCE, 2, false};
             program->dynamic_imports = entry;
             program->evaluate_modules = true;
             return true;
@@ -1663,7 +1663,7 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
         uint32_t source = ta_node_symbol(&specifier) == TA_GRAMMAR_string ? ta_import_source(reader, &specifier, true) : 0;
         if (source == UINT32_MAX && reader->compilation->status != TA_TINYSCRIPT_OK) return false;
         *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_SOURCE,
-            source != UINT32_MAX && source != TA_SOURCE_MISSING};
+            source != UINT32_MAX && source != TA_SOURCE_MISSING, false};
         program->dynamic_imports = entry;
         program->evaluate_modules = true;
         return true;
@@ -1684,7 +1684,7 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
         for (uint32_t i = 0; i < 2; ++i) {
             ta_dynamic_import *entry = ta_allocate(program->scratch, sizeof *entry, _Alignof(ta_dynamic_import));
             if (!entry) return ta_limit(&place, "imports exceed compilation workspace");
-            *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), i ? module : namespace, 0};
+            *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), i ? module : namespace, 0, false};
             program->dynamic_imports = entry;
         }
         program->evaluate_modules = true;
@@ -1697,7 +1697,7 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
         ta_dynamic_import *computed = ta_allocate(program->scratch, sizeof *computed, _Alignof(ta_dynamic_import));
         if (!computed) return ta_error(&place, "imports exceed compilation workspace");
         if (!ta_import_helper(reader)) return false;
-        *computed = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_COMPUTED, phased};
+        *computed = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_COMPUTED, phased, false};
         program->dynamic_imports = computed;
         program->computed_imports = true;
         program->computed_defers = program->computed_defers || phased;
@@ -1715,7 +1715,7 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
         ta_dynamic_import *missing = ta_allocate(program->scratch, sizeof *missing, _Alignof(ta_dynamic_import));
         if (!missing) return ta_limit(&place, "imports exceed compilation workspace");
         if (!ta_import_helper(reader)) return false;
-        *missing = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_MISSING, false};
+        *missing = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_MISSING, false, false};
         program->dynamic_imports = missing;
         program->evaluate_modules = true;
         return true;
@@ -1733,7 +1733,7 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
     ta_include_module(program, source);
     ta_include_module(program, namespace);
     *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), namespace,
-        !request.typed ? 0 : ta_equal(request.type, ta_text("json")) ? 1 : ta_equal(request.type, ta_text("bytes")) ? 3 : 2};
+        !request.typed ? 0 : ta_equal(request.type, ta_text("json")) ? 1 : ta_equal(request.type, ta_text("bytes")) ? 3 : 2, false};
     program->dynamic_imports = entry;
     program->evaluate_modules = true;
     return true;
@@ -1919,7 +1919,7 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
         if (!entry) return ta_limit(&place, "imports exceed compilation workspace");
         if (!ta_import_helper(reader) || !ta_add_dependency(reader, module)) return false;
         ta_include_module(program, namespace);
-        *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(statement), namespace, 0};
+        *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(statement), namespace, 0, true};
         program->dynamic_imports = entry;
         program->evaluate_modules = true;
         program->imports[namespace_import].target = module;

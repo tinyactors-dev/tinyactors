@@ -173,6 +173,9 @@ typedef struct ta_dynamic_import {
     /* The type its options name (an object literal's): 0 none, 1 "json", 2 "text", 3 "bytes"; the
      * namespace is then the JSON, text or bytes module's. A computed one's: 1 for import.defer(). */
     uint8_t type;
+    /* An import defer statement's: its namespace is read synchronously, when its module is ready
+     * (the deferred module's ready function), not in a job the import() queues. */
+    bool deferred;
 } ta_dynamic_import;
 
 /* TA_IMPORT_SOURCE: import.source(), which loads no namespace; type is 1 when the specifier names
