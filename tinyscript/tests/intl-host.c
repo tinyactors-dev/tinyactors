@@ -1,6 +1,7 @@
 /* Intl's host request (spec/host-protocol-v2.xml, intl.localeData): a locale other than "en" is
  * asked of the host once per session, its answer (data, null, or a thrown reply) cached; "en" and
- * its sublocales never ask; version 1 never asks and formats every locale as "en". */
+ * "en-US" never ask, another English asks and falls back to "en"; version 1 never asks and formats
+ * every locale as "en". */
 #include "tinyscript.h"
 #include "wire.h"
 
@@ -110,9 +111,14 @@ int main(void)
     intl_host *v1 = &hosts[0], *v2 = &hosts[1];
     if (!check(run(&(export_run){v1, "de"}, &out) == TA_TINYSCRIPT_DONE && result_is(v1, "1,234.5|2.00|"),
                "version 1 asks nothing: every locale but en formats as en and none is supported")) return 1;
-    if (!check(run(&(export_run){v2, "en"}, &out) == TA_TINYSCRIPT_DONE && result_is(v2, "1,234.5"),
-               "en-GB is the built-in en's: no request")) return 1;
     uint64_t id;
+    static const uint8_t no_data[] = {0xf6};
+    if (!check(run(&(export_run){v2, "en"}, &out) == TA_TINYSCRIPT_EFFECT && locale_request(out, "en-GB", &id),
+               "en-GB is not the built-in en's: it is asked of the host")) return 1;
+    if (!check(reply(v2, &(host_reply){TA_WIRE_REPLY, id, {no_data, sizeof no_data}}) == TA_TINYSCRIPT_OK &&
+                   run(&(export_run){v2, NULL}, &out) == TA_TINYSCRIPT_DONE && result_is(v2, "1,234.5") &&
+                   run(&(export_run){v2, "en"}, &out) == TA_TINYSCRIPT_DONE && result_is(v2, "1,234.5"),
+               "a null answer falls back to en, and is cached: the second en-GB call asks nothing")) return 1;
     /* {"locale": "de", "number": {"decimal": ",", "group": "."}} */
     static const uint8_t german[] = {0xa2, 0x66, 'l', 'o', 'c', 'a', 'l', 'e', 0x62, 'd', 'e', 0x66, 'n', 'u', 'm', 'b', 'e', 'r',
                                      0xa2, 0x67, 'd', 'e', 'c', 'i', 'm', 'a', 'l', 0x61, ',', 0x65, 'g', 'r', 'o', 'u', 'p', 0x61, '.'};
