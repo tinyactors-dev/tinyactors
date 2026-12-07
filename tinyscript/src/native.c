@@ -1333,6 +1333,8 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         return ta_iterator_method_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
     if (!construct && (id == TA_NATIVE_STATIC_ITERATOR_ZIP || id == TA_NATIVE_STATIC_ITERATOR_ZIPKEYED) && ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_zip_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* zip.c */
+    if (!construct && id == TA_NATIVE_STATIC_ARRAY_FROMASYNC && ta_tag_kind(frame[1].bits) == TA_NATIVE)
+        return ta_from_async_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* from-async.c */
     if (!construct && (id == TA_NATIVE_PROTO_ITERATOR_DISPOSE || id == TA_NATIVE_ASYNC_ITERATOR_ASYNC_DISPOSE) && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         ta_binary64 self = frame[0];
         state->hot.value_count = base;

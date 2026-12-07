@@ -884,6 +884,7 @@ typedef enum {
     TA_DRIVER_INVOKE, /* Invoke(V, P): a Get, then the method's call (invoke.c). */
     TA_DRIVER_REGEXP, /* A RegExp protocol method or the flags getter on a receiver that runs guest code (regexp-protocol.c). */
     TA_DRIVER_ZIP, /* Iterator.zip and zipKeyed, and their helper's next and return (zip.c). */
+    TA_DRIVER_FROM_ASYNC, /* Array.fromAsync (from-async.c). */
     TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
@@ -1003,6 +1004,10 @@ bool ta_iterate_error_value(ta_tinyscript_executor *state, const ta_iterate_erro
 bool ta_zip_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_zip_resume(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_zip_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+/* from-async.c: Array.fromAsync on the driver TA_DRIVER_FROM_ASYNC, answering a promise that every abrupt
+ * completion rejects; its awaits end the driver's run and promise jobs start it again. */
+bool ta_from_async_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
+bool ta_from_async_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 /* Array.from(items, mapfn, thisArg) with a constructor other than Array as this, on the iteration
  * driver: the frame and count as ta_iterator_method's (its id unused). */
