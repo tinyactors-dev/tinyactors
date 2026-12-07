@@ -1180,6 +1180,20 @@ static bool ta_replay_start(ta_tinyscript_executor *state, const ta_replay_reque
 }
 
 static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape);
+/* Whether reading a descriptor object's fields can meet an accessor: one on it or on its chain (a
+ * Proxy, or another kind than a record, counts). The definition driver reads such a descriptor's
+ * fields on a guest frame; the native reads any other and replays the conversions its definition
+ * needs (an array's new length). */
+static bool ta_descriptor_reads_accessors(ta_tinyscript_executor *state, ta_binary64 descriptor)
+{
+    for (ta_binary64 object = descriptor; ta_tag_kind(object.bits) != TA_NULL; object = ta_parent_ref(state, object)) {
+        if (ta_tag_kind(object.bits) != TA_RECORD || ta_proxy_object(state, object)) return ta_object_type(ta_tag_kind(object.bits));
+        const ta_record *record = ta_record_at(state, ta_unpack_scalar(object));
+        if (!record || record->has_own_accessors) return true;
+    }
+    return false;
+}
+
 
 /* The journal of Function.prototype.apply or Reflect.construct over an array-like list that is no
  * array, whose length and index getters are guest code (CreateListFromArrayLike,
@@ -2125,7 +2139,8 @@ invoke:;
         return ta_begin_values(state, source, (ta_values_request){ta_static_intrinsics[id], truth_result ? TA_VALUES_TRUE : TA_VALUES_ARRAY});
     }
     if (!construct && state->hot.has_guest_accessors && state->module->definition_driver &&
-        (id == TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY || id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY)) {
+        (id == TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY || id == TA_NATIVE_STATIC_REFLECT_DEFINEPROPERTY) &&
+        ta_descriptor_reads_accessors(state, count > 2 ? args.values[2] : ta_pack_value(TA_VOID, 0))) {
         ta_binary64 undef = ta_pack_value(TA_VOID, 0), target = count ? args.values[0] : undef;
         ta_binary64 desc = count > 2 ? args.values[2] : undef;
         if (!ta_object_type(ta_tag_kind(target.bits))) return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected an object");

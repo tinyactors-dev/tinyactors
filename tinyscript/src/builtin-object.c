@@ -239,6 +239,22 @@ bool ta_legacy_set_parent(ta_tinyscript_executor *state, ta_binary64 receiver, t
     return ta_change_parent(state, receiver, parent);
 }
 
+/* ArraySetLength's new length (10.4.2.4 steps 3 to 5): ToUint32 of the value, then its ToNumber,
+ * a second conversion an object runs again (its valueOf may change the array), equal or a
+ * RangeError. A primitive converts once: the second would give the same number. */
+static bool ta_array_new_length(ta_tinyscript_executor *state, ta_binary64 value, double *length)
+{
+    if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
+    double first = ta_pop(state), number = first;
+    if (ta_object_type(ta_tag_kind(value.bits))) {
+        if (!ta_push_slot(state, value) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
+        number = ta_pop(state);
+    }
+    *length = ta_number_word(first);
+    if (*length != number || !ta_array_length_number(number)) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
+    return true;
+}
+
 /* Find flags and any setter without reading the property through [[Get]].
  * For data properties the receiver can differ from the descriptor holder. */
 /* What a [[Set]] finds on one object: setter is kept unless a callable setter is found. */
@@ -343,10 +359,10 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
         const ta_array *existing = ta_array_at(state, (uint32_t)owner.bits);
         if (!found && existing->nonextensible) return true;
         if (property->key.type == TA_STRING && ta_equals_ascii(property->key.tail, ta_text("length"))) {
-            if (!ta_push_slot(state, (ta_binary64){.bits = property->value}) ||
-                !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
-            double n = ta_pop(state);
-            if (!ta_array_length_number(n)) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
+            double n;
+            if (!ta_array_new_length(state, (ta_binary64){.bits = property->value}, &n)) return false;
+            /* The conversions may have made the length read-only (10.4.2.4 step 12): the set fails. */
+            if (ta_array_at(state, (uint32_t)owner.bits)->length_read_only) return true;
             ta_array *array = ta_writable_array(state, ta_array_at(state, (uint32_t)owner.bits), (uint32_t)owner.bits);
             if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
             if (!ta_array_resize(array, (uint32_t)n)) {
@@ -640,9 +656,8 @@ bool ta_apply_descriptor(ta_tinyscript_executor *state, ta_descriptor_definition
     if (kind != TA_RECORD && kind != TA_ARRAY) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     bool length = kind == TA_ARRAY && key.type == TA_STRING && ta_equals_ascii(key.tail, ta_text("length"));
     if (length && ta_desc_has(&input, TA_DESC_VALUE)) {
-        if (!ta_push_slot(state, input.values[TA_DESC_VALUE]) || !ta_value_convert(state, TA_INTRINSIC_VALUE_NUMERIC_PLUS)) return false;
-        double n = ta_pop(state);
-        if (!ta_array_length_number(n)) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
+        double n;
+        if (!ta_array_new_length(state, input.values[TA_DESC_VALUE], &n)) return false;
         input.values[TA_DESC_VALUE] = ta_pack_value(TA_NUMBER, (uint32_t)n);
     }
     /* Taken after the conversion: its valueOf may call an import, whose

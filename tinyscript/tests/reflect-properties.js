@@ -41,5 +41,15 @@ export function main() {
     Object.defineProperty(fees, "length", { get() { reads.push("fees"); return 1; } });
     if (Reflect.apply(lines, null, invoice) !== "tea,milk" || lines.apply(null, fees) !== "" || reads.join() !== "length,fees") return 32;
     try { Reflect.apply(lines, null, { get length() { throw new RangeError("no lines"); } }); return 33; } catch (e) { if (e.name !== "RangeError") return 34; }
+    // An array's new length converts twice, ToUint32 then ToNumber; the second may lock the length,
+    // which the definition then meets; two answers that differ are a RangeError.
+    let basket = ["b1", "b2"], conversions = 0;
+    const shrinking = { valueOf() { if (++conversions === 2) Object.defineProperty(basket, "length", { writable: false }); return 1; } };
+    try { Object.defineProperty(basket, "length", { value: shrinking, writable: true }); return 35; } catch (e) { if (e.name !== "TypeError" || conversions !== 2 || basket.length !== 2) return 36; }
+    basket = ["b1", "b2"]; conversions = 0;
+    if (Reflect.defineProperty(basket, "length", { value: shrinking }) !== false || conversions !== 2) return 37;
+    let drifts = 0;
+    const drifting = { valueOf() { return ++drifts; } };
+    try { Reflect.defineProperty([], "length", { value: drifting }); return 38; } catch (e) { if (e.name !== "RangeError" || drifts !== 2) return 39; }
     return 0;
 }
