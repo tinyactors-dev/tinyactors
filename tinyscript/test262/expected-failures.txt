@@ -303,7 +303,7 @@ built-ins/Array/prototype/with/length-increased-while-iterating.js
 built-ins/Array/prototype/with/length-tolength.js
 built-ins/Array/prototype/with/this-value-boolean.js
 
-# built-ins/ArrayBuffer: 13 failing (runtime-error 13); most often unsupported runtime operation: ArrayBuffer.prototype.slice with a species other than ArrayBuffer (a native calls no guest code)
+# built-ins/ArrayBuffer: 13 failing (runtime-error 13); most often unsupported runtime operation: a species constructor other than the default (a native calls no guest code)
 built-ins/ArrayBuffer/data-allocation-after-object-creation.js
 built-ins/ArrayBuffer/options-maxbytelength-data-allocation-after-object-creation.js
 built-ins/ArrayBuffer/options-maxbytelength-object.js
@@ -1281,7 +1281,7 @@ built-ins/ThrowTypeError/frozen.js
 built-ins/ThrowTypeError/length.js
 built-ins/ThrowTypeError/name.js
 
-# built-ins/TypedArray: 98 failing (runtime-error 98); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/TypedArray: 97 failing (runtime-error 97); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/TypedArray/from/arylk-get-length-error.js
 built-ins/TypedArray/from/arylk-to-length-error.js
 built-ins/TypedArray/from/iterated-array-changed-by-tonumber.js
@@ -1337,26 +1337,25 @@ built-ins/TypedArray/prototype/slice/tointeger-start.js
 built-ins/TypedArray/prototype/sort/sort-tonumber.js
 built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-ctor-abrupt.js
 built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-ctor-inherited.js
-built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-ctor-returns-throws.js
 built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-ctor.js
 built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-species-abrupt.js
 built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-species-custom-ctor-invocation.js
 built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-species-custom-ctor-returns-another-instance.js
 built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-species-custom-ctor-throws.js
 built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-species-custom-ctor.js
-built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-species-returns-throws.js
 built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-species.js
 built-ins/TypedArray/prototype/subarray/byteoffset-with-detached-buffer.js
+built-ins/TypedArray/prototype/subarray/coerced-begin-end-grow.js
+built-ins/TypedArray/prototype/subarray/coerced-begin-end-shrink.js
+built-ins/TypedArray/prototype/subarray/resizable-buffer.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-ctor-abrupt.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-ctor-inherited.js
-built-ins/TypedArray/prototype/subarray/speciesctor-get-ctor-returns-throws.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-ctor.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species-abrupt.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor-invocation.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor-returns-another-instance.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor-throws.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor.js
-built-ins/TypedArray/prototype/subarray/speciesctor-get-species-returns-throws.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species.js
 built-ins/TypedArray/prototype/toLocaleString/BigInt/calls-tolocalestring-from-each-value.js
 built-ins/TypedArray/prototype/toLocaleString/BigInt/calls-tostring-from-each-value.js

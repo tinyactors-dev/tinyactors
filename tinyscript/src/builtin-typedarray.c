@@ -736,6 +736,45 @@ static bool ta_bytes_getter(ta_tinyscript_executor *state, uint32_t id, ta_binar
     return ta_push_slot(state, ta_pack_value(TA_NUMBER, value));
 }
 
+/* A property of an object for SpeciesConstructor, raw; a guest getter is refused, and ArrayBuffer's
+ * and %TypedArray%'s own @@species getters answer their receiver. */
+static bool ta_species_read(ta_tinyscript_executor *state, ta_key_query query, ta_binary64 *value)
+{
+    ta_binary64 holder = query.receiver, object = holder;
+    if (!ta_function_properties(state, &object)) return false;
+    uint64_t raw = ta_tag_prefix(TA_VOID);
+    ta_chain_lookup(state, (ta_key_query){object, query.key}, &raw);
+    if (ta_tag_kind(raw) == TA_ACCESSOR) {
+        ta_accessor_descriptor accessor;
+        if (!ta_accessor_pair(state, raw, &accessor) || (accessor.get.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ARRAYBUFFER_SPECIES).bits &&
+            accessor.get.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GET_TYPEDARRAY_SPECIES).bits))
+            return ta_unsupported(state, "a constructor or species that is a guest accessor (a native calls no guest code)");
+        raw = holder.bits;
+    }
+    value->bits = raw;
+    return true;
+}
+
+/* SpeciesConstructor (7.3.22) for ArrayBuffer's slice and a typed array's subarray, which must
+ * answer the default constructor, standard: a constructor or species that is undefined, or null
+ * for the species, or the default itself. Any other constructor would be called, which a native
+ * does not do: UNSUPPORTED; a constructor that is not an object, or a species that is not a
+ * function, is a TypeError. */
+static bool ta_default_species(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 standard)
+{
+    ta_key name = ta_fixed_key(TA_FIELD_CONSTRUCTOR), species = ta_protocol_key(TA_WELL_KNOWN_SPECIES);
+    ta_binary64 constructor, found;
+    if (!ta_species_read(state, (ta_key_query){receiver, &name}, &constructor)) return false;
+    uint8_t kind = ta_tag_kind(constructor.bits);
+    if (kind == TA_VOID) return true;
+    if (!ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "object.constructor is not an object");
+    if (!ta_species_read(state, (ta_key_query){constructor, &species}, &found)) return false;
+    kind = ta_tag_kind(found.bits);
+    if (kind == TA_VOID || kind == TA_NULL || found.bits == standard.bits) return true;
+    if (!ta_callable(found)) return ta_language_error(state, TA_ERROR_TYPEERROR, "object.constructor[Symbol.species] is not a constructor");
+    return ta_unsupported(state, "a species constructor other than the default (a native calls no guest code)");
+}
+
 /* The methods that make a new typed array or change one: fill, copyWithin, reverse, slice,
  * subarray, sort, toReversed, toSorted and with. */
 static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_call *call, size_t length)
@@ -797,8 +836,10 @@ static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_c
                 return true;
             }
             /* A view of the same store and ArrayBuffer (23.2.3.30), which is made now if it was not:
-             * two views of one store must answer the same buffer. */
-            if (!ta_view_buffer(state, receiver)) return false;
+             * two views of one store must answer the same buffer. The species constructor must be
+             * the default (23.2.3.30 step 17). */
+            if (!ta_default_species(state, receiver, ta_pack_value(TA_NATIVE, ta_element_constructors[box->type])) ||
+                !ta_view_buffer(state, receiver)) return false;
             box = ta_byte_array_at(state, receiver);
             /* A length-tracking receiver with no end makes a length-tracking view; either must start
              * inside the buffer, and a fixed one end inside it (23.2.5.1.3). */
@@ -1163,43 +1204,6 @@ bool ta_arraybuffer_construct(ta_tinyscript_executor *state, const ta_typedarray
     return true;
 }
 
-/* A property of an object for SpeciesConstructor, raw; a guest getter is refused, and ArrayBuffer's
- * own @@species getter answers its receiver. */
-static bool ta_species_read(ta_tinyscript_executor *state, ta_key_query query, ta_binary64 *value)
-{
-    ta_binary64 holder = query.receiver, object = holder;
-    if (!ta_function_properties(state, &object)) return false;
-    uint64_t raw = ta_tag_prefix(TA_VOID);
-    ta_chain_lookup(state, (ta_key_query){object, query.key}, &raw);
-    if (ta_tag_kind(raw) == TA_ACCESSOR) {
-        ta_accessor_descriptor accessor;
-        if (!ta_accessor_pair(state, raw, &accessor) || accessor.get.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ARRAYBUFFER_SPECIES).bits)
-            return ta_unsupported(state, "a constructor or species that is a guest accessor (a native calls no guest code)");
-        raw = holder.bits;
-    }
-    value->bits = raw;
-    return true;
-}
-
-/* SpeciesConstructor (7.3.22) of an ArrayBuffer for slice, which must be %ArrayBuffer%: a constructor
- * or species that is undefined, or null for the species, or ArrayBuffer itself. Any other constructor
- * would be called, which a native does not do: UNSUPPORTED; a constructor that is not an object, or a
- * species that is not a function, is a TypeError. */
-static bool ta_default_species(ta_tinyscript_executor *state, ta_binary64 receiver)
-{
-    ta_key name = ta_fixed_key(TA_FIELD_CONSTRUCTOR), species = ta_protocol_key(TA_WELL_KNOWN_SPECIES);
-    ta_binary64 constructor, found;
-    if (!ta_species_read(state, (ta_key_query){receiver, &name}, &constructor)) return false;
-    uint8_t kind = ta_tag_kind(constructor.bits);
-    if (kind == TA_VOID) return true;
-    if (!ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "object.constructor is not an object");
-    if (!ta_species_read(state, (ta_key_query){constructor, &species}, &found)) return false;
-    kind = ta_tag_kind(found.bits);
-    if (kind == TA_VOID || kind == TA_NULL || found.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAYBUFFER).bits) return true;
-    if (!ta_callable(found)) return ta_language_error(state, TA_ERROR_TYPEERROR, "object.constructor[Symbol.species] is not a constructor");
-    return ta_unsupported(state, "ArrayBuffer.prototype.slice with a species other than ArrayBuffer (a native calls no guest code)");
-}
-
 /* ArrayBuffer.prototype.slice (25.1.6.7): a new ArrayBuffer with a copy of the bytes from start to end. */
 static bool ta_buffer_slice(ta_tinyscript_executor *state, const ta_typedarray_call *call)
 {
@@ -1213,7 +1217,7 @@ static bool ta_buffer_slice(ta_tinyscript_executor *state, const ta_typedarray_c
     size_t length = (size_t)before, start = 0, end = length;
     if (!ta_relative_argument(state, args.count ? args.values[0] : undefined, (ta_relative_index){length, &start}) ||
         !ta_relative_argument(state, args.count > 1 ? args.values[1] : undefined, (ta_relative_index){length, &end}) ||
-        !ta_default_species(state, call->receiver)) return false;
+        !ta_default_species(state, call->receiver, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAYBUFFER))) return false;
     size_t count = end > start ? end - start : 0;
     uint32_t store = 0;
     if (count && !ta_new_store(state, count, &store)) return false;
