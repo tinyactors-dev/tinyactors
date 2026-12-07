@@ -395,16 +395,19 @@ bool ta_invoke_collection_method(ta_tinyscript_executor *state, const ta_method_
     return ta_push_slot(state, ta_pack_value(result, result == TA_VOID ? 0 : ta_pop(state)));
 }
 
-/* Map.prototype.getOrInsert (key, value): the stored value of key, -0 read as +0, or value, inserted. */
-bool ta_map_get_or_insert(ta_tinyscript_executor *state, ta_binary64 receiver, ta_native_arguments args)
+/* Map.prototype.getOrInsert and WeakMap.prototype.getOrInsert (key, value): the stored value of key,
+ * -0 read as +0, or value, inserted; a WeakMap's key must be one it can hold weakly. */
+bool ta_map_get_or_insert(ta_tinyscript_executor *state, const ta_method_call *call)
 {
-    receiver = ta_collection_value(state, receiver);
-    if (ta_tag_kind(receiver.bits) != TA_MAP)
+    uint8_t kind = call->id == TA_NATIVE_WEAK_MAP_GET_OR_INSERT ? TA_WEAK_MAP : TA_MAP;
+    ta_binary64 receiver = ta_collection_value(state, call->receiver);
+    if (ta_tag_kind(receiver.bits) != kind)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Incompatible collection method receiver");
-    ta_binary64 key = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
-    ta_map_pair pair = {.key = {.type = ta_tag_kind(key.bits), .value = ta_unpack_scalar(key)},
-                        .value = args.count > 1 ? args.values[1].bits : ta_tag_prefix(TA_VOID)};
-    ta_ordered_table *map = ta_table_at(state, ta_unpack_scalar(receiver), TA_MAP);
+    ta_map_pair pair = {.key = {.type = ta_tag_kind(call->argument.bits), .value = ta_unpack_scalar(call->argument)},
+                        .value = call->second.bits};
+    if (kind == TA_WEAK_MAP && !ta_can_be_held_weakly(state, &pair.key))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid weak collection key");
+    ta_ordered_table *map = ta_table_at(state, ta_unpack_scalar(receiver), kind);
     if (!map || !ta_make_key(state, &pair.key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     uint64_t stored;
     if (ta_map_get(map, &pair.key, &stored)) return ta_push_slot(state, (ta_binary64){.bits = stored});

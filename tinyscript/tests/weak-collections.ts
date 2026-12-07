@@ -46,6 +46,9 @@ export function main() {
     if (!emptySet.has(Symbol.iterator)) return 10;
     try { emptyMap.set(global, 1); return 11; } catch (e) { if (e.name !== "TypeError") return 12; }
     try { emptySet.add(global); return 13; } catch (e) { if (e.name !== "TypeError") return 14; }
+    const held = {};
+    if (emptyMap.getOrInsert(held, 1) !== 1 || emptyMap.getOrInsert(held, 2) !== 1 || emptyMap.get(held) !== 1) return 15;
+    try { emptyMap.getOrInsert(global, 1); return 16; } catch (e) { if (e.name !== "TypeError") return 17; }
     return 0;
 }
 

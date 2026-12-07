@@ -2406,21 +2406,11 @@ built-ins/Uint8Array/prototype/toHex/name.js
 built-ins/Uint8Array/prototype/toHex/nonconstructor.js
 built-ins/Uint8Array/prototype/toHex/results.js
 
-# built-ins/WeakMap: 29 failing (runtime-error 29); most often uncaught exception: TypeError: Value is not callable
+# built-ins/WeakMap: 19 failing (runtime-error 19); most often uncaught exception: TypeError: Value is not callable
 built-ins/WeakMap/get-set-method-failure.js
 built-ins/WeakMap/iterable-with-object-keys.js
 built-ins/WeakMap/iterable-with-symbol-keys.js
 built-ins/WeakMap/iterator-close-after-set-failure.js
-built-ins/WeakMap/prototype/getOrInsert/adds-object-element.js
-built-ins/WeakMap/prototype/getOrInsert/adds-symbol-element.js
-built-ins/WeakMap/prototype/getOrInsert/getOrInsert.js
-built-ins/WeakMap/prototype/getOrInsert/length.js
-built-ins/WeakMap/prototype/getOrInsert/name.js
-built-ins/WeakMap/prototype/getOrInsert/not-a-constructor.js
-built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-not-present-object-key.js
-built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-not-present-symbol-key.js
-built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-present-object-key.js
-built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-present-symbol-key.js
 built-ins/WeakMap/prototype/getOrInsertComputed/adds-object-element.js
 built-ins/WeakMap/prototype/getOrInsertComputed/adds-symbol-element.js
 built-ins/WeakMap/prototype/getOrInsertComputed/adds-value-different-callbackfn.js
