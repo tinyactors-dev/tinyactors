@@ -470,37 +470,9 @@ static bool ta_validate_instruction(ta_validation *state, ta_instruction *instru
         case TA_OP_TRY_TABLE: case TA_OP_UNREACHABLE: case TA_OP_BLOCK: case TA_OP_LOOP: case TA_OP_IF:
         case TA_OP_ELSE: case TA_OP_END: case TA_OP_BR: case TA_OP_BR_IF: case TA_OP_BR_TABLE: case TA_OP_RETURN:
             return ta_control_instruction(state, instruction);
-        case TA_OP_CALL: {
+        case TA_OP_CALL:
             if (argument >= state->module->function_count) return false;
-            if (argument < state->module->import_count) {
-                switch (state->module->imports[argument]) {
-                    case TA_INTRINSIC_NUMBER_INT32: instruction->register_opcode = TA_REG_TO_INT32; break;
-                    case TA_INTRINSIC_NUMBER_CASE_INDEX: instruction->register_opcode = TA_REG_CASE_INDEX; break;
-                    case TA_INTRINSIC_NUMBER_REMAINDER: instruction->register_opcode = TA_REG_REMAINDER; break;
-                    case TA_INTRINSIC_READ_INTRINSIC_BINDING: instruction->register_opcode = TA_REG_INTRINSIC_BINDING; break;
-                    case TA_INTRINSIC_CALL_UNARY: instruction->register_opcode = TA_REG_CALL_UNARY; break;
-                    case TA_INTRINSIC_VALUE_ADD: instruction->register_opcode = TA_REG_VALUE_ADD; break;
-                    case TA_INTRINSIC_VALUE_ARITHMETIC: instruction->register_opcode = TA_REG_VALUE_ARITHMETIC; break;
-                    case TA_INTRINSIC_VALUE_RELATIONAL: instruction->register_opcode = TA_REG_VALUE_RELATIONAL; break;
-                    case TA_INTRINSIC_VALUE_NUMBER: instruction->register_opcode = TA_REG_BOX_NUMBER; break;
-                    case TA_INTRINSIC_VALUE_DEFAULT: instruction->register_opcode = TA_REG_DEFAULT; break;
-                    case TA_INTRINSIC_VALUE_NUMERIC_PLUS: case TA_INTRINSIC_VALUE_TO_NUMBER: instruction->register_opcode = TA_REG_TO_NUMBER; break;
-                    case TA_INTRINSIC_VALUE_READ_FIELD: instruction->register_opcode = TA_REG_VALUE_FIELD_READ; break;
-                    case TA_INTRINSIC_OBJECT_READ_FIELD: instruction->register_opcode = TA_REG_FIELD_READ; break;
-                    case TA_INTRINSIC_SHAPE_READ: instruction->register_opcode = TA_REG_SHAPE_READ; break;
-                    case TA_INTRINSIC_MAP_GET: instruction->register_opcode = TA_REG_MAP_GET; break;
-                    case TA_INTRINSIC_MAP_HAS: instruction->register_opcode = TA_REG_MAP_HAS; break;
-                    case TA_INTRINSIC_ITER_STEP: instruction->register_opcode = TA_REG_ITER_STEP; break;
-                    case TA_INTRINSIC_ARRAY_WRITE: instruction->register_opcode = TA_REG_ARRAY_WRITE; break;
-                    case TA_INTRINSIC_ARRAY_READ: instruction->register_opcode = TA_REG_ARRAY_READ; break;
-                    case TA_INTRINSIC_CLOSURE_CELL: instruction->register_opcode = TA_REG_CLOSURE_CELL; break;
-                    case TA_INTRINSIC_CELL_READ: instruction->register_opcode = TA_REG_CELL_READ; break;
-                    case TA_INTRINSIC_CELL_WRITE: instruction->register_opcode = TA_REG_CELL_WRITE; break;
-                    default: break;
-                }
-            }
             return ta_validate_call(state, state->module->functions[argument].type);
-        }
         case TA_OP_CALL_INDIRECT:
             return argument < state->module->type_count && instruction->table_index < state->module->table_count &&
                 ta_pop_type(state, TA_BOOLEAN) && ta_validate_call(state, &state->module->types[argument]);
@@ -635,8 +607,7 @@ static bool ta_decode_instruction(ta_input *input, ta_validation *state, ta_aren
 {
     uint8_t opcode = ta_byte(input);
     if (ta_instructions[opcode].name == NULL) return false;
-    ta_instruction instruction = {.opcode = opcode, .target = TA_NO_TARGET,
-                                  .starts_empty = state->value_count == 0};
+    ta_instruction instruction = {.opcode = opcode, .target = TA_NO_TARGET};
     switch (ta_instructions[opcode].operand) {
         case TA_LABELS:
             if (!ta_decode_jump_table(input, state, &instruction)) return false;
@@ -1189,7 +1160,7 @@ static bool ta_bc_valid_args(const ta_bc_load_state *state, const ta_bc_op *op, 
 static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_state *state, ta_bc_op *op)
 {
     uint32_t width = state->root_count + state->constant_count;
-    if (op->cost == 0 || op->opcode >= TA_BC_FALLBACK) return false;
+    if (op->cost == 0 || op->opcode >= TA_BC_OPCODE_COUNT) return false;
     switch (op->opcode) {
         case TA_BC_NOP:
             return true;
@@ -1256,8 +1227,6 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
             return op->aux < state->op_count && op->a < width;
         case TA_BC_JMP_I64_CMP: case TA_BC_JMP_F64_CMP: case TA_BC_JMP_I32_CMP:
             return op->aux < state->op_count && op->a < width && op->b < width;
-        case TA_BC_BR_TABLE:
-            return false;
         case TA_BC_RETURN: {
             bool has_result = state->function->type->result != TA_VOID;
             if ((op->a != 0) != has_result) return false;
@@ -1329,7 +1298,7 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
     }
 }
 
-/* Whether a bc_direct function can run as a transactional fast call (ta_run_fast_function): a
+/* Whether a function with register code can run as a transactional fast call (ta_run_fast_function): a
  * generic entry, few registers, loop-free, and only instructions whose fast paths read or write a
  * cell. */
 static bool ta_bc_fast_shape(const ta_prepared_function *fn)
@@ -1363,8 +1332,8 @@ static bool ta_bc_fast_shape(const ta_prepared_function *fn)
     return true;
 }
 
-/* Validates and loads Backend A register bytecode directly from tinyscript.bc, bypassing
- * prepare-time WASM-to-register re-lifting for every function carried in the section. */
+/* Validates and loads Backend A register bytecode from tinyscript.bc for every function carried in
+ * the section; a function without it runs on the stack machine. */
 static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, uint32_t dispatch_arity)
 {
     ta_input input = {module->bc_records, 0, false};
@@ -1383,7 +1352,7 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
             handler_count > op_count || pool_count > op_count)
             return false;
         ta_prepared_function *fn = &module->functions[module->import_count + def_index];
-        if (fn->bc_direct || root_count < fn->local_count || root_count + const_count > 255u)
+        if (fn->bc != NULL || root_count < fn->local_count || root_count + const_count > 255u)
             return false;
         size_t payload_bytes = ((size_t)const_count + pool_count) * 8u + (size_t)op_count * 8u + (size_t)arg_count;
         if (input.position + payload_bytes > input.bytes.length) return false;
@@ -1399,7 +1368,7 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         uint8_t *args = arg_count ? ta_allocate(arena, arg_count, 1) : NULL;
         ta_bc_handler *handlers = handler_count ? ta_allocate(arena, handler_count * sizeof *handlers, _Alignof(ta_bc_handler)) : NULL;
         if ((constant_capacity && !constants) || (pool_capacity && !pool) || !ops || (arg_count && !args) || (handler_count && !handlers)) {
-            /* Tight prepare workspace: skip installing bc_direct for this function, keep advancing. */
+            /* Tight prepare workspace: leave this function to the stack machine, keep advancing. */
             arena->used = before;
             input.position += payload_bytes;
             for (uint32_t k = 0; k < handler_count * 3u; ++k) ta_unsigned(&input);
@@ -1460,10 +1429,7 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
             continue;
         }
         fn->bc = ops;
-        fn->bc_meta = NULL;
         fn->bc_args = args;
-        fn->bc_stack_maps = NULL;
-        fn->wasm_to_bc = NULL;
         fn->bc_count = op_count;
         fn->bc_handlers = handlers;
         fn->bc_handler_count = handler_count;
@@ -1473,8 +1439,6 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         fn->root_count = root_count;
         fn->const_base = root_count;
         fn->frame_width = root_count + state.constant_count;
-        fn->bc_direct = true;
-        fn->blocks = NULL; /* Its register code replaces the blocks the regions made of its WebAssembly. */
         fn->fast_entry = ta_bc_fast_shape(fn);
     }
     return !input.failed && input.position == input.bytes.length;
@@ -1518,8 +1482,6 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         result->diagnostic = (ta_tinyscript_diagnostic){"invalid module namespace descriptor in the image", 0, 0, {0}};
         return TA_TINYSCRIPT_INVALID;
     }
-    for (uint32_t i = module->import_count; i < module->function_count; ++i)
-        module->functions[i].return_table = ta_return_table(&module->functions[i]);
     for (uint32_t i = module->import_count; i < module->function_count; ++i) {
         ta_prepared_function *fn = &module->functions[i];
         for (uint32_t j = 0; j < fn->count; ++j) {
@@ -1529,17 +1491,6 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
             if (fn->count - j >= 4 && (op->opcode == TA_OP_LOCAL_GET || op->opcode == TA_OP_I32_CONST) &&
                 op[1].opcode == TA_OP_I64_EXTEND_I32_U && op[2].opcode == TA_OP_I64_CONST &&
                 op[3].opcode == TA_OP_I64_OR) op->packs_word = true;
-            if (op->opcode == TA_OP_CALL && module->functions[op->argument].return_table) {
-                op->register_opcode = TA_REG_LOOKUP_RETURN;
-                op->block_end = module->functions[op->argument].return_table + 3;
-            }
-            if (module->plain_dispatch && op->opcode == TA_OP_CALL && op->argument + 1 == module->dispatch) {
-                uint32_t width = module->functions[op->argument].type->count;
-                if (width >= 4 && width <= TA_REGION_INSTRUCTIONS) {
-                    op->register_opcode = TA_REG_DISPATCH_1;
-                    op->block_end = width;
-                }
-            }
         }
         fn->root_count = fn->local_count;
         fn->frame_width = fn->local_count;
@@ -1555,19 +1506,8 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
                 op->target < fn->count && fn->instructions[op->target].opcode == TA_OP_LOCAL_SET)
                 fn->instructions[op->target + 1].block_entry = true;
         }
-        if (fn->count <= 80 && fn->local_count <= 24 && fn->type->count >= 4) {
-            size_t before = arena.used;
-            ta_prepare_regions(fn, &arena);
-            if (!fn->fast_entry) {
-                arena.used = before;
-                fn->blocks = NULL;
-                fn->constants = NULL;
-                fn->constant_count = 0;
-                fn->frame_width = fn->local_count;
-            }
-        }
     }
-    /* After the regions, which read calls as calls: the plain dispatch's calls get their opcode. */
+    /* The plain dispatch's calls get their opcode. */
     uint32_t dispatch_arity = module->plain_dispatch ? module->functions[module->dispatch - 1].type->count - 3u : 0;
     uint64_t undef_bits = ta_pack_value(TA_VOID, 0).bits;
     for (uint32_t i = module->import_count; module->plain_dispatch && i < module->function_count; ++i) {
@@ -1604,11 +1544,8 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
     }
     for (uint32_t i = module->import_count; i < module->function_count; ++i) {
         ta_prepared_function *fn = &module->functions[i];
-        if (!fn->bc_direct) ta_compile_bytecode(module, fn, &arena);
-        if (!fn->bc && !fn->fast_entry) ta_prepare_regions(fn, &arena);
         for (uint32_t j = 0; j < fn->count; ++j) {
             ta_instruction *op = &fn->instructions[j];
-            if (fn->blocks != NULL && fn->blocks[j] != NULL) { op->fast_op = TA_FAST_BLOCK; continue; }
             if (op->dispatch_pad != 0) { op->fast_op = TA_FAST_DISPATCH_PAD; continue; }
             if (op->packs_word) { op->fast_op = TA_FAST_PACK_WORD; continue; }
             switch (op->opcode) {

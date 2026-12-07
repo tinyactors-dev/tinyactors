@@ -618,7 +618,7 @@ static ta_binary64 ta_host_interpret(const ta_host_call *call)
     if (index < module->import_count || index >= module->function_count || call->count != module->functions[index].type->count)
         ta_host_trap(TA_TINYSCRIPT_INVALID);
     const ta_prepared_function *function = &module->functions[index];
-    if (!function->bc_direct) {
+    if (!function->bc) {
         static const char reason[] = "a suspending function without register code (tinyscript.bc) cannot run on an external host";
         ta_host.reason = (ta_bytes){(const uint8_t *)reason, sizeof reason - 1};
         ta_host_trap(TA_TINYSCRIPT_UNSUPPORTED);

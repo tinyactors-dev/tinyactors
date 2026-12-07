@@ -174,7 +174,7 @@ static int fuel(regions memory)
             ta_tinyscript_status status = ta_tinyscript_run(second, budget, &step);
             preserved = status == (remaining == 0 ? TA_TINYSCRIPT_DONE : TA_TINYSCRIPT_YIELD) && step.instructions == expected;
         } while (preserved && remaining != 0);
-        if (!check(preserved, "register blocks preserve decoded fuel")) return 0;
+        if (!check(preserved, "stepped runs preserve decoded fuel")) return 0;
         if (!check(step.has_result && step.number == whole.number, "stepped loop result")) return 0;
     }
     return 1;

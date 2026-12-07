@@ -550,17 +550,17 @@ static int dual_backend_targets(regions memory)
         if (ta_tinyscript_invoke(prepared.module, &invoke, &state) != TA_TINYSCRIPT_OK) return 0;
         ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
         while (status == TA_TINYSCRIPT_YIELD) status = ta_tinyscript_run(state, budget, &outcome);
-        if (!check(status == TA_TINYSCRIPT_DONE && outcome.number == 55, "bc_direct matches across fuel budgets")) return 0;
+        if (!check(status == TA_TINYSCRIPT_DONE && outcome.number == 55, "register code matches across fuel budgets")) return 0;
     }
     ta_tinyscript_invoke_request boom_call = {.host_protocol = host_protocol, .name = ta_text("boom"), .workspace = {memory.frames, RUN_BYTES, 0}};
     if (!check(ta_tinyscript_invoke(prepared.module, &boom_call, &state) == TA_TINYSCRIPT_OK &&
-               ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_THROWN, "bc_direct throws on null read")) return 0;
+               ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_THROWN, "register code throws on null read")) return 0;
     uint8_t error_bytes[256];
     ta_buffer error_storage = {error_bytes, sizeof error_bytes, 0};
     ta_tinyscript_exception exception = {0};
     if (!check(ta_tinyscript_read_exception(state, &error_storage, &exception) == TA_TINYSCRIPT_OK &&
                ta_equal(exception.file, ta_text("orders-target.ts")) && exception.line == 9,
-               "bc_direct reports accurate exception source position")) return 0;
+               "register code reports accurate exception source position")) return 0;
 
     /* Corrupt tinyscript.bc version byte: prepare must refuse cleanly. */
     size_t version_pos = bc_at + ta_text("tinyscript.bc").length;

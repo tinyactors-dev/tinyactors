@@ -724,28 +724,25 @@ could express those choices would be C written in XML.
 The compiler's job ends with the image. Two steps run it:
 
 1. **Preparation** (`ta_tinyscript_prepare`) runs once per image.
-   - **Today:** it validates the WebAssembly module, decodes its stack
-     instructions into `fn->instructions`, runs `src/bytecode.c`
-     (`ta_compile_bytecode`) to re-lift stack WebAssembly into 8-byte
-     register bytecode (`ta_bc_op`) for `ta_run_bc`, and runs
-     `src/prepare.c` (`ta_prepare_regions`) to build leaf register blocks
-     for small functions.
-   - **Target ([`docs/ir.md`](ir.md)):** when the image carries direct
-     register bytecode from Backend A (`tinyscript.bc`), preparation loads
-     and validates those register streams directly—skipping WebAssembly
-     decoding, stack-to-register re-lifting, and region pattern matchers.
+   - It validates the WebAssembly module and decodes its stack
+     instructions into `fn->instructions`.
+   - When the image carries register bytecode from Backend A
+     (`tinyscript.bc`, every default and `--target=bytecode` image), it
+     loads and validates each function's register stream (`ta_bc_op`)
+     directly. A `--target=wasm` image has none: its functions run on the
+     stack machine.
    - It builds the shared heap of built-in objects.
    - A prepared image can be kept and shared by every session that runs
      the same program.
 2. **The interpreter** (`interpreter.c`) runs prepared code for a session,
    in that session's *realm*: its globals and heap.
-   - **Today:** hot functions run in the register bytecode loop
-     (`ta_run_bc`) or leaf fast entries (`ta_run_fast_function`), falling
-     back to the WebAssembly stack loop (`ta_executor_run`) via
-     `ta_bc_materialize` on unhandled opcodes, throws, or single-step fuel.
-   - **Target:** once Backend A emits register bytecode for every IR
-     construct, `ta_run_bc` becomes the sole native interpreter and the
-     stack VM fallback is retired.
+   - A function with register code runs in the register loop
+     (`ta_run_bc`), or as a transactional fast call
+     (`ta_run_fast_function`) when it is small and loop-free. Native
+     drivers and linked bridges resume in the same loop.
+   - A function without register code (a `--target=wasm` image, or one
+     the prepare workspace had no room for) runs on the WebAssembly stack
+     machine (`ta_step`, under `ta_executor_run`).
    - It handles frames, exceptions, generators and promises.
    - It counts *fuel*, so that an application can bound how long a call
      may run.
@@ -920,11 +917,10 @@ TypeScript once conformance crosses 99% (`p4-compiler-refactor`):
 
 1. **Register bytecode as the blessed internal VM ISA (`p2-bytecode-backend`, `p4-compiler-refactor`).**
    Backend A (`src/emit-bc.c`) emits compact 8-byte register bytecode
-   (`ta_bc_op`) directly from optimized `ta_ir` for `ta_run_bc`. Extending
-   `emit-bc.c` to 100% of IR constructs (`try_table`, `call_indirect`,
-   linear-memory loads, generators/async, wide frames/calls) and wiring
-   `src/driver.c` directly into `ta_run_bc` retires `src/bytecode.c`'s WASM
-   re-lifter and `ta_executor_run`, while richer `ta_ir` passes (SCCP, GVN,
+   (`ta_bc_op`) directly from optimized `ta_ir` for `ta_run_bc`, for every
+   IR construct; native drivers and linked bridges resume in the same loop,
+   and the stack machine runs only images without register code. Richer
+   `ta_ir` passes (SCCP, GVN,
    LICM, box/unbox cancellation, small-leaf inlining, and register allocation)
    widen the native interpreter's speed lead without adding any JIT.
 2. **Typehint-driven specialization with guarded unboxing.** Today object

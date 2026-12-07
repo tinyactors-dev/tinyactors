@@ -406,7 +406,7 @@ typedef struct {
     uint8_t families; /* The intrinsic families its program can reach (tinyscript.intrinsics). */
 } ta_image;
 
-/* Compact 8-byte register bytecode (Backend A: src/emit-bc.c; fallback decoder: src/bytecode.c).
+/* Compact 8-byte register bytecode (Backend A: src/emit-bc.c writes it, ta_run_bc runs it).
  * Operates directly on frame->locals[0..frame_width-1] (locals, temporaries, and constants). */
 typedef enum {
     TA_BC_NOP = 0,
@@ -436,7 +436,6 @@ typedef enum {
     TA_BC_JMP_I64_CMP,
     TA_BC_JMP_F64_CMP,
     TA_BC_JMP_I32_CMP,
-    TA_BC_BR_TABLE,
     TA_BC_RETURN,
     TA_BC_VALUE_NUMBER,
     TA_BC_VALUE_ADD,
@@ -491,7 +490,7 @@ typedef enum {
     TA_BC_CALL_INDIRECT,
     /* dst = the function's pooled constant aux: one of the constants past its register window. */
     TA_BC_CONST,
-    TA_BC_FALLBACK
+    TA_BC_OPCODE_COUNT /* Past the last: the loader refuses it and above. */
 } ta_bc_opcode;
 
 typedef struct {

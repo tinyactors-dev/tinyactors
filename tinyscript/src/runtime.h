@@ -21,14 +21,10 @@ enum {
     TA_LOCAL_INLINE = 2048,
     TA_LOCAL_CHUNK = 4096,
     TA_VALUE_HEADROOM = 256, /* Value slots a call leaves free: a RangeError past them. */
-    TA_REGION_OPERATIONS = 8,
-    TA_REGION_INSTRUCTIONS = 36,
     TA_FAST_REGISTERS = 64,
     TA_REGEXP_WORDS = 8192,
 };
 static const uint32_t TA_NO_TARGET = UINT32_MAX;
-static const uint32_t TA_TABLE_TARGET = UINT32_MAX - 1;
-static const uint32_t TA_RETURN_TARGET = UINT32_MAX - 2;
 
 typedef struct {
     ta_bytes bytes;
@@ -50,19 +46,16 @@ typedef struct {
     union { double number; uint64_t bits; ta_jump *jumps; };
     union { uint32_t block_end; uint32_t table_index; uint32_t global_slot; };
     uint8_t opcode;
-    bool starts_empty;
     bool block_entry;
     bool trims_stack;
     bool carries_value;
     bool packs_word;
-    uint8_t register_opcode; /* A value operation supplied by an image import. */
     uint8_t dispatch_pad; /* Leading undefined pads fused with i32.const + TA_OP_DISPATCH_CALL. */
     uint8_t fast_op; /* Single-dispatch opcode for ta_executor_run (set once at prepare). */
 } ta_instruction;
 
 enum {
     TA_FAST_STEP = 0,
-    TA_FAST_BLOCK,
     TA_FAST_DISPATCH_PAD,
     TA_FAST_PACK_WORD,
     TA_FAST_DISPATCH_CALL,
@@ -116,67 +109,16 @@ enum {
     TA_FAST_DISPATCH_SLOT
 };
 
-enum {
-    TA_REG_REMAINDER = 200, TA_REG_BOX_NUMBER, TA_REG_DEFAULT, TA_REG_TO_NUMBER, TA_REG_ARRAY_READ, TA_REG_ARRAY_WRITE, TA_REG_MAP_GET, TA_REG_MAP_HAS, TA_REG_ITER_STEP, TA_REG_FIELD_READ, TA_REG_VALUE_FIELD_READ, TA_REG_SHAPE_READ, TA_REG_SELECT, TA_REG_CASE_INDEX, TA_REG_ARRAY_NUMBER, TA_REG_TO_INT32, TA_REG_LOOKUP_RETURN, TA_REG_INTRINSIC_BINDING, TA_REG_CALL_UNARY, TA_REG_VALUE_ADD,
-    TA_REG_VALUE_ARITHMETIC, TA_REG_VALUE_SUBTRACT, TA_REG_VALUE_MULTIPLY, TA_REG_VALUE_DIVIDE,
-    TA_REG_VALUE_RELATIONAL, TA_REG_VALUE_LT, TA_REG_VALUE_GT, TA_REG_VALUE_LE, TA_REG_VALUE_GE,
-    TA_REG_CLOSURE_CELL, TA_REG_CELL_READ, TA_REG_CELL_WRITE, TA_REG_PACK_WORD, TA_REG_DISPATCH_1
-};
-_Static_assert(TA_REG_DISPATCH_1 <= 255, "register opcodes fit in one byte");
-
 /* Register bytecode opcodes and ta_bc_op live in internal.h (shared with Backend A in emit-bc.c). */
 
-typedef struct {
-    uint16_t wasm_pc;
-    uint16_t stack_map;
-    uint8_t throw_delta;
-    uint8_t entry_depth;
-    uint8_t base_depth;
-    uint8_t pad;
-} ta_bc_meta;
-
-_Static_assert(sizeof(ta_bc_meta) == 8, "ta_bc_meta is 8 bytes");
 /* A prepared instruction's opcode no image has: a call of the plain dispatch (ta_plain_dispatch),
  * set once at preparation, so a guest callee's frame starts without the dispatch's and no other
  * call tests for it. It is disassembled as the call it was. */
 enum { TA_OP_DISPATCH_CALL = 199 };
-typedef struct { double constant; uint32_t index; uint8_t kind; } ta_operand_reference;
-typedef struct { ta_operand_reference left; ta_operand_reference right; uint8_t opcode; ta_operand_reference third; } ta_numeric_operation;
-typedef struct { uint8_t opcode, left, right, destination; } ta_register_op;
-
-enum { TA_BLOCK_OPERATIONS = 48, TA_BLOCK_INSTRUCTIONS = 128 };
-
-/* Where a guarded expression after a block's first resumes when its guard fails: the
- * instruction it starts at, the block's cost before it, and its first operation. The
- * expressions before it have assigned their locals, as the instructions would have. */
-typedef struct { uint32_t position; uint32_t cost; uint32_t first; } ta_block_resume;
-
-/* The operations, then their third operands (one byte an operation: a SELECT's alternative, an
- * element write's value) when one has a third, then the resume records. */
-typedef struct {
-    uint32_t next;
-    uint32_t taken;
-    uint32_t cost;
-    uint8_t condition;
-    uint8_t count;
-    bool branch_on_zero;
-    bool extended;
-    uint8_t resume_count;
-    bool thirds;
-    bool pure_return; /* taken == TA_RETURN_TARGET and no operation writes heap state. */
-    bool fast_safe;   /* no non-cell heap writes and no nested dispatch calls. */
-    ta_register_op operations[];
-} ta_numeric_block;
-
-static inline const ta_block_resume *ta_block_resumes(const ta_numeric_block *block)
-{
-    uintptr_t at = (uintptr_t)(block->operations + block->count) + (block->thirds ? block->count : 0u), align = _Alignof(ta_block_resume) - 1u;
-    return (const ta_block_resume *)((at + align) & ~align);
-}
 
 /* Protected ranges and branch destinations are resolved at image preparation. */
 typedef struct { uint32_t opening, tag, target, base; } ta_handler;
-/* A bc_direct function's catch: a throw of tag at a register PC in [start, end) goes on at target
+/* A register-code function's catch: a throw of tag at a register PC in [start, end) goes on at target
  * with its payload in register destination. Innermost first. */
 typedef struct { uint16_t start, end, target; uint8_t destination, tag; } ta_bc_handler;
 typedef struct {
@@ -184,7 +126,6 @@ typedef struct {
     ta_handler *handlers;
     uint32_t handler_count;
     uint32_t coercion; /* One-based, signature-checked WASM adapter for this import. */
-    uint32_t return_table; /* PC of a verified constant-return br_table, or zero. */
     const uint8_t *source_signature; /* result followed by parameter types */
     ta_bytes name;
     uint32_t name_offset;
@@ -201,24 +142,21 @@ typedef struct {
     uint32_t local_count;
     uint32_t root_count; /* Locals plus register-bytecode temporaries to zero, save, and root for GC. */
     uint32_t const_base; /* First constant slot in frame->locals[]. */
-    const ta_numeric_block **blocks;
     const ta_bc_op *bc;
-    const ta_bc_meta *bc_meta;
     const uint8_t *bc_args;
-    const uint8_t *bc_stack_maps;
-    const uint16_t *wasm_to_bc;
     uint32_t bc_count;
     const ta_bc_handler *bc_handlers;
     uint32_t bc_handler_count;
     const double *constants;
     uint32_t constant_count;
     const double *pool; /* Constants past the register window, which TA_BC_CONST loads. */
-    /* The slots a frame of it takes: its locals, then with blocks its region's temporaries and
-     * constants (ta_prepare_regions); at most TA_MAX_LOCALS. */
+    /* The slots a frame of it takes: its locals, then with register code its temporaries and
+     * constants; at most TA_MAX_LOCALS. */
     uint32_t frame_width;
-    bool fast_entry; /* Loop-free block DAG from PC 0 to TA_RETURN_TARGET, at most cell writes. */
+    /* Its register code runs as a transactional fast call (ta_run_fast_function): loop-free, few
+     * registers, at most cell writes (ta_bc_fast_shape). */
+    bool fast_entry;
     bool dispatch_match; /* Signature matches module->plain_dispatch's expected call_indirect type. */
-    bool bc_direct; /* Loaded directly from tinyscript.bc (Backend A); frame->position is register PC. */
     uint8_t *local_types; /* local_count of them, in the module's memory. */
 } ta_prepared_function;
 
@@ -295,8 +233,8 @@ struct ta_tinyscript_module {
     const ta_namespace_descriptor *namespaces;
     uint32_t namespace_count;
     ta_bytes position_records; /* tinyscript.positions after its version, checked at prepare. */
-    ta_bytes bc_records; /* tinyscript.bc after its version, loaded directly without WASM re-lifting. */
-    ta_bytes bc_position_records; /* tinyscript.bc-positions after its version, for bc_direct stack traces. */
+    ta_bytes bc_records; /* tinyscript.bc after its version: the functions' register code. */
+    ta_bytes bc_position_records; /* tinyscript.bc-positions after its version, for register-code stack traces. */
     ta_bytes refused_section; /* The name of a tinyscript.* section this runtime does not know. */
     size_t decoding_length; /* The section or function body being decoded, for a refusal's cause. */
     const ta_record_shape **literal_layouts;
@@ -367,7 +305,6 @@ typedef struct {
      * trap's mode (TA_TRAP_HAS to TA_TRAP_CONSTRUCT, ta_trap_result) converts the result, and a
      * set's then returns the saved value too. */
     uint8_t return_mode;
-    bool in_bc; /* Running in function->bc register bytecode (virtual stack lives in frame->locals[]). */
     /* Its function's frame_width slots, in a segment of the executor's locals that ends at
      * segment_end: where the executor's next locals start again once the frame is left. */
     ta_binary64 *locals, *segment_end;
@@ -444,7 +381,7 @@ struct ta_tinyscript_executor {
     bool promise_draining; /* The promise driver runs below the export's kept outcome. */
     uint32_t layout_head; /* Head of the session's live TA_OBJECT_LAYOUT list (list_next). */
     bool packed; /* Packed at its last park, not settled since: its overflow waits for the next park. */
-    uint32_t fuel_credit; /* Partial fuel banked for an unsplit bc_direct instruction across runs. */
+    uint32_t fuel_credit; /* Partial fuel banked for an unsplit register instruction across runs. */
     /* A host that runs the module's guest functions itself (the wasm-host runtime calling the user
      * module's table), NULL in a native run. A native (a driver's callback, call, apply) that calls
      * the module's function at index (into module->functions) asks it first, the generic entry's
@@ -800,11 +737,6 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee);
 uint32_t ta_integer_binary(uint8_t opcode, uint32_t left, uint32_t right);
 
 /* prepare.c */
-uint32_t ta_return_table(const ta_prepared_function *fn);
-void ta_prepare_regions(ta_prepared_function *fn, ta_arena *arena);
-
-/* bytecode.c */
-void ta_compile_bytecode(const ta_tinyscript_module *module, ta_prepared_function *fn, ta_arena *arena);
 bool ta_bind_source_text(ta_tinyscript_module *module, ta_arena *arena);
 bool ta_finish_abi(ta_tinyscript_module *module);
 bool ta_prepare_layouts(ta_tinyscript_module *module, ta_arena *arena);

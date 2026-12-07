@@ -303,22 +303,13 @@ encoding, decoding, and stack re-lifting.
      (`bc_ops`, `bc_args`, `constants`, `root_count`, `const_base`, `frame_width`,
      and source-site / handler metadata) into a compact **`tinyscript.bc`**
      section in the image.
-   - During the transition while Backend A covers the same function subset as
-     `ta_compile_bytecode` (and grows to 100% including `try_table` and
-     generators):
-     - A function with pre-emitted `tinyscript.bc` records is loaded directly
-       by `ta_tinyscript_prepare` (`src/wasm.c`) in one linear validation pass
-       — skipping `ta_compile_bytecode` and `ta_prepare_regions` completely.
-     - Any function not yet emitted by Backend A (such as `try_table` handlers
-       before exception support lands in `emit-bc.c`, or external `.wasm`
-       images compiled without `tinyscript.bc`) falls back seamlessly to the
-       existing decoder path.
-   - Once Backend A handles 100% of functions natively (including `try_table`
-     handlers, fuel yields at register PCs, and generator frame saves), the
-     WASM code section becomes purely optional (Backend B), and
-     `ta_executor_run`, `ta_bc_materialize`, `src/bytecode.c`'s stack
-     re-lifter, and `src/prepare.c`'s region matchers can be removed from the
-     native VM.
+   - Backend A emits every function, including `try_table` handlers, fuel
+     yields at register PCs and generator frame saves. `ta_tinyscript_prepare`
+     (`src/wasm.c`) loads each function's `tinyscript.bc` records in one
+     linear validation pass, and `ta_run_bc` runs them.
+   - An image without `tinyscript.bc` (`--target=wasm`), or a function the
+     prepare workspace had no room for, runs on the WebAssembly stack machine
+     (`ta_step`): nothing translates WebAssembly into register code.
 
 ### Backend selection API
 
@@ -363,12 +354,13 @@ The dual-backend architecture is tracked directly in `spec/tinyscript.xml`'s
    register bytecode emission (`src/emit-bc.c` → `tinyscript.bc` /
    `tinyscript.bc-positions`), `ta_tinyscript_target` selection, and direct
    prepare loading (`ta_load_bc_section`).
-2. **`p2-bytecode-backend` — 100% Backend A coverage and single-VM retirement:**
-   extend `src/emit-bc.c` to cover `try_table` exception handlers,
-   `call_indirect`, linear-memory loads, generators/async, and wide
-   frames/calls; wire `ta_driver_function` (`src/driver.c`) and `linked.c`'s
-   module bridge directly into `ta_run_bc`; then retire `src/bytecode.c`'s
-   WASM re-lifter, `ta_bc_materialize`, and `ta_executor_run`.
+2. **`p2-bytecode-backend` — 100% Backend A coverage and single-VM retirement
+   (landed):** `src/emit-bc.c` covers `try_table` exception handlers,
+   `call_indirect`, linear-memory loads and generators/async; native drivers
+   and `linked.c`'s module bridge resume in `ta_run_bc`; the WASM-to-register
+   re-lifter, the prepare-time register blocks and the mixed register/stack
+   transitions are gone, and the stack machine runs only images without
+   register code.
 3. **`p2-native-builtins` — native C drivers for hot and everyday callbacks:**
    move remaining hot/everyday callback built-ins (`Array.sort`/`toSorted`/
    `flatMap`/`from`, `%TypedArray%` callbacks, `URLSearchParams.forEach`,

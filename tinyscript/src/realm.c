@@ -1873,7 +1873,7 @@ static bool ta_frame_position(const ta_tinyscript_executor *state, const ta_prep
     if (function == NULL) return false;
     if (function >= module->functions && function < module->functions + module->function_count) {
         position->function = (uint32_t)(function - module->functions);
-        ta_bytes records = function->bc_direct ? module->bc_position_records : module->position_records;
+        ta_bytes records = function->bc ? module->bc_position_records : module->position_records;
         if (!records.length || !ta_find_position(records, position)) return false;
     } else if (!ta_linked_position(state, function, position)) return false;
     return position->line != 0;
