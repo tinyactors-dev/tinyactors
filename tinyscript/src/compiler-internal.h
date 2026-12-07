@@ -194,6 +194,9 @@ typedef struct ta_namespace_plan {
     ta_namespace_export *exports;
 } ta_namespace_plan;
 
+/* An interned literal: its record's one-based offset in the program's data (0: empty) and hash. */
+typedef struct { uint32_t offset, hash; } ta_literal_slot;
+
 typedef struct {
     ta_module_binding *bindings, *last_binding;
     ta_export_entry *exports, *last_export;
@@ -261,7 +264,12 @@ typedef struct {
     uint32_t dispatch, construct, definition_driver, own_value_driver, iterable_driver;
     uint16_t coercions[TA_ALL_INTRINSICS];
     ta_arena *scratch;
-    uint32_t literal_offsets[256]; /* One-based offsets of interned UTF-16 records. */
+    /* The interned UTF-16 records: an open-addressed table of a power-of-two capacity, taken from the
+     * arena's top (ta_grow_table) on the first literal and doubled at half full, so a small program
+     * needs little and a large bundle keeps deduplicating. Each slot is a one-based offset into data
+     * and the record's hash, kept so the table rehashes without reading the records again. */
+    ta_literal_slot *literals;
+    uint32_t literal_capacity, literal_count;
     uint32_t literal_base; /* Added to every literal reference: nonzero in a linked compilation. */
     bool linked; /* Code compiled at run time (ta_compile_call). */
     const ta_image_layout *layouts, *layout_buckets[64];
@@ -440,6 +448,10 @@ void ta_include_module(ta_program *program, uint32_t source);
  * which a restored emission never takes back (ta_grow_table). The reserve
  * functions make room for count entries; false when the arena is spent. */
 void *ta_grow_table(ta_arena *arena, ta_bytes old, size_t bytes);
+/* Takes back the interned literals whose records lie past data_length (a restored emission's). */
+void ta_drop_literals_after(ta_program *program, size_t data_length);
+/* Makes or grows the literal table before a lowering takes the arena's top (literal.c). */
+void ta_reserve_literals(ta_program *program, uint32_t source_bytes);
 /* bytes from the arena's top, 8-aligned and not cleared, for stacks that write each entry before
  * reading it; NULL when the arena is spent. */
 void *ta_take_top(ta_arena *arena, size_t bytes);

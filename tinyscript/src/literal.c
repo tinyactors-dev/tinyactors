@@ -3,6 +3,44 @@
 #include "regexp.h"
 
 
+/* A slot whose record a restored emission took back: it keeps its place in its probe sequence and
+ * matches nothing, and a growth drops it. */
+static const uint32_t ta_literal_gone = UINT32_MAX;
+
+void ta_drop_literals_after(ta_program *program, size_t data_length)
+{
+    for (uint32_t i = 0; i < program->literal_capacity; ++i)
+        if (program->literals[i].offset != ta_literal_gone && program->literals[i].offset > data_length)
+            program->literals[i].offset = ta_literal_gone;
+}
+
+/* The literal table made (128 slots or more) or grown by doubling, every slot rehashed from its kept
+ * hash, sized for a function of source_bytes. Called before a function's lowering takes its stacks, never inside an emission: an emission
+ * gives back the arena's top when it ends, which would take a table grown inside it. When the arena
+ * has no room the table stays as it is; a table too full to take a literal leaves it undeduplicated. */
+void ta_reserve_literals(ta_program *program, uint32_t source_bytes)
+{
+    /* The function may intern about one literal per 32 bytes of its source, and the table stays at
+     * most half full with them. */
+    uint64_t wanted = 2 * ((uint64_t)program->literal_count + source_bytes / 32 + 1);
+    if (wanted <= program->literal_capacity || wanted > UINT32_MAX / 2) return;
+    uint32_t capacity = program->literal_capacity ? program->literal_capacity : 128;
+    while (capacity < wanted) capacity *= 2;
+    ta_literal_slot *grown = ta_grow_table(program->scratch, (ta_bytes){0}, (size_t)capacity * sizeof *grown);
+    if (grown == NULL) return;
+    for (uint32_t i = 0; i < program->literal_capacity; ++i) {
+        ta_literal_slot slot = program->literals[i];
+        if (slot.offset == 0 || slot.offset == ta_literal_gone) continue;
+        uint32_t at = slot.hash & (capacity - 1);
+        while (grown[at].offset != 0) at = (at + 1) & (capacity - 1);
+        grown[at] = slot;
+    }
+    program->literals = grown;
+    program->literal_capacity = capacity;
+    program->literal_count = 0;
+    for (uint32_t i = 0; i < capacity; ++i) program->literal_count += grown[i].offset != 0;
+}
+
 /* An image owns its literals. Reading length or choosing a literal through
  * a branch needs no invocation heap allocation or host call. */
 bool ta_intern_string(ta_emitter at, ta_string_request request, uint32_t *offset)
@@ -31,25 +69,26 @@ bool ta_intern_string(ta_emitter at, ta_string_request request, uint32_t *offset
     ta_bytes entry = {data->data + start, data->length - start};
     uint32_t hash = 2166136261u;
     for (size_t i = 4; i < entry.length; ++i) hash = (hash ^ entry.data[i]) * 16777619u;
-    enum { TA_LITERAL_PROBES = 8 };
-    uint32_t mask = (uint32_t)(sizeof body->program->literal_offsets / sizeof body->program->literal_offsets[0]) - 1u;
-    uint32_t *empty = NULL;
-    bool matched = false;
-    for (uint32_t probe = 0; probe < TA_LITERAL_PROBES; ++probe) {
-        uint32_t *slot = &body->program->literal_offsets[(hash + probe) & mask];
-        if (*slot == 0) {
-            if (!empty) empty = slot;
-            continue;
+    ta_program *program = body->program;
+    uint32_t mask = program->literal_capacity - 1u;
+    ta_literal_slot *empty = NULL;
+    for (uint32_t probe = 0; program->literal_capacity && probe <= mask; ++probe) {
+        ta_literal_slot *slot = &program->literals[(hash + probe) & mask];
+        if (slot->offset == 0) {
+            empty = slot;
+            break;
         }
-        if (entry.length <= start - (*slot - 1) &&
-            ta_equal(entry, (ta_bytes){data->data + (*slot - 1), entry.length})) {
+        if (slot->offset != ta_literal_gone && slot->hash == hash && entry.length <= start - (slot->offset - 1) &&
+            ta_equal(entry, (ta_bytes){data->data + (slot->offset - 1), entry.length})) {
             data->length = start;
-            start = *slot - 1;
-            matched = true;
+            start = slot->offset - 1;
             break;
         }
     }
-    if (!matched) *(empty ? empty : &body->program->literal_offsets[hash & mask]) = (uint32_t)start + 1;
+    if (empty && (program->literal_count + 1) * 8 <= program->literal_capacity * 7) {
+        *empty = (ta_literal_slot){(uint32_t)start + 1, hash};
+        ++program->literal_count;
+    }
     if (decoded_units) *decoded_units = (ta_bytes){data->data + start + 4, entry.length - 4};
     *offset = (uint32_t)start + body->program->literal_base;
     return true;

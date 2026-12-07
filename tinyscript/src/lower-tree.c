@@ -1212,6 +1212,8 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
 {
     ta_body *body = lowering->body;
     ta_arena *arena = body->program->scratch;
+    ta_reserve_literals(body->program, tinyparse_tree_cursor_end_byte((const tinyparse_tree_cursor *)declaration) -
+        tinyparse_tree_cursor_start_byte((const tinyparse_tree_cursor *)declaration));
     size_t top = arena->capacity;
     /* Not cleared: each stack and table writes an entry before it reads it, below its count. */
     uint8_t *stacks = ta_take_top(arena, TA_TREE_FRAME_BYTES + TA_TREE_TABLE_BYTES + TA_TREE_VALUES * sizeof(uint32_t));

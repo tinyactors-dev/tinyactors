@@ -131,8 +131,7 @@ void ta_restore_emission(ta_body *body, const ta_emission_mark *mark)
     }
     program->code.length = mark->code_length;
     if (program->data.length != mark->data_length) {
-        for (size_t i = 0; i < sizeof program->literal_offsets / sizeof program->literal_offsets[0]; ++i)
-            if (program->literal_offsets[i] > mark->data_length) program->literal_offsets[i] = 0;
+        ta_drop_literals_after(program, mark->data_length);
         program->data.length = mark->data_length;
     }
     program->calls = mark->calls;
