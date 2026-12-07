@@ -1309,6 +1309,30 @@ static bool ta_session_variable(ta_tinyscript_executor *state, unsigned intrinsi
     return true;
 }
 
+/* A property write (receiver, key, value on the stack) of an element a sparse array owns (a
+ * negative or far index made it hashed, as Myers' diagonals in jsdiff do): a writable own data
+ * element takes the value whatever the chain holds (10.1.9.2 step 2), and the value is the
+ * result. False, the stack untouched, for any other write: a key the array lacks (ta_array_put
+ * adds it), an accessor, or a read-only or host-owned element. */
+static __attribute__((noinline)) bool ta_sparse_element_write(ta_tinyscript_executor *invocation)
+{
+    const ta_binary64 *top = &invocation->hot.values[invocation->hot.value_count - 3];
+    if (ta_tag_kind(top[0].bits) != TA_ARRAY || ta_tag_kind(top[1].bits) != TA_NUMBER) return false;
+    const ta_object *obj = ta_session_object_at(invocation, (uint32_t)top[0].bits, TA_OBJECT_ARRAY);
+    if (obj == NULL || obj->value.array->elements.dense) return false;
+    ta_array *array = ta_writable_array(invocation, obj->value.array, (double)(uint32_t)top[0].bits);
+    if (array == NULL) return false;
+    ta_key key = ta_index_key(top[1].number);
+    const ta_key *stored = ta_stored_key(&array->elements, &key);
+    if (stored == NULL || stored->read_only || stored->host_owned) return false;
+    uint64_t *slot = &array->elements.values[(const ta_key_entry *)(const void *)stored - array->elements.entries];
+    if (ta_tag_kind(*slot) == TA_ACCESSOR) return false;
+    ta_binary64 value = top[2];
+    *slot = value.bits;
+    invocation->hot.value_count -= 3;
+    return ta_push_slot(invocation, value);
+}
+
 /* Dispatches an imported intrinsic by jump table so step mode hits hot operations in one branch. */
 bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
 {
@@ -1354,8 +1378,10 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
         return name == TA_NAME_COUNT ? ta_runtime_error(invocation, TA_TINYSCRIPT_TRAP) :
             ta_push(invocation, TA_NAME_REFERENCE + (int32_t)name);
     }
-    case TA_INTRINSIC_PROPERTY_READ: case TA_INTRINSIC_PROPERTY_WRITE: case TA_INTRINSIC_PROPERTY_HAS:
-    case TA_INTRINSIC_ARRAY_LOOKUP_METHOD:
+    case TA_INTRINSIC_PROPERTY_WRITE:
+        if (ta_sparse_element_write(invocation)) return true;
+        return ta_vm_property_on(invocation, intrinsic, NULL);
+    case TA_INTRINSIC_PROPERTY_READ: case TA_INTRINSIC_PROPERTY_HAS: case TA_INTRINSIC_ARRAY_LOOKUP_METHOD:
         return ta_vm_property_on(invocation, intrinsic, NULL);
     case TA_INTRINSIC_SHAPE_READ: case TA_INTRINSIC_OBJECT_READ_FIELD: case TA_INTRINSIC_VALUE_READ_FIELD: {
         bool hinted = intrinsic == TA_INTRINSIC_SHAPE_READ;
