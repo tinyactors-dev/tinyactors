@@ -25,6 +25,7 @@ const undoFrame = buildFrame(actor.getSnapshot());
 
 // Verify Mate-in-1 preset + one-click mate
 dispatch({ type: "PRESET", name: "mate-in-1" });
+const presetSelected = buildFrame(actor.getSnapshot());
 dispatch({ type: "SELECT", sq: 13 });
 const presetMate = buildFrame(actor.getSnapshot());
 
@@ -32,8 +33,13 @@ console.log(JSON.stringify({
   invalidRejected: rejected,
   squares,
   mateState: mateFrame.state,
+  matePath: mateFrame.statePath,
   winner: mateFrame.winner,
   moves: mateFrame.moves,
   afterUndoState: undoFrame.state,
+  afterUndoPath: undoFrame.statePath,
+  presetSelectedPath: presetSelected.statePath,
+  presetSelectedPiece: presetSelected.machine.context.selected,
   presetMateState: presetMate.state,
+  machineRoot: presetMate.machine.tree.id,
 }, null, 2));

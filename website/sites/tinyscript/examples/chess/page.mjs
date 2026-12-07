@@ -245,6 +245,110 @@ class ChessSandbox {
   }
 }
 
+function escapeHTML(str) {
+  return String(str)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function findNodeByID(node, id) {
+  if (!node) return null;
+  if (node.id === id) return node;
+  for (const child of node.children || []) {
+    const found = findNodeByID(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+function deepestActiveID(machine) {
+  if (!machine || !machine.activeIDs || machine.activeIDs.length === 0) return null;
+  return machine.activeIDs[machine.activeIDs.length - 1];
+}
+
+function renderTreeNode(node, parentInitial, selectedID, collapsedSet) {
+  const hasChildren = Array.isArray(node.children) && node.children.length > 0;
+  const isCollapsed = hasChildren && collapsedSet.has(node.id);
+  const isSelected = node.id === selectedID;
+  const isInitial = parentInitial !== null && parentInitial === node.key;
+  const rowClasses = [
+    "xtree__row",
+    node.active ? "xtree__row--active" : "",
+    isSelected ? "xtree__row--selected" : "",
+  ].filter(Boolean).join(" ");
+
+  const toggle = hasChildren
+    ? `<button type="button" class="xtree__toggle" data-tree-toggle="${escapeHTML(node.id)}" aria-label="${isCollapsed ? "Expand" : "Collapse"} ${escapeHTML(node.key)}" aria-expanded="${isCollapsed ? "false" : "true"}">${isCollapsed ? "▸" : "▾"}</button>`
+    : `<span class="xtree__spacer" aria-hidden="true"></span>`;
+
+  const badges = [];
+  if (isInitial) badges.push(`<span class="xtree__badge">initial</span>`);
+  if (node.type === "compound") badges.push(`<span class="xtree__badge">compound</span>`);
+  if (Array.isArray(node.events) && node.events.length > 0) {
+    badges.push(`<span class="xtree__events">${node.events.map((ev) => `<code>${escapeHTML(ev)}</code>`).join("")}</span>`);
+  }
+
+  let childrenHTML = "";
+  if (hasChildren && !isCollapsed) {
+    childrenHTML = `<ul class="xtree__list" role="group">${node.children.map((ch) => renderTreeNode(ch, node.initial, selectedID, collapsedSet)).join("")}</ul>`;
+  }
+
+  return `<li class="xtree__item" role="treeitem" aria-selected="${isSelected ? "true" : "false"}"${hasChildren ? ` aria-expanded="${isCollapsed ? "false" : "true"}"` : ""}>
+    <div class="${rowClasses}">
+      ${toggle}
+      <button type="button" class="xtree__node" data-tree-select="${escapeHTML(node.id)}">
+        <span class="xtree__dot${node.active ? " xtree__dot--on" : ""}" aria-hidden="true"></span>
+        <span class="xtree__key">${escapeHTML(node.key)}</span>
+        <span class="xtree__meta">${badges.join("")}</span>
+      </button>
+    </div>
+    ${childrenHTML}
+  </li>`;
+}
+
+function formatContextScalar(value) {
+  if (value === null) return `<span class="xctx__null">null</span>`;
+  if (typeof value === "boolean") return `<span class="xctx__bool">${value ? "true" : "false"}</span>`;
+  if (typeof value === "number") return `<span class="xctx__num">${value}</span>`;
+  return `<span class="xctx__str">"${escapeHTML(value)}"</span>`;
+}
+
+function renderContextRows(ctx, prevCtx, expandedKeys) {
+  if (!ctx || typeof ctx !== "object") return "";
+  return Object.entries(ctx).map(([key, value]) => {
+    const prevVal = prevCtx ? prevCtx[key] : value;
+    const changed = prevCtx !== null && JSON.stringify(prevVal) !== JSON.stringify(value);
+    const cls = `xctx__row${changed ? " xctx__row--changed" : ""}`;
+    if (Array.isArray(value)) {
+      const open = expandedKeys.has(key);
+      const preview = value.length === 0
+        ? `<span class="xctx__muted">[]</span>`
+        : `[${value.slice(0, 6).map((item) => `"${escapeHTML(item)}"`).join(", ")}${value.length > 6 ? `, +${value.length - 6}` : ""}]`;
+      const body = open && value.length > 0
+        ? `<div class="xctx__array">${value.map((item, idx) => `<span class="xctx__elem"><span class="xctx__idx">${idx}:</span> ${formatContextScalar(item)}</span>`).join("")}</div>`
+        : "";
+      return `<div class="${cls}">
+        <button type="button" class="xctx__expand" data-ctx-toggle="${escapeHTML(key)}" aria-expanded="${open ? "true" : "false"}">
+          <span class="xctx__chev">${value.length > 0 ? (open ? "▾" : "▸") : "·"}</span>
+          <span class="xctx__key">${escapeHTML(key)}</span>
+          <span class="xctx__count">Array(${value.length})</span>
+          <span class="xctx__val">${preview}</span>
+        </button>
+        ${body}
+      </div>`;
+    }
+    return `<div class="${cls}">
+      <div class="xctx__entry">
+        <span class="xctx__chev" aria-hidden="true">·</span>
+        <span class="xctx__key">${escapeHTML(key)}</span>
+        <span class="xctx__val">${formatContextScalar(value)}</span>
+      </div>
+    </div>`;
+  }).join("");
+}
+
 export function mount(root) {
   root.innerHTML = "";
   const shell = document.createElement("div");
@@ -253,7 +357,7 @@ export function mount(root) {
     <div class="chess-demo__stage">
       <div class="chess-demo__topbar">
         <span class="chess-demo__status" data-chess-status>Loading tinyscript sandbox…</span>
-        <span class="chess-demo__state" data-chess-state>booting</span>
+        <button type="button" class="chess-demo__state" data-chess-state data-chess-action="toggle-tree" aria-pressed="false" title="Browse live XState v6 state tree & context">booting</button>
       </div>
       <div class="chess-demo__board-host" data-chess-board>
         <div class="chess-demo__loading">Preparing precompiled XState v6 + hono/jsx + Valibot image…</div>
@@ -266,51 +370,87 @@ export function mount(root) {
         <button type="button" class="ta-btn ta-btn--primary chess-demo__btn" data-chess-action="mate-in-1" disabled>Mate in 1</button>
         <button type="button" class="ta-btn ta-btn--secondary chess-demo__btn" data-chess-action="undo" disabled>Undo</button>
         <button type="button" class="ta-btn ta-btn--secondary chess-demo__btn" data-chess-action="reset" disabled>New game</button>
+        <button type="button" class="ta-btn ta-btn--secondary chess-demo__btn chess-demo__btn--tree" data-chess-action="toggle-tree" aria-pressed="false" disabled>State tree</button>
       </div>
     </div>
 
-    <aside class="chess-demo__inspector" aria-label="Live sandbox telemetry">
-      <div class="chess-demo__stack" aria-label="Libraries running inside sandbox">
-        <span class="chess-pill chess-pill--accent">tinyscript sandbox</span>
-        <span class="chess-pill">xstate@6</span>
-        <span class="chess-pill">hono/jsx</span>
-        <span class="chess-pill">valibot</span>
+    <aside class="chess-demo__inspector" aria-label="Live sandbox inspector">
+      <div class="chess-demo__inspector-head">
+        <div class="chess-demo__stack" aria-label="Libraries running inside sandbox">
+          <span class="chess-pill chess-pill--accent">tinyscript sandbox</span>
+          <span class="chess-pill">xstate@6</span>
+          <span class="chess-pill">hono/jsx</span>
+          <span class="chess-pill">valibot</span>
+        </div>
+        <div class="chess-tabs" role="tablist" aria-label="Inspector view">
+          <button type="button" class="chess-tabs__btn is-active" role="tab" aria-selected="true" data-inspector-tab="telemetry">Telemetry</button>
+          <button type="button" class="chess-tabs__btn" role="tab" aria-selected="false" data-inspector-tab="tree">State tree</button>
+        </div>
       </div>
 
-      <dl class="chess-metrics">
-        <div class="chess-metric">
-          <dt>Last move</dt>
-          <dd data-metric-ms>—</dd>
-        </div>
-        <div class="chess-metric">
-          <dt>Fuel spent</dt>
-          <dd data-metric-fuel>—</dd>
-        </div>
-        <div class="chess-metric">
-          <dt>Heap after GC</dt>
-          <dd data-metric-heap>—</dd>
-        </div>
-        <div class="chess-metric">
-          <dt>CBOR frame</dt>
-          <dd data-metric-cbor>—</dd>
-        </div>
-      </dl>
+      <div class="chess-view" data-inspector-view="telemetry">
+        <dl class="chess-metrics">
+          <div class="chess-metric">
+            <dt>Last move</dt>
+            <dd data-metric-ms>—</dd>
+          </div>
+          <div class="chess-metric">
+            <dt>Fuel spent</dt>
+            <dd data-metric-fuel>—</dd>
+          </div>
+          <div class="chess-metric">
+            <dt>Heap after GC</dt>
+            <dd data-metric-heap>—</dd>
+          </div>
+          <div class="chess-metric">
+            <dt>CBOR frame</dt>
+            <dd data-metric-cbor>—</dd>
+          </div>
+        </dl>
 
-      <div class="chess-panel">
-        <div class="chess-panel__head">Last CBOR host effect</div>
-        <pre class="chess-effect" data-chess-effect>Waiting for first chess.render effect…</pre>
+        <div class="chess-panel">
+          <div class="chess-panel__head">Last CBOR host effect</div>
+          <pre class="chess-effect" data-chess-effect>Waiting for first chess.render effect…</pre>
+        </div>
+
+        <div class="chess-panel">
+          <div class="chess-panel__head">Move log</div>
+          <p class="chess-moves" data-chess-moves>Loading…</p>
+        </div>
+
+        <details class="chess-source">
+          <summary>Inspect guest source (XState v6 + hono/jsx + Valibot)</summary>
+          <pre class="chess-source__code" data-chess-source>Loading /examples/chess/app.js…</pre>
+        </details>
       </div>
 
-      <div class="chess-panel">
-        <div class="chess-panel__head">Move log</div>
-        <p class="chess-moves" data-chess-moves>Loading…</p>
+      <div class="chess-view" data-inspector-view="tree" hidden>
+        <div class="chess-panel xtree-panel">
+          <div class="xtree-panel__head">
+            <span class="chess-panel__head">XState v6 configuration</span>
+            <span class="xtree-panel__status" data-xstate-status>—</span>
+          </div>
+          <div class="xtree-panel__value" data-xstate-value>—</div>
+          <div class="xtree-panel__tags" data-xstate-tags></div>
+          <ul class="xtree" role="tree" aria-label="XState state machine tree" data-xstate-tree></ul>
+        </div>
       </div>
-
-      <details class="chess-source">
-        <summary>Inspect guest source (XState v6 + hono/jsx + Valibot)</summary>
-        <pre class="chess-source__code" data-chess-source>Loading /examples/chess/app.js…</pre>
-      </details>
     </aside>
+
+    <div class="chess-tree-drawer" data-inspector-drawer="tree" hidden>
+      <div class="chess-panel xnode-panel" data-xstate-node>
+        <div class="chess-panel__head">Selected state node</div>
+        <div class="xnode-panel__body">Click any state node above to inspect its XState configuration.</div>
+      </div>
+
+      <div class="chess-panel xctx-panel">
+        <div class="xtree-panel__head">
+          <span class="chess-panel__head">Live machine context</span>
+          <span class="xctx-panel__hint">snapshot.context</span>
+        </div>
+        <div class="xctx" data-xstate-context></div>
+      </div>
+    </div>
   `;
   root.appendChild(shell);
 
@@ -329,15 +469,90 @@ export function mount(root) {
   const undoBtn = shell.querySelector('[data-chess-action="undo"]');
   const resetBtn = shell.querySelector('[data-chess-action="reset"]');
   const mateBtn = shell.querySelector('[data-chess-action="mate-in-1"]');
+  const treeToggleBtns = shell.querySelectorAll('[data-chess-action="toggle-tree"]');
+  const tabBtns = shell.querySelectorAll("[data-inspector-tab]");
+  const telemetryView = shell.querySelector('[data-inspector-view="telemetry"]');
+  const treeView = shell.querySelector('[data-inspector-view="tree"]');
+  const treeDrawer = shell.querySelector('[data-inspector-drawer="tree"]');
+  const xStatusEl = shell.querySelector("[data-xstate-status]");
+  const xValueEl = shell.querySelector("[data-xstate-value]");
+  const xTagsEl = shell.querySelector("[data-xstate-tags]");
+  const xTreeEl = shell.querySelector("[data-xstate-tree]");
+  const xNodeEl = shell.querySelector("[data-xstate-node]");
+  const xContextEl = shell.querySelector("[data-xstate-context]");
 
   const sandbox = new ChessSandbox();
   let busy = false;
+  let activeView = "telemetry";
+  let lastMachine = null;
+  let prevContext = null;
+  let selectedNodeID = null;
+  let pinnedNodeID = null;
+  const collapsedNodes = new Set();
+  const expandedContextKeys = new Set(["legalTargets"]);
+
+  function setInspectorView(view) {
+    activeView = view;
+    const isTree = view === "tree";
+    telemetryView.hidden = isTree;
+    treeView.hidden = !isTree;
+    treeDrawer.hidden = !isTree;
+    for (const btn of tabBtns) {
+      const on = btn.dataset.inspectorTab === view;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    }
+    for (const btn of treeToggleBtns) {
+      btn.setAttribute("aria-pressed", isTree ? "true" : "false");
+      btn.classList.toggle("is-active", isTree);
+    }
+  }
+
+  function renderSelectedNode(machine) {
+    const node = findNodeByID(machine.tree, selectedNodeID) || findNodeByID(machine.tree, deepestActiveID(machine));
+    if (!node) return;
+    const tagsHTML = node.tags && node.tags.length > 0
+      ? node.tags.map((t) => `<span class="xtree__tag">${escapeHTML(t)}</span>`).join("")
+      : `<span class="xctx__muted">none</span>`;
+    const eventsHTML = node.events && node.events.length > 0
+      ? node.events.map((ev) => `<code class="xnode__event">${escapeHTML(ev)}</code>`).join("")
+      : `<span class="xctx__muted">inherited from parent</span>`;
+    xNodeEl.innerHTML = `
+      <div class="xtree-panel__head">
+        <span class="chess-panel__head">Selected state node</span>
+        <span class="xnode__state ${node.active ? "xnode__state--on" : ""}">${node.active ? "in snapshot.nodes" : "inactive"}</span>
+      </div>
+      <dl class="xnode__grid">
+        <div><dt>id</dt><dd><code>#${escapeHTML(node.id)}</code></dd></div>
+        <div><dt>type</dt><dd><code>${escapeHTML(node.type)}</code>${node.initial ? ` · initial → <code>${escapeHTML(node.initial)}</code>` : ""}</dd></div>
+        <div><dt>tags</dt><dd>${tagsHTML}</dd></div>
+        <div><dt>on</dt><dd>${eventsHTML}</dd></div>
+      </dl>
+    `;
+  }
+
+  function renderStateTree(machine, previousCtx) {
+    if (!machine) return;
+    if (!pinnedNodeID || !findNodeByID(machine.tree, pinnedNodeID)) {
+      selectedNodeID = deepestActiveID(machine);
+    } else {
+      selectedNodeID = pinnedNodeID;
+    }
+    xStatusEl.textContent = `${machine.id} · ${machine.status}`;
+    xValueEl.innerHTML = `<span class="xtree-panel__label">value</span><code>${escapeHTML(JSON.stringify(machine.value))}</code>`;
+    xTagsEl.innerHTML = (machine.tags || []).length > 0
+      ? machine.tags.map((t) => `<span class="xtree__tag">#${escapeHTML(t)}</span>`).join("")
+      : "";
+    xTreeEl.innerHTML = renderTreeNode(machine.tree, null, selectedNodeID, collapsedNodes);
+    renderSelectedNode(machine);
+    xContextEl.innerHTML = renderContextRows(machine.context, previousCtx, expandedContextKeys);
+  }
 
   function applyResult(res, lastActionLabel) {
     const { frame } = res;
     boardHost.innerHTML = frame.html;
     statusEl.textContent = statusHeadline(frame);
-    stateEl.textContent = `xstate: ${frame.state}`;
+    stateEl.textContent = `xstate: ${frame.statePath || frame.state}`;
     stateEl.dataset.state = frame.state;
     capWEl.textContent = frame.capturedW ? `White captured: ${frame.capturedW}` : "";
     capBEl.textContent = frame.capturedB ? `Black captured: ${frame.capturedB}` : "";
@@ -348,14 +563,58 @@ export function mount(root) {
     cborEl.textContent = formatBytes(res.cborBytes);
 
     effectEl.textContent =
-      `← [1, ${res.reqID}, "${res.method}", { state: "${frame.state}", turn: "${frame.turn}", html: ${frame.html.length} B }]\n` +
+      `← [1, ${res.reqID}, "${res.method}", { state: "${frame.statePath || frame.state}", turn: "${frame.turn}", html: ${frame.html.length} B }]\n` +
       `→ ${lastActionLabel}`;
     movesEl.textContent = formatMoves(frame.moves);
+
+    if (frame.machine) {
+      const previousCtx = lastMachine ? lastMachine.context : null;
+      lastMachine = frame.machine;
+      prevContext = previousCtx;
+      renderStateTree(frame.machine, previousCtx);
+    }
 
     undoBtn.disabled = !frame.canUndo;
     resetBtn.disabled = false;
     mateBtn.disabled = false;
+    for (const btn of treeToggleBtns) btn.disabled = false;
   }
+
+  for (const btn of tabBtns) {
+    btn.addEventListener("click", () => setInspectorView(btn.dataset.inspectorTab));
+  }
+  for (const btn of treeToggleBtns) {
+    btn.addEventListener("click", () => {
+      setInspectorView(activeView === "tree" ? "telemetry" : "tree");
+    });
+  }
+
+  xTreeEl.addEventListener("click", (event) => {
+    const toggleBtn = event.target.closest("[data-tree-toggle]");
+    if (toggleBtn && lastMachine) {
+      const id = toggleBtn.dataset.treeToggle;
+      if (collapsedNodes.has(id)) collapsedNodes.delete(id);
+      else collapsedNodes.add(id);
+      renderStateTree(lastMachine, prevContext);
+      return;
+    }
+    const selectBtn = event.target.closest("[data-tree-select]");
+    if (selectBtn && lastMachine) {
+      const id = selectBtn.dataset.treeSelect;
+      pinnedNodeID = id === deepestActiveID(lastMachine) ? null : id;
+      selectedNodeID = id;
+      renderStateTree(lastMachine, prevContext);
+    }
+  });
+
+  xContextEl.addEventListener("click", (event) => {
+    const toggleBtn = event.target.closest("[data-ctx-toggle]");
+    if (!toggleBtn || !lastMachine) return;
+    const key = toggleBtn.dataset.ctxToggle;
+    if (expandedContextKeys.has(key)) expandedContextKeys.delete(key);
+    else expandedContextKeys.add(key);
+    xContextEl.innerHTML = renderContextRows(lastMachine.context, prevContext, expandedContextKeys);
+  });
 
   function dispatch(action, label) {
     if (busy) return;

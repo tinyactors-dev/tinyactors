@@ -273,9 +273,9 @@ function playMove(context, from, to) {
   };
 
   if (!anyLegal) {
-    return { target: inCheck ? "checkmate" : "stalemate", context: nextContext };
+    return { target: inCheck ? "#hotseat-chess.finished.checkmate" : "#hotseat-chess.finished.stalemate", context: nextContext };
   }
-  return { target: inCheck ? "check" : "playing", context: nextContext };
+  return { target: inCheck ? "#hotseat-chess.active.check.idle" : "#hotseat-chess.active.playing.idle", context: nextContext };
 }
 
 function mateInOneContext() {
@@ -287,14 +287,21 @@ function mateInOneContext() {
   return { ...ctx, selected: 31, legalTargets: legalMovesFor(ctx.board, 31, ctx.castling, ctx.enPassant) };
 }
 
+function phaseTarget(inCheck, leaf) {
+  return inCheck ? `#hotseat-chess.active.check.${leaf}` : `#hotseat-chess.active.playing.${leaf}`;
+}
+
 function handleSelect(context, sq) {
   if (typeof sq !== "number" || sq < 0 || sq > 63) return { context };
   if (context.selected !== -1 && context.legalTargets.includes(sq)) {
     return playMove(context, context.selected, sq);
   }
   if (pieceColor(context.board[sq]) === context.turn) {
-    if (sq === context.selected) return { context: { ...context, selected: -1, legalTargets: [] } };
+    if (sq === context.selected) {
+      return { target: phaseTarget(context.inCheck, "idle"), context: { ...context, selected: -1, legalTargets: [] } };
+    }
     return {
+      target: phaseTarget(context.inCheck, "pieceSelected"),
       context: {
         ...context,
         selected: sq,
@@ -302,7 +309,7 @@ function handleSelect(context, sq) {
       },
     };
   }
-  return { context: { ...context, selected: -1, legalTargets: [] } };
+  return { target: phaseTarget(context.inCheck, "idle"), context: { ...context, selected: -1, legalTargets: [] } };
 }
 
 function handleUndo(context) {
@@ -315,58 +322,178 @@ function handleUndo(context) {
     winner: "",
     history: context.history.slice(0, -1),
   };
-  return { target: prev.inCheck ? "check" : "playing", context: nextContext };
+  return { target: phaseTarget(prev.inCheck, "idle"), context: nextContext };
 }
 
 export const chessMachine = createMachine({
   id: "hotseat-chess",
-  initial: "playing",
+  initial: "active",
   context: freshContext(),
+  on: {
+    UNDO: ({ context }) => handleUndo(context),
+    RESET: () => ({ target: "#hotseat-chess.active.playing.idle", context: freshContext() }),
+    PRESET: ({ event }) =>
+      event.name === "mate-in-1"
+        ? { target: "#hotseat-chess.active.playing.pieceSelected", context: mateInOneContext() }
+        : { target: "#hotseat-chess.active.playing.idle", context: freshContext() },
+  },
   states: {
-    playing: {
-      on: {
-        SELECT: ({ context, event }) => handleSelect(context, event.sq),
-        UNDO: ({ context }) => handleUndo(context),
-        RESET: () => ({ target: "playing", context: freshContext() }),
-        PRESET: ({ event }) => ({
-          target: "playing",
-          context: event.name === "mate-in-1" ? mateInOneContext() : freshContext(),
-        }),
+    active: {
+      initial: "playing",
+      states: {
+        playing: {
+          initial: "idle",
+          states: {
+            idle: {
+              tags: ["interactive"],
+              on: {
+                SELECT: ({ context, event }) => handleSelect(context, event.sq),
+              },
+            },
+            pieceSelected: {
+              tags: ["interactive", "awaiting-target"],
+              on: {
+                SELECT: ({ context, event }) => handleSelect(context, event.sq),
+              },
+            },
+          },
+        },
+        check: {
+          initial: "idle",
+          tags: ["in-check"],
+          states: {
+            idle: {
+              tags: ["interactive"],
+              on: {
+                SELECT: ({ context, event }) => handleSelect(context, event.sq),
+              },
+            },
+            pieceSelected: {
+              tags: ["interactive", "awaiting-target"],
+              on: {
+                SELECT: ({ context, event }) => handleSelect(context, event.sq),
+              },
+            },
+          },
+        },
       },
     },
-    check: {
-      on: {
-        SELECT: ({ context, event }) => handleSelect(context, event.sq),
-        UNDO: ({ context }) => handleUndo(context),
-        RESET: () => ({ target: "playing", context: freshContext() }),
-        PRESET: ({ event }) => ({
-          target: "playing",
-          context: event.name === "mate-in-1" ? mateInOneContext() : freshContext(),
-        }),
-      },
-    },
-    checkmate: {
-      on: {
-        UNDO: ({ context }) => handleUndo(context),
-        RESET: () => ({ target: "playing", context: freshContext() }),
-        PRESET: ({ event }) => ({
-          target: "playing",
-          context: event.name === "mate-in-1" ? mateInOneContext() : freshContext(),
-        }),
-      },
-    },
-    stalemate: {
-      on: {
-        UNDO: ({ context }) => handleUndo(context),
-        RESET: () => ({ target: "playing", context: freshContext() }),
-        PRESET: ({ event }) => ({
-          target: "playing",
-          context: event.name === "mate-in-1" ? mateInOneContext() : freshContext(),
-        }),
+    finished: {
+      initial: "checkmate",
+      tags: ["terminal"],
+      states: {
+        checkmate: {
+          tags: ["checkmate"],
+        },
+        stalemate: {
+          tags: ["stalemate"],
+        },
       },
     },
   },
 });
+
+function boardToFEN(ctx) {
+  const ranks = [];
+  for (let r = 0; r < 8; r++) {
+    let row = "";
+    let empty = 0;
+    for (let c = 0; c < 8; c++) {
+      const ch = ctx.board[r * 8 + c];
+      if (ch === ".") {
+        empty++;
+      } else {
+        if (empty > 0) {
+          row += String(empty);
+          empty = 0;
+        }
+        row += ch;
+      }
+    }
+    if (empty > 0) row += String(empty);
+    ranks.push(row);
+  }
+  const ep = ctx.enPassant === -1 ? "-" : sqName(ctx.enPassant);
+  return `${ranks.join("/")} ${ctx.turn} ${ctx.castling || "-"} ${ep}`;
+}
+
+function formatStatePath(value) {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object") {
+    const parts = [];
+    for (const key of Object.keys(value)) {
+      const rest = formatStatePath(value[key]);
+      parts.push(rest ? `${key}.${rest}` : key);
+    }
+    return parts.join(", ");
+  }
+  return String(value);
+}
+
+function leafPhase(snapshot) {
+  if (snapshot.hasTag("checkmate")) return "checkmate";
+  if (snapshot.hasTag("stalemate")) return "stalemate";
+  if (snapshot.hasTag("in-check")) return "check";
+  return "playing";
+}
+
+function serializeStateNode(node, activeIDs) {
+  const children = [];
+  if (node.states) {
+    for (const key of Object.keys(node.states)) {
+      children.push(serializeStateNode(node.states[key], activeIDs));
+    }
+  }
+  let initialKey = null;
+  if (node.initial && node.initial.target && node.initial.target[0]) {
+    initialKey = node.initial.target[0].key;
+  }
+  const tags = [];
+  if (node.tags) {
+    for (const tag of node.tags) tags.push(tag);
+  }
+  return {
+    id: node.id,
+    key: node.key,
+    type: node.type,
+    initial: initialKey,
+    active: activeIDs.includes(node.id),
+    tags,
+    events: node.on ? Object.keys(node.on) : [],
+    children,
+  };
+}
+
+function serializeMachine(snapshot) {
+  const ctx = snapshot.context;
+  const activeIDs = snapshot.nodes.map((node) => node.id);
+  const tags = [];
+  if (snapshot.tags) {
+    for (const tag of snapshot.tags) tags.push(tag);
+  }
+  return {
+    id: snapshot.machine.id,
+    status: snapshot.status,
+    value: snapshot.value,
+    path: formatStatePath(snapshot.value),
+    activeIDs,
+    tags,
+    tree: serializeStateNode(snapshot.machine.root, activeIDs),
+    context: {
+      turn: ctx.turn === "w" ? "white" : "black",
+      selected: ctx.selected === -1 ? null : sqName(ctx.selected),
+      legalTargets: ctx.legalTargets.map((sq) => sqName(sq)),
+      inCheck: ctx.inCheck,
+      winner: ctx.winner === "" ? null : ctx.winner === "w" ? "white" : "black",
+      castling: ctx.castling || "-",
+      enPassant: ctx.enPassant === -1 ? null : sqName(ctx.enPassant),
+      lastMove: ctx.lastMove ? [sqName(ctx.lastMove[0]), sqName(ctx.lastMove[1])] : null,
+      moveCount: ctx.moves.length,
+      historyDepth: ctx.history.length,
+      fen: boardToFEN(ctx),
+    },
+  };
+}
 
 export function renderBoardHTML(snapshot) {
   const ctx = snapshot.context;
@@ -413,9 +540,11 @@ export function renderBoardHTML(snapshot) {
 
 export function buildFrame(snapshot) {
   const ctx = snapshot.context;
+  const machine = serializeMachine(snapshot);
   return {
     html: renderBoardHTML(snapshot),
-    state: String(snapshot.value),
+    state: leafPhase(snapshot),
+    statePath: machine.path,
     turn: ctx.turn,
     inCheck: ctx.inCheck,
     winner: ctx.winner,
@@ -423,6 +552,7 @@ export function buildFrame(snapshot) {
     moves: ctx.moves,
     capturedW: ctx.capturedW.map((p) => GLYPHS[p]).join(""),
     capturedB: ctx.capturedB.map((p) => GLYPHS[p]).join(""),
+    machine,
   };
 }
 

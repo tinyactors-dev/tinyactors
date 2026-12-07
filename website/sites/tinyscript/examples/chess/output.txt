@@ -2,6 +2,7 @@
   "invalidRejected": true,
   "squares": 64,
   "mateState": "checkmate",
+  "matePath": "finished.checkmate",
   "winner": "w",
   "moves": [
     "e4",
@@ -13,5 +14,9 @@
     "Qxf7#"
   ],
   "afterUndoState": "playing",
-  "presetMateState": "checkmate"
+  "afterUndoPath": "active.playing.idle",
+  "presetSelectedPath": "active.playing.pieceSelected",
+  "presetSelectedPiece": "h5",
+  "presetMateState": "checkmate",
+  "machineRoot": "hotseat-chess"
 }
