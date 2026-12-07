@@ -327,7 +327,7 @@ void ta_intl_emit(ta_intl_output *out, uint32_t type, ta_bytes units)
     uint32_t start = out->units.length;
     ta_intl_append(&out->units, units);
     if (out->units.failed) return;
-    if (out->count && out->spans[out->count - 1].type == type && type == TA_INTL_SPAN_LITERAL && out->spans[out->count - 1].source == out->source) {
+    if (out->count && out->spans[out->count - 1].type == type && (type == TA_INTL_SPAN_LITERAL || type == TA_INTL_SPAN_COMPACT) && out->spans[out->count - 1].source == out->source) {
         out->spans[out->count - 1].end = out->units.length;
         return;
     }
@@ -342,11 +342,19 @@ void ta_intl_emit(ta_intl_output *out, uint32_t type, ta_bytes units)
     out->spans[out->count++] = (ta_intl_span){.type = (uint8_t)type, .source = out->source, .start = start, .end = out->units.length};
 }
 
-/* ASCII digits as UTF-16 units, in the output's arena. */
-static ta_bytes ta_intl_ascii_units(ta_intl_output *out, ta_bytes ascii)
+/* ASCII digits as UTF-16 units in a numbering system's digits (NULL for ASCII's), in the output's
+ * arena. */
+static ta_bytes ta_intl_ascii_units(ta_intl_output *out, ta_bytes ascii, const uint32_t *digits)
 {
     ta_intl_text text = {.arena = out->units.arena};
-    for (size_t i = 0; i < ascii.length; ++i) ta_intl_put_unit(&text, ascii.data[i]);
+    for (size_t i = 0; i < ascii.length; ++i) {
+        uint32_t unit = digits && ascii.data[i] >= '0' && ascii.data[i] <= '9' ? digits[ascii.data[i] - '0'] : ascii.data[i];
+        if (unit >= 0x10000) {
+            ta_intl_put_unit(&text, 0xd800 + ((unit - 0x10000) >> 10));
+            unit = 0xdc00 + ((unit - 0x10000) & 0x3ff);
+        }
+        ta_intl_put_unit(&text, unit);
+    }
     if (text.failed) out->units.failed = true;
     return ta_intl_bytes(&text);
 }
@@ -387,7 +395,7 @@ static void ta_intl_emit_integer(ta_intl_output *out, const ta_intl_number_parts
     uint32_t primary = parts->primary, secondary = parts->secondary ? parts->secondary : parts->primary;
     bool grouped = primary && parts->minimum_grouping && length >= primary + parts->minimum_grouping;
     if (!grouped) {
-        ta_intl_emit(out, TA_INTL_SPAN_INTEGER, ta_intl_ascii_units(out, integer));
+        ta_intl_emit(out, TA_INTL_SPAN_INTEGER, ta_intl_ascii_units(out, integer, parts->symbols->digits));
         return;
     }
     /* The groups from the left: the first takes what the others leave. */
@@ -397,17 +405,28 @@ static void ta_intl_emit_integer(ta_intl_output *out, const ta_intl_number_parts
     size_t at = 0;
     while (at < length) {
         size_t size = at == 0 ? first : length - at == primary ? primary : secondary;
-        ta_intl_emit(out, TA_INTL_SPAN_INTEGER, ta_intl_ascii_units(out, (ta_bytes){integer.data + at, size}));
+        ta_intl_emit(out, TA_INTL_SPAN_INTEGER, ta_intl_ascii_units(out, (ta_bytes){integer.data + at, size}, parts->symbols->digits));
         at += size;
         if (at < length) ta_intl_emit(out, TA_INTL_SPAN_GROUP, parts->symbols->group);
     }
+}
+
+/* Whether a pattern's affix (UTF-16 units) has the minus sign's placeholder. */
+static bool ta_intl_has_minus(ta_bytes units)
+{
+    for (size_t i = 0; i + 1 < units.length; i += 2)
+        if (units.data[i] == '-' && !units.data[i + 1]) return true;
+    return false;
 }
 
 void ta_intl_format_number(ta_intl_output *out, const ta_intl_number_parts *parts)
 {
     const ta_intl_pattern *affixes = parts->affixes;
     const ta_intl_symbols *symbols = parts->symbols;
-    bool explicit_negative = affixes->negative && parts->sign != TA_INTL_SIGN_NONE;
+    /* A plus sign takes the negative subpattern only when it has a minus to show it in place of:
+     * accounting's "(¤#)" keeps the positive pattern with a plus before it. */
+    bool explicit_negative = affixes->negative && (parts->sign == TA_INTL_SIGN_MINUS ||
+        (parts->sign == TA_INTL_SIGN_PLUS && (ta_intl_has_minus(affixes->negative_prefix) || ta_intl_has_minus(affixes->negative_suffix))));
     ta_bytes prefix = explicit_negative ? affixes->negative_prefix : affixes->prefix;
     ta_bytes suffix = explicit_negative ? affixes->negative_suffix : affixes->suffix;
     ta_intl_symbols swapped;
@@ -427,7 +446,7 @@ void ta_intl_format_number(ta_intl_output *out, const ta_intl_number_parts *part
         ta_intl_emit_integer(out, parts);
         if (parts->number->fraction.length) {
             ta_intl_emit(out, TA_INTL_SPAN_DECIMAL, symbols->decimal);
-            ta_intl_emit(out, TA_INTL_SPAN_FRACTION, ta_intl_ascii_units(out, parts->number->fraction));
+            ta_intl_emit(out, TA_INTL_SPAN_FRACTION, ta_intl_ascii_units(out, parts->number->fraction, parts->symbols->digits));
         }
         if (parts->scientific) {
             ta_intl_emit(out, TA_INTL_SPAN_EXPONENT_SEPARATOR, symbols->exponential);
@@ -435,7 +454,7 @@ void ta_intl_format_number(ta_intl_output *out, const ta_intl_number_parts *part
             uint8_t digits[12];
             uint32_t magnitude = (uint32_t)(parts->exponent < 0 ? -(int64_t)parts->exponent : parts->exponent), at = sizeof digits;
             do digits[--at] = (uint8_t)('0' + magnitude % 10); while ((magnitude /= 10) != 0);
-            ta_intl_emit(out, TA_INTL_SPAN_EXPONENT_INTEGER, ta_intl_ascii_units(out, (ta_bytes){digits + at, sizeof digits - at}));
+            ta_intl_emit(out, TA_INTL_SPAN_EXPONENT_INTEGER, ta_intl_ascii_units(out, (ta_bytes){digits + at, sizeof digits - at}, parts->symbols->digits));
         }
     }
     ta_intl_emit_affix(out, suffix, &local);

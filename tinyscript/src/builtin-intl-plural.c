@@ -6,10 +6,11 @@
 
 /* A PluralRules' slots after the kind and the locale: its data, type, notation, then the digit
  * options (TA_INTL_DIGIT_*). */
-enum { TA_PR_DATA = TA_INTL_SLOT_LOCALE + 1, TA_PR_TYPE, TA_PR_NOTATION, TA_PR_DIGITS, TA_PR_SLOTS = TA_PR_DIGITS + TA_INTL_DIGIT_SLOTS };
+enum { TA_PR_DATA = TA_INTL_SLOT_LOCALE + 1, TA_PR_TYPE, TA_PR_NOTATION, TA_PR_COMPACT_DISPLAY, TA_PR_DIGITS, TA_PR_SLOTS = TA_PR_DIGITS + TA_INTL_DIGIT_SLOTS };
 
 static const char *const ta_pr_types[] = {"cardinal", "ordinal", NULL};
 static const char *const ta_pr_notations[] = {"standard", "scientific", "engineering", "compact", NULL};
+static const char *const ta_pr_compact_displays[] = {"short", "long", NULL};
 static const char *const ta_pr_matchers[] = {"lookup", "best fit", NULL};
 /* The categories in the order resolvedOptions lists them, "other" last (17.3.4). */
 static const char *const ta_pr_categories[] = {"zero", "one", "two", "few", "many", "other"};
@@ -57,18 +58,20 @@ bool ta_intl_plural_construct(ta_tinyscript_executor *state, const ta_intl_call 
     ta_intl_list requested;
     if (!ta_intl_locale_list(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &requested)) return false;
     ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher;
-    unsigned type, notation;
+    unsigned type, notation, compact_display;
     if (!ta_intl_options_object(state, &options, true) ||
         !ta_intl_string_option(state, &(ta_intl_option){options, "localeMatcher", ta_pr_matchers}, &matcher) ||
         !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "type", ta_pr_types}, 0}, &type) ||
-        !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "notation", ta_pr_notations}, 0}, &notation)) return false;
+        !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "notation", ta_pr_notations}, 0}, &notation) ||
+        !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "compactDisplay", ta_pr_compact_displays}, 0}, &compact_display))
+        return false;
     double digits[TA_INTL_DIGIT_SLOTS];
     if (!ta_intl_digit_options(state, &(ta_intl_digit_request){options, 0, 3, notation == 3}, digits)) return false;
     ta_intl_resolved resolved;
     if (!ta_intl_resolve(state, &(ta_intl_negotiation){call, &requested}, &resolved)) return false;
     if (!ta_push_slot(state, ta_pack_value(TA_NUMBER, TA_INTL_KIND_PLURALRULES)) || !ta_ascii_value(state, resolved.locale) ||
         !ta_push_slot(state, resolved.data) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, type)) ||
-        !ta_push_slot(state, ta_pack_value(TA_NUMBER, notation))) return false;
+        !ta_push_slot(state, ta_pack_value(TA_NUMBER, notation)) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, compact_display))) return false;
     for (unsigned i = 0; i < TA_INTL_DIGIT_SLOTS; ++i)
         if (!ta_push_slot(state, ta_pack_value(TA_NUMBER, digits[i]))) return false;
     return ta_intl_object(state, prototype, TA_PR_SLOTS);
@@ -118,6 +121,7 @@ static bool ta_pr_resolved_options(ta_tinyscript_executor *state, const uint64_t
     const ta_pr_field fields[] = {
         {"locale", {.bits = slots[TA_INTL_SLOT_LOCALE]}, NULL, true}, {"type", {0}, ta_pr_types[ordinal], true},
         {"notation", {0}, ta_pr_notations[notation], true},
+        {"compactDisplay", {0}, ta_pr_compact_displays[(unsigned)ta_unpack_scalar((ta_binary64){.bits = slots[TA_PR_COMPACT_DISPLAY]})], notation == 3},
         {"minimumIntegerDigits", ta_pack_value(TA_NUMBER, digit[TA_INTL_DIGIT_MIN_INTEGER]), NULL, true},
         {"minimumFractionDigits", ta_pack_value(TA_NUMBER, digit[TA_INTL_DIGIT_MIN_FRACTION]), NULL, fraction},
         {"maximumFractionDigits", ta_pack_value(TA_NUMBER, digit[TA_INTL_DIGIT_MAX_FRACTION]), NULL, fraction},

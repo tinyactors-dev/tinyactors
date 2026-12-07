@@ -28,6 +28,9 @@ const cases = [
   [{ style: "unit", unit: "kilometer", unitDisplay: "long" }, 2, "2 kilometers"], [{ style: "unit", unit: "celsius", unitDisplay: "narrow" }, 21, "21°C"],
   [{ style: "unit", unit: "liter-per-kilometer", unitDisplay: "long" }, 2, "2 liters per kilometer"],
   [{ style: "unit", unit: "gallon-per-week" }, 2, "2 gal/w"], [{ style: "unit", unit: "percent" }, 50, "50%"],
+  [{ style: "currency", currency: "USD", currencySign: "accounting", signDisplay: "always" }, 0, "+$0.00"],
+  [{ style: "currency", currency: "JPY", notation: "engineering" }, 1234.5678, "¥1.235E3"],
+  [{ numberingSystem: "hanidec" }, 1020.3, "一,〇二〇.三"], [{ numberingSystem: "adlm", minimumFractionDigits: 1 }, 12, "𞥑𞥒.𞥐"],
 ];
 
 function throws(kind, run) {
@@ -62,5 +65,14 @@ export function main() {
       !throws(RangeError, () => new Intl.NumberFormat("en", { roundingIncrement: 3 })) ||
       !throws(TypeError, () => format.formatToParts.call({}, 1)) || !throws(RangeError, () => format.formatRange(NaN, 1)))
     return 10;
+  if (JSON.stringify(new Intl.NumberFormat("en", { notation: "compact", compactDisplay: "long" }).formatToParts(987654321)) !==
+      '[{"type":"integer","value":"988"},{"type":"literal","value":" "},{"type":"compact","value":"million"}]')
+    return 11;
+  // en-US is the built-in data's own locale; a u-nu keyword stays unless the option replaces it.
+  if (new Intl.NumberFormat("en-US-u-nu-thai").resolvedOptions().locale !== "en-US-u-nu-thai" ||
+      new Intl.NumberFormat("en-u-nu-thai", { numberingSystem: "deva" }).resolvedOptions().locale !== "en")
+    return 12;
+  // A missing currency is refused before the unit is read.
+  if (!throws(TypeError, () => new Intl.NumberFormat("en", { style: "currency", unit: "test" }))) return 13;
   return 0;
 }

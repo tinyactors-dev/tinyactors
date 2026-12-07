@@ -6,10 +6,11 @@
 #include "number.h"
 
 /* A NumberFormat's slots after the kind and the locale: choices are the indexes of their values in
- * the option tables below; then the digit options (TA_INTL_DIGIT_*) and the bound format. */
+ * the option tables below, the numbering system's index (ta_intl_numbering_at); then the digit
+ * options (TA_INTL_DIGIT_*) and the bound format. */
 enum {
     TA_NF_DATA = TA_INTL_SLOT_LOCALE + 1, TA_NF_STYLE, TA_NF_CURRENCY, TA_NF_CURRENCY_DISPLAY, TA_NF_CURRENCY_SIGN, TA_NF_UNIT,
-    TA_NF_UNIT_DISPLAY, TA_NF_NOTATION, TA_NF_COMPACT_DISPLAY, TA_NF_SIGN_DISPLAY, TA_NF_GROUPING, TA_NF_DIGITS,
+    TA_NF_UNIT_DISPLAY, TA_NF_NOTATION, TA_NF_COMPACT_DISPLAY, TA_NF_SIGN_DISPLAY, TA_NF_GROUPING, TA_NF_NUMBERING, TA_NF_DIGITS,
     TA_NF_BOUND_FORMAT = TA_NF_DIGITS + TA_INTL_DIGIT_SLOTS, TA_NF_SLOTS
 };
 
@@ -227,23 +228,31 @@ bool ta_intl_number_construct(ta_tinyscript_executor *state, const ta_intl_call 
         if (!valid) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid numberingSystem");
     }
     ta_intl_resolved resolved;
-    if (!ta_intl_resolve(state, &(ta_intl_negotiation){call, &requested}, &resolved)) return false;
+    ta_bytes numbering;
+    if (!ta_intl_resolve(state, &(ta_intl_negotiation){call, &requested}, &resolved) ||
+        !ta_intl_numbering_locale(state, &(ta_intl_numbering_query){&resolved, value}, &numbering)) return false;
+    ta_binary64 locale = ta_pop_slot(state);
     double slots[TA_NF_SLOTS] = {0};
+    const ta_intl_numbering *system = ta_intl_numbering_of(numbering.length ? numbering : ta_text("latn"));
+    for (size_t i = 0; ta_intl_numbering_at(i); ++i)
+        if (ta_intl_numbering_at(i) == system) slots[TA_NF_NUMBERING] = (double)i;
     ta_binary64 currency, unit;
     if (!ta_nf_choose(state, &(ta_nf_choice){options, "style", ta_nf_styles, TA_NF_DECIMAL}, &slots[TA_NF_STYLE]) ||
-        !ta_nf_code(state, &(ta_nf_code_option){options, "currency", ta_nf_currency_code, true}, &currency) ||
-        !ta_nf_choose(state, &(ta_nf_choice){options, "currencyDisplay", ta_nf_currency_displays, TA_NF_SYMBOL}, &slots[TA_NF_CURRENCY_DISPLAY]) ||
-        !ta_nf_choose(state, &(ta_nf_choice){options, "currencySign", ta_nf_currency_signs, 0}, &slots[TA_NF_CURRENCY_SIGN]) ||
-        !ta_nf_code(state, &(ta_nf_code_option){options, "unit", ta_nf_unit_identifier, false}, &unit) ||
-        !ta_nf_choose(state, &(ta_nf_choice){options, "unitDisplay", ta_nf_unit_displays, 0}, &slots[TA_NF_UNIT_DISPLAY])) return false;
+        !ta_nf_code(state, &(ta_nf_code_option){options, "currency", ta_nf_currency_code, true}, &currency)) return false;
     unsigned style = (unsigned)slots[TA_NF_STYLE];
+    /* SetNumberFormatUnitOptions refuses a missing currency before it reads the unit. */
     if (style == TA_NF_CURRENCY_STYLE && ta_tag_kind(currency.bits) == TA_VOID)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Currency code is required with currency style");
+    if (!ta_nf_choose(state, &(ta_nf_choice){options, "currencyDisplay", ta_nf_currency_displays, TA_NF_SYMBOL}, &slots[TA_NF_CURRENCY_DISPLAY]) ||
+        !ta_nf_choose(state, &(ta_nf_choice){options, "currencySign", ta_nf_currency_signs, 0}, &slots[TA_NF_CURRENCY_SIGN]) ||
+        !ta_nf_code(state, &(ta_nf_code_option){options, "unit", ta_nf_unit_identifier, false}, &unit)) return false;
     if (style == TA_NF_UNIT_STYLE && ta_tag_kind(unit.bits) == TA_VOID)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Unit is required with unit style");
-    if (!ta_nf_choose(state, &(ta_nf_choice){options, "notation", ta_nf_notations, TA_NF_STANDARD}, &slots[TA_NF_NOTATION])) return false;
+    if (!ta_nf_choose(state, &(ta_nf_choice){options, "unitDisplay", ta_nf_unit_displays, 0}, &slots[TA_NF_UNIT_DISPLAY]) ||
+        !ta_nf_choose(state, &(ta_nf_choice){options, "notation", ta_nf_notations, TA_NF_STANDARD}, &slots[TA_NF_NOTATION])) return false;
     int32_t min_fraction_default = 0, max_fraction_default = style == TA_NF_PERCENT ? 0 : 3;
-    if (style == TA_NF_CURRENCY_STYLE) {
+    /* A currency's digits are the defaults in standard notation only. */
+    if (style == TA_NF_CURRENCY_STYLE && (unsigned)slots[TA_NF_NOTATION] == TA_NF_STANDARD) {
         ta_intl_text code = ta_intl_new_text(state);
         if (!ta_intl_ascii(state, currency, &code)) return false;
         min_fraction_default = max_fraction_default = (int32_t)ta_intl_currency_digits(ta_intl_bytes(&code));
@@ -255,7 +264,7 @@ bool ta_intl_number_construct(ta_tinyscript_executor *state, const ta_intl_call 
     if (!ta_nf_grouping(state, options, &grouping) ||
         !ta_nf_choose(state, &(ta_nf_choice){options, "signDisplay", ta_nf_sign_displays, TA_NF_SIGN_AUTO}, &slots[TA_NF_SIGN_DISPLAY])) return false;
     slots[TA_NF_GROUPING] = grouping;
-    if (!ta_push_slot(state, ta_nf_number(TA_INTL_KIND_NUMBERFORMAT)) || !ta_ascii_value(state, resolved.locale) || !ta_push_slot(state, resolved.data))
+    if (!ta_push_slot(state, ta_nf_number(TA_INTL_KIND_NUMBERFORMAT)) || !ta_push_slot(state, locale) || !ta_push_slot(state, resolved.data))
         return false;
     for (unsigned i = TA_NF_STYLE; i < TA_NF_SLOTS; ++i) {
         ta_binary64 slot = i == TA_NF_CURRENCY ? currency : i == TA_NF_UNIT ? unit : i == TA_NF_BOUND_FORMAT ? ta_pack_value(TA_VOID, 0) : ta_nf_number(slots[i]);
@@ -529,6 +538,8 @@ static bool ta_nf_spans(ta_tinyscript_executor *state, const ta_nf_job *job, ta_
                                 &symbols.exponential, &symbols.infinity, &symbols.nan, &symbols.approximately};
     for (size_t i = 0; i < sizeof symbol_keys / sizeof symbol_keys[0]; ++i)
         if (!ta_nf_text(state, &(ta_nf_lookup){format, ta_text(symbol_keys[i])}, symbol_slots[i])) return false;
+    const ta_intl_numbering *system = ta_intl_numbering_at((size_t)ta_nf_slot(format, TA_NF_NUMBERING));
+    if (system && !ta_equal(ta_text(system->name), ta_text("latn"))) symbols.digits = system->digits;
     ta_bytes pattern_units;
     if (style == TA_NF_CURRENCY_STYLE && (unsigned)ta_nf_slot(format, TA_NF_CURRENCY_DISPLAY) != TA_NF_NAME) {
         ta_nf_currency_out currency = {&symbols, {0}};
@@ -782,7 +793,7 @@ static bool ta_nf_resolved_options(ta_tinyscript_executor *state, const ta_nf *f
         const ta_nf_field *field = &fields[i];
         if (!field->shown) continue;
         bool ok;
-        if (!field->slot) ok = ta_ascii_value(state, ta_text("latn"));
+        if (!field->slot) ok = ta_ascii_value(state, ta_text(ta_intl_numbering_at((size_t)ta_nf_slot(format, TA_NF_NUMBERING))->name));
         else if (field->slot == TA_NF_GROUPING && grouping == TA_NF_GROUP_NONE) ok = ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
         else if (field->values) ok = ta_ascii_value(state, ta_text(field->values[(unsigned)ta_nf_slot(format, field->slot)]));
         else ok = ta_push_slot(state, (ta_binary64){.bits = format->slots[field->slot]});

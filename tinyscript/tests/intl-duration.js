@@ -32,6 +32,11 @@ export function main() {
   out.push(Object.prototype.toString.call(new Intl.DurationFormat()), Intl.DurationFormat.length, Intl.DurationFormat.prototype.format.length);
   for (const o of [{style: "x"}, {seconds: "long", milliseconds: "numeric", microseconds: "long"}, {hours: "numeric", minutes: "long"}, {millisecondsDisplay: "always", milliseconds: "numeric", seconds: "numeric"}, {fractionalDigits: 10}])
     out.push(t(o, {hours: 1}));
+  // -0 is 0; seconds summed exactly, 2^53 being out of range (4503599627370495e6 is 4503599627370494951424;
+  // V8 rounds it and overflows).
+  out.push(JSON.stringify(new Intl.DurationFormat("en", {yearsDisplay: "always"}).format({years: -0})));
+  out.push(new Intl.DurationFormat("en", {style: "digital"}).format({milliseconds: 4503599627370497_000, microseconds: 4503599627370495_000000}));
+  out.push(t({}, {seconds: 9007199254740991, milliseconds: 999, microseconds: 999, nanoseconds: 1000}));
   console.log(out.join("\n"));
   return 0;
 }

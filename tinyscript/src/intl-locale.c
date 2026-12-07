@@ -645,3 +645,15 @@ ta_intl_tag_status ta_intl_likely_subtags(ta_arena *arena, ta_intl_locale *local
     locale->region = maximal.region;
     return TA_INTL_TAG_OK;
 }
+
+const ta_intl_numbering *ta_intl_numbering_of(ta_bytes name)
+{
+    for (size_t i = 0; i < sizeof ta_intl_numberings / sizeof ta_intl_numberings[0]; ++i)
+        if (ta_equal(name, ta_text(ta_intl_numberings[i].name))) return &ta_intl_numberings[i];
+    return NULL;
+}
+
+const ta_intl_numbering *ta_intl_numbering_at(size_t i)
+{
+    return i < sizeof ta_intl_numberings / sizeof ta_intl_numberings[0] ? &ta_intl_numberings[i] : NULL;
+}

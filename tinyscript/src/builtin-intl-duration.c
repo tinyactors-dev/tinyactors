@@ -15,7 +15,7 @@ enum {
 /* A DurationFormat's slots after the kind and the locale: its data, style, fractionalDigits (-1
  * for none), each unit's style, then each unit's display. */
 enum {
-    TA_DF_DATA = TA_INTL_SLOT_LOCALE + 1, TA_DF_STYLE, TA_DF_FRACTION, TA_DF_STYLES, TA_DF_DISPLAYS = TA_DF_STYLES + TA_DF_UNIT_COUNT,
+    TA_DF_DATA = TA_INTL_SLOT_LOCALE + 1, TA_DF_STYLE, TA_DF_FRACTION, TA_DF_NUMBERING, TA_DF_STYLES, TA_DF_DISPLAYS = TA_DF_STYLES + TA_DF_UNIT_COUNT,
     TA_DF_SLOTS = TA_DF_DISPLAYS + TA_DF_UNIT_COUNT
 };
 
@@ -96,11 +96,12 @@ bool ta_intl_duration_construct(ta_tinyscript_executor *state, const ta_intl_cal
     if (!ta_intl_prototype(state, call, &prototype)) return false;
     ta_intl_list requested;
     if (!ta_intl_locale_list(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &requested)) return false;
-    ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher;
+    ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher, numbering_option;
     if (!ta_intl_options_object(state, &options, false) ||
         !ta_intl_string_option(state, &(ta_intl_option){options, "localeMatcher", ta_df_matchers}, &matcher) ||
-        !ta_intl_type_option(state, options, "numberingSystem")) return false;
+        !ta_intl_type_option(state, &(ta_intl_option){options, "numberingSystem", NULL}, &numbering_option)) return false;
     ta_intl_resolved resolved;
+    ta_bytes numbering;
     unsigned style;
     if (!ta_intl_resolve(state, &(ta_intl_negotiation){call, &requested}, &resolved) ||
         !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "style", ta_df_base_styles}, TA_DF_SHORT}, &style)) return false;
@@ -114,9 +115,12 @@ bool ta_intl_duration_construct(ta_tinyscript_executor *state, const ta_intl_cal
     }
     int32_t fraction;
     if (!ta_intl_integer_option(state, &(ta_intl_number_option){options, "fractionalDigits", 0, 9, -1}, &fraction)) return false;
-    if (!ta_push_slot(state, ta_pack_value(TA_NUMBER, TA_INTL_KIND_DURATIONFORMAT)) || !ta_ascii_value(state, resolved.locale) ||
+    if (!ta_intl_numbering_locale(state, &(ta_intl_numbering_query){&resolved, numbering_option}, &numbering)) return false;
+    ta_binary64 locale = ta_pop_slot(state);
+    if (!ta_push_slot(state, ta_pack_value(TA_NUMBER, TA_INTL_KIND_DURATIONFORMAT)) || !ta_push_slot(state, locale) ||
         !ta_push_slot(state, resolved.data) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, style)) ||
-        !ta_push_slot(state, ta_pack_value(TA_NUMBER, fraction))) return false;
+        !ta_push_slot(state, ta_pack_value(TA_NUMBER, fraction)) || !ta_ascii_value(state, numbering.length ? numbering : ta_text("latn")))
+        return false;
     for (unsigned field = 0; field < 2; ++field)
         for (unsigned unit = 0; unit < TA_DF_UNIT_COUNT; ++unit)
             if (!ta_push_slot(state, ta_pack_value(TA_NUMBER, chosen[unit][field]))) return false;
@@ -126,6 +130,29 @@ bool ta_intl_duration_construct(ta_tinyscript_executor *state, const ta_intl_cal
 static unsigned ta_df_slot(const uint64_t *slots, unsigned slot) { return (unsigned)ta_unpack_scalar((ta_binary64){.bits = slots[slot]}); }
 
 /* ---- Formatting ---- */
+
+/* An integral double under 10^25's exact digits, digits[i] the one at place value 10^i: from its
+ * two halves (high * 2^32 + low) in base 10^9 limbs. A Number's shortest numeral would not do:
+ * 4503599627370495e6 is 4503599627370494951424. */
+enum { TA_DF_EXACT_DIGITS = 36 };
+static void ta_df_exact_digits(double magnitude, uint8_t digits[TA_DF_EXACT_DIGITS])
+{
+    uint64_t high = (uint64_t)(magnitude / 4294967296.0), limbs[4] = {(uint64_t)(magnitude - (double)high * 4294967296.0), 0, 0, 0};
+    for (unsigned i = 0; high; ++i, high /= 1000000000u) {
+        uint64_t carry = (high % 1000000000u) * 4294967296u;
+        for (unsigned j = i; carry; ++j) {
+            limbs[j] += carry;
+            carry = limbs[j] / 1000000000u;
+            limbs[j] %= 1000000000u;
+        }
+    }
+    for (unsigned j = 0; j + 1 < 4; ++j) limbs[j + 1] += limbs[j] / 1000000000u, limbs[j] %= 1000000000u;
+    for (unsigned place = 0; place < TA_DF_EXACT_DIGITS; ++place) {
+        uint64_t limb = limbs[place / 9];
+        for (unsigned k = 0; k < place % 9; ++k) limb /= 10;
+        digits[place] = (uint8_t)(limb % 10);
+    }
+}
 
 /* ToDurationRecord (13.5.3) and IsValidDuration: the units' values, read in alphabetical order. */
 typedef struct { double values[TA_DF_UNIT_COUNT]; int sign; } ta_df_duration;
@@ -149,11 +176,10 @@ static bool ta_df_duration_of(ta_tinyscript_executor *state, ta_binary64 input, 
         /* ToIntegerIfIntegral: a double of 2^53 or more is integral. */
         bool integral = number - number == 0 && (number >= 9007199254740992.0 || number <= -9007199254740992.0 || number == (double)(int64_t)number);
         if (!integral) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid duration: a unit is not an integer");
-        out->values[unit] = number;
+        out->values[unit] = number == 0 ? 0 : number; /* -0 is 0. */
         any = true;
     }
     if (!any) return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid duration: it has no unit");
-    double seconds = 0;
     for (unsigned unit = 0; unit < TA_DF_UNIT_COUNT; ++unit) {
         double value = out->values[unit];
         int sign = value > 0 ? 1 : value < 0 ? -1 : 0;
@@ -162,9 +188,29 @@ static bool ta_df_duration_of(ta_tinyscript_executor *state, ta_binary64 input, 
         if (unit <= TA_DF_WEEKS && (value >= 4294967296.0 || value <= -4294967296.0))
             return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid duration: out of range");
     }
-    static const double scale[] = {0, 0, 0, 86400, 3600, 60, 1, 1e-3, 1e-6, 1e-9};
-    for (unsigned unit = TA_DF_DAYS; unit < TA_DF_UNIT_COUNT; ++unit) seconds += out->values[unit] * scale[unit];
-    if (seconds >= 9007199254740992.0 || seconds <= -9007199254740992.0) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid duration: out of range");
+    /* IsValidDuration: the days to nanoseconds as seconds, summed exactly in decimal columns (place
+     * values 10^30 down to 10^-9), under 2^53 in magnitude. Units share a sign, so magnitudes add. */
+    enum { TA_DF_INTEGER_PLACES = 31, TA_DF_PLACES = TA_DF_INTEGER_PLACES + 9 };
+    static const uint32_t factor[] = {0, 0, 0, 86400, 3600, 60, 1, 1, 1, 1};
+    static const int32_t shift[] = {0, 0, 0, 0, 0, 0, 0, 3, 6, 9};
+    uint64_t columns[TA_DF_PLACES] = {0};
+    for (unsigned unit = TA_DF_DAYS; unit < TA_DF_UNIT_COUNT; ++unit) {
+        double magnitude = out->values[unit] < 0 ? -out->values[unit] : out->values[unit];
+        if (magnitude >= 1e25) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid duration: out of range");
+        uint8_t digits[TA_DF_EXACT_DIGITS];
+        ta_df_exact_digits(magnitude, digits);
+        for (int32_t place = 0; place < TA_DF_EXACT_DIGITS; ++place) {
+            int32_t column = TA_DF_INTEGER_PLACES - 1 - (place - shift[unit]);
+            if (digits[place] && column >= 0) columns[column] += (uint64_t)digits[place] * factor[unit];
+        }
+    }
+    for (int i = TA_DF_PLACES - 1; i > 0; --i) columns[i - 1] += columns[i] / 10, columns[i] %= 10;
+    static const char limit[] = "9007199254740992"; /* 2^53 */
+    int first = 0;
+    while (first < TA_DF_INTEGER_PLACES && !columns[first]) ++first;
+    int length = TA_DF_INTEGER_PLACES - first, compare = length - (int)(sizeof limit - 1);
+    for (int i = 0; !compare && i < length; ++i) compare = (int)columns[first + i] - (limit[i] - '0');
+    if (compare >= 0) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid duration: out of range");
     return true;
 }
 
@@ -187,11 +233,11 @@ static bool ta_df_decimal(ta_tinyscript_executor *state, const ta_df_value *requ
     for (unsigned unit = request->unit, shift = 0; unit < TA_DF_UNIT_COUNT; ++unit, shift += 3) {
         if (unit != request->unit && ta_df_slot(job->slots, TA_DF_STYLES + unit) != TA_DF_FRACTIONAL) break;
         double part = job->duration->values[unit];
-        ta_intl_decimal digits;
-        if (!ta_intl_numeric_value(state, ta_pack_value(TA_NUMBER, part < 0 ? -part : part), &digits)) return false;
-        for (int32_t i = 0; i < digits.count; ++i) {
-            int32_t place = digits.exponent - 1 - i - (int32_t)shift, column = TA_DF_INTEGER_COLUMNS - 1 - place;
-            if (column >= 0 && column < TA_DF_COLUMNS) columns[column] += (uint32_t)(digits.digits[i] - '0');
+        uint8_t digits[TA_DF_EXACT_DIGITS];
+        ta_df_exact_digits(part < 0 ? -part : part, digits);
+        for (int32_t at = 0; at < TA_DF_EXACT_DIGITS; ++at) {
+            int32_t place = at - (int32_t)shift, column = TA_DF_INTEGER_COLUMNS - 1 - place;
+            if (column >= 0 && column < TA_DF_COLUMNS) columns[column] += digits[at];
         }
     }
     for (int i = TA_DF_COLUMNS - 1; i > 0; --i) columns[i - 1] += columns[i] / 10, columns[i] %= 10;
@@ -232,6 +278,7 @@ static bool ta_df_format_number(ta_tinyscript_executor *state, const ta_df_numbe
         ok = ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0)) && ta_intl_put_top(state, handle, "useGrouping") &&
              (style != TA_DF_TWO_DIGIT || (ta_push_slot(state, ta_pack_value(TA_NUMBER, 2)) && ta_intl_put_top(state, handle, "minimumIntegerDigits")));
     }
+    if (ok) ok = ta_push_slot(state, (ta_binary64){.bits = slots[TA_DF_NUMBERING]}) && ta_intl_put_top(state, handle, "numberingSystem");
     if (ok && number->sign_never) ok = ta_ascii_value(state, ta_text("never")) && ta_intl_put_top(state, handle, "signDisplay");
     if (ok && number->fraction)
         ok = ta_push_slot(state, ta_pack_value(TA_NUMBER, fraction < 0 ? 9 : fraction)) && ta_intl_put_top(state, handle, "maximumFractionDigits") &&
@@ -349,7 +396,7 @@ static bool ta_df_resolved_options(ta_tinyscript_executor *state, const uint64_t
     if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     double handle = ta_pop(state);
     bool ok = ta_push_slot(state, (ta_binary64){.bits = slots[TA_INTL_SLOT_LOCALE]}) && ta_intl_put_top(state, handle, "locale") &&
-              ta_ascii_value(state, ta_text("latn")) && ta_intl_put_top(state, handle, "numberingSystem") &&
+              ta_push_slot(state, (ta_binary64){.bits = slots[TA_DF_NUMBERING]}) && ta_intl_put_top(state, handle, "numberingSystem") &&
               ta_ascii_value(state, ta_text(ta_df_base_styles[ta_df_slot(slots, TA_DF_STYLE)])) && ta_intl_put_top(state, handle, "style");
     for (unsigned unit = 0; ok && unit < TA_DF_UNIT_COUNT; ++unit) {
         unsigned style = ta_df_slot(slots, TA_DF_STYLES + unit);

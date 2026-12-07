@@ -41,8 +41,9 @@ export function main() {
   const range = new Intl.DateTimeFormat("en", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }).formatRangeToParts(date, next);
   if (parts(range) !== "s:month:Jan|s:literal: |s:day:4|s:literal:\u2009–\u2009|e:day:9|s:literal:, |s:year:2026") return 4;
   if (format.format !== format.format || [date, later].map(format.format).join(";") !== "Jan 4, 2026, 9:05 AM;Jan 4, 2026, 10:30 AM") return 5;
-  const resolved = new Intl.DateTimeFormat("en", { timeZone: "Etc/GMT", hour: "numeric", minute: "numeric" }).resolvedOptions();
-  if (JSON.stringify(resolved) !== '{"locale":"en","calendar":"gregory","numberingSystem":"latn","timeZone":"UTC","hourCycle":"h12","hour12":true,"hour":"numeric","minute":"2-digit"}')
+  // A UTC alias keeps its own name, case normalized, as ECMA-402 says now (V8 still gives "UTC").
+  const resolved = new Intl.DateTimeFormat("en", { timeZone: "etc/gmt", hour: "numeric", minute: "numeric" }).resolvedOptions();
+  if (JSON.stringify(resolved) !== '{"locale":"en","calendar":"gregory","numberingSystem":"latn","timeZone":"Etc/GMT","hourCycle":"h12","hour12":true,"hour":"numeric","minute":"2-digit"}')
     return 6;
   if (JSON.stringify(format.resolvedOptions()) !== '{"locale":"en","calendar":"gregory","numberingSystem":"latn","timeZone":"UTC","hourCycle":"h12","hour12":true,"dateStyle":"medium","timeStyle":"short"}')
     return 7;

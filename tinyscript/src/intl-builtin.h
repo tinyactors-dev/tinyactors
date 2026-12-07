@@ -86,6 +86,23 @@ typedef struct { const ta_intl_call *call; ta_bytes tag; } ta_intl_ask;
 bool ta_intl_host_data(ta_tinyscript_executor *state, const ta_intl_ask *ask, ta_binary64 *data);
 /* false with EFFECT when the call is parked for the host's answer. */
 bool ta_intl_resolve(ta_tinyscript_executor *state, const ta_intl_negotiation *negotiation, ta_intl_resolved *out);
+/* ResolveLocale's choice for one relevant extension key (9.2.7): the matched tag's keyword when
+ * supported takes its value, replaced by the option's (a String, or undefined) when supported
+ * takes that and it differs. keep: the keyword stays in the resolved locale (empty value: neither
+ * gave one, the locale's default applies). */
+typedef struct { ta_bytes tag; const char *key; ta_binary64 option; bool (*supported)(ta_bytes value); } ta_intl_keyword_query;
+typedef struct { ta_bytes value; bool keep; } ta_intl_keyword_choice;
+bool ta_intl_resolve_keyword(ta_tinyscript_executor *state, const ta_intl_keyword_query *query, ta_intl_keyword_choice *out);
+/* Appends a u keyword to a locale being written, with "-u-" before the first. Keywords go in
+ * order of their keys. */
+void ta_intl_put_keyword(ta_intl_text *locale, ta_intl_keyword keyword);
+/* Whether a numbering system has digits here (the "nu" keyword's supported values). */
+bool ta_intl_numbering_supported(ta_bytes name);
+/* ResolveLocale's "nu" for a service with a numberingSystem option (its String value, or
+ * undefined): pushes the resolved locale, with the keyword when it stays, and gives the system
+ * chosen (empty for the locale's default, "latn"). */
+typedef struct { const ta_intl_resolved *resolved; ta_binary64 option; } ta_intl_numbering_query;
+bool ta_intl_numbering_locale(ta_tinyscript_executor *state, const ta_intl_numbering_query *query, ta_bytes *system);
 /* SupportedLocales (ECMA-402 9.2.10): the requested locales the data covers, pushed as an array;
  * parks the call as ta_intl_resolve does. */
 bool ta_intl_supported_locales(ta_tinyscript_executor *state, const ta_intl_call *call);
@@ -139,7 +156,7 @@ bool ta_intl_date_method(ta_tinyscript_executor *state, const ta_native_invocati
 /* type = alphanum{3,8} ("-" alphanum{3,8})* (UTS 35's unicode_locale_extensions type), and an
  * option that must be one (calendar, numberingSystem): a RangeError otherwise. */
 bool ta_intl_type_sequence(ta_bytes text);
-bool ta_intl_type_option(ta_tinyscript_executor *state, ta_binary64 options, const char *name);
+bool ta_intl_type_option(ta_tinyscript_executor *state, const ta_intl_option *option, ta_binary64 *value);
 /* Pops the value on top and puts it in the record at handle as a data property named name. */
 bool ta_intl_put_top(ta_tinyscript_executor *state, double handle, const char *name);
 /* Pushes formatToParts' array of an output: { type, value } for each span. */

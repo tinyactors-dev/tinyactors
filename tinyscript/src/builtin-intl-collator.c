@@ -292,13 +292,13 @@ bool ta_intl_collator_construct(ta_tinyscript_executor *state, const ta_intl_cal
     if (!ta_intl_prototype(state, call, &prototype)) return false;
     ta_intl_list requested;
     if (!ta_intl_locale_list(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &requested)) return false;
-    ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher;
+    ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher, collation;
     unsigned usage, case_first, sensitivity;
     int numeric, punctuation;
     if (!ta_intl_options_object(state, &options, true) ||
         !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "usage", ta_col_usages}, 0}, &usage) ||
         !ta_intl_string_option(state, &(ta_intl_option){options, "localeMatcher", ta_col_matchers}, &matcher) ||
-        !ta_intl_type_option(state, options, "collation") ||
+        !ta_intl_type_option(state, &(ta_intl_option){options, "collation", NULL}, &collation) ||
         !ta_col_boolean(state, &(ta_intl_option){options, "numeric", NULL}, &numeric) ||
         !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "caseFirst", ta_col_case_firsts}, TA_COL_ABSENT}, &case_first))
         return false;

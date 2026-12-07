@@ -11,6 +11,11 @@
 typedef struct { const char *from, *to; } ta_intl_alias;
 /* A language (or "und", for any) with one or more variants, and the tag that replaces them. */
 typedef struct { const char *language, *variants, *to; } ta_intl_variant_alias;
+/* A numbering system with ten digits: its name and its digits 0 to 9, as code points. */
+typedef struct { const char *name; uint32_t digits[10]; } ta_intl_numbering;
+/* The numbering system of a name, or NULL; and the i-th one, or NULL past the last. */
+const ta_intl_numbering *ta_intl_numbering_of(ta_bytes name);
+const ta_intl_numbering *ta_intl_numbering_at(size_t i);
 
 /* ASCII text that grows in an arena; a failed allocation sets failed and keeps what was written. */
 typedef struct {
@@ -163,9 +168,11 @@ typedef struct {
  * out->units.failed. */
 void ta_intl_emit(ta_intl_output *out, uint32_t type, ta_bytes units);
 
-/* A locale's number symbols, as UTF-16 units, and the currency's text that replaces ¤. */
+/* A locale's number symbols, as UTF-16 units, the currency's text that replaces ¤, and the digits
+ * (NULL for ASCII's). */
 typedef struct {
     ta_bytes decimal, group, minus, plus, percent, permille, exponential, infinity, nan, approximately, currency;
+    const uint32_t *digits;
 } ta_intl_symbols;
 typedef enum { TA_INTL_SIGN_NONE, TA_INTL_SIGN_MINUS, TA_INTL_SIGN_PLUS } ta_intl_sign;
 /* One number written through a pattern: the affixes (a compact pattern's, or the number pattern's),

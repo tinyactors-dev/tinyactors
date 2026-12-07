@@ -2,7 +2,7 @@
  * object (containing, and [Symbol.iterator] to a Segment Iterator) whose segments are found by
  * intl-segment.c's UAX #29 rules. The two prototypes, %IntlSegmentsPrototype% and
  * %IntlSegmentIteratorPrototype%, are made at their first use and kept in the function registry
- * under their first method's native. */
+ * under natives of their own, which name no function. */
 #include "intl-builtin.h"
 
 /* A Segmenter's slots after the kind and the locale: its granularity. A Segments object's and a
@@ -37,8 +37,8 @@ bool ta_intl_segmenter_construct(ta_tinyscript_executor *state, const ta_intl_ca
 /* %IntlSegmentsPrototype% (19.5.2) or %IntlSegmentIteratorPrototype% (19.6.2), made once. */
 static bool ta_seg_prototype(ta_tinyscript_executor *state, bool iterator, ta_binary64 *prototype)
 {
+    ta_key slot = ta_index_key(-(double)(iterator ? TA_NATIVE_INTL_SEGMENT_ITERATOR_PROTOTYPE : TA_NATIVE_INTL_SEGMENTS_PROTOTYPE));
     uint32_t native = iterator ? TA_NATIVE_INTL_SEGMENT_ITERATOR_NEXT : TA_NATIVE_INTL_SEGMENTS_CONTAINING;
-    ta_key slot = ta_index_key(-(double)native);
     ta_record *registry = ta_get_function_registry(state);
     if (!registry) return false;
     if (ta_record_lookup(state, (ta_record_key){registry, &slot}, &prototype->bits)) return true;

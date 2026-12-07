@@ -375,10 +375,14 @@ static ta_bytes ta_intl_base_tag(ta_bytes tag)
 }
 
 /* Whether the built-in data covers a base tag: "en" and its sublocales. */
-static bool ta_intl_builtin_locale(ta_bytes base)
+/* Whether a base tag is in the "en" family, which the built-in data covers by truncation; and
+ * whether it is the built-in data's own (CLDR's en-US is en). */
+static bool ta_intl_english(ta_bytes base)
 {
     return base.length >= 2 && base.data[0] == 'e' && base.data[1] == 'n' && (base.length == 2 || base.data[2] == '-');
 }
+
+static bool ta_intl_builtin_locale(ta_bytes base) { return ta_equal(base, ta_text("en")) || ta_equal(base, ta_text("en-US")); }
 
 /* Parks a call until the host answers for a tag: its method, receiver, whether it constructs, the
  * tag, and its first three arguments, in an array under the cache's "". */
@@ -435,9 +439,14 @@ bool ta_intl_resolve(ta_tinyscript_executor *state, const ta_intl_negotiation *n
     for (uint32_t i = 0; i < negotiation->requested->count; ++i) {
         ta_bytes base = ta_intl_base_tag(negotiation->requested->tags[i]);
         out->tag = negotiation->requested->tags[i];
-        if (ta_intl_builtin_locale(base)) return true;
+        if (ta_intl_builtin_locale(base)) {
+            out->locale = base;
+            return true;
+        }
         ta_binary64 data;
         if (!ta_intl_host_data(state, &(ta_intl_ask){negotiation->call, base}, &data)) return false;
+        /* An English the host has no data for is "en", as LookupMatcher's truncation finds it. */
+        if (ta_tag_kind(data.bits) != TA_RECORD && ta_intl_english(base)) return true;
         if (ta_tag_kind(data.bits) != TA_RECORD) continue;
         out->data = data;
         out->locale = base;
@@ -453,6 +462,54 @@ bool ta_intl_resolve(ta_tinyscript_executor *state, const ta_intl_negotiation *n
     }
     out->tag = (ta_bytes){0};
     return true;
+}
+
+bool ta_intl_resolve_keyword(ta_tinyscript_executor *state, const ta_intl_keyword_query *query, ta_intl_keyword_choice *out)
+{
+    *out = (ta_intl_keyword_choice){{0}, false};
+    if (query->tag.length) {
+        ta_intl_locale locale = {0};
+        ta_intl_tag_status status = ta_intl_parse(ta_heap_arena(state), query->tag, &locale);
+        if (status == TA_INTL_TAG_NO_MEMORY) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        ta_bytes value;
+        if (status == TA_INTL_TAG_OK && ta_intl_keyword_value(&locale, query->key, &value)) {
+            if (!value.length) value = ta_text("true");
+            if (query->supported(value)) *out = (ta_intl_keyword_choice){value, true};
+        }
+    }
+    if (ta_tag_kind(query->option.bits) == TA_VOID) return true;
+    ta_intl_text text = ta_intl_new_text(state);
+    if (!ta_intl_ascii(state, query->option, &text)) return false;
+    ta_bytes option = ta_intl_bytes(&text);
+    if (query->supported(option) && !ta_equal(option, out->value)) *out = (ta_intl_keyword_choice){option, false};
+    return true;
+}
+
+void ta_intl_put_keyword(ta_intl_text *locale, ta_intl_keyword keyword)
+{
+    bool extension = false;
+    for (uint32_t i = 0; i + 2 < locale->length && !extension; ++i)
+        extension = locale->data[i] == '-' && locale->data[i + 1] == 'u' && locale->data[i + 2] == '-';
+    ta_intl_append(locale, extension ? ta_text("-") : ta_text("-u-"));
+    ta_intl_append(locale, keyword.key);
+    if (ta_equal(keyword.value, ta_text("true"))) return;
+    ta_intl_put(locale, '-');
+    ta_intl_append(locale, keyword.value);
+}
+
+bool ta_intl_numbering_supported(ta_bytes name) { return ta_intl_numbering_of(name) != NULL; }
+
+bool ta_intl_numbering_locale(ta_tinyscript_executor *state, const ta_intl_numbering_query *query, ta_bytes *system)
+{
+    ta_intl_keyword_choice numbering;
+    if (!ta_intl_resolve_keyword(state, &(ta_intl_keyword_query){query->resolved->tag, "nu", query->option, ta_intl_numbering_supported}, &numbering))
+        return false;
+    ta_intl_text locale = ta_intl_new_text(state);
+    ta_intl_append(&locale, query->resolved->locale);
+    if (numbering.keep) ta_intl_put_keyword(&locale, (ta_intl_keyword){ta_text("nu"), numbering.value});
+    if (locale.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *system = numbering.value;
+    return ta_ascii_value(state, ta_intl_bytes(&locale));
 }
 
 static const char *const ta_intl_matchers[] = {"lookup", "best fit", NULL};
@@ -471,8 +528,8 @@ bool ta_intl_supported_locales(ta_tinyscript_executor *state, const ta_intl_call
     for (uint32_t i = 0; i < requested.count; ++i) {
         ta_bytes base = ta_intl_base_tag(requested.tags[i]);
         ta_binary64 data = ta_pack_value(TA_NULL, 0);
-        if (!ta_intl_builtin_locale(base) && !ta_intl_host_data(state, &(ta_intl_ask){call, base}, &data)) return false;
-        if (ta_intl_builtin_locale(base) || ta_tag_kind(data.bits) == TA_RECORD) tags[supported.count++] = requested.tags[i];
+        if (!ta_intl_english(base) && !ta_intl_host_data(state, &(ta_intl_ask){call, base}, &data)) return false;
+        if (ta_intl_english(base) || ta_tag_kind(data.bits) == TA_RECORD) tags[supported.count++] = requested.tags[i];
     }
     return ta_intl_push_list(state, &supported);
 }
@@ -490,13 +547,12 @@ bool ta_intl_type_sequence(ta_bytes text)
     return text.length > 0;
 }
 
-bool ta_intl_type_option(ta_tinyscript_executor *state, ta_binary64 options, const char *name)
+bool ta_intl_type_option(ta_tinyscript_executor *state, const ta_intl_option *option, ta_binary64 *value)
 {
-    ta_binary64 value;
-    if (!ta_intl_string_option(state, &(ta_intl_option){options, name, NULL}, &value)) return false;
-    if (ta_tag_kind(value.bits) == TA_VOID) return true;
+    if (!ta_intl_string_option(state, option, value)) return false;
+    if (ta_tag_kind(value->bits) == TA_VOID) return true;
     ta_intl_text text = ta_intl_new_text(state);
-    if (!ta_intl_option_text(state, value, &text)) return false;
+    if (!ta_intl_option_text(state, *value, &text)) return false;
     return ta_intl_type_sequence(ta_intl_bytes(&text)) || ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid calendar or numberingSystem");
 }
 
@@ -919,16 +975,20 @@ static bool ta_intl_supported_values(ta_tinyscript_executor *state, ta_binary64 
 {
     static const char *const calendars[] = {"gregory", "iso8601", NULL};
     static const char *const collations[] = {NULL};
-    static const char *const numbering[] = {"latn", NULL};
     static const char *const zones[] = {"UTC", NULL};
     static const struct { const char *key; const char *const *values; } keys[] = {
-        {"calendar", calendars}, {"collation", collations}, {"currency", collations}, {"numberingSystem", numbering},
-        {"timeZone", zones}, {"unit", collations},
+        {"calendar", calendars}, {"collation", collations}, {"currency", collations}, {"timeZone", zones}, {"unit", collations},
     };
     ta_binary64 string;
     if (!ta_intl_to_string(state, key, &string)) return false;
     ta_string_view view;
     if (!ta_string_view_at(state, ta_unpack_scalar(string), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (ta_equals_ascii(view.units, ta_text("numberingSystem"))) {
+        uint32_t count = 0;
+        for (const ta_intl_numbering *system; (system = ta_intl_numbering_at(count)); ++count)
+            if (!ta_ascii_value(state, ta_text(system->name))) return false;
+        return ta_intl_array_of(state, count);
+    }
     for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
         if (!ta_equals_ascii(view.units, ta_text(keys[i].key))) continue;
         uint32_t count = 0;

@@ -83,7 +83,8 @@ for (const variant of variants) {
     const got = canonical(language + '-' + variant);
     const plain = canonical(language);
     if (!got || !plain) continue;
-    const expected = canonical(plain + suffix);
+    // Canonicalizing plain + suffix would apply the very alias probed for (zh-guoyu is zh).
+    const expected = plain + suffix;
     if (got !== expected) variantAliases.push([language, variant, got]);
   }
 }
@@ -187,5 +188,16 @@ progress('exceptions');
 emit('/* Lookups whose answer the tables above would get wrong, kept whole: language-region, language-script and und-script-region. */');
 emit('static const ta_intl_alias ta_intl_likely_pairs[] = {');
 for (const [from, to] of [...exceptions].sort(byFrom)) emit(`    {${quote(from)}, ${quote(to)}},`);
+emit('};');
+// The numbering systems with digits (UTS 35's numeric systems that ICU formats): each one's
+// digits 0 to 9, as code points.
+emit('/* The numbering systems with ten digits, by name: their digits 0 to 9, as code points. */');
+emit('static const ta_intl_numbering ta_intl_numberings[] = {');
+for (const system of Intl.supportedValuesOf('numberingSystem')) {
+  const written = [...new Intl.NumberFormat('en-u-nu-' + system, { useGrouping: false }).format(1234567890)];
+  if (written.length !== 10) continue;
+  const digits = [written[9], ...written.slice(0, 9)].map((c) => '0x' + c.codePointAt(0).toString(16));
+  emit(`    {${quote(system)}, {${digits.join(', ')}}},`);
+}
 emit('};');
 process.stdout.write(lines.join('\n') + '\n');

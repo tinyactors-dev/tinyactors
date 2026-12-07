@@ -45,5 +45,9 @@ export function main() {
   for (const [tag, expected] of Object.entries(minimal)) if (new Intl.Locale(tag).minimize().toString() !== expected) return 16;
   if (!(new Intl.Locale("en").maximize() instanceof Intl.Locale)) return 17;
   if (Intl.supportedValuesOf("calendar").indexOf("gregory") < 0 || !throws(RangeError, () => Intl.supportedValuesOf("nope"))) return 18;
+  // A language whose variant CLDR replaces with another language.
+  if (Intl.getCanonicalLocales(["cel-gaulish", "zh-guoyu", "art-lojban", "zh-hakka-fonipa"]).join() !== "xtg,zh,jbo,hak-fonipa") return 19;
+  if (new Intl.Locale("cel-gaulish", { language: "fr", region: "FR" }).toString() !== "fr-FR") return 20;
+  if (Intl.supportedValuesOf("numberingSystem").length !== 78 || Intl.supportedValuesOf("numberingSystem")[0] !== "adlm") return 21;
   return 0;
 }

@@ -30,5 +30,7 @@ export function main() {
       !throws(TypeError, () => cardinal.selectRange(1)) || !throws(RangeError, () => cardinal.selectRange(NaN, 1)) ||
       !throws(TypeError, () => cardinal.select.call({}, 1)))
     return 8;
+  const compact = new Intl.PluralRules("en", { notation: "compact", compactDisplay: "long" }).resolvedOptions();
+  if (compact.compactDisplay !== "long" || "compactDisplay" in new Intl.PluralRules("en", { compactDisplay: "long" }).resolvedOptions()) return 9;
   return 0;
 }

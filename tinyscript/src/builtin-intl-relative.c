@@ -7,7 +7,7 @@
 
 /* A RelativeTimeFormat's slots after the kind and the locale: its data, style, numeric, and its
  * NumberFormat and PluralRules. */
-enum { TA_RTF_DATA = TA_INTL_SLOT_LOCALE + 1, TA_RTF_STYLE, TA_RTF_NUMERIC, TA_RTF_NUMBER, TA_RTF_PLURAL, TA_RTF_SLOTS };
+enum { TA_RTF_DATA = TA_INTL_SLOT_LOCALE + 1, TA_RTF_STYLE, TA_RTF_NUMERIC, TA_RTF_NUMBERING, TA_RTF_NUMBER, TA_RTF_PLURAL, TA_RTF_SLOTS };
 
 static const char *const ta_rtf_styles[] = {"long", "short", "narrow", NULL};
 static const char *const ta_rtf_numerics[] = {"always", "auto", NULL};
@@ -22,22 +22,34 @@ bool ta_intl_relative_construct(ta_tinyscript_executor *state, const ta_intl_cal
     if (!ta_intl_prototype(state, call, &prototype)) return false;
     ta_intl_list requested;
     if (!ta_intl_locale_list(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &requested)) return false;
-    ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher;
+    ta_binary64 options = args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), matcher, numbering_option;
     if (!ta_intl_options_object(state, &options, true) ||
         !ta_intl_string_option(state, &(ta_intl_option){options, "localeMatcher", ta_rtf_matchers}, &matcher) ||
-        !ta_intl_type_option(state, options, "numberingSystem")) return false;
+        !ta_intl_type_option(state, &(ta_intl_option){options, "numberingSystem", NULL}, &numbering_option)) return false;
     ta_intl_resolved resolved;
     unsigned style, numeric;
+    ta_bytes numbering;
     if (!ta_intl_resolve(state, &(ta_intl_negotiation){call, &requested}, &resolved) ||
+        !ta_intl_numbering_locale(state, &(ta_intl_numbering_query){&resolved, numbering_option}, &numbering) ||
         !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "style", ta_rtf_styles}, 0}, &style) ||
         !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "numeric", ta_rtf_numerics}, 0}, &numeric)) return false;
-    /* The NumberFormat and PluralRules of the resolved locale, whose data the session has cached. */
-    if (!ta_push_slot(state, ta_pack_value(TA_NUMBER, TA_INTL_KIND_RELATIVETIMEFORMAT)) || !ta_ascii_value(state, resolved.locale) ||
+    /* The NumberFormat (in the numbering system chosen) and PluralRules of the resolved locale,
+     * whose data the session has cached. */
+    ta_binary64 locale = ta_pop_slot(state), inner_options = ta_pack_value(TA_VOID, 0);
+    if (numbering.length) {
+        if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+        double handle = ta_pop(state);
+        if (!ta_ascii_value(state, numbering) || !ta_intl_put_top(state, handle, "numberingSystem")) return false;
+        inner_options = ta_pack_value(TA_RECORD, handle);
+    }
+    if (!ta_push_slot(state, ta_pack_value(TA_NUMBER, TA_INTL_KIND_RELATIVETIMEFORMAT)) || !ta_push_slot(state, locale) ||
         !ta_push_slot(state, resolved.data) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, style)) ||
-        !ta_push_slot(state, ta_pack_value(TA_NUMBER, numeric))) return false;
-    ta_binary64 locale[1] = {*ta_stack_at(state, ta_stack_depth(state) - 4)};
-    ta_intl_call inner = {call->invocation, call->construct, {locale, 1}, TA_NATIVE_INTL_NUMBERFORMAT, TA_INTL_DATES_ANY};
+        !ta_push_slot(state, ta_pack_value(TA_NUMBER, numeric)) || !ta_ascii_value(state, numbering.length ? numbering : ta_text("latn")))
+        return false;
+    ta_binary64 arguments[2] = {locale, inner_options};
+    ta_intl_call inner = {call->invocation, call->construct, {arguments, 2}, TA_NATIVE_INTL_NUMBERFORMAT, TA_INTL_DATES_ANY};
     if (!ta_intl_number_construct(state, &inner)) return false;
+    inner.args.count = 1;
     inner.constructor = TA_NATIVE_INTL_PLURALRULES;
     if (!ta_intl_plural_construct(state, &inner)) return false;
     return ta_intl_object(state, prototype, TA_RTF_SLOTS);
@@ -149,7 +161,7 @@ bool ta_intl_relative_method(ta_tinyscript_executor *state, const ta_native_invo
         return ta_push_slot(state, (ta_binary64){.bits = slots[TA_INTL_SLOT_LOCALE]}) && ta_intl_put_top(state, handle, "locale") &&
             ta_ascii_value(state, ta_text(ta_rtf_styles[ta_rtf_slot(slots, TA_RTF_STYLE)])) && ta_intl_put_top(state, handle, "style") &&
             ta_ascii_value(state, ta_text(ta_rtf_numerics[ta_rtf_slot(slots, TA_RTF_NUMERIC)])) && ta_intl_put_top(state, handle, "numeric") &&
-            ta_ascii_value(state, ta_text("latn")) && ta_intl_put_top(state, handle, "numberingSystem") &&
+            ta_push_slot(state, (ta_binary64){.bits = slots[TA_RTF_NUMBERING]}) && ta_intl_put_top(state, handle, "numberingSystem") &&
             ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
     }
     ta_native_arguments args = invocation->args;
