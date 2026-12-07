@@ -1,0 +1,49 @@
+#!/usr/bin/env ruby
+#MISE description="Cluster test262/expected-failures.txt by ECMA-262 clause ID (esid)"
+#USAGE flag "--top <n>" help="Number of top clusters to print (default: 40)" default="40"
+#USAGE flag "--test262 <dir>" help="Path to test262 checkout (default: build/test262)"
+# vim:ft=ruby
+
+require 'open3'
+require 'tempfile'
+require_relative '../../lib/tinyscript'
+
+root = Tinyscript::ROOT
+top = ENV['usage_top'] || '40'
+test262_dir = ENV['usage_test262']
+test262_dir = File.join(root, 'build/test262') if test262_dir.nil? || test262_dir.empty?
+
+unless Dir.exist?(File.join(test262_dir, 'test'))
+  system(File.join(root, 'test262/fetch.sh'), test262_dir) || abort('spec:clauses: test262/fetch.sh failed')
+end
+
+failures_path = File.join(root, 'test262/expected-failures.txt')
+paths = File.readlines(failures_path, chomp: true).reject { |l| l.empty? || l.start_with?('#') }
+
+Tempfile.create(['clauses-', '.tsv']) do |tmp|
+  paths.each do |rel|
+    full = File.join(test262_dir, 'test', rel)
+    esid = ''
+    if File.file?(full)
+      text = File.read(full, 4096, encoding: 'UTF-8', invalid: :replace, undef: :replace)
+      if (m = text.match(%r{/\*---(.*?)---\*/}m))
+        if (em = m[1].match(/^esid:\s*([^\n#]+)/))
+          esid = em[1].strip
+        end
+      end
+    end
+    tmp.puts("#{esid}\t#{rel}")
+  end
+  tmp.flush
+
+  cmd = [
+    Tinyscript.sxml, 'xquery', '--allow-file-access', '--method=text',
+    "--param=entries_tsv=#{tmp.path}",
+    "--param=top=#{top}",
+    File.join(root, 'spec/ecma262/clauses.xq')
+  ]
+  stdout, stderr, status = Open3.capture3(*cmd, chdir: root)
+  $stderr.write(stderr) unless stderr.empty?
+  $stdout.write(stdout)
+  exit status.exitstatus
+end
