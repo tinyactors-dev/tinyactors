@@ -617,6 +617,9 @@ typedef struct {
     /* By element type: a prototype whose chain reads a typed array's "length" through the intrinsic
      * getter, while no prototype has been written since (field_epoch). */
     struct { uint32_t prototype, epoch; } typed_lengths[TA_ELEMENT_COUNT];
+    /* A prototype whose Object.keys lists nothing (a for-in reaching Object.prototype), while no
+     * prototype has been written since (field_epoch). */
+    struct { uint32_t prototype, epoch; } keyless;
     /* By native id, a bit: set for one that ta_call_window routes before ta_invoke_native, made when
      * the executor opens (ta_load_native_routes). */
     uint8_t native_routes[(TA_NATIVE_COUNT + 7) / 8];
@@ -2470,6 +2473,7 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
         ta_zero(hot->array_fields, sizeof hot->array_fields);
         ta_zero(hot->has_fields, sizeof hot->has_fields);
         ta_zero(hot->typed_lengths, sizeof hot->typed_lengths);
+        hot->keyless.prototype = 0;
         hot->field_epoch = 1;
     }
 }

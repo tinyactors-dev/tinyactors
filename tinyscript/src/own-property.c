@@ -78,6 +78,30 @@ bool ta_own_source_for(ta_tinyscript_executor *state, ta_binary64 receiver, ta_o
     return source->slots <= UINT32_MAX - source->named;
 }
 
+/* The key at a slot without its value, for ordering. NULL is a virtual index
+ * (a string's, a typed array's or a dense table's element), numbered *index;
+ * a slot past the last entry has an empty key, which no listing takes. */
+static inline const ta_key *ta_own_slot_key(const ta_own_source *s, uint32_t slot, uint32_t *index)
+{
+    static const ta_key none = {0};
+    if (slot < s->named) return &s->fixed[slot].key;
+    uint32_t i = slot - s->named;
+    if (i < s->indices) return *index = i, NULL;
+    i -= s->indices;
+    if (s->compact) return &s->compact->compact.shape->keys[i];
+    if (!s->table) return &none;
+    if (s->table->dense) return *index = i, NULL;
+    return &s->table->entries[i].key;
+}
+
+static inline unsigned ta_own_slot_group(const ta_own_source *s, uint32_t slot, uint32_t op)
+{
+    uint32_t index;
+    const ta_key *key = ta_own_slot_key(s, slot, &index);
+    if (key) return ta_own_group(key, op);
+    return op == TA_INTRINSIC_OBJECT_SYMBOLS ? TA_SKIP_KEY : TA_INDEX_KEY;
+}
+
 ta_map_pair ta_own_slot(const ta_own_source *s, uint32_t slot)
 {
     if (slot < s->named) return s->fixed[slot];
@@ -452,10 +476,7 @@ bool ta_order_properties(ta_tinyscript_executor *state, ta_own_listing listing, 
         for (uint32_t i = 0; i < source->named; ++i)
             ++counts[ta_own_group(&source->fixed[i].key, op)];
     } else {
-        for (uint32_t i = 0; i < limit; ++i) {
-            ta_map_pair pair = ta_own_slot(source, i);
-            ++counts[ta_own_group(&pair.key, op)];
-        }
+        for (uint32_t i = 0; i < limit; ++i) ++counts[ta_own_slot_group(source, i, op)];
     }
     uint32_t count = limit - counts[TA_SKIP_KEY];
     if (count > ta_arena_room(&state->hot.managed) / sizeof(uint64_t))
@@ -465,12 +486,13 @@ bool ta_order_properties(ta_tinyscript_executor *state, ta_own_listing listing, 
     uint32_t next[] = {0, 0, counts[TA_INDEX_KEY], count - counts[TA_SYMBOL_KEY]};
     bool sorted = true;
     for (uint32_t i = 0; i < (sequential ? source->named : limit); ++i) {
-        ta_map_pair pair = ta_own_slot(source, i);
-        unsigned group = ta_own_group(&pair.key, op);
+        unsigned group = ta_own_slot_group(source, i, op);
         if (!group) continue;
         uint64_t rank = i;
         if (group == TA_INDEX_KEY) {
-            rank |= (uint64_t)(uint32_t)pair.key.value << 32;
+            uint32_t index = 0;
+            const ta_key *key = ta_own_slot_key(source, i, &index);
+            rank |= (uint64_t)(key ? (uint32_t)key->value : index) << 32;
             if (next[group] && output[next[group] - 1] > rank) sorted = false;
         }
         output[next[group]++] = rank;
@@ -503,15 +525,24 @@ bool ta_enumerate(ta_tinyscript_executor *state, uint32_t op)
     ta_own_source source = {0};
     if (ta_tag_kind(receiver.bits) == TA_VOID || ta_tag_kind(receiver.bits) == TA_NULL)
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot enumerate null or undefined");
-    if ((op == TA_INTRINSIC_REFLECT_KEYS && !ta_object_type(ta_tag_kind(receiver.bits))) ||
-        !ta_own_source_for(state, receiver, &source)) {
-        if (ta_tag_kind(receiver.bits) == TA_NAMESPACE) return ta_module_namespace_keys(state, receiver, op);
-        if (ta_proxy_object(state, receiver)) /* Its keys are its ownKeys and getOwnPropertyDescriptor traps' (d-proxy-slice). */
-            return ta_unsupported(state, "a for-in or a key listing of a Proxy (its ownKeys and getOwnPropertyDescriptor traps are guest calls)");
-        return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    /* Only a prototype's write moves field_epoch, so only a prototype is remembered as keyless. */
+    bool keys = op == TA_INTRINSIC_OBJECT_KEYS && ta_tag_kind(receiver.bits) == TA_RECORD;
+    ta_property_order order = {0};
+    if (!keys || state->hot.keyless.prototype != (uint32_t)receiver.bits || state->hot.keyless.epoch != state->hot.field_epoch) {
+        if ((op == TA_INTRINSIC_REFLECT_KEYS && !ta_object_type(ta_tag_kind(receiver.bits))) ||
+            !ta_own_source_for(state, receiver, &source)) {
+            if (ta_tag_kind(receiver.bits) == TA_NAMESPACE) return ta_module_namespace_keys(state, receiver, op);
+            if (ta_proxy_object(state, receiver)) /* Its keys are its ownKeys and getOwnPropertyDescriptor traps' (d-proxy-slice). */
+                return ta_unsupported(state, "a for-in or a key listing of a Proxy (its ownKeys and getOwnPropertyDescriptor traps are guest calls)");
+            return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        }
+        if (!ta_order_properties(state, (ta_own_listing){&source, op}, &order)) return false;
+        const ta_record *record = keys && !order.count ? ta_record_at(state, ta_unpack_scalar(receiver)) : NULL;
+        if (record && record->is_prototype) {
+            state->hot.keyless.prototype = (uint32_t)receiver.bits;
+            state->hot.keyless.epoch = state->hot.field_epoch;
+        }
     }
-    ta_property_order order;
-    if (!ta_order_properties(state, (ta_own_listing){&source, op}, &order)) return false;
     ta_array *array = ta_allocate(&state->hot.managed, sizeof *array, _Alignof(ta_array));
     if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     uint64_t *output = order.slots;
