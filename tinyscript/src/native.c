@@ -574,6 +574,7 @@ static bool ta_proxy_method_native(uint32_t id)
 static bool ta_proxy_reached(const ta_tinyscript_executor *state, ta_binary64 value)
 {
     if (!state->hot.has_proxies || !ta_object_type(ta_tag_kind(value.bits))) return false;
+    if (!state->hot.has_prototype_proxies) return ta_proxy_object(state, value) != NULL;
     for (ta_binary64 object = value; ta_tag_kind(object.bits) != TA_NULL; object = ta_parent_ref(state, object))
         if (ta_proxy_object(state, object)) return true;
     return false;

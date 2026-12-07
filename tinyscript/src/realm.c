@@ -215,6 +215,7 @@ static void ta_keep(const ta_tinyscript_executor *executor, ta_tinyscript_invoca
         .protocol_v2 = executor->protocol == 2,
         .builtins_patched = hot->builtins_patched,
         .has_proxies = hot->has_proxies,
+        .has_prototype_proxies = hot->has_prototype_proxies,
         .has_shared = hot->has_shared,
         .has_read_only_index = hot->has_read_only_index};
 }
@@ -242,6 +243,7 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
     hot->has_guest_accessors = kept->flags & TA_KEPT_GUEST_ACCESSORS;
     hot->builtins_patched = kept->builtins_patched;
     hot->has_proxies = kept->has_proxies;
+    hot->has_prototype_proxies = kept->has_prototype_proxies;
     hot->has_shared = kept->has_shared;
     hot->image_top = module->image.top;
     hot->image_count = module->image.count;

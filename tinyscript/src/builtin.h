@@ -597,6 +597,7 @@ typedef struct {
     ta_object *objects;
     uint32_t object_count, free_head;
     bool importing_data, has_read_only_fields, has_read_only_index, has_guest_accessors, builtins_patched, has_proxies;
+    bool has_prototype_proxies; /* A Proxy has been some object's prototype (ta_mark_prototype). */
     bool has_shared; /* The session has held a TA_OBJECT_SHARED handle: collections and close release them. */
     uint32_t read_only_mask; /* 32-bit filter over session read-only keys (ta_key_hash & 31). */
     /* Image handles the session has copied (ta_writable_record), by bit id & 63: an image handle whose
@@ -2600,7 +2601,10 @@ static inline void ta_mark_prototype(ta_tinyscript_executor *state, ta_binary64 
     if (ta_tag_kind(parent.bits) != TA_RECORD) {
         /* A lookup past a proxy finds an accessor (ta_proxy_on_chain): the fast paths that assume
          * none on a chain stop assuming it. */
-        if (ta_proxy_object(state, parent)) ta_note_guest_accessor(state);
+        if (ta_proxy_object(state, parent)) {
+            ta_note_guest_accessor(state);
+            ta_hot(state)->has_prototype_proxies = true;
+        }
         return;
     }
     ta_hot_state *hot = ta_hot(state);

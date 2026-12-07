@@ -579,6 +579,7 @@ typedef struct {
     bool protocol_v2 : 1; /* The session speaks host protocol version 2. */
     bool builtins_patched : 1; /* A global or built-in namespace record was written. */
     bool has_proxies : 1; /* At least one Proxy has been constructed in this session. */
+    bool has_prototype_proxies : 1; /* A Proxy has been some object's prototype. */
     bool has_shared : 1; /* The session has held a shared memory block (d-shared-memory). */
     bool has_read_only_index : 1; /* At least one numeric index (or boxed string) became read-only. */
 } ta_session_kept;
