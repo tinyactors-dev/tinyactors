@@ -1050,8 +1050,8 @@ bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
     if (kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
     if (kind != TA_NULL && !ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Prototype must be an object or null");
     if (create) {
-        ta_binary64 canonical = parent;
-        if (!ta_function_properties(state, &canonical) || !ta_new_record(state, NULL, NULL)) return false;
+        ta_binary64 canonical = parent; /* A callable proxy has no record: lookups stop at it. */
+        if ((!ta_proxy_object(state, parent) && !ta_function_properties(state, &canonical)) || !ta_new_record(state, NULL, NULL)) return false;
         ta_new_record_at(state, ta_peek(state, 0)->number)->prototype = parent;
         ta_mark_prototype(state, parent);
         if (arg.bits == ta_tag_prefix(TA_VOID)) return true;

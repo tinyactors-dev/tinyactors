@@ -27,16 +27,12 @@ built-ins/Function/prototype/Symbol.hasInstance/value-get-prototype-of-err.js
 built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/GeneratorFunction/proto-from-ctor-realm.js
 
-# built-ins/Proxy: 14 failing (runtime-error 14); most often unsupported runtime operation
+# built-ins/Proxy: 10 failing (runtime-error 10); most often unsupported runtime operation
 built-ins/Proxy/construct/arguments-realm.js
-built-ins/Proxy/deleteProperty/targetdesc-is-configurable-target-is-not-extensible.js
 built-ins/Proxy/get-fn-realm-recursive.js
 built-ins/Proxy/get-fn-realm.js
-built-ins/Proxy/get/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/getPrototypeOf/instanceof-custom-return-accepted.js
 built-ins/Proxy/getPrototypeOf/instanceof-target-not-extensible-not-same-proto-throws.js
-built-ins/Proxy/has/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/preventExtensions/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/setPrototypeOf/internals-call-order.js
 built-ins/Proxy/setPrototypeOf/return-abrupt-from-get-trap.js
 built-ins/Proxy/setPrototypeOf/return-abrupt-from-isextensible-target.js

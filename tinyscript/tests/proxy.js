@@ -335,5 +335,13 @@ export function main() {
   const register = new Proxy(new Proxy({}, {set(t, k, v, r) { forwarded.push(k + "=" + v + (r === posting)); return k === "amount"; }}), {});
   const posting = Object.create(register);
   if (!Reflect.set(posting, "amount", 12) || Reflect.set(posting, "memo", "x") || forwarded.join() !== "amount=12true,memo=xtrue") return 73;
+  // A deleteProperty trap that locks its target and answers true still may not hide the property it kept.
+  const archive = new Proxy({order: 1}, {deleteProperty(t) { Object.preventExtensions(t); return true; }});
+  try { Reflect.deleteProperty(archive, "order"); return 74; } catch (error) { if (!(error instanceof TypeError)) return 74; }
+  if (!Reflect.deleteProperty(archive, "missing")) return 74;
+  // A callable proxy, or a proxy of one, as a prototype: reads and has through it reach the function.
+  const handlerFn = new Proxy(new Proxy(function (order, total) {}, {}), {});
+  const derived = Object.create(handlerFn);
+  if (derived.length !== 2 || !("name" in derived) || derived.missing !== undefined) return 75;
   return 0;
 }

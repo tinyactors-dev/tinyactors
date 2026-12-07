@@ -69,7 +69,8 @@ bool ta_ancestor(const ta_tinyscript_executor *state, ta_binary64 target, ta_bin
 
 bool ta_prepare_parent_change(ta_tinyscript_executor *state, ta_binary64 object, ta_binary64 parent)
 {
-    return ta_function_properties(state, &object) && ta_function_properties(state, &parent);
+    /* A callable proxy parent has no record: lookups stop at it (ta_proxy_on_chain). */
+    return ta_function_properties(state, &object) && (ta_proxy_object(state, parent) || ta_function_properties(state, &parent));
 }
 
 bool ta_try_change_parent(ta_tinyscript_executor *state, ta_parent_change *change)
