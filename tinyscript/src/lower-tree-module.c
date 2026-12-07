@@ -219,10 +219,33 @@ static bool ta_tree_namespace_addresses(ta_program *program, const ta_namespace_
     return true;
 }
 
+/* Whether only CommonJS wrappers (commonjs.c), the edges into require cycles, import the deferred
+ * module: no module's own text imports it, and no import.defer() can reach it. */
+static bool ta_tree_commonjs_deferred(const ta_tree_lowering *lowering, uint32_t deferred)
+{
+    const ta_program *program = lowering->program;
+    const ta_compilation *compilation = lowering->compilation;
+    bool imported = false;
+    for (uint32_t importer = 0; importer < compilation->source_count; ++importer) {
+        const ta_dependency *dep = program->plans[importer].dependency;
+        while (dep && dep->source != deferred) dep = dep->next;
+        if (!dep) continue;
+        const ta_source_shift *shift = compilation->shifts;
+        while (shift && shift->source != importer) shift = shift->next;
+        if (!shift) return false;
+        imported = true;
+    }
+    for (const ta_dynamic_import *entry = program->dynamic_imports; entry && imported; entry = entry->next)
+        if (!entry->deferred && ((entry->namespace == TA_IMPORT_COMPUTED && entry->type == 1) ||
+                                 (program->namespace_module[deferred] && entry->namespace == program->namespace_module[deferred] - 1)))
+            return false;
+    return imported;
+}
+
 /* __deferred__() of a "<name>#deferred" module (ta_deferred_module): deferredNamespace(the evaluator
  * of name's namespace module, a namespace object of name, whose keys it reads before evaluation,
- * name's ready function, which says whether a read may evaluate it now, or undefined for a
- * CommonJS require cycle's). */
+ * name's ready function, which says whether a read may evaluate it now, undefined for none, or
+ * false when only CommonJS require cycles' wrappers import it). */
 static uint32_t ta_tree_deferred_new(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     ta_program *program = lowering->program;
@@ -250,7 +273,8 @@ static uint32_t ta_tree_deferred_new(ta_tree_lowering *lowering, const tinyparse
         ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NAMESPACE_NEW, .type = TA_DYNAMIC,
             .site = site, .arguments = {&index, 1}}),
         ready ? ta_tree_definition_value(lowering, ready - 1, site) :
-            ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})};
+            ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.type = TA_DYNAMIC,
+                .i64 = ta_tree_commonjs_deferred(lowering, lowering->place->source_index) ? ta_tag_prefix(TA_BOOLEAN) : ta_tag_prefix(TA_VOID)})};
     if (!arguments[0] || !arguments[2]) return 0;
     return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper,
         .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 3}});

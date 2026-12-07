@@ -1165,8 +1165,9 @@ static uint32_t ta_namespace_module(const ta_module_reader *reader, uint32_t sou
 /* The generated module "<name>#deferred" of an import defer of source: its one export, namespace,
  * is source's deferred namespace object (import defer), which the import helper's deferredNamespace
  * makes over the evaluator of source's namespace module: a Proxy whose string keys but "then"
- * evaluate the module on first use. Made once per source; it imports nothing, so the start leaves
- * source to the evaluator unless another module imports it eagerly. */
+ * evaluate the module on first use (for a CommonJS require cycle's, an object whose accessors
+ * do). Made once per source; it imports nothing, so the start leaves source to the evaluator
+ * unless another module imports it eagerly. */
 static uint32_t ta_deferred_module(const ta_module_reader *reader, uint32_t source)
 {
     ta_compilation *compilation = reader->compilation;
@@ -1343,10 +1344,6 @@ static const char ta_import_helper_defer[] =
     "export function deferredNamespace(evaluate: any, shape: any, ready: any): any {\n"
     "  let state = 0, real: any;\n"
     "  const t = Object.create(null);\n"
-    "  for (const k of Reflect.ownKeys(shape))\n"
-    "    if (typeof k === \"string\" && k !== \"then\") Object.defineProperty(t, k, { writable: true, enumerable: true });\n"
-    "  Object.defineProperty(t, Symbol.toStringTag, { value: \"Deferred Module\" });\n"
-    "  Object.preventExtensions(t);\n"
     "  const at = (k: any) => {\n"
     "    if (typeof k === \"symbol\" || k === \"then\") return t;\n"
     "    if (state === 2) throw real;\n"
@@ -1363,6 +1360,14 @@ static const char ta_import_helper_defer[] =
     "    }\n"
     "    return real;\n"
     "  };\n"
+    /* ready false: only CommonJS require cycles' wrappers read it, by key (commonjs.c), so
+     * accessors evaluate the module, and no Proxy slows the rest of the program. */
+    "  for (const k of Reflect.ownKeys(shape))\n"
+    "    if (typeof k === \"string\" && k !== \"then\")\n"
+    "      Object.defineProperty(t, k, ready === false ? { get: () => at(k)[k], enumerable: true } : { writable: true, enumerable: true });\n"
+    "  Object.defineProperty(t, Symbol.toStringTag, { value: \"Deferred Module\" });\n"
+    "  Object.preventExtensions(t);\n"
+    "  if (ready === false) return t;\n"
     "  return new Proxy(t, {\n"
     "    get: (_: any, k: any) => at(k)[k],\n"
     "    has: (_: any, k: any) => k in at(k),\n"
