@@ -588,9 +588,9 @@ the plan, so update both in one commit):
 | p3-sessions | todo | Sessions after the datamodel: what p3-datamodel measured and left |
 | p3-conformance-page | todo | A conformance section on the website: every test262 test browsable, run live in four engines, compared and timed |
 | p4-compiler-refactor | todo | Ruthless compiler refactor for optimization and typehint-driven speed |
-| p4-wasm-host | todo | External WebAssembly host backend (Backend B) and runtime linking ABI |
-| p4-wasm-host-perf | todo | Eliminate wasm-host dispatch shim and interpreter-inside-WASM fallback |
-| p4-wasm-merge | todo | Freestanding C11 single-module WebAssembly AOT merger (no wasm-merge or wasm-ld) |
+| p4-wasm-host | done (a24aca84) | External WebAssembly host backend (Backend B) and runtime linking ABI |
+| p4-wasm-host-perf | done (acd5ccfc) | Eliminate wasm-host dispatch shim and interpreter-inside-WASM fallback |
+| p4-wasm-merge | done (a24aca84) | Freestanding C11 single-module WebAssembly AOT merger (no wasm-merge or wasm-ld) |
 | p4-release | later | Release artifacts and a release repository |
 | p4-debug | later | Debug info as WebAssembly DWARF, and images that carry their sources |
 | p4-resumable-compile | todo | The compiler resolves imports through the host protocol, resumably |
