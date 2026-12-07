@@ -62,17 +62,6 @@ ta_bytes ta_text(const char *text)
     return (ta_bytes){(const uint8_t *)text, length};
 }
 
-bool ta_literal_utf16_at(ta_bytes data, uint32_t ref, ta_bytes *units)
-{
-    if (data.length < 4 || ref > data.length - 4) return false;
-    const uint8_t *header = data.data + ref;
-    uint32_t count = 0;
-    for (unsigned i = 0; i < 4; ++i) count |= (uint32_t)header[i] << (8 * i);
-    if (count > (data.length - ref - 4) / 2) return false;
-    *units = (ta_bytes){header + 4, 2 * (size_t)count};
-    return true;
-}
-
 /* Static literal layouts describe ordinary string properties only. Numeric
  * keys and the special literal prototype setter take the ordinary path. */
 bool ta_image_field_name(ta_bytes units)

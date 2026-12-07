@@ -704,7 +704,18 @@ static inline bool ta_equal(ta_bytes left, ta_bytes right)
     if (left.length != right.length) return false;
     return left.data == right.data || !left.length || ta_equal_units(left, right);
 }
-bool ta_literal_utf16_at(ta_bytes data, uint32_t ref, ta_bytes *units);
+/* An image literal's UTF-16 units: a little-endian count of units, then the units. Inline: string
+ * compares read one per operand. */
+static inline bool ta_literal_utf16_at(ta_bytes data, uint32_t ref, ta_bytes *units)
+{
+    if (data.length < 4 || ref > data.length - 4) return false;
+    const uint8_t *header = data.data + ref;
+    uint32_t count = 0;
+    for (unsigned i = 0; i < 4; ++i) count |= (uint32_t)header[i] << (8 * i);
+    if (count > (data.length - ref - 4) / 2) return false;
+    *units = (ta_bytes){header + 4, 2 * (size_t)count};
+    return true;
+}
 bool ta_image_field_name(ta_bytes units);
 void ta_write(ta_writer *writer, ta_bytes bytes);
 void ta_write_byte(ta_writer *writer, uint8_t value);

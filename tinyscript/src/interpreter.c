@@ -3060,7 +3060,11 @@ static __attribute__((noinline)) int ta_bc_strings_equal(const ta_tinyscript_exe
     ta_string_view left_view, right_view;
     if (!ta_bc_string_units(invocation, left_ref, &left_view) ||
         !ta_bc_string_units(invocation, right_ref, &right_view)) return -1;
-    return left_view.units.length == right_view.units.length && ta_equal(left_view.units, right_view.units);
+    ta_bytes left = left_view.units, right = right_view.units;
+    if (left.length != right.length) return 0;
+    /* One unit, as a character compared with a one-character literal: compare it here. */
+    if (left.length == 2) return left.data[0] == right.data[0] && left.data[1] == right.data[1];
+    return ta_equal(left, right);
 }
 
 static __attribute__((noinline)) bool ta_bc_string_to_uint(const ta_tinyscript_executor *invocation, ta_binary64 arg, double *out)
