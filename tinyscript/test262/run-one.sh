@@ -99,15 +99,20 @@ for test in "$@"; do
     done
     append "$source" test
 
+    # intl402's tests get a host's locale and time zone data, as an embedder supplies it over
+    # intl.localeData and intl.timeZone (tools/intl-test262-data.mjs writes the pack); every other
+    # test runs with none, on the built-in "en".
+    data=
+    case $test in intl402/*) data=$here ;; esac
     # INTERPRETING.md: the host's $262, for a Script: host-262.js's host262 makes it before the
     # test runs (tinyscript run --global).
     if test "$module" = yes; then
-        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run "$name" \
+        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} "$name" \
             > "$work/stdout" 2> "$work/stderr")
     else
         cp "$here/host-262.js" "$work/case/host-262.js"
-        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run --script --global '$host262=host-262.js#host262' "$name" \
-            > "$work/stdout" 2> "$work/stderr")
+        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} \
+            --script --global '$host262=host-262.js#host262' "$name" > "$work/stdout" 2> "$work/stderr")
     fi
     status=$?
 

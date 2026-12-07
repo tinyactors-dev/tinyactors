@@ -1385,41 +1385,30 @@ harness/deepEqual-mapset.js
 harness/deepEqual-object.js
 harness/wellKnownIntrinsicObjects.js
 
-# intl402/BigInt: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected SameValue(«"88,780,000"», «"88.780.000"») to be true
-intl402/BigInt/prototype/toLocaleString/de-DE.js
-
-# intl402/Collator: 3 failing (runtime-error 3); most often uncaught exception: Error: Thai default ignorePunctuation to true Expected SameValue(«false», «true») to be true
+# intl402/Collator: 3 failing (runtime-error 3); most often uncaught exception: Error: Resolved locale for locale=de-u-co-phonebk with collation=pinyin Expected SameValue(«"de"», «"de-u-co-phonebk"») to be true
 intl402/Collator/prototype/resolvedOptions/ignorePunctuation-default.js
 intl402/Collator/prototype/resolvedOptions/resolved-collation-unicode-extensions-and-options.js
 intl402/Collator/usage-de.js
 
-# intl402/DateTimeFormat: 57 failing (runtime-error 57); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
+# intl402/DateTimeFormat: 42 failing (runtime-error 42); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
 intl402/DateTimeFormat/canonicalize-calendar.js
 intl402/DateTimeFormat/canonicalize-timezone.js
 intl402/DateTimeFormat/constructor-options-order.js
 intl402/DateTimeFormat/intl-legacy-constructed-symbol-on-unwrap.js
-intl402/DateTimeFormat/prototype/format/german-weekday-no-year.js
 intl402/DateTimeFormat/prototype/format/numbering-system.js
 intl402/DateTimeFormat/prototype/format/offset-timezone-gmt-same.js
 intl402/DateTimeFormat/prototype/format/related-year-zh.js
 intl402/DateTimeFormat/prototype/format/temporal-objects-format-with-era.js
-intl402/DateTimeFormat/prototype/format/temporal-objects-ignore-timezone.js
 intl402/DateTimeFormat/prototype/format/temporal-objects-no-time-clip-non-latin-numerals.js
 intl402/DateTimeFormat/prototype/format/temporal-objects-no-time-clip.js
-intl402/DateTimeFormat/prototype/format/temporal-objects-not-overlapping-options.js
 intl402/DateTimeFormat/prototype/format/temporal-objects-resolved-time-zone.js
-intl402/DateTimeFormat/prototype/format/temporal-plaindate-formatting-datetime-style.js
-intl402/DateTimeFormat/prototype/format/temporal-plaindatetime-formatting-datetime-style.js
 intl402/DateTimeFormat/prototype/format/temporal-plainmonthday-formatting-datetime-style.js
 intl402/DateTimeFormat/prototype/format/temporal-plainmonthday-formatting-timezonename.js
-intl402/DateTimeFormat/prototype/format/temporal-plaintime-formatting-datetime-style.js
 intl402/DateTimeFormat/prototype/format/temporal-plainyearmonth-formatting-datetime-style.js
 intl402/DateTimeFormat/prototype/format/temporal-plainyearmonth-formatting-timezonename.js
 intl402/DateTimeFormat/prototype/formatRange/fails-on-distinct-temporal-types.js
 intl402/DateTimeFormat/prototype/formatRange/temporal-objects-format-with-era.js
-intl402/DateTimeFormat/prototype/formatRange/temporal-objects-ignore-timezone.js
 intl402/DateTimeFormat/prototype/formatRange/temporal-objects-no-time-clip.js
-intl402/DateTimeFormat/prototype/formatRange/temporal-objects-not-overlapping-options.js
 intl402/DateTimeFormat/prototype/formatRange/temporal-objects-resolved-time-zone.js
 intl402/DateTimeFormat/prototype/formatRange/temporal-plainmonthday-formatting-timezonename.js
 intl402/DateTimeFormat/prototype/formatRange/temporal-plainyearmonth-formatting-timezonename.js
@@ -1428,9 +1417,7 @@ intl402/DateTimeFormat/prototype/formatRangeToParts/dangi-calendar-dates.js
 intl402/DateTimeFormat/prototype/formatRangeToParts/fails-on-distinct-temporal-types.js
 intl402/DateTimeFormat/prototype/formatRangeToParts/pattern-on-calendar.js
 intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-objects-format-with-era.js
-intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-objects-ignore-timezone.js
 intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-objects-no-time-clip.js
-intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-objects-not-overlapping-options.js
 intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-objects-resolved-time-zone.js
 intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-plainmonthday-formatting-timezonename.js
 intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-plainyearmonth-formatting-timezonename.js
@@ -1440,15 +1427,10 @@ intl402/DateTimeFormat/prototype/formatToParts/pattern-on-calendar.js
 intl402/DateTimeFormat/prototype/formatToParts/related-year-zh.js
 intl402/DateTimeFormat/prototype/formatToParts/related-year.js
 intl402/DateTimeFormat/prototype/formatToParts/temporal-objects-format-with-era.js
-intl402/DateTimeFormat/prototype/formatToParts/temporal-objects-ignore-timezone.js
 intl402/DateTimeFormat/prototype/formatToParts/temporal-objects-no-time-clip.js
-intl402/DateTimeFormat/prototype/formatToParts/temporal-objects-not-overlapping-options.js
 intl402/DateTimeFormat/prototype/formatToParts/temporal-objects-resolved-time-zone.js
 intl402/DateTimeFormat/prototype/formatToParts/temporal-plainmonthday-formatting-timezonename.js
 intl402/DateTimeFormat/prototype/formatToParts/temporal-plainyearmonth-formatting-timezonename.js
-intl402/DateTimeFormat/prototype/resolvedOptions/hourCycle-default.js
-intl402/DateTimeFormat/prototype/resolvedOptions/hourCycle-timeStyle.js
-intl402/DateTimeFormat/prototype/resolvedOptions/hourCycle.js
 intl402/DateTimeFormat/timezone-case-insensitive.js
 intl402/DateTimeFormat/timezone-not-canonicalized.js
 
@@ -1456,10 +1438,8 @@ intl402/DateTimeFormat/timezone-not-canonicalized.js
 intl402/DisplayNames/ctor-custom-get-prototype-poison-throws.js
 intl402/DisplayNames/locales-symbol-length.js
 
-# intl402/DurationFormat: 3 failing (runtime-error 3); most often uncaught exception: Error: Object with length Expected SameValue(«"en"», «"de"») to be true
-intl402/DurationFormat/constructor-locales-valid.js
+# intl402/DurationFormat: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 intl402/DurationFormat/constructor-options-order.js
-intl402/DurationFormat/supportedLocalesOf/locales-specific.js
 
 # intl402/FallbackSymbol: 1 failing (runtime-error 1); most often uncaught exception: TypeError: Value is not callable
 intl402/FallbackSymbol/per-realm.js
@@ -1470,70 +1450,32 @@ intl402/Intl/supportedValuesOf/currencies-accepted-by-DisplayNames.js
 intl402/Intl/supportedValuesOf/timeZones-include-non-continental.js
 intl402/Intl/supportedValuesOf/units-accepted-by-NumberFormat.js
 
-# intl402/ListFormat: 5 failing (runtime-error 5); most often uncaught exception: Error: undefined: parts[1].value Expected SameValue(«", "», «" y "») to be true
-intl402/ListFormat/constructor/constructor/locales-valid.js
-intl402/ListFormat/prototype/format/es-es-long.js
-intl402/ListFormat/prototype/format/es-es-short.js
-intl402/ListFormat/prototype/formatToParts/es-es-long.js
-intl402/ListFormat/prototype/formatToParts/es-es-short.js
-
 # intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js
 
-# intl402/NumberFormat: 33 failing (runtime-error 31, unsupported 2); most often uncaught exception: Error: Compact short: 987654321: length Expected SameValue(«2», «4») to be true
+# intl402/NumberFormat: 13 failing (runtime-error 11, unsupported 2); most often uncaught exception: Error: Expected SameValue(«"(US$ 987.00)"», «"(US$987.00)"») to be true
 intl402/NumberFormat/constructor-locales-get-tostring.js
 intl402/NumberFormat/constructor-locales-hasproperty.js
 intl402/NumberFormat/intl-legacy-constructed-symbol-on-unwrap.js
-intl402/NumberFormat/prototype/format/engineering-scientific-de-DE.js
-intl402/NumberFormat/prototype/format/engineering-scientific-zh-TW.js
 intl402/NumberFormat/prototype/format/notation-compact-de-DE.js
 intl402/NumberFormat/prototype/format/notation-compact-ja-JP.js
-intl402/NumberFormat/prototype/format/notation-compact-ko-KR.js
 intl402/NumberFormat/prototype/format/notation-compact-zh-TW.js
-intl402/NumberFormat/prototype/format/signDisplay-currency-de-DE.js
 intl402/NumberFormat/prototype/format/signDisplay-currency-ko-KR.js
 intl402/NumberFormat/prototype/format/signDisplay-currency-zh-TW.js
-intl402/NumberFormat/prototype/format/signDisplay-zh-TW.js
-intl402/NumberFormat/prototype/format/unit-de-DE.js
-intl402/NumberFormat/prototype/format/unit-ja-JP.js
-intl402/NumberFormat/prototype/format/unit-ko-KR.js
-intl402/NumberFormat/prototype/format/unit-zh-TW.js
-intl402/NumberFormat/prototype/format/useGrouping-de-DE.js
-intl402/NumberFormat/prototype/format/useGrouping-en-IN.js
-intl402/NumberFormat/prototype/formatToParts/engineering-scientific-de-DE.js
-intl402/NumberFormat/prototype/formatToParts/engineering-scientific-zh-TW.js
 intl402/NumberFormat/prototype/formatToParts/notation-compact-de-DE.js
 intl402/NumberFormat/prototype/formatToParts/notation-compact-ja-JP.js
-intl402/NumberFormat/prototype/formatToParts/notation-compact-ko-KR.js
 intl402/NumberFormat/prototype/formatToParts/notation-compact-zh-TW.js
-intl402/NumberFormat/prototype/formatToParts/signDisplay-currency-de-DE.js
 intl402/NumberFormat/prototype/formatToParts/signDisplay-currency-ko-KR.js
 intl402/NumberFormat/prototype/formatToParts/signDisplay-currency-zh-TW.js
-intl402/NumberFormat/prototype/formatToParts/signDisplay-zh-TW.js
-intl402/NumberFormat/prototype/formatToParts/unit-de-DE.js
-intl402/NumberFormat/prototype/formatToParts/unit-ja-JP.js
-intl402/NumberFormat/prototype/formatToParts/unit-ko-KR.js
-intl402/NumberFormat/prototype/formatToParts/unit-zh-TW.js
 
 # intl402/PluralRules: 2 failing (runtime-error 2); most often uncaught exception: Error: Actual [one, other] and expected [zero, one, two, few, many, other] should have the same contents. pluralCategories order or contents incorrect for 'ar' locale
 intl402/PluralRules/prototype/resolvedOptions/plural-categories-order.js
 intl402/PluralRules/prototype/select/notation.js
 
-# intl402/RelativeTimeFormat: 7 failing (runtime-error 7); most often uncaught exception: Error: formatToParts(1000, second): length Expected SameValue(«5», «3») to be true
-intl402/RelativeTimeFormat/constructor/constructor/locales-valid.js
-intl402/RelativeTimeFormat/prototype/format/pl-pl-style-long.js
-intl402/RelativeTimeFormat/prototype/format/pl-pl-style-narrow.js
-intl402/RelativeTimeFormat/prototype/format/pl-pl-style-short.js
-intl402/RelativeTimeFormat/prototype/formatToParts/pl-pl-style-long.js
-intl402/RelativeTimeFormat/prototype/formatToParts/pl-pl-style-narrow.js
-intl402/RelativeTimeFormat/prototype/formatToParts/pl-pl-style-short.js
-
-# intl402/Segmenter: 3 failing (runtime-error 3); most often uncaught exception: Error: Actual [] and expected [sr] should have the same contents. 
-intl402/Segmenter/constructor/constructor/locales-valid.js
-intl402/Segmenter/constructor/supportedLocalesOf/locales-specific.js
+# intl402/Segmenter: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 intl402/Segmenter/ctor-custom-get-prototype-poison-throws.js
 
-# intl402/Temporal: 418 failing (runtime-error 418); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
+# intl402/Temporal: 406 failing (runtime-error 406); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
 intl402/Temporal/Duration/compare/relativeto-hour.js
 intl402/Temporal/Duration/compare/relativeto-sub-minute-offset.js
 intl402/Temporal/Duration/compare/twenty-five-hour-day.js
@@ -1552,10 +1494,7 @@ intl402/Temporal/Duration/prototype/total/relativeto-dst-back-transition.js
 intl402/Temporal/Duration/prototype/total/relativeto-infinity-throws-rangeerror.js
 intl402/Temporal/Duration/prototype/total/relativeto-string-datetime.js
 intl402/Temporal/Duration/prototype/total/relativeto-sub-minute-offset.js
-intl402/Temporal/Instant/prototype/toLocaleString/basic.js
 intl402/Temporal/Instant/prototype/toLocaleString/dateStyle.js
-intl402/Temporal/Instant/prototype/toLocaleString/option-timezonename-short.js
-intl402/Temporal/Instant/prototype/toLocaleString/respect-timezone-after-formatting-plaindatetime.js
 intl402/Temporal/Instant/prototype/toString/timezone-offset.js
 intl402/Temporal/Instant/prototype/toString/timezone-string-datetime.js
 intl402/Temporal/Instant/prototype/toZonedDateTimeISO/timezone-string-datetime.js
@@ -1593,12 +1532,9 @@ intl402/Temporal/PlainDate/prototype/subtract/dangi-calendar-dates.js
 intl402/Temporal/PlainDate/prototype/subtract/leap-month-chinese-numerical-months.js
 intl402/Temporal/PlainDate/prototype/subtract/leap-month-dangi-numerical-months.js
 intl402/Temporal/PlainDate/prototype/subtract/leap-month-hebrew-numerical-months.js
-intl402/Temporal/PlainDate/prototype/toLocaleString/basic.js
 intl402/Temporal/PlainDate/prototype/toLocaleString/calendar-mismatch.js
 intl402/Temporal/PlainDate/prototype/toLocaleString/dateStyle.js
 intl402/Temporal/PlainDate/prototype/toLocaleString/era.js
-intl402/Temporal/PlainDate/prototype/toLocaleString/ignore-timezone.js
-intl402/Temporal/PlainDate/prototype/toLocaleString/resolved-time-zone.js
 intl402/Temporal/PlainDate/prototype/toString/basic-persian.js
 intl402/Temporal/PlainDate/prototype/toString/calendarname-always.js
 intl402/Temporal/PlainDate/prototype/toString/calendarname-auto.js
@@ -1651,12 +1587,9 @@ intl402/Temporal/PlainDateTime/prototype/since/leap-year-since.js
 intl402/Temporal/PlainDateTime/prototype/subtract/leap-month-chinese-numerical-months.js
 intl402/Temporal/PlainDateTime/prototype/subtract/leap-month-dangi-numerical-months.js
 intl402/Temporal/PlainDateTime/prototype/subtract/leap-month-hebrew-numerical-months.js
-intl402/Temporal/PlainDateTime/prototype/toLocaleString/basic.js
 intl402/Temporal/PlainDateTime/prototype/toLocaleString/calendar-mismatch.js
 intl402/Temporal/PlainDateTime/prototype/toLocaleString/dateStyle.js
 intl402/Temporal/PlainDateTime/prototype/toLocaleString/era.js
-intl402/Temporal/PlainDateTime/prototype/toLocaleString/ignore-timezone.js
-intl402/Temporal/PlainDateTime/prototype/toLocaleString/resolved-time-zone.js
 intl402/Temporal/PlainDateTime/prototype/toString/calendarname-always.js
 intl402/Temporal/PlainDateTime/prototype/toString/calendarname-auto.js
 intl402/Temporal/PlainDateTime/prototype/toString/calendarname-critical.js
@@ -1727,9 +1660,6 @@ intl402/Temporal/PlainMonthDay/prototype/toString/options-undefined.js
 intl402/Temporal/PlainMonthDay/prototype/toString/year-format.js
 intl402/Temporal/PlainMonthDay/prototype/with/fields-missing-properties.js
 intl402/Temporal/PlainMonthDay/prototype/with/non-iso-calendar-fields.js
-intl402/Temporal/PlainTime/prototype/toLocaleString/basic.js
-intl402/Temporal/PlainTime/prototype/toLocaleString/ignore-timezone.js
-intl402/Temporal/PlainTime/prototype/toLocaleString/resolved-time-zone.js
 intl402/Temporal/PlainYearMonth/canonicalize-calendar.js
 intl402/Temporal/PlainYearMonth/compare/compare-calendar.js
 intl402/Temporal/PlainYearMonth/compare/exhaustive.js

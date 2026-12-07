@@ -1,0 +1,66 @@
+// Writes the host locale pack test262/run-one.sh gives intl402's tests (--locale-data and
+// --time-zone-data): the data a host answers intl.localeData and intl.timeZone with, for only the
+// locales and zones those tests ask for, so Tinyscript's intl.localeData protocol runs end to end
+// against them while the engine keeps only its built-in "en".
+//
+//   node tools/intl-test262-data.mjs CLDR_DIR
+//
+// CLDR_DIR holds the cldr-core, cldr-numbers-full, cldr-dates-full, cldr-misc-full,
+// cldr-localenames-full and cldr-units-full packages, version 48 (npm install cldr-core@48 ...),
+// as tools/intl-locale-data.mjs reads them; the zones come from the Node that runs it (node 26,
+// ICU 78), as tools/intl-time-zone-data.mjs reads them. Each locale's file is that tool's output
+// pruned to what the tests read: no display names (DisplayNames' tests check options, not names),
+// only the currencies they format, and for a locale whose tests read only part of its data (the
+// default hour cycle, or only that the locale is supported) only the keys under the prefixes
+// listed, which the protocol allows: the engine takes "en"'s value for a key a host leaves out.
+// The lists below are what a run of intl402 asks the host for and the tests that then pass read,
+// found by logging the files the CLI opens; a locale a test only probes for (testIntl.js) is
+// left out, and the host answers null for it. An alias the tests name gets its own file.
+import { execFileSync } from 'child_process';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const cldr = process.argv[2];
+if (!cldr) {
+  process.stderr.write('usage: node tools/intl-test262-data.mjs CLDR_DIR\n');
+  process.exit(2);
+}
+const tools = path.dirname(fileURLToPath(import.meta.url));
+const out = path.join(tools, '..', 'test262');
+
+// The file's tag, which the data names as its locale, the CLDR locale it is made from, and the
+// "section.key" prefixes it keeps (all of its sections when there is no list).
+const hours = ['date.hourCycle', 'date.timeFormat.', 'date.timeSkeleton.'];
+const locales = [
+  ['ar', 'ar', hours], ['de', 'de', ['number.', 'plural.', 'unit.', 'date.']], ['en-IN', 'en-IN', ['number.']], ['es', 'es', ['list.']], ['fr', 'fr', hours],
+  ['hi', 'hi', hours], ['it', 'it', hours], ['ja', 'ja', ['number.', 'plural.', 'unit.', ...hours]],
+  ['ko', 'ko', ['number.', 'plural.', 'unit.', ...hours]], ['pl', 'pl', ['number.', 'plural.', 'relative.']], ['sr', 'sr', []],
+  ['zh', 'zh', hours], ['zh-TW', 'zh-Hant', ['number.', 'plural.', 'unit.']],
+];
+const zones = ['Africa/Abidjan', 'America/Los_Angeles', 'America/New_York', 'America/Vancouver', 'Asia/Calcutta',
+  'Etc/GMT-3', 'Europe/Berlin', 'Europe/Bratislava', 'Europe/Prague', 'Europe/Vienna', 'Pacific/Apia'];
+const currencies = new Set(['USD', 'EUR', 'CLF', 'KMF', 'IQD', 'CNY', 'JPY']);
+
+const node = (script, args) => JSON.parse(execFileSync(process.execPath, [path.join(tools, script), ...args], { encoding: 'utf8' }));
+const write = (file, data) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(data) + '\n');
+};
+
+fs.rmSync(path.join(out, 'intl-data'), { recursive: true, force: true });
+fs.rmSync(path.join(out, 'intl-zones'), { recursive: true, force: true });
+for (const [tag, source, prefixes] of locales) {
+  const data = node('intl-locale-data.mjs', [cldr, source]);
+  data.locale = tag;
+  delete data.names;
+  for (const [section, keys] of Object.entries(data)) {
+    if (section === 'locale') continue;
+    for (const key of Object.keys(keys))
+      if ((section === 'number' && key.startsWith('currency.') && !currencies.has(key.split('.')[1])) ||
+          (prefixes && !prefixes.some((prefix) => `${section}.${key}`.startsWith(prefix)))) delete keys[key];
+    if (!Object.keys(keys).length) delete data[section];
+  }
+  write(path.join(out, 'intl-data', `${tag}.json`), data);
+}
+for (const zone of zones) write(path.join(out, 'intl-zones', `${zone}.json`), node('intl-time-zone-data.mjs', [zone]));

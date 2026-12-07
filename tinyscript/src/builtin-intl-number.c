@@ -639,6 +639,11 @@ static bool ta_nf_spans(ta_tinyscript_executor *state, const ta_nf_job *job, ta_
     }
     size_t split = ta_nf_placeholder(around);
     uint32_t around_type = name ? TA_INTL_SPAN_CURRENCY : TA_INTL_SPAN_UNIT;
+    /* A pattern without "{0}" stands for the number too, as ICU writes it (Arabic's dual "ساعتان"). */
+    if (around.length && split == around.length) {
+        ta_nf_emit_pattern(out, around, around_type);
+        return !out->units.failed || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
     ta_nf_emit_pattern(out, (ta_bytes){around.data, split}, around_type);
     ta_intl_format_number(out, &(ta_intl_number_parts){
         .symbols = &symbols, .affixes = &affixes, .number = &rounded, .primary = pattern.primary, .secondary = pattern.secondary,
