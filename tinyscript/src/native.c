@@ -1331,7 +1331,10 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             return false;
         if (driven) return true;
     }
-    if (!construct && id == TA_NATIVE_PROTO_TYPEDARRAY_SLICE && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
+    /* A start or end that is an object converts in the native, where its guest valueOf or toString
+     * is replayed (it is restartable); the species constructor is then the default's or refused. */
+    if (!construct && id == TA_NATIVE_PROTO_TYPEDARRAY_SLICE && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        !(count && ta_object_type(ta_tag_kind(frame[2].bits))) && !(count > 1 && ta_object_type(ta_tag_kind(frame[3].bits)))) {
         bool driven;
         if (!ta_visit_slice_start(state, &(ta_typed_slice){frame[0], {frame + 2, count}, base, truth_result}, &driven)) return false;
         if (driven) return true;
