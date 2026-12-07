@@ -84,11 +84,15 @@ static bool ta_class_symbol(ta_grammar_symbol symbol)
 /* TypeScript's types and erased declarations hold no reference the program runs. */
 static bool ta_erased_symbol(ta_grammar_symbol symbol)
 {
-    return symbol == TA_GRAMMAR_type_annotation || symbol == TA_GRAMMAR_return_type_annotation ||
-           symbol == TA_GRAMMAR_type_alias_declaration || symbol == TA_GRAMMAR_interface_declaration ||
-           symbol == TA_GRAMMAR_type_arguments || symbol == TA_GRAMMAR_type_parameters ||
-           symbol == TA_GRAMMAR_ambient_declaration || symbol == TA_GRAMMAR_function_signature ||
-           symbol == TA_GRAMMAR_type_arguments_instantiation || symbol == TA_GRAMMAR_assertion_suffix;
+    switch (symbol) {
+    case TA_GRAMMAR_type_annotation: case TA_GRAMMAR_return_type_annotation: case TA_GRAMMAR_type_alias_declaration:
+    case TA_GRAMMAR_interface_declaration: case TA_GRAMMAR_type_arguments: case TA_GRAMMAR_type_parameters:
+    case TA_GRAMMAR_ambient_declaration: case TA_GRAMMAR_function_signature:
+    case TA_GRAMMAR_type_arguments_instantiation: case TA_GRAMMAR_assertion_suffix:
+        return true;
+    default:
+        return false;
+    }
 }
 
 /* A field initializer or a static block runs as a function of its own (the token compiler's
@@ -1485,7 +1489,8 @@ static void ta_leave(ta_resolve_walk *walk)
 
 static bool ta_descend(const ta_resolve_walk *walk)
 {
-    return !ta_erased_symbol(ta_symbol(walk->request->syntax, (const tinyparse_tree_cursor *)&walk->storage));
+    /* The node's symbol is its frame's, which entering it wrote (ta_enter_context). */
+    return !ta_erased_symbol((ta_grammar_symbol)walk->frames[walk->depth].symbol);
 }
 
 /* One walk in document order: ta_enter on the way down, ta_leave on the way up. */
