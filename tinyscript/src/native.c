@@ -547,7 +547,9 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
     /* The collections' keyed methods (Set add to WeakSet delete, 26 to 41) keep or compare by identity. */
     bool keeper = id >= TA_NATIVE_SET_ADD && id <= TA_NATIVE_WEAK_SET_DELETE && id != TA_NATIVE_SET_CLEAR && id != TA_NATIVE_MAP_CLEAR;
     for (size_t i = 0; i < sizeof keepers / sizeof keepers[0]; ++i) keeper = keeper || keepers[i] == id;
-    if (!keeper || receiver) return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
+    /* An array iterator keeps its receiver; its steps read a proxy by its traps (array-step.c). */
+    bool iterator = id == TA_NATIVE_ARRAY_KEYS || id == TA_NATIVE_ARRAY_VALUES || id == TA_NATIVE_ARRAY_ENTRIES;
+    if (receiver ? !iterator : !keeper) return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
     return construct ? ta_invoke_native_constructor(state, invocation) : ta_invoke_native(state, invocation);
 }
 
@@ -1274,6 +1276,14 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         if (!ta_visit_start(state, &(ta_visit_request){list, callback, option, ta_visitor_modes[id], base, count > 1, truth_result, false}, &driven))
             return false;
         return driven || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+    if (!construct && id == TA_NATIVE_ARRAY_ITERATOR_NEXT && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_tag_kind(frame[0].bits) == TA_ITERATOR) {
+        /* An array iterator over a Proxy reads its length and element by its traps, on a driver (array-step.c). */
+        const ta_object *object = ta_iterator_object(state, ta_unpack_scalar(frame[0]));
+        if (object && ta_iterator_next_id(object->value.iterator) == id && ta_array_step_over_proxy(state, object->value.iterator)) {
+            state->hot.value_count = base;
+            return ta_array_step_start(state, &(ta_array_step){frame[0], TA_ARRAY_STEP_RESULT, truth_result, TA_RETURN_PLAIN});
+        }
     }
     if (!construct && __builtin_expect(ta_has_guest_accessors(state), 0) && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
         id < TA_NATIVE_COUNT && ta_native_methods[id].owner == TA_ITERATOR) {

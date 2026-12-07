@@ -1074,6 +1074,8 @@ bool ta_string_iter_element(ta_tinyscript_executor *state);
 bool ta_iterator_make(ta_tinyscript_executor *state);
 bool ta_iterator_pair(ta_tinyscript_executor *state, uint64_t key, uint64_t value);
 unsigned ta_iterator_next_id(const ta_iterator *it);
+/* A step in C: false on an error, at an index getter (ta_iterator_getter), or for an array iterator
+ * over a Proxy (ta_array_step_over_proxy), whose step runs on the driver. */
 bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it);
 /* Whether a step that answered false stopped before an index getter, not on an error. */
 bool ta_iterator_getter(const ta_iterator *it);
@@ -1086,6 +1088,14 @@ bool ta_iterator_next_getter(ta_tinyscript_executor *state, ta_binary64 receiver
 /* Calls the getter a step took on a guest frame (d-native-reentry), whose return makes the step's
  * value, the entry's pair or the iteration result (TA_RETURN_ITERATION and the entry modes). */
 bool ta_iterator_call_getter(ta_tinyscript_executor *state, const ta_iterator *it, ta_index_getter getter);
+/* array-step.c: an array iterator's step over a Proxy, whose length and element are Gets (its traps),
+ * on the driver TA_DRIVER_ARRAY_STEP: the iterator, whether it answers the iteration result (a
+ * next()) or the value or done marker (a for-of's step), and the driver frame's truth conversion
+ * and return mode. */
+enum { TA_ARRAY_STEP_RESULT = 1, TA_ARRAY_STEP_VALUE };
+typedef struct { ta_binary64 iterator; uint8_t answer; bool truth_result; uint8_t return_mode; } ta_array_step;
+bool ta_array_step_start(ta_tinyscript_executor *state, const ta_array_step *request);
+bool ta_array_step_over_proxy(const ta_tinyscript_executor *state, const ta_iterator *it);
 bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 unsigned ta_iterator_family(const ta_iterator *it);
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);

@@ -886,6 +886,7 @@ typedef enum {
     TA_DRIVER_LISTING,
     TA_DRIVER_EVENTS, /* An event's dispatch, each listener a call (events.c). */
     TA_DRIVER_SETLIKE, /* A Set method's custom set-like (setlike.c). */
+    TA_DRIVER_ARRAY_STEP, /* An array iterator's step over a Proxy (array-step.c). */
     TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
@@ -1056,6 +1057,8 @@ bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
  * (ta_set_operation) did not take, on the driver TA_DRIVER_SETLIKE. */
 bool ta_setlike_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_setlike_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+/* array-step.c: the steps of an array iterator's step over a Proxy (ta_array_step_start, builtin.h). */
+bool ta_array_step_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
 /* visit.c: JSON.parse(text, reviver) with a callable reviver on the JSON driver,
  * TA_DRIVER_JSON: the text parsed, then InternalizeJSONProperty's walk, each reviver call a request.

@@ -521,6 +521,21 @@ Its operands: the receiver's Set, the set-like, `has`, `keys` (then the iterator
 the iterator's `next`, or the element `has` was called with), the result Set, and the receiver's
 next index (or a step's result, while its `done` is read).
 
+## The array-step driver
+
+The kind `TA_DRIVER_ARRAY_STEP` (`src/array-step.c`) is one step of an array iterator over a Proxy,
+the iterator `Array.prototype`'s `keys`, `values`, `entries` and `@@iterator` make of one (they keep
+the proxy, as they keep any receiver). The step reads the proxy's `length` with `ta_driver_get` (its
+get trap, a request), ToLength of an object a request of `Number`; past the length the iterator is
+done; for keys the index is the value, otherwise the element is read with `ta_driver_get` too, and
+entries pair it with its index. A native `next()` call starts it and answers the iteration result;
+a for-of's step (`TA_INTRINSIC_ITER_STEP`) starts it and answers the value, or the done marker.
+`ta_iterator_advance` answers false for such an iterator, with no error and no getter taken, so a
+step in C never reads a proxy without its traps, and a built-in that steps iterators in C refuses
+one.
+
+Its operands: the iterator and what the step answers.
+
 ## The events driver
 
 The kind `TA_DRIVER_EVENTS` (`src/events.c`) dispatches an event at an EventTarget: for

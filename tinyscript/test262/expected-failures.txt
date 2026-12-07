@@ -692,7 +692,7 @@ built-ins/Object/values/order-after-define-property.js
 # built-ins/Promise: 1 failing (runtime-error 1); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
 built-ins/Promise/get-prototype-abrupt.js
 
-# built-ins/Proxy: 121 failing (runtime-error 121); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Proxy: 120 failing (runtime-error 120); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Proxy/apply/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/apply/trap-is-null-target-is-proxy.js
 built-ins/Proxy/apply/trap-is-null.js
@@ -732,7 +732,6 @@ built-ins/Proxy/deleteProperty/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/deleteProperty/trap-is-null-target-is-proxy.js
 built-ins/Proxy/deleteProperty/trap-is-undefined-strict.js
 built-ins/Proxy/deleteProperty/trap-is-undefined-target-is-proxy.js
-built-ins/Proxy/enumerate/removed-does-not-trigger.js
 built-ins/Proxy/get/trap-is-missing-target-is-proxy.js
 built-ins/Proxy/get/trap-is-null-target-is-proxy.js
 built-ins/Proxy/get/trap-is-undefined-receiver.js

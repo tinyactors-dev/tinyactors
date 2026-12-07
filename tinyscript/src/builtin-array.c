@@ -1375,7 +1375,8 @@ bool ta_native_iterator_step(ta_tinyscript_executor *state, ta_binary64 iterator
     const ta_object *object = ta_iterator_object(state, ta_unpack_scalar(iterator));
     if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_iterator *it = object->value.iterator;
-    /* An index getter is a guest call: only a guest frame's step makes it (d-native-reentry). */
+    /* An index getter and a proxy's trap are guest calls: only a guest frame's step makes them (d-native-reentry). */
+    if (ta_array_step_over_proxy(state, it)) return ta_unsupported(state, "a built-in stepping an array iterator over a Proxy");
     if (!ta_iterator_advance(state, it))
         return ta_iterator_getter(it) && ta_unsupported(state, "a built-in stepping over an index getter");
     step->more = !it->done;

@@ -215,5 +215,20 @@ export function main() {
   gone.revoke();
   try { Reflect.getOwnPropertyDescriptor(gone.proxy, field); return 35; } catch (error) { if (!(error instanceof TypeError)) return 35; }
   if (keyed.join() !== "key,trap total,key") return 36;
+  // An array iterator over a proxy reads its length and each element by the get trap, at every step:
+  // in a for-of, a spread and next() calls, for values, keys and entries.
+  const reads = [];
+  const lines = new Proxy(["a", "b"], { get(t, k, r) { reads.push(typeof k === "symbol" ? "@@iterator" : k); return Reflect.get(t, k, r); } });
+  const walked = [];
+  for (const line of lines) walked.push(line);
+  if (walked.join() !== "a,b" || reads.join() !== "@@iterator,length,0,length,1,length") return 37;
+  const cursor = Array.prototype.entries.call(lines);
+  const first = cursor.next(), second = cursor.next(), last = cursor.next();
+  if (first.value.join() !== "0,a" || second.value[1] !== "b" || !last.done || last.value !== undefined) return 38;
+  if ([...Array.prototype.keys.call(lines)].join() !== "0,1") return 39;
+  const dropped = Proxy.revocable(["a"], {});
+  const pending = dropped.proxy[Symbol.iterator]();
+  dropped.revoke();
+  try { pending.next(); return 40; } catch (error) { if (!(error instanceof TypeError)) return 40; }
   return 0;
 }

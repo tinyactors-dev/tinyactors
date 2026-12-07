@@ -133,6 +133,9 @@ bool ta_iterator_advance(ta_tinyscript_executor *state, ta_iterator *it)
     uint64_t key = 0, value = 0;
     if (it->array_like) {
         if (__builtin_expect(it->source == TA_REGEXPSTRING, 0)) return ta_regexp_string_next(state, it);
+        /* A proxy's length and element are its traps': false, with no error and no getter taken, and
+         * the caller's step starts the driver (ta_array_step_over_proxy). */
+        if (__builtin_expect(ta_array_step_over_proxy(state, it), 0)) return false;
         uint64_t length;
         if (!ta_array_like_length(state, ta_pack_value(it->source, it->receiver), &length)) return false;
         /* A typed array whose buffer was detached reads as empty, and its iterator throws (23.1.5.1). */
@@ -238,6 +241,12 @@ bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic)
     const ta_object *object = ta_iterator_object(state, ref);
     if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     ta_iterator *it = object->value.iterator;
+    if (__builtin_expect(it->array_like, 0) && ta_array_step_over_proxy(state, it)) {
+        /* Its length and element are Gets, the proxy's traps: a for-of's step runs them on the driver.
+         * ta_call_native answers a next() call before it comes here. */
+        if (intrinsic != TA_INTRINSIC_ITER_STEP) return ta_unsupported(state, "an array iterator's next() over a Proxy, outside a call");
+        return ta_array_step_start(state, &(ta_array_step){ta_pack_value(TA_ITERATOR, ref), TA_ARRAY_STEP_VALUE, false, TA_RETURN_PLAIN});
+    }
     if (!ta_iterator_advance(state, it)) {
         if (!ta_iterator_getter(it)) return false;
         /* An index getter (CreateArrayIterator's Get): the step takes it, and its result is the value.
