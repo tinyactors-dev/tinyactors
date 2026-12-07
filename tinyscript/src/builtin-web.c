@@ -223,7 +223,7 @@ bool ta_finish_units(ta_tinyscript_executor *state, ta_buffer *storage)
 }
 
 /* The argument's text as UTF-16 units (DOMString: ToString, a guest conversion refused). */
-static bool ta_argument_units(ta_tinyscript_executor *state, ta_binary64 argument, ta_bytes *units)
+bool ta_argument_units(ta_tinyscript_executor *state, ta_binary64 argument, ta_bytes *units)
 {
     if (ta_tag_kind(argument.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol value to a string");
     if (!ta_value_string(state, argument)) return false;

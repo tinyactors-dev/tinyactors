@@ -107,8 +107,8 @@ console.log(a as Foo &lt; b);
   </case>
   <case id="planned-global">
     <description>A planned global is absent to feature detection and refused, by name, where it is used.</description>
-    <file name="planned.js">export function main() { try { Headers.from(1); } catch (error) { return 1; } return 2; }</file>
-    <command args="run planned.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: Headers</contains></command>
+    <file name="planned.js">export function main() { try { Request.from(1); } catch (error) { return 1; } return 2; }</file>
+    <command args="run planned.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: Request</contains></command>
   </case>
   <case id="this-parameter-arrow">
     <description>An arrow function has no 'this' parameter: a syntax error.</description>

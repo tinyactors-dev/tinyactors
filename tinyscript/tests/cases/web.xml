@@ -13,4 +13,18 @@
       <contains stream="output">structuredClone of an object with a getter</contains>
     </command>
   </case>
+  <case id="headers">
+    <description>tests/headers.js runs and prints what it should: Headers made from a record, an array of pairs and another Headers, names in lower case, values trimmed, get joining values, set, delete, getSetCookie, a subclass, and TypeErrors for invalid names, values and pairs.</description>
+    <command args="run tests/headers.js">
+      <stdout>0</stdout>
+    </command>
+  </case>
+  <case id="headers-iterator">
+    <description>Iterating a Headers is refused by name: the iterators are not built yet.</description>
+    <file name="iterate.js">for (const pair of new Headers({ "X-Order-ID": "ord-41" })) console.log(pair);</file>
+    <command args="run iterate.js">
+      <exit>failure</exit>
+      <contains stream="output">Headers' iterators and forEach</contains>
+    </command>
+  </case>
 </cases>

@@ -1,0 +1,44 @@
+// Headers (the Fetch standard). Returns 0, or the number of the first check that failed.
+function typeError(make) {
+  try { make(); } catch (error) { return error instanceof TypeError; }
+  return false;
+}
+
+export function main() {
+  // The headers of an order service's response: names in lower case, values trimmed.
+  const headers = new Headers({ "Content-Type": "application/json", "X-Order-ID": "  ord-41\t" });
+  if (headers.get("content-type") !== "application/json" || headers.get("X-ORDER-ID") !== "ord-41") return 1;
+  if (!headers.has("x-order-id") || headers.has("x-payment-id") || headers.get("x-payment-id") !== null) return 2;
+  // append keeps every value, get joins them; set replaces them all with one.
+  headers.append("Cache-Control", "no-store");
+  headers.append("cache-control", "private");
+  if (headers.get("Cache-Control") !== "no-store, private") return 3;
+  headers.set("CACHE-CONTROL", "max-age=60");
+  if (headers.get("cache-control") !== "max-age=60") return 4;
+  headers.delete("Content-Type");
+  if (headers.has("content-type") || headers.get("x-order-id") !== "ord-41") return 5;
+  // Set-Cookie values stay apart in getSetCookie.
+  const login = new Headers([["Set-Cookie", "session=a1"], ["set-cookie", "cart=7"], ["Vary", "Accept"]]);
+  const cookies = login.getSetCookie();
+  if (!Array.isArray(cookies) || cookies.length !== 2 || cookies[0] !== "session=a1" || cookies[1] !== "cart=7") return 6;
+  if (login.get("set-cookie") !== "session=a1, cart=7" || new Headers().getSetCookie().length !== 0) return 7;
+  // A copy is its own list.
+  const copy = new Headers(login);
+  copy.delete("vary");
+  if (!login.has("vary") || copy.has("vary") || copy.get("set-cookie") !== "session=a1, cart=7") return 8;
+  // Invalid names and values, pairs of the wrong length, primitives, and calls without new are TypeErrors.
+  if (!typeError(() => new Headers({ "bad name": "x" })) || !typeError(() => headers.set("", "x"))) return 9;
+  if (!typeError(() => headers.append("x-note", "line\nbreak")) || !typeError(() => headers.set("x-amount", "€5"))) return 10;
+  if (!typeError(() => new Headers([["x-only-name"]])) || !typeError(() => new Headers(5))) return 11;
+  if (!typeError(() => Headers()) || !typeError(() => Headers.prototype.get.call({}, "x"))) return 12;
+  if (!typeError(() => headers.append("x-total"))) return 13;
+  // The prototype's shape.
+  if (Object.prototype.toString.call(headers) !== "[object Headers]" || Headers.length !== 0) return 14;
+  if (Headers.prototype.append.length !== 2 || Headers.prototype.get.length !== 1 || Headers.prototype[Symbol.iterator] !== Headers.prototype.entries) return 15;
+  if (!Object.keys(Headers.prototype).includes("getSetCookie") || headers.constructor !== Headers || !(headers instanceof Headers)) return 16;
+  // A subclass keeps its prototype.
+  class PaymentHeaders extends Headers { idempotent() { return this.has("idempotency-key"); } }
+  const payment = new PaymentHeaders({ "Idempotency-Key": "pay-9" });
+  if (!payment.idempotent() || !(payment instanceof Headers)) return 17;
+  return 0;
+}

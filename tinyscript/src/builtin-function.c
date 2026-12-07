@@ -486,7 +486,7 @@ unsigned ta_well_known_family(unsigned id)
     unsigned native = ta_constructors[id - TA_WELL_KNOWN_CONSTRUCTOR].id, kind = ta_constructors[id - TA_WELL_KNOWN_CONSTRUCTOR].kind;
     if (native == TA_NATIVE_GLOBAL_PROXY) return TA_FAMILY_PROXY;
     if (native == TA_NATIVE_GLOBAL_DATE) return TA_FAMILY_DATE;
-    if (native == TA_NATIVE_GLOBAL_DOMEXCEPTION) return TA_FAMILY_WEB;
+    if (native == TA_NATIVE_GLOBAL_DOMEXCEPTION || native == TA_NATIVE_GLOBAL_HEADERS) return TA_FAMILY_WEB;
     if (native == TA_NATIVE_GLOBAL_URL || native == TA_NATIVE_GLOBAL_URLSEARCHPARAMS) return TA_FAMILY_URL;
     if (kind == TA_MAP || kind == TA_SET || kind == TA_WEAK_MAP || kind == TA_WEAK_SET || kind == TA_WEAK_REF ||
         native == TA_NATIVE_GLOBAL_DISPOSABLESTACK || native == TA_NATIVE_GLOBAL_ASYNCDISPOSABLESTACK) return TA_FAMILY_COLLECTIONS;
@@ -525,6 +525,9 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (native == TA_NATIVE_GLOBAL_URL || native == TA_NATIVE_GLOBAL_URLSEARCHPARAMS) {
             if (!ta_url_prototype(state, native)) return false;
+            prototype = ta_pack_value(TA_RECORD, ta_pop(state));
+        } else if (native == TA_NATIVE_GLOBAL_HEADERS) {
+            if (!ta_headers_prototype(state)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (native == TA_NATIVE_GLOBAL_TEXTENCODER || native == TA_NATIVE_GLOBAL_TEXTDECODER) {
             if (!ta_encoding_prototype(state, native)) return false;
@@ -855,6 +858,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
     if (id == TA_NATIVE_GLOBAL_DISPOSABLESTACK || id == TA_NATIVE_GLOBAL_ASYNCDISPOSABLESTACK) return ta_disposable_construct(state, &(ta_registry_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_DOMEXCEPTION) return ta_exception_construct(state, new_target, args);
     if (id == TA_NATIVE_GLOBAL_URL || id == TA_NATIVE_GLOBAL_URLSEARCHPARAMS) return ta_url_construct(state, &(ta_web_call){id, new_target, args});
+    if (id == TA_NATIVE_GLOBAL_HEADERS) return ta_headers_construct(state, &(ta_web_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_TEXTENCODER || id == TA_NATIVE_GLOBAL_TEXTDECODER)
         return ta_encoding_construct(state, &(ta_web_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_REGEXP)

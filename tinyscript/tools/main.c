@@ -1360,7 +1360,8 @@ static uint8_t *runtime_image(ta_tinyscript_bytes *image)
 static int process_image(const command *options, ta_tinyscript_bytes image, int disassemble)
 {
     uint8_t *converted = runtime_image(&image);
-    size_t size = image.length * 32 + 131072 + 131072; /* The image heap: about 100 KB while it is built, every family included. */
+    /* The image heap: about 260 KB while it is built for a standalone module, which builds every family. */
+    size_t size = image.length * 32 + 131072 + 262144;
     void *workspace = malloc(size);
     ta_tinyscript_prepare_request request = {image, {workspace, size, 0}};
     ta_tinyscript_prepare_result result = {0};

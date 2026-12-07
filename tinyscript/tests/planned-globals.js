@@ -4,11 +4,11 @@ function check(condition) { if (!condition) throw new Error("planned globals"); 
 
 export function main() {
     check(typeof Atomics === "undefined");
-    check(typeof Headers === "undefined");
+    check(typeof Request === "undefined");
     check(typeof globalThis.WebAssembly === "undefined");
     check(!("Atomics" in globalThis));
     check(Object.getOwnPropertyNames(globalThis).indexOf("Response") < 0);
-    const lengthOf = typeof Headers !== "undefined" && Headers.prototype;
+    const lengthOf = typeof Request !== "undefined" && Request.prototype;
     check(lengthOf === false);
     if (typeof WebAssembly === "object") return WebAssembly.Module ? 1 : 2;
     return 0;
