@@ -1255,26 +1255,11 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             list = state->hot.values[--state->hot.value_count];
         }
         ta_binary64 callback = count ? frame[2] : undef, option = count > 1 ? frame[3] : undef;
-        /* An array's callback method runs as a native driver (visit.c); the guest visitor takes the rest. */
+        /* An array's callback method runs as a native driver (visit.c), which starts every mode. */
         bool driven;
         if (!ta_visit_start(state, &(ta_visit_request){list, callback, option, ta_visitor_modes[id], base, count > 1, truth_result, false}, &driven))
             return false;
-        if (driven) return true;
-        if (!state->module->array_visitor) {
-            if (state->compile_cache_bytes)
-                return ta_linked_library(state, &(ta_library_call){list, callback, option, ta_visitor_modes[id],
-                    base, truth_result, false, count > 1});
-            return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
-        }
-        const ta_prepared_function *visitor = &state->module->functions[state->module->array_visitor - 1];
-        state->hot.value_count = base;
-        /* The wide form takes its trailing flag for every mode. */
-        if (!ta_push_slot(state, list) || !ta_push_slot(state, callback) || !ta_push_slot(state, option) ||
-            !ta_push(state, count > 1) || !ta_push(state, ta_visitor_modes[id]) ||
-            (visitor->type->count == TA_WIDE_VISITOR_PARAMETERS && !ta_push(state, 1)) || !ta_start_frame(state, visitor))
-            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-        ta_frame_top(state)->truth_result = truth_result;
-        return true;
+        return driven || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
     if (!construct && __builtin_expect(ta_has_guest_accessors(state), 0) && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
         id < TA_NATIVE_COUNT && ta_native_methods[id].owner == TA_ITERATOR) {
