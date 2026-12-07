@@ -1314,6 +1314,14 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             state->hot.value_count = base;
             return ta_push_slot(state, target) && ta_push_slot(state, key) && ta_vm_property_on(state, TA_INTRINSIC_PROPERTY_READ, NULL);
         }
+        if (id == TA_NATIVE_STATIC_REFLECT_HAS && !construct && !truth_result && count > 1 && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+            ta_proxy_object(state, args.values[0]) && !ta_proxy_object(state, args.values[1])) {
+            /* Reflect.has(proxy, key): the in operator, whose has trap runs on a guest frame (an array
+             * method's HasProperty of a proxy receiver, visit.c). */
+            ta_binary64 target = args.values[0], key = args.values[1];
+            state->hot.value_count = base;
+            return ta_push_slot(state, key) && ta_push_slot(state, target) && ta_vm_property_on(state, TA_INTRINSIC_PROPERTY_HAS, NULL);
+        }
         bool prototype = id == TA_NATIVE_STATIC_OBJECT_GETPROTOTYPEOF || id == TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF;
         if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && ((prototype && count && ta_proxy_object(state, args.values[0])) ||
             (id == TA_NATIVE_TOSTRING && ta_proxy_object(state, frame[0])))) {

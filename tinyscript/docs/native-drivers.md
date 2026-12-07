@@ -172,10 +172,15 @@ next one, and it writes each value with `Reflect.set`, a TypeError where that an
 The driver kind `TA_DRIVER_VISIT` (`src/visit.c`) runs `forEach`, `map`, `filter`, `some`, `every`,
 `find`, `findLast`, `findIndex`, `findLastIndex`, `reduce` and `reduceRight` over an array receiver.
 `ta_call_native` starts it for a call of one of them on an array, or on an ordinary object whose
-`length` is a data property holding a primitive, read and converted in C. Every other receiver
-still runs the guest visitor: a Proxy, a typed array, a String object, a function, and an object
-whose length is a getter or an object. Deciding reads nothing observable, so either path runs the
-method from its start.
+`length` is a data property holding a primitive, read and converted in C. Any other receiver (a
+Proxy, a String object, a function, an object whose length is a getter or an object) starts at
+LengthOfArrayLike as steps: `length` read with `ta_driver_get`, an object's ToNumber a request of
+`Number`, then the callback's check, then for `map`, `filter` and `flatMap` ArraySpeciesCreate, a
+proxy's IsArray a request of `Array.isArray`. Its elements are read as requests: `Reflect.has`,
+then `Reflect.get` for a present index (the `find` methods `Reflect.get` every index), so a proxy's
+traps run in the order the specification gives. Only a typed array given to an Array method still
+runs the guest visitor, since the driver reads a typed receiver as %TypedArray%'s methods do.
+Deciding reads nothing observable, so either path runs the method from its start.
 
 `map`, `filter` and `flatMap` make their result by ArraySpeciesCreate. When the receiver is no
 array, or an array whose `constructor` and `%Array%[@@species]` are the built-in ones by plain
@@ -214,8 +219,7 @@ copied in one step, any other is read an index per step, a hole's chain in C and
 request. The value holds the spread array, its next index and its length, read once as a request when
 it is guest code. A proxy is read through its traps: the handler's `has` is read and called with the
 target and the index as a String (its invariants are not checked), and a present index is read with
-`Reflect.get`. A proxy without a `has` trap whose target is a proxy again is refused. Every other
-receiver still runs the guest visitor.
+`Reflect.get`. A proxy without a `has` trap whose target is a proxy again is refused.
 
 ## Typed arrays' callback methods
 

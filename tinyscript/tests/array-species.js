@@ -60,5 +60,23 @@ export function main() {
     catch (e) { if (!(e instanceof TypeError) || calls !== 1) return 20; }
     calls = 0;
     try { Array.prototype.map.call({length: 2 ** 32}, () => ++calls); return 21; } catch (e) { if (!(e instanceof RangeError) || calls) return 22; }
+    // A receiver whose length C does not read: a proxy's traps in order (length, then has and get
+    // per index, every index's get for find), a String object, a length getter read before the
+    // callback's check, a proxy of an array keeping map's result an array.
+    const order = [];
+    const traced = new Proxy({length: 3, 0: "a", 2: "c"}, {
+        has(t, k) { order.push("h" + String(k)); return k in t; },
+        get(t, k) { order.push("g" + String(k)); return t[k]; },
+    });
+    if (JSON.stringify(Array.prototype.map.call(traced, v => v + "!")) !== '["a!",null,"c!"]') return 23;
+    if (order.join() !== "glength,h0,g0,h1,h2,g2") return 24;
+    order.length = 0;
+    if (Array.prototype.findLast.call(traced, v => v === "a") !== "a" || order.join() !== "glength,g2,g1,g0") return 25;
+    if (Array.prototype.filter.call(new String("xyz"), c => c !== "y").join("") !== "xz") return 26;
+    let read = false;
+    try { Array.prototype.forEach.call({get length() { read = true; return 1; }}, 7); return 27; }
+    catch (e) { if (!(e instanceof TypeError) || !read) return 28; }
+    const doubled = Array.prototype.map.call(new Proxy([1, 2], {}), v => v * 2);
+    if (!Array.isArray(doubled) || doubled.join() !== "2,4") return 29;
     return 0;
 }

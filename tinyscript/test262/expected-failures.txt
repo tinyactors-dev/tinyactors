@@ -29,7 +29,7 @@ built-ins/AggregateError/newtarget-proto-custom.js
 built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 
-# built-ins/Array: 272 failing (wrong-output 88, runtime-error 184); most often unsupported runtime operation
+# built-ins/Array: 271 failing (wrong-output 88, runtime-error 183); most often unsupported runtime operation
 built-ins/Array/fromAsync/async-iterable-async-mapped-awaits-once.js
 built-ins/Array/fromAsync/async-iterable-input-does-not-await-input.js
 built-ins/Array/fromAsync/async-iterable-input-iteration-err.js
@@ -184,7 +184,6 @@ built-ins/Array/prototype/flat/proxy-access-count.js
 built-ins/Array/prototype/flat/target-array-non-extensible.js
 built-ins/Array/prototype/flat/target-array-with-non-configurable-property.js
 built-ins/Array/prototype/flat/target-array-with-non-writable-property.js
-built-ins/Array/prototype/flatMap/proxy-access-count.js
 built-ins/Array/prototype/includes/coerced-searchelement-fromindex-resize.js
 built-ins/Array/prototype/includes/get-prop.js
 built-ins/Array/prototype/includes/return-abrupt-get-length.js
@@ -875,7 +874,7 @@ built-ins/Proxy/setPrototypeOf/trap-is-null-target-is-proxy.js
 built-ins/Proxy/setPrototypeOf/trap-is-undefined-or-null.js
 built-ins/Proxy/setPrototypeOf/trap-is-undefined-target-is-proxy.js
 
-# built-ins/Reflect: 16 failing (unsupported 3, runtime-error 13); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Reflect: 15 failing (unsupported 3, runtime-error 12); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Reflect/apply/arguments-list-is-not-array-like-but-still-valid.js
 built-ins/Reflect/apply/arguments-list-is-not-array-like.js
 built-ins/Reflect/construct/arguments-list-is-not-array-like.js
@@ -886,7 +885,6 @@ built-ins/Reflect/construct/not-a-constructor.js
 built-ins/Reflect/defineProperty/return-abrupt-from-result.js
 built-ins/Reflect/deleteProperty/return-abrupt-from-result.js
 built-ins/Reflect/get/return-abrupt-from-property-key.js
-built-ins/Reflect/has/return-abrupt-from-result.js
 built-ins/Reflect/isExtensible/return-abrupt-from-result.js
 built-ins/Reflect/preventExtensions/return-abrupt-from-result.js
 built-ins/Reflect/preventExtensions/return-boolean-from-proxy-object.js
