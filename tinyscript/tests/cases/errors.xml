@@ -160,12 +160,6 @@ eval("2");
     <file name="weakref.js">const session = { id: 7 }; const ref = new WeakRef(session); ref.label = "session"; console.log(ref.label);</file>
     <command args="run --script weakref.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: an own property of a WeakRef</contains></command>
   </case>
-  
-  <case id="date-subclass-no-arguments">
-    <description>A Date subclass constructed with no arguments is refused, naming why.</description>
-    <file name="date.js">export function main() { class Day extends Date {} return new Day(5).getTime() === 5 ? new Day().getTime() : 0; }</file>
-    <command args="run date.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: a Date subclass constructed with no arguments</contains></command>
-  </case>
   <case id="reflect-construct-value">
     <description>Reflect.construct read as a value is the realm's native: called through it, it constructs as new does, with an optional newTarget, a constructor's object result or its receiver, and a native target's own object.</description>
     <file name="construct-value.js">export function main() {

@@ -1185,6 +1185,19 @@ bool ta_define_public_field(ta_tinyscript_executor *state)
     ta_binary64 yes = ta_pack_value(TA_BOOLEAN, true);
     ta_descriptor_input descriptor = {.fields = (1u << TA_DESC_GET) - 1u,
         .values = {[TA_DESC_WRITABLE] = yes, [TA_DESC_ENUMERABLE] = yes, [TA_DESC_CONFIGURABLE] = yes, [TA_DESC_VALUE] = value}};
+    if (__builtin_expect(ta_proxy_object(state, receiver) != NULL, 0)) {
+        /* CreateDataPropertyOrThrow on a Proxy (a base constructor returned one) runs its
+         * defineProperty trap: the field is a one-row descriptor log (the target, then the key, the
+         * mask and the fields), which the listing driver commits as Object.defineProperties does. */
+        ta_binary64 cells[TA_DESC_COUNT + 3] = {receiver, name, {.number = descriptor.fields}};
+        ta_copy(cells + 3, descriptor.values, sizeof descriptor.values);
+        if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+        for (unsigned i = 0; i < TA_DESC_COUNT + 3; ++i)
+            if (!ta_push_slot(state, cells[i]) || !ta_array_instruction(state, TA_INTRINSIC_ARRAY_APPEND)) return false;
+        uint32_t log = (uint32_t)ta_pop(state);
+        ta_new_array_at(state, log)->descriptor_log = true;
+        return ta_listing_commit_start(state, ta_pack_value(TA_ARRAY, log), 1);
+    }
     if (!ta_apply_descriptor(state, (ta_descriptor_definition){TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, receiver, key, descriptor})) return false;
     ta_drop(state, 1);
     return true;

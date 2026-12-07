@@ -1266,6 +1266,19 @@ console.log(invoice[3], Object.hasOwn(invoice, 3), Reflect.set(cents, 3, 2, invo
 9001n 9000n
 undefined false true</stdout></command>
   </case>
+  <case id="date-subclass-now">
+    <description>A Date subclass, or Reflect.construct of Date with another new target, constructed with no arguments reads the clock and takes the new target's prototype: the prototype waits on the stack under the clock's reply. Before, it was refused. The expected text is Node 22's.</description>
+    <file name="day.js">"use strict";
+class Placed extends Date { label() { return "placed"; } }
+const before = Date.now(), placed = new Placed(), after = Date.now();
+function Stamp() {}
+Stamp.prototype = Object.create(Date.prototype, { kind: { value: "stamp" } });
+const stamp = Reflect.construct(Date, [], Stamp);
+console.log(placed.label(), Object.getPrototypeOf(placed) === Placed.prototype, placed.getTime() &gt;= before &amp;&amp; placed.getTime() &lt;= after,
+  stamp.kind, stamp instanceof Date, new Placed(0).toISOString());</file>
+    <command args="run --script day.js"><stdout>placed true true stamp true 1970-01-01T00:00:00.000Z</stdout></command>
+    <command args="run --target wasm-host --script day.js"><stdout>placed true true stamp true 1970-01-01T00:00:00.000Z</stdout></command>
+  </case>
   <case id="global-key-then-builtin">
     <description>A new key on globalThis leaves the built-ins as they were, and a built-in replaced after it is still seen, by a bare name and through the global object.</description>
     <file name="global-key.js">globalThis.config ??= { currency: 'EUR' };

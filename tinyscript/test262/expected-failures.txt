@@ -240,10 +240,9 @@ language/literals/regexp/S7.8.5_A2.4_T2.js
 language/module-code/source-phase-import/import-source.js
 language/module-code/top-level-await/async-module-does-not-block-sibling-modules.js
 
-# language/statements: 43 failing (unsupported 1, runtime-error 42); most often uncaught exception: SyntaxError: A private name must be declared by a class around it
+# language/statements: 28 failing (26 run now: runtime-error 26; 2 not run); most often uncaught exception: SyntaxError: A private name must be declared by a class around it
 language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js
 language/statements/class/definition/prototype-getter.js
-language/statements/class/elements/class-field-is-observable-by-proxy.js
 language/statements/class/elements/private-field-visible-to-direct-eval-on-initializer.js
 language/statements/class/elements/private-field-visible-to-direct-eval.js
 language/statements/class/elements/private-getter-visible-to-direct-eval-on-initializer.js
@@ -259,9 +258,7 @@ language/statements/class/elements/private-static-setter-visible-to-direct-eval.
 language/statements/class/elements/privatefield-on-proxy.js
 language/statements/class/elements/privategetter-on-proxy.js
 language/statements/class/elements/privatemethods-on-proxy.js
-language/statements/class/elements/public-class-field-initialization-is-visible-to-proxy.js
 language/statements/class/subclass-builtins/subclass-Function.js
-language/statements/class/subclass/builtin-objects/Date/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/Function/instance-length.js
 language/statements/class/subclass/builtin-objects/Function/instance-name.js
 language/statements/class/subclass/builtin-objects/Function/regular-subclassing.js

@@ -1339,9 +1339,9 @@ bool ta_bc_json_stringify(ta_tinyscript_executor *state, ta_binary64 value, ta_b
 bool ta_json_raw(ta_tinyscript_executor *state, uint32_t id, ta_binary64 argument);
 
 /* builtin-date.c */
-/* What a clock effect's reply makes of the time it reads (ta_clock_effect): new Date()'s object, or
- * Date()'s string. */
-enum ta_date_form { TA_DATE_OBJECT = 1, TA_DATE_TEXT, TA_DATE_TEMPORAL = 16 /* Temporal.Now.instant's (builtin-temporal.c) */ };
+/* What a clock effect's reply makes of the time it reads (ta_clock_effect): new Date()'s object,
+ * Date()'s string, or a subclass's new Date() object, whose prototype lies on the stack below the time. */
+enum ta_date_form { TA_DATE_OBJECT = 1, TA_DATE_TEXT, TA_DATE_SUBCLASS, TA_DATE_TEMPORAL = 16 /* Temporal.Now.instant's (builtin-temporal.c) */ };
 /* What a string form of a time value writes: which parts. */
 enum { TA_DATE_PART_DATE = 1, TA_DATE_PART_TIME = 2, TA_DATE_PART_UTC = 4, TA_DATE_PART_ISO = 8 };
 /* The string of a time value in a form (toString, toDateString, toTimeString, toUTCString or

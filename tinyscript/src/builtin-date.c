@@ -497,7 +497,8 @@ bool ta_date_from_clock(ta_tinyscript_executor *state, enum ta_date_form form)
         if (!ta_date_string(state, now, TA_DATE_PART_DATE | TA_DATE_PART_TIME)) return false;
         return true;
     }
-    return ta_new_date(state, now, ta_pack_value(TA_VOID, 0));
+    ta_binary64 prototype = form == TA_DATE_SUBCLASS ? ta_pop_slot(state) : ta_pack_value(TA_VOID, 0);
+    return ta_new_date(state, now, prototype);
 }
 
 /* The parts of Date.UTC's and the constructor's arguments, a two-digit year made 1900 plus it. */
@@ -520,8 +521,12 @@ bool ta_date_construct(ta_tinyscript_executor *state, ta_binary64 new_target, ta
 {
     bool own = new_target.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DATE).bits;
     if (!args.count) {
-        if (!own) return ta_unsupported(state, "a Date subclass constructed with no arguments");
-        return ta_clock_effect(state, TA_DATE_OBJECT);
+        if (own) return ta_clock_effect(state, TA_DATE_OBJECT);
+        /* The new target's prototype, read before the clock (no guest code can see the order: an
+         * accessor or a trap is refused), waits on the stack, where the collector sees it. */
+        ta_binary64 prototype;
+        if (!ta_constructor_prototype(state, new_target, &prototype) || !ta_push_slot(state, prototype)) return false;
+        return ta_clock_effect(state, TA_DATE_SUBCLASS);
     }
     double time;
     if (args.count == 1) {

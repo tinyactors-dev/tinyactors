@@ -2071,8 +2071,8 @@ invoke:;
         return ta_invoke_start(state, &(ta_invoke_request){date_invoke,
             ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + TA_NATIVE_PROTO_DATE_TOISOSTRING), truth_result});
     }
-    /* The result, or the value a native throws (ta_throw_pending), on top of the stack. */
-    ta_binary64 result = ok || state->hot.pending_error == TA_ERROR_THROW_VALUE ?
+    /* The result, the value a native throws (ta_throw_pending), or a subclass's Date prototype, on top of the stack. */
+    ta_binary64 result = ok || state->hot.pending_error == TA_ERROR_THROW_VALUE || state->effect_date_result == TA_DATE_SUBCLASS ?
         state->hot.values[state->hot.value_count - 1] : ta_pack_value(TA_VOID, 0);
     bool aggregate = id == TA_NATIVE_GLOBAL_AGGREGATEERROR;
     ta_binary64 absent = ta_pack_value(TA_VOID, 0), deferred = absent;
@@ -2081,9 +2081,11 @@ invoke:;
     ta_binary64 options = count > options_index ? args.values[options_index] : absent;
     state->hot.value_count = base;
     if (!ok) {
-        if (state->hot.status == TA_TINYSCRIPT_EFFECT || state->hot.status == TA_TINYSCRIPT_NOTIFY)
+        if (state->hot.status == TA_TINYSCRIPT_EFFECT || state->hot.status == TA_TINYSCRIPT_NOTIFY) {
             state->effect_truth_result = truth_result;
-        else if (__builtin_expect(state->hot.pending_error == TA_ERROR_THROW_VALUE, 0))
+            /* A subclass's new Date() keeps its prototype under the clock's time (ta_date_construct). */
+            if (state->effect_date_result == TA_DATE_SUBCLASS) state->hot.values[state->hot.value_count++] = result;
+        } else if (__builtin_expect(state->hot.pending_error == TA_ERROR_THROW_VALUE, 0))
             state->hot.values[state->hot.value_count++] = result; /* Kept above the call for the unwind. */
         else if (__builtin_expect(state->hot.pending != 0, 0))
             return ta_pending_record(state, &(ta_pending_call){{id, frame[0], count ? args.values[0] : absent,
