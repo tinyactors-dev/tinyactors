@@ -16,38 +16,14 @@ built-ins/AggregateError/newtarget-proto-custom.js
 built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 
-# built-ins/Array: 119 failing (runtime-error 119); most often unsupported runtime operation
+# built-ins/Array: 68 failing (runtime-error 68); most often unsupported runtime operation: a built-in reading an index getter
 built-ins/Array/length/S15.4.5.1_A1.3_T2.js
 built-ins/Array/length/define-own-prop-length-coercion-order-set.js
 built-ins/Array/length/define-own-prop-length-coercion-order.js
 built-ins/Array/of/return-a-new-array-object.js
 built-ins/Array/of/return-abrupt-from-data-property-using-proxy.js
-built-ins/Array/prototype/concat/Array.prototype.concat_array-like-length-to-string-throws.js
-built-ins/Array/prototype/concat/Array.prototype.concat_array-like-length-value-of-throws.js
-built-ins/Array/prototype/concat/Array.prototype.concat_array-like-primitive-non-number-length.js
-built-ins/Array/prototype/concat/Array.prototype.concat_length-throws.js
 built-ins/Array/prototype/concat/Array.prototype.concat_sloppy-arguments-throws.js
-built-ins/Array/prototype/concat/Array.prototype.concat_spreadable-getter-throws.js
-built-ins/Array/prototype/concat/arg-length-exceeding-integer-limit.js
 built-ins/Array/prototype/concat/arg-length-near-integer-limit.js
-built-ins/Array/prototype/concat/create-ctor-poisoned.js
-built-ins/Array/prototype/concat/create-proto-from-ctor-realm-non-array.js
-built-ins/Array/prototype/concat/create-proxy.js
-built-ins/Array/prototype/concat/create-revoked-proxy.js
-built-ins/Array/prototype/concat/create-species-abrupt.js
-built-ins/Array/prototype/concat/create-species-non-extensible-spreadable.js
-built-ins/Array/prototype/concat/create-species-non-extensible.js
-built-ins/Array/prototype/concat/create-species-poisoned.js
-built-ins/Array/prototype/concat/create-species-with-non-configurable-property-spreadable.js
-built-ins/Array/prototype/concat/create-species-with-non-configurable-property.js
-built-ins/Array/prototype/concat/create-species-with-non-writable-property-spreadable.js
-built-ins/Array/prototype/concat/create-species-with-non-writable-property.js
-built-ins/Array/prototype/concat/create-species.js
-built-ins/Array/prototype/concat/is-concat-spreadable-get-err.js
-built-ins/Array/prototype/concat/is-concat-spreadable-get-order.js
-built-ins/Array/prototype/concat/is-concat-spreadable-is-array-proxy-revoked.js
-built-ins/Array/prototype/concat/is-concat-spreadable-proxy-revoked.js
-built-ins/Array/prototype/concat/is-concat-spreadable-proxy.js
 built-ins/Array/prototype/copyWithin/return-abrupt-from-delete-proxy-target.js
 built-ins/Array/prototype/copyWithin/return-abrupt-from-get-start-value.js
 built-ins/Array/prototype/copyWithin/return-abrupt-from-has-start.js
@@ -71,19 +47,6 @@ built-ins/Array/prototype/reverse/length-exceeding-integer-limit-with-object.js
 built-ins/Array/prototype/reverse/length-exceeding-integer-limit-with-proxy.js
 built-ins/Array/prototype/shift/set-length-array-is-frozen.js
 built-ins/Array/prototype/shift/set-length-array-length-is-non-writable.js
-built-ins/Array/prototype/slice/create-ctor-poisoned.js
-built-ins/Array/prototype/slice/create-proto-from-ctor-realm-non-array.js
-built-ins/Array/prototype/slice/create-proxied-array-invalid-len.js
-built-ins/Array/prototype/slice/create-proxy.js
-built-ins/Array/prototype/slice/create-revoked-proxy.js
-built-ins/Array/prototype/slice/create-species-abrupt.js
-built-ins/Array/prototype/slice/create-species-neg-zero.js
-built-ins/Array/prototype/slice/create-species-poisoned.js
-built-ins/Array/prototype/slice/create-species.js
-built-ins/Array/prototype/slice/length-exceeding-integer-limit-proxied-array.js
-built-ins/Array/prototype/slice/target-array-non-extensible.js
-built-ins/Array/prototype/slice/target-array-with-non-configurable-property.js
-built-ins/Array/prototype/slice/target-array-with-non-writable-property.js
 built-ins/Array/prototype/sort/S15.4.4.11_A2.1_T3.js
 built-ins/Array/prototype/sort/S15.4.4.11_A3_T1.js
 built-ins/Array/prototype/sort/bug_596_1.js
@@ -105,21 +68,7 @@ built-ins/Array/prototype/sort/precise-setter-increases-length.js
 built-ins/Array/prototype/sort/precise-setter-pops-elements.js
 built-ins/Array/prototype/sort/precise-setter-sets-predecessor.js
 built-ins/Array/prototype/sort/precise-setter-sets-successor.js
-built-ins/Array/prototype/splice/create-ctor-poisoned.js
-built-ins/Array/prototype/splice/create-proto-from-ctor-realm-non-array.js
-built-ins/Array/prototype/splice/create-proxy.js
-built-ins/Array/prototype/splice/create-revoked-proxy.js
-built-ins/Array/prototype/splice/create-species-abrupt.js
-built-ins/Array/prototype/splice/create-species-length-exceeding-integer-limit.js
-built-ins/Array/prototype/splice/create-species-neg-zero.js
-built-ins/Array/prototype/splice/create-species-poisoned.js
-built-ins/Array/prototype/splice/create-species-undef-invalid-len.js
-built-ins/Array/prototype/splice/create-species.js
 built-ins/Array/prototype/splice/property-traps-order-with-species.js
-built-ins/Array/prototype/splice/set_length_no_args.js
-built-ins/Array/prototype/splice/target-array-non-extensible.js
-built-ins/Array/prototype/splice/target-array-with-non-configurable-property.js
-built-ins/Array/prototype/splice/target-array-with-non-writable-property.js
 built-ins/Array/prototype/toReversed/get-descending-order.js
 built-ins/Array/prototype/toReversed/length-decreased-while-iterating.js
 built-ins/Array/prototype/toReversed/length-increased-while-iterating.js
@@ -500,7 +449,7 @@ built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor-thro
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor.js
 built-ins/TypedArray/prototype/subarray/speciesctor-get-species.js
 
-# built-ins/TypedArrayConstructors: 82 failing (runtime-error 82); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/TypedArrayConstructors: 80 failing (runtime-error 80); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/byteoffset-to-number-detachbuffer.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/byteoffset-to-number-throws.js
 built-ins/TypedArrayConstructors/ctors-bigint/buffer-arg/custom-proto-access-throws.js

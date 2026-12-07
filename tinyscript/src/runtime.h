@@ -898,6 +898,7 @@ typedef enum {
     TA_DRIVER_ZIP, /* Iterator.zip and zipKeyed, and their helper's next and return (zip.c). */
     TA_DRIVER_FROM_ASYNC, /* Array.fromAsync (from-async.c). */
     TA_DRIVER_SHADOW_REALM, /* ShadowRealm's evaluate and a WrappedFunction's call (shadow-realm.c). */
+    TA_DRIVER_SPECIES, /* Array.prototype.slice, splice and concat when a step meets guest code (species.c). */
     TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
@@ -1021,6 +1022,11 @@ bool ta_zip_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driv
  * completion rejects; its awaits end the driver's run and promise jobs start it again. */
 bool ta_from_async_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_from_async_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+/* species.c: Array.prototype.slice, splice and concat (the native's id, its frame and count) on the driver
+ * TA_DRIVER_SPECIES when the receiver, its species or an item to concat reads through guest code;
+ * driven is false for every other call, which the array native answers. */
+bool ta_species_start(ta_tinyscript_executor *state, const ta_iterator_method *call, bool *driven);
+bool ta_species_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 /* Array.from(items, mapfn, thisArg) with a constructor other than Array as this, on the iteration
  * driver: the frame and count as ta_iterator_method's (its id unused). */

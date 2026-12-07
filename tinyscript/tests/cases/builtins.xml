@@ -325,6 +325,10 @@ export function main() {
   <description>tests/array-from-async.js runs and prints what it should: Array.fromAsync over an async iterable, a sync iterable and an array-like, each value and mapped value awaited, a failing mapper or rejected value closing the iterator, refusals as rejections, and a constructor as this.</description>
   <command args="run tests/array-from-async.js"><stdout>0</stdout></command>
   </case>
+  <case id="array-species-copy">
+  <description>tests/array-species-copy.js runs and prints what it should: slice, splice and concat with a subclass's or another species, a Proxy receiver whose traps run, a length getter and converted positions, the TypeErrors of a bad constructor and a frozen result, and a long copy in bounded steps.</description>
+  <command args="run tests/array-species-copy.js"><stdout>0</stdout></command>
+  </case>
   <case id="web">
   <description>JSON.parse(text) lowers to its intrinsic; a patched member is called, and an argument that runs code keeps the generic call.</description>
   <command args="run tests/web.js"><stdout>0</stdout></command>
