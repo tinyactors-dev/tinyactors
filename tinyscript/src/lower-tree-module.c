@@ -659,6 +659,7 @@ static bool ta_module_attempt(ta_tree_lowering *lowering, const tinyparse_tree_c
     if (written && script) ta_write_byte(&body->writer, TA_OP_END);
     written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
     if (written && (script || body->bc_series)) (void)ta_ir_emit_bc(&lowering->ir, body, root);
+    written = written && lowering->compilation->status == TA_TINYSCRIPT_OK; /* A workspace too small for its register code. */
     lowering->image_full = body->writer.failed;
     body->place = saved;
     ta_ir_end(&lowering->ir);

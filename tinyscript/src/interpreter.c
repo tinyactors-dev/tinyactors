@@ -2961,6 +2961,35 @@ static ta_bc_step_result ta_bc_indirect_slow(ta_tinyscript_executor *invocation,
     return TA_BC_STEP_CONTINUE;
 }
 
+/* Whether a conditional far jump goes to its target: the test of the near jump it stands for. */
+static bool ta_bc_far_jump_taken(const ta_bc_op *ip, const ta_binary64 *locals)
+{
+    switch (ip->opcode) {
+        case TA_BC_JMP_FALSE_FAR: return locals[ip->a].number == 0;
+        case TA_BC_JMP_TRUE_FAR: return locals[ip->a].number != 0;
+        case TA_BC_JMP_I64_CMP_FAR: {
+            bool equal = locals[ip->a].bits == locals[ip->b].bits;
+            return (ip->c == TA_OP_I64_EQ ? equal : !equal) != (ip->dst != 0);
+        }
+        case TA_BC_JMP_F64_CMP_FAR: {
+            double left = locals[ip->a].number, right = locals[ip->b].number;
+            uint8_t sub = ip->c;
+            bool cond = sub == TA_OP_F64_EQ ? left == right : sub == TA_OP_F64_NE ? left != right :
+                sub == TA_OP_F64_LT ? left < right : sub == TA_OP_F64_GT ? left > right :
+                sub == TA_OP_F64_LE ? left <= right : left >= right;
+            return cond != (ip->dst != 0);
+        }
+        default: {
+            int32_t left = (int32_t)locals[ip->a].number, right = (int32_t)locals[ip->b].number;
+            uint8_t sub = ip->c;
+            bool cond = sub == TA_OP_I32_EQ ? left == right : sub == TA_OP_I32_NE ? left != right :
+                sub == TA_OP_I32_LT_S ? left < right : sub == TA_OP_I32_GT_S ? left > right :
+                sub == TA_OP_I32_LE_S ? left <= right : left >= right;
+            return cond != (ip->dst != 0);
+        }
+    }
+}
+
 /* TA_BC_SCALAR: the operator as the stack machine's step runs it, on the operands' registers. False
  * when it trapped. */
 static bool ta_bc_scalar(ta_tinyscript_executor *invocation, ta_frame *frame, const ta_bc_op *ip)
@@ -3033,7 +3062,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 continue;
             }
             case TA_BC_CONST:
-                locals[ip->dst].number = fn->pool[ip->aux];
+                locals[ip->dst].number = fn->pool[ta_bc_wide_operand(ip)];
                 remaining -= cost;
                 ++ip;
                 continue;
@@ -3223,6 +3252,19 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 ip = (cond != (ip->dst != 0)) ? bc + ip->aux : ip + 1;
                 continue;
             }
+            case TA_BC_JMP_FAR:
+                if (ip->c) locals[ip->dst] = locals[ip->a];
+                remaining -= cost;
+                ip = bc + ta_bc_wide_operand(ip + 1);
+                continue;
+            case TA_BC_JMP_FALSE_FAR:
+            case TA_BC_JMP_TRUE_FAR:
+            case TA_BC_JMP_I64_CMP_FAR:
+            case TA_BC_JMP_F64_CMP_FAR:
+            case TA_BC_JMP_I32_CMP_FAR:
+                remaining -= cost;
+                ip = ta_bc_far_jump_taken(ip, locals) ? bc + ta_bc_wide_operand(ip + 1) : ip + 2;
+                continue;
             case TA_BC_RETURN:
                 if (invocation->frame_count > 1 && frame->return_mode == TA_RETURN_PLAIN &&
                     !frame->truth_result && invocation->frame_count != invocation->initializing) {

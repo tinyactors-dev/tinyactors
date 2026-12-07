@@ -18,13 +18,15 @@ enum {
     TA_BC_TEMP_BASE = 0x4000u,
     TA_BC_NO_REG = 0xffffu,
     TA_BC_MAX_FRAME = 255u,
+    /* The instructions a jump's 16-bit aux addresses; a function of more has far jumps
+     * (ta_bc_emit_op), up to TA_BC_MAX_FAR_OPS. */
     TA_BC_MAX_OPS = 0xfffeu,
+    TA_BC_MAX_FAR_OPS = 0x10000000u,
     TA_BC_MAX_ARGS = 0xffffu,
     TA_BC_MAY_WRITE_LIMIT = 64u,
     /* The registers a function's constants leave for its temporaries; past them a constant is
      * pooled (TA_BC_CONST). */
     TA_BC_TEMP_RESERVE = 32u,
-    TA_BC_MAX_POOL = 0x10000u,
     /* A function's locals past the first TA_BC_WIDE_LOCALS are wide slots: past the 8-bit register
      * window, read and written by TA_BC_WIDE_GET and TA_BC_WIDE_SET (16-bit aux). The window then ends
      * with the constants, and the wide slots start at TA_BC_MAX_FRAME. */
@@ -39,7 +41,7 @@ typedef struct {
     uint16_t first;
     uint16_t second;
     uint16_t third;
-    uint16_t auxiliary;
+    uint32_t auxiliary; /* A jump's target or a pooled constant's index: 32 bits until written. */
 } ta_bc_raw_op;
 
 typedef struct {
@@ -132,6 +134,8 @@ typedef struct {
     /* The registers the constants leave for temporaries: TA_BC_TEMP_RESERVE, or what an earlier
      * walk of the function found it needs (ta_ir_emit_bc). */
     uint32_t temp_reserve;
+    /* A function of more instructions than a jump's aux addresses: its jumps are far ones. */
+    bool far;
     bool declined;
 } ta_bc_emitter;
 
@@ -188,14 +192,14 @@ static __attribute__((noinline)) uint16_t ta_bc_pool_constant(ta_bc_emitter *emi
     uint32_t index = 0;
     while (index < emitter->pool_count && emitter->pool[index] != bits) ++index;
     if (index == emitter->pool_count) {
-        if (emitter->pool_count >= emitter->pool_capacity || emitter->pool_count >= TA_BC_MAX_POOL) {
+        if (emitter->pool_count >= emitter->pool_capacity) {
             emitter->declined = true;
             return 0;
         }
         emitter->pool[emitter->pool_count++] = bits;
     }
     uint16_t loaded = ta_bc_alloc_temp(emitter);
-    ta_bc_emit_op(emitter, (ta_bc_raw_op){.opcode = TA_BC_CONST, .destination = loaded, .auxiliary = (uint16_t)index});
+    ta_bc_emit_op(emitter, (ta_bc_raw_op){.opcode = TA_BC_CONST, .destination = loaded, .auxiliary = index});
     return loaded;
 }
 
@@ -229,6 +233,9 @@ static uint8_t ta_bc_op_cost(const ta_bc_raw_op *op)
         case TA_BC_JMP:
         case TA_BC_JMP_FALSE:
         case TA_BC_JMP_TRUE:
+        case TA_BC_JMP_FAR:
+        case TA_BC_JMP_FALSE_FAR:
+        case TA_BC_JMP_TRUE_FAR:
         case TA_BC_RETURN:
         case TA_BC_THROW:
         case TA_BC_TRAP:
@@ -247,7 +254,12 @@ static uint8_t ta_bc_op_cost(const ta_bc_raw_op *op)
         case TA_BC_JMP_I64_CMP:
         case TA_BC_JMP_F64_CMP:
         case TA_BC_JMP_I32_CMP:
+        case TA_BC_JMP_I64_CMP_FAR:
+        case TA_BC_JMP_F64_CMP_FAR:
+        case TA_BC_JMP_I32_CMP_FAR:
             return 4u;
+        case TA_BC_FAR_TARGET:
+            return 1u; /* Never runs: the loader refuses an instruction of no cost. */
         case TA_BC_DISPATCH_CALL: {
             uint32_t total = (uint32_t)op->first + (uint32_t)op->second + 4u;
             return (uint8_t)(total > 255u ? 255u : total);
@@ -267,17 +279,42 @@ static uint8_t ta_bc_op_cost(const ta_bc_raw_op *op)
     }
 }
 
+/* The instructions a function can have: those a jump's aux addresses, or with far jumps more. */
+static uint32_t ta_bc_op_limit(const ta_bc_emitter *emitter)
+{
+    return emitter->far ? TA_BC_MAX_FAR_OPS : TA_BC_MAX_OPS;
+}
+
+static bool ta_bc_is_jump(uint8_t opcode)
+{
+    return (opcode >= TA_BC_JMP && opcode <= TA_BC_JMP_I32_CMP) || (opcode >= TA_BC_JMP_FAR && opcode <= TA_BC_JMP_I32_CMP_FAR);
+}
+
+/* Appends an instruction; with far jumps, a jump becomes its far form, followed by the
+ * TA_BC_FAR_TARGET its target is written into. Its index, which a patch or a call names. */
 static uint32_t ta_bc_emit_op(ta_bc_emitter *emitter, ta_bc_raw_op op)
 {
     if (emitter->declined) return 0;
-    if (emitter->op_count >= emitter->op_capacity || emitter->op_count >= TA_BC_MAX_OPS) {
+    bool far = emitter->far && op.opcode >= TA_BC_JMP && op.opcode <= TA_BC_JMP_I32_CMP;
+    if (emitter->op_count + far >= emitter->op_capacity || emitter->op_count + far >= ta_bc_op_limit(emitter)) {
         emitter->declined = true;
         return 0;
     }
+    if (far) op.opcode = (uint8_t)(op.opcode - TA_BC_JMP + TA_BC_JMP_FAR);
     op.cost = ta_bc_op_cost(&op);
     uint32_t index = emitter->op_count++;
     emitter->ops[index] = op;
+    if (far) emitter->ops[emitter->op_count++] = (ta_bc_raw_op){.opcode = TA_BC_FAR_TARGET, .cost = 1u};
     return index;
+}
+
+/* Whether the last instruction ends the flow: a return, a throw, a trap or a jump that always goes. */
+static bool ta_bc_flow_ended(const ta_bc_emitter *emitter)
+{
+    if (emitter->op_count == 0) return false;
+    uint8_t last = emitter->ops[emitter->op_count - 1u].opcode;
+    if (last == TA_BC_FAR_TARGET) return emitter->ops[emitter->op_count - 2u].opcode == TA_BC_JMP_FAR;
+    return last == TA_BC_RETURN || last == TA_BC_JMP || last == TA_BC_THROW || last == TA_BC_TRAP;
 }
 
 static uint16_t ta_bc_push_args(ta_bc_emitter *emitter, const uint16_t *registers, uint32_t count)
@@ -350,13 +387,13 @@ static void ta_bc_add_patch(ta_bc_emitter *emitter, uint32_t label_index, uint32
 static void ta_bc_resolve_patches(ta_bc_emitter *emitter, uint32_t label_index, uint32_t target_pc)
 {
     if (emitter->declined) return;
-    if (target_pc >= TA_BC_MAX_OPS) {
+    if (target_pc >= ta_bc_op_limit(emitter)) {
         emitter->declined = true;
         return;
     }
     for (uint32_t head = emitter->labels[label_index].patch_head; head != 0;) {
         const ta_bc_patch *patch = &emitter->patches[head - 1u];
-        emitter->ops[patch->op_index].auxiliary = (uint16_t)target_pc;
+        emitter->ops[patch->op_index].auxiliary = target_pc;
         head = patch->next;
     }
     for (uint32_t index = emitter->handler_count; index > 0; --index) {
@@ -1260,16 +1297,16 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     if (else_node != 0) {
                         uint32_t end_jump = ta_bc_emit_op(emitter, (ta_bc_raw_op){.opcode = TA_BC_JMP, .cost = 1u});
                         ta_bc_add_patch(emitter, frame->label_index, end_jump);
-                        if (emitter->op_count >= TA_BC_MAX_OPS) { emitter->declined = true; break; }
-                        emitter->ops[frame->else_jump].auxiliary = (uint16_t)emitter->op_count;
+                        if (emitter->op_count >= ta_bc_op_limit(emitter)) { emitter->declined = true; break; }
+                        emitter->ops[frame->else_jump].auxiliary = emitter->op_count;
                         if (depth >= emitter->limit) { emitter->declined = true; break; }
                         frame->phase = 3u;
                         ta_bc_push_frame(stack, &depth, (ta_bc_frame){
                             .node = else_node, .hint = label->result_register, .saved_temp = (uint16_t)emitter->temp_top,
                         });
                     } else {
-                        if (emitter->op_count >= TA_BC_MAX_OPS) { emitter->declined = true; break; }
-                        emitter->ops[frame->else_jump].auxiliary = (uint16_t)emitter->op_count;
+                        if (emitter->op_count >= ta_bc_op_limit(emitter)) { emitter->declined = true; break; }
+                        emitter->ops[frame->else_jump].auxiliary = emitter->op_count;
                         ta_bc_resolve_patches(emitter, frame->label_index, emitter->op_count);
                         uint16_t out = label->result_register;
                         --emitter->label_count;
@@ -1322,7 +1359,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                         .destination = carries ? label->result_register : 0,
                         .first = carries ? last_result : 0,
                         .third = carries ? 1u : 0u,
-                        .auxiliary = label->is_loop ? (uint16_t)label->start_pc : 0,
+                        .auxiliary = label->is_loop ? label->start_pc : 0,
                     });
                     if (!label->is_loop) ta_bc_add_patch(emitter, frame->label_index, op_index);
                     emitter->temp_top = frame->saved_temp;
@@ -1372,7 +1409,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     emitter->temp_top = frame->saved_temp;
                     const ta_bc_label *label = &emitter->labels[frame->label_index];
                     uint32_t op_index = ta_bc_emit_condition_jump(emitter, cond_node, true);
-                    if (label->is_loop) emitter->ops[op_index].auxiliary = (uint16_t)label->start_pc;
+                    if (label->is_loop) emitter->ops[op_index].auxiliary = label->start_pc;
                     else ta_bc_add_patch(emitter, frame->label_index, op_index);
                     last_result = TA_BC_NO_REG;
                     --depth;
@@ -1380,12 +1417,7 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 break;
             }
             case TA_IR_UNREACHABLE: {
-                bool after_terminator = emitter->op_count > 0 &&
-                    (emitter->ops[emitter->op_count - 1u].opcode == TA_BC_RETURN ||
-                     emitter->ops[emitter->op_count - 1u].opcode == TA_BC_JMP ||
-                     emitter->ops[emitter->op_count - 1u].opcode == TA_BC_THROW ||
-                     emitter->ops[emitter->op_count - 1u].opcode == TA_BC_TRAP);
-                if (!after_terminator) {
+                if (!ta_bc_flow_ended(emitter)) {
                     ta_bc_emit_op(emitter, (ta_bc_raw_op){.opcode = TA_BC_TRAP, .cost = 1u});
                 }
                 emitter->temp_top = frame->saved_temp;
@@ -1463,13 +1495,13 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                             uint32_t op_index = ta_bc_emit_op(emitter, (ta_bc_raw_op){
                                 .opcode = TA_BC_JMP_I32_CMP, .cost = 1u,
                                 .destination = 0u, .first = index_reg, .second = k_reg, .third = TA_OP_I32_EQ,
-                                .auxiliary = label->is_loop ? (uint16_t)label->start_pc : 0,
+                                .auxiliary = label->is_loop ? label->start_pc : 0,
                             });
                             if (!label->is_loop) ta_bc_add_patch(emitter, label_index, op_index);
                         } else {
                             uint32_t op_index = ta_bc_emit_op(emitter, (ta_bc_raw_op){
                                 .opcode = TA_BC_JMP, .cost = 1u,
-                                .auxiliary = label->is_loop ? (uint16_t)label->start_pc : 0,
+                                .auxiliary = label->is_loop ? label->start_pc : 0,
                             });
                             if (!label->is_loop) ta_bc_add_patch(emitter, label_index, op_index);
                         }
@@ -1551,14 +1583,19 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, const ta_bc_layout *layout, 
     uint8_t dst = 0, a = 0, b = 0, c = 0;
     switch (raw->opcode) {
         case TA_BC_NOP:
+        case TA_BC_FAR_TARGET: /* Written from its jump (ta_bc_write_payload). */
             break;
         case TA_BC_MOV:
             dst = ta_bc_remap_register(layout, raw->destination, &overflow);
             a = ta_bc_remap_register(layout, raw->first, &overflow);
             break;
         case TA_BC_GLOBAL_GET:
+            dst = ta_bc_remap_register(layout, raw->destination, &overflow);
+            break;
         case TA_BC_CONST:
             dst = ta_bc_remap_register(layout, raw->destination, &overflow);
+            b = (uint8_t)(raw->auxiliary >> 16);
+            c = (uint8_t)(raw->auxiliary >> 24);
             break;
         case TA_BC_GLOBAL_SET:
             a = ta_bc_remap_register(layout, raw->first, &overflow);
@@ -1602,6 +1639,7 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, const ta_bc_layout *layout, 
             a = ta_bc_remap_register(layout, raw->first, &overflow);
             break;
         case TA_BC_JMP:
+        case TA_BC_JMP_FAR:
             c = (uint8_t)raw->third;
             if (c != 0) {
                 dst = ta_bc_remap_register(layout, raw->destination, &overflow);
@@ -1610,11 +1648,16 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, const ta_bc_layout *layout, 
             break;
         case TA_BC_JMP_FALSE:
         case TA_BC_JMP_TRUE:
+        case TA_BC_JMP_FALSE_FAR:
+        case TA_BC_JMP_TRUE_FAR:
             a = ta_bc_remap_register(layout, raw->first, &overflow);
             break;
         case TA_BC_JMP_I64_CMP:
         case TA_BC_JMP_F64_CMP:
         case TA_BC_JMP_I32_CMP:
+        case TA_BC_JMP_I64_CMP_FAR:
+        case TA_BC_JMP_F64_CMP_FAR:
+        case TA_BC_JMP_I32_CMP_FAR:
             dst = (uint8_t)raw->destination; /* invert flag */
             a = ta_bc_remap_register(layout, raw->first, &overflow);
             b = ta_bc_remap_register(layout, raw->second, &overflow);
@@ -1681,7 +1724,7 @@ static void ta_bc_remap_op(const ta_bc_raw_op *raw, const ta_bc_layout *layout, 
         .a = a,
         .b = b,
         .c = c,
-        .aux = raw->auxiliary,
+        .aux = (uint16_t)raw->auxiliary,
     };
     if (raw->opcode == TA_BC_WIDE_GET || raw->opcode == TA_BC_WIDE_SET)
         out->aux = (uint16_t)(TA_BC_MAX_FRAME + raw->auxiliary - layout->registers);
@@ -1724,16 +1767,12 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
         bool has_end_jump = false;
         for (uint32_t index = 0; index < emitter.op_count; ++index) {
             uint8_t op = emitter.ops[index].opcode;
-            if (op >= TA_BC_JMP && op <= TA_BC_JMP_I32_CMP && emitter.ops[index].auxiliary == emitter.op_count) {
+            if (ta_bc_is_jump(op) && emitter.ops[index].auxiliary == emitter.op_count) {
                 has_end_jump = true;
                 break;
             }
         }
-        bool need_return = emitter.op_count == 0 || has_end_jump ||
-            (emitter.ops[emitter.op_count - 1u].opcode != TA_BC_RETURN &&
-             emitter.ops[emitter.op_count - 1u].opcode != TA_BC_JMP &&
-             emitter.ops[emitter.op_count - 1u].opcode != TA_BC_THROW &&
-             emitter.ops[emitter.op_count - 1u].opcode != TA_BC_TRAP);
+        bool need_return = has_end_jump || !ta_bc_flow_ended(&emitter);
         if (need_return) {
             bool has_result = result.type != TA_VOID;
             if (has_result && result_reg == TA_BC_NO_REG) {
@@ -1774,7 +1813,7 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     /* Serialize the function's portable payload (header + constants + 8-byte ops + args) into
      * program->scratch, keeping exact op_offset values for call fixups in ta_bc_link. */
     size_t max_bytes = 35u + (size_t)emitter.constant_count * 8u + (size_t)emitter.pool_count * 8u +
-                       (size_t)emitter.op_count * 8u + (size_t)emitter.arg_count + (size_t)emitter.handler_count * 14u;
+                       (size_t)emitter.op_count * 8u + (size_t)emitter.arg_count + (size_t)emitter.handler_count * 17u;
     uint8_t *payload = ta_allocate(program->scratch, max_bytes, 1);
     if (payload == NULL) {
         program->scratch->used = mark;
@@ -1796,6 +1835,12 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     for (uint32_t index = 0; index < emitter.op_count; ++index) {
         ta_bc_op packed = {0};
         ta_bc_remap_op(&emitter.ops[index], &layout, &packed);
+        if (packed.opcode == TA_BC_FAR_TARGET) {
+            uint32_t target = emitter.ops[index - 1u].auxiliary;
+            packed.aux = (uint16_t)target;
+            packed.b = (uint8_t)(target >> 16);
+            packed.c = (uint8_t)(target >> 24);
+        }
         ta_write_byte(&writer, packed.opcode);
         ta_write_byte(&writer, packed.cost);
         ta_write_byte(&writer, packed.dst);
@@ -1900,9 +1945,12 @@ static void *ta_bc_reserve(ta_arena *arena, ta_bc_array *array)
 static bool ta_bc_series_reserve(ta_bc_series *series, uint32_t node_count)
 {
     ta_bc_emitter *emitter = &series->emitter;
-    uint32_t ops = emitter->op_count + node_count * 2u + 8u, args = emitter->arg_count + node_count + 8u;
+    /* A tree that may take the function past what a jump's aux addresses, and every tree after it,
+     * has far jumps: a tree's jumps stay inside it, so the near jumps before it keep their targets. */
+    if (emitter->op_count + node_count * 2u + 8u > TA_BC_MAX_OPS) emitter->far = true;
+    uint32_t ops = emitter->op_count + node_count * (emitter->far ? 3u : 2u) + 8u, args = emitter->arg_count + node_count + 8u;
     ta_bc_array arrays[] = {
-        {emitter->ops, sizeof *emitter->ops, emitter->op_count, emitter->op_capacity, ops < TA_BC_MAX_OPS ? ops : TA_BC_MAX_OPS},
+        {emitter->ops, sizeof *emitter->ops, emitter->op_count, emitter->op_capacity, ops < ta_bc_op_limit(emitter) ? ops : ta_bc_op_limit(emitter)},
         {emitter->args, sizeof *emitter->args, emitter->arg_count, emitter->arg_capacity, args < TA_BC_MAX_ARGS ? args : TA_BC_MAX_ARGS},
         {emitter->calls, sizeof *emitter->calls, emitter->call_count, emitter->call_capacity, emitter->call_count + node_count / 2u + 8u},
         {emitter->sites, sizeof *emitter->sites, emitter->site_count, emitter->site_capacity, emitter->site_count + node_count + 8u},
@@ -1968,14 +2016,22 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     ta_function *function = body->function;
     if (function == NULL) return false;
     uint32_t total_locals = function->parameter_count + function->local_count;
-    if (total_locals > TA_BC_MAX_WIDE_FRAME - TA_BC_MAX_FRAME + TA_BC_WIDE_LOCALS || (series && (series->emitter.declined || !ta_bc_series_reserve(series, ir->count)))) {
+    if (total_locals > TA_BC_MAX_WIDE_FRAME - TA_BC_MAX_FRAME + TA_BC_WIDE_LOCALS || (series && series->emitter.declined)) {
         if (series) series->emitter.declined = true;
+        return false;
+    }
+    if (series && !ta_bc_series_reserve(series, ir->count)) {
+        if (body->place) body->place->compilation->status = TA_TINYSCRIPT_LIMIT;
+        series->emitter.declined = true;
         return false;
     }
 
     uint32_t limit = ir->count + 8u;
-    uint32_t op_capacity = ir->count * 2u + 8u;
-    if (op_capacity > TA_BC_MAX_OPS) op_capacity = TA_BC_MAX_OPS;
+    /* A function that may have more instructions than a jump's aux addresses has far jumps, each
+     * with the instruction its target is in. */
+    bool far = ir->count * 2u + 8u > TA_BC_MAX_OPS;
+    uint32_t op_capacity = ir->count * (far ? 3u : 2u) + 8u;
+    if (op_capacity > TA_BC_MAX_FAR_OPS) op_capacity = TA_BC_MAX_FAR_OPS;
     uint32_t arg_capacity = limit < TA_BC_MAX_ARGS ? limit : TA_BC_MAX_ARGS;
     uint32_t call_capacity = ir->count / 2u + 8u;
     uint32_t site_capacity = limit;
@@ -1993,6 +2049,9 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     size_t top = program->scratch->capacity;
     uint8_t *block = ta_take_top(program->scratch, total);
     if (block == NULL) {
+        /* Register code is what runs the function: a workspace too small for its walk is a limit a
+         * larger one meets, never a function left without it. */
+        if (body->place) body->place->compilation->status = TA_TINYSCRIPT_LIMIT;
         if (series) series->emitter.declined = true;
         return false;
     }
@@ -2018,6 +2077,7 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         .pool_capacity = limit,
         .max_temp = TA_BC_TEMP_BASE,
         .temp_reserve = TA_BC_TEMP_RESERVE,
+        .far = far,
     };
     emitter.ir = ir;
     emitter.limit = limit;

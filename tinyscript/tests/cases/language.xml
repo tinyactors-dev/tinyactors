@@ -78,6 +78,27 @@ console.log(quote(2));
 </file>
     <command args="run quote.js"><stdout>38854</stdout></command>
   </case>
+  <case id="far-jumps">
+    <description>A function of more register instructions than a jump's 16-bit target addresses runs on register code: its forward and backward jumps, its conditional jumps and its catch reach past the 65,535th instruction, and its pooled constants number more than 65,536. A module's top level, written tree by tree, switches to far jumps at the tree that may cross. Before, such a function had no register code and did not run.</description>
+    <file name="rows.js">function rows(t) {
+const table = [<repeat count="33000">[t + <i/>.5, "s<i/>"], </repeat>];
+let total = 0;
+for (let k = 0; k &lt; table.length; k++) { if (table[k][0] &gt; t + 32990) total += 1; }
+try { if (total &gt; 3) throw new Error("rows " + total + " " + table[32999][1]); } catch (e) { return e.message; }
+return "none";
+}
+console.log(rows(2));
+</file>
+    <file name="table.mjs">const t = 2;
+const table = [<repeat count="12000">[t + <i/>.5, "s<i/>"], </repeat>];
+let total = 0;
+for (let k = 0; k &lt; table.length; k++) { if (table[k][0] &gt; t + 11990) total += 1; }
+try { if (total &gt; 3) throw new Error("rows " + total + " " + table[11999][1]); } catch (e) { console.log(e.message); }
+export const count = total;
+</file>
+    <command args="run rows.js"><stdout>rows 10 s32999</stdout></command>
+    <command args="run table.mjs"><stdout>rows 10 s11999</stdout></command>
+  </case>
   <case id="many-sources">
     <description>A program of more than 256 sources compiles: the CLI's source list grows as the compiler asks.</description>
     <files name="many-sources/m{i}.js" count="300" from="1">export const v<i/> = <i/>;</files>

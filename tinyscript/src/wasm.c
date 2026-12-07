@@ -1179,6 +1179,7 @@ static bool ta_index_namespaces(ta_tinyscript_module *module, ta_arena *arena)
 
 typedef struct {
     ta_prepared_function *function;
+    const ta_bc_op *ops;
     double *constants;
     double *pool;
     uint32_t root_count;
@@ -1225,6 +1226,12 @@ static bool ta_bc_valid_args(const ta_bc_load_state *state, const ta_bc_op *op, 
     return ta_bc_args_offset(op) + count <= state->arg_count;
 }
 
+/* A jump's or a catch's target: an instruction of the function that runs, not a far jump's target. */
+static bool ta_bc_valid_target(const ta_bc_load_state *state, uint32_t target)
+{
+    return target < state->op_count && state->ops[target].opcode != TA_BC_FAR_TARGET;
+}
+
 static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_state *state, ta_bc_op *op)
 {
     uint32_t width = state->root_count + state->constant_count;
@@ -1253,7 +1260,10 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
                 }
                 state->pool[state->pool_count] = value;
                 op->opcode = TA_BC_CONST;
-                op->aux = (uint16_t)state->pool_count++;
+                uint32_t index = state->pool_count++;
+                op->aux = (uint16_t)index;
+                op->b = (uint8_t)(index >> 16);
+                op->c = (uint8_t)(index >> 24);
                 return true;
             }
             if (slot > UINT16_MAX) { state->usable = false; return true; }
@@ -1282,7 +1292,7 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
             return true;
         }
         case TA_BC_CONST:
-            return op->dst < width && op->aux < state->pool_count;
+            return op->dst < width && ta_bc_wide_operand(op) < state->pool_count;
         case TA_BC_WIDE_GET:
             return op->dst < width && op->aux >= 255u && op->aux < state->root_count;
         case TA_BC_WIDE_SET:
@@ -1296,11 +1306,24 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
         case TA_BC_I32_WRAP_I64: case TA_BC_F64_CONVERT_I32_S:
             return op->dst < width && op->a < width;
         case TA_BC_JMP:
-            return op->aux < state->op_count && (op->c == 0 || (op->dst < width && op->a < width));
+            return ta_bc_valid_target(state, op->aux) && (op->c == 0 || (op->dst < width && op->a < width));
         case TA_BC_JMP_FALSE: case TA_BC_JMP_TRUE:
-            return op->aux < state->op_count && op->a < width;
+            return ta_bc_valid_target(state, op->aux) && op->a < width;
         case TA_BC_JMP_I64_CMP: case TA_BC_JMP_F64_CMP: case TA_BC_JMP_I32_CMP:
-            return op->aux < state->op_count && op->a < width && op->b < width;
+            return ta_bc_valid_target(state, op->aux) && op->a < width && op->b < width;
+        case TA_BC_JMP_FAR: case TA_BC_JMP_FALSE_FAR: case TA_BC_JMP_TRUE_FAR:
+        case TA_BC_JMP_I64_CMP_FAR: case TA_BC_JMP_F64_CMP_FAR: case TA_BC_JMP_I32_CMP_FAR: {
+            uint32_t at = (uint32_t)(op - state->ops);
+            if (at + 1u >= state->op_count || op[1].opcode != TA_BC_FAR_TARGET || !ta_bc_valid_target(state, ta_bc_wide_operand(op + 1)))
+                return false;
+            if (op->opcode == TA_BC_JMP_FAR) return op->c == 0 || (op->dst < width && op->a < width);
+            if (op->opcode == TA_BC_JMP_FALSE_FAR || op->opcode == TA_BC_JMP_TRUE_FAR) return op->a < width;
+            return op->a < width && op->b < width;
+        }
+        case TA_BC_FAR_TARGET: {
+            uint32_t at = (uint32_t)(op - state->ops);
+            return at > 0 && op[-1].opcode >= TA_BC_JMP_FAR && op[-1].opcode <= TA_BC_JMP_I32_CMP_FAR;
+        }
         case TA_BC_RETURN: {
             bool has_result = state->function->type->result != TA_VOID;
             if ((op->a != 0) != has_result) return false;
@@ -1407,13 +1430,13 @@ static bool ta_bc_fast_shape(const ta_prepared_function *fn)
 }
 
 /* Validates and loads Backend A register bytecode from tinyscript.bc for every function carried in
- * the section; a function without it runs on the stack machine. */
-static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, uint32_t dispatch_arity)
+ * the section: INVALID for a malformed one, LIMIT when the arena cannot hold a function's. */
+static ta_tinyscript_status ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, uint32_t dispatch_arity)
 {
     ta_input input = {module->bc_records, 0, false};
     uint32_t defined_count = module->function_count - module->import_count;
     uint32_t entry_count = ta_unsigned(&input);
-    if (input.failed || entry_count > defined_count) return false;
+    if (input.failed || entry_count > defined_count) return TA_TINYSCRIPT_INVALID;
     for (uint32_t entry = 0; entry < entry_count; ++entry) {
         uint32_t def_index = ta_unsigned(&input);
         uint32_t root_count = ta_unsigned(&input);
@@ -1422,18 +1445,18 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         uint32_t arg_count = ta_unsigned(&input);
         uint32_t handler_count = ta_unsigned(&input);
         uint32_t pool_count = ta_unsigned(&input);
-        if (input.failed || def_index >= defined_count || op_count == 0 || op_count >= 0xffffu || arg_count > 0xffffu ||
+        if (input.failed || def_index >= defined_count || op_count == 0 || arg_count > 0xffffu ||
             handler_count > op_count || pool_count > op_count)
-            return false;
+            return TA_TINYSCRIPT_INVALID;
         ta_prepared_function *fn = &module->functions[module->import_count + def_index];
         /* A root count past the register window: a function with wide slots, whose window ends with its
          * constants and whose slots from 255 on are roots too (emit-bc.c). */
         bool wide = root_count > 255u;
         if (fn->bc != NULL || root_count < fn->local_count || const_count > 255u || root_count > 0xffffu ||
             (!wide && root_count + const_count > 255u))
-            return false;
+            return TA_TINYSCRIPT_INVALID;
         size_t payload_bytes = ((size_t)const_count + pool_count) * 8u + (size_t)op_count * 8u + (size_t)arg_count;
-        if (input.position + payload_bytes > input.bytes.length) return false;
+        if (input.position + payload_bytes > input.bytes.length) return TA_TINYSCRIPT_INVALID;
         uint32_t constant_capacity = const_count + 16u;
         if (wide) constant_capacity = const_count;
         else if (root_count + constant_capacity > 255u) constant_capacity = 255u - root_count;
@@ -1444,22 +1467,15 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         uint32_t global_reads = 0;
         const uint8_t *op_bytes = input.bytes.data + input.position + ((size_t)const_count + pool_count) * 8u;
         for (uint32_t k = 0; k < op_count; ++k) global_reads += op_bytes[(size_t)k * 8u] == TA_BC_GLOBAL_GET;
-        uint32_t pool_capacity = pool_count + global_reads < 0x10000u ? pool_count + global_reads : 0x10000u;
+        uint32_t pool_capacity = pool_count + global_reads;
         double *pool = pool_capacity ? ta_allocate(arena, pool_capacity * sizeof *pool, _Alignof(double)) : NULL;
         ta_bc_op *ops = ta_allocate(arena, op_count * sizeof *ops, _Alignof(ta_bc_op));
         uint8_t *args = arg_count ? ta_allocate(arena, arg_count, 1) : NULL;
         ta_bc_handler *handlers = handler_count ? ta_allocate(arena, handler_count * sizeof *handlers, _Alignof(ta_bc_handler)) : NULL;
         if ((constant_capacity && !constants) || (pool_capacity && !pool) || !ops || (arg_count && !args) || (handler_count && !handlers)) {
-            /* Tight prepare workspace: leave this function to the stack machine, keep advancing. */
-            arena->used = before;
-            input.position += payload_bytes;
-            /* Each catch: its start, end and target, then its destination and tag bytes. */
-            for (uint32_t k = 0; k < handler_count; ++k) {
-                for (unsigned field = 0; field < 3u; ++field) ta_unsigned(&input);
-                input.position += 2u;
-            }
-            if (input.failed || input.position > input.bytes.length) return false;
-            continue;
+            /* Register code is what runs the function: a prepare workspace too small for it is a
+             * limit a larger one meets. */
+            return TA_TINYSCRIPT_LIMIT;
         }
         for (uint32_t k = 0; k < const_count; ++k) {
             ta_binary64 value = {.bits = ta_read_u64_le(&input)};
@@ -1480,21 +1496,24 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
             uint32_t start = ta_unsigned(&input), end = ta_unsigned(&input), target = ta_unsigned(&input);
             uint8_t destination = ta_byte(&input), tag = ta_byte(&input);
             /* A catch of a tag with one payload, into a register of the function's own. */
-            if (start >= end || end > op_count || target >= op_count || destination >= root_count ||
-                tag >= module->tag_count || module->tags[tag]->count != 1) return false;
-            handlers[k] = (ta_bc_handler){(uint16_t)start, (uint16_t)end, (uint16_t)target, destination, tag};
+            if (start >= end || end > op_count || target >= op_count || ops[target].opcode == TA_BC_FAR_TARGET || destination >= root_count ||
+                tag >= module->tag_count || module->tags[tag]->count != 1) return TA_TINYSCRIPT_INVALID;
+            handlers[k] = (ta_bc_handler){start, end, target, destination, tag};
         }
-        if (input.failed) return false;
+        if (input.failed) return TA_TINYSCRIPT_INVALID;
         uint32_t initial_width = root_count + const_count;
         for (uint32_t k = 0; k < arg_count; ++k)
-            if (args[k] >= initial_width) return false;
-        uint8_t last_opcode = ops[op_count - 1u].opcode;
+            if (args[k] >= initial_width) return TA_TINYSCRIPT_INVALID;
+        /* A far jump's target, after the jump it belongs to, ends the function as the jump would. */
+        uint8_t last_opcode = ops[op_count - 1u].opcode == TA_BC_FAR_TARGET && op_count > 1u &&
+            ops[op_count - 2u].opcode == TA_BC_JMP_FAR ? TA_BC_JMP : ops[op_count - 1u].opcode;
         if (last_opcode != TA_BC_RETURN && last_opcode != TA_BC_JMP &&
             last_opcode != TA_BC_THROW && last_opcode != TA_BC_TRAP)
-            return false;
+            return TA_TINYSCRIPT_INVALID;
 
         ta_bc_load_state state = {
             .function = fn,
+            .ops = ops,
             .constants = constants,
             .root_count = root_count,
             .constant_count = const_count,
@@ -1508,7 +1527,7 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
             .usable = true,
         };
         for (uint32_t k = 0; k < op_count; ++k)
-            if (!ta_bc_validate_op(module, &state, &ops[k])) return false;
+            if (!ta_bc_validate_op(module, &state, &ops[k])) return TA_TINYSCRIPT_INVALID;
         if (!state.usable) {
             arena->used = before;
             continue;
@@ -1527,7 +1546,7 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         fn->frame_width = wide ? root_count : root_count + state.constant_count;
         fn->fast_entry = ta_bc_fast_shape(fn);
     }
-    return !input.failed && input.position == input.bytes.length;
+    return !input.failed && input.position == input.bytes.length ? TA_TINYSCRIPT_OK : TA_TINYSCRIPT_INVALID;
 }
 
 ta_tinyscript_status ta_tinyscript_prepare(const ta_tinyscript_prepare_request *request,
@@ -1569,9 +1588,11 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         return TA_TINYSCRIPT_INVALID;
     }
     uint32_t dispatch_arity = module->plain_dispatch ? module->functions[module->dispatch - 1].type->count - 3u : 0;
-    if (module->bc_records.length && !ta_load_bc_section(module, &arena, dispatch_arity)) {
-        result->diagnostic = (ta_tinyscript_diagnostic){"invalid tinyscript.bc section", 0, 0, {0}};
-        return TA_TINYSCRIPT_INVALID;
+    ta_tinyscript_status loaded = module->bc_records.length ? ta_load_bc_section(module, &arena, dispatch_arity) : TA_TINYSCRIPT_OK;
+    if (loaded != TA_TINYSCRIPT_OK) {
+        result->diagnostic = (ta_tinyscript_diagnostic){loaded == TA_TINYSCRIPT_LIMIT ?
+            "the prepare workspace is too small for this image" : "invalid tinyscript.bc section", 0, 0, {0}};
+        return loaded;
     }
     /* The functions without register code are decoded (disassemble reads them; a WebAssembly host
      * runs them), unless their body is the stub of a function only register code runs
@@ -1652,6 +1673,9 @@ static const char *const ta_bc_names[TA_BC_OPCODE_COUNT] = {
     [TA_BC_CALL_INTRINSIC] = "call_intrinsic", [TA_BC_CALL_GUEST] = "call_guest", [TA_BC_DISPATCH_CALL] = "dispatch_call",
     [TA_BC_THROW] = "throw", [TA_BC_TRAP] = "trap", [TA_BC_SCALAR] = "scalar", [TA_BC_CALL_INDIRECT] = "call_indirect",
     [TA_BC_CONST] = "const", [TA_BC_WIDE_GET] = "wide_get", [TA_BC_WIDE_SET] = "wide_set",
+    [TA_BC_JMP_FAR] = "jmp_far", [TA_BC_JMP_FALSE_FAR] = "jmp_false_far", [TA_BC_JMP_TRUE_FAR] = "jmp_true_far",
+    [TA_BC_JMP_I64_CMP_FAR] = "jmp_i64_cmp_far", [TA_BC_JMP_F64_CMP_FAR] = "jmp_f64_cmp_far",
+    [TA_BC_JMP_I32_CMP_FAR] = "jmp_i32_cmp_far", [TA_BC_FAR_TARGET] = "far_target",
 };
 
 /* A function's register code, as prepare loaded it: its constants by register, its catches, then
@@ -1704,8 +1728,9 @@ static void ta_disassemble_register_code(ta_writer *writer, const ta_prepared_fu
             ta_write_decimal(writer, fields[f]);
         }
         bool jump = op->opcode >= TA_BC_JMP && op->opcode <= TA_BC_JMP_I32_CMP;
-        ta_write_text(writer, jump ? " -> " : " aux=");
-        ta_write_decimal(writer, op->aux);
+        bool far = op->opcode >= TA_BC_JMP_FAR && op->opcode <= TA_BC_JMP_I32_CMP_FAR;
+        ta_write_text(writer, jump || far ? " -> " : " aux=");
+        ta_write_decimal(writer, far ? ta_bc_wide_operand(op + 1) : op->aux);
         ta_write_text(writer, "\n");
     }
 }

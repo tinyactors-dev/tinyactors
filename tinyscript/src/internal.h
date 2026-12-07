@@ -504,6 +504,15 @@ typedef enum {
      * function of more locals than it holds (frame_width past 255). */
     TA_BC_WIDE_GET,
     TA_BC_WIDE_SET,
+    /* The jumps above, in a function of more instructions than aux addresses: their target is in
+     * the TA_BC_FAR_TARGET that follows each (ta_bc_wide_operand), which never runs. */
+    TA_BC_JMP_FAR,
+    TA_BC_JMP_FALSE_FAR,
+    TA_BC_JMP_TRUE_FAR,
+    TA_BC_JMP_I64_CMP_FAR,
+    TA_BC_JMP_F64_CMP_FAR,
+    TA_BC_JMP_I32_CMP_FAR,
+    TA_BC_FAR_TARGET,
     TA_BC_OPCODE_COUNT /* Past the last: the loader refuses it and above. */
 } ta_bc_opcode;
 
@@ -518,6 +527,13 @@ typedef struct {
 } ta_bc_op;
 
 _Static_assert(sizeof(ta_bc_op) == 8, "ta_bc_op is 8 bytes");
+
+/* A 32-bit operand kept in aux (low half), b and c: a far jump's target in its TA_BC_FAR_TARGET,
+ * and a pooled constant's index in TA_BC_CONST. */
+static inline uint32_t ta_bc_wide_operand(const ta_bc_op *op)
+{
+    return (uint32_t)op->aux | (uint32_t)op->b << 16 | (uint32_t)op->c << 24;
+}
 
 /* Where an instruction's operand list starts in its function's bc_args: a call with more than two
  * arguments and a shape write or literal keep it in a (low byte) and b or c (high byte), a dispatch

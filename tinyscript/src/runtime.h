@@ -61,7 +61,7 @@ enum { TA_OP_DISPATCH_CALL = 199 };
 typedef struct { uint32_t opening, tag, target, base; } ta_handler;
 /* A register-code function's catch: a throw of tag at a register PC in [start, end) goes on at target
  * with its payload in register destination. Innermost first. */
-typedef struct { uint16_t start, end, target; uint8_t destination, tag; } ta_bc_handler;
+typedef struct { uint32_t start, end, target; uint8_t destination, tag; } ta_bc_handler;
 typedef struct {
     const ta_type *type;
     ta_handler *handlers;
