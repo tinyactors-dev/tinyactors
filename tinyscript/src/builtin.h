@@ -237,13 +237,16 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * TA_BRAND_RESPONSE record (fetch.c) is a boxed record whose primitive is the array of its fields. A
  * TA_BRAND_EVENTTARGET record (events.c) is a boxed record whose primitive is the array of its state
  * (TA_TARGET_LISTENERS), as an AbortSignal's is; a TA_BRAND_EVENT record one whose primitive is the
- * array of its fields. */
+ * array of its fields (a MessageEvent's carries five more). A TA_BRAND_MESSAGECHANNEL record
+ * (events.c) is a boxed record whose primitive is the array of its two ports; a
+ * TA_BRAND_MESSAGEPORT record one whose primitive is the array of its state, its listener list
+ * first, as an EventTarget's is. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_ITERATOR_HELPER, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
        TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
        TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION, TA_BRAND_URL, TA_BRAND_URLSEARCHPARAMS,
        TA_BRAND_INTL, TA_BRAND_TEMPORAL, TA_BRAND_DISPOSABLE, TA_BRAND_ASYNC_DISPOSABLE, TA_BRAND_HEADERS,
        TA_BRAND_ABORTCONTROLLER, TA_BRAND_ABORTSIGNAL, TA_BRAND_PAIRS_ITERATOR, TA_BRAND_REQUEST, TA_BRAND_RESPONSE,
-       TA_BRAND_EVENTTARGET, TA_BRAND_EVENT };
+       TA_BRAND_EVENTTARGET, TA_BRAND_EVENT, TA_BRAND_MESSAGECHANNEL, TA_BRAND_MESSAGEPORT };
 
 /* A promise: an ordinary record and its internal slots (ECMA-262 27.2.6): its state (0 pending,
  * 1 fulfilled, 2 rejected), its result, whether a handler was ever attached, and the handle of a
@@ -1349,16 +1352,24 @@ bool ta_timer_method(ta_tinyscript_executor *state, const ta_web_call *call);
 bool ta_signal_timeout(ta_tinyscript_executor *state, ta_binary64 milliseconds);
 
 /* events.c */
-/* EventTarget.prototype or Event.prototype (native is the constructor), pushed; Event's phase
- * constants on a record (the interface object's). */
+/* Whether native is the constructor of EventTarget, Event, MessageChannel, MessagePort or
+ * MessageEvent, the interfaces events.c builds. */
+bool ta_events_interface(uint32_t native);
+/* The prototype of one of them (native is the constructor), pushed; Event's phase constants on a
+ * record (the interface object's). */
 bool ta_events_prototype(ta_tinyscript_executor *state, uint32_t native);
 bool ta_event_constants_on(ta_tinyscript_executor *state, ta_record *record);
-/* new EventTarget() and new Event(type, init); the call's receiver is the new target. */
+/* new EventTarget(), new Event(type, init), new MessageChannel() and new MessageEvent(type, init)
+ * (new MessagePort() is a TypeError); the call's receiver is the new target. */
 bool ta_events_construct(ta_tinyscript_executor *state, const ta_web_call *call);
 /* EventTarget's and Event's members, and a call of either without new: the natives from
  * TA_NATIVE_GLOBAL_EVENTTARGET to TA_NATIVE_GET_EVENT_TYPE. */
 bool ta_events_method(ta_tinyscript_executor *state, const ta_web_call *call);
-/* AbortSignal's onabort getter and setter. */
+/* MessageChannel's, MessagePort's and MessageEvent's members, and a call of one without new: the
+ * natives from TA_NATIVE_GLOBAL_MESSAGECHANNEL to TA_NATIVE_GET_MESSAGEEVENT_SOURCE. */
+bool ta_messaging_method(ta_tinyscript_executor *state, const ta_web_call *call);
+/* An event handler's getter and setter: AbortSignal's onabort, MessagePort's onmessage and
+ * onmessageerror. */
 bool ta_event_handler(ta_tinyscript_executor *state, const ta_web_call *call);
 /* The signal aborted with the reason, or an AbortError DOMException for undefined, and each
  * dependent signal that follows it with the same reason (DOM 3.2, "signal abort", before the abort

@@ -12,10 +12,26 @@
  *
  * A target has no parent, so an event is dispatched at its target only: its capture listeners,
  * then the others. An exception a listener throws does not stop the dispatch; with no host to
- * report it to, the first is thrown by the dispatch once every listener ran. */
+ * report it to, the first is thrown by the dispatch once every listener ran.
+ *
+ * The HTML standard's channel messaging (9.5): a MessageChannel is a boxed record of brand
+ * TA_BRAND_MESSAGECHANNEL whose primitive is the array of its two ports; a MessagePort an
+ * EventTarget of brand TA_BRAND_MESSAGEPORT whose state holds, after its listener list, its
+ * entangled port (undefined once closed), the message events waiting for start() and its flags. A
+ * MessageEvent is an Event whose fields hold its data, origin, last event ID, source and ports
+ * after Event's. postMessage queues a promise job that dispatches the message event at the
+ * entangled port with EventTarget.prototype.dispatchEvent, so the listeners run on the events
+ * driver; a session has no event loop of its own to queue a task in. */
 #include "runtime.h"
 
 enum { TA_EVENT_TYPE, TA_EVENT_TARGET, TA_EVENT_CURRENT, TA_EVENT_FLAGS, TA_EVENT_STAMP, TA_EVENT_WIDTH };
+enum {
+    TA_MESSAGE_DATA = TA_EVENT_WIDTH, TA_MESSAGE_ORIGIN, TA_MESSAGE_LAST_EVENT_ID, TA_MESSAGE_SOURCE, TA_MESSAGE_PORTS, TA_MESSAGE_WIDTH,
+    TA_MESSAGE_FIELDS = TA_MESSAGE_WIDTH - TA_EVENT_WIDTH
+};
+/* A port's state, and its flags. */
+enum { TA_PORT_PEER = TA_TARGET_LISTENERS + 1, TA_PORT_WAITING, TA_PORT_FLAGS, TA_PORT_WIDTH };
+enum { TA_PORT_STARTED = 1, TA_PORT_CLOSED = 2 };
 /* An event's flags: its phase in the low bits, then its init's, the DOM standard's flags, and
  * whether a passive listener runs. */
 enum { TA_PHASE_NONE, TA_PHASE_CAPTURING, TA_PHASE_AT_TARGET, TA_PHASE_BUBBLING, TA_PHASE_MASK = 3 };
@@ -84,10 +100,17 @@ static ta_binary64 ta_events_primitive(const ta_tinyscript_executor *state, cons
     return ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
 }
 
-/* An EventTarget's or an AbortSignal's state, undefined for another value. */
+/* A MessagePort's state, undefined for another value. */
+static ta_binary64 ta_port_state(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    return ta_events_primitive(state, &(ta_events_branded){value, TA_BRAND_MESSAGEPORT, TA_BRAND_MESSAGEPORT});
+}
+
+/* An EventTarget's, an AbortSignal's or a MessagePort's state, undefined for another value. */
 static ta_binary64 ta_target_state(const ta_tinyscript_executor *state, ta_binary64 value)
 {
-    return ta_events_primitive(state, &(ta_events_branded){value, TA_BRAND_EVENTTARGET, TA_BRAND_ABORTSIGNAL});
+    ta_binary64 target = ta_events_primitive(state, &(ta_events_branded){value, TA_BRAND_EVENTTARGET, TA_BRAND_ABORTSIGNAL});
+    return ta_tag_kind(target.bits) == TA_ARRAY ? target : ta_port_state(state, value);
 }
 
 /* An Event's fields, undefined for another value. */
@@ -403,17 +426,21 @@ static bool ta_events_string(ta_tinyscript_executor *state, ta_binary64 value, t
     return true;
 }
 
-/* A new event over the prototype (Event.prototype for one that is not a record), pushed. */
-typedef struct { ta_binary64 prototype, type; unsigned flags; } ta_event_creation;
+/* A new event over the prototype (Event.prototype, or MessageEvent.prototype for a message, for one
+ * that is not a record), pushed; a MessageEvent when message holds its TA_MESSAGE_FIELDS fields. */
+typedef struct { ta_binary64 prototype, type; unsigned flags; const ta_binary64 *message; } ta_event_creation;
 
 static bool ta_event_new(ta_tinyscript_executor *state, const ta_event_creation *creation)
 {
     ta_binary64 prototype = creation->prototype;
-    if (ta_tag_kind(prototype.bits) != TA_RECORD &&
-        !ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_EVENT), &prototype)) return false;
-    const ta_binary64 fields[TA_EVENT_WIDTH] = {creation->type, ta_pack_value(TA_NULL, 0), ta_pack_value(TA_NULL, 0),
+    uint32_t native = creation->message ? TA_NATIVE_GLOBAL_MESSAGEEVENT : TA_NATIVE_GLOBAL_EVENT;
+    if (ta_tag_kind(prototype.bits) != TA_RECORD && !ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, native), &prototype))
+        return false;
+    ta_binary64 fields[TA_MESSAGE_WIDTH] = {creation->type, ta_pack_value(TA_NULL, 0), ta_pack_value(TA_NULL, 0),
         ta_pack_value(TA_NUMBER, creation->flags), ta_pack_value(TA_NUMBER, 0)};
-    if (!ta_array_from_arguments(state, (ta_native_arguments){fields, TA_EVENT_WIDTH}, false)) return false;
+    uint32_t width = creation->message ? TA_MESSAGE_WIDTH : TA_EVENT_WIDTH;
+    for (uint32_t index = TA_EVENT_WIDTH; index < width; ++index) fields[index] = creation->message[index - TA_EVENT_WIDTH];
+    if (!ta_array_from_arguments(state, (ta_native_arguments){fields, width}, false)) return false;
     ta_binary64 array = ta_pop_slot(state);
     if (!ta_new_boxed_record(state, ta_record_at(state, ta_unpack_scalar(prototype)), array)) return false;
     double handle = ta_pop(state);
@@ -421,11 +448,108 @@ static bool ta_event_new(ta_tinyscript_executor *state, const ta_event_creation 
     return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
 }
 
+/* A new boxed record of the brand over the prototype, or over native's prototype for one that is
+ * not a record, its primitive the array of the count fields; pushed. */
+typedef struct { ta_binary64 prototype; uint32_t native; uint8_t brand; const ta_binary64 *fields; uint32_t count; } ta_events_box;
+
+static bool ta_events_boxed(ta_tinyscript_executor *state, const ta_events_box *box)
+{
+    ta_binary64 prototype = box->prototype;
+    if (ta_tag_kind(prototype.bits) != TA_RECORD &&
+        !ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, box->native), &prototype)) return false;
+    if (!ta_array_from_arguments(state, (ta_native_arguments){box->fields, box->count}, false)) return false;
+    ta_binary64 array = ta_pop_slot(state);
+    if (!ta_new_boxed_record(state, ta_record_at(state, ta_unpack_scalar(prototype)), array)) return false;
+    double handle = ta_pop(state);
+    ta_handle_slot(state, (uint32_t)handle)->value.ordinary.brand = box->brand;
+    return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
+}
+
+/* new MessageChannel() (HTML 9.5.2): two new ports, each entangled with the other. */
+static bool ta_channel_new(ta_tinyscript_executor *state, ta_binary64 prototype)
+{
+    ta_binary64 undefined = ta_events_undefined(), ports[2];
+    for (unsigned index = 0; index < 2; ++index) {
+        const ta_binary64 fields[TA_PORT_WIDTH] = {undefined, index ? ports[0] : undefined, undefined, ta_pack_value(TA_NUMBER, 0)};
+        if (!ta_events_boxed(state, &(ta_events_box){undefined, TA_NATIVE_GLOBAL_MESSAGEPORT, TA_BRAND_MESSAGEPORT, fields, TA_PORT_WIDTH}))
+            return false;
+        ports[index] = *ta_peek(state, 0); /* Held on the stack until the channel holds it. */
+    }
+    if (!ta_events_store(state, &(ta_events_write){ta_port_state(state, ports[0]), TA_PORT_PEER, ports[1]}) ||
+        !ta_events_boxed(state, &(ta_events_box){prototype, TA_NATIVE_GLOBAL_MESSAGECHANNEL, TA_BRAND_MESSAGECHANNEL, ports, 2})) return false;
+    ta_binary64 channel = ta_pop_slot(state);
+    ta_drop(state, 2);
+    return ta_push_slot(state, channel);
+}
+
+/* A DOMString member of a MessageEventInit, "" when it is absent. */
+typedef struct { ta_binary64 init; const char *name; ta_binary64 *string; } ta_message_text;
+
+static bool ta_message_text_of(ta_tinyscript_executor *state, const ta_message_text *text)
+{
+    ta_binary64 value;
+    if (!ta_events_member_of(state, &(ta_events_member){text->init, text->name, &value})) return false;
+    if (ta_tag_kind(value.bits) != TA_VOID) return ta_events_string(state, value, text->string);
+    if (!ta_ascii_value(state, ta_text(""))) return false;
+    *text->string = ta_pop_slot(state);
+    return true;
+}
+
+/* new MessageEvent(type, init) (HTML 9.2.1): Event's options and data (null), origin and
+ * lastEventId (""), source (null) and ports (a new array of an array's elements, else empty). Each
+ * field is held on the stack while the next is made. */
+static bool ta_message_event_new(ta_tinyscript_executor *state, ta_binary64 prototype, ta_native_arguments args)
+{
+    if (!args.count) return ta_language_error(state, TA_ERROR_TYPEERROR, "Failed to construct 'MessageEvent': 1 argument required, but only 0 present");
+    ta_binary64 type, init = args.count > 1 ? args.values[1] : ta_events_undefined(), value;
+    unsigned flags = TA_EVENT_INITIALIZED;
+    if (!ta_events_string(state, args.values[0], &type) ||
+        !ta_events_flag_of(state, &(ta_events_option){init, "bubbles", TA_EVENT_BUBBLES, &flags}) ||
+        !ta_events_flag_of(state, &(ta_events_option){init, "cancelable", TA_EVENT_CANCELABLE, &flags}) ||
+        !ta_events_flag_of(state, &(ta_events_option){init, "composed", TA_EVENT_COMPOSED, &flags})) return false;
+    uint32_t base = ta_stack_depth(state);
+    if (!ta_push_slot(state, type) || !ta_events_member_of(state, &(ta_events_member){init, "data", &value}) ||
+        !ta_push_slot(state, ta_tag_kind(value.bits) == TA_VOID ? ta_pack_value(TA_NULL, 0) : value) ||
+        !ta_message_text_of(state, &(ta_message_text){init, "origin", &value}) || !ta_push_slot(state, value) ||
+        !ta_message_text_of(state, &(ta_message_text){init, "lastEventId", &value}) || !ta_push_slot(state, value) ||
+        !ta_events_member_of(state, &(ta_events_member){init, "source", &value})) return false;
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind != TA_VOID && kind != TA_NULL && ta_tag_kind(ta_port_state(state, value).bits) != TA_ARRAY)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "The source option is not a MessagePort");
+    if (!ta_push_slot(state, kind == TA_VOID ? ta_pack_value(TA_NULL, 0) : value) ||
+        !ta_events_member_of(state, &(ta_events_member){init, "ports", &value})) return false;
+    kind = ta_tag_kind(value.bits);
+    if (kind != TA_VOID && kind != TA_ARRAY)
+        return ta_object_type(kind) ? ta_unsupported(state, "MessageEvent's ports as an iterable other than an array") :
+            ta_language_error(state, TA_ERROR_TYPEERROR, "The ports option is not iterable");
+    uint32_t count = ta_events_length(state, value), first = ta_stack_depth(state);
+    for (uint32_t index = 0; index < count; ++index) {
+        ta_binary64 port = ta_events_read(state, value, index);
+        if (ta_tag_kind(port.bits) == TA_ACCESSOR) return ta_unsupported(state, "MessageEvent's ports with an index getter");
+        if (ta_tag_kind(ta_port_state(state, port).bits) != TA_ARRAY)
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "An element of the ports option is not a MessagePort");
+        if (!ta_push_slot(state, port)) return false;
+    }
+    if (!ta_array_from_arguments(state, (ta_native_arguments){&state->hot.values[first], count}, false)) return false;
+    ta_binary64 ports = ta_pop_slot(state);
+    state->hot.value_count = first;
+    if (!ta_push_slot(state, ports)) return false;
+    ta_binary64 message[TA_MESSAGE_FIELDS];
+    for (uint32_t index = 0; index < TA_MESSAGE_FIELDS; ++index) message[index] = state->hot.values[base + 1 + index];
+    if (!ta_event_new(state, &(ta_event_creation){prototype, state->hot.values[base], flags, message})) return false;
+    ta_binary64 event = ta_pop_slot(state);
+    state->hot.value_count = base;
+    return ta_push_slot(state, event);
+}
+
 /* new EventTarget() and new Event(type, init). */
 bool ta_events_construct(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_binary64 prototype;
     if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
+    if (call->id == TA_NATIVE_GLOBAL_MESSAGEPORT) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal constructor");
+    if (call->id == TA_NATIVE_GLOBAL_MESSAGECHANNEL) return ta_channel_new(state, prototype);
+    if (call->id == TA_NATIVE_GLOBAL_MESSAGEEVENT) return ta_message_event_new(state, prototype, call->args);
     if (call->id == TA_NATIVE_GLOBAL_EVENTTARGET) {
         if (ta_tag_kind(prototype.bits) != TA_RECORD &&
             !ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_EVENTTARGET), &prototype)) return false;
@@ -444,7 +568,7 @@ bool ta_events_construct(ta_tinyscript_executor *state, const ta_web_call *call)
         !ta_events_flag_of(state, &(ta_events_option){init, "bubbles", TA_EVENT_BUBBLES, &flags}) ||
         !ta_events_flag_of(state, &(ta_events_option){init, "cancelable", TA_EVENT_CANCELABLE, &flags}) ||
         !ta_events_flag_of(state, &(ta_events_option){init, "composed", TA_EVENT_COMPOSED, &flags})) return false;
-    return ta_event_new(state, &(ta_event_creation){prototype, type, flags});
+    return ta_event_new(state, &(ta_event_creation){prototype, type, flags, NULL});
 }
 
 /* addEventListener's and removeEventListener's options: capture, and for an add once, passive and
@@ -494,18 +618,24 @@ static bool ta_listener_method(ta_tinyscript_executor *state, const ta_web_call 
     return ta_push_slot(state, undefined);
 }
 
-/* An AbortSignal's onabort: its handler's callback, or null; and its setter, which replaces the
+/* An event handler, AbortSignal's onabort or MessagePort's onmessage and onmessageerror: its
+ * handler's callback, or null; and its setter, which replaces the
  * callback, adds the handler where none is, or removes it for a value that is not an object. */
 bool ta_event_handler(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     ta_binary64 undefined = ta_events_undefined(), type;
-    if (!ta_ascii_value(state, ta_text("abort"))) return false;
+    uint32_t id = call->id;
+    bool getter = id == TA_NATIVE_GET_ABORTSIGNAL_ABORT_EVENT || id == TA_NATIVE_GET_MESSAGEPORT_MESSAGE_EVENT ||
+        id == TA_NATIVE_GET_MESSAGEPORT_MESSAGEERROR_EVENT;
+    const char *name = id == TA_NATIVE_GET_MESSAGEPORT_MESSAGE_EVENT || id == TA_NATIVE_SET_MESSAGEPORT_MESSAGE_EVENT ? "message" :
+        id == TA_NATIVE_GET_MESSAGEPORT_MESSAGEERROR_EVENT || id == TA_NATIVE_SET_MESSAGEPORT_MESSAGEERROR_EVENT ? "messageerror" : "abort";
+    if (!ta_ascii_value(state, ta_text(name))) return false;
     type = ta_pop_slot(state);
     ta_listener_match match = {call->receiver, type, undefined, TA_LISTENER_HANDLER};
     ta_binary64 handler;
     if (!ta_listener_find(state, &match, &handler)) return false;
     bool present = ta_tag_kind(handler.bits) != TA_VOID;
-    if (call->id == TA_NATIVE_GET_ABORTSIGNAL_ABORT_EVENT)
+    if (getter)
         return ta_push_slot(state, present ? ta_events_read(state, handler, TA_LISTENER_CALLBACK) : ta_pack_value(TA_NULL, 0));
     ta_binary64 value = call->args.count ? call->args.values[0] : undefined;
     if (!ta_object_type(ta_tag_kind(value.bits)))
@@ -558,7 +688,7 @@ static bool ta_abort_event(ta_tinyscript_executor *state, ta_binary64 *event)
 {
     if (!ta_ascii_value(state, ta_text("abort"))) return false;
     ta_binary64 type = ta_pop_slot(state);
-    if (!ta_event_new(state, &(ta_event_creation){ta_events_undefined(), type, TA_EVENT_INITIALIZED})) return false;
+    if (!ta_event_new(state, &(ta_event_creation){ta_events_undefined(), type, TA_EVENT_INITIALIZED, NULL})) return false;
     *event = ta_pop_slot(state);
     return true;
 }
@@ -813,6 +943,124 @@ bool ta_events_method(ta_tinyscript_executor *state, const ta_web_call *call)
     return ta_events_start(state, &(ta_iterator_method){call->id, frame, call->args.count ? 1 : 0, state->hot.value_count, false});
 }
 
+/* The message event queued for the port: a promise job calls EventTarget.prototype.dispatchEvent
+ * bound to the port with it. */
+static bool ta_port_queue(ta_tinyscript_executor *state, ta_binary64 port, ta_binary64 event)
+{
+    uint32_t base = ta_stack_depth(state);
+    if (!ta_push_slot(state, event) ||
+        !ta_make_bound(state, ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_EVENTTARGET_DISPATCHEVENT), (ta_native_arguments){&port, 1}))
+        return false;
+    const ta_binary64 functions[2] = {*ta_peek(state, 0), ta_events_undefined()};
+    if (!ta_array_from_arguments(state, (ta_native_arguments){functions, 2}, false) ||
+        !ta_promise_queue_settle(state, &(ta_settle_job){*ta_peek(state, 0), event, false})) return false;
+    state->hot.value_count = base;
+    return true;
+}
+
+/* The port's message queue enabled (HTML 9.5.3, start()): its waiting messages queued in order. */
+static bool ta_port_start(ta_tinyscript_executor *state, ta_binary64 port)
+{
+    ta_binary64 fields = ta_port_state(state, port), waiting = ta_events_read(state, fields, TA_PORT_WAITING);
+    unsigned flags = ta_events_flags(state, fields, TA_PORT_FLAGS);
+    if (flags & TA_PORT_STARTED) return true;
+    if (!ta_events_store(state, &(ta_events_write){fields, TA_PORT_FLAGS, ta_pack_value(TA_NUMBER, flags | TA_PORT_STARTED)}) ||
+        !ta_events_store(state, &(ta_events_write){fields, TA_PORT_WAITING, ta_events_undefined()})) return false;
+    uint32_t base = ta_stack_depth(state);
+    if (!ta_push_slot(state, waiting)) return false; /* Held while the jobs are made. */
+    for (uint32_t index = 0, count = ta_events_length(state, waiting); index < count; ++index)
+        if (!ta_port_queue(state, port, ta_events_read(state, waiting, index))) return false;
+    state->hot.value_count = base;
+    return true;
+}
+
+/* postMessage(message, transfer or options) (HTML 9.5.3): the message cloned as structuredClone
+ * clones it, then, while the port is entangled, a message event for the other port: queued when
+ * that port is started, else waiting for its start. */
+static bool ta_port_post(ta_tinyscript_executor *state, const ta_web_call *call)
+{
+    ta_binary64 undefined = ta_events_undefined(), options = call->args.count > 1 ? call->args.values[1] : undefined;
+    if (!call->args.count) return ta_language_error(state, TA_ERROR_TYPEERROR, "postMessage: 1 argument required, but only 0 present");
+    if (ta_tag_kind(options.bits) == TA_ARRAY) {
+        if (ta_events_length(state, options)) return ta_unsupported(state, "postMessage with a transfer list (no port can be transferred)");
+        options = undefined;
+    }
+    uint32_t base = ta_stack_depth(state);
+    const ta_binary64 clone[2] = {call->args.values[0], options};
+    if (!ta_web_method(state, &(ta_web_call){TA_NATIVE_GLOBAL_STRUCTUREDCLONE, undefined, {clone, 2}})) return false;
+    ta_binary64 peer = ta_events_read(state, ta_port_state(state, call->receiver), TA_PORT_PEER);
+    if (ta_tag_kind(peer.bits) == TA_VOID) {
+        state->hot.value_count = base;
+        return ta_push_slot(state, undefined);
+    }
+    if (!ta_ascii_value(state, ta_text("")) || !ta_array_from_arguments(state, (ta_native_arguments){&undefined, 0}, false) ||
+        !ta_ascii_value(state, ta_text("message"))) return false;
+    ta_binary64 *held = &state->hot.values[base];
+    const ta_binary64 message[TA_MESSAGE_FIELDS] = {held[0], held[1], held[1], ta_pack_value(TA_NULL, 0), held[2]};
+    if (!ta_event_new(state, &(ta_event_creation){undefined, held[3], TA_EVENT_INITIALIZED, message})) return false;
+    ta_binary64 event = *ta_peek(state, 0), fields = ta_port_state(state, peer);
+    bool sent = true;
+    if (ta_events_flags(state, fields, TA_PORT_FLAGS) & TA_PORT_STARTED) sent = ta_port_queue(state, peer, event);
+    else {
+        ta_binary64 waiting = ta_events_read(state, fields, TA_PORT_WAITING);
+        if (ta_tag_kind(waiting.bits) == TA_VOID) {
+            sent = ta_array_from_arguments(state, (ta_native_arguments){&event, 1}, false) &&
+                ta_events_store(state, &(ta_events_write){fields, TA_PORT_WAITING, ta_pop_slot(state)});
+        } else sent = ta_events_store(state, &(ta_events_write){waiting, ta_events_length(state, waiting), event});
+    }
+    if (!sent) return false;
+    state->hot.value_count = base;
+    return ta_push_slot(state, undefined);
+}
+
+/* close() (HTML 9.5.3): the port and its peer disentangled, so neither posts again. */
+static bool ta_port_close(ta_tinyscript_executor *state, ta_binary64 port)
+{
+    ta_binary64 fields = ta_port_state(state, port), peer = ta_events_read(state, fields, TA_PORT_PEER);
+    unsigned flags = ta_events_flags(state, fields, TA_PORT_FLAGS);
+    return ta_events_store(state, &(ta_events_write){fields, TA_PORT_FLAGS, ta_pack_value(TA_NUMBER, flags | TA_PORT_CLOSED)}) &&
+        ta_events_store(state, &(ta_events_write){fields, TA_PORT_PEER, ta_events_undefined()}) &&
+        (ta_tag_kind(peer.bits) == TA_VOID ||
+         ta_events_store(state, &(ta_events_write){ta_port_state(state, peer), TA_PORT_PEER, ta_events_undefined()})) &&
+        ta_push_slot(state, ta_events_undefined());
+}
+
+bool ta_messaging_method(ta_tinyscript_executor *state, const ta_web_call *call)
+{
+    uint32_t id = call->id;
+    switch (id) {
+        case TA_NATIVE_GLOBAL_MESSAGECHANNEL: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor MessageChannel requires 'new'");
+        case TA_NATIVE_GLOBAL_MESSAGEPORT: return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal constructor");
+        case TA_NATIVE_GLOBAL_MESSAGEEVENT: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor MessageEvent requires 'new'");
+        case TA_NATIVE_GET_MESSAGECHANNEL_PORT1: case TA_NATIVE_GET_MESSAGECHANNEL_PORT2: {
+            ta_binary64 ports = ta_events_primitive(state, &(ta_events_branded){call->receiver, TA_BRAND_MESSAGECHANNEL, TA_BRAND_MESSAGECHANNEL});
+            if (ta_tag_kind(ports.bits) != TA_ARRAY) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a MessageChannel");
+            return ta_push_slot(state, ta_events_read(state, ports, id == TA_NATIVE_GET_MESSAGECHANNEL_PORT2));
+        }
+        case TA_NATIVE_GET_MESSAGEEVENT_DATA: case TA_NATIVE_GET_MESSAGEEVENT_ORIGIN: case TA_NATIVE_GET_MESSAGEEVENT_LASTEVENTID:
+        case TA_NATIVE_GET_MESSAGEEVENT_SOURCE: case TA_NATIVE_GET_MESSAGEEVENT_PORTS: {
+            ta_binary64 fields = ta_event_fields(state, call->receiver);
+            if (ta_events_length(state, fields) < TA_MESSAGE_WIDTH)
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a MessageEvent");
+            uint32_t index = id == TA_NATIVE_GET_MESSAGEEVENT_DATA ? TA_MESSAGE_DATA : id == TA_NATIVE_GET_MESSAGEEVENT_ORIGIN ? TA_MESSAGE_ORIGIN :
+                id == TA_NATIVE_GET_MESSAGEEVENT_LASTEVENTID ? TA_MESSAGE_LAST_EVENT_ID : id == TA_NATIVE_GET_MESSAGEEVENT_SOURCE ? TA_MESSAGE_SOURCE :
+                TA_MESSAGE_PORTS;
+            return ta_push_slot(state, ta_events_read(state, fields, index));
+        }
+        default: break;
+    }
+    if (ta_tag_kind(ta_port_state(state, call->receiver).bits) != TA_ARRAY)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a MessagePort");
+    switch (id) {
+        case TA_NATIVE_PROTO_MESSAGEPORT_POSTMESSAGE: return ta_port_post(state, call);
+        case TA_NATIVE_PROTO_MESSAGEPORT_START: return ta_port_start(state, call->receiver) && ta_push_slot(state, ta_events_undefined());
+        case TA_NATIVE_PROTO_MESSAGEPORT_CLOSE: return ta_port_close(state, call->receiver);
+        case TA_NATIVE_SET_MESSAGEPORT_MESSAGE_EVENT: /* Setting onmessage starts the port (HTML 9.5.3). */
+            return ta_event_handler(state, call) && ta_port_start(state, call->receiver);
+        default: return ta_event_handler(state, call);
+    }
+}
+
 /* A member of a prototype in WebIDL's order: a method, or an accessor's getter and setter. */
 typedef struct { const char *name; uint16_t method, getter, setter; } ta_events_entry;
 
@@ -831,8 +1079,40 @@ static const ta_events_entry ta_events_members[] = {
     {"preventDefault", TA_NATIVE_PROTO_EVENT_PREVENTDEFAULT, 0, 0}, {"defaultPrevented", 0, TA_NATIVE_GET_EVENT_DEFAULTPREVENTED, 0},
     {"composed", 0, TA_NATIVE_GET_EVENT_COMPOSED, 0}, {"isTrusted", 0, TA_NATIVE_GET_EVENT_ISTRUSTED, 0},
     {"timeStamp", 0, TA_NATIVE_GET_EVENT_TIMESTAMP, 0}, {"initEvent", TA_NATIVE_PROTO_EVENT_INITEVENT, 0, 0},
+    {"port1", 0, TA_NATIVE_GET_MESSAGECHANNEL_PORT1, 0}, {"port2", 0, TA_NATIVE_GET_MESSAGECHANNEL_PORT2, 0},
+    {"postMessage", TA_NATIVE_PROTO_MESSAGEPORT_POSTMESSAGE, 0, 0}, {"start", TA_NATIVE_PROTO_MESSAGEPORT_START, 0, 0},
+    {"close", TA_NATIVE_PROTO_MESSAGEPORT_CLOSE, 0, 0},
+    {"onmessage", 0, TA_NATIVE_GET_MESSAGEPORT_MESSAGE_EVENT, TA_NATIVE_SET_MESSAGEPORT_MESSAGE_EVENT},
+    {"onmessageerror", 0, TA_NATIVE_GET_MESSAGEPORT_MESSAGEERROR_EVENT, TA_NATIVE_SET_MESSAGEPORT_MESSAGEERROR_EVENT},
+    {"data", 0, TA_NATIVE_GET_MESSAGEEVENT_DATA, 0}, {"origin", 0, TA_NATIVE_GET_MESSAGEEVENT_ORIGIN, 0},
+    {"lastEventId", 0, TA_NATIVE_GET_MESSAGEEVENT_LASTEVENTID, 0}, {"source", 0, TA_NATIVE_GET_MESSAGEEVENT_SOURCE, 0},
+    {"ports", 0, TA_NATIVE_GET_MESSAGEEVENT_PORTS, 0},
 };
-enum { TA_EVENT_MEMBERS_FIRST = 3, TA_EVENTS_MEMBER_COUNT = sizeof ta_events_members / sizeof ta_events_members[0] };
+/* Each interface's prototype: its constructor, its tag, the prototype it is over (0 for
+ * Object.prototype) and its members, a range of ta_events_members. */
+typedef struct { uint16_t native; const char *tag; uint16_t base; uint8_t first, end; } ta_events_interface_entry;
+
+static const ta_events_interface_entry ta_events_interfaces[] = {
+    {TA_NATIVE_GLOBAL_EVENTTARGET, "EventTarget", 0, 0, 3},
+    {TA_NATIVE_GLOBAL_EVENT, "Event", 0, 3, 21},
+    {TA_NATIVE_GLOBAL_MESSAGECHANNEL, "MessageChannel", 0, 21, 23},
+    {TA_NATIVE_GLOBAL_MESSAGEPORT, "MessagePort", TA_NATIVE_GLOBAL_EVENTTARGET, 23, 28},
+    {TA_NATIVE_GLOBAL_MESSAGEEVENT, "MessageEvent", TA_NATIVE_GLOBAL_EVENT, 28, 33},
+};
+enum { TA_EVENTS_INTERFACE_COUNT = sizeof ta_events_interfaces / sizeof ta_events_interfaces[0] };
+_Static_assert(sizeof ta_events_members / sizeof ta_events_members[0] == 33, "ta_events_interfaces covers ta_events_members");
+
+static const ta_events_interface_entry *ta_events_interface_of(uint32_t native)
+{
+    for (size_t index = 0; index < TA_EVENTS_INTERFACE_COUNT; ++index)
+        if (ta_events_interfaces[index].native == native) return &ta_events_interfaces[index];
+    return NULL;
+}
+
+bool ta_events_interface(uint32_t native)
+{
+    return ta_events_interface_of(native) != NULL;
+}
 
 static const char *const ta_event_phases[] = {"NONE", "CAPTURING_PHASE", "AT_TARGET", "BUBBLING_PHASE"};
 
@@ -851,19 +1131,23 @@ bool ta_event_constants_on(ta_tinyscript_executor *state, ta_record *record)
     return true;
 }
 
-/* EventTarget.prototype or Event.prototype (native is the constructor), over Object.prototype: the
- * constructor, the members (enumerable and configurable), @@toStringTag and, for Event, the phase
- * constants; its handle pushed. */
+/* The prototype of an interface of ta_events_interfaces (native is the constructor), over
+ * Object.prototype or the prototype of the interface it inherits: the constructor, the members
+ * (enumerable and configurable), @@toStringTag and, for Event, the phase constants; its handle
+ * pushed. */
 bool ta_events_prototype(ta_tinyscript_executor *state, uint32_t native)
 {
-    bool target = native == TA_NATIVE_GLOBAL_EVENTTARGET;
-    if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
+    const ta_events_interface_entry *interface = ta_events_interface_of(native);
+    if (!interface) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 base;
+    if (!ta_ensure_root(state)) return false;
+    if (interface->base && !ta_constructor_prototype(state, ta_pack_value(TA_NATIVE, interface->base), &base)) return false;
+    if (!ta_new_record(state, interface->base ? ta_record_at(state, ta_unpack_scalar(base)) : ta_object_prototype(state), NULL)) return false;
     double handle = ta_pop(state);
     if (!ta_hidden_field(state, ta_new_record_at(state, handle),
             (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_NATIVE, native)}))
         return false;
-    size_t first = target ? 0 : TA_EVENT_MEMBERS_FIRST, end = target ? TA_EVENT_MEMBERS_FIRST : TA_EVENTS_MEMBER_COUNT;
-    for (size_t index = first; index < end; ++index) {
+    for (size_t index = interface->first; index < interface->end; ++index) {
         const ta_events_entry *member = &ta_events_members[index];
         ta_key key;
         if (!ta_ascii_value(state, ta_text(member->name)) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
@@ -878,8 +1162,8 @@ bool ta_events_prototype(ta_tinyscript_executor *state, uint32_t native)
     }
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
-    if (!ta_ascii_value(state, ta_text(target ? "EventTarget" : "Event")) ||
+    if (!ta_ascii_value(state, ta_text(interface->tag)) ||
         !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
-    if (!target && !ta_event_constants_on(state, ta_new_record_at(state, handle))) return false;
+    if (native == TA_NATIVE_GLOBAL_EVENT && !ta_event_constants_on(state, ta_new_record_at(state, handle))) return false;
     return ta_push(state, handle);
 }

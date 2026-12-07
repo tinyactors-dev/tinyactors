@@ -66,6 +66,7 @@ enum {
     TA_RESPONSE = 274, /* Response.prototype's methods (fetch.c). */
     TA_EVENTTARGET = 275, /* Method owners of EventTarget.prototype's and */
     TA_EVENT = 276, /* Event.prototype's methods (events.c). */
+    TA_MESSAGEPORT = 277, /* Method owner of MessagePort.prototype's methods (events.c). */
     TA_REGEXPSTRING = 21, /* Iterator source only: a RegExp String Iterator. */
     TA_NAMESPACE = 22, /* A module namespace object (d-namespace-object). */
     TA_PROXY = 23, /* A Proxy exotic object (d-proxy-slice): a handle naming its target and handler. */

@@ -226,3 +226,6 @@ iOS                         tinyscript/docs/**/*                         # Apple
 
 # TypeScript compiler API method `ts.parseJsonText`.
 parseJsonText               experiments/types-as-facts/**/*              # TypeScript compiler API method
+
+# The HTML standard's MessageEvent attribute and MessageEventInit member.
+lastEventId                 tinyscript/**/*                              # HTML MessageEvent.lastEventId
