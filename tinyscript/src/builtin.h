@@ -584,7 +584,7 @@ typedef struct { uint32_t from, to; int32_t name; } ta_shape_step;
 /* An export a named read of a module namespace found: by its descriptor and the read's static name. */
 typedef struct { const void *descriptor; int32_t name; uint32_t export_index; } ta_namespace_read;
 enum { TA_FIELD_CACHE_WAY_BITS = 4, TA_FIELD_CACHE_WAYS = 1 << TA_FIELD_CACHE_WAY_BITS, TA_FIELD_CACHE_SIZE = 32 * TA_FIELD_CACHE_WAYS, TA_IMAGE_KEY_CACHE = 128, TA_LAYOUT_CACHE_SIZE = 256,
-    TA_ARRAY_CACHE_SIZE = 64, TA_HAS_CACHE_SIZE = 16 * TA_FIELD_CACHE_WAYS, TA_OVERRIDE_CACHE_SIZE = 64, TA_CACHED_RECORD_WORDS = 16,
+    TA_ARRAY_CACHE_SIZE = 64, TA_COLLECTION_CACHE_SIZE = 16, TA_HAS_CACHE_SIZE = 16 * TA_FIELD_CACHE_WAYS, TA_OVERRIDE_CACHE_SIZE = 64, TA_CACHED_RECORD_WORDS = 16,
     TA_INHERITED_CACHE_SIZE = 256, TA_NAMESPACE_CACHE_SIZE = 32, TA_PLAIN_ADD_CACHE_SIZE = 256 };
 
 /* The part of the executor the inline helpers below reach, its first member, so a helper finds
@@ -627,6 +627,9 @@ typedef struct {
     /* A method a string primitive reads by name from String.prototype's chain, while no prototype has been
      * written since (epoch, field_epoch). */
     struct { uint32_t epoch; int32_t name; uint64_t value; } string_fields[TA_ARRAY_CACHE_SIZE];
+    /* A method a Map or a Set without own properties reads by name from its prototype's chain (or
+     * its kind's intrinsic one), while no prototype has been written since (field_epoch). */
+    struct { uint32_t epoch; int32_t name; uint32_t kind; uint64_t value; } collection_fields[TA_COLLECTION_CACHE_SIZE];
     struct { uint32_t object, epoch; int32_t name; uint8_t present; } has_fields[TA_HAS_CACHE_SIZE];
     /* By element type: a prototype whose chain reads a typed array's "length" through the intrinsic
      * getter, while no prototype has been written since (field_epoch). */
@@ -2565,6 +2568,11 @@ static inline uint32_t ta_array_cache_index(int32_t name)
     return ((uint32_t)name * UINT32_C(2654435761)) >> 26;
 }
 
+static inline uint32_t ta_collection_cache_index(int32_t name, uint8_t kind)
+{
+    return (((uint32_t)name ^ kind) * UINT32_C(2654435761)) >> 28;
+}
+
 static inline uint32_t ta_has_cache_index(uint32_t object, int32_t name)
 {
     return ta_object_cache_set(object, TA_HAS_CACHE_SIZE) + (((uint32_t)name * UINT32_C(2246822519)) >> (32 - TA_FIELD_CACHE_WAY_BITS));
@@ -2587,6 +2595,8 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
         ta_zero(hot->typed_lengths, sizeof hot->typed_lengths);
         ta_zero(hot->inherited, sizeof hot->inherited);
         ta_zero(hot->plain_adds, sizeof hot->plain_adds);
+        ta_zero(hot->collection_fields, sizeof hot->collection_fields);
+        ta_zero(hot->generator_prototypes, sizeof hot->generator_prototypes);
         hot->keyless.prototype = 0;
         hot->regexp_exec_epoch = 0;
         hot->plain_chain.parent = 0;
