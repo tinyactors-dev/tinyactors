@@ -15,16 +15,19 @@
  * pattern has no hour); the date and time styles (indexes of ta_dtf_styles, or TA_DTF_UNSET); and
  * the numbering system's name (a String); the components the options set, as an ASCII skeleton
  * after the locale's hour letter, from which a Temporal object's format is made when it is
- * formatted; the calendar (an ASCII String, gregory or iso8601, which formats as gregory); and the
- * bound format function, made at its first read. */
+ * formatted; the calendar (an ASCII String, a calendar's canonical identifier); the data the zones'
+ * names are read from (the locale's, or the host's "en" when a format may show a named zone's name
+ * and the locale's data is the built-in "en"; null when there is none); and the bound format
+ * function, made at its first read. */
 enum {
     TA_DTF_DATA = TA_INTL_SLOT_LOCALE + 1, TA_DTF_PATTERN, TA_DTF_REQUEST, TA_DTF_ZONE_NAME, TA_DTF_ZONE, TA_DTF_HOUR_CYCLE,
-    TA_DTF_DATE_STYLE, TA_DTF_TIME_STYLE, TA_DTF_NUMBERING, TA_DTF_EXPLICIT, TA_DTF_CALENDAR, TA_DTF_BOUND_FORMAT, TA_DTF_SLOTS
+    TA_DTF_DATE_STYLE, TA_DTF_TIME_STYLE, TA_DTF_NUMBERING, TA_DTF_EXPLICIT, TA_DTF_CALENDAR, TA_DTF_NAMES, TA_DTF_BOUND_FORMAT, TA_DTF_SLOTS
 };
 enum { TA_DTF_UNSET = 15 };
 
-/* A DateTimeFormat's locale data and its calendar (ta_calendar_id), whose keys it reads first. */
-typedef struct { ta_binary64 data; uint8_t calendar; } ta_dtf_data;
+/* A DateTimeFormat's locale data and its calendar (ta_calendar_id), whose keys it reads first, and
+ * the data its zones' names are read from (TA_DTF_NAMES). */
+typedef struct { ta_binary64 data; uint8_t calendar; ta_binary64 names; } ta_dtf_data;
 static const double ta_dtf_day_ms = 86400000;
 
 static const char *const ta_dtf_matchers[] = {"lookup", "best fit", NULL};
@@ -659,7 +662,7 @@ typedef struct {
     const char *era;
     int32_t month, code, day, weekday, hour, minute, second, millisecond;
     uint8_t month_form;
-    double offset;
+    double offset, instant;
 } ta_dtf_time;
 
 static int64_t ta_dtf_floor_div(double value, double divisor)
@@ -673,6 +676,7 @@ static bool ta_dtf_fields(ta_tinyscript_executor *state, const ta_dtf_instant *i
 {
     if (!ta_dtf_offset(state, instant, &out->offset)) return false;
     double local = instant->time + out->offset;
+    out->instant = instant->time;
     int64_t days = ta_dtf_floor_div(local, ta_dtf_day_ms);
     int64_t ms = (int64_t)(local - (double)days * ta_dtf_day_ms);
     out->hour = (int32_t)(ms / 3600000);
@@ -724,7 +728,7 @@ static void ta_dtf_in_calendar(const ta_calendar *calendar, ta_dtf_time *time)
 }
 
 /* What a field is written with: the DateTimeFormat's data and zone, and the time. */
-typedef struct { ta_dtf_data data; ta_bytes zone_name; bool utc; const ta_dtf_time *time; const uint32_t *digits; } ta_dtf_context;
+typedef struct { ta_dtf_data data; ta_bytes zone_name; bool utc; const ta_dtf_time *time; const uint32_t *digits; ta_binary64 zone; } ta_dtf_context;
 
 static void ta_dtf_number(ta_intl_text *out, int64_t value, uint32_t width)
 {
@@ -867,6 +871,75 @@ static bool ta_dtf_month(ta_tinyscript_executor *state, const ta_dtf_writer *wri
     return true;
 }
 
+/* A text of the zones' names data (TA_DTF_NAMES), by a key of parts: empty when it has none. */
+typedef struct { const ta_dtf_writer *writer; const char *const *parts; } ta_dtf_names_key;
+
+static bool ta_dtf_names_text(ta_tinyscript_executor *state, const ta_dtf_names_key *names_key, ta_bytes *units)
+{
+    const ta_dtf_writer *writer = names_key->writer;
+    const char *const *parts = names_key->parts;
+    ta_intl_text key = ta_intl_new_text(state);
+    for (unsigned i = 0; i < 4; ++i) {
+        if (i) ta_intl_put(&key, '.');
+        ta_intl_append(&key, ta_text(parts[i]));
+    }
+    if (key.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *units = (ta_bytes){0};
+    ta_binary64 names = writer->context->data.names;
+    return ta_tag_kind(names.bits) != TA_RECORD ||
+        ta_intl_data_text(state, &(ta_intl_data_key){names, ta_text("date"), ta_intl_bytes(&key), true}, units);
+}
+
+/* 'z' and 'v': a named zone's name (UTS 35's specific and generic names), the zone's own or its
+ * metazone's at the time, from the "metazones" of its rules ([[instant, metazone], ...]). A time is
+ * daylight time when its offset is ahead of the offset half a year away. *named is false when the
+ * data has no name, and the field is then the GMT format. */
+typedef struct { const ta_dtf_writer *writer; ta_dtf_field field; } ta_dtf_zone_field;
+
+static bool ta_dtf_zone_name(ta_tinyscript_executor *state, const ta_dtf_zone_field *zone_field, bool *named)
+{
+    const ta_dtf_writer *writer = zone_field->writer;
+    ta_dtf_field field = zone_field->field;
+    const ta_dtf_context *context = writer->context;
+    *named = false;
+    if (ta_tag_kind(context->zone.bits) != TA_RECORD || ta_tag_kind(context->data.names.bits) != TA_RECORD) return true;
+    uint64_t list_bits;
+    if (!ta_intl_field_get(state, &(ta_intl_field){ta_unpack_scalar(context->zone), ta_text("metazones")}, &list_bits)) return false;
+    const ta_array *list = ta_tag_kind(list_bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = list_bits})) : NULL;
+    if (!list || !list->elements.dense) return true;
+    ta_binary64 metazone = ta_pack_value(TA_VOID, 0);
+    for (uint32_t i = 0; i < list->elements.size; ++i) {
+        ta_binary64 pair = {.bits = list->elements.values[i]};
+        const ta_array *entry = ta_tag_kind(pair.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(pair)) : NULL;
+        if (!entry || !entry->elements.dense || entry->elements.size < 2) return true;
+        ta_binary64 at = {.bits = entry->elements.values[0]};
+        if (ta_tag_kind(at.bits) != TA_NUMBER || at.number > context->time->instant) break;
+        metazone.bits = entry->elements.values[1];
+    }
+    if (ta_tag_kind(metazone.bits) != TA_STRING) return true;
+    ta_intl_text metazone_text = ta_intl_new_text(state), zone_text = ta_intl_new_text(state);
+    if (!ta_intl_ascii(state, metazone, &metazone_text)) return false;
+    ta_intl_append(&zone_text, context->zone_name);
+    ta_intl_put(&zone_text, 0);
+    ta_intl_put(&metazone_text, 0);
+    if (zone_text.failed || metazone_text.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    const char *type = "generic";
+    if (field.letter == 'z') {
+        double half_year = 182.5 * ta_dtf_day_ms, other;
+        if (!ta_dtf_offset(state, &(ta_dtf_instant){context->zone, context->time->instant + half_year}, &other)) return false;
+        type = context->time->offset > other ? "daylight" : "standard";
+    }
+    const char *width = field.count == 4 ? "long" : "short";
+    ta_bytes units;
+    if (!ta_dtf_names_text(state, &(ta_dtf_names_key){writer, (const char *const[4]){"zone", (const char *)zone_text.data, width, type}}, &units)) return false;
+    if (!units.length && !ta_dtf_names_text(state, &(ta_dtf_names_key){writer, (const char *const[4]){"zone", (const char *)metazone_text.data, width, type}}, &units))
+        return false;
+    if (!units.length) return true;
+    ta_intl_append(writer->out, units);
+    *named = true;
+    return true;
+}
+
 /* One field's text at the time. */
 static bool ta_dtf_field_text(ta_tinyscript_executor *state, const ta_dtf_writer *writer, ta_dtf_field field)
 {
@@ -918,6 +991,11 @@ static bool ta_dtf_field_text(ta_tinyscript_executor *state, const ta_dtf_writer
             return true;
         case 'z': case 'v':
             if (context->utc) return ta_dtf_name(state, writer, (const ta_bytes[4]){ta_text("utc"), ta_text(count == 4 ? "long" : "short"), {0}, {0}});
+            {
+                bool named;
+                if (!ta_dtf_zone_name(state, &(ta_dtf_zone_field){writer, field}, &named)) return false;
+                if (named) return true;
+            }
             return ta_dtf_gmt(state, writer, count == 4);
         case 'O': case 'Z': case 'V': case 'X': case 'x': return ta_dtf_gmt(state, writer, count == 4);
         default: return true;
@@ -1195,7 +1273,7 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
     if ((call->dates == TA_INTL_DATES_DATE && time_style != TA_DTF_UNSET) || (call->dates == TA_INTL_DATES_TIME && date_style != TA_DTF_UNSET))
         return ta_language_error(state, TA_ERROR_TYPEERROR, call->dates == TA_INTL_DATES_DATE ? "Invalid option : timeStyle" : "Invalid option : dateStyle");
     /* The hour cycle: hour12's from the data, else hourCycle, else the locale's. */
-    ta_dtf_data data = {resolved.data, (uint8_t)calendar_id};
+    ta_dtf_data data = {resolved.data, (uint8_t)calendar_id, resolved.data};
     uint8_t hour;
     bool explicit_hour = hour12 >= 0 || hour_cycle != TA_DTF_UNSET;
     if (hour12 >= 0) {
@@ -1257,6 +1335,12 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
         if (!ta_dtf_skeleton_pattern(state, &(ta_dtf_build){data, &skeleton, decimal, &pattern, false}, &plan)) return false;
     }
     if (request_text.failed || pattern.failed || explicit.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    /* A named zone's name, which the built-in "en" leaves out: the host's "en" data, asked for only
+     * when a format may show it (a timeZoneName option, a full or long time style, a zoned
+     * date-time's toLocaleString). */
+    bool names = chosen[TA_DTF_ZONE_NAME_OPTION] != TA_DTF_UNSET || time_style <= 1 || call->zone.length;
+    if (names && ta_tag_kind(zone.zone.bits) == TA_RECORD && ta_tag_kind(data.names.bits) != TA_RECORD &&
+        !ta_intl_host_data(state, &(ta_intl_ask){call, ta_text("en")}, &data.names)) return false;
     int shown = ta_dtf_hour_index(ta_dtf_pattern_hour(state, ta_intl_bytes(&pattern)));
     if (!ta_push_slot(state, ta_pack_value(TA_NUMBER, TA_INTL_KIND_DATETIMEFORMAT)) || !ta_ascii_value(state, ta_intl_bytes(&locale)) ||
         !ta_push_slot(state, data.data) || !ta_intl_units_value(state, ta_intl_bytes(&pattern)) ||
@@ -1264,7 +1348,8 @@ bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *c
         !ta_push_slot(state, ta_pack_value(TA_NUMBER, shown < 0 ? TA_DTF_UNSET : shown)) ||
         !ta_push_slot(state, ta_pack_value(TA_NUMBER, date_style)) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, time_style)) ||
         !ta_ascii_value(state, numbering.value.length ? numbering.value : ta_text("latn")) || !ta_ascii_value(state, ta_intl_bytes(&explicit)) ||
-        !ta_ascii_value(state, calendar_keyword.value.length ? calendar_keyword.value : ta_text("gregory")) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)))
+        !ta_ascii_value(state, calendar_keyword.value.length ? calendar_keyword.value : ta_text("gregory")) || !ta_push_slot(state, data.names) ||
+        !ta_push_slot(state, ta_pack_value(TA_VOID, 0)))
         return false;
     return ta_intl_object(state, prototype, TA_DTF_SLOTS);
 }
@@ -1576,7 +1661,7 @@ static bool ta_dtf_this(ta_tinyscript_executor *state, ta_binary64 receiver, ta_
     ta_calendar_id calendar = TA_CALENDAR_ID_GREGORY;
     if (!ta_dtf_slot_units(state, (ta_binary64){.bits = slots[TA_DTF_CALENDAR]}, &units) || !ta_dtf_ascii(state, units, &name)) return false;
     (void)ta_calendar_named(name, &calendar);
-    *format = (ta_dtf){slots, {(ta_binary64){.bits = slots[TA_DTF_DATA]}, (uint8_t)calendar}};
+    *format = (ta_dtf){slots, {(ta_binary64){.bits = slots[TA_DTF_DATA]}, (uint8_t)calendar, (ta_binary64){.bits = slots[TA_DTF_NAMES]}}};
     return true;
 }
 
@@ -1590,7 +1675,7 @@ static bool ta_dtf_format_into(ta_tinyscript_executor *state, const ta_dtf_job *
 {
     ta_dtf_time time;
     if (!ta_dtf_context_of(state, &(ta_dtf_moment){job->setup, job->time}, &time)) return false;
-    ta_dtf_context context = {job->setup->data, job->setup->zone_name, job->setup->utc, &time, job->setup->digits};
+    ta_dtf_context context = {job->setup->data, job->setup->zone_name, job->setup->utc, &time, job->setup->digits, job->setup->zone};
     return ta_dtf_emit_pattern(state, &(ta_dtf_emission){&context, job->pattern, NULL}, out);
 }
 
@@ -1669,7 +1754,8 @@ static bool ta_dtf_emit_interval(ta_tinyscript_executor *state, const ta_dtf_int
             source = before == after ? before : 0;
         }
         out->source = source;
-        ta_dtf_context context = {interval->setup->data, interval->setup->zone_name, interval->setup->utc, &times[i < split ? 0 : 1], interval->setup->digits};
+        ta_dtf_context context = {interval->setup->data, interval->setup->zone_name, interval->setup->utc, &times[i < split ? 0 : 1], interval->setup->digits,
+                                  interval->setup->zone};
         if (!ta_dtf_emit_token(state, &(ta_dtf_emission){&context, interval->pattern, &tokens.tokens[i]}, out)) return false;
     }
     out->source = 0;

@@ -203,6 +203,23 @@ for (const key of ['hourFormat', 'gmtFormat', 'gmtZeroFormat']) date[key] = zone
 const utc = (zones.zone?.Etc?.UTC) || {};
 if (utc.short?.standard) date['utc.short'] = utc.short.standard;
 if (utc.long?.standard) date['utc.long'] = utc.long.standard;
+// The names of the zones (date.zone.<metazone>.<long|short>.<generic|standard|daylight>, by the
+// metazone an intl.timeZone reply names) and a zone's own where CLDR gives one
+// (date.zone.<zone>.<width>.<type>, Europe/London's British Summer Time). The built-in "en" leaves
+// them out: the engine asks the host for them (intl.localeData) only when a format shows a name.
+if (mode !== '--c') {
+  for (const [metazone, widths] of Object.entries(zones.metazone ?? {}))
+    for (const [width, types] of Object.entries(widths)) for (const [type, text] of Object.entries(types)) date[`zone.${metazone}.${width}.${type}`] = text;
+  const walk = (node, prefix) => {
+    for (const [key, value] of Object.entries(node)) {
+      if (value._type === 'zone' || value.long || value.short) {
+        for (const width of ['long', 'short'])
+          for (const [type, text] of Object.entries(value[width] ?? {})) date[`zone.${prefix}${key}.${width}.${type}`] = text;
+      } else if (typeof value === 'object' && !key.startsWith('_')) walk(value, `${prefix}${key}/`);
+    }
+  };
+  walk(zones.zone ?? {}, '');
+}
 // The day periods 'B' picks from: date.dayPeriodRules, "name@minute" or "name@from-before" in
 // minutes after midnight, space-separated.
 const periods = read('cldr-core', 'supplemental/dayPeriods.json').supplemental.dayPeriodRuleSet;

@@ -149,9 +149,6 @@ intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subt
 intl402/NumberFormat/constructor-locales-get-tostring.js
 intl402/NumberFormat/constructor-locales-hasproperty.js
 
-# intl402/Temporal: 1 failing (runtime-error 1); most often uncaught exception: Error: time zone name can be written out in full
-intl402/Temporal/ZonedDateTime/prototype/toLocaleString/options-timeZoneName-affects-instance-time-zone.js
-
 # language/comments: 5 failing (runtime-error 3, timeout 2); most often uncaught exception: SyntaxError: expected private_property_identifier or `}` here
 language/comments/S7.4_A5.js
 language/comments/S7.4_A6.js

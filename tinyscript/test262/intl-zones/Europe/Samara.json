@@ -1,1 +1,1 @@
-{"id":"Europe/Samara","primary":"Europe/Samara","initialOffset":14400000,"transitions":[]}
+{"id":"Europe/Samara","primary":"Europe/Samara","initialOffset":14400000,"transitions":[],"metazones":[[-8640000000000000,"Kuybyshev"],[606866400000,"Moscow"],[670374000000,"Europe_Eastern"],[686102400000,"Samara"]]}

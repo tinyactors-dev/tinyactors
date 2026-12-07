@@ -1,1 +1,1 @@
-{"id":"America/Cancun","primary":"America/Cancun","initialOffset":-21600000,"transitions":[]}
+{"id":"America/Cancun","primary":"America/Cancun","initialOffset":-21600000,"transitions":[],"metazones":[[-8640000000000000,"America_Central"],[378201600000,"America_Eastern"],[410504400000,"America_Central"],[877849200000,"America_Eastern"],[902037600000,"America_Central"],[1422777600000,"America_Eastern"]]}

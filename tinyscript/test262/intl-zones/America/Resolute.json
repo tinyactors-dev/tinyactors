@@ -1,1 +1,1 @@
-{"id":"America/Resolute","primary":"America/Resolute","initialOffset":-21600000,"transitions":[]}
+{"id":"America/Resolute","primary":"America/Resolute","initialOffset":-21600000,"transitions":[],"metazones":[[-8640000000000000,"America_Central"],[972802800000,"America_Eastern"],[986112000000,"America_Central"],[1162105200000,"America_Eastern"],[1173600000000,"America_Central"]]}

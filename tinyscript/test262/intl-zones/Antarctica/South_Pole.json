@@ -1,1 +1,1 @@
-{"id":"Antarctica/South_Pole","primary":"Antarctica/McMurdo","initialOffset":43200000,"transitions":[]}
+{"id":"Antarctica/South_Pole","primary":"Antarctica/McMurdo","initialOffset":43200000,"transitions":[],"metazones":[[-8640000000000000,"New_Zealand"]]}

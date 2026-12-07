@@ -10,9 +10,14 @@
 // offset before the first transition, and from each transition's instant on the offset that holds,
 // all in milliseconds, instants ascending. The transitions are Temporal's, from the first one on to
 // the start of TO_YEAR (default 2100), or from the start of FROM_YEAR when it is given.
-const [name, from, to = '2100'] = process.argv.slice(2);
+import fs from 'fs';
+import path from 'path';
+
+const options = process.argv.slice(2).filter((arg) => arg.startsWith('--'));
+const [name, from, to = '2100'] = process.argv.slice(2).filter((arg) => !arg.startsWith('--'));
+const cldr = options.find((arg) => arg.startsWith('--cldr='))?.slice('--cldr='.length);
 if (!name) {
-  process.stderr.write('usage: node tools/intl-time-zone-data.mjs ZONE [FROM_YEAR TO_YEAR]\n');
+  process.stderr.write('usage: node tools/intl-time-zone-data.mjs [--cldr=CLDR_DIR] ZONE [FROM_YEAR TO_YEAR]\n');
   process.exit(2);
 }
 const id = new Temporal.ZonedDateTime(0n, name).timeZoneId;
@@ -28,4 +33,13 @@ const initialOffset = milliseconds(zoned(start));
 const transitions = [];
 for (let time = zoned(start).getTimeZoneTransition('next'); time && time.epochNanoseconds < end; time = time.getTimeZoneTransition('next'))
   transitions.push([time.epochMilliseconds, milliseconds(time)]);
-process.stdout.write(JSON.stringify({ id, primary, initialOffset, transitions }) + '\n');
+// With --cldr (CLDR_DIR holding cldr-core 48), the metazones whose names the zone is written with:
+// [[instant, metazone], ...], from each instant on (the first from the beginning of time).
+const rules = { id, primary, initialOffset, transitions };
+if (cldr) {
+  const info = JSON.parse(fs.readFileSync(path.join(cldr, 'cldr-core', 'supplemental', 'metaZones.json'), 'utf8')).supplemental.metaZones.metazoneInfo.timezone;
+  const periods = [icuPrimary, primary].map((zone) => zone.split('/').reduce((node, part) => node?.[part], info)).find(Array.isArray);
+  if (periods)
+    rules.metazones = periods.map(({ usesMetazone: { _mzone, _from } }) => [_from ? Date.parse(_from.replace(' ', 'T') + 'Z') : -8.64e15, _mzone]);
+}
+process.stdout.write(JSON.stringify(rules) + '\n');

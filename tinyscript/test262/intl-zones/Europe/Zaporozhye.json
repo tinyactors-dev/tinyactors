@@ -1,1 +1,1 @@
-{"id":"Europe/Zaporozhye","primary":"Europe/Kiev","initialOffset":10800000,"transitions":[]}
+{"id":"Europe/Zaporozhye","primary":"Europe/Kiev","initialOffset":10800000,"transitions":[],"metazones":[[-8640000000000000,"Moscow"],[646783200000,"Europe_Eastern"]]}

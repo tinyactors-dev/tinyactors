@@ -1,1 +1,1 @@
-{"id":"America/Argentina/San_Juan","primary":"America/Argentina/San_Juan","initialOffset":-10800000,"transitions":[]}
+{"id":"America/Argentina/San_Juan","primary":"America/Argentina/San_Juan","initialOffset":-10800000,"transitions":[],"metazones":[[-8640000000000000,"Argentina"],[667792800000,"Argentina_Western"],[673588800000,"Argentina"],[1085972400000,"Argentina_Western"],[1090728000000,"Argentina"]]}

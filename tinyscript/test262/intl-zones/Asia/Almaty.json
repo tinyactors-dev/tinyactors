@@ -1,1 +1,1 @@
-{"id":"Asia/Almaty","primary":"Asia/Almaty","initialOffset":21600000,"transitions":[]}
+{"id":"Asia/Almaty","primary":"Asia/Almaty","initialOffset":21600000,"transitions":[],"metazones":[[-8640000000000000,"Almaty"],[1099166400000,"Kazakhstan_Eastern"],[1709229600000,"Kazakhstan"]]}

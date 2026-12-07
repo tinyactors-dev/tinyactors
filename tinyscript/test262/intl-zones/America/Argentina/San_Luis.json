@@ -1,1 +1,1 @@
-{"id":"America/Argentina/San_Luis","primary":"America/Argentina/San_Luis","initialOffset":-10800000,"transitions":[]}
+{"id":"America/Argentina/San_Luis","primary":"America/Argentina/San_Luis","initialOffset":-10800000,"transitions":[],"metazones":[[-8640000000000000,"Argentina"],[637380000000,"Argentina_Western"],[675748800000,"Argentina"],[938919600000,"Argentina_Western"],[952052400000,"Argentina"],[1085972400000,"Argentina_Western"],[1090728000000,"Argentina"],[1200880800000,"Argentina_Western"],[1255233600000,"Argentina"]]}

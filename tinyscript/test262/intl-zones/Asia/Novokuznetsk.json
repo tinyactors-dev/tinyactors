@@ -1,1 +1,1 @@
-{"id":"Asia/Novokuznetsk","primary":"Asia/Novokuznetsk","initialOffset":25200000,"transitions":[]}
+{"id":"Asia/Novokuznetsk","primary":"Asia/Novokuznetsk","initialOffset":25200000,"transitions":[],"metazones":[[-8640000000000000,"Krasnoyarsk"],[1269716400000,"Novosibirsk"],[1414263600000,"Krasnoyarsk"]]}

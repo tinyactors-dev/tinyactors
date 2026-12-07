@@ -1,1 +1,1 @@
-{"id":"Europe/Vilnius","primary":"Europe/Vilnius","initialOffset":10800000,"transitions":[]}
+{"id":"Europe/Vilnius","primary":"Europe/Vilnius","initialOffset":10800000,"transitions":[],"metazones":[[-8640000000000000,"Moscow"],[606870000000,"Europe_Eastern"],[891133200000,"Europe_Central"],[941331600000,"Europe_Eastern"]]}

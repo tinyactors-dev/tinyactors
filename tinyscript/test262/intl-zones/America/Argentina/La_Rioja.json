@@ -1,1 +1,1 @@
-{"id":"America/Argentina/La_Rioja","primary":"America/Argentina/La_Rioja","initialOffset":-10800000,"transitions":[]}
+{"id":"America/Argentina/La_Rioja","primary":"America/Argentina/La_Rioja","initialOffset":-10800000,"transitions":[],"metazones":[[-8640000000000000,"Argentina"],[667792800000,"Argentina_Western"],[673588800000,"Argentina"],[1086058800000,"Argentina_Western"],[1087704000000,"Argentina"]]}
