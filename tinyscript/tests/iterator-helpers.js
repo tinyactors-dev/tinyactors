@@ -85,6 +85,15 @@ function main() {
   const unchecked = ledger([1]);
   if (!throws(TypeError, () => unchecked.iterator.includes(1, "1")) || !throws(RangeError, () => unchecked.iterator.includes(1, -1)) ||
       unchecked.log.next !== 0 || unchecked.log.returned !== 2 || ![NaN].values().includes(NaN, 0)) return 28;
+  // chunks and windows: fresh arrays, a partial last chunk, windows' undersized; sizes are never converted.
+  const skus = () => lines().map((line) => line.sku);
+  if (JSON.stringify(skus().chunks(2).toArray()) !== JSON.stringify([["a1", "b2"], ["c3"]])) return 29;
+  const sliding = skus().windows(2).toArray();
+  if (JSON.stringify(sliding) !== JSON.stringify([["a1", "b2"], ["b2", "c3"]]) || sliding[0] === sliding[1]) return 30;
+  if (skus().windows(4).toArray().length !== 0 || skus().windows(4, "allow-partial").toArray()[0].length !== 3) return 31;
+  const sized = ledger([1]);
+  if (!throws(TypeError, () => sized.iterator.chunks(Infinity)) || !throws(RangeError, () => sized.iterator.windows(0)) ||
+      !throws(TypeError, () => sized.iterator.windows(1, "partial")) || sized.log.next !== 0 || sized.log.returned !== 3) return 32;
   return 0;
 }
 

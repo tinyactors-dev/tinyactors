@@ -1202,7 +1202,7 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         if (driven) return true;
     }
     if (!construct && ((id >= TA_NATIVE_PROTO_ITERATOR_MAP && id <= TA_NATIVE_ITERATOR_WRAP_RETURN) || id == TA_NATIVE_PROTO_ITERATOR_JOIN ||
-        id == TA_NATIVE_PROTO_ITERATOR_INCLUDES) &&
+        id == TA_NATIVE_PROTO_ITERATOR_INCLUDES || id == TA_NATIVE_PROTO_ITERATOR_CHUNKS || id == TA_NATIVE_PROTO_ITERATOR_WINDOWS) &&
         ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_iterator_method_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* visit.c */
     if (!construct && id == TA_NATIVE_STATIC_MATH_SUMPRECISE && ta_tag_kind(frame[1].bits) == TA_NATIVE)

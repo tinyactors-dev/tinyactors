@@ -1456,15 +1456,34 @@ static bool ta_sum_result(ta_tinyscript_executor *state, const ta_frame *driver,
     return true;
 }
 
-/* A value of join converted to a string (undefined for undefined and null), kept in the target list. */
-static bool ta_join_keep(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 text)
+/* A value appended to an internal list: join's strings (undefined for undefined and null), a chunk
+ * or a window. */
+static bool ta_list_append(ta_tinyscript_executor *state, ta_binary64 list, ta_binary64 value)
 {
-    const ta_array *list = ta_array_at(state, ta_unpack_scalar(driver->locals[TA_ITERATE_TARGET]));
-    if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (!ta_push_slot(state, driver->locals[TA_ITERATE_TARGET]) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, list->length)) ||
-        !ta_push_slot(state, text) || !ta_define_array_result(state)) return false;
+    const ta_array *array = ta_array_at(state, ta_unpack_scalar(list));
+    if (!array) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_push_slot(state, list) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, array->length)) ||
+        !ta_push_slot(state, value) || !ta_define_array_result(state)) return false;
     ta_drop(state, 1);
     return true;
+}
+
+/* A new array of a list's values from first on, then the value when append (windows' next buffer
+ * and the arrays it yields), pushed. */
+typedef struct { ta_binary64 list; double first; ta_binary64 value; bool append; } ta_list_copy;
+
+static bool ta_list_copy_push(ta_tinyscript_executor *state, const ta_list_copy *copy)
+{
+    if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
+    ta_binary64 made = ta_pack_value(TA_ARRAY, ta_pop(state));
+    if (!ta_push_slot(state, made)) return false; /* Kept on the stack while it fills. */
+    for (double i = copy->first;; ++i) {
+        const ta_array *list = ta_array_at(state, ta_unpack_scalar(copy->list));
+        if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (i >= list->length) break;
+        if (!ta_list_append(state, made, (ta_binary64){.bits = ta_array_element(state, list, i)})) return false;
+    }
+    return !copy->append || ta_list_append(state, made, copy->value);
 }
 
 /* The iterator is done: the list, the collection, a typed array or a URLSearchParams made of the
@@ -1472,6 +1491,21 @@ static bool ta_join_keep(ta_tinyscript_executor *state, ta_frame *driver, ta_bin
 static bool ta_iterate_finish(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
 {
     ta_binary64 *locals = driver->locals, undefined = ta_pack_value(TA_VOID, 0);
+    if (mode == TA_ITERATE_HELPER_CHUNKS || mode == TA_ITERATE_HELPER_WINDOWS) {
+        /* What is left of a chunk, or an undersized window with "allow-partial" (a negative size), is
+         * yielded once; the buffer null says the iterator is exhausted, for the next next or return. */
+        uint64_t *slots = ta_iterate_slots(state, driver);
+        if (!slots) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_binary64 buffer = {.bits = slots[TA_HELPER_BUFFER]};
+        const ta_array *list = ta_tag_kind(buffer.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(buffer)) : NULL;
+        double size = ((ta_binary64){.bits = slots[TA_HELPER_CALLBACK]}).number;
+        bool partial = list && list->length > 0 && (mode == TA_ITERATE_HELPER_CHUNKS || (size < 0 && list->length < -size));
+        if (partial) {
+            slots[TA_HELPER_BUFFER] = ta_pack_value(TA_NULL, 0).bits;
+            locals[TA_ITERATE_VALUE] = buffer;
+            return ta_iterate_yield(state, driver, (ta_iterate_yielded){buffer, false});
+        }
+    }
     if (mode >= TA_ITERATE_HELPER_MAP) return ta_iterate_yield(state, driver, (ta_iterate_yielded){undefined, true});
     switch (mode) {
         case TA_ITERATE_TYPED:
@@ -1721,10 +1755,40 @@ static bool ta_iterate_value(ta_tinyscript_executor *state, ta_frame *driver, ta
                 if (!ta_value_string(state, at->value)) return false;
                 text = ta_pack_value(TA_STRING, ta_pop(state));
             }
-            if (!ta_join_keep(state, driver, text)) return false;
+            if (!ta_list_append(state, locals[TA_ITERATE_TARGET], text)) return false;
             break;
         }
         case TA_ITERATE_HELPER_TAKE: return ta_iterate_yield(state, driver, (ta_iterate_yielded){at->value, false});
+        case TA_ITERATE_HELPER_CHUNKS: case TA_ITERATE_HELPER_WINDOWS: {
+            /* The value appended to the buffer (a full window first drops its oldest); a full chunk is
+             * yielded and a new buffer started, a full window yielded as a copy. */
+            uint64_t *slots = ta_iterate_slots(state, driver);
+            if (!slots) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            double size = ((ta_binary64){.bits = slots[TA_HELPER_CALLBACK]}).number;
+            if (size < 0) size = -size; /* Windows' "allow-partial". */
+            ta_binary64 buffer = {.bits = slots[TA_HELPER_BUFFER]};
+            const ta_array *list = ta_tag_kind(buffer.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(buffer)) : NULL;
+            if (!list || (at->mode == TA_ITERATE_HELPER_WINDOWS && list->length == size)) {
+                if (list) {
+                    if (!ta_list_copy_push(state, &(ta_list_copy){buffer, 1, at->value, true})) return false;
+                } else if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW) || !ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state))) ||
+                    !ta_list_append(state, *ta_peek(state, 0), at->value)) return false;
+                buffer = ta_pop_slot(state);
+                if (!(slots = ta_iterate_slots(state, driver))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                slots[TA_HELPER_BUFFER] = buffer.bits;
+            } else if (!ta_list_append(state, buffer, at->value)) return false;
+            if (!(list = ta_array_at(state, ta_unpack_scalar(buffer)))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (list->length < size) break;
+            if (at->mode == TA_ITERATE_HELPER_CHUNKS) {
+                if (!(slots = ta_iterate_slots(state, driver))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                slots[TA_HELPER_BUFFER] = undefined.bits;
+                locals[TA_ITERATE_VALUE] = buffer; /* Kept while the result is made. */
+            } else {
+                if (!ta_list_copy_push(state, &(ta_list_copy){buffer, 0, undefined, false})) return false;
+                locals[TA_ITERATE_VALUE] = ta_pop_slot(state);
+            }
+            return ta_iterate_yield(state, driver, (ta_iterate_yielded){locals[TA_ITERATE_VALUE], false});
+        }
         case TA_ITERATE_HELPER_DROP: {
             uint64_t *slots = ta_iterate_slots(state, driver);
             if (!slots) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -1980,7 +2044,7 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
                 at.phase = TA_ITERATE_ITERATOR;
                 continue;
             case TA_ITERATE_JOIN_VALUE: /* An object value's ToString answered. */
-                if (!ta_join_keep(state, driver, at.value)) return false;
+                if (!ta_list_append(state, locals[TA_ITERATE_TARGET], at.value)) return false;
                 at.phase = TA_ITERATE_STEP;
                 continue;
             case TA_ITERATE_START: {
@@ -2159,6 +2223,9 @@ static bool ta_iterate_on(ta_tinyscript_executor *state, ta_frame *driver, ta_it
                 uint64_t *slots = ta_iterate_slots(state, driver);
                 if (!slots) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
                 bool inner = ta_tag_kind(slots[TA_HELPER_INNER]) != TA_VOID;
+                unsigned kind = (unsigned)((ta_binary64){.bits = slots[TA_HELPER_KIND]}).number;
+                if ((kind == TA_HELPER_CHUNKS || kind == TA_HELPER_WINDOWS) && ta_tag_kind(slots[TA_HELPER_BUFFER]) == TA_NULL)
+                    return ta_iterate_yield(state, driver, (ta_iterate_yielded){undefined, true}); /* Exhausted: no next, no return. */
                 at.phase = TA_ITERATE_STEP;
                 if (at.mode == TA_ITERATE_HELPER_RETURN) at.phase = inner ? TA_ITERATE_FLAT_CLOSE : TA_ITERATE_RETURN;
                 else if (at.mode == TA_ITERATE_HELPER_FLATMAP && inner) at.phase = TA_ITERATE_FLAT_STEP;
@@ -2598,6 +2665,29 @@ bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_m
                     refusal = (ta_iterate_error){TA_ERROR_RANGEERROR, "skippedElements must be an integer from 0 to 2^53 - 1"};
             }
             request.prototype = ta_iterate_number(count + 0.0);
+            break;
+        }
+        case TA_NATIVE_PROTO_ITERATOR_CHUNKS: case TA_NATIVE_PROTO_ITERATOR_WINDOWS: {
+            /* The size is not converted: an integral Number from 1 to 2^32 - 1, else a TypeError, or a
+             * RangeError when out of range; windows' undersized is "only-full" (undefined) or
+             * "allow-partial", kept as a negative size. A refusal closes the iterator before next is read. */
+            bool windows = id == TA_NATIVE_PROTO_ITERATOR_WINDOWS;
+            request.mode = TA_ITERATE_HELPER_MAKE;
+            request.prototype = ta_iterate_number(windows ? TA_HELPER_WINDOWS : TA_HELPER_CHUNKS);
+            double size = ta_tag_kind(first.bits) == TA_NUMBER ? first.number : 0;
+            bool partial = false;
+            if (ta_tag_kind(first.bits) != TA_NUMBER || size - size != 0 || ta_round_integral(TA_OP_F64_TRUNC, size) != size) /* NaN and ±Infinity too. */
+                refusal.message = "The size must be an integral number";
+            else if (size < 1 || size > 4294967295.0)
+                refusal = (ta_iterate_error){TA_ERROR_RANGEERROR, "The size must be an integer from 1 to 2^32 - 1"};
+            else if (windows && call->count > 1 && ta_tag_kind(call->frame[3].bits) != TA_VOID) {
+                ta_binary64 undersized = call->frame[3];
+                bool text = ta_tag_kind(undersized.bits) == TA_STRING;
+                partial = text && ta_string_is(state, undersized, "allow-partial");
+                if (!partial && !(text && ta_string_is(state, undersized, "only-full")))
+                    refusal.message = "undersized must be \"only-full\" or \"allow-partial\"";
+            }
+            request.callback = ta_iterate_number(partial ? -size : size);
             break;
         }
         case TA_NATIVE_PROTO_ITERATOR_JOIN: {

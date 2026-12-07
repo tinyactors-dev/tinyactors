@@ -180,7 +180,7 @@ static bool ta_uint8_bytes(ta_tinyscript_executor *state, ta_binary64 value, ta_
 }
 
 /* Whether a string value is the ASCII text. */
-static bool ta_string_is(ta_tinyscript_executor *state, ta_binary64 value, const char *ascii)
+bool ta_string_is(ta_tinyscript_executor *state, ta_binary64 value, const char *ascii)
 {
     ta_string_view view;
     if (!ta_string_view_at(state, ta_unpack_scalar(value), &view)) return false;

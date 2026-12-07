@@ -816,6 +816,8 @@ uint32_t ta_integer_count(uint8_t opcode, uint32_t bits);
 /* object.c */
 bool ta_managed_store(ta_tinyscript_executor *invocation, const ta_bigint *value);
 bool ta_string_view_at(const ta_tinyscript_executor *invocation, double reference, ta_string_view *view);
+/* Whether a string value is the ASCII text (builtin-base64.c). */
+bool ta_string_is(ta_tinyscript_executor *state, ta_binary64 value, const char *ascii);
 /* A literal of code compiled at run time, by its reference (d-linked-images). */
 bool ta_linked_literal(const ta_tinyscript_executor *state, uint32_t reference, ta_bytes *units);
 uint32_t ta_shape_find(const ta_record_shape *shape, const ta_key *key);
@@ -1145,7 +1147,12 @@ enum { TA_HELPER_UNDERLYING, TA_HELPER_NEXT, TA_HELPER_CALLBACK, TA_HELPER_COUNT
 /* The kinds: the helpers Iterator.prototype makes, Iterator.concat's (whose callback is the array
  * of its items and their @@iterator methods, two by two), and Iterator.from's wrapper over
  * %WrapForValidIteratorPrototype%, which has no generator state. */
-enum { TA_HELPER_MAP = 1, TA_HELPER_FILTER, TA_HELPER_TAKE, TA_HELPER_DROP, TA_HELPER_FLATMAP, TA_HELPER_CONCAT, TA_HELPER_WRAP };
+enum { TA_HELPER_MAP = 1, TA_HELPER_FILTER, TA_HELPER_TAKE, TA_HELPER_DROP, TA_HELPER_FLATMAP, TA_HELPER_CONCAT, TA_HELPER_WRAP, TA_HELPER_CHUNKS,
+       TA_HELPER_WINDOWS };
+/* chunks and windows keep their buffer where flatMap keeps its inner next method: an array, undefined
+ * before a chunk starts, null once a partial chunk or window was yielded at exhaustion. Their limit
+ * is the size, negative for windows' "allow-partial". */
+enum { TA_HELPER_BUFFER = TA_HELPER_INNER_NEXT };
 enum { TA_HELPER_SUSPENDED_START, TA_HELPER_SUSPENDED_YIELD, TA_HELPER_RUNNING, TA_HELPER_COMPLETED };
 bool ta_iterator_helper_make(ta_tinyscript_executor *state, const ta_binary64 *slots);
 /* Whether Array.from called with this as its this value makes a plain array: true for Array
