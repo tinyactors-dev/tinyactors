@@ -2058,7 +2058,7 @@ language/statementList/eval-class-regexp-literal.js
 language/statementList/eval-fn-regexp-literal-flags.js
 language/statementList/eval-fn-regexp-literal.js
 
-# language/statements: 77 failing (44 run now: runtime-error 44; 33 not run); most often uncaught exception: SyntaxError: expected `||`, `??`, `?` or `,` here
+# language/statements: 76 failing (2 run now: unsupported 1, runtime-error 1; 74 not run); most often test: outside the supported profile: for (using of of ...), which the parser reads as a using declaration
 language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js
 language/statements/block/tco-stmt-list.js
 language/statements/block/tco-stmt.js
@@ -2125,7 +2125,6 @@ language/statements/try/tco-catch-finally.js
 language/statements/try/tco-catch.js
 language/statements/try/tco-finally.js
 language/statements/using/syntax/using-for-using-of-of.js
-language/statements/using/syntax/using-not-allowed-at-top-level-of-eval.js
 language/statements/variable/12.2.1-10-s.js
 language/statements/variable/12.2.1-16-s.js
 language/statements/variable/12.2.1-17-s.js

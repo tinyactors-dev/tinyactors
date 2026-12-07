@@ -380,6 +380,14 @@ export function main() { return BigInt("123n", later()); }
     <file name="case-using.js">export function main() { switch (0) { default: using c = null; } }</file>
     <command args="run case-using.js"><exit>failure</exit><contains stream="output">syntax error: a using declaration directly in a case or default clause</contains></command>
   </case>
+  <case id="eval-using">
+    <description>Eval code is a Script: a using declaration at its top level is a SyntaxError its caller can catch, direct or indirect; in a block or a function inside it, one is allowed.</description>
+    <file name="eval-using.js">function direct() { try { eval('using x = null;'); return "ran"; } catch (e) { return e.name; } }
+function indirect() { try { (0, eval)('using y = null;'); return "ran"; } catch (e) { return e.name; } }
+function nested() { return eval('{ using x = null; } function k() { using z = null; return 2; } k()'); }
+console.log(direct(), indirect(), nested());</file>
+    <command args="run eval-using.js"><stdout>SyntaxError SyntaxError 2</stdout></command>
+  </case>
   <case id="two-defaults">
     <description>More than one default clause in a switch is a syntax error.</description>
     <file name="two-defaults.js">export function main(v) { switch (v) { default: break; case 1: default: } }</file>

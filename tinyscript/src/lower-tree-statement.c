@@ -2041,6 +2041,10 @@ static bool ta_tree_using_declarator(ta_tree_lowering *lowering, ta_tree_frame *
     ta_tree_frame *owner = count >= 3 ? ta_tree_frame_at(lowering, count - 3) : NULL;
     if (owner != NULL && (owner->symbol == TA_GRAMMAR_switch_case || owner->symbol == TA_GRAMMAR_switch_default))
         return ta_tree_early_error(lowering, &frame->node, "a using declaration directly in a case or default clause");
+    /* Eval code is a Script, whose top level holds no using declaration (16.1.1); its body is the
+     * wrapper function's, the lowering's outermost frame. */
+    if (count == 3 && ta_tree_eval_code(lowering, false))
+        return ta_tree_early_error(lowering, &frame->node, "a using declaration at eval code's top level");
     bool head = owner != NULL && owner->symbol == TA_GRAMMAR_for_classic;
     if (head) owner = ta_tree_frame_at(lowering, count - 4);
     /* A module's top level: its resources are held by the module steps' scope (lower-tree-module.c). */
