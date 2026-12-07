@@ -1281,7 +1281,9 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                     frame->else_jump = ta_bc_emit_condition_jump(emitter, cond_node, false);
                     if (emitter->label_count >= emitter->limit) { emitter->declined = true; break; }
                     bool has_result = ta_bc_is_value_type(node->type);
-                    uint16_t result_reg = has_result ? ta_bc_alloc_temp(emitter) : TA_BC_NO_REG;
+                    /* The value goes where its parent wants it (a local it is assigned to): each arm's last
+                     * instruction writes it there, after all the arm reads; nothing else leaves an if early. */
+                    uint16_t result_reg = has_result ? ta_bc_choose_destination(emitter, frame->hint) : TA_BC_NO_REG;
                     uint32_t label_index = emitter->label_count++;
                     emitter->labels[label_index] = (ta_bc_label){
                         .node = frame->node,
