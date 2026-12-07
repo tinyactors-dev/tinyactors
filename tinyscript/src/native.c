@@ -561,6 +561,20 @@ static bool ta_proxy_reached(const ta_tinyscript_executor *state, ta_binary64 va
     return false;
 }
 
+/* An error constructor whose only Proxy among its arguments is its options: InstallErrorCause reads
+ * them in the continuation, whose has and get traps run on guest frames (ta_error_cause). */
+static bool ta_error_options_proxy(const ta_tinyscript_executor *state, const ta_native_invocation *invocation)
+{
+    uint32_t id = (uint32_t)invocation->method.bits;
+    if (ta_tag_kind(invocation->method.bits) != TA_NATIVE || id >= TA_NATIVE_COUNT || !ta_constructors[ta_constructor_slots[id]].error ||
+        id == TA_NATIVE_GLOBAL_SUPPRESSEDERROR) return false;
+    uint32_t options = id == TA_NATIVE_GLOBAL_AGGREGATEERROR ? 2 : 1;
+    if (invocation->args.count <= options || !ta_proxy_object(state, invocation->args.values[options])) return false;
+    for (uint32_t i = 0; i < invocation->args.count; ++i)
+        if (i != options && ta_proxy_reached(state, invocation->args.values[i])) return false;
+    return true;
+}
+
 /* Whether a native call's receiver or an argument is a Proxy or inherits from one (d-proxy-slice). */
 static bool ta_native_meets_proxy(const ta_tinyscript_executor *state, const ta_native_invocation *invocation)
 {
@@ -1744,6 +1758,7 @@ invoke:;
     if (__builtin_expect(ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}), 0) &&
         !(id == TA_NATIVE_GET_ERROR_STACK && !construct) &&
         !(construct && !ta_native_meets_proxy(state, &(ta_native_invocation){ta_pack_value(TA_VOID, 0), frame[1], args})) &&
+        !ta_error_options_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}) &&
         !(id == TA_NATIVE_STATIC_REFLECT_GET && count && !ta_proxy_object(state, args.values[0]) && !construct) &&
         !(id == TA_NATIVE_STATIC_OBJECT_CREATE && !construct && count && (count < 2 || !ta_proxy_object(state, args.values[1]))) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_temporal_native(id)) &&

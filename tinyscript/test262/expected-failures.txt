@@ -46,9 +46,6 @@ built-ins/AsyncGeneratorFunction/is-a-constructor.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js
 
-# built-ins/Error: 7 failing (runtime-error 7); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
-built-ins/Error/cause_abrupt.js
-
 # built-ins/Function: 11 failing (runtime-error 11); most often unsupported runtime operation: constructing a subclass of Function
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy-realm.js
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy.js
@@ -78,7 +75,7 @@ built-ins/Object/getOwnPropertyDescriptors/observable-operations.js
 built-ins/Object/keys/property-traps-order-with-proxied-array.js
 built-ins/Object/values/observable-operations.js
 
-# built-ins/Proxy: 35 failing (runtime-error 35); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Proxy: 23 failing (runtime-error 23); most often unsupported runtime operation: a Proxy with no set trap but a getOwnPropertyDescriptor or defineProperty trap (not built yet)
 built-ins/Proxy/construct/arguments-realm.js
 built-ins/Proxy/create-handler-is-revoked-proxy.js
 built-ins/Proxy/defineProperty/desc-realm.js

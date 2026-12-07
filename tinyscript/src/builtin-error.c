@@ -51,9 +51,14 @@ bool ta_error_cause(ta_tinyscript_executor *state, ta_error_options given, ta_bi
     ta_record *error = given.error;
     ta_binary64 options = given.options;
     if (!ta_object_type(ta_tag_kind(options.bits))) return true;
+    ta_key key = ta_fixed_key(TA_FIELD_CAUSE);
+    if (ta_proxy_object(state, options)) { /* Its has and get traps run in the continuation, which removes the destination if has answers false. */
+        if (!deferred) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        *deferred = options;
+        return ta_hidden_field(state, error, (ta_property_entry){.key = key, .value = ta_pack_value(TA_VOID, 0)});
+    }
     ta_binary64 owner = options, cause;
     if (!ta_function_properties(state, &owner)) return false;
-    ta_key key = ta_fixed_key(TA_FIELD_CAUSE);
     if (!ta_chain_lookup(state, (ta_key_query){owner, &key}, &cause.bits)) return true;
     ta_accessor_descriptor descriptor;
     if (ta_accessor_pair(state, cause.bits, &descriptor)) {

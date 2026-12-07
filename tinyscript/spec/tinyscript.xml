@@ -3012,7 +3012,7 @@ return -1;</body></method>
       </if>
     </driver>
     <driver name="iterable" parameters="dynamic dynamic dynamic boolean" result="dynamic" replaces="ta_build_iterable_driver">
-      <about>IteratorToList (ECMA-262, 7.4.13) of the source (local 0) into the fresh array the caller made (local 1), whose raw handle is local 3; an Error's cause source (local 2), when not undefined, is read first and written to the array as its cause. GetMethod, IteratorNext and the two reads of each result run as ordinary calls; the loop's back edge is metered even for a native iterator. A raw handle of zero only writes the cause.</about>
+      <about>IteratorToList (ECMA-262, 7.4.13) of the source (local 0) into the fresh array the caller made (local 1), whose raw handle is local 3; an Error's cause source (local 2), when not undefined, is read first, as InstallErrorCause does (20.5.8.1: HasProperty, then Get, a Proxy's has and get traps among them), and written to the array as its cause. GetMethod, IteratorNext and the two reads of each result run as ordinary calls; the loop's back edge is metered even for a native iterator. A raw handle of zero only writes the cause.</about>
       <parameter name="padding" kind="count"/>
       <local name="iterator" type="dynamic"/>
       <local name="method" type="dynamic"/>
@@ -3020,13 +3020,13 @@ return -1;</body></method>
       <if type="void">
         <binary opcode="i64.ne"><local_get local="2"/><i64_const tag="void"/></binary>
         <then>
-          <drop>
+          <if type="void"><call_intrinsic intrinsic="property_has"><i64_const tag="string" payload="TA_FIELD_CAUSE"/><local_get local="2"/></call_intrinsic><then><drop>
             <call_intrinsic intrinsic="property_write">
               <local_get local="1"/>
               <i64_const tag="string" payload="TA_FIELD_CAUSE"/>
               <protocol_read receiver="2" kind="string" key="TA_FIELD_CAUSE"/>
             </call_intrinsic>
-          </drop>
+          </drop></then><else><drop><call_intrinsic intrinsic="property_delete"><local_get local="1"/><i64_const tag="string" payload="TA_FIELD_CAUSE"/><i32_const i32="1"/></call_intrinsic></drop></else></if>
         </then>
       </if>
       <if type="void">
