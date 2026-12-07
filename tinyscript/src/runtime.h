@@ -798,8 +798,10 @@ bool ta_enter_accessor(ta_tinyscript_executor *state, const ta_accessor_call *ca
 /* proxy.c (d-proxy-slice) */
 /* A property read, write or `in` whose receiver is a Proxy: the operands were popped (name and
  * value as given); the result or a placeholder is pushed and a trap planned into call, which is
- * NULL when a built-in reaches the proxy (refused). */
-typedef struct { uint32_t intrinsic; ta_binary64 proxy, name, value, receiver; } ta_proxy_request;
+ * NULL when a built-in reaches the proxy (refused). reflect: a write is Reflect.set's, whose answer is
+ * a boolean (a forwarded data write answers false where it fails; a setter's saved result is true; a
+ * set trap's frame takes TA_RETURN_REFLECT_SET once entered). */
+typedef struct { uint32_t intrinsic; ta_binary64 proxy, name, value, receiver; bool reflect; } ta_proxy_request;
 bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *request, ta_accessor_call *call);
 /* delete of a Proxy's property in guest code: the deleteProperty trap, or the target's. */
 bool ta_proxy_delete(ta_tinyscript_executor *state, ta_binary64 proxy, ta_binary64 name);

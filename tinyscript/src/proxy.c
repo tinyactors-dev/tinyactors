@@ -203,8 +203,9 @@ bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *requ
     ta_trap_name_id trap_name = mode == TA_TRAP_HAS ? TA_TRAP_KEY_HAS : mode == TA_TRAP_SET ? TA_TRAP_KEY_SET : TA_TRAP_KEY_GET;
     if (!ta_property_key(state, request->name, &property) ||
         !ta_trap_of(state, (ta_trap_name){parts[1], trap_name}, &trap)) return false;
-    if (ta_tag_kind(trap.bits) == TA_VOID) { /* No trap: the target's own [[Get]], [[Set]] or [[HasProperty]]. */
-        if (mode != TA_TRAP_HAS && !ta_forward_allowed(state, target, &property)) return false;
+    if (ta_tag_kind(trap.bits) == TA_VOID) {
+        /* No trap: the target's own [[Get]](P, Receiver), [[Set]](P, V, Receiver) or [[HasProperty]](P). The
+         * receiver goes along, so a getter or setter on the target's chain, or a proxy target's trap, has it. */
         if (mode == TA_TRAP_SET) {
             /* OrdinarySet with the proxy as its receiver reads and defines the property through the
              * receiver: the handler's getOwnPropertyDescriptor and defineProperty traps, not built. */
@@ -213,20 +214,40 @@ bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *requ
                 !ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_DEFINE_PROPERTY}, &define)) return false;
             if (ta_tag_kind(own.bits) != TA_VOID || ta_tag_kind(define.bits) != TA_VOID)
                 return ta_unsupported(state, "a Proxy with no set trap but a getOwnPropertyDescriptor or defineProperty trap (not built yet)");
-            /* A setter on the target's chain is called with the proxy as this, which forwarding to the
-             * target would not do: __proto__'s reaches the handler's setPrototypeOf trap. */
+            /* __proto__'s setter, with the proxy as this, reaches the handler's setPrototypeOf trap. */
             uint64_t found = ta_tag_prefix(TA_VOID);
-            ta_chain_lookup(state, (ta_key_query){target, &property}, &found);
+            if (!ta_proxy_at(state, target)) ta_chain_lookup(state, (ta_key_query){target, &property}, &found);
             bool proto = found == ta_tag_prefix(0) && property.type == TA_STRING &&
                 ta_equal(property.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name});
             ta_binary64 reparent = ta_pack_value(TA_VOID, 0);
             if (proto && !ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_SET_PROTOTYPE}, &reparent)) return false;
-            if (ta_tag_kind(found) == TA_ACCESSOR || ta_tag_kind(reparent.bits) != TA_VOID)
-                return ta_unsupported(state, "a Proxy with no set trap whose target's chain has a setter for the key (it would run with the proxy as this)");
+            if (ta_tag_kind(reparent.bits) != TA_VOID)
+                return ta_unsupported(state, "a Proxy with no set trap whose target's __proto__ setter would reach its setPrototypeOf trap");
+            /* A data property is written on the target, as defining it on the proxy (no defineProperty
+             * trap) would; only a setter or a proxy target is given the receiver. */
+            if (!ta_proxy_at(state, target) && ta_tag_kind(found) != TA_ACCESSOR) {
+                if (request->reflect) /* Reflect.set(target, key, value): false where the write fails. */
+                    return ta_reflect_property(state, (ta_reflect_call){TA_NATIVE_STATIC_REFLECT_SET,
+                        {(const ta_binary64[]){target, request->name, request->value}, 3}}, call);
+                return ta_push_slot(state, target) && ta_push_slot(state, request->name) && ta_push_slot(state, request->value) &&
+                    ta_property_access_plan(state, (ta_property_access_request){intrinsic, NULL}, call);
+            }
+            if (request->reflect && ta_proxy_at(state, target))
+                return ta_unsupported(state, "Reflect.set on a Proxy whose target is a Proxy with no set trap between");
+        }
+        if (mode == TA_TRAP_GET && property.type == TA_STRING && ta_equal(property.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name})) {
+            /* __proto__'s getter, with the proxy as this, would run its getPrototypeOf trap. */
+            ta_binary64 prototype;
+            if (!ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_GET_PROTOTYPE}, &prototype)) return false;
+            if (ta_tag_kind(prototype.bits) != TA_VOID)
+                return ta_unsupported(state, "a read of __proto__ through a Proxy with a getPrototypeOf trap");
         }
         bool pushed = mode == TA_TRAP_HAS ? ta_push_slot(state, request->name) && ta_push_slot(state, target) :
             ta_push_slot(state, target) && ta_push_slot(state, request->name) && (mode != TA_TRAP_SET || ta_push_slot(state, request->value));
-        return pushed && ta_property_access_plan(state, (ta_property_access_request){intrinsic, NULL}, call);
+        if (!pushed || !ta_property_access_plan(state, (ta_property_access_request){intrinsic, mode == TA_TRAP_HAS ? NULL : &request->receiver}, call))
+            return false;
+        if (request->reflect && call && call->setter) call->result = ta_pack_value(TA_BOOLEAN, 1); /* A setter answers true. */
+        return true;
     }
     if (!call) return ta_unsupported(state, "a Proxy trap reached from a built-in (a native calls no guest code)");
     bool fixed;
@@ -473,12 +494,27 @@ bool ta_proxy_own_test(ta_tinyscript_executor *state, const ta_own_route *route)
     return ta_own_answer(state, route->mode, ta_pop_slot(state));
 }
 
+/* Reflect.set's set trap returned: false where it answered falsish (no invariant applies), else true,
+ * a checked trap's invariant holding first. */
+static bool ta_reflect_set_return(ta_tinyscript_executor *state, bool checked, ta_binary64 value)
+{
+    if (!ta_push_slot(state, value) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
+    if (ta_pop(state) == 0) {
+        ta_drop(state, checked ? 3 : 1); /* The saved value, and a checked trap's target and key. */
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
+    }
+    if (checked && !ta_checked_trap_return(state, TA_TRAP_SET, value)) return false;
+    ta_drop(state, 1); /* The saved value, or the one the check answered. */
+    return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 1));
+}
+
 __attribute__((noinline, cold)) bool ta_trap_return(ta_tinyscript_executor *state, uint8_t mode, ta_binary64 value)
 {
     if (mode >= TA_RETURN_OWNED && mode <= TA_RETURN_ENUMERABLE_VALUE) return ta_own_answer(state, mode, value);
     if (mode == TA_RETURN_PROTOTYPE) return ta_prototype_return(state, value);
     if (mode == TA_RETURN_TAG) return ta_tag_return(state, value);
     if (mode == TA_RETURN_SPREAD) return ta_tag_kind(value.bits) == TA_RECORD || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if ((mode & ~(unsigned)TA_TRAP_CHECKED) == TA_RETURN_REFLECT_SET) return ta_reflect_set_return(state, (mode & TA_TRAP_CHECKED) != 0, value);
     if (mode & TA_TRAP_CHECKED) return ta_checked_trap_return(state, mode & ~(unsigned)TA_TRAP_CHECKED, value);
     if (mode >= TA_RETURN_ITERATION && mode <= TA_RETURN_ENTRY_ITERATION) { /* An index getter an array iterator's step called. */
         if (mode != TA_RETURN_ITERATION) {

@@ -1339,6 +1339,19 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
             state->hot.value_count = base;
             return ta_push_slot(state, key) && ta_push_slot(state, target) && ta_vm_property_on(state, TA_INTRINSIC_PROPERTY_HAS, NULL);
         }
+        if (id == TA_NATIVE_STATIC_REFLECT_SET && !construct && !truth_result && count && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+            ta_proxy_object(state, args.values[0]) && (count < 4 || args.values[3].bits == args.values[0].bits)) {
+            /* Reflect.set(proxy, key, value) with the proxy as its receiver: the assignment, whose set trap
+             * runs on a guest frame that answers a boolean (sort's write-back of a proxy, visit.c). */
+            ta_binary64 proxy = args.values[0], undefined = ta_pack_value(TA_VOID, 0);
+            ta_binary64 key = count > 1 ? args.values[1] : undefined, value = count > 2 ? args.values[2] : undefined;
+            ta_accessor_call call = {0};
+            state->hot.value_count = base;
+            if (!ta_proxy_access(state, &(ta_proxy_request){TA_INTRINSIC_PROPERTY_WRITE, proxy, key, value, proxy, true}, &call) ||
+                !ta_complete_access(state, &call)) return false;
+            if (call.trap) ta_frame_top(state)->return_mode = (uint8_t)(TA_RETURN_REFLECT_SET | (call.trap & TA_TRAP_CHECKED));
+            return true;
+        }
         bool prototype = id == TA_NATIVE_STATIC_OBJECT_GETPROTOTYPEOF || id == TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF;
         if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && ((prototype && count && ta_proxy_object(state, args.values[0])) ||
             (id == TA_NATIVE_TOSTRING && ta_proxy_object(state, frame[0])))) {

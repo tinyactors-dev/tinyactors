@@ -230,5 +230,19 @@ export function main() {
   const pending = dropped.proxy[Symbol.iterator]();
   dropped.revoke();
   try { pending.next(); return 40; } catch (error) { if (!(error instanceof TypeError)) return 40; }
+  // With no trap, the target's getter and setter run with the proxy as this.
+  const ledger = {balance: 3, get due() { return this === books ? this.balance : -1; }, set due(v) { this.balance = this === books ? v : -1; }};
+  const books = new Proxy(ledger, {});
+  books.due = 8;
+  if (books.due !== 8 || ledger.balance !== 8) return 41;
+  // Reflect.set on a proxy answers a boolean: false for a read-only property or a falsish trap, and a
+  // TypeError when a trap claims to change a non-writable, non-configurable property.
+  Object.defineProperty(ledger, "opened", {value: 2020});
+  const writes = [];
+  const audited = new Proxy(ledger, {set(t, k, v, r) { writes.push(k + (r === audited)); return k !== "closed"; }});
+  if (!Reflect.set(books, "balance", 1) || ledger.balance !== 1 || Reflect.set(books, "opened", 2021)) return 42;
+  if (!Reflect.set(audited, "balance", 2) || Reflect.set(audited, "closed", 1) || writes.join() !== "balancetrue,closedtrue") return 43;
+  try { Reflect.set(new Proxy(ledger, {set() { return true; }}), "opened", 2022); return 44; } catch (error) { if (!(error instanceof TypeError)) return 44; }
+  if (!Reflect.set(books, "due", 5) || ledger.balance !== 5) return 45;
   return 0;
 }
