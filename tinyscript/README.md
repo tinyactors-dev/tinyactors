@@ -583,7 +583,7 @@ the plan, so update both in one commit):
 | p2-generators | done (907a65c4) | Generators complete |
 | p2-async | done (e689a796) | Promises, async functions and the job queue |
 | p2-async-memory | todo | Native promises: a pending promise and an async generator at QuickJS's size and speed |
-| p2-record-size | todo | A smaller ordinary object record |
+| p2-record-size | done (ff97881d) | A smaller ordinary object record |
 | p2-library-ahead | todo | A compile parses each source once, and fast |
 | p2-native-builtins | todo | Built-ins in C: native drivers for the ones that call guest code |
 | p2-bytecode-backend | done (eecad00f) | Complete Backend A register bytecode and retire the stack WASM interpreter |
