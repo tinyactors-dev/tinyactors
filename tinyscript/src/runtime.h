@@ -332,12 +332,17 @@ typedef struct {
  * replay driver's window array (journal, a handle) holds, from first on, the (object, primitive)
  * pairs earlier conversions logged, logged of them; a conversion consumes them in order from cursor
  * and, past the last, asks for the next (requested, with the object and how to convert it). It
- * lives on the C stack of ta_call_native. */
+ * lives on the C stack of ta_call_native. Its snapshots are values the native read before a
+ * conversion (ta_replay_snapshot): stored of them came from the window, which keeps them between
+ * the frame and the pairs; an attempt reads them in order and appends those it reads live. */
+enum { TA_REPLAY_SNAPSHOTS = 4 };
 typedef struct {
     uint32_t journal, first, logged, cursor;
     ta_binary64 object;
     uint8_t hint;
     bool exotic, requested;
+    uint8_t snapshot_count, snapshot_stored, snapshot_cursor;
+    double snapshots[TA_REPLAY_SNAPSHOTS];
 } ta_replay;
 
 /* The executor: the state the run loop and the built-ins work on. One per host thread; the sessions

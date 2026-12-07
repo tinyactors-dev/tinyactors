@@ -613,6 +613,9 @@ static bool ta_date_set(ta_tinyscript_executor *state, const ta_date_call *call,
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     ta_tinyscript_time_zone zone = ta_realm_time_zone(state);
     double first;
+    /* The time value is read before the arguments are converted (21.4.4.20 step 3): a retry after
+     * a conversion that set it uses the one read first. */
+    if (!ta_replay_snapshot(state, &time)) return false;
     if (!ta_date_number(state, call->args.count ? call->args.values[0] : undefined, &first)) return false;
     if (call->id == TA_NATIVE_PROTO_DATE_SETTIME) return ta_date_store(state, call->receiver, ta_time_clip(first));
     if (call->id == TA_NATIVE_PROTO_DATE_SETYEAR) {

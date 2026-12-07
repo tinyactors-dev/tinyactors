@@ -1122,6 +1122,11 @@ bool ta_define_array_result(ta_tinyscript_executor *state);
 /* CreateUnmappedArgumentsObject from the array of a call's supplied arguments (builtin-arguments.c). */
 bool ta_arguments_from_array(ta_tinyscript_executor *state);
 bool ta_define_property(ta_tinyscript_executor *state, unsigned method, ta_native_arguments args);
+/* A value a restartable native read before a conversion that may run guest code (its length, a
+ * time value): the first attempt keeps *value, and a retry after a guest conversion gets the kept one
+ * back in the same order, so the native sees the state from before the conversion
+ * (d-native-coercion-replay). Outside a restartable call it leaves *value alone. native.c. */
+bool ta_replay_snapshot(ta_tinyscript_executor *state, double *value);
 /* Object.prototype's __defineGetter__, __defineSetter__, __lookupGetter__ and __lookupSetter__ (Annex B). */
 bool ta_legacy_accessor_method(ta_tinyscript_executor *state, const ta_method_call *call);
 bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable);

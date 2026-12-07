@@ -88,6 +88,12 @@ static size_t ta_count(const ta_byte_box *box)
     return box->bytes.length / ta_element_size(box->type);
 }
 
+/* The elements it holds now: none when out of bounds (TypedArrayLength of a witness record). */
+static size_t ta_present(const ta_byte_box *box)
+{
+    return ta_out_of_bounds(box) ? 0 : ta_count(box);
+}
+
 /* The address of a typed array's element. */
 static uint8_t *ta_element_at(const ta_byte_box *box, size_t index)
 {
@@ -494,17 +500,27 @@ static bool ta_typedarray_static(ta_tinyscript_executor *state, const ta_typedar
     return ta_bytes_from_object(state, &(ta_byte_fill){.source = source, .prototype = undefined, .type = (uint8_t)type});
 }
 
-/* The elements joined by the separator text (a raw reference), pushed (23.2.3.18). */
-static bool ta_join_elements(ta_tinyscript_executor *state, const ta_byte_box *box, double separator)
+/* The first length elements of a typed array, as a method read its length on entry: those its
+ * buffer no longer holds (detached or shrunk since, by an argument's conversion) are undefined. */
+typedef struct { const ta_byte_box *box; size_t length; } ta_element_scan;
+
+/* The elements joined by the separator text (a raw reference), pushed (23.2.3.18); an undefined
+ * element is the empty string. */
+static bool ta_join_elements(ta_tinyscript_executor *state, const ta_element_scan *scan, double separator)
 {
+    const ta_byte_box *box = scan->box;
     uint32_t first = ta_stack_depth(state);
     ta_join_levels levels = {0};
-    size_t count = ta_count(box), size = ta_element_size(box->type);
+    size_t present = ta_present(box), size = ta_element_size(box->type);
     const uint8_t *data = box->bytes.data;
     uint8_t type = box->type;
-    for (size_t index = 0; index < count; ++index) {
+    for (size_t index = 0; index < scan->length; ++index) {
         uint32_t before = ta_stack_depth(state);
         if (index && !ta_push(state, separator)) return false;
+        if (index >= present) {
+            if (!ta_join_levels_settle(state, &levels, ta_stack_depth(state) - before)) return false;
+            continue;
+        }
         /* A Number's or BigInt's text allocates, but nothing moves between safe points: data stays good. */
         if (ta_bigint_type(type)) {
             if (!ta_push_element(state, box, index) || !ta_value_string(state, ta_pop_slot(state))) return false;
@@ -516,7 +532,8 @@ static bool ta_join_elements(ta_tinyscript_executor *state, const ta_byte_box *b
 
 bool ta_typedarray_text(ta_tinyscript_executor *state, const ta_record *record)
 {
-    return ta_join_elements(state, (const ta_byte_box *)record, (double)INT32_MIN + 1 + ',');
+    const ta_byte_box *box = (const ta_byte_box *)record;
+    return ta_join_elements(state, &(ta_element_scan){box, ta_count(box)}, (double)INT32_MIN + 1 + ',');
 }
 
 /* The 64 bits a BigInt has as an element of the BigInt type, or false when no element of the type
@@ -536,13 +553,14 @@ static bool ta_bigint_element_bits(const ta_bigint *integer, uint8_t type, uint6
 }
 
 /* A search of a BigInt typed array for a BigInt, from start in the direction (-1 for lastIndexOf):
- * strict equality and SameValueZero agree on BigInts. The index pushed, or -1. */
-typedef struct { ta_binary64 search; double start; int direction; } ta_bigint_search;
+ * strict equality and SameValueZero agree on BigInts, among the first count elements. The index
+ * pushed, or -1. */
+typedef struct { ta_binary64 search; double start; double count; int direction; } ta_bigint_search;
 
 static bool ta_search_bigints(ta_tinyscript_executor *state, const ta_byte_box *box, ta_bigint_search search)
 {
     uint64_t wanted;
-    double count = (double)ta_count(box);
+    double count = search.count;
     if (ta_tag_kind(search.search.bits) == TA_BIGINT && ta_bigint_element_bits(ta_bigint_at(state, ta_unpack_scalar(search.search)), box->type, &wanted))
         for (double index = search.start; index >= 0 && index < count; index += search.direction)
             if (ta_element_bits(ta_element_at(box, (size_t)index), 8) == wanted) return ta_push(state, index);
@@ -551,13 +569,14 @@ static bool ta_search_bigints(ta_tinyscript_executor *state, const ta_byte_box *
 
 /* An element search: includes, indexOf and lastIndexOf (23.2.3.16, 23.2.3.17, 23.2.3.20). includes
  * finds NaN (SameValueZero); the others use strict equality. */
-static bool ta_search_elements(ta_tinyscript_executor *state, const ta_typedarray_call *call, const ta_byte_box *box)
+static bool ta_search_elements(ta_tinyscript_executor *state, const ta_typedarray_call *call, const ta_element_scan *scan)
 {
     uint32_t id = call->id;
     ta_native_arguments args = call->args;
+    const ta_byte_box *box = scan->box;
     bool includes = id == TA_NATIVE_PROTO_TYPEDARRAY_INCLUDES, last = id == TA_NATIVE_PROTO_TYPEDARRAY_LASTINDEXOF;
     ta_binary64 missing = includes ? ta_pack_value(TA_BOOLEAN, 0) : ta_pack_value(TA_NUMBER, -1);
-    size_t count = ta_count(box);
+    size_t count = scan->length;
     if (!count) return ta_push_slot(state, missing);
     double start = last ? (double)count - 1 : 0;
     if (args.count > 1) { /* A fromIndex given, undefined too, is converted (0 for undefined). */
@@ -566,8 +585,15 @@ static bool ta_search_elements(ta_tinyscript_executor *state, const ta_typedarra
         else if (start < 0) start = (double)count + start < 0 ? 0 : (double)count + start;
     }
     ta_binary64 search = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
+    /* The elements past those the buffer still holds are undefined: includes finds undefined among
+     * them; indexOf and lastIndexOf skip them (HasProperty is false). */
+    size_t present = ta_present(box);
+    if (includes && ta_tag_kind(search.bits) == TA_VOID)
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, (start > (double)present ? start : (double)present) < (double)count));
+    if (last && start >= (double)present) start = (double)present - 1;
+    if (present < count) count = present;
     if (ta_bigint_type(box->type)) {
-        if (!ta_search_bigints(state, box, (ta_bigint_search){search, start, last ? -1 : 1})) return false;
+        if (!ta_search_bigints(state, box, (ta_bigint_search){search, start, (double)count, last ? -1 : 1})) return false;
         if (!includes) return true;
         return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state) >= 0));
     }
@@ -712,7 +738,7 @@ static bool ta_bytes_getter(ta_tinyscript_executor *state, uint32_t id, ta_binar
 
 /* The methods that make a new typed array or change one: fill, copyWithin, reverse, slice,
  * subarray, sort, toReversed, toSorted and with. */
-static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_call *call)
+static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_call *call, size_t length)
 {
     uint32_t id = call->id;
     ta_binary64 receiver = call->receiver;
@@ -721,15 +747,18 @@ static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_c
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     ta_binary64 first = args.count ? args.values[0] : undefined, second = args.count > 1 ? args.values[1] : undefined;
     ta_binary64 third = args.count > 2 ? args.values[2] : undefined;
-    size_t length = ta_count(box), size = ta_element_size(box->type);
+    size_t size = ta_element_size(box->type);
     switch (id) {
         case TA_NATIVE_PROTO_TYPEDARRAY_FILL: {
-            /* The value is converted first (ToNumber, or ToBigInt for a BigInt type), once. */
+            /* The value is converted first (ToNumber, or ToBigInt for a BigInt type), once; after the
+             * conversions the array is checked again and the end kept inside it (23.2.3.10 steps 15 to 18). */
             uint8_t element[8];
             size_t start = 0, end = length;
             if (!ta_store_value(state, first, (ta_element_slot){element, box->type}) ||
                 !ta_relative_argument(state, second, (ta_relative_index){length, &start}) ||
                 !ta_relative_argument(state, third, (ta_relative_index){length, &end})) return false;
+            if (ta_out_of_bounds(box)) return ta_bounds_error(state, box);
+            if (end > ta_count(box)) end = ta_count(box);
             for (size_t index = start; index < end; ++index) ta_copy(ta_element_at(box, index), element, size);
             return ta_push_slot(state, receiver);
         }
@@ -739,6 +768,14 @@ static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_c
                 !ta_relative_argument(state, third, (ta_relative_index){length, &end})) return false;
             size_t count = end > start ? end - start : 0;
             if (count > length - target) count = length - target;
+            if (!count) return ta_push_slot(state, receiver);
+            /* Checked again after the conversions, and the copy kept inside what the buffer holds now
+             * (23.2.3.6 step 17). */
+            if (ta_out_of_bounds(box)) return ta_bounds_error(state, box);
+            size_t present = ta_count(box);
+            count = start >= present || target >= present ? 0 : count;
+            if (count > present - start) count = present - start;
+            if (count > present - target) count = present - target;
             if (count) ta_move_bytes(ta_element_at(box, target), ta_element_at(box, start), count * size);
             return ta_push_slot(state, receiver);
         }
@@ -749,7 +786,16 @@ static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_c
             size_t start = 0, end = length;
             if (!ta_relative_argument(state, first, (ta_relative_index){length, &start}) || !ta_relative_argument(state, second, (ta_relative_index){length, &end})) return false;
             size_t count = end > start ? end - start : 0;
-            if (id == TA_NATIVE_PROTO_TYPEDARRAY_SLICE) return ta_new_copy(state, box, (ta_element_range){start, count}) != NULL;
+            if (id == TA_NATIVE_PROTO_TYPEDARRAY_SLICE) {
+                /* The new array has count elements; after the conversions the receiver is checked
+                 * again and only what it still holds is copied (23.2.3.27 step 14). */
+                ta_byte_box *copy = ta_new_typed(state, (ta_array_shape){(double)count, box->type, undefined});
+                if (!copy || !count) return copy != NULL;
+                if (ta_out_of_bounds(box)) return ta_bounds_error(state, box);
+                size_t present = ta_count(box), copied = start >= present ? 0 : (end < present ? end : present) - start;
+                if (copied) ta_copy((void *)(uintptr_t)copy->bytes.data, box->bytes.data + start * size, copied * size);
+                return true;
+            }
             /* A view of the same store and ArrayBuffer (23.2.3.30), which is made now if it was not:
              * two views of one store must answer the same buffer. */
             if (!ta_view_buffer(state, receiver)) return false;
@@ -787,11 +833,23 @@ static bool ta_bytes_change(ta_tinyscript_executor *state, const ta_typedarray_c
             double relative;
             uint8_t element[8];
             if (!ta_integer_of(state, first, &relative) || !ta_store_value(state, second, (ta_element_slot){element, box->type})) return false;
+            /* The index is relative to the length on entry and must be valid now, after the
+             * conversions (23.2.3.36 step 9); the copy has the entry's length, and an element the
+             * receiver no longer holds is undefined: NaN, 0 for an integer type, a TypeError for BigInt. */
             double index = relative >= 0 ? relative : (double)length + relative;
-            if (!(index >= 0 && index < (double)length)) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid typed array index");
-            ta_byte_box *copy = ta_new_copy(state, box, (ta_element_range){0, length});
-            if (copy) ta_copy(ta_element_at(copy, (size_t)index), element, size);
-            return copy != NULL;
+            size_t present = ta_present(box);
+            if (!(index >= 0 && index < (double)present)) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid typed array index");
+            if (present < length && ta_bigint_type(box->type))
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert undefined to a BigInt");
+            uint8_t missing[8];
+            if (present < length && !ta_store_value(state, undefined, (ta_element_slot){missing, box->type})) return false;
+            ta_byte_box *copy = ta_new_typed(state, (ta_array_shape){(double)length, box->type, undefined});
+            if (!copy) return false;
+            size_t kept = present < length ? present : length;
+            if (kept) ta_copy((void *)(uintptr_t)copy->bytes.data, box->bytes.data, kept * size);
+            for (size_t at = kept; at < length; ++at) ta_copy(ta_element_at(copy, at), missing, size);
+            if (index < (double)length) ta_copy(ta_element_at(copy, (size_t)index), element, size); /* Grown: past the copy. */
+            return true;
         }
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
@@ -811,33 +869,40 @@ bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_cal
         const ta_byte_box *tagged = ta_byte_array_at(state, receiver);
         return tagged ? ta_ascii_value(state, ta_text(ta_element_names[tagged->type])) : ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     }
-    ta_byte_box *box = ta_valid_bytes(state, receiver);
-    if (!box) return false;
+    /* The length on entry, from before any argument's conversion: a retry after a guest valueOf
+     * that detached or resized the buffer gets the first attempt's (d-native-coercion-replay). A
+     * subarray of a receiver out of bounds starts from 0; the others throw. */
+    ta_byte_box *box = ta_byte_array_at(state, receiver);
+    if (!box) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a typed array.");
+    double entry = ta_out_of_bounds(box) ? (id == TA_NATIVE_PROTO_TYPEDARRAY_SUBARRAY ? 0 : -1) : (double)ta_count(box);
+    if (!ta_replay_snapshot(state, &entry)) return false;
+    if (entry < 0) return ta_bounds_error(state, box);
+    size_t length = (size_t)entry;
     ta_binary64 first = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
     switch (id) {
         case TA_NATIVE_PROTO_TYPEDARRAY_AT: {
             double relative;
             if (!ta_integer_of(state, first, &relative)) return false;
-            size_t count = ta_count(box);
-            double index = relative >= 0 ? relative : (double)count + relative;
-            if (!(index >= 0 && index < (double)count)) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+            double index = relative >= 0 ? relative : (double)length + relative;
+            if (!(index >= 0 && index < (double)length && index < (double)ta_present(box))) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
             return ta_push_element(state, box, (size_t)index);
         }
         case TA_NATIVE_PROTO_TYPEDARRAY_INCLUDES: case TA_NATIVE_PROTO_TYPEDARRAY_INDEXOF: case TA_NATIVE_PROTO_TYPEDARRAY_LASTINDEXOF:
-            return ta_search_elements(state, call, box);
+            return ta_search_elements(state, call, &(ta_element_scan){box, length});
         case TA_NATIVE_PROTO_TYPEDARRAY_JOIN: {
             double separator = (double)INT32_MIN + 1 + ',';
             if (ta_tag_kind(first.bits) != TA_VOID) {
+                if (ta_tag_kind(first.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
                 if (!ta_value_string(state, first)) return false;
                 separator = ta_pop(state);
             }
-            return ta_join_elements(state, box, separator);
+            return ta_join_elements(state, &(ta_element_scan){box, length}, separator);
         }
         case TA_NATIVE_PROTO_TYPEDARRAY_KEYS: return ta_generic_array_iterator(state, receiver, TA_ITER_KEYS);
         case TA_NATIVE_PROTO_TYPEDARRAY_VALUES: return ta_generic_array_iterator(state, receiver, TA_ITER_VALUES);
         case TA_NATIVE_PROTO_TYPEDARRAY_ENTRIES: return ta_generic_array_iterator(state, receiver, TA_ITER_ENTRIES);
         case TA_NATIVE_PROTO_TYPEDARRAY_SET: return ta_set_elements(state, box, args);
-        default: return ta_bytes_change(state, call);
+        default: return ta_bytes_change(state, call, length);
     }
 }
 
@@ -1141,7 +1206,11 @@ static bool ta_buffer_slice(ta_tinyscript_executor *state, const ta_typedarray_c
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     ta_native_arguments args = call->args;
     if (ta_buffer_at(state, call->receiver)->detached) return ta_detached_error(state);
-    size_t length = ta_buffer_at(state, call->receiver)->length, start = 0, end = length;
+    /* The length the relative indices resolve against is the one before the conversions (25.1.6.7
+     * step 5); after them the buffer is checked again and only the bytes it still holds are copied. */
+    double before = ta_buffer_at(state, call->receiver)->length;
+    if (!ta_replay_snapshot(state, &before)) return false;
+    size_t length = (size_t)before, start = 0, end = length;
     if (!ta_relative_argument(state, args.count ? args.values[0] : undefined, (ta_relative_index){length, &start}) ||
         !ta_relative_argument(state, args.count > 1 ? args.values[1] : undefined, (ta_relative_index){length, &end}) ||
         !ta_default_species(state, call->receiver)) return false;
@@ -1149,9 +1218,12 @@ static bool ta_buffer_slice(ta_tinyscript_executor *state, const ta_typedarray_c
     uint32_t store = 0;
     if (count && !ta_new_store(state, count, &store)) return false;
     const ta_buffer_box *source = ta_buffer_at(state, call->receiver);
-    if (count) {
+    if (source->detached) return ta_detached_error(state);
+    size_t copied = start >= source->length ? 0 : source->length - start;
+    if (copied > count) copied = count;
+    if (copied) {
         const uint8_t *from = ((const ta_object *)ta_handle_slot(state, source->store))->value.string.storage->data + start;
-        ta_copy(((const ta_object *)ta_handle_slot(state, store))->value.string.storage->data, from, count);
+        ta_copy(((const ta_object *)ta_handle_slot(state, store))->value.string.storage->data, from, copied);
     }
     return ta_new_buffer(state, (ta_buffer_shape){store, (uint32_t)count, undefined}) != 0;
 }

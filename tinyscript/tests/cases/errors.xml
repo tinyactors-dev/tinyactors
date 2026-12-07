@@ -1536,7 +1536,7 @@ console.log(c, -1 &lt;!--x
   <case id="to-primitive-guest-native">
     <description>A native that converts an object whose Symbol.toPrimitive is a guest function refuses, naming it, as it refuses a guest valueOf or toString, never a trap of the engine.</description>
     <file name="to-primitive.js">"use strict";
-console.log(new Uint8Array(4).at({ [Symbol.toPrimitive]: function () { return 0; } }));</file>
+console.log(new Uint8Array(4).set([1], { [Symbol.toPrimitive]: function () { return 0; } }));</file>
     <command args="run --script to-primitive.js"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: unsupported runtime operation: converting an object whose Symbol.toPrimitive is guest code, where no guest frame runs it</contains></command>
   </case>
   <case id="to-primitive-guest-max">

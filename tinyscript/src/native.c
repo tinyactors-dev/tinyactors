@@ -708,6 +708,64 @@ static const ta_array *ta_replay_window(const ta_tinyscript_executor *state, con
     return ta_array_at(state, (uint32_t)driver->locals[TA_REPLAY_WINDOW].bits);
 }
 
+/* The window array: the call's frame (2 + count), the number of snapshots, the snapshots, then the
+ * journal's pairs. A retry reads its snapshots and where the pairs start (ta_call_native). */
+static bool ta_replay_resume(ta_tinyscript_executor *state, ta_replay *replay, uint32_t count)
+{
+    const ta_frame *driver = ta_frame_top(state);
+    const ta_array *window = ta_replay_window(state, driver);
+    if (window == NULL || window->elements.used < 3u + count) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint32_t stored = (uint32_t)((ta_binary64){.bits = window->elements.values[2u + count]}).number;
+    if (stored > TA_REPLAY_SNAPSHOTS || window->elements.used < 3u + count + stored) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    for (uint32_t i = 0; i < stored; ++i) replay->snapshots[i] = ((ta_binary64){.bits = window->elements.values[3u + count + i]}).number;
+    replay->snapshot_count = replay->snapshot_stored = (uint8_t)stored;
+    replay->journal = (uint32_t)driver->locals[TA_REPLAY_WINDOW].bits;
+    replay->first = 3u + count + stored;
+    replay->logged = ta_replay_local(driver, TA_REPLAY_LOGGED);
+    return true;
+}
+
+/* Pushes the snapshot part of a window: their number, then each. */
+static bool ta_replay_push_snapshots(ta_tinyscript_executor *state, const ta_replay *replay)
+{
+    if (!ta_push_slot(state, (ta_binary64){.number = replay->snapshot_count})) return false;
+    for (uint32_t i = 0; i < replay->snapshot_count; ++i)
+        if (!ta_push_slot(state, (ta_binary64){.number = replay->snapshots[i]})) return false;
+    return true;
+}
+
+bool ta_replay_snapshot(ta_tinyscript_executor *state, double *value)
+{
+    ta_replay *replay = state->replay;
+    if (replay == NULL) return true; /* Not restartable, or no conversion can unwind it. */
+    if (replay->snapshot_cursor < replay->snapshot_count) {
+        *value = replay->snapshots[replay->snapshot_cursor++];
+        return true;
+    }
+    if (replay->snapshot_count == TA_REPLAY_SNAPSHOTS) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    replay->snapshots[replay->snapshot_count++] = *value;
+    replay->snapshot_cursor = replay->snapshot_count;
+    return true;
+}
+
+/* A retry that read snapshots live: the window again with all of them, before the same pairs. */
+static bool ta_replay_store_snapshots(ta_tinyscript_executor *state, ta_frame *driver, const ta_replay *replay)
+{
+    const ta_array *window = ta_replay_window(state, driver);
+    uint32_t count = ta_replay_local(driver, TA_REPLAY_COUNT), base = state->hot.value_count;
+    if (window == NULL) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    for (uint32_t i = 0; i < 2u + count; ++i)
+        if (!ta_push_slot(state, (ta_binary64){.bits = window->elements.values[i]})) return false;
+    if (!ta_replay_push_snapshots(state, replay)) return false;
+    window = ta_replay_window(state, driver);
+    for (uint32_t i = 3u + count + replay->snapshot_stored; i < window->elements.used; ++i)
+        if (!ta_push_slot(state, (ta_binary64){.bits = window->elements.values[i]})) return false;
+    if (!ta_array_from_arguments(state, (ta_native_arguments){state->hot.values + base, state->hot.value_count - base}, false)) return false;
+    driver->locals[TA_REPLAY_WINDOW] = ta_pop_slot(state);
+    state->hot.value_count = base;
+    return true;
+}
+
 /* Calls the native again with its window and the journal, which grew by one pair. */
 static bool ta_replay_call(ta_tinyscript_executor *state, ta_frame *driver)
 {
@@ -822,6 +880,7 @@ static bool ta_replay_start(ta_tinyscript_executor *state, const ta_replay_reque
     if (request->shape.replayed) {
         ta_frame *driver = ta_frame_top(state);
         state->hot.value_count = driver->value_base;
+        if (replay->snapshot_count != replay->snapshot_stored && !ta_replay_store_snapshots(state, driver, replay)) return false;
         driver->locals[TA_REPLAY_OBJECT] = replay->object;
         driver->locals[TA_REPLAY_HOW] = how;
         driver->locals[TA_REPLAY_ATTEMPT] = (ta_binary64){.number = 0};
@@ -830,8 +889,8 @@ static bool ta_replay_start(ta_tinyscript_executor *state, const ta_replay_reque
     }
     /* The window stays on the stack, rooted, while its array is made above it. */
     state->hot.value_count = (uint32_t)(request->frame - state->hot.values) + 2u + request->count;
-    if (!ta_push_slot(state, replay->object) ||
-        !ta_array_from_arguments(state, (ta_native_arguments){request->frame, 2u + request->count}, false)) return false;
+    if (!ta_replay_push_snapshots(state, replay) || !ta_push_slot(state, replay->object) ||
+        !ta_array_from_arguments(state, (ta_native_arguments){request->frame, 3u + request->count + replay->snapshot_count}, false)) return false;
     ta_binary64 window = ta_pop_slot(state), object = ta_pop_slot(state);
     ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
         [TA_REPLAY_WINDOW - 1] = window, [TA_REPLAY_COUNT - 1] = {.number = request->count},
@@ -1344,16 +1403,12 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         return ta_promise_native(state, &(ta_promise_native_call){id, frame[0], args, base, truth_result});
     /* A restartable native's conversions that need guest code are replayed from its journal, or
      * asked for, which unwinds it to the replay driver (d-native-coercion-replay). */
-    ta_replay replay = {0};
+    ta_replay replay; /* Set only for a restartable native: other calls pay nothing for it. */
     uint32_t running = state->hot.status;
     bool restartable = id < TA_NATIVE_COUNT && ta_native_restartable[id] && ta_tag_kind(frame[1].bits) == TA_NATIVE && state->replay == NULL;
     if (__builtin_expect(restartable, 0)) {
-        if (shape.replayed) {
-            const ta_frame *driver = ta_frame_top(state);
-            replay.journal = (uint32_t)driver->locals[TA_REPLAY_WINDOW].bits;
-            replay.first = 2u + count;
-            replay.logged = ta_replay_local(driver, TA_REPLAY_LOGGED);
-        }
+        replay = (ta_replay){0};
+        if (shape.replayed && !ta_replay_resume(state, &replay, count)) return false;
         state->replay = &replay;
     }
     bool ok = !construct && (id == TA_NATIVE_STATIC_REFLECT_GET || id == TA_NATIVE_STATIC_REFLECT_SET) ?
