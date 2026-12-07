@@ -609,8 +609,24 @@ ta_tinyscript_status ta_compile_linked(const ta_compile_call *call);
  * With no room (capacity 0) it only counts the bytes into length. */
 void ta_library_source(ta_buffer *units);
 
-void *ta_allocate(ta_arena *arena, size_t count, size_t alignment);
 void *ta_spill_allocate(ta_arena *arena, size_t count, size_t alignment);
+/* ta_allocate's path past the main gap: an overflow block, or NULL. */
+void *ta_allocate_beyond(ta_arena *arena, size_t count);
+/* count bytes aligned to alignment (a power of two): bumped from the main gap, inline, and past it
+ * from the arena's overflow blocks; NULL when none has room. */
+static inline void *ta_allocate(ta_arena *arena, size_t count, size_t alignment)
+{
+    size_t address = (size_t)(uintptr_t)(arena->data + arena->used);
+    size_t padding = (alignment - (address & (alignment - 1))) & (alignment - 1);
+    size_t room = arena->capacity - arena->used;
+    if (__builtin_expect(padding <= room && count <= room - padding, 1)) {
+        arena->used += padding;
+        void *result = arena->data + arena->used;
+        arena->used += count;
+        return result;
+    }
+    return ta_allocate_beyond(arena, count);
+}
 /* The most an arena can still give: its gap, or without bound when overflow blocks take what the
  * gap cannot (their ceiling refuses the rest). For checks only, never as room to write into. */
 static inline size_t ta_arena_room(const ta_arena *arena)
@@ -637,11 +653,57 @@ static inline bool ta_arena_lower_top(ta_arena *arena, size_t bytes)
     arena->capacity -= bytes;
     return true;
 }
-void ta_copy(void *destination, const void *source, size_t length);
+/* Up to four words, read whole before any is written, the last ones overlapping the first: no loop
+ * for the short copies that are most of them (the collector's objects, strings, frames), and right
+ * for any overlap. */
+static inline void ta_copy_short(uint8_t *output, const uint8_t *input, size_t length)
+{
+    if (length == 0) return;
+    if (length >= 16) {
+        uint64_t first[2], last[2];
+        __builtin_memcpy(first, input, sizeof first);
+        __builtin_memcpy(last, input + length - sizeof last, sizeof last);
+        __builtin_memcpy(output, first, sizeof first);
+        __builtin_memcpy(output + length - sizeof last, last, sizeof last);
+    } else if (length >= 8) {
+        uint64_t first, last;
+        __builtin_memcpy(&first, input, sizeof first);
+        __builtin_memcpy(&last, input + length - sizeof last, sizeof last);
+        __builtin_memcpy(output, &first, sizeof first);
+        __builtin_memcpy(output + length - sizeof last, &last, sizeof last);
+    } else if (length >= 4) {
+        uint32_t first, last;
+        __builtin_memcpy(&first, input, sizeof first);
+        __builtin_memcpy(&last, input + length - sizeof last, sizeof last);
+        __builtin_memcpy(output, &first, sizeof first);
+        __builtin_memcpy(output + length - sizeof last, &last, sizeof last);
+    } else {
+        uint8_t first = input[0], middle = input[length / 2], last = input[length - 1];
+        output[0] = first;
+        output[length / 2] = middle;
+        output[length - 1] = last;
+    }
+}
+enum { TA_COPY_SHORT = 32 };
+/* ta_copy past TA_COPY_SHORT bytes. */
+void ta_copy_long(void *destination, const void *source, size_t length);
+/* A copy between ranges that may overlap, as memmove: a short one inline. */
+static inline void ta_copy(void *destination, const void *source, size_t length)
+{
+    if (length <= TA_COPY_SHORT) ta_copy_short(destination, source, length);
+    else ta_copy_long(destination, source, length);
+}
 void ta_zero(void *destination, size_t length);
 ta_bytes ta_text(const char *text);
 bool ta_has_line_break(ta_bytes bytes, size_t start, size_t end);
-bool ta_equal(ta_bytes left, ta_bytes right);
+/* ta_equal past their first test: lengths alike, data apart. */
+bool ta_equal_units(ta_bytes left, ta_bytes right);
+/* Whether two byte strings are the same. */
+static inline bool ta_equal(ta_bytes left, ta_bytes right)
+{
+    if (left.length != right.length) return false;
+    return left.data == right.data || !left.length || ta_equal_units(left, right);
+}
 bool ta_literal_utf16_at(ta_bytes data, uint32_t ref, ta_bytes *units);
 bool ta_image_field_name(ta_bytes units);
 void ta_write(ta_writer *writer, ta_bytes bytes);
