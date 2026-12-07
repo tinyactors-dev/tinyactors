@@ -238,6 +238,23 @@ static bool ta_primitive_by_methods(ta_tinyscript_executor *state, ta_primitive_
     return false;
 }
 
+/* ToPrimitive that ta_primitive_by_methods left with no value, status or error: neither method
+ * callable is a TypeError (OrdinaryToPrimitive, 7.1.1.1 step 6); a native that converts nothing
+ * here is refused. */
+static bool ta_primitive_unconverted(ta_tinyscript_executor *state, const ta_record *record)
+{
+    uint32_t status = state->hot.status;
+    if (state->hot.pending_error || status == TA_TINYSCRIPT_UNSUPPORTED || status == TA_TINYSCRIPT_TRAP || status == TA_TINYSCRIPT_LIMIT)
+        return false;
+    for (unsigned id = TA_NATIVE_TOSTRING, attempt = 0; attempt < 2; ++attempt, id = TA_NATIVE_VALUEOF) {
+        ta_key name = ta_native_key(id);
+        uint64_t method = ta_tag_prefix(TA_VOID);
+        if (ta_record_lookup(state, (ta_record_key){record, &name}, &method) && ta_callable((ta_binary64){.bits = method}))
+            return ta_unsupported(state, "an object converted by its own toString or valueOf");
+    }
+    return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert object to primitive value");
+}
+
 bool ta_record_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint)
 {
     const ta_record *record = ta_record_at(state, ta_unpack_scalar(*value));
@@ -245,7 +262,8 @@ bool ta_record_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_p
     ta_key special = ta_protocol_key(TA_WELL_KNOWN_TOPRIMITIVE);
     uint64_t method = ta_tag_prefix(TA_VOID);
     ta_record_lookup(state, (ta_record_key){record, &special}, &method);
-    return ta_primitive_by_methods(state, (ta_primitive_call){record, hint, method, value});
+    return ta_primitive_by_methods(state, (ta_primitive_call){record, hint, method, value}) ||
+        ta_primitive_unconverted(state, record);
 }
 
 bool ta_ordinary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta_primitive_hint hint)
@@ -253,17 +271,8 @@ bool ta_ordinary_primitive(ta_tinyscript_executor *state, ta_binary64 *value, ta
     if (ta_tag_kind(value->bits) != TA_RECORD) return ta_binary_primitive(state, value, hint);
     const ta_record *record = ta_record_at(state, ta_unpack_scalar(*value));
     if (!record) return false;
-    if (!ta_primitive_by_methods(state, (ta_primitive_call){record, hint, ta_tag_prefix(TA_VOID), value})) {
-        if (state->hot.status == TA_TINYSCRIPT_UNSUPPORTED || state->hot.pending_error) return false;
-        /* OrdinaryToPrimitive: neither method callable is a TypeError; a native that converts nothing here is refused. */
-        for (unsigned id = TA_NATIVE_TOSTRING, attempt = 0; attempt < 2; ++attempt, id = TA_NATIVE_VALUEOF) {
-            ta_key name = ta_native_key(id);
-            uint64_t method = ta_tag_prefix(TA_VOID);
-            if (ta_record_lookup(state, (ta_record_key){record, &name}, &method) && ta_callable((ta_binary64){.bits = method}))
-                return ta_unsupported(state, "an object converted by its own toString or valueOf");
-        }
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert object to primitive value");
-    }
+    if (!ta_primitive_by_methods(state, (ta_primitive_call){record, hint, ta_tag_prefix(TA_VOID), value}))
+        return ta_primitive_unconverted(state, record);
     uint8_t kind = ta_tag_kind(value->bits);
     if (kind != TA_OBJECT_TAG_TEXT && kind != TA_ERROR_TEXT && kind != TA_BOXED_PRIMITIVE_TEXT) return true;
     if (!ta_value_string(state, *value)) return false;

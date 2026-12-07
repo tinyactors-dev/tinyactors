@@ -29,7 +29,7 @@ built-ins/AggregateError/newtarget-proto-custom.js
 built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 
-# built-ins/Array: 274 failing (0 run now: none; 274 not run)
+# built-ins/Array: 272 failing (wrong-output 88, runtime-error 184); most often unsupported runtime operation
 built-ins/Array/fromAsync/async-iterable-async-mapped-awaits-once.js
 built-ins/Array/fromAsync/async-iterable-input-does-not-await-input.js
 built-ins/Array/fromAsync/async-iterable-input-iteration-err.js
@@ -139,7 +139,6 @@ built-ins/Array/prototype/at/index-argument-tointeger.js
 built-ins/Array/prototype/concat/Array.prototype.concat_array-like-length-to-string-throws.js
 built-ins/Array/prototype/concat/Array.prototype.concat_array-like-length-value-of-throws.js
 built-ins/Array/prototype/concat/Array.prototype.concat_array-like-primitive-non-number-length.js
-built-ins/Array/prototype/concat/Array.prototype.concat_array-like-to-length-throws.js
 built-ins/Array/prototype/concat/Array.prototype.concat_large-typed-array.js
 built-ins/Array/prototype/concat/Array.prototype.concat_length-throws.js
 built-ins/Array/prototype/concat/Array.prototype.concat_sloppy-arguments-throws.js
@@ -182,7 +181,6 @@ built-ins/Array/prototype/fill/typed-array-resize.js
 built-ins/Array/prototype/filter/create-proxy.js
 built-ins/Array/prototype/filter/create-revoked-proxy.js
 built-ins/Array/prototype/flat/proxy-access-count.js
-built-ins/Array/prototype/flat/symbol-object-create-null-depth-throws.js
 built-ins/Array/prototype/flat/target-array-non-extensible.js
 built-ins/Array/prototype/flat/target-array-with-non-configurable-property.js
 built-ins/Array/prototype/flat/target-array-with-non-writable-property.js
@@ -457,7 +455,7 @@ built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/throw-rejected-return.js
 built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/throw-return-getter.js
 built-ins/AsyncIteratorPrototype/Symbol.asyncDispose/throw-return.js
 
-# built-ins/BigInt: 23 failing (runtime-error 23); most often unsupported runtime operation: converting an object whose Symbol.toPrimitive is guest code, where no guest frame runs it
+# built-ins/BigInt: 22 failing (runtime-error 22); most often unsupported runtime operation: converting an object whose Symbol.toPrimitive is guest code, where no guest frame runs it
 built-ins/BigInt/asIntN/bigint-tobigint-errors.js
 built-ins/BigInt/asIntN/bigint-tobigint-toprimitive.js
 built-ins/BigInt/asIntN/bigint-tobigint-wrapped-values.js
@@ -478,7 +476,6 @@ built-ins/BigInt/infinity-throws-rangeerror.js
 built-ins/BigInt/nan-throws-rangeerror.js
 built-ins/BigInt/negative-infinity-throws.rangeerror.js
 built-ins/BigInt/prototype/toString/length.js
-built-ins/BigInt/prototype/toString/radix-tointegerorinfinity-throws-toprimitive-or-bigint.js
 built-ins/BigInt/tostring-throws.js
 built-ins/BigInt/valueof-throws.js
 
@@ -571,7 +568,7 @@ built-ins/DataView/return-abrupt-tonumber-byteoffset.js
 built-ins/DataView/toindex-bytelength.js
 built-ins/DataView/toindex-byteoffset.js
 
-# built-ins/Date: 31 failing (runtime-error 31); most often uncaught exception: Error: result is not NaN Expected SameValue(«NaN», «NaN») to be false
+# built-ins/Date: 30 failing (runtime-error 30); most often uncaught exception: Error: result is not NaN Expected SameValue(«NaN», «NaN») to be false
 built-ins/Date/prototype/setDate/date-value-read-before-tonumber-when-date-is-invalid.js
 built-ins/Date/prototype/setDate/date-value-read-before-tonumber-when-date-is-valid.js
 built-ins/Date/prototype/setHours/date-value-read-before-tonumber-when-date-is-invalid.js
@@ -600,7 +597,6 @@ built-ins/Date/prototype/toJSON/invoke-abrupt.js
 built-ins/Date/prototype/toJSON/invoke-arguments.js
 built-ins/Date/prototype/toJSON/invoke-result.js
 built-ins/Date/prototype/toJSON/to-object.js
-built-ins/Date/prototype/toJSON/to-primitive-abrupt.js
 built-ins/Date/prototype/toJSON/to-primitive-symbol.js
 built-ins/Date/prototype/toJSON/to-primitive-value-of.js
 
@@ -698,12 +694,10 @@ built-ins/DisposableStack/prototype/use/throws-if-value-missing-Symbol.dispose.j
 built-ins/DisposableStack/prototype/use/throws-if-value-not-object.js
 built-ins/DisposableStack/undefined-newtarget-throws.js
 
-# built-ins/Error: 5 failing (runtime-error 5); most often execution trapped or output failed
+# built-ins/Error: 3 failing (runtime-error 3); most often execution trapped or output failed
 built-ins/Error/cause_abrupt.js
 built-ins/Error/constructor.js
-built-ins/Error/error-message-tostring-toprimitive.js
 built-ins/Error/prototype/toString/tostring-get-throws.js
-built-ins/Error/prototype/toString/tostring-message-throws-toprimitive.js
 
 # built-ins/FinalizationRegistry: 2 failing (runtime-error 2); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
 built-ins/FinalizationRegistry/prototype-from-newtarget-abrupt.js
@@ -1032,9 +1026,6 @@ built-ins/JSON/stringify/value-object-proxy.js
 
 # built-ins/Map: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected a Test262Error to be thrown but no exception was thrown at all
 built-ins/Map/get-set-method-failure.js
-
-# built-ins/NativeErrors: 1 failing (runtime-error 1); most often execution trapped or output failed
-built-ins/NativeErrors/nativeerror-tostring-message-throws-toprimitive.js
 
 # built-ins/Number: 2 failing (runtime-error 2); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js

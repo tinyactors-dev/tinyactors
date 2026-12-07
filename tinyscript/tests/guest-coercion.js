@@ -29,5 +29,10 @@ export function main() {
     const touch = {valueOf() { touches++; return 3; }};
     try { Symbol() * touch; return 16; } catch (e) { if (e.name !== "TypeError" || touches !== 0) return 17; }
     try { null[key]; return 18; } catch (e) { if (e.name !== "TypeError" || String(seq) !== "string,string,left,next,right,get") return 19; }
+    // No callable toString, valueOf or @@toPrimitive: a TypeError wherever a built-in converts (7.1.1.1).
+    const bare = Object.create(null);
+    const conversions = [() => String([bare]), () => [1, bare].join(), () => Number(bare), () => new Date(2020, bare),
+        () => Object.assign(new Error(), {message: bare}).toString()];
+    for (const convert of conversions) try { convert(); return 20; } catch (e) { if (e.name !== "TypeError") return 21; }
     return 0;
 }
