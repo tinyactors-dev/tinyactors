@@ -612,8 +612,8 @@ the plan, so update both in one commit):
 | p4-intl | done (2100cfc8) | Intl, built only when used, with host-supplied locale data, "en" without it |
 | p4-realms | done (19f56002) | Several realms over one heap: test262's createRealm |
 | p4-shared-memory | done (b9285761) | SharedArrayBuffer, Atomics and test262's $262.agent |
-| p5-wide-intrinsics | todo | Widen intrinsic ids from uint8_t (256 full) to uint16_t |
-| p5-bc-builtins-core | todo | Precompiled privileged bytecode built-ins pipeline, program/module split, and sync pilot |
+| p5-wide-intrinsics | done (fc252296a2f3) | Widen intrinsic ids from uint8_t (256 full) to uint16_t |
+| p5-bc-builtins-core | doing | Precompiled privileged bytecode built-ins pipeline, program/module split, and sync pilot |
 | p5-bc-proxy | todo | Generic ECMA-262 Proxy §10.5, Reflect, Object.* and namespace operations in bytecode |
 | p5-bc-arrays | todo | Array, TypedArray, Iterator, Collection and DisposableStack built-ins in bytecode |
 | p5-bc-regexp-json | todo | RegExp protocol and JSON reviver/replacer/toJSON built-ins in bytecode |
