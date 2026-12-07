@@ -142,6 +142,21 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
     if (id == TA_NATIVE_PROTO_FUNCTION_PROTOTYPE) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     if (id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE) {
         if (!ta_callable(receiver)) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
+        /* OrdinaryHasInstance's Get(C, "prototype") (7.3.22 step 4): a getter is guest code, which
+         * this restartable native journals. */
+        ta_key key = ta_fixed_key(TA_FIELD_PROTOTYPE);
+        ta_binary64 prototype = {.bits = ta_tag_prefix(TA_VOID)};
+        if (ta_object_type(ta_tag_kind(arg.bits)) && !ta_proxy_object(state, receiver)) {
+            ta_chain_lookup(state, (ta_key_query){receiver, &key}, &prototype.bits);
+            if (ta_tag_kind(prototype.bits) == TA_ACCESSOR) {
+                if (!ta_replay_getter(state, &(ta_getter_read){prototype.bits, receiver, "a prototype getter of a Symbol.hasInstance receiver"}, &prototype))
+                    return false;
+                if (!ta_object_type(ta_tag_kind(prototype.bits)))
+                    return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor prototype must be an object");
+                if (!ta_prototype_test(state, prototype, arg)) return false;
+                return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_unpack_scalar(ta_pop_slot(state))));
+            }
+        }
         if (!ta_push_slot(state, arg) || !ta_push_slot(state, receiver) || !ta_ordinary_instance(state)) return false;
         return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state)));
     }
@@ -713,6 +728,9 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform 'IsArray' on a proxy that has been revoked");
         return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(value.bits) == TA_ARRAY));
     }
+    /* Function.prototype.toString of a proxy that is not callable throws before it reads anything (20.2.3.5 step 4). */
+    if (id == TA_NATIVE_PROTO_FUNCTION_TOSTRING && receiver && !ta_callable(invocation->receiver))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "Function.toString requires a callable");
     if (!construct && ta_slot_native(id)) { /* Its this value's slot is checked first, without a trap. */
         if (receiver) return ta_language_error(state, TA_ERROR_TYPEERROR, "A Proxy has none of the built-in's internal slots");
         bool reached = false; /* A proxy only on the receiver's chain: the native reads its own slots. */
@@ -1183,6 +1201,31 @@ static bool ta_replay_start(ta_tinyscript_executor *state, const ta_replay_reque
 
 static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape);
 
+/* Function.prototype.apply's journal over a plain array-like list, whose length and index getters
+ * are guest code (CreateListFromArrayLike, d-native-coercion-replay): its window as the call laid it
+ * out (the function, apply, thisArg, the list), which its reads overwrite. */
+typedef struct {
+    ta_replay *journal;
+    ta_binary64 *frame;
+    ta_binary64 window[4];
+    uint32_t base, running;
+    bool again, truth_result;
+} ta_apply_journal;
+
+/* Closes the journal after apply's reads, which ok says succeeded. One that asked for a getter's
+ * value restores the window, and the replay driver calls the getter and apply again. */
+static bool ta_apply_close(ta_tinyscript_executor *state, ta_apply_journal *open, bool ok)
+{
+    ta_replay *journal = open->journal;
+    if (journal == NULL) return ok;
+    state->replay = open->journal = NULL;
+    if (ok || !journal->requested || state->hot.status != TA_TINYSCRIPT_UNSUPPORTED || state->hot.pending_error) return ok;
+    state->hot.status = open->running;
+    for (uint32_t i = 0; i < 4; ++i) open->frame[i] = open->window[i];
+    return ta_replay_start(state, &(ta_replay_request){journal, open->frame, 2, open->base,
+        {.width = 2, .counted = true, .replayed = open->again}, open->truth_result});
+}
+
 /* A built-in constructed with a new.target of another guest realm whose prototype property is no
  * object takes its default prototype from that realm (GetPrototypeFromConstructor, ECMA-262 10.1.14
  * step 4): it runs there, under a realm native's bridge (ta_call_native finishes it). A prototype
@@ -1500,11 +1543,24 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             ta_binary64 list = count > 1 ? frame[3] : undef;
             uint8_t kind = ta_tag_kind(list.bits);
             uint64_t length = 0;
+            /* The first forward's list: a retry of its window reads on from the journal. */
+            ta_replay journal;
+            ta_apply_journal open;
+            open.journal = NULL; /* Only this: the rest is set when it opens. */
+            if (__builtin_expect(kind == TA_RECORD && forwards == 1 && state->replay == NULL, 0)) {
+                journal = (ta_replay){0};
+                if (shape.replayed && !ta_replay_resume(state, &journal, 2)) return false;
+                open = (ta_apply_journal){&journal, frame, {target, ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_FUNCTION_APPLY), frame[0], list},
+                    base, state->hot.status, shape.replayed, truth_result};
+                shape.replayed = false; /* The window's native is apply's target, not apply. */
+                state->replay = &journal;
+            }
             if (kind != TA_NULL && kind != TA_VOID) {
                 if (!ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Argument list must be an object");
-                if (!ta_array_like_length(state, list, &length)) return false;
+                if (!ta_array_like_length(state, list, &length)) return ta_apply_close(state, &open, false);
                 bool fits = ta_apply_list_fits(state, list, length);
                 bool runs = fits && length > TA_WIDE_APPLY_RUN && ta_applies_in_runs(target);
+                if ((length > room || runs) && !ta_apply_close(state, &open, true)) return false;
                 if (length > room || runs) {
                     /* Long: a native that takes its arguments in runs, or, past the value stack's room,
                      * a guest function, which takes those past its width in an overflow array. */
@@ -1518,8 +1574,14 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             count = (uint32_t)length;
             for (uint32_t i = width; i < count; ++i) frame[2 + i] = undef;
             ta_cover_window(state, frame + 2 + count);
-            for (uint32_t i = 0; i < count; ++i)
-                if (!ta_array_like_index(state, (ta_index_read){.receiver = list, .index = i}, &frame[2 + i].bits)) return false;
+            for (uint32_t i = 0; i < count; ++i) {
+                ta_binary64 *slot = &frame[2 + i];
+                if (!ta_array_like_index(state, (ta_index_read){list, i, open.journal != NULL}, &slot->bits) ||
+                    (ta_tag_kind(slot->bits) == TA_ACCESSOR &&
+                        !ta_replay_getter(state, &(ta_getter_read){slot->bits, list, "a built-in reading an index getter"}, slot)))
+                    return ta_apply_close(state, &open, false);
+            }
+            if (!ta_apply_close(state, &open, true)) return false;
         }
     }
     if (ta_tag_kind(frame[1].bits) == TA_FUNCTION) {

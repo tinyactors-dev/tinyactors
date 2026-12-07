@@ -150,15 +150,18 @@ bool ta_make_bound(ta_tinyscript_executor *state, ta_binary64 target, ta_native_
     uint32_t count = args.count ? args.count - 1 : 0;
     ta_key size = ta_fixed_key(TA_FIELD_LENGTH), name = ta_fixed_key(TA_FIELD_NAME);
     double length = 0;
-    /* Get(Target, "length") and Get(Target, "name") (20.2.3.2 steps 4, 6): a getter is guest code. */
-    uint64_t named = ta_tag_prefix(TA_VOID);
+    /* Get(Target, "length") and Get(Target, "name") (20.2.3.2 steps 4, 6): a getter is guest code,
+     * which bind, a restartable native, journals; elsewhere it is refused. Nothing is made before. */
+    static const char accessor[] = "Function.prototype.bind of a function whose length or name is an accessor (a native calls no guest code)";
+    ta_binary64 named = {.bits = ta_tag_prefix(TA_VOID)};
     bool sized = ta_record_own(source, &size, &value.bits);
-    ta_chain_lookup(state, (ta_key_query){target, &name}, &named);
-    if ((sized && ta_tag_kind(value.bits) == TA_ACCESSOR) || ta_tag_kind(named) == TA_ACCESSOR)
-        return ta_unsupported(state, "Function.prototype.bind of a function whose length or name is an accessor (a native calls no guest code)");
+    if (sized && ta_tag_kind(value.bits) == TA_ACCESSOR &&
+        !ta_replay_getter(state, &(ta_getter_read){value.bits, target, accessor}, &value)) return false;
+    ta_chain_lookup(state, (ta_key_query){target, &name}, &named.bits);
+    if (ta_tag_kind(named.bits) == TA_ACCESSOR && !ta_replay_getter(state, &(ta_getter_read){named.bits, target, accessor}, &named)) return false;
     if (sized && ta_tag_kind(value.bits) == TA_NUMBER && value.number > count)
         length = ta_round_integral(TA_OP_F64_TRUNC, value.number) - count;
-    value.bits = named;
+    value = named;
     uint32_t first = ta_stack_depth(state);
     if (!ta_ascii_value(state, ta_text("bound "))) return false;
     ta_stack_at(state, first)->number = ta_unpack_scalar(*ta_stack_at(state, first));

@@ -1633,11 +1633,11 @@ return -1;</body></method>
     <entry id="138" name="PROTO_FUNCTION_PROTOTYPE"/>
     <entry id="139" name="PROTO_FUNCTION_CALL"/>
     <entry id="140" name="PROTO_FUNCTION_APPLY"/>
-    <entry id="141" name="PROTO_FUNCTION_HASINSTANCE"/>
+    <entry id="141" name="PROTO_FUNCTION_HASINSTANCE" restartable="true"/>
     <entry id="142" name="STATIC_REFLECT_DELETEPROPERTY" restartable="true"/>
     <entry id="143" name="STATIC_OBJECT_DEFINEPROPERTY" restartable="true"/>
     <entry id="144" name="STATIC_REFLECT_DEFINEPROPERTY" restartable="true"/>
-    <entry id="145" name="PROTO_FUNCTION_BIND"/>
+    <entry id="145" name="PROTO_FUNCTION_BIND" restartable="true"/>
     <entry id="146" name="STATIC_REFLECT_SET" restartable="true"/>
     <entry id="147" name="STATIC_OBJECT_FREEZE"/>
     <entry id="148" name="STATIC_OBJECT_SEAL"/>

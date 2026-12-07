@@ -36,15 +36,10 @@ built-ins/AsyncFunction/proto-from-ctor-realm.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js
 
-# built-ins/Function: 8 failing (runtime-error 8); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Function: 3 failing (runtime-error 3); most often unsupported runtime operation: constructing a Proxy with a get trap and no construct trap (its prototype would be read through the trap)
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy-realm.js
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy.js
-built-ins/Function/prototype/Symbol.hasInstance/this-val-poisoned-prototype.js
 built-ins/Function/prototype/Symbol.hasInstance/value-get-prototype-of-err.js
-built-ins/Function/prototype/apply/get-index-abrupt.js
-built-ins/Function/prototype/apply/get-length-abrupt.js
-built-ins/Function/prototype/bind/instance-name-error.js
-built-ins/Function/prototype/toString/proxy-non-callable-throws.js
 
 # built-ins/GeneratorFunction: 2 failing (runtime-error 2); most often uncaught exception: Error: Expected SameValue(«[object GeneratorFunction]», «[object GeneratorFunction]») to be true
 built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
@@ -92,14 +87,8 @@ built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-valid-index-prototy
 built-ins/TypedArrayConstructors/internals/Set/key-is-canonical-invalid-index-prototype-chain-set.js
 built-ins/TypedArrayConstructors/internals/Set/key-is-valid-index-prototype-chain-set.js
 
-# harness: 4 failing (runtime-error 4); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
-
-# intl402/Intl: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
-
 # intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js
-
-# intl402/NumberFormat: 2 failing (unsupported 2); most often test: outside the supported profile: not lowered yet: spread_element
 
 # language/comments: 5 failing (runtime-error 3, timeout 2); most often uncaught exception: SyntaxError: expected private_property_identifier or `}` here
 language/comments/S7.4_A5.js

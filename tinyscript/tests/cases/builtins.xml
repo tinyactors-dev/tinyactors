@@ -1355,4 +1355,30 @@ export function main() {
 }</file>
     <command args="run writes.js"><stdout>"TypeError,TypeError,TypeError,1200/false/gift/final//0,TypeError,TypeError,TypeError,1300/false/gift/final//1,TypeError,TypeError,TypeError,1400/false/gift/final//2"</stdout></command>
   </case>
+  <case id="apply-and-bind-run-getters">
+    <description>Function.prototype.apply reads an array-like's length and indices through their getters, in order, and Function.prototype.bind reads its target's length and name through theirs; a getter that throws throws from the call.</description>
+    <file name="main.js">const reads = [];
+const lines = {
+    get length() { reads.push("length"); return 3; },
+    0: "order-7",
+    get 1() { reads.push("1"); return 2; },
+};
+function summarize(order, quantity, note) { return `${this.currency} ${order} x${quantity} ${note}`; }
+console.log(summarize.apply({ currency: "EUR" }, lines), reads.join(","));
+function charge(payment, amount, currency) {}
+Object.defineProperty(charge, "name", { get() { return "chargeCard"; } });
+Object.defineProperty(charge, "length", { get() { return 3; } });
+const bound = charge.bind(null, "payment-1");
+console.log(bound.name, bound.length);
+try {
+    summarize.apply(null, { length: 1, get 0() { throw new Error("order withdrawn"); } });
+} catch (error) {
+    console.log(error.message);
+}
+</file>
+    <command args="run main.js"><stdout>EUR order-7 x2 undefined length,1
+bound chargeCard 2
+order withdrawn
+</stdout></command>
+  </case>
 </cases>
