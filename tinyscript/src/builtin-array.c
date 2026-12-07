@@ -1412,6 +1412,19 @@ bool ta_visitor_route(ta_tinyscript_executor *state, ta_visitor_call *call)
             else call->list = rest;
             return true;
         }
+        case TA_NATIVE_PROTO_STRING_TOLOCALELOWERCASE: case TA_NATIVE_PROTO_STRING_TOLOCALEUPPERCASE:
+        case TA_NATIVE_PROTO_STRING_LOCALECOMPARE: {
+            /* The receiver, and localeCompare's that, convert in guest code; the locales and options
+             * are Intl's to read (an array or an Intl.Locale is no string to convert). */
+            uint8_t kinds[2] = {ta_tag_kind(receiver.bits), call->id == TA_NATIVE_PROTO_STRING_LOCALECOMPARE ? ta_tag_kind(first.bits) : TA_VOID};
+            call->route = kinds[0] == TA_SYMBOL || ta_object_type(kinds[0]) || kinds[1] == TA_SYMBOL || ta_object_type(kinds[1]);
+            if (!call->route || call->id != TA_NATIVE_PROTO_STRING_LOCALECOMPARE) return true;
+            /* localeCompare(that, locales, options): the guest body takes the last two as one array. */
+            if (!ta_array_from_arguments(state, (ta_native_arguments){call->frame + 3, call->count ? call->count - 1 : 0}, false))
+                return false;
+            call->option = ta_pop_slot(state);
+            return true;
+        }
         default: break;
     }
     if (ta_native_method_at(call->id)->owner == TA_STRING) {

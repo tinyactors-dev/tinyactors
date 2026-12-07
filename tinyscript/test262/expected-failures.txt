@@ -1747,11 +1747,6 @@ intl402/Segmenter/constructor/supportedLocalesOf/locales-specific.js
 intl402/Segmenter/constructor/supportedLocalesOf/options-toobject.js
 intl402/Segmenter/ctor-custom-get-prototype-poison-throws.js
 
-# intl402/String: 3 failing (runtime-error 3); most often uncaught exception: Error: Expected a RangeError to be thrown but no exception was thrown at all
-intl402/String/prototype/localeCompare/throws-same-exceptions-as-Collator.js
-intl402/String/prototype/toLocaleLowerCase/validates-all-locale-identifiers.js
-intl402/String/prototype/toLocaleUpperCase/validates-all-locale-identifiers.js
-
 # intl402/Temporal: 418 failing (runtime-error 418); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
 intl402/Temporal/Duration/compare/relativeto-hour.js
 intl402/Temporal/Duration/compare/relativeto-sub-minute-offset.js
