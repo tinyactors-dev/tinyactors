@@ -1400,6 +1400,44 @@ static uint8_t *runtime_image(ta_tinyscript_bytes *image)
     return converted;
 }
 
+/* An unsigned LEB128 at *at, before end; 0 when it is cut short or too wide. */
+static int read_leb(const uint8_t **at, const uint8_t *end, size_t *value)
+{
+    *value = 0;
+    for (unsigned shift = 0; *at < end && shift < 35; shift += 7) {
+        uint8_t byte = *(*at)++;
+        *value |= (size_t)(byte & 0x7f) << shift;
+        if (!(byte & 0x80)) return 1;
+    }
+    return 0;
+}
+
+/* A custom section to look for: the one of that name, or with prefix, the first whose name starts so. */
+typedef struct {
+    const char *name;
+    bool prefix;
+} section_query;
+
+/* A WebAssembly binary's custom section: its payload, inside binary, or data NULL when there is none
+ * (or binary is not WebAssembly). */
+static ta_tinyscript_bytes custom_section(ta_tinyscript_bytes binary, section_query query)
+{
+    static const uint8_t magic[4] = {0, 'a', 's', 'm'};
+    if (binary.length < 8 || memcmp(binary.data, magic, sizeof magic) != 0) return (ta_tinyscript_bytes){0};
+    const uint8_t *at = binary.data + 8, *end = binary.data + binary.length;
+    size_t wanted = strlen(query.name), size, length;
+    while (at < end) {
+        uint8_t id = *at++;
+        if (!read_leb(&at, end, &size) || size > (size_t)(end - at)) break;
+        const uint8_t *next = at + size;
+        if (id == 0 && read_leb(&at, next, &length) && length <= (size_t)(next - at) &&
+            (query.prefix ? length >= wanted : length == wanted) && memcmp(at, query.name, wanted) == 0)
+            return (ta_tinyscript_bytes){at + length, (size_t)(next - at) - length};
+        at = next;
+    }
+    return (ta_tinyscript_bytes){0};
+}
+
 static int process_image(const command *options, ta_tinyscript_bytes image, int disassemble)
 {
     uint8_t *converted = runtime_image(&image);
@@ -1425,6 +1463,11 @@ static int process_image(const command *options, ta_tinyscript_bytes image, int 
             fprintf(stderr, "tinyscript: preparing the image needs more than %zu MiB (--max-memory raises the cap)\n", size >> 20);
         if (result.diagnostic.message != NULL)
             fprintf(stderr, "tinyscript: image byte %u: %s\n", result.diagnostic.offset, result.diagnostic.message);
+        /* WebAssembly without any of tinyscript's sections is some other compiler's module. */
+        if (image.length >= 8 && memcmp(image.data, "\0asm", 4) == 0 &&
+            custom_section(image, (section_query){"tinyscript.", true}).data == NULL)
+            fputs("tinyscript: this WebAssembly module is not a tinyscript image: run it with Node.js, Wasmtime "
+                  "or another WebAssembly host\n", stderr);
         free(workspace);
         free(converted);
         return 1;
@@ -1701,8 +1744,8 @@ static int parse_arguments(command *options, argument_list list)
         options->program_argument_count = (uint32_t)(list.count - first);
         break;
     }
-    /* --help answers whatever else the command line lacks. */
-    return options->flags.help || check_arguments(options);
+    /* --help and --version answer whatever else the command line lacks. */
+    return options->flags.help || options->flags.version || check_arguments(options);
 }
 
 /* All of a stream, as standard input gives a program. */
@@ -1752,6 +1795,25 @@ static char *beside_tool(const char *tool, const char *name)
     return path;
 }
 
+/* An image file as the engine prepares it. A standalone module (build --target wasm-host: the
+ * program linked with the runtime) carries the program's own module in its tinyscript.module
+ * section, which runs here as it would beside the runtime. */
+static ta_tinyscript_bytes read_image(const char *path)
+{
+    ta_tinyscript_bytes image = read_file(path);
+    if (image.data == NULL) {
+        fprintf(stderr, "tinyscript: cannot read %s: %s\n", path, strerror(errno));
+        return image;
+    }
+    ta_tinyscript_bytes embedded = custom_section(image, (section_query){"tinyscript.module", false});
+    if (embedded.data == NULL || custom_section(image, (section_query){"tinyscript.abi", false}).data != NULL) return image;
+    uint8_t *copy = malloc(embedded.length + 1);
+    if (copy != NULL) memcpy(copy, embedded.data, embedded.length);
+    else message("could not allocate the standalone module's program");
+    free((void *)image.data);
+    return (ta_tinyscript_bytes){copy, embedded.length};
+}
+
 /* FILE as an image (.wasm) or a source; a source given as text when options->source holds one. */
 static ta_tinyscript_bytes program_image(const command *options)
 {
@@ -1759,9 +1821,7 @@ static ta_tinyscript_bytes program_image(const command *options)
         const char *entry = NULL;
         return compile(options, &entry);
     }
-    ta_tinyscript_bytes image = read_file(options->path);
-    if (image.data == NULL) fprintf(stderr, "tinyscript: cannot read %s: %s\n", options->path, strerror(errno));
-    return image;
+    return read_image(options->path);
 }
 
 static int run_action(command *options)
@@ -1898,6 +1958,8 @@ int main(int count, char **arguments)
         code = 1;
     } else if (options.flags.help) {
         code = fputs(options.named ? options.spec->help : cli_help, stdout) < 0;
+    } else if (options.flags.version) {
+        code = fputs(cli_version, stdout) < 0;
     } else {
         switch (options.spec->action) {
         case CLI_ACTION_RUN: code = run_action(&options); break;

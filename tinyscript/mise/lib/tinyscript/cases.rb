@@ -149,13 +149,15 @@ module Tinyscript
       text.sub(/\n[ \t]*\z/, "\n")
     end
 
-    def execute(scratch, argv)
-      stdout, stderr, status = Open3.capture3(@binary, *argv, chdir: scratch, binmode: true)
+    # stdin: the command's standard input (a <stdin>, laid out as a file's text), empty without one.
+    def execute(scratch, argv, stdin = nil)
+      stdout, stderr, status = Open3.capture3(@binary, *argv, chdir: scratch, binmode: true,
+                                              stdin_data: stdin ? trim(stdin) : '')
       { stdout: stdout, stderr: stderr, status: status }
     end
 
     def command(scratch, step)
-      result = execute(scratch, step['argv'])
+      result = execute(scratch, step['argv'], step['stdin'])
       shown = "tinyscript #{step['argv'].join(' ')}"
       messages = []
       expectations = step['expect']

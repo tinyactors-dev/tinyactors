@@ -56,12 +56,12 @@ array {
           local:attributes($s),
           if ($s/self::file or $s/self::append or $s/self::files) then map { "parts": local:parts($s) } else (),
           if ($s/self::command)
-          then map {
+          then (map {
             "argv": array {
               if ($s/@args) then tokenize(normalize-space($s/@args), " ") else $s/arg/string()
             },
-            "expect": local:expectations($s/(* except arg))
-          }
+            "expect": local:expectations($s/(* except (arg, stdin)))
+          }, if ($s/stdin) then map { "stdin": string($s/stdin) } else ())
           else ()
         ))
       }

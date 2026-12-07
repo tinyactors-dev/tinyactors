@@ -156,8 +156,10 @@ $(BUILD)/cli.valid: spec/cli.xml spec/cli-callers.xml spec/cli.xsd | $(BUILD)
 	$(SXML) validate --schema=spec/cli.xsd spec/cli.xml spec/cli-callers.xml
 	touch $@
 
-$(BUILD)/cli.inc: spec/cli.xml spec/cli.xsl | $(BUILD)/cli.valid
-	$(SXML) transform --force --output=$@ spec/cli.xsl $<
+# --version prints TINYSCRIPT_VERSION when a release build sets it, else the specification's version with -dev.
+TINYSCRIPT_VERSION ?=
+$(BUILD)/cli.inc: spec/cli.xml spec/cli.xsl spec/tinyscript.xml | $(BUILD)/cli.valid
+	$(SXML) transform --force --param=version='$(TINYSCRIPT_VERSION)' --output=$@ spec/cli.xsl $<
 
 $(BUILD) $(BUILD)/parse:
 	mkdir -p $@

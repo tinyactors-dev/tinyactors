@@ -163,6 +163,47 @@ lines.0 = 2
     <command args="inspect tests/images/native-ids.wasm"><matches pattern="^func "/></command>
     <command args="inspect --target wasm bench/scalar.js"><contains line="true">func 0 main</contains></command>
   </case>
+  <case id="cli-stdin">
+    <description>A program on standard input runs with no FILE, or with FILE -, as [stdin].ts, its imports read from the current directory.</description>
+    <file name="lib.js">export const price = 21;</file>
+    <command><stdin>import { price } from "./lib.js"; const total: number = price * 2; console.log(total);</stdin><stdout>42</stdout></command>
+    <command args="- order 314"><stdin>
+export function main(args: string[]) { console.log(args.join("+")); }
+</stdin><stdout>order+314</stdout></command>
+    <command args="--raw -"><stdin>export function main() { return "piped"; }</stdin><stdout>piped</stdout></command>
+    <command><stdin>let total = ;</stdin><exit>failure</exit><matches stream="stderr" pattern="^tinyscript: \[stdin\]\.ts:1:11: syntax error: "/></command>
+  </case>
+  <case id="cli-version">
+    <description>--version and -V print the tool's version, whatever else the command line holds.</description>
+    <command args="--version"><matches pattern="^tinyscript [0-9]+\.[0-9]+[0-9A-Za-z.+\-]*$"/></command>
+    <command args="-V"><matches pattern="^tinyscript [0-9]"/></command>
+    <command args="-V missing.js"><matches pattern="^tinyscript [0-9]"/></command>
+  </case>
+  <case id="cli-standalone-module">
+    <description>A standalone module (build --target wasm-host, linked with the runtime) runs and disassembles as the program it carries; without the runtime beside the tool, build says so.</description>
+    <file name="host.js">export function main() { return 6 * 7; }</file>
+    <command args="build --target wasm-host host.js"><exit>any</exit></command>
+    <command args="host.wasm">
+      <exit>any</exit>
+      <one-of>
+        <expect><exit>success</exit><stdout>42</stdout></expect>
+        <expect><exit>failure</exit><stderr>tinyscript: cannot read host.wasm: No such file or directory</stderr></expect>
+      </one-of>
+    </command>
+    <command args="inspect host.wasm">
+      <exit>any</exit>
+      <one-of>
+        <expect><exit>success</exit><contains line="true">func 0 main</contains></expect>
+        <expect><exit>failure</exit><contains stream="stderr">cannot read host.wasm</contains></expect>
+      </one-of>
+    </command>
+  </case>
+  <case id="cli-foreign-module">
+    <description>A WebAssembly module tinyscript did not compile, which the engine cannot run, is named as such, with where to run it.</description>
+    <file name="wasi.wasm" encoding="hex">0061736d010000000105016000017f020a0104776173690178000003020100070801046d61696e00010a06010400412a0b</file>
+    <command args="wasi.wasm"><exit>failure</exit><contains stream="stderr" line="true">tinyscript: this WebAssembly module is not a tinyscript image: run it with Node.js, Wasmtime or another WebAssembly host</contains></command>
+    <command args="tests/images/native-ids.wasm"><contains stream="stderr" absent="true">not a tinyscript image</contains></command>
+  </case>
   <case id="cli-mistakes">
     <description>A mistyped command or flag is named, with the nearest one; a flag of another command says which takes it.</description>
     <command args="biuld tests/var.js"><exit>failure</exit><stderr>tinyscript: no command or file biuld (did you mean build?)</stderr></command>

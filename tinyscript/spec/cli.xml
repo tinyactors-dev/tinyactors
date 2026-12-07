@@ -11,7 +11,7 @@
   with replaced-by=. spec/cli-callers.xml lists who still calls them.
 -->
   <summary>Run, build, check and inspect strict JavaScript and erasable TypeScript.</summary>
-  <description>A FILE is a .js, .mjs, .cjs or .ts source, a directory (its index.ts or index.js), or an image (.wasm). A source is a module; its main export, when it has one, is called with the arguments after FILE, and what it returns is printed as JSON. Name a file that shares a command's name as ./NAME.</description>
+  <description>A FILE is a .js, .mjs, .cjs or .ts source, a directory (its index.ts or index.js), or an image (.wasm), a standalone module build --target wasm-host wrote included. A source is a module; its main export, when it has one, is called with the arguments after FILE, and what it returns is printed as JSON. Name a file that shares a command's name as ./NAME.</description>
 
   <options>
     <option name="eval" short="e" type="text" value="CODE">
@@ -69,6 +69,9 @@
     <option name="help" short="h" type="flag">
       <summary>show this help</summary>
     </option>
+    <option name="version" short="V" type="flag">
+      <summary>print the version</summary>
+    </option>
   </options>
 
   <commands>
@@ -81,6 +84,7 @@
       <uses option="script"/><uses option="global"/>
       <uses option="target"/><uses option="max-memory"/>
       <uses option="locale-data"/><uses option="time-zone-data"/>
+      <uses option="version"/>
       <example command="tinyscript app.ts">run app.ts</example>
       <example command="tinyscript examples/cli hello world">run a directory with two arguments</example>
       <example command="tinyscript app.wasm">run an image</example>

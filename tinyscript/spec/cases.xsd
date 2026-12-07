@@ -22,8 +22,10 @@
                 writes N files, {i} in the name and <i/> in the text the
                 file's number: modules made by repetition.
     <command>   one invocation of the tool: args= split on spaces, or one
-                <arg> each when an argument holds a space. Its children are
-                what it must give:
+                <arg> each when an argument holds a space; <stdin>, first,
+                is its standard input (laid out as a file's text; without
+                it the input is empty). Its other children are what it
+                must give:
                   <exit>       success (the default), failure, any, or a status
                   <stdout>,    the whole stream, its trailing newlines ignored
                   <stderr>     (exact="true": byte for byte), the text or a
@@ -138,6 +140,7 @@
 
   <xs:complexType name="command">
     <xs:sequence>
+      <xs:element name="stdin" type="xs:string" minOccurs="0"/>
       <xs:element name="arg" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
       <xs:group ref="expectation" minOccurs="0" maxOccurs="unbounded"/>
     </xs:sequence>

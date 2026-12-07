@@ -5,6 +5,12 @@
                 xmlns:cli="urn:tinyscript:cli" exclude-result-prefixes="#all" version="3.0">
   <xsl:output method="text"/>
 
+  <!-- The version the version flag prints: a release build passes it (make TINYSCRIPT_VERSION=1.2.3);
+       any other build is the specification's version, marked -dev. -->
+  <xsl:param name="version" select="''"/>
+  <xsl:variable name="printed-version" select="if (normalize-space($version)) then normalize-space($version)
+    else doc('tinyscript.xml')/tinyscript/@version || '-dev'"/>
+
   <!-- The help's width, and the indentation of its tables. -->
   <xsl:variable name="width" select="80"/>
   <xsl:variable name="indent" select="'  '"/>
@@ -266,5 +272,6 @@ typedef struct {
       '',
       @program || ' help COMMAND shows a command''s flags and examples.'), '&#xA;') || '&#xA;'"/>
     <xsl:value-of select="'static const char cli_help[] =&#xA;    ' || cli:string($help) || ';&#xA;'"/>
+    <xsl:value-of select="'static const char cli_version[] = ' || cli:string(@program || ' ' || $printed-version || '&#xA;') || ';&#xA;'"/>
   </xsl:template>
 </xsl:stylesheet>
