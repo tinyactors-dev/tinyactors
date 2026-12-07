@@ -519,6 +519,7 @@ typedef struct tp_instruction {
     uint32_t aux2;     /* alias (MATCH/CALL), repeat max, template rule index   */
     uint16_t op;       /* tp_vm_op                                              */
     uint16_t flags;    /* TP_BC_FLAG_* and CALL slot_count in high byte         */
+    uint32_t fast_id;  /* 1-based index into program->fast->entries[], or 0     */
 } tp_instruction;
 
 /* ** Precomputed choice dispatch descriptor for TP_VM_CHOICE.
@@ -591,6 +592,56 @@ typedef struct tp_rule_target {
     int      has_alias;
 } tp_rule_target;
 
+typedef enum tp_tail_kind {
+    TP_TAIL_NONE   = 0,
+    TP_TAIL_DIRECT = 1,
+    TP_TAIL_CHOICE = 2
+} tp_tail_kind;
+
+typedef struct tp_tail_query {
+    const uint32_t *reachable_symbols; /* NULL = all grammar rules */
+    uint32_t        reachable_count;
+    uint32_t        symbol;
+} tp_tail_query;
+
+typedef struct tp_tail_plan {
+    uint8_t        kind;
+    uint32_t       direct_symbol;
+    tp_choice_plan choice;
+    uint64_t       tail_mask;
+    uint32_t       target_symbols[64];
+    uint32_t       alt_count;
+} tp_tail_plan;
+
+typedef struct tp_ladder_step {
+    uint32_t     symbol;
+    uint32_t     rule_index;
+    uint32_t     head_field;
+    int          has_head_field;
+    const tp_ir *tail;
+    uint32_t     seq_unwrap_depth;
+    uint8_t      union_bits[32];
+    uint32_t     union_mask_id; /* populated by AOT when interning masks */
+} tp_ladder_step;
+
+typedef struct tp_ladder {
+    tp_ladder_step *steps;
+    uint32_t        length;
+    uint32_t        base_symbol;
+} tp_ladder;
+
+typedef struct tp_ladder_spec {
+    const tinyparse_grammar *grammar;
+    const uint32_t          *reachable_symbols; /* NULL = all grammar rules */
+    uint32_t                 reachable_count;
+    int                      uses_slots;
+} tp_ladder_spec;
+
+typedef struct tp_ladder_set {
+    tp_ladder *ladders;
+    uint32_t   count;
+} tp_ladder_set;
+
 const tp_ir *tp_plan_unwrap_single_seq(const tp_ir *ir);
 uint32_t tp_plan_mask_popcount(const uint8_t *bits, uint32_t *single_byte);
 int tp_plan_mask_disjoint_bytes(const uint8_t *mask, const uint8_t *bytes256);
@@ -602,6 +653,61 @@ void tp_plan_build_choice(tp_ir *const *alts, uint32_t count,
                           tp_choice_plan *out);
 int tp_plan_build_extras(tp_arena *arena, tp_extras_plan_spec spec,
                          tp_extras_plan *out);
+void tp_plan_analyze_tail(const tinyparse_grammar *grammar,
+                          tp_tail_query query, tp_tail_plan *out);
+int tp_plan_detect_ladders(tp_arena *arena, tp_ladder_spec spec,
+                           tp_ladder_set *out);
+
+/* ** Lazily built VM fast-call metadata (tail-call dispatch & collapsed
+** precedence ladders) cached on dynamic tp_program instances. Frozen static
+** programs leave `fast' NULL and fall back to standard TP_VM_CALL. */
+typedef enum tp_vm_fast_kind {
+    TP_VM_FAST_NONE        = 0,
+    TP_VM_FAST_TAIL_DIRECT = 1,
+    TP_VM_FAST_TAIL_CHOICE = 2,
+    TP_VM_FAST_LADDER      = 3
+} tp_vm_fast_kind;
+
+typedef struct tp_vm_rule_target {
+    uint32_t body_pc;
+    uint32_t symbol;
+    uint16_t call_flags;
+    uint16_t _pad;
+    uint32_t fast_id;
+} tp_vm_rule_target;
+
+typedef struct tp_vm_ladder_step_rt {
+    uint32_t symbol;
+    uint32_t head_field;
+    uint8_t  has_head_field;
+    uint8_t  union_peek_ok;
+    uint8_t  union_bits[32];
+    uint32_t tail_pc;
+} tp_vm_ladder_step_rt;
+
+typedef struct tp_vm_ladder_rt {
+    tp_vm_ladder_step_rt *steps;
+    uint32_t              length;
+    tp_vm_rule_target     base;
+} tp_vm_ladder_rt;
+
+typedef struct tp_vm_fast_entry {
+    uint8_t            kind;
+    tp_vm_rule_target  direct;
+    uint8_t           *choice_masks8;
+    uint64_t          *choice_masks64;
+    uint64_t           tail_mask;
+    tp_vm_rule_target *choice_targets;
+    uint32_t           ladder_id;
+    uint32_t           ladder_step;
+} tp_vm_fast_entry;
+
+typedef struct tp_vm_fast {
+    tp_vm_fast_entry *entries;
+    uint32_t          entry_count;
+    tp_vm_ladder_rt  *ladders;
+    uint32_t          ladder_count;
+} tp_vm_fast;
 
 /* ** A lowered grammar: flat linear instruction stream plus choice dispatch
 ** tables, all arena-allocated and read-only during dispatch. */
@@ -620,6 +726,11 @@ typedef struct tp_program {
     uint32_t        start_program;     /* entry pc for the start rule body      */
     const tinyparse_grammar *grammar;
     tp_extras_plan *extras_plan;       /* lazily built for VM (NULL when frozen)*/
+    uint32_t       *rule_symbols;      /* lowered reachable rules (NULL frozen) */
+    uint32_t       *rule_pcs;          /* matching body_pc[] (NULL when frozen) */
+    uint32_t        rule_count;
+    tp_vm_fast     *fast;              /* lazily built VM tail/ladder tables    */
+    uint8_t         fast_attempted;
 } tp_program;
 
 /* ** Lower a compiled grammar's start rule (and everything it reaches) to a flat

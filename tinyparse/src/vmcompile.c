@@ -80,6 +80,7 @@ static uint32_t tp_emit(tp_lower *lower, tp_vm_op op)
     slot->aux2    = TP_NO_SYMBOL;
     slot->op      = (uint16_t)op;
     slot->flags   = 0;
+    slot->fast_id = 0;
     return index;
 }
 
@@ -910,6 +911,19 @@ tp_program *tp_compile_program(tp_arena *arena,
         if (program->instructions[i].op == (uint16_t)TP_VM_CALL) {
             uint32_t r = program->instructions[i].target;
             program->instructions[i].target = lower.rules[r].body_pc;
+        }
+    }
+    if (lower.rule_count > 0) {
+        uint32_t *syms = (uint32_t *)tp_alloc_raw(arena, lower.rule_count * sizeof *syms);
+        uint32_t *pcs  = (uint32_t *)tp_alloc_raw(arena, lower.rule_count * sizeof *pcs);
+        if (syms != 0 && pcs != 0) {
+            for (i = 0; i < lower.rule_count; i++) {
+                syms[i] = lower.rules[i].symbol;
+                pcs[i]  = lower.rules[i].body_pc;
+            }
+            program->rule_symbols = syms;
+            program->rule_pcs     = pcs;
+            program->rule_count   = lower.rule_count;
         }
     }
     return program;

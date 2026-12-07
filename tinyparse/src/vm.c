@@ -1588,8 +1588,11 @@ enum {
     TP_CALL_MEMOABLE     = 1u << 2,
     TP_CALL_SEEN_SUCCESS = 1u << 3,
     TP_CALL_SEQ_ITEM     = 1u << 4,
-    TP_CALL_HIDDEN_LAZY  = 1u << 5
+    TP_CALL_HIDDEN_LAZY  = 1u << 5,
+    TP_CALL_LADDER       = 1u << 6
 };
+
+static const uint32_t TP_VM_LADDER_RESUME_PC = 0xFFFFFFFEu;
 
 typedef enum tp_vm_save_kind {
     TP_SAVE_CHOICE_MASK = 0,
@@ -1813,6 +1816,294 @@ static inline int tp_vm_first_rejects(const tp_vm_state *state,
     return ((guard->choice_first_set[byte >> 3] >> (byte & 7)) & 1u) == 0;
 }
 
+/* ** True when the cursor byte provably excludes a closed 256-bit FIRST mask
+** (used by collapsed precedence ladders for union-FIRST fast-exit). */
+static inline int tp_vm_mask_rejects(const tp_vm_state *state,
+                                     const uint8_t *mask, uint8_t peek_ok)
+{
+    const tinyparse_grammar *grammar = state->grammar;
+    uint32_t pos = state->position;
+    uint8_t byte;
+    if (pos >= state->length)
+        return 1;
+    byte = state->input[pos];
+    if (state->no_extras == 0) {
+        const tp_extras_plan *plan = state->extras_plan;
+        if (peek_ok != 0 && state->fast_peek != 0 && plan != 0 &&
+            plan->space_fast_bytes[byte]) {
+            do {
+                pos++;
+            } while (pos < state->length &&
+                     plan->space_fast_bytes[state->input[pos]]);
+            if (pos >= state->length)
+                return 1;
+            byte = state->input[pos];
+        }
+        if (grammar->extras_lead_open || !grammar->extras_lead_state ||
+            ((grammar->extras_lead[byte >> 3] >> (byte & 7)) & 1u) != 0)
+            return 0;
+    }
+    return ((mask[byte >> 3] >> (byte & 7)) & 1u) == 0;
+}
+
+/* ** Find the worklist index of `symbol' in `program->rule_symbols[]', or TP_NO_INDEX. */
+static uint32_t tp_vm_find_rule_index(const tp_program *program, uint32_t symbol)
+{
+    uint32_t i;
+    for (i = 0; i < program->rule_count; i++)
+        if (program->rule_symbols[i] == symbol)
+            return i;
+    return TP_NO_INDEX;
+}
+
+/* ** Populate a direct rule-call descriptor for `symbol' from `program'. */
+static void tp_vm_fill_rule_target(const tp_program *program, uint32_t symbol,
+                                   tp_vm_rule_target *out)
+{
+    const tinyparse_grammar *grammar = program->grammar;
+    uint32_t ri = tp_vm_find_rule_index(program, symbol);
+    uint32_t gi;
+    uint16_t flags = 0;
+
+    out->body_pc    = TP_NO_INDEX;
+    out->symbol     = symbol;
+    out->call_flags = 0;
+    out->_pad       = 0;
+    out->fast_id    = 0;
+    if (ri == TP_NO_INDEX)
+        return;
+    out->body_pc = program->rule_pcs[ri];
+    for (gi = 0; gi < grammar->rule_count; gi++) {
+        if (grammar->rules[gi].symbol == symbol) {
+            const tp_rule_def *def = &grammar->rules[gi];
+            flags = (uint16_t)(def->flags & (TP_RULE_HIDDEN | TP_RULE_TRANSPARENT_ALWAYS));
+            if (def->slot_count > 0) {
+                uint32_t sc = def->slot_count > 255u ? 255u : def->slot_count;
+                flags |= (uint16_t)(sc << TP_BC_SLOT_SHIFT);
+            }
+            break;
+        }
+    }
+    out->call_flags = flags;
+}
+
+/* ** Lazily build VM tail-call dispatch and collapsed precedence-ladder tables
+** from Tier 1 analyses (plan.c) and patch TP_VM_CALL.fast_id in place. */
+static void tp_vm_build_fast(tp_program *program, const tp_extras_plan *extras_plan)
+{
+    const tinyparse_grammar *grammar;
+    tp_arena *arena;
+    tp_ladder_set ladder_set;
+    uint32_t *rule_fast_id;
+    tp_vm_fast_entry *entries;
+    tp_vm_ladder_rt *ladders_rt = 0;
+    uint32_t ladder_rt_count = 0;
+    uint32_t entry_count = 0;
+    tp_vm_fast *fast;
+    int uses_slots = 0;
+    uint32_t i, lid, k, b;
+
+    if (program == 0 || program->arena == 0 || program->fast_attempted ||
+        program->rule_count == 0 || program->rule_symbols == 0 ||
+        program->rule_pcs == 0)
+        return;
+    program->fast_attempted = 1;
+    grammar = program->grammar;
+    arena   = program->arena;
+
+    for (i = 0; i < grammar->rule_count; i++) {
+        if (grammar->rules[i].slot_count > 0) {
+            uses_slots = 1;
+            break;
+        }
+    }
+
+    ladder_set.ladders = 0;
+    ladder_set.count   = 0;
+    if (!tp_plan_detect_ladders(
+            arena,
+            (tp_ladder_spec){ grammar, program->rule_symbols,
+                              program->rule_count, uses_slots },
+            &ladder_set))
+        return;
+
+    rule_fast_id = (uint32_t *)tp_alloc(arena, program->rule_count * sizeof *rule_fast_id);
+    entries      = (tp_vm_fast_entry *)tp_alloc(arena, program->rule_count * sizeof *entries);
+    if (rule_fast_id == 0 || entries == 0)
+        return;
+
+    if (ladder_set.count > 0) {
+        ladders_rt = (tp_vm_ladder_rt *)tp_alloc(arena, ladder_set.count * sizeof *ladders_rt);
+        if (ladders_rt == 0)
+            return;
+        for (lid = 0; lid < ladder_set.count; lid++) {
+            const tp_ladder *src = &ladder_set.ladders[lid];
+            tp_vm_ladder_step_rt *steps_rt;
+            int valid = 1;
+            if (tp_vm_find_rule_index(program, src->base_symbol) == TP_NO_INDEX)
+                continue;
+            steps_rt = (tp_vm_ladder_step_rt *)tp_alloc(
+                arena, src->length * sizeof *steps_rt);
+            if (steps_rt == 0)
+                return;
+            for (k = 0; k < src->length; k++) {
+                const tp_ladder_step *st = &src->steps[k];
+                uint32_t ri = tp_vm_find_rule_index(program, st->symbol);
+                uint32_t scan_pc;
+                uint32_t expected_next = (k + 1u < src->length)
+                    ? src->steps[k + 1u].symbol : src->base_symbol;
+                if (ri == TP_NO_INDEX) { valid = 0; break; }
+                scan_pc = program->rule_pcs[ri];
+                while (scan_pc < program->instruction_count &&
+                       program->instructions[scan_pc].op == (uint16_t)TP_VM_SEQ_STEP)
+                    scan_pc++;
+                if (scan_pc + 1u >= program->instruction_count ||
+                    program->instructions[scan_pc].op != (uint16_t)TP_VM_CALL ||
+                    program->instructions[scan_pc].symbol != expected_next) {
+                    valid = 0;
+                    break;
+                }
+                steps_rt[k].symbol         = st->symbol;
+                steps_rt[k].head_field     = st->head_field;
+                steps_rt[k].has_head_field = (uint8_t)(st->has_head_field ? 1u : 0u);
+                steps_rt[k].tail_pc        = scan_pc + 1u;
+                for (b = 0; b < 32u; b++)
+                    steps_rt[k].union_bits[b] = st->union_bits[b];
+                steps_rt[k].union_peek_ok = (uint8_t)(
+                    extras_plan != 0 && extras_plan->fast_peek_eligible &&
+                    tp_plan_mask_disjoint_bytes(st->union_bits,
+                                                extras_plan->space_fast_bytes)
+                        ? 1u : 0u);
+            }
+            if (!valid)
+                continue;
+            ladders_rt[ladder_rt_count].steps  = steps_rt;
+            ladders_rt[ladder_rt_count].length = src->length;
+            tp_vm_fill_rule_target(program, src->base_symbol,
+                                   &ladders_rt[ladder_rt_count].base);
+            for (k = 0; k + 1u < src->length; k++) {
+                uint32_t ri = tp_vm_find_rule_index(program, src->steps[k].symbol);
+                if (ri != TP_NO_INDEX && rule_fast_id[ri] == 0) {
+                    tp_vm_fast_entry *fe = &entries[entry_count++];
+                    fe->kind        = (uint8_t)TP_VM_FAST_LADDER;
+                    fe->ladder_id   = ladder_rt_count;
+                    fe->ladder_step = k;
+                    rule_fast_id[ri] = entry_count;
+                }
+            }
+            ladder_rt_count++;
+        }
+    }
+
+    for (i = 0; i < program->rule_count; i++) {
+        tp_tail_plan plan;
+        if (rule_fast_id[i] != 0)
+            continue;
+        tp_plan_analyze_tail(
+            grammar,
+            (tp_tail_query){ program->rule_symbols, program->rule_count,
+                             program->rule_symbols[i] },
+            &plan);
+        if (plan.kind == (uint8_t)TP_TAIL_DIRECT) {
+            tp_vm_fast_entry *fe = &entries[entry_count++];
+            fe->kind = (uint8_t)TP_VM_FAST_TAIL_DIRECT;
+            tp_vm_fill_rule_target(program, plan.direct_symbol, &fe->direct);
+            if (fe->direct.body_pc != TP_NO_INDEX)
+                rule_fast_id[i] = entry_count;
+            else
+                entry_count--;
+        } else if (plan.kind == (uint8_t)TP_TAIL_CHOICE) {
+            tp_vm_rule_target *targets = (tp_vm_rule_target *)tp_alloc(
+                arena, plan.alt_count * sizeof *targets);
+            if (targets == 0)
+                return;
+            for (k = 0; k < plan.alt_count; k++) {
+                if ((plan.tail_mask & (1ULL << k)) != 0ULL)
+                    tp_vm_fill_rule_target(program, plan.target_symbols[k], &targets[k]);
+            }
+            if (plan.alt_count <= 8u) {
+                uint8_t *masks = (uint8_t *)tp_alloc_raw(arena, 256u);
+                if (masks == 0)
+                    return;
+                for (b = 0; b < 256u; b++)
+                    masks[b] = (uint8_t)plan.choice.entries[b];
+                {
+                    tp_vm_fast_entry *fe = &entries[entry_count++];
+                    fe->kind           = (uint8_t)TP_VM_FAST_TAIL_CHOICE;
+                    fe->choice_masks8  = masks;
+                    fe->choice_masks64 = 0;
+                    fe->tail_mask      = plan.tail_mask;
+                    fe->choice_targets = targets;
+                    rule_fast_id[i]    = entry_count;
+                }
+            } else {
+                uint64_t *masks = (uint64_t *)tp_alloc_raw(arena, 256u * sizeof *masks);
+                if (masks == 0)
+                    return;
+                for (b = 0; b < 256u; b++)
+                    masks[b] = plan.choice.entries[b];
+                {
+                    tp_vm_fast_entry *fe = &entries[entry_count++];
+                    fe->kind           = (uint8_t)TP_VM_FAST_TAIL_CHOICE;
+                    fe->choice_masks8  = 0;
+                    fe->choice_masks64 = masks;
+                    fe->tail_mask      = plan.tail_mask;
+                    fe->choice_targets = targets;
+                    rule_fast_id[i]    = entry_count;
+                }
+            }
+        }
+    }
+
+    if (entry_count == 0)
+        return;
+
+    /* Wire chained fast_ids on direct targets, choice targets, and ladder bases. */
+    for (i = 0; i < entry_count; i++) {
+        tp_vm_fast_entry *fe = &entries[i];
+        if (fe->kind == (uint8_t)TP_VM_FAST_TAIL_DIRECT) {
+            uint32_t ri = tp_vm_find_rule_index(program, fe->direct.symbol);
+            if (ri != TP_NO_INDEX)
+                fe->direct.fast_id = rule_fast_id[ri];
+        } else if (fe->kind == (uint8_t)TP_VM_FAST_TAIL_CHOICE) {
+            uint64_t m = fe->tail_mask;
+            while (m != 0ULL) {
+                uint32_t alt = tp_ctz64(m);
+                uint32_t ri;
+                m &= (m - 1ULL);
+                ri = tp_vm_find_rule_index(program, fe->choice_targets[alt].symbol);
+                if (ri != TP_NO_INDEX)
+                    fe->choice_targets[alt].fast_id = rule_fast_id[ri];
+            }
+        }
+    }
+    for (lid = 0; lid < ladder_rt_count; lid++) {
+        uint32_t ri = tp_vm_find_rule_index(program, ladders_rt[lid].base.symbol);
+        if (ri != TP_NO_INDEX)
+            ladders_rt[lid].base.fast_id = rule_fast_id[ri];
+    }
+
+    /* Patch TP_VM_CALL.fast_id across the instruction stream. */
+    for (i = 0; i < program->instruction_count; i++) {
+        tp_instruction *ins = &program->instructions[i];
+        if (ins->op == (uint16_t)TP_VM_CALL && ins->aux2 == TP_NO_SYMBOL &&
+            (ins->flags >> TP_BC_SLOT_SHIFT) == 0u) {
+            uint32_t ri = tp_vm_find_rule_index(program, ins->symbol);
+            if (ri != TP_NO_INDEX)
+                ins->fast_id = rule_fast_id[ri];
+        }
+    }
+
+    fast = (tp_vm_fast *)tp_alloc(arena, sizeof *fast);
+    if (fast == 0)
+        return;
+    fast->entries      = entries;
+    fast->entry_count  = entry_count;
+    fast->ladders      = ladders_rt;
+    fast->ladder_count = ladder_rt_count;
+    program->fast      = fast;
+}
+
 /* ** Materialize a wrapper node for a lazy-hidden rule call whose body emitted
 ** 0 or >= 2 children directly into its parent sink. Reparents those children
 ** under the new node and replaces their slice in the parent sink with it. */
@@ -1863,6 +2154,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
     tp_vm_save_stack saves;
     const tp_program *program = state->program;
     const tp_instruction *code = program->instructions;
+    const tp_vm_fast *fast = program->fast;
     tp_arena *arena = state->parser->arena;
     tp_vm_sink *cur_sink = root_sink;
     uint32_t plug_count = state->parser->engine->plug_count;
@@ -2034,49 +2326,152 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
             if (!state->memo_active &&
                 ++state->call_attempts <= state->memo_threshold &&
                 plug_count == 0) {
-                tp_vm_call_frame *cf = tp_vm_call_push(&calls);
-                if (cf == 0)
-                    return TP_VM_OOM;
-                cf->sink          = cur_sink;
-                cf->return_pc     = pc + 1u;
-                cf->target        = in->target;
-                cf->field         = field;
-                cf->alias         = alias;
-                cf->kind          = kind;
-                cf->saved_count   = state->parser->builder.count;
-                cf->saved_pos     = state->position;
-                cf->saved_sink    = cur_sink ? cur_sink->count : 0u;
-                cf->saved_held    = tp_vm_held_mark(state);
-                cf->saved_content = state->content_end;
-                cf->slot_count    = slot_count;
-                if (!tp_vm_extras(state, cur_sink))
-                    return TP_VM_OOM;
-                if ((in->flags & TP_BC_FLAG_TRANSPARENT) != 0) {
-                    cf->children = cur_sink;
-                    cf->node     = cur_sink ? cur_sink->count : 0u;
-                    cf->flags    = (uint8_t)(TP_CALL_TRANSPARENT | seq_bit);
-                } else if ((in->flags & TP_BC_FLAG_HIDDEN) != 0 && cur_sink != 0) {
-                    cf->children = cur_sink;
-                    cf->node     = cur_sink->count;
-                    cf->memo_pos = state->content_end;
-                    cf->flags    = (uint8_t)(TP_CALL_HIDDEN_LAZY | seq_bit);
-                } else {
-                    uint32_t node = tp_tree_builder_push(
-                        &state->parser->builder, kind, field,
-                        state->content_end, state->content_end, TP_NO_INDEX);
-                    if (node == TP_NO_INDEX)
-                        return TP_VM_OOM;
-                    cf->children = &cf->children_storage;
-                    cf->node     = node;
-                    tp_vm_sink_init(cf->children, node);
-                    cf->flags    = (uint8_t)((in->flags & TP_BC_FLAG_HIDDEN ? TP_CALL_HIDDEN : 0u) | seq_bit);
+                uint32_t target_pc  = in->target;
+                uint16_t call_flags = in->flags;
+                uint32_t fast_id    = in->fast_id;
+                uint32_t ret_pc     = pc + 1u;
+                uint32_t call_field = field;
+                uint8_t  call_seq   = seq_bit;
+
+                if (fast_id != 0 && fast != 0 && alias == TP_NO_SYMBOL &&
+                    tp_vm_held_pending(state) == 0 && state->recover == 0) {
+                    for (;;) {
+                        const tp_vm_fast_entry *fe = &fast->entries[fast_id - 1u];
+                        if (fe->kind == (uint8_t)TP_VM_FAST_TAIL_DIRECT) {
+                            if (state->no_extras != 0 || state->position >= state->length ||
+                                (!state->grammar->extras_lead_open && state->grammar->extras_lead_state &&
+                                 ((state->grammar->extras_lead[state->input[state->position] >> 3] >>
+                                   (state->input[state->position] & 7)) & 1u) == 0u)) {
+                                if (++state->call_attempts > state->memo_threshold)
+                                    break;
+                                target_pc  = fe->direct.body_pc;
+                                kind       = fe->direct.symbol;
+                                call_flags = fe->direct.call_flags;
+                                slot_count = (uint8_t)(call_flags >> TP_BC_SLOT_SHIFT);
+                                fast_id    = fe->direct.fast_id;
+                                if (fast_id != 0)
+                                    continue;
+                            }
+                            break;
+                        }
+                        if (fe->kind == (uint8_t)TP_VM_FAST_TAIL_CHOICE) {
+                            if (state->position < state->length) {
+                                uint8_t b = state->input[state->position];
+                                if (state->no_extras != 0 ||
+                                    (!state->grammar->extras_lead_open && state->grammar->extras_lead_state &&
+                                     ((state->grammar->extras_lead[b >> 3] >> (b & 7)) & 1u) == 0u)) {
+                                    uint64_t m = fe->choice_masks8 != 0
+                                        ? (uint64_t)fe->choice_masks8[b]
+                                        : fe->choice_masks64[b];
+                                    if (m != 0ULL && (m & (m - 1ULL)) == 0ULL &&
+                                        (m & fe->tail_mask) != 0ULL) {
+                                        const tp_vm_rule_target *rt = &fe->choice_targets[tp_ctz64(m)];
+                                        if (++state->call_attempts > state->memo_threshold)
+                                            break;
+                                        target_pc  = rt->body_pc;
+                                        kind       = rt->symbol;
+                                        call_flags = rt->call_flags;
+                                        slot_count = (uint8_t)(call_flags >> TP_BC_SLOT_SHIFT);
+                                        fast_id    = rt->fast_id;
+                                        if (fast_id != 0)
+                                            continue;
+                                    }
+                                }
+                            }
+                            break;
+                        }
+                        if (fe->kind == (uint8_t)TP_VM_FAST_LADDER && cur_sink != 0) {
+                            const tp_vm_ladder_rt *ld = &fast->ladders[fe->ladder_id];
+                            tp_vm_call_frame *lcf;
+                            uint32_t l_sc  = state->parser->builder.count;
+                            uint32_t l_sp  = state->position;
+                            uint32_t l_ss  = cur_sink->count;
+                            uint64_t l_sh  = tp_vm_held_mark(state);
+                            uint32_t l_sce = state->content_end;
+                            state->call_attempts += (ld->length - fe->ladder_step);
+                            if (!tp_vm_extras(state, cur_sink))
+                                return TP_VM_OOM;
+                            lcf = tp_vm_call_push(&calls);
+                            if (lcf == 0)
+                                return TP_VM_OOM;
+                            lcf->sink          = cur_sink;
+                            lcf->children      = cur_sink;
+                            lcf->return_pc     = ret_pc;
+                            lcf->target        = fe->ladder_id;
+                            lcf->field         = call_field;
+                            lcf->alias         = fe->ladder_step;
+                            lcf->kind          = ld->length;
+                            lcf->node          = cur_sink->count;
+                            lcf->saved_count   = l_sc;
+                            lcf->saved_pos     = l_sp;
+                            lcf->saved_sink    = l_ss;
+                            lcf->saved_held    = l_sh;
+                            lcf->saved_content = l_sce;
+                            lcf->memo_pos      = state->content_end;
+                            lcf->slot_count    = 0;
+                            lcf->flags         = (uint8_t)(TP_CALL_LADDER | call_seq);
+                            ret_pc     = TP_VM_LADDER_RESUME_PC;
+                            call_field = ld->steps[ld->length - 1u].has_head_field
+                                             ? ld->steps[ld->length - 1u].head_field
+                                             : TP_NO_SYMBOL;
+                            call_seq   = 0u;
+                            target_pc  = ld->base.body_pc;
+                            kind       = ld->base.symbol;
+                            call_flags = ld->base.call_flags;
+                            slot_count = (uint8_t)(call_flags >> TP_BC_SLOT_SHIFT);
+                            fast_id    = ld->base.fast_id;
+                            if (fast_id != 0 && tp_vm_held_pending(state) == 0)
+                                continue;
+                        }
+                        break;
+                    }
                 }
-                if (slot_count > 0 &&
-                    tp_slot_scope_push(state->parser, arena, slot_count) == 0)
-                    return TP_VM_OOM;
-                cur_sink = cf->children;
-                pc       = in->target;
-                continue;
+
+                {
+                    tp_vm_call_frame *cf = tp_vm_call_push(&calls);
+                    if (cf == 0)
+                        return TP_VM_OOM;
+                    cf->sink          = cur_sink;
+                    cf->return_pc     = ret_pc;
+                    cf->target        = target_pc;
+                    cf->field         = call_field;
+                    cf->alias         = alias;
+                    cf->kind          = kind;
+                    cf->saved_count   = state->parser->builder.count;
+                    cf->saved_pos     = state->position;
+                    cf->saved_sink    = cur_sink ? cur_sink->count : 0u;
+                    cf->saved_held    = tp_vm_held_mark(state);
+                    cf->saved_content = state->content_end;
+                    cf->slot_count    = slot_count;
+                    if (!tp_vm_extras(state, cur_sink))
+                        return TP_VM_OOM;
+                    if ((call_flags & TP_BC_FLAG_TRANSPARENT) != 0) {
+                        cf->children = cur_sink;
+                        cf->node     = cur_sink ? cur_sink->count : 0u;
+                        cf->flags    = (uint8_t)(TP_CALL_TRANSPARENT | call_seq);
+                    } else if ((call_flags & TP_BC_FLAG_HIDDEN) != 0 && cur_sink != 0) {
+                        cf->children = cur_sink;
+                        cf->node     = cur_sink->count;
+                        cf->memo_pos = state->content_end;
+                        cf->flags    = (uint8_t)(TP_CALL_HIDDEN_LAZY | call_seq);
+                    } else {
+                        uint32_t node = tp_tree_builder_push(
+                            &state->parser->builder, kind, call_field,
+                            state->content_end, state->content_end, TP_NO_INDEX);
+                        if (node == TP_NO_INDEX)
+                            return TP_VM_OOM;
+                        cf->children = &cf->children_storage;
+                        cf->node     = node;
+                        tp_vm_sink_init(cf->children, node);
+                        cf->flags    = (uint8_t)((call_flags & TP_BC_FLAG_HIDDEN ? TP_CALL_HIDDEN : 0u) | call_seq);
+                    }
+                    if (slot_count > 0 &&
+                        tp_slot_scope_push(state->parser, arena, slot_count) == 0)
+                        return TP_VM_OOM;
+                    cur_sink = cf->children;
+                    pc       = target_pc;
+                    continue;
+                }
             }
 
             /* Slow path: adaptive/forced rule memo or trace plug active. */
@@ -2168,6 +2563,8 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
         case TP_VM_RET: {
             tp_vm_call_frame *cf = tp_vm_call_at(&calls, calls.depth - 1u);
             tp_vm_sink *parent_sink = cf->sink;
+            if ((cf->flags & TP_CALL_LADDER) != 0)
+                goto ladder_resume;
             if (cf->slot_count > 0)
                 tp_slot_scope_pop(state->parser);
             if ((cf->flags & TP_CALL_HIDDEN_LAZY) != 0) {
@@ -2236,6 +2633,77 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
             calls.depth--;
             cur_sink = parent_sink;
             pc       = cf->return_pc;
+            if (pc != TP_VM_LADDER_RESUME_PC)
+                continue;
+
+        ladder_resume:
+            for (;;) {
+                tp_vm_call_frame *lcf = tp_vm_call_at(&calls, calls.depth - 1u);
+                const tp_vm_ladder_rt *ld = &fast->ladders[lcf->target];
+                uint32_t entry_step = lcf->alias;
+                uint32_t cur_step   = lcf->kind;
+                tp_vm_sink *lsink   = lcf->sink;
+
+                if (cur_step == ld->length) {
+                    if (lsink->count - lcf->node == 1u &&
+                        tp_vm_mask_rejects(state, ld->steps[entry_step].union_bits,
+                                           ld->steps[entry_step].union_peek_ok)) {
+                        state->parser->builder.nodes[lsink->items[lcf->node]].field = lcf->field;
+                        calls.depth--;
+                        cur_sink = lsink;
+                        pc       = lcf->return_pc;
+                        if (pc == TP_VM_LADDER_RESUME_PC)
+                            continue;
+                        break;
+                    }
+                    lcf->kind = ld->length - 1u;
+                    cur_sink  = lsink;
+                    pc        = ld->steps[ld->length - 1u].tail_pc;
+                    break;
+                }
+                {
+                    const tp_vm_ladder_step_rt *st = &ld->steps[cur_step];
+                    uint32_t ld_field = (cur_step == entry_step)
+                        ? lcf->field
+                        : (ld->steps[cur_step - 1u].has_head_field
+                               ? ld->steps[cur_step - 1u].head_field
+                               : TP_NO_SYMBOL);
+                    if (lsink->count - lcf->node == 1u) {
+                        state->parser->builder.nodes[lsink->items[lcf->node]].field = ld_field;
+                    } else {
+                        tp_lazy_wrap wrap;
+                        wrap.sink       = lsink;
+                        wrap.start      = lcf->node;
+                        wrap.kind       = st->symbol;
+                        wrap.field      = ld_field;
+                        wrap.start_byte = lcf->memo_pos;
+                        if (!tp_vm_wrap_lazy_hidden(state, &wrap))
+                            return TP_VM_OOM;
+                    }
+                    if (cur_step == entry_step) {
+                        calls.depth--;
+                        cur_sink = lsink;
+                        pc       = lcf->return_pc;
+                        if (pc == TP_VM_LADDER_RESUME_PC)
+                            continue;
+                        break;
+                    }
+                    if (tp_vm_mask_rejects(state, ld->steps[entry_step].union_bits,
+                                           ld->steps[entry_step].union_peek_ok)) {
+                        state->parser->builder.nodes[lsink->items[lcf->node]].field = lcf->field;
+                        calls.depth--;
+                        cur_sink = lsink;
+                        pc       = lcf->return_pc;
+                        if (pc == TP_VM_LADDER_RESUME_PC)
+                            continue;
+                        break;
+                    }
+                    lcf->kind = cur_step - 1u;
+                    cur_sink  = lsink;
+                    pc        = ld->steps[cur_step - 1u].tail_pc;
+                    break;
+                }
+            }
             continue;
         }
 
@@ -3122,6 +3590,8 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
                 state->extras_plan = built;
             }
         }
+        if (program->arena != 0 && !program->fast_attempted)
+            tp_vm_build_fast((tp_program *)program, state->extras_plan);
     }
 
     /* The rule memo (W67) bounds PEG backtracking; scoped to this parse. It is

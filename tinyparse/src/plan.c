@@ -399,3 +399,396 @@ int tp_plan_build_extras(tp_arena *arena, tp_extras_plan_spec spec,
 
     return 1;
 }
+
+/* ** Strip single-child SEQ / CHOICE wrappers from a rule body to inspect its
+** effective root operator for pre-enter tail-call dispatch. */
+static const tp_ir *tp_plan_unwrap_singleton(const tp_ir *ir)
+{
+    while (ir != 0 && (ir->op == TP_OP_SEQ || ir->op == TP_OP_CHOICE) &&
+           ir->child_count == 1u) {
+        ir = ir->children[0];
+    }
+    return ir;
+}
+
+/* ** True when `symbol' is present in the optional reachable-rule set (or when
+** no reachable set was supplied, meaning all grammar rules are eligible). */
+static int tp_plan_symbol_reachable(const uint32_t *reachable_symbols,
+                                    uint32_t reachable_count,
+                                    uint32_t symbol)
+{
+    uint32_t index;
+    if (reachable_symbols == 0)
+        return 1;
+    for (index = 0; index < reachable_count; index++)
+        if (reachable_symbols[index] == symbol)
+            return 1;
+    return 0;
+}
+
+/* ** True when a hidden/transparent rule with `caller_marks' can tail-call a
+** direct target rule `target_symbol' in the same frame without changing node
+** wrapping or field assignment. */
+static int tp_plan_tail_target_ok(const tinyparse_grammar *grammar,
+                                  uint32_t caller_marks,
+                                  uint32_t target_symbol)
+{
+    if ((caller_marks & TP_RULE_TRANSPARENT_ALWAYS) != 0u)
+        return 1;
+    if ((caller_marks & TP_RULE_HIDDEN) != 0u) {
+        uint32_t target_marks = tp_grammar_rule_marks(grammar, target_symbol);
+        return (target_marks & TP_RULE_TRANSPARENT_ALWAYS) == 0u;
+    }
+    return 0;
+}
+
+/* ** Conservative zero-width cycle check along potential pre-enter tail-call
+** edges: returns 1 if `symbol' could reach `forbidden' without consuming input
+** through wrapper or choice tail edges (or exceeds the bounded depth). */
+static int tp_plan_tail_may_cycle(const tinyparse_grammar *grammar,
+                                  uint32_t symbol, uint32_t forbidden)
+{
+    enum { MAX_VISIT = 64 };
+    uint32_t stack[MAX_VISIT];
+    uint32_t seen[MAX_VISIT];
+    uint32_t sp = 0;
+    uint32_t seen_count = 0;
+
+    stack[sp++] = symbol;
+    while (sp > 0) {
+        uint32_t current = stack[--sp];
+        uint32_t rule_index;
+        const tp_ir *body;
+        uint32_t j;
+        if (current == forbidden)
+            return 1;
+        for (j = 0; j < seen_count; j++)
+            if (seen[j] == current)
+                break;
+        if (j < seen_count)
+            continue;
+        if (seen_count == MAX_VISIT)
+            return 1;
+        seen[seen_count++] = current;
+        rule_index = tp_plan_rule_index(grammar, current);
+        if (rule_index == TP_NO_INDEX)
+            continue;
+        body = tp_plan_unwrap_singleton(grammar->rules[rule_index].body);
+        if (body == 0)
+            continue;
+        if (body->op == TP_OP_CHOICE && body->child_count >= 2u &&
+            body->child_count <= 64u) {
+            for (j = 0; j < body->child_count; j++) {
+                tp_rule_target target;
+                if (tp_plan_unwrap_rule_call(grammar, body->children[j], &target) &&
+                    !target.has_alias) {
+                    if (sp == MAX_VISIT)
+                        return 1;
+                    stack[sp++] = target.symbol;
+                }
+            }
+        } else {
+            tp_rule_target target;
+            if (tp_plan_unwrap_rule_call(grammar, body, &target) && !target.has_alias) {
+                if (sp == MAX_VISIT)
+                    return 1;
+                stack[sp++] = target.symbol;
+            }
+        }
+    }
+    return 0;
+}
+
+/* ** Analyze a hidden/transparent rule for pre-enter tail-call dispatch:
+** either a single direct wrapper rule (TP_TAIL_DIRECT) or a top-level CHOICE
+** with uniquely-selected direct rule alternatives (TP_TAIL_CHOICE). */
+void tp_plan_analyze_tail(const tinyparse_grammar *grammar,
+                          tp_tail_query query, tp_tail_plan *out)
+{
+    uint32_t rule_index;
+    const tp_rule_def *def;
+    uint32_t marks;
+    const tp_ir *body;
+    tp_rule_target single;
+
+    out->kind          = (uint8_t)TP_TAIL_NONE;
+    out->direct_symbol = TP_NO_SYMBOL;
+    out->tail_mask     = 0ULL;
+    out->alt_count     = 0;
+
+    rule_index = tp_plan_rule_index(grammar, query.symbol);
+    if (rule_index == TP_NO_INDEX)
+        return;
+    def = &grammar->rules[rule_index];
+    if (def->slot_count > 0)
+        return;
+    marks = tp_grammar_rule_marks(grammar, query.symbol);
+    if ((marks & (TP_RULE_HIDDEN | TP_RULE_TRANSPARENT_ALWAYS)) == 0u)
+        return;
+    body = tp_plan_unwrap_singleton(def->body);
+    if (body == 0)
+        return;
+
+    /* Case 1: single-target wrapper rule. */
+    if (tp_plan_unwrap_rule_call(grammar, body, &single) &&
+        !single.has_alias && single.symbol != query.symbol &&
+        tp_plan_symbol_reachable(query.reachable_symbols, query.reachable_count,
+                                 single.symbol) &&
+        tp_plan_tail_target_ok(grammar, marks, single.symbol) &&
+        !tp_plan_tail_may_cycle(grammar, single.symbol, query.symbol)) {
+        out->kind          = (uint8_t)TP_TAIL_DIRECT;
+        out->direct_symbol = single.symbol;
+        return;
+    }
+
+    /* Case 2: top-level CHOICE with 1-bit direct-rule dispatch. */
+    if (body->op == TP_OP_CHOICE && body->child_count >= 2u &&
+        body->child_count <= 64u) {
+        uint64_t tail_mask = 0ULL;
+        uint32_t k, byte;
+        int has_single_tail = 0;
+
+        if (grammar->arena != 0) {
+            for (k = 0; k < body->child_count; k++) {
+                tp_ir *child = body->children[k];
+                if (child != 0 && child->choice_first_state == 0)
+                    tp_ir_cache_choice_first(grammar, child);
+            }
+        }
+        tp_plan_build_choice(body->children, body->child_count, &out->choice);
+        if (out->choice.used_mask == 0ULL)
+            return;
+
+        for (k = 0; k < body->child_count; k++) {
+            tp_rule_target target;
+            out->target_symbols[k] = TP_NO_SYMBOL;
+            if ((out->choice.used_mask & (1ULL << k)) != 0ULL &&
+                tp_plan_unwrap_rule_call(grammar, body->children[k], &target) &&
+                !target.has_alias && target.symbol != query.symbol &&
+                tp_plan_symbol_reachable(query.reachable_symbols,
+                                         query.reachable_count, target.symbol) &&
+                tp_plan_tail_target_ok(grammar, marks, target.symbol) &&
+                !tp_plan_tail_may_cycle(grammar, target.symbol, query.symbol)) {
+                tail_mask |= (1ULL << k);
+                out->target_symbols[k] = target.symbol;
+            }
+        }
+        for (byte = 0; byte < 256u; byte++) {
+            uint64_t mask = out->choice.entries[byte];
+            if (mask != 0ULL && (mask & (mask - 1ULL)) == 0ULL &&
+                (mask & tail_mask) != 0ULL) {
+                has_single_tail = 1;
+                break;
+            }
+        }
+        if (!has_single_tail)
+            return;
+        out->kind      = (uint8_t)TP_TAIL_CHOICE;
+        out->tail_mask = tail_mask;
+        out->alt_count = body->child_count;
+    }
+}
+
+typedef struct tp_plan_ladder_query {
+    const tinyparse_grammar *grammar;
+    const uint32_t          *reachable_symbols;
+    uint32_t                 reachable_count;
+    uint32_t                 symbol;
+} tp_plan_ladder_query;
+
+/* ** Check whether one hidden rule has the left-associative ladder-step shape
+** `(seq [field] next_rule (optional|repeat(min=0) tail_body))` with a closed
+** tail FIRST set and no slots or recover. */
+static int tp_plan_match_ladder_step(tp_plan_ladder_query query,
+                                     tp_ladder_step *out_step,
+                                     uint32_t *out_next)
+{
+    const tinyparse_grammar *grammar = query.grammar;
+    uint32_t rule_index = tp_plan_rule_index(grammar, query.symbol);
+    const tp_rule_def *def;
+    uint32_t marks;
+    const tp_ir *body;
+    uint32_t unwrap_depth = 0;
+    tp_rule_target head;
+    const tp_ir *tail;
+    tp_ir *tail_body;
+    uint32_t byte;
+
+    if (rule_index == TP_NO_INDEX)
+        return 0;
+    def = &grammar->rules[rule_index];
+    if (def->slot_count > 0)
+        return 0;
+    marks = tp_grammar_rule_marks(grammar, query.symbol);
+    if ((marks & TP_RULE_HIDDEN) == 0u ||
+        (marks & TP_RULE_TRANSPARENT_ALWAYS) != 0u)
+        return 0;
+    body = def->body;
+    while (body != 0 && body->op == TP_OP_SEQ && body->child_count == 1u) {
+        body = body->children[0];
+        unwrap_depth++;
+    }
+    if (body == 0 || body->op != TP_OP_SEQ || body->child_count != 2u)
+        return 0;
+    if (tp_plan_ir_has_recover(body))
+        return 0;
+    if (!tp_plan_unwrap_rule_call(grammar, body->children[0], &head))
+        return 0;
+    if (head.has_alias || head.symbol == query.symbol)
+        return 0;
+    if (!tp_plan_symbol_reachable(query.reachable_symbols,
+                                  query.reachable_count, head.symbol))
+        return 0;
+    tail = body->children[1];
+    if (tail == 0 || tail->child_count < 1u || tail->children[0] == 0)
+        return 0;
+    if (tail->op != TP_OP_OPTIONAL &&
+        !(tail->op == TP_OP_REPEAT && tail->min == 0u))
+        return 0;
+    tail_body = tail->children[0];
+    if (tail_body->choice_first_state == 0 && grammar->arena != 0)
+        tp_ir_cache_choice_first(grammar, tail_body);
+    if (tail_body->choice_first_state == 0 || tail_body->choice_first_open)
+        return 0;
+
+    out_step->symbol           = query.symbol;
+    out_step->rule_index       = rule_index;
+    out_step->head_field       = head.field_symbol;
+    out_step->has_head_field   = head.has_field;
+    out_step->tail             = tail;
+    out_step->seq_unwrap_depth = unwrap_depth;
+    out_step->union_mask_id    = 0;
+    for (byte = 0; byte < 32u; byte++)
+        out_step->union_bits[byte] = 0;
+    *out_next                  = head.symbol;
+    return 1;
+}
+
+/* ** Discover maximal hidden precedence ladders (`R_0 -> R_1 -> ... -> BASE`
+** of length >= 2) among the reachable rules and compute each step's suffix
+** union FIRST mask `union_bits[32]`. Returns 1 on success, 0 on OOM. */
+int tp_plan_detect_ladders(tp_arena *arena, tp_ladder_spec spec,
+                           tp_ladder_set *out)
+{
+    enum { MAX_LADDER_LENGTH = 64 };
+    const tinyparse_grammar *grammar = spec.grammar;
+    const uint32_t *symbols = spec.reachable_symbols;
+    uint32_t count = spec.reachable_count;
+    uint8_t *is_step;
+    uint8_t *has_pred;
+    uint32_t *next_sym;
+    tp_ladder_step *step_info;
+    tp_ladder *ladders;
+    uint32_t i;
+
+    out->ladders = 0;
+    out->count   = 0;
+    if (grammar == 0 || spec.uses_slots)
+        return 1;
+    if (symbols == 0) {
+        uint32_t *all;
+        count = grammar->rule_count;
+        if (count < 2u)
+            return 1;
+        all = (uint32_t *)tp_alloc_raw(arena, count * sizeof *all);
+        if (all == 0)
+            return 0;
+        for (i = 0; i < count; i++)
+            all[i] = grammar->rules[i].symbol;
+        symbols = all;
+    } else if (count < 2u) {
+        return 1;
+    }
+
+    is_step   = (uint8_t *)tp_alloc(arena, count);
+    has_pred  = (uint8_t *)tp_alloc(arena, count);
+    next_sym  = (uint32_t *)tp_alloc(arena, count * sizeof *next_sym);
+    step_info = (tp_ladder_step *)tp_alloc(arena, count * sizeof *step_info);
+    ladders   = (tp_ladder *)tp_alloc(arena, count * sizeof *ladders);
+    if (is_step == 0 || has_pred == 0 || next_sym == 0 ||
+        step_info == 0 || ladders == 0)
+        return 0;
+
+    for (i = 0; i < count; i++) {
+        has_pred[i] = 0;
+        next_sym[i] = TP_NO_SYMBOL;
+        is_step[i]  = (uint8_t)tp_plan_match_ladder_step(
+            (tp_plan_ladder_query){ grammar, symbols, count, symbols[i] },
+            &step_info[i], &next_sym[i]);
+    }
+    for (i = 0; i < count; i++) {
+        uint32_t j;
+        if (!is_step[i])
+            continue;
+        for (j = 0; j < count; j++) {
+            if (is_step[j] && symbols[j] == next_sym[i]) {
+                has_pred[j] = 1;
+                break;
+            }
+        }
+    }
+
+    for (i = 0; i < count; i++) {
+        uint32_t chain_idx[MAX_LADDER_LENGTH];
+        uint32_t len = 0;
+        uint32_t cur = i;
+        uint32_t base_symbol = TP_NO_SYMBOL;
+        tp_ladder_step *steps;
+        uint32_t k, b;
+        uint8_t union_bits[32];
+
+        if (!is_step[i] || has_pred[i])
+            continue;
+        while (len < MAX_LADDER_LENGTH) {
+            uint32_t next_i = TP_NO_INDEX;
+            uint32_t j;
+            int cycle = 0;
+            chain_idx[len++] = cur;
+            base_symbol = next_sym[cur];
+            for (j = 0; j < count; j++) {
+                if (is_step[j] && symbols[j] == base_symbol) {
+                    next_i = j;
+                    break;
+                }
+            }
+            if (next_i == TP_NO_INDEX)
+                break;
+            for (j = 0; j < len; j++)
+                if (chain_idx[j] == next_i)
+                    cycle = 1;
+            if (cycle) {
+                len = 0;
+                break;
+            }
+            cur = next_i;
+        }
+        if (len < 2u || base_symbol == TP_NO_SYMBOL)
+            continue;
+        if ((tp_grammar_rule_marks(grammar, base_symbol) &
+             TP_RULE_TRANSPARENT_ALWAYS) != 0u)
+            continue;
+
+        steps = (tp_ladder_step *)tp_alloc(arena, len * sizeof *steps);
+        if (steps == 0)
+            return 0;
+        for (k = 0; k < len; k++)
+            steps[k] = step_info[chain_idx[k]];
+
+        for (b = 0; b < 32u; b++)
+            union_bits[b] = 0;
+        for (k = len; k > 0; k--) {
+            const uint8_t *tail_bits = steps[k - 1u].tail->children[0]->choice_first_set;
+            for (b = 0; b < 32u; b++) {
+                union_bits[b] |= tail_bits[b];
+                steps[k - 1u].union_bits[b] = union_bits[b];
+            }
+        }
+
+        ladders[out->count].steps       = steps;
+        ladders[out->count].length      = len;
+        ladders[out->count].base_symbol = base_symbol;
+        out->count++;
+    }
+    out->ladders = ladders;
+    return 1;
+}
