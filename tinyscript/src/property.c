@@ -574,6 +574,10 @@ typedef struct { ta_binary64 holder; const ta_key *key; uint64_t value; bool pre
 
 static bool ta_private_own(ta_tinyscript_executor *state, ta_private_lookup *lookup)
 {
+    if (__builtin_expect(ta_proxy_object(state, lookup->holder) != NULL, 0)) { /* A Proxy holds no private element. */
+        lookup->present = false;
+        return true;
+    }
     if (!ta_function_properties(state, &lookup->holder)) return false;
     uint8_t kind = ta_tag_kind(lookup->holder.bits);
     double ref = ta_unpack_scalar(lookup->holder);
@@ -722,8 +726,12 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
     ta_binary64 receiver = has ? right : left, name = has ? left : right;
     ta_binary64 original = receiver;
     /* A callable Proxy, before its function properties would be read (an object proxy is found below). */
-    if (__builtin_expect(ta_tag_kind(receiver.bits) == TA_FUNCTION && (int32_t)receiver.bits < 0, 0) && ta_proxy_object(state, receiver))
+    if (__builtin_expect(ta_tag_kind(receiver.bits) == TA_FUNCTION && (int32_t)receiver.bits < 0, 0) && ta_proxy_object(state, receiver)) {
+        /* A private name is the proxy's own (it holds none), never forwarded to its target or handler. */
+        if (ta_tag_kind(name.bits) == TA_SYMBOL && ta_private_reference(state, intrinsic, name))
+            return ta_private_access(state, &(ta_private_request){intrinsic, original, name, value}, call);
         return ta_proxy_access(state, &(ta_proxy_request){intrinsic, receiver, name, value, actual ? *actual : receiver, false}, call);
+    }
     if (!ta_function_properties(state, &receiver)) return false;
     uint8_t owner = ta_tag_kind(receiver.bits);
     if (owner == TA_NULL || owner == TA_VOID || (has && !ta_object_type(owner)))
@@ -733,7 +741,7 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
     /* A private name is looked up last, on records and arrays, off the common paths; another
      * receiver holds no private element. */
     bool other = owner != TA_RECORD && owner != TA_ARRAY;
-    if (__builtin_expect(other && owner == TA_PROXY, 0))
+    if (__builtin_expect(other && owner == TA_PROXY, 0) && !(ta_tag_kind(name.bits) == TA_SYMBOL && ta_private_reference(state, intrinsic, name)))
         return ta_proxy_access(state, &(ta_proxy_request){intrinsic, receiver, name, value, actual ? *actual : receiver, false}, call);
     if (other && ta_tag_kind(name.bits) == TA_SYMBOL && ta_private_reference(state, intrinsic, name))
         return ta_private_access(state, &(ta_private_request){intrinsic, original, name, value}, call);

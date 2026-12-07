@@ -286,5 +286,10 @@ export function main() {
   try { Reflect.preventExtensions(declining); return 61; } catch (error) { if (!(error instanceof TypeError)) return 61; }
   const ledgerCopy = {};
   if (!Reflect.defineProperty(new Proxy(new Proxy(ledgerCopy, {}), {}), "entries", {value: 3}) || ledgerCopy.entries !== 3) return 62;
+  // A private element is never forwarded through a proxy to its target: the proxy holds none.
+  class Account { #balance = 7; balance() { return this.#balance; } static holds(o) { return #balance in o; } }
+  const account = new Account(), viewed = new Proxy(account, {});
+  if (account.balance() !== 7 || Account.holds(viewed) || !Account.holds(account)) return 63;
+  try { viewed.balance(); return 64; } catch (error) { if (!(error instanceof TypeError)) return 64; }
   return 0;
 }

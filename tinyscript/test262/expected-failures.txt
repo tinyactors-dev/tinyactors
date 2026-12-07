@@ -1016,7 +1016,7 @@ language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
-# language/expressions: 72 failing (wrong-output 1, unsupported 26, runtime-error 44, compile-error 1); most often test: outside the supported profile: import.defer() of a computed specifier is not supported
+# language/expressions: 68 failing (12 run now: runtime-error 12; 56 not run); most often uncaught exception: SyntaxError: expected `||`, `??`, `?` or `,` here
 language/expressions/async-arrow-function/prototype.js
 language/expressions/call/eval-spread-empty-leading.js
 language/expressions/call/eval-spread-empty-trailing.js
@@ -1028,7 +1028,6 @@ language/expressions/class/elements/arrow-body-private-derived-cls-direct-eval-c
 language/expressions/class/elements/arrow-body-private-derived-cls-direct-eval-contains-superproperty-2.js
 language/expressions/class/elements/arrow-body-private-direct-eval-err-contains-newtarget.js
 language/expressions/class/elements/direct-eval-err-contains-arguments.js
-language/expressions/class/elements/fields-multiple-definitions-static-private-methods-proxy.js
 language/expressions/class/elements/nested-direct-eval-err-contains-arguments.js
 language/expressions/class/elements/nested-private-derived-cls-direct-eval-contains-superproperty-1.js
 language/expressions/class/elements/nested-private-derived-cls-direct-eval-contains-superproperty-2.js
@@ -1036,9 +1035,6 @@ language/expressions/class/elements/nested-private-direct-eval-err-contains-newt
 language/expressions/class/elements/private-derived-cls-direct-eval-contains-superproperty-1.js
 language/expressions/class/elements/private-derived-cls-direct-eval-contains-superproperty-2.js
 language/expressions/class/elements/private-direct-eval-err-contains-newtarget.js
-language/expressions/class/elements/private-fields-proxy-default-handler-throws.js
-language/expressions/class/elements/static-private-fields-proxy-default-handler-throws.js
-language/expressions/class/elements/static-private-methods-proxy-default-handler-throws.js
 language/expressions/class/subclass-builtins/subclass-Function.js
 language/expressions/coalesce/tco-pos-null.js
 language/expressions/coalesce/tco-pos-undefined.js
@@ -1191,7 +1187,7 @@ language/module-code/top-level-await/rejection-order.js
 language/module-code/top-level-await/syntax/await-expr-dyn-import.js
 language/module-code/top-level-await/unobservable-global-async-evaluation-count-reset.js
 
-# language/statements: 75 failing (unsupported 1, runtime-error 74); most often uncaught exception: RangeError: Maximum call stack size exceeded
+# language/statements: 74 failing (29 run now: runtime-error 29; 45 not run); most often uncaught exception: SyntaxError: expected `||`, `??`, `?` or `,` here
 language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js
 language/statements/block/tco-stmt-list.js
 language/statements/block/tco-stmt.js
@@ -1225,7 +1221,6 @@ language/statements/class/elements/privatefield-on-proxy.js
 language/statements/class/elements/privategetter-on-proxy.js
 language/statements/class/elements/privatemethods-on-proxy.js
 language/statements/class/elements/public-class-field-initialization-is-visible-to-proxy.js
-language/statements/class/elements/static-private-fields-proxy-default-handler-throws.js
 language/statements/class/subclass-builtins/subclass-Function.js
 language/statements/class/subclass/builtin-objects/ArrayBuffer/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/Date/regular-subclassing.js
