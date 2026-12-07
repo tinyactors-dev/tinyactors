@@ -2793,8 +2793,12 @@ enum { TA_SORT_READ_LENGTH = TA_SORT_WIDTH, TA_SORT_READ_INDEX = TA_SORT_LEFT, T
  * ToNumber, the next index, its HasProperty and its Get answered; a write's and a delete's answer. */
 enum {
     TA_SORT_MERGE, TA_SORT_COMPARED, TA_SORT_LENGTH_GET, TA_SORT_LENGTH_GOT, TA_SORT_LENGTH_NUMBER, TA_SORT_ELEMENT,
-    TA_SORT_ELEMENT_HAS, TA_SORT_ELEMENT_GOT, TA_SORT_WRITTEN, TA_SORT_DELETED, TA_SORT_PHASES = 16
+    TA_SORT_ELEMENT_HAS, TA_SORT_ELEMENT_GOT, TA_SORT_WRITTEN, TA_SORT_DELETED, TA_SORT_KEY, TA_SORT_KEYED, TA_SORT_PHASES = 16
 };
+/* Without a comparator the comparator operand says how values compare: undefined before the merge
+ * looks at them, null when each is compared by its string in C, false while each value is keyed by
+ * its string (an object's a request of String, its conversion guest code), true once the values
+ * are [string, value] pairs compared by their strings (the left cursor the value keyed meanwhile). */
 
 static uint32_t ta_sort_step(unsigned mode, unsigned phase)
 {
@@ -2868,12 +2872,10 @@ static bool ta_sort_finish(ta_tinyscript_executor *state, ta_frame *driver, unsi
     for (uint32_t index = 0; index < total; ++index) {
         ta_binary64 value = index < count ? ta_sort_at(state, values, index) : ta_pack_value(TA_VOID, 0);
         if (index >= count + undefineds) {
-            /* sort: DeletePropertyOrThrow of each index past the values (the receiver is a plain array). */
-            const ta_array *current = ta_array_at(state, ta_unpack_scalar(object));
-            ta_array *writable = current ? ta_writable_array(state, current, ta_unpack_scalar(object)) : NULL;
-            if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-            ta_key key = ta_index_key(index);
-            if (ta_map_delete(&writable->elements, &key, ta_heap_arena(state)) < 0) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            /* sort: DeletePropertyOrThrow of each index past the values (the receiver is a plain array,
+             * whose index a comparator may have made non-configurable: a TypeError). */
+            if (!ta_delete_property(state, (ta_property_query){object, ta_pack_value(TA_NUMBER, index)}, true)) return false;
+            ta_drop(state, 1);
             continue;
         }
         if (!ta_push_slot(state, object) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, index)) || !ta_push_slot(state, value) ||
@@ -2930,14 +2932,85 @@ static bool ta_sort_default(ta_tinyscript_executor *state, const ta_binary64 pai
     return true;
 }
 
+/* The value keyed by its string: FROM's element at the left cursor becomes [string, value]. */
+static bool ta_sort_pair(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 string)
+{
+    ta_binary64 *locals = driver->locals;
+    uint32_t index = (uint32_t)locals[TA_SORT_LEFT].number;
+    const ta_binary64 pair[2] = {string, ta_sort_at(state, locals[TA_SORT_FROM], index)};
+    if (!ta_array_from_arguments(state, (ta_native_arguments){pair, 2}, false)) return false;
+    if (!ta_sort_put(state, &(ta_sort_slot){locals[TA_SORT_FROM], index, ta_pop_slot(state)})) return false;
+    locals[TA_SORT_LEFT].number += 1;
+    return true;
+}
+
+static bool ta_sort_merge(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode);
+
+/* SortCompare's ToString of each value without a comparator, done once per value before the merge
+ * when one of them is an object: an object's a request of String, which may call its toString or
+ * Symbol.toPrimitive; a primitive keys itself (a Symbol a TypeError). */
+static bool ta_sort_key(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
+{
+    ta_binary64 *locals = driver->locals;
+    uint32_t count = ta_sort_count(state, locals[TA_SORT_FROM]);
+    for (unsigned keyed = 0;; ++keyed) {
+        uint32_t index = (uint32_t)locals[TA_SORT_LEFT].number;
+        if (index >= count) {
+            locals[TA_SORT_COMPARE] = ta_pack_value(TA_BOOLEAN, 1);
+            locals[TA_SORT_LEFT].number = 0;
+            return ta_sort_merge(state, driver, mode);
+        }
+        if (keyed == TA_VISIT_SKIP) {
+            ta_driver_continue(driver, ta_sort_step(mode, TA_SORT_KEY));
+            return true;
+        }
+        ta_binary64 value = ta_sort_at(state, locals[TA_SORT_FROM], index);
+        uint8_t kind = ta_tag_kind(value.bits);
+        if (kind == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
+        if (ta_object_type(kind))
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_STRING), ta_pack_value(TA_VOID, 0),
+                &value, 1, ta_sort_step(mode, TA_SORT_KEYED)});
+        if (!ta_sort_pair(state, driver, value)) return false; /* A primitive is its own key: the merge converts it in C. */
+    }
+}
+
+/* Without a comparator, the first merge step looks at the values: an object among two or more keys
+ * them all by their strings first (ta_sort_key); else each comparison converts in C. */
+static bool ta_sort_order(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
+{
+    ta_binary64 *locals = driver->locals;
+    uint32_t count = ta_sort_count(state, locals[TA_SORT_FROM]);
+    for (uint32_t index = 0; count > 1 && index < count; ++index)
+        if (ta_object_type(ta_tag_kind(ta_sort_at(state, locals[TA_SORT_FROM], index).bits))) {
+            locals[TA_SORT_COMPARE] = ta_pack_value(TA_BOOLEAN, 0);
+            locals[TA_SORT_LEFT].number = 0;
+            return ta_sort_key(state, driver, mode);
+        }
+    locals[TA_SORT_COMPARE] = ta_pack_value(TA_NULL, 0);
+    return ta_sort_merge(state, driver, mode);
+}
+
+/* The merge done with keyed values: each pair becomes its value again. */
+static bool ta_sort_unkey(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 *locals = driver->locals, from = locals[TA_SORT_FROM];
+    uint32_t count = ta_sort_count(state, from);
+    for (uint32_t index = 0; index < count; ++index)
+        if (!ta_sort_put(state, &(ta_sort_slot){from, index, ta_sort_at(state, ta_sort_at(state, from, index), 1)})) return false;
+    locals[TA_SORT_COMPARE] = ta_pack_value(TA_NULL, 0);
+    return true;
+}
+
 static bool ta_sort_merge(ta_tinyscript_executor *state, ta_frame *driver, unsigned mode)
 {
     ta_binary64 *locals = driver->locals;
+    if (ta_tag_kind(locals[TA_SORT_COMPARE].bits) == TA_VOID) return ta_sort_order(state, driver, mode);
     const ta_prepared_function *fast = ta_visit_fast_function(state, locals[TA_SORT_COMPARE]);
     uint32_t count = ta_sort_count(state, locals[TA_SORT_FROM]);
+    bool keyed = ta_tag_kind(locals[TA_SORT_COMPARE].bits) == TA_BOOLEAN;
     for (unsigned copies = 0;; ++copies) {
         double width = locals[TA_SORT_WIDTH].number;
-        if (width >= count) return ta_sort_finish(state, driver, mode);
+        if (width >= count) return (!keyed || ta_sort_unkey(state, driver)) && ta_sort_finish(state, driver, mode);
         if (copies == TA_VISIT_SKIP) {
             ta_driver_continue(driver, ta_sort_step(mode, TA_SORT_MERGE));
             return true;
@@ -2949,6 +3022,7 @@ static bool ta_sort_merge(ta_tinyscript_executor *state, ta_frame *driver, unsig
             ta_binary64 arguments[2] = {ta_sort_at(state, locals[TA_SORT_FROM], (uint32_t)left), ta_sort_at(state, locals[TA_SORT_FROM], (uint32_t)right)};
             if (!ta_callable(locals[TA_SORT_COMPARE])) {
                 bool later;
+                if (keyed) arguments[0] = ta_sort_at(state, arguments[0], 0), arguments[1] = ta_sort_at(state, arguments[1], 0);
                 if (!ta_sort_default(state, arguments, &later) || !ta_sort_take(state, driver, later)) return false;
                 copies = 0;
                 continue;
@@ -2960,6 +3034,9 @@ static bool ta_sort_merge(ta_tinyscript_executor *state, ta_frame *driver, unsig
                     .count = 2, .budget = limit, .undo = &undo};
                 if (ta_visit_run_fast(state, fast, &call)) {
                     state->native.journal.fuel -= (uint64_t)call.cost + 2;
+                    if (ta_object_type(ta_tag_kind(call.result.bits)))
+                        return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_NUMBER),
+                            ta_pack_value(TA_VOID, 0), &call.result, 1, ta_sort_step(mode, TA_SORT_COMPARED)});
                     bool later;
                     if (!ta_sort_answer(state, call.result, &later) || !ta_sort_take(state, driver, later)) return false;
                     copies = 0;
@@ -3000,10 +3077,16 @@ bool ta_sort_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_dri
     ta_binary64 *locals = driver->locals;
     switch (phase) {
         case TA_SORT_COMPARED: {
+            /* An object's ToNumber is a request of Number, which answers here again. */
+            if (ta_object_type(ta_tag_kind(input->value.bits)))
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_NUMBER),
+                    ta_pack_value(TA_VOID, 0), &input->value, 1, ta_sort_step(mode, TA_SORT_COMPARED)});
             bool right;
             if (!ta_sort_answer(state, input->value, &right) || !ta_sort_take(state, driver, right)) return false;
             return ta_sort_merge(state, driver, mode);
         }
+        case TA_SORT_KEY: return ta_sort_key(state, driver, mode);
+        case TA_SORT_KEYED: return ta_sort_pair(state, driver, input->value) && ta_sort_key(state, driver, mode);
         case TA_SORT_LENGTH_GET: case TA_SORT_LENGTH_GOT: case TA_SORT_LENGTH_NUMBER:
             return ta_sort_length(state, &(ta_visit){driver, mode}, &(ta_visit_outcome){phase, input->value});
         case TA_SORT_ELEMENT: return ta_sort_read(state, driver, mode);
@@ -3150,13 +3233,65 @@ static bool ta_sort_length(ta_tinyscript_executor *state, const ta_visit *sort, 
     return ta_sort_read(state, driver, mode);
 }
 
+/* Whether an own slot of an array's or a plain record's storage holds an index whose value is an
+ * accessor (any value when values is set: an object's ToString may be guest code). */
+typedef struct { const ta_own_source *source; bool values; } ta_sort_slots;
+
+static bool ta_sort_slot_guest(ta_sort_slots slots)
+{
+    for (uint32_t i = 0; i < slots.source->named + slots.source->slots; ++i) {
+        ta_map_pair pair = ta_own_slot(slots.source, i);
+        if (pair.key.type != TA_NUMBER) continue;
+        uint8_t held = ta_tag_kind(pair.value);
+        if (held == TA_ACCESSOR || (slots.values && ta_object_type(held))) return true;
+    }
+    return false;
+}
+
+/* Whether sort or toSorted without a comparator meets guest code the array native refuses: a
+ * receiver that is an object but no array, or an array with a read-only length, an element that is
+ * an accessor or an object (its ToString), or, when it has holes, an index accessor on its chain
+ * (a prototype that is no array or plain record counts as one). The scan visits the array's own
+ * slots, and its chain's only for an array with holes. */
+static bool ta_sort_guest(ta_tinyscript_executor *state, ta_binary64 receiver)
+{
+    uint8_t kind = ta_tag_kind(receiver.bits);
+    if (!ta_object_type(kind)) return false;
+    if (kind != TA_ARRAY) return true;
+    const ta_array *array = ta_array_at(state, ta_unpack_scalar(receiver));
+    if (!array || array->length_read_only || array->has_own_accessors) return true;
+    ta_own_source own = {.table = &array->elements, .slots = array->elements.size};
+    if (ta_sort_slot_guest((ta_sort_slots){&own, true})) return true;
+    bool holes = array->elements.size < array->length;
+    for (uint32_t i = 0; !holes && array->elements.dense && i < array->elements.size; ++i)
+        holes = ta_tag_kind(array->elements.values[i]) == 0;
+    if (!holes) return false;
+    for (ta_binary64 owner = ta_parent_ref(state, receiver); ta_tag_kind(owner.bits) != TA_NULL; owner = ta_parent_ref(state, owner)) {
+        if (!(uint32_t)owner.bits) continue; /* An intrinsic prototype not made yet holds no index. */
+        if (ta_proxy_object(state, owner)) return true;
+        ta_own_source source = {0};
+        if (ta_tag_kind(owner.bits) == TA_ARRAY) {
+            const ta_array *parent = ta_array_at(state, ta_unpack_scalar(owner));
+            if (!parent || parent->has_own_accessors) return true;
+            continue;
+        }
+        const ta_record *record = ta_tag_kind(owner.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(owner)) : NULL;
+        if (!record || record->indices != TA_INDICES_NONE) return true;
+        ta_record_own_source(record, &source);
+        if (ta_sort_slot_guest((ta_sort_slots){&source, false})) return true;
+    }
+    return false;
+}
+
 bool ta_sort_start(ta_tinyscript_executor *state, const ta_sort_request *request, bool *started)
 {
     *started = false;
     ta_binary64 receiver = request->receiver, object = receiver;
     bool typed = request->mode == TA_SORT_TYPED || request->mode == TA_SORT_TYPED_COPY;
-    /* Without a comparator only a proxy, whose reads and writes are its traps, takes the driver. */
-    bool ordered = ta_tag_kind(request->compare.bits) == TA_VOID && !typed && ta_proxy_object(state, receiver);
+    /* Without a comparator a proxy, whose reads and writes are its traps, and a receiver whose reads
+     * or ToString meet guest code take the driver. */
+    bool ordered = ta_tag_kind(request->compare.bits) == TA_VOID && !typed &&
+        (ta_proxy_object(state, receiver) || ta_sort_guest(state, receiver));
     if (!ta_callable(request->compare) && !ordered) return true;
     double length = 0;
     if (typed) {

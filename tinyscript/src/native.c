@@ -1318,10 +1318,10 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
                 count > 2 ? frame[4] : undef, base, truth_result}, &driven)) return false;
         if (driven) return true;
     }
-    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && (count || ta_proxy_object(state, frame[0])) &&
-        (id == TA_NATIVE_PROTO_TYPEDARRAY_SORT || id == TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED ||
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        (((count || ta_proxy_object(state, frame[0])) && (id == TA_NATIVE_PROTO_TYPEDARRAY_SORT || id == TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED)) ||
          id == TA_NATIVE_PROTO_ARRAY_SORT || id == TA_NATIVE_PROTO_ARRAY_TOSORTED)) {
-        /* A comparator, or a proxy's traps, run on the sort driver (visit.c). */
+        /* A comparator, a proxy's traps, or an array's getters and guest ToString run on the sort driver (visit.c). */
         unsigned mode = id == TA_NATIVE_PROTO_TYPEDARRAY_SORT ? TA_SORT_TYPED : id == TA_NATIVE_PROTO_TYPEDARRAY_TOSORTED ?
             TA_SORT_TYPED_COPY : id == TA_NATIVE_PROTO_ARRAY_SORT ? TA_SORT_ARRAY : TA_SORT_ARRAY_COPY;
         const ta_byte_box *sorted = mode == TA_SORT_TYPED ? ta_byte_array_at(state, frame[0]) : NULL;

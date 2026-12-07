@@ -16,7 +16,7 @@ built-ins/AggregateError/newtarget-proto-custom.js
 built-ins/AggregateError/newtarget-proto-fallback.js
 built-ins/AggregateError/order-of-args-evaluation.js
 
-# built-ins/Array: 68 failing (runtime-error 68); most often unsupported runtime operation: a built-in reading an index getter
+# built-ins/Array: 45 failing (runtime-error 45); most often unsupported runtime operation: a built-in reading an index getter
 built-ins/Array/length/S15.4.5.1_A1.3_T2.js
 built-ins/Array/length/define-own-prop-length-coercion-order-set.js
 built-ins/Array/length/define-own-prop-length-coercion-order.js
@@ -47,33 +47,10 @@ built-ins/Array/prototype/reverse/length-exceeding-integer-limit-with-object.js
 built-ins/Array/prototype/reverse/length-exceeding-integer-limit-with-proxy.js
 built-ins/Array/prototype/shift/set-length-array-is-frozen.js
 built-ins/Array/prototype/shift/set-length-array-length-is-non-writable.js
-built-ins/Array/prototype/sort/S15.4.4.11_A2.1_T3.js
-built-ins/Array/prototype/sort/S15.4.4.11_A3_T1.js
-built-ins/Array/prototype/sort/bug_596_1.js
-built-ins/Array/prototype/sort/delete-holes.js
-built-ins/Array/prototype/sort/precise-getter-appends-elements.js
-built-ins/Array/prototype/sort/precise-getter-decreases-length.js
-built-ins/Array/prototype/sort/precise-getter-deletes-predecessor.js
-built-ins/Array/prototype/sort/precise-getter-deletes-successor.js
-built-ins/Array/prototype/sort/precise-getter-increases-length.js
-built-ins/Array/prototype/sort/precise-getter-pops-elements.js
-built-ins/Array/prototype/sort/precise-getter-sets-predecessor.js
-built-ins/Array/prototype/sort/precise-getter-sets-successor.js
-built-ins/Array/prototype/sort/precise-prototype-accessors.js
-built-ins/Array/prototype/sort/precise-setter-appends-elements.js
-built-ins/Array/prototype/sort/precise-setter-decreases-length.js
-built-ins/Array/prototype/sort/precise-setter-deletes-predecessor.js
-built-ins/Array/prototype/sort/precise-setter-deletes-successor.js
-built-ins/Array/prototype/sort/precise-setter-increases-length.js
-built-ins/Array/prototype/sort/precise-setter-pops-elements.js
-built-ins/Array/prototype/sort/precise-setter-sets-predecessor.js
-built-ins/Array/prototype/sort/precise-setter-sets-successor.js
 built-ins/Array/prototype/splice/property-traps-order-with-species.js
 built-ins/Array/prototype/toReversed/get-descending-order.js
 built-ins/Array/prototype/toReversed/length-decreased-while-iterating.js
 built-ins/Array/prototype/toReversed/length-increased-while-iterating.js
-built-ins/Array/prototype/toSorted/length-decreased-while-iterating.js
-built-ins/Array/prototype/toSorted/length-increased-while-iterating.js
 built-ins/Array/prototype/toSpliced/elements-read-in-order.js
 built-ins/Array/prototype/toSpliced/length-decreased-while-iterating.js
 built-ins/Array/prototype/toSpliced/length-increased-while-iterating.js
@@ -388,7 +365,7 @@ built-ins/Symbol/for/description.js
 built-ins/Symbol/for/to-string-err.js
 built-ins/Symbol/prototype/description/this-val-non-symbol.js
 
-# built-ins/TypedArray: 51 failing (runtime-error 51); most often unsupported runtime operation: a species constructor other than the default (a native calls no guest code)
+# built-ins/TypedArray: 50 failing (runtime-error 50); most often unsupported runtime operation: a species constructor other than the default (a native calls no guest code)
 built-ins/TypedArray/from/arylk-get-length-error.js
 built-ins/TypedArray/from/arylk-to-length-error.js
 built-ins/TypedArray/from/iterated-array-changed-by-tonumber.js
@@ -417,7 +394,6 @@ built-ins/TypedArray/prototype/set/target-shrink-source-length-getter.js
 built-ins/TypedArray/prototype/set/this-backed-by-resizable-buffer.js
 built-ins/TypedArray/prototype/slice/resize-count-bytes-to-zero.js
 built-ins/TypedArray/prototype/slice/speciesctor-destination-backed-by-immutable-buffer.js
-built-ins/TypedArray/prototype/sort/sort-tonumber.js
 built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-ctor-abrupt.js
 built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-ctor-inherited.js
 built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-ctor.js
