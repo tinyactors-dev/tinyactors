@@ -1422,6 +1422,10 @@ bool ta_intl_function_record(ta_tinyscript_executor *state, uint32_t native, ta_
 bool ta_intl_function_statics(ta_tinyscript_executor *state, uint32_t native, ta_record *function);
 bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+/* Intl.ListFormat.prototype.format / formatToParts over a guest iterable on TA_DRIVER_ITERATE. */
+typedef struct { ta_binary64 formatter, list; bool parts; } ta_intl_list_result;
+bool ta_intl_list_iterates(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 iterable);
+bool ta_intl_list_finish(ta_tinyscript_executor *state, const ta_intl_list_result *result);
 /* The locale-sensitive methods of other built-ins that ta_intl_method answers when the image
  * builds Intl: localeCompare, Number's, BigInt's and Date's toLocaleString methods, and the
  * Temporal types' toLocaleString. */

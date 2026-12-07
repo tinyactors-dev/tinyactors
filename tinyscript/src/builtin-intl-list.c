@@ -56,52 +56,10 @@ static bool ta_lf_append(ta_tinyscript_executor *state, ta_binary64 string, ta_l
     return true;
 }
 
-static const char ta_lf_guest[] = "an Intl.ListFormat list whose iterator is guest code, where no guest frame runs it";
-
-/* StringListFromIterable through an iterator method that is guest code: GetIterator and each
- * IteratorStepValue are calls and reads the replay journal makes on guest frames
- * (d-native-coercion-replay); a value that is not a String closes the iterator. A return that
- * throws throws its own error, where IteratorClose would keep the TypeError. */
-static bool ta_lf_guest_strings(ta_tinyscript_executor *state, const ta_replay_invocation *start, ta_lf_strings *out)
-{
-    ta_binary64 iterator, next, result, done, value;
-    if (!ta_replay_invoke(state, start, &iterator)) return false;
-    if (!ta_object_type(ta_tag_kind(iterator.bits)))
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "Result of the Symbol.iterator method is not an object");
-    if (!ta_intl_get(state, &(ta_intl_option){iterator, "next", NULL}, &next)) return false;
-    for (;;) {
-        if (!ta_callable(next)) return ta_language_error(state, TA_ERROR_TYPEERROR, "The iterator's next is not a function");
-        if (!ta_replay_invoke(state, &(ta_replay_invocation){next, iterator, ta_lf_guest}, &result)) return false;
-        if (!ta_object_type(ta_tag_kind(result.bits)))
-            return ta_language_error(state, TA_ERROR_TYPEERROR, "Iterator result is not an object");
-        if (!ta_intl_get(state, &(ta_intl_option){result, "done", NULL}, &done) || !ta_push_slot(state, done) ||
-            !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
-        if (ta_pop(state) != 0) return true;
-        if (!ta_intl_get(state, &(ta_intl_option){result, "value", NULL}, &value)) return false;
-        if (ta_tag_kind(value.bits) != TA_STRING) {
-            ta_binary64 close, ignored;
-            if (!ta_intl_get(state, &(ta_intl_option){iterator, "return", NULL}, &close)) return false;
-            if (ta_callable(close) && !ta_replay_invoke(state, &(ta_replay_invocation){close, iterator, ta_lf_guest}, &ignored)) return false;
-            return ta_language_error(state, TA_ERROR_TYPEERROR, "Iterable yielded a value that is not a string");
-        }
-        if (!ta_lf_append(state, value, out)) return false;
-    }
-}
-
 static bool ta_lf_strings_of(ta_tinyscript_executor *state, ta_binary64 iterable, ta_lf_strings *out)
 {
     *out = (ta_lf_strings){0};
     if (ta_tag_kind(iterable.bits) == TA_VOID) return true;
-    if (ta_tag_kind(iterable.bits) == TA_RECORD) {
-        /* An object's @@iterator: guest code, or a native whose steps are (a generator's next). */
-        ta_key key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR);
-        uint64_t raw = ta_tag_prefix(TA_VOID);
-        ta_chain_lookup(state, (ta_key_query){iterable, &key}, &raw);
-        ta_binary64 method = {.bits = raw};
-        if (ta_tag_kind(raw) == TA_ACCESSOR && !ta_replay_getter(state, &(ta_getter_read){raw, iterable, ta_lf_guest}, &method)) return false;
-        if (ta_callable(method))
-            return ta_lf_guest_strings(state, &(ta_replay_invocation){method, iterable, ta_lf_guest}, out);
-    }
     ta_binary64 iterator;
     if (!ta_native_iterator(state, iterable, &iterator)) return false;
     if (ta_tag_kind(iterator.bits) == TA_VOID) return ta_language_error(state, TA_ERROR_TYPEERROR, "The list is not iterable");
@@ -184,6 +142,48 @@ bool ta_intl_list_spans(ta_tinyscript_executor *state, const ta_intl_list_job *j
     return true;
 }
 
+typedef struct { const ta_lf_strings *strings; bool parts; } ta_lf_format_input;
+
+static bool ta_lf_format(ta_tinyscript_executor *state, const uint64_t *slots, const ta_lf_format_input *input)
+{
+    const ta_lf_strings *strings = input->strings;
+    /* Each string an element of one span. */
+    ta_intl_output *elements = strings->count ? ta_allocate(ta_heap_arena(state), strings->count * sizeof *elements, _Alignof(ta_intl_output)) : NULL;
+    ta_intl_span *spans = strings->count ? ta_allocate(ta_heap_arena(state), strings->count * sizeof *spans, _Alignof(ta_intl_span)) : NULL;
+    if (strings->count && (!elements || !spans)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    for (uint32_t i = 0; i < strings->count; ++i) {
+        ta_bytes item = strings->items[i];
+        spans[i] = (ta_intl_span){.type = TA_INTL_SPAN_ELEMENT, .start = 0, .end = (uint32_t)item.length};
+        elements[i] = (ta_intl_output){.units = {.data = (uint8_t *)item.data, .length = (uint32_t)item.length}, .spans = &spans[i], .count = 1};
+    }
+    ta_intl_output out = {.units = ta_intl_new_text(state)};
+    ta_intl_list_job job = {{.bits = slots[TA_LF_DATA]}, (unsigned)ta_unpack_scalar((ta_binary64){.bits = slots[TA_LF_TYPE]}),
+                            (unsigned)ta_unpack_scalar((ta_binary64){.bits = slots[TA_LF_STYLE]}), elements, strings->count};
+    if (!ta_intl_list_spans(state, &job, &out)) return false;
+    if (out.units.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    if (input->parts) return ta_intl_push_parts(state, &out);
+    return ta_intl_units_value(state, ta_intl_bytes(&out.units));
+}
+
+bool ta_intl_list_iterates(ta_tinyscript_executor *state, ta_binary64 receiver, ta_binary64 iterable)
+{
+    return ta_intl_slots(state, receiver, TA_INTL_KIND_LISTFORMAT) != NULL && ta_tag_kind(iterable.bits) == TA_RECORD;
+}
+
+bool ta_intl_list_finish(ta_tinyscript_executor *state, const ta_intl_list_result *result)
+{
+    const uint64_t *slots = ta_intl_slots(state, result->formatter, TA_INTL_KIND_LISTFORMAT);
+    if (!slots) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    const ta_array *list = ta_array_at(state, ta_unpack_scalar(result->list));
+    if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_lf_strings strings = {0};
+    for (double i = 0; i < list->length; ++i) {
+        ta_binary64 item = {.bits = ta_array_element(state, list, i)};
+        if (!ta_lf_append(state, item, &strings)) return false;
+    }
+    return ta_lf_format(state, slots, &(ta_lf_format_input){&strings, result->parts});
+}
+
 bool ta_intl_list_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation)
 {
     uint32_t id = (uint32_t)invocation->method.bits;
@@ -202,20 +202,5 @@ bool ta_intl_list_method(ta_tinyscript_executor *state, const ta_native_invocati
     ta_native_arguments args = invocation->args;
     ta_lf_strings strings;
     if (!ta_lf_strings_of(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &strings)) return false;
-    /* Each string an element of one span. */
-    ta_intl_output *elements = strings.count ? ta_allocate(ta_heap_arena(state), strings.count * sizeof *elements, _Alignof(ta_intl_output)) : NULL;
-    ta_intl_span *spans = strings.count ? ta_allocate(ta_heap_arena(state), strings.count * sizeof *spans, _Alignof(ta_intl_span)) : NULL;
-    if (strings.count && (!elements || !spans)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    for (uint32_t i = 0; i < strings.count; ++i) {
-        ta_bytes item = strings.items[i];
-        spans[i] = (ta_intl_span){.type = TA_INTL_SPAN_ELEMENT, .start = 0, .end = (uint32_t)item.length};
-        elements[i] = (ta_intl_output){.units = {.data = (uint8_t *)item.data, .length = (uint32_t)item.length}, .spans = &spans[i], .count = 1};
-    }
-    ta_intl_output out = {.units = ta_intl_new_text(state)};
-    ta_intl_list_job job = {{.bits = slots[TA_LF_DATA]}, (unsigned)ta_unpack_scalar((ta_binary64){.bits = slots[TA_LF_TYPE]}),
-                            (unsigned)ta_unpack_scalar((ta_binary64){.bits = slots[TA_LF_STYLE]}), elements, strings.count};
-    if (!ta_intl_list_spans(state, &job, &out)) return false;
-    if (out.units.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    if (id == TA_NATIVE_INTL_LISTFORMAT_FORMATTOPARTS) return ta_intl_push_parts(state, &out);
-    return ta_intl_units_value(state, ta_intl_bytes(&out.units));
+    return ta_lf_format(state, slots, &(ta_lf_format_input){&strings, id == TA_NATIVE_INTL_LISTFORMAT_FORMATTOPARTS});
 }

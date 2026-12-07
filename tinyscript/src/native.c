@@ -1702,6 +1702,17 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             .prototype = undef, .callback = ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_OBJECT_FROMENTRIES),
             .mode = TA_ITERATE_ENTRIES, .truth_result = truth_result});
     }
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        (id == TA_NATIVE_INTL_LISTFORMAT_FORMAT || id == TA_NATIVE_INTL_LISTFORMAT_FORMATTOPARTS)) {
+        ta_binary64 iterable = count ? args.values[0] : ta_pack_value(TA_VOID, 0);
+        if (ta_tag_kind(iterable.bits) != TA_VOID && ta_intl_list_iterates(state, frame[0], iterable)) {
+            ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+            state->hot.value_count = base;
+            return ta_iterate_start(state, &(ta_iterate_request){.iterable = iterable, .method = undef, .target = undef,
+                .prototype = frame[0], .callback = ta_pack_value(TA_BOOLEAN, id == TA_NATIVE_INTL_LISTFORMAT_FORMATTOPARTS),
+                .mode = TA_ITERATE_LIST_FORMAT, .truth_result = truth_result});
+        }
+    }
     if (construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && count) {
         /* A collection or a typed array made from an iterable runs the iteration driver (builtin-iterator.c). */
         ta_native_invocation construction = {frame[0], frame[1], args};

@@ -1536,6 +1536,9 @@ static bool ta_iterate_finish(ta_tinyscript_executor *state, ta_frame *driver, u
             }
             return ta_join_text_parts(state, first) && ta_driver_return(state, driver, ta_pop_slot(state));
         }
+        case TA_ITERATE_LIST_FORMAT:
+            return ta_intl_list_finish(state, &(ta_intl_list_result){locals[TA_ITERATE_KEY], locals[TA_ITERATE_TARGET],
+                ta_unpack_scalar(locals[TA_ITERATE_ADDER]) != 0}) && ta_driver_return(state, driver, ta_pop_slot(state));
         case TA_ITERATE_FOREACH: case TA_ITERATE_FIND: return ta_driver_return(state, driver, undefined);
         case TA_ITERATE_SOME: return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 0));
         case TA_ITERATE_EVERY: return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 1));
@@ -1756,6 +1759,13 @@ static bool ta_iterate_value(ta_tinyscript_executor *state, ta_frame *driver, ta
             if (!ta_list_append(state, locals[TA_ITERATE_TARGET], text)) return false;
             break;
         }
+        case TA_ITERATE_LIST_FORMAT:
+            if (ta_tag_kind(at->value.bits) != TA_STRING) {
+                at->phase = TA_ITERATE_PHASES;
+                return ta_iterate_close_error(state, driver, &(ta_iterate_fault){at->mode, {TA_ERROR_TYPEERROR, "Iterable yielded a value that is not a string"}});
+            }
+            if (!ta_list_append(state, locals[TA_ITERATE_TARGET], at->value)) return false;
+            break;
         case TA_ITERATE_HELPER_TAKE: return ta_iterate_yield(state, driver, (ta_iterate_yielded){at->value, false});
         case TA_ITERATE_HELPER_CHUNKS: case TA_ITERATE_HELPER_WINDOWS: {
             /* The value appended to the buffer (a full window first drops its oldest); a full chunk is
@@ -2456,7 +2466,7 @@ bool ta_iterate_start(ta_tinyscript_executor *state, const ta_iterate_request *r
         mode >= TA_ITERATE_HELPER_MAP ? TA_ITERATE_ENTER : mode == TA_ITERATE_WRAP_NEXT ? TA_ITERATE_STEP :
         mode == TA_ITERATE_WRAP_RETURN ? TA_ITERATE_RETURN :
         ta_tag_kind(request->method.bits) != TA_VOID ? TA_ITERATE_METHOD : TA_ITERATE_START;
-    if (mode == TA_ITERATE_COLLECT || mode == TA_ITERATE_TYPED || mode == TA_ITERATE_PARAMS || mode == TA_ITERATE_JOIN) {
+    if (mode == TA_ITERATE_COLLECT || mode == TA_ITERATE_TYPED || mode == TA_ITERATE_PARAMS || mode == TA_ITERATE_JOIN || mode == TA_ITERATE_LIST_FORMAT) {
         if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
         target = ta_pack_value(TA_ARRAY, ta_pop(state));
     }

@@ -1,0 +1,29 @@
+id: no-replay-invoke-in-loop
+valid:
+  - |
+    static bool prefix_coercion(ta_tinyscript_executor *state, const ta_replay_invocation *call, ta_binary64 *out)
+    {
+        return ta_replay_invoke(state, call, out);
+    }
+invalid:
+  - |
+    static bool bad_for(ta_tinyscript_executor *state, const ta_replay_invocation *call, ta_binary64 *out)
+    {
+        for (;;) {
+            if (!ta_replay_invoke(state, call, out)) return false;
+        }
+    }
+  - |
+    static bool bad_while(ta_tinyscript_executor *state, const ta_replay_invocation *call, ta_binary64 *out)
+    {
+        while (1) {
+            if (!ta_replay_invoke(state, call, out)) return false;
+        }
+    }
+  - |
+    static bool bad_do(ta_tinyscript_executor *state, const ta_replay_invocation *call, ta_binary64 *out)
+    {
+        do {
+            if (!ta_replay_invoke(state, call, out)) return false;
+        } while (0);
+    }
