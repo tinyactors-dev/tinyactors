@@ -30,9 +30,13 @@ static ta_syntax_node ta_root(const ta_source_tree *tree)
     return root;
 }
 
+/* Whether text is the spelling: compared as it is read, without measuring the spelling first, for
+ * the leaves of a source are each asked for dozens of words (ta_read_leaves). */
 static bool ta_text_is(ta_bytes text, const char *spelling)
 {
-    return ta_equal(text, ta_text(spelling));
+    for (size_t at = 0; at < text.length; ++at)
+        if ((uint8_t)spelling[at] != text.data[at] || spelling[at] == 0) return false;
+    return spelling[text.length] == 0;
 }
 
 static bool ta_reserve_closure(ta_program *program)
