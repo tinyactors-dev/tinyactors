@@ -53,7 +53,7 @@ static bool ta_module_function(const ta_module_reader *reader, const ta_syntax_n
 {
     ta_program *program = reader->program;
     ta_place place = ta_tree_place(reader->compilation, reader->tree, ta_node_start(node));
-    if (!ta_reserve_functions(program, program->function_count + 1)) return ta_error(&place, "functions exceed compilation workspace");
+    if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&place, "functions exceed compilation workspace");
     bool async = false, generator = false;
     ta_syntax_node part = *node;
     for (bool more = ta_node_first(&part); more; more = ta_node_next(&part)) {
@@ -155,7 +155,7 @@ static bool ta_module_lifted(const ta_module_reader *reader)
                   : !ta_node_at(reader->tree->syntax, (ta_node_sought){lifted - 1, TA_GRAMMAR_function_declaration}, &node))
             continue;
         ta_place place = ta_tree_place(reader->compilation, reader->tree, lifted - 1);
-        if (!ta_reserve_functions(program, program->function_count + 1)) return ta_error(&place, "functions exceed compilation workspace");
+        if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&place, "functions exceed compilation workspace");
         bool async = false, generator = false;
         ta_syntax_node part = node;
         for (bool more = ta_node_first(&part); more; more = ta_node_next(&part)) {
@@ -617,7 +617,7 @@ static bool ta_read_leaves(const ta_source_tree *tree, ta_source_scan *scan)
     ta_leaf *leaves = ta_allocate(&compilation->arena, (size_t)bound * sizeof *leaves + 1, _Alignof(ta_leaf));
     if (!leaves) {
         ta_place place = ta_tree_place(compilation, tree, 0);
-        return ta_error(&place, "source exceeds compilation workspace");
+        return ta_limit(&place, "source exceeds compilation workspace");
     }
     ta_walk_begin(&walk, &root);
     /* HTML-like comments (<!-- and a line's -->) are Annex B's, for Script code only (B.1.1): in a
@@ -783,7 +783,7 @@ static bool ta_add_closure(ta_closure_walk *walk, ta_lexical *fn, uint32_t *id)
     ta_place place = ta_walk_place(walk, fn->source.text_start);
     if (!ta_reserve_closure(program)) return ta_error(&place, "too many nested functions");
     ta_lexical *added = ta_allocate(program->scratch, sizeof *added, _Alignof(ta_lexical));
-    if (!added) return ta_error(&place, "functions exceed compilation workspace");
+    if (!added) return ta_limit(&place, "functions exceed compilation workspace");
     *added = *fn;
     /* A direct eval's code may take its caller's frame names (eval_frame), as an arrow does: a capture each. */
     const ta_wrapped_function *wrapped = &walk->scan->compilation->wrapped;
@@ -798,7 +798,7 @@ static bool ta_add_closure(ta_closure_walk *walk, ta_lexical *fn, uint32_t *id)
     if (capacity > TA_MAX_LOCALS) capacity = TA_MAX_LOCALS;
     added->capture_capacity = capacity;
     if (capacity && !(added->captures = ta_allocate(program->scratch, capacity * sizeof(ta_capture), _Alignof(ta_capture))))
-        return ta_error(&place, "functions exceed compilation workspace");
+        return ta_limit(&place, "functions exceed compilation workspace");
     added->eval_frame = eval_code;
     program->closures[program->closure_count++] = added;
     *id = program->closure_count;
@@ -1421,7 +1421,7 @@ static bool ta_walk_closures(const ta_source_tree *tree, ta_source_scan *scan, u
     uint32_t *closure_of = ta_allocate(program->scratch, (size_t)resolved->function_count * sizeof(uint32_t) + 1, _Alignof(uint32_t));
     if (!walk || !closure_of) {
         ta_place place = ta_tree_place(scan->compilation, tree, 0);
-        return ta_error(&place, "functions exceed compilation workspace");
+        return ta_limit(&place, "functions exceed compilation workspace");
     }
     ta_zero(closure_of, (size_t)resolved->function_count * sizeof(uint32_t));
     /* Field by field: the walk's tables are large, and a compound literal could be built on the stack. */
@@ -1568,7 +1568,7 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
     uint32_t sources = compilation->source_count;
     bool *started = ta_allocate(program->scratch, (size_t)sources + 1, _Alignof(bool));
     uint32_t *work = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *work, _Alignof(uint32_t));
-    if (!started || !work) return ta_error(&place, "imports exceed compilation workspace");
+    if (!started || !work) return ta_limit(&place, "imports exceed compilation workspace");
     ta_zero(started, sources);
     /* What the start evaluates: the entry and what its imports reach. */
     uint32_t pending = 0;
@@ -1591,7 +1591,7 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
             if (plan->evaluator || (started[source] && source != entry->namespace)) continue;
             ta_place at = {compilation, program->sources[entry->source], entry->source, entry->offset};
             if (plan->awaits) return ta_error(&at, "import() of a module with top-level await is not supported");
-            if (!ta_reserve_functions(program, program->function_count + 1)) return ta_error(&at, "functions exceed compilation workspace");
+            if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&at, "functions exceed compilation workspace");
             uint32_t end = (uint32_t)compilation->sources[source].text.length;
             program->functions[program->function_count++] = (ta_function){.source = source, .name = ta_text("import"),
                 .result_type = TA_DYNAMIC, .evaluator = TA_EVALUATOR_MODULE, .callable_kind = TA_JS_CALLABLE,
@@ -1603,11 +1603,11 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
         }
     }
     uint32_t helper = program->import_helper - 1;
-    if (!ta_reserve_functions(program, program->function_count + 1)) return ta_error(&place, "functions exceed compilation workspace");
+    if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&place, "functions exceed compilation workspace");
     program->functions[program->function_count++] = (ta_function){.source = helper, .name = ta_text("refuse"),
         .result_type = TA_VOID, .evaluator = TA_EVALUATOR_REFUSAL, .callable_kind = TA_JS_CALLABLE};
     program->import_refusal = program->function_count;
-    if (!ta_reserve_functions(program, program->function_count + 1)) return ta_error(&place, "functions exceed compilation workspace");
+    if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&place, "functions exceed compilation workspace");
     program->functions[program->function_count++] = (ta_function){.source = helper, .name = ta_text("import"),
         .result_type = TA_DYNAMIC, .evaluator = TA_EVALUATOR_MISSING, .callable_kind = TA_JS_CALLABLE};
     program->import_missing = program->function_count;
@@ -1634,7 +1634,7 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program, ta_tinyscrip
                 (ta_equal(fn->name, unit.export_name) || (unit.declare_name.length && ta_equal(fn->name, unit.declare_name))))
                 return ta_error(&at, "duplicate script export");
         }
-        if (!ta_reserve_functions(program, program->function_count + 2)) return ta_error(&at, "script entries exceed compilation workspace");
+        if (!ta_reserve_functions(program, program->function_count + 2)) return ta_limit(&at, "script entries exceed compilation workspace");
         program->wanted[unit.source] = true;
         uint32_t entry = program->function_count;
         ta_source_scan scan = {compilation, program, unit.source, {entry, entry + 1}, unit.declare_name.length ? 2u : 1u, 0, false};

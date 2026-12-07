@@ -1027,7 +1027,7 @@ static ta_import *ta_new_import(const ta_module_reader *reader, uint32_t offset)
     ta_program *program = reader->program;
     if (!ta_reserve_imports(program, program->import_count + 1)) {
         ta_place place = ta_reader_place(reader, offset);
-        ta_error(&place, "imports exceed compilation workspace");
+        ta_limit(&place, "imports exceed compilation workspace");
         return NULL;
     }
     ta_import *item = &program->imports[program->import_count++];
@@ -1214,7 +1214,7 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
     if (source == TA_SOURCE_MISSING) {
         /* A module the request does not have: the import() rejects when it runs (ta_tree_evaluator). */
         ta_dynamic_import *missing = ta_allocate(program->scratch, sizeof *missing, _Alignof(ta_dynamic_import));
-        if (!missing) return ta_error(&place, "imports exceed compilation workspace");
+        if (!missing) return ta_limit(&place, "imports exceed compilation workspace");
         if (!ta_import_helper(reader)) return false;
         *missing = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), UINT32_MAX, false};
         program->dynamic_imports = missing;
@@ -1230,7 +1230,7 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
     if (source == UINT32_MAX || !ta_import_helper(reader)) return false;
     uint32_t namespace = ta_namespace_module(reader, source);
     ta_dynamic_import *entry = ta_allocate(program->scratch, sizeof *entry, _Alignof(ta_dynamic_import));
-    if (namespace == UINT32_MAX || !entry) return namespace != UINT32_MAX ? ta_error(&place, "imports exceed compilation workspace") : false;
+    if (namespace == UINT32_MAX || !entry) return namespace != UINT32_MAX ? ta_limit(&place, "imports exceed compilation workspace") : false;
     ta_include_module(program, source);
     ta_include_module(program, namespace);
     *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), namespace,
