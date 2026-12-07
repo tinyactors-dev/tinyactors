@@ -1464,6 +1464,11 @@ static int run_program(const command *options, const program_run *run)
             if (!printed) status = TA_TINYSCRIPT_TRAP;
             break;
         }
+        /* A module start waiting on a timer (a top-level await): the timer fires and the run goes on. */
+        if (status == TA_TINYSCRIPT_WAITING) {
+            if (!timers.count || !timer_fire(invocation)) break;
+            continue;
+        }
         if ((status != TA_TINYSCRIPT_EFFECT && status != TA_TINYSCRIPT_NOTIFY) ||
             !service_frame(invocation, outcome.message)) break;
     }

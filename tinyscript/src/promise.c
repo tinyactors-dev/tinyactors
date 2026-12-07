@@ -125,7 +125,11 @@ static bool ta_promise_constructor(const ta_tinyscript_executor *state, ta_binar
  * it throws; an async function's job runs as the promise driver's mode for one job. Its operands: the
  * job, the handler's result (a thenable's resolve), whether that was a throw (its reject). */
 enum { TA_JOBS_TAKE, TA_JOBS_TAKEN, TA_JOBS_HANDLED, TA_JOBS_THENABLE, TA_JOBS_DONE };
-enum { TA_JOBS_JOB = 1, TA_JOBS_RESULT, TA_JOBS_FAILED };
+/* A module start's wait (ta_promise_settled) has its body's promise as TA_JOBS_BODY; any other job
+ * loop has undefined there. */
+enum { TA_JOBS_JOB = 1, TA_JOBS_RESULT, TA_JOBS_FAILED, TA_JOBS_BODY };
+
+static bool ta_promise_settled(ta_tinyscript_executor *state, ta_binary64 body, ta_frame *driver);
 
 /* The next job, or the drain's end once the queue is empty, which then lets the queue go. */
 static bool ta_promise_take(ta_tinyscript_executor *state, ta_frame *driver)
@@ -133,6 +137,8 @@ static bool ta_promise_take(ta_tinyscript_executor *state, ta_frame *driver)
     const ta_array *queue = state->promise_jobs ? ta_array_at(state, (int32_t)state->promise_jobs) : NULL;
     if (!queue || state->promise_head >= queue->length) {
         state->promise_jobs = state->promise_head = 0;
+        ta_binary64 body = driver->locals[TA_JOBS_BODY];
+        if (ta_tag_kind(body.bits) != TA_VOID) return ta_promise_settled(state, body, driver);
         return ta_driver_return(state, driver, ta_pack_value(TA_VOID, 0));
     }
     ta_driver_await(driver, TA_JOBS_TAKEN);
@@ -2127,18 +2133,33 @@ static bool ta_promise_from_sync(ta_tinyscript_executor *state, ta_binary64 valu
 }
 
 /* The module body's promise once the start has run every job (d-tla-settle): fulfilled, the start
- * goes on; rejected, it throws the reason; still pending, nothing is left that could settle it. */
-static bool ta_promise_settled(ta_tinyscript_executor *state, ta_binary64 body)
+ * goes on; rejected, it throws the reason. Still pending with async requests in flight (a timer), a
+ * job loop waits for their replies: each time it has run every job, the run stops with WAITING, and
+ * the next run, after the host's replies, takes the jobs they queued. Still pending with none in
+ * flight, nothing is left that could settle it. driver is that job loop, or NULL before it starts. */
+static bool ta_promise_settled(ta_tinyscript_executor *state, ta_binary64 body, ta_frame *driver)
 {
     const ta_promise_record *promise = ta_promise_at(state, body);
     if (!promise) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    if (promise->state == 1) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
-    if (promise->state == 2) return ta_throw_value(state, promise->result);
-    if (!ta_ascii_value(state, ta_text("top-level await did not settle"))) return false;
-    ta_binary64 message = ta_pop_slot(state);
-    if (!ta_push(state, TA_ERROR_ERROR) || !ta_push_slot(state, message) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
-        !ta_error_operation(state, TA_INTRINSIC_ERROR_NEW)) return false;
-    return ta_throw_value(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+    if (promise->state == 0 && state->pending_requests) {
+        if (driver) {
+            ta_driver_continue(driver, TA_JOBS_TAKE);
+            return ta_runtime_error(state, TA_TINYSCRIPT_WAITING);
+        }
+        const ta_binary64 absent = ta_pack_value(TA_VOID, 0), operands[TA_JOBS_BODY] = {absent, absent, absent, body};
+        return ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_JOBS, .operands = operands, .count = TA_JOBS_BODY});
+    }
+    if (promise->state == 1)
+        return driver ? ta_driver_return(state, driver, ta_pack_value(TA_VOID, 0)) : ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    ta_binary64 thrown = promise->result;
+    if (promise->state != 2) {
+        if (!ta_ascii_value(state, ta_text("top-level await did not settle"))) return false;
+        ta_binary64 message = ta_pop_slot(state);
+        if (!ta_push(state, TA_ERROR_ERROR) || !ta_push_slot(state, message) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0)) ||
+            !ta_error_operation(state, TA_INTRINSIC_ERROR_NEW)) return false;
+        thrown = ta_pack_value(TA_RECORD, ta_pop(state));
+    }
+    return driver ? ta_driver_throw(state, driver, thrown) : ta_throw_value(state, thrown);
 }
 
 /* promise_operation(operation, a, b): module-end job drain, top-level await settle, and for-await sync step. */
@@ -2147,7 +2168,7 @@ bool ta_promise_operation(ta_tinyscript_executor *state)
     ta_binary64 second = ta_pop_slot(state), first = ta_pop_slot(state), operation = ta_pop_slot(state);
     switch ((unsigned)operation.number) {
         case TA_PROMISE_RUN_JOBS_OP: return ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_JOBS});
-        case TA_PROMISE_SETTLED: return ta_promise_settled(state, first);
+        case TA_PROMISE_SETTLED: return ta_promise_settled(state, first, NULL);
         case TA_PROMISE_FROM_SYNC: return ta_promise_from_sync(state, first, second);
         case TA_PROMISE_WITH_RESOLVERS_OP: {
             if (!ta_promise_new(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_PROMISE))) return false;

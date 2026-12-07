@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transcript xmlns="urn:tinyscript:transcript" name="order-catalog">
+  <description>tests/order-catalog.ts: the module's top-level await waits on a timer, which the
+    transcript's clock fires, before the export runs.</description>
+  <program root=".." entry="order-catalog.ts" export="price"/>
+  <clock start="1000"/>
+  <stdout>loading catalog
+catalog ready after 250 ms
+</stdout>
+  <result><number>54</number></result>
+</transcript>

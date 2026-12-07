@@ -348,6 +348,14 @@ static int run(driver *state, const ta_tinyscript_module *module)
         status = ta_tinyscript_run(state->invocation, SLICE, &outcome);
         if (status == TA_TINYSCRIPT_EFFECT || status == TA_TINYSCRIPT_NOTIFY) {
             if (!effect(state, outcome.message)) return 1;
+        } else if (status == TA_TINYSCRIPT_WAITING) {
+            /* The module start waits on a timer (a top-level await): it fires, and the run goes on. */
+            uint64_t id;
+            if (!session_timer_next(&state->session, &id)) {
+                session_fail(&state->session, "the module start waits with no timer pending");
+                return 1;
+            }
+            if (!timer_reply(state, id)) return 1;
         } else if (status == TA_TINYSCRIPT_DONE) {
             /* Pending timers fire on the transcript's clock, each answered [2, id, undefined] and
              * followed by the jobs it queued; the result is read once none is left. */

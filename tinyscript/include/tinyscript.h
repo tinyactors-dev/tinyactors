@@ -23,7 +23,9 @@ typedef enum {
      * again; no reply answers it. */
     TA_TINYSCRIPT_NOTIFY,
     /* A resumable compile (ta_tinyscript_compile_run) handed out every request of its round and waits
-     * for answers: give them with ta_tinyscript_compile_reply, then run again. */
+     * for answers: give them with ta_tinyscript_compile_reply, then run again. A realm's module
+     * start whose top-level await waits on an async request (a timer.set, a fetch) stops with it
+     * too: answer one of its outstanding requests with ta_tinyscript_reply, then run again. */
     TA_TINYSCRIPT_WAITING,
 } ta_tinyscript_status;
 

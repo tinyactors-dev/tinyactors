@@ -888,8 +888,9 @@ static ta_tinyscript_status ta_import_value(ta_tinyscript_executor *state, uint8
  * module start leaves the start failed (TRAP), as a trap in it does. */
 static bool ta_between_calls(ta_tinyscript_executor *realm)
 {
-    /* A run paused on a notification is abandoned as one its fuel stopped is. */
-    if (realm && (realm->hot.status == TA_TINYSCRIPT_YIELD || realm->hot.status == TA_TINYSCRIPT_NOTIFY)) {
+    /* A run paused on a notification, or a start waiting on async replies, is abandoned as one its fuel stopped is. */
+    if (realm && (realm->hot.status == TA_TINYSCRIPT_YIELD || realm->hot.status == TA_TINYSCRIPT_NOTIFY ||
+                  realm->hot.status == TA_TINYSCRIPT_WAITING)) {
         ta_clear_frames(realm);
         realm->hot.value_count = 0;
         realm->hot.pending = 0;
@@ -2441,7 +2442,7 @@ static ta_tinyscript_status ta_async_reply(ta_tinyscript_executor *invocation, c
 {
     uint32_t status = invocation->hot.status;
     if (!invocation->pending_requests || frame->id > UINT32_MAX ||
-        (status != TA_TINYSCRIPT_EFFECT && status != TA_TINYSCRIPT_YIELD && status != TA_TINYSCRIPT_DONE &&
+        (status != TA_TINYSCRIPT_EFFECT && status != TA_TINYSCRIPT_YIELD && status != TA_TINYSCRIPT_WAITING && status != TA_TINYSCRIPT_DONE &&
          status != TA_TINYSCRIPT_THROWN && status != TA_TINYSCRIPT_OK)) return TA_TINYSCRIPT_INVALID;
     ta_ordered_table *pending = ta_handle_slot(invocation, invocation->pending_requests)->value.table;
     ta_key key = ta_index_key((double)frame->id);

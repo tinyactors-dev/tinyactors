@@ -4682,6 +4682,8 @@ ta_tinyscript_status ta_executor_run(ta_tinyscript_executor *invocation, uint64_
     invocation->native.journal.fuel = fuel; /* Natives take as many steps as the run may (d-native-fuel). */
     if (__builtin_expect(ta_entry_word(&invocation->hot) != ta_yield_word(), 0)) {
         if (invocation->hot.status == TA_TINYSCRIPT_NOTIFY && !ta_notified(invocation)) goto finished;
+        /* A module start waiting on async replies (ta_promise_settled) goes on with its job loop. */
+        if (invocation->hot.status == TA_TINYSCRIPT_WAITING) invocation->hot.status = TA_TINYSCRIPT_YIELD;
         if (invocation->hot.status != TA_TINYSCRIPT_YIELD) goto finished;
         if (invocation->hot.pending_error == TA_ERROR_PAUSED) {
             spent = ta_resume_paused(invocation, fuel);
