@@ -111,19 +111,6 @@ built-ins/Iterator/zipKeyed/result-is-iterator.js
 built-ins/Object/entries/observable-operations.js
 built-ins/Object/getOwnPropertyDescriptors/observable-operations.js
 built-ins/Object/keys/property-traps-order-with-proxied-array.js
-built-ins/Object/prototype/__defineGetter__/define-abrupt.js
-built-ins/Object/prototype/__defineSetter__/define-abrupt.js
-built-ins/Object/prototype/__lookupGetter__/lookup-own-get-err.js
-built-ins/Object/prototype/__lookupGetter__/lookup-own-proto-err.js
-built-ins/Object/prototype/__lookupGetter__/lookup-proto-get-err.js
-built-ins/Object/prototype/__lookupGetter__/lookup-proto-proto-err.js
-built-ins/Object/prototype/__lookupSetter__/lookup-own-get-err.js
-built-ins/Object/prototype/__lookupSetter__/lookup-own-proto-err.js
-built-ins/Object/prototype/__lookupSetter__/lookup-proto-get-err.js
-built-ins/Object/prototype/__lookupSetter__/lookup-proto-proto-err.js
-built-ins/Object/prototype/__proto__/get-abrupt.js
-built-ins/Object/prototype/__proto__/set-abrupt.js
-built-ins/Object/prototype/isPrototypeOf/arg-is-proxy.js
 built-ins/Object/values/observable-operations.js
 
 # built-ins/Proxy: 35 failing (runtime-error 35); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)

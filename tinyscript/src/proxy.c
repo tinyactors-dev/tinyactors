@@ -259,7 +259,9 @@ bool ta_proxy_access(ta_tinyscript_executor *state, const ta_proxy_request *requ
             ta_binary64 reparent = ta_pack_value(TA_VOID, 0);
             if (proto && !ta_trap_of(state, (ta_trap_name){parts[1], TA_TRAP_KEY_SET_PROTOTYPE}, &reparent)) return false;
             if (ta_tag_kind(reparent.bits) != TA_VOID)
-                return ta_unsupported(state, "a Proxy with no set trap whose target's __proto__ setter would reach its setPrototypeOf trap");
+                return ta_set_plan(state, call, (ta_accessor_call){.receiver = request->receiver,
+                    .target = ta_pack_value(TA_NATIVE, TA_NATIVE_SET_OBJECT_PROTO), .argument = request->value,
+                    .result = request->reflect ? ta_pack_value(TA_BOOLEAN, 1) : request->value});
             /* A data property is written on the target, as defining it on the proxy (no defineProperty
              * trap) would; only a setter is given the receiver. */
             if (ta_tag_kind(found) != TA_ACCESSOR && request->receiver.bits != request->proxy.bits && !request->reflect) {

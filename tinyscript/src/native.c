@@ -1083,6 +1083,59 @@ static bool ta_realm_native_bridge(ta_tinyscript_executor *state, uint32_t below
     return top->function == &state->linked->bridge && ta_tag_kind(top->locals[1].bits) == TA_NATIVE;
 }
 
+typedef struct { ta_native_invocation call; uint32_t base; bool truth_result; } ta_proxy_proto_call;
+
+static bool ta_chain_has_proxy(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    if (!state->hot.has_proxies) return false;
+    while (ta_object_type(ta_tag_kind(value.bits))) {
+        if (ta_proxy_object(state, value)) return true;
+        value = ta_parent_ref(state, value);
+    }
+    return false;
+}
+
+static bool ta_proxy_proto_native(ta_tinyscript_executor *state, const ta_proxy_proto_call *req, bool *handled)
+{
+    *handled = false;
+    ta_native_invocation call = req->call;
+    uint32_t id = (uint32_t)ta_unpack_scalar(call.method);
+    ta_binary64 undef = ta_pack_value(TA_VOID, 0), receiver = call.receiver;
+    ta_binary64 a0 = call.args.count ? call.args.values[0] : undef, a1 = call.args.count > 1 ? call.args.values[1] : undef;
+    if (id == TA_NATIVE_ISPROTOTYPEOF && ta_object_type(ta_tag_kind(a0.bits)) && ta_chain_has_proxy(state, a0)) {
+        uint8_t rk = ta_tag_kind(receiver.bits);
+        if (rk == TA_VOID || rk == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert undefined or null to object");
+        if (!ta_object_type(rk)) {
+            if (!ta_box_object(state, receiver, TA_BOX_TO_OBJECT)) return false;
+            receiver = ta_pop_slot(state);
+        }
+        return ta_listing_start(state, &(ta_listing_request){.proxy = a0, .key = receiver, .kind = TA_LISTING_ISPROTOTYPEOF,
+            .base = req->base, .truth_result = req->truth_result}, handled);
+    }
+    if ((id == TA_NATIVE_OBJECT_LOOKUPGETTER || id == TA_NATIVE_OBJECT_LOOKUPSETTER) &&
+        (ta_chain_has_proxy(state, receiver) || (call.args.count && ta_proxy_object(state, a0)))) {
+        uint8_t rk = ta_tag_kind(receiver.bits);
+        if (rk == TA_VOID || rk == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert undefined or null to object");
+        if (!ta_object_type(rk)) {
+            if (!ta_box_object(state, receiver, TA_BOX_TO_OBJECT)) return false;
+            receiver = ta_pop_slot(state);
+        }
+        return ta_listing_start(state, &(ta_listing_request){.proxy = receiver, .key = a0,
+            .kind = id == TA_NATIVE_OBJECT_LOOKUPGETTER ? TA_LISTING_LOOKUP_GET : TA_LISTING_LOOKUP_SET,
+            .base = req->base, .truth_result = req->truth_result}, handled);
+    }
+    if ((id == TA_NATIVE_OBJECT_DEFINEGETTER || id == TA_NATIVE_OBJECT_DEFINESETTER) && ta_proxy_object(state, receiver)) {
+        if (!ta_callable(a1)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Accessor must be a function");
+        return ta_listing_start(state, &(ta_listing_request){.proxy = receiver, .key = a0, .value = a1,
+            .kind = id == TA_NATIVE_OBJECT_DEFINEGETTER ? TA_LISTING_DEFINE_GETTER : TA_LISTING_DEFINE_SETTER,
+            .base = req->base, .truth_result = req->truth_result}, handled);
+    }
+    if (id == TA_NATIVE_SET_OBJECT_PROTO && ta_proxy_object(state, receiver))
+        return ta_listing_start(state, &(ta_listing_request){.proxy = receiver, .key = a0, .kind = TA_LISTING_SET_PROTO,
+            .base = req->base, .truth_result = req->truth_result}, handled);
+    return true;
+}
+
 bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
 {
     uint32_t frames = state->frame_count;
@@ -1555,7 +1608,8 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
     }
     if (!construct && id == TA_NATIVE_STATIC_OBJECT_KEYS && count && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_proxy_object(state, frame[2])) {
         bool driven; /* Object.keys of a proxy on the listing driver (listing.c). */
-        if (!ta_listing_start(state, &(ta_listing_request){frame[2], ta_pack_value(TA_VOID, 0), TA_LISTING_KEYS, base, truth_result}, &driven))
+        if (!ta_listing_start(state, &(ta_listing_request){.proxy = frame[2], .key = ta_pack_value(TA_VOID, 0),
+                .kind = TA_LISTING_KEYS, .base = base, .truth_result = truth_result}, &driven))
             return false;
         if (driven) return true;
     }
@@ -1644,12 +1698,20 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
     }
 invoke:;
     ta_native_arguments args = {frame + 2, count};
+    if (!construct && __builtin_expect(state->hot.has_proxies, 0) && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        (id == TA_NATIVE_ISPROTOTYPEOF || id == TA_NATIVE_OBJECT_LOOKUPGETTER || id == TA_NATIVE_OBJECT_LOOKUPSETTER ||
+            id == TA_NATIVE_OBJECT_DEFINEGETTER || id == TA_NATIVE_OBJECT_DEFINESETTER || id == TA_NATIVE_SET_OBJECT_PROTO)) {
+        bool handled;
+        if (!ta_proxy_proto_native(state, &(ta_proxy_proto_call){{frame[0], frame[1], args}, base, truth_result}, &handled)) return false;
+        if (handled) return true;
+    }
     /* Temporal's natives read a Proxy only through ta_temporal_get, which journals its get trap. */
     /* A constructor reads a new target that is a Proxy only through GetPrototypeFromConstructor
      * (ta_constructor_prototype), which runs its get trap as a restartable native's journaled read. */
     if (__builtin_expect(ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}), 0) &&
         !(construct && !ta_native_meets_proxy(state, &(ta_native_invocation){ta_pack_value(TA_VOID, 0), frame[1], args})) &&
         !(id == TA_NATIVE_STATIC_REFLECT_GET && count && !ta_proxy_object(state, args.values[0]) && !construct) &&
+        !(id == TA_NATIVE_STATIC_OBJECT_CREATE && !construct && count && (count < 2 || !ta_proxy_object(state, args.values[1]))) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_temporal_native(id)) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_intl_native(id) && ta_intl_takes_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}))) {
         if (id == TA_NATIVE_STATIC_REFLECT_GET && !construct && !truth_result && count && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
@@ -1723,18 +1785,19 @@ invoke:;
             return ta_push_slot(state, proxy);
         }
         bool prototype = id == TA_NATIVE_STATIC_OBJECT_GETPROTOTYPEOF || id == TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF;
+        bool proto_get = id == TA_NATIVE_GET_OBJECT_PROTO;
         if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && ((prototype && count && ta_proxy_object(state, args.values[0])) ||
-            (id == TA_NATIVE_TOSTRING && ta_proxy_object(state, frame[0])))) {
+            ((id == TA_NATIVE_TOSTRING || proto_get) && ta_proxy_object(state, frame[0])))) {
             /* A getPrototypeOf trap, or the get trap reading @@toStringTag, runs on a guest frame, which
              * answers no truth test; with no trap, the native answers for the target. */
             if (truth_result) return ta_unsupported(state, "a Proxy's getPrototypeOf or toString tested for truth");
             ta_binary64 object = prototype ? args.values[0] : frame[0];
             bool started;
             state->hot.value_count = base;
-            if (!(prototype ? ta_proxy_prototype : ta_proxy_tag)(state, (ta_proxy_answer){&object, &started})) return false;
+            if (!((prototype || proto_get) ? ta_proxy_prototype : ta_proxy_tag)(state, (ta_proxy_answer){&object, &started})) return false;
             if (started) return true;
             ta_binary64 rest[1] = {object}; /* Only getPrototypeOf answers without a trap's frame. */
-            return ta_invoke_native(state, &(ta_native_invocation){frame[0], frame[1], {rest, 1}});
+            return ta_invoke_native(state, &(ta_native_invocation){proto_get ? object : frame[0], frame[1], {rest, prototype ? 1u : 0u}});
         }
         bool owned = id == TA_NATIVE_STATIC_OBJECT_HASOWN, enumerable = id == TA_NATIVE_PROPERTYISENUMERABLE;
         if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && (owned || enumerable || id == TA_NATIVE_HASOWNPROPERTY)) {
@@ -1768,7 +1831,8 @@ invoke:;
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected property descriptors");
             if (ta_proxy_object(state, props)) {
                 bool started;
-                if (!ta_listing_start(state, &(ta_listing_request){props, target, TA_LISTING_DEFINE_PROPS, base, truth_result}, &started))
+                if (!ta_listing_start(state, &(ta_listing_request){.proxy = props, .key = target, .kind = TA_LISTING_DEFINE_PROPS,
+                        .base = base, .truth_result = truth_result}, &started))
                     return false;
                 if (started) return true;
             } else {
@@ -1780,7 +1844,8 @@ invoke:;
         if (kind >= 0 && ta_proxy_object(state, args.values[0])) {
             bool started; /* On the listing driver (listing.c). */
             ta_binary64 key = count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0);
-            if (!ta_listing_start(state, &(ta_listing_request){args.values[0], key, (unsigned)kind, base, truth_result}, &started)) return false;
+            if (!ta_listing_start(state, &(ta_listing_request){.proxy = args.values[0], .key = key, .kind = (unsigned)kind,
+                    .base = base, .truth_result = truth_result}, &started)) return false;
             if (started) return true;
         }
         if (!ta_native_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}, construct)) return false;
