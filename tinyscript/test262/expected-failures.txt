@@ -607,9 +607,8 @@ built-ins/JSON/rawJSON/bigint-raw-json-can-be-stringified.js
 # built-ins/Map: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected a Test262Error to be thrown but no exception was thrown at all
 built-ins/Map/get-set-method-failure.js
 
-# built-ins/Number: 2 failing (runtime-error 2); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/Number: 1 failing (runtime-error 1); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
-built-ins/Number/return-abrupt-tonumber-value.js
 
 # built-ins/Object: 56 failing (runtime-error 56); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Object/defineProperties/15.2.3.7-6-a-142.js
@@ -729,29 +728,13 @@ built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
 # built-ins/Set: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected a MyError to be thrown but no exception was thrown at all
 built-ins/Set/set-get-add-method-failure.js
 
-# built-ins/String: 22 failing (runtime-error 21, timeout 1); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
-built-ins/String/S15.5.2.1_A1_T10.js
+# built-ins/String: 6 failing (runtime-error 5, timeout 1); most often unsupported runtime operation
 built-ins/String/S15.5.2.1_A1_T11.js
-built-ins/String/S15.5.2.1_A1_T12.js
-built-ins/String/S15.5.2.1_A1_T13.js
-built-ins/String/S15.5.2.1_A1_T7.js
 built-ins/String/S15.5.2.1_A1_T8.js
 built-ins/String/prototype/Symbol.iterator/this-val-to-str-err.js
-built-ins/String/prototype/indexOf/S15.5.4.7_A1_T9.js
-built-ins/String/prototype/lastIndexOf/S15.5.4.8_A1_T9.js
-built-ins/String/prototype/match/S15.5.4.10_A1_T9.js
 built-ins/String/prototype/match/invoke-builtin-match.js
 built-ins/String/prototype/matchAll/regexp-is-undefined-or-null-invokes-matchAll.js
-built-ins/String/prototype/replace/S15.5.4.11_A1_T9.js
 built-ins/String/prototype/replaceAll/replaceValue-call-matching-empty.js
-built-ins/String/prototype/search/S15.5.4.12_A1_T9.js
-built-ins/String/prototype/slice/S15.5.4.13_A1_T9.js
-built-ins/String/prototype/split/separator-override-valueof.js
-built-ins/String/prototype/substring/S15.5.4.15_A1_T9.js
-built-ins/String/prototype/toLocaleLowerCase/S15.5.4.17_A1_T9.js
-built-ins/String/prototype/toLocaleUpperCase/S15.5.4.19_A1_T9.js
-built-ins/String/prototype/toLowerCase/S15.5.4.16_A1_T9.js
-built-ins/String/prototype/toUpperCase/S15.5.4.18_A1_T9.js
 
 # built-ins/StringIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation
 built-ins/StringIteratorPrototype/next/next-missing-internal-slots.js

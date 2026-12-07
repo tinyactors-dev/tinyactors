@@ -1599,9 +1599,9 @@ return -1;</body></method>
     <entry id="105" name="SET_ITERATOR_NEXT"/>
     <entry id="106" name="STRING_ITERATOR_NEXT"/>
     <entry id="107" name="GLOBAL_BIGINT"/>
-    <entry id="108" name="GLOBAL_NUMBER"/>
+    <entry id="108" name="GLOBAL_NUMBER" restartable="true"/>
     <entry id="109" name="GLOBAL_OBJECT"/>
-    <entry id="110" name="GLOBAL_STRING"/>
+    <entry id="110" name="GLOBAL_STRING" restartable="true"/>
     <entry id="111" name="STATIC_BIGINT_ASINTN" restartable="true"/>
     <entry id="112" name="STATIC_BIGINT_ASUINTN" restartable="true"/>
     <entry id="113" name="STATIC_OBJECT_KEYS"/>
