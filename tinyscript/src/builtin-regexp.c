@@ -495,8 +495,7 @@ bool ta_regexp_construct(ta_tinyscript_executor *state, const ta_regexp_construc
     ta_binary64 prototype = ta_pack_value(TA_VOID, 0);
     if (new_target.bits != regexp_constructor.bits && !ta_constructor_prototype(state, new_target, &prototype)) return false;
     uint8_t kind = ta_tag_kind(prototype.bits);
-    if (ta_object_type(kind) && kind != TA_RECORD && kind != TA_ARRAY && !ta_callable(prototype))
-        return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
     if (!ta_object_type(kind)) {
         if (!ta_regexp_prototype(state)) return false;
         prototype = ta_pack_value(TA_RECORD, ta_pop(state));

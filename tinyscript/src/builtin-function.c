@@ -757,8 +757,7 @@ static bool ta_new_with_prototype(ta_tinyscript_executor *state, ta_binary64 new
 {
     if (!ta_ensure_root(state)) return false;
     uint8_t kind = ta_tag_kind(prototype.bits);
-    if (ta_object_type(kind) && kind != TA_RECORD && kind != TA_ARRAY && !ta_callable(prototype))
-        return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+    if (kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
     uint32_t root = ta_object_type(kind) ? 0 : ta_constructor_realm_root(state, new_target);
     if (!ta_new_record(state, NULL, NULL)) return false;
     ta_record *instance = ta_new_record_at(state, ta_pop(state));

@@ -815,9 +815,8 @@ bool ta_literal_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
     if (!literal) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (intrinsic == TA_INTRINSIC_OBJECT_LITERAL_PROTO) {
         uint8_t kind = ta_tag_kind(value.bits);
-        if (kind == TA_NULL || kind == TA_RECORD || kind == TA_ARRAY || ta_callable(value)) {
-            if (!ta_change_parent(state, ta_record_ref(literal), value)) return false;
-        } else if (ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
+        if (kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
+        if ((kind == TA_NULL || ta_object_type(kind)) && !ta_change_parent(state, ta_record_ref(literal), value)) return false;
     } else {
         if (intrinsic == TA_INTRINSIC_OBJECT_DEFINE_NAMED && !ta_name_new_function(state, value, (ta_function_naming){.key = name})) return false;
         ta_map_pair pair = {.value = value.bits};

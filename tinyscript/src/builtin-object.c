@@ -231,8 +231,7 @@ bool ta_legacy_set_parent(ta_tinyscript_executor *state, ta_binary64 receiver, t
         return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
     if (!ta_function_properties(state, &receiver)) return false;
     kind = ta_tag_kind(receiver.bits);
-    if ((kind != TA_ARRAY && kind != TA_RECORD) ||
-        (parent_kind != TA_ARRAY && parent_kind != TA_RECORD && parent_kind != TA_NULL)) {
+    if ((kind != TA_ARRAY && kind != TA_RECORD) || parent_kind == TA_NAMESPACE) {
         if (parent_kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
         if (kind != TA_NAMESPACE) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
         return parent_kind == TA_NULL || ta_language_error(state, TA_ERROR_TYPEERROR, "A module namespace object's prototype is immutable");
@@ -424,7 +423,7 @@ bool ta_reflect_property(ta_tinyscript_executor *state, ta_reflect_call reflect,
     uint8_t kind = ta_tag_kind(key.bits);
     if (kind != TA_NULL && !ta_object_type(kind))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Prototype must be an object or null");
-    if ((kind != TA_NULL && kind != TA_RECORD && kind != TA_ARRAY && !ta_callable(key)) ||
+    if (kind == TA_NAMESPACE ||
         (ta_tag_kind(target.bits) != TA_RECORD && ta_tag_kind(target.bits) != TA_ARRAY && !ta_callable(target))) {
         if (kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
         /* A namespace's [[SetPrototypeOf]] keeps its null prototype: true only for null. */
@@ -974,10 +973,8 @@ bool ta_record_operation(ta_tinyscript_executor *state, uint32_t intrinsic)
     bool create = intrinsic == TA_INTRINSIC_OBJECT_CREATE;
     ta_binary64 parent = create ? first : arg;
     uint8_t kind = ta_tag_kind(parent.bits);
-    if (kind != TA_NULL && kind != TA_RECORD && kind != TA_ARRAY && kind != TA_PROXY && !ta_callable(parent))
-        return kind == TA_NAMESPACE ? ta_unsupported(state, "a module namespace object as a prototype") :
-            ta_object_type(kind) ? ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED) :
-            ta_language_error(state, TA_ERROR_TYPEERROR, "Prototype must be an object or null");
+    if (kind == TA_NAMESPACE) return ta_unsupported(state, "a module namespace object as a prototype");
+    if (kind != TA_NULL && !ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Prototype must be an object or null");
     if (create) {
         ta_binary64 canonical = parent;
         if (!ta_function_properties(state, &canonical) || !ta_new_record(state, NULL, NULL)) return false;

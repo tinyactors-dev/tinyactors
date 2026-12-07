@@ -46,7 +46,7 @@ built-ins/AsyncGeneratorFunction/is-a-constructor.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js
 
-# built-ins/Function: 11 failing (runtime-error 11); most often unsupported runtime operation: constructing a subclass of Function
+# built-ins/Function: 10 failing (runtime-error 10); most often unsupported runtime operation: constructing a subclass of Function
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy-realm.js
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy.js
 built-ins/Function/proto-from-ctor-realm-prototype.js
@@ -55,7 +55,6 @@ built-ins/Function/prototype/Symbol.hasInstance/this-val-poisoned-prototype.js
 built-ins/Function/prototype/Symbol.hasInstance/value-get-prototype-of-err.js
 built-ins/Function/prototype/apply/get-index-abrupt.js
 built-ins/Function/prototype/apply/get-length-abrupt.js
-built-ins/Function/prototype/bind/get-fn-realm.js
 built-ins/Function/prototype/bind/instance-name-error.js
 built-ins/Function/prototype/toString/proxy-non-callable-throws.js
 
@@ -67,7 +66,7 @@ built-ins/GeneratorFunction/proto-from-ctor-realm.js
 
 # built-ins/Iterator: 2 failing (runtime-error 2); most often unsupported runtime operation: the source uses what compiling at run time does not support
 
-# built-ins/Object: 17 failing (0 run now: none; 17 not run)
+# built-ins/Object: 4 failing (runtime-error 4); most often unsupported runtime operation: a Proxy whose handler is a Proxy (not built yet)
 built-ins/Object/entries/observable-operations.js
 built-ins/Object/getOwnPropertyDescriptors/observable-operations.js
 built-ins/Object/keys/property-traps-order-with-proxied-array.js
@@ -103,12 +102,6 @@ built-ins/Reflect/apply/arguments-list-is-not-array-like-but-still-valid.js
 built-ins/Reflect/apply/arguments-list-is-not-array-like.js
 built-ins/Reflect/construct/arguments-list-is-not-array-like.js
 built-ins/Reflect/get/return-abrupt-from-property-key.js
-
-# built-ins/RegExpStringIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation
-built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
-
-# built-ins/StringIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation
-built-ins/StringIteratorPrototype/next/next-missing-internal-slots.js
 
 # built-ins/Symbol: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Symbol/prototype/description/this-val-non-symbol.js
@@ -210,7 +203,7 @@ language/literals/regexp/S7.8.5_A2.4_T2.js
 # language/module-code: 1 failing (unsupported 1); most often import-source-binding-name-2_FIXTURE.js: outside the supported profile: no package of this name in a node_modules at or above the module
 language/module-code/source-phase-import/import-source.js
 
-# language/statements: 28 failing (26 run now: runtime-error 26; 2 not run); most often uncaught exception: SyntaxError: A private name must be declared by a class around it
+# language/statements: 28 failing (9 run now: runtime-error 9; 19 not run); most often unsupported runtime operation: constructing a subclass of Function
 language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js
 language/statements/class/definition/prototype-getter.js
 language/statements/class/elements/private-field-visible-to-direct-eval-on-initializer.js
