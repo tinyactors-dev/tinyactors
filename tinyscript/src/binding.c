@@ -480,6 +480,7 @@ static void ta_note_families(const ta_leaf_list *list, uint32_t j, ta_source_fac
         "Float64Array", "BigInt64Array", "BigUint64Array", "TextEncoder", "TextDecoder"};
     ta_bytes text = ta_leaf_text(list, j);
     if (list->leaves[j].symbol == TA_GRAMMAR_string && text.length >= 2) text = (ta_bytes){text.data + 1, text.length - 2};
+    if (text.length < 3) return; /* Punctuation and short names: every name below is longer. */
     bool member = ta_leaf_is(list, j + 1, ".") || ta_leaf_is(list, j + 1, "?.");
     for (size_t i = 0; i < sizeof typed / sizeof typed[0]; ++i)
         if (ta_text_is(text, typed[i])) facts->families |= TA_FAMILY_TYPED;
