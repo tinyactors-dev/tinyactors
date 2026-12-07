@@ -449,6 +449,8 @@ bool ta_concat_item(ta_tinyscript_executor *state)
     return ta_push(state, destination);
 }
 
+enum { TA_OWN_GROUPS_KEPT = 64 };
+
 static void ta_sift_own_slots(uint64_t *slots, uint32_t count, uint32_t root)
 {
     uint64_t value = slots[root];
@@ -467,6 +469,8 @@ bool ta_order_properties(ta_tinyscript_executor *state, ta_own_listing listing, 
     const ta_own_source *source = listing.source;
     uint32_t op = listing.op;
     uint32_t counts[4] = {0}, limit = source->named + source->slots;
+    /* Each slot's group, from the count to the placing, when the object has few slots. */
+    uint8_t groups[TA_OWN_GROUPS_KEPT];
     bool sequential = source->table ? source->table->dense && !source->indices : !source->compact && source->slots != 0;
     /* An ordinary numeric key can follow a string wrapper's virtual prefix. */
     for (uint32_t i = 0; sequential && i < source->named; ++i)
@@ -476,7 +480,11 @@ bool ta_order_properties(ta_tinyscript_executor *state, ta_own_listing listing, 
         for (uint32_t i = 0; i < source->named; ++i)
             ++counts[ta_own_group(&source->fixed[i].key, op)];
     } else {
-        for (uint32_t i = 0; i < limit; ++i) ++counts[ta_own_slot_group(source, i, op)];
+        for (uint32_t i = 0; i < limit; ++i) {
+            unsigned group = ta_own_slot_group(source, i, op);
+            if (limit <= TA_OWN_GROUPS_KEPT) groups[i] = (uint8_t)group;
+            ++counts[group];
+        }
     }
     uint32_t count = limit - counts[TA_SKIP_KEY];
     if (count > ta_arena_room(&state->hot.managed) / sizeof(uint64_t))
@@ -485,8 +493,9 @@ bool ta_order_properties(ta_tinyscript_executor *state, ta_own_listing listing, 
     if (count && !output) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     uint32_t next[] = {0, 0, counts[TA_INDEX_KEY], count - counts[TA_SYMBOL_KEY]};
     bool sorted = true;
+    bool kept = !sequential && limit <= TA_OWN_GROUPS_KEPT;
     for (uint32_t i = 0; i < (sequential ? source->named : limit); ++i) {
-        unsigned group = ta_own_slot_group(source, i, op);
+        unsigned group = kept ? groups[i] : ta_own_slot_group(source, i, op);
         if (!group) continue;
         uint64_t rank = i;
         if (group == TA_INDEX_KEY) {
