@@ -773,6 +773,22 @@ bool ta_proxy_object_method(ta_tinyscript_executor *state, const ta_native_invoc
     uint8_t kind = ta_tag_kind(second.bits);
     if (reparent && kind != TA_NULL && !ta_object_type(kind))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Object prototype may only be an Object or null");
+    if (reparent) {
+        /* A trap read through an accessor or a proxy handler, or a proxy target whose [[IsExtensible]] and
+         * [[GetPrototypeOf]] the check calls: the whole [[SetPrototypeOf]] on the listing driver. */
+        ta_binary64 parts[2];
+        if (!ta_proxy_parts(state, proxy, parts)) return false;
+        bool driven = ta_proxy_object(state, parts[0]) || ta_proxy_object(state, parts[1]);
+        if (!driven) {
+            ta_key name = ta_static_trap_key(TA_TRAP_KEY_SET_PROTOTYPE);
+            uint64_t raw = ta_tag_prefix(TA_VOID);
+            ta_chain_lookup(state, (ta_key_query){parts[1], &name}, &raw);
+            driven = ta_tag_kind(raw) == TA_ACCESSOR;
+        }
+        if (driven)
+            return ta_listing_start(state, &(ta_listing_request){.proxy = proxy, .key = second, .value = ta_pack_value(TA_BOOLEAN, !reflect),
+                .kind = TA_LISTING_REPARENT, .base = state->hot.value_count}, answer.started);
+    }
     ta_descriptor_input input = {0};
     ta_binary64 key = undefined;
     if (define && (!ta_trap_key(state, second, &key) || !ta_to_descriptor(state, third, &input))) return false;

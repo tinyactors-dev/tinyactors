@@ -343,5 +343,22 @@ export function main() {
   const handlerFn = new Proxy(new Proxy(function (order, total) {}, {}), {});
   const derived = Object.create(handlerFn);
   if (derived.length !== 2 || !("name" in derived) || derived.missing !== undefined) return 75;
+  // setPrototypeOf through a proxy whose target is a proxy: the trap, then the target's isExtensible
+  // and getPrototypeOf traps check it, in that order; a trap read through a getter runs too.
+  const reparented = [], base = {};
+  const sealedOrder = new Proxy(Object.preventExtensions(Object.create(base)), {
+    isExtensible(t) { reparented.push("isExtensible"); return Reflect.isExtensible(t); },
+    getPrototypeOf(t) { reparented.push("getPrototypeOf"); return Reflect.getPrototypeOf(t); },
+  });
+  const reorder = new Proxy(sealedOrder, {setPrototypeOf() { reparented.push("setPrototypeOf"); return true; }});
+  if (!Reflect.setPrototypeOf(reorder, base) || reparented.join() !== "setPrototypeOf,isExtensible,getPrototypeOf") return 76;
+  try { Object.setPrototypeOf(reorder, {}); return 76; } catch (error) { if (!(error instanceof TypeError)) return 76; }
+  const deferred = new Proxy({}, Object.defineProperty({}, "setPrototypeOf", {get() { reparented.push("read"); return () => false; }}));
+  if (Reflect.setPrototypeOf(deferred, null) || reparented[reparented.length - 1] !== "read") return 76;
+  // instanceof asks a proxy on the candidate's chain for its prototype by its getPrototypeOf trap.
+  function Refund() {}
+  const claimed = new Proxy({}, {getPrototypeOf() { return Refund.prototype; }});
+  if (!(claimed instanceof Refund) || !(Object.create(claimed) instanceof Refund) ||
+      !Function.prototype[Symbol.hasInstance].call(Refund, claimed) || claimed instanceof Array) return 77;
   return 0;
 }

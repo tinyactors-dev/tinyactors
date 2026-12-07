@@ -1617,6 +1617,11 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
             ta_binary64 candidate = invocation->hot.values[invocation->hot.value_count - 2];
             uint8_t kind = ta_tag_kind(constructor.bits);
             if ((kind == TA_NATIVE || kind == TA_FUNCTION) && ta_object_type(ta_tag_kind(candidate.bits))) {
+                bool started;
+                /* A proxy on the candidate's chain: its [[GetPrototypeOf]] runs on the listing driver's walk. */
+                if (!ta_proxy_object(invocation, constructor) && !ta_bound_at(invocation, constructor) && ta_chain_has_proxy(invocation, candidate))
+                    return ta_listing_start(invocation, &(ta_listing_request){.proxy = constructor, .key = candidate,
+                        .kind = TA_LISTING_INSTANCEOF, .base = invocation->hot.value_count - 2, .truth_result = false}, &started) && started;
                 ta_binary64 holder = constructor;
                 if (!ta_function_properties(invocation, &holder)) return false;
                 ta_key proto_key = ta_fixed_key(TA_FIELD_PROTOTYPE);
@@ -1624,7 +1629,6 @@ bool ta_step_intrinsic(ta_tinyscript_executor *invocation, uint32_t callee)
                 if (ta_tag_kind(holder.bits) == TA_RECORD &&
                     ta_record_lookup(invocation, (ta_record_key){ta_record_at(invocation, ta_unpack_scalar(holder)), &proto_key}, &raw) &&
                     (ta_tag_kind(raw) == TA_ACCESSOR || raw == ta_proxy_on_chain())) {
-                    bool started;
                     return ta_listing_start(invocation, &(ta_listing_request){.proxy = constructor, .key = candidate,
                         .kind = TA_LISTING_INSTANCEOF, .base = invocation->hot.value_count - 2, .truth_result = false}, &started) && started;
                 }

@@ -1253,7 +1253,7 @@ static bool ta_realm_native_bridge(ta_tinyscript_executor *state, uint32_t below
 
 typedef struct { ta_native_invocation call; uint32_t base; bool truth_result; } ta_proxy_proto_call;
 
-static bool ta_chain_has_proxy(const ta_tinyscript_executor *state, ta_binary64 value)
+bool ta_chain_has_proxy(const ta_tinyscript_executor *state, ta_binary64 value)
 {
     if (!state->hot.has_proxies) return false;
     while (ta_object_type(ta_tag_kind(value.bits))) {
@@ -1298,6 +1298,10 @@ static bool ta_proxy_proto_native(ta_tinyscript_executor *state, const ta_proxy_
             .kind = id == TA_NATIVE_OBJECT_DEFINEGETTER ? TA_LISTING_DEFINE_GETTER : TA_LISTING_DEFINE_SETTER,
             .base = req->base, .truth_result = req->truth_result}, handled);
     }
+    if (id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE && ta_callable(receiver) && !ta_proxy_object(state, receiver) &&
+        !ta_bound_at(state, receiver) && ta_chain_has_proxy(state, a0)) /* OrdinaryHasInstance's walk meets a proxy. */
+        return ta_listing_start(state, &(ta_listing_request){.proxy = receiver, .key = a0, .value = ta_pack_value(TA_BOOLEAN, 1),
+            .kind = TA_LISTING_INSTANCEOF, .base = req->base, .truth_result = req->truth_result}, handled);
     if (id == TA_NATIVE_STATIC_REFLECT_SET && ta_proxy_object(state, call.args.values[3]) &&
         ta_object_type(ta_tag_kind(a0.bits)) && !ta_proxy_reached(state, a0)) {
         /* Reflect.set(target, key, value, proxy) whose proxy defines by a trap: OrdinarySet's
@@ -1965,7 +1969,7 @@ invoke:;
         (id == TA_NATIVE_SET_ERROR_STACK || (__builtin_expect(state->hot.has_proxies, 0) &&
             (id == TA_NATIVE_ISPROTOTYPEOF || id == TA_NATIVE_OBJECT_LOOKUPGETTER || id == TA_NATIVE_OBJECT_LOOKUPSETTER ||
              id == TA_NATIVE_OBJECT_DEFINEGETTER || id == TA_NATIVE_OBJECT_DEFINESETTER || id == TA_NATIVE_SET_OBJECT_PROTO ||
-             (id == TA_NATIVE_STATIC_REFLECT_SET && count > 3))))) {
+             id == TA_NATIVE_PROTO_FUNCTION_HASINSTANCE || (id == TA_NATIVE_STATIC_REFLECT_SET && count > 3))))) {
         bool handled;
         if (!ta_proxy_proto_native(state, &(ta_proxy_proto_call){{frame[0], frame[1], args}, base, truth_result}, &handled)) return false;
         if (handled) return true;

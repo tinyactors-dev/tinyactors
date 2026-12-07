@@ -24,6 +24,8 @@ enum {
     TA_LISTING_FORWARDED, TA_LISTING_INTEGRITY_EXT, TA_LISTING_INTEGRITY_DEFINED, TA_LISTING_DEFINE_APPLY, TA_LISTING_COMMIT_NEXT,
     TA_LISTING_PROTO_BOOL, TA_LISTING_LOOKUP_DESC, TA_LISTING_LOOKUP_PROTO, TA_LISTING_ISPROTO_GOT, TA_LISTING_SET_IGNORE_DESC,
     TA_LISTING_INSTANCEOF_PROTO, TA_LISTING_ALL_GET_TRAP, TA_LISTING_RECEIVER_DESC, TA_LISTING_RECEIVER_ANSWER, TA_LISTING_RECEIVER_SETTER,
+    TA_LISTING_REPARENT_TRAP, TA_LISTING_REPARENT_ANSWERED, TA_LISTING_REPARENT_EXTENSIBLE, TA_LISTING_REPARENT_KEPT, TA_LISTING_REPARENT_DONE,
+    TA_LISTING_INSTANCEOF_GOT,
 };
 /* ToPropertyDescriptor's fields in the order it reads them; the fields array holds, per field,
  * whether it is present and its value. */
@@ -593,10 +595,92 @@ static bool ta_listing_receiver_define(ta_tinyscript_executor *state, ta_frame *
         ta_pack_value(TA_VOID, 0), arguments, 3, TA_LISTING_RECEIVER_ANSWER});
 }
 
+/* OrdinaryHasInstance's answer: Function.prototype[@@hasInstance]'s boolean, or instanceof's raw truth. */
+static bool ta_listing_instance_answer(ta_tinyscript_executor *state, ta_frame *driver, bool answer)
+{
+    bool boolean = driver->locals[TA_LISTING_INDEX].bits == ta_pack_value(TA_BOOLEAN, 1).bits;
+    return ta_driver_return(state, driver, boolean ? ta_pack_value(TA_BOOLEAN, answer) : (ta_binary64){.number = answer});
+}
+
+/* OrdinaryHasInstance's walk (7.3.22 step 6) from object, the prototype in ANSWER: up the chain in C,
+ * a proxy's [[GetPrototypeOf]] a request (its trap runs). */
+static bool ta_listing_instance_walk(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 object)
+{
+    ta_binary64 prototype = driver->locals[TA_LISTING_ANSWER];
+    if (!ta_object_type(ta_tag_kind(object.bits))) return ta_listing_instance_answer(state, driver, false);
+    for (;;) {
+        if (ta_proxy_object(state, object))
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF),
+                ta_pack_value(TA_VOID, 0), &object, 1, TA_LISTING_INSTANCEOF_GOT});
+        object = ta_parent_ref(state, object);
+        if (ta_tag_kind(object.bits) == TA_NULL || object.bits == prototype.bits)
+            return ta_listing_instance_answer(state, driver, ta_tag_kind(object.bits) != TA_NULL);
+    }
+}
+
+/* The end of [[SetPrototypeOf]]: Reflect's boolean, or Object's proxy, for which false is a TypeError. */
+static bool ta_listing_reparent_answer(ta_tinyscript_executor *state, ta_frame *driver, bool answer)
+{
+    if (driver->locals[TA_LISTING_ANSWER].bits != ta_pack_value(TA_BOOLEAN, 1).bits)
+        return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, answer));
+    if (!answer) return ta_language_error(state, TA_ERROR_TYPEERROR, "'setPrototypeOf' on proxy: trap returned falsish");
+    return ta_driver_return(state, driver, driver->locals[TA_LISTING_PROXY]);
+}
+
+/* A proxy's [[SetPrototypeOf]](V) (10.5.2), the prototype V in KEY: the trap read from the handler
+ * and called, then the target's [[IsExtensible]] and [[GetPrototypeOf]], each a request, so an
+ * accessor trap, a proxy handler or a proxy target runs its guest code in order. */
+static bool ta_listing_reparent(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
+{
+    ta_binary64 *locals = driver->locals, value = input->value, prototype = locals[TA_LISTING_KEY];
+    const ta_object *proxy = ta_listing_proxy(state, driver);
+    if (!proxy) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 target = proxy->value.proxy.target, handler = proxy->value.proxy.handler, undefined = ta_pack_value(TA_VOID, 0);
+    const ta_binary64 arguments[2] = {target, prototype};
+    switch (input->step) {
+        case TA_LISTING_START: {
+            if (ta_tag_kind(handler.bits) == TA_NULL)
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform an operation on a proxy that has been revoked");
+            ta_binary64 trap;
+            ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){handler,
+                ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF), TA_LISTING_REPARENT_TRAP, &trap});
+            if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+            return ta_listing_reparent(state, driver, &(ta_driver_input){TA_DRIVER_INPUT_RETURNED, TA_LISTING_REPARENT_TRAP, trap});
+        }
+        case TA_LISTING_REPARENT_TRAP: {
+            uint8_t type = ta_tag_kind(value.bits);
+            if (type == TA_VOID || type == TA_NULL) /* No trap: the target's [[SetPrototypeOf]]. */
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_SETPROTOTYPEOF),
+                    undefined, arguments, 2, TA_LISTING_REPARENT_DONE});
+            if (!ta_callable(value)) return ta_language_error(state, TA_ERROR_TYPEERROR, "A Proxy's setPrototypeOf trap must be a function");
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){value, handler, arguments, 2, TA_LISTING_REPARENT_ANSWERED});
+        }
+        case TA_LISTING_REPARENT_ANSWERED: {
+            bool answer;
+            if (!ta_listing_truth(state, value, &answer)) return false;
+            if (!answer) return ta_listing_reparent_answer(state, driver, false);
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE),
+                undefined, arguments, 1, TA_LISTING_REPARENT_EXTENSIBLE});
+        }
+        case TA_LISTING_REPARENT_EXTENSIBLE:
+            if (value.bits == ta_pack_value(TA_BOOLEAN, 1).bits) return ta_listing_reparent_answer(state, driver, true);
+            return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GETPROTOTYPEOF),
+                undefined, arguments, 1, TA_LISTING_REPARENT_KEPT});
+        case TA_LISTING_REPARENT_KEPT: /* A target that is not extensible keeps its prototype. */
+            if (value.bits != prototype.bits)
+                return ta_language_error(state, TA_ERROR_TYPEERROR,
+                    "'setPrototypeOf' on proxy: trap returned truish for setting a new prototype on a target that is not extensible");
+            return ta_listing_reparent_answer(state, driver, true);
+        case TA_LISTING_REPARENT_DONE: return ta_listing_reparent_answer(state, driver, value.bits == ta_pack_value(TA_BOOLEAN, 1).bits);
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}
+
 static bool ta_listing_proto_step(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
 {
     ta_binary64 *locals = driver->locals, value = input->value;
     unsigned kind = ta_listing_mode_of(driver);
+    if (kind == TA_LISTING_REPARENT) return ta_listing_reparent(state, driver, input);
     switch (input->step) {
         case TA_LISTING_KEY_CONVERT:
             return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_STRING),
@@ -689,8 +773,13 @@ static bool ta_listing_proto_step(ta_tinyscript_executor *state, ta_frame *drive
         case TA_LISTING_INSTANCEOF_PROTO:
             if (!ta_object_type(ta_tag_kind(value.bits)))
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor prototype must be an object");
-            if (!ta_prototype_test(state, value, locals[TA_LISTING_KEY])) return false;
-            return ta_driver_return(state, driver, (ta_binary64){.number = ta_unpack_scalar(ta_pop_slot(state))});
+            locals[TA_LISTING_INDEX] = locals[TA_LISTING_ANSWER]; /* Whether the answer is a boolean. */
+            locals[TA_LISTING_ANSWER] = value;
+            return ta_listing_instance_walk(state, driver, locals[TA_LISTING_KEY]);
+        case TA_LISTING_INSTANCEOF_GOT:
+            if (ta_tag_kind(value.bits) == TA_NULL || value.bits == locals[TA_LISTING_ANSWER].bits)
+                return ta_listing_instance_answer(state, driver, ta_tag_kind(value.bits) != TA_NULL);
+            return ta_listing_instance_walk(state, driver, value);
         case TA_LISTING_ISPROTO_GOT:
             if (ta_tag_kind(value.bits) == TA_NULL) return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 0));
             if (value.bits == locals[TA_LISTING_KEY].bits) return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 1));
@@ -879,7 +968,8 @@ bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *r
     ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
         [TA_LISTING_PROXY - 1] = request->proxy, [TA_LISTING_KEY - 1] = key, [TA_LISTING_KIND - 1] = {.number = request->kind},
         [TA_LISTING_ANSWER - 1] = request->kind == TA_LISTING_DEFINE_GETTER || request->kind == TA_LISTING_DEFINE_SETTER ||
-            request->kind == TA_LISTING_SET_IGNORING_PROTO || request->kind == TA_LISTING_RECEIVER_SET ? request->value : undefined,
+            request->kind == TA_LISTING_SET_IGNORING_PROTO || request->kind == TA_LISTING_RECEIVER_SET ||
+            request->kind == TA_LISTING_REPARENT || request->kind == TA_LISTING_INSTANCEOF ? request->value : undefined,
         [TA_LISTING_INDEX - 1] = {.number = 0}, [TA_LISTING_RESULT - 1] = request->kind == TA_LISTING_RECEIVER_SET ? request->target : undefined,
         [TA_LISTING_LENGTH - 1] = request->kind == TA_LISTING_DEFINE_PROPS ? request->key : (ta_binary64){.number = 0},
     };

@@ -18,26 +18,18 @@ built-ins/AsyncFunction/proto-from-ctor-realm.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js
 
-# built-ins/Function: 3 failing (runtime-error 3); most often unsupported runtime operation: constructing a Proxy with a get trap and no construct trap (its prototype would be read through the trap)
+# built-ins/Function: 2 failing (runtime-error 2); most often unsupported runtime operation: constructing a Proxy with a get trap and no construct trap (its prototype would be read through the trap)
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy-realm.js
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy.js
-built-ins/Function/prototype/Symbol.hasInstance/value-get-prototype-of-err.js
 
 # built-ins/GeneratorFunction: 2 failing (runtime-error 2); most often uncaught exception: Error: Expected SameValue(«[object GeneratorFunction]», «[object GeneratorFunction]») to be true
 built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/GeneratorFunction/proto-from-ctor-realm.js
 
-# built-ins/Proxy: 10 failing (runtime-error 10); most often unsupported runtime operation
+# built-ins/Proxy: 3 failing (runtime-error 3); most often unsupported runtime operation
 built-ins/Proxy/construct/arguments-realm.js
 built-ins/Proxy/get-fn-realm-recursive.js
 built-ins/Proxy/get-fn-realm.js
-built-ins/Proxy/getPrototypeOf/instanceof-custom-return-accepted.js
-built-ins/Proxy/getPrototypeOf/instanceof-target-not-extensible-not-same-proto-throws.js
-built-ins/Proxy/setPrototypeOf/internals-call-order.js
-built-ins/Proxy/setPrototypeOf/return-abrupt-from-get-trap.js
-built-ins/Proxy/setPrototypeOf/return-abrupt-from-isextensible-target.js
-built-ins/Proxy/setPrototypeOf/return-abrupt-from-target-getprototypeof.js
-built-ins/Proxy/setPrototypeOf/toboolean-trap-result-true-target-is-extensible.js
 
 # built-ins/TypedArrayConstructors: 2 failing (runtime-error 2); most often unsupported runtime operation
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/abrupt-from-ordinary-has-parent-hasproperty.js
