@@ -666,6 +666,9 @@ typedef struct {
     /* Of those, a bit for each whose only route is an array visitor's (ta_visitor_modes): it goes there
      * at once. */
     uint8_t native_visitors[(TA_NATIVE_COUNT + 7) / 8];
+    /* The callback whose fast run bailed in the visit of that driver frame (ta_visit_fast), which its later
+     * elements call through the driver rather than try again. */
+    const void *visit_bailed, *visit_bailed_driver;
 } ta_hot_state;
 
 static inline ta_hot_state *ta_hot(ta_tinyscript_executor *invocation)

@@ -575,7 +575,7 @@ static bool ta_visit_fast(ta_tinyscript_executor *state, ta_frame *driver, unsig
     bool typed = ta_visit_typed(state, driver);
     if (!typed && ta_tag_kind(list.bits) != TA_ARRAY) return false;
     const ta_prepared_function *fn = ta_visit_fast_function(state, callback);
-    if (!fn) return false;
+    if (!fn || (fn == state->hot.visit_bailed && driver == state->hot.visit_bailed_driver)) return false;
     const ta_array *array = typed ? NULL : ta_array_at(state, ta_unpack_scalar(list));
     if (!typed && (!array || !array->elements.dense)) return false;
     bool reverse = ta_visit_reverse(mode), reduces = ta_visit_reduces(mode);
@@ -621,7 +621,13 @@ static bool ta_visit_fast(ta_tinyscript_executor *state, ta_frame *driver, unsig
             call.receiver = locals[TA_VISIT_THIS];
             call.count = 3;
         }
-        if (!ta_visit_run_fast(state, fn, &call)) return false;
+        if (!ta_visit_run_fast(state, fn, &call)) {
+            /* A callback that bails here does so again on its next element: the rest of this visit
+             * calls it through the driver. */
+            state->hot.visit_bailed = fn;
+            state->hot.visit_bailed_driver = driver;
+            return false;
+        }
         state->native.journal.fuel -= (uint64_t)call.cost + 2;
         ta_binary64 value = call.result;
         if (reduces) {
@@ -1130,6 +1136,7 @@ bool ta_visit_start(ta_tinyscript_executor *state, const ta_visit_request *reque
     unsigned mode = request->mode;
     ta_binary64 list = request->list;
     if (mode == 0 || mode >= TA_VISIT_MODES) return true;
+    state->hot.visit_bailed = NULL; /* Each visit tries its callback's fast run again (ta_visit_fast). */
     double length;
     bool species = false;
     if (request->typed) {
