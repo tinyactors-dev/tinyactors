@@ -120,6 +120,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
     if (ta_intl_native(id) || (ta_intl_routed(id) && !(ta_unbuilt_families(state) & TA_FAMILY_INTL))) return ta_intl_method(state, invocation);
     if (ta_temporal_native(id)) return ta_temporal_method(state, &(ta_temporal_call){id, receiver, args});
     if (id >= TA_NATIVE_GLOBAL_REQUEST && id <= TA_NATIVE_PROTO_RESPONSE_TEXT) return ta_fetch_method(state, &(ta_web_call){id, receiver, args});
+    if (id >= TA_NATIVE_GLOBAL_EVENTTARGET && id <= TA_NATIVE_GET_EVENT_TYPE) return ta_events_method(state, &(ta_web_call){id, receiver, args});
     unsigned error = ta_constructors[ta_constructor_slots[id]].error;
     if (error) return ta_invoke_error(state, &(ta_error_construction){error, args, ta_pack_value(TA_VOID, 0)});
     if (id == TA_NATIVE_STATIC_ERROR_ISERROR)
@@ -1161,6 +1162,9 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
                        id == TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_USE || id == TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_DISPOSEASYNC) &&
         ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_disposable_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* disposable.c */
+    if (!construct && (id == TA_NATIVE_PROTO_EVENTTARGET_DISPATCHEVENT || id == TA_NATIVE_PROTO_ABORTCONTROLLER_ABORT) &&
+        ta_tag_kind(frame[1].bits) == TA_NATIVE)
+        return ta_events_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* events.c */
     if (!construct && (id == TA_NATIVE_PROTO_MAP_GETORINSERTCOMPUTED || id == TA_NATIVE_WEAK_MAP_GET_OR_INSERT_COMPUTED) &&
         ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         ta_binary64 undef = ta_pack_value(TA_VOID, 0); /* A missing key's callback on the visit driver (visit.c). */

@@ -494,7 +494,8 @@ unsigned ta_well_known_family(unsigned id)
     if (native == TA_NATIVE_GLOBAL_PROXY) return TA_FAMILY_PROXY;
     if (native == TA_NATIVE_GLOBAL_DATE) return TA_FAMILY_DATE;
     if (native == TA_NATIVE_GLOBAL_DOMEXCEPTION || native == TA_NATIVE_GLOBAL_HEADERS || native == TA_NATIVE_GLOBAL_ABORTCONTROLLER ||
-        native == TA_NATIVE_GLOBAL_ABORTSIGNAL || native == TA_NATIVE_GLOBAL_REQUEST || native == TA_NATIVE_GLOBAL_RESPONSE) return TA_FAMILY_WEB;
+        native == TA_NATIVE_GLOBAL_ABORTSIGNAL || native == TA_NATIVE_GLOBAL_REQUEST || native == TA_NATIVE_GLOBAL_RESPONSE ||
+        native == TA_NATIVE_GLOBAL_EVENTTARGET || native == TA_NATIVE_GLOBAL_EVENT) return TA_FAMILY_WEB;
     if (native == TA_NATIVE_GLOBAL_URL || native == TA_NATIVE_GLOBAL_URLSEARCHPARAMS) return TA_FAMILY_URL;
     if (kind == TA_MAP || kind == TA_SET || kind == TA_WEAK_MAP || kind == TA_WEAK_SET || kind == TA_WEAK_REF ||
         native == TA_NATIVE_GLOBAL_DISPOSABLESTACK || native == TA_NATIVE_GLOBAL_ASYNCDISPOSABLESTACK) return TA_FAMILY_COLLECTIONS;
@@ -542,6 +543,9 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (native == TA_NATIVE_GLOBAL_REQUEST || native == TA_NATIVE_GLOBAL_RESPONSE) {
             if (!ta_fetch_prototype(state, native)) return false;
+            prototype = ta_pack_value(TA_RECORD, ta_pop(state));
+        } else if (native == TA_NATIVE_GLOBAL_EVENTTARGET || native == TA_NATIVE_GLOBAL_EVENT) {
+            if (!ta_events_prototype(state, native)) return false;
             prototype = ta_pack_value(TA_RECORD, ta_pop(state));
         } else if (native == TA_NATIVE_GLOBAL_TEXTENCODER || native == TA_NATIVE_GLOBAL_TEXTDECODER) {
             if (!ta_encoding_prototype(state, native)) return false;
@@ -595,6 +599,7 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         if (ta_typedarray_type(native) >= 0 && !ta_bytes_per_element(state, record, native)) return false;
         if (native == TA_NATIVE_GLOBAL_UINT8ARRAY && !ta_base64_install(state, record, true)) return false;
         if (native == TA_NATIVE_GLOBAL_DOMEXCEPTION && !ta_exception_constants_on(state, record)) return false;
+        if (native == TA_NATIVE_GLOBAL_EVENT && !ta_event_constants_on(state, record)) return false;
         bool promise = native == TA_NATIVE_GLOBAL_PROMISE, buffer = native == TA_NATIVE_GLOBAL_ARRAYBUFFER, typed = native == TA_NATIVE_GLOBAL_TYPEDARRAY;
         if (promise && !ta_promise_statics(state, record)) return false;
         if (kind == TA_ARRAY || kind == TA_REGEXP || kind == TA_MAP || kind == TA_SET || promise || buffer || typed) {
@@ -883,6 +888,7 @@ bool ta_invoke_native_constructor(ta_tinyscript_executor *state, const ta_native
     if (id == TA_NATIVE_GLOBAL_ABORTCONTROLLER || id == TA_NATIVE_GLOBAL_ABORTSIGNAL)
         return ta_abort_construct(state, &(ta_web_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_REQUEST || id == TA_NATIVE_GLOBAL_RESPONSE) return ta_fetch_construct(state, &(ta_web_call){id, new_target, args});
+    if (id == TA_NATIVE_GLOBAL_EVENTTARGET || id == TA_NATIVE_GLOBAL_EVENT) return ta_events_construct(state, &(ta_web_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_TEXTENCODER || id == TA_NATIVE_GLOBAL_TEXTDECODER)
         return ta_encoding_construct(state, &(ta_web_call){id, new_target, args});
     if (id == TA_NATIVE_GLOBAL_REGEXP)

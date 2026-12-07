@@ -23,7 +23,7 @@ declare function local:entries($group as map(*), $parent as xs:string) as elemen
 };
 
 (: The web-platform interfaces and globals d-web-platform makes built-ins (d-web-members), from BCD's api key. :)
-declare variable $web := ('AbortController', 'AbortSignal', 'DOMException', 'Headers', 'Performance', 'Request', 'Response', 'TextDecoder',
+declare variable $web := ('AbortController', 'AbortSignal', 'DOMException', 'Event', 'EventTarget', 'Headers', 'Performance', 'Request', 'Response', 'TextDecoder',
   'TextEncoder', 'URL', 'URLSearchParams', 'atob', 'btoa', 'structuredClone');
 
 let $document := json-doc(string($data))

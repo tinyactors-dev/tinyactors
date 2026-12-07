@@ -55,6 +55,7 @@ static const ta_driver_steps ta_driver_kinds[TA_DRIVER_KINDS] = {
     [TA_DRIVER_REPLACE] = ta_replace_steps,
     [TA_DRIVER_REPLAY] = ta_replay_steps,
     [TA_DRIVER_DISPOSE] = ta_disposable_steps,
+    [TA_DRIVER_EVENTS] = ta_events_steps,
 };
 
 bool ta_driver_start(ta_tinyscript_executor *state, const ta_driver_start_spec *spec)

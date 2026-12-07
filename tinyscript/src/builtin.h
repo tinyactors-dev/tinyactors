@@ -218,16 +218,21 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * TA_BRAND_ASYNC_DISPOSABLE record (disposable.c) is a boxed record whose primitive is the array of its resources, or undefined once
  * disposed, traced as any box's primitive is. A TA_BRAND_HEADERS record (builtin-fetch.c) is a boxed
  * record whose primitive is its header list, an array of strings, traced likewise. A
- * TA_BRAND_ABORTSIGNAL record (builtin-abort.c) is a boxed record whose primitive is its abort reason
- * (undefined until aborted), a TA_BRAND_ABORTCONTROLLER record one whose primitive is its signal. A
+ * TA_BRAND_ABORTSIGNAL record (builtin-abort.c) is a boxed record whose primitive is the array of its
+ * state: its listener list and its abort reason (undefined until aborted); a TA_BRAND_ABORTCONTROLLER
+ * record one whose primitive is its signal. A
  * TA_BRAND_PAIRS_ITERATOR record (builtin-fetch.c) is a Headers or URLSearchParams iterator: a boxed
  * record whose primitive is the array of its target, kind and index. A TA_BRAND_REQUEST or
- * TA_BRAND_RESPONSE record (fetch.c) is a boxed record whose primitive is the array of its fields. */
+ * TA_BRAND_RESPONSE record (fetch.c) is a boxed record whose primitive is the array of its fields. A
+ * TA_BRAND_EVENTTARGET record (events.c) is a boxed record whose primitive is the array of its state
+ * (TA_TARGET_LISTENERS), as an AbortSignal's is; a TA_BRAND_EVENT record one whose primitive is the
+ * array of its fields. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_ITERATOR_HELPER, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
        TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
        TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION, TA_BRAND_URL, TA_BRAND_URLSEARCHPARAMS,
        TA_BRAND_INTL, TA_BRAND_TEMPORAL, TA_BRAND_DISPOSABLE, TA_BRAND_ASYNC_DISPOSABLE, TA_BRAND_HEADERS,
-       TA_BRAND_ABORTCONTROLLER, TA_BRAND_ABORTSIGNAL, TA_BRAND_PAIRS_ITERATOR, TA_BRAND_REQUEST, TA_BRAND_RESPONSE };
+       TA_BRAND_ABORTCONTROLLER, TA_BRAND_ABORTSIGNAL, TA_BRAND_PAIRS_ITERATOR, TA_BRAND_REQUEST, TA_BRAND_RESPONSE,
+       TA_BRAND_EVENTTARGET, TA_BRAND_EVENT };
 
 /* A promise: an ordinary record and its internal slots (ECMA-262 27.2.6): its state (0 pending,
  * 1 fulfilled, 2 rejected), its result, whether a handler was ever attached, and the handle of a
@@ -1237,6 +1242,24 @@ bool ta_abort_prototype(ta_tinyscript_executor *state, uint32_t native);
 bool ta_abort_construct(ta_tinyscript_executor *state, const ta_web_call *call);
 /* AbortController's and AbortSignal's members and statics, and a call of either without new. */
 bool ta_abort_method(ta_tinyscript_executor *state, const ta_web_call *call);
+/* An event target's state: its listener list (undefined for none), then an AbortSignal's reason. */
+enum { TA_TARGET_LISTENERS, TA_SIGNAL_REASON, TA_SIGNAL_WIDTH };
+/* The signal aborted with the reason, or an AbortError DOMException for undefined; nothing when it
+ * is aborted already (DOM 3.2, "signal abort", before its abort event). */
+bool ta_signal_abort(ta_tinyscript_executor *state, ta_binary64 signal, ta_binary64 reason);
+
+/* events.c */
+/* EventTarget.prototype or Event.prototype (native is the constructor), pushed; Event's phase
+ * constants on a record (the interface object's). */
+bool ta_events_prototype(ta_tinyscript_executor *state, uint32_t native);
+bool ta_event_constants_on(ta_tinyscript_executor *state, ta_record *record);
+/* new EventTarget() and new Event(type, init); the call's receiver is the new target. */
+bool ta_events_construct(ta_tinyscript_executor *state, const ta_web_call *call);
+/* EventTarget's and Event's members, and a call of either without new: the natives from
+ * TA_NATIVE_GLOBAL_EVENTTARGET to TA_NATIVE_GET_EVENT_TYPE. */
+bool ta_events_method(ta_tinyscript_executor *state, const ta_web_call *call);
+/* AbortSignal's onabort getter and setter. */
+bool ta_event_handler(ta_tinyscript_executor *state, const ta_web_call *call);
 
 /* builtin-fetch.c */
 /* Headers.prototype, pushed. */
@@ -2029,15 +2052,17 @@ static inline void ta_note_guest_accessor(ta_tinyscript_executor *state)
 }
 
 /* Whether a built-in prototype with native setters is built: URL.prototype, which exists once URL is
- * (the url family, built only for a program that names URL or URLSearchParams), or
- * AbortSignal.prototype (onabort), once AbortSignal is. A write then looks for a setter on the chain,
+ * (the url family, built only for a program that names URL or URLSearchParams),
+ * AbortSignal.prototype (onabort), once AbortSignal is, or Event.prototype (cancelBubble,
+ * returnValue), once Event is. A write then looks for a setter on the chain,
  * as it does once guest code defines an accessor, but no other path leaves its fast arm:
  * has_guest_accessors means guest code can run on a property access only. */
 static inline bool ta_has_native_setters(const ta_tinyscript_executor *state)
 {
     const uint32_t *well_known = ta_hot_view(state)->well_known;
     return well_known[TA_WELL_KNOWN_CONSTRUCTOR + ta_constructor_slots[TA_NATIVE_GLOBAL_URL]] != 0 ||
-        well_known[TA_WELL_KNOWN_CONSTRUCTOR + ta_constructor_slots[TA_NATIVE_GLOBAL_ABORTSIGNAL]] != 0;
+        well_known[TA_WELL_KNOWN_CONSTRUCTOR + ta_constructor_slots[TA_NATIVE_GLOBAL_ABORTSIGNAL]] != 0 ||
+        well_known[TA_WELL_KNOWN_CONSTRUCTOR + ta_constructor_slots[TA_NATIVE_GLOBAL_EVENT]] != 0;
 }
 
 static inline uint32_t ta_field_cache_index(uint32_t object, int32_t name)

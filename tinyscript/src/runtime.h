@@ -878,6 +878,7 @@ typedef enum {
     TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_SORT, TA_DRIVER_JSON, TA_DRIVER_REPLACE, TA_DRIVER_REPLAY, TA_DRIVER_DISPOSE,
     TA_DRIVER_VISIT_ARRAYLIKE, /* TA_DRIVER_VISIT's steps for an Array method on a receiver C reads only as an array-like. */
     TA_DRIVER_LISTING,
+    TA_DRIVER_EVENTS, /* An event's dispatch, each listener a call (events.c). */
     TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
@@ -1011,6 +1012,11 @@ bool ta_promise_await_driver(ta_tinyscript_executor *state, ta_frame *driver, co
  * @@dispose and calls dispose's methods, the last pushed first, as requests. */
 bool ta_disposable_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_disposable_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+/* events.c: EventTarget.prototype.dispatchEvent and AbortController.prototype.abort, the frame and
+ * count as ta_iterator_method's: answered at once when the target has no listener, else on the
+ * driver TA_DRIVER_EVENTS, which calls each listener as a request. */
+bool ta_events_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
+bool ta_events_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 /* Get(object, key) in a driver's step: a plain property is read in C (VALUE, into *value); a getter
  * is called and a proxy or an exotic object is read through Reflect.get, each a request whose
  * outcome step takes (REQUESTED); FAILED with an error pending. */

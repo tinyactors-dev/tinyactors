@@ -1444,6 +1444,44 @@
     <item path="DOMException.message" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/DOMException/message" spec="https://webidl.spec.whatwg.org/#dom-domexception-message"/>
     <item path="DOMException.name" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/DOMException/name" spec="https://webidl.spec.whatwg.org/#dom-domexception-name"/>
     <item path="DOMException.serializable_object" standard="true" spec="https://html.spec.whatwg.org/multipage/structured-data.html#serializable-objects"/>
+    <item path="Event" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event" spec="https://dom.spec.whatwg.org/#interface-event"/>
+    <item path="Event.Event" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/Event" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-event"/>
+    <item path="Event.bubbles" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/bubbles" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-bubbles③"/>
+    <item path="Event.cancelBubble" standard="true" deprecated="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/cancelBubble" spec="https://dom.spec.whatwg.org/#dom-event-cancelbubble"/>
+    <item path="Event.cancelable" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/cancelable" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-cancelable②"/>
+    <item path="Event.composed" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/composed" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-composed①"/>
+    <item path="Event.composedPath" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/composedPath" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-composedpath①"/>
+    <item path="Event.currentTarget" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/currentTarget" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-currenttarget②"/>
+    <item path="Event.defaultPrevented" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/defaultPrevented" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-defaultprevented①"/>
+    <item path="Event.eventPhase" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/eventPhase" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-eventphase③"/>
+    <item path="Event.explicitOriginalTarget" standard="false" mdn="https://developer.mozilla.org/docs/Web/API/Event/explicitOriginalTarget"/>
+    <item path="Event.initEvent" standard="true" deprecated="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/initEvent" spec="https://dom.spec.whatwg.org/#dom-event-initevent"/>
+    <item path="Event.isTrusted" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/isTrusted" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-istrusted①"/>
+    <item path="Event.originalTarget" standard="false" mdn="https://developer.mozilla.org/docs/Web/API/Event/originalTarget"/>
+    <item path="Event.preventDefault" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/preventDefault" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-preventdefault③"/>
+    <item path="Event.returnValue" standard="true" deprecated="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/returnValue" spec="https://dom.spec.whatwg.org/#dom-event-returnvalue"/>
+    <item path="Event.srcElement" standard="true" deprecated="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/srcElement" spec="https://dom.spec.whatwg.org/#dom-event-srcelement"/>
+    <item path="Event.stopImmediatePropagation" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/stopImmediatePropagation" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-stopimmediatepropagation①"/>
+    <item path="Event.stopPropagation" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/stopPropagation" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-stoppropagation①"/>
+    <item path="Event.target" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/target" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-target③"/>
+    <item path="Event.timeStamp" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/timeStamp" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-timestamp①"/>
+    <item path="Event.type" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Event/type" spec="https://dom.spec.whatwg.org/#ref-for-dom-event-type④"/>
+    <item path="EventTarget" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/EventTarget" spec="https://dom.spec.whatwg.org/#interface-eventtarget"/>
+    <item path="EventTarget.EventTarget" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/EventTarget/EventTarget" spec="https://dom.spec.whatwg.org/#ref-for-dom-eventtarget-eventtarget①"/>
+    <item path="EventTarget.addEventListener" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/EventTarget/addEventListener" spec="https://dom.spec.whatwg.org/#ref-for-dom-eventtarget-addeventlistener③"/>
+    <item path="EventTarget.addEventListener.options_parameter" standard="true" spec="https://dom.spec.whatwg.org/#dom-eventtarget-addeventlistener-type-callback-options-options"/>
+    <item path="EventTarget.addEventListener.options_parameter.options_capture_parameter" standard="true" spec="https://dom.spec.whatwg.org/#dom-eventlisteneroptions-capture"/>
+    <item path="EventTarget.addEventListener.options_parameter.options_once_parameter" standard="true" spec="https://dom.spec.whatwg.org/#dom-addeventlisteneroptions-once"/>
+    <item path="EventTarget.addEventListener.options_parameter.options_passive_parameter" standard="true" spec="https://dom.spec.whatwg.org/#dom-addeventlisteneroptions-passive"/>
+    <item path="EventTarget.addEventListener.options_parameter.options_passive_parameter_default_true_touch" standard="true" spec="https://dom.spec.whatwg.org/#dom-addeventlisteneroptions-passive"/>
+    <item path="EventTarget.addEventListener.options_parameter.options_passive_parameter_default_true_wheel" standard="true" spec="https://dom.spec.whatwg.org/#dom-addeventlisteneroptions-passive"/>
+    <item path="EventTarget.addEventListener.options_parameter.options_signal_parameter" standard="true" spec="https://dom.spec.whatwg.org/#dom-addeventlisteneroptions-signal"/>
+    <item path="EventTarget.addEventListener.useCapture_parameter_optional" standard="true" spec="https://dom.spec.whatwg.org/#dom-eventlisteneroptions-capture"/>
+    <item path="EventTarget.dispatchEvent" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/EventTarget/dispatchEvent" spec="https://dom.spec.whatwg.org/#ref-for-dom-eventtarget-dispatchevent③"/>
+    <item path="EventTarget.removeEventListener" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/EventTarget/removeEventListener" spec="https://dom.spec.whatwg.org/#ref-for-dom-eventtarget-removeeventlistener②"/>
+    <item path="EventTarget.removeEventListener.options_parameter" standard="true" spec="https://dom.spec.whatwg.org/#dom-eventtarget-removeeventlistener-type-callback-options-options"/>
+    <item path="EventTarget.removeEventListener.useCapture_parameter_optional" standard="true" spec="https://dom.spec.whatwg.org/#dom-eventlisteneroptions-capture"/>
+    <item path="EventTarget.when" standard="true" experimental="true" mdn="https://developer.mozilla.org/docs/Web/API/EventTarget/when" spec="https://wicg.github.io/observable/#dom-eventtarget-when"/>
     <item path="Headers" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers" spec="https://fetch.spec.whatwg.org/#headers-class"/>
     <item path="Headers.@@iterator" standard="true" spec="https://fetch.spec.whatwg.org/#headers-class"/>
     <item path="Headers.Headers" standard="true" mdn="https://developer.mozilla.org/docs/Web/API/Headers/Headers" spec="https://fetch.spec.whatwg.org/#ref-for-dom-headers①"/>

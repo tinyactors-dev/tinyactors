@@ -294,7 +294,7 @@
   <key name="module"><feature ref="TypeScript:Runtime namespaces"/></key>
   <key name="@AbortController"><feature ref="web-platform:AbortController"/></key>
   <key name="@AbortSignal"><feature ref="web-platform:AbortSignal"/></key>
-  <key name="@DOMException"><feature ref="web-platform:DOMException"/></key>
+  <key name="@DOMException"><feature ref="web-platform:DOMException"/></key><key name="@EventTarget"><feature ref="web-platform:EventTarget"/></key><key name="@Event"><feature ref="web-platform:Event"/></key>
   <key name="@Headers"><feature ref="web-platform:Headers"/></key>
   <key name="@Request"><feature ref="web-platform:Request"/></key>
   <key name="@Response"><feature ref="web-platform:Response"/></key>

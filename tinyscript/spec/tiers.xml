@@ -219,7 +219,7 @@
   <feature key="statements:with" status="excluded" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="with_statement"/>
   <feature key="web-platform:AbortController" status="planned" frequency="0.0190" projects="8" everyday-projects="4" tier="everyday" keys="@AbortController"/>
   <feature key="web-platform:AbortSignal" status="planned" frequency="0.0127" projects="8" everyday-projects="2" tier="complete" keys="@AbortSignal"/>
-  <feature key="web-platform:DOMException" status="implemented" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@DOMException"/>
+  <feature key="web-platform:DOMException" status="implemented" frequency="0.0000" projects="0" everyday-projects="0" tier="complete" keys="@DOMException"/><feature key="web-platform:Event" status="partial" frequency="0.0085" projects="4" everyday-projects="1" tier="complete" keys="@Event"/><feature key="web-platform:EventTarget" status="partial" frequency="0.0002" projects="2" everyday-projects="0" tier="complete" keys="@EventTarget"/>
   <feature key="web-platform:Headers" status="planned" frequency="0.0071" projects="7" everyday-projects="1" tier="complete" keys="@Headers"/>
   <feature key="web-platform:Request" status="planned" frequency="0.0058" projects="7" everyday-projects="1" tier="complete" keys="@Request"/>
   <feature key="web-platform:Response" status="planned" frequency="0.0982" projects="11" everyday-projects="7" tier="everyday" keys="@Response"/>
@@ -1587,7 +1587,7 @@
     <key name=".draft" share="0.0100" projects="5" everyday-projects="2"/>
     <key name=".getOwnPropertyDescriptor" share="0.0100" projects="8" everyday-projects="2"/>
     <key name=".providerMetadata" share="0.0100" projects="5" everyday-projects="1"/>
-    <key name="@Event" share="0.0085" projects="4" everyday-projects="1"/>
+    
     <key name="@navigator" share="0.0077" projects="10" everyday-projects="1"/>
     <key name="@WebSocket" share="0.0063" projects="7" everyday-projects="1"/>
     <key name="@require" share="0.0051" projects="7" everyday-projects="1"/>
@@ -1599,7 +1599,7 @@
     <key name="@File" share="0.0012" projects="4" everyday-projects="0"/>
     <key name="@TextDecoderStream" share="0.0006" projects="2" everyday-projects="0"/>
     <key name="@WritableStream" share="0.0003" projects="2" everyday-projects="0"/>
-    <key name="@EventTarget" share="0.0002" projects="2" everyday-projects="0"/>
+    
     <key name="@TextEncoderStream" share="0.0001" projects="1" everyday-projects="0"/>
   </unmapped>
   <ignored>

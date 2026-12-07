@@ -63,11 +63,62 @@ x-order-id=ord-41</stdout>
     </command>
   </case>
   <case id="abort-onabort">
-    <description>An onabort handler is refused by name, through the prototype's native setter: a handler calls guest code.</description>
-    <file name="onabort.js">const payment = new AbortController(); payment.signal.onabort = () =&gt; console.log("cancelled");</file>
+    <description>An onabort handler, set through the prototype's native setter, is called with the abort event when the controller aborts, after the abort listeners added before it, and once only.</description>
+    <file name="onabort.js">const payment = new AbortController();
+payment.signal.addEventListener("abort", (event) =&gt; console.log("listener", event.type, event.isTrusted));
+payment.signal.onabort = (event) =&gt; console.log("cancelled", payment.signal.reason);
+payment.abort("timeout");
+payment.abort("again");</file>
     <command args="run onabort.js">
-      <exit>failure</exit>
-      <contains stream="output">AbortSignal's onabort handler</contains>
+      <stdout>listener abort true
+cancelled timeout</stdout>
+    </command>
+  </case>
+  <case id="events">
+    <description>tests/events.js runs and prints what it should: an EventTarget subclass dispatching events to listeners in order, handleEvent objects, preventDefault, passive, once and signal options, stopImmediatePropagation, capture, removal during a dispatch, an Event subclass, returnValue, initEvent, and AbortSignal's abort event and onabort.</description>
+    <command args="run tests/events.js">
+      <stdout>0</stdout>
+    </command>
+  </case>
+  <case id="events-capture-first">
+    <description>The capture listeners at the target run before the others, whatever order they were added in, and a listener added during a dispatch waits for the next one, as the DOM standard says (Node.js calls listeners in the order added, and calls one added during the dispatch).</description>
+    <file name="capture.js">const checkout = new EventTarget();
+checkout.addEventListener("submit", () =&gt; { console.log("bubble"); checkout.addEventListener("submit", () =&gt; console.log("late")); }, { once: true });
+checkout.addEventListener("submit", () =&gt; console.log("capture"), true);
+checkout.dispatchEvent(new Event("submit"));
+console.log("--");
+checkout.dispatchEvent(new Event("submit"));</file>
+    <command args="run capture.js">
+      <stdout>capture
+bubble
+--
+capture
+late</stdout>
+    </command>
+  </case>
+  <case id="events-listener-throws">
+    <description>A listener's exception does not stop the dispatch; the first is thrown by dispatchEvent once every listener ran, since no host reports it.</description>
+    <file name="throws.js">const ledger = new EventTarget();
+ledger.addEventListener("settle", () =&gt; { throw new Error("ledger offline"); });
+ledger.addEventListener("settle", () =&gt; console.log("second listener ran"));
+try { ledger.dispatchEvent(new Event("settle")); } catch (error) { console.log("caught", error.message); }</file>
+    <command args="run throws.js">
+      <stdout>second listener ran
+caught ledger offline</stdout>
+    </command>
+  </case>
+  <case id="events-redispatch">
+    <description>Dispatching an event that is being dispatched throws an InvalidStateError DOMException; Event.prototype carries the phase constants as well as Event.</description>
+    <file name="again.js">const order = new EventTarget();
+order.addEventListener("paid", (event) =&gt; {
+  try { order.dispatchEvent(event); } catch (error) { console.log(error.name, error instanceof DOMException); }
+  console.log(event.eventPhase === event.AT_TARGET, Event.prototype.BUBBLING_PHASE);
+});
+console.log(order.dispatchEvent(new Event("paid")));</file>
+    <command args="run again.js">
+      <stdout>InvalidStateError true
+true 3
+true</stdout>
     </command>
   </case>
 </cases>

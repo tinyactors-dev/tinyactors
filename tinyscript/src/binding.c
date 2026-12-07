@@ -497,7 +497,7 @@ static void ta_note_families(const ta_leaf_list *list, uint32_t j, ta_source_fac
     /* A DOMException is thrown by atob and btoa, and made from a host's error reply (tinyscript:host);
      * a v2 host reply can also carry a CBOR byte string, which imports as a Uint8Array. */
     static const char *const web[] = {"DOMException", "atob", "btoa", "structuredClone", "AbortController", "AbortSignal",
-        "AbortError", "TimeoutError", "Headers"};
+        "AbortError", "TimeoutError", "Headers", "EventTarget", "Event"};
     for (size_t i = 0; i < sizeof web / sizeof web[0]; ++i)
         if (ta_text_is(text, web[i])) facts->families |= TA_FAMILY_WEB;
     if (ta_text_is(text, "tinyscript:host")) facts->families |= TA_FAMILY_WEB | TA_FAMILY_TYPED;

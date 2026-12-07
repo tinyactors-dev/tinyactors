@@ -497,6 +497,31 @@ Every listing of a proxy runs here; `for-in` over a proxy lists its names throug
 the kind, the trap's answer (the composed listings: every key), the next index, the result being
 made (a descriptor's fields, present or not, while they are read), and the answer's length.
 
+## The events driver
+
+The kind `TA_DRIVER_EVENTS` (`src/events.c`) dispatches an event at an EventTarget: for
+`EventTarget.prototype.dispatchEvent`, and for `AbortController.prototype.abort`, which aborts the
+signal and dispatches a trusted abort event at it. A target's state is an internal array whose
+first element is its listener list, each listener an array of its type, callback, flags and signal.
+The list is replaced, never changed in place, so the list the driver holds is the DOM standard's
+clone: a listener added during the dispatch is not called, and one removed carries the removed
+flag, which the driver checks. A listener whose signal is aborted counts as removed.
+
+- The start checks the receiver and the event (an InvalidStateError DOMException for an event being
+  dispatched or not initialized), sets the event's target, current target and phase, and answers
+  at once when the target has no listener.
+- Each step takes the next live listener of the event's type: the capture listeners in a first
+  pass, the others in a second. A `once` listener is removed before its call. A function is called
+  with the target as this; for an object, `handleEvent` is read with `ta_driver_get` and called
+  with the object as this. An event handler (`onabort`) whose call returns false cancels the event.
+- `stopImmediatePropagation` ends the dispatch after the call that set it. At the end the event's
+  phase and current target are cleared and dispatchEvent returns whether it was not cancelled.
+- A listener's exception does not stop the dispatch: the first is kept and thrown at the end, since
+  no host reports it.
+
+Its operands: the target, the event, the list it holds, the next listener's index, the mode (the
+second pass; an abort's dispatch, which returns undefined), and whether a listener threw and what.
+
 ## What a new driver needs
 
 1. A kind in `ta_driver_kind` and its steps in `ta_driver_kinds`.
