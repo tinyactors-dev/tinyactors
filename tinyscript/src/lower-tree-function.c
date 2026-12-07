@@ -87,6 +87,8 @@ bool ta_tree_cell_declare(ta_tree_lowering *lowering, uint32_t binding, uint32_t
 uint32_t ta_tree_name_read(ta_tree_lowering *lowering, const ta_tree_name *name)
 {
     ta_ir *ir = &lowering->ir;
+    if (name->kind == TA_TREE_NAME_LOCAL && lowering->arguments_lazy && name->index == lowering->arguments - 1)
+        return ta_tree_arguments_value(lowering);
     if (name->kind == TA_TREE_NAME_LOCAL)
         return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = name->index, .type = name->type});
     if (name->kind == TA_TREE_NAME_MODULE) return ta_tree_module_value(lowering, name);
@@ -328,7 +330,7 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
                 .local = lowering->program->arity + 1, .type = TA_DYNAMIC}));
         } else {
             uint32_t value = which == 0 ? ta_tree_this_value(lowering, ta_tree_site(lowering, site->node)) : which == 1 ? ta_tree_new_target(lowering) :
-                lowering->arguments ? ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->arguments - 1, .type = TA_DYNAMIC}) : 0;
+                lowering->arguments ? ta_tree_arguments_value(lowering) : 0;
             if (value == 0) return 0;
             cell = ta_tree_cell_new(lowering, value);
         }
@@ -895,13 +897,64 @@ static bool ta_tree_overflow_take(ta_tree_lowering *lowering, uint32_t *prologue
 /* A function that names arguments makes its arguments object in its prologue, before its
  * parameters are bound (10.2.11 step 22; CreateUnmappedArgumentsObject, 10.4.4.6): the lanes the
  * call supplied, in an array the object is made from. Only a generic entry has the lanes. */
+/* Whether a generic entry may make its arguments object when it is first read, not in its prologue:
+ * a function, not a generator or an async one, whose simple parameters nothing assigns or
+ * redeclares, and that no direct eval sees, so its lanes still hold what the call supplied. */
+static bool ta_tree_arguments_lazy(const ta_tree_lowering *lowering, const ta_function *source)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    if (source->generator || source->async || source->rest_parameter || lowering->function == TA_RESOLVE_NONE) return false;
+    const ta_resolved_function *function = &resolved->functions[lowering->function];
+    if (function->sees_eval || resolved->scopes[function->scope].sees_eval) return false;
+    for (uint32_t i = 0; i < source->parameter_count; ++i)
+        if (ta_tree_parameter_form(source, i)) return false;
+    for (uint32_t binding = resolved->scopes[function->scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
+        const ta_resolved_binding *entry = &resolved->bindings[binding];
+        if (entry->kind != TA_BIND_PARAMETER) continue;
+        if (entry->assigned) return false;
+        for (uint32_t other = resolved->scopes[function->scope].first_binding; other != TA_RESOLVE_NONE; other = resolved->bindings[other].next)
+            if (other != binding && ta_equal(resolved->bindings[other].name, entry->name)) return false;
+    }
+    return true;
+}
+
+uint32_t ta_tree_arguments_value(ta_tree_lowering *lowering)
+{
+    ta_ir *ir = &lowering->ir;
+    uint32_t slot = lowering->arguments - 1;
+    uint32_t read = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = slot, .type = TA_DYNAMIC});
+    if (!lowering->arguments_lazy) return read;
+    uint32_t made = 0, list = ta_tree_rest_array(lowering, 0, &made);
+    if (list == 0) return 0;
+    ta_tree_prologue_add(lowering, &made, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC,
+        .value = ta_tree_intrinsic(lowering, &(ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARGUMENTS_FROM_ARRAY,
+            .type = TA_DYNAMIC, .arguments = {&list, 1}})}));
+    uint32_t absent = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+        .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = slot, .type = TA_DYNAMIC}),
+        .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})});
+    uint32_t make = ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = absent,
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&made, 1}})});
+    lowering->arguments_read = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){make, read}, 2}});
+    return ir->failed ? 0 : lowering->arguments_read;
+}
+
 static bool ta_tree_arguments_object(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *code, uint32_t *prologue)
 {
     ta_body *body = lowering->body;
     lowering->arguments = 0;
+    lowering->arguments_lazy = false;
     const ta_function *source = body->generic_source ? body->generic_source : body->function;
     if (!source->names_arguments) return true;
     ta_ir *ir = &lowering->ir;
+    if (body->generic_source && ta_tree_arguments_lazy(lowering, source)) {
+        uint32_t slot = ta_tree_frame_slot(lowering, TA_DYNAMIC);
+        if (slot == UINT32_MAX) return false;
+        ta_tree_prologue_add(lowering, prologue, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = slot, .variable = TA_DYNAMIC,
+            .value = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})}));
+        lowering->arguments = slot + 1;
+        lowering->arguments_lazy = true;
+        return !ir->failed;
+    }
     uint32_t list = 0;
     if (!body->generic_source) {
         /* A host generator: the embedder passes exactly its parameters (an invocation of another

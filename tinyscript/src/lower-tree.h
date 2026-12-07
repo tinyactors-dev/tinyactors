@@ -155,6 +155,10 @@ struct ta_tree_lowering {
     ta_tree_local *locals; /* From the arena's top while an attempt runs, growing (ta_tree_add_entry). */
     uint32_t local_count, local_capacity;
     uint32_t arguments; /* The arguments object's slot, one-based; 0 when the function makes none. */
+    /* The arguments object is made when first read (ta_tree_arguments_value): its slot holds undefined
+     * until then. arguments_read is the last such read, whose .length reads the call's count instead. */
+    bool arguments_lazy;
+    uint32_t arguments_read;
     uint32_t overflow; /* The slot of the arguments past the width (d-call-overflow), one-based; 0 when it takes none. */
     uint8_t returns; /* The type the returns give so far, 0 before the first. */
     ta_tree_widening *widening; /* The bindings this function lowers as dynamic, kept across its lowerings. */
@@ -345,6 +349,8 @@ uint32_t ta_tree_dispatch_entry(ta_tree_lowering *lowering);
 /* lower-tree-function.c, names held in cells. A name ta_tree_resolve found (a local or a cell): its
  * value, an IR node; and name = value as a statement. 0 refuses. */
 uint32_t ta_tree_name_read(ta_tree_lowering *lowering, const ta_tree_name *name);
+/* The function's arguments object, made first when it is made lazily (ta_tree_lowering.arguments_lazy). */
+uint32_t ta_tree_arguments_value(ta_tree_lowering *lowering);
 uint32_t ta_tree_name_write(ta_tree_lowering *lowering, const ta_tree_name *name, uint32_t value);
 /* Declares the binding the identifier at node declares and initializes it with value, a local of
  * the value's type, or a cell when a nested function captures it: a statement, 0 refuses. */

@@ -2397,6 +2397,30 @@ static bool ta_tree_member(ta_tree_lowering *lowering, ta_tree_frame *frame, ta_
             .intrinsic = TA_INTRINSIC_ARRAY_LENGTH, .type = TA_NUMBER, .arguments = {&receiver, 1}});
         return lowering->values[chain->values] != 0;
     }
+    /* arguments.length while the arguments object is not made yet (ta_tree_arguments_value): the
+     * call's count, which nothing can have changed. */
+    name = frame->node;
+    if (lowering->arguments_lazy && receiver == lowering->arguments_read && !ta_tree_called(lowering, &frame->node) &&
+        !ta_tree_reference_tail(lowering, chain, &frame->node) && slot < 0 &&
+        ta_tree_child(lowering, TA_GRAMMAR_FIELD_property, &name) &&
+        ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&name) == TA_GRAMMAR_identifier_name &&
+        ta_equal(ta_tree_text(lowering, &name), ta_text("length"))) {
+        ta_ir *ir = &lowering->ir;
+        uint32_t site = ta_tree_site(lowering, &name), made = lowering->arguments - 1;
+        uint32_t absent = ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I64_EQ, .type = TA_BOOLEAN,
+            .left = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = made, .type = TA_DYNAMIC}),
+            .right = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})});
+        uint32_t count = ta_ir_box(ir, ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_F64_CONVERT_I32_S, .type = TA_NUMBER,
+            .operand = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->body->program->arity + 3, .type = TA_BOOLEAN})}), site);
+        lowering->values[chain->values] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = made, .type = TA_DYNAMIC});
+        chain->state[0] = key;
+        uint32_t read = ta_tree_member_read(lowering, chain, site);
+        chain->state[0] = 0;
+        lowering->values[chain->values] = read == 0 ? 0 : ta_ir_if(ir, (ta_ir_if_fields){.type = TA_DYNAMIC, .condition = absent,
+            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&count, 1}}),
+            .alternative = ta_ir_else(ir, (ta_ir_else_fields){.body = {&read, 1}})});
+        return lowering->values[chain->values] != 0;
+    }
     receiver = ta_ir_box(&lowering->ir, receiver, ta_tree_site(lowering, &frame->node));
     lowering->values[chain->values] = receiver;
     chain->state[0] = key;
@@ -3244,7 +3268,7 @@ static bool ta_tree_eval_frame_cells(ta_tree_lowering *lowering, uint32_t cells[
         values[TA_EVAL_FRAME_NEW_TARGET] = own != NULL && (own->initializer || own->static_block) ? ta_tree_undefined(ir) :
             ta_tree_new_target(lowering);
     if (kept[TA_EVAL_FRAME_ARGUMENTS] == 0 && lowering->arguments)
-        values[TA_EVAL_FRAME_ARGUMENTS] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->arguments - 1, .type = TA_DYNAMIC});
+        values[TA_EVAL_FRAME_ARGUMENTS] = ta_tree_arguments_value(lowering);
     if (kept[TA_EVAL_FRAME_SUPER_HOME] == 0 && own != NULL && own->method) cells[TA_EVAL_FRAME_SUPER_HOME] = ta_tree_home_cell(lowering);
     if (own != NULL && own->initializer) values[TA_EVAL_FRAME_INITIALIZER] = ta_tree_undefined(ir);
     /* super() in the derived constructor itself: its function object, as an arrow's (ta_tree_function). */
