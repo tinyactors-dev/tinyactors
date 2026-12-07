@@ -216,6 +216,14 @@ typedef struct {
     uint32_t closure; /* closure_new's node. */
 } ta_tree_closure_site;
 
+/* A closure's cell for the local: its own, or a new one holding the value of a parameter captured by
+ * value. */
+static uint32_t ta_tree_capture_cell(ta_tree_lowering *lowering, const ta_tree_local *local)
+{
+    if (local->cell) return ta_tree_cell_handle(lowering, local->slot);
+    return ta_tree_cell_new(lowering, ta_ir_local_get(&lowering->ir, (ta_ir_local_get_fields){.local = local->slot, .type = local->type}));
+}
+
 static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closure_site *site)
 {
     ta_lexical *fn = site->fn;
@@ -244,9 +252,9 @@ static uint32_t ta_tree_capture(ta_tree_lowering *lowering, const ta_tree_closur
         for (uint32_t i = 0; i < count && !seen; ++i) seen = ta_equal(fn->captures[i].name, entry->name);
         if (seen) continue;
         const ta_tree_local *local = ta_tree_local_of(lowering, binding);
-        if (local == NULL || !local->cell || count == capacity || fn->captures == NULL) return 0;
+        if (local == NULL || !(local->cell || local->by_value) || count == capacity || fn->captures == NULL) return 0;
         fn->captures[count++] = (ta_capture){.name = entry->name, .writable = entry->kind != TA_BIND_CONST};
-        uint32_t arguments[2] = {closure, ta_tree_cell_handle(lowering, local->slot)};
+        uint32_t arguments[2] = {closure, ta_tree_capture_cell(lowering, local)};
         closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {arguments, 2}});
     }
@@ -956,6 +964,23 @@ uint32_t ta_tree_generator_result(ta_tree_lowering *lowering, uint32_t value)
         .type = TA_DYNAMIC, .arguments = {arguments, 2}});
 }
 
+/* Whether a captured binding can be captured by value: a simple parameter (before parameter_zone)
+ * that nothing assigns by name, in a function no direct eval sees, with no other binding of its
+ * name in the function's scope (a var of it shares its slot). Its value then never changes, so a
+ * cell made when a closure captures it holds what a cell made at entry would. */
+static bool ta_tree_constant_capture(const ta_tree_lowering *lowering, uint32_t binding)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    const ta_resolved_binding *entry = &resolved->bindings[binding];
+    if (entry->kind != TA_BIND_PARAMETER || entry->assigned || entry->pattern || entry->start >= lowering->parameter_zone ||
+        lowering->function == TA_RESOLVE_NONE || resolved->functions[lowering->function].sees_eval) return false;
+    const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
+    if (scope->function != lowering->function || scope->sees_eval) return false;
+    for (uint32_t other = scope->first_binding; other != TA_RESOLVE_NONE; other = resolved->bindings[other].next)
+        if (other != binding && ta_equal(resolved->bindings[other].name, entry->name)) return false;
+    return true;
+}
+
 bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *body, uint32_t *prologue)
 {
     ta_ir *ir = &lowering->ir;
@@ -1004,6 +1029,10 @@ bool ta_tree_prologue(ta_tree_lowering *lowering, const tinyparse_tree_cursor_st
     for (uint32_t i = 0; i < lowering->local_count; ++i) {
         ta_tree_local *local = &lowering->locals[i];
         if (local->cell || !resolved->bindings[local->binding].captured) continue;
+        if (ta_tree_constant_capture(lowering, local->binding)) {
+            local->by_value = true;
+            continue;
+        }
         ta_function *function = lowering->body->function;
         uint32_t slot = function->parameter_count + function->local_count;
         if (slot >= TA_MAX_LOCALS) return false;

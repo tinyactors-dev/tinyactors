@@ -108,6 +108,9 @@ typedef struct {
     uint32_t slot;
     uint8_t type;
     bool cell;
+    /* A captured parameter nothing assigns (ta_tree_constant_capture): a plain local, and each closure
+     * that captures it gets a new cell holding its value (ta_tree_capture). */
+    bool by_value;
     /* A cell's binding that nothing writes once initialized (ta_tree_shadow): one past the plain
      * local that holds its value too, which this function's reads take; 0 for none. */
     uint32_t shadow;
