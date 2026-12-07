@@ -663,12 +663,9 @@ typedef struct {
     /* Exports found by name (ta_bc_namespace_read); cleared when a linked image is dropped or a
      * session of another module comes in. */
     ta_namespace_read namespace_reads[TA_NAMESPACE_CACHE_SIZE];
-    /* By native id, a bit: set for one that ta_call_window routes before ta_invoke_native, made when
-     * the executor opens (ta_load_native_routes). */
-    uint8_t native_routes[(TA_NATIVE_COUNT + 7) / 8];
-    /* Of those, a bit for each whose only route is an array visitor's (ta_visitor_modes): it goes there
-     * at once. */
-    uint8_t native_visitors[(TA_NATIVE_COUNT + 7) / 8];
+    /* By native id, four bits: where ta_call_window sends it when called (ta_invoke_native at once, its
+     * one route's test, or every test), made when the executor opens (ta_load_native_routes). */
+    uint8_t native_entries[(TA_NATIVE_COUNT + 1) / 2];
     /* The callback whose fast run bailed in the visit of that driver frame (ta_visit_fast), which its later
      * elements call through the driver rather than try again. */
     const void *visit_bailed, *visit_bailed_driver;
@@ -2684,7 +2681,7 @@ static inline void ta_write_ascii_units(ta_writer *out, ta_bytes text)
 /* native.c: the property key of a native's name. Only native.c reads ta_native_methods itself
  * (ta_native_method_at for the others), so the other object files hold no copy of it. */
 ta_key ta_native_key(unsigned id);
-/* native.c: fills hot.native_routes. */
+/* native.c: fills hot.native_entries. */
 void ta_load_native_routes(ta_tinyscript_executor *state);
 
 static inline ta_key ta_fixed_key(int32_t reference)

@@ -1357,9 +1357,6 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
     return true;
 }
 
-/* The natives ta_call_window routes before ta_invoke_native when called (not constructed): the ids
- * its tests name, by their order there. A route added there names its id here too, or the table it
- * reads in ta_load_native_routes. */
 /* Whether one of of's items is an object, whose ToNumber or ToBigInt can be guest code. */
 static bool ta_typed_of_converts(const ta_binary64 *items, uint32_t count)
 {
@@ -1368,6 +1365,9 @@ static bool ta_typed_of_converts(const ta_binary64 *items, uint32_t count)
     return false;
 }
 
+/* The natives ta_call_window routes before ta_invoke_native when called (not constructed): the ids
+ * its tests name, by their order there. A route added there names its id here too, or the table it
+ * reads in ta_load_native_routes. */
 static const uint16_t ta_window_routes[] = {
     TA_NATIVE_STATIC_JSON_STRINGIFY,
     TA_NATIVE_PROTO_REGEXP_SEARCH, TA_NATIVE_PROTO_REGEXP_MATCH, TA_NATIVE_PROTO_REGEXP_SPLIT,
@@ -1399,29 +1399,93 @@ static const uint16_t ta_window_routes[] = {
     TA_NATIVE_PROTO_ARRAY_JOIN, TA_NATIVE_PROTO_ARRAY_TOSTRING,
 };
 
-/* hot.native_routes: a bit for each native ta_call_window routes, by the ids it names and the tables
- * it reads (the visitor modes, the typed array callback modes, the owners whose natives it starts on
- * a driver), as its tests read them. */
+/* Where ta_call_window sends a called native (hot.native_entries): ta_invoke_native at once, its one
+ * route's test, or every test in order (CHAIN). A native sent to one test goes to ta_invoke_native
+ * after it, so no later test may name it. */
+enum {
+    TA_ENTRY_INVOKE = 0,
+    TA_ENTRY_CHAIN,
+    TA_ENTRY_VISITOR,
+    TA_ENTRY_REGEXP,
+    TA_ENTRY_REPLACE,
+    TA_ENTRY_ELEMENTS,
+    TA_ENTRY_ELEMENTS_VISITOR, /* The element driver's test, then the visitors' (indexOf, lastIndexOf). */
+    TA_ENTRY_REGEXP_VISITOR, /* The RegExp protocol's test, the replace driver's, then the visitors'. */
+    TA_ENTRY_REPLACE_VISITOR, /* The replace driver's test, then the visitors'. */
+    /* Routed by its owner's table, not named by a test: a generator's, a promise's or an async
+     * iterator's native goes to the last test, which resumes or starts its driver (no earlier test
+     * routes one by its owner); any other walks every test. */
+    TA_ENTRY_TABLED
+};
+
+/* The natives each one-test entry sends there: those its test names and no other test does
+ * (RegExp.prototype[Symbol.replace] meets the replace test too, so it walks them all). */
+static const uint16_t ta_regexp_entries[] = {
+    TA_NATIVE_PROTO_REGEXP_SEARCH, TA_NATIVE_PROTO_REGEXP_MATCH, TA_NATIVE_PROTO_REGEXP_SPLIT,
+    TA_NATIVE_PROTO_REGEXP_MATCHALL, TA_NATIVE_GET_REGEXP_FLAGS, TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT,
+    TA_NATIVE_PROTO_STRING_MATCH, TA_NATIVE_PROTO_STRING_MATCHALL, TA_NATIVE_PROTO_STRING_SEARCH,
+};
+static const uint16_t ta_replace_entries[] = {TA_NATIVE_PROTO_STRING_REPLACE, TA_NATIVE_PROTO_STRING_REPLACEALL};
+static const uint16_t ta_elements_entries[] = {
+    TA_NATIVE_PROTO_ARRAY_REVERSE, TA_NATIVE_ARRAY_TO_REVERSED, TA_NATIVE_ARRAY_WITH, TA_NATIVE_PROTO_ARRAY_TOSPLICED,
+    TA_NATIVE_PROTO_ARRAY_COPYWITHIN, TA_NATIVE_PROTO_ARRAY_FILL, TA_NATIVE_PROTO_ARRAY_UNSHIFT, TA_NATIVE_PROTO_ARRAY_SHIFT,
+    TA_NATIVE_ARRAY_APPEND, TA_NATIVE_ARRAY_INCLUDES, TA_NATIVE_ARRAY_INDEX_OF, TA_NATIVE_ARRAY_LAST_INDEX_OF,
+    TA_NATIVE_PROTO_ARRAY_JOIN, TA_NATIVE_PROTO_ARRAY_TOSTRING,
+};
+
+/* A native the tests after the visitors' route by a table (the typed array callback modes, the
+ * owners whose natives start on a driver) rather than by its id. */
+static inline bool ta_tabled_route(unsigned id)
+{
+    int owner = ta_native_methods[id].owner;
+    return (owner == ta_native_methods[TA_NATIVE_PROTO_TYPEDARRAY_FOREACH].owner && ta_visit_typed_mode(id)) || /* %TypedArray%.prototype's callback modes. */
+        (owner >= TA_GENERATOR && owner <= TA_ASYNCITERATOR) || owner == TA_ITERATOR ||
+        (id >= TA_NATIVE_PROTO_ITERATOR_MAP && id <= TA_NATIVE_ITERATOR_WRAP_RETURN) ||
+        (id >= TA_NATIVE_PROTO_SET_UNION && id <= TA_NATIVE_PROTO_SET_ISDISJOINTFROM);
+}
+
+/* An id's entry before the named groups: its visitor's test, the tests for a tabled route, or none. */
+static inline unsigned ta_base_entry(unsigned id)
+{
+    if (id >= TA_NATIVE_COUNT) return TA_ENTRY_INVOKE;
+    return ta_visitor_modes[id] ? TA_ENTRY_VISITOR : ta_tabled_route(id) ? TA_ENTRY_TABLED : TA_ENTRY_INVOKE;
+}
+
+static void ta_set_entry(uint8_t *entries, unsigned id, unsigned entry)
+{
+    unsigned shift = (id & 1u) * 4u;
+    entries[id >> 1] = (uint8_t)((entries[id >> 1] & ~(15u << shift)) | (entry << shift));
+}
+
+typedef struct { const uint16_t *ids; size_t count; unsigned entry; } ta_entry_group;
+
+/* hot.native_entries, by the ids ta_call_window's tests name and the tables they read. */
 void ta_load_native_routes(ta_tinyscript_executor *state)
 {
-    uint8_t *routes = state->hot.native_routes, *visitors = state->hot.native_visitors;
-    ta_zero(routes, sizeof state->hot.native_routes);
-    ta_zero(visitors, sizeof state->hot.native_visitors);
+    uint8_t *entries = state->hot.native_entries;
+    for (unsigned id = 0; id < TA_NATIVE_COUNT; id += 2) /* Two ids a byte, written once. */
+        entries[id >> 1] = (uint8_t)(ta_base_entry(id) | ta_base_entry(id + 1) << 4);
+    /* A named id walks every test, a visitor's too (the visitors' test comes after its own). */
     for (size_t i = 0; i < sizeof ta_window_routes / sizeof ta_window_routes[0]; ++i)
-        routes[ta_window_routes[i] >> 3] = (uint8_t)(routes[ta_window_routes[i] >> 3] | (1u << (ta_window_routes[i] & 7u)));
-    int typed = ta_native_methods[TA_NATIVE_PROTO_TYPEDARRAY_FOREACH].owner; /* %TypedArray%.prototype's, the callback modes'. */
-    for (unsigned id = 0; id < TA_NATIVE_COUNT; ++id) {
-        int owner = ta_native_methods[id].owner;
-        if (ta_visitor_modes[id]) visitors[id >> 3] = (uint8_t)(visitors[id >> 3] | (1u << (id & 7u)));
-        if (ta_visitor_modes[id] || (owner == typed && ta_visit_typed_mode(id)) || (owner >= TA_GENERATOR && owner <= TA_ASYNCITERATOR) ||
-            owner == TA_ITERATOR || (id >= TA_NATIVE_PROTO_ITERATOR_MAP && id <= TA_NATIVE_ITERATOR_WRAP_RETURN) ||
-            (id >= TA_NATIVE_PROTO_SET_UNION && id <= TA_NATIVE_PROTO_SET_ISDISJOINTFROM))
-            routes[id >> 3] = (uint8_t)(routes[id >> 3] | (1u << (id & 7u)));
-    }
-    /* A visitor's native whose id no test before the visitors' names (those name theirs in
-     * ta_window_routes; a typed array's callback methods have no visitor mode). */
-    for (size_t i = 0; i < sizeof ta_window_routes / sizeof ta_window_routes[0]; ++i)
-        visitors[ta_window_routes[i] >> 3] = (uint8_t)(visitors[ta_window_routes[i] >> 3] & ~(1u << (ta_window_routes[i] & 7u)));
+        ta_set_entry(entries, ta_window_routes[i], TA_ENTRY_CHAIN);
+    const ta_entry_group groups[] = {
+        {ta_regexp_entries, sizeof ta_regexp_entries / sizeof ta_regexp_entries[0], TA_ENTRY_REGEXP},
+        {ta_replace_entries, sizeof ta_replace_entries / sizeof ta_replace_entries[0], TA_ENTRY_REPLACE},
+        {ta_elements_entries, sizeof ta_elements_entries / sizeof ta_elements_entries[0], TA_ENTRY_ELEMENTS},
+    };
+    for (size_t g = 0; g < sizeof groups / sizeof groups[0]; ++g)
+        for (size_t i = 0; i < groups[g].count; ++i) { /* Only when no table routes it later. */
+            unsigned id = groups[g].ids[i];
+            if (ta_tabled_route(id)) continue;
+            if (!ta_visitor_modes[id]) ta_set_entry(entries, id, groups[g].entry);
+            /* No test between the element driver's and the visitors' names an id, and none between
+             * the RegExp protocol's and the visitors' but the replace driver's. */
+            else ta_set_entry(entries, id, groups[g].entry == TA_ENTRY_ELEMENTS ? TA_ENTRY_ELEMENTS_VISITOR :
+                groups[g].entry == TA_ENTRY_REGEXP ? TA_ENTRY_REGEXP_VISITOR : TA_ENTRY_REPLACE_VISITOR);
+        }
+    /* RegExp.prototype[Symbol.replace], which both tests name. */
+    if (ta_visitor_modes[TA_NATIVE_PROTO_REGEXP_REPLACE] && !ta_tabled_route(TA_NATIVE_PROTO_REGEXP_REPLACE))
+        ta_set_entry(entries, TA_NATIVE_PROTO_REGEXP_REPLACE, TA_ENTRY_REGEXP_VISITOR);
 }
 
 static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
@@ -1697,12 +1761,25 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         state->hot.value_count = (uint32_t)(frame - state->hot.values) + 2u + count;
     }
     unsigned id = (uint32_t)frame[1].bits;
-    /* A plain native, called: none of the routes below is its, and ta_invoke_native answers. */
-    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && !(state->hot.native_routes[id >> 3] >> (id & 7u) & 1u))
-        goto invoke;
-    /* An array visitor's native: none of the tests before the visitors' is its. */
-    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && (state->hot.native_visitors[id >> 3] >> (id & 7u) & 1u))
-        goto visitor;
+    /* A called native goes straight to the one test that routes it, or to ta_invoke_native when none
+     * does (ta_load_native_routes); a constructed one, or one several tests name, walks them all. */
+    unsigned entry = TA_ENTRY_CHAIN;
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT)
+        entry = (state->hot.native_entries[id >> 1] >> ((id & 1u) * 4u)) & 15u;
+    switch (entry) {
+        case TA_ENTRY_INVOKE: goto invoke;
+        case TA_ENTRY_VISITOR: goto visitor;
+        case TA_ENTRY_REGEXP: case TA_ENTRY_REGEXP_VISITOR: goto regexp_route;
+        case TA_ENTRY_REPLACE: case TA_ENTRY_REPLACE_VISITOR: goto replace_route;
+        case TA_ENTRY_ELEMENTS: case TA_ENTRY_ELEMENTS_VISITOR: goto elements_route;
+        case TA_ENTRY_TABLED:
+            if (ta_native_methods[id].owner >= TA_GENERATOR && ta_native_methods[id].owner <= TA_ASYNCITERATOR &&
+                !(id >= TA_NATIVE_PROTO_ITERATOR_MAP && id <= TA_NATIVE_ITERATOR_WRAP_RETURN) &&
+                !(id >= TA_NATIVE_PROTO_SET_UNION && id <= TA_NATIVE_PROTO_SET_ISDISJOINTFROM))
+                goto resume_route;
+            break;
+        default: break;
+    }
     if (!construct && id == TA_NATIVE_STATIC_JSON_STRINGIFY && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         /* The native serializer answers unless a replacer, a toJSON or an accessor needs guest code: it
          * answers null then, having run none, and the wider visitor's body serializes instead. */
@@ -1718,6 +1795,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         return ta_json_stringify_start(state, &(ta_json_stringify){count ? frame[2] : undefined, count > 1 ? frame[3] : undefined,
             count > 2 ? frame[4] : undefined, base, truth_result});
     }
+regexp_route:
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
         (id == TA_NATIVE_PROTO_REGEXP_SEARCH || id == TA_NATIVE_PROTO_REGEXP_MATCH || id == TA_NATIVE_PROTO_REGEXP_SPLIT ||
          id == TA_NATIVE_PROTO_REGEXP_MATCHALL || id == TA_NATIVE_PROTO_REGEXP_REPLACE || id == TA_NATIVE_GET_REGEXP_FLAGS ||
@@ -1729,18 +1807,23 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             return false;
         if (!plain) return ta_regexp_guest_start(state, &(ta_regexp_guest_request){{id, frame, count, base, truth_result}, false});
     }
+    if (entry == TA_ENTRY_REGEXP) goto invoke;
+    if (entry == TA_ENTRY_REGEXP_VISITOR) goto replace_route;
     if (id == TA_NATIVE_GLOBAL_REGEXP && ta_tag_kind(frame[1].bits) == TA_NATIVE && count && (!construct || frame[0].bits == frame[1].bits)) {
         bool plain; /* A pattern or flags read through guest code, called or constructed by RegExp itself (regexp-protocol.c). */
         if (!ta_regexp_protocol_plain(state, &(ta_method_call){id, frame[2], count > 1 ? frame[3] : ta_pack_value(TA_VOID, 0), {0}}, &plain))
             return false;
         if (!plain) return ta_regexp_guest_start(state, &(ta_regexp_guest_request){{id, frame, count, base, truth_result}, construct});
     }
+replace_route:
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && count > 1 && ta_callable(frame[3]) &&
         (id == TA_NATIVE_PROTO_STRING_REPLACE || id == TA_NATIVE_PROTO_STRING_REPLACEALL || id == TA_NATIVE_PROTO_REGEXP_REPLACE)) {
         bool driven; /* A replacement function runs on the replace driver (visit.c). */
         if (!ta_replace_start(state, &(ta_replace_request){id, frame, count, base, truth_result}, &driven)) return false;
         if (driven) return true;
     }
+    if (entry == TA_ENTRY_REPLACE) goto invoke;
+    if (entry == TA_ENTRY_REGEXP_VISITOR || entry == TA_ENTRY_REPLACE_VISITOR) goto visitor;
     if (!construct && id == TA_NATIVE_STATIC_JSON_PARSE && ta_tag_kind(frame[1].bits) == TA_NATIVE && count > 1 && ta_callable(frame[3]))
         return ta_json_revive_start(state, &(ta_json_revive){frame[2], frame[3], base, truth_result}); /* visit.c */
     if (!construct && id == TA_NATIVE_STATIC_TYPEDARRAY_OF && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_callable(frame[0]) &&
@@ -1791,6 +1874,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         if (!ta_species_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}, &driven)) return false;
         if (driven) return true;
     }
+elements_route:
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && (id == TA_NATIVE_PROTO_ARRAY_JOIN || id == TA_NATIVE_PROTO_ARRAY_TOSTRING ||
         (__builtin_expect(state->hot.has_proxies || state->hot.has_guest_accessors, 0) && !ta_elements_plain(state, frame[0])))) {
         /* A Proxy receiver, an index accessor or join's guest ToString runs on the element driver (elements.c). */
@@ -1798,6 +1882,8 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         if (!ta_elements_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}, &driven)) return false;
         if (driven) return true;
     }
+    if (entry == TA_ENTRY_ELEMENTS) goto invoke;
+    if (entry == TA_ENTRY_ELEMENTS_VISITOR) goto visitor;
     if (!construct && id == TA_NATIVE_STATIC_ARRAY_FROMASYNC && ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_from_async_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* from-async.c */
     if (!construct && (id == TA_NATIVE_PROTO_ITERATOR_DISPOSE || id == TA_NATIVE_ASYNC_ITERATOR_ASYNC_DISPOSE) && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
@@ -1957,6 +2043,7 @@ visitor:;
             return ta_iterator_call_getter(state, object->value.iterator, getter);
         }
     }
+resume_route:
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && ta_native_methods[id].owner >= TA_GENERATOR &&
         ta_native_methods[id].owner <= TA_ASYNCITERATOR) {
         /* A promise native starts the promise driver, and resuming a generator switches frames: the run
