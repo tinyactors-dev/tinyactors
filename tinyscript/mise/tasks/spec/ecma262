@@ -1,0 +1,14 @@
+#!/usr/bin/env ruby
+#MISE description="Audit spec/tinyscript.xml and host-protocol-v2.xml against pinned spec/ecma262/spec.html"
+# vim:ft=ruby
+
+require 'open3'
+require_relative '../../lib/tinyscript'
+
+root = Tinyscript::ROOT
+sxml = Tinyscript.sxml
+cmd = [sxml, 'xquery', '--allow-file-access', '--method=text', File.join(root, 'spec/ecma262/audit.xq')]
+stdout, stderr, status = Open3.capture3(*cmd, chdir: root)
+$stderr.write(stderr) unless stderr.empty?
+$stdout.write(stdout)
+exit status.exitstatus
