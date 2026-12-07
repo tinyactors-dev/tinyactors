@@ -522,6 +522,23 @@ export async function main() {
 }</file>
     <command args="run computed/main.js"><stdout>[41,"refund","default+total","kind","default+total","RangeError","TypeError","TypeError","TypeError","main","charged"]</stdout></command>
   </case>
+  <case id="import-defer-computed">
+    <description>import.defer() of a computed specifier: resolved when it runs among the program's modules, it settles with the module's deferred namespace object, the same one a literal import.defer() or an import defer declaration of it has, and evaluates the module only when a key is read; a specifier that names no module rejects with a TypeError.</description>
+    <file name="defer-computed/order.js">globalThis.events.push("order evaluated");
+export const total = 41;</file>
+    <file name="defer-computed/main.js">import defer * as order from "./order.js";
+globalThis.events = [];
+export async function main() {
+  const name = "./order.js";
+  const deferred = await import.defer(name);
+  events.push("settled");
+  events.push(deferred.total, deferred === order, await import.defer("./" + "order.js") === order);
+  try { await import.defer("./" + "missing.js"); } catch (e) { events.push(e.constructor.name); }
+  return events;
+}</file>
+    <command args="run defer-computed/main.js"><stdout>["settled","order evaluated",41,true,true,"TypeError"]</stdout></command>
+    <command args="run --target wasm-host defer-computed/main.js"><stdout>["settled","order evaluated",41,true,true,"TypeError"]</stdout></command>
+  </case>
   <case id="dynamic-import-candidates">
     <description>--import-candidates DIR adds DIR's modules to what a computed import() can name, though no import reaches them: each evaluates when an import() names it, its own imports first. One whose imports do not link rejects with a SyntaxError and evaluates nothing, so a later import() of a module it imports still evaluates; one with a top-level await, and a name outside the candidates, reject with a TypeError, as for a module the program lacks. Without the flag only the program's modules count.</description>
     <file name="candidates/main.js">const settle = (p) =&gt; p.then((ns) =&gt; Object.keys(ns).sort().join("+"), (e) =&gt; e.constructor.name);

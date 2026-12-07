@@ -163,7 +163,7 @@ typedef struct ta_dynamic_import {
      * among the program's modules (ta_computed_import_targets). */
     uint32_t namespace;
     /* The type its options name (an object literal's): 0 none, 1 "json", 2 "text", 3 "bytes"; the
-     * namespace is then the JSON, text or bytes module's. */
+     * namespace is then the JSON, text or bytes module's. A computed one's: 1 for import.defer(). */
     uint8_t type;
 } ta_dynamic_import;
 
@@ -230,6 +230,7 @@ typedef struct {
     uint32_t import_refusal; /* One-based: the function an import() after a failed evaluation calls (it traps). */
     uint32_t import_missing; /* One-based: the evaluator of an import() of a source the request lacks (it throws). */
     bool computed_imports; /* An import() names a computed specifier: every module gets a namespace module. */
+    bool computed_defers; /* An import.defer() does: every module gets a deferred module too. */
     /* The tables grow in the compilation's arena (ta_grow_table); each
      * capacity counts entries. addressed and table_functions are sized once the closures
      * are known. */

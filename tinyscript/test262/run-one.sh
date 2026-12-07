@@ -103,6 +103,12 @@ for test in "$@"; do
     append "$harness/assert.js" assert.js
     append "$harness/sta.js" sta.js
     test "$async" = yes && append "$harness/doneprintHandle.js" doneprintHandle.js
+    # A module's function declarations are the module's, not the global object's: asyncHelpers.js
+    # finds $DONE on globalThis, as a Script's declaration would put it.
+    if test "$async" = yes && test "$module" = yes; then
+        printf 'globalThis.$DONE = $DONE;\n' > "$work/done.js"
+        append "$work/done.js" host:done
+    fi
     for include in $includes; do
         append "$harness/$include" "$include"
     done

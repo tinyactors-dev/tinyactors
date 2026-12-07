@@ -912,10 +912,22 @@ static const ta_dynamic_import *ta_tree_dynamic_import(const ta_tree_lowering *l
 }
 
 /* import(expression, options) of a computed specifier: computedImport(the specifier, this module's
- * name, the names of the modules it can name and their namespace modules' evaluators in two arrays,
- * the refusal, the options, the missing module's evaluator), which resolves the specifier when it
+ * name, the names of the modules it can name and their namespace modules' evaluators (for import.defer(),
+ * their deferred modules', whose evaluators return deferred namespace objects) in two arrays, the
+ * refusal, the options, the missing module's evaluator), which resolves the specifier when it
  * runs (the helper's text, imports.c). The arrays are made at each call: import() is rare. */
-typedef struct { uint32_t specifier, options, site; } ta_tree_computed_call;
+typedef struct { uint32_t specifier, options, site; bool defer; } ta_tree_computed_call;
+
+/* The evaluator of a computed import()'s choice for target: its namespace module's, or for
+ * import.defer() its deferred module's (ta_computed_import_targets); 0 for none. */
+static uint32_t ta_tree_computed_evaluator(const ta_program *program, const ta_tree_computed_call *call, uint32_t module)
+{
+    if (!call->defer) return program->plans[module].evaluator;
+    uint32_t target = program->namespace_target[module];
+    for (uint32_t deferred = 0; deferred < program->source_capacity; ++deferred)
+        if (program->plans[deferred].deferred == target) return program->plans[deferred].evaluator;
+    return 0;
+}
 static bool ta_tree_computed_import(ta_tree_lowering *lowering, ta_tree_computed_call call)
 {
     ta_program *program = lowering->program;
@@ -937,9 +949,11 @@ static bool ta_tree_computed_import(ta_tree_lowering *lowering, ta_tree_computed
         ta_bytes name = compilation->sources[target - 1].name;
         if ((name.length >= 11 && ta_equal((ta_bytes){name.data, 11}, ta_text("tinyscript:"))) ||
             (name.length >= 5 && ta_equal((ta_bytes){name.data + name.length - 5, 5}, ta_text(".json")))) continue;
+        uint32_t evaluator = ta_tree_computed_evaluator(program, &call, module);
+        if (evaluator == 0) continue;
         linked += pass == 0;
         uint32_t items[2] = {ta_tree_tagged_string(lowering, (ta_literal){.kind = TA_WORD, .text = name}, site),
-            ta_tree_definition_value(lowering, program->plans[module].evaluator - 1, site)};
+            ta_tree_definition_value(lowering, evaluator - 1, site)};
         for (uint32_t i = 0; i < 2; ++i) {
             if (items[i] == 0) return false;
             tables[i] = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_ARRAY_APPEND,
@@ -983,7 +997,7 @@ static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame
     uint32_t options = values.count == 2 ? values.nodes[1] :
         ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
     if (ir->nodes[options].type != TA_DYNAMIC) options = ta_ir_box(ir, options, site);
-    if (entry->namespace == TA_IMPORT_COMPUTED) return ta_tree_computed_import(lowering, (ta_tree_computed_call){values.nodes[0], options, site});
+    if (entry->namespace == TA_IMPORT_COMPUTED) return ta_tree_computed_import(lowering, (ta_tree_computed_call){values.nodes[0], options, site, entry->type == 1});
     if (entry->namespace == TA_IMPORT_SOURCE && entry->type == 2) {
         uint32_t host = 0;
         while (host < lowering->compilation->source_count &&

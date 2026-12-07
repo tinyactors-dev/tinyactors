@@ -1640,8 +1640,11 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
             entry = entry->next;
         }
         bool computed = target == UINT32_MAX;
-        while (target == UINT32_MAX && program->computed_imports && next_namespace < sources)
-            if (program->namespace_target[next_namespace++]) target = next_namespace - 1;
+        /* A computed import.defer() can name any module's deferred module too. */
+        while (target == UINT32_MAX && program->computed_imports && next_namespace < sources) {
+            uint32_t module = next_namespace++;
+            if (program->namespace_target[module] || (program->computed_defers && program->plans[module].deferred)) target = module;
+        }
         if (target == UINT32_MAX) break;
         uint32_t planned = program->function_count, flags = program->flag_count;
         pending = 0;

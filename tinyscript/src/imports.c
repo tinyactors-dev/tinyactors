@@ -1622,16 +1622,17 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
         program->evaluate_modules = true;
         return true;
     }
-    if (phased) return ta_error(&place, "import.defer() of a computed specifier is not supported");
     if (ta_node_symbol(&specifier) != TA_GRAMMAR_string) {
         /* A computed specifier: resolved when the import() runs, among the program's modules, every
-         * one of which gets a namespace module (ta_computed_import_targets); any other rejects. */
+         * one of which gets a namespace module (ta_computed_import_targets); any other rejects. A
+         * computed import.defer() resolves among their deferred modules, which each gets too. */
         ta_dynamic_import *computed = ta_allocate(program->scratch, sizeof *computed, _Alignof(ta_dynamic_import));
         if (!computed) return ta_error(&place, "imports exceed compilation workspace");
         if (!ta_import_helper(reader)) return false;
-        *computed = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_COMPUTED, false};
+        *computed = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_COMPUTED, phased};
         program->dynamic_imports = computed;
         program->computed_imports = true;
+        program->computed_defers = program->computed_defers || phased;
         program->evaluate_modules = true;
         return true;
     }
@@ -1705,11 +1706,16 @@ bool ta_computed_import_targets(ta_compilation *compilation, ta_program *program
     for (uint32_t offset = 0, count = program->module_count; offset < count; ++offset) {
         uint32_t source = program->modules[offset];
         ta_bytes name = compilation->sources[source].name;
-        if (program->namespace_target[source] || program->namespace_module[source] || source + 1 == program->import_helper ||
-            ta_unnamed_by_import(name)) continue;
-        uint32_t namespace = ta_namespace_module(&reader, source);
-        if (namespace == UINT32_MAX) return false;
-        ta_include_module(program, namespace);
+        if (program->namespace_target[source] || source + 1 == program->import_helper || ta_unnamed_by_import(name)) continue;
+        if (!program->namespace_module[source]) {
+            uint32_t namespace = ta_namespace_module(&reader, source);
+            if (namespace == UINT32_MAX) return false;
+            ta_include_module(program, namespace);
+        }
+        if (!program->computed_defers) continue;
+        uint32_t deferred = ta_deferred_module(&reader, source);
+        if (deferred == UINT32_MAX) return false;
+        ta_include_module(program, deferred);
     }
     return true;
 }

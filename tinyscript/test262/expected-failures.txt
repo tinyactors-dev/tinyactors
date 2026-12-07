@@ -945,7 +945,7 @@ language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
-# language/expressions: 68 failing (12 run now: runtime-error 12; 56 not run); most often uncaught exception: SyntaxError: expected `||`, `??`, `?` or `,` here
+# language/expressions: 52 failing (10 run now: wrong-output 1, unsupported 7, runtime-error 2; 42 not run); most often test: outside the supported profile: import() of a module with top-level await is not supported
 language/expressions/async-arrow-function/prototype.js
 language/expressions/call/eval-spread-empty-leading.js
 language/expressions/call/eval-spread-empty-trailing.js
@@ -970,22 +970,6 @@ language/expressions/coalesce/tco-pos-undefined.js
 language/expressions/comma/tco-final.js
 language/expressions/conditional/tco-cond.js
 language/expressions/conditional/tco-pos.js
-language/expressions/dynamic-import/catch/nested-arrow-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/nested-async-arrow-function-await-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/nested-async-arrow-function-return-await-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/nested-async-function-await-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/nested-async-function-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/nested-async-function-return-await-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/nested-async-gen-await-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/nested-async-gen-return-await-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/nested-block-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/nested-block-labeled-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/nested-do-while-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/nested-else-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/nested-function-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/nested-if-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/nested-while-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
-language/expressions/dynamic-import/catch/top-level-import-catch-import-defer-specifier-tostring-abrupt-rejects.js
 language/expressions/dynamic-import/custom-primitive.js
 language/expressions/dynamic-import/eval-self-once-script.js
 language/expressions/dynamic-import/import-attributes/2nd-param-await-ident.js
@@ -1037,7 +1021,7 @@ language/identifiers/start-unicode-8.0.0-class.js
 language/identifiers/start-unicode-9.0.0-class-escaped.js
 language/identifiers/start-unicode-9.0.0-class.js
 
-# language/import: 47 failing (runtime-error 38, unsupported 9); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# language/import: 47 failing (wrong-output 2, runtime-error 35, unsupported 10); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 language/import/dup-bound-names.js
 language/import/import-defer/deferred-namespace-object/identity.js
 language/import/import-defer/errors/get-other-while-dep-evaluating-async/main.js
@@ -1092,7 +1076,7 @@ language/literals/regexp/S7.8.5_A1.4_T2.js
 language/literals/regexp/S7.8.5_A2.1_T2.js
 language/literals/regexp/S7.8.5_A2.4_T2.js
 
-# language/module-code: 22 failing (1 run now: unsupported 1; 21 not run); most often import-source-binding-name-2_FIXTURE.js: outside the supported profile: no package of this name in a node_modules at or above the module
+# language/module-code: 22 failing (unreadable-import 2, runtime-error 3, unsupported 17); most often test: outside the supported profile: import() of a module with top-level await is not supported
 language/module-code/early-dup-export-star-as-dflt.js
 language/module-code/early-export-ill-formed-string.js
 language/module-code/export-expname-from-as-unpaired-surrogate.js
@@ -1195,4 +1179,7 @@ language/statements/while/tco-body.js
 # language/types: 2 failing (runtime-error 2); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 language/types/reference/put-value-prop-base-primitive-realm.js
 language/types/reference/put-value-prop-base-primitive.js
+
+# staging/top-level-await: 1 failing (unsupported 1); most often test: outside the supported profile: import() in a program with top-level await is not supported
+staging/top-level-await/tla-hang-entry.js
 
