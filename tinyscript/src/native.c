@@ -597,13 +597,17 @@ static int ta_listing_kind(uint32_t id)
 
 typedef struct { const ta_binary64 *frame; uint32_t count, base; bool truth_result; int kind; } ta_listing_route;
 
-/* Starts proxyListing for a listing native given a proxy, in the linked wide visitor or the library
+/* Starts a listing native given a proxy on the listing driver (listing.c); one it does not start (a
+ * proxy of a proxy, an object key) runs proxyListing, in the linked wide visitor or the library
  * image's; *started false, with nothing done, where neither runs, and the native's refusal stands. */
 static bool ta_proxy_listing_call(ta_tinyscript_executor *state, const ta_listing_route *route, bool *started)
 {
     uint32_t mode = ta_visitor_modes[TA_NATIVE_STATIC_OBJECT_KEYS] & ~(uint32_t)TA_WIDE_VISITOR;
     ta_binary64 list = route->frame[2], key = route->count > 1 ? route->frame[3] : ta_pack_value(TA_VOID, 0);
     ta_binary64 kind = ta_pack_value(TA_NUMBER, route->kind);
+    /* On the listing driver (listing.c) unless the proxy's target is a proxy or the key an object. */
+    if (!ta_listing_start(state, &(ta_listing_request){list, key, (unsigned)route->kind, route->base, route->truth_result}, started)) return false;
+    if (*started) return true;
     const ta_prepared_function *wide = state->module->array_visitor ? &state->module->functions[state->module->array_visitor - 1] : NULL;
     *started = true;
     if (wide && wide->type->count == TA_WIDE_VISITOR_PARAMETERS) {
@@ -1222,6 +1226,12 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         if (!ta_visit_start(state, &(ta_visit_request){frame[0], count ? frame[2] : undef, count > 1 ? frame[3] : undef, typed_mode,
                 base, count > 1, truth_result, true}, &driven)) return false;
         return driven || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+    if (!construct && id == TA_NATIVE_STATIC_OBJECT_KEYS && count && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_proxy_object(state, frame[2])) {
+        bool driven; /* Object.keys of a proxy on the listing driver (listing.c). */
+        if (!ta_listing_start(state, &(ta_listing_request){frame[2], ta_pack_value(TA_VOID, 0), TA_LISTING_KEYS, base, truth_result}, &driven))
+            return false;
+        if (driven) return true;
     }
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && (ta_visitor_modes[id] & TA_WIDE_VISITOR)) {
         /* A member that needs guest code runs in the wider visitor, which a program links

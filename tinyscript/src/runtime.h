@@ -874,6 +874,7 @@ typedef enum {
     TA_DRIVER_JOBS, TA_DRIVER_RESOLVE, TA_DRIVER_COPY, TA_DRIVER_VISIT, TA_DRIVER_ASYNC, TA_DRIVER_ASSIGN,
     TA_DRIVER_AWAIT, TA_DRIVER_ASYNC_GENERATOR, TA_DRIVER_PROMISE, TA_DRIVER_PROMISE_COMBINE, TA_DRIVER_ITERATE, TA_DRIVER_SORT, TA_DRIVER_JSON, TA_DRIVER_REPLACE, TA_DRIVER_REPLAY, TA_DRIVER_DISPOSE,
     TA_DRIVER_VISIT_ARRAYLIKE, /* TA_DRIVER_VISIT's steps for an Array method on a receiver C reads only as an array-like. */
+    TA_DRIVER_LISTING,
     TA_DRIVER_KINDS
 } ta_driver_kind;
 typedef enum { TA_DRIVER_INPUT_STARTED, TA_DRIVER_INPUT_RETURNED, TA_DRIVER_INPUT_THREW } ta_driver_how;
@@ -1023,6 +1024,17 @@ typedef enum { TA_SORT_TYPED = 1, TA_SORT_TYPED_COPY, TA_SORT_ARRAY, TA_SORT_ARR
 typedef struct { ta_binary64 receiver, compare; unsigned mode; uint32_t base; bool truth_result; } ta_sort_request;
 bool ta_sort_start(ta_tinyscript_executor *state, const ta_sort_request *request, bool *started);
 bool ta_sort_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
+
+/* listing.c: a proxy's own-property listings on the driver TA_DRIVER_LISTING, by kind (the
+ * listing natives' order in native.c's ta_listing_kind). Not started (*started false) for a proxy
+ * whose target is a proxy, or a descriptor's key that is an object: the guest body answers. */
+typedef enum {
+    TA_LISTING_KEYS, TA_LISTING_OWNKEYS, TA_LISTING_NAMES, TA_LISTING_SYMBOLS, TA_LISTING_DESCRIPTORS, TA_LISTING_DESCRIPTOR,
+    TA_LISTING_VALUES, TA_LISTING_ENTRIES
+} ta_listing_mode;
+typedef struct { ta_binary64 proxy, key; unsigned kind; uint32_t base; bool truth_result; } ta_listing_request;
+bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *request, bool *started);
+bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
 
 /* visit.c: JSON.parse(text, reviver) with a callable reviver on the JSON driver,
  * TA_DRIVER_JSON: the text parsed, then InternalizeJSONProperty's walk, each reviver call a request.

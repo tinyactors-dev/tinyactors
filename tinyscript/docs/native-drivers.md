@@ -469,6 +469,34 @@ Its operands: the stack (`disposeAsync`: its promise), the resources taken by `d
 resource (counting down), whether an error is kept and which, `use`'s value (`disposeAsync`: its
 flags: an await owed, an await paid, a job's run), and the value a resumed run's await settled with.
 
+## The listing driver
+
+The kind `TA_DRIVER_LISTING` (`src/listing.c`) lists a proxy's own properties: `Reflect.ownKeys`,
+`Object.getOwnPropertyDescriptor` and `Reflect.getOwnPropertyDescriptor`, and `Object.keys`, `values`,
+`entries`, `getOwnPropertyNames`, `getOwnPropertySymbols` and `getOwnPropertyDescriptors`.
+
+- `ownKeys` reads the handler's trap with `ta_driver_get` and calls it with the target, a request;
+  with no trap, the target's keys are listed in C. The answer must be an object, read as
+  CreateListFromArrayLike: its length, then each element, a request where guest code can run. Each
+  must be a String or a Symbol, and none twice. The checks against the target run in C: every
+  non-configurable key of the target is listed, and for a non-extensible target exactly its keys.
+- `getOwnPropertyDescriptor` reads and calls its trap the same way, with the target and the key
+  (a primitive key converted to a property key first); with no trap, the target's descriptor is made
+  in C. An undefined answer is checked against the target's property. An object answer is read as
+  ToPropertyDescriptor, `enumerable`, `configurable`, `value`, `writable`, `get` and `set` in that
+  order: a plain object's fields in C (a getter's call a request), any other object's with
+  `Reflect.has` and `Reflect.get` requests. The descriptor is completed, checked for compatibility
+  with the target's in C, and returned as a new object.
+- The other listings request `Reflect.ownKeys` of the proxy, then each string key's (every key's,
+  for `getOwnPropertyDescriptors`) `Reflect.getOwnPropertyDescriptor`, and `Reflect.get` of an
+  enumerable key for `values` and `entries`. Each of the first two is a listing driver of its own,
+  so the traps run in the specification's order.
+
+A proxy whose target is a proxy, and a key that is an object (its ToPropertyKey can call guest code
+before the trap), are not started: the guest body answers them. Its operands: the proxy, the key,
+the kind, the trap's answer (the composed listings: every key), the next index, the result being
+made (a descriptor's fields, present or not, while they are read), and the answer's length.
+
 ## What a new driver needs
 
 1. A kind in `ta_driver_kind` and its steps in `ta_driver_kinds`.

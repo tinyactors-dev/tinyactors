@@ -189,5 +189,23 @@ export function main() {
   const revocable = Proxy.revocable(() => 0, {});
   revocable.revoke();
   try { "" + revocable.proxy; return 29; } catch (error) { if (!(error instanceof TypeError)) return 29; }
+  // The listings run each trap in the specification's order: ownKeys, then each string key's
+  // getOwnPropertyDescriptor, then an enumerable key's get; an array-like ownKeys answer is read by
+  // its length; the invariants against a non-extensible or fixed target are TypeErrors.
+  const steps = [];
+  const order = new Proxy({total: 12, paid: false}, {
+    ownKeys(t) { steps.push("keys"); return Reflect.ownKeys(t); },
+    getOwnPropertyDescriptor(t, k) { steps.push("d:" + k); return Reflect.getOwnPropertyDescriptor(t, k); },
+    get(t, k) { steps.push("g:" + String(k)); return t[k]; },
+  });
+  if (JSON.stringify(Object.entries(order)) !== '[["total",12],["paid",false]]' || steps.join() !== "keys,d:total,g:total,d:paid,g:paid") return 30;
+  const listing = new Proxy({}, { ownKeys() { return {length: 2, 0: "sku", 1: "qty"}; } });
+  if (Reflect.ownKeys(listing).join() !== "sku,qty") return 31;
+  const closed = new Proxy(Object.preventExtensions({sku: 1}), { ownKeys() { return ["sku", "extra"]; } });
+  try { Reflect.ownKeys(closed); return 32; } catch (error) { if (!(error instanceof TypeError)) return 32; }
+  const fixed = new Proxy(Object.defineProperty({}, "id", {value: 1}), { getOwnPropertyDescriptor() { return undefined; } });
+  try { Object.getOwnPropertyDescriptor(fixed, "id"); return 33; } catch (error) { if (!(error instanceof TypeError)) return 33; }
+  const reported = Object.getOwnPropertyDescriptor(new Proxy({}, { getOwnPropertyDescriptor() { return {value: 5, configurable: true}; } }), "qty");
+  if (reported.value !== 5 || reported.writable !== false || reported.enumerable !== false || !reported.configurable) return 34;
   return 0;
 }
