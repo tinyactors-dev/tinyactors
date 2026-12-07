@@ -200,6 +200,12 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
             return ta_push_slot(state, arg) &&
                    ta_symbol_operation(state, id == TA_NATIVE_GLOBAL_SYMBOL ? TA_INTRINSIC_SYMBOL_NEW : TA_INTRINSIC_SYMBOL_FOR) &&
                    ta_push_slot(state, ta_pack_value(TA_SYMBOL, ta_pop(state)));
+        case TA_NATIVE_GET_REGEXP_INPUT: case TA_NATIVE_SET_REGEXP_INPUT: case TA_NATIVE_GET_REGEXP_LASTMATCH:
+        case TA_NATIVE_GET_REGEXP_LASTPAREN: case TA_NATIVE_GET_REGEXP_LEFTCONTEXT: case TA_NATIVE_GET_REGEXP_RIGHTCONTEXT:
+        case TA_NATIVE_REGEXP_LEGACY_1: case TA_NATIVE_REGEXP_LEGACY_2: case TA_NATIVE_REGEXP_LEGACY_3:
+        case TA_NATIVE_REGEXP_LEGACY_4: case TA_NATIVE_REGEXP_LEGACY_5: case TA_NATIVE_REGEXP_LEGACY_6:
+        case TA_NATIVE_REGEXP_LEGACY_7: case TA_NATIVE_REGEXP_LEGACY_8: case TA_NATIVE_REGEXP_LEGACY_9:
+            return ta_regexp_legacy(state, &(ta_method_call){id, receiver, arg, {0}});
         case TA_NATIVE_GET_ARRAY_SPECIES: case TA_NATIVE_GET_REGEXP_SPECIES: case TA_NATIVE_GET_PROMISE_SPECIES:
         case TA_NATIVE_GET_MAP_SPECIES: case TA_NATIVE_GET_SET_SPECIES: case TA_NATIVE_GET_ARRAYBUFFER_SPECIES:
         case TA_NATIVE_GET_TYPEDARRAY_SPECIES:

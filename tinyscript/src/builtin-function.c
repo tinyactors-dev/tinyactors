@@ -602,6 +602,7 @@ static bool ta_init_constructor(ta_tinyscript_executor *state, unsigned slot)
         if (native == TA_NATIVE_GLOBAL_EVENT && !ta_event_constants_on(state, record)) return false;
         bool promise = native == TA_NATIVE_GLOBAL_PROMISE, buffer = native == TA_NATIVE_GLOBAL_ARRAYBUFFER, typed = native == TA_NATIVE_GLOBAL_TYPEDARRAY;
         if (promise && !ta_promise_statics(state, record)) return false;
+        if (kind == TA_REGEXP && !ta_regexp_legacy_install(state, record)) return false;
         if (kind == TA_ARRAY || kind == TA_REGEXP || kind == TA_MAP || kind == TA_SET || promise || buffer || typed) {
             ta_accessor_descriptor getter = {ta_pack_value(TA_NATIVE, typed ? TA_NATIVE_GET_TYPEDARRAY_SPECIES : buffer ? TA_NATIVE_GET_ARRAYBUFFER_SPECIES : kind == TA_ARRAY ? TA_NATIVE_GET_ARRAY_SPECIES :
                                              kind == TA_REGEXP ? TA_NATIVE_GET_REGEXP_SPECIES : kind == TA_MAP ? TA_NATIVE_GET_MAP_SPECIES :

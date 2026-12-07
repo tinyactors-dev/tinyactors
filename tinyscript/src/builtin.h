@@ -1631,6 +1631,10 @@ bool ta_regexp_uncompiled(ta_tinyscript_executor *state);
 /* RegExp(pattern, flags) (22.2.4.1), called (new_target undefined) or constructed; pushes the result. */
 typedef struct { ta_binary64 new_target, pattern, flags; } ta_regexp_construction;
 bool ta_regexp_construct(ta_tinyscript_executor *state, const ta_regexp_construction *call);
+/* The RegExp legacy features (Annex B): the constructor's accessors (input, lastMatch, ... $1 to
+ * $9), and a call of one of their getters or input's setter. */
+bool ta_regexp_legacy_install(ta_tinyscript_executor *state, ta_record *constructor);
+bool ta_regexp_legacy(ta_tinyscript_executor *state, const ta_method_call *call);
 /* RegExpCreate(pattern, flags) (22.2.3.1): a RegExp of %RegExp.prototype%, pushed. */
 bool ta_regexp_create(ta_tinyscript_executor *state, ta_binary64 pattern, ta_binary64 flags);
 /* A RegExp method by native id, and String.prototype.search. */

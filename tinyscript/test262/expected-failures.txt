@@ -3,7 +3,7 @@
 # skipped (skips.xml);
 # rewrite it with run.sh --update in the commit that changes the outcome.
 
-# annexB/built-ins: 3 failing (runtime-error 3); most often unsupported runtime operation: the source uses what compiling at run time does not support
+# annexB/built-ins: 3 failing (runtime-error 1, timeout 2); most often instruction budget exhausted
 annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js

@@ -822,6 +822,13 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
         }
         if (ta_readonly_property(state, receiver, &pair.key)) {
             if (record && ta_typed_indices(record) && ta_numeric_key(&pair.key)) return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key});
+            /* A built-in accessor with a native setter marked read-only (RegExp.input) so that only a
+             * write of its key leaves the fast arm: its setter runs. */
+            uint64_t raw;
+            ta_accessor_descriptor accessor;
+            if (ta_chain_lookup(state, (ta_key_query){receiver, &pair.key}, &raw) && ta_tag_kind(raw) == TA_ACCESSOR &&
+                ta_accessor_pair(state, raw, &accessor) && ta_tag_kind(accessor.set.bits) == TA_NATIVE)
+                return ta_set_plan(state, call, (ta_accessor_call){.receiver = actual ? *actual : original, .target = accessor.set, .argument = value, .result = value});
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Assignment to a read-only property");
         }
         uint64_t inherited;

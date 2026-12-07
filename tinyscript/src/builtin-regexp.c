@@ -16,6 +16,15 @@ enum { TA_DESCRIPTOR_CLASSES = 2, TA_DESCRIPTOR_FLAGS = 7, TA_DESCRIPTOR_PROGRAM
  * direct-mapped, so RegExps of one pattern share a program; the RegExps hold their entries, so an
  * entry the cache drops lives while one refers to it. */
 enum { TA_REGEXP_ENTRY_PROGRAM = TA_REGEXP_FACT_SET + 1, TA_REGEXP_ENTRY_FIELDS, TA_REGEXP_CACHE_SLOTS = 8 };
+/* The cache's slot after its entries holds what the RegExp legacy features read (Annex B, the
+ * constructor's input, lastMatch, ... and $1 to $9): an array of input, which RegExp.input sets,
+ * the string the last successful match ran on, the start and end of its groups 0 to 9 and of its
+ * last group, as numbers (TA_REGEXP_UNSET for none). An engine's load makes it, so a match only
+ * writes it. */
+enum {
+    TA_LEGACY_INPUT, TA_LEGACY_SUBJECT, TA_LEGACY_GROUPS, TA_LEGACY_GROUP_COUNT = 10,
+    TA_LEGACY_LAST_PAREN = TA_LEGACY_GROUPS + 2 * TA_LEGACY_GROUP_COUNT, TA_LEGACY_FIELDS = TA_LEGACY_LAST_PAREN + 2
+};
 /* The steps an engine run may take where it cannot pause: outside a kernel a replay repeats, or
  * once its log is full (d-native-fuel). */
 static const uint64_t ta_regexp_steps = (uint64_t)1 << 32;
@@ -307,6 +316,46 @@ static bool ta_regexp_build(ta_tinyscript_executor *state, const ta_regexp_sourc
     }
 }
 
+/* The session's cache of entries (TA_WELL_KNOWN_REGEXP_CACHE), made when it has none. */
+static bool ta_regexp_cache(ta_tinyscript_executor *state, uint32_t *cache)
+{
+    *cache = ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_CACHE);
+    if (*cache) return true;
+    if (!ta_regexp_array(state, TA_REGEXP_CACHE_SLOTS + 1)) return false;
+    *cache = (uint32_t)ta_unpack_scalar(ta_pop_slot(state));
+    ta_set_well_known(state, TA_WELL_KNOWN_REGEXP_CACHE, *cache);
+    return true;
+}
+
+/* The legacy features' array, the session's own, or NULL when it has none: made by
+ * ta_regexp_legacy_ready, so a match that writes it allocates nothing. */
+static ta_array *ta_regexp_legacy_array(ta_tinyscript_executor *state)
+{
+    uint32_t cache = ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_CACHE);
+    const ta_array *slots = cache ? ta_array_at(state, cache) : NULL;
+    if (!slots || slots->length <= TA_REGEXP_CACHE_SLOTS) return NULL; /* A cache from before it. */
+    ta_binary64 legacy = {.bits = slots->elements.values[TA_REGEXP_CACHE_SLOTS]};
+    if (ta_tag_kind(legacy.bits) != TA_ARRAY) return NULL;
+    return ta_writable_array(state, ta_array_at(state, ta_unpack_scalar(legacy)), ta_unpack_scalar(legacy));
+}
+
+/* The legacy features' array made, and the session's own, before an engine runs. */
+static bool ta_regexp_legacy_ready(ta_tinyscript_executor *state)
+{
+    uint32_t cache;
+    if (ta_regexp_legacy_array(state)) return true;
+    if (!ta_regexp_cache(state, &cache)) return false;
+    if (ta_array_at(state, cache)->length <= TA_REGEXP_CACHE_SLOTS) return true;
+    if (!ta_regexp_array(state, TA_LEGACY_FIELDS)) return false;
+    uint64_t *fields = ta_regexp_array_at(state, 0)->elements.values;
+    for (uint32_t field = TA_LEGACY_GROUPS; field < TA_LEGACY_FIELDS; ++field)
+        fields[field] = ta_pack_value(TA_NUMBER, TA_REGEXP_UNSET).bits;
+    ta_array *slots = ta_writable_array(state, ta_array_at(state, cache), cache);
+    if (!slots) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    slots->elements.values[TA_REGEXP_CACHE_SLOTS] = ta_pop_slot(state).bits;
+    return true;
+}
+
 static uint32_t ta_regexp_cache_slot(ta_bytes source, uint32_t set)
 {
     uint32_t hash = UINT32_C(2166136261) ^ set;
@@ -354,11 +403,7 @@ static bool ta_regexp_entry_of(ta_tinyscript_executor *state, const ta_regexp_ke
     fields[TA_REGEXP_FACT_FLAGS] = ta_peek(state, 1)->bits;
     fields[TA_REGEXP_FACT_SET] = ta_pack_value(TA_NUMBER, key->set).bits;
     fields[TA_REGEXP_ENTRY_PROGRAM] = ta_peek(state, 2)->bits;
-    if (!cache) {
-        if (!ta_regexp_array(state, TA_REGEXP_CACHE_SLOTS)) return false;
-        cache = (uint32_t)ta_unpack_scalar(ta_pop_slot(state));
-        ta_set_well_known(state, TA_WELL_KNOWN_REGEXP_CACHE, cache);
-    }
+    if (!ta_regexp_cache(state, &cache)) return false;
     ta_array *slots = ta_writable_array(state, ta_array_at(state, cache), cache);
     if (!slots) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     slots->elements.values[slot] = entry.bits;
@@ -461,6 +506,11 @@ static bool ta_regexp_compile_method(ta_tinyscript_executor *state, const ta_met
     uint32_t regexp, original = ta_regexp_descriptor(state, call->argument);
     if (!ta_regexp_descriptor(state, call->receiver))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "RegExp.prototype.compile requires a RegExp");
+    /* [[LegacyFeaturesEnabled]] is false for a RegExp a subclass made: taken as one whose prototype
+     * is not %RegExp.prototype%. */
+    const ta_record *self = ta_record_at(state, ta_unpack_scalar(call->receiver));
+    if (!self || self->prototype.bits != ta_pack_value(TA_RECORD, ta_well_known_id(state, TA_WELL_KNOWN_REGEXP_PROTOTYPE)).bits)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "RegExp.prototype.compile requires a RegExp made by RegExp itself");
     if (original) {
         if (ta_tag_kind(call->second.bits) != TA_VOID)
             return ta_language_error(state, TA_ERROR_TYPEERROR, "RegExp.prototype.compile takes no flags with a RegExp");
@@ -504,6 +554,74 @@ static bool ta_regexp_capture(ta_tinyscript_executor *state, const ta_regexp_fou
     uint32_t start = found->slots[2 * group], end = found->slots[2 * group + 1];
     if (start == TA_REGEXP_UNSET || end == TA_REGEXP_UNSET) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     return ta_regexp_substring(state, &(ta_regexp_range){found->input, start, end});
+}
+
+/* The legacy features' accessors of the RegExp constructor: each name and its getter and setter
+ * (0: none), the aliases after the names. */
+static const struct { const char *name; uint16_t get, set; } ta_regexp_legacy_accessors[] = {
+    {"input", TA_NATIVE_GET_REGEXP_INPUT, TA_NATIVE_SET_REGEXP_INPUT}, {"$_", TA_NATIVE_GET_REGEXP_INPUT, TA_NATIVE_SET_REGEXP_INPUT},
+    {"lastMatch", TA_NATIVE_GET_REGEXP_LASTMATCH, 0}, {"$&", TA_NATIVE_GET_REGEXP_LASTMATCH, 0},
+    {"lastParen", TA_NATIVE_GET_REGEXP_LASTPAREN, 0}, {"$+", TA_NATIVE_GET_REGEXP_LASTPAREN, 0},
+    {"leftContext", TA_NATIVE_GET_REGEXP_LEFTCONTEXT, 0}, {"$`", TA_NATIVE_GET_REGEXP_LEFTCONTEXT, 0},
+    {"rightContext", TA_NATIVE_GET_REGEXP_RIGHTCONTEXT, 0}, {"$'", TA_NATIVE_GET_REGEXP_RIGHTCONTEXT, 0},
+    {"$1", TA_NATIVE_REGEXP_LEGACY_1, 0}, {"$2", TA_NATIVE_REGEXP_LEGACY_2, 0}, {"$3", TA_NATIVE_REGEXP_LEGACY_3, 0},
+    {"$4", TA_NATIVE_REGEXP_LEGACY_4, 0}, {"$5", TA_NATIVE_REGEXP_LEGACY_5, 0}, {"$6", TA_NATIVE_REGEXP_LEGACY_6, 0},
+    {"$7", TA_NATIVE_REGEXP_LEGACY_7, 0}, {"$8", TA_NATIVE_REGEXP_LEGACY_8, 0}, {"$9", TA_NATIVE_REGEXP_LEGACY_9, 0},
+};
+
+bool ta_regexp_legacy_install(ta_tinyscript_executor *state, ta_record *constructor)
+{
+    for (size_t index = 0; index < sizeof ta_regexp_legacy_accessors / sizeof ta_regexp_legacy_accessors[0]; ++index) {
+        ta_key key;
+        unsigned set = ta_regexp_legacy_accessors[index].set;
+        ta_accessor_descriptor pair = {ta_pack_value(TA_NATIVE, ta_regexp_legacy_accessors[index].get),
+            set ? ta_pack_value(TA_NATIVE, set) : ta_pack_value(TA_VOID, 0)};
+        if (!ta_ascii_value(state, ta_text(ta_regexp_legacy_accessors[index].name)) || !ta_property_key(state, ta_pop_slot(state), &key) ||
+            !ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = pair})) return false;
+        key.read_only = true; /* With a setter too: a write then finds it (ta_property_access_raw). */
+        if (!ta_hidden_field(state, constructor, (ta_property_entry){.key = key, .value = ta_pack_value(TA_ACCESSOR, ta_pop(state))})) return false;
+    }
+    return true;
+}
+
+/* GetLegacyRegExpStaticProperty and SetLegacyRegExpStaticProperty: the receiver must be %RegExp%;
+ * before any match each is the empty string, as engines give it. */
+bool ta_regexp_legacy(ta_tinyscript_executor *state, const ta_method_call *call)
+{
+    if (call->receiver.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_REGEXP).bits)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "A RegExp legacy property requires RegExp as its receiver");
+    ta_binary64 empty = ta_pack_value(TA_STRING, INT32_MIN);
+    if (call->id == TA_NATIVE_SET_REGEXP_INPUT) {
+        if (!ta_push_slot(state, call->argument) || !ta_regexp_text(state)) return false;
+        ta_binary64 text = ta_pack_value(TA_STRING, ta_pop(state));
+        if (!ta_push_slot(state, text) || !ta_regexp_legacy_ready(state)) return false; /* The text stays rooted while it allocates. */
+        ta_drop(state, 1);
+        ta_array *legacy = ta_regexp_legacy_array(state);
+        if (legacy) legacy->elements.values[TA_LEGACY_INPUT] = text.bits;
+        return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    }
+    const ta_array *legacy = ta_regexp_legacy_array(state);
+    if (!legacy) return ta_push_slot(state, empty);
+    const uint64_t *fields = legacy->elements.values;
+    if (call->id == TA_NATIVE_GET_REGEXP_INPUT)
+        return ta_push_slot(state, ta_tag_kind(fields[TA_LEGACY_INPUT]) == TA_STRING ? (ta_binary64){.bits = fields[TA_LEGACY_INPUT]} : empty);
+    ta_binary64 subject = {.bits = fields[TA_LEGACY_SUBJECT]};
+    ta_string_view view;
+    if (ta_tag_kind(subject.bits) != TA_STRING) return ta_push_slot(state, empty);
+    if (!ta_string_view_at(state, ta_unpack_scalar(subject), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    unsigned field = call->id == TA_NATIVE_GET_REGEXP_LASTPAREN ? (unsigned)TA_LEGACY_LAST_PAREN :
+        call->id >= TA_NATIVE_REGEXP_LEGACY_1 && call->id <= TA_NATIVE_REGEXP_LEGACY_9 ?
+            TA_LEGACY_GROUPS + 2 * (1 + call->id - TA_NATIVE_REGEXP_LEGACY_1) : (unsigned)TA_LEGACY_GROUPS;
+    uint32_t start = (uint32_t)(ta_binary64){.bits = fields[field]}.number, end = (uint32_t)(ta_binary64){.bits = fields[field + 1]}.number;
+    if (call->id == TA_NATIVE_GET_REGEXP_LEFTCONTEXT) {
+        end = start;
+        start = 0;
+    } else if (call->id == TA_NATIVE_GET_REGEXP_RIGHTCONTEXT) {
+        start = end;
+        end = (uint32_t)(view.units.length / 2);
+    }
+    if (start == TA_REGEXP_UNSET || end == TA_REGEXP_UNSET) return ta_push_slot(state, empty);
+    return ta_regexp_substring(state, &(ta_regexp_range){ta_unpack_scalar(subject), start, end});
 }
 
 /* The index pair [start, end] of a group, pushed, or undefined. */
@@ -580,6 +698,7 @@ static bool ta_regexp_load(ta_tinyscript_executor *state, uint32_t regexp, ta_re
 {
     ta_bytes bytes;
     bool found;
+    if (!ta_regexp_legacy_ready(state)) return false; /* Before the program's bytes are read: it allocates. */
     engine->flags = ta_regexp_set(state, regexp);
     if (regexp & TA_REGEXP_RUNTIME) {
         ta_string_view program;
@@ -600,6 +719,21 @@ typedef struct {
     uint32_t start;
     bool sticky;
 } ta_regexp_attempt;
+
+/* A successful match of the attempt's engine, kept for the legacy features (UpdateLegacyRegExpStaticProperties). */
+static void ta_regexp_legacy_note(ta_tinyscript_executor *state, const ta_regexp_attempt *attempt)
+{
+    ta_array *legacy = ta_regexp_legacy_array(state);
+    if (!legacy) return;
+    uint64_t *fields = legacy->elements.values;
+    const uint32_t *slots = attempt->engine->slots;
+    uint32_t captures = attempt->engine->program.captures;
+    fields[TA_LEGACY_INPUT] = fields[TA_LEGACY_SUBJECT] = ta_pack_value(TA_STRING, attempt->input).bits;
+    for (uint32_t slot = 0; slot < 2 * TA_LEGACY_GROUP_COUNT; ++slot)
+        fields[TA_LEGACY_GROUPS + slot] = ta_pack_value(TA_NUMBER, slot / 2 < captures ? slots[slot] : TA_REGEXP_UNSET).bits;
+    for (uint32_t end = 0; end < 2; ++end)
+        fields[TA_LEGACY_LAST_PAREN + end] = ta_pack_value(TA_NUMBER, captures > 1 ? slots[2 * (captures - 1) + end] : TA_REGEXP_UNSET).bits;
+}
 
 /* The end of the engine's workspace: the log's entries go below it, the last one lowest. */
 static uint32_t *ta_journal_top(ta_tinyscript_executor *state, uint32_t *words)
@@ -802,15 +936,19 @@ static bool ta_regexp_try(ta_tinyscript_executor *state, const ta_regexp_attempt
     uint32_t slot_count = 2 * engine->program.captures + engine->program.registers;
     ta_regexp_state match_state = {engine->slots, engine->slots + slot_count, engine->words - slot_count, 0, 0, 0, 0, 0};
     ta_regexp_match match = {&engine->program, view.units, attempt->start, attempt->sticky};
-    if (ta_native_journal_of(state)->pausable) return ta_regexp_journaled(state, (ta_regexp_execution){&match, &match_state}, matched);
-    uint64_t fuel = ta_regexp_steps;
-    ta_regexp_status status = ta_regexp_run(&match, &match_state, &fuel);
-    while (status == TA_REGEXP_SHORT) {
-        if (!ta_regexp_grow(state, &match_state)) return false;
-        status = ta_regexp_run(&match, &match_state, &fuel);
+    if (ta_native_journal_of(state)->pausable) {
+        if (!ta_regexp_journaled(state, (ta_regexp_execution){&match, &match_state}, matched)) return false;
+    } else {
+        uint64_t fuel = ta_regexp_steps;
+        ta_regexp_status status = ta_regexp_run(&match, &match_state, &fuel);
+        while (status == TA_REGEXP_SHORT) {
+            if (!ta_regexp_grow(state, &match_state)) return false;
+            status = ta_regexp_run(&match, &match_state, &fuel);
+        }
+        if (status != TA_REGEXP_MATCHED && status != TA_REGEXP_FAILED) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        *matched = status == TA_REGEXP_MATCHED;
     }
-    if (status != TA_REGEXP_MATCHED && status != TA_REGEXP_FAILED) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
-    *matched = status == TA_REGEXP_MATCHED;
+    if (*matched) ta_regexp_legacy_note(state, attempt);
     return true;
 }
 
@@ -894,7 +1032,7 @@ bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op)
     if (__builtin_expect(journal->replaying || hot->importing_data || hot->object_count >= TA_IMAGE_BASE - 12u, 0))
         return false;
     uint32_t descriptor = ta_regexp_descriptor(state, op->left);
-    if (!descriptor) return false;
+    if (!descriptor || !ta_regexp_legacy_ready(state)) return false; /* It allocates: before the pointers below. */
     double handle = ta_unpack_scalar(op->left);
     if (handle <= 0 || handle > (double)TA_IMAGE_BASE) return false;
     ta_record *record = ta_new_record_at(state, handle);
@@ -925,6 +1063,7 @@ bool ta_bc_regexp_exec(ta_tinyscript_executor *state, ta_bc_binary_op *op)
         if (status != TA_REGEXP_MATCHED && status != TA_REGEXP_FAILED) return false;
         journal->fuel = fuel;
         matched = status == TA_REGEXP_MATCHED;
+        if (matched) ta_regexp_legacy_note(state, &(ta_regexp_attempt){&engine, input_ref, start, sticky});
     }
     if (global || sticky)
         ta_record_pairs(record)[0].value = ta_pack_value(TA_NUMBER, matched ? engine.slots[1] : 0).bits;

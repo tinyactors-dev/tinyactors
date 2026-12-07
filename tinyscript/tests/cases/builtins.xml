@@ -399,6 +399,7 @@ warnerrorlog
   <description>tests/regexp-exec.js runs and prints what it should.</description>
   <command args="run tests/regexp-exec.js"><stdout>0</stdout></command>
   </case>
+  <case id="regexp-legacy"><description>tests/regexp-legacy.js runs and prints what it should: RegExp's legacy static accessors ($1 to $9, input, lastMatch, lastParen, leftContext, rightContext).</description><command args="run tests/regexp-legacy.js"><stdout>0</stdout></command></case>
   <case id="regexp-string">
   <description>tests/regexp-string.js runs and prints what it should.</description>
   <command args="run tests/regexp-string.js"><stdout>0</stdout></command>

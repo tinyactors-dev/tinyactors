@@ -18,7 +18,6 @@
   <skip feature="Intl.Era-monthcode" reason="stage-3">Intl era and monthCode for Temporal calendars.</skip>
   <skip feature="Intl.Locale-info" reason="stage-3">Intl.Locale info getters.</skip>
   <skip feature="Intl.NumberFormat-v3" reason="stage-3">Intl.NumberFormat v3.</skip>
-  <skip feature="legacy-regexp" reason="stage-3">Legacy RegExp static accessors (RegExp.$1, lastMatch, ...).</skip>
   <skip feature="ShadowRealm" reason="stage-3">ShadowRealm.</skip>
   <skip feature="decorators" reason="stage-3">Decorators and auto-accessors.</skip>
   <skip feature="import-defer" reason="stage-3">import defer and import.defer().</skip>
