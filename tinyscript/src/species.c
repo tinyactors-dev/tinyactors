@@ -9,9 +9,9 @@
 #include "runtime.h"
 
 /* The modes: Array.prototype.slice, splice and concat (ArraySpeciesCreate, 10.4.2.3); %TypedArray%.prototype.subarray
- * and ArrayBuffer.prototype.slice (SpeciesConstructor, 7.3.22), whose start reads only the constructor
- * and @@species the same way. */
-enum { TA_SPECIES_SLICE, TA_SPECIES_SPLICE, TA_SPECIES_CONCAT, TA_SPECIES_SUBARRAY, TA_SPECIES_BUFFER };
+ * and ArrayBuffer.prototype.slice and SharedArrayBuffer.prototype.slice (SpeciesConstructor, 7.3.22),
+ * whose start reads only the constructor and @@species the same way. */
+enum { TA_SPECIES_SLICE, TA_SPECIES_SPLICE, TA_SPECIES_CONCAT, TA_SPECIES_SUBARRAY, TA_SPECIES_BUFFER, TA_SPECIES_SHARED };
 /* The operands: O (the receiver as an object), A (the result), the record, k (the index read), n
  * (the index written), the object read (O, or concat's item E), a value kept across a request (the
  * receiver of a construct). */
@@ -615,6 +615,7 @@ static bool ta_species_run(ta_tinyscript_executor *state, ta_frame *driver, ta_s
 static ta_binary64 ta_species_default(ta_tinyscript_executor *state, const ta_frame *driver, unsigned mode)
 {
     if (mode == TA_SPECIES_BUFFER) return ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAYBUFFER);
+    if (mode == TA_SPECIES_SHARED) return ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER);
     const ta_byte_box *box = ta_byte_array_at(state, driver->locals[TA_SPECIES_OBJECT]);
     return ta_pack_value(TA_NATIVE, box ? ta_typedarray_constructor(box->type) : 0);
 }
@@ -660,15 +661,19 @@ static bool ta_species_view_made(ta_tinyscript_executor *state, ta_frame *driver
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot mix BigInt and other types, use explicit conversions");
         return ta_driver_return(state, driver, value);
     }
-    const ta_buffer_box *made = ta_buffer_at(state, value);
-    if (!made || made->shared) return ta_language_error(state, TA_ERROR_TYPEERROR, "The species constructor did not make an ArrayBuffer");
+    /* ArrayBuffer's checks (25.1.6.7 steps 16 to 22) and SharedArrayBuffer's (25.2.5.6 steps 15 to
+     * 18), whose sameness is of the data blocks, so a second object over the receiver's block fails. */
+    bool shared = at.mode == TA_SPECIES_SHARED;
+    const ta_buffer_box *made = ta_buffer_at(state, value), *source = ta_buffer_at(state, locals[TA_SPECIES_OBJECT]);
+    if (!made || made->shared != shared)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, shared ? "The species constructor did not make a SharedArrayBuffer" :
+            "The species constructor did not make an ArrayBuffer");
     if (made->immutable) return ta_language_error(state, TA_ERROR_TYPEERROR, "The species constructor made an immutable ArrayBuffer");
     if (made->detached) return ta_language_error(state, TA_ERROR_TYPEERROR, "The species constructor made a detached ArrayBuffer");
-    if (value.bits == locals[TA_SPECIES_OBJECT].bits)
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "The species constructor answered the ArrayBuffer being sliced");
+    if (value.bits == locals[TA_SPECIES_OBJECT].bits || (shared && source && made->store == source->store))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, "The species constructor answered the buffer being sliced");
     double count = ta_species_count(state, driver, TA_SPECIES_COUNT), first = ta_species_count(state, driver, TA_SPECIES_START);
-    if ((double)made->length < count) return ta_language_error(state, TA_ERROR_TYPEERROR, "The species constructor made an ArrayBuffer that is too short");
-    const ta_buffer_box *source = ta_buffer_at(state, locals[TA_SPECIES_OBJECT]);
+    if ((double)made->length < count) return ta_language_error(state, TA_ERROR_TYPEERROR, "The species constructor made a buffer that is too short");
     if (!source || source->detached) return ta_detached_error(state);
     double copied = first < (double)source->length ? (double)source->length - first : 0;
     if (copied > count) copied = count;
@@ -676,7 +681,8 @@ static bool ta_species_view_made(ta_tinyscript_executor *state, ta_frame *driver
     return ta_driver_return(state, driver, value);
 }
 
-/* %TypedArray%.prototype.subarray (23.2.3.30) and ArrayBuffer.prototype.slice (25.1.6.7): start and
+/* %TypedArray%.prototype.subarray (23.2.3.30), ArrayBuffer.prototype.slice (25.1.6.7) and
+ * SharedArrayBuffer.prototype.slice (25.2.5.6): start and
  * end by ToIntegerOrInfinity, then SpeciesConstructor (7.3.22), each Get with ta_driver_get, then
  * the construct and the result's checks. */
 static bool ta_species_view(ta_tinyscript_executor *state, ta_frame *driver, ta_species_at at)
@@ -774,11 +780,12 @@ static bool ta_species_guest_read(ta_tinyscript_executor *state, ta_binary64 ite
  * the native refuses (no typed array; a shared or detached ArrayBuffer) stays the native's. */
 typedef struct { bool guest; double length, tracking, offset; ta_binary64 buffer; } ta_species_shape;
 
-/* Whether ArrayBuffer.prototype.slice's SpeciesConstructor is plainly %ArrayBuffer%: the receiver's
- * constructor is it, and its @@species the intrinsic getter. */
-static bool ta_species_buffer_plain(ta_tinyscript_executor *state, ta_binary64 receiver)
+/* Whether an ArrayBuffer or SharedArrayBuffer slice's SpeciesConstructor is plainly the receiver's
+ * kind's intrinsic: the receiver's constructor is it, and its @@species the intrinsic getter. */
+static bool ta_species_buffer_plain(ta_tinyscript_executor *state, ta_binary64 receiver, bool shared)
 {
-    ta_binary64 standard = ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ARRAYBUFFER), holder = standard;
+    ta_binary64 standard = ta_pack_value(TA_NATIVE, shared ? TA_NATIVE_GLOBAL_SHAREDARRAYBUFFER : TA_NATIVE_GLOBAL_ARRAYBUFFER);
+    ta_binary64 holder = standard;
     ta_key key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), species = ta_protocol_key(TA_WELL_KNOWN_SPECIES);
     uint64_t raw = ta_tag_prefix(TA_VOID);
     ta_chain_lookup(state, (ta_key_query){receiver, &key}, &raw);
@@ -787,7 +794,7 @@ static bool ta_species_buffer_plain(ta_tinyscript_executor *state, ta_binary64 r
     ta_chain_lookup(state, (ta_key_query){holder, &species}, &raw);
     ta_accessor_descriptor pair;
     return ta_tag_kind(raw) == TA_ACCESSOR && ta_accessor_pair(state, raw, &pair) &&
-        pair.get.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ARRAYBUFFER_SPECIES).bits;
+        pair.get.bits == ta_pack_value(TA_NATIVE, shared ? TA_NATIVE_GET_SHAREDARRAYBUFFER_SPECIES : TA_NATIVE_GET_ARRAYBUFFER_SPECIES).bits;
 }
 
 static bool ta_species_view_shape(ta_tinyscript_executor *state, const ta_iterator_method *call, ta_species_shape *shape)
@@ -807,9 +814,10 @@ static bool ta_species_view_shape(ta_tinyscript_executor *state, const ta_iterat
         shape->buffer = ta_pack_value(TA_RECORD, box->buffer);
         return true;
     }
+    bool shared = call->id == TA_NATIVE_PROTO_SHAREDARRAYBUFFER_SLICE;
     const ta_buffer_box *buffer = ta_buffer_at(state, receiver);
-    if (!buffer || buffer->shared || buffer->detached) return true;
-    shape->guest = converts || !ta_species_buffer_plain(state, receiver);
+    if (!buffer || buffer->shared != shared || buffer->detached) return true;
+    shape->guest = converts || !ta_species_buffer_plain(state, receiver, shared);
     shape->length = buffer->length;
     return true;
 }
@@ -818,7 +826,8 @@ bool ta_species_start(ta_tinyscript_executor *state, const ta_iterator_method *c
 {
     ta_binary64 receiver = call->frame[0], undefined = ta_pack_value(TA_VOID, 0), zero = ta_species_number(0);
     bool concat = call->id == TA_NATIVE_PROTO_ARRAY_CONCAT;
-    bool view = call->id == TA_NATIVE_PROTO_TYPEDARRAY_SUBARRAY || call->id == TA_NATIVE_PROTO_ARRAYBUFFER_SLICE;
+    bool view = call->id == TA_NATIVE_PROTO_TYPEDARRAY_SUBARRAY || call->id == TA_NATIVE_PROTO_ARRAYBUFFER_SLICE ||
+        call->id == TA_NATIVE_PROTO_SHAREDARRAYBUFFER_SLICE;
     ta_species_shape shape = {.buffer = undefined};
     if (view && !ta_species_view_shape(state, call, &shape)) return false;
     bool guest = shape.guest;
@@ -838,7 +847,8 @@ bool ta_species_start(ta_tinyscript_executor *state, const ta_iterator_method *c
     for (uint32_t i = 0; i < call->count; ++i)
         if (!ta_species_store(state, &(ta_species_entry){record, TA_SPECIES_ARGUMENTS + i, call->frame[2 + i]})) return false;
     unsigned mode = concat ? TA_SPECIES_CONCAT : call->id == TA_NATIVE_PROTO_ARRAY_SPLICE ? TA_SPECIES_SPLICE :
-        call->id == TA_NATIVE_PROTO_TYPEDARRAY_SUBARRAY ? TA_SPECIES_SUBARRAY : view ? TA_SPECIES_BUFFER : TA_SPECIES_SLICE;
+        call->id == TA_NATIVE_PROTO_TYPEDARRAY_SUBARRAY ? TA_SPECIES_SUBARRAY :
+        call->id == TA_NATIVE_PROTO_SHAREDARRAYBUFFER_SLICE ? TA_SPECIES_SHARED : view ? TA_SPECIES_BUFFER : TA_SPECIES_SLICE;
     state->hot.value_count = call->base;
     const ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {
         [TA_SPECIES_OBJECT - 1] = receiver, [TA_SPECIES_RESULT - 1] = undefined, [TA_SPECIES_RECORD - 1] = record,

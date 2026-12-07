@@ -63,15 +63,6 @@ built-ins/Array/prototype/unshift/set-length-array-length-is-non-writable.js
 built-ins/Array/prototype/with/length-decreased-while-iterating.js
 built-ins/Array/prototype/with/length-increased-while-iterating.js
 
-# built-ins/ArrayBuffer: 7 failing (runtime-error 7); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
-built-ins/ArrayBuffer/data-allocation-after-object-creation.js
-built-ins/ArrayBuffer/options-maxbytelength-data-allocation-after-object-creation.js
-built-ins/ArrayBuffer/options-maxbytelength-object.js
-built-ins/ArrayBuffer/options-maxbytelength-poisoned.js
-built-ins/ArrayBuffer/prototype-from-newtarget.js
-built-ins/ArrayBuffer/return-abrupt-from-length.js
-built-ins/ArrayBuffer/toindex-length.js
-
 # built-ins/ArrayIteratorPrototype: 2 failing (runtime-error 2); most often unsupported runtime operation
 built-ins/ArrayIteratorPrototype/next/next-reads-index-before-length.js
 built-ins/ArrayIteratorPrototype/next/non-own-slots.js
@@ -245,21 +236,6 @@ built-ins/Reflect/set/return-abrupt-from-property-key.js
 
 # built-ins/RegExpStringIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation
 built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
-
-# built-ins/SharedArrayBuffer: 13 failing (runtime-error 13); most often unsupported runtime operation: a species constructor other than the default (a native calls no guest code)
-built-ins/SharedArrayBuffer/data-allocation-after-object-creation.js
-built-ins/SharedArrayBuffer/options-maxbytelength-data-allocation-after-object-creation.js
-built-ins/SharedArrayBuffer/options-maxbytelength-object.js
-built-ins/SharedArrayBuffer/options-maxbytelength-poisoned.js
-built-ins/SharedArrayBuffer/prototype-from-newtarget.js
-built-ins/SharedArrayBuffer/prototype/slice/species-is-not-constructor.js
-built-ins/SharedArrayBuffer/prototype/slice/species-returns-larger-arraybuffer.js
-built-ins/SharedArrayBuffer/prototype/slice/species-returns-not-arraybuffer.js
-built-ins/SharedArrayBuffer/prototype/slice/species-returns-same-arraybuffer.js
-built-ins/SharedArrayBuffer/prototype/slice/species-returns-smaller-arraybuffer.js
-built-ins/SharedArrayBuffer/prototype/slice/species.js
-built-ins/SharedArrayBuffer/return-abrupt-from-length.js
-built-ins/SharedArrayBuffer/toindex-length.js
 
 # built-ins/StringIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation
 built-ins/StringIteratorPrototype/next/next-missing-internal-slots.js

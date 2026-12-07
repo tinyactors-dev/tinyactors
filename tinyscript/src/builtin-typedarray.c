@@ -1264,28 +1264,50 @@ static ta_data_view_box *ta_data_view_at(const ta_tinyscript_executor *state, ta
     return object && object->value.ordinary.brand == TA_BRAND_DATAVIEW ? (ta_data_view_box *)object->value.ordinary.record : NULL;
 }
 
+/* GetArrayBufferMaxByteLengthOption (25.1.3.7): -1 when options is no object or its maxByteLength
+ * is undefined, else ToIndex of it. A getter runs as a restartable native's journaled read. */
+static bool ta_max_length_option(ta_tinyscript_executor *state, ta_binary64 options, double *most)
+{
+    *most = -1;
+    if (!ta_object_type(ta_tag_kind(options.bits))) return true;
+    ta_key key;
+    if (!ta_ascii_value(state, ta_text("maxByteLength")) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+    ta_binary64 value = ta_pack_value(TA_VOID, 0);
+    ta_chain_lookup(state, (ta_key_query){options, &key}, &value.bits);
+    if (ta_tag_kind(value.bits) == TA_ACCESSOR &&
+        !ta_replay_getter(state, &(ta_getter_read){value.bits, options, "a maxByteLength option that is an accessor (a native calls no guest code)"}, &value))
+        return false;
+    return ta_tag_kind(value.bits) == TA_VOID || ta_index_of(state, value, most);
+}
+
+/* The length and maxByteLength of new ArrayBuffer and new SharedArrayBuffer (25.1.4.1, 25.2.3.1):
+ * ToIndex of length, then the option, then a RangeError for a length past it; the object comes
+ * from new.target's prototype (GetPrototypeFromConstructor) before its bytes, which past what the
+ * engine can hold are a RangeError (CreateByteDataBlock). most is -1 for a fixed length. */
+typedef struct { double length, most; ta_binary64 prototype; } ta_buffer_request;
+
+static bool ta_buffer_arguments(ta_tinyscript_executor *state, const ta_typedarray_call *call, ta_buffer_request *request)
+{
+    ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    if (!ta_index_of(state, call->args.count ? call->args.values[0] : undefined, &request->length) ||
+        !ta_max_length_option(state, call->args.count > 1 ? call->args.values[1] : undefined, &request->most)) return false;
+    if (request->most >= 0 && request->length > request->most)
+        return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array buffer max length");
+    if (!ta_constructor_prototype(state, call->receiver, &request->prototype)) return false;
+    if (request->length > ta_most_bytes || request->most > ta_most_bytes)
+        return ta_language_error(state, TA_ERROR_RANGEERROR, "Array buffer allocation failed");
+    return true;
+}
+
 /* new ArrayBuffer(length, options) (25.1.4.1): length zero bytes, resizable up to a maxByteLength
- * option that is not undefined (GetArrayBufferMaxByteLengthOption, 25.1.3.7). An option that is an
- * accessor is refused (a native calls no guest code). */
+ * option that is not undefined. */
 bool ta_arraybuffer_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call)
 {
-    ta_binary64 prototype = ta_pack_value(TA_VOID, 0), undefined = ta_pack_value(TA_VOID, 0);
-    double length, most = 0;
-    if (!ta_index_of(state, call->args.count ? call->args.values[0] : undefined, &length)) return false;
-    ta_binary64 options = call->args.count > 1 ? call->args.values[1] : undefined;
-    bool resizable = false;
-    if (ta_object_type(ta_tag_kind(options.bits))) {
-        ta_key key;
-        if (!ta_ascii_value(state, ta_text("maxByteLength")) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
-        uint64_t raw = ta_tag_prefix(TA_VOID);
-        ta_chain_lookup(state, (ta_key_query){options, &key}, &raw);
-        if (ta_tag_kind(raw) == TA_ACCESSOR) return ta_unsupported(state, "an ArrayBuffer option that is an accessor (a native calls no guest code)");
-        resizable = ta_tag_kind(raw) != TA_VOID;
-        if (resizable && !ta_index_of(state, (ta_binary64){.bits = raw}, &most)) return false;
-        if (resizable && length > most) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array buffer max length");
-    }
-    if (length > ta_most_bytes || most > ta_most_bytes) return ta_language_error(state, TA_ERROR_RANGEERROR, "Array buffer allocation failed");
-    if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
+    ta_buffer_request request;
+    if (!ta_buffer_arguments(state, call, &request)) return false;
+    double length = request.length, most = request.most;
+    ta_binary64 prototype = request.prototype;
+    bool resizable = most >= 0;
     uint32_t store = 0;
     if (length > 0 && !ta_new_store(state, (size_t)length, &store)) return false;
     uint32_t made = ta_new_buffer(state, (ta_buffer_shape){store, (uint32_t)length, prototype});
@@ -1594,27 +1616,14 @@ const ta_tinyscript_shared_block *ta_shared_buffer_of(const ta_tinyscript_execut
  * growable up to a maxByteLength option that is not undefined. */
 bool ta_sharedarraybuffer_construct(ta_tinyscript_executor *state, const ta_typedarray_call *call)
 {
-    ta_binary64 prototype = ta_pack_value(TA_VOID, 0), undefined = ta_pack_value(TA_VOID, 0);
-    double length, most = 0;
-    if (!ta_index_of(state, call->args.count ? call->args.values[0] : undefined, &length)) return false;
-    ta_binary64 options = call->args.count > 1 ? call->args.values[1] : undefined;
-    bool growable = false;
-    if (ta_object_type(ta_tag_kind(options.bits))) {
-        ta_key key;
-        if (!ta_ascii_value(state, ta_text("maxByteLength")) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
-        uint64_t raw = ta_tag_prefix(TA_VOID);
-        ta_chain_lookup(state, (ta_key_query){options, &key}, &raw);
-        if (ta_tag_kind(raw) == TA_ACCESSOR) return ta_unsupported(state, "a SharedArrayBuffer option that is an accessor (a native calls no guest code)");
-        growable = ta_tag_kind(raw) != TA_VOID;
-        if (growable && !ta_index_of(state, (ta_binary64){.bits = raw}, &most)) return false;
-        if (growable && length > most) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array buffer max length");
-    }
-    if (length > ta_most_bytes || most > ta_most_bytes) return ta_language_error(state, TA_ERROR_RANGEERROR, "Array buffer allocation failed");
-    if (!ta_constructor_prototype(state, call->receiver, &prototype)) return false;
+    ta_buffer_request request;
+    if (!ta_buffer_arguments(state, call, &request)) return false;
+    bool growable = request.most >= 0;
+    size_t length = (size_t)request.length;
     uint32_t store;
-    if (!ta_new_shared_block(state, &(ta_tinyscript_shared_request){(size_t)length, growable ? (size_t)most : (size_t)length, growable}, &store))
+    if (!ta_new_shared_block(state, &(ta_tinyscript_shared_request){length, growable ? (size_t)request.most : length, growable}, &store))
         return false;
-    return ta_shared_buffer_over(state, store, prototype);
+    return ta_shared_buffer_over(state, store, request.prototype);
 }
 
 /* SharedArrayBuffer.prototype.grow (25.2.5.3): the block's length raised in place, never lowered. */
