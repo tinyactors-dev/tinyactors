@@ -3010,13 +3010,13 @@ main:has(ta-playground) #run .section__body > .prose {
   color: #faf6ee;
   text-decoration-color: #faf6ee;
 }
-.zine-band--pine .ta-btn {
+.zine-band--pine .home-band__intro .ta-btn {
   background: #f0db4f;
   color: #120d09;
   border: 2px solid #120d09;
   font-weight: 600;
 }
-.zine-band--pine .ta-btn:hover {
+.zine-band--pine .home-band__intro .ta-btn:hover {
   background: #faf6ee;
   color: #120d09;
 }
@@ -3244,6 +3244,10 @@ main:has(ta-playground) #run .section__body > .prose {
 }
 
 /* Dark theme polarity for /preview/home/ (keeps deliberate Signal Yellow + Pine + Ink rhythm) */
+[data-theme="dark"] .zine-latest {
+  background: #140f0b;
+  border-bottom-color: rgba(241, 230, 210, 0.14);
+}
 [data-theme="dark"] .zine-band--vellum {
   background: #18120d;
   color: #f1e6d2;
@@ -3253,6 +3257,18 @@ main:has(ta-playground) #run .section__body > .prose {
   background: #201811;
   color: #f1e6d2;
   border-bottom-color: rgba(241, 230, 210, 0.12);
+}
+[data-theme="dark"] .zine-band--vellum .zine-stamp:not(.zine-stamp--yellow):not(.zine-stamp--ink),
+[data-theme="dark"] .zine-band--sand .zine-stamp:not(.zine-stamp--yellow):not(.zine-stamp--ink) {
+  background: rgba(240, 219, 79, 0.14);
+  color: #f0db4f;
+  border: 1px solid rgba(240, 219, 79, 0.42);
+}
+[data-theme="dark"] .zine-band--pine .chess-demo {
+  background: #18120d;
+  color: #f1e6d2;
+  border-color: rgba(240, 219, 79, 0.34);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.48);
 }
 [data-theme="dark"] .zine-band--vellum h2,
 [data-theme="dark"] .zine-band--vellum h2 a,
@@ -3272,6 +3288,11 @@ main:has(ta-playground) #run .section__body > .prose {
   border-color: rgba(241, 230, 210, 0.18);
   color: #cbbba2;
 }
+[data-theme="dark"] .zine-rail__btn:hover {
+  background: #281e16;
+  border-color: rgba(240, 219, 79, 0.55);
+  color: #faf6ee;
+}
 [data-theme="dark"] .zine-rail__btn[aria-selected="true"] {
   background: #f0db4f;
   border-color: #f0db4f;
@@ -3285,21 +3306,55 @@ main:has(ta-playground) #run .section__body > .prose {
   background: #120d09;
   color: #f1e6d2;
 }
+[data-theme="dark"] .zine-cap-card__proof .proof-panel__title,
+[data-theme="dark"] .zine-cap-card__proof .proof-bar-val {
+  color: #cbbba2;
+}
+[data-theme="dark"] .zine-cap-card__proof .proof-row__label {
+  color: #faf6ee;
+}
+[data-theme="dark"] .zine-cap-card__proof .proof-bar-track {
+  background: #271f18;
+}
 [data-theme="dark"] .zine-cap-card__proof .proof-bar--ts {
   background: #f0db4f;
+}
+[data-theme="dark"] .zine-cap-card__proof .proof-bar--other {
+  background: #6c6257;
 }
 [data-theme="dark"] .zine-cap-card__proof .proof-bar-val--ts,
 [data-theme="dark"] .zine-cap-card__proof .proof-row__verdict {
   color: #f0db4f;
 }
+[data-theme="dark"] .zine-cap-card__proof .proof-card__replay {
+  color: #f0db4f;
+  border-color: rgba(240, 219, 79, 0.45);
+}
+[data-theme="dark"] .zine-cap-card__proof .proof-card__link {
+  color: #86c4ab;
+}
 [data-theme="dark"] .zine-band--vellum .comparison,
 [data-theme="dark"] .zine-band--sand .comparison,
+[data-theme="dark"] .zine-band--vellum ta-source,
+[data-theme="dark"] .zine-band--sand ta-source {
+  background: #120d09;
+  border-color: rgba(241, 230, 210, 0.22);
+  border-top-color: #5fae8f;
+}
 [data-theme="dark"] .zine-band--vellum .feature,
-[data-theme="dark"] .zine-band--sand .feature,
+[data-theme="dark"] .zine-band--sand .feature {
+  background: #120d09;
+  border-color: rgba(241, 230, 210, 0.18);
+  border-top-color: rgba(240, 219, 79, 0.55);
+}
+[data-theme="dark"] .zine-band--vellum .feature:first-child {
+  border-top-color: #5fae8f;
+}
 [data-theme="dark"] .zine-band--vellum .claim,
 [data-theme="dark"] .zine-band--sand .claim {
   background: #120d09;
   border-color: rgba(241, 230, 210, 0.2);
+  border-left-color: #5fae8f;
 }
 
 /* Responsive layout + fix mobile float-nav clearance on /preview/home/ */
