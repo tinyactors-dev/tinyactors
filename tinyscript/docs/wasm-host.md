@@ -338,19 +338,19 @@ task fails on an unlisted divergence and on a listed test that now
 agrees. With `--core`, the core runtime's refusals to compile at run time
 are counted apart.
 
-On 2026-12-07 (`main` at 86107c21 and the changes landed with this
-text), every directory run.sh runs, split, on Node.js 22:
+On 2026-12-07 (`main` at acd5ccfc), every directory run.sh runs, each
+program merged with the full runtime, on Node.js 26.13.1 with four
+workers (an hour):
 
 | | pass | fail | skipped |
 |---|---:|---:|---:|
-| `tinyscript run` | 41,533 | 3,227 | 7,578 |
-| wasm-host, split | 41,535 | 3,225 | 7,578 |
+| `tinyscript run` | 42,145 | 2,615 | 7,578 |
+| wasm-host, merged | 42,145 | 2,615 | 7,578 |
 
-All 41,533 of `tinyscript run`'s passes pass on the engine, and the list
-of divergences is empty. Two tests pass only on the engine:
-`strict-equals/S11.9.4_A2.4_T1.js` and
-`strict-does-not-equals/S11.9.5_A2.4_T1.js`. In `x === (x = 1)` on a
-Script's global, the register code reads `x` after the assignment.
+All 42,145 of `tinyscript run`'s passes pass merged, no test passes on
+only one side, and the list of divergences is empty. The split run of
+the same day (`main` at 86107c21) agreed the same way: all 41,533 of
+that day's `tinyscript run` passes passed on the engine.
 
 The first run found 32 divergences, which are now fixed. 18 were URI
 tests that throw tens of thousands of errors in one call: each throw to
@@ -416,7 +416,19 @@ can intercept is made by `ta_record_write_plain` (`src/property.c`), the
 general plan's record write without the tests that cannot pass there.
 A write to a dense array at an index it holds, or one past its end,
 stores the element in place. Measured the same way, these two cut
-`requests` from 2.20 to 1.24 ms. Code whose
+`requests` from 2.20 to 1.24 ms. A call of its `main` now takes the
+general form (`ta_host_run`) three times in all; each of its 8,000
+iterations crosses into the runtime twelve times, every crossing a
+direct export (two `shape_literal/2`, `property_write`, `array_read`,
+`array_write`, two `value_read_field`, `read_intrinsic_binding`,
+`call_unary`, `value_add`, `value_number`, `number_remainder`). Its
+time is the object model's own C (a literal's record, a field added to
+it, field and element reads: `ta_construct_literal`,
+`ta_record_write_plain`, `ta_read_field`, `ta_array_element`), compiled
+to WebAssembly, the same code the native interpreter calls. Measured
+as five medians of 31 runs it is 1.05 to 1.36 ms split and 1.23 to
+1.27 ms merged, against 0.98 ms natively; the medians of 11 runs in the
+table above include calls V8 has not yet tiered up. Code whose
 work is in other intrinsics (collections, strings) pays a call through
 `ta_host_run` per intrinsic and lands between the native interpreter
 and quickjs-wasi.
