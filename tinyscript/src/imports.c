@@ -755,6 +755,33 @@ static bool ta_node_builtin(ta_bytes name)
     return false;
 }
 
+/* A node: specifier the embedder provides: a source, a request's file or a resolver's answer named
+ * exactly as written ("node:fs"), which is the module. TA_SOURCE_MISSING when it provides none, as
+ * in a closed world, and for any other scheme. */
+static uint32_t ta_node_specifier(const ta_module_reader *reader, ta_bytes specifier)
+{
+    ta_compilation *compilation = reader->compilation;
+    static const char scheme[] = "node:";
+    if (specifier.length <= sizeof scheme - 1 || !ta_equal((ta_bytes){specifier.data, sizeof scheme - 1}, ta_text(scheme)))
+        return TA_SOURCE_MISSING;
+    for (uint32_t index = 0; index < compilation->source_count; ++index)
+        if (ta_equal(compilation->sources[index].name, specifier)) return index;
+    ta_bytes text = {0};
+    if (ta_read_file(compilation, specifier, &text) != TA_TINYSCRIPT_OK || (text.length != 0 && text.data == NULL) ||
+        text.length > UINT32_MAX) return TA_SOURCE_MISSING;
+    uint8_t *name = NULL;
+    if (ta_reserve_sources(compilation, reader->program, compilation->source_count + 1))
+        name = ta_allocate(&compilation->arena, specifier.length, 1);
+    if (name == NULL) {
+        ta_place place = ta_reader_place(reader, reader->offset);
+        return ta_limit(&place, "module workspace exhausted"), UINT32_MAX;
+    }
+    ta_copy(name, specifier.data, specifier.length);
+    uint32_t index = compilation->source_count++;
+    compilation->sources[index] = (ta_tinyscript_source){{name, specifier.length}, text};
+    return ta_commonjs_read(reader, index) ? index : UINT32_MAX;
+}
+
 /* A bare specifier (a package's name, then a subpath) from a module in folder. */
 
 static uint32_t ta_bare_import(const ta_module_reader *reader, const ta_bare_request *bare)
@@ -762,6 +789,8 @@ static uint32_t ta_bare_import(const ta_module_reader *reader, const ta_bare_req
     ta_compilation *compilation = reader->compilation;
     ta_place place = ta_reader_place(reader, bare->offset);
     ta_bytes specifier = bare->specifier;
+    uint32_t provided = ta_node_specifier(reader, specifier);
+    if (provided != TA_SOURCE_MISSING) return provided;
     if (!ta_can_lookup(compilation)) return ta_error(&place, "a package import needs the request's resolver"), UINT32_MAX;
     for (size_t i = 0; i < specifier.length; ++i) {
         /* An import() of one rejects when it runs, as in a host without Node's modules; code that tries

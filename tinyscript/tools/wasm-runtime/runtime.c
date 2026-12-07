@@ -208,23 +208,40 @@ static void ta_host_enter(ta_tinyscript_executor *state)
     ta_host.stack = ta_wasm_stack_top();
 }
 
+/* An image prepared in a workspace of about 32 bytes per byte of it, retried twice as large while
+ * it is short (a small image's tables can need more). */
+static ta_tinyscript_status ta_host_prepare(ta_bytes image, ta_tinyscript_prepare_result *prepared)
+{
+    for (size_t workspace = image.length * 32 + 131072 + 98304;; workspace *= 2) {
+        uint8_t *memory = ta_host_allocate(NULL, workspace, 8);
+        if (!memory) return TA_TINYSCRIPT_LIMIT;
+        ta_tinyscript_status status = ta_tinyscript_prepare(&(ta_tinyscript_prepare_request){image, {memory, workspace, 0}}, prepared);
+        if (status != TA_TINYSCRIPT_LIMIT || workspace > ((size_t)1 << 30)) return status;
+        ta_host_release(NULL, memory, workspace);
+    }
+}
+
 /* Prepares the module's bytes (a --target wasm-host module) and opens its realm, ready for the
  * engine to instantiate the module against this instance. */
 __attribute__((export_name("ta_wasm_host_open"))) uint32_t ta_wasm_host_open(const uint8_t *module, uint32_t length)
 {
-    size_t size = (size_t)length + 4096;
-    ta_host.image = ta_host_allocate(NULL, size, 8);
-    uint8_t *scratch = ta_host_allocate(NULL, size, 8);
-    if (!ta_host.image || !scratch) return TA_TINYSCRIPT_LIMIT;
-    ta_tinyscript_buffer image = {ta_host.image, size, 0};
-    ta_tinyscript_runtime_image_request conversion = {{module, length}, {scratch, size, 0}};
-    ta_tinyscript_status status = ta_tinyscript_runtime_image(&conversion, &image);
-    ta_host_release(NULL, scratch, size);
+    /* The runtime's form is about the module's size; a short buffer is retried twice as large. */
+    ta_tinyscript_buffer image;
+    ta_tinyscript_status status;
+    for (size_t size = (size_t)length + 4096;; size *= 2) {
+        ta_host.image = ta_host_allocate(NULL, size, 8);
+        uint8_t *scratch = ta_host_allocate(NULL, size, 8);
+        if (!ta_host.image || !scratch) return TA_TINYSCRIPT_LIMIT;
+        image = (ta_tinyscript_buffer){ta_host.image, size, 0};
+        ta_tinyscript_runtime_image_request conversion = {{module, length}, {scratch, size, 0}};
+        status = ta_tinyscript_runtime_image(&conversion, &image);
+        ta_host_release(NULL, scratch, size);
+        if (status != TA_TINYSCRIPT_LIMIT || size > (size_t)length * 64) break;
+        ta_host_release(NULL, ta_host.image, size);
+    }
     if (status != TA_TINYSCRIPT_OK) return status;
-    size_t workspace = image.length * 32 + 131072 + 98304;
     ta_tinyscript_prepare_result prepared = {0};
-    status = ta_tinyscript_prepare(&(ta_tinyscript_prepare_request){
-        {image.data, image.length}, {ta_host_allocate(NULL, workspace, 8), workspace, 0}}, &prepared);
+    status = ta_host_prepare((ta_bytes){image.data, image.length}, &prepared);
     if (status != TA_TINYSCRIPT_OK) return status;
     ta_host.module = prepared.module;
     status = ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){
@@ -950,4 +967,171 @@ __attribute__((export_name("ta_wasm_host_describe"))) uint32_t ta_wasm_host_desc
     ta_binary64 text = state->hot.values[--state->hot.value_count];
     state->hot.value_count = base;
     return ta_wasm_host_result((int64_t)text.bits);
+}
+
+/* -- Host protocol version 2 between calls -------------------------------------------------------- */
+
+/* An async request's reply ([2, id, value] or [3, id, error]), which the host gives once its work
+ * finished, between two calls of exports: the job that settles the request's promise is queued, and
+ * runs at the host's next ta_wasm_host_drain. A status: INVALID for an id not in flight. */
+__attribute__((export_name("ta_wasm_host_reply"))) uint32_t ta_wasm_host_reply(const uint8_t *frame, uint32_t length)
+{
+    ta_tinyscript_executor *state = ta_host_state();
+    ta_tinyscript_status status = ta_tinyscript_reply(ta_host.realm, (ta_bytes){frame, length});
+    ta_host_enter(state);
+    return status;
+}
+
+static ta_binary64 ta_host_settlement;
+
+/* The state of a promise an export returned (TA_TINYSCRIPT_PROMISE_PENDING, FULFILLED or REJECTED),
+ * or 3 for a value that is no promise. A fulfilled promise's value and a rejected one's reason are at
+ * ta_wasm_host_settled_value, as bits the host reads as it reads a result. */
+__attribute__((export_name("ta_wasm_host_settled"))) uint32_t ta_wasm_host_settled(int64_t bits)
+{
+    ta_promise_settlement settlement;
+    if (!ta_promise_settled_state(ta_host_state(), (ta_binary64){.bits = (uint64_t)bits}, &settlement)) return 3;
+    ta_host_settlement = settlement.result;
+    return settlement.state;
+}
+
+__attribute__((export_name("ta_wasm_host_settled_value"))) int64_t ta_wasm_host_settled_value(void)
+{
+    return (int64_t)ta_host_settlement.bits;
+}
+
+/* -- Interpreted programs ------------------------------------------------------------------------- */
+
+/* An image of register code (--target default or bytecode) run on this runtime's interpreter, the
+ * host driving its loop as tinyscript run does: ta_wasm_run_open starts the program (its top level,
+ * then main), ta_wasm_run_step runs it to its next stop, and the host answers what it stopped at
+ * (ta_wasm_run_message) with ta_wasm_run_reply, or a pending async request's reply once its work
+ * finished, then steps again; after DONE, ta_wasm_run_jobs runs the jobs a late reply queued. */
+static struct {
+    ta_tinyscript_invocation *invocation;
+    ta_tinyscript_outcome outcome;
+} ta_run;
+
+static const size_t TA_RUN_HEAP_CAP = (size_t)2 << 30;
+static const uint64_t TA_RUN_SLICE = UINT64_C(1000000000);
+
+__attribute__((export_name("ta_wasm_run_open"))) uint32_t ta_wasm_run_open(const uint8_t *image, uint32_t length)
+{
+    ta_tinyscript_prepare_result prepared = {0};
+    ta_tinyscript_status status = ta_host_prepare((ta_bytes){image, length}, &prepared);
+    if (status != TA_TINYSCRIPT_OK) return status;
+    ta_tinyscript_executor *executor = NULL;
+    status = ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){
+        .workspace = {ta_host_allocate(NULL, TA_HOST_EXECUTOR_BYTES, 8), TA_HOST_EXECUTOR_BYTES, 0},
+        .allocator = ta_host_allocator, .compile_cache_bytes = (size_t)32 << 20}, &executor);
+    if (status != TA_TINYSCRIPT_OK) return status;
+    status = ta_tinyscript_start_program(prepared.module, &(ta_tinyscript_invoke_request){
+        .name = {(const uint8_t *)"main", 4}, .workspace = {NULL, TA_RUN_HEAP_CAP, 0}, .executor = executor,
+        .host_protocol = 2}, &ta_run.invocation);
+    if (status != TA_TINYSCRIPT_OK) return status;
+    return ta_tinyscript_set_host_buffers(ta_run.invocation,
+        (ta_buffer){ta_host_allocate(NULL, TA_HOST_TRANSPORT_BYTES, 8), TA_HOST_TRANSPORT_BYTES, 0},
+        (ta_buffer){ta_host_allocate(NULL, TA_HOST_TRANSPORT_BYTES, 8), TA_HOST_TRANSPORT_BYTES, 0});
+}
+
+__attribute__((export_name("ta_wasm_run_step"))) uint32_t ta_wasm_run_step(void)
+{
+    return ta_tinyscript_run(ta_run.invocation, TA_RUN_SLICE, &ta_run.outcome);
+}
+
+/* The frame the run stopped at (EFFECT or NOTIFY), or an unsupported operation's reason. */
+__attribute__((export_name("ta_wasm_run_message"))) const uint8_t *ta_wasm_run_message(void)
+{
+    return ta_run.outcome.message.data;
+}
+
+__attribute__((export_name("ta_wasm_run_message_length"))) uint32_t ta_wasm_run_message_length(void)
+{
+    return (uint32_t)ta_run.outcome.message.length;
+}
+
+__attribute__((export_name("ta_wasm_run_has_result"))) uint32_t ta_wasm_run_has_result(void)
+{
+    return ta_run.outcome.has_result;
+}
+
+__attribute__((export_name("ta_wasm_run_reply"))) uint32_t ta_wasm_run_reply(const uint8_t *frame, uint32_t length)
+{
+    return ta_tinyscript_reply(ta_run.invocation, (ta_bytes){frame, length});
+}
+
+__attribute__((export_name("ta_wasm_run_jobs"))) uint32_t ta_wasm_run_jobs(void)
+{
+    return ta_tinyscript_run_jobs(ta_run.invocation);
+}
+
+/* A DONE run's result as CBOR, at ta_wasm_host_result_bytes as ta_wasm_host_result writes it. */
+__attribute__((export_name("ta_wasm_run_result"))) uint32_t ta_wasm_run_result(void)
+{
+    ta_tinyscript_status status;
+    size_t size = 4096;
+    do {
+        ta_host_release(NULL, ta_host.output.data, ta_host.output.capacity);
+        ta_host.output = (ta_buffer){ta_host_allocate(NULL, size, 8), size, 0};
+        uint8_t *scratch = ta_host_allocate(NULL, size, 8);
+        status = ta_host.output.data && scratch ?
+            ta_tinyscript_read_result_cbor(ta_run.invocation, (ta_buffer){scratch, size, 0}, &ta_host.output) : TA_TINYSCRIPT_LIMIT;
+        ta_host_release(NULL, scratch, size);
+        size *= 2;
+    } while (status == TA_TINYSCRIPT_LIMIT && size <= ((size_t)1 << 30));
+    return status;
+}
+
+/* A THROWN run's exception at ta_wasm_host_result_bytes: the name's length in bytes (4 bytes, little
+ * endian), the name and the message, both UTF-16LE (empty for a thrown primitive). */
+__attribute__((export_name("ta_wasm_run_exception"))) uint32_t ta_wasm_run_exception(void)
+{
+    ta_tinyscript_exception exception;
+    ta_buffer storage = {0};
+    ta_tinyscript_status status = ta_tinyscript_read_exception(ta_run.invocation, &storage, &exception);
+    if (status == TA_TINYSCRIPT_LIMIT) {
+        storage = (ta_buffer){ta_host_allocate(NULL, storage.length, 8), storage.length, 0};
+        status = storage.data ? ta_tinyscript_read_exception(ta_run.invocation, &storage, &exception) : TA_TINYSCRIPT_LIMIT;
+    }
+    if (status != TA_TINYSCRIPT_OK) return status;
+    size_t size = 4 + exception.name.length + exception.message.length;
+    ta_host_release(NULL, ta_host.output.data, ta_host.output.capacity);
+    ta_host.output = (ta_buffer){ta_host_allocate(NULL, size, 8), size, size};
+    if (!ta_host.output.data) return TA_TINYSCRIPT_LIMIT;
+    uint32_t name = (uint32_t)exception.name.length;
+    for (uint32_t i = 0; i < 4; ++i) ta_host.output.data[i] = (uint8_t)(name >> (8 * i));
+    __builtin_memmove(ta_host.output.data + 4, exception.name.data, exception.name.length);
+    __builtin_memmove(ta_host.output.data + 4 + name, exception.message.data, exception.message.length);
+    ta_host_release(NULL, storage.data, storage.capacity);
+    return TA_TINYSCRIPT_OK;
+}
+
+/* A string field of a thrown object (its name or message, found on it or its prototypes) as UTF-16LE;
+ * empty for a primitive or a field that is no string. */
+static ta_bytes ta_host_error_field(const ta_tinyscript_executor *state, ta_binary64 thrown, int32_t field)
+{
+    ta_key key = ta_fixed_key(field);
+    ta_binary64 value;
+    ta_string_view view;
+    if (ta_tag_kind(thrown.bits) != TA_RECORD || !ta_chain_lookup(state, (ta_key_query){thrown, &key}, &value.bits)) return (ta_bytes){0};
+    if (ta_tag_kind(value.bits) == TA_ACCESSOR) ta_exception_field(state, thrown, &value); /* A DOMException's. */
+    if (ta_tag_kind(value.bits) != TA_STRING || !ta_string_view_at(state, ta_unpack_scalar(value), &view)) return (ta_bytes){0};
+    return view.units;
+}
+
+/* A thrown value's name and message at ta_wasm_host_result_bytes, as ta_wasm_run_exception writes
+ * them, without running guest code: for a host to report a value ta_wasm_host_describe cannot. */
+__attribute__((export_name("ta_wasm_host_error"))) uint32_t ta_wasm_host_error(int64_t bits)
+{
+    const ta_tinyscript_executor *state = ta_host_state();
+    ta_binary64 thrown = {.bits = (uint64_t)bits};
+    ta_bytes name = ta_host_error_field(state, thrown, TA_FIELD_NAME), message = ta_host_error_field(state, thrown, TA_FIELD_MESSAGE);
+    size_t size = 4 + name.length + message.length;
+    ta_host_release(NULL, ta_host.output.data, ta_host.output.capacity);
+    ta_host.output = (ta_buffer){ta_host_allocate(NULL, size, 8), size, size};
+    if (!ta_host.output.data) return TA_TINYSCRIPT_LIMIT;
+    for (uint32_t i = 0; i < 4; ++i) ta_host.output.data[i] = (uint8_t)(name.length >> (8 * i));
+    __builtin_memmove(ta_host.output.data + 4, name.data, name.length);
+    __builtin_memmove(ta_host.output.data + 4 + name.length, message.data, message.length);
+    return TA_TINYSCRIPT_OK;
 }
