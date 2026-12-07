@@ -1968,6 +1968,9 @@ invoke:;
         !ta_error_options_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}) &&
         !(id == TA_NATIVE_STATIC_REFLECT_GET && count && !ta_proxy_object(state, args.values[0]) && !construct) &&
         !(id == TA_NATIVE_STATIC_OBJECT_CREATE && !construct && count && (count < 2 || !ta_proxy_object(state, args.values[1]))) &&
+        /* %TypedArray%.prototype.set from a Proxy reads it by its traps on the fill driver (typed-fill.c). */
+        !(id == TA_NATIVE_PROTO_TYPEDARRAY_SET && !construct && count && ta_proxy_object(state, args.values[0]) &&
+          !ta_proxy_reached(state, frame[0]) && (count < 2 || !ta_proxy_reached(state, args.values[1]))) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_temporal_native(id)) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_intl_native(id) && ta_intl_takes_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}))) {
         if (id == TA_NATIVE_STATIC_REFLECT_GET && !construct && !truth_result && count && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
@@ -2285,11 +2288,13 @@ invoke:;
         }
         /* join or toString that met guest code ta_elements_start did not foresee (an element of a nested
          * array that is not dense, say) runs again on the element driver, but only when its replay ran
-         * no guest code yet: the driver would run that again. */
-        if (!ok && (id == TA_NATIVE_PROTO_ARRAY_JOIN || id == TA_NATIVE_PROTO_ARRAY_TOSTRING) && replay.logged == 0 &&
+         * no guest code yet: the driver would run that again. fill too, whose typed array element set
+         * to an object converts it at each Set. */
+        if (!ok && (id == TA_NATIVE_PROTO_ARRAY_JOIN || id == TA_NATIVE_PROTO_ARRAY_TOSTRING || id == TA_NATIVE_PROTO_ARRAY_FILL) &&
+            replay.logged == 0 &&
             state->hot.status == TA_TINYSCRIPT_UNSUPPORTED && !state->hot.pending_error) {
             state->hot.status = running;
-            return ta_elements_join_start(state, &(ta_iterator_method){id, frame, count, base, truth_result});
+            return ta_elements_restart(state, &(ta_iterator_method){id, frame, count, base, truth_result});
         }
     }
     if (ok && ta_tag_kind(date_invoke.bits) != TA_VOID) {

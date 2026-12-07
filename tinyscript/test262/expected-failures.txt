@@ -8,8 +8,7 @@ annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
 
-# built-ins/Array: 3 failing (runtime-error 3); most often unsupported runtime operation
-built-ins/Array/prototype/fill/typed-array-resize.js
+# built-ins/Array: 2 failing (runtime-error 2); most often unsupported runtime operation
 built-ins/Array/prototype/reverse/length-exceeding-integer-limit-with-proxy.js
 built-ins/Array/prototype/splice/property-traps-order-with-species.js
 
@@ -49,13 +48,6 @@ built-ins/Proxy/setPrototypeOf/return-abrupt-from-get-trap.js
 built-ins/Proxy/setPrototypeOf/return-abrupt-from-isextensible-target.js
 built-ins/Proxy/setPrototypeOf/return-abrupt-from-target-getprototypeof.js
 built-ins/Proxy/setPrototypeOf/toboolean-trap-result-true-target-is-extensible.js
-
-# built-ins/TypedArray: 5 failing (runtime-error 5); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
-built-ins/TypedArray/prototype/set/target-grow-mid-iteration.js
-built-ins/TypedArray/prototype/set/target-grow-source-length-getter.js
-built-ins/TypedArray/prototype/set/target-shrink-mid-iteration.js
-built-ins/TypedArray/prototype/set/target-shrink-source-length-getter.js
-built-ins/TypedArray/prototype/set/this-backed-by-resizable-buffer.js
 
 # built-ins/TypedArrayConstructors: 6 failing (runtime-error 6); most often unsupported runtime operation: a Proxy with no set trap but a getOwnPropertyDescriptor or defineProperty trap (not built yet)
 built-ins/TypedArrayConstructors/internals/HasProperty/BigInt/abrupt-from-ordinary-has-parent-hasproperty.js

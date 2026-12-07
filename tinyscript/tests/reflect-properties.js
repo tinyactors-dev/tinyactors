@@ -68,5 +68,10 @@ export function main() {
     let seen = "";
     for (const line of Array.prototype.values.call({ get length() { return 2; }, 0: "tea", 1: "milk" })) seen += line;
     if (seen !== "teamilk") return 45;
+    // Array.prototype.fill on a typed array converts an object value at each Set, on guest frames.
+    let rounds = 0;
+    const prices = new Float64Array(4);
+    Array.prototype.fill.call(prices, { valueOf() { return ++rounds * 1.5; } }, 1);
+    if (rounds !== 3 || prices.join() !== "0,1.5,3,4.5") return 46;
     return 0;
 }

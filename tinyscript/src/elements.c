@@ -7,8 +7,9 @@
  * DeletePropertyOrThrow. Each Get is ta_driver_get; HasProperty and DeletePropertyOrThrow are answered
  * in C unless their object is a Proxy, then a request of Reflect's; a Set is answered in C unless it
  * meets a setter or a Proxy, then a request of Reflect.set, whose false is a TypeError. A step answers
- * what it can in C and makes at most one request. join and toString run here once their native has
- * refused guest code (ta_elements_join_start): join converts each element in order, an object's
+ * what it can in C and makes at most one request. join, toString and fill run here once their native
+ * has refused guest code (ta_elements_restart; fill's: a typed array's element set to an object,
+ * converted at each Set): join converts each element in order, an object's
  * ToString a request, and an array met again inside its own join as ""; toString calls Get(O, "join")
  * or, when that is not callable, Object.prototype.toString. */
 #include "runtime.h"
@@ -134,12 +135,20 @@ static ta_driver_got ta_elements_get(ta_tinyscript_executor *state, ta_frame *dr
     return ta_driver_get(state, driver, &(ta_driver_read){driver->locals[TA_ELEMENTS_OBJECT], access->key, access->step, access->answer});
 }
 
+static bool ta_elements_typed(const ta_tinyscript_executor *state, ta_binary64 object)
+{
+    const ta_record *record = ta_tag_kind(object.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(object)) : NULL;
+    return record && ta_typed_indices(record);
+}
+
 /* Set(O, key, value, true): in C unless it meets a setter or a Proxy, then a request of Reflect.set;
  * true is the answer either way, false a TypeError (ta_elements_written). */
 static ta_driver_got ta_elements_set(ta_tinyscript_executor *state, ta_frame *driver, const ta_elements_access *access)
 {
     ta_binary64 object = driver->locals[TA_ELEMENTS_OBJECT];
-    if (!ta_proxy_object(state, object)) {
+    /* A typed array's element set to an object converts it (TypedArraySetElement), which may be guest
+     * code: Reflect.set as a request replays it. */
+    if (!ta_proxy_object(state, object) && !(ta_object_type(ta_tag_kind(access->value.bits)) && ta_elements_typed(state, object))) {
         ta_map_pair pair = {.value = access->value.bits};
         ta_binary64 result;
         if (!ta_property_key(state, access->key, &pair.key) || !ta_set_property_on(state, (ta_set_request){object, object, &pair}, &result))
@@ -918,6 +927,9 @@ static bool ta_elements_guest(ta_tinyscript_executor *state, const ta_iterator_m
     uint8_t kind = ta_tag_kind(receiver.bits);
     *guest = ta_proxy_object(state, receiver) != NULL;
     if (*guest || (kind != TA_RECORD && kind != TA_ARRAY)) return true;
+    /* fill of a typed array with an object: each Set converts it, which may be guest code. */
+    *guest = mode == TA_ELEMENTS_FILL && call->count && ta_object_type(ta_tag_kind(call->frame[2].bits)) && ta_elements_typed(state, receiver);
+    if (*guest) return true;
     if (mode == TA_ELEMENTS_JOIN) return ta_elements_join_guest(state, receiver, guest);
     if (mode != TA_ELEMENTS_TO_STRING) return ta_elements_accessors(state, (ta_elements_on){mode, receiver}, guest);
     ta_key key = ta_native_key(TA_NATIVE_PROTO_ARRAY_JOIN);
@@ -947,9 +959,9 @@ static bool ta_elements_launch(ta_tinyscript_executor *state, const ta_iterator_
     return true;
 }
 
-bool ta_elements_join_start(ta_tinyscript_executor *state, const ta_iterator_method *call)
+bool ta_elements_restart(ta_tinyscript_executor *state, const ta_iterator_method *call)
 {
-    return ta_elements_launch(state, call, call->id == TA_NATIVE_PROTO_ARRAY_TOSTRING ? TA_ELEMENTS_TO_STRING : TA_ELEMENTS_JOIN);
+    return ta_elements_launch(state, call, ta_elements_mode(call->id));
 }
 
 bool ta_elements_locales_start(ta_tinyscript_executor *state, const ta_locales_request *request)

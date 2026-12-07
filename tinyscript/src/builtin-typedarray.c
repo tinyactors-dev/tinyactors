@@ -390,6 +390,14 @@ static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill 
      * (SetTypedArrayFromArrayLike steps 2 to 6); a retry reads it as the first attempt did. */
     double limit = made ? 0 : (double)ta_count(fill->target);
     if (!ta_replay_snapshot(state, &limit)) return false;
+    if (!made && ta_proxy_object(state, fill->source)) {
+        /* set from a Proxy: its length and elements are its traps', all of it on the fill driver. */
+        ta_replay_close(state);
+        ta_typed_fill rest = {fill->source, ta_pack_value(TA_RECORD, fill->target->ordinary.identity), ta_pack_value(TA_VOID, 0),
+            0, -1, (double)fill->offset, true, limit};
+        if (ta_replay_fill(state, &rest)) return ta_unsupported(state, "a typed array set from a Proxy");
+        return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
+    }
     if (!ta_array_like_length(state, fill->source, &length)) return false;
     /* The length is the last conversion a retry replays: the elements' run on the fill driver. */
     ta_replay_close(state);
@@ -411,7 +419,7 @@ static bool ta_fill_from_array_like(ta_tinyscript_executor *state, ta_byte_fill 
                 source = ta_pop_slot(state);
             }
             ta_typed_fill rest = {source, target, made ? target : ta_pack_value(TA_VOID, 0),
-                (double)index, (double)length, (double)fill->offset, true};
+                (double)index, (double)length, (double)fill->offset, true, limit};
             if (fill->rest) {
                 *fill->rest = rest;
                 return true;

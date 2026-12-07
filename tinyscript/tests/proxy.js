@@ -306,5 +306,13 @@ export function main() {
   try { Array.of.call(Closed, "box"); return 66; } catch (error) { if (!(error instanceof TypeError)) return 66; }
   function Failing() { return new Proxy({}, {defineProperty() { throw new RangeError("full"); }}); }
   try { Array.of.call(Failing, "box"); return 67; } catch (error) { if (!(error instanceof RangeError)) return 67; }
+  // A typed array's set from a proxy reads its length, then each element, by the get trap, and
+  // converts each element when it is stored; a length past the target's room is a RangeError.
+  const weighed = [];
+  const weights = new Proxy({length: 2, 0: 5, 1: {valueOf() { weighed.push("v"); return 6; }}}, {get(t, k) { weighed.push(String(k)); return t[k]; }});
+  const scale = new Uint8Array(3);
+  scale.set(weights, 1);
+  if (scale.join() !== "0,5,6" || weighed.join() !== "length,0,1,v") return 68;
+  try { new Uint8Array(1).set(weights, 1); return 69; } catch (error) { if (!(error instanceof RangeError)) return 69; }
   return 0;
 }

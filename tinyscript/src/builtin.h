@@ -1316,11 +1316,13 @@ void ta_replay_close(ta_tinyscript_executor *state);
  * code: the source, the target, the next index, the length, the target's offset and the answer.
  * ta_replay_fill asks a restartable native's caller to run the rest on the driver
  * TA_DRIVER_TYPED_FILL (typed-fill.c) once the native returns unsupported; false, asking nothing,
- * outside a restartable native. */
+ * outside a restartable native. A length below 0 is not read yet: the driver reads it by Get (a
+ * Proxy source's), then checks it against limit, the target's length before the read. */
 typedef struct {
     ta_binary64 source, target, answer;
     double index, length, offset;
     bool requested;
+    double limit;
 } ta_typed_fill;
 bool ta_replay_fill(ta_tinyscript_executor *state, const ta_typed_fill *fill);
 /* Get through an accessor a native met (raw, a TA_ACCESSOR), on receiver: undefined without a getter;

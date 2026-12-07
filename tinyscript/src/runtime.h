@@ -1061,7 +1061,9 @@ bool ta_elements_start(ta_tinyscript_executor *state, const ta_iterator_method *
 /* Whether reading a record's or an array's elements and length can meet a getter of the program's:
  * a length getter, or an index accessor on it or its chain (elements.c; the species driver asks too). */
 bool ta_elements_getters(ta_tinyscript_executor *state, ta_binary64 object, bool *guest);
-bool ta_elements_join_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
+/* join, toString or fill whose native refused guest code before running any: from its start on the
+ * element driver. */
+bool ta_elements_restart(ta_tinyscript_executor *state, const ta_iterator_method *call);
 typedef struct { const ta_binary64 *frame; uint32_t count, base; bool construct, truth_result; } ta_locales_request;
 bool ta_elements_locales_start(ta_tinyscript_executor *state, const ta_locales_request *request);
 bool ta_elements_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
