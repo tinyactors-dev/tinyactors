@@ -419,6 +419,22 @@ static bool ta_start_flag(ta_body *body, uint32_t global)
         .value = ta_start_word(ir, 1)}));
 }
 
+/* asyncEvaluate(the evaluator), its promise dropped, or awaited (the root's, which the start's body
+ * settles on). */
+static bool ta_start_evaluate(ta_body *body, uint32_t evaluator, bool awaited)
+{
+    ta_program *p = body->program;
+    uint32_t helper = p->evaluate_helper ? ta_find_function(p, p->evaluate_helper - 1, ta_text("asyncEvaluate")) : UINT32_MAX;
+    ta_start_tree tree;
+    ta_ir *ir = ta_start_begin(&tree, body, TA_VOID);
+    uint32_t argument = ta_tree_evaluator_value(ir, p, evaluator - 1);
+    if (helper == UINT32_MAX || argument == 0) return false;
+    uint32_t promise = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper, .type = TA_DYNAMIC,
+        .arguments = {&argument, 1}});
+    if (awaited) promise = ta_start_awaited(ir, body, promise);
+    return ta_start_write(&tree, ta_ir_drop(ir, (ta_ir_drop_fields){.value = promise}));
+}
+
 /* Evaluate dependencies in source import order. Visiting an active module
  * closes a cycle without executing its declarations twice. All expressions
  * share a single start frame, irrespective of how many modules are linked.
@@ -470,7 +486,12 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
         /* The module's statements and its bindings' initializers, lowered from its tree. */
         ta_place r = {compilation, p->sources[top->source], top->source, 0};
         const ta_module_plan *plan = &p->plans[top->source];
-        if (plan->evaluated && plan->evaluator) {
+        if (plan->eager) {
+            /* A module with a top-level await, or one waiting for such a module (ta_plan_async_start):
+             * its evaluation is started, and runs on while the start goes on to its siblings; what
+             * imports it awaits it in its own evaluator. */
+            if (!ta_start_evaluate(&body, plan->evaluator, false)) return false;
+        } else if (plan->evaluated && plan->evaluator) {
             /* One an import defer may evaluate first (ta_plan_dynamic_imports): its evaluator, once. */
             ta_start_tree tree;
             ta_ir *ir = ta_start_begin(&tree, &body, TA_VOID);
@@ -479,9 +500,10 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
         } else if ((plan->first && !ta_tree_module(unit, &r, &body)) || !ta_start_flag(&body, plan->finished)) return false;
         /* Its importers run from the reaction job its fulfilled evaluation queues
          * (AsyncModuleExecutionFulfilled, 16.2.1.5.3.4), after the jobs it queued: one await. */
-        if (p->plans[top->source].awaits && depth > 1 && !ta_start_await(&body)) return false;
+        if (p->plans[top->source].awaits && !plan->eager && depth > 1 && !ta_start_await(&body)) return false;
         --depth;
     }
+    if (p->plans[root].eager && !ta_start_evaluate(&body, p->plans[root].evaluator, true)) return false;
     if (p->module_body) {
         ta_start_tree tree;
         ta_ir *ir = ta_start_begin(&tree, &body, TA_DYNAMIC);

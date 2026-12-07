@@ -988,6 +988,36 @@ globalThis.events.push("rates end");</file>
     <command args="run defer-tla/main.js"><stdout>[["rates start","rates end"],200,["rates start","rates end","receipt"]]</stdout></command>
     <command args="run --target wasm-host defer-tla/main.js"><stdout>[["rates start","rates end"],200,["rates start","rates end","receipt"]]</stdout></command>
   </case>
+  <case id="top-level-await-siblings">
+    <description>A module with a top-level await does not hold up a sibling that does not import it: the sibling runs while it is suspended, and what imports it waits for it. Modules with a top-level await in an import cycle run in the cycle's order, and an importer of one waits for the whole cycle. A module that awaits and has no bindings runs too.</description>
+    <file name="tla-siblings/main.js">import "./log.js";
+import "./payment.js";
+import { seen } from "./receipt.js";
+import "./cycle-a.js";
+import "./after-cycle.js";
+export function main() { return [seen, ...globalThis.events]; }</file>
+    <file name="tla-siblings/log.js">globalThis.events = [];</file>
+    <file name="tla-siblings/payment.js">globalThis.paid = false;
+await 0;
+globalThis.paid = true;</file>
+    <file name="tla-siblings/receipt.js">export const seen = globalThis.paid;</file>
+    <file name="tla-siblings/cycle-a.js">import "./cycle-b.js";
+globalThis.events.push("a start");
+await 1;
+globalThis.events.push("a end");</file>
+    <file name="tla-siblings/cycle-b.js">import "./cycle-a.js";
+globalThis.events.push("b start");
+await 1;
+globalThis.events.push("b end");</file>
+    <file name="tla-siblings/after-cycle.js">import "./cycle-b.js";
+globalThis.events.push("after");</file>
+    <file name="tla-siblings/alone.js">await 0;
+export function main() { return "alone"; }</file>
+    <command args="run tla-siblings/main.js"><stdout>[false,"b start","b end","a start","a end","after"]</stdout></command>
+    <command args="run --target wasm-host tla-siblings/main.js"><stdout>[false,"b start","b end","a start","a end","after"]</stdout></command>
+    <command args="run tla-siblings/alone.js"><stdout>"alone"</stdout></command>
+    <command args="run --target wasm-host tla-siblings/alone.js"><stdout>"alone"</stdout></command>
+  </case>
   <case id="script-imports-itself">
     <description>A Script whose import() names its own file gets a module of the same text, evaluated once as a module of its own: the text runs twice, as the Script and as the module, and the module's import() of itself gets its own namespace.</description>
     <file name="script-self/checkout.js">console.log("checkout ran");

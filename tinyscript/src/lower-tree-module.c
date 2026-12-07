@@ -769,7 +769,8 @@ static uint32_t ta_module_build(ta_tree_lowering *lowering, const tinyparse_tree
     uint32_t outer = walk.root;
     if (count != 0) {
         if (script) return (void)ta_tree_early_error(lowering, program, "a using declaration at a script's top level"), 0;
-        if (awaits && !(lowering->body->generator != 0 && lowering->body->function->async))
+        const ta_function *steps = lowering->body->generic_source ? lowering->body->generic_source : lowering->body->function;
+        if (awaits && !(lowering->body->generator != 0 && steps->async))
             return (void)ta_tree_unsupported(lowering, program, "await using outside an async function"), 0;
         uint32_t height = lowering->value_count;
         if (!ta_tree_using_open(lowering, &top, count)) return 0;
@@ -1082,8 +1083,7 @@ static uint32_t ta_tree_evaluated(ta_ir *ir, const ta_body *body, uint32_t value
         .type = TA_DYNAMIC, .arguments = {arguments, 2}});
 }
 
-/* An evaluator as a value: its definition's one closure (ta_tree_definition_value's). */
-static uint32_t ta_tree_evaluator_value(ta_ir *ir, ta_program *program, uint32_t definition)
+uint32_t ta_tree_evaluator_value(ta_ir *ir, ta_program *program, uint32_t definition)
 {
     if (!ta_address_definition(program, definition)) return 0;
     int32_t slot = (int32_t)(TA_FIRST_GUEST_SLOT + definition);
@@ -1173,10 +1173,20 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
             for (const ta_dependency *d = plan->dependency; d; d = d->next) {
                 if (!program->plans[d->source].evaluated) continue;
                 uint32_t evaluator = program->plans[d->source].evaluator;
-                if (async && program->functions[evaluator - 1].async) {
-                    uint32_t helper = ta_find_function(program, program->import_helper - 1, ta_text("asyncEvaluate"));
+                const ta_module_plan *dependency = &program->plans[d->source];
+                /* In an import cycle the start evaluates, an edge back to a module entered before this
+                 * one is not waited for: the cycle's own order runs it (InnerModuleEvaluation). */
+                if (plan->eager && dependency->eager && dependency->cycle == plan->cycle && dependency->order >= plan->order) continue;
+                /* A dependency in a cycle this module is outside of is done once its whole cycle is:
+                 * the module the cycle was entered at too ([[CycleRoot]]). */
+                uint32_t awaited[2] = {evaluator, 0};
+                if (dependency->eager && dependency->cycle != d->source + 1 && dependency->cycle != plan->cycle)
+                    awaited[1] = program->plans[dependency->cycle - 1].evaluator;
+                for (uint32_t which = 0; which < 2 && async && program->functions[evaluator - 1].async; ++which) {
+                    if (awaited[which] == 0) continue;
+                    uint32_t helper = program->evaluate_helper ? ta_find_function(program, program->evaluate_helper - 1, ta_text("asyncEvaluate")) : UINT32_MAX;
                     uint32_t local = ta_frame_local(program->scratch, body->function, TA_DYNAMIC);
-                    uint32_t argument = ta_tree_evaluator_value(ir, program, evaluator - 1);
+                    uint32_t argument = ta_tree_evaluator_value(ir, program, awaited[which] - 1);
                     if (helper == UINT32_MAX || local == UINT32_MAX || argument == 0 ||
                         (first_started != UINT32_MAX && local != first_started + started_count)) return false;
                     if (first_started == UINT32_MAX) first_started = local;
@@ -1184,8 +1194,10 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
                     ta_ir_attach(ir, block, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = local, .variable = TA_DYNAMIC,
                         .value = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper, .type = TA_DYNAMIC,
                             .arguments = {&argument, 1}})}));
-                    continue;
                 }
+                if (async && program->functions[evaluator - 1].async) continue;
+                /* An eager one (ta_plan_async_start) the start has settled before this can run. */
+                if (program->plans[d->source].eager) continue;
                 uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = evaluator - 1, .type = TA_DYNAMIC});
                 ta_ir_attach(ir, block, ta_ir_drop(ir, (ta_ir_drop_fields){.value = call}));
             }

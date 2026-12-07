@@ -153,6 +153,10 @@ typedef struct {
      * which ReadyForSyncExecution reads; and for the deferred module itself, one-based, the function
      * that answers it (TA_EVALUATOR_READY). 0 elsewhere. */
     uint32_t entered, finished, ready;
+    bool eager; /* The start evaluates it: the entry's imports reach it (ta_plan_async_start). */
+    /* An eager one's place in the start's order (one-based, post-order) and the module its import
+     * cycle was entered at (one-based; itself outside a cycle), whose evaluation ends the cycle's. */
+    uint32_t order, cycle;
     const char *link_error; /* A module only an import() reaches that does not link: why (ta_link_error). */
     ta_tinyscript_diagnostic early; /* An early error found reading the module, kept until its reach is known. */
     bool has_early;
@@ -230,6 +234,9 @@ typedef struct {
     ta_bytes position_section; /* tinyscript.positions's body after its version (ta_image.positions). */
     ta_dynamic_import *dynamic_imports;
     uint32_t import_helper; /* One-based: the generated module whose dynamicImport an import() calls. */
+    /* One-based: the generated module whose asyncEvaluate starts an async evaluator once and hands
+     * every caller its promise (ta_evaluate_helper); 0 in a program with no async evaluator. */
+    uint32_t evaluate_helper;
     uint32_t decorator_helper; /* One-based: the generated module a decorated class calls (imports.c). */
     uint32_t import_refusal; /* One-based: the function an import() after a failed evaluation calls (it traps). */
     uint32_t import_missing; /* One-based: the evaluator of an import() of a source the request lacks (it throws). */
@@ -412,6 +419,8 @@ typedef struct {
 bool ta_commonjs_wrap(ta_compilation *compilation, const ta_commonjs_source *source, ta_commonjs_result *result);
 /* A source of the request's own, wrapped when it is a CommonJS module (imports.c); a Script never is. */
 bool ta_commonjs_supplied(ta_compilation *compilation, ta_program *program, uint32_t index);
+/* Adds the evaluate helper (program->evaluate_helper) to the program's modules, once. */
+bool ta_evaluate_helper(ta_compilation *compilation, ta_program *program);
 /* An early error ECMA-262 defines (a SyntaxError before evaluation): TA_TINYSCRIPT_INVALID. */
 bool ta_early_error(const ta_place *place, const char *message);
 /* A limit of the compiler's, as deep nesting meets one: TA_TINYSCRIPT_LIMIT. */

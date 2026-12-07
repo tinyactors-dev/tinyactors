@@ -1307,7 +1307,10 @@ static const char ta_import_helper_text[] =
     "  } else if (expected !== 0) refuse();\n"
     "  return (async () => {\n"
     "    await undefined;\n"
-    "    if (missing === 2) return asyncEvaluate(evaluate);\n"
+    "    if (missing === 2) {\n"
+    "      if (evaluate.promise === undefined) evaluate.promise = evaluate();\n"
+    "      return evaluate.promise;\n"
+    "    }\n"
     "    if (evaluate.failed) throw evaluate.error;\n"
     "    if (dynamicImport.failed && !evaluate.done) refuse();\n"
     "    try {\n"
@@ -1322,10 +1325,6 @@ static const char ta_import_helper_text[] =
     "      throw error;\n"
     "    }\n"
     "  })();\n"
-    "}\n"
-    "export function asyncEvaluate(evaluate: any): any {\n"
-    "  if (evaluate.promise === undefined) evaluate.promise = evaluate();\n"
-    "  return evaluate.promise;\n"
     "}\n"
     "export function sourceImport(specifier: any, found: any): any {\n"
     "  try {\n"
@@ -1412,6 +1411,28 @@ static bool ta_import_helper(const ta_module_reader *reader)
     uint32_t index = compilation->source_count++;
     compilation->sources[index] = (ta_tinyscript_source){ta_text(ta_import_helper_name), {text, first + second}};
     program->import_helper = index + 1;
+    ta_include_module(program, index);
+    return true;
+}
+
+/* The evaluate helper: asyncEvaluate starts an async evaluator (a module with a top-level await, or
+ * one waiting for such a module, ta_async_evaluators) once and hands every caller the same promise,
+ * as dynamicImport does for an import() of one. Added only to a program that has such an evaluator. */
+static const char ta_evaluate_helper_text[] =
+    "export function asyncEvaluate(evaluate: any): any {\n"
+    "  if (evaluate.promise === undefined) evaluate.promise = evaluate();\n"
+    "  return evaluate.promise;\n"
+    "}\n";
+
+bool ta_evaluate_helper(ta_compilation *compilation, ta_program *program)
+{
+    if (program->evaluate_helper) return true;
+    ta_place place = {compilation, program->sources[compilation->request->entry_source], compilation->request->entry_source, 0};
+    if (!ta_reserve_sources(compilation, program, compilation->source_count + 1)) return ta_error(&place, "too many modules");
+    uint32_t index = compilation->source_count++;
+    compilation->sources[index] = (ta_tinyscript_source){ta_text("tinyscript:evaluate.ts"),
+        {(const uint8_t *)ta_evaluate_helper_text, sizeof ta_evaluate_helper_text - 1}};
+    program->evaluate_helper = index + 1;
     ta_include_module(program, index);
     return true;
 }

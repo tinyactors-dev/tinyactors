@@ -1677,8 +1677,10 @@ static bool ta_async_evaluators(ta_compilation *compilation, ta_program *program
             const ta_module_plan *plan = &program->plans[s];
             if (!ta_evaluator_edge(program, s) || program->functions[plan->evaluator - 1].async) continue;
             bool awaits = plan->awaits;
+            /* An eager one (ta_plan_async_start) has settled before anything but the start can call this. */
             for (const ta_dependency *d = plan->dependency; d && !awaits; d = d->next)
-                awaits = ta_evaluator_edge(program, d->source) && program->functions[program->plans[d->source].evaluator - 1].async;
+                awaits = ta_evaluator_edge(program, d->source) && !program->plans[d->source].eager &&
+                    program->functions[program->plans[d->source].evaluator - 1].async;
             if (!awaits) continue;
             ta_function *fn = &program->functions[plan->evaluator - 1];
             fn->async = fn->generator = changed = true;
@@ -1710,7 +1712,7 @@ static bool ta_async_evaluators(ta_compilation *compilation, ta_program *program
             if (!top->next) { color[top->source] = 2; --depth; continue; }
             uint32_t target = top->next->source;
             top->next = top->next->next;
-            if (!ta_evaluator_edge(program, target)) continue;
+            if (!ta_evaluator_edge(program, target) || program->plans[target].eager) continue;
             if (color[target] == 1 && program->functions[program->plans[target].evaluator - 1].async) {
                 ta_place at = {compilation, program->sources[target], target, 0};
                 return ta_error(&at, "import() of a module with top-level await in an import cycle is not supported");
@@ -1872,6 +1874,101 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
     return true;
 }
 
+/* Each module's place in the start's order (post-order, as ta_compile_initializers visits them) and
+ * its import cycle's (Tarjan's strongly connected components over the same walk): the module the
+ * walk entered the cycle at, which finishes last. */
+static bool ta_start_cycles(ta_compilation *compilation, ta_program *program, bool *visited)
+{
+    uint32_t sources = compilation->source_count, root = compilation->request->entry_source;
+    struct ta_visit { uint32_t source; const ta_dependency *next; } *stack =
+        ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *stack, _Alignof(struct ta_visit));
+    uint32_t *index = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *index, _Alignof(uint32_t));
+    uint32_t *low = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *low, _Alignof(uint32_t));
+    uint32_t *path = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *path, _Alignof(uint32_t));
+    bool *on_path = ta_allocate(program->scratch, (size_t)sources + 1, _Alignof(bool));
+    ta_place place = {compilation, program->sources[root], root, 0};
+    if (!stack || !index || !low || !path || !on_path) return ta_limit(&place, "imports exceed compilation workspace");
+    ta_zero(visited, sources);
+    ta_zero(on_path, sources);
+    uint32_t depth = 1, finished = 0, counter = 0, height = 0;
+    stack[0] = (struct ta_visit){root, program->plans[root].dependency};
+    visited[root] = on_path[root] = true;
+    index[root] = low[root] = counter++;
+    path[height++] = root;
+    while (depth) {
+        struct ta_visit *top = &stack[depth - 1];
+        if (top->next) {
+            uint32_t target = top->next->source;
+            top->next = top->next->next;
+            if (!visited[target]) {
+                visited[target] = on_path[target] = true;
+                index[target] = low[target] = counter++;
+                path[height++] = target;
+                stack[depth++] = (struct ta_visit){target, program->plans[target].dependency};
+            } else if (on_path[target] && index[target] < low[top->source]) low[top->source] = index[target];
+            continue;
+        }
+        uint32_t source = top->source;
+        program->plans[source].order = ++finished;
+        if (low[source] == index[source]) {
+            uint32_t member;
+            do {
+                member = path[--height];
+                on_path[member] = false;
+                program->plans[member].cycle = source + 1;
+            } while (member != source);
+        }
+        if (--depth && low[source] < low[stack[depth - 1].source]) low[stack[depth - 1].source] = low[source];
+    }
+    return true;
+}
+
+/* A program with a top-level await: each module the start evaluates that awaits at its top level, or
+ * imports one that does, is evaluated by an async evaluator the start starts in its place (eager),
+ * through the evaluate helper, so a sibling that waits for none of them runs while it is suspended
+ * (16.2.1.5.3, InnerModuleEvaluation and ExecuteAsyncModule); the module's evaluator awaits its async
+ * dependencies before its own steps, and the start's body settles on the entry's. */
+static bool ta_plan_async_start(ta_compilation *compilation, ta_program *program)
+{
+    uint32_t sources = compilation->source_count, root = compilation->request->entry_source;
+    bool *started = ta_allocate(program->scratch, (size_t)sources + 1, _Alignof(bool));
+    uint32_t *work = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *work, _Alignof(uint32_t));
+    ta_place place = {compilation, program->sources[root], root, 0};
+    if (!started || !work) return ta_limit(&place, "imports exceed compilation workspace");
+    ta_zero(started, sources);
+    uint32_t pending = 0;
+    work[pending++] = root;
+    started[root] = true;
+    while (pending) {
+        uint32_t source = work[--pending];
+        for (const ta_dependency *d = program->plans[source].dependency; d; d = d->next)
+            if (!started[d->source]) { started[d->source] = true; work[pending++] = d->source; }
+    }
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (uint32_t s = 0; s < sources; ++s) {
+            ta_module_plan *plan = &program->plans[s];
+            if (!started[s] || plan->eager) continue;
+            bool awaits = plan->awaits;
+            for (const ta_dependency *d = plan->dependency; d && !awaits; d = d->next) awaits = program->plans[d->source].eager;
+            if (awaits) plan->eager = changed = true;
+        }
+    }
+    if (!ta_start_cycles(compilation, program, started)) return false;
+    for (uint32_t s = 0; s < sources; ++s) {
+        ta_module_plan *plan = &program->plans[s];
+        if (!plan->eager) continue;
+        if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&place, "functions exceed compilation workspace");
+        uint32_t end = (uint32_t)compilation->sources[s].text.length;
+        program->functions[program->function_count++] = (ta_function){.source = s, .name = ta_text("import"),
+            .result_type = TA_DYNAMIC, .evaluator = TA_EVALUATOR_MODULE, .callable_kind = TA_JS_CALLABLE,
+            .async = true, .generator = true, .end = end, .text_end = end};
+        plan->evaluator = program->function_count;
+        plan->evaluated = program->binding_count + ++program->flag_count;
+    }
+    return true;
+}
+
 /* An import defer's module is evaluated when its namespace is first read, synchronously, so the
  * modules with a top-level await its graph reaches are evaluated with its importer, in the defer's
  * place (GatherAsynchronousTransitiveDependencies): each becomes a dependency of the
@@ -1956,6 +2053,12 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program, ta_tinyscrip
     }
     /* The modules a script's import() names, read after the scripts. */
     if (!ta_inventory_modules(&(ta_module_inventory){compilation, program, scanner, scripts_from})) return false;
+    /* A program with a top-level await evaluates its modules with the evaluate helper (ta_plan_async_start). */
+    bool top_level_await = false;
+    for (uint32_t i = 0; i < program->module_count; ++i) top_level_await |= program->plans[program->modules[i]].awaits;
+    uint32_t helper_from = program->module_count;
+    if (top_level_await && (!ta_evaluate_helper(compilation, program) ||
+        !ta_inventory_modules(&(ta_module_inventory){compilation, program, scanner, helper_from}))) return false;
     if (!ta_settle_early_errors(compilation, program)) return false;
     ta_place linking = {compilation, program->sources[request->entry_source], request->entry_source, 0};
     if (!ta_link_exports(&linking, program)) return false;
@@ -1991,6 +2094,7 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program, ta_tinyscrip
             if (b->hoisted) b->type = TA_DYNAMIC; /* A cycle can observe undefined before the initializer. */
             else b->flag = program->binding_count + ++program->flag_count;
         }
+        if (awaits && program->evaluate_helper && !ta_plan_async_start(compilation, program)) return false;
         if (!ta_plan_dynamic_imports(compilation, program)) return false;
     }
     return true;

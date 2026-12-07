@@ -157,7 +157,7 @@ language/comments/S7.4_A6.js
 language/eval-code/direct/global-env-rec-eval.js
 language/eval-code/direct/lex-env-heritage.js
 
-# language/expressions: 21 failing (9 run now: unsupported 7, runtime-error 2; 12 not run); most often imports-tla_FIXTURE.js: outside the supported profile: import defer of a module with top-level await is not supported
+# language/expressions: 19 failing (9 run now: unsupported 7, runtime-error 2; 10 not run); most often imports-tla_FIXTURE.js: outside the supported profile: import defer of a module with top-level await is not supported
 language/expressions/async-arrow-function/prototype.js
 language/expressions/class/subclass-builtins/subclass-Function.js
 language/expressions/dynamic-import/custom-primitive.js
@@ -183,14 +183,13 @@ language/global-code/script-decl-lex-restricted-global.js
 language/identifiers/start-unicode-10.0.0-class-escaped.js
 language/identifiers/start-unicode-10.0.0-class.js
 
-# language/import: 20 failing (runtime-error 15, unsupported 5); most often unsupported runtime operation
+# language/import: 19 failing (runtime-error 14, unsupported 5); most often unsupported runtime operation
 language/import/dup-bound-names.js
 language/import/import-defer/errors/get-other-while-dep-evaluating-async/main.js
 language/import/import-defer/errors/get-other-while-evaluating-async/main.js
 language/import/import-defer/errors/get-self-while-evaluating-async/main.js
 language/import/import-defer/errors/module-throws/defer-import-after-evaluation.js
 language/import/import-defer/evaluation-top-level-await/async-cycle-dependency-of-deferred-module/main.js
-language/import/import-defer/evaluation-top-level-await/flattening-order/main.js
 language/import/import-defer/evaluation-triggers/ignore-exported-then-super-property-define.js
 language/import/import-defer/evaluation-triggers/ignore-exported-then-super-property-set-exported.js
 language/import/import-defer/evaluation-triggers/ignore-not-exported-then-super-property-define.js
@@ -211,9 +210,8 @@ language/literals/regexp/S7.8.5_A1.4_T2.js
 language/literals/regexp/S7.8.5_A2.1_T2.js
 language/literals/regexp/S7.8.5_A2.4_T2.js
 
-# language/module-code: 2 failing (runtime-error 1, unsupported 1); most often uncaught exception: Error: Expected SameValue(«true», «false») to be true
+# language/module-code: 1 failing (unsupported 1); most often import-source-binding-name-2_FIXTURE.js: outside the supported profile: no package of this name in a node_modules at or above the module
 language/module-code/source-phase-import/import-source.js
-language/module-code/top-level-await/async-module-does-not-block-sibling-modules.js
 
 # language/statements: 28 failing (26 run now: runtime-error 26; 2 not run); most often uncaught exception: SyntaxError: A private name must be declared by a class around it
 language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js

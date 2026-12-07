@@ -869,7 +869,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_write_unsigned(&body, image->count + types.count + (image->table_count != 0));
         ta_section(&module, 13, &body);
     }
-    if (image->binding_count || shadow.used) {
+    if (image->binding_count || image->flag_count || shadow.used) {
         ta_write_unsigned(&body, image->binding_count + image->flag_count + (shadow.used ? 2u : 0u));
         for (const ta_module_binding *b = image->bindings; b; b = b->next) {
             uint8_t lane = ta_wasm_type(b->type);
