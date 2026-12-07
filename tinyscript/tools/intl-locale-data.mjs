@@ -180,7 +180,24 @@ for (const [type, name] of [['conjunction', 'standard'], ['disjunction', 'or'], 
   for (const [style, suffix] of [['long', ''], ['short', '-short'], ['narrow', '-narrow']])
     for (const [part, pattern] of Object.entries(lists[`listPattern-type-${name}${suffix}`] || {})) list[`${type}.${style}.${part}`] = pattern;
 
-const data = { locale, number, plural, unit, date, list };
+// Relative times for Intl.RelativeTimeFormat: relative.<unit>.<long|short|narrow>.<-2..2>, the
+// words for nearby values ("yesterday"), and relative.<unit>.<width>.<future|past>.<category>,
+// each with {0}.
+const relative = {};
+const fields = main('cldr-dates-full', 'dateFields.json').dates.fields;
+for (const name of ['year', 'quarter', 'month', 'week', 'day', 'hour', 'minute', 'second'])
+  for (const [style, suffix] of [['long', ''], ['short', '-short'], ['narrow', '-narrow']]) {
+    const field = fields[`${name}${suffix}`] || {};
+    for (const [key, value] of Object.entries(field)) {
+      const near = /^relative-type-(-?\d)$/.exec(key);
+      if (near) relative[`${name}.${style}.${near[1]}`] = value;
+      const time = /^relativeTime-type-(future|past)$/.exec(key);
+      if (time)
+        for (const [count, pattern] of Object.entries(value)) relative[`${name}.${style}.${time[1]}.${count.replace('relativeTimePattern-count-', '')}`] = pattern;
+    }
+  }
+
+const data = { locale, number, plural, unit, date, list, relative };
 if (mode !== '--c') {
   fs.writeSync(1, JSON.stringify(data, null, 1) + '\n');
   process.exit(0);

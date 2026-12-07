@@ -31,5 +31,9 @@ export function main() {
   }
   for (const locale of ["de-DE", "fr", "ja"])
     console.log(new Intl.ListFormat(locale).format(["a", "b", "c"]), new Intl.ListFormat(locale, { type: "disjunction" }).format(["a", "b"]));
+  for (const locale of ["de-DE", "fr", "ja"]) {
+    const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+    console.log(relative.format(-1, "day"), "|", relative.format(3, "hours"), "|", relative.format(-1234.5, "month"));
+  }
   return 0;
 }

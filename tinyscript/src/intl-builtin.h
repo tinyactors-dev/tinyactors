@@ -7,7 +7,7 @@
 #include "intl.h"
 
 typedef enum { TA_INTL_KIND_LOCALE = 1, TA_INTL_KIND_NUMBERFORMAT, TA_INTL_KIND_PLURALRULES, TA_INTL_KIND_DATETIMEFORMAT,
-               TA_INTL_KIND_COLLATOR, TA_INTL_KIND_LISTFORMAT } ta_intl_kind;
+               TA_INTL_KIND_COLLATOR, TA_INTL_KIND_LISTFORMAT, TA_INTL_KIND_RELATIVETIMEFORMAT } ta_intl_kind;
 /* Every Intl object's first slots: its kind, then its locale (a String). */
 enum { TA_INTL_SLOT_KIND, TA_INTL_SLOT_LOCALE };
 
@@ -117,6 +117,10 @@ ta_intl_rounding ta_intl_rounding_of(const uint64_t *digits);
 /* ToIntlMathematicalValue (15.5.16): a Number, a BigInt or a decimal String, as a decimal. */
 bool ta_intl_numeric_value(ta_tinyscript_executor *state, ta_binary64 value, ta_intl_decimal *out);
 bool ta_intl_number_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
+/* PartitionNumberPattern (15.5.4) of a NumberFormat object, for the services that format numbers
+ * through one they hold (RelativeTimeFormat, DurationFormat). */
+typedef struct { ta_binary64 format; ta_intl_decimal value; } ta_intl_number_job;
+bool ta_intl_number_spans(ta_tinyscript_executor *state, const ta_intl_number_job *job, ta_intl_output *out);
 bool ta_intl_number_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 
 /* builtin-intl-plural.c: Intl.PluralRules, and the plural category of a formatted number in a
@@ -138,6 +142,10 @@ bool ta_intl_push_parts(ta_tinyscript_executor *state, const ta_intl_output *out
 /* builtin-intl-list.c: Intl.ListFormat. */
 bool ta_intl_list_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
 bool ta_intl_list_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+
+/* builtin-intl-relative.c: Intl.RelativeTimeFormat. */
+bool ta_intl_relative_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
+bool ta_intl_relative_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 
 /* builtin-intl-collator.c: Intl.Collator. */
 bool ta_intl_collator_construct(ta_tinyscript_executor *state, const ta_intl_call *call);

@@ -674,6 +674,12 @@ static bool ta_nf_this(ta_tinyscript_executor *state, ta_binary64 receiver, ta_n
     return true;
 }
 
+bool ta_intl_number_spans(ta_tinyscript_executor *state, const ta_intl_number_job *job, ta_intl_output *out)
+{
+    ta_nf format;
+    return ta_nf_this(state, job->format, &format) && ta_nf_spans(state, &(ta_nf_job){&format, job->value}, out);
+}
+
 /* format and formatToParts of one value. */
 /* A format call: the NumberFormat, the arguments, and whether it gives parts. */
 typedef struct { const ta_nf *format; ta_native_arguments args; bool parts; } ta_nf_request;

@@ -25,6 +25,9 @@ other,other,other,other,other other other other ja
 a, b und c a oder b
 a, b et c a ou b
 a、b、c aまたはb
+gestern | in 3 Stunden | vor 1.234,5 Monaten
+hier | dans 3 heures | il y a 1 234,5 mois
+昨日 | 3 時間後 | 1,234.5 か月前
 0</stdout></command>
     <command args="run tests/intl-host.js"><stdout>"1,234.5" en
 "-€1,234.50" en
@@ -46,6 +49,9 @@ other,one,other,other,other one other one,other en
 a, b, and c a or b
 a, b, and c a or b
 a, b, and c a or b
+yesterday | in 3 hours | 1,234.5 months ago
+yesterday | in 3 hours | 1,234.5 months ago
+yesterday | in 3 hours | 1,234.5 months ago
 0</stdout></command>
   </case>
   <case id="intl-plural">
@@ -151,6 +157,71 @@ RangeError
 TypeError
 TypeError
 TypeError
+0</stdout></command>
+  </case>
+  <case id="intl-relative">
+    <description>tests/intl-relative.js runs and prints what it should: Intl.RelativeTimeFormat over the built-in "en" data, every style, numeric and unit, every expected string ICU's.</description>
+    <command args="run tests/intl-relative.js"><stdout>2 seconds ago | 1 second ago | 0 seconds ago | in 0 seconds | in 1 second | in 2 seconds | in 3 seconds | 3.5 seconds ago | in 1,000 seconds | in 1,234,567.891 seconds
+2 minutes ago | 1 minute ago | 0 minutes ago | in 0 minutes | in 1 minute | in 2 minutes | in 3 minutes | 3.5 minutes ago | in 1,000 minutes | in 1,234,567.891 minutes
+2 hours ago | 1 hour ago | 0 hours ago | in 0 hours | in 1 hour | in 2 hours | in 3 hours | 3.5 hours ago | in 1,000 hours | in 1,234,567.891 hours
+2 days ago | 1 day ago | 0 days ago | in 0 days | in 1 day | in 2 days | in 3 days | 3.5 days ago | in 1,000 days | in 1,234,567.891 days
+2 weeks ago | 1 week ago | 0 weeks ago | in 0 weeks | in 1 week | in 2 weeks | in 3 weeks | 3.5 weeks ago | in 1,000 weeks | in 1,234,567.891 weeks
+2 months ago | 1 month ago | 0 months ago | in 0 months | in 1 month | in 2 months | in 3 months | 3.5 months ago | in 1,000 months | in 1,234,567.891 months
+2 quarters ago | 1 quarter ago | 0 quarters ago | in 0 quarters | in 1 quarter | in 2 quarters | in 3 quarters | 3.5 quarters ago | in 1,000 quarters | in 1,234,567.891 quarters
+2 years ago | 1 year ago | 0 years ago | in 0 years | in 1 year | in 2 years | in 3 years | 3.5 years ago | in 1,000 years | in 1,234,567.891 years
+2 seconds ago | 1 second ago | now | now | in 1 second | in 2 seconds | in 3 seconds | 3.5 seconds ago | in 1,000 seconds | in 1,234,567.891 seconds
+2 minutes ago | 1 minute ago | this minute | this minute | in 1 minute | in 2 minutes | in 3 minutes | 3.5 minutes ago | in 1,000 minutes | in 1,234,567.891 minutes
+2 hours ago | 1 hour ago | this hour | this hour | in 1 hour | in 2 hours | in 3 hours | 3.5 hours ago | in 1,000 hours | in 1,234,567.891 hours
+2 days ago | yesterday | today | today | tomorrow | in 2 days | in 3 days | 3.5 days ago | in 1,000 days | in 1,234,567.891 days
+2 weeks ago | last week | this week | this week | next week | in 2 weeks | in 3 weeks | 3.5 weeks ago | in 1,000 weeks | in 1,234,567.891 weeks
+2 months ago | last month | this month | this month | next month | in 2 months | in 3 months | 3.5 months ago | in 1,000 months | in 1,234,567.891 months
+2 quarters ago | last quarter | this quarter | this quarter | next quarter | in 2 quarters | in 3 quarters | 3.5 quarters ago | in 1,000 quarters | in 1,234,567.891 quarters
+2 years ago | last year | this year | this year | next year | in 2 years | in 3 years | 3.5 years ago | in 1,000 years | in 1,234,567.891 years
+2 sec. ago | 1 sec. ago | 0 sec. ago | in 0 sec. | in 1 sec. | in 2 sec. | in 3 sec. | 3.5 sec. ago | in 1,000 sec. | in 1,234,567.891 sec.
+2 min. ago | 1 min. ago | 0 min. ago | in 0 min. | in 1 min. | in 2 min. | in 3 min. | 3.5 min. ago | in 1,000 min. | in 1,234,567.891 min.
+2 hr. ago | 1 hr. ago | 0 hr. ago | in 0 hr. | in 1 hr. | in 2 hr. | in 3 hr. | 3.5 hr. ago | in 1,000 hr. | in 1,234,567.891 hr.
+2 days ago | 1 day ago | 0 days ago | in 0 days | in 1 day | in 2 days | in 3 days | 3.5 days ago | in 1,000 days | in 1,234,567.891 days
+2 wk. ago | 1 wk. ago | 0 wk. ago | in 0 wk. | in 1 wk. | in 2 wk. | in 3 wk. | 3.5 wk. ago | in 1,000 wk. | in 1,234,567.891 wk.
+2 mo. ago | 1 mo. ago | 0 mo. ago | in 0 mo. | in 1 mo. | in 2 mo. | in 3 mo. | 3.5 mo. ago | in 1,000 mo. | in 1,234,567.891 mo.
+2 qtrs. ago | 1 qtr. ago | 0 qtrs. ago | in 0 qtrs. | in 1 qtr. | in 2 qtrs. | in 3 qtrs. | 3.5 qtrs. ago | in 1,000 qtrs. | in 1,234,567.891 qtrs.
+2 yr. ago | 1 yr. ago | 0 yr. ago | in 0 yr. | in 1 yr. | in 2 yr. | in 3 yr. | 3.5 yr. ago | in 1,000 yr. | in 1,234,567.891 yr.
+2 sec. ago | 1 sec. ago | now | now | in 1 sec. | in 2 sec. | in 3 sec. | 3.5 sec. ago | in 1,000 sec. | in 1,234,567.891 sec.
+2 min. ago | 1 min. ago | this minute | this minute | in 1 min. | in 2 min. | in 3 min. | 3.5 min. ago | in 1,000 min. | in 1,234,567.891 min.
+2 hr. ago | 1 hr. ago | this hour | this hour | in 1 hr. | in 2 hr. | in 3 hr. | 3.5 hr. ago | in 1,000 hr. | in 1,234,567.891 hr.
+2 days ago | yesterday | today | today | tomorrow | in 2 days | in 3 days | 3.5 days ago | in 1,000 days | in 1,234,567.891 days
+2 wk. ago | last wk. | this wk. | this wk. | next wk. | in 2 wk. | in 3 wk. | 3.5 wk. ago | in 1,000 wk. | in 1,234,567.891 wk.
+2 mo. ago | last mo. | this mo. | this mo. | next mo. | in 2 mo. | in 3 mo. | 3.5 mo. ago | in 1,000 mo. | in 1,234,567.891 mo.
+2 qtrs. ago | last qtr. | this qtr. | this qtr. | next qtr. | in 2 qtrs. | in 3 qtrs. | 3.5 qtrs. ago | in 1,000 qtrs. | in 1,234,567.891 qtrs.
+2 yr. ago | last yr. | this yr. | this yr. | next yr. | in 2 yr. | in 3 yr. | 3.5 yr. ago | in 1,000 yr. | in 1,234,567.891 yr.
+2s ago | 1s ago | 0s ago | in 0s | in 1s | in 2s | in 3s | 3.5s ago | in 1,000s | in 1,234,567.891s
+2m ago | 1m ago | 0m ago | in 0m | in 1m | in 2m | in 3m | 3.5m ago | in 1,000m | in 1,234,567.891m
+2h ago | 1h ago | 0h ago | in 0h | in 1h | in 2h | in 3h | 3.5h ago | in 1,000h | in 1,234,567.891h
+2d ago | 1d ago | 0d ago | in 0d | in 1d | in 2d | in 3d | 3.5d ago | in 1,000d | in 1,234,567.891d
+2w ago | 1w ago | 0w ago | in 0w | in 1w | in 2w | in 3w | 3.5w ago | in 1,000w | in 1,234,567.891w
+2mo ago | 1mo ago | 0mo ago | in 0mo | in 1mo | in 2mo | in 3mo | 3.5mo ago | in 1,000mo | in 1,234,567.891mo
+2q ago | 1q ago | 0q ago | in 0q | in 1q | in 2q | in 3q | 3.5q ago | in 1,000q | in 1,234,567.891q
+2y ago | 1y ago | 0y ago | in 0y | in 1y | in 2y | in 3y | 3.5y ago | in 1,000y | in 1,234,567.891y
+2s ago | 1s ago | now | now | in 1s | in 2s | in 3s | 3.5s ago | in 1,000s | in 1,234,567.891s
+2m ago | 1m ago | this minute | this minute | in 1m | in 2m | in 3m | 3.5m ago | in 1,000m | in 1,234,567.891m
+2h ago | 1h ago | this hour | this hour | in 1h | in 2h | in 3h | 3.5h ago | in 1,000h | in 1,234,567.891h
+2d ago | yesterday | today | today | tomorrow | in 2d | in 3d | 3.5d ago | in 1,000d | in 1,234,567.891d
+2w ago | last wk. | this wk. | this wk. | next wk. | in 2w | in 3w | 3.5w ago | in 1,000w | in 1,234,567.891w
+2mo ago | last mo. | this mo. | this mo. | next mo. | in 2mo | in 3mo | 3.5mo ago | in 1,000mo | in 1,234,567.891mo
+2q ago | last qtr. | this qtr. | this qtr. | next qtr. | in 2q | in 3q | 3.5q ago | in 1,000q | in 1,234,567.891q
+2y ago | last yr. | this yr. | this yr. | next yr. | in 2y | in 3y | 3.5y ago | in 1,000y | in 1,234,567.891y
+[{"type":"integer","value":"1","unit":"day"},{"type":"group","value":",","unit":"day"},{"type":"integer","value":"234","unit":"day"},{"type":"decimal","value":".","unit":"day"},{"type":"fraction","value":"5","unit":"day"},{"type":"literal","value":" days ago"}]
+[{"type":"literal","value":"tomorrow"}]
+[{"type":"literal","value":"in "},{"type":"integer","value":"5","unit":"day"},{"type":"literal","value":" days"}]
+{"locale":"en","style":"narrow","numeric":"always","numberingSystem":"latn"}
+[object Intl.RelativeTimeFormat]
+0
+2
+TypeError
+RangeError
+RangeError
+RangeError
+RangeError
+RangeError
 0</stdout></command>
   </case>
 </cases>
