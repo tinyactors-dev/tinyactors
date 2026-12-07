@@ -1769,7 +1769,8 @@ static bool ta_params_member(ta_tinyscript_executor *state, const ta_web_call *c
         return ta_url_form_serialize(&context, &list, &text) && ta_url_push_text(state, ta_url_bytes(&text));
     }
     if (id == TA_NATIVE_PROTO_URLSEARCHPARAMS_ENTRIES || id == TA_NATIVE_PROTO_URLSEARCHPARAMS_KEYS || id == TA_NATIVE_PROTO_URLSEARCHPARAMS_VALUES)
-        return ta_unsupported(state, "URLSearchParams's iterators");
+        return ta_pairs_iterator(state, &(ta_pairs_iteration){call->receiver, id == TA_NATIVE_PROTO_URLSEARCHPARAMS_KEYS ? TA_ITER_KEYS :
+            id == TA_NATIVE_PROTO_URLSEARCHPARAMS_VALUES ? TA_ITER_VALUES : TA_ITER_ENTRIES});
     if (id == TA_NATIVE_PROTO_URLSEARCHPARAMS_SORT) {
         for (uint32_t i = 1; i < list.count; ++i) { /* Stable, by the names' code units. */
             ta_url_pair pair = list.pairs[i];
@@ -1926,6 +1927,9 @@ bool ta_url_prototype(ta_tinyscript_executor *state, uint32_t native)
         }
         if (!ta_record_put(ta_new_record_at(state, handle), &pair, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
+    if (!url && !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_ITERATOR),
+                                                                                         .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_URLSEARCHPARAMS_ENTRIES)}))
+        return false;
     ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     tag.read_only = true;
     if (!ta_ascii_value(state, ta_text(url ? "URL" : "URLSearchParams")) ||

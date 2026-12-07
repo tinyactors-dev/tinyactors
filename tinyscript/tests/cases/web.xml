@@ -20,11 +20,19 @@
     </command>
   </case>
   <case id="headers-iterator">
-    <description>Iterating a Headers is refused by name: the iterators are not built yet.</description>
-    <file name="iterate.js">for (const pair of new Headers({ "X-Order-ID": "ord-41" })) console.log(pair);</file>
+    <description>A Headers iterates its sorted and combined pairs with for-of, as Node does.</description>
+    <file name="iterate.js">for (const [name, value] of new Headers({ "X-Order-ID": "ord-41", Accept: "json" })) console.log(name + "=" + value);</file>
     <command args="run iterate.js">
+      <stdout>accept=json
+x-order-id=ord-41</stdout>
+    </command>
+  </case>
+  <case id="headers-foreach">
+    <description>Headers.prototype.forEach is refused by name: it calls guest code, and no native driver runs it yet.</description>
+    <file name="each.js">new Headers({ "X-Order-ID": "ord-41" }).forEach((value, name) =&gt; console.log(name, value));</file>
+    <command args="run each.js">
       <exit>failure</exit>
-      <contains stream="output">Headers' iterators and forEach</contains>
+      <contains stream="output">Headers.prototype.forEach</contains>
     </command>
   </case>
   <case id="abort">

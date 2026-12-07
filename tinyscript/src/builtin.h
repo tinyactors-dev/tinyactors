@@ -219,12 +219,14 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * disposed, traced as any box's primitive is. A TA_BRAND_HEADERS record (builtin-fetch.c) is a boxed
  * record whose primitive is its header list, an array of strings, traced likewise. A
  * TA_BRAND_ABORTSIGNAL record (builtin-abort.c) is a boxed record whose primitive is its abort reason
- * (undefined until aborted), a TA_BRAND_ABORTCONTROLLER record one whose primitive is its signal. */
+ * (undefined until aborted), a TA_BRAND_ABORTCONTROLLER record one whose primitive is its signal. A
+ * TA_BRAND_PAIRS_ITERATOR record (builtin-fetch.c) is a Headers or URLSearchParams iterator: a boxed
+ * record whose primitive is the array of its target, kind and index. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_ITERATOR_HELPER, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
        TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
        TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION, TA_BRAND_URL, TA_BRAND_URLSEARCHPARAMS,
        TA_BRAND_INTL, TA_BRAND_TEMPORAL, TA_BRAND_DISPOSABLE, TA_BRAND_ASYNC_DISPOSABLE, TA_BRAND_HEADERS,
-       TA_BRAND_ABORTCONTROLLER, TA_BRAND_ABORTSIGNAL };
+       TA_BRAND_ABORTCONTROLLER, TA_BRAND_ABORTSIGNAL, TA_BRAND_PAIRS_ITERATOR };
 
 /* A promise: an ordinary record and its internal slots (ECMA-262 27.2.6): its state (0 pending,
  * 1 fulfilled, 2 rejected), its result, whether a handler was ever attached, and the handle of a
@@ -1242,6 +1244,11 @@ bool ta_headers_prototype(ta_tinyscript_executor *state);
 bool ta_headers_construct(ta_tinyscript_executor *state, const ta_web_call *call);
 /* Headers.prototype's methods, and a call of Headers without new. */
 bool ta_headers_method(ta_tinyscript_executor *state, const ta_web_call *call);
+/* A new pair iterator of kind (TA_ITER_KEYS, VALUES or ENTRIES) over a Headers or a URLSearchParams,
+ * pushed; and its next (HEADERS_ITERATOR_NEXT or URLSEARCHPARAMS_ITERATOR_NEXT). */
+typedef struct { ta_binary64 target; unsigned kind; } ta_pairs_iteration;
+bool ta_pairs_iterator(ta_tinyscript_executor *state, const ta_pairs_iteration *iteration);
+bool ta_pairs_next(ta_tinyscript_executor *state, const ta_web_call *call);
 
 /* builtin-encoding.c */
 /* TextEncoder.prototype or TextDecoder.prototype (native is the constructor), pushed. */

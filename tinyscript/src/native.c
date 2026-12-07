@@ -285,6 +285,8 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_SET_ABORTSIGNAL_ABORT_EVENT: case TA_NATIVE_STATIC_ABORTSIGNAL_ABORT: case TA_NATIVE_STATIC_ABORTSIGNAL_TIMEOUT:
         case TA_NATIVE_STATIC_ABORTSIGNAL_ANY:
             return ta_abort_method(state, &(ta_web_call){id, receiver, args});
+        case TA_NATIVE_HEADERS_ITERATOR_NEXT: case TA_NATIVE_URLSEARCHPARAMS_ITERATOR_NEXT:
+            return ta_pairs_next(state, &(ta_web_call){id, receiver, args});
         case TA_NATIVE_GET_DISPOSABLESTACK_DISPOSED: case TA_NATIVE_GET_ASYNCDISPOSABLESTACK_DISPOSED:
             return ta_disposable_method(state, &(ta_registry_call){id, receiver, args});
         case TA_NATIVE_GLOBAL_TYPEDARRAY: return ta_language_error(state, TA_ERROR_TYPEERROR, "Abstract class TypedArray not directly constructable");

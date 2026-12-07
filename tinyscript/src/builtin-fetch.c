@@ -250,15 +250,142 @@ static bool ta_headers_get(ta_tinyscript_executor *state, const ta_header_list *
     return ta_finish_units(state, storage);
 }
 
+/* Whether a's units sort before b's (code-unit order; header names are lower-case ASCII). */
+static bool ta_text_before(const ta_tinyscript_executor *state, ta_binary64 a, ta_binary64 b)
+{
+    ta_string_view left, right;
+    if (!ta_string_view_at(state, ta_unpack_scalar(a), &left) || !ta_string_view_at(state, ta_unpack_scalar(b), &right)) return false;
+    size_t length = left.units.length < right.units.length ? left.units.length : right.units.length;
+    for (size_t i = 0; i < length / 2; ++i) {
+        uint16_t x = ta_fetch_unit(left.units, i), y = ta_fetch_unit(right.units, i);
+        if (x != y) return x < y;
+    }
+    return left.units.length < right.units.length;
+}
+
+/* The pair at entry->index of the Headers' "sort and combine" (Fetch 5.2): the names in order, each
+ * once with its values joined by ", ", but for set-cookie, whose values are a pair each. Read from
+ * the list as it is now, as WebIDL's pair iterator does at each step. */
+static bool ta_headers_pair(ta_tinyscript_executor *state, ta_binary64 headers, ta_params_pair *entry)
+{
+    ta_header_list list;
+    if (!ta_header_list_of(state, headers, &list)) return false;
+    uint32_t count = list.count / 2, *order = ta_allocate(ta_heap_arena(state), (size_t)(count + 1) * sizeof *order, _Alignof(uint32_t));
+    if (!order) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    for (uint32_t i = 0; i < count; ++i) { /* Stable insertion sort by name. */
+        uint32_t j = i;
+        for (; j > 0 && ta_text_before(state, list.strings[2 * i], list.strings[2 * order[j - 1]]); --j) order[j] = order[j - 1];
+        order[j] = i;
+    }
+    if (!ta_ascii_value(state, ta_text("set-cookie"))) return false;
+    ta_binary64 cookie = ta_pop_slot(state);
+    entry->present = false;
+    for (uint32_t i = 0, pair = 0; i < count; ++pair) {
+        ta_binary64 name = list.strings[2 * order[i]];
+        bool each = ta_same_text(state, name, cookie);
+        if (pair == entry->index) {
+            entry->present = true;
+            entry->name = name;
+            if (each) {
+                entry->value = list.strings[2 * order[i] + 1];
+                return true;
+            }
+            if (!ta_headers_get(state, &list, name)) return false;
+            entry->value = ta_pop_slot(state);
+            return true;
+        }
+        if (each) ++i;
+        else
+            while (i < count && ta_same_text(state, list.strings[2 * order[i]], name)) ++i;
+    }
+    return true;
+}
+
+/* A pair iterator (WebIDL 3.7.10.1) is a boxed record of brand TA_BRAND_PAIRS_ITERATOR whose
+ * primitive is an array of its target (a Headers or a URLSearchParams), its kind (TA_ITER_KEYS,
+ * VALUES or ENTRIES) and its index; its prototype is the target's iterator prototype, made once. */
+enum { TA_PAIRS_TARGET, TA_PAIRS_KIND, TA_PAIRS_INDEX, TA_PAIRS_WIDTH };
+
+/* %HeadersIteratorPrototype% or %URLSearchParamsIteratorPrototype%, over %IteratorPrototype%. */
+static bool ta_pairs_prototype(ta_tinyscript_executor *state, bool headers, ta_binary64 *prototype)
+{
+    ta_key slot = ta_index_key(-(double)(headers ? TA_NATIVE_HEADERS_ITERATOR_PROTOTYPE : TA_NATIVE_URLSEARCHPARAMS_ITERATOR_PROTOTYPE));
+    uint32_t next = headers ? TA_NATIVE_HEADERS_ITERATOR_NEXT : TA_NATIVE_URLSEARCHPARAMS_ITERATOR_NEXT;
+    ta_record *registry = ta_get_function_registry(state);
+    if (!registry) return false;
+    if (ta_record_lookup(state, (ta_record_key){registry, &slot}, &prototype->bits)) return true;
+    if (!ta_ensure_iterator_species(state, 0) ||
+        !ta_new_record(state, ta_record_at(state, ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE)), NULL)) return false;
+    double handle = ta_pop(state);
+    ta_key name;
+    if (!ta_ascii_value(state, ta_text("next")) || !ta_property_key(state, ta_pop_slot(state), &name)) return false;
+    ta_map_pair method = {.key = name, .value = ta_pack_value(TA_NATIVE, next).bits};
+    if (!ta_record_put(ta_new_record_at(state, handle), &method, ta_heap_arena(state))) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_key tag = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
+    tag.read_only = true;
+    if (!ta_ascii_value(state, ta_text(headers ? "Headers Iterator" : "URLSearchParams Iterator")) ||
+        !ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = tag, .value = ta_pop_slot(state)})) return false;
+    *prototype = ta_pack_value(TA_RECORD, handle);
+    if (!(registry = ta_get_function_registry(state))) return false;
+    return ta_record_put(registry, &(ta_map_pair){.key = slot, .value = prototype->bits}, ta_heap_arena(state)) ||
+        ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+}
+
+bool ta_pairs_iterator(ta_tinyscript_executor *state, const ta_pairs_iteration *iteration)
+{
+    ta_binary64 prototype;
+    if (!ta_pairs_prototype(state, ta_headers_at(state, iteration->target) != NULL, &prototype)) return false;
+    ta_binary64 fields[TA_PAIRS_WIDTH] = {iteration->target, ta_pack_value(TA_NUMBER, iteration->kind), ta_pack_value(TA_NUMBER, 0)};
+    if (!ta_array_from_arguments(state, (ta_native_arguments){fields, TA_PAIRS_WIDTH}, false)) return false;
+    ta_binary64 slots = ta_pop_slot(state);
+    if (!ta_new_boxed_record(state, ta_record_at(state, ta_unpack_scalar(prototype)), slots)) return false;
+    double handle = ta_pop(state);
+    ta_handle_slot(state, (uint32_t)handle)->value.ordinary.brand = TA_BRAND_PAIRS_ITERATOR;
+    return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
+}
+
+/* %HeadersIteratorPrototype%.next and %URLSearchParamsIteratorPrototype%.next: the pair at the
+ * index of the target's pairs as they are now, or done past their end. */
+bool ta_pairs_next(ta_tinyscript_executor *state, const ta_web_call *call)
+{
+    bool headers = call->id == TA_NATIVE_HEADERS_ITERATOR_NEXT;
+    const ta_object *object = ta_tag_kind(call->receiver.bits) == TA_RECORD ?
+        ta_object_at(state, ta_unpack_scalar(call->receiver), TA_OBJECT_RECORD) : NULL;
+    const ta_boxed_record *box = object && object->value.ordinary.brand == TA_BRAND_PAIRS_ITERATOR ?
+        (const ta_boxed_record *)object->value.ordinary.record : NULL;
+    double ref = box ? ta_unpack_scalar(box->primitive) : 0;
+    const ta_array *slots = box ? ta_array_at(state, ref) : NULL;
+    ta_binary64 target = {.bits = slots ? slots->elements.values[TA_PAIRS_TARGET] : 0};
+    if (!slots || (ta_headers_at(state, target) != NULL) != headers)
+        return ta_language_error(state, TA_ERROR_TYPEERROR, headers ? "Illegal invocation: not a Headers Iterator" :
+            "Illegal invocation: not a URLSearchParams Iterator");
+    unsigned kind = (unsigned)(ta_binary64){.bits = slots->elements.values[TA_PAIRS_KIND]}.number;
+    ta_params_pair entry = {.index = (uint32_t)(ta_binary64){.bits = slots->elements.values[TA_PAIRS_INDEX]}.number};
+    if (!(headers ? ta_headers_pair(state, target, &entry) : ta_params_entry(state, target, &entry))) return false;
+    ta_binary64 value = ta_pack_value(TA_VOID, 0);
+    if (entry.present) {
+        ta_array *writable = ta_writable_array(state, ta_array_at(state, ref), ref);
+        if (!writable) return false;
+        writable->elements.values[TA_PAIRS_INDEX] = ta_pack_value(TA_NUMBER, entry.index + 1).bits;
+        value = kind == TA_ITER_KEYS ? entry.name : entry.value;
+        if (kind == TA_ITER_ENTRIES) {
+            if (!ta_iterator_pair(state, entry.name.bits, entry.value.bits)) return false;
+            value = ta_pack_value(TA_ARRAY, ta_pop(state));
+        }
+    }
+    return ta_iteration_result(state, value, !entry.present) && ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state)));
+}
+
 /* Headers.prototype's methods, and a call of Headers without new. */
 bool ta_headers_method(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     uint32_t id = call->id;
     if (id == TA_NATIVE_GLOBAL_HEADERS) return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor Headers requires 'new'");
     if (!ta_headers_at(state, call->receiver)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Illegal invocation: not a Headers");
-    if (id == TA_NATIVE_PROTO_HEADERS_FOREACH || id == TA_NATIVE_PROTO_HEADERS_ENTRIES || id == TA_NATIVE_PROTO_HEADERS_KEYS ||
-        id == TA_NATIVE_PROTO_HEADERS_VALUES)
-        return ta_unsupported(state, "Headers' iterators and forEach");
+    if (id == TA_NATIVE_PROTO_HEADERS_FOREACH) return ta_unsupported(state, "Headers.prototype.forEach");
+    if (id == TA_NATIVE_PROTO_HEADERS_ENTRIES || id == TA_NATIVE_PROTO_HEADERS_KEYS || id == TA_NATIVE_PROTO_HEADERS_VALUES)
+        return ta_pairs_iterator(state, &(ta_pairs_iteration){call->receiver, id == TA_NATIVE_PROTO_HEADERS_KEYS ? TA_ITER_KEYS :
+            id == TA_NATIVE_PROTO_HEADERS_VALUES ? TA_ITER_VALUES : TA_ITER_ENTRIES});
     ta_header_list list;
     if (!ta_header_list_of(state, call->receiver, &list)) return false;
     if (id == TA_NATIVE_PROTO_HEADERS_GETSETCOOKIE) {

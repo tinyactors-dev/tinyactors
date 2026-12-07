@@ -40,5 +40,18 @@ export function main() {
   class PaymentHeaders extends Headers { idempotent() { return this.has("idempotency-key"); } }
   const payment = new PaymentHeaders({ "Idempotency-Key": "pay-9" });
   if (!payment.idempotent() || !(payment instanceof Headers)) return 17;
+  // Iteration sorts the names and combines their values, but for Set-Cookie.
+  const reply = new Headers([["X-Trace", "t1"], ["Set-Cookie", "a=1"], ["Accept", "json"], ["x-trace", "t2"], ["set-cookie", "b=2"]]);
+  if ([...reply].map((pair) => pair.join(": ")).join("; ") !== "accept: json; set-cookie: a=1; set-cookie: b=2; x-trace: t1, t2") return 18;
+  if ([...reply.keys()].join() !== "accept,set-cookie,set-cookie,x-trace" || [...reply.values()].join("|") !== "json|a=1|b=2|t1, t2") return 19;
+  const walk = reply.entries();
+  if (walk.next().value.join() !== "accept,json") return 20;
+  reply.delete("accept");
+  if (walk.next().value.join() !== "set-cookie,b=2") return 21;
+  if (!walk.next().value || !walk.next().done) return 22;
+  if (Object.prototype.toString.call(walk) !== "[object Headers Iterator]" || Object.getPrototypeOf(Object.getPrototypeOf(walk)) !== Object.getPrototypeOf(Object.getPrototypeOf([].keys()))) return 23;
+  const seen = [];
+  for (const [name, value] of new Headers({ "Content-Type": "text/plain", Allow: "GET" })) seen.push(name + "=" + value);
+  if (seen.join("&") !== "allow=GET&content-type=text/plain" || new Map(new Headers({ A: "1" })).get("a") !== "1") return 24;
   return 0;
 }
