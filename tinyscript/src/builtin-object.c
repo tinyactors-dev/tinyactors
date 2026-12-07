@@ -17,7 +17,9 @@ bool ta_borrowed_tag(ta_tinyscript_executor *state, ta_binary64 receiver)
     *storage = (ta_buffer){arena->data + arena->used, arena->capacity - arena->used, 0};
     ta_writer writer = {storage, false};
     for (;;) {
-        if (!ta_write_object_tag(state, receiver, &writer)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_write_object_tag(state, receiver, &writer)) /* A refusal or a thrown error stays as it is. */
+            return ta_hot(state)->status == TA_TINYSCRIPT_UNSUPPORTED || ta_hot(state)->pending_error ? false :
+                ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         if (!writer.failed || !ta_heap_room_grow(arena, storage)) break;
         writer.failed = false;
     }

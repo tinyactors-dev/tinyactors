@@ -811,6 +811,8 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
         if (pair.key.type == TA_STRING && ta_equal(pair.key.tail, (ta_bytes){ta_proto_name, sizeof ta_proto_name}) &&
             ta_chain_lookup(state, (ta_key_query){receiver, &pair.key}, &inherited) && inherited == ta_tag_prefix(0)) {
             uint8_t kind = ta_tag_kind(value.bits);
+            if (ta_proxy_object(state, original)) /* Its setPrototypeOf trap would run. */
+                return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
             if (kind == TA_NULL || kind == TA_RECORD || kind == TA_ARRAY || ta_callable(value)) {
                 if (!ta_change_parent(state, original, value)) return false;
             } else if (ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);

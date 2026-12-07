@@ -341,11 +341,11 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
                 prototype ? "Object" : kind == TA_SYMBOL ? "Symbol" : "BigInt";
             break;
         }
-        case TA_WEAK_REF: name = "WeakRef"; break;
-        case TA_MAP: name = "Map"; break;
-        case TA_SET: name = "Set"; break;
-        case TA_WEAK_MAP: name = "WeakMap"; break;
-        case TA_WEAK_SET: name = "WeakSet"; break;
+        /* No builtin tag of their own (20.1.3.6): the name is their prototype's @@toStringTag. */
+        case TA_WEAK_REF: case TA_MAP: case TA_SET: case TA_WEAK_MAP: case TA_WEAK_SET:
+            ta_chain_lookup(state, (ta_key_query){receiver, &key}, &custom);
+            name = "Object";
+            break;
         case TA_NAMESPACE: custom = ta_pack_value(TA_STRING, TA_FIELD_MODULE).bits; name = "Module"; break;
         case TA_FUNCTION: {
             /* A generator's or an async function's prototype carries its tag (GeneratorFunction,
@@ -358,7 +358,7 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
                 const ta_object *object = ta_object_at(state, ta_unpack_scalar(properties), TA_OBJECT_RECORD);
                 if (!object) return false;
                 ta_record_lookup(state, (ta_record_key){object->value.ordinary.record, &key}, &custom);
-            } else ta_record_lookup(state, (ta_record_key){state->hot.root, &key}, &custom);
+            } else ta_chain_lookup(state, (ta_key_query){receiver, &key}, &custom); /* Its own, then its chain's. */
             name = "Function";
             break;
         }
@@ -368,6 +368,15 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
                 case TA_NATIVE: name = "Function"; break;
                 default: return false;
             }
+    }
+    if (ta_tag_kind(custom) == TA_ACCESSOR) {
+        /* %TypedArray%.prototype's getter answers a typed array's name, which name already is, and
+         * undefined for any other receiver, whose builtin tag name is: either way, name. */
+        ta_accessor_descriptor pair;
+        if (!ta_accessor_pair(state, custom, &pair)) return false;
+        if (pair.get.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GET_TYPEDARRAY_TOSTRINGTAG).bits)
+            return ta_unsupported(state, "an @@toStringTag accessor, whose getter is not run here");
+        custom = ta_tag_prefix(TA_VOID);
     }
     ta_write_ascii_units(writer, ta_text("[object "));
     if (ta_tag_kind(custom) == TA_STRING) {
@@ -559,7 +568,7 @@ again:;
             return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol to a string");
         } else if (!frame || frame->error || (kind != TA_VOID && kind != TA_NULL)) {
             if (!ta_write_value_text(state, value, &writer)) {
-                if (kind != TA_NAMESPACE) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+                if (kind != TA_NAMESPACE) return ta_primitive_refused(state);
                 if (ta_module_namespace_converts(state, value)) return ta_unsupported(state, "a module namespace's own toString or valueOf");
                 arena->used = before; /* No @@toPrimitive, toString or valueOf: a namespace has no prototype. */
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a module namespace object to a primitive value");

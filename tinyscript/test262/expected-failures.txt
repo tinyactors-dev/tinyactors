@@ -745,9 +745,8 @@ built-ins/Function/prototype/toString/built-in-function-object.js
 built-ins/Function/prototype/toString/line-terminator-normalisation-CR.js
 built-ins/Function/prototype/toString/proxy-non-callable-throws.js
 
-# built-ins/GeneratorFunction: 3 failing (runtime-error 3); most often unsupported runtime operation: BigInt64Array
+# built-ins/GeneratorFunction: 2 failing (runtime-error 2); most often uncaught exception: Error: Generators created via GeneratorDeclaration syntax are proper instances of GeneratorFunction
 built-ins/GeneratorFunction/has-instance.js
-built-ins/GeneratorFunction/instance-restricted-properties.js
 built-ins/GeneratorFunction/is-a-constructor.js
 
 # built-ins/Iterator: 213 failing (runtime-error 213); most often uncaught exception: TypeError: Value is not callable
@@ -997,7 +996,7 @@ built-ins/Map/get-set-method-failure.js
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 66 failing (0 run now: none; 66 not run)
+# built-ins/Object: 64 failing (runtime-error 64); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Object/defineProperties/15.2.3.7-6-a-142.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-143.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-144.js
@@ -1049,13 +1048,11 @@ built-ins/Object/prototype/toString/proxy-function-async.js
 built-ins/Object/prototype/toString/proxy-function.js
 built-ins/Object/prototype/toString/proxy-revoked-during-get-call.js
 built-ins/Object/prototype/toString/symbol-tag-array-builtin.js
+built-ins/Object/prototype/toString/symbol-tag-generators-builtin.js
 built-ins/Object/prototype/toString/symbol-tag-map-builtin.js
 built-ins/Object/prototype/toString/symbol-tag-non-str-proxy-function.js
-built-ins/Object/prototype/toString/symbol-tag-override-instances.js
 built-ins/Object/prototype/toString/symbol-tag-set-builtin.js
 built-ins/Object/prototype/toString/symbol-tag-string-builtin.js
-built-ins/Object/prototype/toString/symbol-tag-weakmap-builtin.js
-built-ins/Object/prototype/toString/symbol-tag-weakset-builtin.js
 built-ins/Object/seal/abrupt-completion.js
 built-ins/Object/seal/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/seal/proxy-with-defineProperty-handler.js
