@@ -17,4 +17,5 @@
   <test function="module_binding_roots"/>
   <test function="abandoned_runs"/>
   <test function="shared_blocks"/>
+  <test function="atomics_requests"/>
 </group>

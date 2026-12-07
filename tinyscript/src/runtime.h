@@ -345,6 +345,9 @@ struct ta_tinyscript_executor {
     uint64_t effect_result;
     uint8_t effect_date_result; /* A clock effect of Date's: the reply makes its ta_date_form, or 0. */
     bool effect_intl_result; /* Intl's intl.localeData request: the reply is cached and the call made again (intl-host.c). */
+    /* An Atomics request (TA_ATOMICS_WAIT, _WAITASYNC, _NOTIFY; 0 for none): its reply is checked, and
+     * waitAsync's makes the call's result (atomics-host.c). */
+    uint8_t effect_atomics;
     uint32_t resume_kind;
     uint32_t iterator_result_layout; /* Weak; invalidated when collecting. */
     uint32_t overrides; /* A map handle: image handle -> the session's copy, once one was copied. */
@@ -1047,6 +1050,8 @@ bool ta_iterate_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
  * attached already; true when reading value's constructor or then needs guest code, a request
  * whose outcome step takes (returned: attached; threw: Await threw that). */
 bool ta_promise_make(ta_tinyscript_executor *state);
+/* Records an async request's settle, its promise's [resolve, reject], under its id (pending_requests). */
+bool ta_pending_add(ta_tinyscript_executor *state, uint64_t id, ta_binary64 settle);
 typedef struct { ta_binary64 promise, value; bool rejected; } ta_promise_conclusion;
 bool ta_promise_conclude(ta_tinyscript_executor *state, const ta_promise_conclusion *conclusion);
 typedef struct { ta_binary64 value; const ta_binary64 *operands; uint8_t kind; uint32_t fulfilled, rejected, step; bool *waiting; } ta_driver_await_spec;

@@ -99,6 +99,7 @@ bool ta_intrinsic_global(ta_tinyscript_executor *state)
         !ta_namespace_object(state, global, (ta_namespace){TA_FIELD_CONSOLE, TA_FIELD_CONSOLE}) ||
         !ta_namespace_object(state, global, (ta_namespace){TA_FIELD_PERFORMANCE, TA_FIELD_PERFORMANCE_TAG}) ||
         (!(ta_unbuilt_families(state) & TA_FAMILY_INTL) && !ta_intl_namespace(state, global)) ||
+        (!(ta_unbuilt_families(state) & TA_FAMILY_TYPED) && !ta_atomics_namespace(state, global)) ||
         !ta_hidden_field(state, global, (ta_property_entry){.key = ta_fixed_key(TA_FIELD_GLOBAL_THIS), .value = ta_pack_value(TA_RECORD, global->identity)}))
         return false;
     global->builtin_namespace = true;

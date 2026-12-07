@@ -111,7 +111,7 @@ static uint8_t *ta_element_at(const ta_byte_box *box, size_t index)
 }
 
 /* ToNumber, a guest conversion refused by the conversion itself; a TypeError for a BigInt (7.1.4). */
-static bool ta_number_of(ta_tinyscript_executor *state, ta_binary64 value, double *number)
+bool ta_number_of(ta_tinyscript_executor *state, ta_binary64 value, double *number)
 {
     if (ta_tag_kind(value.bits) == TA_NUMBER) {
         *number = value.number;
@@ -124,7 +124,7 @@ static bool ta_number_of(ta_tinyscript_executor *state, ta_binary64 value, doubl
 }
 
 /* ToIntegerOrInfinity (7.1.5). */
-static bool ta_integer_of(ta_tinyscript_executor *state, ta_binary64 value, double *integer)
+bool ta_integer_of(ta_tinyscript_executor *state, ta_binary64 value, double *integer)
 {
     double number;
     if (!ta_number_of(state, value, &number)) return false;
@@ -234,6 +234,16 @@ ta_tinyscript_shared_block *ta_shared_store(const ta_tinyscript_executor *state,
 {
     const ta_object *object = store ? ta_handle_slot(state, store) : NULL;
     return object && object->kind == TA_OBJECT_SHARED ? object->value.shared : NULL;
+}
+
+bool ta_typed_fixed_length(const ta_tinyscript_executor *state, ta_binary64 value)
+{
+    const ta_byte_box *box = ta_byte_array_at(state, value);
+    if (!box || box->tracking) return !box;
+    const ta_object *object = box->buffer ? ta_object_at(state, box->buffer, TA_OBJECT_RECORD) : NULL;
+    const ta_buffer_box *buffer = object && object->value.ordinary.brand == TA_BRAND_ARRAYBUFFER ?
+        (const ta_buffer_box *)object->value.ordinary.record : NULL;
+    return !buffer || !buffer->resizable || buffer->shared;
 }
 
 /* The ArrayBuffer or SharedArrayBuffer a value is, or NULL. A SharedArrayBuffer's length is read
@@ -443,7 +453,7 @@ static bool ta_bytes_from_object(ta_tinyscript_executor *state, const ta_byte_fi
 }
 
 /* ToIndex (7.1.22) of a value, undefined as 0: a RangeError for a negative index or one past 2^53 - 1. */
-static bool ta_index_of(ta_tinyscript_executor *state, ta_binary64 value, double *index)
+bool ta_index_of(ta_tinyscript_executor *state, ta_binary64 value, double *index)
 {
     *index = 0;
     if (ta_tag_kind(value.bits) == TA_VOID) return true;

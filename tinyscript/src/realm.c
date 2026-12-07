@@ -2774,6 +2774,15 @@ static ta_tinyscript_status ta_complete_effect(ta_tinyscript_executor *invocatio
         if (status != TA_TINYSCRIPT_OK) return status;
         /* intl.localeData: a thrown reply is no data, as null is (intl-host.c). */
         if (invocation->effect_intl_result) return ta_intl_reply(invocation, body->thrown ? ta_pack_value(TA_NULL, 0) : value);
+        /* An Atomics request: only wait's may be thrown (its agent cannot suspend); the others' answers
+         * are checked, and waitAsync's makes its result (atomics-host.c). */
+        if (invocation->effect_atomics) {
+            if (body->thrown && invocation->effect_atomics != TA_ATOMICS_WAIT) return TA_TINYSCRIPT_INVALID;
+            ta_tinyscript_status answered = body->thrown ? ta_thrown_reply(invocation, value) : ta_atomics_reply(invocation, &value);
+            if (answered != TA_TINYSCRIPT_OK) return answered;
+            invocation->effect_atomics = 0;
+            if (body->thrown) return TA_TINYSCRIPT_OK;
+        }
         if (body->thrown) return ta_thrown_reply(invocation, value);
         invocation->hot.values[invocation->hot.value_count++] = value;
     } else {

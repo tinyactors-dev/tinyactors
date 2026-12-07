@@ -528,7 +528,7 @@ static bool ta_host_request(ta_tinyscript_executor *state)
 }
 
 /* Records an async request's resolving functions under its id (pending_requests). */
-static bool ta_pending_add(ta_tinyscript_executor *state, uint64_t id, ta_binary64 settle)
+bool ta_pending_add(ta_tinyscript_executor *state, uint64_t id, ta_binary64 settle)
 {
     ta_arena *arena = &state->hot.managed;
     if (!state->pending_requests) {

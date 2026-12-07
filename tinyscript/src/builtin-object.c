@@ -107,6 +107,12 @@ bool ta_extensibility(ta_tinyscript_executor *state, ta_binary64 argument, uint3
             closed = ta_array_at(state, id)->nonextensible;
             break;
         case TA_RECORD:
+            /* A typed array whose length can change refuses (TypedArray [[PreventExtensions]],
+             * IsTypedArrayFixedLength). */
+            if (prevent && ta_typed_indices(ta_record_at(state, id)) && !ta_typed_fixed_length(state, target)) {
+                if (reflect) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot prevent extensions of a typed array whose length can change");
+            }
             if (prevent) {
                 ta_record *record = ta_writable_record(state, ta_record_at(state, id));
                 if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
@@ -143,7 +149,10 @@ bool ta_integrity_level(ta_tinyscript_executor *state, ta_binary64 argument, uin
         return ta_push_slot(state, modify ? argument : ta_pack_value(TA_BOOLEAN, 1));
     if (!ta_extensibility(state, argument, modify ? TA_NATIVE_STATIC_REFLECT_PREVENTEXTENSIONS :
         TA_NATIVE_STATIC_REFLECT_ISEXTENSIBLE)) return false;
+    /* For freeze and seal, whether [[PreventExtensions]] succeeded: a TypeError when it did not
+     * (SetIntegrityLevel, 7.3.15 step 3, through Object.freeze and seal). */
     bool extensible = (uint32_t)ta_pop_slot(state).bits != 0;
+    if (modify && !extensible) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot freeze or seal a typed array whose length can change");
     if (!modify && extensible) return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, 0));
     ta_binary64 target = argument;
     if (!ta_function_properties(state, &target)) return false;

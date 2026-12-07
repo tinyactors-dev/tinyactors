@@ -390,6 +390,16 @@ static bool ta_promise_resolving(ta_tinyscript_executor *state, ta_binary64 prom
     return ta_make_resolving_functions(state, ta_pop_slot(state));
 }
 
+bool ta_promise_with_settle(ta_tinyscript_executor *state)
+{
+    if (!ta_promise_make(state) || !ta_promise_resolving(state, *ta_peek(state, 0))) return false;
+    const ta_binary64 functions[3] = {*ta_peek(state, 1), *ta_peek(state, 0), *ta_peek(state, 2)};
+    if (!ta_promise_make_array(state, functions, 3)) return false;
+    ta_binary64 settle = ta_pop_slot(state);
+    state->hot.value_count -= 3;
+    return ta_push_slot(state, settle);
+}
+
 /* The resolving functions' promise, which the call takes from their pair, or undefined when one of
  * them was already called. */
 static bool ta_promise_claim(ta_tinyscript_executor *state, ta_binary64 pair, ta_binary64 *promise)

@@ -725,4 +725,107 @@ static int shared_blocks(regions memory)
     return 1;
 }
 
+/* The Atomics request the run paused on, [0, id, method, [shared [block], values...]]: its id, its
+ * block and its values (Numbers), and how many there are. */
+typedef struct { uint64_t id, block; double values[5]; uint64_t count; } atomics_frame;
+
+static bool read_atomics(ta_bytes message, const char *method, atomics_frame *frame)
+{
+    ta_wire_frame read;
+    uint64_t tag, items;
+    if (!ta_wire_read_frame(message, &read) || read.kind != TA_WIRE_REQUEST || !ta_equal(read.method, ta_text(method))) return false;
+    ta_bytes arguments = read.arguments;
+    if (!ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &frame->count) || frame->count < 2 || frame->count > 6 ||
+        !ta_cbor_read_head(&arguments, TA_CBOR_TAG, &tag) || tag != TA_CBOR_TAG_SHARED ||
+        !ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &items) || items != 1 || !ta_cbor_read_head(&arguments, TA_CBOR_UNSIGNED, &frame->block))
+        return false;
+    frame->id = read.id;
+    --frame->count;
+    for (uint64_t i = 0; i < frame->count; ++i) {
+        ta_wire_value value;
+        if (!ta_wire_value_read(&arguments, &value) || value.kind != TA_WIRE_NUMBER) return false;
+        frame->values[i] = value.number;
+    }
+    return arguments.length == 0;
+}
+
+static ta_tinyscript_status answer_text(ta_tinyscript_invocation *realm, uint64_t id, const char *text)
+{
+    return reply(realm, (ta_wire_reply){id, {.kind = TA_WIRE_TEXT, .bytes = ta_text(text)}});
+}
+
+/* Atomics.wait, notify and waitAsync on shared memory pause on host requests (version 2) whose
+ * frames name the block, the byte index and the values; a reply that is no answer is refused and
+ * leaves the request parked; a thrown reply to wait is the TypeError of an agent that cannot
+ * suspend. waitAsync's promise is an async request the host answers later; a "not-equal" answer
+ * drops it. Under version 1 they are UNSUPPORTED. */
+static int atomics_requests(regions memory)
+{
+    const ta_tinyscript_module *module = prepare_fixture(memory, "tests/atomics-requests.js");
+    shared_host *host = calloc(1, sizeof *host);
+    void *storage = malloc(RUN_BYTES);
+    ta_tinyscript_executor *lender;
+    ta_tinyscript_invocation *realm;
+    static uint8_t packet[4096], traversal[4096];
+    ta_tinyscript_outcome out;
+    if (!module || !host || !storage || ta_tinyscript_open_executor(&(ta_tinyscript_executor_request){.workspace = {storage, RUN_BYTES, 0},
+            .shared = {host, shared_create, shared_open, shared_release}}, &lender) != TA_TINYSCRIPT_OK ||
+        ta_tinyscript_open_realm(&(ta_tinyscript_realm_request){.host_protocol = host_protocol, .executor = lender, .module = module,
+            .workspace = {memory.frames, RUN_BYTES, 0}, .slot_count = 2}, &realm) != TA_TINYSCRIPT_OK ||
+        ta_tinyscript_set_host_buffers(realm, (ta_buffer){packet, sizeof packet, 0}, (ta_buffer){traversal, sizeof traversal, 0}) != TA_TINYSCRIPT_OK)
+        return 0;
+    int passed = 0;
+    atomics_frame frame;
+    if (host_protocol != 2) {
+        passed = check(run_export(realm, (export_call){.name = "notify"}, &out) == TA_TINYSCRIPT_UNSUPPORTED,
+            "Atomics.notify on shared memory under host protocol version 1 is UNSUPPORTED");
+        goto done;
+    }
+    /* wait: [block, 4 (Int32Array words[1]), 4, 3, 50]; a Number reply is refused, "not-equal" answers. */
+    if (!check(run_export(realm, (export_call){.name = "wait"}, &out) == TA_TINYSCRIPT_EFFECT &&
+            read_atomics(out.message, "atomics.wait", &frame) && frame.count == 4 && frame.block == host->blocks[0].id &&
+            frame.values[0] == 4 && frame.values[1] == 4 && frame.values[2] == 3 && frame.values[3] == 50 &&
+            reply(realm, (ta_wire_reply){frame.id, {.kind = TA_WIRE_NUMBER, .number = 5}}) == TA_TINYSCRIPT_INVALID &&
+            answer_text(realm, frame.id, "maybe") == TA_TINYSCRIPT_INVALID &&
+            answer_text(realm, frame.id, "not-equal") == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_run(realm, 100000, &out) == TA_TINYSCRIPT_DONE && out.number == 1,
+            "Atomics.wait asks the host, which answers \"not-equal\"; another reply is refused")) goto done;
+    /* A thrown reply: this agent cannot suspend. */
+    uint8_t thrown[32] = {0x83, 0x03, 0, 0xa1, 0x64, 'n', 'a', 'm', 'e', 0x69, 'T', 'y', 'p', 'e', 'E', 'r', 'r', 'o', 'r'};
+    if (!check(run_export(realm, (export_call){.name = "wait"}, &out) == TA_TINYSCRIPT_EFFECT &&
+            read_atomics(out.message, "atomics.wait", &frame) && frame.id < 24 && (thrown[2] = (uint8_t)frame.id, true) &&
+            ta_tinyscript_reply(realm, (ta_bytes){thrown, 19}) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_run(realm, 100000, &out) == TA_TINYSCRIPT_DONE && out.number == 10,
+            "a thrown reply to atomics.wait is the TypeError of an agent that cannot suspend")) goto done;
+    if (!check(run_export(realm, (export_call){.name = "notify"}, &out) == TA_TINYSCRIPT_EFFECT &&
+            read_atomics(out.message, "atomics.notify", &frame) && frame.count == 2 && frame.values[0] == 4 && frame.values[1] == 2 &&
+            answer_text(realm, frame.id, "ok") == TA_TINYSCRIPT_INVALID && ta_tinyscript_reply(realm, (ta_bytes){thrown, 19}) == TA_TINYSCRIPT_INVALID &&
+            reply(realm, (ta_wire_reply){frame.id, {.kind = TA_WIRE_NUMBER, .number = 2}}) == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_run(realm, 100000, &out) == TA_TINYSCRIPT_DONE && out.number == 2,
+            "Atomics.notify asks the host for up to count waiters and answers how many it woke")) goto done;
+    /* waitAsync: the request carries the async request's id, the one before its own. */
+    uint64_t async;
+    if (!check(run_export(realm, (export_call){.name = "waitAsync"}, &out) == TA_TINYSCRIPT_EFFECT &&
+            read_atomics(out.message, "atomics.waitAsync", &frame) && frame.count == 5 && frame.values[3] > 1e308 &&
+            (async = (uint64_t)frame.values[4]) + 1 == frame.id && answer_text(realm, frame.id, "ok") == TA_TINYSCRIPT_INVALID &&
+            answer_text(realm, frame.id, "async") == TA_TINYSCRIPT_OK && ta_tinyscript_run(realm, 100000, &out) == TA_TINYSCRIPT_DONE &&
+            out.number == 1 && ta_tinyscript_end_job(realm) == TA_TINYSCRIPT_OK && answer_text(realm, async, "ok") == TA_TINYSCRIPT_OK &&
+            ta_tinyscript_run_jobs(realm) == TA_TINYSCRIPT_OK && ta_tinyscript_run(realm, 100000, &out) == TA_TINYSCRIPT_DONE &&
+            ta_tinyscript_end_job(realm) == TA_TINYSCRIPT_OK && run_export(realm, (export_call){.name = "answer"}, &out) == TA_TINYSCRIPT_DONE &&
+            out.number == 0, "Atomics.waitAsync's promise is fulfilled by the host's later answer to its async request")) goto done;
+    if (!check(ta_tinyscript_end_job(realm) == TA_TINYSCRIPT_OK && run_export(realm, (export_call){.name = "waitAsync"}, &out) == TA_TINYSCRIPT_EFFECT &&
+            read_atomics(out.message, "atomics.waitAsync", &frame) && (async = (uint64_t)frame.values[4], true) &&
+            answer_text(realm, frame.id, "not-equal") == TA_TINYSCRIPT_OK && ta_tinyscript_run(realm, 100000, &out) == TA_TINYSCRIPT_DONE &&
+            out.number == 0 && ta_tinyscript_end_job(realm) == TA_TINYSCRIPT_OK && answer_text(realm, async, "ok") == TA_TINYSCRIPT_INVALID &&
+            run_export(realm, (export_call){.name = "answer"}, &out) == TA_TINYSCRIPT_DONE && out.number == 21,
+            "a \"not-equal\" answer to atomics.waitAsync drops its async request")) goto done;
+    passed = 1;
+done:
+    passed = check(ta_tinyscript_close_realm(realm) == TA_TINYSCRIPT_OK && ta_tinyscript_close_executor(lender) == TA_TINYSCRIPT_OK &&
+        host->released == host->created + host->opened, "closing the realm gives back the blocks Atomics used") && passed;
+    free(storage);
+    free(host);
+    return passed;
+}
+
 #include "embedding/heap.inc"

@@ -479,7 +479,7 @@ static void ta_note_visitors(ta_program *program, const ta_leaf_list *list, ta_s
  * this as a value is noted for the program to decide. A run-time reach past these refuses. */
 static void ta_note_families(const ta_leaf_list *list, uint32_t j, ta_source_facts *facts)
 {
-    static const char *const typed[] = {"ArrayBuffer", "SharedArrayBuffer", "DataView", "Int8Array", "Uint8Array",
+    static const char *const typed[] = {"ArrayBuffer", "SharedArrayBuffer", "Atomics", "DataView", "Int8Array", "Uint8Array",
         "Uint8ClampedArray", "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "Float16Array", "Float32Array",
         "Float64Array", "BigInt64Array", "BigUint64Array", "TextEncoder", "TextDecoder"};
     ta_bytes text = ta_leaf_text(list, j);
@@ -560,6 +560,8 @@ static void ta_note_async(const ta_leaf_list *list, ta_source_facts *facts)
         bool async = ta_leaf_is(list, j, "async");
         if (!facts->promise && (async || (list->leaves[j].symbol == TA_GRAMMAR_identifier && ta_leaf_is(list, j, "Promise"))))
             facts->promise = list->leaves[j].start + 1;
+        /* Atomics.waitAsync's promise is settled by a host reply, as requestAsync's is. */
+        if (!facts->promise && ta_leaf_is(list, j, "waitAsync")) facts->promise = list->leaves[j].start + 1;
         if (!facts->request_async && list->leaves[j].symbol == TA_GRAMMAR_identifier && ta_leaf_is(list, j, "requestAsync"))
             facts->request_async = list->leaves[j].start + 1;
     }

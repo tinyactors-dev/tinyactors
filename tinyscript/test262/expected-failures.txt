@@ -229,7 +229,7 @@ built-ins/Map/get-set-method-failure.js
 # built-ins/Number: 1 failing (runtime-error 1); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 
-# built-ins/Object: 44 failing (runtime-error 44); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Object: 43 failing (runtime-error 43); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Object/defineProperties/15.2.3.7-6-a-142.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-143.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-144.js
@@ -242,7 +242,6 @@ built-ins/Object/freeze/abrupt-completion.js
 built-ins/Object/freeze/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/freeze/proxy-with-defineProperty-handler.js
 built-ins/Object/freeze/throws-when-false.js
-built-ins/Object/freeze/typedarray-backed-by-resizable-buffer.js
 built-ins/Object/getOwnPropertyDescriptors/observable-operations.js
 built-ins/Object/isFrozen/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/isSealed/proxy-no-ownkeys-returned-keys-order.js

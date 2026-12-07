@@ -778,6 +778,9 @@ typedef struct { ta_binary64 functions, value; bool thrown; } ta_settle_job;
  * reaction job calls its handler, so the resolution (a thenable's included) runs as guest code
  * among the jobs. */
 bool ta_promise_queue_settle(ta_tinyscript_executor *state, const ta_settle_job *settle);
+/* A new pending promise as [resolve, reject, promise], pushed: a later reply's settle job calls its
+ * resolving functions (ta_settle_job). */
+bool ta_promise_with_settle(ta_tinyscript_executor *state);
 void ta_promise_drained(ta_tinyscript_executor *state, ta_promise_outcome *outcome);
 /* The answer to TA_ERROR_JOB_TAKE: with room, the next job; without, undefined, which ends the drain
  * with the jobs left queued. */
@@ -1626,6 +1629,9 @@ bool ta_typed_from_list(ta_tinyscript_executor *state, const ta_typed_list *list
 bool ta_push_bigint_bits(ta_tinyscript_executor *state, uint64_t bits, uint8_t type);
 /* The Uint8Array a value is, or NULL. */
 ta_byte_box *ta_byte_array_at(const ta_tinyscript_executor *state, ta_binary64 value);
+/* IsTypedArrayFixedLength: false for a length-tracking view, and for a view over a resizable
+ * ArrayBuffer (a growable SharedArrayBuffer cannot shrink, so a fixed view over one is fixed). */
+bool ta_typed_fixed_length(const ta_tinyscript_executor *state, ta_binary64 value);
 /* Whether a value is a typed array whose ArrayBuffer is detached, and the TypeError reading or
  * writing its elements gives (IsTypedArrayOutOfBounds, IsDetachedBuffer). */
 bool ta_detached_view(const ta_tinyscript_executor *state, ta_binary64 value);
@@ -1650,6 +1656,12 @@ bool ta_typedarray_text(ta_tinyscript_executor *state, const ta_record *record);
 bool ta_bytes_per_element(ta_tinyscript_executor *state, ta_record *record, uint32_t native);
 /* The bytes of a store, a string object's or a shared block's; NULL for none. */
 uint8_t *ta_store_data(const ta_tinyscript_executor *state, uint32_t store);
+/* ToNumber (a TypeError for a BigInt), ToIntegerOrInfinity and ToIndex (undefined as 0, a RangeError
+ * past 2^53 - 1) of a value, as the typed arrays convert their arguments; a conversion needing guest
+ * code goes through the replay driver. */
+bool ta_number_of(ta_tinyscript_executor *state, ta_binary64 value, double *number);
+bool ta_integer_of(ta_tinyscript_executor *state, ta_binary64 value, double *integer);
+bool ta_index_of(ta_tinyscript_executor *state, ta_binary64 value, double *index);
 /* The shared block a store is (a TA_OBJECT_SHARED handle), or NULL. */
 ta_tinyscript_shared_block *ta_shared_store(const ta_tinyscript_executor *state, uint32_t store);
 /* SharedArrayBuffer (25.2): its prototype, its handle pushed; new SharedArrayBuffer(length,
@@ -1672,6 +1684,21 @@ bool ta_open_shared(ta_tinyscript_executor *state, uint64_t id, uint32_t *store)
  * current one, which stays. */
 size_t ta_shared_length(const ta_tinyscript_shared_block *block);
 bool ta_shared_grow(ta_tinyscript_shared_block *block, size_t length);
+/* Atomics' functions, and the Atomics namespace on the global object (atomics.c). */
+bool ta_atomics_method(ta_tinyscript_executor *state, const ta_typedarray_call *call);
+bool ta_atomics_namespace(ta_tinyscript_executor *state, ta_record *global);
+/* Atomics' host requests (atomics-host.c, host protocol version 2): atomics.wait, atomics.waitAsync
+ * and atomics.notify. The arguments after the block are values: the byte index, then the size, the
+ * expected value, the timeout and waitAsync's async id (state->next_request when asking), or the
+ * count. waitAsync's settle (ta_promise_with_settle) goes into pending_requests under its async id,
+ * and its request takes the id after it. ta_atomics_reply checks a reply's value and turns it into
+ * the call's result in *value; INVALID refuses it and changes nothing. */
+enum { TA_ATOMICS_WAIT = 1, TA_ATOMICS_WAITASYNC, TA_ATOMICS_NOTIFY };
+typedef struct { uint8_t method; uint64_t block; const ta_binary64 *values; uint32_t count; ta_binary64 settle; } ta_atomics_request;
+bool ta_atomics_ask_host(ta_tinyscript_executor *state, const ta_atomics_request *request);
+ta_tinyscript_status ta_atomics_reply(ta_tinyscript_executor *state, ta_binary64 *value);
+/* waitAsync's result, {async, value}, made in *value from its value. */
+bool ta_atomics_result(ta_tinyscript_executor *state, bool queued, ta_binary64 *value);
 /* ArrayBuffer.prototype, its handle pushed. */
 bool ta_arraybuffer_prototype(ta_tinyscript_executor *state);
 /* new ArrayBuffer(length, options); the call's receiver is the new target. */

@@ -9,6 +9,8 @@
 #include <errno.h>
 #include <stdio.h>
 #include <inttypes.h>
+#include <math.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -1179,9 +1181,12 @@ static int time_zone_data(ta_bytes name, ta_buffer *output)
     return !writer.failed;
 }
 
-/* The program's pending timers (timer.set), each with its deadline on the monotonic clock in
- * milliseconds, in the order they were set: the first of the earliest deadline fires first. */
-typedef struct { uint64_t id; double deadline; } cli_timer;
+/* The program's pending timers (timer.set) and Atomics.waitAsync's waiters, each with its deadline
+ * on the monotonic clock in milliseconds (a waiter with no timeout: +Infinity, which never fires), in
+ * the order they were set: the first of the earliest deadline fires first. A timer's reply is
+ * undefined; a waiter's is its answer, "timed-out" until a notify wakes it ("ok", at once). A waiter
+ * waits at a byte index of a block. */
+typedef struct { uint64_t id; double deadline; uint64_t block, index; const char *answer; } cli_timer;
 static struct { cli_timer *items; size_t count, capacity; } timers;
 
 static double monotonic_milliseconds(void)
@@ -1200,8 +1205,16 @@ static int timer_add(uint64_t id, double delay)
         timers.items = items;
         timers.capacity = capacity;
     }
-    timers.items[timers.count++] = (cli_timer){id, monotonic_milliseconds() + delay};
+    timers.items[timers.count++] = (cli_timer){id, monotonic_milliseconds() + delay, 0, 0, NULL};
     return 1;
+}
+
+/* Whether a timer or a waiter has a deadline: the program goes on until none has. */
+static int timer_due(void)
+{
+    for (size_t index = 0; index < timers.count; ++index)
+        if (timers.items[index].deadline < INFINITY) return 1;
+    return 0;
 }
 
 static void timer_remove(size_t index)
@@ -1216,18 +1229,21 @@ static int timer_fire(ta_tinyscript_invocation *invocation)
     size_t next = 0;
     for (size_t index = 1; index < timers.count; ++index)
         if (timers.items[index].deadline < timers.items[next].deadline) next = index;
+    if (!(timers.items[next].deadline < INFINITY)) return 0;
     double wait = timers.items[next].deadline - monotonic_milliseconds();
     if (wait > 0) {
         struct timespec pause = {(time_t)(wait / 1000), (long)((wait - (double)(time_t)(wait / 1000) * 1000) * 1e6)};
         while (nanosleep(&pause, &pause) != 0 && errno == EINTR) {}
     }
     uint64_t id = timers.items[next].id;
+    const char *answer = timers.items[next].answer;
     timer_remove(next);
-    uint8_t bytes[TA_WIRE_REPLY_BYTES];
+    uint8_t bytes[TA_WIRE_REPLY_BYTES + 16];
     ta_buffer output = {bytes, sizeof bytes, 0};
     ta_writer writer = {&output, false};
     ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, id});
-    ta_write(&writer, (ta_bytes){(const uint8_t[]){TA_CBOR_UNDEFINED}, 1});
+    if (answer) ta_wire_value_write(&writer, &(ta_wire_value){.kind = TA_WIRE_TEXT, .bytes = text(answer)}, NULL);
+    else ta_write(&writer, (ta_bytes){(const uint8_t[]){TA_CBOR_UNDEFINED}, 1});
     return !writer.failed && ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK;
 }
 
@@ -1246,6 +1262,87 @@ static int timer_frame(const ta_wire_frame *frame, ta_bytes arguments, uint64_t 
     return 1;
 }
 
+static ta_tinyscript_shared_block *cli_shared_find(uint64_t id);
+
+/* A reply [2, id, value]. */
+static int reply_value(ta_tinyscript_invocation *invocation, uint64_t id, const ta_wire_value *value)
+{
+    uint8_t bytes[TA_WIRE_REPLY_BYTES + 16];
+    ta_buffer output = {bytes, sizeof bytes, 0};
+    ta_writer writer = {&output, false};
+    ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, id});
+    ta_wire_value_write(&writer, value, NULL);
+    return !writer.failed && ta_tinyscript_reply(invocation, (ta_bytes){output.data, output.length}) == TA_TINYSCRIPT_OK;
+}
+
+/* A Number or a BigInt of the wire as an element's 64 bits, two's complement. */
+static int wire_bits(const ta_wire_value *value, uint64_t *bits)
+{
+    if (value->kind == TA_WIRE_NUMBER) {
+        *bits = (uint64_t)(int64_t)value->number;
+        return 1;
+    }
+    if ((value->kind != TA_WIRE_BIGINT_POSITIVE && value->kind != TA_WIRE_BIGINT_NEGATIVE) || value->bytes.length > 8) return 0;
+    uint64_t magnitude = 0;
+    for (size_t index = 0; index < value->bytes.length; ++index) magnitude = magnitude << 8 | value->bytes.data[index];
+    *bits = value->kind == TA_WIRE_BIGINT_NEGATIVE ? ~magnitude : magnitude;
+    return 1;
+}
+
+/* atomics.wait, atomics.waitAsync and atomics.notify of one agent: the CLI keeps the waiters. A
+ * waiter's comparison loads the element with a sequentially consistent load. One agent cannot be
+ * woken while it waits, so a wait that finds the value sleeps out its timeout; one with no timeout
+ * would never end, and is refused. */
+static int atomics_frame(ta_tinyscript_invocation *invocation, const ta_wire_frame *frame)
+{
+    uint64_t count, tag, items, id;
+    ta_bytes arguments = frame->arguments;
+    if (!ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &count)) return 0;
+    int notify = ta_equal(frame->method, text("atomics.notify")), queued = ta_equal(frame->method, text("atomics.waitAsync"));
+    if (frame->kind != TA_WIRE_REQUEST || count != (notify ? 3u : queued ? 6u : 5u) || !ta_cbor_read_head(&arguments, TA_CBOR_TAG, &tag) ||
+        tag != TA_CBOR_TAG_SHARED || !ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &items) || items != 1 ||
+        !ta_cbor_read_head(&arguments, TA_CBOR_UNSIGNED, &id)) return 0;
+    ta_wire_value values[5];
+    for (uint64_t index = 0; index + 1 < count; ++index)
+        if (!ta_wire_value_read(&arguments, &values[index])) return 0;
+    const ta_tinyscript_shared_block *block = cli_shared_find(id);
+    double at = values[0].number;
+    if (!block || values[0].kind != TA_WIRE_NUMBER) return 0;
+    if (notify) {
+        double wake = values[1].number, woken = 0;
+        for (size_t index = 0; index < timers.count && woken < wake; ++index) {
+            cli_timer *waiter = &timers.items[index];
+            if (!waiter->answer || waiter->block != id || (double)waiter->index != at || ta_equal(text(waiter->answer), text("ok"))) continue;
+            waiter->answer = "ok";
+            waiter->deadline = -INFINITY;
+            ++woken;
+        }
+        return reply_value(invocation, frame->id, &(ta_wire_value){.kind = TA_WIRE_NUMBER, .number = woken});
+    }
+    size_t size = (size_t)values[1].number;
+    uint64_t expected, seen = 0;
+    if (!wire_bits(&values[2], &expected) || at + (double)size > (double)block->max_length) return 0;
+    const void *element = block->data + (size_t)at;
+    seen = size == 8 ? atomic_load_explicit((const _Atomic uint64_t *)element, memory_order_seq_cst) :
+        atomic_load_explicit((const _Atomic uint32_t *)element, memory_order_seq_cst);
+    if (size == 4) expected &= UINT32_MAX;
+    double timeout = values[3].number;
+    const char *answer = seen != expected ? "not-equal" : queued ? "async" : "timed-out";
+    if (seen == expected && !queued) {
+        if (!(timeout < INFINITY)) return 0;
+        struct timespec pause = {(time_t)(timeout / 1000), (long)((timeout - (double)(time_t)(timeout / 1000) * 1000) * 1e6)};
+        while (nanosleep(&pause, &pause) != 0 && errno == EINTR) {}
+    }
+    if (seen == expected && queued) {
+        if (!timer_add((uint64_t)values[4].number, timeout)) return 0;
+        cli_timer *waiter = &timers.items[timers.count - 1];
+        waiter->block = id;
+        waiter->index = (uint64_t)at;
+        waiter->answer = "timed-out";
+    }
+    return reply_value(invocation, frame->id, &(ta_wire_value){.kind = TA_WIRE_TEXT, .bytes = text(answer)});
+}
+
 /* Host protocol version 2: a console.write notification is written out; a clock.now or random.next
  * request is answered with [2, id, value], an intl.localeData request with the locale's data, an
  * intl.timeZone request with the zone's rules, and
@@ -1259,6 +1356,8 @@ static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
     if (!ta_cbor_read_head(&arguments, TA_CBOR_ARRAY, &count)) return 0;
     if (ta_equal(frame.method, text("timer.set")) || ta_equal(frame.method, text("timer.cancel")))
         return timer_frame(&frame, arguments, count);
+    if (frame.method.length > 8 && ta_equal((ta_bytes){frame.method.data, 8}, text("atomics.")))
+        return atomics_frame(invocation, &frame);
     /* console.write: the built-in's notification, or a tinyscript:host request of it, answered null. */
     if (ta_equal(frame.method, text("console.write"))) {
         ta_wire_value argument;
@@ -1443,7 +1542,7 @@ static int run_program(const command *options, const program_run *run)
             /* Pending timers fire one at a time, each followed by the jobs its reply queued; the
              * result is the program's once none is left (an async main's promise settles by then). */
             ta_tinyscript_status jobs = TA_TINYSCRIPT_DONE;
-            while (timers.count && jobs == TA_TINYSCRIPT_DONE)
+            while (timer_due() && jobs == TA_TINYSCRIPT_DONE)
                 jobs = timer_fire(invocation) ? ta_tinyscript_run_jobs(invocation) : TA_TINYSCRIPT_TRAP;
             if (jobs == TA_TINYSCRIPT_OK) continue;
             if (jobs != TA_TINYSCRIPT_DONE) {
@@ -1462,7 +1561,7 @@ static int run_program(const command *options, const program_run *run)
         }
         /* A module start waiting on a timer (a top-level await): the timer fires and the run goes on. */
         if (status == TA_TINYSCRIPT_WAITING) {
-            if (!timers.count || !timer_fire(invocation)) break;
+            if (!timer_due() || !timer_fire(invocation)) break;
             continue;
         }
         if ((status != TA_TINYSCRIPT_EFFECT && status != TA_TINYSCRIPT_NOTIFY) ||
@@ -1533,6 +1632,13 @@ static ta_tinyscript_shared_block *cli_shared_create(void *context, const ta_tin
     made->next = cli_shared.blocks;
     cli_shared.blocks = made;
     return &made->block;
+}
+
+static ta_tinyscript_shared_block *cli_shared_find(uint64_t id)
+{
+    for (cli_block *block = cli_shared.blocks; block; block = block->next)
+        if (block->block.id == id) return &block->block;
+    return NULL;
 }
 
 static ta_tinyscript_shared_block *cli_shared_open(void *context, uint64_t id)

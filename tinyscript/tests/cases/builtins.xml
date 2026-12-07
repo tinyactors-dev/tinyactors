@@ -249,6 +249,10 @@ setter entered
   <description>tests/sharedarraybuffer.js runs and prints what it should.</description>
   <command args="run tests/sharedarraybuffer.js"><stdout>0</stdout></command>
   </case>
+  <case id="atomics">
+  <description>tests/atomics.js runs and prints what it should: Atomics' operations on shared and unshared integer typed arrays, their refusals, and wait, waitAsync and notify against the CLI's waiter list.</description>
+  <command args="run tests/atomics.js"><stdout>0</stdout></command>
+  </case>
   <case id="native-accessors-without-dispatch">
     <description>A program that calls no function by value, and so has no dispatcher, still reads a built-in's getter and assigns through its setter.</description>
     <file name="native-accessors.js">
