@@ -129,6 +129,9 @@ typedef struct {
     uint32_t total_locals; /* All of them: the ones past local_count are wide slots. */
     uint32_t temp_top;
     uint32_t max_temp;
+    /* The registers the constants leave for temporaries: TA_BC_TEMP_RESERVE, or what an earlier
+     * walk of the function found it needs (ta_ir_emit_bc). */
+    uint32_t temp_reserve;
     bool declined;
 } ta_bc_emitter;
 
@@ -205,7 +208,7 @@ static uint16_t ta_bc_add_constant(ta_bc_emitter *emitter, uint64_t bits)
     for (uint32_t index = 0; index < emitter->constant_count; ++index)
         if (emitter->constants[index] == bits) return (uint16_t)(TA_BC_CONST_TAG | index);
     uint32_t locals = emitter->body->bc_series ? TA_BC_WIDE_LOCALS : emitter->local_count;
-    if (locals + TA_BC_TEMP_RESERVE + emitter->constant_count >= TA_BC_MAX_FRAME)
+    if (locals + emitter->temp_reserve + emitter->constant_count >= TA_BC_MAX_FRAME)
         return ta_bc_pool_constant(emitter, bits);
     uint32_t index = emitter->constant_count++;
     emitter->constants[index] = bits;
@@ -1933,7 +1936,7 @@ bool ta_bc_series_open(ta_body *body, ta_arena *arena)
     if (series == NULL || constants == NULL) return false;
     *series = (ta_bc_series){
         .emitter = {.body = body, .arena = body->program->scratch, .constants = constants,
-            .temp_top = TA_BC_TEMP_BASE, .max_temp = TA_BC_TEMP_BASE},
+            .temp_top = TA_BC_TEMP_BASE, .max_temp = TA_BC_TEMP_BASE, .temp_reserve = TA_BC_TEMP_RESERVE},
         .arena = arena,
         .result = {TA_BC_NO_REG, TA_VOID},
     };
@@ -2014,6 +2017,7 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
         .pool = buffers[10],
         .pool_capacity = limit,
         .max_temp = TA_BC_TEMP_BASE,
+        .temp_reserve = TA_BC_TEMP_RESERVE,
     };
     emitter.ir = ir;
     emitter.limit = limit;
@@ -2027,7 +2031,21 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     emitter.local_count = total_locals < TA_BC_WIDE_LOCALS ? total_locals : TA_BC_WIDE_LOCALS;
     emitter.total_locals = total_locals;
     emitter.temp_top = TA_BC_TEMP_BASE;
+    ta_bc_emitter fresh = emitter;
+    size_t mark = program->scratch->used;
     uint16_t value = ta_bc_walk(&emitter, root);
+    /* A function whose temporaries outgrew what its constants left them is walked again, its
+     * constants leaving room for the temporaries it took; the constants that no longer fit are
+     * pooled, each into a temporary of its own, so it may take a few walks. */
+    for (uint32_t walk = 0; !series && !emitter.declined && walk < 4u; ++walk) {
+        uint32_t temporaries = emitter.max_temp - TA_BC_TEMP_BASE;
+        if (emitter.local_count + temporaries + emitter.constant_count <= TA_BC_MAX_FRAME ||
+            emitter.local_count + temporaries >= TA_BC_MAX_FRAME) break;
+        program->scratch->used = mark;
+        fresh.temp_reserve = temporaries + 8u * (walk + 1u);
+        emitter = fresh;
+        value = ta_bc_walk(&emitter, root);
+    }
     bool emitted;
     if (series) {
         series->emitter = emitter;

@@ -68,6 +68,16 @@ console.log(ledger(1));
 </file>
     <command args="run ledger.js"><stdout>241 239 241 720</stdout></command>
   </case>
+  <case id="crowded-frame">
+    <description>A function whose constants and live temporaries together outgrow the register window runs on register code: its constants leave room for the temporaries it needs and the rest are pooled. Before, testIntl.js's isCanonicalizedStructurallyValidLanguageTag lost its register code and did not run.</description>
+    <file name="quote.js">function quote(t) {
+const prices = [<repeat count="230">t + <i/>.5, </repeat>];
+return <repeat count="48">prices[<i/>] * <i/>.25 + (</repeat>t<repeat count="48">)</repeat>;
+}
+console.log(quote(2));
+</file>
+    <command args="run quote.js"><stdout>38854</stdout></command>
+  </case>
   <case id="many-sources">
     <description>A program of more than 256 sources compiles: the CLI's source list grows as the compiler asks.</description>
     <files name="many-sources/m{i}.js" count="300" from="1">export const v<i/> = <i/>;</files>
