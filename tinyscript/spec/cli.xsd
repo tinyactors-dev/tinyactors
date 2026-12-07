@@ -179,6 +179,7 @@
           <xs:enumeration value="check"/>
           <xs:enumeration value="inspect"/>
           <xs:enumeration value="help"/>
+          <xs:enumeration value="completions"/>
         </xs:restriction>
       </xs:simpleType>
     </xs:attribute>

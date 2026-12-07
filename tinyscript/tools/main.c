@@ -1673,17 +1673,24 @@ static int parse_flag(command *options, const argument_list *list, int *index)
     return 1;
 }
 
+/* What a command's operand is called in a complaint about their count. */
+static const char *operand_noun(const cli_command_spec *spec)
+{
+    if (spec->action == CLI_ACTION_HELP) return "COMMAND";
+    return spec->action == CLI_ACTION_COMPLETIONS ? "SHELL" : "FILE";
+}
+
 /* What the flags need of each other and the operands' count, once all are read. */
 static int check_arguments(const command *options)
 {
     const cli_command_spec *spec = options->spec;
     const char *command_name = options->named ? spec->name : "tinyscript";
     if (options->operand_count < spec->min_operands) {
-        fprintf(stderr, "tinyscript: %s needs a %s\n", command_name, spec->action == CLI_ACTION_HELP ? "COMMAND" : "FILE");
+        fprintf(stderr, "tinyscript: %s needs a %s\n", command_name, operand_noun(spec));
         return 0;
     }
     if (options->operand_count > spec->max_operands) {
-        fprintf(stderr, "tinyscript: %s takes one %s, not %s\n", command_name, spec->action == CLI_ACTION_HELP ? "COMMAND" : "FILE",
+        fprintf(stderr, "tinyscript: %s takes one %s, not %s\n", command_name, operand_noun(spec),
                 options->operands[spec->max_operands]);
         return 0;
     }
@@ -1930,6 +1937,19 @@ static int help_action(const command *options)
     return 1;
 }
 
+/* The tab completion script for the shell the operand names. */
+static int completions_action(const command *options)
+{
+    for (size_t index = 0; index < sizeof cli_completions / sizeof cli_completions[0]; ++index) {
+        if (strcmp(cli_completions[index].shell, options->operands[0]) != 0) continue;
+        for (const char *const *line = cli_completions[index].lines; *line != NULL; ++line)
+            if (fputs(*line, stdout) < 0) return 1;
+        return 0;
+    }
+    fprintf(stderr, "tinyscript: completions takes bash, zsh or fish, not %s\n", options->operands[0]);
+    return 1;
+}
+
 /* A first argument that is neither a command nor a file, when it looks like a misspelt command: a
  * word without a dot or slash that names nothing on disk. */
 static int unknown_command(const char *word)
@@ -1968,6 +1988,7 @@ int main(int count, char **arguments)
         case CLI_ACTION_CHECK: code = check_action(&options); break;
         case CLI_ACTION_INSPECT: code = inspect_action(&options); break;
         case CLI_ACTION_HELP: code = help_action(&options); break;
+        case CLI_ACTION_COMPLETIONS: code = completions_action(&options); break;
         default: code = 1; break;
         }
     }

@@ -68,10 +68,13 @@
 
   <xsl:function name="cli:table" as="xs:string">
     <!-- Rows of two columns, as maps with a left and a right: the left padded to the widest, the
-         right wrapped under itself. -->
+         right wrapped under itself. When that leaves the right too narrow to read, each right goes
+         on the lines under its left, indented. -->
     <xsl:param name="rows" as="map(*)*"/>
     <xsl:variable name="left" select="max($rows ! string-length(?left)) + 2"/>
-    <xsl:sequence select="string-join(for $row in $rows return
+    <xsl:sequence select="if ($width - string-length($indent) - $left lt 24) then string-join(for $row in $rows return
+      ($indent || $row?left, cli:wrap($row?right, $width - string-length($indent) - 4) ! ($indent || '    ' || .)), '&#xA;')
+      else string-join(for $row in $rows return
       let $lines := cli:wrap($row?right, $width - string-length($indent) - $left)
       return string-join(($indent || cli:pad($row?left, $left) || $lines[1],
         subsequence($lines, 2) ! ($indent || cli:pad('', $left) || .)), '&#xA;'), '&#xA;')"/>
@@ -112,6 +115,132 @@
       '',
       'Examples:',
       cli:examples($command)), '&#xA;') || '&#xA;'"/>
+  </xsl:function>
+
+  <!-- Tab completion. Each shell's script completes the visible commands, the flags each takes (the
+       default command's when no command is named), a choice's values and a path's files, and the
+       operands help and completions take. -->
+
+  <xsl:function name="cli:visible-options" as="element(option)*">
+    <!-- The options a command shows, in its order, then help. -->
+    <xsl:param name="command" as="element(command)"/>
+    <xsl:variable name="options" select="root($command)/cli/options/option"/>
+    <xsl:sequence select="(for $use in $command/uses return $options[@name = $use/@option][not(xs:boolean(@hidden))], $options[@name = 'help'])"/>
+  </xsl:function>
+
+  <xsl:function name="cli:operand-words" as="xs:string*">
+    <!-- The words a command's operand is one of: the commands for help, else a usage of words and bars. -->
+    <xsl:param name="command" as="element(command)"/>
+    <xsl:sequence select="if ($command/@action = 'help') then root($command)/cli/commands/command[not(xs:boolean(@hidden))]/@name/string()
+      else if (matches($command/operands/@usage, '^[a-z]+(\|[a-z]+)+$')) then tokenize($command/operands/@usage, '\|') else ()"/>
+  </xsl:function>
+
+  <xsl:function name="cli:spellings" as="xs:string*">
+    <xsl:param name="option" as="element(option)"/>
+    <xsl:sequence select="($option/@short ! ('-' || .), '--' || $option/@name)"/>
+  </xsl:function>
+
+  <xsl:function name="cli:bash" as="xs:string">
+    <xsl:param name="cli" as="element(cli)"/>
+    <xsl:variable name="commands" select="$cli/commands/command[not(xs:boolean(@hidden))]"/>
+    <xsl:variable name="default" select="$cli/commands/command[@name = $cli/@default]"/>
+    <xsl:variable name="valued" select="$cli/options/option[@type != 'flag'][not(xs:boolean(@hidden))]"/>
+    <xsl:sequence select="string-join((
+      '# bash completion for ' || $cli/@program || ', generated from spec/cli.xml: source &lt;(' || $cli/@program || ' completions bash)',
+      '_' || $cli/@program || '() {',
+      '    local current=${COMP_WORDS[COMP_CWORD]} previous=${COMP_WORDS[COMP_CWORD-1]} command= flags=',
+      '    (( COMP_CWORD > 1 )) &amp;&amp; command=${COMP_WORDS[1]}',
+      '    COMPREPLY=()',
+      '    case $previous in',
+      $valued[@type = 'choice'] ! ('        ' || string-join(cli:spellings(.), '|') || ') COMPREPLY=($(compgen -W ''' || string-join(choice/@name, ' ') || ''' -- &quot;$current&quot;)); return ;;'),
+      '        ' || string-join($valued[@type = 'path'] ! cli:spellings(.), '|') || ') COMPREPLY=($(compgen -f -- &quot;$current&quot;)); return ;;',
+      '        ' || string-join($valued[@type = ('text', 'size')] ! cli:spellings(.), '|') || ') return ;;',
+      '    esac',
+      '    case $command in',
+      for $command in $commands except $default
+      let $words := cli:operand-words($command)
+      return '        ' || $command/@name || ') ' || (if (exists($words))
+        then 'COMPREPLY=($(compgen -W ''' || string-join($words, ' ') || ''' -- &quot;$current&quot;)); return ;;'
+        else 'flags=''' || string-join(cli:visible-options($command) ! cli:spellings(.), ' ') || ''' ;;'),
+      '        *) flags=''' || string-join(cli:visible-options($default) ! cli:spellings(.), ' ') || '''',
+      '           (( COMP_CWORD == 1 )) &amp;&amp; [[ $current != -* ]] &amp;&amp; COMPREPLY=($(compgen -W ''' || string-join($commands/@name, ' ') || ''' -- &quot;$current&quot;)) ;;',
+      '    esac',
+      '    if [[ $current == -* ]]; then COMPREPLY+=($(compgen -W &quot;$flags&quot; -- &quot;$current&quot;)); else COMPREPLY+=($(compgen -f -- &quot;$current&quot;)); fi',
+      '}',
+      'complete -o filenames -F _' || $cli/@program || ' ' || $cli/@program), '&#xA;') || '&#xA;'"/>
+  </xsl:function>
+
+  <xsl:function name="cli:zsh-quote" as="xs:string">
+    <!-- Text inside a zsh single-quoted option spec's brackets. -->
+    <xsl:param name="text" as="xs:string"/>
+    <xsl:sequence select="replace(replace(replace($text, '''', '''\\'''''), '\[', '\\['), '\]', '\\]')"/>
+  </xsl:function>
+
+  <xsl:function name="cli:zsh-option" as="xs:string">
+    <xsl:param name="option" as="element(option)"/>
+    <xsl:variable name="value" select="if ($option/@type = 'flag') then ''
+      else ':' || $option/@value || ':' || (if ($option/@type = 'path') then '_files' else if ($option/@type = 'choice') then '(' || string-join($option/choice/@name, ' ') || ')' else ' ')"/>
+    <xsl:variable name="spec" select="'[' || cli:zsh-quote($option/summary) || ']' || $value"/>
+    <xsl:sequence select="if ($option/@short)
+      then '''(-' || $option/@short || ' --' || $option/@name || ')''{-' || $option/@short || ',--' || $option/@name || '}''' || $spec || ''''
+      else '''--' || $option/@name || $spec || ''''"/>
+  </xsl:function>
+
+  <xsl:function name="cli:zsh" as="xs:string">
+    <xsl:param name="cli" as="element(cli)"/>
+    <xsl:variable name="commands" select="$cli/commands/command[not(xs:boolean(@hidden))]"/>
+    <xsl:variable name="default" select="$cli/commands/command[@name = $cli/@default]"/>
+    <xsl:sequence select="string-join((
+      '#compdef ' || $cli/@program,
+      '# zsh completion for ' || $cli/@program || ', generated from spec/cli.xml: ' || $cli/@program || ' completions zsh &gt; _' || $cli/@program || ' on fpath',
+      '_' || $cli/@program || '() {',
+      '    local -a commands',
+      '    commands=(',
+      $commands ! ('        ''' || @name || ':' || replace(summary, '''', '''\\''''') || ''''),
+      '    )',
+      '    case $words[2] in',
+      for $command in $commands except $default
+      let $words := cli:operand-words($command)
+      return '        ' || $command/@name || ') _arguments -s ' || string-join((cli:visible-options($command) ! cli:zsh-option(.),
+        if (exists($words)) then '''1:' || (if ($command/@action = 'help') then 'command' else 'value') || ':(' || string-join($words, ' ') || ')'''
+        else '''*:file:_files'''), ' ') || ' ;;',
+      '        *) (( CURRENT == 2 )) &amp;&amp; _describe -t commands command commands',
+      '           _arguments -s ' || string-join((cli:visible-options($default) ! cli:zsh-option(.), '''*:file:_files'''), ' ') || ' ;;',
+      '    esac',
+      '}',
+      '_' || $cli/@program || ' &quot;$@&quot;'), '&#xA;') || '&#xA;'"/>
+  </xsl:function>
+
+  <xsl:function name="cli:fish-quote" as="xs:string">
+    <xsl:param name="text" as="xs:string"/>
+    <xsl:sequence select="'''' || replace(replace($text, '\\', '\\\\'), '''', '\\''') || ''''"/>
+  </xsl:function>
+
+  <xsl:function name="cli:fish-option" as="xs:string">
+    <xsl:param name="option" as="element(option)"/>
+    <xsl:param name="condition" as="xs:string"/>
+    <xsl:param name="program" as="xs:string"/>
+    <xsl:sequence select="string-join(('complete -c', $program, '-n', $condition, $option/@short ! ('-s ' || .), '-l', $option/@name,
+      if ($option/@type = 'path') then '-r -F' else if ($option/@type = 'choice') then '-x -a ' || cli:fish-quote(string-join($option/choice/@name, ' '))
+      else if ($option/@type = 'flag') then () else '-x',
+      '-d', cli:fish-quote($option/summary)), ' ')"/>
+  </xsl:function>
+
+  <xsl:function name="cli:fish" as="xs:string">
+    <xsl:param name="cli" as="element(cli)"/>
+    <xsl:variable name="program" select="string($cli/@program)"/>
+    <xsl:variable name="commands" select="$cli/commands/command[not(xs:boolean(@hidden))]"/>
+    <xsl:variable name="default" select="$cli/commands/command[@name = $cli/@default]"/>
+    <xsl:variable name="none" select="cli:fish-quote('not __fish_seen_subcommand_from ' || string-join($commands/@name, ' '))"/>
+    <xsl:sequence select="string-join((
+      '# fish completion for ' || $program || ', generated from spec/cli.xml: ' || $program || ' completions fish &gt; ~/.config/fish/completions/' || $program || '.fish',
+      $commands ! ('complete -c ' || $program || ' -n ' || cli:fish-quote('__fish_use_subcommand') || ' -a ' || @name || ' -d ' || cli:fish-quote(summary)),
+      cli:visible-options($default) ! cli:fish-option(., $none, $program),
+      for $command in $commands except $default
+      let $condition := cli:fish-quote('__fish_seen_subcommand_from ' || $command/@name)
+      let $words := cli:operand-words($command)
+      return (cli:visible-options($command) ! cli:fish-option(., $condition, $program),
+        if (exists($words)) then 'complete -c ' || $program || ' -n ' || $condition || ' -x -a ' || cli:fish-quote(string-join($words, ' ')) else ())), '&#xA;') || '&#xA;'"/>
   </xsl:function>
 
   <xsl:template match="/cli">
@@ -273,5 +402,26 @@ typedef struct {
       @program || ' help COMMAND shows a command''s flags and examples.'), '&#xA;') || '&#xA;'"/>
     <xsl:value-of select="'static const char cli_help[] =&#xA;    ' || cli:string($help) || ';&#xA;'"/>
     <xsl:value-of select="'static const char cli_version[] = ' || cli:string(@program || ' ' || $printed-version || '&#xA;') || ';&#xA;'"/>
+    <xsl:variable name="scripts" select="(['bash', cli:bash(.)], ['zsh', cli:zsh(.)], ['fish', cli:fish(.)])"/>
+    <xsl:text>
+/* What tinyscript completions SHELL prints, a line at a time (one literal would pass C's limit). */
+</xsl:text>
+    <xsl:for-each select="$scripts">
+      <xsl:value-of select="'static const char *const cli_completion_' || ?1 || '[] = {&#xA;'
+        || string-join(tokenize(?2, '&#xA;')[. != ''] ! ('    ' || cli:string(. || '&#xA;') || ',&#xA;')) || '    NULL};&#xA;'"/>
+    </xsl:for-each>
+    <xsl:text>
+typedef struct {
+    const char *shell;
+    const char *const *lines;
+} cli_completion;
+
+static const cli_completion cli_completions[] = {
+</xsl:text>
+    <xsl:for-each select="$scripts">
+      <xsl:value-of select="'    {&quot;' || ?1 || '&quot;, cli_completion_' || ?1 || '},&#xA;'"/>
+    </xsl:for-each>
+    <xsl:text>};
+</xsl:text>
   </xsl:template>
 </xsl:stylesheet>

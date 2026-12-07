@@ -125,6 +125,14 @@
       <operands usage="[COMMAND]" min="0" max="1"/>
       <example command="tinyscript help build">show build's flags</example>
     </command>
+    <command name="completions" action="completions">
+      <summary>Print a shell's tab completion for tinyscript</summary>
+      <operands usage="bash|zsh|fish" min="1" max="1"/>
+      <description>Prints the script that completes tinyscript's commands, flags and their values in the shell named. Load it from the shell's startup file.</description>
+      <example command="source &lt;(tinyscript completions bash)">complete in bash, from ~/.bashrc</example>
+      <example command="tinyscript completions zsh > ~/.zfunc/_tinyscript">install for zsh, with ~/.zfunc on fpath</example>
+      <example command="tinyscript completions fish > ~/.config/fish/completions/tinyscript.fish">install for fish</example>
+    </command>
     <command name="compile" action="compile" hidden="true" replaced-by="tinyscript build">
       <summary>Compile a program to an image</summary>
       <operands usage="FILE" min="1" max="1"/>

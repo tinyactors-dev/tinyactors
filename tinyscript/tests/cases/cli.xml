@@ -6,6 +6,7 @@
       <matches pattern="^  build +Compile a program to an image$"/>
       <matches pattern="^  check +Check that programs compile$"/>
       <matches pattern="^  inspect +Disassemble an image"/>
+      <matches pattern="^  completions +Print a shell's tab completion"/>
       <matches pattern="^ +(run|compile|disassemble) " absent="true"/>
       <matches pattern="^  -e, --eval CODE "/>
       <matches pattern="--entrypoint" absent="true"/>
@@ -178,6 +179,30 @@ export function main(args: string[]) { console.log(args.join("+")); }
     <command args="--version"><matches pattern="^tinyscript [0-9]+\.[0-9]+[0-9A-Za-z.+\-]*$"/></command>
     <command args="-V"><matches pattern="^tinyscript [0-9]"/></command>
     <command args="-V missing.js"><matches pattern="^tinyscript [0-9]"/></command>
+  </case>
+  <case id="cli-completions">
+    <description>completions prints each shell's tab completion: the listed commands and their flags, a choice's values, never a hidden command; another shell is refused.</description>
+    <command args="completions bash">
+      <contains line="true">complete -o filenames -F _tinyscript tinyscript</contains>
+      <contains>compgen -W 'build check inspect help completions'</contains>
+      <contains>build) flags='-o --out -g --debug --target --link --no-link</contains>
+      <contains>--target) COMPREPLY=($(compgen -W 'default bytecode wasm wasm-host'</contains>
+      <matches pattern="disassemble|--entrypoint" absent="true"/>
+    </command>
+    <command args="completions zsh">
+      <matches pattern="^#compdef tinyscript$"/>
+      <contains>'check:Check that programs compile'</contains>
+      <contains>'(-o --out)'{-o,--out}'[write the image to PATH</contains>
+      <contains>completions) _arguments -s '(-h --help)'{-h,--help}'[show this help]' '1:value:(bash zsh fish)'</contains>
+    </command>
+    <command args="completions fish">
+      <contains line="true">complete -c tinyscript -n '__fish_use_subcommand' -a inspect -d 'Disassemble an image, or the image a source compiles to'</contains>
+      <contains>-n '__fish_seen_subcommand_from build' -s o -l out -r -F</contains>
+      <contains>-l target -x -a 'default bytecode wasm wasm-host'</contains>
+      <contains>-n '__fish_seen_subcommand_from help' -x -a 'build check inspect help completions'</contains>
+    </command>
+    <command args="completions tcsh"><exit>failure</exit><stderr>tinyscript: completions takes bash, zsh or fish, not tcsh</stderr></command>
+    <command args="completions"><exit>failure</exit><contains stream="stderr">tinyscript: completions needs a SHELL</contains></command>
   </case>
   <case id="cli-standalone-module">
     <description>A standalone module (build --target wasm-host, linked with the runtime) runs and disassembles as the program it carries; without the runtime beside the tool, build says so.</description>
