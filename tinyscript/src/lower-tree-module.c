@@ -982,6 +982,15 @@ static bool ta_tree_import_call(ta_tree_lowering *lowering, ta_tree_frame *frame
         ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
     if (ir->nodes[options].type != TA_DYNAMIC) options = ta_ir_box(ir, options, site);
     if (entry->namespace == TA_IMPORT_COMPUTED) return ta_tree_computed_import(lowering, (ta_tree_computed_call){values.nodes[0], options, site});
+    if (entry->namespace == TA_IMPORT_SOURCE && entry->type == 2) {
+        uint32_t host = 0;
+        while (host < lowering->compilation->source_count &&
+               !ta_equal(lowering->compilation->sources[host].name, ta_text("tinyscript:module-source.ts"))) ++host;
+        uint32_t made = host < lowering->compilation->source_count ? ta_find_function(program, host, ta_text("hostSource")) : UINT32_MAX;
+        if (made == UINT32_MAX) return false;
+        return ta_tree_push(lowering, ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
+            .definition = made, .type = program->functions[made].result_type, .site = site}));
+    }
     if (entry->namespace == TA_IMPORT_SOURCE) {
         uint32_t source_import = ta_find_function(program, program->import_helper - 1, ta_text("sourceImport"));
         uint32_t specifier = values.nodes[0];

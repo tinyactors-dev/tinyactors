@@ -183,8 +183,10 @@ static uint8_t ta_declares(ta_resolve_walk *walk, const ta_node_view *view, uint
     if (view->field == TA_GRAMMAR_FIELD_name &&
         (view->parent == TA_GRAMMAR_function_expression || view->parent == TA_GRAMMAR_class_expression))
         return 1 + TA_BIND_SELF;
-    /* A default import: an identifier of the clause (JavaScript) or of import_default_name (TypeScript). */
-    if (view->parent == TA_GRAMMAR_import_clause || view->parent == TA_GRAMMAR_import_default_name) return 1 + TA_BIND_IMPORT;
+    /* A default import: an identifier of the clause (JavaScript) or of import_default_name (TypeScript);
+     * an import source's binding, the statement's own identifier. */
+    if (view->parent == TA_GRAMMAR_import_clause || view->parent == TA_GRAMMAR_import_default_name ||
+        view->parent == TA_GRAMMAR_import_statement) return 1 + TA_BIND_IMPORT;
     /* A TypeScript enum's name, as tsc's emit binds it: a var in a function's body or at the top
      * level, a let in a block (lower-tree-enum.c); a const enum's binds nothing. */
     if (view->field == TA_GRAMMAR_FIELD_name && view->parent == TA_GRAMMAR_enum_declaration) {

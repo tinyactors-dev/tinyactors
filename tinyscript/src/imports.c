@@ -219,6 +219,23 @@ const uint8_t ta_compiler_source[] =
     "export function evaluateScript(source:unknown):unknown{return evaluateSource(source);}"
     "export function createRealm():unknown{return createRealmSource();}";
 
+/* %AbstractModuleSource% (source phase imports, 28.4): a function that throws, called or
+ * constructed, whose prototype's @@toStringTag getter answers a module source's class name; and the
+ * one module source this host provides, \"<module source>\"'s (a TinyscriptModuleSource). Read only
+ * by a program that imports a source phase or names the module. */
+static const uint8_t ta_module_source_source[] =
+    "const names=new WeakMap<object,string>();"
+    "function AbstractModuleSource():any{throw new TypeError(\"%AbstractModuleSource% is not a constructor\");}"
+    "Object.defineProperty(AbstractModuleSource,\"prototype\",{writable:false});"
+    "const tag:any={get [Symbol.toStringTag](){return names.get(this as any);}};"
+    "Object.defineProperty(AbstractModuleSource.prototype,Symbol.toStringTag,"
+    "{get:Object.getOwnPropertyDescriptor(tag,Symbol.toStringTag)!.get,enumerable:false,configurable:true});"
+    "export{AbstractModuleSource};"
+    "const TinyscriptModuleSource=Object.create(AbstractModuleSource.prototype);"
+    "export const moduleSource=Object.create(TinyscriptModuleSource);"
+    "names.set(moduleSource,\"TinyscriptModuleSource\");"
+    "export async function hostSource():Promise<any>{return moduleSource;}";
+
 /* The source a module specifier (a string node) names: a builtin, a source already read, or one
  * the request resolves; UINT32_MAX for none. */
 static uint32_t ta_subpath_import(const ta_module_reader *reader, ta_specifier specifier, bool dynamic);
@@ -239,6 +256,7 @@ uint32_t ta_import_path(const ta_module_reader *reader, ta_specifier specifier, 
     static const struct { const char *specifier, *name; const uint8_t *text; size_t length; } builtins[] = {
         {"tinyscript:host", "tinyscript:host.ts", ta_host_source, sizeof ta_host_source - 1},
         {"tinyscript:compiler", "tinyscript:compiler.ts", ta_compiler_source, sizeof ta_compiler_source - 1},
+        {"tinyscript:module-source", "tinyscript:module-source.ts", ta_module_source_source, sizeof ta_module_source_source - 1},
     };
     ta_compilation *compilation = reader->compilation;
     for (unsigned k = 0; k < sizeof builtins / sizeof builtins[0]; ++k) {
@@ -1421,6 +1439,16 @@ bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node
         ta_dynamic_import *entry = ta_allocate(program->scratch, sizeof *entry, _Alignof(ta_dynamic_import));
         if (!entry) return ta_limit(&place, "imports exceed compilation workspace");
         if (!ta_import_helper(reader)) return false;
+        ta_bytes quoted = ta_node_symbol(&specifier) == TA_GRAMMAR_string ? ta_node_text(reader->tree, &specifier) : ta_text("");
+        if (quoted.length == 17 && ta_equal((ta_bytes){quoted.data + 1, 15}, ta_text("<module source>"))) {
+            /* The host's one module source (type 2): its module evaluated with the importer's. */
+            uint32_t host = ta_import_path(reader, (ta_specifier){ta_text("\"tinyscript:module-source\""), ta_node_start(&specifier)}, false);
+            if (host == UINT32_MAX || !ta_add_dependency(reader, host)) return false;
+            *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_SOURCE, 2};
+            program->dynamic_imports = entry;
+            program->evaluate_modules = true;
+            return true;
+        }
         uint32_t source = ta_node_symbol(&specifier) == TA_GRAMMAR_string ? ta_import_source(reader, &specifier, true) : 0;
         if (source == UINT32_MAX && reader->compilation->status != TA_TINYSCRIPT_OK) return false;
         *entry = (ta_dynamic_import){program->dynamic_imports, reader->tree->source, ta_node_start(node), TA_IMPORT_SOURCE,
@@ -1567,18 +1595,23 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
 {
     ta_program *program = reader->program;
     uint32_t start = program->import_count;
-    bool type_only = false, bindings = false, has_source = false, has_attributes = false, deferred = false;
+    bool type_only = false, bindings = false, has_source = false, has_attributes = false, deferred = false, phased = false;
     uint32_t namespace_import = UINT32_MAX;
     ta_syntax_node child = *statement, specifier = *statement, attributes = *statement;
     if (!ta_plain_keywords(reader, statement)) return false;
     for (bool more = ta_node_first(&child); more; more = ta_node_next(&child)) {
         ta_grammar_symbol symbol = ta_node_symbol(&child);
         if (symbol == TA_GRAMMAR_kw_type) type_only = true;
-        /* An import phase: import source binds no namespace to read with, and is refused here;
+        /* An import phase: import source x binds its module's source (ta_source_phase_module);
          * import defer * as ns binds its module's deferred namespace object (ta_deferred_module). */
         else if (symbol == TA_GRAMMAR_kw_source) {
-            ta_place place = ta_reader_place(reader, ta_node_start(&child));
-            return ta_error(&place, "import source is not supported");
+            phased = true;
+        } else if (symbol == TA_GRAMMAR_identifier && phased) {
+            ta_import *item = ta_new_import(reader, ta_node_start(&child));
+            if (!item) return false;
+            item->original = ta_text("moduleSource");
+            if (!ta_import_binding(reader, &child, &item->name)) return false;
+            bindings = true;
         } else if (symbol == TA_GRAMMAR_kw_defer) {
             deferred = true;
         } else if (symbol == TA_GRAMMAR_namespace_import) { /* import defer's, outside a clause. */
@@ -1637,6 +1670,20 @@ bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement)
         used = ta_value_used(reader, program->imports[index].name);
     if (type_only || (bindings && program->import_count == start) || !used) {
         program->import_count = start;
+        return true;
+    }
+    if (phased) {
+        /* GetModuleSource (source phase imports): the host's one module source, which
+         * "<module source>" names; a source text module has none, which is a SyntaxError of linking. */
+        place.offset = ta_node_start(&specifier);
+        ta_bytes quoted = ta_node_text(reader->tree, &specifier);
+        bool host = quoted.length == 17 && ta_equal((ta_bytes){quoted.data + 1, 15}, ta_text("<module source>"));
+        uint32_t found = host ? ta_import_path(reader, (ta_specifier){ta_text("\"tinyscript:module-source\""), place.offset}, false) :
+            ta_import_source(reader, &specifier, false);
+        if (found == UINT32_MAX) return ta_error(&place, "import must name a supplied relative JS or TS file");
+        if (!host) return ta_early_error(&place, "a source text module has no source phase");
+        if (!ta_add_dependency(reader, found)) return false;
+        for (uint32_t index = start; index < program->import_count; ++index) program->imports[index].target = found;
         return true;
     }
     uint32_t source = ta_import_source(reader, &specifier, false);
@@ -2420,10 +2467,10 @@ bool ta_namespace_text(ta_compilation *compilation, ta_program *program, uint32_
     size_t base = path.length;
     while (base && path.data[base - 1] != '/') --base;
     uint8_t relative[256];
-    ta_bytes specifier = ta_text(compilation->sources[target].text.data == ta_compiler_source ?
-        "tinyscript:compiler" : "tinyscript:host");
-    if (compilation->sources[target].text.data != ta_host_source &&
-        compilation->sources[target].text.data != ta_compiler_source) {
+    const uint8_t *builtin = compilation->sources[target].text.data;
+    ta_bytes specifier = ta_text(builtin == ta_compiler_source ? "tinyscript:compiler" :
+        builtin == ta_module_source_source ? "tinyscript:module-source" : "tinyscript:host");
+    if (builtin != ta_host_source && builtin != ta_compiler_source && builtin != ta_module_source_source) {
         if (path.length - base > sizeof relative - 2) return ta_error(&at, "module name too long for its namespace");
         relative[0] = '.';
         relative[1] = '/';

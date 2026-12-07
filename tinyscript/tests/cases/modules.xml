@@ -584,6 +584,20 @@ export async function main() {
 }</file>
     <command args="run orders/main.js"><stdout>[0,"Deferred Module",null,0,42,"pricing",true,true,false]</stdout></command>
   </case>
+  <case id="import-source-host">
+    <description>import source x from "&lt;module source&gt;" and import.source("&lt;module source&gt;") bind the host's one module source, an instance of %AbstractModuleSource% (tinyscript:module-source), whose constructor throws; a source text module has no source phase, a SyntaxError.</description>
+    <file name="sources/main.js">import source x from "&lt;module source&gt;";
+import { AbstractModuleSource } from "tinyscript:module-source";
+export async function main() {
+  let threw = "";
+  try { new AbstractModuleSource(); } catch (error) { threw = error.constructor.name; }
+  const again = await import.source("&lt;module source&gt;");
+  return [x instanceof AbstractModuleSource, x[Symbol.toStringTag], again === x, threw];
+}</file>
+    <file name="sources/text.js">import source y from "./main.js";</file>
+    <command args="run sources/main.js"><stdout>[true,"TinyscriptModuleSource",true,"TypeError"]</stdout></command>
+    <command args="run sources/text.js"><exit>failure</exit><contains stream="stderr">a source text module has no source phase</contains></command>
+  </case>
   <case id="import-source-call">
     <description>import.source() converts its specifier when it is called, then rejects: with a SyntaxError for a module of the program (a source text module has no source phase), with a TypeError for a specifier that names none, and with the conversion's own error when that throws.</description>
     <file name="phases/plugin.js">export const plugin = 1;</file>

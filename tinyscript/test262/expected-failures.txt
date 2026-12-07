@@ -8,16 +8,6 @@ annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
 
-# built-ins/AbstractModuleSource: 8 failing (runtime-error 8); most often uncaught exception: ReferenceError: $262 is not defined
-built-ins/AbstractModuleSource/length.js
-built-ins/AbstractModuleSource/name.js
-built-ins/AbstractModuleSource/proto.js
-built-ins/AbstractModuleSource/prototype.js
-built-ins/AbstractModuleSource/prototype/Symbol.toStringTag.js
-built-ins/AbstractModuleSource/prototype/constructor.js
-built-ins/AbstractModuleSource/prototype/proto.js
-built-ins/AbstractModuleSource/throw-from-constructor.js
-
 # built-ins/AggregateError: 6 failing (runtime-error 6); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/AggregateError/message-method-prop-cast.js
 built-ins/AggregateError/message-tostring-abrupt-symbol.js
@@ -1271,8 +1261,7 @@ language/literals/regexp/S7.8.5_A1.4_T2.js
 language/literals/regexp/S7.8.5_A2.1_T2.js
 language/literals/regexp/S7.8.5_A2.4_T2.js
 
-# language/module-code: 25 failing (4 run now: unsupported 4; 21 not run); most often reexport-source-binding_FIXTURE.js: outside the supported profile: import defer and import source are not supported
-language/module-code/ambiguous-export-bindings/namespace-unambiguous-if-import-source-and-export.js
+# language/module-code: 22 failing (1 run now: unsupported 1; 21 not run); most often import-source-binding-name-2_FIXTURE.js: outside the supported profile: no package of this name in a node_modules at or above the module
 language/module-code/early-dup-export-star-as-dflt.js
 language/module-code/early-export-ill-formed-string.js
 language/module-code/export-expname-from-as-unpaired-surrogate.js
@@ -1284,8 +1273,6 @@ language/module-code/instn-iee-err-circular-as.js
 language/module-code/instn-named-bndng-dflt-fun-anon.js
 language/module-code/instn-named-bndng-dflt-gen-anon.js
 language/module-code/source-phase-import/import-source.js
-language/module-code/source-phase-import/reexport-source-binding-named-import.js
-language/module-code/source-phase-import/reexport-source-binding-namespace-get.js
 language/module-code/top-level-await/async-module-does-not-block-sibling-modules.js
 language/module-code/top-level-await/await-dynamic-import-rejection.js
 language/module-code/top-level-await/await-dynamic-import-resolution.js

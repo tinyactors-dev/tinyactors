@@ -93,6 +93,13 @@ for test in "$@"; do
     # INTERPRETING.md: the host defines print.
     printf 'function print(message) { console.log(message); }\n' > "$work/print.js"
     append "$work/print.js" host:print
+    # A module test that names $262 gets host-262.js's too, imported, with the host's
+    # %AbstractModuleSource% (tinyscript:module-source), which source phase imports' tests read.
+    if test "$module" = yes && grep -q '\$262' "$source"; then
+        cp "$here/host-262.js" "$work/case/host-262.js"
+        printf 'import { host262 as $host262 } from "./host-262.js";\nimport { AbstractModuleSource as $abstractModuleSource } from "tinyscript:module-source";\n$host262().AbstractModuleSource = $abstractModuleSource;\n' > "$work/host.js"
+        append "$work/host.js" host:262
+    fi
     append "$harness/assert.js" assert.js
     append "$harness/sta.js" sta.js
     test "$async" = yes && append "$harness/doneprintHandle.js" doneprintHandle.js
@@ -113,8 +120,14 @@ for test in "$@"; do
             > "$work/stdout" 2> "$work/stderr")
     else
         cp "$here/host-262.js" "$work/case/host-262.js"
+        # A Script test that names AbstractModuleSource gets the host's %AbstractModuleSource% on $262.
+        host=host-262.js#host262
+        if grep -q AbstractModuleSource "$source"; then
+            printf 'import { host262 } from "./host-262.js";\nimport { AbstractModuleSource } from "tinyscript:module-source";\nexport function sourced() { const made = host262(); made.AbstractModuleSource = AbstractModuleSource; return made; }\n' > "$work/case/host-source.js"
+            host=host-source.js#sourced
+        fi
         (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run ${candidates:+--import-candidates "$candidates"} ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} \
-            --script --global '$host262=host-262.js#host262' "$name" > "$work/stdout" 2> "$work/stderr")
+            --script --global "\$host262=$host" "$name" > "$work/stdout" 2> "$work/stderr")
     fi
     status=$?
 
