@@ -66,14 +66,11 @@ static bool ta_setlike_get(ta_tinyscript_executor *state, ta_frame *driver, cons
     return ta_setlike_steps_on(state, driver, &(ta_driver_input){TA_DRIVER_INPUT_RETURNED, read->step, value});
 }
 
-/* A member read by its ASCII name (size, has, keys, return), as a ta_driver_get step. */
-typedef struct { ta_binary64 object; const char *name; uint32_t step; } ta_setlike_member;
-
-static bool ta_setlike_get_named(ta_tinyscript_executor *state, ta_frame *driver, const ta_setlike_member *member)
+/* has, keys and return are read by a native's name (Set.prototype.has, Map.prototype.keys,
+ * Generator.prototype.return), which allocates nothing. */
+static ta_binary64 ta_setlike_name(unsigned native)
 {
-    if (!ta_ascii_value(state, ta_text(member->name))) return false;
-    ta_binary64 name = ta_pop_slot(state);
-    return ta_setlike_get(state, driver, &(ta_setlike_read){member->object, name, member->step});
+    return ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + (int32_t)native);
 }
 
 static bool ta_setlike_answer(ta_tinyscript_executor *state, ta_frame *driver, bool answer)
@@ -133,7 +130,7 @@ static bool ta_setlike_value(ta_tinyscript_executor *state, ta_frame *driver, co
     if (!self || !ta_setlike_key(state, input->value, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     bool mine = ta_set_has(self, &key);
     if ((mode == TA_SETLIKE_SUPERSET && !mine) || (mode == TA_SETLIKE_DISJOINT && mine))
-        return ta_setlike_get_named(state, driver, &(ta_setlike_member){locals[TA_SETLIKE_ITERATOR], "return",
+        return ta_setlike_get(state, driver, &(ta_setlike_read){locals[TA_SETLIKE_ITERATOR], ta_setlike_name(TA_NATIVE_GENERATOR_RETURN),
             ta_setlike_step(mode, TA_SETLIKE_CLOSE_METHOD)});
     if (mode != TA_SETLIKE_SUPERSET && mode != TA_SETLIKE_DISJOINT) {
         ta_ordered_table *result = ta_setlike_table(state, locals[TA_SETLIKE_RESULT]);
@@ -186,7 +183,10 @@ static bool ta_setlike_steps_on(ta_tinyscript_executor *state, ta_frame *driver,
         case TA_SETLIKE_START: {
             ta_binary64 other = locals[TA_SETLIKE_OTHER];
             if (!ta_object_type(ta_tag_kind(other.bits))) return ta_language_error(state, TA_ERROR_TYPEERROR, "The set-like argument is not an object");
-            return ta_setlike_get_named(state, driver, &(ta_setlike_member){other, "size", ta_setlike_step(mode, TA_SETLIKE_SIZE_GOT)});
+            /* size names no native, so it is read by a string made of its ASCII name. */
+            if (!ta_ascii_value(state, ta_text("size"))) return false;
+            ta_binary64 size = ta_pop_slot(state);
+            return ta_setlike_get(state, driver, &(ta_setlike_read){other, size, ta_setlike_step(mode, TA_SETLIKE_SIZE_GOT)});
         }
         case TA_SETLIKE_SIZE_GOT: case TA_SETLIKE_SIZE_NUMBER: {
             if (phase == TA_SETLIKE_SIZE_GOT && ta_object_type(ta_tag_kind(value.bits)))
@@ -200,12 +200,12 @@ static bool ta_setlike_steps_on(ta_tinyscript_executor *state, ta_frame *driver,
             if (size > -9e18 && size < 9e18) size = (double)(int64_t)size; /* ToIntegerOrInfinity: truncated; ±Infinity kept. */
             if (size < 0) return ta_language_error(state, TA_ERROR_RANGEERROR, "The set-like's size is negative");
             locals[TA_SETLIKE_SIZE].number = size + 0.0;
-            return ta_setlike_get_named(state, driver, &(ta_setlike_member){locals[TA_SETLIKE_OTHER], "has", ta_setlike_step(mode, TA_SETLIKE_HAS_GOT)});
+            return ta_setlike_get(state, driver, &(ta_setlike_read){locals[TA_SETLIKE_OTHER], ta_setlike_name(TA_NATIVE_SET_HAS), ta_setlike_step(mode, TA_SETLIKE_HAS_GOT)});
         }
         case TA_SETLIKE_HAS_GOT:
             if (!ta_callable(value)) return ta_language_error(state, TA_ERROR_TYPEERROR, "The set-like's has is not a function");
             locals[TA_SETLIKE_HAS] = value;
-            return ta_setlike_get_named(state, driver, &(ta_setlike_member){locals[TA_SETLIKE_OTHER], "keys", ta_setlike_step(mode, TA_SETLIKE_KEYS_GOT)});
+            return ta_setlike_get(state, driver, &(ta_setlike_read){locals[TA_SETLIKE_OTHER], ta_setlike_name(TA_NATIVE_PROTO_MAP_KEYS), ta_setlike_step(mode, TA_SETLIKE_KEYS_GOT)});
         case TA_SETLIKE_KEYS_GOT:
             if (!ta_callable(value)) return ta_language_error(state, TA_ERROR_TYPEERROR, "The set-like's keys is not a function");
             locals[TA_SETLIKE_KEYS] = value;
