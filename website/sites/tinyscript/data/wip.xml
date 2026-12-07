@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Written by mise run wip (or validate) from tinyscript's plan at the branch's newest commit: do not edit. -->
 <board xmlns="https://www.tinyactors.dev/ns/board">
-  <about>tinyscript's work packets at commit 0882661e of 2026-12-07, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
+  <about>tinyscript's work packets at commit 769f0527 of 2026-12-07, read from the plan in spec/tinyscript.xml; a packet is doing when a commit of the day before names it</about>
   <status id="doing" tone="running">Doing</status>
   <status id="todo" tone="waiting">To do</status>
   <status id="done" tone="done">Done</status>
@@ -1710,7 +1710,7 @@
     </card>
   </group>
   <group id="p5" title="Unified precompiled bytecode built-ins">
-    <card id="p5-wide-intrinsics" status="todo">
+    <card id="p5-wide-intrinsics" status="done">
       <title>Widen intrinsic ids from uint8_t (256 full) to uint16_t</title>
       <field label="Now">All 256 intrinsic ids (0..255) in spec/tinyscript.xml are in use, spec/tinyscript.xsd types intrinsic/@id as xs:unsignedByte, spec/instructions.xsl emits uint8_t intrinsic tables, and runtime.h/wasm.c/interpreter.c/builtin-string.c/native.c/lower-tree-*.c hold intrinsic ids in uint8_t. Adding any privileged leaf intrinsic past 255 fails validation and truncates ids.</field>
       <field label="Then">Intrinsic ids widen cleanly to uint16_t across the schema, generators, compiler, runtime, and wasm-host without changing the binary .bc or .wasm wire format (ta_bc_op.aux and program-&gt;intrinsics are already uint16_t, and WASM imports bind by name).</field>
@@ -1726,8 +1726,9 @@
       </list>
       <field label="Gates">g-instructions, g-test262, g-w3c</field>
       <field label="Decisions">d-wide-ids, d-bc-builtins</field>
+      <link label="Landed" href="https://github.com/tinyactors-dev/tinyactors/commit/fc252296a2f3">fc252296</link>
     </card>
-    <card id="p5-bc-builtins-core" status="todo">
+    <card id="p5-bc-builtins-core" status="doing">
       <title>Precompiled privileged bytecode built-ins pipeline, program/module split, and sync pilot</title>
       <field label="Now">Reentrant built-ins rely on 24 handwritten C driver state machines (driver.c) and runtime-compiled guest visitors (ta_build_visitors). state-&gt;module conflates the session's invariant user program with the active code module, ta_linked_bridge requires state-&gt;linked != NULL, and lower-tree.c:1330 refuses library functions used as values.</field>
       <field label="Then">A build-time host tool compiles builtins/*.ts into static const register bytecode (build/builtins-bc.inc) with zero runtime compile cost and zero bytes per idle session; state-&gt;program is cleanly separated from executing state-&gt;module; static const ta_bridge_function and TA_BUILTINS_FLAG closures support arbitrary nested User-Builtin-User calls, async resume, realms, error sites, and wasm-host; and a sync pilot (sync Invoke/dispose in builtins/invoke.ts) proves the whole pipeline end-to-end.</field>
