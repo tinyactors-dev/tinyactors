@@ -89,7 +89,7 @@ static int runtime_compiler(regions memory)
         if (!round) passed = passed && paced_compile(realm, &count);
         /* UNSUPPORTED ends the realm: one such case a round. */
         static const char cap[] = "compiling at run time a source above 256 KiB";
-        passed = passed && check(run_to_end(realm, (slot_call){.name = round ? "huge" : "bigint", .slot = 0}, &out) == TA_TINYSCRIPT_UNSUPPORTED &&
+        passed = passed && check(run_to_end(realm, (slot_call){.name = round ? "huge" : "imports", .slot = 0}, &out) == TA_TINYSCRIPT_UNSUPPORTED &&
             (!round || (out.message.length == sizeof cap - 1 && memcmp(out.message.data, cap, sizeof cap - 1) == 0)),
             round ? "a source above the cap is UNSUPPORTED" : "a body a linked image cannot hold is UNSUPPORTED");
         ta_tinyscript_close_realm(realm);

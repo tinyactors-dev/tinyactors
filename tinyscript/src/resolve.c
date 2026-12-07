@@ -130,6 +130,13 @@ static ta_bytes ta_node_text(const ta_resolve_walk *walk, const ta_node_view *vi
     return (ta_bytes){walk->text.data + view->start, view->end - view->start};
 }
 
+/* Whether the scope is a ShadowRealm evaluation's own, inside the top level's (ta_open): a top-level
+ * function declared there is the top level's, as a var is. */
+static bool ta_evaluation_scope(const ta_resolved_scope *scope)
+{
+    return scope->kind == TA_SCOPE_BLOCK && scope->symbol == TA_GRAMMAR_program;
+}
+
 /* The scope a var or a function's own declaration belongs to: the nearest function's or the module's. */
 static uint32_t ta_variable_scope(const ta_resolve_walk *walk, uint32_t scope)
 {
@@ -173,6 +180,7 @@ static uint8_t ta_declares(ta_resolve_walk *walk, const ta_node_view *view, uint
         return 1 + TA_BIND_PARAMETER;
     if (view->field == TA_GRAMMAR_FIELD_name && view->parent == TA_GRAMMAR_function_declaration) {
         *scope = walk->out->scopes[walk->scope].parent;
+        if (ta_evaluation_scope(&walk->out->scopes[*scope])) *scope = walk->out->scopes[*scope].parent;
         return 1 + TA_BIND_FUNCTION;
     }
     if (view->field == TA_GRAMMAR_FIELD_name &&
@@ -1052,6 +1060,21 @@ static void ta_enter_context(ta_resolve_walk *walk, const ta_node_view *view)
     if (view->parent == TA_GRAMMAR_for_in_of && view->field != TA_GRAMMAR_FIELD_left) frame->for_head = false;
 }
 
+/* A scope of kind the node opens, the walk's from here: the declare walk adds it, the resolve walk
+ * steps past it in the same order. */
+static void ta_open_scope(ta_resolve_walk *walk, const ta_node_view *view, uint32_t kind)
+{
+    ta_resolved_source *out = walk->out;
+    uint32_t index;
+    if (walk->phase == TA_WALK_DECLARE) {
+        index = out->scope_count++;
+        out->scopes[index] = (ta_resolved_scope){.start = view->start, .end = view->end, .symbol = (uint16_t)view->symbol,
+            .kind = (uint8_t)kind, .parent = walk->scope, .function = walk->function, .first_binding = TA_RESOLVE_NONE};
+    } else index = walk->scopes_seen++;
+    walk->frames[walk->depth].scope = index;
+    walk->scope = index;
+}
+
 static bool ta_open(ta_resolve_walk *walk, const ta_node_view *view)
 {
     ta_resolved_source *out = walk->out;
@@ -1076,17 +1099,12 @@ static bool ta_open(ta_resolve_walk *walk, const ta_node_view *view)
         frame->function = index;
         walk->function = index;
     }
-    if (opening.scope_kind != TA_RESOLVE_NONE) {
-        uint32_t index;
-        if (walk->phase == TA_WALK_DECLARE) {
-            index = out->scope_count++;
-            out->scopes[index] = (ta_resolved_scope){.start = view->start, .end = view->end, .symbol = (uint16_t)view->symbol,
-                .kind = (uint8_t)opening.scope_kind, .parent = walk->scope, .function = walk->function,
-                .first_binding = TA_RESOLVE_NONE};
-        } else index = walk->scopes_seen++;
-        frame->scope = index;
-        walk->scope = index;
-    }
+    if (opening.scope_kind != TA_RESOLVE_NONE) ta_open_scope(walk, view, opening.scope_kind);
+    /* ShadowRealm's evaluate: the Script's let, const and class bind in a scope of the evaluation's
+     * own inside the top level's (GetShadowRealmContext's lexEnv), its vars and functions at the top
+     * level (ta_evaluation_scope). */
+    if (opening.scope_kind == TA_SCOPE_MODULE && !walk->module && walk->request->compilation->wrapped.evaluation)
+        ta_open_scope(walk, view, TA_SCOPE_BLOCK);
     if (walk->phase == TA_WALK_DECLARE && ta_class_symbol(view->symbol)) {
         ta_inferred name = ta_inferred_name(walk, view->symbol);
         out->classes[out->class_count++] = (ta_resolved_class){.start = view->start, .end = view->end,
@@ -1687,6 +1705,17 @@ static bool ta_resolve_lexical(const ta_resolved_source *resolved, const ta_reso
 static uint32_t ta_resolve_duplicate(const ta_resolved_source *resolved, uint32_t scope)
 {
     if (resolved->scopes[scope].kind == TA_SCOPE_CLASS) return TA_RESOLVE_NONE;
+    /* An evaluation's let, const or class and a top-level function of one name (16.1.1: the Script's
+     * lexically and var-declared names); a var's is ta_resolve_var_conflict's. */
+    if (ta_evaluation_scope(&resolved->scopes[scope])) {
+        const ta_resolved_scope *top = &resolved->scopes[resolved->scopes[scope].parent];
+        for (uint32_t one = resolved->scopes[scope].first_binding; one != TA_RESOLVE_NONE; one = resolved->bindings[one].next)
+            for (uint32_t two = top->first_binding; two != TA_RESOLVE_NONE; two = resolved->bindings[two].next)
+                if (resolved->bindings[two].kind == TA_BIND_FUNCTION &&
+                    ta_resolve_same_name(resolved->bindings[one].name, resolved->bindings[two].name))
+                    return resolved->bindings[one].start > resolved->bindings[two].start ?
+                        resolved->bindings[one].start : resolved->bindings[two].start;
+    }
     for (uint32_t one = resolved->scopes[scope].first_binding; one != TA_RESOLVE_NONE; one = resolved->bindings[one].next) {
         const ta_resolved_binding *first = &resolved->bindings[one];
         if (!ta_resolve_lexical(resolved, first)) continue;

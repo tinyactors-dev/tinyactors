@@ -17,7 +17,10 @@
 enum { TA_SHADOW_TARGET = 1, TA_SHADOW_CALLER, TA_SHADOW_INNER, TA_SHADOW_ARGUMENTS, TA_SHADOW_INDEX, TA_SHADOW_VALUE, TA_SHADOW_LENGTH };
 /* Its steps: the arguments' wrapping, the target's call, the evaluation, and a callable's length and
  * name read. */
-enum { TA_SHADOW_WRAP_ARGUMENTS = 1, TA_SHADOW_CALLED, TA_SHADOW_EVALUATED, TA_SHADOW_GOT_LENGTH, TA_SHADOW_GOT_NAME };
+enum {
+    TA_SHADOW_WRAP_ARGUMENTS = 1, TA_SHADOW_CALLED, TA_SHADOW_EVALUATED, TA_SHADOW_HAS_LENGTH, TA_SHADOW_GOT_LENGTH, TA_SHADOW_GOT_NAME,
+    TA_SHADOW_IMPORT_SPECIFIER, /* importValue's ToString(specifier), a call of String; the export name in TA_SHADOW_TARGET. */
+};
 /* A WrappedFunction's state: its target and its realm. */
 enum { TA_WRAPPED_TARGET, TA_WRAPPED_REALM, TA_WRAPPED_WIDTH };
 
@@ -52,16 +55,21 @@ bool ta_shadow_realm_construct(ta_tinyscript_executor *state, const ta_registry_
     return ta_push_slot(state, ta_pack_value(TA_RECORD, handle));
 }
 
-/* importValue: its receiver and export name checked, the import refused (a module loaded into the
- * realm is not built). evaluate reaches here only without its driver. */
+/* evaluate and importValue run on the driver (ta_shadow_realm_start); a call reaches here only
+ * without it. */
 bool ta_shadow_realm_method(ta_tinyscript_executor *state, const ta_registry_call *call)
 {
     uint32_t realm;
     if (!ta_shadow_realm_of(state, call->receiver, &realm))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "ShadowRealm method called on an incompatible receiver");
-    if (call->id != TA_NATIVE_PROTO_SHADOWREALM_IMPORTVALUE) return ta_unsupported(state, "ShadowRealm.prototype.evaluate reached without its driver");
-    if (call->args.count < 2 || ta_tag_kind(call->args.values[1].bits) != TA_STRING)
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "importValue: the export name is not a string");
+    return ta_unsupported(state, "a ShadowRealm method reached without its driver");
+}
+
+/* importValue after ToString(specifier): a TypeError for an export name that is no string, then the
+ * import refused (a module instance of the realm's own is not built). */
+static bool ta_shadow_import_named(ta_tinyscript_executor *state, ta_binary64 export_name)
+{
+    if (ta_tag_kind(export_name.bits) != TA_STRING) return ta_language_error(state, TA_ERROR_TYPEERROR, "importValue: the export name is not a string");
     return ta_unsupported(state, "ShadowRealm.prototype.importValue: importing a module into a realm");
 }
 
@@ -110,6 +118,7 @@ static bool ta_shadow_wrapping_arguments(ta_tinyscript_executor *state, const ta
 }
 
 static bool ta_shadow_arguments(ta_tinyscript_executor *state, ta_frame *driver);
+static bool ta_shadow_length_owned(ta_tinyscript_executor *state, ta_frame *driver, bool owned);
 
 /* A read of the callable's length or name (Get), its value answered in C or requested. */
 typedef struct { const char *key; uint32_t step; ta_binary64 *value; } ta_shadow_read;
@@ -175,6 +184,26 @@ static bool ta_shadow_wrap_callable(ta_tinyscript_executor *state, ta_frame *dri
     if (!ta_callable(driver->locals[TA_SHADOW_VALUE]))
         return ta_shadow_throw(state, driver, (ta_shadow_error){ta_shadow_realm_operand(driver, TA_SHADOW_CALLER),
             "A value that crosses a ShadowRealm's boundary must be a primitive or a function"});
+    /* HasOwnProperty(Target, "length"): a proxy's getOwnPropertyDescriptor trap is a request. */
+    ta_binary64 function = driver->locals[TA_SHADOW_VALUE];
+    if (ta_proxy_object(state, function)) {
+        if (!ta_ascii_value(state, ta_text("length"))) return false;
+        const ta_binary64 arguments[2] = {function, ta_pop_slot(state)};
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR),
+            ta_pack_value(TA_VOID, 0), arguments, 2, TA_SHADOW_HAS_LENGTH});
+    }
+    ta_binary64 backing = function;
+    if (!ta_function_properties(state, &backing)) return false;
+    const ta_record *record = ta_record_at(state, ta_unpack_scalar(backing));
+    ta_key key = ta_fixed_key(TA_FIELD_LENGTH);
+    uint64_t word;
+    return ta_shadow_length_owned(state, driver, record && ta_record_own(record, &key, &word));
+}
+
+/* The length read when the target has it as its own property, else 0. */
+static bool ta_shadow_length_owned(ta_tinyscript_executor *state, ta_frame *driver, bool owned)
+{
+    if (!owned) return ta_shadow_measured(state, driver, ta_pack_value(TA_NUMBER, 0));
     ta_binary64 length;
     ta_driver_got got = ta_shadow_get(state, driver, (ta_shadow_read){"length", TA_SHADOW_GOT_LENGTH, &length});
     if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
@@ -207,14 +236,19 @@ static bool ta_shadow_arguments(ta_tinyscript_executor *state, ta_frame *driver)
 bool ta_shadow_realm_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
 {
     uint32_t caller = ta_shadow_realm_operand(driver, TA_SHADOW_CALLER);
+    if (input->step == TA_SHADOW_IMPORT_SPECIFIER) { /* ToString's abrupt completion is the caller's own. */
+        if (input->how == TA_DRIVER_INPUT_THREW) return ta_driver_throw(state, driver, input->value);
+        return ta_shadow_import_named(state, driver->locals[TA_SHADOW_TARGET]);
+    }
     if (input->how == TA_DRIVER_INPUT_THREW) {
-        if (input->step == TA_SHADOW_GOT_LENGTH || input->step == TA_SHADOW_GOT_NAME)
+        if (input->step == TA_SHADOW_HAS_LENGTH || input->step == TA_SHADOW_GOT_LENGTH || input->step == TA_SHADOW_GOT_NAME)
             return ta_shadow_throw(state, driver, (ta_shadow_error){caller, "Wrapping a function across a ShadowRealm's boundary threw"});
         return ta_shadow_throw(state, driver, (ta_shadow_error){caller, "An error crossed a ShadowRealm's boundary"});
     }
     switch (input->step) {
         case TA_SHADOW_WRAP_ARGUMENTS: return ta_shadow_arguments(state, driver);
         case TA_SHADOW_CALLED: case TA_SHADOW_EVALUATED: return ta_shadow_result(state, driver, input->value);
+        case TA_SHADOW_HAS_LENGTH: return ta_shadow_length_owned(state, driver, ta_tag_kind(input->value.bits) != TA_VOID);
         case TA_SHADOW_GOT_LENGTH: return ta_shadow_measured(state, driver, input->value);
         case TA_SHADOW_GOT_NAME: return ta_shadow_named(state, driver, input->value);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
@@ -245,6 +279,21 @@ bool ta_shadow_realm_start(ta_tinyscript_executor *state, const ta_iterator_meth
         [TA_SHADOW_INDEX - 1] = ta_pack_value(TA_NUMBER, 0), [TA_SHADOW_VALUE - 1] = undefined, [TA_SHADOW_LENGTH - 1] = undefined,
     };
     bool evaluate = call->id == TA_NATIVE_PROTO_SHADOWREALM_EVALUATE;
+    if (call->id == TA_NATIVE_PROTO_SHADOWREALM_IMPORTVALUE) {
+        /* ValidateShadowRealmObject, then ToString(specifier): a guest call unless it is a string or a symbol. */
+        uint32_t realm;
+        ta_binary64 specifier = call->count ? call->frame[2] : undefined, export_name = call->count > 1 ? call->frame[3] : undefined;
+        if (!ta_shadow_realm_of(state, call->frame[0], &realm))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "ShadowRealm.prototype.importValue called on an incompatible receiver");
+        if (ta_tag_kind(specifier.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol value to a string");
+        if (ta_tag_kind(specifier.bits) == TA_STRING) return ta_shadow_import_named(state, export_name);
+        operands[TA_SHADOW_TARGET - 1] = export_name;
+        state->hot.value_count = call->base;
+        if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_SHADOW_REALM, .operands = operands,
+                .count = TA_DRIVER_SLOTS - 1, .truth_result = call->truth_result})) return false;
+        return ta_driver_call(state, ta_frame_top(state), &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_STRING),
+            undefined, &specifier, 1, TA_SHADOW_IMPORT_SPECIFIER});
+    }
     if (evaluate) {
         if (!ta_shadow_evaluate(state, call, operands)) return false;
     } else { /* A WrappedFunction's call: its receiver is its state, [target, realm]. */

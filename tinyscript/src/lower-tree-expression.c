@@ -89,7 +89,8 @@ static bool ta_tree_bigint(ta_tree_lowering *lowering, ta_bytes text)
         bytes[low] = bytes[high - 1];
         bytes[high - 1] = byte;
     }
-    uint32_t offset = (uint32_t)data->length;
+    /* Above the literal base, as a string literal's reference: a linked image's data is its own. */
+    uint32_t offset = (uint32_t)data->length + lowering->program->literal_base;
     data->length += count;
     lowering->program->export_memory = true;
     ta_ir *ir = &lowering->ir;

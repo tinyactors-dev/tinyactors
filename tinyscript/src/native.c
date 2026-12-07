@@ -1384,7 +1384,8 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
                        id == TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_USE || id == TA_NATIVE_PROTO_ASYNCDISPOSABLESTACK_DISPOSEASYNC) &&
         ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_disposable_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* disposable.c */
-    if (!construct && (id == TA_NATIVE_PROTO_SHADOWREALM_EVALUATE || id == TA_NATIVE_WRAPPED_FUNCTION_CALL) &&
+    if (!construct && (id == TA_NATIVE_PROTO_SHADOWREALM_EVALUATE || id == TA_NATIVE_PROTO_SHADOWREALM_IMPORTVALUE ||
+                       id == TA_NATIVE_WRAPPED_FUNCTION_CALL) &&
         ta_tag_kind(frame[1].bits) == TA_NATIVE)
         return ta_shadow_realm_start(state, &(ta_iterator_method){id, frame, count, base, truth_result}); /* shadow-realm.c */
     if (!construct && (id == TA_NATIVE_PROTO_EVENTTARGET_DISPATCHEVENT || id == TA_NATIVE_PROTO_ABORTCONTROLLER_ABORT) &&

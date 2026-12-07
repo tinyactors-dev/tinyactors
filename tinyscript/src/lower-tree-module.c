@@ -610,6 +610,9 @@ static uint32_t ta_module_build(ta_tree_lowering *lowering, const tinyparse_tree
     ta_ir *ir = &lowering->ir;
     ta_module_walk walk = {lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID}), script};
     ir->result = TA_VOID;
+    /* ShadowRealm's evaluate: its let, const and class are the entry's block's (resolve.c), their
+     * captured ones cells before its functions are made, which may capture them. */
+    if (script && lowering->compilation->wrapped.evaluation && !ta_tree_block_cells(lowering, program, walk.root)) return 0;
     if (script && !ta_tree_script_declarations(&walk, program)) return 0;
     if (script && lowering->body->function->declarations_only) return walk.root;
     /* A module's using and await using declarations: the steps run in a scope that disposes of their
@@ -629,8 +632,30 @@ static uint32_t ta_module_build(ta_tree_lowering *lowering, const tinyparse_tree
         lowering->top_using = &top;
         walk.root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID});
     }
+    /* A Script whose entry gives its completion value: a local of its own, undefined until a statement
+     * gives a value, which the entry returns (as eval code's, lower-tree.c). */
+    bool completes = script && lowering->body->function->result_type == TA_DYNAMIC;
+    if (completes) {
+        ta_function *function = lowering->body->function;
+        if (function->parameter_count + function->local_count >= TA_MAX_LOCALS ||
+            !ta_append_local_type(lowering->program->scratch, function, TA_DYNAMIC)) return ta_tree_frame_full(lowering), 0;
+        lowering->completes = true;
+        lowering->completion = function->parameter_count + function->local_count - 1;
+        ir->result = TA_DYNAMIC;
+    }
     uint32_t steps = ta_module_walk_steps(&walk, program);
     lowering->top_using = NULL;
+    if (completes && steps != 0) {
+        uint32_t undefined = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+        uint32_t value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->completion, .type = TA_DYNAMIC});
+        uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER});
+        ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = lowering->completion, .variable = TA_DYNAMIC,
+            .value = undefined}));
+        ta_ir_attach(ir, root, steps);
+        ta_ir_attach(ir, root, ta_ir_return(ir, (ta_ir_return_fields){.value = value}));
+        ta_ir_attach(ir, root, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}));
+        return root;
+    }
     if (steps == 0 || count == 0) return steps;
     uint32_t closed = ta_tree_using_close(lowering, &(ta_tree_using_scope){&top, steps, awaits});
     if (closed == 0) return 0;
@@ -773,7 +798,9 @@ bool ta_tree_module(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
 
 bool ta_tree_script(const ta_tree_unit *unit, ta_place *reader, ta_body *body)
 {
-    body->function->result_type = TA_VOID;
+    /* A Script compiled at run time for its completion value returns it (ta_module_build). */
+    bool completes = reader->compilation->wrapped.script_completes && !body->function->declarations_only;
+    body->function->result_type = completes ? TA_DYNAMIC : TA_VOID;
     return ta_module_lower(unit, &(ta_module_target){reader, body, true});
 }
 

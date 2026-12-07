@@ -314,7 +314,7 @@ export function main() {
   <command args="run tests/disposable-stack.js"><stdout>0</stdout></command>
   </case>
   <case id="shadow-realm">
-  <description>tests/shadow-realm.js runs and prints what it should: a ShadowRealm's completion values, its own globals and built-ins, WrappedFunctions with their target's name and length in both directions, a throw from the realm as the caller's TypeError, a SyntaxError for a source that does not compile, and the refusals.</description>
+  <description>tests/shadow-realm.js runs and prints what it should: a ShadowRealm's completion values, its own globals and built-ins, a Script's vars and functions as the realm's globals and its let and const as the evaluation's own (declared again by the next, read on by a function made in the first), WrappedFunctions with their target's name and length in both directions, a throw from the realm as the caller's TypeError, a SyntaxError for a source that does not compile or declares a name twice, a BigInt literal compiled at run time, and the refusals.</description>
   <command args="run tests/shadow-realm.js"><stdout>0</stdout></command>
   </case>
   <case id="async-disposable-stack">

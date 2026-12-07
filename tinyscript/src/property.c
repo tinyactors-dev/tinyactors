@@ -184,11 +184,16 @@ static bool ta_native_accessor(ta_tinyscript_executor *state, const ta_accessor_
 
 bool ta_enter_accessor(ta_tinyscript_executor *state, const ta_accessor_call *call)
 {
-    if (!state->module->dispatch)
+    /* A linked image that calls nothing has no dispatch of its own (a Script of assignments): the
+     * program's runs the accessor, under a bridge that gives the image back. */
+    if (!state->module->dispatch && state->module->linked && ta_linked_program(state->module)->dispatch) {
+        if (!ta_linked_bridge(state, state->hot.value_count, false)) return false;
+        state->module = ta_linked_program(state->module);
+    } else if (!state->module->dispatch)
         return ta_tag_kind(call->target.bits) == TA_NATIVE ? ta_native_accessor(state, call) : ta_runtime_error(state, TA_TINYSCRIPT_UNSUPPORTED);
     /* The program's dispatch runs a program accessor in the program's guest realm, under a bridge that
      * gives the caller's back (p4-realms); a linked image's dispatch keeps its own. */
-    if (__builtin_expect(state->guest_realm != 0, 0) && !state->module->linked &&
+    else if (__builtin_expect(state->guest_realm != 0, 0) && !state->module->linked &&
         (!ta_linked_bridge(state, state->hot.value_count, false) || !ta_guest_realm_switch(state, 0))) return false;
     const ta_prepared_function *fn = &state->module->functions[state->module->dispatch - 1];
     unsigned width = fn->type->count - 3u;

@@ -314,7 +314,7 @@ built-ins/Object/values/observable-operations.js
 # built-ins/Promise: 1 failing (runtime-error 1); most often unsupported runtime operation: a new target whose prototype is an accessor (a native calls no guest code)
 built-ins/Promise/get-prototype-abrupt.js
 
-# built-ins/Proxy: 36 failing (runtime-error 36); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Proxy: 35 failing (runtime-error 35); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Proxy/construct/arguments-realm.js
 built-ins/Proxy/create-handler-is-revoked-proxy.js
 built-ins/Proxy/defineProperty/desc-realm.js
@@ -338,7 +338,6 @@ built-ins/Proxy/has/trap-is-null-target-is-proxy.js
 built-ins/Proxy/has/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/preventExtensions/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/revocable/handler-is-revoked-proxy.js
-built-ins/Proxy/revocable/tco-fn-realm.js
 built-ins/Proxy/set/call-parameters-prototype-dunder-proto.js
 built-ins/Proxy/set/call-parameters-prototype-index.js
 built-ins/Proxy/set/call-parameters-prototype.js
@@ -365,16 +364,9 @@ built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
 # built-ins/Set: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected a MyError to be thrown but no exception was thrown at all
 built-ins/Set/set-get-add-method-failure.js
 
-# built-ins/ShadowRealm: 12 failing (runtime-error 12); most often unsupported runtime operation: ShadowRealm.prototype.importValue: importing a module into a realm
-built-ins/ShadowRealm/WrappedFunction/name.js
-built-ins/ShadowRealm/prototype/evaluate/errors-from-the-other-realm-is-wrapped-into-a-typeerror.js
+# built-ins/ShadowRealm: 5 failing (runtime-error 5); most often unsupported runtime operation: ShadowRealm.prototype.importValue: importing a module into a realm
 built-ins/ShadowRealm/prototype/evaluate/no-conditional-strict-mode.js
-built-ins/ShadowRealm/prototype/evaluate/throws-typeerror-wrap-throwing.js
-built-ins/ShadowRealm/prototype/evaluate/wrapped-function-from-return-values-share-no-identity.js
-built-ins/ShadowRealm/prototype/evaluate/wrapped-functions-new-wrapping-on-each-evaluation.js
-built-ins/ShadowRealm/prototype/evaluate/wrapped-functions-share-no-properties-extended.js
 built-ins/ShadowRealm/prototype/importValue/import-value.js
-built-ins/ShadowRealm/prototype/importValue/specifier-tostring.js
 built-ins/ShadowRealm/prototype/importValue/throws-if-import-value-does-not-exist.js
 built-ins/ShadowRealm/prototype/importValue/throws-typeerror-import-syntax-error.js
 built-ins/ShadowRealm/prototype/importValue/throws-typeerror-import-throws.js
@@ -618,9 +610,6 @@ intl402/DateTimeFormat/prototype/formatToParts/temporal-plainyearmonth-formattin
 # intl402/DisplayNames: 2 failing (runtime-error 2); most often uncaught exception: TypeError: Symbol method requires a Symbol receiver
 intl402/DisplayNames/ctor-custom-get-prototype-poison-throws.js
 intl402/DisplayNames/locales-symbol-length.js
-
-# intl402/FallbackSymbol: 1 failing (runtime-error 1); most often uncaught exception: Error: %Intl%.[[FallbackSymbol]] should exist in new realm Expected SameValue(«undefined», «undefined») to be false
-intl402/FallbackSymbol/per-realm.js
 
 # intl402/Intl: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 intl402/Intl/getCanonicalLocales/has-property.js

@@ -844,6 +844,8 @@ bool ta_string_view_at(const ta_tinyscript_executor *invocation, double referenc
 bool ta_string_is(ta_tinyscript_executor *state, ta_binary64 value, const char *ascii);
 /* A literal of code compiled at run time, by its reference (d-linked-images). */
 bool ta_linked_literal(const ta_tinyscript_executor *state, uint32_t reference, ta_bytes *units);
+/* The data of code compiled at run time from a reference to its end (a BigInt literal's bytes). */
+bool ta_linked_data(const ta_tinyscript_executor *state, uint32_t reference, ta_bytes *data);
 uint32_t ta_shape_find(const ta_record_shape *shape, const ta_key *key);
 uint32_t ta_layout_bucket(uint32_t parent, uint32_t name);
 const ta_record_shape *ta_extend_shape(ta_tinyscript_executor *state, const ta_record_shape *parent,

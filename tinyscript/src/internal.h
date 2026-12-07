@@ -218,6 +218,12 @@ typedef struct {
     /* A direct eval's: one past the records' line of each frame name its caller passed ('f'), 0 for
      * none, in ta_eval_frame_names' order. */
     uint32_t frame_records[TA_EVAL_FRAME_NAMES];
+    /* A Script compiled at run time whose entry returns its completion value (ScriptEvaluation, 16.1.6),
+     * which a guest realm's evalScript and ShadowRealm's evaluate take. */
+    bool script_completes;
+    /* ShadowRealm's evaluate: the Script's top-level let, const and class bind in an environment of
+     * the evaluation's own, not the realm's (PerformShadowRealmEval, GetShadowRealmContext). */
+    bool evaluation;
 } ta_wrapped_function;
 
 /* A source whose text the compiler wrapped (a CommonJS module's, d-commonjs-interop): its

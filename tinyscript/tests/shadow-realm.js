@@ -9,10 +9,10 @@ export function main() {
   // The source's completion value is the result; a primitive crosses as it is.
   if (rules.evaluate("1 + 1") !== 2 || rules.evaluate("") !== undefined || rules.evaluate("'EUR'") !== "EUR") return 2;
 
-  // The realm's globals and built-ins are its own. Its code is strict eval code, so a var would stay
-  // local to the evaluation: a global is set on globalThis.
-  rules.evaluate("globalThis.currency = 'EUR'; globalThis.taxRate = 0.25;");
-  if (globalThis.currency !== undefined || rules.evaluate("taxRate") !== 0.25) return 3;
+  // The realm's globals and built-ins are its own. The source is a Script: its vars and functions are
+  // the realm's globals, its let, const and class the evaluation's own.
+  rules.evaluate("var currency = 'EUR'; function rate() { return 0.25; } globalThis.taxRate = rate();");
+  if (globalThis.currency !== undefined || rules.evaluate("taxRate") !== 0.25 || rules.evaluate("currency") !== "EUR") return 3;
   if (rules.evaluate("Object.getPrototypeOf([]) === Array.prototype && typeof checkout === 'undefined'") !== true) return 4;
 
   // A function crosses as a WrappedFunction of the caller's realm, with its target's name and length.
@@ -42,5 +42,14 @@ export function main() {
   try { ShadowRealm(); return 19; } catch (e) { if (e.constructor !== TypeError) return 20; }
   try { ShadowRealm.prototype.evaluate.call({}, "1"); return 21; } catch (e) { if (e.constructor !== TypeError) return 22; }
   try { rules.evaluate(1); return 23; } catch (e) { if (e.constructor !== TypeError) return 24; }
+
+  // A const of one evaluation is not the next one's, which may declare it again; a function made in
+  // the first keeps reading the first's, after it ended.
+  const counter = rules.evaluate("let orders = 10; const next = () => ++orders; next");
+  if (rules.evaluate("const next = 1; typeof orders") !== "undefined" || counter() !== 11 || counter() !== 12) return 25;
+  // A let and a var or a function of one name is a SyntaxError, as in any Script.
+  try { rules.evaluate("let sku; var sku;"); return 26; } catch (e) { if (e.constructor !== SyntaxError) return 27; }
+  // A BigInt literal compiles at run time too.
+  if (rules.evaluate("String(2n ** 70n)") !== "1180591620717411303424") return 28;
   return 0;
 }

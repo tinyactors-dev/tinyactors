@@ -70,8 +70,8 @@ export function invalid(seed: number): number {
 }
 
 // A body that needs what a linked image cannot have ends the run with UNSUPPORTED.
-export function bigint(seed: number): number {
-    compile("", "return 10n;");
+export function imports(seed: number): number {
+    compile("", "return import('./orders.js');");
     return seed;
 }
 

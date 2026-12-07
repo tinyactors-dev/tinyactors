@@ -679,8 +679,9 @@ bool ta_realm_eval_script(ta_tinyscript_executor *state, const ta_dynamic_call *
 /* A new guest realm (ta_guest_realm_create) for createRealm and new ShadowRealm: UNSUPPORTED without
  * an executor allocator and a compile cache, since its code runs through bridges that carry it. */
 bool ta_guest_realm_open(ta_tinyscript_executor *state, uint32_t *realm);
-/* source, a string, compiled as eval code in the guest realm and its run started: its main's frame
- * pushed above a bridge that gives the caller's realm back, the completion value its result. A
+/* source, a string, compiled as a Script in the guest realm and its run started (its var and function
+ * declarations the realm's globals): its main's frame pushed above a bridge that gives the caller's
+ * realm back, the Script's completion value its result. A
  * source that does not compile is the running realm's SyntaxError, raised before anything runs. */
 bool ta_guest_realm_eval(ta_tinyscript_executor *state, ta_binary64 source, uint32_t realm);
 
