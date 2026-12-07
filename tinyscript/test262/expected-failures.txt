@@ -1953,13 +1953,12 @@ intl402/Temporal/ZonedDateTime/prototype/withTimeZone/preserves-calendar.js
 intl402/Temporal/ZonedDateTime/timezone-case-insensitive.js
 intl402/Temporal/ZonedDateTime/timezone-ids-basic.js
 
-# language/comments: 6 failing (runtime-error 4, timeout 2); most often uncaught exception: SyntaxError: expected private_property_identifier or `}` here
+# language/comments: 5 failing (runtime-error 3, timeout 2); most often uncaught exception: SyntaxError: expected private_property_identifier or `}` here
 language/comments/S7.4_A5.js
 language/comments/S7.4_A6.js
 language/comments/hashbang/eval-indirect.js
 language/comments/hashbang/eval.js
 language/comments/hashbang/no-line-separator.js
-language/comments/single-line-html-close-without-lt.js
 
 # language/eval-code: 14 failing (runtime-error 14); most often uncaught exception: Error: Expected a TypeError to be thrown but no exception was thrown at all
 language/eval-code/direct/global-env-rec-eval.js
@@ -2142,15 +2141,14 @@ language/identifiers/start-unicode-9.0.0-class.js
 # language/import: 1 failing (unsupported 1); most often test: outside the supported profile: no package of this name in a node_modules at or above the module
 language/import/dup-bound-names.js
 
-# language/literals: 6 failing (runtime-error 6); most often unsupported runtime operation: the source uses what compiling at run time does not support
-language/literals/numeric/numeric-followed-by-ident.js
+# language/literals: 5 failing (runtime-error 5); most often unsupported runtime operation: the source uses what compiling at run time does not support
 language/literals/regexp/S7.8.5_A1.1_T2.js
 language/literals/regexp/S7.8.5_A1.4_T2.js
 language/literals/regexp/S7.8.5_A2.1_T2.js
 language/literals/regexp/S7.8.5_A2.4_T2.js
 language/literals/regexp/mongolian-vowel-separator-eval.js
 
-# language/module-code: 27 failing (unreadable-import 2, runtime-error 6, unsupported 19); most often test: outside the supported profile: import() in a program with top-level await is not supported
+# language/module-code: 24 failing (unreadable-import 2, runtime-error 3, unsupported 19); most often test: outside the supported profile: import() in a program with top-level await is not supported
 language/module-code/early-dup-export-star-as-dflt.js
 language/module-code/early-export-ill-formed-string.js
 language/module-code/export-expname-from-as-unpaired-surrogate.js
@@ -2162,9 +2160,6 @@ language/module-code/import-attributes/import-attribute-empty.js
 language/module-code/instn-iee-err-circular-as.js
 language/module-code/instn-named-bndng-dflt-fun-anon.js
 language/module-code/instn-named-bndng-dflt-gen-anon.js
-language/module-code/parse-err-export-dflt-const.js
-language/module-code/parse-err-export-dflt-let.js
-language/module-code/parse-err-export-dflt-var.js
 language/module-code/top-level-await/async-module-does-not-block-sibling-modules.js
 language/module-code/top-level-await/await-dynamic-import-rejection.js
 language/module-code/top-level-await/await-dynamic-import-resolution.js

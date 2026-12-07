@@ -1509,13 +1509,15 @@ export function main() { return 1; }</file>
   <command args="compile --out build/ early.js"><exit>failure</exit><contains stream="output">syntax error: invalid assignment target</contains></command>
   </case>
   <case id="leading-zero-number">
-    <description>A legacy octal (07) or a leading-zero decimal (08) is sloppy code's: in strict code, which all of Tinyscript's is, it is a syntax error; a misplaced numeric separator (1__0) is one in any code.</description>
+    <description>A legacy octal (07) or a leading-zero decimal (08) is sloppy code's: in strict code, which all of Tinyscript's is, it is a syntax error; a misplaced numeric separator (1__0), or an identifier or digit right after a numeric literal (3in x), is one in any code.</description>
     <file name="octal.js">console.log(07);</file>
     <file name="decimal.js">console.log(08.5);</file>
     <file name="separator.js">console.log(1__0);</file>
     <command args="run octal.js"><exit>failure</exit><contains stream="stderr">syntax error: a number with a leading zero</contains></command>
     <command args="run decimal.js"><exit>failure</exit><contains stream="stderr">syntax error: a number with a leading zero</contains></command>
     <command args="run separator.js"><exit>failure</exit><contains stream="stderr">syntax error</contains></command>
+    <file name="adjacent.js">console.log(3in [], 3 in [3]);</file>
+    <command args="run adjacent.js"><exit>failure</exit><contains stream="stderr">adjacent.js:1:14: syntax error: an identifier or a digit right after a numeric literal</contains></command>
   </case>
   <case id="strict-string-escape">
     <description>A legacy octal escape (\1, \08) or \8 and \9 are sloppy code's, and a malformed \x or \u is no escape: in strict code, which all of Tinyscript's is, each is a syntax error where the literal stands, even in code that never runs; well-formed escapes still decode.</description>
@@ -1528,8 +1530,17 @@ export function main() { return 1; }</file>
     <command args="run unicode.js"><exit>failure</exit><contains stream="stderr">syntax error: a string literal with an escape</contains></command>
     <command args="run valid.js"><stdout>A😀	|a\1|'q'</stdout></command>
   </case>
+  <case id="export-default-variable">
+    <description>export default takes a function, a class or an expression; var, let and const after it are a syntax error.</description>
+    <file name="const.js">export default const x = 1;
+export function main() { return 1; }</file>
+    <file name="var.js">export default var x = 1;
+export function main() { return 1; }</file>
+    <command args="run const.js"><exit>failure</exit><contains stream="stderr">const.js:1:16: syntax error: export default of a variable declaration</contains></command>
+    <command args="run var.js"><exit>failure</exit><contains stream="stderr">var.js:1:16: syntax error: export default of a variable declaration</contains></command>
+  </case>
   <case id="html-like-comments">
-    <description>HTML-like comments (Annex B.1.1): in a Script, &lt;!-- starts a comment to the line's end and --&gt; at a line's start is one; in a module either is a syntax error, as Node gives. Code compiled at run time is a Script's. Output recorded from Node.</description>
+    <description>HTML-like comments (Annex B.1.1): in a Script, &lt;!-- starts a comment to the line's end and --&gt; at a line's start is one, after white space and comments on its line only; elsewhere --&gt; is a syntax error; in a module either is a syntax error, as Node gives. Code compiled at run time is a Script's. Output recorded from Node.</description>
     <file name="html.js">let c = 0;
 &lt;!-- hidden
 c += 1;
@@ -1539,6 +1550,10 @@ console.log(c, -1 &lt;!--x
 , eval("1 &lt;!-- c\n + 1"));</file>
     <command args="run --script html.js"><stdout>2 -1 2</stdout></command>
     <command args="run html.js"><exit>failure</exit><contains stream="stderr">html.js:2:1: syntax error: an HTML-like comment in a module</contains></command>
+    <file name="close.js">let c = 0;
+/* a */ --&gt; hidden
+c += 1; --&gt; not a comment</file>
+    <command args="run --script close.js"><exit>failure</exit><contains stream="stderr">close.js:3:9: syntax error: an HTML-like comment --&gt; that does not begin its line</contains></command>
   </case>
   <case id="to-primitive-guest-native">
     <description>A native that converts an object whose Symbol.toPrimitive is a guest function refuses, naming it, as it refuses a guest valueOf or toString, never a trap of the engine.</description>

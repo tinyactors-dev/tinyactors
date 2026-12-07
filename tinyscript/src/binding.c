@@ -321,6 +321,11 @@ static bool ta_export_statement(const ta_module_reader *reader, const ta_syntax_
         if (symbol == TA_GRAMMAR_function_declaration) return ta_module_function(reader, &child, kind);
         if (ta_class_declaration(symbol)) return ta_module_class(reader, &child, kind);
         if (symbol == TA_GRAMMAR_enum_declaration && !default_export) return ta_module_enum(reader, &child, kind);
+        /* export default takes a function, a class or an expression, never var, let or const (16.2.3). */
+        if (default_export && ta_variable_statement(symbol)) {
+            ta_place place = ta_tree_place(reader->compilation, reader->tree, ta_node_start(&child));
+            return ta_early_error(&place, "export default of a variable declaration");
+        }
         if (default_export) return ta_default_value(reader, &child, scan);
         if (ta_variable_statement(symbol)) return ta_module_variables(reader, &child, true);
         break;
@@ -567,6 +572,39 @@ static bool ta_leaf_node(const ta_syntax_node *node)
         !tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&child.storage);
 }
 
+static bool ta_line_terminator_before(ta_bytes text, size_t at)
+{
+    uint8_t byte = at > 0 ? text.data[at - 1] : 0;
+    /* LF, CR, and U+2028 and U+2029 (E2 80 A8, E2 80 A9). */
+    return byte == '\n' || byte == '\r' ||
+        ((byte == 0xa8 || byte == 0xa9) && at >= 3 && text.data[at - 2] == 0x80 && text.data[at - 3] == 0xe2);
+}
+
+/* Whether an HTML-like close comment (-->) starting at at begins its line, as Annex B's
+ * SingleLineHTMLCloseComment and a MultiLineComment's HTMLCloseComment need (B.1.1): before it on
+ * its line only white space and comments, back to a line terminator or a comment that holds one. */
+static bool ta_close_comment_starts_line(ta_bytes text, size_t at)
+{
+    while (at > 0) {
+        uint8_t byte = text.data[at - 1];
+        if (ta_line_terminator_before(text, at)) return true;
+        if (byte == ' ' || byte == '\t' || byte == '\v' || byte == '\f') {
+            --at;
+            continue;
+        }
+        if (byte != '/' || at < 2 || text.data[at - 2] != '*') return false;
+        at -= 2;
+        bool line = false;
+        while (at >= 2 && !(text.data[at - 2] == '/' && text.data[at - 1] == '*')) {
+            line = line || ta_line_terminator_before(text, at);
+            --at;
+        }
+        if (line) return true;
+        at = at >= 2 ? at - 2 : 0;
+    }
+    return true;
+}
+
 static bool ta_read_leaves(const ta_source_tree *tree, ta_source_scan *scan)
 {
     ta_compilation *compilation = scan->compilation;
@@ -586,6 +624,14 @@ static bool ta_read_leaves(const ta_source_tree *tree, ta_source_scan *scan)
         if (scan->module && (symbol == TA_GRAMMAR_html_comment || symbol == TA_GRAMMAR_html_comment_statement)) {
             ta_place place = ta_tree_place(compilation, tree, ta_node_start(&walk.node));
             return ta_early_error(&place, "an HTML-like comment in a module");
+        }
+        if (symbol == TA_GRAMMAR_html_comment) {
+            uint32_t start = ta_node_start(&walk.node);
+            if (ta_node_end(&walk.node) - start >= 3 && tree->text.data[start] == '-' &&
+                !ta_close_comment_starts_line(tree->text, start)) {
+                ta_place place = ta_tree_place(compilation, tree, start);
+                return ta_early_error(&place, "an HTML-like comment --> that does not begin its line");
+            }
         }
         skip = ta_leaf_node(&walk.node);
         if (!skip) continue;
@@ -616,8 +662,18 @@ static bool ta_read_leaves(const ta_source_tree *tree, ta_source_scan *scan)
             ta_place place = ta_tree_place(compilation, tree, leaves[i].start);
             return ta_early_error(&place, "a string literal with an escape strict code does not allow");
         }
-        if (leaves[i].symbol != TA_GRAMMAR_number || text.length < 2 || text.data[0] != '0' ||
-            text.data[1] < '0' || text.data[1] > '9') continue;
+        if (leaves[i].symbol != TA_GRAMMAR_number) continue;
+        /* The source character after a numeric literal is no IdentifierStart nor digit (12.9.3): 3in x. */
+        ta_bytes next = ta_leaf_text(&list, i + 1);
+        if (next.length != 0 && leaves[i + 1].start == leaves[i].end) {
+            uint8_t first = next.data[0];
+            if ((first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z') || (first >= '0' && first <= '9') ||
+                first == '$' || first == '_' || first == '\\' || first >= 0x80) {
+                ta_place place = ta_tree_place(compilation, tree, leaves[i + 1].start);
+                return ta_early_error(&place, "an identifier or a digit right after a numeric literal");
+            }
+        }
+        if (text.length < 2 || text.data[0] != '0' || text.data[1] < '0' || text.data[1] > '9') continue;
         ta_place place = ta_tree_place(compilation, tree, leaves[i].start);
         return ta_early_error(&place, "a number with a leading zero (07, 08) in strict code");
     }
