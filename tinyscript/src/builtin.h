@@ -653,6 +653,9 @@ typedef struct {
     /* By native id, a bit: set for one that ta_call_window routes before ta_invoke_native, made when
      * the executor opens (ta_load_native_routes). */
     uint8_t native_routes[(TA_NATIVE_COUNT + 7) / 8];
+    /* Of those, a bit for each whose only route is an array visitor's (ta_visitor_modes): it goes there
+     * at once. */
+    uint8_t native_visitors[(TA_NATIVE_COUNT + 7) / 8];
 } ta_hot_state;
 
 static inline ta_hot_state *ta_hot(ta_tinyscript_executor *invocation)

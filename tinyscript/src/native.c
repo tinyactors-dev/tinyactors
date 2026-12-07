@@ -1385,18 +1385,24 @@ static const uint16_t ta_window_routes[] = {
  * a driver), as its tests read them. */
 void ta_load_native_routes(ta_tinyscript_executor *state)
 {
-    uint8_t *routes = state->hot.native_routes;
+    uint8_t *routes = state->hot.native_routes, *visitors = state->hot.native_visitors;
     ta_zero(routes, sizeof state->hot.native_routes);
+    ta_zero(visitors, sizeof state->hot.native_visitors);
     for (size_t i = 0; i < sizeof ta_window_routes / sizeof ta_window_routes[0]; ++i)
         routes[ta_window_routes[i] >> 3] = (uint8_t)(routes[ta_window_routes[i] >> 3] | (1u << (ta_window_routes[i] & 7u)));
     int typed = ta_native_methods[TA_NATIVE_PROTO_TYPEDARRAY_FOREACH].owner; /* %TypedArray%.prototype's, the callback modes'. */
     for (unsigned id = 0; id < TA_NATIVE_COUNT; ++id) {
         int owner = ta_native_methods[id].owner;
+        if (ta_visitor_modes[id]) visitors[id >> 3] = (uint8_t)(visitors[id >> 3] | (1u << (id & 7u)));
         if (ta_visitor_modes[id] || (owner == typed && ta_visit_typed_mode(id)) || (owner >= TA_GENERATOR && owner <= TA_ASYNCITERATOR) ||
             owner == TA_ITERATOR || (id >= TA_NATIVE_PROTO_ITERATOR_MAP && id <= TA_NATIVE_ITERATOR_WRAP_RETURN) ||
             (id >= TA_NATIVE_PROTO_SET_UNION && id <= TA_NATIVE_PROTO_SET_ISDISJOINTFROM))
             routes[id >> 3] = (uint8_t)(routes[id >> 3] | (1u << (id & 7u)));
     }
+    /* A visitor's native whose id no test before the visitors' names (those name theirs in
+     * ta_window_routes; a typed array's callback methods have no visitor mode). */
+    for (size_t i = 0; i < sizeof ta_window_routes / sizeof ta_window_routes[0]; ++i)
+        visitors[ta_window_routes[i] >> 3] = (uint8_t)(visitors[ta_window_routes[i] >> 3] & ~(1u << (ta_window_routes[i] & 7u)));
 }
 
 static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
@@ -1675,6 +1681,9 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
     /* A plain native, called: none of the routes below is its, and ta_invoke_native answers. */
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && !(state->hot.native_routes[id >> 3] >> (id & 7u) & 1u))
         goto invoke;
+    /* An array visitor's native: none of the tests before the visitors' is its. */
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && (state->hot.native_visitors[id >> 3] >> (id & 7u) & 1u))
+        goto visitor;
     if (!construct && id == TA_NATIVE_STATIC_JSON_STRINGIFY && ta_tag_kind(frame[1].bits) == TA_NATIVE) {
         /* The native serializer answers unless a replacer, a toJSON or an accessor needs guest code: it
          * answers null then, having run none, and the wider visitor's body serializes instead. */
@@ -1856,6 +1865,7 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
             return false;
         if (driven) return true;
     }
+visitor:;
     if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE && id < TA_NATIVE_COUNT && (ta_visitor_modes[id] & TA_WIDE_VISITOR)) {
         /* A member that needs guest code runs in the wider visitor, which a program links
          * only when it names one; otherwise, or when ta_visitor_route declines, its native answers. */
