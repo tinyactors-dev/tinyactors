@@ -197,9 +197,9 @@ engine.
   thrown as the run loop throws one) is caught by the host frame and
   thrown to the engine as the `exception` tag with the value's bits; the
   module's `try_table` catches it as it catches its own throws.
-- **A guest frame the intrinsic starts** (a getter, a coercion, a sort
-  comparator, a callback a native driver calls, a host request's
-  continuation) runs on the runtime's own run loop until it returns to
+- **A guest frame the intrinsic starts** (a getter, a coercion, a host
+  request's continuation; a callback a native calls runs on the engine,
+  below) runs on the runtime's own run loop until it returns to
   the host frame: the runtime interprets the module's code from its
   prepared image, which the engine's module and the runtime share
   function for function. Before that run the runtime copies the module's
@@ -216,8 +216,48 @@ engine.
   answers that a RegExp has none, so the module's search protocol calls
   the built-in `exec`, which matches in the runtime.
 
-The engine never runs below a frame of the runtime's run loop: a nested
-run interprets every frame it starts, so nothing re-enters the engine.
+## Callbacks: the engine runs them
+
+When a native calls one of the module's functions (a callback a driver
+calls, `call` and `apply`, a JSON replacer), the executor asks its
+`external_call` hook first, with the generic entry's window laid out on
+the value stack: receiver, arguments up to the width, callee,
+`new.target`, count. The runtime's hook runs the function on the engine,
+through the module's export `tinyscript.call(slot, window)`, which the
+host puts in a slot of the runtime's function table
+(`ta_wasm_host_call_slot`) as it puts the globals functions. A
+`--target wasm-host` module with guest callables has it, and imports the
+exception tag for it even when the program throws nothing.
+`tinyscript.call` reads the window from the shared memory, calls the
+function's slot of the module's table with `call_indirect`, and writes
+the result's bits over the receiver. A value thrown out of the call is
+caught by the export's `try_table` and written there instead, and the
+export answers 1. The hook then pushes the value, and a throw goes on as
+a native's pending throw. A Proxy trap and a construct are never asked:
+they run on the run loop as before.
+
+The engine therefore runs below frames of the runtime's run loop, and
+the runtime keeps one host frame per entry from the engine:
+
+- **Host frames.** The hook pushes another host frame above the native's
+  frame, and records its depth and the value stack's height beneath it
+  (`ta_host.home`, `ta_host.base`). The intrinsics the callback calls run
+  and settle above that frame, and a value thrown out of them unwinds
+  only to it. The frames beneath stay as they are, and their run goes on
+  once the hook returns.
+- **Globals.** A run of the runtime's own holds the module's globals
+  (`ta_host.inside`). The hook gives them back to the module before the
+  callback runs and takes them again after it, so a callback started
+  from interpreted code (a generator's body) sees the bindings that code
+  wrote, and that code sees what the callback wrote.
+- **Suspension.** A callback that suspends (a generator or an async
+  function) has no frame on the engine to save. Its body in the module
+  calls `run_interpreted/N`, which starts it on the run loop above the
+  callback's host frame, as for any other caller.
+
+`bench/reduction.js`, whose time is in callbacks a driver calls, went
+from 0.77 to 0.27 ms on Node.js (2026-12-07, the machine of the speed
+table).
 
 ## Collection
 

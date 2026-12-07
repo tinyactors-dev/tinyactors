@@ -249,6 +249,8 @@ class Host:
         table = self.runtime['__indirect_function_table']
         table.set(self.store, self.call_runtime('ta_wasm_host_save_slot'), self.program['tinyscript.save_globals'])
         table.set(self.store, self.call_runtime('ta_wasm_host_load_slot'), self.program['tinyscript.load_globals'])
+        if 'tinyscript.call' in self.types:
+            table.set(self.store, self.call_runtime('ta_wasm_host_call_slot'), self.program['tinyscript.call'])
         interpreted = custom_section(module_bytes, b'tinyscript.interpreted')
         if interpreted is not None:
             position = [1]

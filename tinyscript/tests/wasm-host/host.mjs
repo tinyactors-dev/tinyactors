@@ -168,6 +168,7 @@ export class Runtime {
         const table = runtime.__indirect_function_table;
         table.set(runtime.ta_wasm_host_save_slot(), this.program['tinyscript.save_globals']);
         table.set(runtime.ta_wasm_host_load_slot(), this.program['tinyscript.load_globals']);
+        if (this.program['tinyscript.call']) table.set(runtime.ta_wasm_host_call_slot(), this.program['tinyscript.call']);
         for (const section of interpreted) {
             const input = { bytes: new Uint8Array(section), at: 1 };
             for (let slots = leb(input); slots > 0; slots--) {
@@ -191,16 +192,20 @@ export class Runtime {
     // A call of the module's export: its result as a value the runtime converts, or a thrown Error
     // whose message is what tinyscript run reports.
     call(name, ...args) {
+        return this.value(this.run(name, ...args), this.resultType(name));
+    }
+
+    // The same call, its result left as the export gives it, unconverted.
+    run(name, ...args) {
         const runtime = this.runtime;
         runtime.ta_wasm_host_enter();
-        let result;
         try {
-            result = this.program[name](...args);
+            const result = this.program[name](...args);
             runtime.ta_wasm_host_drain();
+            return result;
         } catch (error) {
             throw this.translate(error);
         }
-        return this.value(result, this.resultType(name));
     }
 
     resultType(name) {
