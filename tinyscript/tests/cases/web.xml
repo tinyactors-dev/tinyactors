@@ -1,0 +1,16 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="web">
+  <case id="structured-clone">
+    <description>tests/structured-clone.js runs and prints what it should: an object graph with shared and cyclic references, arrays with holes, wrappers, Dates, RegExps, Maps, Sets, errors and DOMExceptions cloned, and DataCloneError for what cannot be.</description>
+    <command args="run tests/structured-clone.js">
+      <stdout>0</stdout>
+    </command>
+  </case>
+  <case id="structured-clone-getter">
+    <description>structuredClone refuses a getter by name: a native calls no guest code.</description>
+    <file name="getter.js">structuredClone({ get total() { return 1; } });</file>
+    <command args="run getter.js">
+      <exit>failure</exit>
+      <contains stream="output">structuredClone of an object with a getter</contains>
+    </command>
+  </case>
+</cases>

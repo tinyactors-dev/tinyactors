@@ -284,7 +284,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_GET_DATAVIEW_BYTEOFFSET:
             return ta_dataview_method(state, &(ta_typedarray_call){id, receiver, args});
                 case TA_NATIVE_STATIC_DATE_UTC: case TA_NATIVE_STATIC_DATE_PARSE: return ta_date_method(state, &(ta_date_call){id, receiver, args});
-        case TA_NATIVE_GLOBAL_ATOB: case TA_NATIVE_GLOBAL_BTOA: case TA_NATIVE_GLOBAL_DOMEXCEPTION:
+        case TA_NATIVE_GLOBAL_ATOB: case TA_NATIVE_GLOBAL_BTOA: case TA_NATIVE_GLOBAL_DOMEXCEPTION: case TA_NATIVE_GLOBAL_STRUCTUREDCLONE:
         case TA_NATIVE_GET_DOMEXCEPTION_NAME: case TA_NATIVE_GET_DOMEXCEPTION_MESSAGE: case TA_NATIVE_GET_DOMEXCEPTION_CODE:
             return ta_web_method(state, &(ta_web_call){id, receiver, args});
         case TA_NATIVE_GLOBAL_TEXTENCODER: case TA_NATIVE_GLOBAL_TEXTDECODER: case TA_NATIVE_GET_TEXTENCODER_ENCODING:

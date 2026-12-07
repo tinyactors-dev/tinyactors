@@ -319,11 +319,222 @@ static bool ta_btoa(ta_tinyscript_executor *state, ta_binary64 argument)
     return ta_finish_units(state, storage);
 }
 
+/* structuredClone (HTML 2.7.3 to 2.7.6): StructuredSerializeInternal and StructuredDeserialize in one
+ * walk, which makes each copy as it meets its source. memory maps a source object's handle index to
+ * its copy, made before the copy's members, so shared and cyclic references come out the same shape.
+ * A native calls no guest code, so a getter is refused, and so are the binary types for now. */
+enum { TA_CLONE_DEPTH = 2048 };
+typedef struct { ta_ordered_table memory; uint32_t depth; } ta_clone;
+
+static bool ta_clone_value(ta_tinyscript_executor *state, ta_clone *clone, ta_binary64 value);
+
+static bool ta_clone_refused(ta_tinyscript_executor *state)
+{
+    return ta_throw_exception(state, "DataCloneError", "The value could not be cloned.");
+}
+
+/* The copy, already pushed, noted as source's: its members may refer back to it. */
+static bool ta_clone_note(ta_tinyscript_executor *state, ta_clone *clone, ta_binary64 source)
+{
+    ta_map_pair pair = {ta_index_key(ta_handle_index(state, ta_unpack_scalar(source))), ta_peek(state, 0)->bits};
+    return ta_map_put(&clone->memory, &pair, ta_heap_arena(state)) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+}
+
+/* Each own enumerable string-keyed data property of source, its value cloned, put on the copy on top
+ * of the stack (a record or an array): indices ascending, then the other keys in creation order. */
+static bool ta_clone_properties(ta_tinyscript_executor *state, ta_clone *clone, ta_binary64 source)
+{
+    ta_binary64 copy = *ta_peek(state, 0);
+    ta_own_source own = {0};
+    ta_property_order order;
+    if (!ta_own_source_for(state, source, &own) ||
+        !ta_order_properties(state, (ta_own_listing){&own, TA_INTRINSIC_OBJECT_KEYS}, &order)) return false;
+    for (uint32_t i = 0; i < order.count; ++i) {
+        ta_map_pair pair;
+        if (!ta_own_slot_value(state, (ta_own_position){&own, ta_ordered_slot(&own, &order, i)}, &pair)) return false;
+        if (pair.key.hidden) continue;
+        ta_accessor_descriptor accessor;
+        if (ta_tag_kind(pair.value) == TA_ACCESSOR || ta_accessor_pair(state, pair.value, &accessor))
+            return ta_unsupported(state, "structuredClone of an object with a getter (a native calls no guest code)");
+        if (!ta_clone_value(state, clone, (ta_binary64){.bits = pair.value})) return false;
+        pair.value = ta_pop_slot(state).bits;
+        pair.key.read_only = pair.key.permanent = pair.key.host_owned = false;
+        if (ta_tag_kind(copy.bits) == TA_ARRAY) {
+            if (!ta_array_put(state, ta_new_array_at(state, ta_unpack_scalar(copy)), &pair)) return false;
+        } else if (!ta_record_put(ta_new_record_at(state, ta_unpack_scalar(copy)), &pair, ta_heap_arena(state))) {
+            return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+        }
+    }
+    return true;
+}
+
+/* An Error: a new one of its name's class (Error for a name no class has), with its own message as a
+ * string and its own cause cloned. */
+static bool ta_clone_error(ta_tinyscript_executor *state, ta_clone *clone, ta_binary64 source)
+{
+    ta_key key = ta_fixed_key(TA_FIELD_NAME);
+    uint64_t name = ta_tag_prefix(TA_VOID), message = ta_tag_prefix(TA_VOID), cause = 0;
+    ta_chain_lookup(state, (ta_key_query){source, &key}, &name);
+    const ta_record *record = ta_record_at(state, ta_unpack_scalar(source));
+    key = ta_fixed_key(TA_FIELD_MESSAGE);
+    bool has_message = ta_record_own(record, &key, &message);
+    key = ta_fixed_key(TA_FIELD_CAUSE);
+    bool has_cause = ta_record_own(record, &key, &cause);
+    ta_accessor_descriptor accessor;
+    if (ta_accessor_pair(state, name, &accessor) || (has_message && ta_accessor_pair(state, message, &accessor)) ||
+        (has_cause && ta_accessor_pair(state, cause, &accessor)))
+        return ta_unsupported(state, "structuredClone of an error with a getter (a native calls no guest code)");
+    unsigned kind = TA_ERROR_ERROR;
+    ta_string_view view;
+    if (ta_tag_kind(name) == TA_STRING && ta_string_view_at(state, ta_unpack_scalar((ta_binary64){.bits = name}), &view))
+        for (unsigned k = TA_ERROR_ERROR; k <= TA_ERROR_URIERROR; ++k)
+            if (ta_equal(view.units, (ta_bytes){ta_error_names[k].units, ta_error_names[k].length})) kind = k;
+    ta_binary64 text = {.bits = message};
+    if (has_message && !ta_object_type(ta_tag_kind(message)) && ta_tag_kind(message) != TA_SYMBOL) {
+        if (!ta_value_string(state, text)) return false;
+        text = ta_pack_value(TA_STRING, ta_pop(state));
+    } else if (has_message) {
+        return ta_unsupported(state, "structuredClone of an error whose message is not a primitive");
+    }
+    if (!ta_invoke_error(state, &(ta_error_construction){kind, {&text, has_message}, ta_pack_value(TA_VOID, 0)}) ||
+        !ta_clone_note(state, clone, source)) return false;
+    if (!has_cause) return true;
+    if (!ta_clone_value(state, clone, (ta_binary64){.bits = cause})) return false;
+    ta_binary64 copy = ta_pop_slot(state);
+    return ta_hidden_field(state, ta_new_record_at(state, ta_unpack_scalar(*ta_peek(state, 0))),
+                           (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CAUSE), .value = copy});
+}
+
+/* A Map or a Set: a new one, its entries' keys and values cloned, in insertion order. */
+static bool ta_clone_table(ta_tinyscript_executor *state, ta_clone *clone, ta_binary64 source)
+{
+    uint8_t kind = ta_tag_kind(source.bits);
+    ta_ordered_table *copy = ta_allocate(ta_heap_arena(state), sizeof *copy, _Alignof(ta_ordered_table));
+    if (!copy) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    *copy = (ta_ordered_table){.mapped = kind == TA_MAP, .dense = true};
+    if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_TABLE, .value.table = copy}) ||
+        !ta_push_slot(state, ta_pack_value(kind, ta_pop(state))) || !ta_clone_note(state, clone, source)) return false;
+    for (uint32_t slot = 0;; ++slot) {
+        const ta_ordered_table *table = ta_table_at(state, ta_unpack_scalar(source), kind);
+        if (!table) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (slot >= (table->dense ? table->size : table->used)) return true;
+        ta_binary64 key = ta_pack_value(TA_NUMBER, slot);
+        if (!table->dense) {
+            if (!table->entries[slot].key.type) continue;
+            key = ta_pack_value(table->entries[slot].key.type, table->entries[slot].key.value);
+        }
+        ta_binary64 value = table->mapped ? (ta_binary64){.bits = table->values[slot]} : ta_pack_value(TA_VOID, 0);
+        if (!ta_clone_value(state, clone, key)) return false;
+        if (table->mapped && !ta_clone_value(state, clone, value)) return false;
+        value = table->mapped ? ta_pop_slot(state) : value;
+        key = ta_pop_slot(state);
+        ta_key entry = {.type = ta_tag_kind(key.bits), .value = ta_unpack_scalar(key)};
+        if (!ta_make_key(state, &entry)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        ta_ordered_table *target = ta_table_at(state, ta_unpack_scalar(*ta_peek(state, 0)), kind);
+        bool put = kind == TA_MAP ? ta_map_put(target, &(ta_map_pair){entry, value.bits}, ta_heap_arena(state)) :
+            ta_set_add(target, &entry, ta_heap_arena(state));
+        if (!put) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
+}
+
+/* An object of a record kind: a wrapper, a Date, a RegExp, an error, or an ordinary object, which
+ * comes out as an object of Object.prototype with its own data properties. */
+static bool ta_clone_record(ta_tinyscript_executor *state, ta_clone *clone, ta_binary64 source)
+{
+    const ta_object *object = ta_object_at(state, ta_unpack_scalar(source), TA_OBJECT_RECORD);
+    if (!object) return ta_clone_refused(state);
+    uint8_t brand = object->value.ordinary.brand;
+    if (brand == TA_BRAND_COLLECTION) return ta_clone_value(state, clone, ta_collection_value(state, source));
+    if (brand == TA_BRAND_ARRAYBUFFER || brand == TA_BRAND_UINT8ARRAY || brand == TA_BRAND_DATAVIEW)
+        return ta_unsupported(state, "structuredClone of an ArrayBuffer, a typed array or a DataView");
+    bool made;
+    if (brand == TA_BRAND_DATE) {
+        ta_binary64 time = ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
+        made = ta_date_construct(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DATE), (ta_native_arguments){&time, 1});
+    } else if (brand == TA_BRAND_DOMEXCEPTION) {
+        const ta_exception_box *box = (const ta_exception_box *)object->value.ordinary.record;
+        ta_binary64 fields[] = {box->message, box->name};
+        made = ta_exception_construct(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_DOMEXCEPTION), (ta_native_arguments){fields, 2});
+    } else if (object->value.ordinary.regexp) {
+        uint32_t regexp = object->value.ordinary.regexp;
+        made = ta_regexp_create(state, (ta_binary64){.bits = ta_regexp_fact(state, regexp, TA_REGEXP_FACT_SOURCE)},
+                                (ta_binary64){.bits = ta_regexp_fact(state, regexp, TA_REGEXP_FACT_FLAGS)});
+    } else if (object->value.ordinary.error) {
+        return ta_clone_error(state, clone, source);
+    } else if (object->value.ordinary.boxed && brand == TA_BRAND_NONE) {
+        ta_binary64 primitive = ((const ta_boxed_record *)object->value.ordinary.record)->primitive;
+        if (ta_tag_kind(primitive.bits) == TA_SYMBOL) return ta_clone_refused(state);
+        made = ta_box_object(state, primitive, TA_BOX_TO_OBJECT);
+    } else if ((brand == TA_BRAND_NONE || brand == TA_BRAND_ARGUMENTS) && !object->value.ordinary.boxed) {
+        if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL) ||
+            !ta_push_slot(state, ta_pack_value(TA_RECORD, ta_pop(state))) || !ta_clone_note(state, clone, source)) return false;
+        return ta_clone_properties(state, clone, source);
+    } else {
+        return ta_clone_refused(state);
+    }
+    return made && ta_clone_note(state, clone, source);
+}
+
+/* The value's clone, pushed. */
+static bool ta_clone_value(ta_tinyscript_executor *state, ta_clone *clone, ta_binary64 value)
+{
+    uint8_t kind = ta_tag_kind(value.bits);
+    if (kind == TA_SYMBOL) return ta_clone_refused(state);
+    if (!ta_object_type(kind)) return ta_push_slot(state, value);
+    uint64_t made;
+    ta_key source = ta_index_key(ta_handle_index(state, ta_unpack_scalar(value)));
+    if (ta_map_get(&clone->memory, &source, &made)) return ta_push_slot(state, (ta_binary64){.bits = made});
+    if (ta_proxy_object(state, value)) return ta_clone_refused(state);
+    if (clone->depth == TA_CLONE_DEPTH) return ta_language_error(state, TA_ERROR_RANGEERROR, "Maximum structuredClone depth exceeded");
+    ++clone->depth;
+    bool ok;
+    if (kind == TA_RECORD) {
+        ok = ta_clone_record(state, clone, value);
+    } else if (kind == TA_MAP || kind == TA_SET) {
+        ok = ta_clone_table(state, clone, value);
+    } else if (kind == TA_ARRAY) {
+        const ta_array *source_array = ta_array_at(state, ta_unpack_scalar(value));
+        ta_array *array = source_array ? ta_allocate(ta_heap_arena(state), sizeof *array, _Alignof(ta_array)) : NULL;
+        if (!array) return source_array ? ta_runtime_error(state, TA_TINYSCRIPT_LIMIT) : ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        *array = (ta_array){.length = source_array->length, .elements = {.dense = true, .mapped = true}};
+        ok = ta_store_object(state, (ta_object){.kind = TA_OBJECT_ARRAY, .value.array = array}) &&
+            ta_push_slot(state, ta_pack_value(TA_ARRAY, ta_pop(state))) && ta_clone_note(state, clone, value) &&
+            ta_clone_properties(state, clone, value);
+    } else {
+        ok = ta_clone_refused(state); /* Functions, weak collections, iterators, module namespaces. */
+    }
+    --clone->depth;
+    return ok;
+}
+
+/* structuredClone(value, {transfer}): a transfer list is refused unless it is empty. */
+static bool ta_structured_clone(ta_tinyscript_executor *state, ta_native_arguments args)
+{
+    if (!args.count) return ta_language_error(state, TA_ERROR_TYPEERROR, "1 argument required, but only 0 present.");
+    if (args.count > 1) {
+        uint8_t kind = ta_tag_kind(args.values[1].bits);
+        if (kind != TA_VOID && kind != TA_NULL && !ta_object_type(kind))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "The options are not an object");
+        uint64_t transfer = ta_tag_prefix(TA_VOID);
+        ta_key key;
+        if (ta_object_type(kind)) {
+            if (!ta_ascii_value(state, ta_text("transfer")) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
+            ta_chain_lookup(state, (ta_key_query){args.values[1], &key}, &transfer);
+        }
+        const ta_array *list = ta_tag_kind(transfer) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = transfer})) : NULL;
+        if (ta_tag_kind(transfer) != TA_VOID && !(list && list->length == 0))
+            return ta_unsupported(state, "structuredClone's transfer option");
+    }
+    ta_clone clone = {.memory = {.mapped = true}};
+    return ta_clone_value(state, &clone, args.values[0]);
+}
+
 bool ta_web_method(ta_tinyscript_executor *state, const ta_web_call *call)
 {
     uint32_t id = call->id;
     ta_native_arguments args = call->args;
     if (id == TA_NATIVE_GLOBAL_DOMEXCEPTION) return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor DOMException requires 'new'");
+    if (id == TA_NATIVE_GLOBAL_STRUCTUREDCLONE) return ta_structured_clone(state, args);
     if (id != TA_NATIVE_GLOBAL_ATOB && id != TA_NATIVE_GLOBAL_BTOA) return ta_exception_getter(state, id, call->receiver);
     if (!args.count) return ta_language_error(state, TA_ERROR_TYPEERROR, "1 argument required, but only 0 present.");
     return id == TA_NATIVE_GLOBAL_ATOB ? ta_atob(state, args.values[0]) : ta_btoa(state, args.values[0]);
