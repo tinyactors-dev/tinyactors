@@ -250,8 +250,6 @@ language/expressions/instanceof/prototype-getter-with-object-throws.js
 language/expressions/instanceof/prototype-getter-with-object.js
 language/expressions/instanceof/symbol-hasinstance-get-err.js
 language/expressions/tagged-template/cache-eval-inner-function.js
-language/expressions/this/S11.1.1_A4.1.js
-language/expressions/this/S11.1.1_A4.2.js
 
 # language/global-code: 2 failing (runtime-error 2); most often uncaught exception: SyntaxError: Conflicting global declaration
 language/global-code/script-decl-func.js
@@ -324,19 +322,7 @@ language/statements/class/subclass/builtin-objects/GeneratorFunction/instance-na
 language/statements/class/subclass/builtin-objects/GeneratorFunction/instance-prototype.js
 language/statements/class/subclass/builtin-objects/GeneratorFunction/regular-subclassing.js
 language/statements/class/subclass/builtin-objects/GeneratorFunction/super-must-be-called.js
-language/statements/do-while/S12.6.1_A7.js
-language/statements/function/13.0-12-s.js
-language/statements/function/13.0_4-17gs.js
 language/statements/using/syntax/using-for-using-of-of.js
-language/statements/variable/12.2.1-10-s.js
-language/statements/variable/12.2.1-16-s.js
-language/statements/variable/12.2.1-17-s.js
-language/statements/variable/12.2.1-20-s.js
-language/statements/variable/12.2.1-21-s.js
-language/statements/variable/12.2.1-5-s.js
-language/statements/variable/12.2.1-6-s.js
-language/statements/variable/12.2.1-9-s.js
-language/statements/while/S12.6.2_A7.js
 
 # language/types: 2 failing (runtime-error 2); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 language/types/reference/put-value-prop-base-primitive-realm.js

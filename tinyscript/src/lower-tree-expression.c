@@ -3604,16 +3604,6 @@ static bool ta_tree_chain_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     tinyparse_tree_cursor_storage first = frame->node; /* super's chains are the classes' (lower-tree-class.c). */
     if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_head, &first) && ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&first) == TA_GRAMMAR_kw_super)
         return ta_tree_super_value(lowering, frame);
-    if (lowering->compilation->wrapped.body_close && ta_tree_direct_eval(lowering, frame)) {
-        /* Inside code compiled at run time a direct eval is refused where it runs, never at compile time. */
-        frame->visit = TA_TREE_NONE;
-        frame->state[0] = 0;
-        frame->state[1] = 0;
-        ta_ir *ir = &lowering->ir;
-        return ta_tree_push(lowering, ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PLANNED_GLOBAL,
-            .type = TA_DYNAMIC, .site = ta_tree_site(lowering, &frame->node), .arguments = {(uint32_t[]){
-            ta_tree_word(ir, TA_PLANNED_DIRECT_EVAL)}, 1}}));
-    }
     if (ta_tree_call_enter(lowering, frame)) {
         frame->state[1] = TA_TREE_CHAIN_DIRECT;
         return true;
