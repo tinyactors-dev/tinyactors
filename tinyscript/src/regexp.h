@@ -40,11 +40,19 @@ typedef struct {
 
 ta_regexp_status ta_regexp_compile(const ta_regexp_source *source, ta_regexp_output *output);
 
-/* A compiled program's header. Its bytes are not aligned: read them with these. */
+/* A compiled program's header. Its bytes are not aligned: read them with these. first is the
+ * TA_REGEXP_FIRST_BYTES after the code, empty in a program compiled without them. */
 typedef struct {
     uint32_t flags, captures, registers, names; /* captures counts group 0. */
-    ta_bytes name_table, code;
+    ta_bytes name_table, code, first;
 } ta_regexp_program;
+
+/* After a program's code: a byte of TA_REGEXP_FIRST_READY (a match begins with one of the units
+ * the set names) and TA_REGEXP_FIRST_HIGH (or with any unit from 256 up), then 32 bytes, a bit per
+ * unit below 256. */
+enum { TA_REGEXP_FIRST_BYTES = 33, TA_REGEXP_FIRST_READY = 1, TA_REGEXP_FIRST_HIGH = 2 };
+/* The trailer of code, a program's code compiled under flags. */
+void ta_regexp_first_write(ta_bytes code, uint32_t flags, uint8_t trailer[TA_REGEXP_FIRST_BYTES]);
 
 bool ta_regexp_program_read(ta_bytes bytes, ta_regexp_program *program);
 /* The group of the index-th name entry, and the name's units. Duplicate names repeat. */

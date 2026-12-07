@@ -8,18 +8,15 @@
 typedef enum { TA_FRAME_CHOICE = 1, TA_FRAME_TRAIL, TA_FRAME_LOOK, TA_FRAME_STAR } ta_frame_kind;
 
 /* The units a match can begin with, a superset: bits for the units below 256, and high for any other
- * (a surrogate's lead for a code point past the BMP). Made when an unanchored search first fails at
- * a start, from the program's first atoms; a program that can match empty, or begins with what the
- * analysis does not follow, has none. */
-typedef enum { TA_FIRST_UNBUILT, TA_FIRST_NONE, TA_FIRST_READY } ta_first_state;
-
+ * (a surrogate's lead for a code point past the BMP). The compiler writes them after the program's
+ * code (ta_regexp_first_write); a program that can match empty, or begins with what the analysis
+ * does not follow, has none. */
 typedef struct {
     uint8_t bits[32];
     bool high;
-    ta_first_state state;
 } ta_first_units;
 
-enum { TA_FIRST_PENDING = 16, TA_FIRST_BUDGET = 64, TA_FIRST_MINIMUM_INPUT = 16 };
+enum { TA_FIRST_PENDING = 16, TA_FIRST_BUDGET = 64 };
 
 typedef struct {
     const uint8_t *code;
@@ -28,7 +25,7 @@ typedef struct {
     bool unicode;
     uint32_t slot_count;
     ta_regexp_state *state;
-    ta_first_units *first; /* Its bits are set only once it is built. */
+    const uint8_t *first; /* The program's first units, as the compiler wrote them; NULL: none. */
 } ta_machine;
 
 static uint32_t ta_vm_input_unit(const ta_machine *machine, uint32_t index)
@@ -184,18 +181,16 @@ static bool ta_first_atom(ta_first_units *first, const uint8_t *atom, bool unico
 /* The program's first units: every path from its start, through what reads no input (saves,
  * registers, jumps, assertions, a lookaround skipped whole), to the atom it reads first. Gives up
  * on a path that reaches the end of a match without reading, a back-reference, an atom that reads
- * backward or may read nearly anything, or past the analysis's budget. */
-static void ta_first_build(ta_machine *machine)
+ * backward or may read nearly anything, or past the analysis's budget: false. */
+static bool ta_first_build(const uint8_t *code, bool unicode, ta_first_units *first)
 {
-    ta_first_units *first = machine->first;
-    *first = (ta_first_units){.state = TA_FIRST_NONE};
     uint32_t pending[TA_FIRST_PENDING], count = 1, budget = TA_FIRST_BUDGET;
     pending[0] = 0;
     while (count) {
         uint32_t pc = pending[--count];
         for (bool walking = true; walking;) {
-            if (!budget--) return;
-            const uint8_t *instruction = machine->code + pc;
+            if (!budget--) return false;
+            const uint8_t *instruction = code + pc;
             switch (instruction[0]) {
                 case TA_REGEXP_OP_SAVE: case TA_REGEXP_OP_INCREMENT: case TA_REGEXP_OP_WORD_BOUNDARY: pc += 3; break;
                 case TA_REGEXP_OP_LINE_START: case TA_REGEXP_OP_LINE_END: pc += 2; break;
@@ -205,29 +200,38 @@ static void ta_first_build(ta_machine *machine)
                 case TA_REGEXP_OP_GOTO: pc += 5 + ta_regexp_u32(instruction + 1); break;
                 case TA_REGEXP_OP_LOOK: pc += 6 + ta_regexp_u32(instruction + 2); break;
                 case TA_REGEXP_OP_SPLIT_NEXT: case TA_REGEXP_OP_SPLIT_JUMP:
-                    if (count == TA_FIRST_PENDING) return;
+                    if (count == TA_FIRST_PENDING) return false;
                     pending[count++] = pc + 5 + ta_regexp_u32(instruction + 1);
                     pc += 5;
                     break;
                 case TA_REGEXP_OP_LOOP:
-                    if (count == TA_FIRST_PENDING) return;
+                    if (count == TA_FIRST_PENDING) return false;
                     pending[count++] = pc + 16 + ta_regexp_u32(instruction + 12);
                     pc += 16;
                     break;
                 case TA_REGEXP_OP_STAR:
-                    if (!ta_first_atom(first, instruction + 14, machine->unicode)) return;
+                    if (!ta_first_atom(first, instruction + 14, unicode)) return false;
                     if (ta_regexp_u32(instruction + 1) > 0) walking = false;
                     else pc += 14 + ta_regexp_u32(instruction + 10);
                     break;
                 case TA_REGEXP_OP_CHAR: case TA_REGEXP_OP_CHAR_FOLD: case TA_REGEXP_OP_CLASS: case TA_REGEXP_OP_CLASS_FOLD:
-                    if (!ta_first_atom(first, instruction, machine->unicode)) return;
+                    if (!ta_first_atom(first, instruction, unicode)) return false;
                     walking = false;
                     break;
-                default: return;
+                default: return false;
             }
         }
     }
-    first->state = TA_FIRST_READY;
+    return true;
+}
+
+void ta_regexp_first_write(ta_bytes code, uint32_t flags, uint8_t trailer[TA_REGEXP_FIRST_BYTES])
+{
+    ta_first_units first = {0};
+    bool unicode = (flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) != 0;
+    bool ready = code.length && ta_first_build(code.data, unicode, &first);
+    trailer[0] = (uint8_t)(ready ? TA_REGEXP_FIRST_READY | (first.high ? TA_REGEXP_FIRST_HIGH : 0) : 0);
+    for (uint32_t byte = 0; byte < sizeof first.bits; ++byte) trailer[1 + byte] = ready ? first.bits[byte] : 0;
 }
 
 static bool ta_vm_push(ta_machine *machine, const uint32_t frame[TA_REGEXP_FRAME_WORDS])
@@ -314,18 +318,17 @@ static bool ta_vm_next_start(ta_machine *machine, bool sticky)
 }
 
 /* A new attempt's start moved past the units no match begins with, each one character, as a
- * surrogate stops the skip; the first units made at the first such move. */
+ * surrogate stops the skip. */
 static void ta_vm_skip(ta_machine *machine)
 {
-    const ta_first_units *first = machine->first;
-    if (first->state == TA_FIRST_UNBUILT) ta_first_build(machine);
-    if (first->state != TA_FIRST_READY) return;
+    const uint8_t *bits = machine->first + 1;
+    bool high = (machine->first[0] & TA_REGEXP_FIRST_HIGH) != 0;
     ta_regexp_state *state = machine->state;
     uint32_t start = state->start;
     while (start < machine->length) {
         uint32_t unit = ta_vm_input_unit(machine, start);
-        if (unit < 256 ? (first->bits[unit / 8] >> (unit % 8)) & 1u
-                       : first->high || (machine->unicode && unit >= 0xD800 && unit <= 0xDFFF)) break;
+        if (unit < 256 ? (bits[unit / 8] >> (unit % 8)) & 1u
+                       : high || (machine->unicode && unit >= 0xD800 && unit <= 0xDFFF)) break;
         ++start;
     }
     state->start = state->slots[0] = state->position = start;
@@ -598,16 +601,19 @@ static ta_step_result ta_vm_step(ta_machine *machine)
 ta_regexp_status ta_regexp_run(const ta_regexp_match *match, ta_regexp_state *state, uint64_t *fuel)
 {
     const ta_regexp_program *program = match->program;
-    ta_first_units first;
     ta_machine machine = {
         .code = program->code.data, .input = match->input.data, .length = (uint32_t)(match->input.length / 2),
         .unicode = (program->flags & (TA_REGEXP_UNICODE | TA_REGEXP_UNICODE_SETS)) != 0,
-        .slot_count = 2 * program->captures + program->registers, .state = state, .first = &first,
+        .slot_count = 2 * program->captures + program->registers, .state = state,
     };
     bool anchored_start = !(program->flags & TA_REGEXP_MULTILINE) &&
         ((program->code.length >= 2 && machine.code[0] == TA_REGEXP_OP_LINE_START && machine.code[1] == 0) ||
          (program->code.length >= 5 && machine.code[0] == TA_REGEXP_OP_SAVE &&
           machine.code[3] == TA_REGEXP_OP_LINE_START && machine.code[4] == 0));
+    bool single_start = match->sticky || anchored_start;
+    /* A search skips the starts no match begins at. */
+    if (!single_start && program->first.length && (program->first.data[0] & TA_REGEXP_FIRST_READY))
+        machine.first = program->first.data;
     if (!state->phase) {
         state->phase = 1;
         state->start = match->start;
@@ -618,10 +624,8 @@ ta_regexp_status ta_regexp_run(const ta_regexp_match *match, ta_regexp_state *st
             if (unit >= 0xDC00 && unit <= 0xDFFF && lead >= 0xD800 && lead <= 0xDBFF) --state->start;
         }
         ta_vm_begin_attempt(&machine);
+        if (machine.first) ta_vm_skip(&machine);
     }
-    bool single_start = match->sticky || anchored_start;
-    /* A search with many starts left skips the ones no match begins at. */
-    first.state = single_start || machine.length - state->start < TA_FIRST_MINIMUM_INPUT ? TA_FIRST_NONE : TA_FIRST_UNBUILT;
     for (;;) {
         if (!*fuel) return TA_REGEXP_PAUSED;
         --*fuel;
@@ -632,7 +636,7 @@ ta_regexp_status ta_regexp_run(const ta_regexp_match *match, ta_regexp_state *st
             case TA_STEP_FAIL:
                 if (ta_vm_backtrack(&machine, fuel)) continue;
                 if (!ta_vm_next_start(&machine, single_start)) return TA_REGEXP_FAILED;
-                if (first.state != TA_FIRST_NONE) ta_vm_skip(&machine);
+                if (machine.first) ta_vm_skip(&machine);
                 continue;
         }
     }

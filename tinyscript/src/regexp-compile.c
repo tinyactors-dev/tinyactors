@@ -1998,9 +1998,16 @@ ta_regexp_status ta_regexp_compile(const ta_regexp_source *source, ta_regexp_out
         output->error = "pattern too complex";
         return TA_REGEXP_SYNTAX;
     }
+    size_t code_end = code->length;
+    if (code->capacity - code_end < TA_REGEXP_FIRST_BYTES) {
+        code->length = program_start;
+        return TA_REGEXP_SHORT;
+    }
+    ta_regexp_first_write((ta_bytes){code->data + code_start, code_end - code_start}, source->flags, code->data + code_end);
+    code->length += TA_REGEXP_FIRST_BYTES;
     uint8_t *header = code->data + program_start;
     uint32_t fields[] = {source->flags, parser.captures | (parser.registers << 16), parser.name_count,
-                         (uint32_t)(code_start - parser.names_start), (uint32_t)(code->length - code_start)};
+                         (uint32_t)(code_start - parser.names_start), (uint32_t)(code_end - code_start)};
     for (size_t index = 0; index < sizeof fields / sizeof *fields; ++index)
         for (unsigned byte = 0; byte < 4; ++byte) header[4 * index + byte] = (uint8_t)(fields[index] >> (8 * byte));
     return TA_REGEXP_OK;
@@ -2018,5 +2025,7 @@ bool ta_regexp_program_read(ta_bytes bytes, ta_regexp_program *program)
         .name_table = {bytes.data + TA_REGEXP_HEADER_BYTES, names},
         .code = {bytes.data + TA_REGEXP_HEADER_BYTES + names, code},
     };
+    size_t end = TA_REGEXP_HEADER_BYTES + (size_t)names + code;
+    if (bytes.length - end >= TA_REGEXP_FIRST_BYTES) program->first = (ta_bytes){bytes.data + end, TA_REGEXP_FIRST_BYTES};
     return true;
 }
