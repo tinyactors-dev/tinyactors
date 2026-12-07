@@ -1243,8 +1243,8 @@ static uint32_t ta_tree_delegate(ta_tree_lowering *lowering, uint32_t operand, u
     ta_tree_delegation delegation = {.site = site};
     uint32_t *slots[5] = {&delegation.iterator, &delegation.next, &delegation.method, &delegation.received, &delegation.inner};
     for (uint32_t index = 0; index < 5; ++index)
-        if ((*slots[index] = ta_tree_frame_slot(lowering, TA_DYNAMIC)) == UINT32_MAX) return 0;
-    if ((delegation.kind = ta_tree_frame_slot(lowering, TA_BOOLEAN)) == UINT32_MAX) return 0;
+        if ((*slots[index] = ta_tree_take_temporary(lowering, TA_DYNAMIC)) == UINT32_MAX) return 0;
+    if ((delegation.kind = ta_tree_take_temporary(lowering, TA_BOOLEAN)) == UINT32_MAX) return 0;
     /* GetIterator(operand, sync) (7.4.3): its @@iterator called, the result an object, its next read. */
     uint32_t opening[] = {
         ta_tree_slot_set(ir, delegation.iterator, ta_ir_box(ir, operand, site)),
