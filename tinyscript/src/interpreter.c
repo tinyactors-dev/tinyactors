@@ -2688,6 +2688,23 @@ static __attribute__((noinline)) bool ta_bc_namespace_read(ta_tinyscript_executo
     return ta_module_namespace_read(invocation, &descriptor->exports[cached->export_index], &read->result);
 }
 
+/* Whether RegExp.prototype.test on the record runs the built-in exec (RegExpExec, 22.2.7.1): its only
+ * own property is lastIndex, its prototype the realm's RegExp.prototype, whose exec, found on its
+ * chain, is the built-in. That last is remembered until a prototype is written (field_epoch). */
+static __attribute__((noinline)) bool ta_bc_plain_regexp(ta_tinyscript_executor *invocation, ta_binary64 receiver)
+{
+    uint32_t prototype = invocation->hot.well_known[TA_WELL_KNOWN_REGEXP_PROTOTYPE];
+    const ta_record *record = ta_record_at(invocation, ta_unpack_scalar(receiver));
+    if (!prototype || !record || record->field_count != 1 || record->prototype.bits != ta_pack_value(TA_RECORD, prototype).bits) return false;
+    if (invocation->hot.regexp_exec_epoch == invocation->hot.field_epoch) return true;
+    ta_key exec = ta_native_key(TA_NATIVE_PROTO_REGEXP_EXEC);
+    uint64_t method = ta_tag_prefix(TA_VOID);
+    if (!ta_chain_lookup(invocation, (ta_key_query){ta_pack_value(TA_RECORD, prototype), &exec}, &method) ||
+        method != ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_REGEXP_EXEC).bits) return false;
+    invocation->hot.regexp_exec_epoch = invocation->hot.field_epoch;
+    return true;
+}
+
 /* A tail call (PrepareForTailCall 15.10.3): the caller's frame, at the top, and the call; next, the
  * callee's frame that took its place, or NULL with the error its push raised. */
 typedef struct { ta_frame *frame; const ta_bc_op *ip; const uint8_t *args; ta_frame *next; } ta_bc_tail_call;
@@ -5082,6 +5099,20 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                     bool hooked = false;
                     for (uint8_t k = 0; k < module->dispatch_hook_count; ++k)
                         if (module->dispatch_hook_natives[k] == nid) { hooked = true; break; }
+                    if (hooked && nid == TA_NATIVE_PROTO_REGEXP_TEST && supplied == 1u &&
+                        ta_tag_kind(locals[regs[0]].bits) == TA_RECORD &&
+                        ta_tag_kind(locals[regs[2]].bits) == TA_STRING &&
+                        !(invocation->hot.managed.spill != NULL &&
+                          invocation->hot.managed.capacity - invocation->hot.managed.used < invocation->collect_below) &&
+                        invocation->hot.value_count < TA_VALUE_DEPTH && ta_bc_plain_regexp(invocation, locals[regs[0]])) {
+                        ta_bc_binary_op op = {.left = locals[regs[0]], .right = locals[regs[2]]};
+                        if (ta_bc_regexp_exec(invocation, &op, TA_REGEXP_EXEC_FOR_TEST)) {
+                            locals[ip->dst] = ta_pack_value(TA_BOOLEAN, ta_tag_kind(op.result.bits) != TA_NULL);
+                            remaining -= cost;
+                            ++ip;
+                            continue;
+                        }
+                    }
                     if (!hooked) {
                         if (nid == TA_NATIVE_STATIC_MATH_IMUL && supplied >= 2u &&
                             ta_tag_kind(locals[regs[2]].bits) == TA_NUMBER &&

@@ -624,6 +624,8 @@ typedef struct {
     /* A prototype whose Object.keys lists nothing (a for-in reaching Object.prototype), while no
      * prototype has been written since (field_epoch). */
     struct { uint32_t prototype, epoch; } keyless;
+    /* The field_epoch at which RegExp.prototype.exec was last found to be the built-in (ta_bc_plain_regexp). */
+    uint32_t regexp_exec_epoch;
     /* A prototype whose chain holds no index accessor and no Proxy, while no prototype has been
      * written since (field_epoch): an array that inherits from it and has no accessor of its own
      * runs Array.prototype's element methods in the native (ta_elements_plain). */
@@ -2531,6 +2533,7 @@ static inline void ta_invalidate_fields(ta_tinyscript_executor *state)
         ta_zero(hot->typed_lengths, sizeof hot->typed_lengths);
         ta_zero(hot->inherited, sizeof hot->inherited);
         hot->keyless.prototype = 0;
+        hot->regexp_exec_epoch = 0;
         hot->plain_chain.parent = 0;
         hot->field_epoch = 1;
     }
