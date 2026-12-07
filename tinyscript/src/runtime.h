@@ -1000,7 +1000,7 @@ typedef enum {
     TA_ITERATE_LIST_FORMAT,
     TA_ITERATE_HELPER_MAKE, TA_ITERATE_HELPER_MAP, TA_ITERATE_HELPER_FILTER, TA_ITERATE_HELPER_TAKE, TA_ITERATE_HELPER_DROP,
     TA_ITERATE_HELPER_FLATMAP, TA_ITERATE_HELPER_CONCAT, TA_ITERATE_HELPER_RETURN, TA_ITERATE_HELPER_CHUNKS, TA_ITERATE_HELPER_WINDOWS,
-    TA_ITERATE_MODES
+    TA_ITERATE_CONCAT, TA_ITERATE_MODES
 } ta_iterate_mode;
 /* direct: iterable is an iterator record's iterator already (GetIteratorDirect); refused: the
  * iterable is closed with refusal, an error. prototype is the slot of TYPED's prototype, PARAMS'

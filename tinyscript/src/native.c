@@ -291,6 +291,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_GET_SHAREDARRAYBUFFER_MAXBYTELENGTH: case TA_NATIVE_GET_SHAREDARRAYBUFFER_GROWABLE:
             return ta_sharedarraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
         case TA_NATIVE_GET_ITERATOR_TOSTRINGTAG: case TA_NATIVE_SET_ITERATOR_TOSTRINGTAG:
+        case TA_NATIVE_GET_ITERATOR_CONSTRUCTOR: case TA_NATIVE_SET_ITERATOR_CONSTRUCTOR:
             return ta_iterator_tag(state, &(ta_method_call){id, receiver, arg, ta_pack_value(TA_VOID, 0)});
         case TA_NATIVE_GET_ERROR_STACK: case TA_NATIVE_SET_ERROR_STACK:
             return ta_error_stack(state, &(ta_method_call){id, receiver, arg, ta_pack_value(TA_VOID, 0)});
@@ -1376,8 +1377,9 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
         /* On the iteration driver (visit.c) unless C walks the items: a plain array's result, no
          * mapping function, and items whose iteration is built in, with no getter to meet. */
         uint8_t items = count ? ta_tag_kind(frame[2].bits) : TA_VOID;
-        if (!ta_from_makes_array(frame[0]) || (count > 1 && ta_tag_kind(frame[3].bits) != TA_VOID) || items == TA_RECORD ||
-            ((items == TA_ARRAY || items == TA_ITERATOR) && ta_has_guest_accessors(state)))
+        bool fast = items == TA_ARRAY || items == TA_STRING || items == TA_MAP || items == TA_SET || items == TA_ITERATOR;
+        if (!ta_from_makes_array(frame[0]) || (count > 1 && ta_tag_kind(frame[3].bits) != TA_VOID) || !fast ||
+            ta_has_guest_accessors(state))
             return ta_array_from_start(state, &(ta_iterator_method){id, frame, count, base, truth_result});
     }
     if (!construct && id == TA_NATIVE_STATIC_ARRAY_OF && ta_tag_kind(frame[1].bits) == TA_NATIVE && !ta_from_makes_array(frame[0]))

@@ -289,13 +289,17 @@ bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family)
         for (size_t i = 0; i < sizeof helpers / sizeof helpers[0]; ++i)
             if (!ta_hidden_field(state, base, (ta_property_entry){.key = ta_native_key(helpers[i]), .value = ta_pack_value(TA_NATIVE, helpers[i])}))
                 return false;
-        /* get and set [Symbol.toStringTag] (27.1.4.14): an accessor, so a frozen Iterator.prototype
-         * does not stop an iterator prototype over it from taking a tag of its own. */
+        /* get and set [Symbol.toStringTag] (27.1.4.14) and constructor (27.1.2.1): accessors, so a frozen
+         * Iterator.prototype does not stop an iterator prototype over it from taking properties of its own. */
+        uint32_t base_id = base->identity;
         ta_accessor_descriptor tag = {ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ITERATOR_TOSTRINGTAG), ta_pack_value(TA_NATIVE, TA_NATIVE_SET_ITERATOR_TOSTRINGTAG)};
+        ta_accessor_descriptor ctor = {ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ITERATOR_CONSTRUCTOR), ta_pack_value(TA_NATIVE, TA_NATIVE_SET_ITERATOR_CONSTRUCTOR)};
         if (!ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = tag}) ||
-            !ta_hidden_field(state, base, (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG), .value = ta_pack_value(TA_ACCESSOR, ta_pop(state))}))
+            !ta_hidden_field(state, ta_new_record_at(state, base_id), (ta_property_entry){.key = ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG), .value = ta_pack_value(TA_ACCESSOR, ta_pop(state))}) ||
+            !ta_store_object(state, (ta_object){.kind = TA_OBJECT_ACCESSOR, .value.accessor = ctor}) ||
+            !ta_hidden_field(state, ta_new_record_at(state, base_id), (ta_property_entry){.key = ta_fixed_key(TA_FIELD_CONSTRUCTOR), .value = ta_pack_value(TA_ACCESSOR, ta_pop(state))}))
             return false;
-        ta_set_well_known(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE, base->identity);
+        ta_set_well_known(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE, base_id);
     }
     if (ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_SPECIES + family)) return true;
     static const char *const labels[] = {"Array Iterator", "Map Iterator", "Set Iterator", "String Iterator", "RegExp String Iterator"};
@@ -314,8 +318,10 @@ bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family)
 bool ta_iterator_tag(ta_tinyscript_executor *state, const ta_method_call *call)
 {
     if (call->id == TA_NATIVE_GET_ITERATOR_TOSTRINGTAG) return ta_ascii_value(state, ta_text("Iterator"));
+    if (call->id == TA_NATIVE_GET_ITERATOR_CONSTRUCTOR) return ta_push_slot(state, ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_ITERATOR));
+    ta_key key = call->id == TA_NATIVE_SET_ITERATOR_CONSTRUCTOR ? ta_fixed_key(TA_FIELD_CONSTRUCTOR) : ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG);
     return ta_set_ignoring_prototype(state, &(ta_ignoring_set){call->receiver, call->argument,
-        ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE), ta_protocol_key(TA_WELL_KNOWN_TOSTRINGTAG)});
+        ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE), key});
 }
 
 /* Set(this, p, v, true) on an own accessor of p whose setter is a setter that ignores prototype
@@ -331,7 +337,7 @@ static bool ta_ignoring_accessor(ta_tinyscript_executor *state, const ta_ignorin
     uint32_t owner = bound ? ta_realm_native(bound) : 0;
     ta_binary64 native = owner ? bound->target : setter;
     uint32_t id = ta_tag_kind(native.bits) == TA_NATIVE ? (uint32_t)ta_unpack_scalar(native) : 0;
-    if (id != TA_NATIVE_SET_ERROR_STACK && id != TA_NATIVE_SET_ITERATOR_TOSTRINGTAG)
+    if (id != TA_NATIVE_SET_ERROR_STACK && id != TA_NATIVE_SET_ITERATOR_TOSTRINGTAG && id != TA_NATIVE_SET_ITERATOR_CONSTRUCTOR)
         return ta_unsupported(state, "a prototype's setter on an object whose own property is an accessor (a native calls no guest code)");
     uint32_t home_id = id == TA_NATIVE_SET_ERROR_STACK ? TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_ERROR : TA_WELL_KNOWN_ITERATOR_PROTOTYPE;
     uint32_t object = ta_tag_kind(set->object.bits) == TA_RECORD ? (uint32_t)ta_unpack_scalar(set->object) : 0;
