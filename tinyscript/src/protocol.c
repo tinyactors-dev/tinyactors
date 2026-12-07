@@ -691,7 +691,8 @@ void ta_note_wide_names(ta_program *p, const ta_name_use *use)
     if (!use->after_dot && ta_equal(name, ta_text("Number"))) p->names_number = true;
     if (!use->after_dot || name.length >= 32 || !(TA_WIDE_VISITOR_LENGTHS >> name.length & 1u)) return;
     for (unsigned k = 0; k < TA_WIDE_VISITOR_NAMES; ++k)
-        if (ta_equal(name, ta_text(ta_wide_visitor_names[k]))) {
+        /* The first byte first: measuring every spelling cost more than the scan's other work. */
+        if (ta_wide_visitor_names[k][0] == name.data[0] && ta_equal(name, ta_text(ta_wide_visitor_names[k]))) {
             p->extended_visitors = true;
             p->wide_named[k / 64] |= UINT64_C(1) << k % 64;
         }
