@@ -1870,7 +1870,7 @@ return -1;</body></method>
     <entry id="813" name="PROTO_TYPEDARRAY_KEYS"/>
     <entry id="814" name="PROTO_TYPEDARRAY_LASTINDEXOF" restartable="true"/>
     <entry id="815" name="PROTO_TYPEDARRAY_REVERSE"/>
-    <entry id="816" name="PROTO_TYPEDARRAY_SET"/>
+    <entry id="816" name="PROTO_TYPEDARRAY_SET" restartable="true"/>
     <entry id="817" name="PROTO_TYPEDARRAY_SLICE" restartable="true"/>
     <entry id="818" name="PROTO_TYPEDARRAY_SORT"/>
     <entry id="819" name="PROTO_TYPEDARRAY_SUBARRAY" restartable="true"/>

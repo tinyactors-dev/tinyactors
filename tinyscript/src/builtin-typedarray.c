@@ -740,7 +740,11 @@ static bool ta_set_elements(ta_tinyscript_executor *state, ta_byte_box *target, 
     ta_binary64 source = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
     double offset = 0;
     if (args.count > 1 && !ta_integer_of(state, args.values[1], &offset)) return false;
+    /* The offset is the only conversion a retry replays; each element is converted in turn after it. */
+    ta_replay_close(state);
     if (offset < 0) return ta_language_error(state, TA_ERROR_RANGEERROR, "offset is out of bounds");
+    /* MakeTypedArrayWithBufferWitnessRecord after ToIntegerOrInfinity(offset), which may detach or shrink. */
+    if (ta_out_of_bounds(target)) return ta_bounds_error(state, target);
     const ta_byte_box *elements = ta_byte_array_at(state, source);
     if (elements && ta_out_of_bounds(elements)) return ta_bounds_error(state, elements);
     if (elements) {
@@ -952,8 +956,9 @@ bool ta_typedarray_method(ta_tinyscript_executor *state, const ta_typedarray_cal
     if (!box) return ta_language_error(state, TA_ERROR_TYPEERROR, "this is not a typed array.");
     double entry = ta_out_of_bounds(box) ? (id == TA_NATIVE_PROTO_TYPEDARRAY_SUBARRAY ? 0 : -1) : (double)ta_count(box);
     if (!ta_replay_snapshot(state, &entry)) return false;
-    if (entry < 0) return ta_bounds_error(state, box);
-    size_t length = (size_t)entry;
+    /* set converts its offset first and checks the target's bounds after (23.2.3.26). */
+    if (entry < 0 && id != TA_NATIVE_PROTO_TYPEDARRAY_SET) return ta_bounds_error(state, box);
+    size_t length = entry < 0 ? 0 : (size_t)entry;
     ta_binary64 first = args.count ? args.values[0] : ta_pack_value(TA_VOID, 0);
     /* ValidateTypedArray for a write: the methods that change the receiver refuse an immutable one
      * before they read an argument; sort checks its comparator first. */
