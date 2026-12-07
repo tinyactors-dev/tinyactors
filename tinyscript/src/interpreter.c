@@ -2542,7 +2542,8 @@ static __attribute__((noinline)) void ta_bc_cache_slow_result(ta_tinyscript_exec
 
 /* A record's property read that missed the caches (read's first and second: the receiver and its
  * static name or well-known symbol), answered by the lookup the general path makes for a record,
- * ta_record_lookup, without its operand stack; then the caches are filled as after that path. False
+ * ta_record_lookup, without its operand stack; then the caches are filled as after that path: a
+ * named field read (TA_BC_VALUE_READ_FIELD, its name a string) as ta_read_field fills them. False
  * when the general path must answer: an accessor, a raw getter, a typed array's numeric key. */
 static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *invocation, ta_bc_cache_outcome *read)
 {
@@ -2555,6 +2556,16 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
     if (ta_tag_kind(value) == TA_ACCESSOR ||
         value - ta_tag_prefix(0) < (uint64_t)TA_REGEX_FLAG_GETTER + TA_REGEX_FLAG_GETTERS) return false;
     read->result.bits = value;
+    if (read->opcode == TA_BC_VALUE_READ_FIELD) {
+        if (record->field_count == TA_RECORD_SHAPED && ta_shape_find(record->compact.shape, &key) < record->compact.shape->count) {
+            read->opcode = TA_BC_PROPERTY_READ; /* Its slot in the layout cache, as the property read's. */
+        } else {
+            if (key.type == TA_STRING && !ta_equals_ascii(key.tail, ta_text("length")) && !ta_equals_ascii(key.tail, ta_text("lastIndex")))
+                invocation->hot.fields[ta_field_cache_index((uint32_t)read->first.bits, (int32_t)read->second.bits)] =
+                    (ta_field_read){.object = (uint32_t)read->first.bits, .name = (int32_t)read->second.bits, .value = value};
+            return true;
+        }
+    }
     ta_bc_cache_slow_result(invocation, read);
     return true;
 }
@@ -3681,6 +3692,18 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         remaining -= cost;
                         ++ip;
                         continue;
+                    }
+                    /* A key another site named (its own literal, or a linked image's), a table of fields or an
+                     * inherited one: the record lookup, without the operand stack. */
+                    if (ta_bc_static_string(name) &&
+                        invocation->hot.managed.capacity - invocation->hot.managed.used >= invocation->collect_below) {
+                        ta_bc_cache_outcome read = {.opcode = TA_BC_VALUE_READ_FIELD, .first = receiver, .second = ta_pack_value(TA_STRING, name)};
+                        if (ta_bc_record_read(invocation, &read)) {
+                            locals[ip->dst] = read.result;
+                            remaining -= cost;
+                            ++ip;
+                            continue;
+                        }
                     }
                 } else if (rkind == TA_ARRAY) {
                     const ta_array *array = ta_array_at(invocation, (double)(uint32_t)receiver.bits);
