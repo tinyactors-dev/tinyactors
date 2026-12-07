@@ -1135,6 +1135,32 @@ order o1: 3 lines 3/4/5 pen,ink,pad
   <description>tests/class-fields.js runs and prints what it should.</description>
   <command args="run tests/class-fields.js"><stdout>0</stdout></command>
   </case>
+  <case id="auto-accessor">
+    <description>`accessor x = v` (decorators proposal) is a getter and a setter on the prototype, or on the class when static, over storage of its own that a receiver without it cannot read; `accessor #x` is a private accessor; a computed key is evaluated once.</description>
+    <file name="auto-accessor.js">const suffix = "Total";
+class Order {
+  accessor total = 3;
+  static accessor count = 0;
+  accessor #note = "new";
+  accessor ["grand" + suffix] = 10;
+  constructor() { Order.count++; }
+  get note() { return this.#note; }
+  set note(value) { this.#note = value; }
+}
+export function main() {
+  const order = new Order();
+  order.total = 7;
+  order.note = "paid";
+  new Order();
+  const total = Object.getOwnPropertyDescriptor(Order.prototype, "total");
+  let stranger;
+  try { total.get.call({}); } catch (e) { stranger = e.constructor.name; }
+  return [order.total, order.note, order.grandTotal, Order.count, Object.keys(order).length,
+    total.get.name, total.set.name, total.set.length, total.enumerable, total.configurable, stranger];
+}</file>
+    <command args="run auto-accessor.js"><stdout>[7,"paid",10,2,0,"get total","set total",1,false,true,"TypeError"]</stdout></command>
+    <command args="run --target wasm-host auto-accessor.js"><stdout>[7,"paid",10,2,0,"get total","set total",1,false,true,"TypeError"]</stdout></command>
+  </case>
   <case id="delete">
   <description>tests/delete.js runs and prints what it should.</description>
   <command args="run tests/delete.js"><stdout>0</stdout></command>

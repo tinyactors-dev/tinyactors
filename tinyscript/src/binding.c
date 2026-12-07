@@ -788,7 +788,7 @@ static bool ta_add_closure(ta_closure_walk *walk, ta_lexical *fn, uint32_t *id)
     const ta_wrapped_function *wrapped = &walk->scan->compilation->wrapped;
     bool eval_code = wrapped->direct && walk->tree->source == 0 && fn->source.text_start == wrapped->function_start;
     uint32_t capacity = ta_references_within(walk->resolved, fn->source.text_start, fn->source.text_end) +
-        (fn->arrow ? 7u : fn->fields ? 1u : eval_code ? (uint32_t)TA_EVAL_FRAME_NAMES : 0u);
+        (fn->arrow ? 7u : fn->fields || fn->auto_accessor ? 1u : eval_code ? (uint32_t)TA_EVAL_FRAME_NAMES : 0u);
     /* A function around a direct eval captures every name in scope (ta_tree_capture). */
     const ta_resolved_source *resolved = walk->resolved;
     uint32_t function = ta_resolve_find((ta_resolve_table){resolved->functions, resolved->function_count, sizeof *resolved->functions},
@@ -924,8 +924,8 @@ static bool ta_class_private(ta_closure_walk *walk, const ta_syntax_node *body, 
         ta_syntax_node leaf = head.key;
         if (!head.keyed || !ta_node_first(&leaf) || ta_node_symbol(&leaf) != TA_GRAMMAR_private_property_identifier) continue;
         ta_private_element declared = {ta_node_text(walk->tree, &leaf), ta_node_start(&leaf), head.is_static,
-            symbol == TA_GRAMMAR_field_definition ? TA_PRIVATE_FIELD : head.accessor ? TA_PRIVATE_ACCESSOR : TA_PRIVATE_METHOD,
-            head.accessor};
+            head.auto_accessor ? TA_PRIVATE_ACCESSOR : symbol == TA_GRAMMAR_field_definition ? TA_PRIVATE_FIELD :
+            head.accessor ? TA_PRIVATE_ACCESSOR : TA_PRIVATE_METHOD, head.accessor};
         place.offset = declared.at;
         if (ta_text_is(declared.name, "#constructor")) return ta_early_error(&place, "a private name cannot be #constructor");
         if (declared.kind != TA_PRIVATE_FIELD) brands[declared.is_static] = true;
@@ -991,6 +991,27 @@ static bool ta_class_initializer(ta_closure_walk *walk, const ta_syntax_node *el
     return true;
 }
 
+/* An auto-accessor's getter and setter (accessor x = v, decorators proposal): closures whose bodies
+ * the compiler makes, reading and writing the hidden private field its entry holds. Their text is
+ * the field's, so a diagnostic points at it; each captures the storage's name, nothing else. */
+static bool ta_auto_accessor(ta_closure_walk *walk, const ta_syntax_node *element, ta_class_field *field)
+{
+    for (uint8_t which = TA_METHOD_GET; which <= TA_METHOD_SET; which = (uint8_t)(which << 1)) {
+        ta_lexical fn = {.owner = ta_owner_at(walk, ta_node_start(element)), .after = ta_node_end(element), .method = true,
+            .auto_accessor = which, .source = {.source = walk->tree->source, .result_type = TA_DYNAMIC,
+            .callable_kind = TA_JS_CALLABLE, .text_start = ta_node_start(element), .text_end = ta_node_end(element)}};
+        if (which == TA_METHOD_SET) {
+            fn.source.parameter_count = 1;
+            fn.source.parameters[0] = ta_text("value");
+            fn.source.parameter_types[0] = TA_DYNAMIC;
+        }
+        uint32_t id;
+        if (!ta_add_closure(walk, &fn, &id)) return false;
+        *(which == TA_METHOD_GET ? &field->getter : &field->setter) = id;
+    }
+    return true;
+}
+
 /* Whether a class heritage extends anything: TypeScript's class A implements I has an implements
  * clause alone, erased, and the class is no derived class. */
 static bool ta_heritage_extends(const ta_syntax_node *heritage)
@@ -1044,9 +1065,6 @@ static bool ta_open_class(ta_closure_walk *walk, const ta_syntax_node *node)
         }
         if (symbol != TA_GRAMMAR_field_definition && symbol != TA_GRAMMAR_class_static_block) continue;
         place.offset = ta_node_start(&element);
-        /* `accessor x` defines a getter and setter over hidden storage (decorators proposal): not lowered yet. */
-        if (symbol == TA_GRAMMAR_field_definition && ta_element(&element).auto_accessor)
-            return ta_error(&place, "accessor class fields are not supported");
         ta_class_field *field = ta_allocate(program->scratch, sizeof *field, _Alignof(ta_class_field));
         if (!field) return ta_error(&place, "class exceeds workspace");
         uint8_t kind = symbol == TA_GRAMMAR_class_static_block ? TA_FIELD_BLOCK :
@@ -1055,6 +1073,8 @@ static bool ta_open_class(ta_closure_walk *walk, const ta_syntax_node *node)
         *next = field;
         next = &field->next;
         if (!ta_class_initializer(walk, &element, field)) return false;
+        if (symbol == TA_GRAMMAR_field_definition && ta_element(&element).auto_accessor &&
+            !ta_auto_accessor(walk, &element, field)) return false;
     }
     if (!ta_class_private(walk, &body, plan)) return false;
     if (constructor) return true;

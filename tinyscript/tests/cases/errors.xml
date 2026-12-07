@@ -1106,11 +1106,6 @@ export function main() { return `${Symbol()}${later()}`; }
     <file name="assignment-invalid.js">function f() { [total] += 2; }</file>
     <command args="run --script assignment-invalid.js"><exit>failure</exit><contains stream="stderr">syntax error</contains></command>
   </case>
-  <case id="auto-accessor">
-    <description>`accessor x` is an auto-accessor field, refused until it is lowered (p1-grammar-census).</description>
-    <file name="auto-accessor.js">class Order { accessor total = 1; }</file>
-    <command args="run auto-accessor.js"><exit>failure</exit><contains stream="stderr">accessor class fields are not supported</contains></command>
-  </case>
   <case id="early-class-1">
     <description>Early errors of classes, strict names and delete (p1-lower-functions): class static {}</description>
     <file name="early.js">class static {}</file>

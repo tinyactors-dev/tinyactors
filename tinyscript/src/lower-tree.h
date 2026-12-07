@@ -194,6 +194,9 @@ struct ta_tree_lowering {
     uint32_t taken_count, taken_capacity;
     uint32_t instance_fields_cell; /* An arrow's super(): its constructor's class.fields cell, local + 1, or 0. */
     uint32_t fields_cell; /* While a class evaluates: its instance fields' list's cell local + 1, or 0. */
+    /* While an auto-accessor's getter and setter are made: the cell local + 1 of its storage's
+     * private name, which each captures as accessor.storage; else 0. */
+    uint32_t accessor_storage;
     /* While an enum member's initializer lowers at run time (lower-tree-enum.c): the enum's object's
      * local + 1 and its first declaration, whose members its initializers name; enum_object 0 otherwise. */
     uint32_t enum_object, enum_group, enum_member; /* enum_member: the member whose initializer it is. */
@@ -363,6 +366,7 @@ typedef enum {
     TA_TREE_MEMBER_NONE, TA_TREE_MEMBER_METHOD, TA_TREE_MEMBER_CONSTRUCTOR, TA_TREE_MEMBER_DEFAULT,
     TA_TREE_MEMBER_INITIALIZER, /* A field's value, an expression its unit returns. */
     TA_TREE_MEMBER_BLOCK, /* A static block. */
+    TA_TREE_MEMBER_AUTO_ACCESSOR, /* An auto-accessor's getter or setter, its node the field. */
 } ta_tree_member_kind;
 typedef struct {
     const ta_syntax *syntax;
@@ -380,6 +384,8 @@ bool ta_tree_has_parameter_properties(ta_tree_lowering *lowering);
 uint32_t ta_tree_parameter_properties(ta_tree_lowering *lowering);
 /* A default constructor's tree (its class has no fields and no heritage); 0 refuses. */
 uint32_t ta_tree_default_constructor(ta_tree_lowering *lowering);
+/* An auto-accessor's getter or setter: this's storage read, or written with its argument. */
+uint32_t ta_tree_auto_accessor(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *field);
 /* super(arguments), super.name and super[key] as a chain's head: the whole chain lowered, its
  * value pushed. */
 /* A chain on super: its first tails, super(...), super.x or super[k] and super.x(...), lowered;

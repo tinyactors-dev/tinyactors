@@ -394,6 +394,14 @@ static uint32_t ta_tree_closure_new(ta_tree_lowering *lowering, const ta_tree_me
         closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
             .type = TA_FUNCTION, .arguments = {cell, 2}});
     }
+    /* An auto-accessor's getter or setter: its storage's private name, the one cell it reads. */
+    if (closure != 0 && fn->auto_accessor && lowering->accessor_storage != 0) {
+        if (fn->captures == NULL) return 0;
+        fn->captures[fn->capture_count++] = (ta_capture){.name = ta_text("accessor.storage")};
+        uint32_t cell[2] = {closure, ta_tree_cell_handle(lowering, lowering->accessor_storage - 1)};
+        closure = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CAPTURE,
+            .type = TA_FUNCTION, .arguments = {cell, 2}});
+    }
     /* A method that reads super has one cell more, last: its home object, which installing the
      * method fills (ta_install_home). */
     if (closure != 0 && fn->home) {

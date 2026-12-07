@@ -91,6 +91,9 @@ typedef struct {
 typedef struct ta_class_field {
     struct ta_class_field *next;
     uint32_t index, after, initializer;
+    /* An auto-accessor's (accessor x, decorators proposal): its getter's and setter's closures,
+     * one-based, over hidden storage the field's entry holds; 0 for any other field. */
+    uint32_t getter, setter;
     uint8_t kind;
     bool brand; /* The class's private brand: its table's first entry, added before its fields. */
 } ta_class_field;
@@ -106,6 +109,9 @@ typedef struct {
     uint32_t owner, after, capture_count, capture_capacity, named_class;
     ta_capture *captures;
     bool arrow, expression, declaration, implicit_derived, method, home, initializer, static_block;
+    /* An auto-accessor's getter or setter (TA_METHOD_GET or _SET), its body made by the compiler:
+     * its text the field's, its one capture the storage's private name (accessor.storage). */
+    uint8_t auto_accessor;
     uint8_t frame_uses; /* TA_FRAME_*: what its own code and its arrows' use of the frame. */
     bool names_this; /* An arrow whose code, or its arrows', reads this. */
     bool arrow_arguments; /* An arrow whose code, or its arrows', names arguments. */

@@ -154,6 +154,10 @@ uint8_t ta_tree_class_member(const ta_tree_class_unit *unit, tinyparse_tree_curs
     const ta_lexical *lexical = unit->lexical;
     if (lexical == NULL || lexical->arrow) return TA_TREE_MEMBER_NONE;
     const ta_function *source = &lexical->source;
+    /* An auto-accessor's getter or setter: the field itself, whose body the compiler makes. */
+    if (lexical->auto_accessor)
+        return ta_class_descend(unit->syntax, (ta_class_place){source->text_start, TA_GRAMMAR_field_definition}, node) ?
+            TA_TREE_MEMBER_AUTO_ACCESSOR : TA_TREE_MEMBER_NONE;
     /* A field's initializer or a static block: a function of its own (15.7.10, 15.7.11), its node
      * found from the start of its value or of its block's brace. An anonymous class as a field's
      * value takes the key as its name: the initializer's parameter (ta_class_value names it). */
@@ -499,6 +503,41 @@ uint32_t ta_tree_default_constructor(ta_tree_lowering *lowering)
         ta_class_initialized(lowering, ta_class_construct_parent(lowering, &(ta_class_super_arguments){NULL, 0, 0})) :
         ta_class_undefined(ir);
     if (value == 0) return 0;
+    ta_ir_attach(ir, root, ta_ir_return(ir, (ta_ir_return_fields){.value = value}));
+    ta_ir_attach(ir, root, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}));
+    return ir->failed ? 0 : root;
+}
+
+/* An auto-accessor's getter (return this.#storage) or setter (this.#storage = value), the name read
+ * from the one cell its closure captured. Only its generic entry is ever called, by [[Get]] or
+ * [[Set]]; its direct definition traps. A receiver without the storage throws as #x's read does. */
+uint32_t ta_tree_auto_accessor(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *field)
+{
+    ta_ir *ir = &lowering->ir;
+    const ta_body *body = lowering->body;
+    ir->result = body->function->result_type;
+    uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER});
+    if (body->generic_source == NULL || ir->result != TA_DYNAMIC) {
+        ta_ir_attach(ir, root, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}));
+        return ir->failed ? 0 : root;
+    }
+    uint32_t site = ta_tree_site(lowering, field);
+    uint32_t cell[2] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->program->arity + 1, .type = TA_DYNAMIC}),
+                        ta_class_word(ir, 0)};
+    uint32_t handle = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLOSURE_CELL,
+        .type = TA_BOOLEAN, .arguments = {cell, 2}});
+    bool setter = body->lexical->auto_accessor == TA_METHOD_SET;
+    uint32_t arguments[3] = {ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = 0, .type = TA_DYNAMIC}),
+        ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_READ, .type = TA_DYNAMIC,
+            .arguments = {&handle, 1}}),
+        setter ? ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = 1, .type = TA_DYNAMIC}) : 0};
+    uint32_t value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){
+        .intrinsic = setter ? TA_INTRINSIC_PROPERTY_WRITE : TA_INTRINSIC_PROPERTY_READ, .type = TA_DYNAMIC, .site = site,
+        .arguments = {arguments, setter ? 3u : 2u}});
+    if (setter) {
+        ta_ir_attach(ir, root, ta_ir_drop(ir, (ta_ir_drop_fields){.value = value}));
+        value = ta_class_undefined(ir);
+    }
     ta_ir_attach(ir, root, ta_ir_return(ir, (ta_ir_return_fields){.value = value}));
     ta_ir_attach(ir, root, ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0}));
     return ir->failed ? 0 : root;
@@ -1306,6 +1345,67 @@ static bool ta_class_field_early(ta_tree_lowering *lowering, const tinyparse_tre
         !ta_class_holds(lowering, element, &(ta_class_forbidden){TA_GRAMMAR_return_statement, false, "return outside a function: a static block cannot return"});
 }
 
+/* An auto-accessor (accessor x = v, decorators proposal: ClassFieldDefinitionEvaluation with
+ * accessor): a new private name for its storage, and a getter and a setter under its key that read
+ * and write it, installed where the element is, each capturing the name in one cell. The field's
+ * entry then defines the storage, its key the name returned, as a private field's would. */
+typedef struct {
+    const ta_class_registration *registration;
+    const tinyparse_tree_cursor_storage *key;
+    ta_class_evaluation *evaluation;
+} ta_class_install;
+
+static uint32_t ta_class_private_symbol(ta_tree_lowering *lowering, const uint32_t *arguments)
+{
+    return ta_ir_call_intrinsic(&lowering->ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PRIVATE_NAME,
+        .type = TA_DYNAMIC, .arguments = {arguments, 3}});
+}
+
+static uint32_t ta_class_auto_accessor(ta_tree_lowering *lowering, const ta_class_install *install, uint32_t name)
+{
+    ta_ir *ir = &lowering->ir;
+    const ta_class_field *field = install->registration->field;
+    uint32_t site = ta_tree_site(lowering, install->registration->element);
+    uint32_t class_value = ta_class_temporary(lowering, TA_FUNCTION), key = ta_class_temporary(lowering, TA_DYNAMIC);
+    uint32_t storage = ta_class_temporary(lowering, TA_DYNAMIC), cell = ta_class_temporary(lowering, TA_BOOLEAN);
+    if (class_value == UINT32_MAX || key == UINT32_MAX || storage == UINT32_MAX || cell == UINT32_MAX) return 0;
+    /* The storage's description: the key's text when it is a name, as engines show it. */
+    tinyparse_tree_cursor_storage leaf = *install->key;
+    uint32_t description = ta_class_undefined(ir);
+    if (tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&leaf) &&
+        (ta_class_symbol_is(lowering->syntax, &leaf, TA_GRAMMAR_identifier_name) ||
+         ta_class_symbol_is(lowering->syntax, &leaf, TA_GRAMMAR_private_property_identifier))) {
+        description = ta_tree_name_string(lowering, &leaf);
+        if (description == 0) return 0;
+        description = ta_ir_box(ir, description, site);
+    }
+    uint32_t private_arguments[3] = {description, ta_class_undefined(ir), ta_class_word(ir, TA_PRIVATE_FIELD)};
+    uint32_t made = ta_class_private_symbol(lowering, private_arguments);
+    uint32_t storage_value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = storage, .type = TA_DYNAMIC});
+    uint32_t statements[5] = {
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = class_value, .variable = TA_FUNCTION, .value = install->evaluation->value}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = key, .variable = TA_DYNAMIC, .value = name}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = storage, .variable = TA_DYNAMIC, .value = made}),
+        ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = cell, .variable = TA_BOOLEAN,
+            .value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CELL_NEW, .type = TA_BOOLEAN,
+                .arguments = {&storage_value, 1}})})};
+    uint32_t value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = class_value, .type = TA_FUNCTION});
+    int32_t placement = field->kind != TA_FIELD_INSTANCE ? TA_METHOD_STATIC : 0;
+    lowering->accessor_storage = cell + 1;
+    for (uint32_t which = 0; which < 2; ++which) {
+        uint32_t closure = ta_tree_member_closure(lowering, &(ta_tree_member_site){NULL, which ? field->setter : field->getter});
+        if (closure == 0) return lowering->accessor_storage = 0, 0;
+        uint32_t arguments[4] = {value, ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = key, .type = TA_DYNAMIC}), closure,
+            ta_class_word(ir, placement | (which ? TA_METHOD_SET : TA_METHOD_GET))};
+        value = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_CLASS_METHOD,
+            .type = TA_FUNCTION, .site = site, .arguments = {arguments, 4}});
+    }
+    lowering->accessor_storage = 0;
+    statements[4] = value;
+    install->evaluation->value = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_FUNCTION, .body = {statements, 5}});
+    return ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = storage, .type = TA_DYNAMIC});
+}
+
 static bool ta_class_register(ta_tree_lowering *lowering, const ta_class_registration *registration, ta_class_evaluation *evaluation)
 {
     ta_ir *ir = &lowering->ir;
@@ -1321,6 +1421,10 @@ static bool ta_class_register(ta_tree_lowering *lowering, const ta_class_registr
         if (name == 0) return false;
     }
     if (!ta_class_field_early(lowering, &key, registration)) return false;
+    if (field->getter) {
+        name = ta_class_auto_accessor(lowering, &(ta_class_install){registration, &key, evaluation}, name);
+        if (name == 0) return false;
+    }
     uint32_t initializer = ta_class_word(ir, 0);
     if (field->initializer) {
         if (field->kind != TA_FIELD_BLOCK && !ta_tree_child(lowering, TA_GRAMMAR_FIELD_value, &value)) return false;
@@ -1366,13 +1470,14 @@ static bool ta_class_private_element(const ta_tree_lowering *lowering, const tin
     bool field = ta_class_symbol_is(syntax, member, TA_GRAMMAR_field_definition);
     if (!field && !ta_class_symbol_is(syntax, member, TA_GRAMMAR_method_definition)) return false;
     *found = (ta_class_private){.kind = TA_PRIVATE_FIELD};
-    bool keyed = false;
+    bool keyed = false, automatic = false;
     tinyparse_tree_cursor_storage child = *member;
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
     if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
     do {
         ta_grammar_symbol symbol = ta_symbol(syntax, cursor);
         if (symbol == TA_GRAMMAR_kw_static) found->is_static = true;
+        else if (symbol == TA_GRAMMAR_kw_accessor) automatic = true;
         else if (symbol == TA_GRAMMAR_property_key) {
             found->key = child;
             keyed = true;
@@ -1390,15 +1495,10 @@ static bool ta_class_private_element(const ta_tree_lowering *lowering, const tin
             } while (tinyparse_tree_cursor_goto_next_sibling((tinyparse_tree_cursor *)&part));
         }
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
-    if (field) found->kind = TA_PRIVATE_FIELD;
+    /* An auto-accessor's name is an accessor's: its getter and setter, over storage of its own. */
+    if (field) found->kind = automatic ? TA_PRIVATE_ACCESSOR : TA_PRIVATE_FIELD;
     return keyed && tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&found->key) &&
         ta_class_symbol_is(syntax, &found->key, TA_GRAMMAR_private_property_identifier);
-}
-
-static uint32_t ta_class_private_symbol(ta_tree_lowering *lowering, const uint32_t *arguments)
-{
-    return ta_ir_call_intrinsic(&lowering->ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_PRIVATE_NAME,
-        .type = TA_DYNAMIC, .arguments = {arguments, 3}});
 }
 
 /* The class's private names (15.7.14 step 6, a new Private Name for each one its body declares) and
@@ -1709,6 +1809,7 @@ static const ta_tree_case ta_tree_class_rows[] = {
     {TA_GRAMMAR_class_method_signature, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_class_static_block, TA_TREE_OPAQUE, NULL, NULL},
     {TA_GRAMMAR_kw_static, TA_TREE_WALKED, NULL, NULL},
+    {TA_GRAMMAR_kw_accessor, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_class_heritage, TA_TREE_WALKED, NULL, NULL},
     {TA_GRAMMAR_kw_extends, TA_TREE_WALKED, NULL, NULL},
     /* TypeScript's heritage: the class's evaluation reads the extended value (ta_class_heritage_value);
