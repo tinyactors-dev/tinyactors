@@ -256,8 +256,11 @@ steps, for a built-in that takes an iterable. Its modes:
 - `SET` and `MAP` read the target's `add` or `set` and call it per value, or per entry with the
   entry's `0` and `1`: `new Set`, `new Map`, `new WeakSet` and `new WeakMap` of an iterable the
   native construction does not take (anything but an array, a collection of the same kind or a
-  string for a Set), or when the collection's prototype has an adder of its own (a subclass's
-  `add`, a patched `Map.prototype.set`). The collection is made first, empty, as the native makes it.
+  string for a Set; a weak collection always iterates), or when the collection's prototype has an
+  adder of its own (a subclass's `add`, a patched `Map.prototype.set`). The collection is made
+  first, empty, as the native makes it. When the adder is the intrinsic one and the target a plain
+  Set or Map, a value is added in C (-0 as +0), and a built-in iterable is stepped in C, 256 values
+  a step (`TA_ITERATE_NATIVE_STEP`); an entry that is not an array takes the general entry phases.
 - `FOREACH`, `SOME`, `EVERY`, `FIND` and `REDUCE` are Iterator.prototype's eager methods, and
   `toArray` is `COLLECT`: they start from the receiver as an iterator record (GetIteratorDirect,
   which reads its `next` once), call the callback with each value and a counter, and close the
@@ -305,7 +308,7 @@ Each property read (`@@iterator`, `next`, `done`, `value`, an entry's `0` and `1
 adder) is a plain read in C when the object is an ordinary one and the property is data, a getter's
 call when it is an accessor, and `Reflect.get` for a proxy or an exotic object (`ta_driver_get`);
 the calls of the iterator method, `next` and the adder are requests. Each value costs at least
-`next`'s call, so no step loops over the iterable (but `ARRAY_FROM`'s C stepping, 256 values a step). What the adder throws, an entry that is not an
+`next`'s call, so no step loops over the iterable (but the C stepping of `ARRAY_FROM`, `SET` and `MAP`, 256 values a step). What the adder throws, an entry that is not an
 object and what reading an entry throws close the iterator: its `return` is read and called, what
 either throws is dropped, and the original exception is thrown. What the iterator's own methods
 throw is thrown as it is.

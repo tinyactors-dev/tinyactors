@@ -3722,29 +3722,18 @@ static bool ta_tree_new_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
 {
     tinyparse_tree_cursor_storage constructor = frame->node, arguments = frame->node;
     if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_constructor, &constructor)) return false;
-    /* An argument list with something in it (more than its parentheses) is not the empty one; a
-     * collection's with one argument that does not spread takes any iterable (ta_tree_collection_from). */
+    /* An argument list with something in it (more than its parentheses) is not the empty one: a
+     * collection's then runs its native constructor, which calls the prototype's adder per value
+     * once it is not the intrinsic one (ta_collection_iterates). */
     if (ta_tree_child(lowering, TA_GRAMMAR_FIELD_arguments, &arguments)) {
         tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&arguments;
-        uint32_t count = 0;
-        bool spread = false;
         if (tinyparse_tree_cursor_goto_first_child(cursor))
             do {
                 ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
                 if (symbol != TA_GRAMMAR_TOKEN_LEFT_PARENTHESIS && symbol != TA_GRAMMAR_TOKEN_RIGHT_PARENTHESIS &&
                     symbol != TA_GRAMMAR_Space && symbol != TA_GRAMMAR_line_comment && symbol != TA_GRAMMAR_block_comment &&
-                    symbol != TA_GRAMMAR_TOKEN_COMMA) {
-                    ++count;
-                    spread = spread || symbol == TA_GRAMMAR_spread_element;
-                }
+                    symbol != TA_GRAMMAR_TOKEN_COMMA) return true;
             } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
-        if (count != 0) {
-            if (count != 1 || spread || ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&constructor) != TA_GRAMMAR_identifier ||
-                ta_tree_resolve(lowering, &constructor).kind != TA_TREE_NAME_NONE) return true;
-            for (size_t row = 0; row < sizeof ta_tree_collections / sizeof ta_tree_collections[0]; ++row)
-                if (ta_tree_name_is(lowering, &constructor, ta_text(ta_tree_collections[row].name))) frame->state[1] = (uint32_t)row + 1;
-            return true;
-        }
     }
     if (ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&constructor) != TA_GRAMMAR_identifier ||
         ta_tree_resolve(lowering, &constructor).kind != TA_TREE_NAME_NONE) return true;
@@ -3777,28 +3766,6 @@ static bool ta_tree_new_leave(ta_tree_lowering *lowering, ta_tree_frame *frame)
     }
     if (values.count == 0 || values.count - 1 > arity || arity + 3 > TA_MAX_OPERANDS) return false;
     uint32_t arguments[TA_MAX_OPERANDS + 3];
-    if (frame->state[1] != 0 && values.count == 2) {
-        /* new Map(x) and its kin: x once, then the native constructor or the iterator protocol. */
-        size_t row = frame->state[1] - 1;
-        uint32_t target = ta_tree_temporary(lowering, TA_DYNAMIC), source = ta_tree_collection_source(lowering);
-        if (target == UINT32_MAX || source == UINT32_MAX || !ta_tree_operand(ir->nodes[values.nodes[0]].type) ||
-            !ta_tree_operand(ir->nodes[values.nodes[1]].type)) return false;
-        uint32_t kept[] = {
-            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = target, .variable = TA_DYNAMIC, .value = ta_ir_box(ir, values.nodes[0], site)}),
-            ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = source, .variable = TA_DYNAMIC, .value = ta_ir_box(ir, values.nodes[1], site)}),
-        };
-        arguments[0] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = target, .type = TA_DYNAMIC});
-        arguments[1] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = target, .type = TA_DYNAMIC});
-        arguments[2] = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = source, .type = TA_DYNAMIC});
-        for (uint32_t index = 1; index < arity; ++index) arguments[2 + index] = ta_tree_undefined(ir);
-        arguments[2 + arity] = ta_tree_word(ir, 1);
-        uint32_t fast = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = UINT32_MAX,
-            .type = TA_DYNAMIC, .site = site, .arguments = {arguments, arity + 3}});
-        uint32_t made = ta_tree_collection_from(lowering, &(ta_tree_collection_request){source, fast, site, ta_tree_collections[row].type});
-        if (made == 0) return false;
-        return ta_tree_push(lowering, ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC, .body = {(uint32_t[]){
-            kept[0], kept[1], made}, 3}}));
-    }
     for (uint32_t index = 0; index < values.count; ++index)
         if (!ta_tree_operand(ir->nodes[values.nodes[index]].type)) return false;
     uint32_t target = ta_tree_temporary(lowering, TA_DYNAMIC);

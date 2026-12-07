@@ -179,13 +179,10 @@ struct ta_tree_lowering {
     ta_tree_frame *top_using; /* A module's top level with using declarations: the frame holding its resources, or NULL. */
     bool image_full; /* The last attempt's code found its writer full: a LIMIT (ta_tree_function). */
     uint32_t spare[TA_TREE_SPARE]; /* Frame slots no pattern or statement uses any more (ta_tree_take_temporary). */
-    /* The frame slots every new Map(x) and its kin, and every spread of an iterable, of the function
-     * share for the iterator protocol (ta_tree_collection_from, ta_tree_spread): that code runs no
-     * expression of the frame, so two never overlap. */
+    /* The frame slots every spread of an iterable of the function shares for the iterator protocol
+     * (ta_tree_spread): that code runs no expression of the frame, so two never overlap. */
     uint32_t collection_slots[TA_TREE_COLLECTION_SLOTS];
     uint32_t collection_slot_count;
-    /* Their source, set once the argument is evaluated, which may build another: local + 1, or 0. */
-    uint32_t collection_source;
     uint32_t spare_count;
     /* The temporaries ta_tree_take_temporary gave out, in order: a statement of a statement list gives back
      * those it took when it is lowered (ta_tree_close). */
@@ -511,19 +508,6 @@ typedef struct {
     uint32_t site;
 } ta_tree_spread_request;
 uint32_t ta_tree_spread(ta_tree_lowering *lowering, const ta_tree_spread_request *request);
-/* new Map(x), new Set(x), new WeakMap(x), new WeakSet(x) (lower-tree-pattern.c): fast, the native
- * constructor's call, when x is nullish, an array, a collection of the kind or (a Set's) a string;
- * else a new collection, each value x's iterator gives added in order (a Map's an entry: an object
- * read at 0 and 1), the iterator closed when an add throws. A dynamic value, or 0. */
-typedef struct {
-    uint32_t source; /* The local holding x, tagged. */
-    uint32_t fast; /* The IR of the native constructor's call with x. */
-    uint32_t site;
-    uint8_t kind; /* TA_MAP, TA_SET, TA_WEAK_MAP or TA_WEAK_SET */
-} ta_tree_collection_request;
-uint32_t ta_tree_collection_from(ta_tree_lowering *lowering, const ta_tree_collection_request *request);
-/* The frame slot new Map(x) and its kin keep x in, shared by the function's sites; UINT32_MAX when the frame is full. */
-uint32_t ta_tree_collection_source(ta_tree_lowering *lowering);
 
 /* A call or a construction whose arguments spread (13.3.8.1 ArgumentListEvaluation): the
  * operands before the arguments (the receiver and the callee, or new.target and the constructor)

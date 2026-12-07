@@ -16,7 +16,7 @@ bool ta_table_consume(ta_tinyscript_executor *state, ta_ordered_table *table, ta
     if (ta_tag_kind(element.bits) == TA_ACCESSOR) return ta_unsupported(state, "a collection built from an index getter");
     if (table->mapped) {
         uint8_t kind = ta_tag_kind(element.bits);
-        if (!ta_object_type(kind)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (!ta_object_type(kind)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Iterator value is not an entry object");
         double ref = ta_unpack_scalar(element);
         if (kind == TA_ARRAY) {
             const ta_array *entry = ta_array_at(state, ref);
@@ -210,7 +210,9 @@ bool ta_collection_iterates(ta_tinyscript_executor *state, const ta_native_invoc
     uint8_t kind = ta_tag_kind(source.bits);
     if (kind == TA_VOID || kind == TA_NULL) return false;
     bool map = id == TA_NATIVE_GLOBAL_MAP || id == TA_NATIVE_GLOBAL_WEAKMAP;
-    bool native = kind == TA_ARRAY || (id == TA_NATIVE_GLOBAL_MAP && kind == TA_MAP) || (id == TA_NATIVE_GLOBAL_SET && kind == TA_SET) ||
+    bool weak = id == TA_NATIVE_GLOBAL_WEAKMAP || id == TA_NATIVE_GLOBAL_WEAKSET;
+    /* A weak collection has no table-building path (ta_construct_collection): it always iterates. */
+    bool native = (kind == TA_ARRAY && !weak) || (id == TA_NATIVE_GLOBAL_MAP && kind == TA_MAP) || (id == TA_NATIVE_GLOBAL_SET && kind == TA_SET) ||
         (id == TA_NATIVE_GLOBAL_SET && kind == TA_STRING);
     if (!native) return true;
     /* The adder the collection's prototype gives: another than the intrinsic one is called per value. */
