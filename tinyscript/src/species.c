@@ -1,4 +1,4 @@
-/* Array.prototype.slice, splice and concat on the driver TA_DRIVER_SPECIES (docs/native-drivers.md),
+/* Array.prototype.slice, splice, concat and flat on the driver TA_DRIVER_SPECIES (docs/native-drivers.md),
  * when a step of theirs can meet guest code: a receiver that is a Proxy, an array whose species is
  * not plainly %Array% (ArraySpeciesCreate, 10.4.2.3, with a getter, a proxy or a constructor of the
  * program's), a length or Symbol.isConcatSpreadable that is a getter. Every other call stays the
@@ -8,10 +8,10 @@
  * can in C and makes at most one request. */
 #include "runtime.h"
 
-/* The modes: Array.prototype.slice, splice and concat (ArraySpeciesCreate, 10.4.2.3); %TypedArray%.prototype.subarray
+/* The modes: Array.prototype.slice, splice, concat and flat (ArraySpeciesCreate, 10.4.2.3); %TypedArray%.prototype.subarray
  * and ArrayBuffer.prototype.slice and SharedArrayBuffer.prototype.slice (SpeciesConstructor, 7.3.22),
  * whose start reads only the constructor and @@species the same way. */
-enum { TA_SPECIES_SLICE, TA_SPECIES_SPLICE, TA_SPECIES_CONCAT, TA_SPECIES_SUBARRAY, TA_SPECIES_BUFFER, TA_SPECIES_SHARED };
+enum { TA_SPECIES_SLICE, TA_SPECIES_SPLICE, TA_SPECIES_CONCAT, TA_SPECIES_FLAT, TA_SPECIES_SUBARRAY, TA_SPECIES_BUFFER, TA_SPECIES_SHARED };
 /* The operands: O (the receiver as an object), A (the result), the record, k (the index read), n
  * (the index written), the object read (O, or concat's item E), a value kept across a request (the
  * receiver of a construct). */
@@ -31,7 +31,9 @@ enum {
     TA_SPECIES_ITEM, TA_SPECIES_SPREAD_GOT, TA_SPECIES_SPREAD, TA_SPECIES_ITEM_LENGTH_GOT, TA_SPECIES_APPENDED,
     TA_SPECIES_SHIFT, TA_SPECIES_SHIFT_HAS, TA_SPECIES_SHIFT_GOT, TA_SPECIES_SHIFTED, TA_SPECIES_TRIM, TA_SPECIES_TRIMMED,
     TA_SPECIES_INSERT, TA_SPECIES_INSERTED, TA_SPECIES_OBJECT_LENGTH, TA_SPECIES_VIEW, TA_SPECIES_VIEW_BEGIN, TA_SPECIES_VIEW_END,
-    TA_SPECIES_VIEW_CONSTRUCTOR, TA_SPECIES_VIEW_SPECIES, TA_SPECIES_VIEW_MADE, TA_SPECIES_PHASES
+    TA_SPECIES_VIEW_CONSTRUCTOR, TA_SPECIES_VIEW_SPECIES, TA_SPECIES_VIEW_MADE,
+    TA_SPECIES_DEPTH_GOT, TA_SPECIES_FLAT_NEXT, TA_SPECIES_FLAT_HAS, TA_SPECIES_FLAT_GOT, TA_SPECIES_FLAT_ISARRAY,
+    TA_SPECIES_FLAT_LENGTH_GOT, TA_SPECIES_FLAT_DEFINED, TA_SPECIES_PHASES
 };
 /* The elements a step answers in C before it lets the run loop go on (a bounded scan). */
 enum { TA_SPECIES_BUDGET = 1024 };
@@ -230,6 +232,47 @@ static unsigned ta_species_moves(ta_tinyscript_executor *state, ta_frame *driver
     return TA_SPECIES_SHIFT;
 }
 
+/* flat's levels of FlattenIntoArray, the deepest last, four values each in a list held in the
+ * operand TA_SPECIES_VALUE once A is made: a source, its length, the next index read, the depth
+ * left. The record's TA_SPECIES_CURSOR counts them; the list grows as deep as the arrays nest. */
+enum { TA_FLAT_SOURCE, TA_FLAT_LENGTH, TA_FLAT_INDEX, TA_FLAT_DEPTH, TA_FLAT_FIELDS };
+
+static ta_binary64 ta_flat_field(ta_tinyscript_executor *state, const ta_frame *driver, unsigned field)
+{
+    const ta_array *levels = ta_array_at(state, ta_unpack_scalar(driver->locals[TA_SPECIES_VALUE]));
+    double at = (ta_species_count(state, driver, TA_SPECIES_CURSOR) - 1) * (double)TA_FLAT_FIELDS + field;
+    return (ta_binary64){.bits = levels && at < levels->length ? ta_array_element(state, levels, (uint32_t)at) : ta_tag_prefix(TA_VOID)};
+}
+
+/* A field of the deepest level and the value stored there. */
+typedef struct { unsigned field; ta_binary64 value; } ta_flat_slot;
+
+static bool ta_flat_store(ta_tinyscript_executor *state, const ta_frame *driver, ta_flat_slot slot)
+{
+    double at = (ta_species_count(state, driver, TA_SPECIES_CURSOR) - 1) * (double)TA_FLAT_FIELDS + slot.field;
+    return ta_species_store(state, &(ta_species_entry){driver->locals[TA_SPECIES_VALUE], at, slot.value});
+}
+
+/* A level pushed: a source, with its length and the depth left; its next index is 0. */
+typedef struct { ta_binary64 source; double length, depth; } ta_flat_level;
+
+static bool ta_flat_push(ta_tinyscript_executor *state, const ta_frame *driver, const ta_flat_level *level)
+{
+    double count = ta_species_count(state, driver, TA_SPECIES_CURSOR) + 1;
+    return ta_species_set_field(state, driver, (ta_species_slot){TA_SPECIES_CURSOR, count}) &&
+        ta_flat_store(state, driver, (ta_flat_slot){TA_FLAT_SOURCE, level->source}) &&
+        ta_flat_store(state, driver, (ta_flat_slot){TA_FLAT_LENGTH, ta_species_number(level->length)}) &&
+        ta_flat_store(state, driver, (ta_flat_slot){TA_FLAT_INDEX, ta_species_number(0)}) &&
+        ta_flat_store(state, driver, (ta_flat_slot){TA_FLAT_DEPTH, ta_species_number(level->depth)});
+}
+
+/* The deepest level's next index, read or past. */
+static bool ta_flat_advance(ta_tinyscript_executor *state, const ta_frame *driver)
+{
+    double index = ta_flat_field(state, driver, TA_FLAT_INDEX).number;
+    return ta_flat_store(state, driver, (ta_flat_slot){TA_FLAT_INDEX, ta_species_number(index + 1)});
+}
+
 /* Where a step resumes: its mode and phase, and the value its request answered. */
 typedef struct { unsigned mode, phase; ta_binary64 value; } ta_species_at;
 
@@ -243,7 +286,7 @@ static bool ta_species_run(ta_tinyscript_executor *state, ta_frame *driver, ta_s
     ta_driver_got got;
     for (;;) {
         if ((phase == TA_SPECIES_COPY || phase == TA_SPECIES_SHIFT || phase == TA_SPECIES_TRIM || phase == TA_SPECIES_INSERT ||
-             phase == TA_SPECIES_ITEM) && budget-- == 0) {
+             phase == TA_SPECIES_ITEM || phase == TA_SPECIES_FLAT_NEXT) && budget-- == 0) {
             ta_driver_continue(driver, ta_species_step(mode, phase));
             return true;
         }
@@ -263,6 +306,10 @@ static bool ta_species_run(ta_tinyscript_executor *state, ta_frame *driver, ta_s
                 if (!ta_species_set_field(state, driver, (ta_species_slot){TA_SPECIES_LENGTH, value.number < 0 ? 0 : value.number > ta_species_safe ?
                         ta_species_safe : value.number})) return false;
                 value = ta_species_argument(state, driver, 0);
+                if (mode == TA_SPECIES_FLAT) {
+                    phase = TA_SPECIES_DEPTH_GOT;
+                    break;
+                }
                 if (ta_species_arguments(state, driver) == 0) value = undefined;
                 /* fall through */
             case TA_SPECIES_START_GOT: {
@@ -296,6 +343,13 @@ static bool ta_species_run(ta_tinyscript_executor *state, ta_frame *driver, ta_s
                 phase = TA_SPECIES_CREATE;
                 break;
             }
+            case TA_SPECIES_DEPTH_GOT: /* flat's depthNum: 1 when undefined, else ToIntegerOrInfinity, at least 0. */
+                if (ta_tag_kind(value.bits) == TA_VOID) value = ta_species_number(1);
+                got = ta_species_integer(state, driver, (ta_species_answer){ta_species_step(mode, TA_SPECIES_DEPTH_GOT), &value});
+                if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+                if (!ta_species_set_field(state, driver, (ta_species_slot){TA_SPECIES_START, value.number < 0 ? 0 : value.number})) return false;
+                phase = TA_SPECIES_CREATE;
+                break;
             case TA_SPECIES_CREATE: { /* ArraySpeciesCreate(O, length): IsArray(O), a proxy's a request. */
                 ta_binary64 object = locals[TA_SPECIES_OBJECT];
                 if (mode == TA_SPECIES_SPLICE && ta_species_count(state, driver, TA_SPECIES_LENGTH) + ta_species_items(state, driver) -
@@ -358,6 +412,15 @@ static bool ta_species_run(ta_tinyscript_executor *state, ta_frame *driver, ta_s
                 if (mode == TA_SPECIES_CONCAT) {
                     if (!ta_species_set_field(state, driver, (ta_species_slot){TA_SPECIES_CURSOR, 0})) return false;
                     phase = TA_SPECIES_ITEM;
+                    break;
+                }
+                if (mode == TA_SPECIES_FLAT) { /* FlattenIntoArray(A, O, sourceLen, 0, depthNum). */
+                    if (!ta_array_from_arguments(state, (ta_native_arguments){&undefined, 0}, false)) return false;
+                    locals[TA_SPECIES_VALUE] = ta_pop_slot(state);
+                    if (!ta_species_set_field(state, driver, (ta_species_slot){TA_SPECIES_CURSOR, 0}) ||
+                        !ta_flat_push(state, driver, &(ta_flat_level){locals[TA_SPECIES_OBJECT], ta_species_count(state, driver, TA_SPECIES_LENGTH),
+                            ta_species_count(state, driver, TA_SPECIES_START)})) return false;
+                    phase = TA_SPECIES_FLAT_NEXT;
                     break;
                 }
                 {
@@ -497,6 +560,77 @@ static bool ta_species_run(ta_tinyscript_executor *state, ta_frame *driver, ta_s
                 if (!defined) return ta_species_refused(state, TA_SPECIES_APPENDED);
                 locals[TA_SPECIES_TO].number += 1;
                 phase = TA_SPECIES_COPIED;
+                break;
+            }
+            case TA_SPECIES_FLAT_NEXT: { /* the deepest level's next index: HasProperty(source, P); past its length, the level above. */
+                double count = ta_species_count(state, driver, TA_SPECIES_CURSOR);
+                if (ta_flat_field(state, driver, TA_FLAT_INDEX).number >= ta_flat_field(state, driver, TA_FLAT_LENGTH).number) {
+                    if (count == 1) return ta_driver_return(state, driver, locals[TA_SPECIES_RESULT]);
+                    if (!ta_species_set_field(state, driver, (ta_species_slot){TA_SPECIES_CURSOR, count - 1})) return false;
+                    break;
+                }
+                const ta_binary64 arguments[2] = {ta_flat_field(state, driver, TA_FLAT_SOURCE), ta_flat_field(state, driver, TA_FLAT_INDEX)};
+                got = ta_species_reflect(state, driver, &(ta_species_request){TA_NATIVE_STATIC_REFLECT_HAS, arguments, 2,
+                    ta_species_step(mode, TA_SPECIES_FLAT_HAS), &value});
+                if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+            }
+            /* fall through */
+            case TA_SPECIES_FLAT_HAS: {
+                bool present;
+                if (!ta_species_truth(state, value, &present)) return false;
+                if (!present) {
+                    if (!ta_flat_advance(state, driver)) return false;
+                    phase = TA_SPECIES_FLAT_NEXT;
+                    break;
+                }
+                got = ta_driver_get(state, driver, &(ta_driver_read){ta_flat_field(state, driver, TA_FLAT_SOURCE),
+                    ta_flat_field(state, driver, TA_FLAT_INDEX), ta_species_step(mode, TA_SPECIES_FLAT_GOT), &value});
+                if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+            }
+            /* fall through */
+            case TA_SPECIES_FLAT_GOT: /* the element, kept; IsArray(element) while depth is left, a proxy's a request. */
+                locals[TA_SPECIES_SOURCE] = value;
+                if (!(ta_flat_field(state, driver, TA_FLAT_DEPTH).number > 0)) value = ta_pack_value(TA_BOOLEAN, 0);
+                else if (ta_object_type(ta_tag_kind(value.bits)) && ta_proxy_object(state, value))
+                    return ta_species_native(state, driver, &(ta_species_request){TA_NATIVE_STATIC_ARRAY_ISARRAY, &value, 1,
+                        ta_species_step(mode, TA_SPECIES_FLAT_ISARRAY), NULL});
+                else value = ta_pack_value(TA_BOOLEAN, ta_tag_kind(value.bits) == TA_ARRAY);
+                /* fall through */
+            case TA_SPECIES_FLAT_ISARRAY: {
+                bool array;
+                if (!ta_species_truth(state, value, &array)) return false;
+                if (!ta_flat_advance(state, driver)) return false;
+                if (!array) {
+                    if (locals[TA_SPECIES_TO].number >= ta_species_safe)
+                        return ta_language_error(state, TA_ERROR_TYPEERROR, "Array-like length exceeds safe integer");
+                    value = locals[TA_SPECIES_SOURCE];
+                    got = ta_species_define(state, driver, (ta_species_answer){ta_species_step(mode, TA_SPECIES_FLAT_DEFINED), &value});
+                    if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+                    phase = TA_SPECIES_FLAT_DEFINED;
+                    break;
+                }
+                got = ta_driver_get(state, driver, &(ta_driver_read){locals[TA_SPECIES_SOURCE], ta_species_key(TA_FIELD_LENGTH),
+                    ta_species_step(mode, TA_SPECIES_FLAT_LENGTH_GOT), &value});
+                if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+            }
+            /* fall through */
+            case TA_SPECIES_FLAT_LENGTH_GOT: { /* LengthOfArrayLike(element): its level, one depth less. */
+                got = ta_species_integer(state, driver, (ta_species_answer){ta_species_step(mode, TA_SPECIES_FLAT_LENGTH_GOT), &value});
+                if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+                double length = value.number < 0 ? 0 : value.number > ta_species_safe ? ta_species_safe : value.number;
+                double depth = ta_flat_field(state, driver, TA_FLAT_DEPTH).number - 1;
+                if (!ta_flat_push(state, driver, &(ta_flat_level){locals[TA_SPECIES_SOURCE], length, depth})) return false;
+                locals[TA_SPECIES_SOURCE] = undefined;
+                phase = TA_SPECIES_FLAT_NEXT;
+                break;
+            }
+            case TA_SPECIES_FLAT_DEFINED: {
+                bool defined;
+                if (!ta_species_truth(state, value, &defined)) return false;
+                if (!defined) return ta_species_refused(state, TA_SPECIES_DEFINED);
+                locals[TA_SPECIES_TO].number += 1;
+                locals[TA_SPECIES_SOURCE] = undefined;
+                phase = TA_SPECIES_FLAT_NEXT;
                 break;
             }
             case TA_SPECIES_SHIFT: { /* splice's tail moved by itemCount - actualDeleteCount, k down or up. */
@@ -835,7 +969,15 @@ bool ta_species_start(ta_tinyscript_executor *state, const ta_iterator_method *c
         guest = ta_species_guest_read(state, receiver, concat) ||
             (ta_tag_kind(receiver.bits) == TA_ARRAY && !ta_default_array_species(state, receiver));
         for (uint32_t i = 0; concat && !guest && i < call->count; ++i) guest = ta_species_guest_read(state, call->frame[2 + i], true);
+        /* An index getter on the receiver, an item or their chains: the driver's Get runs it. */
+        if (!guest && !ta_elements_getters(state, receiver, &guest)) return false;
+        for (uint32_t i = 0; concat && !guest && i < call->count; ++i)
+            if (!ta_elements_getters(state, call->frame[2 + i], &guest)) return false;
     }
+    /* flat reads nested arrays the receiver's scan does not reach: once the program has made a Proxy
+     * or a getter, one of them may be either. */
+    if (call->id == TA_NATIVE_PROTO_ARRAY_FLAT && ta_object_type(ta_tag_kind(receiver.bits)))
+        guest = guest || state->hot.has_proxies || state->hot.has_guest_accessors;
     *driven = guest;
     if (!guest) return true;
     const ta_binary64 fields[TA_SPECIES_ARGUMENTS] = {
@@ -847,6 +989,7 @@ bool ta_species_start(ta_tinyscript_executor *state, const ta_iterator_method *c
     for (uint32_t i = 0; i < call->count; ++i)
         if (!ta_species_store(state, &(ta_species_entry){record, TA_SPECIES_ARGUMENTS + i, call->frame[2 + i]})) return false;
     unsigned mode = concat ? TA_SPECIES_CONCAT : call->id == TA_NATIVE_PROTO_ARRAY_SPLICE ? TA_SPECIES_SPLICE :
+        call->id == TA_NATIVE_PROTO_ARRAY_FLAT ? TA_SPECIES_FLAT :
         call->id == TA_NATIVE_PROTO_TYPEDARRAY_SUBARRAY ? TA_SPECIES_SUBARRAY :
         call->id == TA_NATIVE_PROTO_SHAREDARRAYBUFFER_SLICE ? TA_SPECIES_SHARED : view ? TA_SPECIES_BUFFER : TA_SPECIES_SLICE;
     state->hot.value_count = call->base;

@@ -46,6 +46,36 @@ export function main() {
   } catch (error) { failed = error.name; }
   if (failed !== "TypeError") return 10;
 
+  // flat on a Proxy order reads through its traps in the spec's order; a species result takes the
+  // lines; one that will not take an element is a TypeError; nesting is bounded only by memory.
+  const reads = [];
+  const traced = { get(t, p, r) { reads.push("get " + String(p)); return Reflect.get(t, p, r); },
+    has(t, p) { reads.push("has " + String(p)); return Reflect.has(t, p); } };
+  const bundle = new Proxy(["b1", "b2"], traced);
+  const order = new Proxy(["o1", ["o2", ["o3"]], bundle], traced);
+  if (Array.prototype.flat.call(order, 2).join() !== "o1,o2,o3,b1,b2") return 12;
+  if (reads.join() !== "get length,get constructor,has 0,get 0,has 1,get 1,has 2,get 2,get length,has 0,get 0,has 1,get 1") return 13;
+  const flatLines = Orders.of(Orders.of("f1", "f2"), "f3").flat();
+  if (!(flatLines instanceof Orders) || flatLines.join() !== "f1,f2,f3") return 14;
+  failed = "";
+  try {
+    const sealed = [["s1"]];
+    sealed.constructor = { [Symbol.species]: function () { Object.preventExtensions(this); } };
+    sealed.flat();
+  } catch (error) { failed = error.name; }
+  if (failed !== "TypeError") return 15;
+  let nested = ["deep"];
+  for (let level = 0; level < 3000; ++level) nested = [nested];
+  if (nested.flat(Infinity).join() !== "deep" || nested.flat(2999).length !== 1 || !Array.isArray(nested.flat(2998)[0])) return 16;
+
+  // concat reads an item's index getter once, in order; Array.of on a non-constructor makes an Array.
+  const priced = [];
+  const cart = ["c1"];
+  Object.defineProperty(cart, 1, { get() { priced.push("c2"); return "c2"; }, enumerable: true, configurable: true });
+  if (["c0"].concat(cart, "c3").join() !== "c0,c1,c2,c3" || priced.join() !== "c2") return 17;
+  const listed = Array.of.call((sku) => sku, "a1", "a2");
+  if (!Array.isArray(listed) || listed.join() !== "a1,a2" || Array.of.call(Math.max.bind(null), 7)[0] !== 7) return 18;
+
   // A long copy takes several bounded steps.
   const many = Orders.from({ length: 3000 }, (_, index) => index);
   if (many.slice(1).length !== 2999 || many.concat(many).length !== 6000 || many.concat(many)[5999] !== 2999) return 11;

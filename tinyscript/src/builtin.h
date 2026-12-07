@@ -1060,6 +1060,8 @@ ta_record *ta_get_function_registry(ta_tinyscript_executor *state);
 bool ta_install_home(ta_tinyscript_executor *state, ta_binary64 method, ta_binary64 home);
 bool ta_function_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);
 bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee);
+/* IsConstructor(callee) (7.2.4), through bound functions and proxies. */
+bool ta_constructs(ta_tinyscript_executor *state, ta_binary64 callee);
 bool ta_construct_receiver(ta_tinyscript_executor *state, ta_binary64 callee, ta_binary64 new_target);
 /* GetPrototypeFromConstructor's Get: new_target's prototype property, undefined when it has none. */
 bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_target, ta_binary64 *prototype);

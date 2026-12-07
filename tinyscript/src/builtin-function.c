@@ -782,22 +782,35 @@ static bool ta_new_with_prototype(ta_tinyscript_executor *state, ta_binary64 new
     return ta_push_slot(state, ta_record_ref(instance));
 }
 
-bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee)
+/* The function a bound function or a Proxy stands for, as IsConstructor reads it (10.5.15). */
+static ta_binary64 ta_constructor_target(ta_tinyscript_executor *state, ta_binary64 callee)
 {
     const ta_bound_function *bound;
     while ((bound = ta_bound_at(state, callee)) != NULL) callee = bound->target;
-    const ta_object *proxy; /* IsConstructor of a Proxy is its target's (10.5.15). */
+    const ta_object *proxy;
     while ((proxy = ta_proxy_object(state, callee)) != NULL) callee = proxy->value.proxy.target;
     while ((bound = ta_bound_at(state, callee)) != NULL) callee = bound->target;
+    return callee;
+}
+
+bool ta_constructs(ta_tinyscript_executor *state, ta_binary64 callee)
+{
+    callee = ta_constructor_target(state, callee);
     if (ta_source_constructor(callee)) return true;
     if (ta_tag_kind(callee.bits) == TA_NATIVE && (uint32_t)callee.bits < TA_NATIVE_COUNT &&
         (ta_constructors[ta_constructor_slots[(uint32_t)callee.bits]].constructible || ta_temporal_constructor((uint32_t)callee.bits))) return true;
     if (ta_tag_kind(callee.bits) == TA_NATIVE && ta_intl_constructor((uint32_t)callee.bits)) return true;
-    if (ta_tag_kind(callee.bits) != TA_FUNCTION)
-        return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not a constructor");
-    if (!ta_guest_function_value(state, ta_unpack_scalar(callee))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    return ta_function_info(state, callee).callable_kind >= TA_JS_CONSTRUCTOR ||
-           ta_language_error(state, TA_ERROR_TYPEERROR, "Function is not a constructor");
+    return ta_tag_kind(callee.bits) == TA_FUNCTION && ta_guest_function_value(state, ta_unpack_scalar(callee)) &&
+        ta_function_info(state, callee).callable_kind >= TA_JS_CONSTRUCTOR;
+}
+
+bool ta_require_constructor(ta_tinyscript_executor *state, ta_binary64 callee)
+{
+    if (ta_constructs(state, callee)) return true;
+    ta_binary64 target = ta_constructor_target(state, callee);
+    bool function = ta_tag_kind(target.bits) == TA_FUNCTION;
+    if (function && !ta_guest_function_value(state, ta_unpack_scalar(target))) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    return ta_language_error(state, TA_ERROR_TYPEERROR, function ? "Function is not a constructor" : "Value is not a constructor");
 }
 
 bool ta_constructor_prototype(ta_tinyscript_executor *state, ta_binary64 new_target, ta_binary64 *prototype)

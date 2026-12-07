@@ -451,7 +451,7 @@ true true false
   <command args="run tests/array-from-async.js"><stdout>0</stdout></command>
   </case>
   <case id="array-species-copy">
-  <description>tests/array-species-copy.js runs and prints what it should: slice, splice and concat with a subclass's or another species, a Proxy receiver whose traps run, a length getter and converted positions, the TypeErrors of a bad constructor and a frozen result, and a long copy in bounded steps.</description>
+  <description>tests/array-species-copy.js runs and prints what it should: slice, splice, concat and flat with a subclass's or another species, a Proxy receiver whose traps run in the specified order, a length getter and converted positions, concat reading an index getter once, Array.of on a non-constructor making an Array, the TypeErrors of a bad constructor, a frozen result and a non-extensible flat result, nesting deeper than any fixed bound, and a long copy in bounded steps.</description>
   <command args="run tests/array-species-copy.js"><stdout>0</stdout></command>
   </case>
   <case id="buffer-species">

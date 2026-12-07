@@ -918,7 +918,7 @@ typedef enum {
     TA_DRIVER_ZIP, /* Iterator.zip and zipKeyed, and their helper's next and return (zip.c). */
     TA_DRIVER_FROM_ASYNC, /* Array.fromAsync (from-async.c). */
     TA_DRIVER_SHADOW_REALM, /* ShadowRealm's evaluate and a WrappedFunction's call (shadow-realm.c). */
-    TA_DRIVER_SPECIES, /* Array slice, splice and concat, TypedArray subarray and ArrayBuffer slice when a step meets guest code (species.c). */
+    TA_DRIVER_SPECIES, /* Array slice, splice, concat and flat, TypedArray subarray and ArrayBuffer slice when a step meets guest code (species.c). */
     TA_DRIVER_TYPED_FILL, /* A typed array's fill from an array-like whose elements run guest code (typed-fill.c). */
     TA_DRIVER_ELEMENTS, /* Array.prototype's element loops over a Proxy or index accessors (elements.c). */
     TA_DRIVER_KINDS
@@ -1049,7 +1049,7 @@ bool ta_zip_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driv
  * completion rejects; its awaits end the driver's run and promise jobs start it again. */
 bool ta_from_async_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 bool ta_from_async_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
-/* species.c: Array.prototype.slice, splice and concat, %TypedArray%.prototype.subarray and ArrayBuffer.prototype.slice (the native's id, its frame and count) on the driver
+/* species.c: Array.prototype.slice, splice, concat and flat, %TypedArray%.prototype.subarray and ArrayBuffer.prototype.slice (the native's id, its frame and count) on the driver
  * TA_DRIVER_SPECIES when the receiver, its species or an item to concat reads through guest code;
  * driven is false for every other call, which the array native answers. */
 bool ta_species_start(ta_tinyscript_executor *state, const ta_iterator_method *call, bool *driven);
@@ -1057,6 +1057,9 @@ bool ta_species_start(ta_tinyscript_executor *state, const ta_iterator_method *c
  * indexOf and lastIndexOf on the driver TA_DRIVER_ELEMENTS when the receiver is a Proxy, or an index
  * accessor or a length getter can meet a step (driven); else the array native answers. */
 bool ta_elements_start(ta_tinyscript_executor *state, const ta_iterator_method *call, bool *driven);
+/* Whether reading a record's or an array's elements and length can meet a getter of the program's:
+ * a length getter, or an index accessor on it or its chain (elements.c; the species driver asks too). */
+bool ta_elements_getters(ta_tinyscript_executor *state, ta_binary64 object, bool *guest);
 bool ta_elements_join_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
 typedef struct { const ta_binary64 *frame; uint32_t count, base; bool construct, truth_result; } ta_locales_request;
 bool ta_elements_locales_start(ta_tinyscript_executor *state, const ta_locales_request *request);

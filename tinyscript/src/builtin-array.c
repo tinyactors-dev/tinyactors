@@ -1038,9 +1038,21 @@ static bool ta_list_copy_within(ta_tinyscript_executor *state, ta_binary64 recei
     return ta_push_receiver(state, receiver);
 }
 
-/* flat (23.1.3.13): FlattenIntoArray with an explicit stack of the arrays being read. */
+/* flat (23.1.3.13): FlattenIntoArray with an explicit stack of the arrays being read, doubled as
+ * the arrays nest deeper (the heap's limit is the embedder's cap). */
 typedef struct { ta_binary64 source; double next, length, depth; } ta_flat_level;
-enum { TA_FLAT_LEVELS = 1024 };
+typedef struct { ta_flat_level *levels; unsigned capacity; } ta_flat_stack;
+
+static bool ta_flat_grow(ta_tinyscript_executor *state, ta_flat_stack *stack)
+{
+    unsigned capacity = stack->capacity ? stack->capacity * 2 : 16;
+    if (capacity < stack->capacity) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_flat_level *levels = ta_allocate(ta_heap_arena(state), (size_t)capacity * sizeof *levels, _Alignof(ta_flat_level));
+    if (!levels) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    for (unsigned i = 0; i < stack->capacity; ++i) levels[i] = stack->levels[i];
+    *stack = (ta_flat_stack){levels, capacity};
+    return true;
+}
 
 static bool ta_list_flat(ta_tinyscript_executor *state, ta_binary64 receiver, ta_native_arguments args)
 {
@@ -1052,8 +1064,9 @@ static bool ta_list_flat(ta_tinyscript_executor *state, ta_binary64 receiver, ta
     }
     ta_binary64 list = receiver;
     if (!ta_species_list(state, &list, 0)) return false;
-    ta_flat_level *levels = ta_allocate(ta_heap_arena(state), TA_FLAT_LEVELS * sizeof *levels, _Alignof(ta_flat_level));
-    if (!levels) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    ta_flat_stack stack = {0};
+    if (!ta_flat_grow(state, &stack)) return false;
+    ta_flat_level *levels = stack.levels;
     unsigned top = 0;
     levels[0] = (ta_flat_level){receiver, 0, length, depth};
     double n = 0;
@@ -1067,10 +1080,13 @@ static bool ta_list_flat(ta_tinyscript_executor *state, ta_binary64 receiver, ta
         if (!ta_list_read(state, &item)) return false;
         if (!item.present) continue;
         if (level->depth > 0 && ta_tag_kind(item.value.bits) == TA_ARRAY) {
-            double inner;
+            double inner, deeper = level->depth - 1;
             if (!ta_list_receiver(state, &item.value, &inner)) return false;
-            if (top + 1 == TA_FLAT_LEVELS) return ta_language_error(state, TA_ERROR_RANGEERROR, "Maximum flat depth exceeded");
-            levels[top + 1] = (ta_flat_level){item.value, 0, inner, level->depth - 1};
+            if (top + 1 == stack.capacity) {
+                if (!ta_flat_grow(state, &stack)) return false;
+                levels = stack.levels;
+            }
+            levels[top + 1] = (ta_flat_level){item.value, 0, inner, deeper};
             ++top;
             continue;
         }

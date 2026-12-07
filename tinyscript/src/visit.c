@@ -1638,7 +1638,7 @@ static bool ta_from_construct(ta_tinyscript_executor *state, ta_frame *driver, c
 {
     ta_binary64 constructor = ta_from_part(state, driver, TA_FROM_CONSTRUCTOR);
     bool like = at->phase == TA_ITERATE_AF_LIKE_MADE;
-    if (ta_from_makes_array(constructor)) {
+    if (ta_from_makes_array(constructor) || !ta_constructs(state, constructor)) { /* IsConstructor(C) false: ArrayCreate. */
         if (like && at->value.number > UINT32_MAX) return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid array length");
         if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
         driver->locals[TA_ITERATE_THROWN] = ta_pack_value(TA_VOID, 0);

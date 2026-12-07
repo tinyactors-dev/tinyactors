@@ -878,6 +878,14 @@ static bool ta_elements_accessors(ta_tinyscript_executor *state, ta_elements_on 
     return true;
 }
 
+bool ta_elements_getters(ta_tinyscript_executor *state, ta_binary64 object, bool *guest)
+{
+    uint8_t kind = ta_tag_kind(object.bits);
+    *guest = false;
+    if (kind != TA_RECORD && kind != TA_ARRAY) return true;
+    return ta_elements_accessors(state, (ta_elements_on){TA_ELEMENTS_JOIN, object}, guest);
+}
+
 /* Whether join meets an element whose ToString can run guest code, or a getter. */
 static bool ta_elements_join_guest(ta_tinyscript_executor *state, ta_binary64 receiver, bool *guest)
 {
