@@ -110,7 +110,6 @@ language/expressions/dynamic-import/custom-primitive.js
 language/expressions/dynamic-import/import-attributes/2nd-param-await-ident.js
 language/expressions/dynamic-import/import-attributes/2nd-param-with-enumeration-enumerable.js
 language/expressions/dynamic-import/usage-from-eval.js
-language/expressions/in/private-field-rhs-await-absent.js
 
 # language/identifiers: 16 failing (unsupported 16); most often test: a function needs more than 4096 locals (its bindings and temporaries)
 language/identifiers/start-unicode-10.0.0-class-escaped.js
@@ -143,7 +142,6 @@ language/literals/regexp/S7.8.5_A2.4_T2.js
 language/module-code/source-phase-import/import-source.js
 
 # language/statements: 6 failing (4 run now: runtime-error 4; 2 not run); most often unsupported runtime operation: a private element of a built-in object that is neither ordinary nor an array
-language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js
 language/statements/class/definition/prototype-getter.js
 language/statements/class/elements/privatefield-on-proxy.js
 language/statements/class/elements/privategetter-on-proxy.js

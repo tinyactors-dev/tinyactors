@@ -1265,8 +1265,25 @@ static uint32_t ta_tree_unary(ta_tree_lowering *lowering, const ta_tree_frame *f
     uint8_t type = ir->nodes[value].type;
     uint32_t site = ta_tree_site(lowering, &frame->node);
     switch (frame->state[0]) {
-    case TA_GRAMMAR_kw_await:
+    case TA_GRAMMAR_kw_await: {
+        const ta_function *source = lowering->body->generic_source ? lowering->body->generic_source : lowering->body->function;
+        if (!(lowering->body->generator != 0 && source->async)) {
+            tinyparse_tree_cursor_storage op_node = frame->node;
+            if (!tinyparse_tree_cursor_goto_first_child((tinyparse_tree_cursor *)&op_node)) return 0;
+            uint32_t callee = ta_tree_read(lowering, &op_node), arg = ta_tree_tagged(ir, value, site);
+            uint32_t arity = lowering->program->arity;
+            if (callee == 0 || arg == 0 || arity < 1 || arity + 3 > TA_MAX_OPERANDS) return 0;
+            uint32_t arguments[TA_MAX_OPERANDS + 3];
+            arguments[0] = ta_tree_undefined(ir);
+            arguments[1] = ta_tree_tagged(ir, callee, site);
+            arguments[2] = arg;
+            for (uint32_t i = 1; i < arity; ++i) arguments[2 + i] = ta_tree_undefined(ir);
+            arguments[2 + arity] = ta_tree_word(ir, 1);
+            return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = TA_CALL_DISPATCH, .type = TA_DYNAMIC,
+                .site = site, .arguments = {arguments, arity + 3}});
+        }
         return ta_tree_await(lowering, value, site);
+    }
     case TA_GRAMMAR_TOKEN_EXCLAMATION:
         return ta_tree_negated(ir, ta_tree_truth(lowering, value, site), true);
     case TA_GRAMMAR_kw_void:

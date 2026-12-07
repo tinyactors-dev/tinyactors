@@ -1591,7 +1591,7 @@ static bool ta_tree_head_bind(ta_tree_lowering *lowering, const tinyparse_tree_c
         if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_body, &body) ||
             ta_symbol(lowering->syntax, (tinyparse_tree_cursor *)&body) != TA_GRAMMAR_statement_block)
             return ta_tree_unsupported(lowering, head, "using in a for-of head whose body is not a block");
-        if (using == 2 && !ta_tree_async_body(lowering)) return ta_tree_unsupported(lowering, head, "await using outside an async function");
+        if (using == 2 && !ta_tree_async_body(lowering)) return ta_tree_early_error(lowering, head, "await using outside an async function");
         if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_left, &left)) return false;
         return ta_tree_bind(lowering, &(ta_tree_bind_request){.target = left, .value = value, .kind = TA_TREE_BIND_CONST});
     }
@@ -1750,7 +1750,7 @@ static bool ta_tree_for_enter(ta_tree_lowering *lowering, ta_tree_frame *frame)
         uint32_t count = ta_tree_using_head_count(lowering, frame, &awaits);
         if (count == 0) return true;
         if (awaits && !ta_tree_async_body(lowering))
-            return ta_tree_unsupported(lowering, &frame->node, "await using outside an async function");
+            return ta_tree_early_error(lowering, &frame->node, "await using outside an async function");
         return ta_tree_using_open(lowering, frame, count);
     }
     if (ta_tree_for_in(lowering, &head)) return true;
@@ -2008,7 +2008,7 @@ static bool ta_tree_scope_enter(ta_tree_lowering *lowering, ta_tree_frame *frame
     uint32_t count = ta_tree_using_count(lowering, &frame->node, &awaits) + (head ? 1u : 0u);
     if (count == 0) return true;
     if (awaits && !ta_tree_async_body(lowering))
-        return ta_tree_unsupported(lowering, &frame->node, "await using outside an async function");
+        return ta_tree_early_error(lowering, &frame->node, "await using outside an async function");
     if (!ta_tree_using_open(lowering, frame, count)) return false;
     if (head == 0) return true;
     ta_ir *ir = &lowering->ir;

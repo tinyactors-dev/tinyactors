@@ -1259,6 +1259,25 @@ static void ta_visit_template_site(ta_resolve_walk *walk, const ta_node_view *vi
     if (out->scopes[out->bindings[binding].scope].function != walk->function) out->bindings[binding].captured = true;
 }
 
+static bool ta_await_as_call(const ta_syntax *syntax, tinyparse_tree_cursor_storage node)
+{
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&node;
+    return ta_goto_field(syntax, cursor, TA_GRAMMAR_FIELD_argument) &&
+        ta_symbol(syntax, cursor) == TA_GRAMMAR_parenthesized_expression;
+}
+
+static void ta_visit_await_call(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage parent = walk->storage;
+    if (!tinyparse_tree_cursor_goto_parent((tinyparse_tree_cursor *)&parent) || !ta_await_as_call(syntax, parent)) return;
+    ta_resolved_source *out = walk->out;
+    uint32_t binding = ta_lookup(walk, ta_text("await"), view->start);
+    out->references[out->reference_count++] = (ta_resolved_reference){.start = view->start, .binding = binding, .function = walk->function};
+    if (binding != TA_RESOLVE_NONE && out->scopes[out->bindings[binding].scope].function != walk->function)
+        out->bindings[binding].captured = true;
+}
+
 static void ta_visit_identifier(ta_resolve_walk *walk, const ta_node_view *view)
 {
     if (view->symbol == TA_GRAMMAR_private_property_identifier) {
@@ -1473,6 +1492,7 @@ static bool ta_misplaced_await(ta_resolve_walk *walk, const ta_node_view *view)
             symbol == TA_GRAMMAR_method_definition || symbol == TA_GRAMMAR_arrow_function;
         if (symbol != TA_GRAMMAR_class_static_block && !function) continue;
         if (function && ta_async_function(syntax, storage)) return false;
+        if (function && ta_await_as_call(syntax, walk->storage)) return false;
         ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
             "await outside an async function", walk->request->source, view->start, {0}});
         return true;
@@ -1557,6 +1577,8 @@ static bool ta_enter(ta_resolve_walk *walk)
         if (walk->request->compilation->status != TA_TINYSCRIPT_OK) return false;
     }
     else if (view.symbol == TA_GRAMMAR_kw_undefined && walk->phase != TA_WALK_DECLARE) ta_visit_undefined(walk, &view);
+    else if (view.symbol == TA_GRAMMAR_kw_await && view.parent == TA_GRAMMAR_prefixed_unary_expression && walk->phase != TA_WALK_DECLARE)
+        ta_visit_await_call(walk, &view);
     else if (view.symbol == TA_GRAMMAR_template_string && view.field == TA_GRAMMAR_FIELD_template && walk->phase != TA_WALK_DECLARE)
         ta_visit_template_site(walk, &view);
     else if (walk->phase == TA_WALK_DECLARE &&
@@ -1625,7 +1647,7 @@ static ta_resolve_counts ta_count(const ta_syntax *syntax, ta_resolved_source *o
         /* A node, or an erased one's bytes, each of which holds at most one leaf. */
         out->leaf_bound += ta_erased_symbol(symbol) ?
             1 + tinyparse_tree_cursor_end_byte(cursor) - tinyparse_tree_cursor_start_byte(cursor) : 1;
-        if (ta_identifier_node(symbol) || symbol == TA_GRAMMAR_template_string) ++counts.names;
+        if (ta_identifier_node(symbol) || symbol == TA_GRAMMAR_template_string || symbol == TA_GRAMMAR_kw_await) ++counts.names;
         else if (symbol == TA_GRAMMAR_type_alias_declaration || symbol == TA_GRAMMAR_interface_declaration) ++counts.types;
         else if (ta_function_symbol(symbol) || ta_class_symbol(symbol) || symbol == TA_GRAMMAR_program ||
                  symbol == TA_GRAMMAR_statement_block || symbol == TA_GRAMMAR_for_statement ||

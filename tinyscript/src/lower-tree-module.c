@@ -773,7 +773,7 @@ static uint32_t ta_module_build(ta_tree_lowering *lowering, const tinyparse_tree
         if (script) return (void)ta_tree_early_error(lowering, program, "a using declaration at a script's top level"), 0;
         const ta_function *steps = lowering->body->generic_source ? lowering->body->generic_source : lowering->body->function;
         if (awaits && !(lowering->body->generator != 0 && steps->async))
-            return (void)ta_tree_unsupported(lowering, program, "await using outside an async function"), 0;
+            return (void)ta_tree_early_error(lowering, program, "await using outside an async function"), 0;
         uint32_t height = lowering->value_count;
         if (!ta_tree_using_open(lowering, &top, count)) return 0;
         for (uint32_t i = height; i < lowering->value_count; ++i) ta_ir_attach(ir, outer, lowering->values[i]);
