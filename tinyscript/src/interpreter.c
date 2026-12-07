@@ -2616,7 +2616,10 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
         (ta_typed_indices(record) && ta_numeric_key(&key))) return false;
     /* A name a record lacks is read from its chain, which only a prototype's write (or a
      * collection) changes: both move field_epoch. A shaped record's layout (its identity) lists
-     * every own key; a record of one or two fields (layout 0) is asked at once. */
+     * every own key; a record of one or two fields (layout 0) is asked at once. A well-known
+     * symbol's name (-64 to -1) is no static string's, so it is cached as a name is. */
+    int32_t name = (int32_t)read->second.bits;
+    bool cacheable = key.type == TA_STRING || (key.type == TA_SYMBOL && name < 0 && name >= -64);
     uint32_t parent = (uint32_t)record->prototype.bits, layout = UINT32_MAX;
     const uint64_t *own = NULL; /* The record's own field of the name, when it is found here. */
     bool shaped = record->field_count == TA_RECORD_SHAPED;
@@ -2629,9 +2632,8 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
             if (ta_same_property(&ta_record_pairs(record)[i].key, &key)) own = &ta_record_pairs(record)[i].value;
         if (!own) layout = 0;
     }
-    if (record->indices != TA_INDICES_NONE || key.type != TA_STRING || ta_tag_kind(record->prototype.bits) != TA_RECORD || parent == 0)
+    if (record->indices != TA_INDICES_NONE || !cacheable || ta_tag_kind(record->prototype.bits) != TA_RECORD || parent == 0)
         layout = UINT32_MAX;
-    int32_t name = (int32_t)read->second.bits;
     ta_inherited_read *inherited = layout == UINT32_MAX ? NULL :
         &invocation->hot.inherited[ta_layout_cache_index(layout ^ parent * UINT32_C(0x9E3779B1), name) & (TA_INHERITED_CACHE_SIZE - 1u)];
     uint64_t value = ta_tag_prefix(TA_VOID);
@@ -2646,7 +2648,7 @@ static __attribute__((noinline)) bool ta_bc_record_read(ta_tinyscript_executor *
         if ((!found && __builtin_expect(invocation->hot.has_proxies, 0)) || ta_tag_kind(value) == TA_ACCESSOR ||
             value - ta_tag_prefix(0) < (uint64_t)TA_REGEX_FLAG_GETTER + TA_REGEX_FLAG_GETTERS) return false;
         live = key.type != TA_STRING || ta_bc_live_name(key.tail);
-        if (inherited && ta_tag_kind(value) != 0 && !live)
+        if (inherited && ta_tag_kind(value) != 0 && (key.type == TA_SYMBOL || !live))
             *inherited = (ta_inherited_read){layout, parent, invocation->hot.field_epoch, name, value};
     }
     read->result.bits = value;

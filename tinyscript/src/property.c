@@ -986,7 +986,7 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
         ta_array *writable = ta_writable_array(state, array, ta_unpack_scalar(receiver));
         if (!writable) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
         if (!ta_array_put(state, writable, &pair)) return false;
-        if (pair.key.type == TA_STRING) ta_invalidate_fields(state);
+        if (pair.key.type != TA_NUMBER) ta_invalidate_fields(state); /* A name or a symbol a cache keeps. */
         double n = pair.key.value;
         if (pair.key.type == TA_NUMBER && n >= writable->length && n < UINT32_MAX && (uint32_t)n == n)
             writable->length = (uint32_t)n + 1;

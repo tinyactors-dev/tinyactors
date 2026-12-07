@@ -361,7 +361,7 @@ bool ta_set_property_on(ta_tinyscript_executor *state, ta_set_request request, t
             if (extend && array->length_read_only) return true;
             if (!ta_array_put(state, array, property)) return false;
             if (extend) array->length = (uint32_t)property->key.value + 1;
-            if (property->key.type == TA_STRING) ta_invalidate_fields(state);
+            if (property->key.type != TA_NUMBER) ta_invalidate_fields(state); /* A name or a symbol a cache keeps. */
         }
     } else if (kind == TA_NAMESPACE) {
         /* The receiver's [[DefineOwnProperty]](P, {[[Value]]: V}) (ECMA-262 10.4.6.6): it holds only
