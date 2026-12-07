@@ -306,6 +306,9 @@ bool ta_intl_collator_construct(ta_tinyscript_executor *state, const ta_intl_cal
     if (!ta_intl_resolve(state, &(ta_intl_negotiation){call, &requested}, &resolved) ||
         !ta_intl_choice_option(state, &(ta_intl_choice){&(ta_intl_option){options, "sensitivity", ta_col_sensitivities}, TA_COL_VARIANT}, &sensitivity) ||
         !ta_col_boolean(state, &(ta_intl_option){options, "ignorePunctuation", NULL}, &punctuation)) return false;
+    /* CLDR tailors only Thai to ignore punctuation by default ([alternate shifted]). */
+    ta_bytes base = resolved.locale;
+    if (punctuation < 0) punctuation = base.length >= 2 && base.data[0] == 't' && base.data[1] == 'h' && (base.length == 2 || base.data[2] == '-');
     ta_intl_text locale = ta_intl_new_text(state);
     if (!ta_col_locale(state, &(ta_col_keywords){resolved.tag, resolved.locale, &numeric, &case_first}, &locale)) return false;
     if (!ta_push_slot(state, ta_pack_value(TA_NUMBER, TA_INTL_KIND_COLLATOR)) || !ta_ascii_value(state, ta_intl_bytes(&locale)) ||

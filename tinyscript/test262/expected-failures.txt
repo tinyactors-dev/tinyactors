@@ -1120,8 +1120,7 @@ harness/deepEqual-mapset.js
 harness/deepEqual-object.js
 harness/wellKnownIntrinsicObjects.js
 
-# intl402/Collator: 3 failing (runtime-error 3); most often uncaught exception: Error: Resolved locale for locale=de-u-co-phonebk with collation=pinyin Expected SameValue(«"de"», «"de-u-co-phonebk"») to be true
-intl402/Collator/prototype/resolvedOptions/ignorePunctuation-default.js
+# intl402/Collator: 2 failing (0 run now: none; 2 not run)
 intl402/Collator/prototype/resolvedOptions/resolved-collation-unicode-extensions-and-options.js
 intl402/Collator/usage-de.js
 
