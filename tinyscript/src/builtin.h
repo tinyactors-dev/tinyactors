@@ -1415,12 +1415,14 @@ bool ta_encoding_method(ta_tinyscript_executor *state, const ta_web_call *call);
 /* builtin-intl.c (TA_FAMILY_INTL): the natives of p4-intl's block, the Intl namespace the intrinsic
  * global holds when the image builds the family, and an Intl constructor's function record: its
  * prototype, made (VOID for a native that is no Intl constructor). */
-enum { TA_INTL_NATIVE_FIRST = 1633, TA_INTL_NATIVE_LAST = 1888 };
+enum { TA_INTL_NATIVE_FIRST = 1633, TA_INTL_NATIVE_LAST = 1888, TA_INTL_MORE_FIRST = 2160, TA_INTL_MORE_LAST = 2208 };
 /* The Intl objects' natives: the block's, but for BigInt.prototype.toLocaleString, a BigInt
- * method routed as the other locale methods are (ta_intl_routed). */
+ * method routed as the other locale methods are (ta_intl_routed); and the second block's from
+ * Intl.Locale's info methods on (2145 to 2159 are RegExp's legacy accessors). */
 static inline bool ta_intl_native(uint32_t id)
 {
-    return id >= TA_INTL_NATIVE_FIRST && id <= TA_INTL_NATIVE_LAST && id != TA_NATIVE_PROTO_BIGINT_TOLOCALESTRING;
+    return (id >= TA_INTL_NATIVE_FIRST && id <= TA_INTL_NATIVE_LAST && id != TA_NATIVE_PROTO_BIGINT_TOLOCALESTRING) ||
+        (id >= TA_INTL_MORE_FIRST && id <= TA_INTL_MORE_LAST);
 }
 /* Whether an Intl native may run with the Proxies it was given (d-proxy-slice): a constructor or a
  * supportedLocalesOf whose only Proxy is its options, which ta_intl_get reads through the

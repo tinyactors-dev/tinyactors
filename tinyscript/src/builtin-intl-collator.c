@@ -8,9 +8,10 @@
 #include "intl-collation.inc"
 
 /* A Collator's slots after the kind and the locale: usage, sensitivity, ignorePunctuation,
- * numeric and caseFirst (indexes of their tables, booleans as 0 and 1), and the bound compare
- * function, made at its first read. */
-enum { TA_COL_USAGE = TA_INTL_SLOT_LOCALE + 1, TA_COL_SENSITIVITY, TA_COL_PUNCTUATION, TA_COL_NUMERIC, TA_COL_CASE_FIRST, TA_COL_BOUND, TA_COL_SLOTS };
+ * numeric and caseFirst (indexes of their tables, booleans as 0 and 1), the collation (a String,
+ * or undefined for "default"), and the bound compare function, made at its first read. */
+enum { TA_COL_USAGE = TA_INTL_SLOT_LOCALE + 1, TA_COL_SENSITIVITY, TA_COL_PUNCTUATION, TA_COL_NUMERIC, TA_COL_CASE_FIRST, TA_COL_COLLATION, TA_COL_BOUND,
+       TA_COL_SLOTS };
 
 static const char *const ta_col_usages[] = {"sort", "search", NULL};
 static const char *const ta_col_sensitivities[] = {"base", "accent", "case", "variant", NULL};
@@ -153,8 +154,9 @@ static void ta_col_character(ta_col_elements *list, uint32_t c)
 }
 
 /* A string's elements; with numeric, a run of digits is one number: its length without leading
- * zeros, then its digits. */
-typedef struct { ta_bytes units; bool numeric; } ta_col_source;
+ * zeros, then its digits. With German phonebook order (CLDR's de-u-co-phonebk, &AE<<ä), a
+ * diaeresis on a, o or u is an e after it, a secondary difference above the spelled-out e. */
+typedef struct { ta_bytes units; bool numeric, phonebook; } ta_col_source;
 
 static void ta_col_elements_of(const ta_col_source *source, ta_col_elements *list)
 {
@@ -181,6 +183,11 @@ static void ta_col_elements_of(const ta_col_source *source, ta_col_elements *lis
             i = end;
             continue;
         }
+        uint32_t last = list->count ? list->elements[list->count - 1].primary - ta_col_latin + 'a' : 0;
+        if (source->phonebook && c == 0x308 && (last == 'a' || last == 'o' || last == 'u')) {
+            ta_col_push(list, (ta_col_element){ta_col_latin + 'e' - 'a', TA_COL_EXPANDED, TA_COL_TERTIARY_LOWER, false});
+            continue;
+        }
         ta_col_character(list, c);
     }
 }
@@ -188,7 +195,7 @@ static void ta_col_elements_of(const ta_col_source *source, ta_col_elements *lis
 /* ---- Comparison ---- */
 
 /* What to compare by: the sensitivity, caseFirst, ignorePunctuation and numeric. */
-typedef struct { unsigned sensitivity, case_first; bool punctuation, numeric; } ta_col_rules;
+typedef struct { unsigned sensitivity, case_first; bool punctuation, numeric, phonebook; } ta_col_rules;
 typedef struct { const ta_col_elements *left, *right; const ta_col_rules *rules; } ta_col_pair;
 
 /* One level of two element lists: the first difference, skipping what the level ignores. */
@@ -222,8 +229,8 @@ static bool ta_col_compare(ta_tinyscript_executor *state, const ta_col_job *job,
 {
     const ta_col_rules *rules = job->rules;
     ta_col_elements left = {.arena = ta_heap_arena(state)}, right = {.arena = ta_heap_arena(state)};
-    ta_col_elements_of(&(ta_col_source){job->left, rules->numeric}, &left);
-    ta_col_elements_of(&(ta_col_source){job->right, rules->numeric}, &right);
+    ta_col_elements_of(&(ta_col_source){job->left, rules->numeric, rules->phonebook}, &left);
+    ta_col_elements_of(&(ta_col_source){job->right, rules->numeric, rules->phonebook}, &right);
     if (left.failed || right.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     ta_col_pair pair = {&left, &right, rules};
     *result = ta_col_level(&pair, 1);
@@ -246,11 +253,13 @@ static bool ta_col_boolean(ta_tinyscript_executor *state, const ta_intl_option *
     return true;
 }
 
-/* ResolveLocale's u extension keywords for a Collator (10.2.3, relevant keys kf and kn): a
- * keyword of the matched tag sets numeric or caseFirst when its option is absent (-1, or
- * TA_COL_ABSENT) and stays in the locale when the option, if any, agrees with it. */
+/* ResolveLocale's u extension keywords for a Collator (10.2.3, relevant keys co, kf and kn): a
+ * keyword of the matched tag sets the collation, numeric or caseFirst when its option is absent
+ * (-1, TA_COL_ABSENT, or an empty collation) and stays in the locale when the option, if any,
+ * agrees with it. A collation, from the keyword or the option, counts only when the locale's
+ * language has it; it is left empty for "default". */
 enum { TA_COL_ABSENT = TA_COL_FALSE + 1 };
-typedef struct { ta_bytes tag, locale; int *numeric; unsigned *case_first; } ta_col_keywords;
+typedef struct { ta_bytes tag, locale; int *numeric; unsigned *case_first; ta_bytes *collation; } ta_col_keywords;
 static bool ta_col_locale(ta_tinyscript_executor *state, const ta_col_keywords *keywords, ta_intl_text *out)
 {
     ta_intl_append(out, keywords->locale);
@@ -261,13 +270,26 @@ static bool ta_col_locale(ta_tinyscript_executor *state, const ta_col_keywords *
         if (status == TA_INTL_TAG_NO_MEMORY) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
     bool extension = false;
+    ta_bytes language = keywords->locale;
+    for (size_t i = 0; i < language.length; ++i)
+        if (language.data[i] == '-') language.length = i;
+    ta_bytes option = *keywords->collation;
+    if (option.length && !ta_intl_collation_supported(language, option)) option.length = 0;
+    *keywords->collation = option;
+    if (ta_intl_keyword_value(&locale, "co", &value) && value.length && ta_intl_collation_supported(language, value) &&
+        (!option.length || ta_equal(option, value))) {
+        *keywords->collation = value;
+        ta_intl_append(out, ta_text("-u-co-"));
+        ta_intl_append(out, value);
+        extension = true;
+    }
     if (ta_intl_keyword_value(&locale, "kf", &value)) {
         unsigned found = TA_COL_ABSENT;
         for (unsigned i = 0; ta_col_case_firsts[i]; ++i)
             if (ta_equal(value, ta_text(ta_col_case_firsts[i]))) found = i;
         if (found != TA_COL_ABSENT && (*keywords->case_first == TA_COL_ABSENT || *keywords->case_first == found)) {
             *keywords->case_first = found;
-            ta_intl_append(out, ta_text("-u-kf-"));
+            ta_intl_append(out, extension ? ta_text("-kf-") : ta_text("-u-kf-"));
             ta_intl_append(out, value);
             extension = true;
         }
@@ -309,12 +331,16 @@ bool ta_intl_collator_construct(ta_tinyscript_executor *state, const ta_intl_cal
     /* CLDR tailors only Thai to ignore punctuation by default ([alternate shifted]). */
     ta_bytes base = resolved.locale;
     if (punctuation < 0) punctuation = base.length >= 2 && base.data[0] == 't' && base.data[1] == 'h' && (base.length == 2 || base.data[2] == '-');
-    ta_intl_text locale = ta_intl_new_text(state);
-    if (!ta_col_locale(state, &(ta_col_keywords){resolved.tag, resolved.locale, &numeric, &case_first}, &locale)) return false;
+    ta_intl_text locale = ta_intl_new_text(state), name = ta_intl_new_text(state);
+    if (ta_tag_kind(collation.bits) != TA_VOID && !ta_intl_option_text(state, collation, &name)) return false;
+    ta_bytes chosen = ta_intl_bytes(&name);
+    if (!ta_col_locale(state, &(ta_col_keywords){resolved.tag, resolved.locale, &numeric, &case_first, &chosen}, &locale)) return false;
     if (!ta_push_slot(state, ta_pack_value(TA_NUMBER, TA_INTL_KIND_COLLATOR)) || !ta_ascii_value(state, ta_intl_bytes(&locale)) ||
         !ta_push_slot(state, ta_pack_value(TA_NUMBER, usage)) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, sensitivity)) ||
         !ta_push_slot(state, ta_pack_value(TA_NUMBER, punctuation == 1)) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, numeric == 1)) ||
-        !ta_push_slot(state, ta_pack_value(TA_NUMBER, case_first)) || !ta_push_slot(state, ta_pack_value(TA_VOID, 0))) return false;
+        !ta_push_slot(state, ta_pack_value(TA_NUMBER, case_first)) ||
+        !(chosen.length ? ta_ascii_value(state, chosen) : ta_push_slot(state, ta_pack_value(TA_VOID, 0))) ||
+        !ta_push_slot(state, ta_pack_value(TA_VOID, 0))) return false;
     return ta_intl_object(state, prototype, TA_COL_SLOTS);
 }
 
@@ -345,14 +371,16 @@ static bool ta_col_resolved_options(ta_tinyscript_executor *state, const uint64_
     typedef struct { const char *name; unsigned slot; const char *const *values; } ta_col_field;
     static const ta_col_field fields[] = {
         {"locale", TA_INTL_SLOT_LOCALE, NULL}, {"usage", TA_COL_USAGE, ta_col_usages}, {"sensitivity", TA_COL_SENSITIVITY, ta_col_sensitivities},
-        {"ignorePunctuation", TA_COL_PUNCTUATION, NULL}, {"collation", 0, NULL}, {"numeric", TA_COL_NUMERIC, NULL},
+        {"ignorePunctuation", TA_COL_PUNCTUATION, NULL}, {"collation", TA_COL_COLLATION, NULL}, {"numeric", TA_COL_NUMERIC, NULL},
         {"caseFirst", TA_COL_CASE_FIRST, ta_col_case_firsts},
     };
     for (size_t i = 0; i < sizeof fields / sizeof fields[0]; ++i) {
         const ta_col_field *field = &fields[i];
         bool ok;
         if (field->slot == TA_INTL_SLOT_LOCALE) ok = ta_push_slot(state, (ta_binary64){.bits = slots[TA_INTL_SLOT_LOCALE]});
-        else if (!field->slot) ok = ta_ascii_value(state, ta_text("default"));
+        else if (field->slot == TA_COL_COLLATION)
+            ok = ta_tag_kind(slots[TA_COL_COLLATION]) == TA_VOID ? ta_ascii_value(state, ta_text("default")) :
+                                                                   ta_push_slot(state, (ta_binary64){.bits = slots[TA_COL_COLLATION]});
         else if (field->values) ok = ta_ascii_value(state, ta_text(field->values[ta_col_slot(slots, field->slot)]));
         else ok = ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_col_slot(slots, field->slot)));
         ta_key key;
@@ -388,7 +416,12 @@ bool ta_intl_collator_method(ta_tinyscript_executor *state, const ta_native_invo
             if (!ta_col_units(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &left) ||
                 !ta_col_units(state, args.count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0), &right)) return false;
             ta_col_rules rules = {ta_col_slot(slots, TA_COL_SENSITIVITY), ta_col_slot(slots, TA_COL_CASE_FIRST),
-                                  ta_col_slot(slots, TA_COL_PUNCTUATION) != 0, ta_col_slot(slots, TA_COL_NUMERIC) != 0};
+                                  ta_col_slot(slots, TA_COL_PUNCTUATION) != 0, ta_col_slot(slots, TA_COL_NUMERIC) != 0, false};
+            if (ta_tag_kind(slots[TA_COL_COLLATION]) != TA_VOID) {
+                ta_intl_text name = ta_intl_new_text(state);
+                if (!ta_intl_ascii(state, (ta_binary64){.bits = slots[TA_COL_COLLATION]}, &name)) return false;
+                rules.phonebook = ta_equal(ta_intl_bytes(&name), ta_text("phonebk"));
+            }
             int result;
             return ta_col_compare(state, &(ta_col_job){&rules, left, right}, &result) && ta_push_slot(state, ta_pack_value(TA_NUMBER, result));
         }

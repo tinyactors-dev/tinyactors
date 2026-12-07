@@ -39,5 +39,11 @@ export function main() {
   if (Intl.Collator.supportedLocalesOf("en-GB").join() !== "en-GB" || Intl.Collator.length !== 0) return 7;
   if (!throws(RangeError, () => new Intl.Collator("en", { sensitivity: "x" })) || !throws(RangeError, () => new Intl.Collator("en", { usage: "x" })))
     return 8;
+  // A collation the locale's language has, from the u extension's co or the option, which wins and
+  // drops the keyword when they differ; any other is "default".
+  const collation = (locale, options) => { const r = new Intl.Collator(locale, options).resolvedOptions(); return r.locale + "/" + r.collation; };
+  if (collation("en", { collation: "emoji" }) !== "en/emoji" || collation("en-u-co-eor") !== "en-u-co-eor/eor" ||
+      collation("en-u-co-phonebk") !== "en/default" || collation("en-u-co-eor-kn", { collation: "emoji" }) !== "en-u-kn/emoji") return 9;
+  if (Intl.supportedValuesOf("collation").join() !== "compat,dict,emoji,eor,phonebk,phonetic,pinyin,searchjl,stroke,trad,unihan,zhuyin") return 10;
   return 0;
 }

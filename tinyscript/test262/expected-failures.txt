@@ -647,8 +647,7 @@ harness/deepEqual-mapset.js
 harness/deepEqual-object.js
 harness/wellKnownIntrinsicObjects.js
 
-# intl402/Collator: 2 failing (runtime-error 2); most often uncaught exception: Error: Resolved locale for locale=de-u-co-phonebk with collation=pinyin Expected SameValue(«"de"», «"de-u-co-phonebk"») to be true
-intl402/Collator/prototype/resolvedOptions/resolved-collation-unicode-extensions-and-options.js
+# intl402/Collator: 1 failing (runtime-error 1); most often uncaught exception: Error: Actual [Ä, AE] and expected [AE, Ä] should have the same contents. search
 intl402/Collator/usage-de.js
 
 # intl402/DateTimeFormat: 33 failing (runtime-error 33); most often uncaught exception: RangeError: Only the iso8601 calendar is supported

@@ -913,6 +913,10 @@ static const ta_intl_member ta_intl_locale_members[] = {
     {0, TA_NATIVE_INTL_LOCALE_NUMERIC, "numeric"}, {0, TA_NATIVE_INTL_LOCALE_NUMBERINGSYSTEM, "numberingSystem"},
     {0, TA_NATIVE_INTL_LOCALE_LANGUAGE, "language"}, {0, TA_NATIVE_INTL_LOCALE_SCRIPT, "script"},
     {0, TA_NATIVE_INTL_LOCALE_REGION, "region"}, {0, TA_NATIVE_INTL_LOCALE_VARIANTS, "variants"},
+    {TA_NATIVE_INTL_LOCALE_GETCALENDARS, 0, NULL}, {TA_NATIVE_INTL_LOCALE_GETCOLLATIONS, 0, NULL},
+    {TA_NATIVE_INTL_LOCALE_GETHOURCYCLES, 0, NULL}, {TA_NATIVE_INTL_LOCALE_GETNUMBERINGSYSTEMS, 0, NULL},
+    {TA_NATIVE_INTL_LOCALE_GETTEXTINFO, 0, NULL}, {TA_NATIVE_INTL_LOCALE_GETTIMEZONES, 0, NULL},
+    {TA_NATIVE_INTL_LOCALE_GETWEEKINFO, 0, NULL},
 };
 
 static const ta_intl_member ta_intl_number_members[] = {
@@ -1088,7 +1092,8 @@ bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation
 static bool ta_intl_supported_values(ta_tinyscript_executor *state, ta_binary64 key)
 {
     static const char *const calendars[] = {"gregory", "iso8601", NULL};
-    static const char *const collations[] = {NULL};
+    /* The collations Intl.Collator takes for some locale in CLDR (getCollations' table). */
+    static const char *const collations[] = {"compat", "dict", "emoji", "eor", "phonebk", "phonetic", "pinyin", "searchjl", "stroke", "trad", "unihan", "zhuyin", NULL};
     /* The zones the engine knows without the host: UTC and the fixed-offset Etc/GMT zones. */
     static const char *const zones[] = {
         "Etc/GMT+1",  "Etc/GMT+10", "Etc/GMT+11", "Etc/GMT+12", "Etc/GMT+2",  "Etc/GMT+3",  "Etc/GMT+4",  "Etc/GMT+5",  "Etc/GMT+6",
@@ -1401,6 +1406,11 @@ bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *i
         default: break;
     }
     if (id >= TA_NATIVE_INTL_LOCALE_TOSTRING && id <= TA_NATIVE_INTL_LOCALE_VARIANTS) return ta_intl_locale_method(state, id, invocation->receiver);
+    if (id >= TA_NATIVE_INTL_LOCALE_GETCALENDARS && id <= TA_NATIVE_INTL_LOCALE_GETWEEKINFO) {
+        ta_intl_locale locale;
+        return ta_intl_this_locale(state, invocation->receiver, &locale) &&
+            ta_intl_locale_info(state, &(ta_intl_info_request){invocation, &locale});
+    }
     if (id >= TA_NATIVE_INTL_NUMBERFORMAT_FORMAT && id <= TA_NATIVE_INTL_NUMBERFORMAT_BOUNDFORMAT) return ta_intl_number_method(state, invocation);
     if (id >= TA_NATIVE_INTL_PLURALRULES_SELECT && id <= TA_NATIVE_INTL_PLURALRULES_RESOLVEDOPTIONS) return ta_intl_plural_method(state, invocation);
     if (id >= TA_NATIVE_INTL_DATETIMEFORMAT_FORMAT && id <= TA_NATIVE_INTL_DATETIMEFORMAT_BOUNDFORMAT) return ta_intl_date_method(state, invocation);

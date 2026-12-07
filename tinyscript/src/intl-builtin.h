@@ -187,6 +187,12 @@ bool ta_intl_put_top(ta_tinyscript_executor *state, double handle, const char *n
 /* Pushes formatToParts' array of an output: { type, value } for each span. */
 bool ta_intl_push_parts(ta_tinyscript_executor *state, const ta_intl_output *out);
 
+/* builtin-intl-info.c: Intl.Locale.prototype's info methods (getCalendars ... getWeekInfo) on the
+ * receiver's parsed locale; and whether CLDR lists a collation for a language (Intl.Collator). */
+typedef struct { const ta_native_invocation *invocation; const ta_intl_locale *locale; } ta_intl_info_request;
+bool ta_intl_locale_info(ta_tinyscript_executor *state, const ta_intl_info_request *request);
+bool ta_intl_collation_supported(ta_bytes language, ta_bytes collation);
+
 /* builtin-intl-list.c: Intl.ListFormat. */
 bool ta_intl_list_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
 bool ta_intl_list_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);

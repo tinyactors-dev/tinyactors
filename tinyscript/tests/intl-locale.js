@@ -49,5 +49,16 @@ export function main() {
   if (Intl.getCanonicalLocales(["cel-gaulish", "zh-guoyu", "art-lojban", "zh-hakka-fonipa"]).join() !== "xtg,zh,jbo,hak-fonipa") return 19;
   if (new Intl.Locale("cel-gaulish", { language: "fr", region: "FR" }).toString() !== "fr-FR") return 20;
   if (Intl.supportedValuesOf("numberingSystem").length !== 78 || Intl.supportedValuesOf("numberingSystem")[0] !== "adlm") return 21;
+  // Locale info: CLDR's numbering systems (the default, then the native one), calendars, collations,
+  // hour cycles, text direction, time zones and week data, all compiled in.
+  const info = (tag) => new Intl.Locale(tag);
+  if (info("ar").getNumberingSystems().join() !== "latn,arab" || info("ar-SA").getNumberingSystems().join() !== "arab" ||
+      info("en-u-nu-thai").getNumberingSystems().join() !== "thai") return 22;
+  if (info("ja-JP").getCalendars().join() !== "gregory,japanese" || info("de").getCollations().join() !== "emoji,eor,phonebk" ||
+      info("en-US").getHourCycles().join() !== "h12" || info("en-GB").getHourCycles().join() !== "h23") return 23;
+  if (info("he").getTextInfo().direction !== "rtl" || info("en-US").getTimeZones().length !== 29 || info("en-US").getTimeZones()[0] !== "America/Adak")
+    return 24;
+  const us = info("en-US").getWeekInfo(), de = info("de-DE").getWeekInfo();
+  if (us.firstDay !== 7 || us.weekend.join() !== "6,7" || de.firstDay !== 1) return 25;
   return 0;
 }

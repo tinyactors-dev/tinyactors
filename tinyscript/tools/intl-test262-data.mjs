@@ -41,7 +41,7 @@ const hours = ['date.hourCycle', 'date.timeFormat.', 'date.timeSkeleton.'];
 const locales = [
   ['ar', 'ar', [...hours, 'plural.']], ['ar-EG', 'ar-EG', ['number.defaultNumberingSystem']], ['de', 'de', ['number.', 'plural.', 'unit.', 'date.']], ['en-IN', 'en-IN', ['number.']], ['es', 'es', ['list.']], ['fa', 'fa', ['plural.']], ['fr', 'fr', [...hours, 'plural.']], ['gv', 'gv', ['plural.']],
   ['hi', 'hi', hours], ['it', 'it', hours], ['ja', 'ja', ['number.', 'plural.', 'unit.', ...hours]],
-  ['ko', 'ko', ['number.', 'plural.', 'unit.', ...hours]], ['pl', 'pl', ['number.', 'plural.', 'relative.']], ['pt-PT', 'pt-PT', ['number.', 'plural.']], ['sl', 'sl', ['plural.']], ['sr', 'sr', []], ['th', 'th', []],
+  ['ko', 'ko', ['number.', 'plural.', 'unit.', ...hours]], ['ln', 'ln', []], ['pl', 'pl', ['number.', 'plural.', 'relative.']], ['pt-PT', 'pt-PT', ['number.', 'plural.']], ['si', 'si', []], ['sl', 'sl', ['plural.']], ['sr', 'sr', []], ['th', 'th', []],
   ['zh', 'zh', hours], ['zh-TW', 'zh-Hant', ['number.', 'plural.', 'unit.']],
 ];
 const currencies = new Set(['USD', 'EUR', 'CLF', 'KMF', 'IQD', 'CNY', 'JPY']);
