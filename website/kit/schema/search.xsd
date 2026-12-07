@@ -1,0 +1,96 @@
+<!--
+  The static site search index: published at /search.xml beside /search.xsd.
+  Generated directly by XSLT 4.0 (kit/render/search.xsl) from the site's
+  canonical XML pages and read in the browser by <ta-search> using DOMParser.
+--><xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="https://www.tinyactors.dev/ns/search" targetNamespace="https://www.tinyactors.dev/ns/search" elementFormDefault="qualified" xpathDefaultNamespace="##targetNamespace" version="1.1">
+
+  <xs:element name="search">
+    <xs:annotation><xs:documentation>
+      The full-site search index for one kit site: its declared filter scopes,
+      suggested starter queries, and every public page with its summary and
+      anchorable sections.
+    </xs:documentation></xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="scope" type="scope" maxOccurs="unbounded"/>
+        <xs:element name="suggest" type="non-empty" minOccurs="0" maxOccurs="6"/>
+        <xs:element name="page" type="page" maxOccurs="unbounded"><xs:unique name="section-id"><xs:selector xpath="section"/><xs:field xpath="@id"/></xs:unique></xs:element>
+      </xs:sequence>
+      <xs:attribute name="site" type="non-empty" use="required"/>
+    </xs:complexType>
+
+    <xs:key name="scope-id">
+      <xs:selector xpath="scope"/>
+      <xs:field xpath="@id"/>
+    </xs:key>
+    <xs:keyref name="page-scope" refer="scope-id">
+      <xs:selector xpath="page"/>
+      <xs:field xpath="@scope"/>
+    </xs:keyref>
+    <xs:unique name="page-path">
+      <xs:selector xpath="page"/>
+      <xs:field xpath="@path"/>
+    </xs:unique>
+  </xs:element>
+
+  <xs:complexType name="scope">
+    <xs:annotation><xs:documentation>
+      One filter tab in the search dialog (for example "docs", "reference",
+      "compare", "news"). Only scopes with at least one indexed page appear.
+    </xs:documentation></xs:annotation>
+    <xs:attribute name="id" type="id" use="required"/>
+    <xs:attribute name="label" type="non-empty" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="page">
+    <xs:annotation><xs:documentation>
+      One public page of the site, with its normalized summary and each
+      section that has an HTML anchor id.
+    </xs:documentation></xs:annotation>
+    <xs:sequence>
+      <xs:element name="summary" type="xs:string" minOccurs="0"/>
+      <xs:element name="section" type="section" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="path" type="site-path" use="required"/>
+    <xs:attribute name="scope" type="id" use="required"/>
+    <xs:attribute name="title" type="non-empty" use="required"/>
+    <xs:attribute name="kind" type="id" use="optional"/>
+    
+  </xs:complexType>
+
+  <xs:complexType name="section">
+    <xs:annotation><xs:documentation>
+      One anchorable section or glossary entry within a page.
+    </xs:documentation></xs:annotation>
+    <xs:sequence>
+      <xs:element name="text" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="id" type="anchor-id" use="required"/>
+    <xs:attribute name="heading" type="non-empty" use="required"/>
+  </xs:complexType>
+
+  <xs:simpleType name="id">
+    <xs:restriction base="xs:token">
+      <xs:pattern value="[a-z][a-z0-9]*(-[a-z0-9]+)*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="anchor-id">
+    <xs:restriction base="xs:token">
+      <xs:pattern value="[^\s#]+"/>
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="site-path">
+    <xs:restriction base="xs:token">
+      <xs:pattern value="/[^\s#]*"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="non-empty">
+    <xs:restriction base="xs:token">
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+</xs:schema>

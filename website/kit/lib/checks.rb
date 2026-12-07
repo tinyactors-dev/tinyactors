@@ -51,6 +51,7 @@ module Kit
       links!
       agents!(&extra_fences)
       purposes!
+      search!
       published!
       lastmods!
       security_txt!
@@ -192,6 +193,56 @@ module Kit
       end
       say "#{purposes.size} pages name their kind, their voice and #{linked} audience links; " \
           "#{audience_files.size} audience files valid against audience.xsd, #{voice_files.size} voice files against voice.xsd"
+    end
+
+    # Search index (/search.xml): validates strictly against /search.xsd via
+    # sxml, indexes every public page (never previews or /404), and every
+    # indexed page path and section #id resolves to a real anchor in the build.
+    SEARCH_QUERY = <<~XQUERY
+      declare namespace sr = "https://www.tinyactors.dev/ns/search";
+      map {
+        'scopes': count(/sr:search/sr:scope),
+        'pages': array {
+          for $p in /sr:search/sr:page
+          return map {
+            'path': string($p/@path),
+            'sections': array { $p/sr:section/@id ! string(.) }
+          }
+        }
+      }
+    XQUERY
+
+    def search!
+      xml = out.join('search.xml')
+      xsd = out.join('search.xsd')
+      return failures << 'build/site/search.xml: missing' unless xml.file?
+      return failures << 'build/site/search.xsd: missing' unless xsd.file?
+
+      report, ok = site.capture('sxml', 'validate', "--schema=#{xsd}", xml.to_s)
+      failures << "search.xml: not valid against search.xsd:\n#{report}" unless ok
+
+      json, ok = site.capture('sxml', 'xquery', "--context-item=#{xml}", '--method=json', "--expression=#{SEARCH_QUERY}")
+      return failures << "reading search.xml failed:\n#{json}" unless ok
+
+      data = JSON.parse(json)
+      sections = 0
+      previews = preview_paths
+      data['pages'].each do |entry|
+        path = entry['path']
+        failures << "search.xml: preview #{path} must not be indexed" if previews.include?(path)
+        failures << 'search.xml: /404 must not be indexed' if path == '/404'
+        target = resolve(path)
+        unless target
+          failures << "search.xml: #{path} does not resolve to a built page"
+          next
+        end
+        page_ids = ids(target)
+        entry['sections'].each do |sec_id|
+          sections += 1
+          failures << "search.xml: #{path}##{sec_id} has no matching id in #{target.relative_path_from(out)}" unless page_ids.include?(sec_id)
+        end
+      end
+      say "search.xml valid against search.xsd (#{data['scopes']} scopes, #{data['pages'].size} pages, #{sections} sections)"
     end
 
     # Published URLs keep working (published-urls.txt): every path the

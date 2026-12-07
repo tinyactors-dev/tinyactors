@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?><!--
+<!--
   The site, from its content (content/site.xml and the pages it lists) to
   HTML in the design system (style/site.css over the design system's
   styles.css). Run on content/site.xml with a result directory:
@@ -18,7 +18,7 @@
   is in the content.
 --><xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="https://www.tinyactors.dev/ns/site" xmlns:b="https://www.tinyactors.dev/ns/bars" xmlns:l="https://www.tinyactors.dev/ns/layout" xmlns:bd="https://www.tinyactors.dev/ns/board" xmlns:f="https://www.tinyactors.dev/ns/site/functions" xmlns:map="http://www.w3.org/2005/xpath-functions/map" version="4.0" exclude-result-prefixes="xs s f map b l bd" expand-text="yes">
 
-  <xsl:include href="markdown.xsl"/>
+  <xsl:include href="markdown.xsl"/><xsl:include href="search.xsl"/>
 
   <xsl:output method="html" html-version="5" indent="no"/>
 
@@ -118,7 +118,7 @@
     </xsl:result-document>
     <xsl:call-template name="markdown"/>
     <xsl:call-template name="audiences"/>
-    <xsl:call-template name="voices"/>
+    <xsl:call-template name="voices"/><xsl:call-template name="search"/>
     <xsl:call-template name="feed"/>
     <xsl:call-template name="news-feed"/>
   </xsl:template>
@@ -250,7 +250,7 @@
         <link rel="icon" href="/assets/brand/favicon.ico" sizes="any"/>
         <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png"/>
         <xsl:apply-templates select="." mode="head-before-styles"/>
-        <link rel="stylesheet" href="/assets/site.css?v={$version}"/>
+        <link rel="stylesheet" href="/assets/site.css?v={$version}"/><script type="module" src="/assets/components/search.mjs?v={$version}"/>
         <xsl:apply-templates select="." mode="head-after-styles"/>
         <xsl:if test="$site/s:build/s:vendor">
           <script type="importmap">{$importmap}</script>
@@ -374,7 +374,7 @@
           <picture><source srcset="/assets/brand/logo-mark-dark.svg" media="(prefers-color-scheme: dark)"/><img src="/assets/brand/logo-mark.svg" alt="" width="28" height="28"/></picture>
           <span>{$site/s:name}</span>
         </a>
-        <nav class="site-nav" aria-label="Site">
+        <ta-search class="site-search" src="/search.xml" placeholder="Search {$site/s:name}…"/><nav class="site-nav" aria-label="Site">
           <xsl:call-template name="nav-links">
             <xsl:with-param name="current" select="$current"/>
             <xsl:with-param name="menu" select="false()"/>
@@ -892,11 +892,7 @@
     <xsl:variable name="lower" select="$data/@better = 'lower'"/>
     <xsl:variable name="change" select="1 - $values[1] div $values[2]"/>
     <xsl:variable name="times" select="$values[2] div $values[1]"/>
-    <xsl:sequence select="if ($data/@measure = 'time')
-                          then (if ($times ge 1) then format-number($times, '0.0') || '× faster'
-                                else format-number(1 div $times, '0.0') || '× slower')
-                          else if ($lower) then f:percent(abs($change)) || (if ($change ge 0) then ' fewer' else ' more')
-                          else f:percent(abs($change)) || (if ($change le 0) then ' higher' else ' lower')"/>
+    <xsl:sequence select="if ($data/@measure = 'time')                           then (if ($times ge 1) then format-number($times, '0.0') || '× faster'                                 else format-number(1 div $times, '0.0') || '× slower')                           else if ($lower) then f:percent(abs($change)) || (if ($change ge 0) then ' fewer' else ' more')                           else f:percent(abs($change)) || (if ($change le 0) then ' higher' else ' lower')"/>
   </xsl:function>
 
   <!-- Resolve an inline <metric> against its bars.xsd data file: returns
@@ -907,9 +903,7 @@
     <xsl:variable name="data" select="f:bar-data($metric)"/>
     <xsl:variable name="about" select="normalize-space($data/b:about)"/>
     <xsl:variable name="kind" select="local-name($data)"/>
-    <xsl:variable name="as" select="if ($metric/@as) then string($metric/@as)
-                                    else if ($kind = 'progress') then 'percent'
-                                    else 'delta'"/>
+    <xsl:variable name="as" select="if ($metric/@as) then string($metric/@as)                                     else if ($kind = 'progress') then 'percent'                                     else 'delta'"/>
     <xsl:choose>
       <xsl:when test="$kind = 'progress'">
         <xsl:if test="not($as = ('percent', 'done', 'of', 'fraction'))">
@@ -922,16 +916,7 @@
         <xsl:variable name="done" select="xs:integer($row/@done)"/>
         <xsl:variable name="of" select="xs:integer($row/@of)"/>
         <xsl:variable name="share" select="f:share($row)"/>
-        <xsl:sequence select="map {
-          'about': $about,
-          'raw': if ($as = 'done') then string($done)
-                 else if ($as = 'of') then string($of)
-                 else format-number($share, '0.######'),
-          'text': if ($as = 'percent') then f:percent($share)
-                  else if ($as = 'done') then format-number($done, '#,##0')
-                  else if ($as = 'of') then format-number($of, '#,##0')
-                  else format-number($done, '#,##0') || ' of ' || format-number($of, '#,##0')
-        }"/>
+        <xsl:sequence select="map {           'about': $about,           'raw': if ($as = 'done') then string($done)                  else if ($as = 'of') then string($of)                  else format-number($share, '0.######'),           'text': if ($as = 'percent') then f:percent($share)                   else if ($as = 'done') then format-number($done, '#,##0')                   else if ($as = 'of') then format-number($of, '#,##0')                   else format-number($done, '#,##0') || ' of ' || format-number($of, '#,##0')         }"/>
       </xsl:when>
       <xsl:when test="$kind = 'comparison'">
         <xsl:if test="not($as = ('delta', 'wins'))">
@@ -942,11 +927,7 @@
             <xsl:variable name="lower" select="$data/@better = 'lower'"/>
             <xsl:variable name="total" select="count($data/b:row)"/>
             <xsl:variable name="won" select="count($data/b:row[let $v := b:value ! xs:double(.) return if ($lower) then $v[1] le $v[2] else $v[1] ge $v[2]])"/>
-            <xsl:sequence select="map {
-              'about': $about,
-              'raw': string($won),
-              'text': format-number($won, '#,##0') || ' of ' || format-number($total, '#,##0')
-            }"/>
+            <xsl:sequence select="map {               'about': $about,               'raw': string($won),               'text': format-number($won, '#,##0') || ' of ' || format-number($total, '#,##0')             }"/>
           </xsl:when>
           <xsl:otherwise>
             <xsl:variable name="row" select="$data/b:row[@id = $metric/@row][1]"/>
@@ -954,11 +935,7 @@
               <xsl:message terminate="yes">site: {f:where($metric)}: no row "{$metric/@row}" in {$metric/@src}</xsl:message>
             </xsl:if>
             <xsl:variable name="values" select="$row/b:value ! xs:double(.)"/>
-            <xsl:sequence select="map {
-              'about': $about,
-              'raw': format-number($values[1] div $values[2], '0.######'),
-              'text': f:comparison-verdict($data, $row)
-            }"/>
+            <xsl:sequence select="map {               'about': $about,               'raw': format-number($values[1] div $values[2], '0.######'),               'text': f:comparison-verdict($data, $row)             }"/>
           </xsl:otherwise>
         </xsl:choose>
       </xsl:when>
