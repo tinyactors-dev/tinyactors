@@ -1059,8 +1059,15 @@ static bool ta_pattern_advance(ta_pattern_walk *walk)
 
 bool ta_tree_bind(ta_tree_lowering *lowering, const ta_tree_bind_request *binding)
 {
-    ta_pattern_walk walk = {.lowering = lowering, .ir = &lowering->ir, .kind = binding->kind,
-        .site = ta_tree_site(lowering, &binding->target)};
+    /* Not cleared: every declaration binds through here, and its arrays are written below depth,
+     * key_count and taken_count before they are read. */
+    ta_pattern_walk walk;
+    walk.lowering = lowering;
+    walk.ir = &lowering->ir;
+    walk.kind = binding->kind;
+    walk.site = ta_tree_site(lowering, &binding->target);
+    walk.depth = walk.key_count = walk.taken_count = walk.shared_used = 0;
+    walk.shared = false;
     ta_ir *ir = &lowering->ir;
     ta_pattern_element element;
     if (!ta_pattern_read_element(&walk, &binding->target, &element)) return false;
