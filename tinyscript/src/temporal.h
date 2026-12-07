@@ -34,8 +34,10 @@ typedef enum { TA_ROUND_CEIL, TA_ROUND_FLOOR, TA_ROUND_EXPAND, TA_ROUND_TRUNC, T
 
 typedef enum { TA_OVERFLOW_CONSTRAIN, TA_OVERFLOW_REJECT } ta_overflow;
 
-/* A time zone: UTC, or an offset in whole minutes (an offset time zone identifier). */
-typedef enum { TA_ZONE_UTC, TA_ZONE_OFFSET } ta_zone_kind;
+/* A time zone: UTC, an offset in whole minutes (an offset time zone identifier), or an Etc/GMT zone. */
+/* An Etc/GMT zone ("Etc/GMT+5") is a fixed offset with that name; its minutes are the offset's
+ * (-300), the opposite of the name's sign. */
+typedef enum { TA_ZONE_UTC, TA_ZONE_OFFSET, TA_ZONE_ETC } ta_zone_kind;
 typedef struct { uint8_t kind; int32_t minutes; } ta_time_zone;
 
 /* The kinds of Temporal objects, their brand's payload (ta_temporal_box). */
@@ -155,14 +157,14 @@ bool ta_date_time_difference_total(const ta_iso_date_time *two, const ta_relativ
 /* --- builtin-temporal-text.c ----------------------------------------------------------------- */
 
 /* What an ISO 8601 string held (RFC 9557's annotations included). */
-typedef enum { TA_PARSED_ZONE_NONE, TA_PARSED_ZONE_UTC, TA_PARSED_ZONE_OFFSET, TA_PARSED_ZONE_NAMED } ta_parsed_zone;
+typedef enum { TA_PARSED_ZONE_NONE, TA_PARSED_ZONE_UTC, TA_PARSED_ZONE_OFFSET, TA_PARSED_ZONE_ETC, TA_PARSED_ZONE_NAMED } ta_parsed_zone;
 typedef struct {
     ta_iso_date date;
     ta_iso_time time;
     bool has_time, utc, has_offset, offset_sub_minute;
     int64_t offset; /* the offset's nanoseconds */
     uint8_t zone; /* ta_parsed_zone: the time zone annotation */
-    int32_t zone_minutes; /* an offset annotation's minutes */
+    int32_t zone_minutes; /* an offset or Etc/GMT annotation's minutes */
     bool calendar_other; /* a u-ca annotation other than iso8601 */
 } ta_iso_parse;
 
@@ -174,8 +176,10 @@ bool ta_iso_parse_text(ta_bytes units, ta_parse_goal goal, ta_iso_parse *out);
 bool ta_iso_parse_duration(ta_bytes units, ta_duration *out);
 /* An offset string (±HH:MM[:SS[.fff]] and the basic forms), in nanoseconds. */
 bool ta_iso_parse_offset(ta_bytes units, int64_t *nanoseconds);
-/* A time zone identifier: UTC or an offset of whole minutes. */
+/* A time zone identifier: UTC, an offset of whole minutes or an Etc/GMT zone. */
 bool ta_iso_parse_zone_name(ta_bytes units, ta_time_zone *zone);
+/* The time zone of a parse whose annotation is not a named zone (UTC when it has none). */
+ta_time_zone ta_iso_zone_of(const ta_iso_parse *parsed);
 /* A calendar identifier or an ISO string's calendar: true for iso8601. */
 typedef enum { TA_CALENDAR_ISO, TA_CALENDAR_UNKNOWN, TA_CALENDAR_INVALID } ta_calendar_answer;
 ta_calendar_answer ta_iso_calendar_of(ta_bytes units);

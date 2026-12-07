@@ -50,7 +50,7 @@ static const ta_iso_time ta_midnight = {0, 0, 0, 0, 0, 0};
 
 int64_t ta_zone_offset(ta_time_zone zone)
 {
-    return zone.kind == TA_ZONE_OFFSET ? (int64_t)zone.minutes * 60000000000 : 0;
+    return zone.kind != TA_ZONE_UTC ? (int64_t)zone.minutes * 60000000000 : 0;
 }
 
 ta_iso_date_time ta_temporal_local(ta_wide epoch, ta_time_zone zone)
@@ -130,8 +130,7 @@ static bool ta_zone_from_iso(ta_bytes units, ta_time_zone *zone, bool *found)
     for (unsigned index = 0; index < sizeof goals / sizeof goals[0]; ++index) {
         if (!ta_iso_parse_text(units, goals[index], &parsed)) continue;
         if (parsed.zone == TA_PARSED_ZONE_NAMED) return false;
-        if (parsed.zone == TA_PARSED_ZONE_UTC) *zone = (ta_time_zone){TA_ZONE_UTC, 0};
-        else if (parsed.zone == TA_PARSED_ZONE_OFFSET) *zone = (ta_time_zone){TA_ZONE_OFFSET, parsed.zone_minutes};
+        if (parsed.zone != TA_PARSED_ZONE_NONE) *zone = ta_iso_zone_of(&parsed);
         else if (parsed.utc) *zone = (ta_time_zone){TA_ZONE_UTC, 0};
         else if (parsed.has_offset) {
             if (parsed.offset_sub_minute || parsed.offset % 60000000000) return false;
@@ -660,7 +659,7 @@ static bool ta_to_zoned(ta_tinyscript_executor *state, ta_temporal_input input, 
         ta_iso_parse parsed;
         if (!ta_parse_argument(state, (ta_parse_request){item, TA_PARSE_ZONED}, &parsed)) return false;
         if (parsed.zone == TA_PARSED_ZONE_NAMED) return ta_temporal_range_error(state, "Unknown time zone");
-        request.zone = parsed.zone == TA_PARSED_ZONE_UTC ? (ta_time_zone){TA_ZONE_UTC, 0} : (ta_time_zone){TA_ZONE_OFFSET, parsed.zone_minutes};
+        request.zone = ta_iso_zone_of(&parsed);
         request.behaviour = parsed.utc ? TA_BEHAVIOUR_EXACT : parsed.has_offset ? TA_BEHAVIOUR_OPTION : TA_BEHAVIOUR_WALL;
         request.offset = parsed.offset;
         request.match_minutes = !parsed.offset_sub_minute;
@@ -731,7 +730,7 @@ bool ta_temporal_relative_to(ta_tinyscript_executor *state, ta_binary64 options,
         if (parsed.zone == TA_PARSED_ZONE_NAMED) return ta_temporal_range_error(state, "Unknown time zone");
         zoned = parsed.zone != TA_PARSED_ZONE_NONE;
         if (!zoned && parsed.utc) return ta_temporal_range_error(state, "A UTC designator needs a time zone annotation");
-        request.zone = parsed.zone == TA_PARSED_ZONE_OFFSET ? (ta_time_zone){TA_ZONE_OFFSET, parsed.zone_minutes} : (ta_time_zone){TA_ZONE_UTC, 0};
+        request.zone = ta_iso_zone_of(&parsed);
         request.behaviour = parsed.utc ? TA_BEHAVIOUR_EXACT : parsed.has_offset ? TA_BEHAVIOUR_OPTION : TA_BEHAVIOUR_WALL;
         request.offset = parsed.offset;
         request.match_minutes = true;

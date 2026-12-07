@@ -989,7 +989,12 @@ static bool ta_intl_supported_values(ta_tinyscript_executor *state, ta_binary64 
 {
     static const char *const calendars[] = {"gregory", "iso8601", NULL};
     static const char *const collations[] = {NULL};
-    static const char *const zones[] = {"UTC", NULL};
+    /* The zones the engine knows without the host: UTC and the fixed-offset Etc/GMT zones. */
+    static const char *const zones[] = {
+        "Etc/GMT+1",  "Etc/GMT+10", "Etc/GMT+11", "Etc/GMT+12", "Etc/GMT+2",  "Etc/GMT+3",  "Etc/GMT+4",  "Etc/GMT+5",  "Etc/GMT+6",
+        "Etc/GMT+7",  "Etc/GMT+8",  "Etc/GMT+9",  "Etc/GMT-1",  "Etc/GMT-10", "Etc/GMT-11", "Etc/GMT-12", "Etc/GMT-13", "Etc/GMT-14",
+        "Etc/GMT-2",  "Etc/GMT-3",  "Etc/GMT-4",  "Etc/GMT-5",  "Etc/GMT-6",  "Etc/GMT-7",  "Etc/GMT-8",  "Etc/GMT-9",  "UTC",
+        NULL};
     static const struct { const char *key; const char *const *values; } keys[] = {
         {"calendar", calendars}, {"collation", collations}, {"currency", collations}, {"timeZone", zones}, {"unit", collations},
     };

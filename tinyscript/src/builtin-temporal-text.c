@@ -200,7 +200,32 @@ static bool ta_scan_zone(ta_iso_scan *scan, ta_iso_parse *out)
     bool utc = scan->at - start == 3 && ta_lower(ta_scan_char(scan, start)) == 'u' && ta_lower(ta_scan_char(scan, start + 1)) == 't' &&
         ta_lower(ta_scan_char(scan, start + 2)) == 'c';
     out->zone = utc ? TA_PARSED_ZONE_UTC : TA_PARSED_ZONE_NAMED;
+    /* Etc/GMT-14 to Etc/GMT+12, in any case: a fixed offset of whole hours. */
+    static const char etc[] = "etc/gmt";
+    uint32_t size = scan->at - start, at = 0;
+    while (at < sizeof etc - 1 && at < size && ta_lower(ta_scan_char(scan, start + at)) == (unsigned)etc[at]) ++at;
+    unsigned sign = at == sizeof etc - 1 && size > at ? ta_scan_char(scan, start + at) : 0;
+    if ((sign == '+' || sign == '-') && size >= at + 2 && size <= at + 3 && ta_scan_char(scan, start + at + 1) != '0') {
+        int32_t hours = 0;
+        bool digits = true;
+        for (uint32_t index = at + 1; index < size; ++index) {
+            unsigned character = ta_scan_char(scan, start + index);
+            digits = digits && ta_digit(character);
+            hours = hours * 10 + (int32_t)(character - '0');
+        }
+        if (digits && hours <= (sign == '+' ? 12 : 14)) {
+            out->zone = TA_PARSED_ZONE_ETC;
+            out->zone_minutes = (sign == '+' ? -hours : hours) * 60;
+        }
+    }
     return true;
+}
+
+ta_time_zone ta_iso_zone_of(const ta_iso_parse *parsed)
+{
+    if (parsed->zone == TA_PARSED_ZONE_OFFSET) return (ta_time_zone){TA_ZONE_OFFSET, parsed->zone_minutes};
+    if (parsed->zone == TA_PARSED_ZONE_ETC) return (ta_time_zone){TA_ZONE_ETC, parsed->zone_minutes};
+    return (ta_time_zone){TA_ZONE_UTC, 0};
 }
 
 ta_calendar_answer ta_iso_calendar_of(ta_bytes units)
@@ -377,7 +402,7 @@ bool ta_iso_parse_zone_name(ta_bytes units, ta_time_zone *zone)
     ta_iso_scan scan = {units, 0, (uint32_t)(units.length / 2)};
     ta_iso_parse parsed = {.zone = TA_PARSED_ZONE_NONE};
     if (!ta_scan_zone(&scan, &parsed) || !ta_at_end(&scan) || parsed.zone == TA_PARSED_ZONE_NAMED) return false;
-    *zone = (ta_time_zone){parsed.zone == TA_PARSED_ZONE_UTC ? TA_ZONE_UTC : TA_ZONE_OFFSET, parsed.zone_minutes};
+    *zone = ta_iso_zone_of(&parsed);
     return true;
 }
 
@@ -539,7 +564,10 @@ void ta_format_offset(ta_temporal_text *text, int64_t nanoseconds, bool exact)
 void ta_format_zone(ta_temporal_text *text, ta_time_zone zone)
 {
     if (zone.kind == TA_ZONE_UTC) ta_text_put(text, "UTC");
-    else ta_format_offset(text, (int64_t)zone.minutes * 60000000000, true);
+    else if (zone.kind == TA_ZONE_ETC) {
+        ta_text_put(text, zone.minutes > 0 ? "Etc/GMT-" : "Etc/GMT+");
+        ta_text_digits(text, (zone.minutes > 0 ? zone.minutes : -zone.minutes) / 60, 1);
+    } else ta_format_offset(text, (int64_t)zone.minutes * 60000000000, true);
 }
 
 /* A duration field's magnitude, an integer below 2^53 or near it, in decimal. */

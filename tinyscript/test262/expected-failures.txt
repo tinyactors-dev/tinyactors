@@ -1384,13 +1384,11 @@ intl402/Collator/prototype/resolvedOptions/ignorePunctuation-default.js
 intl402/Collator/prototype/resolvedOptions/resolved-collation-unicode-extensions-and-options.js
 intl402/Collator/usage-de.js
 
-# intl402/DateTimeFormat: 42 failing (runtime-error 42); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
+# intl402/DateTimeFormat: 39 failing (runtime-error 39); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
 intl402/DateTimeFormat/canonicalize-calendar.js
-intl402/DateTimeFormat/canonicalize-timezone.js
 intl402/DateTimeFormat/constructor-options-order.js
 intl402/DateTimeFormat/intl-legacy-constructed-symbol-on-unwrap.js
 intl402/DateTimeFormat/prototype/format/numbering-system.js
-intl402/DateTimeFormat/prototype/format/offset-timezone-gmt-same.js
 intl402/DateTimeFormat/prototype/format/related-year-zh.js
 intl402/DateTimeFormat/prototype/format/temporal-objects-format-with-era.js
 intl402/DateTimeFormat/prototype/format/temporal-objects-no-time-clip-non-latin-numerals.js
@@ -1426,7 +1424,6 @@ intl402/DateTimeFormat/prototype/formatToParts/temporal-objects-resolved-time-zo
 intl402/DateTimeFormat/prototype/formatToParts/temporal-plainmonthday-formatting-timezonename.js
 intl402/DateTimeFormat/prototype/formatToParts/temporal-plainyearmonth-formatting-timezonename.js
 intl402/DateTimeFormat/timezone-case-insensitive.js
-intl402/DateTimeFormat/timezone-not-canonicalized.js
 
 # intl402/DisplayNames: 2 failing (runtime-error 2); most often uncaught exception: TypeError: Symbol method requires a Symbol receiver
 intl402/DisplayNames/ctor-custom-get-prototype-poison-throws.js
@@ -1438,10 +1435,9 @@ intl402/DurationFormat/constructor-options-order.js
 # intl402/FallbackSymbol: 1 failing (runtime-error 1); most often uncaught exception: TypeError: Value is not callable
 intl402/FallbackSymbol/per-realm.js
 
-# intl402/Intl: 4 failing (runtime-error 4); most often uncaught exception: Error: non-continental timezone Etc/GMT+1 is not supported
+# intl402/Intl: 3 failing (runtime-error 3); most often uncaught exception: Error: ADP supported but not returned by supportedValuesOf
 intl402/Intl/getCanonicalLocales/has-property.js
 intl402/Intl/supportedValuesOf/currencies-accepted-by-DisplayNames.js
-intl402/Intl/supportedValuesOf/timeZones-include-non-continental.js
 intl402/Intl/supportedValuesOf/units-accepted-by-NumberFormat.js
 
 # intl402/Locale: 1 failing (runtime-error 1); most often uncaught exception: Error: "aae-Latn-IT".minimize() should be "aae" Expected SameValue(«"aae-Latn-IT"», «"aae"») to be true

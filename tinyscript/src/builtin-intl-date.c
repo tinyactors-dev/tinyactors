@@ -516,6 +516,24 @@ static bool ta_dtf_offset_zone(ta_bytes text, int32_t *minutes)
     return true;
 }
 
+/* A fixed-offset IANA zone, "Etc/GMT-14" to "Etc/GMT+12" in any case, as minutes (its sign is
+ * POSIX's, the opposite of the offset's); false when the text is not one. "Etc/GMT+0" and
+ * "Etc/GMT-0" are among the UTC names. */
+static bool ta_dtf_etc_zone(ta_bytes text, int32_t *minutes)
+{
+    if (text.length < 9 || text.length > 10 || !ta_dtf_same_name((ta_bytes){text.data, 7}, "Etc/GMT") ||
+        (text.data[7] != '+' && text.data[7] != '-'))
+        return false;
+    int32_t hours = 0;
+    for (size_t i = 8; i < text.length; ++i) {
+        if (!ta_dtf_digit(text.data[i]) || (i == 8 && text.data[i] == '0')) return false;
+        hours = hours * 10 + (text.data[i] - '0');
+    }
+    if (hours > (text.data[7] == '+' ? 12 : 14)) return false;
+    *minutes = (text.data[7] == '+' ? -hours : hours) * 60;
+    return true;
+}
+
 static void ta_dtf_put_two(ta_intl_text *out, int32_t value)
 {
     ta_intl_put(out, (uint8_t)('0' + value / 10));
@@ -537,6 +555,14 @@ static bool ta_dtf_time_zone(ta_tinyscript_executor *state, const ta_intl_ask *a
                 return true;
             }
         int32_t minutes;
+        if (ta_dtf_etc_zone(text, &minutes)) {
+            ta_intl_text name = ta_intl_new_text(state);
+            ta_intl_append(&name, ta_text("Etc/GMT"));
+            ta_intl_append(&name, (ta_bytes){text.data + 7, text.length - 7});
+            if (name.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+            *out = (ta_dtf_zone){ta_intl_bytes(&name), ta_pack_value(TA_NUMBER, minutes)};
+            return true;
+        }
         if (ta_dtf_offset_zone(text, &minutes)) {
             ta_intl_text name = ta_intl_new_text(state);
             int32_t magnitude = minutes < 0 ? -minutes : minutes;

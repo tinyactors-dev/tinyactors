@@ -51,6 +51,8 @@ export function main() {
                                      zoned.toLocaleString("en", {hour: "numeric"}), zoned.toLocaleString("en", {dateStyle: "medium"})]);
   t("date, time style option", () => date.toLocaleString("en", {timeStyle: "short"}));
   t("zoned, time zone option", () => zoned.toLocaleString("en", {timeZone: "UTC"}));
+  t("Etc/GMT zone", () => { const etc = zoned.withTimeZone("etc/gmt-14"); return [etc.timeZoneId, etc.toString(), etc.toLocaleString("en", {timeStyle: "short"}),
+                                                                                   etc.equals(zoned.withTimeZone("+14:00"))]; });
   t("duration", () => new Temporal.Duration(1, 2, 0, 3, 4).toLocaleString("en", {style: "narrow"}));
   t("duration string", () => [new Intl.DurationFormat("en").format("P1Y2M3W4DT5H6M7.008S"), new Intl.DurationFormat("en").format("PT0S")]);
   t("bad duration string", () => new Intl.DurationFormat("en").format("1 year"));

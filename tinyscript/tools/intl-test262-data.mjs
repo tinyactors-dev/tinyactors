@@ -38,8 +38,9 @@ const locales = [
   ['ko', 'ko', ['number.', 'plural.', 'unit.', ...hours]], ['pl', 'pl', ['number.', 'plural.', 'relative.']], ['sr', 'sr', []],
   ['zh', 'zh', hours], ['zh-TW', 'zh-Hant', ['number.', 'plural.', 'unit.']],
 ];
-const zones = ['Africa/Abidjan', 'America/Los_Angeles', 'America/New_York', 'America/Vancouver', 'Asia/Calcutta',
-  'Etc/GMT-3', 'Europe/Berlin', 'Europe/Bratislava', 'Europe/Prague', 'Europe/Vienna', 'Pacific/Apia'];
+const zones = ['Africa/Abidjan', 'America/Los_Angeles', 'America/New_York', 'America/Vancouver', 'Asia/Calcutta', 'Asia/Kolkata',
+  'Atlantic/Jan_Mayen', 'Australia/Canberra', 'Europe/Berlin', 'Europe/Bratislava', 'Europe/Prague', 'Europe/Vienna',
+  'Pacific/Apia', 'Pacific/Truk'];
 const currencies = new Set(['USD', 'EUR', 'CLF', 'KMF', 'IQD', 'CNY', 'JPY']);
 
 const node = (script, args) => JSON.parse(execFileSync(process.execPath, [path.join(tools, script), ...args], { encoding: 'utf8' }));
@@ -63,4 +64,6 @@ for (const [tag, source, prefixes] of locales) {
   }
   write(path.join(out, 'intl-data', `${tag}.json`), data);
 }
-for (const zone of zones) write(path.join(out, 'intl-zones', `${zone}.json`), node('intl-time-zone-data.mjs', [zone]));
+// A zone's id is its own name, a Link's too: the tests expect names not canonicalized, which Node
+// still does for some Links (Australia/Canberra to Australia/Sydney).
+for (const zone of zones) write(path.join(out, 'intl-zones', `${zone}.json`), { ...node('intl-time-zone-data.mjs', [zone]), id: zone });

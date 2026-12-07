@@ -83,15 +83,19 @@ en | Grüß/ /Gott/,/ /l'été/!
     <command args="run tests/intl-date.js"><stdout>0</stdout></command>
   </case>
   <case id="intl-time-zone">
-    <description>Intl.DateTimeFormat asks the host for a named time zone's rules (intl.timeZone), and the CLI answers from --time-zone-data's files; without it a named zone is a RangeError, and the default time zone is UTC.</description>
+    <description>Intl.DateTimeFormat asks the host for a named time zone's rules (intl.timeZone), and the CLI answers from --time-zone-data's files, matching the name ignoring case; without it a named zone is a RangeError, the Etc/GMT zones still work, and the default time zone is UTC.</description>
     <command args="run --time-zone-data tests/intl-zones tests/intl-zone.js"><stdout>Jan 4, 2026, 4:05 AM | 5 AM GMT-04:00 | America/New_York
 Jan 4, 2026, 2:35 PM | 2 PM GMT+05:30 | Asia/Calcutta
 Jan 4, 2026, 10:05 AM | 11 AM GMT+02:00 | Europe/Berlin
+Jan 4, 2026, 10:05 AM | 11 AM GMT+02:00 | Europe/Berlin
+Jan 4, 2026, 4:05 AM | 4 AM GMT-05:00 | Etc/GMT+5
 UTC
 0</stdout></command>
     <command args="run tests/intl-zone.js"><stdout>America/New_York RangeError
 Asia/Kolkata RangeError
 Europe/Berlin RangeError
+europe/BERLIN RangeError
+Jan 4, 2026, 4:05 AM | 4 AM GMT-05:00 | Etc/GMT+5
 UTC
 0</stdout></command>
   </case>
@@ -459,6 +463,7 @@ toLocaleString ["3/15/2024","3/15/2024, 1:45:30 PM","11:30:05 PM","3/15/2024, 1:
 toLocaleString options ["March","23:30:05","7 PM","Mar 15, 2024"]
 date, time style option TypeError
 zoned, time zone option TypeError
+Etc/GMT zone ["Etc/GMT-14","2024-03-16T03:45:30.123456789+14:00[Etc/GMT-14]","3:45 AM",false]
 duration "1y 2m 3d 4h"
 duration string ["1 yr, 2 mths, 3 wks, 4 days, 5 hr, 6 min, 7 sec, 8 ms",""]
 bad duration string RangeError

@@ -5,11 +5,13 @@
 #include "number.h"
 #include "json.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -1102,8 +1104,34 @@ static int locale_data(ta_bytes tag, ta_buffer *output)
  * (DIR/America/New_York.json). */
 static const char *time_zone_directory;
 
-/* intl.timeZone's answer: the named zone's file as CBOR; null for the default zone, for a name
- * with no file, or without --time-zone-data. */
+/* The path of a zone's file under the directory, whose names match the zone's ignoring case
+ * (IANA names are case-insensitive): path holds DIR/<name>.json, its parts from the name's
+ * start on replaced by the entries found; false when one is not found. */
+static bool time_zone_path(char *path, size_t start)
+{
+    while (path[start]) {
+        size_t end = start;
+        while (path[end] && path[end] != '/') ++end;
+        char separator = path[end];
+        path[start - 1] = '\0';
+        DIR *directory = opendir(path);
+        path[start - 1] = '/';
+        if (!directory) return false;
+        bool found = false;
+        for (struct dirent *entry; !found && (entry = readdir(directory));)
+            if (strlen(entry->d_name) == end - start && !strncasecmp(entry->d_name, path + start, end - start)) {
+                memcpy(path + start, entry->d_name, end - start);
+                found = true;
+            }
+        closedir(directory);
+        if (!found) return false;
+        start = separator ? end + 1 : end;
+    }
+    return true;
+}
+
+/* intl.timeZone's answer: the named zone's file as CBOR, the name matched ignoring case; null for
+ * the default zone, for a name with no file, or without --time-zone-data. */
 static int time_zone_data(ta_bytes name, ta_buffer *output)
 {
     ta_writer writer = {output, false};
@@ -1111,8 +1139,10 @@ static int time_zone_data(ta_bytes name, ta_buffer *output)
     int dots = 0;
     for (size_t i = 0; i + 1 < name.length; ++i) dots |= name.data[i] == '.' && name.data[i + 1] == '.';
     if (time_zone_directory && name.length && !dots) {
-        snprintf(path, sizeof path, "%s/%.*s.json", time_zone_directory, (int)name.length, (const char *)name.data);
+        int start = snprintf(path, sizeof path, "%s/", time_zone_directory);
+        snprintf(path + start, sizeof path - (size_t)start, "%.*s.json", (int)name.length, (const char *)name.data);
         int found = json_file_cbor(path, &writer);
+        if (found < 0 && time_zone_path(path, (size_t)start)) found = json_file_cbor(path, &writer);
         if (found >= 0) return found;
     }
     ta_write(&writer, (ta_bytes){(const uint8_t[]){TA_CBOR_NULL}, 1});

@@ -794,8 +794,9 @@ static bool ta_duration_construct(ta_tinyscript_executor *state, const ta_tempor
 /* --- Temporal.Now --------------------------------------------------------------------------------- */
 
 /* A Now function's clock effect: the reply makes its result (ta_temporal_from_clock). The form
- * names the function and its time zone: UTC, or an offset of whole hours. */
-enum { TA_NOW_FUNCTIONS = 4, TA_NOW_ZONES = 48 };
+ * names the function and its time zone: UTC, or an offset of whole hours; after those, the forms
+ * of zonedDateTimeISO in an Etc/GMT zone (the other functions take only its offset). */
+enum { TA_NOW_FUNCTIONS = 4, TA_NOW_ZONES = 48, TA_NOW_ETC = TA_DATE_TEMPORAL + 1 + TA_NOW_FUNCTIONS * TA_NOW_ZONES, TA_NOW_ETC_WEST = 12 };
 
 static bool ta_now(ta_tinyscript_executor *state, const ta_temporal_call *call)
 {
@@ -807,6 +808,7 @@ static bool ta_now(ta_tinyscript_executor *state, const ta_temporal_call *call)
         return ta_unsupported(state, "Temporal.Now with an offset time zone of other than whole hours");
     unsigned code = zone.kind == TA_ZONE_UTC ? 0 : (unsigned)(zone.minutes / 60 + 24);
     unsigned function = call->id - TA_NATIVE_TEMPORAL_NOW_ZONEDDATETIMEISO;
+    if (zone.kind == TA_ZONE_ETC && function == 0) return ta_clock_effect(state, (enum ta_date_form)(TA_NOW_ETC + zone.minutes / 60 + TA_NOW_ETC_WEST));
     return ta_clock_effect(state, (enum ta_date_form)(TA_DATE_TEMPORAL + 1 + function * TA_NOW_ZONES + code));
 }
 
@@ -821,6 +823,10 @@ bool ta_temporal_from_clock(ta_tinyscript_executor *state, unsigned form)
     }
     unsigned function = (form - TA_DATE_TEMPORAL - 1) / TA_NOW_ZONES, code = (form - TA_DATE_TEMPORAL - 1) % TA_NOW_ZONES;
     ta_time_zone zone = code ? (ta_time_zone){TA_ZONE_OFFSET, ((int32_t)code - 24) * 60} : (ta_time_zone){TA_ZONE_UTC, 0};
+    if (form >= TA_NOW_ETC) {
+        function = 0;
+        zone = (ta_time_zone){TA_ZONE_ETC, ((int32_t)form - TA_NOW_ETC - TA_NOW_ETC_WEST) * 60};
+    }
     if (function == 0) {
         slots = (ta_temporal_slots){.kind = TA_TEMPORAL_ZONED_DATE_TIME, .zone = zone};
         slots.value.epoch = epoch;
