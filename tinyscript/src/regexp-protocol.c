@@ -1,7 +1,7 @@
-/* RegExp.prototype's [Symbol.search], [Symbol.match], [Symbol.split] and [Symbol.matchAll] (ECMA-262
- * 22.2.6), and its flags getter, on a receiver whose steps run guest code, on the driver
- * TA_DRIVER_REGEXP (docs/native-drivers.md): a custom exec, a guest accessor, a Proxy, a species
- * constructor. A RegExp whose steps C answers takes the C path instead (ta_regexp_protocol_plain,
+/* RegExp.prototype's [Symbol.search], [Symbol.match], [Symbol.replace], [Symbol.split] and
+ * [Symbol.matchAll] (ECMA-262 22.2.6), its flags getter and %RegExpStringIteratorPrototype%.next,
+ * on a receiver whose steps run guest code, on the driver TA_DRIVER_REGEXP (docs/native-drivers.md):
+ * a custom exec, a guest accessor, a Proxy, a species constructor. A RegExp whose steps C answers takes the C path instead (ta_regexp_protocol_plain,
  * builtin-regexp.c). Each Get is a ta_driver_get step, a built-in getter (flags, a flag) a request of
  * its native; each Set of lastIndex a request of Reflect.set; RegExpExec's call of exec a request;
  * ToString and ToNumber of an object requests of String and Number; SpeciesConstructor's Construct a
@@ -9,7 +9,8 @@
 #include "runtime.h"
 
 typedef enum {
-    TA_REGEXP_GUEST_SEARCH = 1, TA_REGEXP_GUEST_MATCH, TA_REGEXP_GUEST_SPLIT, TA_REGEXP_GUEST_MATCHALL, TA_REGEXP_GUEST_FLAGS_GETTER
+    TA_REGEXP_GUEST_SEARCH = 1, TA_REGEXP_GUEST_MATCH, TA_REGEXP_GUEST_SPLIT, TA_REGEXP_GUEST_MATCHALL, TA_REGEXP_GUEST_FLAGS_GETTER,
+    TA_REGEXP_GUEST_REPLACE, TA_REGEXP_GUEST_ITERATOR
 } ta_regexp_guest_method;
 
 /* The operands: R (split's splitter once constructed), S (the argument until converted), then each
@@ -22,6 +23,16 @@ enum { TA_REGEXP_GUEST_PREVIOUS = 3, TA_REGEXP_GUEST_RESULT };
 enum { TA_REGEXP_GUEST_ARRAY = 3, TA_REGEXP_GUEST_UNICODE, TA_REGEXP_GUEST_NUMBERS = 4, TA_REGEXP_GUEST_CONSTRUCTOR, TA_REGEXP_GUEST_FLAGS_TEXT };
 enum { TA_REGEXP_GUEST_Z = TA_REGEXP_GUEST_CONSTRUCTOR, TA_REGEXP_GUEST_MATCHER = TA_REGEXP_GUEST_CONSTRUCTOR };
 enum { TA_REGEXP_GUEST_LETTERS = 3, TA_REGEXP_GUEST_FLAG };
+enum { TA_REGEXP_GUEST_ITERATION = 3, TA_REGEXP_GUEST_MATCHED };
+enum { TA_REGEXP_GUEST_TEMPLATE = 3, TA_REGEXP_GUEST_RESULTS = 5, TA_REGEXP_GUEST_PARTS, TA_REGEXP_GUEST_CAPTURES };
+/* replace's numbers: whether it is global, whether matching is full Unicode, the result being
+ * replaced, nextSourcePosition, the number of captures, the capture being read, the position, the
+ * named captures, and where the template's scan for named references goes on. */
+enum {
+    TA_REGEXP_GUEST_REPLACE_GLOBAL, TA_REGEXP_GUEST_REPLACE_UNICODE, TA_REGEXP_GUEST_REPLACE_INDEX, TA_REGEXP_GUEST_REPLACE_NEXT,
+    TA_REGEXP_GUEST_REPLACE_CAPTURES, TA_REGEXP_GUEST_REPLACE_CAPTURE, TA_REGEXP_GUEST_REPLACE_POSITION, TA_REGEXP_GUEST_REPLACE_GROUPS,
+    TA_REGEXP_GUEST_REPLACE_SCAN, TA_REGEXP_GUEST_REPLACE_COUNT
+};
 /* split's numbers: the limit (the argument until converted), whether matching is full Unicode, p, q,
  * the capture being read and the number of captures. */
 enum {
@@ -46,8 +57,19 @@ enum {
     TA_REGEXP_GUEST_MATCHALL_CONSTRUCTED, TA_REGEXP_GUEST_MATCHALL_INDEX_GOT, TA_REGEXP_GUEST_MATCHALL_INDEX,
     TA_REGEXP_GUEST_MATCHALL_SET,
     TA_REGEXP_GUEST_FLAG_GOT,
-    TA_REGEXP_GUEST_PHASES = 64
+    TA_REGEXP_GUEST_REPLACE_TEMPLATE, TA_REGEXP_GUEST_REPLACE_NEXT_EXEC, TA_REGEXP_GUEST_REPLACE_EXECUTED,
+    TA_REGEXP_GUEST_REPLACE_ZERO_GOT, TA_REGEXP_GUEST_REPLACE_ZERO, TA_REGEXP_GUEST_REPLACE_INDEX_GOT, TA_REGEXP_GUEST_REPLACE_LAST_INDEX,
+    TA_REGEXP_GUEST_REPLACE_LENGTH_GOT, TA_REGEXP_GUEST_REPLACE_LENGTH, TA_REGEXP_GUEST_REPLACE_MATCHED_GOT, TA_REGEXP_GUEST_REPLACE_MATCHED,
+    TA_REGEXP_GUEST_REPLACE_POSITION_GOT, TA_REGEXP_GUEST_REPLACE_POSITION_NUMBER, TA_REGEXP_GUEST_REPLACE_CAPTURE_GOT,
+    TA_REGEXP_GUEST_REPLACE_CAPTURE_TEXT, TA_REGEXP_GUEST_REPLACE_GROUPS_GOT, TA_REGEXP_GUEST_REPLACE_CALLED,
+    TA_REGEXP_GUEST_REPLACE_NAMED_GOT, TA_REGEXP_GUEST_REPLACE_NAMED, TA_REGEXP_GUEST_REPLACE_REPLACEMENT,
+    TA_REGEXP_GUEST_ITERATOR_EXECUTED, TA_REGEXP_GUEST_ITERATOR_TEXT_GOT, TA_REGEXP_GUEST_ITERATOR_TEXT, TA_REGEXP_GUEST_ITERATOR_INDEX_GOT,
+    TA_REGEXP_GUEST_ITERATOR_INDEX, TA_REGEXP_GUEST_ITERATOR_SET,
+    TA_REGEXP_GUEST_PHASE_COUNT
 };
+/* The step word's fields: a phase and an after below TA_REGEXP_GUEST_PHASES each, and the method. */
+enum { TA_REGEXP_GUEST_PHASES = 64 };
+_Static_assert(TA_REGEXP_GUEST_PHASE_COUNT <= TA_REGEXP_GUEST_PHASES, "a RegExp driver phase fits the step word");
 
 static uint32_t ta_regexp_guest_step(unsigned method, unsigned after, unsigned phase)
 {
@@ -204,11 +226,11 @@ static bool ta_regexp_guest_append(ta_tinyscript_executor *state, ta_binary64 ar
     return true;
 }
 
-/* S's units from start to end, appended to A. */
-static bool ta_regexp_guest_piece(ta_tinyscript_executor *state, const ta_frame *driver, const ta_regexp_range *range)
+/* S's units from start to end, appended to an array. */
+static bool ta_regexp_guest_piece(ta_tinyscript_executor *state, ta_binary64 array, const ta_regexp_range *range)
 {
     return ta_regexp_substring(state, range) &&
-           ta_regexp_guest_append(state, driver->locals[TA_REGEXP_GUEST_ARRAY], ta_pop_slot(state));
+           ta_regexp_guest_append(state, array, ta_pop_slot(state));
 }
 
 /* A new array, as a value. */
@@ -219,12 +241,15 @@ static bool ta_regexp_guest_new_array(ta_tinyscript_executor *state, ta_binary64
     return true;
 }
 
-/* split's numbers: an internal array of TA_REGEXP_GUEST_NUMBER_COUNT values, read and written in C. */
-static bool ta_regexp_guest_numbers(ta_tinyscript_executor *state, ta_binary64 limit, ta_binary64 *numbers)
+/* The numbers of split and replace: an internal array of count values, the first given, the rest 0,
+ * read and written in C. */
+typedef struct { ta_binary64 first; uint32_t count; } ta_regexp_guest_box;
+
+static bool ta_regexp_guest_numbers(ta_tinyscript_executor *state, const ta_regexp_guest_box *box, ta_binary64 *numbers)
 {
     if (!ta_regexp_guest_new_array(state, numbers)) return false;
-    for (uint32_t index = 0; index < TA_REGEXP_GUEST_NUMBER_COUNT; ++index)
-        if (!ta_regexp_guest_append(state, *numbers, index == TA_REGEXP_GUEST_NUMBER_LIMIT ? limit : ta_pack_value(TA_NUMBER, 0))) return false;
+    for (uint32_t index = 0; index < box->count; ++index)
+        if (!ta_regexp_guest_append(state, *numbers, index ? ta_pack_value(TA_NUMBER, 0) : box->first)) return false;
     return true;
 }
 
@@ -234,15 +259,22 @@ static ta_binary64 ta_regexp_guest_number_at(const ta_tinyscript_executor *state
     return (ta_binary64){.bits = payload ? ta_array_element(state, payload, index) : ta_tag_prefix(TA_VOID)};
 }
 
+typedef struct { uint32_t index; ta_binary64 value; } ta_regexp_guest_kept;
+
+static bool ta_regexp_guest_keep(ta_tinyscript_executor *state, const ta_frame *driver, ta_regexp_guest_kept kept)
+{
+    ta_binary64 numbers = driver->locals[TA_REGEXP_GUEST_NUMBERS];
+    if (!ta_push_slot(state, numbers) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, kept.index)) ||
+        !ta_push_slot(state, kept.value) || !ta_define_array_result(state)) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
 typedef struct { uint32_t index; double value; } ta_regexp_guest_number_write;
 
 static bool ta_regexp_guest_set_number(ta_tinyscript_executor *state, const ta_frame *driver, ta_regexp_guest_number_write write)
 {
-    ta_binary64 numbers = driver->locals[TA_REGEXP_GUEST_NUMBERS];
-    if (!ta_push_slot(state, numbers) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, write.index)) ||
-        !ta_push_slot(state, ta_pack_value(TA_NUMBER, write.value)) || !ta_define_array_result(state)) return false;
-    ta_drop(state, 1);
-    return true;
+    return ta_regexp_guest_keep(state, driver, (ta_regexp_guest_kept){write.index, ta_pack_value(TA_NUMBER, write.value)});
 }
 
 static double ta_regexp_guest_number_value(const ta_tinyscript_executor *state, const ta_frame *driver, uint32_t index)
@@ -293,7 +325,7 @@ static bool ta_regexp_guest_split_loop(ta_tinyscript_executor *state, ta_frame *
     if (q < size)
         return ta_regexp_guest_set(state, driver, &(ta_regexp_guest_write){driver->locals[TA_REGEXP_GUEST_R], q,
             TA_REGEXP_GUEST_SPLIT, TA_REGEXP_GUEST_SPLIT_SET});
-    if (!ta_regexp_guest_piece(state, driver, &(ta_regexp_range){ta_unpack_scalar(driver->locals[TA_REGEXP_GUEST_S]), (uint32_t)p, (uint32_t)size}))
+    if (!ta_regexp_guest_piece(state, driver->locals[TA_REGEXP_GUEST_ARRAY], &(ta_regexp_range){ta_unpack_scalar(driver->locals[TA_REGEXP_GUEST_S]), (uint32_t)p, (uint32_t)size}))
         return false;
     return ta_driver_return(state, driver, driver->locals[TA_REGEXP_GUEST_ARRAY]);
 }
@@ -337,6 +369,14 @@ static bool ta_regexp_guest_begin(ta_tinyscript_executor *state, ta_frame *drive
     if (method == TA_REGEXP_GUEST_MATCH)
         return ta_regexp_guest_get(state, driver, &(ta_regexp_guest_read){regexp, ta_regexp_guest_key(TA_FIELD_REGEX_FLAGS),
             ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_FLAGS_GOT)});
+    if (method == TA_REGEXP_GUEST_REPLACE) {
+        /* replaceValue, unless it is a function, is ToString'd before the flags are read. */
+        ta_binary64 template = driver->locals[TA_REGEXP_GUEST_TEMPLATE];
+        uint32_t step = ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_TEMPLATE);
+        if (ta_callable(template))
+            return ta_regexp_guest_steps_on(state, driver, &(ta_driver_input){TA_DRIVER_INPUT_RETURNED, step, template});
+        return ta_regexp_guest_string(state, driver, &(ta_regexp_guest_conversion){template, step});
+    }
     /* split and matchAll: SpeciesConstructor(R, %RegExp%) (7.3.22). */
     return ta_regexp_guest_get(state, driver, &(ta_regexp_guest_read){regexp, ta_regexp_guest_key(TA_FIELD_CONSTRUCTOR),
         ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_CONSTRUCTOR_GOT)});
@@ -364,6 +404,15 @@ static bool ta_regexp_guest_flags(ta_tinyscript_executor *state, ta_frame *drive
         if (!ta_regexp_guest_new_array(state, &locals[TA_REGEXP_GUEST_ARRAY])) return false;
         return ta_regexp_guest_set(state, driver, &(ta_regexp_guest_write){locals[TA_REGEXP_GUEST_R], 0, method, TA_REGEXP_GUEST_MATCH_NEXT});
     }
+    if (method == TA_REGEXP_GUEST_REPLACE) {
+        bool global = ta_regexp_guest_holds(units, 'g');
+        if (!ta_regexp_guest_set_number(state, driver, (ta_regexp_guest_number_write){TA_REGEXP_GUEST_REPLACE_GLOBAL, global}) ||
+            !ta_regexp_guest_set_number(state, driver, (ta_regexp_guest_number_write){TA_REGEXP_GUEST_REPLACE_UNICODE, unicode}) ||
+            !ta_regexp_guest_new_array(state, &locals[TA_REGEXP_GUEST_RESULTS])) return false;
+        if (global)
+            return ta_regexp_guest_set(state, driver, &(ta_regexp_guest_write){locals[TA_REGEXP_GUEST_R], 0, method, TA_REGEXP_GUEST_REPLACE_NEXT_EXEC});
+        return ta_regexp_guest_exec(state, driver, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_EXECUTED));
+    }
     if (method == TA_REGEXP_GUEST_SPLIT) {
         if (!ta_regexp_guest_set_number(state, driver, (ta_regexp_guest_number_write){TA_REGEXP_GUEST_NUMBER_UNICODE, unicode})) return false;
         if (!ta_regexp_guest_holds(units, 'y')) {
@@ -375,7 +424,9 @@ static bool ta_regexp_guest_flags(ta_tinyscript_executor *state, ta_frame *drive
     }
     locals[TA_REGEXP_GUEST_FLAGS_TEXT] = flags;
     const ta_binary64 arguments[2] = {locals[TA_REGEXP_GUEST_R], flags};
-    return ta_driver_construct(state, driver, &(ta_driver_call_spec){locals[TA_REGEXP_GUEST_CONSTRUCTOR], ta_pack_value(TA_VOID, 0),
+    ta_binary64 constructor = locals[TA_REGEXP_GUEST_CONSTRUCTOR];
+    if (!ta_construct_receiver(state, constructor, constructor)) return false;
+    return ta_driver_construct(state, driver, &(ta_driver_call_spec){constructor, ta_pop_slot(state),
         arguments, 2, ta_regexp_guest_step(method, 0,
             method == TA_REGEXP_GUEST_SPLIT ? TA_REGEXP_GUEST_SPLIT_CONSTRUCTED : TA_REGEXP_GUEST_MATCHALL_CONSTRUCTED)});
 }
@@ -490,7 +541,7 @@ static bool ta_regexp_guest_split(ta_tinyscript_executor *state, ta_frame *drive
             if (!ta_regexp_guest_length(state, value, &end) || !ta_regexp_guest_size(state, driver, &size)) return false;
             if (end > size) end = size;
             if (end == p) return ta_regexp_guest_split_advance(state, driver);
-            if (!ta_regexp_guest_piece(state, driver, &(ta_regexp_range){ta_unpack_scalar(locals[TA_REGEXP_GUEST_S]), (uint32_t)p, (uint32_t)q}))
+            if (!ta_regexp_guest_piece(state, locals[TA_REGEXP_GUEST_ARRAY], &(ta_regexp_range){ta_unpack_scalar(locals[TA_REGEXP_GUEST_S]), (uint32_t)p, (uint32_t)q}))
                 return false;
             if (ta_regexp_guest_split_full(state, driver)) return ta_driver_return(state, driver, locals[TA_REGEXP_GUEST_ARRAY]);
             if (!ta_regexp_guest_set_number(state, driver, (ta_regexp_guest_number_write){TA_REGEXP_GUEST_NUMBER_P, end})) return false;
@@ -544,6 +595,376 @@ static bool ta_regexp_guest_match_all(ta_tinyscript_executor *state, ta_frame *d
     }
 }
 
+/* A token of GetSubstitution's template (22.1.3.19.1) from index: text up to the next $, or a $
+ * replacement: $$, $&, $`, $', $n or $nn (a capture index below the number of captures m), or $<name>
+ * when there are named captures. A $ that starts none of these is text. */
+typedef enum {
+    TA_REGEXP_GUEST_TOKEN_TEXT, TA_REGEXP_GUEST_TOKEN_DOLLAR, TA_REGEXP_GUEST_TOKEN_MATCHED, TA_REGEXP_GUEST_TOKEN_BEFORE,
+    TA_REGEXP_GUEST_TOKEN_AFTER, TA_REGEXP_GUEST_TOKEN_CAPTURE, TA_REGEXP_GUEST_TOKEN_NAMED
+} ta_regexp_guest_token_kind;
+typedef struct { ta_regexp_guest_token_kind kind; size_t length; uint32_t capture; } ta_regexp_guest_token;
+typedef struct { ta_bytes units; double captures; bool named; } ta_regexp_guest_template;
+
+static uint32_t ta_regexp_guest_unit(ta_bytes units, size_t index)
+{
+    return 2 * index + 1 < units.length ? (uint32_t)units.data[2 * index] | (uint32_t)units.data[2 * index + 1] << 8 : 0;
+}
+
+static ta_regexp_guest_token ta_regexp_guest_next_token(const ta_regexp_guest_template *template, size_t index)
+{
+    ta_bytes units = template->units;
+    size_t count = units.length / 2;
+    if (ta_regexp_guest_unit(units, index) != '$' || index + 1 >= count) {
+        size_t end = index + 1;
+        while (end < count && ta_regexp_guest_unit(units, end) != '$') ++end;
+        return (ta_regexp_guest_token){TA_REGEXP_GUEST_TOKEN_TEXT, end - index, 0};
+    }
+    uint32_t next = ta_regexp_guest_unit(units, index + 1);
+    if (next == '$') return (ta_regexp_guest_token){TA_REGEXP_GUEST_TOKEN_DOLLAR, 2, 0};
+    if (next == '&') return (ta_regexp_guest_token){TA_REGEXP_GUEST_TOKEN_MATCHED, 2, 0};
+    if (next == '`') return (ta_regexp_guest_token){TA_REGEXP_GUEST_TOKEN_BEFORE, 2, 0};
+    if (next == '\'') return (ta_regexp_guest_token){TA_REGEXP_GUEST_TOKEN_AFTER, 2, 0};
+    if (next >= '0' && next <= '9') {
+        uint32_t second = index + 2 < count ? ta_regexp_guest_unit(units, index + 2) : 0, capture = next - '0';
+        size_t length = 2;
+        if (second >= '0' && second <= '9') {
+            /* Two digits, unless they name no capture: then one. */
+            uint32_t two = capture * 10 + second - '0';
+            if ((double)two <= template->captures) { capture = two; length = 3; }
+        }
+        if (capture >= 1 && (double)capture <= template->captures) return (ta_regexp_guest_token){TA_REGEXP_GUEST_TOKEN_CAPTURE, length, capture};
+        return (ta_regexp_guest_token){TA_REGEXP_GUEST_TOKEN_TEXT, length, 0};
+    }
+    if (next == '<' && template->named) {
+        size_t close = index + 2;
+        while (close < count && ta_regexp_guest_unit(units, close) != '>') ++close;
+        if (close < count) return (ta_regexp_guest_token){TA_REGEXP_GUEST_TOKEN_NAMED, close + 1 - index, 0};
+        return (ta_regexp_guest_token){TA_REGEXP_GUEST_TOKEN_TEXT, 2, 0};
+    }
+    return (ta_regexp_guest_token){TA_REGEXP_GUEST_TOKEN_TEXT, 1, 0};
+}
+
+/* An element of an array this driver made. */
+static ta_binary64 ta_regexp_guest_element(const ta_tinyscript_executor *state, ta_binary64 array, uint32_t index)
+{
+    const ta_array *payload = ta_array_at(state, ta_unpack_scalar(array));
+    return (ta_binary64){.bits = payload ? ta_array_element(state, payload, index) : ta_tag_prefix(TA_VOID)};
+}
+
+/* A string element's units, none for undefined. */
+static bool ta_regexp_guest_element_units(ta_tinyscript_executor *state, ta_binary64 value, ta_bytes *units)
+{
+    *units = (ta_bytes){0};
+    return ta_tag_kind(value.bits) != TA_STRING || ta_regexp_guest_units(state, value, units);
+}
+
+/* The replacement's text, written: the template with each token replaced; captures holds matched,
+ * the m captures, then each named reference's value in the template's order. */
+static bool ta_regexp_guest_compose(ta_tinyscript_executor *state, const ta_frame *driver, ta_writer *out)
+{
+    const ta_binary64 *locals = driver->locals;
+    ta_binary64 captures = locals[TA_REGEXP_GUEST_CAPTURES];
+    double count = ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_CAPTURES);
+    double position = ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_POSITION);
+    bool named = ta_tag_kind(ta_regexp_guest_number_at(state, driver, TA_REGEXP_GUEST_REPLACE_GROUPS).bits) != TA_VOID;
+    ta_bytes text, template, matched;
+    if (!ta_regexp_guest_units(state, locals[TA_REGEXP_GUEST_TEMPLATE], &template) ||
+        !ta_regexp_guest_units(state, locals[TA_REGEXP_GUEST_S], &text) ||
+        !ta_regexp_guest_element_units(state, ta_regexp_guest_element(state, captures, 0), &matched)) return false;
+    size_t length = text.length / 2, at = position > (double)length ? length : (size_t)position;
+    size_t tail = at + matched.length / 2 > length ? length : at + matched.length / 2;
+    uint32_t reference = (uint32_t)count + 1;
+    const ta_regexp_guest_template scan = {template, count, named};
+    for (size_t index = 0; index < template.length / 2;) {
+        ta_regexp_guest_token token = ta_regexp_guest_next_token(&scan, index);
+        ta_bytes piece = {template.data + 2 * index, 2 * token.length};
+        if (token.kind == TA_REGEXP_GUEST_TOKEN_DOLLAR) piece.length = 2;
+        else if (token.kind == TA_REGEXP_GUEST_TOKEN_MATCHED) piece = matched;
+        else if (token.kind == TA_REGEXP_GUEST_TOKEN_BEFORE) piece = (ta_bytes){text.data, 2 * at};
+        else if (token.kind == TA_REGEXP_GUEST_TOKEN_AFTER) piece = (ta_bytes){text.data + 2 * tail, 2 * (length - tail)};
+        else if ((token.kind == TA_REGEXP_GUEST_TOKEN_CAPTURE &&
+                  !ta_regexp_guest_element_units(state, ta_regexp_guest_element(state, captures, token.capture), &piece)) ||
+                 (token.kind == TA_REGEXP_GUEST_TOKEN_NAMED &&
+                  !ta_regexp_guest_element_units(state, ta_regexp_guest_element(state, captures, reference++), &piece))) return false;
+        ta_write(out, piece);
+        index += token.length;
+    }
+    return true;
+}
+
+/* GetSubstitution's result, once each named reference is read: the replacement. */
+static bool ta_regexp_guest_substitute(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_text_builder builder;
+    if (!ta_begin_text(state, &builder)) return false;
+    do {
+        if (!ta_regexp_guest_compose(state, driver, &builder.writer)) return false;
+    } while (ta_text_again(state, &builder));
+    if (!ta_end_text(state, &builder)) return false;
+    return ta_regexp_guest_go(state, driver, &(ta_regexp_guest_resume){TA_REGEXP_GUEST_REPLACE, TA_REGEXP_GUEST_REPLACE_REPLACEMENT,
+        ta_pack_value(TA_STRING, ta_pop(state))});
+}
+
+/* The template's next named reference read from the named captures, or the substitution. */
+static bool ta_regexp_guest_named(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 groups = ta_regexp_guest_number_at(state, driver, TA_REGEXP_GUEST_REPLACE_GROUPS);
+    ta_bytes template;
+    if (!ta_regexp_guest_units(state, driver->locals[TA_REGEXP_GUEST_TEMPLATE], &template)) return false;
+    const ta_regexp_guest_template scan = {template, ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_CAPTURES),
+        ta_tag_kind(groups.bits) != TA_VOID};
+    for (size_t index = (size_t)ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_SCAN); index < template.length / 2;) {
+        ta_regexp_guest_token token = ta_regexp_guest_next_token(&scan, index);
+        index += token.length;
+        if (token.kind != TA_REGEXP_GUEST_TOKEN_NAMED) continue;
+        if (!ta_regexp_guest_set_number(state, driver, (ta_regexp_guest_number_write){TA_REGEXP_GUEST_REPLACE_SCAN, (double)index}) ||
+            !ta_regexp_substring(state, &(ta_regexp_range){ta_unpack_scalar(driver->locals[TA_REGEXP_GUEST_TEMPLATE]),
+                (uint32_t)(index - token.length + 2), (uint32_t)(index - 1)})) return false;
+        ta_binary64 name = ta_pop_slot(state);
+        return ta_regexp_guest_get(state, driver, &(ta_regexp_guest_read){groups, name,
+            ta_regexp_guest_step(TA_REGEXP_GUEST_REPLACE, 0, TA_REGEXP_GUEST_REPLACE_NAMED_GOT)});
+    }
+    return ta_regexp_guest_substitute(state, driver);
+}
+
+/* The next result's replacement, or, past the last, the accumulated result with the rest of S. */
+static bool ta_regexp_guest_replace_next(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 *locals = driver->locals;
+    uint32_t index = (uint32_t)ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_INDEX);
+    if (index < ta_regexp_guest_count(state, locals[TA_REGEXP_GUEST_RESULTS]))
+        return ta_regexp_guest_get(state, driver, &(ta_regexp_guest_read){ta_regexp_guest_element(state, locals[TA_REGEXP_GUEST_RESULTS], index),
+            ta_regexp_guest_key(TA_FIELD_LENGTH), ta_regexp_guest_step(TA_REGEXP_GUEST_REPLACE, 0, TA_REGEXP_GUEST_REPLACE_LENGTH_GOT)});
+    double size, next = ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_NEXT);
+    if (!ta_regexp_guest_size(state, driver, &size)) return false;
+    if (next < size && !ta_regexp_guest_piece(state, locals[TA_REGEXP_GUEST_PARTS], &(ta_regexp_range){ta_unpack_scalar(locals[TA_REGEXP_GUEST_S]), (uint32_t)next, (uint32_t)size}))
+        return false;
+    ta_binary64 parts = locals[TA_REGEXP_GUEST_PARTS];
+    uint32_t first = ta_stack_depth(state), count = ta_regexp_guest_count(state, parts);
+    for (uint32_t part = 0; part < count; ++part)
+        if (!ta_push(state, ta_unpack_scalar(ta_regexp_guest_element(state, parts, part)))) return false;
+    if (!ta_join_text_parts(state, first)) return false;
+    return ta_driver_return(state, driver, ta_pop_slot(state));
+}
+
+/* The current result's next capture read, or its groups. */
+static bool ta_regexp_guest_replace_capture(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 result = ta_regexp_guest_element(state, driver->locals[TA_REGEXP_GUEST_RESULTS],
+        (uint32_t)ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_INDEX));
+    double capture = ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_CAPTURE);
+    if (capture <= ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_CAPTURES))
+        return ta_regexp_guest_get(state, driver, &(ta_regexp_guest_read){result, ta_pack_value(TA_NUMBER, capture),
+            ta_regexp_guest_step(TA_REGEXP_GUEST_REPLACE, 0, TA_REGEXP_GUEST_REPLACE_CAPTURE_GOT)});
+    return ta_regexp_guest_get(state, driver, &(ta_regexp_guest_read){result, ta_regexp_guest_key(TA_FIELD_GROUPS),
+        ta_regexp_guest_step(TA_REGEXP_GUEST_REPLACE, 0, TA_REGEXP_GUEST_REPLACE_GROUPS_GOT)});
+}
+
+/* A value appended to the current result's captures. */
+static bool ta_regexp_guest_capture(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value)
+{
+    return ta_regexp_guest_append(state, driver->locals[TA_REGEXP_GUEST_CAPTURES], value);
+}
+
+/* The named captures read: the replacement function's call, or GetSubstitution's named reads. */
+static bool ta_regexp_guest_groups(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 groups)
+{
+    ta_binary64 *locals = driver->locals, function = locals[TA_REGEXP_GUEST_TEMPLATE];
+    uint8_t kind = ta_tag_kind(groups.bits);
+    if (ta_callable(function)) {
+        /* replacerArgs: matched, the captures, the position, S, and the groups unless undefined. */
+        ta_binary64 arguments, captures = locals[TA_REGEXP_GUEST_CAPTURES];
+        if (!ta_regexp_guest_new_array(state, &arguments) || !ta_push_slot(state, arguments)) return false;
+        uint32_t count = ta_regexp_guest_count(state, captures);
+        for (uint32_t index = 0; index < count; ++index)
+            if (!ta_regexp_guest_append(state, arguments, ta_regexp_guest_element(state, captures, index))) return false;
+        if (!ta_regexp_guest_append(state, arguments, ta_regexp_guest_number_at(state, driver, TA_REGEXP_GUEST_REPLACE_POSITION)) ||
+            !ta_regexp_guest_append(state, arguments, locals[TA_REGEXP_GUEST_S]) ||
+            (kind != TA_VOID && !ta_regexp_guest_append(state, arguments, groups))) return false;
+        ta_drop(state, 1);
+        const ta_binary64 apply[2] = {ta_pack_value(TA_VOID, 0), arguments};
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_FUNCTION_APPLY), function,
+            apply, 2, ta_regexp_guest_step(TA_REGEXP_GUEST_REPLACE, 0, TA_REGEXP_GUEST_REPLACE_CALLED)});
+    }
+    if (kind != TA_VOID && !ta_object_type(kind)) {
+        /* ToObject(namedCaptures). */
+        if (kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert null to an object");
+        if (!ta_box_object(state, groups, TA_BOX_TO_OBJECT)) return false;
+        groups = ta_pop_slot(state);
+    }
+    if (!ta_regexp_guest_keep(state, driver, (ta_regexp_guest_kept){TA_REGEXP_GUEST_REPLACE_GROUPS, groups}) ||
+        !ta_regexp_guest_set_number(state, driver, (ta_regexp_guest_number_write){TA_REGEXP_GUEST_REPLACE_SCAN, 0})) return false;
+    return ta_regexp_guest_named(state, driver);
+}
+
+static bool ta_regexp_guest_replace(ta_tinyscript_executor *state, ta_frame *driver, const ta_regexp_guest_resume *resume)
+{
+    ta_binary64 *locals = driver->locals, value = resume->value, regexp = locals[TA_REGEXP_GUEST_R];
+    unsigned method = resume->method;
+    switch (resume->phase) {
+        case TA_REGEXP_GUEST_REPLACE_TEMPLATE:
+            locals[TA_REGEXP_GUEST_TEMPLATE] = value;
+            return ta_regexp_guest_get(state, driver, &(ta_regexp_guest_read){regexp, ta_regexp_guest_key(TA_FIELD_REGEX_FLAGS),
+                ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_FLAGS_GOT)});
+        case TA_REGEXP_GUEST_REPLACE_NEXT_EXEC:
+            return ta_regexp_guest_exec(state, driver, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_EXECUTED));
+        case TA_REGEXP_GUEST_REPLACE_EXECUTED:
+            if (ta_tag_kind(value.bits) != TA_NULL) {
+                if (!ta_regexp_guest_append(state, locals[TA_REGEXP_GUEST_RESULTS], value)) return false;
+                if (ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_GLOBAL) != 0)
+                    return ta_regexp_guest_get(state, driver, &(ta_regexp_guest_read){value, ta_pack_value(TA_NUMBER, 0),
+                        ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_ZERO_GOT)});
+            }
+            if (!ta_regexp_guest_new_array(state, &locals[TA_REGEXP_GUEST_PARTS])) return false;
+            return ta_regexp_guest_replace_next(state, driver);
+        case TA_REGEXP_GUEST_REPLACE_ZERO_GOT:
+            return ta_regexp_guest_string(state, driver, &(ta_regexp_guest_conversion){value, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_ZERO)});
+        case TA_REGEXP_GUEST_REPLACE_ZERO: {
+            ta_bytes units;
+            if (!ta_regexp_guest_units(state, value, &units)) return false;
+            if (units.length) return ta_regexp_guest_exec(state, driver, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_EXECUTED));
+            return ta_regexp_guest_get(state, driver, &(ta_regexp_guest_read){regexp, ta_regexp_guest_key(TA_FIELD_LAST_INDEX),
+                ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_INDEX_GOT)});
+        }
+        case TA_REGEXP_GUEST_REPLACE_INDEX_GOT:
+            return ta_regexp_guest_numeric(state, driver, &(ta_regexp_guest_conversion){value, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_LAST_INDEX)});
+        case TA_REGEXP_GUEST_REPLACE_LAST_INDEX: {
+            double index;
+            bool unicode = ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_UNICODE) != 0;
+            if (!ta_regexp_guest_length(state, value, &index) ||
+                !ta_regexp_guest_advance(state, &(ta_regexp_guest_text){locals[TA_REGEXP_GUEST_S], unicode}, &index)) return false;
+            return ta_regexp_guest_set(state, driver, &(ta_regexp_guest_write){regexp, index, method, TA_REGEXP_GUEST_REPLACE_NEXT_EXEC});
+        }
+        case TA_REGEXP_GUEST_REPLACE_LENGTH_GOT:
+            return ta_regexp_guest_numeric(state, driver, &(ta_regexp_guest_conversion){value, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_LENGTH)});
+        case TA_REGEXP_GUEST_REPLACE_LENGTH: {
+            double length;
+            if (!ta_regexp_guest_length(state, value, &length) ||
+                !ta_regexp_guest_set_number(state, driver, (ta_regexp_guest_number_write){TA_REGEXP_GUEST_REPLACE_CAPTURES, length > 1 ? length - 1 : 0}))
+                return false;
+            ta_binary64 result = ta_regexp_guest_element(state, locals[TA_REGEXP_GUEST_RESULTS],
+                (uint32_t)ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_INDEX));
+            return ta_regexp_guest_get(state, driver, &(ta_regexp_guest_read){result, ta_pack_value(TA_NUMBER, 0),
+                ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_MATCHED_GOT)});
+        }
+        case TA_REGEXP_GUEST_REPLACE_MATCHED_GOT:
+            return ta_regexp_guest_string(state, driver, &(ta_regexp_guest_conversion){value, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_MATCHED)});
+        case TA_REGEXP_GUEST_REPLACE_MATCHED: {
+            if (!ta_regexp_guest_new_array(state, &locals[TA_REGEXP_GUEST_CAPTURES]) || !ta_regexp_guest_capture(state, driver, value)) return false;
+            ta_binary64 result = ta_regexp_guest_element(state, locals[TA_REGEXP_GUEST_RESULTS],
+                (uint32_t)ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_INDEX));
+            return ta_regexp_guest_get(state, driver, &(ta_regexp_guest_read){result, ta_regexp_guest_key(TA_FIELD_INDEX),
+                ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_POSITION_GOT)});
+        }
+        case TA_REGEXP_GUEST_REPLACE_POSITION_GOT:
+            return ta_regexp_guest_numeric(state, driver, &(ta_regexp_guest_conversion){value, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_POSITION_NUMBER)});
+        case TA_REGEXP_GUEST_REPLACE_POSITION_NUMBER: {
+            /* position: ToIntegerOrInfinity, clamped between 0 and the length of S. */
+            double number, size;
+            if (!ta_regexp_guest_number(state, value, &number) || !ta_regexp_guest_size(state, driver, &size)) return false;
+            double position = !(number > 0) ? 0 : number > size ? size : (double)(uint64_t)number;
+            if (!ta_regexp_guest_set_number(state, driver, (ta_regexp_guest_number_write){TA_REGEXP_GUEST_REPLACE_POSITION, position}) ||
+                !ta_regexp_guest_set_number(state, driver, (ta_regexp_guest_number_write){TA_REGEXP_GUEST_REPLACE_CAPTURE, 1})) return false;
+            return ta_regexp_guest_replace_capture(state, driver);
+        }
+        case TA_REGEXP_GUEST_REPLACE_CAPTURE_GOT:
+            if (ta_tag_kind(value.bits) != TA_VOID)
+                return ta_regexp_guest_string(state, driver, &(ta_regexp_guest_conversion){value, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_CAPTURE_TEXT)});
+            /* fallthrough: undefined is kept as it is */
+        case TA_REGEXP_GUEST_REPLACE_CAPTURE_TEXT:
+            if (!ta_regexp_guest_capture(state, driver, value) ||
+                !ta_regexp_guest_set_number(state, driver, (ta_regexp_guest_number_write){TA_REGEXP_GUEST_REPLACE_CAPTURE,
+                    ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_CAPTURE) + 1})) return false;
+            return ta_regexp_guest_replace_capture(state, driver);
+        case TA_REGEXP_GUEST_REPLACE_GROUPS_GOT: return ta_regexp_guest_groups(state, driver, value);
+        case TA_REGEXP_GUEST_REPLACE_CALLED:
+            return ta_regexp_guest_string(state, driver, &(ta_regexp_guest_conversion){value, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_REPLACEMENT)});
+        case TA_REGEXP_GUEST_REPLACE_NAMED_GOT:
+            if (ta_tag_kind(value.bits) != TA_VOID)
+                return ta_regexp_guest_string(state, driver, &(ta_regexp_guest_conversion){value, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_REPLACE_NAMED)});
+            /* fallthrough: undefined is kept as it is, an empty replacement */
+        case TA_REGEXP_GUEST_REPLACE_NAMED:
+            if (!ta_regexp_guest_capture(state, driver, value)) return false;
+            return ta_regexp_guest_named(state, driver);
+        case TA_REGEXP_GUEST_REPLACE_REPLACEMENT: {
+            /* Accumulated when position >= nextSourcePosition: S from there to position, then the replacement. */
+            double position = ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_POSITION);
+            double next = ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_NEXT);
+            uint32_t index = (uint32_t)ta_regexp_guest_number_value(state, driver, TA_REGEXP_GUEST_REPLACE_INDEX);
+            if (position >= next) {
+                ta_bytes matched;
+                if (!ta_regexp_guest_element_units(state, ta_regexp_guest_element(state, locals[TA_REGEXP_GUEST_CAPTURES], 0), &matched) ||
+                    !ta_regexp_guest_piece(state, locals[TA_REGEXP_GUEST_PARTS], &(ta_regexp_range){ta_unpack_scalar(locals[TA_REGEXP_GUEST_S]), (uint32_t)next, (uint32_t)position}) ||
+                    !ta_regexp_guest_append(state, locals[TA_REGEXP_GUEST_PARTS], value) ||
+                    !ta_regexp_guest_set_number(state, driver, (ta_regexp_guest_number_write){TA_REGEXP_GUEST_REPLACE_NEXT,
+                        position + (double)(matched.length / 2)})) return false;
+            }
+            if (!ta_regexp_guest_set_number(state, driver, (ta_regexp_guest_number_write){TA_REGEXP_GUEST_REPLACE_INDEX, index + 1})) return false;
+            return ta_regexp_guest_replace_next(state, driver);
+        }
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}
+
+/* The RegExp String Iterator's state, which a step changes. */
+static ta_iterator *ta_regexp_guest_iteration(const ta_tinyscript_executor *state, const ta_frame *driver)
+{
+    const ta_object *object = ta_iterator_object(state, ta_unpack_scalar(driver->locals[TA_REGEXP_GUEST_ITERATION]));
+    return object ? object->value.iterator : NULL;
+}
+
+/* { value: the match, done: false }, the step's result. */
+static bool ta_regexp_guest_iterated(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    if (!ta_iteration_result(state, driver->locals[TA_REGEXP_GUEST_MATCHED], false)) return false;
+    return ta_driver_return(state, driver, ta_pack_value(TA_RECORD, ta_pop(state)));
+}
+
+/* %RegExpStringIteratorPrototype%.next (22.2.9.2.1) past its checks, R its matcher and S its string. */
+static bool ta_regexp_guest_iterator(ta_tinyscript_executor *state, ta_frame *driver, const ta_regexp_guest_resume *resume)
+{
+    ta_binary64 *locals = driver->locals, value = resume->value, regexp = locals[TA_REGEXP_GUEST_R];
+    unsigned method = resume->method;
+    ta_iterator *iterator = ta_regexp_guest_iteration(state, driver);
+    if (!iterator) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    switch (resume->phase) {
+        case TA_REGEXP_GUEST_ITERATOR_EXECUTED:
+            if (ta_tag_kind(value.bits) == TA_NULL) {
+                iterator->done = true;
+                iterator->current = ta_tag_prefix(TA_VOID);
+                if (!ta_iteration_result(state, ta_pack_value(TA_VOID, 0), true)) return false;
+                return ta_driver_return(state, driver, ta_pack_value(TA_RECORD, ta_pop(state)));
+            }
+            locals[TA_REGEXP_GUEST_MATCHED] = value;
+            if (!(iterator->table.hint & TA_REGEXP_STRING_GLOBAL)) {
+                iterator->table.hint |= TA_REGEXP_STRING_LAST; /* Done after this match. */
+                return ta_regexp_guest_iterated(state, driver);
+            }
+            return ta_regexp_guest_get(state, driver, &(ta_regexp_guest_read){value, ta_pack_value(TA_NUMBER, 0),
+                ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_ITERATOR_TEXT_GOT)});
+        case TA_REGEXP_GUEST_ITERATOR_TEXT_GOT:
+            return ta_regexp_guest_string(state, driver, &(ta_regexp_guest_conversion){value, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_ITERATOR_TEXT)});
+        case TA_REGEXP_GUEST_ITERATOR_TEXT: {
+            ta_bytes units;
+            if (!ta_regexp_guest_units(state, value, &units)) return false;
+            if (units.length) return ta_regexp_guest_iterated(state, driver);
+            return ta_regexp_guest_get(state, driver, &(ta_regexp_guest_read){regexp, ta_regexp_guest_key(TA_FIELD_LAST_INDEX),
+                ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_ITERATOR_INDEX_GOT)});
+        }
+        case TA_REGEXP_GUEST_ITERATOR_INDEX_GOT:
+            return ta_regexp_guest_numeric(state, driver, &(ta_regexp_guest_conversion){value, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_ITERATOR_INDEX)});
+        case TA_REGEXP_GUEST_ITERATOR_INDEX: {
+            double index;
+            bool unicode = (iterator->table.hint & TA_REGEXP_STRING_UNICODE) != 0;
+            if (!ta_regexp_guest_length(state, value, &index) ||
+                !ta_regexp_guest_advance(state, &(ta_regexp_guest_text){locals[TA_REGEXP_GUEST_S], unicode}, &index)) return false;
+            return ta_regexp_guest_set(state, driver, &(ta_regexp_guest_write){regexp, index, method, TA_REGEXP_GUEST_ITERATOR_SET});
+        }
+        case TA_REGEXP_GUEST_ITERATOR_SET: return ta_regexp_guest_iterated(state, driver);
+        default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    }
+}
+
 static bool ta_regexp_guest_steps_on(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input)
 {
     ta_binary64 *locals = driver->locals, value = input->value;
@@ -570,6 +991,7 @@ static bool ta_regexp_guest_steps_on(ta_tinyscript_executor *state, ta_frame *dr
             if (!ta_object_type(ta_tag_kind(locals[TA_REGEXP_GUEST_R].bits)))
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "RegExp method requires an object");
             if (method == TA_REGEXP_GUEST_FLAGS_GETTER) return ta_regexp_guest_flag(state, driver);
+            if (method == TA_REGEXP_GUEST_ITERATOR) return ta_regexp_guest_exec(state, driver, ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_ITERATOR_EXECUTED));
             return ta_regexp_guest_string(state, driver, &(ta_regexp_guest_conversion){locals[TA_REGEXP_GUEST_S],
                 ta_regexp_guest_step(method, 0, TA_REGEXP_GUEST_STRING)});
         case TA_REGEXP_GUEST_STRING:
@@ -605,6 +1027,8 @@ static bool ta_regexp_guest_steps_on(ta_tinyscript_executor *state, ta_frame *dr
         case TA_REGEXP_GUEST_MATCH: return ta_regexp_guest_match(state, driver, &resume);
         case TA_REGEXP_GUEST_SPLIT: return ta_regexp_guest_split(state, driver, &resume);
         case TA_REGEXP_GUEST_MATCHALL: return ta_regexp_guest_match_all(state, driver, &resume);
+        case TA_REGEXP_GUEST_REPLACE: return ta_regexp_guest_replace(state, driver, &resume);
+        case TA_REGEXP_GUEST_ITERATOR: return ta_regexp_guest_iterator(state, driver, &resume);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }
@@ -620,7 +1044,9 @@ bool ta_regexp_guest_start(ta_tinyscript_executor *state, const ta_iterator_meth
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
     unsigned method = call->id == TA_NATIVE_PROTO_REGEXP_SEARCH ? TA_REGEXP_GUEST_SEARCH :
         call->id == TA_NATIVE_PROTO_REGEXP_MATCH ? TA_REGEXP_GUEST_MATCH : call->id == TA_NATIVE_PROTO_REGEXP_SPLIT ? TA_REGEXP_GUEST_SPLIT :
-        call->id == TA_NATIVE_PROTO_REGEXP_MATCHALL ? TA_REGEXP_GUEST_MATCHALL : TA_REGEXP_GUEST_FLAGS_GETTER;
+        call->id == TA_NATIVE_PROTO_REGEXP_MATCHALL ? TA_REGEXP_GUEST_MATCHALL :
+        call->id == TA_NATIVE_PROTO_REGEXP_REPLACE ? TA_REGEXP_GUEST_REPLACE :
+        call->id == TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT ? TA_REGEXP_GUEST_ITERATOR : TA_REGEXP_GUEST_FLAGS_GETTER;
     ta_binary64 operands[TA_DRIVER_SLOTS - 1] = {call->frame[0], call->count ? call->frame[2] : undefined, undefined, undefined, undefined, undefined, undefined};
     if (method == TA_REGEXP_GUEST_FLAGS_GETTER) {
         operands[TA_REGEXP_GUEST_LETTERS - 1] = ta_pack_value(TA_NUMBER, 0);
@@ -628,7 +1054,17 @@ bool ta_regexp_guest_start(ta_tinyscript_executor *state, const ta_iterator_meth
     } else if (method == TA_REGEXP_GUEST_SPLIT) {
         if (!ta_regexp_guest_new_array(state, &operands[TA_REGEXP_GUEST_ARRAY - 1]) ||
             !ta_push_slot(state, operands[TA_REGEXP_GUEST_ARRAY - 1]) ||
-            !ta_regexp_guest_numbers(state, call->count > 1 ? call->frame[3] : undefined, &operands[TA_REGEXP_GUEST_NUMBERS - 1])) return false;
+            !ta_regexp_guest_numbers(state, &(ta_regexp_guest_box){call->count > 1 ? call->frame[3] : undefined, TA_REGEXP_GUEST_NUMBER_COUNT}, &operands[TA_REGEXP_GUEST_NUMBERS - 1])) return false;
+    } else if (method == TA_REGEXP_GUEST_ITERATOR) {
+        const ta_object *object = ta_iterator_object(state, ta_unpack_scalar(call->frame[0]));
+        if (!object) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        operands[TA_REGEXP_GUEST_R - 1] = (ta_binary64){.bits = object->value.iterator->index};
+        operands[TA_REGEXP_GUEST_S - 1] = ta_pack_value(TA_STRING, object->value.iterator->receiver);
+        operands[TA_REGEXP_GUEST_ITERATION - 1] = call->frame[0];
+    } else if (method == TA_REGEXP_GUEST_REPLACE) {
+        operands[TA_REGEXP_GUEST_TEMPLATE - 1] = call->count > 1 ? call->frame[3] : undefined;
+        if (!ta_regexp_guest_numbers(state, &(ta_regexp_guest_box){ta_pack_value(TA_NUMBER, 0), TA_REGEXP_GUEST_REPLACE_COUNT},
+                &operands[TA_REGEXP_GUEST_NUMBERS - 1])) return false;
     }
     state->hot.value_count = call->base;
     if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_REGEXP, .operands = operands,

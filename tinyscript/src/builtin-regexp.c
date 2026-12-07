@@ -1561,6 +1561,21 @@ bool ta_regexp_protocol_plain(ta_tinyscript_executor *state, const ta_method_cal
         *plain = !guest && !ta_proxy_object(state, receiver);
         return true;
     }
+    if (call->id == TA_NATIVE_REGEXPSTRING_ITERATOR_NEXT) {
+        /* A RegExp String Iterator's step: its matcher must be a RegExp with the built-in exec, whose
+         * lastIndex converts without guest code. */
+        const ta_object *object = ta_tag_kind(receiver.bits) == TA_ITERATOR ? ta_iterator_object(state, ta_unpack_scalar(receiver)) : NULL;
+        const ta_iterator *iterator = object ? object->value.iterator : NULL;
+        if (!iterator || iterator->source != TA_REGEXPSTRING || iterator->done || (iterator->table.hint & TA_REGEXP_STRING_LAST)) return true;
+        receiver = (ta_binary64){.bits = iterator->index};
+        ta_key key = ta_fixed_key(TA_FIELD_LAST_INDEX);
+        uint64_t last_index = ta_tag_prefix(TA_VOID);
+        ta_chain_lookup(state, (ta_key_query){receiver, &key}, &last_index);
+        if (ta_object_type(ta_tag_kind(last_index)) || ta_tag_kind(last_index) == TA_ACCESSOR) {
+            *plain = false;
+            return true;
+        }
+    }
     *plain = false;
     ta_key key = ta_native_key(TA_NATIVE_PROTO_REGEXP_EXEC);
     uint64_t method = ta_tag_prefix(TA_VOID);

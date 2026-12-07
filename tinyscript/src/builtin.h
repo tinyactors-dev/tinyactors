@@ -1642,8 +1642,8 @@ uint32_t ta_regexp_advance(ta_bytes units, uint32_t index, bool unicode);
 /* CreateRegExpStringIterator (22.2.9.1) over the matcher and the input string, pushed. */
 typedef struct { ta_binary64 matcher; double input; bool global, full_unicode; } ta_regexp_iteration;
 bool ta_regexp_string_iterator(ta_tinyscript_executor *state, const ta_regexp_iteration *iteration);
-/* Whether the C path answers a call of RegExp.prototype's @@search, @@match, @@split or @@matchAll,
- * or of its flags getter (call's id and receiver): *plain false where a step runs guest code (a
+/* Whether the C path answers a call of RegExp.prototype's @@search, @@match, @@replace, @@split or
+ * @@matchAll, of its flags getter or of %RegExpStringIteratorPrototype%.next (call's id and receiver): *plain false where a step runs guest code (a
  * custom exec, a guest accessor, a Proxy, a species constructor), which the RegExp driver takes
  * (regexp-protocol.c). */
 bool ta_regexp_protocol_plain(ta_tinyscript_executor *state, const ta_method_call *call, bool *plain);

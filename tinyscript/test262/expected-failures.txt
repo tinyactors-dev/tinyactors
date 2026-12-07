@@ -717,32 +717,20 @@ built-ins/Reflect/construct/not-a-constructor.js
 built-ins/Reflect/get/return-abrupt-from-property-key.js
 built-ins/Reflect/set/return-abrupt-from-property-key.js
 
-# built-ins/RegExp: 15 failing (runtime-error 15); most often unsupported runtime operation
+# built-ins/RegExp: 10 failing (runtime-error 10); most often unsupported runtime operation
 built-ins/RegExp/from-regexp-like-get-ctor-err.js
 built-ins/RegExp/from-regexp-like-get-flags-err.js
 built-ins/RegExp/from-regexp-like-get-source-err.js
 built-ins/RegExp/prototype/Symbol.matchAll/isregexp-called-once.js
 built-ins/RegExp/prototype/Symbol.matchAll/isregexp-this-throws.js
-built-ins/RegExp/prototype/Symbol.replace/flags-tostring-error.js
-built-ins/RegExp/prototype/Symbol.replace/get-flags-err.js
-built-ins/RegExp/prototype/Symbol.replace/get-global-err.js
-built-ins/RegExp/prototype/Symbol.replace/get-unicode-error.js
-built-ins/RegExp/prototype/Symbol.split/species-ctor.js
 built-ins/RegExp/prototype/source/value-empty.js
 built-ins/RegExp/prototype/source/value-line-terminator.js
 built-ins/RegExp/prototype/source/value-slash.js
 built-ins/RegExp/prototype/source/value-u.js
 built-ins/RegExp/prototype/source/value.js
 
-# built-ins/RegExpStringIteratorPrototype: 8 failing (runtime-error 8); most often unsupported runtime operation
-built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec-call-throws.js
-built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec-get-throws.js
-built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec-match-get-0-throws.js
-built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec-match-get-0-tostring-throws.js
-built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec-match-get-0-tostring.js
-built-ins/RegExpStringIteratorPrototype/next/custom-regexpexec.js
+# built-ins/RegExpStringIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation
 built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
-built-ins/RegExpStringIteratorPrototype/next/regexp-tolength-lastindex-throws.js
 
 # built-ins/Set: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected a MyError to be thrown but no exception was thrown at all
 built-ins/Set/set-get-add-method-failure.js

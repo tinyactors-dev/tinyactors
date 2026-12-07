@@ -578,12 +578,14 @@ in the abort's queue), the abort's queue of signals, and the first error a liste
 ## The RegExp driver
 
 The kind `TA_DRIVER_REGEXP` (`src/regexp-protocol.c`) runs `RegExp.prototype[Symbol.search]`,
-`[Symbol.match]`, `[Symbol.split]` and `[Symbol.matchAll]`, and the `flags` getter, called on a
-receiver whose steps run guest code. A receiver whose steps C answers runs in C as before
-(`ta_regexp_protocol_plain`): a RegExp whose `exec` is the built-in one, where `flags`, the flag
-getters and `@@match` are not guest accessors (looked up only once a guest accessor exists), and,
-for split and matchAll, whose SpeciesConstructor is `%RegExp%` by plain reads. The flags getter takes
-the driver for a Proxy, or once a guest accessor exists.
+`[Symbol.match]`, `[Symbol.replace]`, `[Symbol.split]` and `[Symbol.matchAll]`, the `flags` getter,
+and `%RegExpStringIteratorPrototype%.next`, called on a receiver whose steps run guest code. A
+receiver whose steps C answers runs in C as before (`ta_regexp_protocol_plain`): a RegExp whose
+`exec` is the built-in one, where `flags`, the flag getters and `@@match` are not guest accessors
+(looked up only once a guest accessor exists), and, for split and matchAll, whose
+SpeciesConstructor is `%RegExp%` by plain reads. The flags getter takes
+the driver for a Proxy, or once a guest accessor exists; an iterator's next when its matcher is not
+such a RegExp or its `lastIndex` is an object or an accessor.
 
 The steps follow the specification's: each Get is a `ta_driver_get` step, a built-in getter of
 `RegExp.prototype` (`flags`, a flag) a request of its native, so `flags` on such a receiver starts
@@ -591,14 +593,21 @@ the driver again; each Set of `lastIndex` is a request of `Reflect.set`, false a
 RegExpExec reads `exec` and calls it, or the built-in exec when it is not callable, and refuses a
 result that is neither an object nor null; ToString and ToNumber of an object are requests of
 `String` and `Number`; SpeciesConstructor reads `constructor` and its `@@species`, and its
-Construct is a request. The strings and the result arrays are made in C.
+Construct is a request. replace collects the results first, then reads each one's length, matched
+text, index, captures and groups, and calls a replacement function through
+`Function.prototype.apply`, or reads each `$<name>` of the template from the groups in order
+before it composes GetSubstitution's text in C. The strings and the result arrays are made in C.
 
 Its operands: R (split's splitter once constructed), S, and each method's own: search's first
 lastIndex and exec's result; match's array and whether matching is full Unicode; split's array, an
 internal array of its numbers (the limit, full Unicode, p, q, the capture and the number of
 captures), the constructor then the match, and the flags; matchAll's constructor then matcher, and
-the flags; the flags getter's letters and the next flag getter. The step word holds the method, the
-phase, and for the shared steps (a Set, RegExpExec) the phase they go on at.
+the flags; replace's template, its numbers (whether it is global, full Unicode, the result being
+replaced, nextSourcePosition, the number of captures, the capture being read, the position, the
+groups and where the template's scan goes on), the results, the replaced parts and the current
+result's captures; the iterator's iterator and match; the flags getter's letters and the next flag
+getter. The step word holds the method, the phase, and for the shared steps (a Set, RegExpExec) the
+phase they go on at.
 
 ## What a new driver needs
 

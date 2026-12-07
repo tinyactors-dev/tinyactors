@@ -1021,7 +1021,7 @@ bool ta_array_step_steps(ta_tinyscript_executor *state, ta_frame *driver, const 
 typedef struct { ta_binary64 value, key; bool truth_result; } ta_invoke_request;
 bool ta_invoke_start(ta_tinyscript_executor *state, const ta_invoke_request *request);
 bool ta_invoke_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_driver_input *input);
-/* regexp-protocol.c: RegExp.prototype's @@search, @@match, @@split and @@matchAll and its flags getter, the
+/* regexp-protocol.c: RegExp.prototype's protocol methods, its flags getter and the RegExp String Iterator's next, the
  * frame and count as ta_iterator_method's, on the driver TA_DRIVER_REGEXP where ta_regexp_protocol_plain says
  * a step runs guest code. */
 bool ta_regexp_guest_start(ta_tinyscript_executor *state, const ta_iterator_method *call);
