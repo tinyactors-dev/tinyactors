@@ -36,12 +36,62 @@ void ta_heap_room_keep(ta_arena *arena, const ta_buffer *room)
     if (room->data == arena->data + arena->used) arena->used += room->length;
 }
 
+/* Up to four words, read whole before any is written, the last ones overlapping the first: no loop
+ * for the short copies that are most of them (the collector's objects, strings), and right for any
+ * overlap. */
+static inline void ta_copy_short(uint8_t *output, const uint8_t *input, size_t length)
+{
+    if (length == 0) return;
+    if (length >= 16) {
+        uint64_t first[2], last[2];
+        __builtin_memcpy(first, input, sizeof first);
+        __builtin_memcpy(last, input + length - sizeof last, sizeof last);
+        __builtin_memcpy(output, first, sizeof first);
+        __builtin_memcpy(output + length - sizeof last, last, sizeof last);
+    } else if (length >= 8) {
+        uint64_t first, last;
+        __builtin_memcpy(&first, input, sizeof first);
+        __builtin_memcpy(&last, input + length - sizeof last, sizeof last);
+        __builtin_memcpy(output, &first, sizeof first);
+        __builtin_memcpy(output + length - sizeof last, &last, sizeof last);
+    } else if (length >= 4) {
+        uint32_t first, last;
+        __builtin_memcpy(&first, input, sizeof first);
+        __builtin_memcpy(&last, input + length - sizeof last, sizeof last);
+        __builtin_memcpy(output, &first, sizeof first);
+        __builtin_memcpy(output + length - sizeof last, &last, sizeof last);
+    } else {
+        uint8_t first = input[0], middle = input[length / 2], last = input[length - 1];
+        output[0] = first;
+        output[length / 2] = middle;
+        output[length - 1] = last;
+    }
+}
+
 void ta_copy(void *destination, const void *source, size_t length)
 {
+    typedef struct { uint64_t words[4]; } ta_copy_block;
     uint8_t *output = destination;
     const uint8_t *input = source;
-    for (size_t index = 0; index < length; ++index)
-        output[index] = input[index];
+    if (length > sizeof(ta_copy_block)) {
+        /* A copy up into an overlapping range goes backwards. */
+        if ((uintptr_t)output - (uintptr_t)input < length) {
+            for (size_t index = length; index; --index) output[index - 1] = input[index - 1];
+            return;
+        }
+        /* Blocks forward, each read whole before it is written, so a copy down into an overlapping
+         * range stays right; the last block or less is a short copy. */
+        size_t index = 0;
+        for (; length - index > sizeof(ta_copy_block); index += sizeof(ta_copy_block)) {
+            ta_copy_block block;
+            __builtin_memcpy(&block, input + index, sizeof block);
+            __builtin_memcpy(output + index, &block, sizeof block);
+        }
+        output += index;
+        input += index;
+        length -= index;
+    }
+    ta_copy_short(output, input, length);
 }
 
 void ta_zero(void *destination, size_t length)
