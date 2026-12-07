@@ -1037,22 +1037,20 @@ static ta_params_box *ta_params_at(const ta_tinyscript_executor *state, ta_binar
     return (ta_params_box *)ta_url_branded(state, value, TA_BRAND_URLSEARCHPARAMS);
 }
 
-/* A string value's units. */
-static bool ta_url_units(ta_tinyscript_executor *state, ta_binary64 value, ta_bytes *units)
+/* A string value's units, read into the caller's view: a one-unit string's units live in the
+ * view itself, so they last as long as it does. */
+static bool ta_url_units(ta_tinyscript_executor *state, ta_binary64 value, ta_string_view *view)
 {
-    ta_string_view view;
-    if (!ta_string_view_at(state, ta_unpack_scalar(value), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    *units = view.units;
-    return true;
+    return ta_string_view_at(state, ta_unpack_scalar(value), view) || ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }
 
 /* A WebIDL USVString argument's units: ToString, a Symbol a TypeError (the code points replace
  * lone surrogates when they are read). */
-static bool ta_url_argument(ta_tinyscript_executor *state, ta_binary64 argument, ta_bytes *units)
+static bool ta_url_argument(ta_tinyscript_executor *state, ta_binary64 argument, ta_string_view *view)
 {
     if (ta_tag_kind(argument.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol value to a string");
     if (!ta_value_string(state, argument)) return false;
-    return ta_url_units(state, ta_pack_value(TA_STRING, ta_pop(state)), units);
+    return ta_url_units(state, ta_pack_value(TA_STRING, ta_pop(state)), view);
 }
 
 /* An ASCII text as a string value, pushed. */
@@ -1064,9 +1062,9 @@ static bool ta_url_push_text(ta_tinyscript_executor *state, ta_bytes text)
 /* The record a URL object's serialization parses to. */
 static int ta_url_record_of(ta_url_context *context, const ta_url_box *box, ta_url_record *url)
 {
-    ta_bytes units;
+    ta_string_view text;
     ta_url_span span;
-    if (!ta_url_units(context->state, box->href, &units) || !ta_url_points_of(context, (ta_url_source){units, false}, &span))
+    if (!ta_url_units(context->state, box->href, &text) || !ta_url_points_of(context, (ta_url_source){text.units, false}, &span))
         return TA_URL_ERROR;
     int result = ta_url_parse(context, &(ta_url_input){span, NULL, TA_URL_NO_OVERRIDE}, url);
     return result == TA_URL_FAILURE ? (ta_runtime_error(context->state, TA_TINYSCRIPT_TRAP), TA_URL_ERROR) : result;
@@ -1092,15 +1090,15 @@ static int ta_url_parse_arguments(ta_url_context *context, const ta_url_argument
 {
     ta_tinyscript_executor *state = context->state;
     ta_url_record base;
-    ta_bytes units;
+    ta_string_view text;
     ta_url_span span;
     if (arguments->has_base) {
-        if (!ta_url_argument(state, arguments->base, &units) || !ta_url_points_of(context, (ta_url_source){units, true}, &span))
+        if (!ta_url_argument(state, arguments->base, &text) || !ta_url_points_of(context, (ta_url_source){text.units, true}, &span))
             return TA_URL_ERROR;
         int result = ta_url_parse(context, &(ta_url_input){span, NULL, TA_URL_NO_OVERRIDE}, &base);
         if (result != TA_URL_OK) return result;
     }
-    if (!ta_url_argument(state, arguments->url, &units) || !ta_url_points_of(context, (ta_url_source){units, true}, &span))
+    if (!ta_url_argument(state, arguments->url, &text) || !ta_url_points_of(context, (ta_url_source){text.units, true}, &span))
         return TA_URL_ERROR;
     return ta_url_parse(context, &(ta_url_input){span, arguments->has_base ? &base : NULL, TA_URL_NO_OVERRIDE}, url);
 }
@@ -1282,8 +1280,9 @@ static bool ta_params_list(ta_url_context *context, const ta_params_box *params,
         return ta_url_form_parse(context, ta_url_bytes(&url.query), list);
     }
     *list = (ta_url_list){0};
-    ta_bytes blob;
-    if (!ta_url_units(state, params->list, &blob)) return false;
+    ta_string_view text;
+    if (!ta_url_units(state, params->list, &text)) return false;
+    ta_bytes blob = text.units;
     for (size_t at = 0; at + 4 <= blob.length;) {
         ta_url_pair pair;
         ta_bytes *parts[2] = {&pair.name, &pair.value};
@@ -1593,8 +1592,9 @@ static bool ta_url_member(ta_tinyscript_executor *state, const ta_web_call *call
         id == TA_NATIVE_SET_URL_PASSWORD || id == TA_NATIVE_SET_URL_HOST || id == TA_NATIVE_SET_URL_HOSTNAME ||
         id == TA_NATIVE_SET_URL_PORT || id == TA_NATIVE_SET_URL_PATHNAME || id == TA_NATIVE_SET_URL_SEARCH || id == TA_NATIVE_SET_URL_HASH;
     if (!setter) return ta_url_get(&context, id, &url);
-    ta_bytes value;
-    if (!ta_url_argument(state, call->args.count ? call->args.values[0] : ta_pack_value(TA_VOID, 0), &value)) return false;
+    ta_string_view text;
+    if (!ta_url_argument(state, call->args.count ? call->args.values[0] : ta_pack_value(TA_VOID, 0), &text)) return false;
+    ta_bytes value = text.units;
     if (id == TA_NATIVE_SET_URL_HREF) {
         ta_url_span span;
         if (!ta_url_points_of(&context, (ta_url_source){value, true}, &span)) return false;
@@ -1619,8 +1619,9 @@ static bool ta_url_push_units(ta_tinyscript_executor *state, ta_bytes units)
  * when the list is serialized, and compare as they are). */
 static bool ta_url_entry_text(ta_url_context *context, ta_binary64 value, ta_bytes *units)
 {
-    ta_bytes text;
-    if (!ta_url_argument(context->state, value, &text)) return false;
+    ta_string_view view;
+    if (!ta_url_argument(context->state, value, &view)) return false;
+    ta_bytes text = view.units;
     /* USVString: a lone surrogate becomes U+FFFD now, so the entry is what was stored. */
     uint8_t *copy = ta_allocate(ta_heap_arena(context->state), text.length + 1, 1);
     if (!copy) return ta_runtime_error(context->state, TA_TINYSCRIPT_LIMIT);
@@ -1719,8 +1720,9 @@ static bool ta_params_construct(ta_tinyscript_executor *state, const ta_web_call
     } else if (kind == TA_RECORD && !ta_url_at_value(state, init)) {
         if (!ta_params_from_record(&context, init, &list)) return false;
     } else {
-        ta_bytes units;
-        if (!ta_url_argument(state, init, &units)) return false;
+        ta_string_view text;
+        if (!ta_url_argument(state, init, &text)) return false;
+        ta_bytes units = text.units;
         if (units.length >= 2 && units.data[0] == '?' && units.data[1] == 0) units = (ta_bytes){units.data + 2, units.length - 2};
         ta_url_text bytes = {0};
         if (!ta_url_utf8(&context, units, &bytes) || !ta_url_form_parse(&context, ta_url_bytes(&bytes), &list)) return false;

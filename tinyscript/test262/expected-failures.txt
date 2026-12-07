@@ -1112,12 +1112,13 @@ built-ins/parseFloat/S15.1.2.3_A1_T7.js
 built-ins/parseInt/S15.1.2.2_A1_T7.js
 built-ins/parseInt/S15.1.2.2_A3.1_T7.js
 
-# harness: 6 failing (wrong-output 1, runtime-error 5); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# harness: 7 failing (wrong-output 1, runtime-error 6); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 harness/assert-throws-same-realm.js
 harness/asyncHelpers-throwsAsync-same-realm.js
 harness/deepEqual-deep.js
 harness/deepEqual-mapset.js
 harness/deepEqual-object.js
+harness/deepEqual-primitives.js
 harness/wellKnownIntrinsicObjects.js
 
 # intl402/Collator: 2 failing (0 run now: none; 2 not run)

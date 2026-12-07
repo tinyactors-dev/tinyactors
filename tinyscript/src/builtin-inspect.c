@@ -139,13 +139,11 @@ static bool ta_inspect_string(ta_inspect *inspect, ta_bytes units)
     return ta_inspect_quote(inspect, (ta_bytes){units.data + 2 * start, units.length - 2 * start});
 }
 
-/* A string value's units; false when the value is no string. */
-static bool ta_inspect_text(const ta_inspect *inspect, ta_binary64 value, ta_bytes *units)
+/* A string value's units, read into the caller's view; false when the value is no string. A
+ * one-unit string's units live in the view itself, so they last as long as it does. */
+static bool ta_inspect_text(const ta_inspect *inspect, ta_binary64 value, ta_string_view *view)
 {
-    ta_string_view view;
-    if (ta_tag_kind(value.bits) != TA_STRING || !ta_string_view_at(inspect->state, ta_unpack_scalar(value), &view)) return false;
-    *units = view.units;
-    return true;
+    return ta_tag_kind(value.bits) == TA_STRING && ta_string_view_at(inspect->state, ta_unpack_scalar(value), view);
 }
 
 /* A primitive (quoted: a string inside a container), or String()'s text of a value the formatter
@@ -154,15 +152,15 @@ static bool ta_inspect_primitive(ta_inspect *inspect, ta_binary64 value)
 {
     ta_tinyscript_executor *state = inspect->state;
     uint8_t kind = ta_tag_kind(value.bits);
-    ta_bytes units;
-    if (kind == TA_STRING && ta_inspect_text(inspect, value, &units)) return ta_inspect_string(inspect, units);
+    ta_string_view text;
+    if (kind == TA_STRING && ta_inspect_text(inspect, value, &text)) return ta_inspect_string(inspect, text.units);
     if (kind == TA_NUMBER && value.number == 0 && 1 / value.number < 0) return ta_inspect_ascii(inspect, "-0");
     if (kind == TA_SYMBOL) {
         ta_symbol symbol;
         if (!ta_read_symbol(state, ta_unpack_scalar(value), &symbol)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         ta_binary64 description = {.bits = symbol.description};
         return ta_inspect_ascii(inspect, "Symbol(") &&
-            (!ta_inspect_text(inspect, description, &units) || ta_inspect_units(inspect, units)) && ta_inspect_ascii(inspect, ")");
+            (!ta_inspect_text(inspect, description, &text) || ta_inspect_units(inspect, text.units)) && ta_inspect_ascii(inspect, ")");
     }
     if (!ta_value_string(state, value)) return false;
     ta_string_view view;
@@ -185,13 +183,13 @@ static bool ta_inspect_lookup(const ta_inspect *inspect, ta_inspect_field proper
     return !ta_accessor_pair(inspect->state, value->bits, &accessor);
 }
 
-/* A function's name, own or inherited, as its units; empty when it has none. */
-static ta_bytes ta_inspect_name(const ta_inspect *inspect, ta_binary64 function)
+/* A function's name, own or inherited, as its units in `storage`; empty when it has none. */
+static ta_bytes ta_inspect_name(const ta_inspect *inspect, ta_binary64 function, ta_string_view *storage)
 {
     ta_binary64 name;
-    ta_bytes units = {0};
-    if (ta_inspect_lookup(inspect, (ta_inspect_field){function, TA_FIELD_NAME}, &name)) ta_inspect_text(inspect, name, &units);
-    return units;
+    if (!ta_inspect_lookup(inspect, (ta_inspect_field){function, TA_FIELD_NAME}, &name) || !ta_inspect_text(inspect, name, storage))
+        return (ta_bytes){0};
+    return storage->units;
 }
 
 static bool ta_inspect_callable(uint8_t kind)
@@ -205,13 +203,14 @@ static bool ta_inspect_function(ta_inspect *inspect, ta_binary64 function)
 {
     ta_tinyscript_executor *state = inspect->state;
     uint8_t callable = ta_tag_kind(function.bits) == TA_FUNCTION ? ta_function_info(state, function).callable_kind : 0;
-    ta_bytes name = ta_inspect_name(inspect, function);
+    ta_string_view name_text, super_text;
+    ta_bytes name = ta_inspect_name(inspect, function, &name_text);
     if (callable == TA_JS_CLASS || callable == TA_JS_DERIVED) {
         if (!ta_inspect_ascii(inspect, "[class ") ||
             !(name.length ? ta_inspect_units(inspect, name) : ta_inspect_ascii(inspect, "(anonymous)"))) return false;
         ta_binary64 parent;
         if (!ta_parent_of(state, function, &parent)) return false;
-        ta_bytes super_name = ta_inspect_callable(ta_tag_kind(parent.bits)) ? ta_inspect_name(inspect, parent) : (ta_bytes){0};
+        ta_bytes super_name = ta_inspect_callable(ta_tag_kind(parent.bits)) ? ta_inspect_name(inspect, parent, &super_text) : (ta_bytes){0};
         if (super_name.length && (!ta_inspect_ascii(inspect, " extends ") || !ta_inspect_units(inspect, super_name))) return false;
         return ta_inspect_ascii(inspect, "]");
     }
@@ -227,11 +226,13 @@ static bool ta_inspect_function(ta_inspect *inspect, ta_binary64 function)
 static bool ta_inspect_error(ta_inspect *inspect, ta_binary64 error)
 {
     ta_binary64 field;
+    ta_string_view name_text, message_text;
     ta_bytes name = ta_text("E\0r\0r\0o\0r\0"), message = {0};
     name.length = 10;
-    if (ta_inspect_lookup(inspect, (ta_inspect_field){error, TA_FIELD_NAME}, &field) && ta_tag_kind(field.bits) != TA_VOID &&
-        !ta_inspect_text(inspect, field, &name)) name = (ta_bytes){0};
-    if (ta_inspect_lookup(inspect, (ta_inspect_field){error, TA_FIELD_MESSAGE}, &field)) ta_inspect_text(inspect, field, &message);
+    if (ta_inspect_lookup(inspect, (ta_inspect_field){error, TA_FIELD_NAME}, &field) && ta_tag_kind(field.bits) != TA_VOID)
+        name = ta_inspect_text(inspect, field, &name_text) ? name_text.units : (ta_bytes){0};
+    if (ta_inspect_lookup(inspect, (ta_inspect_field){error, TA_FIELD_MESSAGE}, &field) && ta_inspect_text(inspect, field, &message_text))
+        message = message_text.units;
     return ta_inspect_ascii(inspect, "[") && ta_inspect_units(inspect, name) &&
         (!name.length || !message.length || ta_inspect_ascii(inspect, ": ")) && ta_inspect_units(inspect, message) &&
         ta_inspect_ascii(inspect, "]");
@@ -518,6 +519,7 @@ static unsigned ta_inspect_kind(const ta_inspect *inspect, ta_binary64 value)
  * enumerable property (a getter's is not read, but a typed array's, which names its element type). */
 typedef struct {
     ta_bytes name, tag;
+    ta_string_view name_text, tag_text; /* What name and tag point into when the chain gave them. */
     const char *fallback;
     unsigned kind; /* The value's kind (TA_INSPECT_*). */
     bool null_prototype, typed;
@@ -536,7 +538,7 @@ static bool ta_inspect_class_of(ta_inspect *inspect, ta_binary64 value, ta_inspe
     bool record = ta_tag_kind(value.bits) == TA_RECORD;
     if (!class->null_prototype && ta_inspect_lookup(inspect, (ta_inspect_field){parent, TA_FIELD_CONSTRUCTOR}, &constructor) &&
         ta_inspect_callable(ta_tag_kind(constructor.bits))) {
-        ta_bytes found = ta_inspect_name(inspect, constructor);
+        ta_bytes found = ta_inspect_name(inspect, constructor, &class->name_text);
         if (found.length) class->name = found;
     }
     /* The chain is searched from the value when it is a record, else from its prototype. */
@@ -544,8 +546,9 @@ static bool ta_inspect_class_of(ta_inspect *inspect, ta_binary64 value, ta_inspe
     ta_accessor_descriptor accessor;
     if (!class->typed && (record || !class->null_prototype) &&
         ta_chain_lookup(inspect->state, (ta_key_query){record ? value : parent, &key}, &tag.bits) &&
-        !ta_accessor_pair(inspect->state, tag.bits, &accessor))
-        ta_inspect_text(inspect, tag, &class->tag);
+        !ta_accessor_pair(inspect->state, tag.bits, &accessor) &&
+        ta_inspect_text(inspect, tag, &class->tag_text))
+        class->tag = class->tag_text.units;
     return true;
 }
 
@@ -621,14 +624,14 @@ static bool ta_inspect_base(ta_inspect *inspect, ta_binary64 value, const ta_ins
     if (kind == TA_INSPECT_BOXED) return ta_inspect_boxed(inspect, value, class);
     if (ta_inspect_prefixed(kind, class) && !ta_inspect_prefix(inspect, class, -1)) return false;
     const ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
-    ta_bytes units = {0};
     if (kind == TA_INSPECT_REGEXP) {
+        ta_string_view text;
         uint32_t regexp = object->value.ordinary.regexp;
         ta_binary64 source = {.bits = ta_regexp_fact(state, regexp, TA_REGEXP_FACT_SOURCE)};
         ta_binary64 flags = {.bits = ta_regexp_fact(state, regexp, TA_REGEXP_FACT_FLAGS)};
-        if (!ta_inspect_ascii(inspect, "/") || (ta_inspect_text(inspect, source, &units) && !ta_inspect_units(inspect, units)) ||
+        if (!ta_inspect_ascii(inspect, "/") || (ta_inspect_text(inspect, source, &text) && !ta_inspect_units(inspect, text.units)) ||
             !ta_inspect_ascii(inspect, "/")) return false;
-        return !ta_inspect_text(inspect, flags, &units) || ta_inspect_units(inspect, units);
+        return !ta_inspect_text(inspect, flags, &text) || ta_inspect_units(inspect, text.units);
     }
     double time = ((const ta_boxed_record *)object->value.ordinary.record)->primitive.number;
     if (!ta_date_string(state, time, TA_DATE_PART_ISO)) return false;
