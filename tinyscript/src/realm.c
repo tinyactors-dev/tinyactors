@@ -529,6 +529,8 @@ static ta_tinyscript_status ta_open_state(const ta_tinyscript_realm_request *req
     if (slot_count > (arena.capacity - arena.used) / sizeof *state->slots) return TA_TINYSCRIPT_LIMIT;
     ta_zero(state, offsetof(ta_tinyscript_executor, hot.values));
     ta_zero((uint8_t *)state + sizeof state->hot, offsetof(ta_tinyscript_executor, current) - sizeof state->hot);
+    /* The caches' entries are empty now; epoch 0 is the one an invalidated entry carries. */
+    state->layout_epoch = 1;
     state->workspace_start = setup.heap ? setup.heap : setup.record.data;
     state->slots = ta_allocate(&arena, slot_count * sizeof *state->slots, _Alignof(ta_binary64));
     if (!state->slots) return TA_TINYSCRIPT_LIMIT;
