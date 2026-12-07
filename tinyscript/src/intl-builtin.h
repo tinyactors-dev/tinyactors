@@ -6,7 +6,8 @@
 #include "builtin.h"
 #include "intl.h"
 
-typedef enum { TA_INTL_KIND_LOCALE = 1, TA_INTL_KIND_NUMBERFORMAT, TA_INTL_KIND_PLURALRULES, TA_INTL_KIND_DATETIMEFORMAT } ta_intl_kind;
+typedef enum { TA_INTL_KIND_LOCALE = 1, TA_INTL_KIND_NUMBERFORMAT, TA_INTL_KIND_PLURALRULES, TA_INTL_KIND_DATETIMEFORMAT,
+               TA_INTL_KIND_COLLATOR } ta_intl_kind;
 /* Every Intl object's first slots: its kind, then its locale (a String). */
 enum { TA_INTL_SLOT_KIND, TA_INTL_SLOT_LOCALE };
 
@@ -56,8 +57,9 @@ bool ta_intl_push_list(ta_tinyscript_executor *state, const ta_intl_list *list);
  * host has answered for a locale not cached, and whether it is a construction. */
 typedef struct { const ta_native_invocation *invocation; bool construct; } ta_intl_call;
 /* ResolveLocale's result (ECMA-402 9.2.7) with LookupMatcher: the locale, as ASCII, and its data,
- * a host's map, or null for the built-in "en". */
-typedef struct { ta_binary64 data; ta_bytes locale; } ta_intl_resolved;
+ * a host's map, or null for the built-in "en"; and the requested tag it matched, its u extension's
+ * keywords with it (empty when none matched). */
+typedef struct { ta_binary64 data; ta_bytes locale, tag; } ta_intl_resolved;
 typedef struct { const ta_intl_call *call; const ta_intl_list *requested; } ta_intl_negotiation;
 /* A string-keyed own property of a record, by its ASCII name: its value, or undefined. */
 typedef struct { double record; ta_bytes name; } ta_intl_field;
@@ -114,5 +116,9 @@ bool ta_intl_plural_method(ta_tinyscript_executor *state, const ta_native_invoca
 /* builtin-intl-date.c: Intl.DateTimeFormat. */
 bool ta_intl_date_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
 bool ta_intl_date_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
+
+/* builtin-intl-collator.c: Intl.Collator. */
+bool ta_intl_collator_construct(ta_tinyscript_executor *state, const ta_intl_call *call);
+bool ta_intl_collator_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation);
 
 #endif

@@ -63,4 +63,8 @@ Europe/Berlin RangeError
 UTC
 0</stdout></command>
   </case>
+  <case id="intl-collator">
+    <description>tests/intl-collator.js runs and prints what it should: Intl.Collator over CLDR's root collation, its options and the u extension's kf and kn, every expected order ICU's.</description>
+    <command args="run tests/intl-collator.js"><stdout>0</stdout></command>
+  </case>
 </cases>

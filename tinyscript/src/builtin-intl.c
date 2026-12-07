@@ -402,9 +402,10 @@ bool ta_intl_resume(ta_tinyscript_executor *state, ta_binary64 data)
 
 bool ta_intl_resolve(ta_tinyscript_executor *state, const ta_intl_negotiation *negotiation, ta_intl_resolved *out)
 {
-    *out = (ta_intl_resolved){ta_pack_value(TA_NULL, 0), ta_text("en")};
+    *out = (ta_intl_resolved){ta_pack_value(TA_NULL, 0), ta_text("en"), {0}};
     for (uint32_t i = 0; i < negotiation->requested->count; ++i) {
         ta_bytes base = ta_intl_base_tag(negotiation->requested->tags[i]);
+        out->tag = negotiation->requested->tags[i];
         if (ta_intl_builtin_locale(base)) return true;
         ta_binary64 data;
         if (!ta_intl_host_data(state, &(ta_intl_ask){negotiation->call, base}, &data)) return false;
@@ -421,6 +422,7 @@ bool ta_intl_resolve(ta_tinyscript_executor *state, const ta_intl_negotiation *n
         }
         return true;
     }
+    out->tag = (ta_bytes){0};
     return true;
 }
 
@@ -727,6 +729,10 @@ static const ta_intl_member ta_intl_date_members[] = {
     {TA_NATIVE_INTL_DATETIMEFORMAT_RESOLVEDOPTIONS, 0, NULL},
 };
 
+static const ta_intl_member ta_intl_collator_members[] = {
+    {0, TA_NATIVE_INTL_COLLATOR_COMPARE, "compare"}, {TA_NATIVE_INTL_COLLATOR_RESOLVEDOPTIONS, 0, NULL},
+};
+
 /* An Intl constructor's description: its prototype's members, its @@toStringTag, its static
  * supportedLocalesOf (0 for none), and whether a call without new constructs. */
 typedef struct {
@@ -746,6 +752,8 @@ static const ta_intl_constructor_entry ta_intl_constructors[] = {
      "Intl.PluralRules", TA_NATIVE_INTL_PLURALRULES_SUPPORTEDLOCALESOF, false},
     {TA_NATIVE_INTL_DATETIMEFORMAT, ta_intl_date_members, sizeof ta_intl_date_members / sizeof ta_intl_date_members[0],
      "Intl.DateTimeFormat", TA_NATIVE_INTL_DATETIMEFORMAT_SUPPORTEDLOCALESOF, true},
+    {TA_NATIVE_INTL_COLLATOR, ta_intl_collator_members, sizeof ta_intl_collator_members / sizeof ta_intl_collator_members[0],
+     "Intl.Collator", TA_NATIVE_INTL_COLLATOR_SUPPORTEDLOCALESOF, true},
 };
 
 static const ta_intl_constructor_entry *ta_intl_constructor_at(uint32_t native)
@@ -797,7 +805,8 @@ bool ta_intl_namespace(ta_tinyscript_executor *state, ta_record *global)
     if (!ta_new_record(state, ta_object_prototype(state), NULL)) return false;
     double handle = ta_pop(state);
     static const uint32_t members[] = {TA_NATIVE_INTL_GETCANONICALLOCALES, TA_NATIVE_INTL_SUPPORTEDVALUESOF, TA_NATIVE_INTL_LOCALE,
-                                       TA_NATIVE_INTL_NUMBERFORMAT, TA_NATIVE_INTL_PLURALRULES, TA_NATIVE_INTL_DATETIMEFORMAT};
+                                       TA_NATIVE_INTL_NUMBERFORMAT, TA_NATIVE_INTL_PLURALRULES, TA_NATIVE_INTL_DATETIMEFORMAT,
+                                       TA_NATIVE_INTL_COLLATOR};
     for (size_t i = 0; i < sizeof members / sizeof members[0]; ++i)
         if (!ta_hidden_field(state, ta_new_record_at(state, handle), (ta_property_entry){.key = ta_native_key(members[i]), .value = ta_pack_value(TA_NATIVE, members[i])}))
             return false;
@@ -823,6 +832,7 @@ bool ta_intl_construct(ta_tinyscript_executor *state, const ta_native_invocation
         case TA_NATIVE_INTL_NUMBERFORMAT: return ta_intl_number_construct(state, &call);
         case TA_NATIVE_INTL_PLURALRULES: return ta_intl_plural_construct(state, &call);
         case TA_NATIVE_INTL_DATETIMEFORMAT: return ta_intl_date_construct(state, &call);
+        case TA_NATIVE_INTL_COLLATOR: return ta_intl_collator_construct(state, &call);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }
@@ -866,7 +876,7 @@ bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *i
     }
     switch (id) {
         case TA_NATIVE_INTL_NUMBERFORMAT_SUPPORTEDLOCALESOF: case TA_NATIVE_INTL_PLURALRULES_SUPPORTEDLOCALESOF:
-        case TA_NATIVE_INTL_DATETIMEFORMAT_SUPPORTEDLOCALESOF:
+        case TA_NATIVE_INTL_DATETIMEFORMAT_SUPPORTEDLOCALESOF: case TA_NATIVE_INTL_COLLATOR_SUPPORTEDLOCALESOF:
             return ta_intl_supported_locales(state, &(ta_intl_call){invocation, false});
         case TA_NATIVE_INTL_GETCANONICALLOCALES: {
             ta_intl_list list;
@@ -879,5 +889,6 @@ bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *i
     if (id >= TA_NATIVE_INTL_NUMBERFORMAT_FORMAT && id <= TA_NATIVE_INTL_NUMBERFORMAT_BOUNDFORMAT) return ta_intl_number_method(state, invocation);
     if (id >= TA_NATIVE_INTL_PLURALRULES_SELECT && id <= TA_NATIVE_INTL_PLURALRULES_RESOLVEDOPTIONS) return ta_intl_plural_method(state, invocation);
     if (id >= TA_NATIVE_INTL_DATETIMEFORMAT_FORMAT && id <= TA_NATIVE_INTL_DATETIMEFORMAT_BOUNDFORMAT) return ta_intl_date_method(state, invocation);
+    if (id >= TA_NATIVE_INTL_COLLATOR_COMPARE && id <= TA_NATIVE_INTL_COLLATOR_BOUNDCOMPARE) return ta_intl_collator_method(state, invocation);
     return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
 }
