@@ -1883,18 +1883,26 @@ static bool ta_exported_twice(const ta_program *program, const ta_export_entry *
     return function != UINT32_MAX && program->functions[function].exported;
 }
 
-/* Whether the entry's imports reach source: the start evaluates it, and links it before anything
- * runs. A module only an import() reaches links when that import() runs. */
-bool ta_statically_reached(const ta_program *program, uint32_t entry, uint32_t source)
+/* Whether the start reaches source: the entry, the scripts, which all run, or what their imports
+ * reach; the start evaluates it, and links it before anything runs. A module only an import()
+ * reaches links when that import() runs. */
+bool ta_statically_reached(const ta_program *program, const ta_tinyscript_compile_request *request, uint32_t source)
 {
     uint32_t sources = program->source_capacity;
     bool *seen = ta_allocate(program->scratch, (size_t)sources + 1, _Alignof(bool));
-    uint32_t *work = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *work, _Alignof(uint32_t));
+    uint32_t *work = ta_allocate(program->scratch, ((size_t)sources + request->script_count + 1) * sizeof *work, _Alignof(uint32_t));
     if (!seen || !work) return true;
     ta_zero(seen, sources);
     uint32_t pending = 0;
-    work[pending++] = entry;
-    seen[entry] = true;
+    work[pending++] = request->entry_source;
+    seen[request->entry_source] = true;
+    for (uint32_t i = 0; i < request->script_count; ++i) {
+        uint32_t script = request->scripts[i].source;
+        if (script < sources && !seen[script]) {
+            seen[script] = true;
+            work[pending++] = script;
+        }
+    }
     while (pending) {
         uint32_t at = work[--pending];
         if (at == source) return true;
@@ -1909,7 +1917,7 @@ bool ta_statically_reached(const ta_program *program, uint32_t entry, uint32_t s
  * with it, and its own code is left out (ta_tree_evaluator, ta_tree_function). */
 static bool ta_link_error(ta_program *program, const ta_place *at, const char *message)
 {
-    if (ta_statically_reached(program, at->compilation->request->entry_source, at->source_index)) return ta_early_error(at, message);
+    if (ta_statically_reached(program, at->compilation->request, at->source_index)) return ta_early_error(at, message);
     if (!program->plans[at->source_index].link_error) program->plans[at->source_index].link_error = message;
     return true;
 }

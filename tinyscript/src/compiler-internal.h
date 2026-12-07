@@ -430,8 +430,8 @@ uint32_t ta_import_path(const ta_module_reader *reader, ta_specifier specifier, 
 bool ta_imports(const ta_module_reader *reader, const ta_syntax_node *statement);
 /* An import() call: its module read with the program, and the import recorded (ta_dynamic_import). */
 bool ta_read_dynamic_import(const ta_module_reader *reader, const ta_syntax_node *node);
-/* Whether the entry's static imports reach source (the start links and evaluates it). */
-bool ta_statically_reached(const ta_program *program, uint32_t entry, uint32_t source);
+/* Whether the start (the entry, the scripts) or their static imports reach source: the start links and evaluates it. */
+bool ta_statically_reached(const ta_program *program, const ta_tinyscript_compile_request *request, uint32_t source);
 /* An export statement: handled is set when it was all of the statement (no declaration follows). */
 bool ta_exports(const ta_module_reader *reader, const ta_syntax_node *statement, bool *handled);
 bool ta_add_export(const ta_module_reader *reader, ta_export_entry entry);

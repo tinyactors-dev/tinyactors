@@ -2145,11 +2145,7 @@ intl402/TypedArray/prototype/toLocaleString/calls-toLocaleString-number-elements
 # intl402: 1 failing (runtime-error 1); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 intl402/supportedLocalesOf-test-option-localeMatcher.js
 
-# language/block-scope: 2 failing (unsupported 2); most often test: outside the supported profile: not lowered yet: function_declaration
-language/block-scope/syntax/function-declarations/in-statement-position-case-expression-statement-list.js
-language/block-scope/syntax/function-declarations/in-statement-position-default-statement-list.js
-
-# language/comments: 6 failing (timeout 2, runtime-error 4); most often uncaught exception: SyntaxError: invalid source compiled at run time
+# language/comments: 6 failing (runtime-error 4, timeout 2); most often uncaught exception: SyntaxError: expected private_property_identifier or `}` here
 language/comments/S7.4_A5.js
 language/comments/S7.4_A6.js
 language/comments/hashbang/eval-indirect.js
@@ -2157,19 +2153,13 @@ language/comments/hashbang/eval.js
 language/comments/hashbang/no-line-separator.js
 language/comments/single-line-html-close-without-lt.js
 
-# language/eval-code: 20 failing (runtime-error 20); most often unsupported runtime operation: the source uses what compiling at run time does not support
+# language/eval-code: 14 failing (runtime-error 14); most often uncaught exception: Error: Expected a TypeError to be thrown but no exception was thrown at all
 language/eval-code/direct/global-env-rec-eval.js
 language/eval-code/direct/lex-env-heritage.js
-language/eval-code/direct/switch-case-decl-eval-source-is-strict-onlystrict.js
-language/eval-code/direct/switch-case-decl-onlystrict.js
-language/eval-code/direct/switch-dflt-decl-eval-source-is-strict-onlystrict.js
-language/eval-code/direct/switch-dflt-decl-onlystrict.js
 language/eval-code/indirect/always-non-strict.js
 language/eval-code/indirect/non-definable-global-function.js
 language/eval-code/indirect/non-definable-global-generator.js
 language/eval-code/indirect/non-definable-global-var.js
-language/eval-code/indirect/switch-case-decl-strict.js
-language/eval-code/indirect/switch-dflt-decl-strict.js
 language/eval-code/indirect/var-env-func-init-global-new.js
 language/eval-code/indirect/var-env-func-init-global-update-configurable.js
 language/eval-code/indirect/var-env-func-init-multi.js
@@ -2179,7 +2169,7 @@ language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
-# language/expressions: 143 failing (0 run now: none; 143 not run)
+# language/expressions: 138 failing (wrong-output 1, unsupported 92, runtime-error 45); most often test: outside the supported profile: import() of a specifier other than a string literal is not supported
 language/expressions/addition/S11.6.1_A2.2_T3.js
 language/expressions/async-arrow-function/prototype.js
 language/expressions/call/eval-spread-empty-leading.js
@@ -2201,14 +2191,9 @@ language/expressions/class/elements/private-derived-cls-direct-eval-contains-sup
 language/expressions/class/elements/private-derived-cls-direct-eval-contains-superproperty-2.js
 language/expressions/class/elements/private-direct-eval-err-contains-newtarget.js
 language/expressions/class/elements/private-fields-proxy-default-handler-throws.js
-language/expressions/class/elements/private-getter-is-not-a-own-property.js
-language/expressions/class/elements/private-setter-is-not-a-own-property.js
 language/expressions/class/elements/static-private-fields-proxy-default-handler-throws.js
 language/expressions/class/elements/static-private-methods-proxy-default-handler-throws.js
 language/expressions/class/elements/syntax/early-errors/grammar-private-field-on-object-destructuring.js
-language/expressions/class/restricted-properties.js
-language/expressions/class/subclass-builtins/subclass-BigInt64Array.js
-language/expressions/class/subclass-builtins/subclass-BigUint64Array.js
 language/expressions/class/subclass-builtins/subclass-Function.js
 language/expressions/coalesce/tco-pos-null.js
 language/expressions/coalesce/tco-pos-undefined.js
@@ -2324,17 +2309,11 @@ language/expressions/tco-pos.js
 language/expressions/this/S11.1.1_A4.1.js
 language/expressions/this/S11.1.1_A4.2.js
 
-# language/function-code: 2 failing (unsupported 2); most often test: outside the supported profile: not lowered yet: function_declaration
-language/function-code/switch-case-decl-onlystrict.js
-language/function-code/switch-dflt-decl-onlystrict.js
-
-# language/global-code: 4 failing (unsupported 2, runtime-error 2); most often uncaught exception: TypeError: Value is not callable
+# language/global-code: 2 failing (runtime-error 2); most often uncaught exception: SyntaxError: Conflicting global declaration
 language/global-code/script-decl-func.js
 language/global-code/script-decl-lex-restricted-global.js
-language/global-code/switch-case-decl-strict.js
-language/global-code/switch-dflt-decl-strict.js
 
-# language/identifiers: 56 failing (unsupported 56); most often prelude: outside the supported profile: too many script bindings
+# language/identifiers: 16 failing (unsupported 16); most often test: a function needs more than 4096 locals (its bindings and temporaries)
 language/identifiers/start-unicode-10.0.0-class-escaped.js
 language/identifiers/start-unicode-10.0.0-class.js
 language/identifiers/start-unicode-13.0.0-class-escaped.js
@@ -2381,7 +2360,7 @@ language/literals/string/unicode-escape-nls-err-single.js
 language/literals/string/unicode-escape-no-hex-err-double.js
 language/literals/string/unicode-escape-no-hex-err-single.js
 
-# language/module-code: 27 failing (unreadable-import 2, unsupported 19, runtime-error 6); most often test: outside the supported profile: import() in a program with top-level await is not supported
+# language/module-code: 27 failing (unreadable-import 2, runtime-error 6, unsupported 19); most often test: outside the supported profile: import() in a program with top-level await is not supported
 language/module-code/early-dup-export-star-as-dflt.js
 language/module-code/early-export-ill-formed-string.js
 language/module-code/export-expname-from-as-unpaired-surrogate.js
@@ -2420,18 +2399,8 @@ language/statementList/eval-class-regexp-literal.js
 language/statementList/eval-fn-regexp-literal-flags.js
 language/statementList/eval-fn-regexp-literal.js
 
-# language/statements: 108 failing (48 run now: unsupported 2, runtime-error 46; 60 not run); most often uncaught exception: SyntaxError: expected `||`, `??`, `?` or `,` here
-language/statements/await-using/initializer-Symbol.asyncDispose-called-at-end-of-forstatement.js
-language/statements/await-using/initializer-Symbol.asyncDispose-called-if-subsequent-initializer-throws-in-forstatement-head.js
-language/statements/await-using/initializer-Symbol.dispose-called-at-end-of-forstatement.js
-language/statements/await-using/initializer-Symbol.dispose-called-if-subsequent-initializer-throws-in-forstatement-head.js
-language/statements/await-using/syntax/await-using-invalid-assignment-next-expression-for.js
-language/statements/await-using/syntax/await-using-invalid-switchstatement-caseclause.js
-language/statements/await-using/syntax/await-using-invalid-switchstatement-defaultclause.js
+# language/statements: 79 failing (unsupported 3, runtime-error 76); most often uncaught exception: RangeError: Maximum call stack size exceeded
 language/statements/await-using/syntax/await-using-not-allowed-at-top-level-of-eval.js
-language/statements/await-using/syntax/await-using-outer-inner-using-bindings.js
-language/statements/await-using/syntax/with-initializer-case-expression-statement-list.js
-language/statements/await-using/syntax/with-initializer-default-statement-list.js
 language/statements/block/tco-stmt-list.js
 language/statements/block/tco-stmt.js
 language/statements/class/definition/prototype-getter.js
@@ -2482,41 +2451,24 @@ language/statements/class/subclass/builtin-objects/GeneratorFunction/regular-sub
 language/statements/class/subclass/builtin-objects/GeneratorFunction/super-must-be-called.js
 language/statements/do-while/S12.6.1_A7.js
 language/statements/do-while/tco-body.js
-language/statements/expression/S12.4_A1.js
 language/statements/for/tco-const-body.js
 language/statements/for/tco-let-body.js
 language/statements/for/tco-lhs-body.js
 language/statements/for/tco-var-body.js
 language/statements/function/13.0-12-s.js
 language/statements/function/13.0_4-17gs.js
-language/statements/generators/restricted-properties.js
 language/statements/if/tco-else-body.js
 language/statements/if/tco-if-body.js
 language/statements/labeled/tco.js
 language/statements/return/tco.js
-language/statements/switch/S12.11_A2_T1.js
-language/statements/switch/scope-lex-async-function.js
-language/statements/switch/scope-lex-async-generator.js
-language/statements/switch/scope-lex-generator.js
 language/statements/switch/tco-case-body-dflt.js
 language/statements/switch/tco-case-body.js
 language/statements/switch/tco-dftl-body.js
 language/statements/try/tco-catch-finally.js
 language/statements/try/tco-catch.js
 language/statements/try/tco-finally.js
-language/statements/using/global-use-before-initialization-in-declaration-statement.js
-language/statements/using/global-use-before-initialization-in-prior-statement.js
-language/statements/using/initializer-disposed-at-end-of-forstatement.js
-language/statements/using/initializer-disposed-if-subsequent-initializer-throws-in-forstatement-head.js
-language/statements/using/syntax/using-for-statement.js
 language/statements/using/syntax/using-for-using-of-of.js
-language/statements/using/syntax/using-invalid-assignment-next-expression-for.js
-language/statements/using/syntax/using-invalid-switchstatement-caseclause.js
-language/statements/using/syntax/using-invalid-switchstatement-defaultclause.js
 language/statements/using/syntax/using-not-allowed-at-top-level-of-eval.js
-language/statements/using/syntax/using-outer-inner-using-bindings.js
-language/statements/using/syntax/with-initializer-case-expression-statement-list.js
-language/statements/using/syntax/with-initializer-default-statement-list.js
 language/statements/variable/12.2.1-10-s.js
 language/statements/variable/12.2.1-16-s.js
 language/statements/variable/12.2.1-17-s.js
@@ -2527,8 +2479,6 @@ language/statements/variable/12.2.1-6-s.js
 language/statements/variable/12.2.1-9-s.js
 language/statements/while/S12.6.2_A7.js
 language/statements/while/tco-body.js
-language/statements/with/12.10.1-11gs.js
-language/statements/with/strict-script.js
 
 # language/types: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 language/types/reference/put-value-prop-base-primitive.js

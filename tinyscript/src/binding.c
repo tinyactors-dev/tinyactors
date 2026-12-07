@@ -1452,7 +1452,7 @@ static bool ta_settle_early_errors(ta_compilation *compilation, ta_program *prog
         uint32_t index = program->modules[offset];
         ta_module_plan *plan = &program->plans[index];
         if (!plan->has_early) continue;
-        if (ta_statically_reached(program, compilation->request->entry_source, index)) {
+        if (ta_statically_reached(program, compilation->request, index)) {
             ta_fail(compilation, TA_TINYSCRIPT_INVALID, plan->early);
             return false;
         }

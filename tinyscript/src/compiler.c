@@ -946,7 +946,7 @@ static ta_tinyscript_status ta_compile_module(const ta_compile_call *compile)
             compile->request->entry_source, 0, {0}};
     }
     if (status == TA_TINYSCRIPT_INVALID && program && program->dynamic_imports && diagnostic->source < program->source_capacity &&
-        !ta_statically_reached(program, compile->request->entry_source, diagnostic->source)) {
+        !ta_statically_reached(program, compile->request, diagnostic->source)) {
         diagnostic->message = "an import()ed module with an early error rejects its import(), which is not supported";
         status = TA_TINYSCRIPT_UNSUPPORTED;
     }
