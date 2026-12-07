@@ -114,10 +114,11 @@ static bool ta_commonjs_reexported(void *context, uint32_t index, ta_commonjs_re
     uint32_t target = ta_import_path(&reader, (ta_specifier){reexport->specifier, reexport->offset}, false);
     if (compilation->status != TA_TINYSCRIPT_OK) return false;
     reexport->commonjs = false;
+    reexport->target = target;
     for (const ta_source_shift *shift = compilation->shifts; target != UINT32_MAX && shift != NULL; shift = shift->next)
         if (shift->source == target) {
             /* One still being wrapped (a cycle) has no names yet, as Node's lexer finds none. */
-            *reexport = (ta_commonjs_reexport){reexport->specifier, reexport->offset, shift->names, shift->name_count, true};
+            *reexport = (ta_commonjs_reexport){reexport->specifier, reexport->offset, shift->names, shift->name_count, true, target};
             break;
         }
     return true;

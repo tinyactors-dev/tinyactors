@@ -258,12 +258,14 @@ typedef struct {
 } ta_lookup_table;
 
 struct ta_tree_trees;
+struct ta_cjs_frame;
 
 typedef struct {
     const ta_tinyscript_compile_request *request;
     struct ta_tree_trees *trees; /* The parsed trees a scan keeps for lowering (lower-tree.h). */
     ta_tinyscript_source *sources;
     ta_source_shift *shifts;
+    struct ta_cjs_frame *commonjs_frames; /* The CommonJS sources being wrapped, innermost first (commonjs.c). */
     ta_lookup_table *lookup; /* A resumable compile's answers, or NULL. */
     uint32_t source_count, supplied_arguments;
     ta_tinyscript_diagnostic *diagnostic;

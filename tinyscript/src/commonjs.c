@@ -381,8 +381,27 @@ static bool ta_cjs_json_specifier(const ta_cjs_lexer *lexer, uint32_t index)
         ta_equal((ta_bytes){lexer->text.data + token->end - 6, 5}, ta_text(".json"));
 }
 
+/* A CommonJS source being wrapped, on the compilation's stack of them: its requires are resolved in
+ * order (current is the one resolving), which wraps the CommonJS sources they name first. A require
+ * that names a source on the stack closes a cycle. Node runs a module's text until a require runs
+ * the module required, and a module required while it runs gives its exports so far; an import's
+ * module runs before its importer. So the edge into the cycle from the source it closes on (that
+ * source's current require) is an import defer, whose module runs when the require reads it; that
+ * source's module.exports is a live binding, and the require closing the cycle imports it by name,
+ * not through a namespace object, which is made once the module has run. A program without a cycle
+ * among its CommonJS modules imports as before. */
+enum { TA_CJS_IMPORT, TA_CJS_DEFER, TA_CJS_LIVE };
+
+typedef struct ta_cjs_frame {
+    struct ta_cjs_frame *next;
+    uint32_t index, current;
+    uint8_t *kinds; /* Per require, how it is imported: TA_CJS_IMPORT, TA_CJS_DEFER or TA_CJS_LIVE. */
+    bool live;
+} ta_cjs_frame;
+
 /* What the wrapper declares: the facts, each re-export's answer (ta_commonjs_reexport), and the
- * named exports, its own (the facts' names) first, then those its CommonJS re-exports add. */
+ * named exports, its own (the facts' names) first, then those its CommonJS re-exports add; which
+ * requires are deferred, and whether module.exports is live (ta_cjs_frame). */
 typedef struct {
     const ta_cjs_lexer *lexer;
     const ta_cjs_facts *facts;
@@ -390,6 +409,7 @@ typedef struct {
     const ta_commonjs_reexport *reexports;
     const ta_bytes *names;
     uint32_t own_count, name_count;
+    const ta_cjs_frame *frame;
 } ta_cjs_wrapping;
 
 /* Whether a name a re-export adds can be written between double quotes as it is. */
@@ -405,16 +425,23 @@ static void ta_cjs_write(ta_buffer *out, const ta_cjs_wrapping *wrapping, uint32
 {
     const ta_cjs_lexer *lexer = wrapping->lexer;
     const ta_cjs_facts *facts = wrapping->facts;
+    const ta_cjs_frame *frame = wrapping->frame;
     for (uint32_t k = 0; k < facts->requires.count; ++k) {
-        ta_cjs_put(out, ta_text("import * as __tinyscript_cjs_"));
+        uint8_t kind = frame->kinds ? frame->kinds[k] : TA_CJS_IMPORT;
+        ta_cjs_put(out, kind == TA_CJS_DEFER ? ta_text("import defer * as __tinyscript_cjs_") :
+                        kind == TA_CJS_LIVE ? ta_text("import { \"module.exports\" as __tinyscript_cjs_") :
+                        ta_text("import * as __tinyscript_cjs_"));
         ta_cjs_put_number(out, k);
-        ta_cjs_put(out, ta_text(" from "));
+        ta_cjs_put(out, kind == TA_CJS_LIVE ? ta_text(" } from ") : ta_text(" from "));
         ta_cjs_put_key(out, lexer, facts->requires.items[k]);
         if (ta_cjs_json_specifier(lexer, facts->requires.items[k])) ta_cjs_put(out, ta_text(" with { type: \"json\" }"));
         ta_cjs_put(out, ta_text("; "));
     }
-    ta_cjs_put(out, ta_text("const __tinyscript_cjs = { exports: {} }; "
-                            "function __tinyscript_cjs_value(namespace) { return \"module.exports\" in namespace ? "
+    ta_cjs_put(out, frame->live ?
+        ta_text("var __tinyscript_cjs_exports = {}; const __tinyscript_cjs = { get exports() { return __tinyscript_cjs_exports; }, "
+                "set exports(value) { __tinyscript_cjs_exports = value; } }; ") :
+        ta_text("const __tinyscript_cjs = { exports: {} }; "));
+    ta_cjs_put(out, ta_text("function __tinyscript_cjs_value(namespace) { return \"module.exports\" in namespace ? "
                             "namespace[\"module.exports\"] : namespace; } "
                             "const __tinyscript_cjs_require = function require(specifier) { switch (specifier) { "));
     for (uint32_t k = 0; k < facts->requires.count; ++k) {
@@ -425,6 +452,10 @@ static void ta_cjs_write(ta_buffer *out, const ta_cjs_wrapping *wrapping, uint32
             ta_cjs_put(out, ta_text("__tinyscript_cjs_"));
             ta_cjs_put_number(out, k);
             ta_cjs_put(out, ta_text(".default; "));
+        } else if (frame->kinds && frame->kinds[k] == TA_CJS_LIVE) {
+            ta_cjs_put(out, ta_text("__tinyscript_cjs_"));
+            ta_cjs_put_number(out, k);
+            ta_cjs_put(out, ta_text("; "));
         } else {
             ta_cjs_put(out, ta_text("__tinyscript_cjs_value(__tinyscript_cjs_"));
             ta_cjs_put_number(out, k);
@@ -449,8 +480,8 @@ static void ta_cjs_write(ta_buffer *out, const ta_cjs_wrapping *wrapping, uint32
     ta_cjs_put_string(out, name);
     ta_cjs_put(out, ta_text(", "));
     ta_cjs_put_string(out, (ta_bytes){name.data, folder != 0 ? folder - 1 : 0});
-    ta_cjs_put(out, ta_text(");\nconst __tinyscript_cjs_exports = __tinyscript_cjs.exports;\n"
-                            "export { __tinyscript_cjs_exports as default, __tinyscript_cjs_exports as \"module.exports\" };\n"));
+    ta_cjs_put(out, frame->live ? ta_text(");\n") : ta_text(");\nconst __tinyscript_cjs_exports = __tinyscript_cjs.exports;\n"));
+    ta_cjs_put(out, ta_text("export { __tinyscript_cjs_exports as default, __tinyscript_cjs_exports as \"module.exports\" };\n"));
     for (uint32_t k = 0; k < facts->names.count; ++k) {
         uint32_t token = facts->names.items[k];
         ta_bytes text = ta_cjs_value(lexer, token);
@@ -508,6 +539,39 @@ bool ta_commonjs_wrap(ta_compilation *compilation, const ta_commonjs_source *sou
         place.offset = lexer.tokens[facts.refused].start;
         return ta_error(&place, facts.why), false;
     }
+    /* Each require resolved, on the stack of sources being wrapped (ta_cjs_frame). */
+    uint32_t requires = facts.requires.count;
+    ta_cjs_frame frame = {compilation->commonjs_frames, source->index, 0, NULL, false};
+    uint32_t *targets = requires ? ta_allocate(&compilation->arena, requires * sizeof *targets, _Alignof(uint32_t)) : NULL;
+    if (requires && (targets == NULL || (frame.kinds = ta_allocate(&compilation->arena, requires, 1)) == NULL))
+        return ta_limit(&place, "CommonJS module exceeds compilation workspace"), false;
+    if (requires) ta_zero(frame.kinds, requires);
+    compilation->commonjs_frames = &frame;
+    for (uint32_t k = 0; k < requires; ++k) {
+        targets[k] = UINT32_MAX;
+        if (ta_cjs_json_specifier(&lexer, facts.requires.items[k])) continue;
+        const ta_cjs_token *token = &lexer.tokens[facts.requires.items[k]];
+        ta_commonjs_reexport asked = {{lexer.text.data + token->start, token->end - token->start}, token->start, NULL, 0, false, UINT32_MAX};
+        frame.current = k;
+        if (!source->reexport(source->context, source->index, &asked)) {
+            compilation->commonjs_frames = frame.next;
+            return false;
+        }
+        targets[k] = asked.target;
+        for (ta_cjs_frame *on = &frame; on != NULL && asked.commonjs; on = on->next)
+            if (on->index == asked.target) {
+                on->live = true;
+                if (on != &frame) on->kinds[on->current] = TA_CJS_DEFER;
+                frame.kinds[k] = TA_CJS_LIVE;
+                break;
+            }
+    }
+    compilation->commonjs_frames = frame.next;
+    /* Every require of a module one require defers or imports by name is imported the same way: an
+     * import of it would run it first, or read its namespace object before it is made. */
+    for (uint32_t k = 0; k < requires; ++k)
+        for (uint32_t j = 0; frame.kinds[k] != TA_CJS_IMPORT && j < requires; ++j)
+            if (targets[j] == targets[k]) frame.kinds[j] = frame.kinds[k];
     /* Each re-export asked of the importer, then the names: the module's own, and the plain ones
      * its CommonJS re-exports declare that it does not. */
     uint32_t reexports = facts.reexports.count, total = facts.names.count;
@@ -515,7 +579,7 @@ bool ta_commonjs_wrap(ta_compilation *compilation, const ta_commonjs_source *sou
     if (reexports && answers == NULL) return ta_limit(&place, "CommonJS module exceeds compilation workspace"), false;
     for (uint32_t k = 0; k < reexports; ++k) {
         const ta_cjs_token *token = &lexer.tokens[facts.reexports.items[k]];
-        answers[k] = (ta_commonjs_reexport){{lexer.text.data + token->start, token->end - token->start}, token->start, NULL, 0, false};
+        answers[k] = (ta_commonjs_reexport){{lexer.text.data + token->start, token->end - token->start}, token->start, NULL, 0, false, UINT32_MAX};
         if (!source->reexport(source->context, source->index, &answers[k])) return false;
         if (answers[k].commonjs) total += answers[k].name_count;
     }
@@ -530,7 +594,7 @@ bool ta_commonjs_wrap(ta_compilation *compilation, const ta_commonjs_source *sou
             for (uint32_t i = 0; i < count && !known; ++i) known = ta_equal(names[i], added);
             if (!known) names[count++] = added;
         }
-    ta_cjs_wrapping wrapping = {&lexer, &facts, name, source->text, answers, names, facts.names.count, count};
+    ta_cjs_wrapping wrapping = {&lexer, &facts, name, source->text, answers, names, facts.names.count, count, &frame};
     uint32_t shift = 0;
     ta_buffer measure = {NULL, 0, 0};
     ta_cjs_write(&measure, &wrapping, &shift);

@@ -378,7 +378,14 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
         }
         /* The module's statements and its bindings' initializers, lowered from its tree. */
         ta_place r = {compilation, p->sources[top->source], top->source, 0};
-        if (p->plans[top->source].first && !ta_tree_module(unit, &r, &body)) return false;
+        const ta_module_plan *plan = &p->plans[top->source];
+        if (plan->evaluated && plan->evaluator) {
+            /* One an import defer may evaluate first (ta_plan_dynamic_imports): its evaluator, once. */
+            ta_start_tree tree;
+            ta_ir *ir = ta_start_begin(&tree, &body, TA_VOID);
+            uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = plan->evaluator - 1, .type = TA_DYNAMIC});
+            if (!ta_start_write(&tree, ta_ir_drop(ir, (ta_ir_drop_fields){.value = call}))) return false;
+        } else if (plan->first && !ta_tree_module(unit, &r, &body)) return false;
         /* Its importers run from the reaction job its fulfilled evaluation queues
          * (AsyncModuleExecutionFulfilled, 16.2.1.5.3.4), after the jobs it queued: one await. */
         if (p->plans[top->source].awaits && depth > 1 && !ta_start_await(&body)) return false;

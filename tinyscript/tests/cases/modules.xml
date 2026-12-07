@@ -878,6 +878,24 @@ export async function main() {
     <command args="run defer-throws/checkout.js"><stdout>["SyntaxError"]</stdout></command>
     <command args="run --target wasm-host defer-throws/checkout.js"><stdout>["SyntaxError"]</stdout></command>
   </case>
+  <case id="import-defer-early-read">
+    <description>A deferred namespace read before the start reaches its module, which another module imports eagerly, evaluates the module then, and the start does not evaluate it again.</description>
+    <file name="defer-early/reader.js">import defer * as order from "./order.js";
+export function read() { return order.total; }</file>
+    <file name="defer-early/early.js">import { read } from "./reader.js";
+globalThis.events.push("early read " + read());</file>
+    <file name="defer-early/order.js">globalThis.events.push("order evaluated");
+export const total = 42;</file>
+    <file name="defer-early/late.js">import { total } from "./order.js";
+globalThis.events.push("late " + total);</file>
+    <file name="defer-early/setup.js">globalThis.events = [];</file>
+    <file name="defer-early/main.js">import "./setup.js";
+import "./early.js";
+import "./late.js";
+export function main() { return globalThis.events; }</file>
+    <command args="run defer-early/main.js"><stdout>["order evaluated","early read 42","late 42"]</stdout></command>
+    <command args="run --target wasm-host defer-early/main.js"><stdout>["order evaluated","early read 42","late 42"]</stdout></command>
+  </case>
   <case id="dynamic-import-candidates">
     <description>--import-candidates DIR adds DIR's modules to what a computed import() can name, though no import reaches them: each evaluates when an import() names it, its own imports first. One whose imports do not link rejects with a SyntaxError and evaluates nothing, so a later import() of a module it imports still evaluates; one with a top-level await, and a name outside the candidates, reject with a TypeError, as for a module the program lacks. Without the flag only the program's modules count.</description>
     <file name="candidates/main.js">const settle = (p) =&gt; p.then((ns) =&gt; Object.keys(ns).sort().join("+"), (e) =&gt; e.constructor.name);
@@ -1148,6 +1166,31 @@ module.exports = require(name);
     <file name="commonjs/esm/package.json">{"type": "module"}</file>
     <file name="commonjs/esm/typed.js">try { module.exports = 1; } catch (error) { console.log(error.name); }</file>
     <command args="run commonjs/esm/typed.js"><stdout>ReferenceError</stdout></command>
+  </case>
+  <case id="commonjs-require-cycle">
+    <description>CommonJS modules that require each other, as Node runs them: the first runs until its require of the second, which runs and gets the first's module.exports so far; then the first goes on. A module that also requires both, after, gets both done.</description>
+    <file name="cjs-cycle/node_modules/catalog/package.json">{"name": "catalog", "main": "index.js"}</file>
+    <file name="cjs-cycle/node_modules/catalog/index.js">const Order = require("./order");
+const Payment = require("./payment");
+module.exports = { Order, Payment, log: require("./log") };</file>
+    <file name="cjs-cycle/node_modules/catalog/log.js">module.exports = [];</file>
+    <file name="cjs-cycle/node_modules/catalog/order.js">const log = require("./log");
+class Order { pay() { return new (require("./payment"))(this); } }
+module.exports = Order;
+const Payment = require("./payment");
+log.push("order body, payment is " + typeof Payment);</file>
+    <file name="cjs-cycle/node_modules/catalog/payment.js">const log = require("./log");
+class Payment { constructor(order) { this.order = order; } }
+module.exports = Payment;
+const Order = require("./order");
+log.push("payment body, order is " + typeof Order);</file>
+    <file name="cjs-cycle/main.js">import catalog from "catalog";
+export function main() {
+  const payment = new catalog.Order().pay();
+  return [...catalog.log, payment instanceof catalog.Payment, payment.order instanceof catalog.Order];
+}</file>
+    <command args="run cjs-cycle/main.js"><stdout>["payment body, order is function","order body, payment is function",true,true]</stdout></command>
+    <command args="run --target wasm-host cjs-cycle/main.js"><stdout>["payment body, order is function","order body, payment is function",true,true]</stdout></command>
   </case>
   <case id="dynamic-import-early-error">
     <description>An early error in a module only an import() reaches rejects that import() with a SyntaxError.</description>

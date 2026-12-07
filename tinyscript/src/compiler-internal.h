@@ -384,6 +384,7 @@ typedef struct {
     const ta_bytes *names;
     uint32_t name_count;
     bool commonjs;
+    uint32_t target; /* The source the specifier names, UINT32_MAX for none. */
 } ta_commonjs_reexport;
 /* A source read for an import, and how to ask whether its package's type is "module" (asked only of a
  * .js source that looks CommonJS) and what a re-export names. */

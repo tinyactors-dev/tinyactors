@@ -1629,6 +1629,33 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
         for (const ta_dependency *d = program->plans[source].dependency; d; d = d->next)
             if (!started[d->source]) { started[d->source] = true; work[pending++] = d->source; }
     }
+    /* A module the start evaluates that an import defer names, and what it imports, gets an evaluator
+     * and a flag too: a read of its deferred namespace before the start reaches it evaluates it then
+     * (EnsureDeferredNamespaceEvaluation), and the start calls the evaluator in its place. */
+    for (uint32_t d = 0; d < sources; ++d) {
+        uint32_t deferred = program->plans[d].deferred;
+        if (!deferred || !started[deferred - 1]) continue;
+        /* The namespace module the deferred namespace's evaluator is, when the start evaluates it too. */
+        uint32_t namespace = program->namespace_module ? program->namespace_module[deferred - 1] : 0;
+        pending = 0;
+        work[pending++] = namespace && started[namespace - 1] ? namespace - 1 : deferred - 1;
+        while (pending) {
+            uint32_t source = work[--pending];
+            ta_module_plan *plan = &program->plans[source];
+            if (plan->evaluated || !started[source]) continue;
+            if (!plan->evaluator) {
+                if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&place, "functions exceed compilation workspace");
+                uint32_t end = (uint32_t)compilation->sources[source].text.length;
+                program->functions[program->function_count++] = (ta_function){.source = source, .name = ta_text("import"),
+                    .result_type = TA_DYNAMIC, .evaluator = TA_EVALUATOR_MODULE, .callable_kind = TA_JS_CALLABLE,
+                    .end = end, .text_end = end};
+                plan->evaluator = program->function_count;
+            }
+            plan->evaluated = program->binding_count + ++program->flag_count;
+            for (const ta_dependency *dep = plan->dependency; dep; dep = dep->next)
+                if (started[dep->source] && !program->plans[dep->source].evaluated) work[pending++] = dep->source;
+        }
+    }
     /* What each import() reaches beyond it gets an evaluator, and a flag; a namespace module always
      * gets one, since it is what the import() calls. */
     /* A computed import() can name any module's namespace module (ta_computed_import_targets): those

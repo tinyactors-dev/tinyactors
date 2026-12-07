@@ -609,7 +609,7 @@ language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
-# language/expressions: 40 failing (1 run now: runtime-error 1; 39 not run); most often unsupported runtime operation: constructing a subclass of Function
+# language/expressions: 35 failing (10 run now: wrong-output 1, unsupported 7, runtime-error 2; 25 not run); most often test: outside the supported profile: import() of a module with top-level await is not supported
 language/expressions/async-arrow-function/prototype.js
 language/expressions/call/eval-spread-empty-leading.js
 language/expressions/call/eval-spread-empty-trailing.js
@@ -654,13 +654,12 @@ language/global-code/script-decl-lex-restricted-global.js
 language/identifiers/start-unicode-10.0.0-class-escaped.js
 language/identifiers/start-unicode-10.0.0-class.js
 
-# language/import: 45 failing (runtime-error 35, unsupported 10); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# language/import: 44 failing (runtime-error 34, unsupported 10); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 language/import/dup-bound-names.js
 language/import/import-defer/deferred-namespace-object/identity.js
 language/import/import-defer/errors/get-other-while-dep-evaluating-async/main.js
 language/import/import-defer/errors/get-other-while-dep-evaluating/main.js
 language/import/import-defer/errors/get-other-while-evaluating-async/main.js
-language/import/import-defer/errors/get-other-while-evaluating/main.js
 language/import/import-defer/errors/get-self-while-evaluating-async/main.js
 language/import/import-defer/errors/get-self-while-evaluating.js
 language/import/import-defer/errors/module-throws/defer-import-after-evaluation.js
