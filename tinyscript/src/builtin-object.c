@@ -606,6 +606,40 @@ bool ta_to_descriptor(ta_tinyscript_executor *state, ta_binary64 input, ta_descr
         TA_FIELD_WRITABLE, TA_FIELD_GET, TA_FIELD_SET};
     if (!ta_object_type(ta_tag_kind(input.bits)))
         return ta_language_error(state, TA_ERROR_TYPEERROR, "Property descriptor must be an object");
+    /* An ordinary record whose six names are data properties, its own or on its chain, or absent:
+     * HasProperty and Get run no guest code then, so they are answered by lookups. An accessor, or a
+     * Proxy on the chain (ta_proxy_on_chain), leaves it to the steps below, which read nothing yet. */
+    const ta_record *record = ta_tag_kind(input.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(input)) : NULL;
+    if (record) {
+        uint64_t found[TA_DESC_COUNT];
+        unsigned present = 0;
+        for (unsigned field = 0; field < TA_DESC_COUNT; ++field) {
+            ta_key key = ta_fixed_key(names[field]);
+            if (!ta_record_lookup(state, (ta_record_key){record, &key}, &found[field])) continue;
+            if (ta_tag_kind(found[field]) == TA_ACCESSOR) { present = UINT32_MAX; break; }
+            present |= 1u << field;
+        }
+        if (present != UINT32_MAX) {
+            for (unsigned field = 0; field < TA_DESC_COUNT; ++field) {
+                if (!(present & 1u << field)) continue;
+                ta_binary64 value = {.bits = found[field]};
+                uint8_t kind = ta_tag_kind(value.bits);
+                if (field == TA_DESC_ENUMERABLE || field == TA_DESC_CONFIGURABLE || field == TA_DESC_WRITABLE) {
+                    if (kind != TA_BOOLEAN) {
+                        if (!ta_push_slot(state, value) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
+                        value = ta_pack_value(TA_BOOLEAN, ta_pop(state));
+                    }
+                } else if ((field == TA_DESC_GET || field == TA_DESC_SET) && kind != TA_VOID && kind != TA_NATIVE && kind != TA_FUNCTION)
+                    return ta_language_error(state, TA_ERROR_TYPEERROR, "Accessor must be callable or undefined");
+                out->values[field] = value;
+                out->fields |= 1u << field;
+            }
+            if ((ta_desc_has(out, TA_DESC_GET) || ta_desc_has(out, TA_DESC_SET)) &&
+                (ta_desc_has(out, TA_DESC_VALUE) || ta_desc_has(out, TA_DESC_WRITABLE)))
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Descriptor mixes data and accessor properties");
+            return true;
+        }
+    }
     for (unsigned field = 0; field < TA_DESC_COUNT; ++field) {
         ta_binary64 name = ta_pack_value(TA_STRING, names[field]);
         if (!ta_push_slot(state, name) || !ta_push_slot(state, input) ||
