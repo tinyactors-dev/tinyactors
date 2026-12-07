@@ -220,7 +220,8 @@ copied in one step, any other is read an index per step, a hole's chain in C and
 request. The value holds the spread array, its next index and its length, read once as a request when
 it is guest code. A proxy is read through its traps: the handler's `has` is read and called with the
 target and the index as a String (its invariants are not checked), and a present index is read with
-`Reflect.get`. A proxy without a `has` trap whose target is a proxy again is refused.
+`Reflect.get`. A proxy without a `has` trap whose target is a proxy again asks that target with
+`Reflect.has`, a request.
 
 ## Typed arrays' callback methods
 

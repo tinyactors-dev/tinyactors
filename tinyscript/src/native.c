@@ -532,11 +532,11 @@ static bool ta_native_proxy(ta_tinyscript_executor *state, const ta_native_invoc
     ta_native_arguments args = invocation->args;
     bool receiver = ta_proxy_object(state, invocation->receiver) && !construct;
     if (id == TA_NATIVE_STATIC_ARRAY_ISARRAY) {
-        const ta_object *proxy = ta_proxy_object(state, args.values[0]);
-        if (!proxy) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-        if (ta_tag_kind(proxy->value.proxy.handler.bits) == TA_NULL)
-            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform 'IsArray' on a proxy that has been revoked");
-        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(proxy->value.proxy.target.bits) == TA_ARRAY));
+        ta_binary64 value = args.values[0]; /* IsArray asks each target down a chain of proxies. */
+        for (const ta_object *proxy; (proxy = ta_proxy_object(state, value)) != NULL; value = proxy->value.proxy.target)
+            if (ta_tag_kind(proxy->value.proxy.handler.bits) == TA_NULL)
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform 'IsArray' on a proxy that has been revoked");
+        return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_tag_kind(value.bits) == TA_ARRAY));
     }
     static const uint16_t keepers[] = {
         TA_NATIVE_GLOBAL_PROXY, TA_NATIVE_PROXY_SLOTS, TA_NATIVE_STATIC_PROXY_REVOCABLE, TA_NATIVE_PROXY_REVOKE, TA_NATIVE_STATIC_OBJECT_IS, TA_NATIVE_ARRAY_APPEND, TA_NATIVE_PROTO_ARRAY_UNSHIFT, TA_NATIVE_ARRAY_INCLUDES, TA_NATIVE_ARRAY_INDEX_OF,
@@ -1332,20 +1332,32 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_temporal_native(id)) &&
         !(ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_intl_native(id) && ta_intl_takes_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}))) {
         if (id == TA_NATIVE_STATIC_REFLECT_GET && !construct && !truth_result && count && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
-            ta_proxy_object(state, args.values[0]) && (count < 3 || args.values[2].bits == args.values[0].bits)) {
-            /* Reflect.get(proxy, key) with the proxy as its receiver: the property read, whose get trap runs on
-             * a guest frame (chord's tracker reads its node marker through its proxies this way). */
-            ta_binary64 target = args.values[0], key = count > 1 ? args.values[1] : ta_pack_value(TA_VOID, 0);
+            ta_proxy_object(state, args.values[0])) {
+            /* Reflect.get(proxy, key[, receiver]): the property read, whose get trap runs on a guest frame
+             * (chord's tracker reads its node marker through its proxies this way). Another receiver
+             * (a get trap forwarding to a proxy target) goes to the trap, or to the target's getters. */
+            ta_binary64 target = args.values[0], undefined = ta_pack_value(TA_VOID, 0), key = count > 1 ? args.values[1] : undefined;
             state->hot.value_count = base;
-            return ta_push_slot(state, target) && ta_push_slot(state, key) && ta_vm_property_on(state, TA_INTRINSIC_PROPERTY_READ, NULL);
+            if (count < 3 || args.values[2].bits == target.bits)
+                return ta_push_slot(state, target) && ta_push_slot(state, key) && ta_vm_property_on(state, TA_INTRINSIC_PROPERTY_READ, NULL);
+            ta_accessor_call call = {0};
+            return ta_proxy_access(state, &(ta_proxy_request){TA_INTRINSIC_PROPERTY_READ, target, key, undefined, args.values[2], true}, &call) &&
+                ta_complete_access(state, &call);
         }
         if (id == TA_NATIVE_STATIC_REFLECT_HAS && !construct && !truth_result && count > 1 && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
             ta_proxy_object(state, args.values[0]) && !ta_proxy_object(state, args.values[1])) {
             /* Reflect.has(proxy, key): the in operator, whose has trap runs on a guest frame (an array
              * method's HasProperty of a proxy receiver, visit.c). */
             ta_binary64 target = args.values[0], key = args.values[1];
+            uint32_t frames = state->frame_count;
             state->hot.value_count = base;
-            return ta_push_slot(state, key) && ta_push_slot(state, target) && ta_vm_property_on(state, TA_INTRINSIC_PROPERTY_HAS, NULL);
+            if (!ta_push_slot(state, key) || !ta_push_slot(state, target) || !ta_vm_property_on(state, TA_INTRINSIC_PROPERTY_HAS, NULL)) return false;
+            if (state->frame_count > frames) { /* The trap's frame answers a boolean when it returns. */
+                ta_frame *trap = ta_frame_at(state, frames);
+                trap->return_mode = (uint8_t)(TA_RETURN_REFLECT_HAS | (trap->return_mode & TA_TRAP_CHECKED));
+                return true;
+            }
+            return ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_pop(state) != 0)); /* The in operator's raw truth. */
         }
         if (id == TA_NATIVE_STATIC_REFLECT_SET && !construct && !truth_result && count && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
             ta_proxy_object(state, args.values[0]) && (count < 4 || args.values[3].bits == args.values[0].bits)) {

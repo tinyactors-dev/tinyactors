@@ -7,7 +7,7 @@
  * the invariants against the target are checked in C. The composed listings request Reflect.ownKeys
  * and Reflect.getOwnPropertyDescriptor of the proxy, each a listing driver of its own, then
  * Reflect.get for values. A descriptor's key that is an object is converted first, as String(key),
- * a request. (A proxy's target is never a proxy: new Proxy refuses one, proxy.c.) */
+ * a request. A proxy target with no trap between lists by its own traps, a request of the same listing. */
 #include "runtime.h"
 
 /* The operands: the proxy; the key (one descriptor's, or the composed listing's current key); the
@@ -21,6 +21,7 @@ enum {
     TA_LISTING_START, TA_LISTING_KEYS_TRAP, TA_LISTING_KEYS_ANSWER, TA_LISTING_KEYS_LENGTH, TA_LISTING_KEYS_NUMBER, TA_LISTING_KEYS_ELEMENT,
     TA_LISTING_FIELDS_TRAP, TA_LISTING_FIELDS_ANSWER, TA_LISTING_FIELDS_HAS, TA_LISTING_FIELDS_GOT,
     TA_LISTING_ALL_KEYS, TA_LISTING_ALL_DESCRIPTOR, TA_LISTING_ALL_VALUE, TA_LISTING_KEY_CONVERT, TA_LISTING_KEY_CONVERTED,
+    TA_LISTING_FORWARDED,
 };
 /* ToPropertyDescriptor's fields in the order it reads them; the fields array holds, per field,
  * whether it is present and its value. */
@@ -460,6 +461,12 @@ bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
             bool keys = input->step == TA_LISTING_KEYS_TRAP;
             uint8_t type = ta_tag_kind(value.bits);
             if (type == TA_VOID || type == TA_NULL) {
+                if (ta_proxy_object(state, target)) { /* A proxy target lists by its own traps: a request of the same listing. */
+                    const ta_binary64 arguments[2] = {target, locals[TA_LISTING_KEY]};
+                    return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, keys ?
+                        TA_NATIVE_STATIC_REFLECT_OWNKEYS : TA_NATIVE_STATIC_REFLECT_GETOWNPROPERTYDESCRIPTOR),
+                        ta_pack_value(TA_VOID, 0), arguments, keys ? 1 : 2, TA_LISTING_FORWARDED});
+                }
                 if (keys) {
                     if (!ta_push_slot(state, target) || !ta_enumerate(state, TA_INTRINSIC_REFLECT_KEYS)) return false;
                     return ta_driver_return(state, driver, ta_pack_value(TA_ARRAY, ta_pop(state)));
@@ -499,6 +506,7 @@ bool ta_listing_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_
             return ta_listing_keys_next(state, driver);
         }
         case TA_LISTING_FIELDS_ANSWER: return ta_listing_fields_answer(state, driver, value);
+        case TA_LISTING_FORWARDED: return ta_driver_return(state, driver, value);
         case TA_LISTING_FIELDS_HAS: {
             bool present;
             if (!ta_listing_truth(state, value, &present)) return false;

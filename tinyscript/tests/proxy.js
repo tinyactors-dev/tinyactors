@@ -254,5 +254,18 @@ export function main() {
   if (sortLog.join() !== "set 0,set 1,set 2,delete 3") return 47;
   try { new Proxy([2, 1], {set() { return false; }}).sort((a, b) => a - b); return 48; } catch (error) { if (!(error instanceof TypeError)) return 48; }
   if (Reflect.deleteProperty(new Proxy({id: 1}, {deleteProperty() { return 0; }}), "id")) return 49;
+  // A proxy whose target is a proxy: each operation without a trap goes to the next target, the
+  // outermost proxy staying the receiver; a trap's invariants are checked against the last target.
+  const cart = {lines: 2};
+  Object.defineProperty(cart, "owner", {get() { return this === checkout ? "checkout" : "other"; }});
+  const checkout = new Proxy(new Proxy(cart, {}), {});
+  if (!("lines" in checkout) || checkout.owner !== "checkout" || Reflect.has(checkout, "lines") !== true || Reflect.has(checkout, "gone") !== false) return 50;
+  checkout.coupon = "SAVE"; Reflect.set(checkout, "currency", "EUR");
+  if (cart.coupon !== "SAVE" || cart.currency !== "EUR" || !(delete checkout.coupon) || !Reflect.deleteProperty(checkout, "currency") || "coupon" in cart) return 51;
+  if (!Object.prototype.hasOwnProperty.call(checkout, "lines") || Object.keys(checkout).join() !== "lines") return 52;
+  const basket = new Proxy(new Proxy([1, 2], {}), {});
+  if (!Array.isArray(basket) || Object.prototype.toString.call(basket) !== "[object Array]") return 53;
+  const sealedCart = new Proxy(new Proxy(Object.freeze({total: 10}), {}), {get() { return 11; }});
+  try { sealedCart.total; return 54; } catch (error) { if (!(error instanceof TypeError)) return 54; }
   return 0;
 }

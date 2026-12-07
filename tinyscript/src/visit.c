@@ -803,7 +803,7 @@ static bool ta_flat_has(ta_tinyscript_executor *state, ta_frame *driver, ta_bina
 
 /* The has trap read from a proxy's handler: called with the target and the index as a String, a
  * request (its invariants against the target are not checked); with none, the target's
- * HasProperty in C, which a target that is a proxy too does not answer. */
+ * HasProperty in C, or Reflect.has (a request) of a target that is a proxy too. */
 static bool ta_flat_trap(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 trap)
 {
     const ta_object *proxy = ta_proxy_object(state, ta_flat_field(state, driver, TA_FLAT_SOURCE));
@@ -811,15 +811,15 @@ static bool ta_flat_trap(ta_tinyscript_executor *state, ta_frame *driver, ta_bin
     ta_binary64 target = proxy->value.proxy.target, handler = proxy->value.proxy.handler;
     double index = ta_flat_field(state, driver, TA_FLAT_INDEX).number;
     uint8_t kind = ta_tag_kind(trap.bits);
-    if (kind == TA_VOID || kind == TA_NULL) {
-        if (ta_proxy_object(state, target)) return ta_unsupported(state, "flatMap spreading a proxy whose target is a proxy");
+    bool nested = (kind == TA_VOID || kind == TA_NULL) && ta_proxy_object(state, target);
+    if ((kind == TA_VOID || kind == TA_NULL) && !nested)
         return ta_flat_has(state, driver, ta_pack_value(TA_BOOLEAN, ta_visit_read(state, target, index).present));
-    }
-    if (!ta_callable(trap)) return ta_language_error(state, TA_ERROR_TYPEERROR, "The proxy's has trap is not a function");
+    if (!nested && !ta_callable(trap)) return ta_language_error(state, TA_ERROR_TYPEERROR, "The proxy's has trap is not a function");
     if (!ta_value_string(state, ta_pack_value(TA_NUMBER, index))) return false;
     const ta_binary64 arguments[2] = {target, ta_pack_value(TA_STRING, ta_pop(state))};
-    return ta_driver_call(state, driver, &(ta_driver_call_spec){trap, handler, arguments, 2,
-        ta_visit_step(TA_VISIT_FLATMAP, TA_VISIT_FLAT_HAS)});
+    /* A target that is a proxy too answers Reflect.has through its own traps, a request. */
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){nested ? ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_REFLECT_HAS) : trap,
+        nested ? ta_pack_value(TA_VOID, 0) : handler, arguments, 2, ta_visit_step(TA_VISIT_FLATMAP, TA_VISIT_FLAT_HAS)});
 }
 
 /* The flattening of source, an array of length elements, starts at its index 0. */
