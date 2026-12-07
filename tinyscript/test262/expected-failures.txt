@@ -460,17 +460,11 @@ intl402/NumberFormat/intl-legacy-constructed-symbol-on-unwrap.js
 # intl402/Segmenter: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 intl402/Segmenter/ctor-custom-get-prototype-poison-throws.js
 
-# intl402/Temporal: 86 failing (runtime-error 86); most often uncaught exception: Error: Adding a year and a month to a numerical (leap) month. Expected a RangeError to be thrown but no exception was thrown at all
+# intl402/Temporal: 55 failing (runtime-error 55); most often uncaught exception: Error: Adding a year and a month to a numerical (leap) month. Expected a RangeError to be thrown but no exception was thrown at all
 intl402/Temporal/Instant/prototype/toLocaleString/dateStyle.js
 intl402/Temporal/PlainDate/prototype/add/leap-month-chinese-numerical-months.js
 intl402/Temporal/PlainDate/prototype/add/leap-month-dangi-numerical-months.js
 intl402/Temporal/PlainDate/prototype/add/leap-month-hebrew-numerical-months.js
-intl402/Temporal/PlainDate/prototype/inLeapYear/chinese-calendar-dates.js
-intl402/Temporal/PlainDate/prototype/inLeapYear/dangi-calendar-dates.js
-intl402/Temporal/PlainDate/prototype/monthCode/chinese-calendar-dates.js
-intl402/Temporal/PlainDate/prototype/monthCode/dangi-calendar-dates.js
-intl402/Temporal/PlainDate/prototype/monthsInYear/chinese-calendar-leap-days.js
-intl402/Temporal/PlainDate/prototype/monthsInYear/dangi-calendar-leap-days.js
 intl402/Temporal/PlainDate/prototype/since/leap-year-since.js
 intl402/Temporal/PlainDate/prototype/subtract/chinese-calendar-dates.js
 intl402/Temporal/PlainDate/prototype/subtract/dangi-calendar-dates.js
@@ -485,12 +479,6 @@ intl402/Temporal/PlainDate/prototype/with/dangi-calendar-leap-dates.js
 intl402/Temporal/PlainDateTime/prototype/add/leap-month-chinese-numerical-months.js
 intl402/Temporal/PlainDateTime/prototype/add/leap-month-dangi-numerical-months.js
 intl402/Temporal/PlainDateTime/prototype/add/leap-month-hebrew-numerical-months.js
-intl402/Temporal/PlainDateTime/prototype/inLeapYear/chinese-calendar-dates.js
-intl402/Temporal/PlainDateTime/prototype/inLeapYear/dangi-calendar-dates.js
-intl402/Temporal/PlainDateTime/prototype/monthCode/chinese-calendar-dates.js
-intl402/Temporal/PlainDateTime/prototype/monthCode/dangi-calendar-dates.js
-intl402/Temporal/PlainDateTime/prototype/monthsInYear/chinese-calendar-leap-days.js
-intl402/Temporal/PlainDateTime/prototype/monthsInYear/dangi-calendar-leap-days.js
 intl402/Temporal/PlainDateTime/prototype/since/leap-year-since.js
 intl402/Temporal/PlainDateTime/prototype/subtract/leap-month-chinese-numerical-months.js
 intl402/Temporal/PlainDateTime/prototype/subtract/leap-month-dangi-numerical-months.js
@@ -501,42 +489,23 @@ intl402/Temporal/PlainDateTime/prototype/until/leap-year-until.js
 intl402/Temporal/PlainDateTime/prototype/with/chinese-calendar-leap-dates.js
 intl402/Temporal/PlainDateTime/prototype/with/dangi-calendar-leap-dates.js
 intl402/Temporal/PlainDateTime/prototype/with/non-iso-calendar-fields.js
-intl402/Temporal/PlainMonthDay/from/chinese-calendar-dates.js
-intl402/Temporal/PlainMonthDay/from/constrain-to-leap-day.js
-intl402/Temporal/PlainMonthDay/from/dangi-30-day-leap-months.js
-intl402/Temporal/PlainMonthDay/from/dangi-calendar-dates.js
-intl402/Temporal/PlainMonthDay/prototype/monthCode/chinese-calendar-dates.js
-intl402/Temporal/PlainMonthDay/prototype/monthCode/dangi-calendar-dates.js
 intl402/Temporal/PlainMonthDay/prototype/toLocaleString/dateStyle.js
-intl402/Temporal/PlainYearMonth/from/calendar-not-supporting-eras.js
-intl402/Temporal/PlainYearMonth/from/reference-day-chinese.js
 intl402/Temporal/PlainYearMonth/prototype/add/leap-month-chinese-numerical-months.js
 intl402/Temporal/PlainYearMonth/prototype/add/leap-month-dangi-numerical-months.js
 intl402/Temporal/PlainYearMonth/prototype/add/leap-month-hebrew-numerical-months.js
-intl402/Temporal/PlainYearMonth/prototype/inLeapYear/chinese-calendar-dates.js
-intl402/Temporal/PlainYearMonth/prototype/inLeapYear/dangi-calendar-dates.js
-intl402/Temporal/PlainYearMonth/prototype/monthCode/chinese-calendar-dates.js
-intl402/Temporal/PlainYearMonth/prototype/monthCode/dangi-calendar-dates.js
-intl402/Temporal/PlainYearMonth/prototype/monthsInYear/chinese-calendar-leap-days.js
-intl402/Temporal/PlainYearMonth/prototype/monthsInYear/dangi-calendar-leap-days.js
 intl402/Temporal/PlainYearMonth/prototype/subtract/leap-month-chinese-numerical-months.js
 intl402/Temporal/PlainYearMonth/prototype/subtract/leap-month-dangi-numerical-months.js
 intl402/Temporal/PlainYearMonth/prototype/subtract/leap-month-hebrew-numerical-months.js
 intl402/Temporal/PlainYearMonth/prototype/toLocaleString/dateStyle.js
+intl402/Temporal/PlainYearMonth/prototype/until/chinese-calendar-dates.js
+intl402/Temporal/PlainYearMonth/prototype/until/dangi-calendar-dates.js
 intl402/Temporal/PlainYearMonth/prototype/with/chinese-calendar-leap-dates.js
 intl402/Temporal/PlainYearMonth/prototype/with/dangi-calendar-leap-dates.js
 intl402/Temporal/PlainYearMonth/prototype/with/non-iso-calendar-fields.js
-intl402/Temporal/ZonedDateTime/from/calendar-not-supporting-eras.js
 intl402/Temporal/ZonedDateTime/links.js
 intl402/Temporal/ZonedDateTime/prototype/add/leap-month-chinese-numerical-months.js
 intl402/Temporal/ZonedDateTime/prototype/add/leap-month-dangi-numerical-months.js
 intl402/Temporal/ZonedDateTime/prototype/add/leap-month-hebrew-numerical-months.js
-intl402/Temporal/ZonedDateTime/prototype/inLeapYear/chinese-calendar-dates.js
-intl402/Temporal/ZonedDateTime/prototype/inLeapYear/dangi-calendar-dates.js
-intl402/Temporal/ZonedDateTime/prototype/monthCode/chinese-calendar-dates.js
-intl402/Temporal/ZonedDateTime/prototype/monthCode/dangi-calendar-dates.js
-intl402/Temporal/ZonedDateTime/prototype/monthsInYear/chinese-calendar-leap-days.js
-intl402/Temporal/ZonedDateTime/prototype/monthsInYear/dangi-calendar-leap-days.js
 intl402/Temporal/ZonedDateTime/prototype/since/leap-year-since.js
 intl402/Temporal/ZonedDateTime/prototype/subtract/leap-month-chinese-numerical-months.js
 intl402/Temporal/ZonedDateTime/prototype/subtract/leap-month-dangi-numerical-months.js

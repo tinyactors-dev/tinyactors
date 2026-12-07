@@ -2,7 +2,7 @@
  * PlainTime, PlainDateTime, PlainYearMonth, PlainMonthDay and ZonedDateTime, their conversions
  * from property bags and strings, and the time zones and calendar a Temporal object names. A
  * member is found by its native's name, so one table serves every type that shares it. */
-#include "intl-calendar.h"
+#include "intl-builtin.h"
 #include "bigint.h"
 
 /* --- Names ---------------------------------------------------------------------------------------- */
@@ -186,13 +186,14 @@ static bool ta_calendar_argument(ta_tinyscript_executor *state, ta_binary64 valu
     if (ta_tag_kind(value.bits) != TA_STRING) return ta_temporal_type_error(state, "A calendar must be a string");
     ta_bytes units;
     if (!ta_temporal_units(state, value, &units)) return false;
-    if (ta_iso_calendar_of(units, calendar)) return true;
+    if (ta_iso_calendar_of(units, calendar)) return ta_intl_calendar_load(state, *calendar);
     static const ta_parse_goal goals[] = {TA_PARSE_DATE_TIME, TA_PARSE_TIME, TA_PARSE_YEAR_MONTH, TA_PARSE_MONTH_DAY};
     for (unsigned index = 0; index < sizeof goals / sizeof goals[0]; ++index) {
         ta_iso_parse parsed;
         if (ta_iso_parse_text(units, goals[index], &parsed)) {
             *calendar = parsed.calendar;
-            return !parsed.calendar_unknown || ta_temporal_range_error(state, "Unknown calendar");
+            if (parsed.calendar_unknown) return ta_temporal_range_error(state, "Unknown calendar");
+            return ta_intl_calendar_load(state, *calendar);
         }
     }
     return ta_temporal_range_error(state, "Unknown calendar");
@@ -206,7 +207,8 @@ static bool ta_calendar_identifier(ta_tinyscript_executor *state, ta_binary64 va
     if (ta_tag_kind(value.bits) != TA_STRING) return ta_temporal_type_error(state, "A calendar must be a string");
     ta_bytes units;
     if (!ta_temporal_units(state, value, &units)) return false;
-    return ta_iso_calendar_of(units, calendar) || ta_temporal_range_error(state, "Unknown calendar");
+    if (!ta_iso_calendar_of(units, calendar)) return ta_temporal_range_error(state, "Unknown calendar");
+    return ta_intl_calendar_load(state, *calendar);
 }
 
 /* GetTemporalCalendarIdentifierWithISODefault. */
@@ -216,14 +218,6 @@ static bool ta_calendar_property(ta_tinyscript_executor *state, ta_binary64 item
     *calendar = TA_CALENDAR_ID_ISO8601;
     if (!ta_temporal_get(state, (ta_temporal_property){item, "calendar"}, &value)) return false;
     return ta_tag_kind(value.bits) == TA_VOID || ta_calendar_argument(state, value, calendar);
-}
-
-/* A calendar's rules, with the host's table of years for one that has it (none yet: the
- * arithmetic fallback). */
-static ta_calendar ta_calendar_rules(const ta_tinyscript_executor *state, uint8_t calendar)
-{
-    (void)state;
-    return (ta_calendar){(ta_calendar_id)calendar, 0, 0, {0}};
 }
 
 /* calendarName: auto, always, never or critical. */
@@ -605,7 +599,7 @@ static bool ta_parse_argument(ta_tinyscript_executor *state, ta_parse_request re
     if (parsed->utc && goal != TA_PARSE_INSTANT && goal != TA_PARSE_ZONED)
         return ta_temporal_range_error(state, "A UTC designator is not allowed for a plain date or time");
     if (parsed->calendar_unknown && goal != TA_PARSE_TIME && goal != TA_PARSE_INSTANT) return ta_temporal_range_error(state, "Unknown calendar");
-    return true;
+    return goal == TA_PARSE_TIME || goal == TA_PARSE_INSTANT || ta_intl_calendar_load(state, parsed->calendar);
 }
 
 static bool ta_read_overflow(ta_tinyscript_executor *state, ta_binary64 options_value, ta_overflow *overflow)
@@ -938,6 +932,7 @@ bool ta_temporal_relative_to(ta_tinyscript_executor *state, ta_binary64 options,
         if (!ta_iso_parse_text(units, TA_PARSE_ZONED, &parsed) && !ta_iso_parse_text(units, TA_PARSE_DATE_TIME, &parsed))
             return ta_temporal_range_error(state, "Invalid ISO 8601 string");
         if (parsed.calendar_unknown) return ta_temporal_range_error(state, "Unknown calendar");
+        if (!ta_intl_calendar_load(state, parsed.calendar)) return false;
         zoned = parsed.zone != TA_PARSED_ZONE_NONE;
         if (!zoned && parsed.utc) return ta_temporal_range_error(state, "A UTC designator needs a time zone annotation");
         request.zone = ta_iso_zone_of(&parsed);

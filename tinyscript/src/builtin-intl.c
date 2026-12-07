@@ -470,11 +470,13 @@ bool ta_intl_host_data(ta_tinyscript_executor *state, const ta_intl_ask *ask, ta
         ta_intl_field_set(state, &(ta_intl_field){cache, tag}, *data);
 }
 
-bool ta_intl_zone_rules(ta_tinyscript_executor *state, ta_bytes name, ta_binary64 *rules)
+/* What Temporal asks the host for: the tag's prefix ("tz:" a zone, "ca:" a calendar) and the name. */
+typedef struct { const char *prefix; ta_bytes name; } ta_intl_lookup;
+static bool ta_intl_lookup_rules(ta_tinyscript_executor *state, const ta_intl_lookup *lookup, ta_binary64 *rules)
 {
     ta_intl_text tag = ta_intl_new_text(state);
-    ta_intl_append(&tag, ta_text("tz:"));
-    ta_intl_append(&tag, name);
+    ta_intl_append(&tag, ta_text(lookup->prefix));
+    ta_intl_append(&tag, lookup->name);
     if (tag.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     double cache;
     if (!ta_intl_cache(state, &cache) || !ta_intl_field_get(state, &(ta_intl_field){cache, ta_intl_bytes(&tag)}, &rules->bits)) return false;
@@ -486,7 +488,85 @@ bool ta_intl_zone_rules(ta_tinyscript_executor *state, ta_bytes name, ta_binary6
     if (!ta_ascii_value(state, ta_intl_bytes(&tag))) return false;
     ta_binary64 receiver = ta_pop_slot(state);
     return ta_replay_invoke(state, &(ta_replay_invocation){ta_pack_value(TA_NATIVE, TA_NATIVE_INTL_LOCALE_DATA), receiver,
-        "a time zone's rules asked for outside a call that can be made again"}, rules);
+        "a time zone's or calendar's rules asked for outside a call that can be made again"}, rules);
+}
+
+bool ta_intl_zone_rules(ta_tinyscript_executor *state, ta_bytes name, ta_binary64 *rules)
+{
+    return ta_intl_lookup_rules(state, &(ta_intl_lookup){"tz:", name}, rules);
+}
+
+/* The cache keeps a tabled calendar's table under the index 1 + its identifier (the zones' table
+ * is under 0): the array [firstYear, firstDay, years], years the reply's array of numbers, or null
+ * when the host gave none that reads. */
+static ta_key ta_intl_calendar_key(uint8_t calendar) { return ta_index_key(1 + (double)calendar); }
+
+/* A whole number from low to high (the table's years, days and words). */
+typedef struct { double low, high; } ta_intl_bounds;
+static bool ta_intl_whole(uint64_t bits, ta_intl_bounds bounds)
+{
+    if (ta_tag_kind(bits) != TA_NUMBER) return false;
+    double number = ta_unpack_scalar((ta_binary64){.bits = bits});
+    return number >= bounds.low && number <= bounds.high && number == (double)(int64_t)number;
+}
+
+/* An intl.calendarData reply's years: an array of whole numbers below 2^17. */
+static bool ta_intl_calendar_years(const ta_tinyscript_executor *state, uint64_t years)
+{
+    const ta_array *list = ta_tag_kind(years) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = years})) : NULL;
+    if (!list || !list->elements.dense) return false;
+    for (uint32_t i = 0; i < list->elements.size; ++i)
+        if (!ta_intl_whole(list->elements.values[i], (ta_intl_bounds){0, 0x1p17 - 1})) return false;
+    return true;
+}
+
+bool ta_intl_calendar_load(ta_tinyscript_executor *state, uint8_t calendar)
+{
+    if (!ta_calendar_tabled((ta_calendar_id)calendar)) return true;
+    ta_binary64 rules;
+    if (!ta_intl_lookup_rules(state, &(ta_intl_lookup){"ca:", ta_text(ta_calendar_name((ta_calendar_id)calendar))}, &rules)) return false;
+    double cache;
+    uint64_t bits;
+    ta_key key = ta_intl_calendar_key(calendar);
+    if (!ta_intl_cache(state, &cache)) return false;
+    if (ta_record_lookup(state, (ta_record_key){ta_record_at(state, cache), &key}, &bits)) return true;
+    ta_binary64 table = ta_pack_value(TA_NULL, 0);
+    if (ta_tag_kind(rules.bits) == TA_RECORD) {
+        double record = ta_unpack_scalar(rules);
+        uint64_t first_year, first_day, years;
+        if (!ta_intl_field_get(state, &(ta_intl_field){record, ta_text("firstYear")}, &first_year) ||
+            !ta_intl_field_get(state, &(ta_intl_field){record, ta_text("firstDay")}, &first_day) ||
+            !ta_intl_field_get(state, &(ta_intl_field){record, ta_text("years")}, &years)) return false;
+        if (ta_intl_whole(first_year, (ta_intl_bounds){-0x1p30, 0x1p30}) && ta_intl_whole(first_day, (ta_intl_bounds){-0x1p40, 0x1p40}) &&
+            ta_intl_calendar_years(state, years)) {
+            if (!ta_push_slot(state, (ta_binary64){.bits = first_year}) || !ta_push_slot(state, (ta_binary64){.bits = first_day}) ||
+                !ta_push_slot(state, (ta_binary64){.bits = years}) || !ta_intl_array_of(state, 3)) return false;
+            table = ta_pop_slot(state);
+        }
+    }
+    ta_record *writable = ta_writable_record(state, ta_record_at(state, cache));
+    if (!writable || !ta_record_put(writable, &(ta_map_pair){.key = key, .value = table.bits}, ta_heap_arena(state)))
+        return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    return true;
+}
+
+ta_calendar ta_calendar_rules(const ta_tinyscript_executor *state, uint8_t calendar)
+{
+    ta_calendar rules = {.id = (ta_calendar_id)calendar};
+    uint32_t registry = ta_calendar_tabled(rules.id) ? ta_well_known_id(state, TA_WELL_KNOWN_FUNCTION_REGISTRY) : 0;
+    ta_key slot = ta_index_key(-(double)TA_NATIVE_INTL_LOCALE_DATA), key = ta_intl_calendar_key(calendar);
+    uint64_t bits;
+    if (!registry || !ta_record_lookup(state, (ta_record_key){ta_record_at(state, registry), &slot}, &bits) || ta_tag_kind(bits) != TA_RECORD) return rules;
+    const ta_record *cache = ta_record_at(state, (uint32_t)ta_unpack_scalar((ta_binary64){.bits = bits}));
+    if (!ta_record_lookup(state, (ta_record_key){cache, &key}, &bits) || ta_tag_kind(bits) != TA_ARRAY) return rules;
+    const ta_array *table = ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = bits}));
+    /* The program never sees the cache, so its arrays keep what the load checked. */
+    const ta_array *years = ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = table->elements.values[2]}));
+    rules.first_year = (int64_t)ta_unpack_scalar((ta_binary64){.bits = table->elements.values[0]});
+    rules.first_day = (int64_t)ta_unpack_scalar((ta_binary64){.bits = table->elements.values[1]});
+    rules.years = years->elements.values;
+    rules.count = years->elements.size;
+    return rules;
 }
 
 bool ta_intl_symbol(ta_tinyscript_executor *state, const ta_intl_symbol_key *key, ta_bytes *units)

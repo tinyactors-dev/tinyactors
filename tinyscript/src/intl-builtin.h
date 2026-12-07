@@ -5,6 +5,7 @@
 
 #include "builtin.h"
 #include "intl.h"
+#include "intl-calendar.h"
 
 typedef enum { TA_INTL_KIND_LOCALE = 1, TA_INTL_KIND_NUMBERFORMAT, TA_INTL_KIND_PLURALRULES, TA_INTL_KIND_DATETIMEFORMAT,
                TA_INTL_KIND_COLLATOR, TA_INTL_KIND_LISTFORMAT, TA_INTL_KIND_RELATIVETIMEFORMAT,
@@ -91,6 +92,14 @@ bool ta_intl_host_data(ta_tinyscript_executor *state, const ta_intl_ask *ask, ta
 /* A time zone's rules for Temporal (ASCII name): the session's cache's, or asked of the host by a
  * journaled call of the loader (d-native-coercion-replay), which a restartable native makes. */
 bool ta_intl_zone_rules(ta_tinyscript_executor *state, ta_bytes name, ta_binary64 *rules);
+/* A tabled calendar's years (chinese, dangi, islamic-umalqura): asked of the host as a zone's rules
+ * are, once per session, and kept in the cache, which ta_calendar_rules reads. Temporal loads a
+ * calendar where an identifier names it, so its later arithmetic finds the table; nothing for the
+ * other calendars. */
+bool ta_intl_calendar_load(ta_tinyscript_executor *state, uint8_t calendar);
+/* A calendar's rules, with the host's table of years when the session has loaded one (else the
+ * arithmetic approximation, intl-calendar.c). */
+ta_calendar ta_calendar_rules(const ta_tinyscript_executor *state, uint8_t calendar);
 /* false with EFFECT when the call is parked for the host's answer. */
 bool ta_intl_resolve(ta_tinyscript_executor *state, const ta_intl_negotiation *negotiation, ta_intl_resolved *out);
 /* ResolveLocale's choice for one relevant extension key (9.2.7): the matched tag's keyword when

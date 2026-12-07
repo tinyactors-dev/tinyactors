@@ -14,10 +14,11 @@ typedef enum { TA_CALENDAR_ID_ISO8601, TA_CALENDAR_ID_BUDDHIST, TA_CALENDAR_ID_C
                TA_CALENDAR_ID_PERSIAN, TA_CALENDAR_ID_ROC, TA_CALENDAR_ID_COUNT } ta_calendar_id;
 
 /* A calendar and, for one whose years come from a table, the host's table (the intl.calendarData
- * reply): its first year, that year's first day (days from 1970-01-01), and 4 bytes a year, each
- * month's length (bit i set: month i + 1 has 30 days) and the leap month's ordinal (bits 13 to
- * 16; 0 for none); empty when there is none. */
-typedef struct { ta_calendar_id id; int64_t first_year, first_day; ta_bytes years; } ta_calendar;
+ * reply): its first year, that year's first day (days from 1970-01-01), and a number a year (the
+ * reply's array's elements, each a whole number below 2^17), each month's length (bit i set: month
+ * i + 1 has 30 days) and the leap month's ordinal (bits 13 to 16; 0 for none); no years when there
+ * is none. */
+typedef struct { ta_calendar_id id; int64_t first_year, first_day; const uint64_t *years; uint32_t count; } ta_calendar;
 
 /* A month code as a number: M01 to M13, and 100 more for a leap month (M05L is 105). */
 enum { TA_CALENDAR_LEAP_CODE = 100 };

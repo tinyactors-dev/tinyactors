@@ -15,7 +15,9 @@
 // listed, which the protocol allows: the engine takes "en"'s value for a key a host leaves out.
 // The lists below are what a run of intl402 asks the host for and the tests that then pass read,
 // found by logging the files the CLI opens; a locale a test only probes for (testIntl.js) is
-// left out, and the host answers null for it. An alias the tests name gets its own file.
+// left out, and the host answers null for it. An alias the tests name gets its own file. The
+// tabled calendars' replies to intl.calendarData are intl-data/calendars/<name>.cbor
+// (tools/intl-calendar-data.mjs).
 //
 // The zones are those the tests under TEST262_DIR's test/intl402 and test/built-ins/Temporal name,
 // quoted or in an annotation. A zone a test computes with gets its whole rules; one named only to
@@ -66,6 +68,14 @@ for (const [tag, source, prefixes] of locales) {
     if (!Object.keys(keys).length) delete data[section];
   }
   write(path.join(out, 'intl-data', `${tag}.json`), data);
+}
+// The calendars whose years come from a table (intl.calendarData), over the years the tests use;
+// outside them the engine's arithmetic approximates them (umalqura is islamic-civil outside its
+// table's years, as in ICU).
+for (const [calendar, from, to] of [['chinese', 1600, 2500], ['dangi', 1600, 2500], ['islamic-umalqura', 1300, 1600]]) {
+  const file = path.join(out, 'intl-data', 'calendars', `${calendar}.cbor`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, execFileSync(process.execPath, [path.join(tools, 'intl-calendar-data.mjs'), calendar, String(from), String(to)]));
 }
 // A name Node's Temporal takes as a zone the engine asks the host for, as Temporal writes it.
 const named = (name) => {

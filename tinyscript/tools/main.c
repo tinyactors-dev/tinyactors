@@ -1026,7 +1026,8 @@ static int effect_value(ta_bytes method, double *number)
     return 1;
 }
 
-/* --locale-data DIR: the directory whose files answer intl.localeData, DIR/<tag>.json. */
+/* --locale-data DIR: the directory whose files answer intl.localeData, DIR/<tag>.json, and
+ * intl.calendarData, DIR/calendars/<name>.cbor. */
 static const char *locale_directory;
 
 /* A JSON value, its first token read, written as CBOR into out: objects as maps, arrays, strings,
@@ -1127,6 +1128,27 @@ static int locale_data(ta_bytes tag, ta_buffer *output)
         if (found >= 0) return found;
         while (length && tag.data[length - 1] != '-') --length;
         if (length) --length;
+    }
+    ta_write(&writer, (ta_bytes){(const uint8_t[]){TA_CBOR_NULL}, 1});
+    return !writer.failed;
+}
+
+/* intl.calendarData's answer: DIR/calendars/<name>.cbor, the reply written as CBOR
+ * (tools/intl-calendar-data.mjs); null when there is none, or without --locale-data. */
+static int calendar_data(ta_bytes name, ta_buffer *output)
+{
+    ta_writer writer = {output, false};
+    bool plain = name.length > 0;
+    for (size_t i = 0; i < name.length; ++i) plain &= (name.data[i] >= 'a' && name.data[i] <= 'z') || name.data[i] == '-';
+    if (locale_directory && plain) {
+        char path[4096];
+        snprintf(path, sizeof path, "%s/calendars/%.*s.cbor", locale_directory, (int)name.length, (const char *)name.data);
+        ta_tinyscript_bytes file = read_file(path);
+        if (file.data) {
+            ta_write(&writer, (ta_bytes){file.data, file.length});
+            free((void *)file.data);
+            return !writer.failed;
+        }
     }
     ta_write(&writer, (ta_bytes){(const uint8_t[]){TA_CBOR_NULL}, 1});
     return !writer.failed;
@@ -1366,9 +1388,9 @@ static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
     }
     ta_wire_value value = {.kind = TA_WIRE_NULL};
     if (frame.kind != TA_WIRE_REQUEST) return 0;
-    int zone = ta_equal(frame.method, text("intl.timeZone"));
-    if (zone || ta_equal(frame.method, text("intl.localeData"))) {
-        /* A locale's tag, or a time zone's name (null for the default zone). */
+    int zone = ta_equal(frame.method, text("intl.timeZone")), calendar = ta_equal(frame.method, text("intl.calendarData"));
+    if (zone || calendar || ta_equal(frame.method, text("intl.localeData"))) {
+        /* A locale's tag, a calendar's identifier, or a time zone's name (null for the default zone). */
         ta_bytes tag = {0};
         if (count != 1) return 0;
         if (zone && arguments.length && arguments.data[0] == TA_CBOR_NULL) arguments.length = 0;
@@ -1376,7 +1398,7 @@ static int service_frame(ta_tinyscript_invocation *invocation, ta_bytes message)
         ta_buffer reply = {malloc(1 << 22), 1 << 22, 0};
         ta_writer writer = {&reply, false};
         ta_wire_prefix(&writer, &(ta_wire_head){3, TA_WIRE_REPLY, frame.id});
-        int good = reply.data && !writer.failed && (zone ? time_zone_data(tag, &reply) : locale_data(tag, &reply)) &&
+        int good = reply.data && !writer.failed && (zone ? time_zone_data(tag, &reply) : calendar ? calendar_data(tag, &reply) : locale_data(tag, &reply)) &&
             ta_tinyscript_reply(invocation, (ta_bytes){reply.data, reply.length}) == TA_TINYSCRIPT_OK;
         free(reply.data);
         return good;

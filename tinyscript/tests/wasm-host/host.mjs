@@ -325,9 +325,16 @@ export class Runtime {
         return Runtime.jsonFile(path);
     }
 
+    // intl.calendarData's answer, as tinyscript run --locale-data gives it: the CBOR reply in
+    // localeData/calendars/<name>.cbor, written as it is; null without one.
+    calendarAnswer(name) {
+        if (typeof name !== 'string' || !/^[a-z-]+$/.test(name) || !this.localeData) return null;
+        try { return new Uint8Array(readFileSync(join(this.localeData, 'calendars', `${name}.cbor`))); } catch { return null; }
+    }
+
     // A host request or notification the runtime stopped at (ta_host_service): console.write is
-    // written to standard output, clock.now and random.next answered, and intl.localeData and
-    // intl.timeZone from the localeData and timeZoneData directories when they are set, as
+    // written to standard output, clock.now and random.next answered, and intl.localeData,
+    // intl.calendarData and intl.timeZone from the localeData and timeZoneData directories when they are set, as
     // tinyscript run does.
     service(at) {
         const memory = this.runtime.memory.buffer, fields = new Uint32Array(memory, at, 5);
@@ -337,7 +344,8 @@ export class Runtime {
         if (method === 'console.write') this.write(args[0]);
         if (kind === 4) return;
         const value = method === 'clock.now' ? Date.now() : method === 'random.next' ? Math.random() :
-            method === 'intl.localeData' ? this.localeAnswer(args[0]) : method === 'intl.timeZone' ? this.timeZoneAnswer(args[0]) : null;
+            method === 'intl.localeData' ? this.localeAnswer(args[0]) : method === 'intl.timeZone' ? this.timeZoneAnswer(args[0]) :
+            method === 'intl.calendarData' ? this.calendarAnswer(args[0]) : null;
         const reply = encodeCBOR([2, id, value]);
         if (reply.length > fields[3]) throw new Error('reply too large');
         new Uint8Array(memory, fields[2], reply.length).set(reply);

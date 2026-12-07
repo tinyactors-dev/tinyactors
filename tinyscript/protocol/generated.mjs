@@ -28,6 +28,7 @@ export const methods = Object.freeze([
   { name: "random.next", wire: "random.next", kind: 0, argumentsMin: 0, argumentsMax: 0, thrownReply: false },
   { name: "intl.localeData", wire: "intl.localeData", kind: 0, argumentsMin: 1, argumentsMax: 1, thrownReply: true },
   { name: "intl.timeZone", wire: "intl.timeZone", kind: 0, argumentsMin: 1, argumentsMax: 1, thrownReply: true },
+  { name: "intl.calendarData", wire: "intl.calendarData", kind: 0, argumentsMin: 1, argumentsMax: 1, thrownReply: true },
   { name: "atomics.wait", wire: "atomics.wait", kind: 0, argumentsMin: 5, argumentsMax: 5, thrownReply: true },
   { name: "atomics.waitAsync", wire: "atomics.waitAsync", kind: 0, argumentsMin: 6, argumentsMax: 6, thrownReply: false },
   { name: "atomics.notify", wire: "atomics.notify", kind: 0, argumentsMin: 3, argumentsMax: 3, thrownReply: false },

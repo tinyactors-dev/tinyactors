@@ -200,9 +200,8 @@ enum { TA_CAL_LEAP_SHIFT = 13, TA_CAL_LEAP_MASK = 0xf };
 static bool ta_cal_table_word(const ta_calendar *calendar, int64_t year, uint32_t *word)
 {
     int64_t index = year - calendar->first_year;
-    if (index < 0 || (uint64_t)index >= calendar->years.length / 4) return false;
-    const uint8_t *at = calendar->years.data + 4 * index;
-    *word = (uint32_t)at[0] | (uint32_t)at[1] << 8 | (uint32_t)at[2] << 16 | (uint32_t)at[3] << 24;
+    if (index < 0 || index >= (int64_t)calendar->count) return false;
+    *word = (uint32_t)ta_unpack_scalar((ta_binary64){.bits = calendar->years[index]});
     return true;
 }
 
@@ -228,6 +227,120 @@ static int64_t ta_cal_table_new_year(const ta_calendar *calendar, int64_t year)
     return rd;
 }
 
+/* ---- Chinese and dangi without a table ---- */
+
+/* Outside the host's table the Chinese and Korean calendars are approximated with Calendrical
+ * Calculations' rules for the year: month 11 holds the December solstice, a year from solstice to
+ * solstice with 13 months has a leap month, the first without a major solar term, and the new
+ * year is the second month after month 11's, or the third when one between is leap. The new moons
+ * are the mean lunations with the largest of Meeus's periodic terms (Astronomical Algorithms,
+ * 49), and the major solar terms the mean sun's with its equation of center; days are local:
+ * Beijing's (UTC+8) for chinese, Seoul's (UTC+9) for dangi. A month can start a day away from
+ * ICU's, whose astronomy is fuller. */
+typedef struct { double epoch, period, zone; bool moon; } ta_cal_series;
+
+/* The mean new moon of 2000-01-06 14:20 UT, and the mean sun at longitude 270 degrees on
+ * 2000-12-21 (the true solstice is at 13:37 UT), as R.D. moments; the mean synodic month and
+ * tropical year in days. */
+static const double ta_cal_new_moon_epoch = 730125.59766, ta_cal_solstice_epoch = 730475.146;
+static const double ta_cal_synodic_month = 29.530588861, ta_cal_tropical_year = 365.242189;
+static const double ta_cal_radians = 3.14159265358979323846 / 180;
+
+static int64_t ta_cal_floor(double x)
+{
+    int64_t whole = (int64_t)x;
+    return whole - (x < (double)whole);
+}
+
+/* The moment of the series' event k: the new moon k after 2000-01-06's, or the major solar term
+ * k after 2000's December solstice, each its mean moment corrected. */
+static double ta_cal_event_moment(const ta_cal_series *series, int64_t k)
+{
+    double n = (double)k, moment = series->epoch + n * series->period;
+    if (series->moon) {
+        double sun = (2.5534 + 29.10535670 * n) * ta_cal_radians, moon = (201.5643 + 385.81693528 * n) * ta_cal_radians,
+               node = (160.7108 + 390.67050284 * n) * ta_cal_radians;
+        return moment - 0.40720 * ta_math_sin(moon) + 0.17241 * ta_math_sin(sun) + 0.01608 * ta_math_sin(2 * moon) +
+            0.01039 * ta_math_sin(2 * node) + 0.00739 * ta_math_sin(moon - sun) - 0.00514 * ta_math_sin(moon + sun) +
+            0.00208 * ta_math_sin(2 * sun);
+    }
+    /* The true sun leads the mean one by the equation of center, so it reaches the term earlier. */
+    double anomaly = (347.48 + 29.9985 * n) * ta_cal_radians;
+    return moment - (1.9148 * ta_math_sin(anomaly) + 0.0200 * ta_math_sin(2 * anomaly)) / 0.98564736;
+}
+
+/* The local day of the series' event k, and the first event on or after a day. */
+static int64_t ta_cal_event_day(const ta_cal_series *series, int64_t k)
+{
+    return ta_cal_floor(ta_cal_event_moment(series, k) + series->zone);
+}
+
+static int64_t ta_cal_event_on_or_after(const ta_cal_series *series, int64_t day)
+{
+    int64_t k = ta_cal_floor(((double)day - series->zone - series->epoch) / series->period);
+    while (ta_cal_event_day(series, k) < day) ++k;
+    while (ta_cal_event_day(series, k - 1) >= day) --k;
+    return k;
+}
+
+typedef struct { ta_cal_series moons, terms; } ta_cal_lunar;
+
+static ta_cal_lunar ta_cal_lunar_of(ta_calendar_id id)
+{
+    double zone = id == TA_CALENDAR_ID_DANGI ? 9.0 / 24 : 8.0 / 24;
+    return (ta_cal_lunar){{ta_cal_new_moon_epoch, ta_cal_synodic_month, zone, true},
+                          {ta_cal_solstice_epoch, ta_cal_tropical_year / 12, zone, false}};
+}
+
+/* Whether the month from new moon k has no major solar term. */
+static bool ta_cal_no_major_term(const ta_cal_lunar *lunar, int64_t k)
+{
+    int64_t start = ta_cal_event_day(&lunar->moons, k);
+    return ta_cal_event_day(&lunar->terms, ta_cal_event_on_or_after(&lunar->terms, start)) >= ta_cal_event_day(&lunar->moons, k + 1);
+}
+
+/* The new moon that starts a year (whose new year falls in the ISO year of the same number). */
+static int64_t ta_cal_lunar_new_moon(const ta_cal_lunar *lunar, int64_t year)
+{
+    int64_t before = ta_cal_event_day(&lunar->terms, 12 * (year - 2001)), after = ta_cal_event_day(&lunar->terms, 12 * (year - 2000));
+    int64_t twelfth = ta_cal_event_on_or_after(&lunar->moons, before + 1), next_eleventh = ta_cal_event_on_or_after(&lunar->moons, after + 1) - 1;
+    bool leap = next_eleventh - twelfth == 12;
+    return leap && (ta_cal_no_major_term(lunar, twelfth) || ta_cal_no_major_term(lunar, twelfth + 1)) ? twelfth + 2 : twelfth + 1;
+}
+
+static int64_t ta_cal_lunar_new_year(ta_calendar_id id, int64_t year)
+{
+    ta_cal_lunar lunar = ta_cal_lunar_of(id);
+    return ta_cal_event_day(&lunar.moons, ta_cal_lunar_new_moon(&lunar, year));
+}
+
+/* A year as the host's table words it: the months with 30 days, and the leap month's ordinal (the
+ * first month without a major term, never the first month) in a year of 13 months. */
+static uint32_t ta_cal_lunar_word(ta_calendar_id id, int64_t year)
+{
+    ta_cal_lunar lunar = ta_cal_lunar_of(id);
+    int64_t first = ta_cal_lunar_new_moon(&lunar, year), count = ta_cal_lunar_new_moon(&lunar, year + 1) - first;
+    uint32_t word = 0, leap = 0;
+    for (int64_t i = 0; i < count; ++i) {
+        if (ta_cal_event_day(&lunar.moons, first + i + 1) - ta_cal_event_day(&lunar.moons, first + i) == 30) word |= 1u << i;
+        if (count == 13 && !leap && i > 0 && ta_cal_no_major_term(&lunar, first + i)) leap = (uint32_t)i + 1;
+    }
+    if (count == 13 && !leap) leap = 13;
+    return word | leap << TA_CAL_LEAP_SHIFT;
+}
+
+/* A tabled calendar's year: the host's table's word, else for chinese and dangi the
+ * approximation's; false for islamic-umalqura outside its table, which islamic-civil's rules
+ * count. */
+static bool ta_cal_word(const ta_calendar *calendar, int64_t year, uint32_t *word)
+{
+    if (!ta_calendar_tabled(calendar->id)) return false;
+    if (ta_cal_table_word(calendar, year, word)) return true;
+    if (calendar->id == TA_CALENDAR_ID_ISLAMIC_UMALQURA) return false;
+    *word = ta_cal_lunar_word(calendar->id, year);
+    return true;
+}
+
 /* ---- Per calendar ---- */
 
 /* The calendar a tabled one falls back to outside its table. */
@@ -239,7 +352,7 @@ static ta_calendar_id ta_cal_rule(const ta_calendar *calendar)
 int32_t ta_calendar_months_in_year(const ta_calendar *calendar, int64_t year)
 {
     uint32_t word;
-    if (ta_calendar_tabled(calendar->id) && ta_cal_table_word(calendar, year, &word)) return ta_cal_table_months(word);
+    if (ta_cal_word(calendar, year, &word)) return ta_cal_table_months(word);
     switch (calendar->id) {
         case TA_CALENDAR_ID_COPTIC: case TA_CALENDAR_ID_ETHIOPIC: case TA_CALENDAR_ID_ETHIOAA: return 13;
         case TA_CALENDAR_ID_HEBREW: return ta_cal_hebrew_leap(year) ? 13 : 12;
@@ -250,7 +363,7 @@ int32_t ta_calendar_months_in_year(const ta_calendar *calendar, int64_t year)
 int32_t ta_calendar_code_of(const ta_calendar *calendar, ta_calendar_month month)
 {
     uint32_t word;
-    if (ta_calendar_tabled(calendar->id) && ta_cal_table_word(calendar, month.year, &word)) {
+    if (ta_cal_word(calendar, month.year, &word)) {
         int32_t leap = (int32_t)(word >> TA_CAL_LEAP_SHIFT & TA_CAL_LEAP_MASK);
         if (!leap || month.month < leap) return month.month;
         return month.month == leap ? TA_CALENDAR_LEAP_CODE + month.month - 1 : month.month - 1;
@@ -290,7 +403,7 @@ bool ta_calendar_code_valid(ta_calendar_id id, int32_t code)
 int32_t ta_calendar_days_in_month(const ta_calendar *calendar, ta_calendar_month month)
 {
     uint32_t word;
-    if (ta_calendar_tabled(calendar->id) && ta_cal_table_word(calendar, month.year, &word)) return (word >> (month.month - 1) & 1) ? 30 : 29;
+    if (ta_cal_word(calendar, month.year, &word)) return (word >> (month.month - 1) & 1) ? 30 : 29;
     int64_t year = month.year;
     switch (ta_cal_rule(calendar)) {
         case TA_CALENDAR_ID_COPTIC: case TA_CALENDAR_ID_ETHIOPIC: case TA_CALENDAR_ID_ETHIOAA:
@@ -325,7 +438,7 @@ int32_t ta_calendar_days_in_year(const ta_calendar *calendar, int64_t year)
 bool ta_calendar_leap_year(const ta_calendar *calendar, int64_t year)
 {
     uint32_t word;
-    if (ta_calendar_tabled(calendar->id) && ta_cal_table_word(calendar, year, &word)) {
+    if (ta_cal_word(calendar, year, &word)) {
         if (calendar->id != TA_CALENDAR_ID_ISLAMIC_UMALQURA) return ta_cal_table_months(word) == 13;
         return ta_calendar_days_in_year(calendar, year) == 355;
     }
@@ -342,6 +455,7 @@ static int64_t ta_cal_new_year(const ta_calendar *calendar, int64_t year)
 {
     uint32_t word;
     if (ta_calendar_tabled(calendar->id) && ta_cal_table_word(calendar, year, &word)) return ta_cal_table_new_year(calendar, year);
+    if (calendar->id == TA_CALENDAR_ID_CHINESE || calendar->id == TA_CALENDAR_ID_DANGI) return ta_cal_lunar_new_year(calendar->id, year);
     switch (ta_cal_rule(calendar)) {
         case TA_CALENDAR_ID_COPTIC: case TA_CALENDAR_ID_ETHIOPIC: case TA_CALENDAR_ID_ETHIOAA: {
             if (calendar->id == TA_CALENDAR_ID_ETHIOAA) year -= TA_CAL_AMETE_ALEM;

@@ -44,7 +44,7 @@
       <summary>cap a compile's buffers and the program's heap at N bytes (K, M or G); default: the machine's memory</summary>
     </option>
     <option name="locale-data" type="path" value="DIR">
-      <summary>answer Intl's requests for a locale other than en with DIR/TAG.json</summary>
+      <summary>answer Intl's requests for a locale other than en with DIR/TAG.json, and for the chinese, dangi and islamic-umalqura calendars' years with DIR/calendars/NAME.cbor</summary>
     </option>
     <option name="time-zone-data" type="path" value="DIR">
       <summary>answer Intl's requests for a named time zone with DIR/NAME.json</summary>

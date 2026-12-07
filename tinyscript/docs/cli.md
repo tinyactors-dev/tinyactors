@@ -38,7 +38,7 @@ Run a program. Runs FILE, or the code -e or -p give, or the source on standard i
 | `--global NAME=FILE#EXPORT` | bind the global NAME to what the module FILE's EXPORT returns, called before the Script runs (with `--script`) |
 | `--target NAME` | the backend: default, bytecode, wasm (ahead-of-time WebAssembly) or wasm-host (for an external WebAssembly host) |
 | `--max-memory N` | cap a compile's buffers and the program's heap at N bytes (K, M or G); default: the machine's memory |
-| `--locale-data DIR` | answer Intl's requests for a locale other than en with DIR/TAG.json |
+| `--locale-data DIR` | answer Intl's requests for a locale other than en with DIR/TAG.json, and for the chinese, dangi and islamic-umalqura calendars' years with DIR/calendars/NAME.cbor |
 | `--time-zone-data DIR` | answer Intl's requests for a named time zone with DIR/NAME.json |
 | `-V, --version` | print the version |
 | `-h, --help` | show this help |

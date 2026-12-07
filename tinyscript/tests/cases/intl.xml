@@ -116,6 +116,24 @@ UTC
 Temporal RangeError
 0</stdout></command>
   </case>
+  <case id="intl-calendar-data">
+    <description>Temporal asks the host for the chinese and islamic-umalqura calendars' tables of years (intl.calendarData) when a program names them, replaying the call without reading its arguments again, and the CLI answers from --locale-data's calendars/ files; every date is ICU's.</description>
+    <command args="run --locale-data tests/intl-data tests/intl-calendar-data.js"><stdout>2023-03-22[u-ca=chinese] 13 true 3 29 1
+2025-01-29 13
+2033-01-31 13
+2024-03-11 1445 M09 1 30
+2025-03-01 1446 M09 1 29
+2038-08-03 1460 M07 2 30</stdout></command>
+  </case>
+  <case id="intl-calendar-approximation">
+    <description>Without the host's tables the chinese calendar is approximated by the corrected mean moon and sun, which agree with ICU on these years, and islamic-umalqura counts as islamic-civil (Ramadan 1446 has 30 days, not Umm al-Qura's 29).</description>
+    <command args="run tests/intl-calendar-data.js"><stdout>2023-03-22[u-ca=chinese] 13 true 3 29 1
+2025-01-29 13
+2033-01-31 13
+2024-03-11 1445 M09 1 30
+2025-03-01 1446 M09 1 30
+2038-08-03 1460 M07 2 30</stdout></command>
+  </case>
   <case id="intl-collator">
     <description>tests/intl-collator.js runs and prints what it should: Intl.Collator over CLDR's root collation, its options and the u extension's kf and kn, every expected order ICU's.</description>
     <command args="run tests/intl-collator.js"><stdout>0</stdout></command>

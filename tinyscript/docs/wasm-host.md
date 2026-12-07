@@ -386,8 +386,8 @@ A Script's `$262` comes from `test262/host-262.js`, compiled beside the
 test with `--script --global`, whose export the host calls before
 `main`. A test that names `AbstractModuleSource` gets the one
 `tinyscript:module-source` exports on its `$262`. An intl402 test's
-host answers `intl.localeData` and `intl.timeZone` from
-`test262/intl-data` and `test262/intl-zones`, as the CLI does with
+host answers `intl.localeData`, `intl.calendarData` and `intl.timeZone`
+from `test262/intl-data` and `test262/intl-zones`, as the CLI does with
 `--locale-data` and `--time-zone-data`. Both runs also classify a
 result the same way.
 
