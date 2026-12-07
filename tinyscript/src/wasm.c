@@ -1711,13 +1711,105 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         return TA_TINYSCRIPT_LIMIT;
     }
     module->slot_functions = module->functions;
-    /* A linked prepare's caller takes the rest of its workspace. */
-    if (!call->linked) module->spare = arena;
     call->used = arena.used;
     result->module = module;
     return TA_TINYSCRIPT_OK;
 }
 
+/* The exact bits of a number, as hexadecimal: no hosted formatter renders the float. */
+static void ta_write_bits(ta_writer *writer, ta_binary64 value)
+{
+    static const char digits[] = "0123456789abcdef";
+    ta_write_text(writer, "0x");
+    for (int shift = 60; shift >= 0; shift -= 4) ta_write_byte(writer, (uint8_t)digits[(value.bits >> shift) & 15]);
+}
+
+static const char *const ta_bc_names[TA_BC_OPCODE_COUNT] = {
+    [TA_BC_NOP] = "nop", [TA_BC_MOV] = "mov", [TA_BC_GLOBAL_GET] = "global_get", [TA_BC_GLOBAL_SET] = "global_set",
+    [TA_BC_GLOBAL_INIT_GET] = "global_init_get", [TA_BC_PACK_WORD] = "pack_word", [TA_BC_F64_ADD] = "f64_add",
+    [TA_BC_F64_SUB] = "f64_sub", [TA_BC_F64_MUL] = "f64_mul", [TA_BC_F64_DIV] = "f64_div", [TA_BC_F64_NEG] = "f64_neg",
+    [TA_BC_F64_CMP] = "f64_cmp", [TA_BC_I32_ARITH] = "i32_arith", [TA_BC_I32_CMP] = "i32_cmp", [TA_BC_I32_EQZ] = "i32_eqz",
+    [TA_BC_I64_EQ] = "i64_eq", [TA_BC_I64_NE] = "i64_ne", [TA_BC_I64_OR] = "i64_or",
+    [TA_BC_I64_EXTEND_I32_U] = "i64_extend_i32_u", [TA_BC_I32_WRAP_I64] = "i32_wrap_i64",
+    [TA_BC_F64_CONVERT_I32_S] = "f64_convert_i32_s", [TA_BC_JMP] = "jmp", [TA_BC_JMP_FALSE] = "jmp_false",
+    [TA_BC_JMP_TRUE] = "jmp_true", [TA_BC_JMP_I64_CMP] = "jmp_i64_cmp", [TA_BC_JMP_F64_CMP] = "jmp_f64_cmp",
+    [TA_BC_JMP_I32_CMP] = "jmp_i32_cmp", [TA_BC_RETURN] = "return", [TA_BC_VALUE_NUMBER] = "value_number",
+    [TA_BC_VALUE_ADD] = "value_add", [TA_BC_VALUE_ARITH] = "value_arith", [TA_BC_VALUE_REL] = "value_rel",
+    [TA_BC_VALUE_EQUAL] = "value_equal", [TA_BC_VALUE_TRUTH] = "value_truth", [TA_BC_NUMBER_INT32] = "number_int32",
+    [TA_BC_VALUE_READ_FIELD] = "value_read_field", [TA_BC_OBJECT_READ_FIELD] = "object_read_field",
+    [TA_BC_SHAPE_READ] = "shape_read", [TA_BC_SHAPE_WRITE] = "shape_write", [TA_BC_CELL_READ] = "cell_read",
+    [TA_BC_CELL_WRITE] = "cell_write", [TA_BC_CLOSURE_CELL] = "closure_cell", [TA_BC_INTRINSIC_BINDING] = "intrinsic_binding",
+    [TA_BC_STATIC_ORIGINAL] = "static_original", [TA_BC_GLOBAL_OBJECT] = "global_object",
+    [TA_BC_REQUIRE_OBJECT] = "require_object", [TA_BC_RESUME_KIND] = "resume_kind", [TA_BC_DISPATCH_SLOT] = "dispatch_slot",
+    [TA_BC_CASE_INDEX] = "case_index", [TA_BC_MODULE_INITIALIZED] = "module_initialized",
+    [TA_BC_PROPERTY_READ] = "property_read", [TA_BC_PROPERTY_WRITE] = "property_write", [TA_BC_PROPERTY_HAS] = "property_has",
+    [TA_BC_REMAINDER] = "remainder", [TA_BC_CALL_UNARY] = "call_unary", [TA_BC_DEFAULT] = "default",
+    [TA_BC_TO_NUMBER] = "to_number", [TA_BC_MAP_GET] = "map_get", [TA_BC_MAP_HAS] = "map_has", [TA_BC_ITER_STEP] = "iter_step",
+    [TA_BC_ARRAY_NEW] = "array_new", [TA_BC_ARRAY_APPEND] = "array_append", [TA_BC_ARRAY_READ] = "array_read",
+    [TA_BC_ARRAY_WRITE] = "array_write", [TA_BC_ARRAY_LENGTH] = "array_length", [TA_BC_SHAPE_LITERAL] = "shape_literal",
+    [TA_BC_OBJECT_LITERAL] = "object_literal", [TA_BC_STRING_EQUAL] = "string_equal", [TA_BC_VALUE_TYPEOF] = "value_typeof",
+    [TA_BC_CALL_INTRINSIC] = "call_intrinsic", [TA_BC_CALL_GUEST] = "call_guest", [TA_BC_DISPATCH_CALL] = "dispatch_call",
+    [TA_BC_THROW] = "throw", [TA_BC_TRAP] = "trap", [TA_BC_SCALAR] = "scalar", [TA_BC_CALL_INDIRECT] = "call_indirect",
+    [TA_BC_CONST] = "const",
+};
+
+/* A function's register code, as prepare loaded it: its constants by register, its catches, then
+ * each instruction's fields (what they name depends on the opcode) and a jump's target. */
+static void ta_disassemble_register_code(ta_writer *writer, const ta_prepared_function *function)
+{
+    ta_write_text(writer, "  registers=");
+    ta_write_decimal(writer, function->frame_width);
+    ta_write_text(writer, " constants=");
+    ta_write_decimal(writer, function->constant_count);
+    ta_write_text(writer, "\n");
+    for (uint32_t k = 0; k < function->constant_count; ++k) {
+        ta_write_text(writer, "  r");
+        ta_write_decimal(writer, function->const_base + k);
+        ta_write_text(writer, " = ");
+        ta_write_bits(writer, (ta_binary64){.number = function->constants[k]});
+        ta_write_text(writer, "\n");
+    }
+    for (uint32_t k = 0; k < function->pool_count; ++k) {
+        ta_write_text(writer, "  pool ");
+        ta_write_decimal(writer, k);
+        ta_write_text(writer, " = ");
+        ta_write_bits(writer, (ta_binary64){.number = function->pool[k]});
+        ta_write_text(writer, "\n");
+    }
+    for (uint32_t k = 0; k < function->bc_handler_count; ++k) {
+        const ta_bc_handler *handler = &function->bc_handlers[k];
+        ta_write_text(writer, "  catch ");
+        ta_write_decimal(writer, handler->start);
+        ta_write_text(writer, "..");
+        ta_write_decimal(writer, handler->end);
+        ta_write_text(writer, " tag=");
+        ta_write_decimal(writer, handler->tag);
+        ta_write_text(writer, " into r");
+        ta_write_decimal(writer, handler->destination);
+        ta_write_text(writer, " -> ");
+        ta_write_decimal(writer, handler->target);
+        ta_write_text(writer, "\n");
+    }
+    for (uint32_t pc = 0; pc < function->bc_count; ++pc) {
+        const ta_bc_op *op = &function->bc[pc];
+        const uint8_t fields[] = {op->dst, op->a, op->b, op->c};
+        static const char *const labels[] = {" d=", " a=", " b=", " c="};
+        ta_write_text(writer, "  ");
+        ta_write_decimal(writer, pc);
+        ta_write_text(writer, "  ");
+        ta_write_text(writer, ta_bc_names[op->opcode]);
+        for (unsigned f = 0; f < 4; ++f) {
+            ta_write_text(writer, labels[f]);
+            ta_write_decimal(writer, fields[f]);
+        }
+        bool jump = op->opcode >= TA_BC_JMP && op->opcode <= TA_BC_JMP_I32_CMP;
+        ta_write_text(writer, jump ? " -> " : " aux=");
+        ta_write_decimal(writer, op->aux);
+        ta_write_text(writer, "\n");
+    }
+}
+
+/* A function that runs on register code shows it; any other its stack instructions. */
 static void ta_disassemble_function(ta_writer *writer, const ta_prepared_function *function, uint32_t index)
 {
     ta_write_text(writer, "func ");
@@ -1727,6 +1819,10 @@ static void ta_disassemble_function(ta_writer *writer, const ta_prepared_functio
         ta_write(writer, function->name);
     }
     ta_write_text(writer, "\n");
+    if (function->bc != NULL) {
+        ta_disassemble_register_code(writer, function);
+        return;
+    }
     for (uint32_t offset = 0; offset < function->count; ++offset) {
         const ta_instruction *instruction = &function->instructions[offset];
         ta_write_text(writer, "  ");
@@ -1782,19 +1878,8 @@ ta_tinyscript_status ta_tinyscript_disassemble(const ta_tinyscript_module *modul
     if (module == NULL || output == NULL || output->data == NULL) return TA_TINYSCRIPT_INVALID;
     output->length = 0;
     ta_writer writer = {output, false};
-    for (uint32_t index = 0; index < module->function_count && !writer.failed; ++index) {
-        ta_prepared_function function = module->functions[index];
-        ta_bytes pending = index >= module->import_count ? module->bodies[index - module->import_count] : (ta_bytes){0};
-        if (pending.data != NULL) {
-            /* Register code runs without its instructions: decode a copy, in the workspace's free part. */
-            ta_arena scratch = module->spare;
-            ta_input body = {pending, 0, false};
-            ta_validation state = {.module = module, .function = &function};
-            function.handler_count = 0;
-            if (!ta_decode_body(&body, &state, &scratch)) writer.failed = true;
-        }
-        if (!writer.failed) ta_disassemble_function(&writer, &function, index);
-    }
+    for (uint32_t index = 0; index < module->function_count; ++index)
+        ta_disassemble_function(&writer, &module->functions[index], index);
     if (writer.failed) {
         output->length = 0;
         return TA_TINYSCRIPT_LIMIT;

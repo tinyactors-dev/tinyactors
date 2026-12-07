@@ -170,4 +170,13 @@ function later() { return 4; }
     <same what="functions" first="build/plain.wasm" second="build/erased.wasm"/>
     <command args="run build/erased.wasm"><stdout>12</stdout></command>
   </case>
+  <case id="register-code">
+    <description>A default image's function runs on register code, which disassemble shows: its constants by register, its catch, and its instructions with a jump's target.</description>
+    <file name="register.js">export function main(){let s=0;for(let i=0;i&lt;7;i++){try{s+=i%3}catch(e){s=-1}}return s;}</file>
+    <command args="compile --out build/ register.js"/>
+    <command args="run build/register.wasm"><stdout>6</stdout></command>
+    <command args="disassemble build/register.wasm"><matches pattern="^  catch [0-9]+\.\.[0-9]+ tag=0 into r[0-9]+ -> [0-9]+$"/></command>
+    <command args="disassemble build/register.wasm"><matches pattern="^  [0-9]+  remainder d=[0-9]+ a=[0-9]+ b=[0-9]+ c=0 aux=0$"/></command>
+    <command args="disassemble build/register.wasm"><matches pattern="^  [0-9]+  jmp_f64_cmp d=[0-9]+ a=[0-9]+ b=[0-9]+ c=[0-9]+ -> [0-9]+$"/></command>
+  </case>
 </cases>

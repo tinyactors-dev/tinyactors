@@ -239,9 +239,8 @@ struct ta_tinyscript_module {
     ta_bytes refused_section; /* The name of a tinyscript.* section this runtime does not know. */
     size_t decoding_length; /* The section or function body being decoded, for a refusal's cause. */
     /* Each defined function's instructions in the image while undecoded: a function with register
-     * code is never decoded, unless disassembled into spare, the prepare workspace's free part. */
+     * code is never decoded. */
     ta_bytes *bodies;
-    ta_arena spare;
     const ta_record_shape **literal_layouts;
     uint32_t layout_count;
     const uint32_t *literal_index; /* Open-addressed offset+1 table over module->data UTF-16 literals. */

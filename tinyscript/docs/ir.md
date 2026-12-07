@@ -326,8 +326,10 @@ To keep the two backends cleanly separated without breaking existing callers:
     the drivers prepare reads as patterns, keep a real WebAssembly body.
     `prepare` never decodes a register-code function's body, and refuses
     with `TA_TINYSCRIPT_LIMIT` when it cannot load the register code of a
-    function whose body is a stub. `tinyscript disassemble` of such an
-    image shows the stubs; compile with `--target wasm` to read Backend B.
+    function whose body is a stub. `tinyscript disassemble` shows a
+    function that runs on register code as that code: its constants by
+    register, its catches, and each instruction's fields with a jump's
+    target. Compile with `--target wasm` to read Backend B.
   - `TA_TINYSCRIPT_TARGET_WASM`: emits clean Backend B `.wasm` only (no
     `tinyscript.bc` section) for external WASM hosts and size-sensitive WASM
     distribution.
