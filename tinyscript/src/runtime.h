@@ -361,6 +361,10 @@ struct ta_tinyscript_executor {
      * on the value stack's top, or it failed as an intrinsic does (pending_error, or a status other
      * than YIELD). A construct or a Proxy trap's call never asks. */
     bool (*external_call)(ta_tinyscript_executor *state, uint32_t function);
+    /* A host's drain takes no further promise job once the heap's used bytes reach this, and ends
+     * with the jobs queued, so that the host collects before the next (0: no limit). Set after a
+     * realm opens; the wasm-host runtime's, whose collections run only between its calls. */
+    size_t drain_heap_limit;
     ta_heap_overflow overflow;
     /* Shape descriptors are immutable. Reuse an own slot across instances;
      * writes change its value and compaction invalidates recycled layout IDs. */

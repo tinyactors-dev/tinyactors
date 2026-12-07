@@ -201,6 +201,8 @@ export class Runtime {
         runtime.ta_wasm_host_enter();
         try {
             const result = this.program[name](...args);
+            // The drain may collect: a value's bits stay rooted while the host holds them.
+            if (typeof result === 'bigint') runtime.ta_wasm_host_keep(result);
             runtime.ta_wasm_host_drain();
             return result;
         } catch (error) {

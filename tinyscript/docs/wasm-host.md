@@ -295,10 +295,22 @@ module's globals. `ta_wasm_host_enter` collects there once the heap has
 grown past twice what the last collection kept (and by at least 8 MiB):
 it takes the module's globals (`tinyscript.save_globals`) and roots
 every `i64` one. A collection moves payloads but keeps each value's
-handle, so the globals need no update. A host must not keep a value's
-bits from one call to the next: it reads a result (`ta_wasm_host_result`)
-or a thrown value (`ta_wasm_host_describe`) before it calls the next
-export.
+handle, so the globals need no update.
+
+The promise jobs `ta_wasm_host_drain` runs are such calls too: each job
+calls the module from the runtime's run loop, and between two jobs no
+frame of the module is on the stack. Once the heap has grown to the next
+collection's size, the jobs driver ends with the rest of the jobs
+queued, the heap collects as it does between exports, and the driver
+starts again. A program that allocates across many jobs (callbacks of
+`then`, the vitest runner's tests) runs in a heap of the size its live
+values need.
+
+A host must not keep a value's bits from one call to the next unless it
+roots them: it reads a result (`ta_wasm_host_result`) or a thrown value
+(`ta_wasm_host_describe`) before it calls the next export, and a value
+it holds across the drains after a call (a promise it waits on) it gives
+to `ta_wasm_host_keep`, whose slot roots one value until the next.
 
 ## What does not run yet
 

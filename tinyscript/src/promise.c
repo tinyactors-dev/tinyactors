@@ -267,7 +267,8 @@ static bool ta_promise_dense_push(ta_tinyscript_executor *state, uint32_t array_
 
 bool ta_promise_next(ta_tinyscript_executor *state, bool room)
 {
-    if (!room) return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
+    if (!room || (state->promise_draining && state->drain_heap_limit && state->hot.managed.used >= state->drain_heap_limit))
+        return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
     ta_array *queue = (ta_array *)(uintptr_t)ta_array_at(state, (int32_t)state->promise_jobs);
     uint32_t at = state->promise_head++;
     if (queue && queue->elements.dense && at < queue->elements.size) {

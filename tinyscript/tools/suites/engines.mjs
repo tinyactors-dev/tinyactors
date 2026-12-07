@@ -138,6 +138,7 @@ export async function runWASMHost(runtime, module, host) {
         const exports = rt.runtime;
         // A result in an f64 or i32 lane is a number already; a dynamic one is a value's bits.
         const bits = typeof raw === 'bigint' ? raw : exports.ta_wasm_host_box(rt.resultType('main'), Number(raw));
+        exports.ta_wasm_host_keep(bits);
         for (;;) {
             const state = exports.ta_wasm_host_settled(bits);
             if (state === 0) {

@@ -333,6 +333,7 @@ __attribute__((export_name("ta_wasm_host_bind"))) uint32_t ta_wasm_host_bind(voi
         ta_host.executor->external_call = ta_host_external_call;
     }
     ta_host.collect_at = ta_host.executor->hot.managed.used + TA_HOST_COLLECT_BYTES;
+    ta_host.executor->drain_heap_limit = ta_host.collect_at;
     return TA_TINYSCRIPT_OK;
 }
 
@@ -371,6 +372,18 @@ static void ta_host_globals_out(ta_tinyscript_executor *state)
     if (globals) ta_host.load_globals(globals);
 }
 
+/* A collection with the heap's gap for scratch; the next is due once the heap grew past twice
+ * what it kept (and at least TA_HOST_COLLECT_BYTES). */
+static void ta_host_collect_paused(ta_tinyscript_executor *state)
+{
+    size_t gap = state->hot.managed.capacity - state->hot.managed.used;
+    ta_tinyscript_collection result;
+    ta_collect_paused(state, (ta_buffer){state->hot.managed.data + state->hot.managed.used, gap, 0}, &result);
+    size_t kept = state->hot.managed.used;
+    ta_host.collect_at = kept + (kept > TA_HOST_COLLECT_BYTES ? kept : TA_HOST_COLLECT_BYTES);
+    state->drain_heap_limit = ta_host.collect_at;
+}
+
 /* Collects between two calls of exports, once the heap grew past twice what the last collection kept
  * (and at least TA_HOST_COLLECT_BYTES): the engine then holds handles only in the module's globals,
  * which go on the stack as roots. A collection moves payloads but keeps each value's handle, so the
@@ -388,12 +401,8 @@ static void ta_host_collect(ta_tinyscript_executor *state)
         ta_copy(&value, ta_host.globals + 8 * g, 8);
         if (!ta_push_slot(state, value)) return;
     }
-    size_t gap = state->hot.managed.capacity - state->hot.managed.used;
-    ta_tinyscript_collection result;
-    ta_collect_paused(state, (ta_buffer){state->hot.managed.data + state->hot.managed.used, gap, 0}, &result);
+    ta_host_collect_paused(state);
     state->hot.value_count = 0;
-    size_t kept = state->hot.managed.used;
-    ta_host.collect_at = kept + (kept > TA_HOST_COLLECT_BYTES ? kept : TA_HOST_COLLECT_BYTES);
 }
 
 /* Ready for the engine's call of an export: the run before it left nothing behind. */
@@ -672,31 +681,45 @@ static ta_binary64 ta_host_interpret(const ta_host_call *call)
                           ta_start_frame(state, function) || ta_runtime_error(state, TA_TINYSCRIPT_LIMIT));
 }
 
+/* The value an export returned, which the host keeps across the drains after it (a promise it waits
+ * on): the realm's slot roots it, until the next value kept. */
+__attribute__((export_name("ta_wasm_host_keep"))) void ta_wasm_host_keep(int64_t bits)
+{
+    ta_host_state()->slots[0].bits = (uint64_t)bits;
+}
+
 /* After an export's call returned to the host: the promise jobs it queued, run as the run loop runs
  * them when an export's frame ends (ta_promise_drain), with the jobs driver as the only frame. A
- * job's uncaught throw is the call's, as it is for tinyscript run. */
+ * job's uncaught throw is the call's, as it is for tinyscript run. Once the heap has grown to
+ * the next collection's size (drain_heap_limit), the driver ends with the rest of the jobs queued:
+ * then no frame of the module is on the stack, so the heap collects there as it does between two
+ * calls of exports (ta_host_collect), and the driver starts again. */
 __attribute__((export_name("ta_wasm_host_drain"))) void ta_wasm_host_drain(void)
 {
     ta_tinyscript_executor *state = ta_host_state();
-    if (!state->promise_jobs) return;
-    ta_clear_frames(state);
-    state->hot.value_count = 0;
-    state->result_type = TA_DYNAMIC;
-    state->hot.status = TA_TINYSCRIPT_YIELD;
-    if (!ta_promise_drain(state, &(ta_promise_outcome){.value = ta_pack_value(TA_VOID, 0)})) ta_host_stopped(state);
-    ta_host_globals_in(state);
-    for (;;) {
-        ta_tinyscript_outcome outcome;
-        ta_executor_run(state, UINT64_MAX / 2, &outcome);
-        uint32_t status = state->hot.status;
-        if (status == TA_TINYSCRIPT_DONE) break;
-        if (status == TA_TINYSCRIPT_NOTIFY || status == TA_TINYSCRIPT_EFFECT) ta_host_answer(state);
-        else if (status != TA_TINYSCRIPT_YIELD) {
-            ta_host_globals_out(state);
-            ta_host_stopped(state);
+    while (state->promise_jobs) {
+        ta_host_collect(state);
+        /* A collection that could not run leaves the jobs to run on without one. */
+        if (state->drain_heap_limit && state->hot.managed.used >= state->drain_heap_limit) state->drain_heap_limit = 0;
+        ta_clear_frames(state);
+        state->hot.value_count = 0;
+        state->result_type = TA_DYNAMIC;
+        state->hot.status = TA_TINYSCRIPT_YIELD;
+        if (!ta_promise_drain(state, &(ta_promise_outcome){.value = ta_pack_value(TA_VOID, 0)})) ta_host_stopped(state);
+        ta_host_globals_in(state);
+        for (;;) {
+            ta_tinyscript_outcome outcome;
+            ta_executor_run(state, UINT64_MAX / 2, &outcome);
+            uint32_t status = state->hot.status;
+            if (status == TA_TINYSCRIPT_DONE) break;
+            if (status == TA_TINYSCRIPT_NOTIFY || status == TA_TINYSCRIPT_EFFECT) ta_host_answer(state);
+            else if (status != TA_TINYSCRIPT_YIELD) {
+                ta_host_globals_out(state);
+                ta_host_stopped(state);
+            }
         }
+        ta_host_globals_out(state);
     }
-    ta_host_globals_out(state);
     ta_host_enter(state);
 }
 
