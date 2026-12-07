@@ -128,9 +128,6 @@ intl402/NumberFormat/constructor-locales-hasproperty.js
 language/comments/S7.4_A5.js
 language/comments/S7.4_A6.js
 
-# language/eval-code: 1 failing (runtime-error 1); most often execution trapped or output failed
-language/eval-code/direct/global-env-rec-eval.js
-
 # language/expressions: 10 failing (unsupported 7, runtime-error 2, compile-error 1); most often imports-tla_FIXTURE.js: outside the supported profile: import defer of a module with top-level await is not supported
 language/expressions/dynamic-import/custom-primitive.js
 language/expressions/dynamic-import/import-attributes/2nd-param-await-ident.js

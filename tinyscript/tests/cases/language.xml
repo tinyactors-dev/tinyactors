@@ -1682,4 +1682,20 @@ console.log(settle(250000, 200000), retry(0, 200000, retry), larger(3, 7));
     <command args="run main.js"><stdout>50000 200000 7
 </stdout></command>
   </case>
+  <case id="direct-eval-inside-eval-code">
+    <description>A direct eval inside direct eval code sees the eval code's names and its caller's: it writes the caller's let, makes a closure over the eval code's var, and a write of the caller's const throws a TypeError.</description>
+    <file name="main.js">function checkout() {
+    let total = 10;
+    const tax = 2;
+    eval("var shipping = 3; eval('total = total + shipping + tax')");
+    const next = eval("var line = 0; eval('(function () { line += 1; return line; })')");
+    let failed = "";
+    try { eval("eval('tax = 5')"); } catch (e) { failed = e.constructor.name; }
+    return [total, next(), next(), failed].join(" ");
+}
+console.log(checkout());
+</file>
+    <command args="run --script main.js"><stdout>15 1 2 TypeError
+</stdout></command>
+  </case>
 </cases>

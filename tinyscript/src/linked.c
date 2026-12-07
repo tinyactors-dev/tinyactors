@@ -224,6 +224,8 @@ static bool ta_direct_eval_link(ta_tinyscript_executor *state, const ta_direct_l
         const ta_object *cell = ta_cell_at(state, closure->cells[k]);
         ta_binary64 index = cell ? (ta_binary64){.bits = cell->value.cell} : (ta_binary64){0};
         if (cell && ta_tag_kind(index.bits) == TA_ARRAY) continue; /* $tinyscript$templates stays main()'s own cache. */
+        /* $tinyscript$eval, which eval code holding a direct eval of its own captures with every name. */
+        if (cell && index.bits == link->closure.bits) continue;
         if (!cell || ta_tag_kind(index.bits) != TA_NUMBER) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
         /* The records' line of the index, and how many cells come before it. */
         uint32_t wanted = (uint32_t)index.number, line = 0, cell_index = 0;
@@ -304,8 +306,10 @@ bool ta_unreachable(ta_tinyscript_executor *state, const ta_instruction *op)
     }
     ta_binary64 value = frame->locals[1].bits == TA_LINKED_BOX_SCRIPT ? ta_pack_value(TA_VOID, 0) :
         state->hot.values[state->hot.value_count - 1];
+    /* Its main returns the closure as a handle, or boxed when the eval code holds a direct eval of its own. */
     if (frame->locals[1].bits == TA_LINKED_BOX_DIRECT)
-        return ta_direct_eval_link(state, &(ta_direct_link){ta_pack_value(TA_FUNCTION, value.number), base, truth_result});
+        return ta_direct_eval_link(state, &(ta_direct_link){ta_tag_kind(value.bits) == TA_FUNCTION ? value : ta_pack_value(TA_FUNCTION, value.number),
+            base, truth_result});
     /* A compilation's main returns its function as a closure handle; the program takes a value. */
     if (frame->locals[1].bits == TA_LINKED_BOX_FUNCTION) value = ta_pack_value(TA_FUNCTION, value.number);
     if (frame->locals[1].bits >= TA_LINKED_BOX_CONSTRUCTED && frame->locals[1].bits < 2 * TA_LINKED_BOX_CONSTRUCTED) {
@@ -634,7 +638,13 @@ static bool ta_direct_declarations(ta_bytes records, ta_buffer *text)
         uint16_t kind = (uint16_t)(records.data[2 * at] | records.data[2 * at + 1] << 8);
         size_t end = at + 1;
         while (end < count && (records.data[2 * end] | records.data[2 * end + 1] << 8) != '\n') ++end;
-        if (kind == 'm' || kind == 'n' || kind == 'f') { /* A module binding or a frame name: no declaration. */
+        /* The wrapper's own names ($tinyscript$eval, $tinyscript$templates), which an enclosing eval
+         * code's records hold, are this wrapper's too. */
+        static const char wrapper[] = "$tinyscript$";
+        bool own = end - at > sizeof wrapper - 1;
+        for (size_t unit = 0; own && unit < sizeof wrapper - 1; ++unit)
+            own = (records.data[2 * (at + 1 + unit)] | records.data[2 * (at + 1 + unit) + 1] << 8) == (uint8_t)wrapper[unit];
+        if (kind == 'm' || kind == 'n' || kind == 'f' || own) { /* A module binding or a frame name: no declaration. */
             ++index;
             at = end + 1;
             continue;
