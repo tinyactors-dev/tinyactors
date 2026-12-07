@@ -8,7 +8,7 @@ annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
 
-# built-ins/Array: 45 failing (runtime-error 45); most often unsupported runtime operation: a built-in reading an index getter
+# built-ins/Array: 17 failing (runtime-error 17); most often unsupported runtime operation
 built-ins/Array/length/S15.4.5.1_A1.3_T2.js
 built-ins/Array/length/define-own-prop-length-coercion-order-set.js
 built-ins/Array/length/define-own-prop-length-coercion-order.js
@@ -26,13 +26,8 @@ built-ins/Array/prototype/splice/property-traps-order-with-species.js
 built-ins/Array/prototype/toString/S15.4.4.2_A1_T4.js
 built-ins/Array/prototype/toString/non-callable-join-string-tag.js
 
-# built-ins/ArrayIteratorPrototype: 2 failing (runtime-error 2); most often unsupported runtime operation
+# built-ins/ArrayIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in reading a length getter
 built-ins/ArrayIteratorPrototype/next/next-reads-index-before-length.js
-built-ins/ArrayIteratorPrototype/next/non-own-slots.js
-
-# built-ins/AsyncFromSyncIteratorPrototype: 2 failing (wrong-output 2); most often Test262:AsyncTestFailure:Test262Error: Test262Error: Expected SameValue(«0», «1») to be true
-built-ins/AsyncFromSyncIteratorPrototype/next/for-await-iterator-next-rejected-promise-close.js
-built-ins/AsyncFromSyncIteratorPrototype/next/for-await-next-rejected-promise-close.js
 
 # built-ins/AsyncFunction: 1 failing (runtime-error 1); most often uncaught exception: Error: newTarget.prototype is undefined Expected SameValue(«[object AsyncFunction]», «[object AsyncFunction]») to be true
 built-ins/AsyncFunction/proto-from-ctor-realm.js
@@ -55,7 +50,7 @@ built-ins/Function/prototype/toString/proxy-non-callable-throws.js
 built-ins/GeneratorFunction/proto-from-ctor-realm-prototype.js
 built-ins/GeneratorFunction/proto-from-ctor-realm.js
 
-# built-ins/Proxy: 23 failing (runtime-error 23); most often unsupported runtime operation: a Proxy with no set trap but a getOwnPropertyDescriptor or defineProperty trap (not built yet)
+# built-ins/Proxy: 19 failing (runtime-error 19); most often unsupported runtime operation: a Proxy with no set trap but a getOwnPropertyDescriptor or defineProperty trap (not built yet)
 built-ins/Proxy/construct/arguments-realm.js
 built-ins/Proxy/defineProperty/desc-realm.js
 built-ins/Proxy/defineProperty/targetdesc-undefined-target-is-not-extensible-realm.js
@@ -63,8 +58,6 @@ built-ins/Proxy/deleteProperty/targetdesc-is-configurable-target-is-not-extensib
 built-ins/Proxy/get-fn-realm-recursive.js
 built-ins/Proxy/get-fn-realm.js
 built-ins/Proxy/get/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/getOwnPropertyDescriptor/trap-is-missing-target-is-proxy.js
-built-ins/Proxy/getOwnPropertyDescriptor/trap-is-undefined-target-is-proxy.js
 built-ins/Proxy/getPrototypeOf/instanceof-custom-return-accepted.js
 built-ins/Proxy/getPrototypeOf/instanceof-target-not-extensible-not-same-proto-throws.js
 built-ins/Proxy/has/trap-is-missing-target-is-proxy.js
@@ -84,9 +77,6 @@ built-ins/Reflect/apply/arguments-list-is-not-array-like.js
 built-ins/Reflect/construct/arguments-list-is-not-array-like.js
 built-ins/Reflect/get/return-abrupt-from-property-key.js
 
-# built-ins/Symbol: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
-built-ins/Symbol/prototype/description/this-val-non-symbol.js
-
 # built-ins/TypedArray: 5 failing (runtime-error 5); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/TypedArray/prototype/set/target-grow-mid-iteration.js
 built-ins/TypedArray/prototype/set/target-grow-source-length-getter.js
@@ -101,9 +91,6 @@ built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-canonical-invalid-i
 built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-valid-index-prototype-chain-set.js
 built-ins/TypedArrayConstructors/internals/Set/key-is-canonical-invalid-index-prototype-chain-set.js
 built-ins/TypedArrayConstructors/internals/Set/key-is-valid-index-prototype-chain-set.js
-
-# built-ins/global: 1 failing (runtime-error 1); most often unsupported runtime operation: the source uses what compiling at run time does not support
-built-ins/global/S10.2.3_A1.3_T3.js
 
 # harness: 4 failing (runtime-error 4); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 
