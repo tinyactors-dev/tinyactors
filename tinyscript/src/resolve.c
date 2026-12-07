@@ -316,7 +316,14 @@ static ta_inferred ta_inferred_name(const ta_resolve_walk *walk, ta_grammar_symb
     }
     if (key != TA_GRAMMAR_NO_FIELD ? !ta_goto_field(syntax, cursor, key) : !tinyparse_tree_cursor_goto_first_child(cursor))
         return (ta_inferred){0};
-    return ta_key_name(walk, cursor, key == TA_GRAMMAR_FIELD_key || key == TA_GRAMMAR_FIELD_property);
+    ta_inferred name = ta_key_name(walk, cursor, key == TA_GRAMMAR_FIELD_key || key == TA_GRAMMAR_FIELD_property);
+    /* __proto__: value sets the prototype and names nothing (13.2.5.5: no NamedEvaluation for it). */
+    if (key == TA_GRAMMAR_FIELD_key && name.found && !name.computed) {
+        ta_bytes text = {walk->text.data + name.start, tinyparse_tree_cursor_end_byte(cursor) - name.start};
+        if (text.length >= 2 && (text.data[0] == '"' || text.data[0] == '\'')) text = (ta_bytes){text.data + 1, text.length - 2};
+        if (ta_equal(text, ta_text("__proto__"))) return (ta_inferred){0};
+    }
+    return name;
 }
 
 static uint32_t ta_field_end(const ta_resolve_walk *walk, ta_grammar_field field)
@@ -1415,6 +1422,30 @@ static bool ta_super_property(ta_resolve_walk *walk, const ta_node_view *view)
     return true;
 }
 
+/* An await expression belongs to the nearest function, an arrow included, which must be async, or
+ * to the module's top level; a class static block's statements are never async (15.7.1). A method's
+ * computed key belongs to the code around the method. A field's initializer is left to its lowering. */
+static bool ta_misplaced_await(ta_resolve_walk *walk, const ta_node_view *view)
+{
+    const ta_syntax *syntax = walk->request->syntax;
+    tinyparse_tree_cursor_storage storage = walk->storage;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&storage;
+    for (ta_grammar_symbol from = view->symbol; tinyparse_tree_cursor_goto_parent(cursor);) {
+        ta_grammar_symbol symbol = ta_symbol(syntax, cursor), below = from;
+        from = symbol;
+        if (symbol == TA_GRAMMAR_field_definition) return false;
+        if (symbol == TA_GRAMMAR_method_definition && below == TA_GRAMMAR_method_head) continue;
+        bool function = symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_function_expression ||
+            symbol == TA_GRAMMAR_method_definition || symbol == TA_GRAMMAR_arrow_function;
+        if (symbol != TA_GRAMMAR_class_static_block && !function) continue;
+        if (function && ta_async_function(syntax, storage)) return false;
+        ta_fail(walk->request->compilation, TA_TINYSCRIPT_INVALID, (ta_tinyscript_diagnostic){
+            "await outside an async function", walk->request->source, view->start, {0}});
+        return true;
+    }
+    return false;
+}
+
 /* A yield or an await expression in a function's parameters (15.5.1, 15.6.1, 15.8.1, 15.9.1:
  * FormalParameters Contains YieldExpression or AwaitExpression): an early error. Contains does not
  * look into a function nested in them, an arrow's body included (an arrow's own parameters are its
@@ -1443,7 +1474,7 @@ static bool ta_parameter_suspension(ta_resolve_walk *walk, const ta_node_view *v
             symbol == TA_GRAMMAR_method_definition || symbol == TA_GRAMMAR_arrow_function ||
             symbol == TA_GRAMMAR_class_static_block || symbol == TA_GRAMMAR_field_definition) break;
     }
-    return false;
+    return await && ta_misplaced_await(walk, view);
 }
 
 /* A let, const or using declaration, a class or a function where a statement stands alone: the body

@@ -1539,6 +1539,24 @@ export function main() { return 1; }</file>
     <command args="run const.js"><exit>failure</exit><contains stream="stderr">const.js:1:16: syntax error: export default of a variable declaration</contains></command>
     <command args="run var.js"><exit>failure</exit><contains stream="stderr">var.js:1:16: syntax error: export default of a variable declaration</contains></command>
   </case>
+  <case id="await-outside-async">
+    <description>An await expression belongs to the nearest function, an arrow included, which must be async, or to a module's top level; a method's computed key belongs to the code around the method. In a function that is not async, in a non-async arrow inside an async function, or in a class static block it is a syntax error, even in code that never runs.</description>
+    <file name="block.js">async function f() { class C { static { await 0; } } }
+export function main() { return 1; }</file>
+    <file name="plain.js">0, function () { await 1; };
+export function main() { return 1; }</file>
+    <file name="arrow.js">async function f() { return (() =&gt; await 1)(); }
+export function main() { return 1; }</file>
+    <file name="valid.js">async function f() { return [(() =&gt; 1)(), await 2]; }
+const g = async () =&gt; await 3;
+class K { static async m() { return await 4; } [await 6]() { return 6; } }
+const v = await Promise.resolve(5);
+export async function main() { return [await f(), await g(), await K.m(), v, new K()[6]()]; }</file>
+    <command args="run block.js"><exit>failure</exit><contains stream="stderr">block.js:1:41: syntax error: await outside an async function</contains></command>
+    <command args="run plain.js"><exit>failure</exit><contains stream="stderr">plain.js:1:18: syntax error: await outside an async function</contains></command>
+    <command args="run arrow.js"><exit>failure</exit><contains stream="stderr">arrow.js:1:36: syntax error: await outside an async function</contains></command>
+    <command args="run valid.js"><stdout>[[1,2],3,4,5,6]</stdout></command>
+  </case>
   <case id="html-like-comments">
     <description>HTML-like comments (Annex B.1.1): in a Script, &lt;!-- starts a comment to the line's end and --&gt; at a line's start is one, after white space and comments on its line only; elsewhere --&gt; is a syntax error; in a module either is a syntax error, as Node gives. Code compiled at run time is a Script's. Output recorded from Node.</description>
     <file name="html.js">let c = 0;

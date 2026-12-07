@@ -539,6 +539,16 @@ console.log(handlers.refund.name, handlers.charge.name, JSON.stringify(handlers.
 </file>
     <command args="run --script named-keys.js"><stdout>refund charge "" 4 Rush true</stdout></command>
   </case>
+  <case id="proto-key-names-nothing">
+    <description>__proto__: value sets the literal's prototype and gives an anonymous function no name, written as a name or a string; a computed ["__proto__"] key is an ordinary property and names its function.</description>
+    <file name="proto.js">
+const order = { __proto__: function () {} };
+const refund = { "__proto__": () =&gt; 0 };
+const plain = { ["__proto__"]: function () {} };
+console.log(JSON.stringify([Object.getPrototypeOf(order).name, Object.getPrototypeOf(refund).name, Object.getOwnPropertyNames(plain), plain.__proto__.name]));
+</file>
+    <command args="run proto.js"><stdout>["","",["__proto__"],"__proto__"]</stdout></command>
+  </case>
   <case id="later-parameters">
     <description>A closure in a default reads a later parameter through its cell: uninitialized until the list reaches it.</description>
     <file name="later-parameters.js">
@@ -1462,7 +1472,7 @@ console.log(r, 0 || // first
   </case>
   <case id="super-call-spread">
     <description>A super method call takes spread arguments and more arguments than the frame holds, in order (the property, the arguments, each spread's iterator), with ?.(), from a static method and from an arrow, as super(...) does. Before, a spread in super.method(...) was refused. The expected text is Node 22's.</description>
-    <file name="spread.js"><![CDATA[
+    <file name="spread.js">
 const log = [];
 class Query {
   run(sql, ...params) { return sql + ":" + params.join(","); }
@@ -1471,7 +1481,7 @@ class Query {
 }
 class Queued extends Query {
   run(sql, ...params) { return super.run(sql, ...params); }
-  many() { return super.count(...Array.from({ length: 40 }, (_, i) => i), 1, 2); }
+  many() { return super.count(...Array.from({ length: 40 }, (_, i) =&gt; i), 1, 2); }
   wide() { return super.count(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30); }
   ordered() { return super[(log.push("key"), "run")]((log.push("a"), "s"), ...(log.push("spread"), [1, 2]), (log.push("b"), 3)); }
   optional() { return [super.missing?.(...[1]), super.run?.("q", ..."ab")]; }
@@ -1482,14 +1492,14 @@ const q = new Queued();
 console.log(q.run("select", 1, 2), q.run("none"), q.many(), q.wide());
 console.log(q.ordered(), log.join(" "));
 console.log(q.optional(), Queued.make("y", "w"), q.iterable());
-const arrow = { __proto__: { greet(...names) { return "hi " + names.join(" & "); } }, greet(...names) { return (() => super.greet(...names, "team"))(); } };
+const arrow = { __proto__: { greet(...names) { return "hi " + names.join(" &amp; "); } }, greet(...names) { return (() =&gt; super.greet(...names, "team"))(); } };
 console.log(arrow.greet("ana", "bo"));
-]]></file>
-    <command args="run --script spread.js"><stdout><![CDATA[
+</file>
+    <command args="run --script spread.js"><stdout>
 select:1,2 none: 42 30
 s:1,2,3 key a spread b
 [ undefined, 'q:a,b' ] x-y-w-z set:3,4
-hi ana & bo & team
-]]></stdout></command>
+hi ana &amp; bo &amp; team
+</stdout></command>
   </case>
 </cases>
