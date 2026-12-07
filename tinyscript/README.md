@@ -586,7 +586,7 @@ the plan, so update both in one commit):
 | p2-record-size | todo | A smaller ordinary object record |
 | p2-library-ahead | todo | A compile parses each source once, and fast |
 | p2-native-builtins | todo | Built-ins in C: native drivers for the ones that call guest code |
-| p2-bytecode-backend | todo | Complete Backend A register bytecode and retire the stack WASM interpreter |
+| p2-bytecode-backend | done (eecad00f) | Complete Backend A register bytecode and retire the stack WASM interpreter |
 | p2-strings | done (0b2a2636) | Strings and templates complete |
 | p2-collections | done (255cb4c4) | Array, Object and JSON complete |
 | p2-classes | done (1affed2c) | Classes and errors complete |
