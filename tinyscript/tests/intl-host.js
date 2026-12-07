@@ -4,6 +4,13 @@
 // but for ja's date range: CLDR's interval format ("2026年1月4日～9日"), where ICU writes
 // "2026/01/04～2026/01/09".
 export function main() {
+  // A locale and an option the program converts, before any other request: each converted once,
+  // the call replayed across the host's request for de-AT (d-native-coercion-replay).
+  const conversions = [];
+  const austrian = { toString() { conversions.push("toString"); return "de-AT"; } };
+  const digits = { valueOf() { conversions.push("valueOf"); return 2; } };
+  const converted = new Intl.NumberFormat([austrian], { minimumFractionDigits: digits });
+  console.log(JSON.stringify(converted.format(1)), converted.resolvedOptions().locale, conversions.join());
   const cases = [
     ["de-DE", {}, 1234.5], ["de-DE", { style: "currency", currency: "EUR" }, -1234.5], ["fr", { style: "percent" }, 0.5],
     ["fr-CA", {}, 1234567.5], ["ja-JP", { style: "currency", currency: "JPY" }, 1234], ["de", { notation: "compact" }, 1234567],

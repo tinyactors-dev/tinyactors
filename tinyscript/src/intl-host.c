@@ -32,12 +32,36 @@ bool ta_intl_ask_host(ta_tinyscript_executor *state, ta_bytes tag)
     return ta_runtime_error(state, TA_TINYSCRIPT_EFFECT);
 }
 
+bool ta_intl_replaying(const ta_tinyscript_executor *state)
+{
+    return state->replay != NULL && state->replay->journal != 0;
+}
+
+/* The parked call on the stack, made again as a native call: its window pushed as a call
+ * instruction's, replayed by the replay driver at the top when it was that driver's retry. */
+static bool ta_intl_call_again(ta_tinyscript_executor *state)
+{
+    ta_binary64 parked = state->hot.values[--state->hot.value_count];
+    const ta_array *call = ta_array_at(state, ta_unpack_scalar(parked));
+    const uint64_t *values = call->elements.values;
+    uint32_t count = call->elements.size - 5;
+    bool construct = ta_tag_kind(values[2]) == TA_BOOLEAN && (uint32_t)values[2];
+    bool replayed = ta_tag_kind(values[4]) == TA_BOOLEAN && (uint32_t)values[4];
+    /* Pushing allocates nothing, so the array stays where it is while its values are copied. */
+    if ((construct && !ta_push_slot(state, ta_pack_value(TA_VOID, 0))) || !ta_push_slot(state, (ta_binary64){.bits = values[1]}) ||
+        !ta_push_slot(state, (ta_binary64){.bits = values[0]})) return false;
+    for (uint32_t i = 0; i < count; ++i)
+        if (!ta_push_slot(state, (ta_binary64){.bits = values[5 + i]})) return false;
+    return ta_push(state, count) &&
+        ta_call_native(state, (ta_native_frame){.width = count, .counted = true, .construct = construct, .has_receiver = construct, .replayed = replayed});
+}
+
 ta_tinyscript_status ta_intl_reply(ta_tinyscript_executor *invocation, ta_binary64 data)
 {
     invocation->effect_intl_result = false;
     invocation->effect = (ta_tinyscript_outcome){0};
     invocation->hot.status = TA_TINYSCRIPT_YIELD;
-    if (ta_intl_resume(invocation, data)) return TA_TINYSCRIPT_OK;
+    if (ta_intl_resume(invocation, data) && ta_intl_call_again(invocation)) return TA_TINYSCRIPT_OK;
     uint32_t status = invocation->hot.status;
     if (status == TA_TINYSCRIPT_EFFECT) return TA_TINYSCRIPT_OK; /* Parked again, for the next locale. */
     unsigned kind = invocation->hot.pending_error;

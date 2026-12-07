@@ -395,17 +395,18 @@ static bool ta_intl_english(ta_bytes base)
 static bool ta_intl_builtin_locale(ta_bytes base) { return ta_equal(base, ta_text("en")) || ta_equal(base, ta_text("en-US")); }
 
 /* Parks a call until the host answers for a tag: its method, receiver, whether it constructs, the
- * tag, and its first three arguments, in an array under the cache's "". */
+ * tag, whether it is a replay driver's retry, and its arguments, in an array under the cache's "". */
 static bool ta_intl_park(ta_tinyscript_executor *state, const ta_intl_call *call, ta_bytes tag)
 {
     double cache;
     const ta_native_invocation *invocation = call->invocation;
-    uint32_t count = invocation->args.count < 3 ? invocation->args.count : 3;
+    uint32_t count = invocation->args.count;
     if (!ta_intl_cache(state, &cache) || !ta_push_slot(state, invocation->method) || !ta_push_slot(state, invocation->receiver) ||
-        !ta_push_slot(state, ta_pack_value(TA_BOOLEAN, call->construct)) || !ta_ascii_value(state, tag)) return false;
+        !ta_push_slot(state, ta_pack_value(TA_BOOLEAN, call->construct)) || !ta_ascii_value(state, tag) ||
+        !ta_push_slot(state, ta_pack_value(TA_BOOLEAN, ta_intl_replaying(state)))) return false;
     for (uint32_t i = 0; i < count; ++i)
         if (!ta_push_slot(state, invocation->args.values[i])) return false;
-    if (!ta_intl_array_of(state, 4 + count)) return false;
+    if (!ta_intl_array_of(state, 5 + count)) return false;
     return ta_intl_field_set(state, &(ta_intl_field){cache, ta_text("")}, ta_pop_slot(state));
 }
 
@@ -427,20 +428,17 @@ bool ta_intl_host_data(ta_tinyscript_executor *state, const ta_intl_ask *ask, ta
 bool ta_intl_resume(ta_tinyscript_executor *state, ta_binary64 data)
 {
     double cache;
-    uint64_t bits;
-    if (!ta_intl_cache(state, &cache) || !ta_intl_field_get(state, &(ta_intl_field){cache, ta_text("")}, &bits)) return false;
-    const ta_array *parked = ta_tag_kind(bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar((ta_binary64){.bits = bits})) : NULL;
-    if (!parked || !parked->elements.dense || parked->elements.size < 4) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    ta_binary64 values[7];
-    uint32_t count = parked->elements.size < 7 ? parked->elements.size : 7;
-    for (uint32_t i = 0; i < count; ++i) values[i].bits = parked->elements.values[i];
+    ta_binary64 parked;
+    if (!ta_intl_cache(state, &cache) || !ta_intl_field_get(state, &(ta_intl_field){cache, ta_text("")}, &parked.bits)) return false;
+    const ta_array *call = ta_tag_kind(parked.bits) == TA_ARRAY ? ta_array_at(state, ta_unpack_scalar(parked)) : NULL;
+    if (!call || !call->elements.dense || call->elements.size < 5) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    /* On the stack, it stays rooted once the cache lets it go. */
+    if (!ta_push_slot(state, parked)) return false;
     ta_intl_text tag = ta_intl_new_text(state);
-    if (!ta_intl_ascii(state, values[3], &tag)) return false;
+    if (!ta_intl_ascii(state, (ta_binary64){.bits = call->elements.values[3]}, &tag)) return false;
     if (ta_tag_kind(data.bits) != TA_RECORD) data = ta_pack_value(TA_NULL, 0);
-    if (!ta_intl_field_set(state, &(ta_intl_field){cache, ta_text("")}, ta_pack_value(TA_VOID, 0)) ||
-        !ta_intl_field_set(state, &(ta_intl_field){cache, ta_intl_bytes(&tag)}, data)) return false;
-    ta_native_invocation invocation = {values[1], values[0], {values + 4, count - 4}};
-    return ta_tag_kind(values[2].bits) == TA_BOOLEAN && (uint32_t)values[2].bits ? ta_intl_construct(state, &invocation) : ta_intl_method(state, &invocation);
+    return ta_intl_field_set(state, &(ta_intl_field){cache, ta_text("")}, ta_pack_value(TA_VOID, 0)) &&
+        ta_intl_field_set(state, &(ta_intl_field){cache, ta_intl_bytes(&tag)}, data);
 }
 
 bool ta_intl_resolve(ta_tinyscript_executor *state, const ta_intl_negotiation *negotiation, ta_intl_resolved *out)

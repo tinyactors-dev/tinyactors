@@ -1535,26 +1535,18 @@ intl402/Array/prototype/toLocaleString/invoke-element-tolocalestring.js
 # intl402/BigInt: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected SameValue(«"88,780,000"», «"88.780.000"») to be true
 intl402/BigInt/prototype/toLocaleString/de-DE.js
 
-# intl402/Collator: 8 failing (runtime-error 8); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# intl402/Collator: 4 failing (runtime-error 4); most often unsupported runtime operation: an Intl option read through a getter (a native calls no guest code)
 intl402/Collator/constructor-options-throwing-getters.js
 intl402/Collator/prototype/resolvedOptions/ignorePunctuation-default.js
 intl402/Collator/prototype/resolvedOptions/resolved-collation-unicode-extensions-and-options.js
-intl402/Collator/test-option-localeMatcher.js
-intl402/Collator/test-option-numeric-and-caseFirst.js
-intl402/Collator/test-option-sensitivity.js
-intl402/Collator/test-option-usage.js
 intl402/Collator/usage-de.js
 
-# intl402/DateTimeFormat: 78 failing (runtime-error 78); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
+# intl402/DateTimeFormat: 66 failing (runtime-error 66); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
 intl402/DateTimeFormat/canonicalize-calendar.js
 intl402/DateTimeFormat/canonicalize-timezone.js
 intl402/DateTimeFormat/constructor-calendar-numberingSystem-order.js
-intl402/DateTimeFormat/constructor-options-dateStyle-valid.js
-intl402/DateTimeFormat/constructor-options-dayPeriod-valid.js
-intl402/DateTimeFormat/constructor-options-fractionalSecondDigits-valid.js
 intl402/DateTimeFormat/constructor-options-order.js
 intl402/DateTimeFormat/constructor-options-throwing-getters.js
-intl402/DateTimeFormat/constructor-options-timeStyle-valid.js
 intl402/DateTimeFormat/intl-legacy-constructed-symbol-on-unwrap.js
 intl402/DateTimeFormat/intl-legacy-constructed-symbol-property.js
 intl402/DateTimeFormat/intl-legacy-constructed-symbol.js
@@ -1576,7 +1568,6 @@ intl402/DateTimeFormat/prototype/format/temporal-plainmonthday-formatting-timezo
 intl402/DateTimeFormat/prototype/format/temporal-plaintime-formatting-datetime-style.js
 intl402/DateTimeFormat/prototype/format/temporal-plainyearmonth-formatting-datetime-style.js
 intl402/DateTimeFormat/prototype/format/temporal-plainyearmonth-formatting-timezonename.js
-intl402/DateTimeFormat/prototype/formatRange/argument-tonumber-throws.js
 intl402/DateTimeFormat/prototype/formatRange/fails-on-distinct-temporal-types.js
 intl402/DateTimeFormat/prototype/formatRange/temporal-objects-format-with-era.js
 intl402/DateTimeFormat/prototype/formatRange/temporal-objects-ignore-timezone.js
@@ -1585,8 +1576,6 @@ intl402/DateTimeFormat/prototype/formatRange/temporal-objects-not-overlapping-op
 intl402/DateTimeFormat/prototype/formatRange/temporal-objects-resolved-time-zone.js
 intl402/DateTimeFormat/prototype/formatRange/temporal-plainmonthday-formatting-timezonename.js
 intl402/DateTimeFormat/prototype/formatRange/temporal-plainyearmonth-formatting-timezonename.js
-intl402/DateTimeFormat/prototype/formatRange/to-datetime-formattable-with-different-arg-kinds.js
-intl402/DateTimeFormat/prototype/formatRangeToParts/argument-tonumber-throws.js
 intl402/DateTimeFormat/prototype/formatRangeToParts/chinese-calendar-dates.js
 intl402/DateTimeFormat/prototype/formatRangeToParts/dangi-calendar-dates.js
 intl402/DateTimeFormat/prototype/formatRangeToParts/fails-on-distinct-temporal-types.js
@@ -1598,14 +1587,12 @@ intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-objects-not-overlap
 intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-objects-resolved-time-zone.js
 intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-plainmonthday-formatting-timezonename.js
 intl402/DateTimeFormat/prototype/formatRangeToParts/temporal-plainyearmonth-formatting-timezonename.js
-intl402/DateTimeFormat/prototype/formatRangeToParts/to-datetime-formattable-with-different-arg-kinds.js
 intl402/DateTimeFormat/prototype/formatToParts/chinese-calendar-dates.js
 intl402/DateTimeFormat/prototype/formatToParts/dangi-calendar-dates.js
 intl402/DateTimeFormat/prototype/formatToParts/main.js
 intl402/DateTimeFormat/prototype/formatToParts/pattern-on-calendar.js
 intl402/DateTimeFormat/prototype/formatToParts/related-year-zh.js
 intl402/DateTimeFormat/prototype/formatToParts/related-year.js
-intl402/DateTimeFormat/prototype/formatToParts/return-abrupt-tonumber-date.js
 intl402/DateTimeFormat/prototype/formatToParts/temporal-objects-format-with-era.js
 intl402/DateTimeFormat/prototype/formatToParts/temporal-objects-ignore-timezone.js
 intl402/DateTimeFormat/prototype/formatToParts/temporal-objects-no-time-clip.js
@@ -1619,35 +1606,23 @@ intl402/DateTimeFormat/prototype/resolvedOptions/hourCycle.js
 intl402/DateTimeFormat/taint-Object-prototype-date-time-components.js
 intl402/DateTimeFormat/taint-Object-prototype-dayPeriod.js
 intl402/DateTimeFormat/taint-Object-prototype-fractionalSecondDigits.js
-intl402/DateTimeFormat/test-option-date-time-components.js
-intl402/DateTimeFormat/test-option-formatMatcher.js
-intl402/DateTimeFormat/test-option-localeMatcher.js
 intl402/DateTimeFormat/timezone-case-insensitive.js
 intl402/DateTimeFormat/timezone-not-canonicalized.js
 
-# intl402/DisplayNames: 14 failing (runtime-error 14); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# intl402/DisplayNames: 8 failing (runtime-error 8); most often unsupported runtime operation: an Intl option read through a getter (a native calls no guest code)
 intl402/DisplayNames/ctor-custom-get-prototype-poison-throws.js
 intl402/DisplayNames/locales-length-poison-throws.js
-intl402/DisplayNames/locales-length-tolength-throws.js
 intl402/DisplayNames/locales-symbol-length.js
 intl402/DisplayNames/options-fallback-abrupt-throws.js
-intl402/DisplayNames/options-fallback-toString-abrupt-throws.js
 intl402/DisplayNames/options-languagedisplay-abrupt-throws.js
-intl402/DisplayNames/options-languagedisplay-toString-abrupt-throws.js
 intl402/DisplayNames/options-localeMatcher-abrupt-throws.js
-intl402/DisplayNames/options-localeMatcher-toString-abrupt-throws.js
 intl402/DisplayNames/options-style-abrupt-throws.js
-intl402/DisplayNames/options-style-toString-abrupt-throws.js
 intl402/DisplayNames/options-type-abrupt-throws.js
-intl402/DisplayNames/options-type-toString-abrupt-throws.js
 
-# intl402/DurationFormat: 8 failing (runtime-error 8); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# intl402/DurationFormat: 5 failing (runtime-error 5); most often unsupported runtime operation: a built-in reading a length getter
 intl402/DurationFormat/constructor-locales-invalid.js
 intl402/DurationFormat/constructor-locales-valid.js
-intl402/DurationFormat/constructor-options-defaults.js
-intl402/DurationFormat/constructor-options-localeMatcher-valid.js
 intl402/DurationFormat/constructor-options-order.js
-intl402/DurationFormat/constructor-options-style-valid.js
 intl402/DurationFormat/supportedLocalesOf/locales-invalid.js
 intl402/DurationFormat/supportedLocalesOf/locales-specific.js
 
@@ -1655,23 +1630,19 @@ intl402/DurationFormat/supportedLocalesOf/locales-specific.js
 intl402/FallbackSymbol/description.js
 intl402/FallbackSymbol/per-realm.js
 
-# intl402/Intl: 8 failing (runtime-error 8); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# intl402/Intl: 6 failing (runtime-error 6); most often unsupported runtime operation
 intl402/Intl/getCanonicalLocales/get-locale.js
 intl402/Intl/getCanonicalLocales/has-property.js
 intl402/Intl/getCanonicalLocales/overriden-arg-length.js
-intl402/Intl/getCanonicalLocales/to-string.js
-intl402/Intl/supportedValuesOf/coerced-to-string.js
 intl402/Intl/supportedValuesOf/currencies-accepted-by-DisplayNames.js
 intl402/Intl/supportedValuesOf/timeZones-include-non-continental.js
 intl402/Intl/supportedValuesOf/units-accepted-by-NumberFormat.js
 
-# intl402/ListFormat: 36 failing (runtime-error 36); most often unsupported runtime operation
+# intl402/ListFormat: 34 failing (runtime-error 34); most often unsupported runtime operation
 intl402/ListFormat/constructor/constructor/locales-invalid.js
 intl402/ListFormat/constructor/constructor/locales-valid.js
 intl402/ListFormat/constructor/constructor/options-order.js
-intl402/ListFormat/constructor/constructor/options-style-valid.js
 intl402/ListFormat/constructor/constructor/options-throwing-getters.js
-intl402/ListFormat/constructor/constructor/options-type-valid.js
 intl402/ListFormat/constructor/supportedLocalesOf/locales-invalid.js
 intl402/ListFormat/constructor/supportedLocalesOf/options-toobject.js
 intl402/ListFormat/prototype/format/en-us-default.js
@@ -1703,19 +1674,13 @@ intl402/ListFormat/prototype/formatToParts/iterable-iteratorstep-throw.js
 intl402/ListFormat/prototype/formatToParts/iterable-iteratorvalue-throw.js
 intl402/ListFormat/prototype/formatToParts/iterable.js
 
-# intl402/Locale: 7 failing (runtime-error 7); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# intl402/Locale: 2 failing (runtime-error 2); most often unsupported runtime operation: an Intl option read through a getter (a native calls no guest code)
 intl402/Locale/constructor-getter-order.js
-intl402/Locale/constructor-options-casefirst-valid.js
-intl402/Locale/constructor-options-hourcycle-valid.js
-intl402/Locale/constructor-options-language-valid.js
-intl402/Locale/constructor-options-script-valid.js
-intl402/Locale/constructor-tag-tostring.js
 intl402/Locale/prototype/minimize/removing-likely-subtags-first-adds-likely-subtags.js
 
-# intl402/NumberFormat: 46 failing (runtime-error 44, unsupported 2); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# intl402/NumberFormat: 37 failing (runtime-error 35, unsupported 2); most often uncaught exception: Error: Compact short: 987654321: length Expected SameValue(«2», «4») to be true
 intl402/NumberFormat/constructor-locales-get-tostring.js
 intl402/NumberFormat/constructor-locales-hasproperty.js
-intl402/NumberFormat/currencyDisplay-unit.js
 intl402/NumberFormat/fraction-digit-options-read-once.js
 intl402/NumberFormat/intl-legacy-constructed-symbol-on-unwrap.js
 intl402/NumberFormat/intl-legacy-constructed-symbol-property.js
@@ -1736,8 +1701,6 @@ intl402/NumberFormat/prototype/format/unit-ko-KR.js
 intl402/NumberFormat/prototype/format/unit-zh-TW.js
 intl402/NumberFormat/prototype/format/useGrouping-de-DE.js
 intl402/NumberFormat/prototype/format/useGrouping-en-IN.js
-intl402/NumberFormat/prototype/format/value-arg-coerced-to-number.js
-intl402/NumberFormat/prototype/format/value-tonumber.js
 intl402/NumberFormat/prototype/formatToParts/engineering-scientific-de-DE.js
 intl402/NumberFormat/prototype/formatToParts/engineering-scientific-zh-TW.js
 intl402/NumberFormat/prototype/formatToParts/notation-compact-de-DE.js
@@ -1752,56 +1715,38 @@ intl402/NumberFormat/prototype/formatToParts/unit-de-DE.js
 intl402/NumberFormat/prototype/formatToParts/unit-ja-JP.js
 intl402/NumberFormat/prototype/formatToParts/unit-ko-KR.js
 intl402/NumberFormat/prototype/formatToParts/unit-zh-TW.js
-intl402/NumberFormat/prototype/formatToParts/value-tonumber.js
 intl402/NumberFormat/significant-digits-options-get-sequence.js
-intl402/NumberFormat/style-unit.js
-intl402/NumberFormat/test-option-currency.js
-intl402/NumberFormat/test-option-currencyDisplay.js
-intl402/NumberFormat/test-option-localeMatcher.js
-intl402/NumberFormat/test-option-style.js
 
 # intl402/PluralRules: 3 failing (runtime-error 3); most often unsupported runtime operation: an Intl option read through a getter (a native calls no guest code)
 intl402/PluralRules/constructor-options-throwing-getters.js
 intl402/PluralRules/prototype/resolvedOptions/plural-categories-order.js
 intl402/PluralRules/prototype/select/notation.js
 
-# intl402/RelativeTimeFormat: 18 failing (runtime-error 18); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# intl402/RelativeTimeFormat: 12 failing (runtime-error 12); most often uncaught exception: Error: formatToParts(1000, second): length Expected SameValue(«5», «3») to be true
 intl402/RelativeTimeFormat/constructor/constructor/locales-invalid.js
 intl402/RelativeTimeFormat/constructor/constructor/locales-valid.js
-intl402/RelativeTimeFormat/constructor/constructor/options-numeric-valid.js
 intl402/RelativeTimeFormat/constructor/constructor/options-order.js
-intl402/RelativeTimeFormat/constructor/constructor/options-style-valid.js
 intl402/RelativeTimeFormat/constructor/constructor/options-throwing-getters.js
 intl402/RelativeTimeFormat/constructor/supportedLocalesOf/locales-invalid.js
 intl402/RelativeTimeFormat/constructor/supportedLocalesOf/options-toobject.js
 intl402/RelativeTimeFormat/prototype/format/pl-pl-style-long.js
 intl402/RelativeTimeFormat/prototype/format/pl-pl-style-narrow.js
 intl402/RelativeTimeFormat/prototype/format/pl-pl-style-short.js
-intl402/RelativeTimeFormat/prototype/format/value-non-finite.js
-intl402/RelativeTimeFormat/prototype/format/value-tonumber.js
 intl402/RelativeTimeFormat/prototype/formatToParts/pl-pl-style-long.js
 intl402/RelativeTimeFormat/prototype/formatToParts/pl-pl-style-narrow.js
 intl402/RelativeTimeFormat/prototype/formatToParts/pl-pl-style-short.js
-intl402/RelativeTimeFormat/prototype/formatToParts/value-non-finite.js
-intl402/RelativeTimeFormat/prototype/formatToParts/value-tonumber.js
 
-# intl402/Segmenter: 16 failing (runtime-error 16); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# intl402/Segmenter: 10 failing (runtime-error 10); most often unsupported runtime operation: an Intl option read through a getter (a native calls no guest code)
 intl402/Segmenter/constructor/constructor/locales-invalid.js
 intl402/Segmenter/constructor/constructor/locales-valid.js
 intl402/Segmenter/constructor/constructor/options-granularity-abrupt-throws.js
-intl402/Segmenter/constructor/constructor/options-granularity-toString-abrupt-throws.js
-intl402/Segmenter/constructor/constructor/options-granularity-valid.js
 intl402/Segmenter/constructor/constructor/options-localeMatcher-abrupt-throws.js
-intl402/Segmenter/constructor/constructor/options-localeMatcher-toString-abrupt-throws.js
 intl402/Segmenter/constructor/constructor/options-order.js
 intl402/Segmenter/constructor/constructor/options-throwing-getters.js
 intl402/Segmenter/constructor/supportedLocalesOf/locales-invalid.js
 intl402/Segmenter/constructor/supportedLocalesOf/locales-specific.js
 intl402/Segmenter/constructor/supportedLocalesOf/options-toobject.js
 intl402/Segmenter/ctor-custom-get-prototype-poison-throws.js
-intl402/Segmenter/prototype/segment/containing/one-index.js
-intl402/Segmenter/prototype/segment/containing/out-of-bound-index.js
-intl402/Segmenter/prototype/segment/containing/zero-index.js
 
 # intl402/String: 3 failing (runtime-error 3); most often uncaught exception: Error: Expected a RangeError to be thrown but no exception was thrown at all
 intl402/String/prototype/localeCompare/throws-same-exceptions-as-Collator.js
@@ -2230,9 +2175,6 @@ intl402/Temporal/ZonedDateTime/timezone-ids-basic.js
 
 # intl402/TypedArray: 1 failing (runtime-error 1); most often uncaught exception: Error: Expected SameValue(«"0"», «"0.000"») to be true (Testing with Float64Array and makePassthrough.)
 intl402/TypedArray/prototype/toLocaleString/calls-toLocaleString-number-elements.js
-
-# intl402: 1 failing (runtime-error 1); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
-intl402/supportedLocalesOf-test-option-localeMatcher.js
 
 # language/comments: 6 failing (runtime-error 4, timeout 2); most often uncaught exception: SyntaxError: expected private_property_identifier or `}` here
 language/comments/S7.4_A5.js

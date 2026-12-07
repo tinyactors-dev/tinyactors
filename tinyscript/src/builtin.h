@@ -1257,11 +1257,15 @@ bool ta_intl_case_text(ta_tinyscript_executor *state, const ta_intl_case *reques
 uint32_t ta_unicode_combining_class(uint32_t point);
 /* A locale's data from the host (intl-host.c): asks with intl.localeData, parking the call (false,
  * EFFECT), or true at once when the session's protocol has no requests (version 1, or no host
- * packet). The reply comes back through ta_intl_reply, which hands it to ta_intl_resume: the data
- * cached, the parked call made again, its result pushed. */
+ * packet). The reply comes back through ta_intl_reply: ta_intl_resume caches the data and pushes the
+ * parked call (an array: method, receiver, whether it constructs, the tag, whether it was a replay
+ * driver's retry, then its arguments), which ta_intl_reply makes again as a native call, so that a
+ * conversion of the program's replays (d-native-coercion-replay). ta_intl_replaying says whether
+ * the call running is a replay driver's retry. */
 bool ta_intl_ask_host(ta_tinyscript_executor *state, ta_bytes tag);
 ta_tinyscript_status ta_intl_reply(ta_tinyscript_executor *invocation, ta_binary64 data);
 bool ta_intl_resume(ta_tinyscript_executor *state, ta_binary64 data);
+bool ta_intl_replaying(const ta_tinyscript_executor *state);
 
 /* builtin-url.c */
 /* URL.prototype or URLSearchParams.prototype (native is the constructor), pushed. */
