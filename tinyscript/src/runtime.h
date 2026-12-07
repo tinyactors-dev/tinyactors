@@ -237,7 +237,9 @@ struct ta_tinyscript_module {
     ta_bytes bc_records; /* tinyscript.bc after its version: the functions' register code. */
     ta_bytes bc_position_records; /* tinyscript.bc-positions after its version, for register-code stack traces. */
     ta_bytes refused_section; /* The name of a tinyscript.* section this runtime does not know. */
-    size_t decoding_length; /* The section or function body being decoded, for a refusal's cause. */
+    /* The most the step being decoded may take from the workspace: with less room left, a refusal
+     * is LIMIT, not a malformed image. */
+    size_t decoding_need;
     /* Each defined function's instructions in the image while undecoded: a function with register
      * code is never decoded. */
     ta_bytes *bodies;

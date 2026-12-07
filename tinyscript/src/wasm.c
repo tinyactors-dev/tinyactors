@@ -174,6 +174,8 @@ static bool ta_decode_types(ta_input *input, ta_tinyscript_module *module, ta_ar
 static bool ta_reserve_functions(ta_tinyscript_module *module, uint32_t count, ta_arena *arena)
 {
     size_t bytes = (size_t)count * sizeof *module->functions;
+    /* A declaration of a byte takes a whole record. */
+    if (bytes > module->decoding_need) module->decoding_need = bytes;
     ta_prepared_function *table = module->functions;
     uint32_t kept = module->function_count;
     if (table && (const uint8_t *)(table + kept) == arena->data + arena->used) {
@@ -743,7 +745,7 @@ static bool ta_decode_code(ta_input *input, ta_tinyscript_module *module, ta_are
     for (uint32_t index = module->import_count; index < module->function_count; ++index) {
         uint32_t length = ta_unsigned(input);
         ta_input body = {ta_slice(input, length), 0, false};
-        module->decoding_length = length;
+        module->decoding_need = (size_t)length + TA_MAX_LOCALS; /* A run's count can name thousands in a few bytes. */
         if (input->failed || !ta_decode_locals(&body, &module->functions[index], arena)) return false;
         module->bodies[index - module->import_count] = (ta_bytes){body.bytes.data + body.position, length - body.position};
     }
@@ -757,7 +759,7 @@ static bool ta_decode_pending(ta_tinyscript_module *module, uint32_t index, ta_a
     if (pending->data == NULL) return true;
     ta_input body = {*pending, 0, false};
     ta_validation state = {.module = module, .function = &module->functions[index]};
-    module->decoding_length = pending->length;
+    module->decoding_need = (pending->length + 1) * sizeof(ta_instruction);
     if (!ta_decode_body(&body, &state, arena)) return false;
     module->memory_writable |= state.writes_memory;
     *pending = (ta_bytes){0};
@@ -1009,7 +1011,7 @@ static bool ta_decode_module(ta_input *input, ta_tinyscript_module *module, ta_a
         uint32_t length = ta_unsigned(input);
         ta_input section = {ta_slice(input, length), 0, false};
         if (input->failed) return false;
-        module->decoding_length = length;
+        module->decoding_need = ((size_t)length + 1) * sizeof(ta_instruction);
         if (kind == 0) {
             if (!ta_custom_section(&section, module)) return false;
             continue;
@@ -1539,10 +1541,10 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
     ta_zero(module, sizeof *module);
     ta_input image = {request->image, 0, false};
     if (!ta_decode_module(&image, module, &arena)) {
-        /* A byte decodes to at most one instruction: with less room left than that, the
-         * workspace ran out, and a larger one prepares the image. */
+        /* With less room left than the failing step may take, the workspace ran out, and a larger
+         * one prepares the image. */
         if (!module->refused_section.data &&
-            arena.capacity - arena.used < (module->decoding_length + 1) * sizeof(ta_instruction)) {
+            arena.capacity - arena.used < module->decoding_need) {
             result->diagnostic = (ta_tinyscript_diagnostic){
                 "the prepare workspace is too small for this image", 0, (uint32_t)image.position, {0}};
             return TA_TINYSCRIPT_LIMIT;
@@ -1570,7 +1572,7 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         ta_bytes pending = module->bodies ? module->bodies[i - module->import_count] : (ta_bytes){0};
         bool stubbed = module->functions[i].bc == NULL && ta_equal(pending, (ta_bytes){stub, sizeof stub});
         if (!stubbed && (module->functions[i].bc != NULL || ta_decode_pending(module, i, &arena))) continue;
-        if (stubbed || arena.capacity - arena.used < (module->decoding_length + 1) * sizeof(ta_instruction)) {
+        if (stubbed || arena.capacity - arena.used < module->decoding_need) {
             result->diagnostic = (ta_tinyscript_diagnostic){"the prepare workspace is too small for this image", 0, 0, {0}};
             return TA_TINYSCRIPT_LIMIT;
         }

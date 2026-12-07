@@ -546,6 +546,21 @@ static int dual_backend_targets(regions memory)
     if (!check(bc_at < compiled.image.length, "bytecode target emits tinyscript.bc")) return 0;
     prepare = (ta_tinyscript_prepare_request){{compiled.image.data, compiled.image.length}, {memory.module, MODULE_BYTES, 0}};
     if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare bytecode target")) return 0;
+    /* A workspace too small for any step is LIMIT, never a malformed image; the smallest that prepares
+     * runs main on its register code, whose stub bodies never run. */
+    size_t smallest = 0;
+    for (size_t size = 1024; size <= MODULE_BYTES && !smallest; size += size / 16 + 64) {
+        prepare.workspace = (ta_tinyscript_buffer){memory.module, size, 0};
+        ta_tinyscript_status status = ta_tinyscript_prepare(&prepare, &prepared);
+        if (!check(status == TA_TINYSCRIPT_OK || status == TA_TINYSCRIPT_LIMIT, "a small prepare workspace is LIMIT"))
+            return 0;
+        if (status == TA_TINYSCRIPT_OK) smallest = size;
+    }
+    if (!check(smallest && ta_tinyscript_invoke(prepared.module, &invoke, &state) == TA_TINYSCRIPT_OK &&
+               ta_tinyscript_run(state, 10000, &outcome) == TA_TINYSCRIPT_DONE && outcome.number == 55,
+               "the smallest workspace that prepares runs register code")) return 0;
+    prepare.workspace = (ta_tinyscript_buffer){memory.module, MODULE_BYTES, 0};
+    if (!check(ta_tinyscript_prepare(&prepare, &prepared) == TA_TINYSCRIPT_OK, "prepare bytecode target again")) return 0;
     for (uint64_t budget = 1; budget <= 32; ++budget) {
         if (ta_tinyscript_invoke(prepared.module, &invoke, &state) != TA_TINYSCRIPT_OK) return 0;
         ta_tinyscript_status status = TA_TINYSCRIPT_YIELD;
