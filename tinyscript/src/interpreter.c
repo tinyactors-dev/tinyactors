@@ -4503,9 +4503,10 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                         const ta_byte_box *box = (const ta_byte_box *)obj->value.ordinary.record;
                         double d = key.number;
                         if (d >= 0 && d < (double)(box->bytes.length / ta_element_size(box->type)) && d == (double)(size_t)d) {
-                            ta_record *record = ta_writable_record(invocation, &box->ordinary);
-                            if (record != NULL &&
-                                ta_typedarray_store(invocation, record, &(ta_map_pair){.key = ta_index_key(d), .value = value.bits})) {
+                            const ta_byte_box *writable = (const ta_byte_box *)ta_writable_record(invocation, &box->ordinary);
+                            if (writable != NULL) {
+                                size_t size = ta_element_size(writable->type);
+                                ta_element_store((uint8_t *)(uintptr_t)writable->bytes.data + (size_t)d * size, writable->type, value.number);
                                 locals[ip->dst] = value;
                                 remaining -= cost;
                                 ++ip;

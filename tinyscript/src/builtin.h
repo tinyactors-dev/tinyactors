@@ -293,6 +293,61 @@ static inline double ta_element_number(const uint8_t *at, uint8_t type)
     }
 }
 
+/* The low bits of ToInt8 to ToUint32 (7.1.6 to 7.1.11): the integer modulo 2^(8 * size), which is
+ * the low bytes of its two's complement when it fits 64 bits. */
+static inline uint64_t ta_modular(double number, size_t size)
+{
+    if (number > -0x1p63 && number < 0x1p63 && number == (double)(int64_t)number) return (uint64_t)(int64_t)number;
+    if (number != number || number - number != 0) return 0;
+    double integer = ta_round_integral(TA_OP_F64_TRUNC, number);
+    double modulus = size == 4 ? 4294967296.0 : size == 2 ? 65536.0 : 256.0;
+    return (uint64_t)(integer - ta_round_integral(TA_OP_F64_FLOOR, integer / modulus) * modulus);
+}
+
+/* ToUint8Clamp (7.1.12): clamped to 0..255, a half rounded to even. */
+static inline uint64_t ta_clamp_uint8(double number)
+{
+    if (!(number > 0)) return 0;
+    if (number >= 255) return 255;
+    double floor = ta_round_integral(TA_OP_F64_FLOOR, number);
+    if (number - floor < 0.5) return (uint64_t)floor;
+    if (number - floor > 0.5) return (uint64_t)floor + 1;
+    return (uint64_t)floor % 2 ? (uint64_t)floor + 1 : (uint64_t)floor;
+}
+
+/* The binary16 bits of a Number, rounded to nearest, ties to even (ta_round_f16). */
+static inline uint64_t ta_half_bits(double number)
+{
+    union { double value; uint64_t bits; } rounded = {ta_round_f16(number)};
+    uint64_t sign = rounded.bits >> 48 & 0x8000;
+    rounded.bits &= ~(UINT64_C(1) << 63);
+    if (rounded.value != rounded.value) return 0x7e00;
+    if (rounded.value > 65504) return sign | 0x7c00;
+    if (rounded.value < 0x1p-14) return sign | (uint64_t)(rounded.value * 0x1p24);
+    return sign | ((rounded.bits >> 52) - 1023 + 15) << 10 | (rounded.bits >> 42 & 0x3ff);
+}
+
+/* The low size bytes of bits, little-endian. */
+static inline void ta_store_bits(uint8_t *at, uint64_t bits, size_t size)
+{
+    for (size_t index = 0; index < size; ++index, bits >>= 8) at[index] = (uint8_t)bits;
+}
+
+/* SetValueInBuffer (25.1.3.17) of a Number, little-endian. */
+static inline void ta_element_store(uint8_t *at, uint8_t type, double number)
+{
+    size_t size = ta_element_size(type);
+    uint64_t bits;
+    if (type == TA_ELEMENT_FLOAT64) {
+        union { double value; uint64_t bits; } pun = {number};
+        bits = pun.bits;
+    } else if (type == TA_ELEMENT_FLOAT32) {
+        union { float value; uint32_t bits; } pun = {(float)number};
+        bits = pun.bits;
+    } else if (type == TA_ELEMENT_FLOAT16) bits = ta_half_bits(number); else bits = type == TA_ELEMENT_UINT8CLAMPED ? ta_clamp_uint8(number) : ta_modular(number, size);
+    ta_store_bits(at, bits, size);
+}
+
 /* A typed array: an ordinary record whose integer indices are views of elements. The bytes are a
  * stretch of a store, a TA_OBJECT_STRING heap object whose buffer holds bytes, not text, which
  * subarray views share; data points into it (NULL when the view is empty), and the collector moves
