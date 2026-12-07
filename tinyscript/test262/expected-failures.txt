@@ -3,32 +3,12 @@
 # skipped (skips.xml);
 # rewrite it with run.sh --update in the commit that changes the outcome.
 
-# annexB/built-ins: 33 failing (runtime-error 33); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# annexB/built-ins: 13 failing ( run now: none; 13 not run)
 annexB/built-ins/Function/createdynfn-html-close-comment-params.js
 annexB/built-ins/RegExp/RegExp-leading-escape-BMP.js
 annexB/built-ins/RegExp/RegExp-trailing-escape-BMP.js
 annexB/built-ins/RegExp/prototype/Symbol.split/Symbol.match-getter-recompiles-source.js
 annexB/built-ins/RegExp/prototype/Symbol.split/toint32-limit-recompiles-source.js
-annexB/built-ins/String/prototype/anchor/attr-tostring-err.js
-annexB/built-ins/String/prototype/anchor/this-val-tostring-err.js
-annexB/built-ins/String/prototype/big/this-val-tostring-err.js
-annexB/built-ins/String/prototype/blink/this-val-tostring-err.js
-annexB/built-ins/String/prototype/bold/this-val-tostring-err.js
-annexB/built-ins/String/prototype/fixed/this-val-tostring-err.js
-annexB/built-ins/String/prototype/fontcolor/attr-tostring-err.js
-annexB/built-ins/String/prototype/fontcolor/this-val-tostring-err.js
-annexB/built-ins/String/prototype/fontsize/attr-tostring-err.js
-annexB/built-ins/String/prototype/fontsize/this-val-tostring-err.js
-annexB/built-ins/String/prototype/italics/this-val-tostring-err.js
-annexB/built-ins/String/prototype/link/attr-tostring-err.js
-annexB/built-ins/String/prototype/link/this-val-tostring-err.js
-annexB/built-ins/String/prototype/small/this-val-tostring-err.js
-annexB/built-ins/String/prototype/strike/this-val-tostring-err.js
-annexB/built-ins/String/prototype/sub/this-val-tostring-err.js
-annexB/built-ins/String/prototype/substr/length-to-int-err.js
-annexB/built-ins/String/prototype/substr/start-to-int-err.js
-annexB/built-ins/String/prototype/substr/this-to-str-err.js
-annexB/built-ins/String/prototype/sup/this-val-tostring-err.js
 annexB/built-ins/escape/to-primitive-err.js
 annexB/built-ins/escape/to-primitive-observe.js
 annexB/built-ins/escape/to-string-err.js
@@ -1060,7 +1040,7 @@ built-ins/NativeErrors/nativeerror-tostring-message-throws-toprimitive.js
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 99 failing (runtime-error 99); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
+# built-ins/Object: 66 failing (runtime-error 66); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Object/defineProperties/15.2.3.7-6-a-142.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-143.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-144.js
@@ -1068,20 +1048,6 @@ built-ins/Object/defineProperties/15.2.3.7-6-a-145.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-146.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-147.js
 built-ins/Object/defineProperties/proxy-no-ownkeys-returned-keys-order.js
-built-ins/Object/defineProperty/15.2.3.6-2-43.js
-built-ins/Object/defineProperty/15.2.3.6-2-44.js
-built-ins/Object/defineProperty/15.2.3.6-2-45.js
-built-ins/Object/defineProperty/15.2.3.6-2-46.js
-built-ins/Object/defineProperty/15.2.3.6-2-47.js
-built-ins/Object/defineProperty/15.2.3.6-2-48.js
-built-ins/Object/defineProperty/15.2.3.6-4-146.js
-built-ins/Object/defineProperty/15.2.3.6-4-147.js
-built-ins/Object/defineProperty/15.2.3.6-4-148.js
-built-ins/Object/defineProperty/15.2.3.6-4-149.js
-built-ins/Object/defineProperty/15.2.3.6-4-150.js
-built-ins/Object/defineProperty/15.2.3.6-4-151.js
-built-ins/Object/defineProperty/coerced-P-grow.js
-built-ins/Object/defineProperty/coerced-P-shrink.js
 built-ins/Object/entries/observable-operations.js
 built-ins/Object/freeze/abrupt-completion.js
 built-ins/Object/freeze/proxy-no-ownkeys-returned-keys-order.js
@@ -1100,30 +1066,18 @@ built-ins/Object/fromEntries/iterator-not-closed-for-throwing-next.js
 built-ins/Object/fromEntries/iterator-not-closed-for-uncallable-next.js
 built-ins/Object/fromEntries/to-property-key.js
 built-ins/Object/fromEntries/uses-keys-not-iterator.js
-built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-2-42.js
-built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-2-44.js
-built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-2-45.js
-built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-2-46.js
-built-ins/Object/getOwnPropertyDescriptor/15.2.3.3-2-47.js
 built-ins/Object/getOwnPropertyDescriptors/observable-operations.js
-built-ins/Object/hasOwn/symbol_property_toPrimitive.js
-built-ins/Object/hasOwn/symbol_property_toString.js
-built-ins/Object/hasOwn/symbol_property_valueOf.js
 built-ins/Object/isFrozen/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/isSealed/proxy-no-ownkeys-returned-keys-order.js
 built-ins/Object/keys/property-traps-order-with-proxied-array.js
 built-ins/Object/preventExtensions/abrupt-completion.js
 built-ins/Object/preventExtensions/throws-when-false.js
 built-ins/Object/prototype/__defineGetter__/define-abrupt.js
-built-ins/Object/prototype/__defineGetter__/key-invalid.js
 built-ins/Object/prototype/__defineSetter__/define-abrupt.js
-built-ins/Object/prototype/__defineSetter__/key-invalid.js
-built-ins/Object/prototype/__lookupGetter__/key-invalid.js
 built-ins/Object/prototype/__lookupGetter__/lookup-own-get-err.js
 built-ins/Object/prototype/__lookupGetter__/lookup-own-proto-err.js
 built-ins/Object/prototype/__lookupGetter__/lookup-proto-get-err.js
 built-ins/Object/prototype/__lookupGetter__/lookup-proto-proto-err.js
-built-ins/Object/prototype/__lookupSetter__/key-invalid.js
 built-ins/Object/prototype/__lookupSetter__/lookup-own-get-err.js
 built-ins/Object/prototype/__lookupSetter__/lookup-own-proto-err.js
 built-ins/Object/prototype/__lookupSetter__/lookup-proto-get-err.js
@@ -1131,14 +1085,7 @@ built-ins/Object/prototype/__lookupSetter__/lookup-proto-proto-err.js
 built-ins/Object/prototype/__proto__/get-abrupt.js
 built-ins/Object/prototype/__proto__/set-abrupt.js
 built-ins/Object/prototype/__proto__/set-cycle-shadowed.js
-built-ins/Object/prototype/hasOwnProperty/symbol_property_toPrimitive.js
-built-ins/Object/prototype/hasOwnProperty/symbol_property_toString.js
-built-ins/Object/prototype/hasOwnProperty/symbol_property_valueOf.js
-built-ins/Object/prototype/hasOwnProperty/topropertykey_before_toobject.js
 built-ins/Object/prototype/isPrototypeOf/arg-is-proxy.js
-built-ins/Object/prototype/propertyIsEnumerable/symbol_property_toPrimitive.js
-built-ins/Object/prototype/propertyIsEnumerable/symbol_property_toString.js
-built-ins/Object/prototype/propertyIsEnumerable/symbol_property_valueOf.js
 built-ins/Object/prototype/toString/get-symbol-tag-err.js
 built-ins/Object/prototype/toString/proxy-array.js
 built-ins/Object/prototype/toString/proxy-function-async.js
@@ -1287,7 +1234,7 @@ built-ins/Proxy/setPrototypeOf/trap-is-null-target-is-proxy.js
 built-ins/Proxy/setPrototypeOf/trap-is-undefined-or-null.js
 built-ins/Proxy/setPrototypeOf/trap-is-undefined-target-is-proxy.js
 
-# built-ins/Reflect: 20 failing (unsupported 3, runtime-error 17); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Reflect: 16 failing (unsupported 3, runtime-error 13); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Reflect/apply/arguments-list-is-not-array-like-but-still-valid.js
 built-ins/Reflect/apply/arguments-list-is-not-array-like.js
 built-ins/Reflect/construct/arguments-list-is-not-array-like.js
@@ -1295,13 +1242,9 @@ built-ins/Reflect/construct/construct.js
 built-ins/Reflect/construct/length.js
 built-ins/Reflect/construct/name.js
 built-ins/Reflect/construct/not-a-constructor.js
-built-ins/Reflect/defineProperty/return-abrupt-from-property-key.js
 built-ins/Reflect/defineProperty/return-abrupt-from-result.js
-built-ins/Reflect/deleteProperty/return-abrupt-from-property-key.js
 built-ins/Reflect/deleteProperty/return-abrupt-from-result.js
 built-ins/Reflect/get/return-abrupt-from-property-key.js
-built-ins/Reflect/getOwnPropertyDescriptor/return-abrupt-from-property-key.js
-built-ins/Reflect/has/return-abrupt-from-property-key.js
 built-ins/Reflect/has/return-abrupt-from-result.js
 built-ins/Reflect/isExtensible/return-abrupt-from-result.js
 built-ins/Reflect/preventExtensions/return-abrupt-from-result.js
