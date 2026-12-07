@@ -1,0 +1,4 @@
+# The tc39/ecma262 commit Tinyscript's spec/ecma262/spec.html is pinned to (fetch.sh reads this file).
+repository https://github.com/tc39/ecma262
+commit 7cff4afe1dd8ee44d877de8dd7e6853f71cf1fd1
+date 2026-12-07
