@@ -18,9 +18,6 @@ annexB/built-ins/unescape/to-primitive-observe.js
 annexB/built-ins/unescape/to-string-err.js
 annexB/built-ins/unescape/to-string-observe.js
 
-# annexB/language: 1 failing (unsupported 1); most often test: outside the supported profile: not lowered yet: string
-annexB/language/expressions/template-literal/legacy-octal-escape-sequence-strict.js
-
 # built-ins/AggregateError: 6 failing (runtime-error 6); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/AggregateError/message-method-prop-cast.js
 built-ins/AggregateError/message-tostring-abrupt-symbol.js
@@ -2179,31 +2176,13 @@ language/identifiers/start-unicode-9.0.0-class.js
 # language/import: 1 failing (unsupported 1); most often test: outside the supported profile: no package of this name in a node_modules at or above the module
 language/import/dup-bound-names.js
 
-# language/literals: 24 failing (unsupported 18, runtime-error 6); most often test: outside the supported profile: not lowered yet: string
+# language/literals: 6 failing (runtime-error 6); most often unsupported runtime operation: the source uses what compiling at run time does not support
 language/literals/numeric/numeric-followed-by-ident.js
 language/literals/regexp/S7.8.5_A1.1_T2.js
 language/literals/regexp/S7.8.5_A1.4_T2.js
 language/literals/regexp/S7.8.5_A2.1_T2.js
 language/literals/regexp/S7.8.5_A2.4_T2.js
 language/literals/regexp/mongolian-vowel-separator-eval.js
-language/literals/string/S7.8.4_A4.3_T1.js
-language/literals/string/S7.8.4_A4.3_T2.js
-language/literals/string/S7.8.4_A7.1_T4.js
-language/literals/string/S7.8.4_A7.2_T1.js
-language/literals/string/S7.8.4_A7.2_T2.js
-language/literals/string/S7.8.4_A7.2_T3.js
-language/literals/string/S7.8.4_A7.2_T4.js
-language/literals/string/S7.8.4_A7.2_T5.js
-language/literals/string/S7.8.4_A7.2_T6.js
-language/literals/string/legacy-non-octal-escape-sequence-8-strict.js
-language/literals/string/legacy-non-octal-escape-sequence-9-strict.js
-language/literals/string/legacy-non-octal-escape-sequence-strict.js
-language/literals/string/legacy-octal-escape-sequence-prologue-strict.js
-language/literals/string/legacy-octal-escape-sequence-strict.js
-language/literals/string/unicode-escape-nls-err-double.js
-language/literals/string/unicode-escape-nls-err-single.js
-language/literals/string/unicode-escape-no-hex-err-double.js
-language/literals/string/unicode-escape-no-hex-err-single.js
 
 # language/module-code: 27 failing (unreadable-import 2, runtime-error 6, unsupported 19); most often test: outside the supported profile: import() in a program with top-level await is not supported
 language/module-code/early-dup-export-star-as-dflt.js

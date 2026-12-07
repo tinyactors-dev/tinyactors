@@ -603,6 +603,19 @@ static bool ta_read_leaves(const ta_source_tree *tree, ta_source_scan *scan)
      * where either is an early error (ECMA-262 12.9.3.1). */
     for (uint32_t i = 0; i < count; ++i) {
         ta_bytes text = ta_leaf_text(&list, i);
+        size_t escape = leaves[i].symbol == TA_GRAMMAR_string ? 0 : text.length;
+        while (escape < text.length && text.data[escape] != '\\') ++escape;
+        if (escape < text.length) {
+            /* An escape strict code refuses (\1, \08, \8: 12.9.4.1) or a malformed \x or \u is an
+             * early error. Each source byte decodes to at most one UTF-16 unit. */
+            ta_buffer units = {ta_allocate(&compilation->arena, 2 * text.length, 2), 2 * text.length, 0};
+            if (units.data == NULL) return false;
+            bool valid = ta_string_decode(text, &units);
+            ta_arena_trim(&compilation->arena, units.data + units.capacity, units.capacity);
+            if (valid) continue;
+            ta_place place = ta_tree_place(compilation, tree, leaves[i].start);
+            return ta_early_error(&place, "a string literal with an escape strict code does not allow");
+        }
         if (leaves[i].symbol != TA_GRAMMAR_number || text.length < 2 || text.data[0] != '0' ||
             text.data[1] < '0' || text.data[1] > '9') continue;
         ta_place place = ta_tree_place(compilation, tree, leaves[i].start);

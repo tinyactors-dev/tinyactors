@@ -1521,6 +1521,17 @@ export function main() { return 1; }</file>
     <command args="run decimal.js"><exit>failure</exit><contains stream="stderr">syntax error: a number with a leading zero</contains></command>
     <command args="run separator.js"><exit>failure</exit><contains stream="stderr">syntax error</contains></command>
   </case>
+  <case id="strict-string-escape">
+    <description>A legacy octal escape (\1, \08) or \8 and \9 are sloppy code's, and a malformed \x or \u is no escape: in strict code, which all of Tinyscript's is, each is a syntax error where the literal stands, even in code that never runs; well-formed escapes still decode.</description>
+    <file name="octal.js">export function main() { if (false) return "\1"; return 1; }</file>
+    <file name="nine.js">console.log("\9");</file>
+    <file name="unicode.js">console.log("\u{110000}");</file>
+    <file name="valid.js">console.log(["\x41\u{1F600}\t", "a\\1", '\'q\''].join("|"));</file>
+    <command args="run octal.js"><exit>failure</exit><contains stream="stderr">syntax error: a string literal with an escape</contains></command>
+    <command args="run nine.js"><exit>failure</exit><contains stream="stderr">syntax error: a string literal with an escape</contains></command>
+    <command args="run unicode.js"><exit>failure</exit><contains stream="stderr">syntax error: a string literal with an escape</contains></command>
+    <command args="run valid.js"><stdout>A😀	|a\1|'q'</stdout></command>
+  </case>
   <case id="html-like-comments">
     <description>HTML-like comments (Annex B.1.1): in a Script, &lt;!-- starts a comment to the line's end and --&gt; at a line's start is one; in a module either is a syntax error, as Node gives. Code compiled at run time is a Script's. Output recorded from Node.</description>
     <file name="html.js">let c = 0;
