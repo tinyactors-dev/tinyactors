@@ -14,9 +14,9 @@
 // table ends with each library's programs and test cases passed per engine. --json writes it all.
 
 import { execFile } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { decode } from './cbor.mjs';
 import { runInterpreted, runQuickJS, runWASMHost } from './engines.mjs';
@@ -81,8 +81,38 @@ function programDirectory(work, data) {
     mkdirSync(directory, { recursive: true }); /* An entry in corpus/vendor leaves it empty so far. */
     if (entry !== 'runner.js') writeFileSync(join(directory, 'index.js'), entryText(data, `./${entry}`));
     mkdirSync(join(directory, 'corpus'), { recursive: true });
-    for (const linked of ['vendor', 'node_modules']) symlinkSync(join(ROOT, 'corpus', linked), join(directory, 'corpus', linked));
+    symlinkSync(join(ROOT, 'corpus', 'vendor'), join(directory, 'corpus', 'vendor'));
+    if (data.packages?.length) packageLinks(join(directory, 'corpus', 'node_modules'), data.packages);
+    else symlinkSync(join(ROOT, 'corpus', 'node_modules'), join(directory, 'corpus', 'node_modules'));
     return directory;
+}
+
+// The checkout's node_modules, but a package the transcript redirects ("xstate" to its vendored
+// development build, which the published package's exports do not name) is a folder of its own: a
+// package.json whose exports are the transcript's files, and links to the vendored package's files.
+function packageLinks(modules, packages) {
+    const name = (specifier) => specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/');
+    const redirected = new Map();
+    for (const [specifier, path] of packages) {
+        const exports = redirected.get(name(specifier)) ?? {};
+        exports[`.${specifier.slice(name(specifier).length)}`] = path;
+        redirected.set(name(specifier), exports);
+    }
+    const source = join(ROOT, 'corpus', 'node_modules');
+    const entries = (folder) => readdirSync(join(source, folder)).map((entry) => join(folder, entry))
+        .flatMap((entry) => entry.startsWith('@') && !entry.includes('/') ? entries(entry) : [entry]);
+    for (const entry of entries('')) {
+        mkdirSync(dirname(join(modules, entry)), { recursive: true });
+        if (!redirected.has(entry)) { symlinkSync(join(source, entry), join(modules, entry)); continue; }
+        const vendored = realpathSync(join(source, entry));
+        const folder = join(modules, entry);
+        mkdirSync(folder);
+        for (const file of readdirSync(vendored)) if (file !== 'package.json') symlinkSync(join(vendored, file), join(folder, file));
+        const published = JSON.parse(readFileSync(join(vendored, 'package.json'), 'utf8'));
+        const exports = Object.fromEntries(Object.entries(redirected.get(entry))
+            .map(([subpath, path]) => [subpath, `./${relative(vendored, join(ROOT, path))}`]));
+        writeFileSync(join(folder, 'package.json'), JSON.stringify({ name: published.name, version: published.version, type: published.type, exports }));
+    }
 }
 
 async function buildImage(cli, directory, target, extra = []) {

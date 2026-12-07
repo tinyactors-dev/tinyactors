@@ -27,6 +27,9 @@
      name     text
      sources  [[name, path, text, javascript], ...], the entry first
      export   text, or null to evaluate the entry alone
+     packages [[specifier, path], ...]: the transcript's bare specifiers it maps to a
+              vendored file (corpus/vendor/...), which a published package's own
+              exports may not reach (xstate's development ESM build)
      clock    number, the replay clock's start in milliseconds
      seed     unsigned, the seed of Math.random's generator
      steps    [[0, method, [arguments], 0 | 1, value] (a request and its
@@ -472,12 +475,17 @@ let $sources := $modules ! (
     local:text-item(local:tinyscript-text(., $tree)),
     local:text-item(local:emit($tree, ., local:language(.) = 'typescript')))))
 let $export := if ($program/@runner = 'vitest') then 'main' else string($program/@export)
+let $packages := $program/import[not(starts-with(@specifier, '.'))] !
+  (let $to := local:path(resolve-uri(@to, $base))
+   return if (starts-with($to, 'corpus/vendor/'))
+          then local:array((local:text-item(string(@specifier)), local:text-item($to))) else ())
 let $clock := $transcript-element/clock
 let $data := local:map((
   local:text-item('name'),
   local:text-item(($transcript-element/@name, replace($base, '^.*/|\.xml$', ''))[1]),
   local:text-item('sources'), local:array($sources),
   local:text-item('export'), if ($export) then local:text-item($export) else bin:from-octets(246),
+  local:text-item('packages'), local:array($packages),
   local:text-item('clock'), local:number(($clock/@start, 0)[1]),
   local:text-item('seed'), local:head(0, xs:integer(($clock/@seed, 1)[1])),
   local:text-item('steps'), local:array($transcript-element/(request | advance) ! local:step(.)),
