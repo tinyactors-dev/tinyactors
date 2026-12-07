@@ -499,12 +499,15 @@ typedef enum tp_vm_op {
 ** Bits 0..1 mirror TP_RULE_HIDDEN / TP_RULE_TRANSPARENT_ALWAYS on TP_VM_CALL;
 ** bits 8..15 hold the rule's deferred-slot count (0..255) on TP_VM_CALL. */
 enum {
-    TP_BC_FLAG_HIDDEN      = 1u << 0, /* mirrors TP_RULE_HIDDEN */
-    TP_BC_FLAG_TRANSPARENT = 1u << 1, /* mirrors TP_RULE_TRANSPARENT_ALWAYS */
-    TP_BC_FLAG_SEQ_ITEM    = 1u << 2, /* direct element of a SEQ (EOF recovery) */
-    TP_BC_FLAG_REDIRECT    = 1u << 3, /* MATCH_TOK symbol is a lex-goal trigger */
-    TP_BC_FLAG_TAIL        = 1u << 4, /* CALL in tail position (analyze-tailcalls) */
-    TP_BC_SLOT_SHIFT       = 8u
+    TP_BC_FLAG_HIDDEN       = 1u << 0, /* mirrors TP_RULE_HIDDEN */
+    TP_BC_FLAG_TRANSPARENT  = 1u << 1, /* mirrors TP_RULE_TRANSPARENT_ALWAYS */
+    TP_BC_FLAG_SEQ_ITEM     = 1u << 2, /* direct element of a SEQ (EOF recovery) */
+    TP_BC_FLAG_REDIRECT     = 1u << 3, /* MATCH_TOK symbol is a lex-goal trigger */
+    TP_BC_FLAG_TAIL         = 1u << 4, /* CALL in tail position (analyze-tailcalls) */
+    TP_BC_FLAG_SKIP_EXTRAS  = 1u << 5, /* rule-root CHOICE/MATCH_LIT: extras done at enter */
+    TP_BC_FLAG_PEEK_CHECKED = 1u << 6, /* SAVE_OPT/REPEAT guard checked vs space_fast */
+    TP_BC_FLAG_PEEK_OK      = 1u << 7, /* SAVE_OPT/REPEAT guard disjoint from space_fast */
+    TP_BC_SLOT_SHIFT        = 8u
 };
 
 /* ** One linear VM instruction (32 bytes, two per cache line). */
@@ -572,10 +575,31 @@ typedef struct tp_extras_plan {
     uint8_t              space_rest_bytes[256];
 } tp_extras_plan;
 
+typedef struct tp_choice_plan {
+    uint8_t  width;        /* 1, 2, 4, or 8 bytes per entry */
+    uint64_t eof_mask;     /* open alternatives admitted at EOF */
+    uint64_t used_mask;    /* union of all alternatives reachable on any byte/EOF */
+    uint64_t multi_mask;   /* alternatives appearing alongside another alt */
+    uint64_t entries[256]; /* bitmask of viable alternatives per lead byte */
+} tp_choice_plan;
+
+typedef struct tp_rule_target {
+    uint32_t symbol;
+    uint32_t field_symbol;
+    uint32_t alias_symbol;
+    int      has_field;
+    int      has_alias;
+} tp_rule_target;
+
 const tp_ir *tp_plan_unwrap_single_seq(const tp_ir *ir);
 uint32_t tp_plan_mask_popcount(const uint8_t *bits, uint32_t *single_byte);
 int tp_plan_mask_disjoint_bytes(const uint8_t *mask, const uint8_t *bytes256);
 void tp_plan_split_lex_choice(const tp_ir *ir, tp_lex_choice_split *out);
+int tp_plan_unwrap_rule_call(const tinyparse_grammar *grammar,
+                             const tp_ir *ir,
+                             tp_rule_target *out);
+void tp_plan_build_choice(tp_ir *const *alts, uint32_t count,
+                          tp_choice_plan *out);
 int tp_plan_build_extras(tp_arena *arena, tp_extras_plan_spec spec,
                          tp_extras_plan *out);
 
@@ -2504,6 +2528,7 @@ int tp_vm_replay_success(tp_vm_state *state, tp_vm_sink *sink,
 ** the top of tp_execute_vm so a generated parser starts identically. */
 void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
                       const tp_program *program);
+void tp_vm_state_reset_retry(tp_vm_state *state, uint32_t root);
 
 /* ** Freeze the parser's node builder into an immutable tree rooted at `root'. */
 tinyparse_result tp_vm_freeze_tree(tinyparse_parser *parser, uint32_t root);

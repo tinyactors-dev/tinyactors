@@ -1758,14 +1758,19 @@ static inline tp_vm_save *tp_vm_save_top(tp_vm_save_stack *stack)
     }
 }
 
-/* ** True when the cursor byte provably excludes `guard's non-nullable FIRST
-** set without consuming any extras. Sound whenever no lexical goal is active
-** and either extras are disabled or the current byte cannot begin an extra. */
+/* ** True when the cursor byte provably excludes `in->pattern's non-nullable
+** FIRST set without consuming any extras (or after pure lookahead past the
+** leading single-byte whitespace class when `fast_peek' is active and the
+** FIRST set is disjoint from that class). Static lex-goal targets are already
+** unioned into `choice_first_set' by tp_first_set_ref. */
 static inline int tp_vm_first_rejects(const tp_vm_state *state,
-                                      const tp_ir *guard)
+                                      const tp_instruction *in)
 {
     const tinyparse_grammar *grammar = state->grammar;
-    if (guard == 0 || state->active_goal != TP_NO_SYMBOL)
+    const tp_ir *guard = in->pattern;
+    uint32_t pos;
+    uint8_t byte;
+    if (guard == 0)
         return 0;
     if (guard->choice_first_state == 0) {
         if (state->program->arena == 0)
@@ -1774,16 +1779,38 @@ static inline int tp_vm_first_rejects(const tp_vm_state *state,
     }
     if (guard->choice_first_open)
         return 0;
-    if (state->position >= state->length)
+    pos = state->position;
+    if (pos >= state->length)
         return 1;
-    {
-        uint8_t byte = state->input[state->position];
-        if (state->no_extras == 0 &&
-            (grammar->extras_lead_open || !grammar->extras_lead_state ||
-             ((grammar->extras_lead[byte >> 3] >> (byte & 7)) & 1u) != 0))
+    byte = state->input[pos];
+    if (state->no_extras == 0) {
+        const tp_extras_plan *plan = state->extras_plan;
+        if (state->fast_peek != 0 && plan != 0 && plan->fast_peek_eligible &&
+            plan->space_fast_bytes[byte]) {
+            uint16_t flags = in->flags;
+            if ((flags & TP_BC_FLAG_PEEK_CHECKED) == 0u) {
+                int ok = tp_plan_mask_disjoint_bytes(guard->choice_first_set,
+                                                     plan->space_fast_bytes);
+                flags |= (uint16_t)(TP_BC_FLAG_PEEK_CHECKED |
+                                    (ok ? TP_BC_FLAG_PEEK_OK : 0u));
+                if (state->program->arena != 0)
+                    ((tp_instruction *)in)->flags = flags;
+            }
+            if ((flags & TP_BC_FLAG_PEEK_OK) != 0u) {
+                do {
+                    pos++;
+                } while (pos < state->length &&
+                         plan->space_fast_bytes[state->input[pos]]);
+                if (pos >= state->length)
+                    return 1;
+                byte = state->input[pos];
+            }
+        }
+        if (grammar->extras_lead_open || !grammar->extras_lead_state ||
+            ((grammar->extras_lead[byte >> 3] >> (byte & 7)) & 1u) != 0)
             return 0;
-        return ((guard->choice_first_set[byte >> 3] >> (byte & 7)) & 1u) == 0;
     }
+    return ((guard->choice_first_set[byte >> 3] >> (byte & 7)) & 1u) == 0;
 }
 
 /* ** Materialize a wrapper node for a lazy-hidden rule call whose body emitted
@@ -1870,7 +1897,8 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
         case TP_VM_MATCH_LIT: {
             tinyparse_string lit = in->pattern->text;
             uint32_t end;
-            if (!tp_vm_extras(state, cur_sink))
+            if ((in->flags & TP_BC_FLAG_SKIP_EXTRAS) == 0u &&
+                !tp_vm_extras(state, cur_sink))
                 return TP_VM_OOM;
             if (lit.length == 1u) {
                 if (state->position >= state->length ||
@@ -1927,7 +1955,8 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
             uint32_t kind = in->symbol;
             uint32_t end;
             int      matched = -1;
-            if (!tp_vm_extras(state, cur_sink))
+            if ((in->flags & TP_BC_FLAG_SKIP_EXTRAS) == 0u &&
+                !tp_vm_extras(state, cur_sink))
                 return TP_VM_OOM;
             if ((in->flags & TP_BC_FLAG_REDIRECT) != 0 &&
                 state->active_goal != TP_NO_SYMBOL) {
@@ -2219,7 +2248,13 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
             uint32_t saved_content = state->content_end;
             const tp_ir *outer_recover = state->recover;
             state->recover = 0;
-            if (!tp_vm_extras(state, cur_sink)) {
+            if ((in->flags & TP_BC_FLAG_SKIP_EXTRAS) == 0u) {
+                if (!tp_vm_extras(state, cur_sink)) {
+                    state->recover = outer_recover;
+                    return TP_VM_OOM;
+                }
+            } else if (tp_vm_held_pending(state) != 0 &&
+                       !tp_vm_flush_held(state, cur_sink)) {
                 state->recover = outer_recover;
                 return TP_VM_OOM;
             }
@@ -2383,7 +2418,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
 
         case TP_VM_SAVE_OPT: {
             tp_vm_save *sv;
-            if (tp_vm_first_rejects(state, in->pattern)) {
+            if (tp_vm_first_rejects(state, in)) {
                 pc = in->target;
                 continue;
             }
@@ -2410,7 +2445,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
 
         case TP_VM_REPEAT_BEGIN: {
             tp_vm_save *sv;
-            if (in->aux == 0 && tp_vm_first_rejects(state, in->pattern)) {
+            if (in->aux == 0 && tp_vm_first_rejects(state, in)) {
                 pc = in->target;
                 continue;
             }
@@ -2453,7 +2488,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
             }
             sv->reps++;
             if ((sv->aux2 != 0 && sv->reps >= sv->aux2) ||
-                tp_vm_first_rejects(state, in->pattern)) {
+                tp_vm_first_rejects(state, in)) {
                 uint32_t ok = (sv->reps >= sv->aux);
                 state->recover = sv->outer_recover;
                 saves.depth--;
@@ -3110,6 +3145,50 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     }
 }
 
+/* ** Reset mutable parse state in place for a retry with `fast_peek = 0'
+** after a speculative fast-peek parse ended in a syntax error. Performs zero
+** arena allocations so tight memory grants never OOM on retry. */
+void tp_vm_state_reset_retry(tp_vm_state *state, uint32_t root)
+{
+    tinyparse_parser *parser = state->parser;
+    uint32_t i;
+
+    parser->builder.count     = root + 1u;
+    parser->diagnostics.count = 0;
+    parser->slot_scope_count  = 0;
+    parser->slot_save_count   = 0;
+    if (parser->param_stacks != 0) {
+        for (i = 0; i < state->grammar->param_goal_count; i++)
+            parser->param_stacks[i].depth = 0;
+    }
+
+    state->position       = 0;
+    state->recover        = 0;
+    state->recover_fired  = 0;
+    state->recover_start  = 0;
+    state->active_goal    = TP_NO_SYMBOL;
+    state->no_extras      = 0;
+    state->held_base      = 0;
+    state->held_count     = 0;
+    state->farthest       = 0;
+    state->expected_count = 0;
+    state->content_end    = 0;
+    state->fast_peek      = 0;
+    state->call_attempts  = 0;
+    if (parser->engine != 0 && parser->engine->vm_rule_memo_force != 1)
+        state->memo_active = 0;
+
+    if (state->extras_memo.marks != 0) {
+        for (i = 0; i <= state->extras_memo.length; i++)
+            state->extras_memo.marks[i] = 0;
+    }
+    if (state->rule_memo.live != 0) {
+        for (i = 0; i < state->rule_memo.capacity; i++)
+            state->rule_memo.live[i] = 0;
+        state->rule_memo.count = 0;
+    }
+}
+
 /* ** The grammar lowered for the parser's start symbol. The lowering is a pure
 ** function of (grammar, start symbol), so it is cached on the grammar and reused
 ** across parses; it comes from the grammar's (persistent) arena, not the parser's
@@ -3182,6 +3261,9 @@ tinyparse_result tp_execute_vm(tinyparse_parser *parser)
     ** each CALL frame's inline children_storage stays at a stable address for the
     ** body's whole lifetime. */
     state.children_inline = 1;
+    if (state.extras_plan != 0 && state.extras_plan->fast_peek_eligible &&
+        parser->engine->plug_count == 0u)
+        state.fast_peek = 1u;
 
     tp_vm_sink_init(&children, TP_NO_INDEX);
     children.parent = TP_NO_INDEX;   /* root: legacy full tp_vm_link_children pass */
@@ -3194,6 +3276,15 @@ tinyparse_result tp_execute_vm(tinyparse_parser *parser)
                     TP_NO_SYMBOL, TP_NO_SYMBOL);
     if (sig == TP_VM_OOM)
         return TINYPARSE_OUT_OF_MEMORY;
+
+    if (sig != TP_VM_MATCH_OK && state.fast_peek != 0) {
+        tp_vm_state_reset_retry(&state, root);
+        children.count = 0;
+        sig = tp_vm_run(&state, program->start_program, &children,
+                        TP_NO_SYMBOL, TP_NO_SYMBOL);
+        if (sig == TP_VM_OOM)
+            return TINYPARSE_OUT_OF_MEMORY;
+    }
 
     if (sig != TP_VM_MATCH_OK) {
         tp_diag_error(&parser->diagnostics, "parse.syntax",

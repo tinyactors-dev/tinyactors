@@ -49,6 +49,7 @@ typedef struct tp_lower_context {
     uint32_t alias;
     uint8_t  in_tail;
     uint8_t  seq_item;
+    uint8_t  at_rule_root;
 } tp_lower_context;
 
 /* ** Append one instruction to the linear stream, returning its pc or
@@ -165,19 +166,6 @@ static int tp_ir_subtree_has_recover(const tp_ir *ir)
         return 1;
     for (i = 0; i < ir->child_count; i++)
         if (tp_ir_subtree_has_recover(ir->children[i]))
-            return 1;
-    return 0;
-}
-
-static int tp_ir_subtree_has_goal(const tp_ir *ir)
-{
-    uint32_t i;
-    if (ir == 0)
-        return 0;
-    if (ir->op == TP_OP_GOAL)
-        return 1;
-    for (i = 0; i < ir->child_count; i++)
-        if (tp_ir_subtree_has_goal(ir->children[i]))
             return 1;
     return 0;
 }
@@ -341,8 +329,8 @@ void tp_vm_choice_build_masks(const tinyparse_grammar *grammar,
                               tp_program *program, uint32_t choice_index)
 {
     tp_vm_choice *ch = &program->choices[choice_index];
+    tp_choice_plan plan;
     uint32_t i, b;
-    uint64_t eof_mask = 0;
     if (program->arena == 0 || ch->count == 0 || ch->count > 64u ||
         ch->masks8 != 0 || ch->masks64 != 0)
         return;
@@ -351,56 +339,23 @@ void tp_vm_choice_build_masks(const tinyparse_grammar *grammar,
         if (src != 0 && src->choice_first_state == 0)
             tp_ir_cache_choice_first(grammar, src);
     }
+    tp_plan_build_choice(&program->choice_sources[ch->alt_start], ch->count, &plan);
     if (ch->count <= 8u) {
-        uint8_t *masks = (uint8_t *)tp_alloc(program->arena, 256u);
+        uint8_t *masks = (uint8_t *)tp_alloc_raw(program->arena, 256u);
         if (masks == 0)
             return;
-        for (i = 0; i < ch->count; i++) {
-            const tp_ir *src = program->choice_sources[ch->alt_start + i];
-            uint8_t bit = (uint8_t)(1u << i);
-            if (src == 0 || src->choice_first_open) {
-                eof_mask |= (uint64_t)bit;
-                for (b = 0; b < 256u; b++)
-                    masks[b] |= bit;
-            } else {
-                uint32_t bi;
-                for (bi = 0; bi < 32u; bi++) {
-                    uint8_t bits = src->choice_first_set[bi];
-                    if (bits == 0)
-                        continue;
-                    for (b = 0; b < 8u; b++)
-                        if ((bits & (uint8_t)(1u << b)) != 0)
-                            masks[(bi << 3) | b] |= bit;
-                }
-            }
-        }
+        for (b = 0; b < 256u; b++)
+            masks[b] = (uint8_t)plan.entries[b];
         ch->masks8   = masks;
-        ch->eof_mask = eof_mask;
+        ch->eof_mask = plan.eof_mask;
     } else {
-        uint64_t *masks = (uint64_t *)tp_alloc(program->arena, 256u * sizeof *masks);
+        uint64_t *masks = (uint64_t *)tp_alloc_raw(program->arena, 256u * sizeof *masks);
         if (masks == 0)
             return;
-        for (i = 0; i < ch->count; i++) {
-            const tp_ir *src = program->choice_sources[ch->alt_start + i];
-            uint64_t bit = 1ULL << i;
-            if (src == 0 || src->choice_first_open) {
-                eof_mask |= bit;
-                for (b = 0; b < 256u; b++)
-                    masks[b] |= bit;
-            } else {
-                uint32_t bi;
-                for (bi = 0; bi < 32u; bi++) {
-                    uint8_t bits = src->choice_first_set[bi];
-                    if (bits == 0)
-                        continue;
-                    for (b = 0; b < 8u; b++)
-                        if ((bits & (uint8_t)(1u << b)) != 0)
-                            masks[(bi << 3) | b] |= bit;
-                }
-            }
-        }
+        for (b = 0; b < 256u; b++)
+            masks[b] = plan.entries[b];
         ch->masks64  = masks;
-        ch->eof_mask = eof_mask;
+        ch->eof_mask = plan.eof_mask;
     }
 }
 
@@ -440,7 +395,8 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
             lower->program->instructions[pc].aux     = ctx.field;
             lower->program->instructions[pc].aux2    = ctx.alias;
             lower->program->instructions[pc].flags   =
-                (uint16_t)(seq_flag | (redirect ? TP_BC_FLAG_REDIRECT : 0u));
+                (uint16_t)(seq_flag | (redirect ? TP_BC_FLAG_REDIRECT : 0u) |
+                           (ctx.at_rule_root ? TP_BC_FLAG_SKIP_EXTRAS : 0u));
             return;
         }
         {
@@ -458,7 +414,8 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         lower->program->instructions[pc].symbol  = ir->symbol;
         lower->program->instructions[pc].aux     = ctx.field;
         lower->program->instructions[pc].aux2    = ctx.alias;
-        lower->program->instructions[pc].flags   = seq_flag;
+        lower->program->instructions[pc].flags   =
+            (uint16_t)(seq_flag | (ctx.at_rule_root ? TP_BC_FLAG_SKIP_EXTRAS : 0u));
         return;
     }
 
@@ -475,10 +432,11 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
             const tp_ir *child = ir->children[i];
             int last = (i + 1u == ir->child_count);
             tp_lower_context child_ctx;
-            child_ctx.field    = TP_NO_SYMBOL;
-            child_ctx.alias    = TP_NO_SYMBOL;
-            child_ctx.in_tail  = last ? ctx.in_tail : 0u;
-            child_ctx.seq_item = 0u;
+            child_ctx.field        = TP_NO_SYMBOL;
+            child_ctx.alias        = TP_NO_SYMBOL;
+            child_ctx.in_tail      = last ? ctx.in_tail : 0u;
+            child_ctx.seq_item     = 0u;
+            child_ctx.at_rule_root = (i == 0u) ? ctx.at_rule_root : 0u;
             if (lower->has_recover) {
                 if (tp_ir_is_single_insn(child)) {
                     child_ctx.seq_item = 1u;
@@ -513,7 +471,9 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         lower->program->choices[ch_idx].alt_start = alt_start;
         choice_pc = tp_emit(lower, TP_VM_CHOICE);
         if (choice_pc == TP_NO_INDEX) return;
-        lower->program->instructions[choice_pc].aux = ch_idx;
+        lower->program->instructions[choice_pc].aux   = ch_idx;
+        lower->program->instructions[choice_pc].flags =
+            (uint16_t)(ctx.at_rule_root ? TP_BC_FLAG_SKIP_EXTRAS : 0u);
         if (ir->child_count == 0)
             return;
         commits = (uint32_t *)tp_alloc_raw(lower->program->arena,
@@ -521,10 +481,11 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         if (commits == 0) { lower->ok = 0; return; }
         for (i = 0; i < ir->child_count; i++) {
             tp_lower_context alt_ctx;
-            alt_ctx.field    = ctx.field;
-            alt_ctx.alias    = ctx.alias;
-            alt_ctx.in_tail  = ctx.in_tail;
-            alt_ctx.seq_item = 0u;
+            alt_ctx.field        = ctx.field;
+            alt_ctx.alias        = ctx.alias;
+            alt_ctx.in_tail      = ctx.in_tail;
+            alt_ctx.seq_item     = 0u;
+            alt_ctx.at_rule_root = 0u;
             lower->program->choice_alts[alt_start + i]    = lower->program->instruction_count;
             lower->program->choice_sources[alt_start + i] = (tp_ir *)ir->children[i];
             tp_lower_ir(lower, ir->children[i], alt_ctx);
@@ -545,14 +506,14 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         uint32_t save_pc, commit_pc, done_pc;
         tp_ir *body = ir->child_count >= 1u ? (tp_ir *)ir->children[0] : 0;
         tp_lower_context child_ctx;
-        child_ctx.field    = ctx.field;
-        child_ctx.alias    = ctx.alias;
-        child_ctx.in_tail  = 0u;
-        child_ctx.seq_item = 0u;
+        child_ctx.field        = ctx.field;
+        child_ctx.alias        = ctx.alias;
+        child_ctx.in_tail      = 0u;
+        child_ctx.seq_item     = 0u;
+        child_ctx.at_rule_root = 0u;
         save_pc = tp_emit(lower, TP_VM_SAVE_OPT);
         if (save_pc == TP_NO_INDEX) return;
-        if (body != 0 && lower->grammar->param_goal_count == 0 &&
-            (lower->grammar->lex_goal_count == 0 || !tp_ir_subtree_has_goal(body)))
+        if (body != 0 && lower->grammar->param_goal_count == 0)
             lower->program->instructions[save_pc].pattern = body;
         tp_lower_ir(lower, body, child_ctx);
         if (!lower->ok) return;
@@ -569,12 +530,12 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         tp_ir *body = ir->child_count >= 1u ? (tp_ir *)ir->children[0] : 0;
         tp_ir *first_guard = 0;
         tp_lower_context child_ctx;
-        child_ctx.field    = TP_NO_SYMBOL;
-        child_ctx.alias    = TP_NO_SYMBOL;
-        child_ctx.in_tail  = 0u;
-        child_ctx.seq_item = 0u;
-        if (body != 0 && lower->grammar->param_goal_count == 0 &&
-            (lower->grammar->lex_goal_count == 0 || !tp_ir_subtree_has_goal(body)))
+        child_ctx.field        = TP_NO_SYMBOL;
+        child_ctx.alias        = TP_NO_SYMBOL;
+        child_ctx.in_tail      = 0u;
+        child_ctx.seq_item     = 0u;
+        child_ctx.at_rule_root = 0u;
+        if (body != 0 && lower->grammar->param_goal_count == 0)
             first_guard = body;
         begin_pc = tp_emit(lower, TP_VM_REPEAT_BEGIN);
         if (begin_pc == TP_NO_INDEX) return;
@@ -595,20 +556,22 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
 
     case TP_OP_FIELD: {
         tp_lower_context child_ctx;
-        child_ctx.field    = ir->symbol;
-        child_ctx.alias    = ctx.alias;
-        child_ctx.in_tail  = 0u;
-        child_ctx.seq_item = ctx.seq_item;
+        child_ctx.field        = ir->symbol;
+        child_ctx.alias        = ctx.alias;
+        child_ctx.in_tail      = 0u;
+        child_ctx.seq_item     = ctx.seq_item;
+        child_ctx.at_rule_root = ctx.at_rule_root;
         tp_lower_ir(lower, ir->child_count >= 1u ? ir->children[0] : 0, child_ctx);
         return;
     }
 
     case TP_OP_ALIAS: {
         tp_lower_context child_ctx;
-        child_ctx.field    = ctx.field;
-        child_ctx.alias    = ir->symbol;
-        child_ctx.in_tail  = 0u;
-        child_ctx.seq_item = ctx.seq_item;
+        child_ctx.field        = ctx.field;
+        child_ctx.alias        = ir->symbol;
+        child_ctx.in_tail      = 0u;
+        child_ctx.seq_item     = ctx.seq_item;
+        child_ctx.at_rule_root = ctx.at_rule_root;
         tp_lower_ir(lower, ir->child_count >= 1u ? ir->children[0] : 0, child_ctx);
         return;
     }
@@ -618,10 +581,11 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         tp_lower_context child_ctx;
         if (push_pc == TP_NO_INDEX) return;
         lower->program->instructions[push_pc].symbol = ir->symbol;
-        child_ctx.field    = ctx.field;
-        child_ctx.alias    = ctx.alias;
-        child_ctx.in_tail  = 0u;
-        child_ctx.seq_item = 0u;
+        child_ctx.field        = ctx.field;
+        child_ctx.alias        = ctx.alias;
+        child_ctx.in_tail      = 0u;
+        child_ctx.seq_item     = 0u;
+        child_ctx.at_rule_root = ctx.at_rule_root;
         tp_lower_ir(lower, ir->child_count >= 1u ? ir->children[0] : 0, child_ctx);
         if (!lower->ok) return;
         tp_emit(lower, TP_VM_GOAL_POP);
@@ -633,10 +597,11 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         tp_lower_context child_ctx;
         if (push_pc == TP_NO_INDEX) return;
         lower->program->instructions[push_pc].aux = ir->min;
-        child_ctx.field    = ctx.field;
-        child_ctx.alias    = ctx.alias;
-        child_ctx.in_tail  = 0u;
-        child_ctx.seq_item = 0u;
+        child_ctx.field        = ctx.field;
+        child_ctx.alias        = ctx.alias;
+        child_ctx.in_tail      = 0u;
+        child_ctx.seq_item     = 0u;
+        child_ctx.at_rule_root = 0u;
         tp_lower_ir(lower, ir->child_count >= 1u ? ir->children[0] : 0, child_ctx);
         if (!lower->ok) return;
         tp_emit(lower, TP_VM_NO_EXTRAS_POP);
@@ -649,10 +614,11 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         if (begin_pc == TP_NO_INDEX) return;
         lower->program->instructions[begin_pc].pattern = (tp_ir *)ir;
         lower->program->instructions[begin_pc].target  = lower->program->instruction_count;
-        child_ctx.field    = ctx.field;
-        child_ctx.alias    = ctx.alias;
-        child_ctx.in_tail  = 0u;
-        child_ctx.seq_item = 0u;
+        child_ctx.field        = ctx.field;
+        child_ctx.alias        = ctx.alias;
+        child_ctx.in_tail      = 0u;
+        child_ctx.seq_item     = 0u;
+        child_ctx.at_rule_root = 0u;
         tp_lower_ir(lower, ir->child_count >= 1u ? ir->children[0] : 0, child_ctx);
         if (!lower->ok) return;
         tp_emit(lower, TP_VM_RECOVER_END);
@@ -683,10 +649,11 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         tp_lower_context child_ctx;
         if (begin_pc == TP_NO_INDEX) return;
         lower->program->instructions[begin_pc].symbol = ir->symbol;
-        child_ctx.field    = ctx.field;
-        child_ctx.alias    = ctx.alias;
-        child_ctx.in_tail  = 0u;
-        child_ctx.seq_item = 0u;
+        child_ctx.field        = ctx.field;
+        child_ctx.alias        = ctx.alias;
+        child_ctx.in_tail      = 0u;
+        child_ctx.seq_item     = 0u;
+        child_ctx.at_rule_root = 0u;
         tp_lower_ir(lower, ir->child_count >= 1u ? ir->children[0] : 0, child_ctx);
         if (!lower->ok) return;
         end_pc = tp_emit(lower, TP_VM_DEFER_END);
@@ -721,10 +688,11 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         lower->program->instructions[pd_pc].symbol = ir->symbol;
         lower->program->instructions[pd_pc].aux    = ir->max;
         lower->program->instructions[pd_pc].aux2   = template_rule;
-        call_ctx.field    = TP_NO_SYMBOL;
-        call_ctx.alias    = TP_NO_SYMBOL;
-        call_ctx.in_tail  = 0u;
-        call_ctx.seq_item = 0u;
+        call_ctx.field        = TP_NO_SYMBOL;
+        call_ctx.alias        = TP_NO_SYMBOL;
+        call_ctx.in_tail      = 0u;
+        call_ctx.seq_item     = 0u;
+        call_ctx.at_rule_root = 0u;
         call_pc = tp_emit_rule_call(lower, rule_index, call_ctx);
         if (call_pc == TP_NO_INDEX) return;
         next_pc = tp_emit(lower, TP_VM_PARSE_DEFERRED_NEXT);
@@ -761,10 +729,11 @@ static void tp_lower_ir(tp_lower *lower, const tp_ir *ir, tp_lower_context ctx)
         if (nr_pc == TP_NO_INDEX) return;
         lower->program->instructions[nr_pc].pattern = base;
         lower->program->instructions[nr_pc].symbol  = trigger;
-        body_ctx.field    = ctx.field;
-        body_ctx.alias    = ctx.alias;
-        body_ctx.in_tail  = 0u;
-        body_ctx.seq_item = 0u;
+        body_ctx.field        = ctx.field;
+        body_ctx.alias        = ctx.alias;
+        body_ctx.in_tail      = 0u;
+        body_ctx.seq_item     = 0u;
+        body_ctx.at_rule_root = 0u;
         tp_lower_ir(lower, ir->children[1], body_ctx);
         return;
     }
@@ -890,10 +859,11 @@ tp_program *tp_compile_program(tp_arena *arena,
 
     /* Lower the start rule body at pc 0, terminated by TP_VM_HALT. */
     program->start_program = 0;
-    root_ctx.field    = TP_NO_SYMBOL;
-    root_ctx.alias    = TP_NO_SYMBOL;
-    root_ctx.in_tail  = 1u;
-    root_ctx.seq_item = 0u;
+    root_ctx.field        = TP_NO_SYMBOL;
+    root_ctx.alias        = TP_NO_SYMBOL;
+    root_ctx.in_tail      = 1u;
+    root_ctx.seq_item     = 0u;
+    root_ctx.at_rule_root = 0u;
     tp_lower_ir(&lower, start->body, root_ctx);
     if (!lower.ok || tp_emit(&lower, TP_VM_HALT) == TP_NO_INDEX)
         return 0;
@@ -908,10 +878,11 @@ tp_program *tp_compile_program(tp_arena *arena,
             while (rule_i < lower.rule_count) {
                 tp_lower_context body_ctx;
                 lower.rules[rule_i].body_pc = program->instruction_count;
-                body_ctx.field    = TP_NO_SYMBOL;
-                body_ctx.alias    = TP_NO_SYMBOL;
-                body_ctx.in_tail  = 1u;
-                body_ctx.seq_item = 0u;
+                body_ctx.field        = TP_NO_SYMBOL;
+                body_ctx.alias        = TP_NO_SYMBOL;
+                body_ctx.in_tail      = 1u;
+                body_ctx.seq_item     = 0u;
+                body_ctx.at_rule_root = 1u;
                 tp_lower_ir(&lower, lower.rules[rule_i].def->body, body_ctx);
                 if (!lower.ok || tp_emit(&lower, TP_VM_RET) == TP_NO_INDEX)
                     return 0;
@@ -920,10 +891,11 @@ tp_program *tp_compile_program(tp_arena *arena,
             while (inject_i < lower.inject_count) {
                 uint32_t region_pc = program->instruction_count;
                 tp_lower_context reg_ctx;
-                reg_ctx.field    = TP_NO_SYMBOL;
-                reg_ctx.alias    = TP_NO_SYMBOL;
-                reg_ctx.in_tail  = 0u;
-                reg_ctx.seq_item = 0u;
+                reg_ctx.field        = TP_NO_SYMBOL;
+                reg_ctx.alias        = TP_NO_SYMBOL;
+                reg_ctx.in_tail      = 0u;
+                reg_ctx.seq_item     = 0u;
+                reg_ctx.at_rule_root = 0u;
                 tp_lower_ir(&lower, lower.injects[inject_i].region, reg_ctx);
                 if (!lower.ok || tp_emit(&lower, TP_VM_HALT) == TP_NO_INDEX)
                     return 0;

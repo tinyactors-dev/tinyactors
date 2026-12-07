@@ -101,6 +101,96 @@ void tp_plan_split_lex_choice(const tp_ir *ir, tp_lex_choice_split *out)
     }
 }
 
+/* ** Find the index of `symbol' in `grammar->rules[]', or TP_NO_INDEX. */
+static uint32_t tp_plan_rule_index(const tinyparse_grammar *grammar,
+                                   uint32_t symbol)
+{
+    uint32_t index;
+    for (index = 0; index < grammar->rule_count; index++)
+        if (grammar->rules[index].symbol == symbol)
+            return index;
+    return TP_NO_INDEX;
+}
+
+/* ** Unwrap FIELD/ALIAS decorators around a direct rule TP_OP_REF. Returns 1
+** when `ir' is a direct rule call (eligible for zero-save 1-bit CHOICE
+** dispatch, pre-enter tail-call dispatch, or ladder head detection). */
+int tp_plan_unwrap_rule_call(const tinyparse_grammar *grammar,
+                             const tp_ir *ir,
+                             tp_rule_target *out)
+{
+    out->symbol       = TP_NO_SYMBOL;
+    out->field_symbol = TP_NO_SYMBOL;
+    out->alias_symbol = TP_NO_SYMBOL;
+    out->has_field    = 0;
+    out->has_alias    = 0;
+    while (ir != 0 && (ir->op == TP_OP_FIELD || ir->op == TP_OP_ALIAS)) {
+        if (ir->child_count < 1u || ir->children[0] == 0)
+            return 0;
+        if (ir->op == TP_OP_FIELD) {
+            out->field_symbol = ir->symbol;
+            out->has_field    = 1;
+        } else {
+            out->alias_symbol = ir->symbol;
+            out->has_alias    = 1;
+        }
+        ir = ir->children[0];
+    }
+    if (ir == 0 || ir->op != TP_OP_REF ||
+        tp_plan_rule_index(grammar, ir->symbol) == TP_NO_INDEX)
+        return 0;
+    out->symbol = ir->symbol;
+    return 1;
+}
+
+/* ** Build the 256-entry O(1) bitmask dispatch plan for an ordered choice of
+** `count' alternatives (1..64). Each alternative's `choice_first_*' cache must
+** already be populated if closed; open/uncached alternatives set their bit in
+** every byte entry and in `eof_mask'. */
+void tp_plan_build_choice(tp_ir *const *alts, uint32_t count,
+                          tp_choice_plan *out)
+{
+    uint32_t byte;
+    uint32_t index;
+    out->width      = (uint8_t)(count <= 8u ? 1u : count <= 16u ? 2u :
+                                count <= 32u ? 4u : 8u);
+    out->eof_mask   = 0ULL;
+    out->used_mask  = 0ULL;
+    out->multi_mask = 0ULL;
+    for (byte = 0; byte < 256u; byte++)
+        out->entries[byte] = 0ULL;
+    if (count == 0u || count > 64u)
+        return;
+    for (index = 0; index < count; index++) {
+        uint64_t bit = 1ULL << index;
+        const tp_ir *child = alts[index];
+        if (child == 0 || !child->choice_first_state || child->choice_first_open) {
+            out->eof_mask |= bit;
+            for (byte = 0; byte < 256u; byte++)
+                out->entries[byte] |= bit;
+        } else {
+            uint32_t bi;
+            for (bi = 0; bi < 32u; bi++) {
+                uint8_t bits = child->choice_first_set[bi];
+                if (bits == 0)
+                    continue;
+                for (byte = 0; byte < 8u; byte++)
+                    if ((bits & (uint8_t)(1u << byte)) != 0u)
+                        out->entries[(bi << 3) | byte] |= bit;
+            }
+        }
+    }
+    out->used_mask |= out->eof_mask;
+    if ((out->eof_mask & (out->eof_mask - 1ULL)) != 0ULL)
+        out->multi_mask |= out->eof_mask;
+    for (byte = 0; byte < 256u; byte++) {
+        uint64_t mask = out->entries[byte];
+        out->used_mask |= mask;
+        if ((mask & (mask - 1ULL)) != 0ULL)
+            out->multi_mask |= mask;
+    }
+}
+
 /* ** Find the index of `symbol' in `grammar->tokens[]', or TP_NO_INDEX. */
 static uint32_t tp_plan_token_index(const tinyparse_grammar *grammar,
                                     uint32_t symbol)
