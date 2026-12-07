@@ -959,7 +959,7 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
         .flag_count = program->flag_count, .start_function = program->start_function, .module_body = program->module_body,
         .functions = program->functions, .count = program->function_count, .entry_source = request->entry_source,
         .data = {program->data.data, program->data.length}, .debug = request->debug != 0,
-        .sources = compilation.sources, .source_count = compilation.source_count,
+        .sources = compilation.sources, .source_count = compilation.source_count, .read = program->wanted,
         .exception_tag = program->exception_tag, .input_memory = program->input_memory, .export_memory = program->export_memory || program->input_memory,
         .own_value_driver = program->own_value_driver ? program->own_value_driver + program->intrinsic_count : 0,
         .iterable_driver = program->iterable_driver ? program->iterable_driver + program->intrinsic_count : 0,

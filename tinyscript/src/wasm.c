@@ -827,6 +827,11 @@ static bool ta_custom_section(ta_input *section, ta_tinyscript_module *module)
         if (version == 2 && ta_unsigned(section) == UINT32_MAX) return false;
         return !section->failed && section->position == section->bytes.length;
     }
+    if (ta_equal(name, ta_text("tinyscript.modules"))) {
+        if (module->module_texts.data || ta_byte(section) != 1) return false;
+        module->module_texts = ta_slice(section, section->bytes.length - section->position);
+        return !section->failed;
+    }
     if (ta_equal(name, ta_text("tinyscript.sources"))) {
         if (module->source_records.data || ta_byte(section) != 1) return false;
         module->source_records = ta_slice(section, section->bytes.length - section->position);

@@ -376,6 +376,11 @@ ta_tree_name ta_tree_resolve(ta_tree_lowering *lowering, const tinyparse_tree_cu
         if (lowering->arguments_cell) return (ta_tree_name){TA_TREE_NAME_CELL, TA_DYNAMIC, lowering->arguments_cell - 1, 0};
         return (ta_tree_name){0};
     }
+    return ta_tree_binding_name(lowering, binding);
+}
+
+ta_tree_name ta_tree_binding_name(ta_tree_lowering *lowering, uint32_t binding)
+{
     for (uint32_t i = 0; i < lowering->local_count; ++i) {
         const ta_tree_local *local = &lowering->locals[i];
         if (local->binding != binding) continue;
@@ -470,7 +475,12 @@ bool ta_tree_redeclare(ta_tree_lowering *lowering, uint32_t binding, uint32_t *s
             resolved->bindings[other].kind != TA_BIND_PARAMETER) continue;
         /* A lexical name declared twice, or beside a var, is an early error, not lowered yet; so is a
          * function declared twice in a block, where it is lexical (ECMA-262 14.2.1). */
-        if (!ta_tree_var_scoped(entry->kind) || entry->kind == TA_BIND_PARAMETER || !ta_tree_var_scoped(resolved->bindings[other].kind) ||
+        /* A module a ShadowRealm loads keeps its vars in its program's block scope (resolve.c), where
+         * a var may be declared again; a function is lexical there (16.2.1.1). */
+        const ta_resolved_scope *scope = &resolved->scopes[entry->scope];
+        bool instance = lowering->compilation->wrapped.module_instance && scope->kind == TA_SCOPE_BLOCK && scope->symbol == TA_GRAMMAR_program;
+        if (instance ? entry->kind != TA_BIND_VAR || resolved->bindings[other].kind != TA_BIND_VAR :
+            !ta_tree_var_scoped(entry->kind) || entry->kind == TA_BIND_PARAMETER || !ta_tree_var_scoped(resolved->bindings[other].kind) ||
             lowering->function == TA_RESOLVE_NONE || entry->scope != resolved->functions[lowering->function].scope)
             return false;
         for (uint32_t i = 0; i < lowering->local_count; ++i) {

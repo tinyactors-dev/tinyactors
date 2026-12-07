@@ -352,6 +352,33 @@ export function main() {
   <description>tests/shadow-realm.js runs and prints what it should: a ShadowRealm's completion values, its own globals and built-ins, a Script's vars and functions as the realm's globals and its let and const as the evaluation's own (declared again by the next, read on by a function made in the first), WrappedFunctions with their target's name and length in both directions, a throw from the realm as the caller's TypeError, a SyntaxError for a source that does not compile or declares a name twice, a BigInt literal compiled at run time, and the refusals.</description>
   <command args="run tests/shadow-realm.js"><stdout>0</stdout></command>
   </case>
+  <case id="shadow-realm-import-value">
+    <description>ShadowRealm's importValue runs a module of the image's --import-candidates in the realm and fulfills its promise with the export, a function wrapped with its name and length; a name the module does not export, a specifier no candidate has, a module that does not compile and one that throws each reject with a TypeError. Without --import-candidates the image keeps no module text, and the import rejects.</description>
+    <file name="main.js">const pricing = new ShadowRealm();
+const rate = await pricing.importValue("./discounts.js", "rate");
+const discounted = await pricing.importValue("./discounts.js", "discounted");
+console.log(rate, discounted(200), discounted.name, discounted.length);
+for (const [specifier, name] of [["./discounts.js", "percent"], ["./refunds.js", "rate"], ["./broken.js", "rate"], ["./failing.js", "rate"]])
+  await pricing.importValue(specifier, name).then(() =&gt; console.log("fulfilled"), (e) =&gt; console.log(specifier, name, e.constructor === TypeError));
+</file>
+    <file name="discounts.js">const percent = 10;
+export const rate = percent / 100;
+export function discounted(total) { return total - total * rate; }
+</file>
+    <file name="broken.js">export const rate = ;
+</file>
+    <file name="failing.js">throw new RangeError("no rule for this region");
+</file>
+    <command args="run --import-candidates . main.js"><stdout>0.1 180 discounted 1
+./discounts.js percent true
+./refunds.js rate true
+./broken.js rate true
+./failing.js rate true
+</stdout></command>
+    <command args="run main.js"><exit>failure</exit><stderr>tinyscript: uncaught exception: TypeError: importValue: no module of the image has that specifier
+    at main.js:2:28
+</stderr></command>
+  </case>
   <case id="async-disposable-stack">
   <description>tests/async-disposable-stack.js runs and prints what it should: disposeAsync awaits each resource the last first, a sync @@dispose's result unawaited, errors as SuppressedError, and the refusals.</description>
   <command args="run tests/async-disposable-stack.js"><stdout>0</stdout></command>

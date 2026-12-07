@@ -167,6 +167,7 @@ struct ta_tinyscript_module {
     uint8_t imports[TA_ALL_INTRINSICS + TA_LITERAL_FIELDS];
     uint8_t callable_version; /* tinyscript.functions: 1 without argument reaches, 2 with them. */
     ta_bytes abi_records, callable_records, source_records, layout_records, coercion_records;
+    ta_bytes module_texts; /* tinyscript.modules after its version: the count, then each name and text. */
     ta_bytes regexp_records; /* tinyscript.regexp after its version: each program, checked at prepare. */
     const uint32_t *regexp_offsets; /* Each program's offset in regexp_records and its length. */
     uint32_t regexp_count;
@@ -686,8 +687,11 @@ bool ta_guest_realm_open(ta_tinyscript_executor *state, uint32_t *realm);
 /* source, a string, compiled as a Script in the guest realm and its run started (its var and function
  * declarations the realm's globals): its main's frame pushed above a bridge that gives the caller's
  * realm back, the Script's completion value its result. A
- * source that does not compile is the running realm's SyntaxError, raised before anything runs. */
-bool ta_guest_realm_eval(ta_tinyscript_executor *state, ta_binary64 source, uint32_t realm);
+ * source that does not compile is the running realm's SyntaxError, raised before anything runs. With
+ * module, source is a module's text, compiled as an instance of the realm's own whose result is a
+ * record of its exports' values (ShadowRealm's importValue). */
+typedef struct { ta_binary64 source; uint32_t realm; bool module; } ta_guest_eval;
+bool ta_guest_realm_eval(ta_tinyscript_executor *state, const ta_guest_eval *eval);
 
 /* realm.c: guest realms (p4-realms), JavaScript realms beside the program's in one session heap.
  * A session that never creates one has no table and never reaches these. Each realm's record keeps

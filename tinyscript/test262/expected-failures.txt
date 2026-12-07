@@ -279,12 +279,6 @@ built-ins/Reflect/set/return-abrupt-from-property-key.js
 # built-ins/RegExpStringIteratorPrototype: 1 failing (runtime-error 1); most often unsupported runtime operation
 built-ins/RegExpStringIteratorPrototype/next/next-missing-internal-slots.js
 
-# built-ins/ShadowRealm: 4 failing (runtime-error 4); most often unsupported runtime operation: ShadowRealm.prototype.importValue: importing a module into a realm
-built-ins/ShadowRealm/prototype/importValue/import-value.js
-built-ins/ShadowRealm/prototype/importValue/throws-if-import-value-does-not-exist.js
-built-ins/ShadowRealm/prototype/importValue/throws-typeerror-import-syntax-error.js
-built-ins/ShadowRealm/prototype/importValue/throws-typeerror-import-throws.js
-
 # built-ins/SharedArrayBuffer: 13 failing (runtime-error 13); most often unsupported runtime operation: a species constructor other than the default (a native calls no guest code)
 built-ins/SharedArrayBuffer/data-allocation-after-object-creation.js
 built-ins/SharedArrayBuffer/options-maxbytelength-data-allocation-after-object-creation.js

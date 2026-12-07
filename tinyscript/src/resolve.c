@@ -141,8 +141,9 @@ static bool ta_evaluation_scope(const ta_resolved_scope *scope)
 static uint32_t ta_variable_scope(const ta_resolve_walk *walk, uint32_t scope)
 {
     const ta_resolved_scope *scopes = walk->out->scopes;
+    bool instance = walk->request->compilation->wrapped.module_instance;
     while (scopes[scope].kind != TA_SCOPE_FUNCTION && scopes[scope].kind != TA_SCOPE_MODULE &&
-           scopes[scope].parent != TA_RESOLVE_NONE)
+           !(instance && ta_evaluation_scope(&scopes[scope])) && scopes[scope].parent != TA_RESOLVE_NONE)
         scope = scopes[scope].parent;
     return scope;
 }
@@ -180,7 +181,8 @@ static uint8_t ta_declares(ta_resolve_walk *walk, const ta_node_view *view, uint
         return 1 + TA_BIND_PARAMETER;
     if (view->field == TA_GRAMMAR_FIELD_name && view->parent == TA_GRAMMAR_function_declaration) {
         *scope = walk->out->scopes[walk->scope].parent;
-        if (ta_evaluation_scope(&walk->out->scopes[*scope])) *scope = walk->out->scopes[*scope].parent;
+        if (ta_evaluation_scope(&walk->out->scopes[*scope]) && !walk->request->compilation->wrapped.module_instance)
+            *scope = walk->out->scopes[*scope].parent;
         return 1 + TA_BIND_FUNCTION;
     }
     if (view->field == TA_GRAMMAR_FIELD_name &&
@@ -1102,8 +1104,9 @@ static bool ta_open(ta_resolve_walk *walk, const ta_node_view *view)
     if (opening.scope_kind != TA_RESOLVE_NONE) ta_open_scope(walk, view, opening.scope_kind);
     /* ShadowRealm's evaluate: the Script's let, const and class bind in a scope of the evaluation's
      * own inside the top level's (GetShadowRealmContext's lexEnv), its vars and functions at the top
-     * level (ta_evaluation_scope). */
-    if (opening.scope_kind == TA_SCOPE_MODULE && !walk->module && walk->request->compilation->wrapped.evaluation)
+     * level (ta_evaluation_scope). A module importValue loads binds all of its names there. */
+    const ta_wrapped_function *wrapped = &walk->request->compilation->wrapped;
+    if (opening.scope_kind == TA_SCOPE_MODULE && (wrapped->evaluation || wrapped->module_instance))
         ta_open_scope(walk, view, TA_SCOPE_BLOCK);
     if (walk->phase == TA_WALK_DECLARE && ta_class_symbol(view->symbol)) {
         ta_inferred name = ta_inferred_name(walk, view->symbol);
@@ -1654,7 +1657,7 @@ bool ta_resolve(const ta_resolve_request *request, ta_resolved_source *out)
         .frame_capacity = counts.depth + 1};
     walk.module = true;
     for (uint32_t i = 0; i < compilation->request->script_count; ++i)
-        if (compilation->request->scripts[i].source == request->source) walk.module = false;
+        if (compilation->request->scripts[i].source == request->source) walk.module = compilation->wrapped.module_instance;
     out->scopes = ta_table(compilation, counts.owners, sizeof *out->scopes);
     out->functions = ta_table(compilation, counts.owners, sizeof *out->functions);
     out->classes = ta_table(compilation, counts.owners, sizeof *out->classes);

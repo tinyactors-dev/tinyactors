@@ -28,6 +28,9 @@ enum {
     /* ShadowRealm's evaluate: a Script as TA_LINKED_KIND_SCRIPT, whose top-level let, const and class
      * are the evaluation's own (PerformShadowRealmEval), so its image is not a Script's. */
     TA_LINKED_KIND_EVALUATION = 10,
+    /* ShadowRealm's importValue: a module's text compiled as an instance of the realm's own, whose
+     * main runs its body and returns a record of its exports' values (ta_wrapped_function). */
+    TA_LINKED_KIND_MODULE = 11,
     /* In compile_source's word: the caller takes a Script's completion value (a realm's evalScript,
      * ShadowRealm's evaluate); evaluateScript's takes undefined. */
     TA_LINKED_WORD_COMPLETION = 1024,
@@ -724,7 +727,8 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
     ta_bytes head = other_kind ? ta_text(ta_linked_kind_heads[source->kind - TA_LINKED_KIND_ASYNC]) :
         (ta_bytes){(const uint8_t *)ta_linked_head, sizeof ta_linked_head - 1};
     bool direct = source->kind == TA_LINKED_KIND_DIRECT_EVAL, eval = source->kind == TA_LINKED_KIND_EVAL || direct;
-    bool script = source->kind == TA_LINKED_KIND_SCRIPT || source->kind == TA_LINKED_KIND_EVALUATION;
+    bool script = source->kind == TA_LINKED_KIND_SCRIPT || source->kind == TA_LINKED_KIND_EVALUATION ||
+        source->kind == TA_LINKED_KIND_MODULE;
     bool templates = !script && ta_has_backtick(source->body);
     size_t template_shift = templates ? sizeof ta_template_decl - 1 : 0;
     size_t text_bytes = head.length + template_shift + 1 + sizeof ta_linked_middle + sizeof ta_linked_tail + sizeof ta_eval_head + sizeof ta_eval_tail +
@@ -767,11 +771,12 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         if (script) {
             /* The source alone, compiled as a script entry: no wrapper, so its names and positions are
              * the Script's own (d-transparent-compiler). */
-            wrapped = (ta_wrapped_function){.script_completes = true, .evaluation = source->kind == TA_LINKED_KIND_EVALUATION};
+            wrapped = (ta_wrapped_function){.script_completes = true, .evaluation = source->kind == TA_LINKED_KIND_EVALUATION,
+                .module_instance = source->kind == TA_LINKED_KIND_MODULE};
             encoded = ta_tinyscript_encode_utf8(source->body, &text) == TA_TINYSCRIPT_OK;
         } else if (direct) {
             text.length = ta_linked_copy_head(text.data, (ta_bytes){(const uint8_t *)ta_direct_head, sizeof ta_direct_head - 1}, templates);
-            wrapped = (ta_wrapped_function){(uint32_t)(sizeof "export function main(){const $tinyscript$eval = " - 1 + template_shift), (uint32_t)text.length - 3, (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true, false, NULL, 0, {0}, false, false};
+            wrapped = (ta_wrapped_function){(uint32_t)(sizeof "export function main(){const $tinyscript$eval = " - 1 + template_shift), (uint32_t)text.length - 3, (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, true, false, NULL, 0, {0}, false, false, false};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
             /* HashbangComment (12.5) at byte 0 of eval code becomes a line comment inside the wrapper. */
@@ -786,7 +791,7 @@ static ta_linked_entry *ta_linked_build(ta_tinyscript_executor *state, const ta_
         } else if (eval) {
             /* function(){ then the source: its parameters (), its body's braces around the source. */
             text.length = ta_linked_copy_head(text.data, (ta_bytes){(const uint8_t *)ta_eval_head, sizeof ta_eval_head - 1}, templates);
-            wrapped = (ta_wrapped_function){TA_LINKED_FUNCTION_START + (uint32_t)template_shift, (uint32_t)text.length - 3, (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, false, false, NULL, 0, {0}, false, false};
+            wrapped = (ta_wrapped_function){TA_LINKED_FUNCTION_START + (uint32_t)template_shift, (uint32_t)text.length - 3, (uint32_t)text.length - 2, (uint32_t)text.length - 1, 0, true, false, false, NULL, 0, {0}, false, false, false};
             part = (ta_buffer){text.data + text.length, text.capacity - text.length, 0};
             encoded = ta_tinyscript_encode_utf8(source->body, &part) == TA_TINYSCRIPT_OK;
             if (encoded && part.length >= 2 && part.data[0] == '#' && part.data[1] == '!') part.data[0] = part.data[1] = '/';
@@ -1131,7 +1136,8 @@ static bool ta_compile_source(ta_tinyscript_executor *state, bool resumed)
     bool completion = dynamic && ((uint32_t)word.number & TA_LINKED_WORD_COMPLETION) != 0;
     ta_frame *bridge = ta_push_bridge(state, state->hot.value_count, (ta_binary64){.bits = kind == TA_LINKED_KIND_EVAL ? 0 :
         kind == TA_LINKED_KIND_DIRECT_EVAL ? TA_LINKED_BOX_DIRECT :
-        kind == TA_LINKED_KIND_SCRIPT || kind == TA_LINKED_KIND_EVALUATION ? (completion ? 0 : TA_LINKED_BOX_SCRIPT) :
+        kind == TA_LINKED_KIND_SCRIPT || kind == TA_LINKED_KIND_EVALUATION || kind == TA_LINKED_KIND_MODULE ?
+            (completion ? 0 : TA_LINKED_BOX_SCRIPT) :
         TA_LINKED_BOX_FUNCTION});
     if (!bridge) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     bridge->truth_result = truth_result;
@@ -1234,9 +1240,11 @@ bool ta_realm_eval_script(ta_tinyscript_executor *state, const ta_dynamic_call *
     return ta_compile_source(state, false);
 }
 
-bool ta_guest_realm_eval(ta_tinyscript_executor *state, ta_binary64 source, uint32_t realm)
+bool ta_guest_realm_eval(ta_tinyscript_executor *state, const ta_guest_eval *eval)
 {
-    uint32_t word = TA_LINKED_KIND_EVALUATION + TA_LINKED_WORD_COMPLETION + ((realm + 1u) << 16);
+    uint32_t kind = eval->module ? TA_LINKED_KIND_MODULE : TA_LINKED_KIND_EVALUATION;
+    uint32_t word = kind + TA_LINKED_WORD_COMPLETION + ((eval->realm + 1u) << 16);
+    ta_binary64 source = eval->source;
     if (!ta_push_slot(state, ta_pack_value(TA_STRING, (double)INT32_MIN)) || !ta_push(state, word) || !ta_push_slot(state, source))
         return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     return ta_compile_source(state, false);

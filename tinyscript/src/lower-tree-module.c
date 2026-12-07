@@ -591,6 +591,8 @@ static bool ta_module_export(ta_module_walk *walk, const tinyparse_tree_cursor_s
     do {
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
         if (symbol == TA_GRAMMAR_kw_default) deflt = true;
+        if (walk->script && (deflt || symbol == TA_GRAMMAR_kw_from))
+            return ta_tree_unsupported(lowering, &child, "export default or export from in a module a ShadowRealm loads");
         /* export default name and export default "text": the name or the string is the default's value,
          * not a skipped name of an export clause or a module specifier. */
         ta_module_role role = deflt && (symbol == TA_GRAMMAR_identifier || symbol == TA_GRAMMAR_string) ? TA_MODULE_LOWER :
@@ -600,6 +602,144 @@ static bool ta_module_export(ta_module_walk *walk, const tinyparse_tree_cursor_s
         if (!(deflt ? ta_module_default(walk, &child) : ta_module_statement(walk, &child))) return false;
     } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
     return true;
+}
+
+/* A module a ShadowRealm's importValue loads binds every name in its program's block scope (resolve.c);
+ * the binding there named name, or TA_RESOLVE_NONE. */
+static uint32_t ta_instance_binding(const ta_tree_lowering *lowering, ta_bytes name)
+{
+    const ta_resolved_source *resolved = lowering->resolved;
+    for (uint32_t scope = 0; scope < resolved->scope_count; ++scope) {
+        if (resolved->scopes[scope].kind != TA_SCOPE_BLOCK || resolved->scopes[scope].symbol != TA_GRAMMAR_program) continue;
+        for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next)
+            if (ta_equal(resolved->bindings[binding].name, name)) return binding;
+    }
+    return TA_RESOLVE_NONE;
+}
+
+/* What an export statement exports from: its declaration's or its clause's node into *part, and its
+ * symbol; 0 for neither. */
+static ta_grammar_symbol ta_instance_part(const ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *statement,
+    tinyparse_tree_cursor_storage *part)
+{
+    *part = *statement;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)part;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return 0;
+    do {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (symbol == TA_GRAMMAR_function_declaration || symbol == TA_GRAMMAR_class_declaration ||
+            symbol == TA_GRAMMAR_lexical_declaration || symbol == TA_GRAMMAR_variable_declaration ||
+            symbol == TA_GRAMMAR_export_clause) return symbol;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return 0;
+}
+
+/* The instance's function declarations, exported or not, made before its steps run, in order. */
+static bool ta_instance_functions(ta_module_walk *walk, const tinyparse_tree_cursor_storage *program)
+{
+    ta_tree_lowering *lowering = walk->lowering;
+    /* Its vars first, undefined, as a function's are at its entry: a function may capture one. */
+    const ta_resolved_source *resolved = lowering->resolved;
+    for (uint32_t scope = 0; scope < resolved->scope_count; ++scope) {
+        if (resolved->scopes[scope].kind != TA_SCOPE_BLOCK || resolved->scopes[scope].symbol != TA_GRAMMAR_program) continue;
+        for (uint32_t binding = resolved->scopes[scope].first_binding; binding != TA_RESOLVE_NONE; binding = resolved->bindings[binding].next) {
+            if (resolved->bindings[binding].kind != TA_BIND_VAR) continue;
+            /* A var declared again names the same variable, which it does not set (ta_tree_hoist). */
+            uint32_t again;
+            if (!ta_tree_redeclare(lowering, binding, &again)) return ta_tree_early_error(lowering, program, "a var declared beside a lexical name");
+            if (again != UINT32_MAX) continue;
+            uint32_t undefined = ta_ir_i64_const(&lowering->ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
+            uint32_t made = ta_tree_initialize_binding(lowering, binding, undefined);
+            if (made == 0) return false;
+            ta_ir_attach(&lowering->ir, walk->root, made);
+        }
+    }
+    tinyparse_tree_cursor_storage child = *program;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
+    do {
+        tinyparse_tree_cursor_storage function = child;
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (symbol == TA_GRAMMAR_export_statement) symbol = ta_instance_part(lowering, &child, &function);
+        if (symbol != TA_GRAMMAR_function_declaration) continue;
+        tinyparse_tree_cursor_storage name = function;
+        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name)) return false;
+        uint32_t made = ta_tree_initialize(lowering, &name, ta_tree_make_closure(lowering, &function));
+        if (made == 0) return false;
+        ta_ir_attach(&lowering->ir, walk->root, made);
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return !lowering->ir.failed;
+}
+
+/* The exports record under construction: the record so far, and where it is made. */
+typedef struct { uint32_t record, site; } ta_instance_exports;
+
+/* An export: the local name it reads and the name it is exported as. */
+typedef struct { const tinyparse_tree_cursor_storage *local, *exported; } ta_instance_name;
+
+/* exports[exported] = the local binding's value; false refuses. */
+static bool ta_instance_export(ta_tree_lowering *lowering, ta_instance_exports *exports, ta_instance_name names)
+{
+    ta_ir *ir = &lowering->ir;
+    const tinyparse_tree_cursor_storage *local = names.local, *exported = names.exported;
+    ta_bytes text = ta_tree_text(lowering, local), as = ta_tree_text(lowering, exported);
+    if (!text.length || !as.length || text.data[0] == '"' || text.data[0] == '\'' || as.data[0] == '"' || as.data[0] == '\'')
+        return ta_tree_unsupported(lowering, local, "a string name exported by a module a ShadowRealm loads");
+    uint32_t binding = ta_instance_binding(lowering, text);
+    if (binding == TA_RESOLVE_NONE) return ta_tree_early_error(lowering, local, "an export of a name the module does not declare");
+    ta_tree_name name = ta_tree_binding_name(lowering, binding);
+    uint32_t value = ta_tree_name_read(lowering, &name);
+    uint32_t key = ta_tree_tagged_string(lowering, (ta_literal){.kind = TA_WORD, .text = as}, exports->site);
+    if (value == 0 || key == 0) return false;
+    if (ir->nodes[value].type != TA_DYNAMIC) value = ta_ir_box(ir, value, exports->site);
+    exports->record = ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_DEFINE,
+        .type = TA_RECORD, .site = exports->site, .arguments = {(uint32_t[]){exports->record, key, value}, 3}});
+    return exports->record != 0 && !ir->failed;
+}
+
+/* The names an export statement's declaration or clause exports, each into the record. */
+static bool ta_instance_statement(ta_tree_lowering *lowering, ta_instance_exports *exports, const tinyparse_tree_cursor_storage *statement)
+{
+    tinyparse_tree_cursor_storage part;
+    ta_grammar_symbol kind = ta_instance_part(lowering, statement, &part);
+    if (kind == 0) return ta_tree_unsupported(lowering, statement, "this export in a module a ShadowRealm loads");
+    if (kind == TA_GRAMMAR_function_declaration || kind == TA_GRAMMAR_class_declaration) {
+        tinyparse_tree_cursor_storage name = part;
+        return ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name) && ta_instance_export(lowering, exports, (ta_instance_name){&name, &name});
+    }
+    /* The declarators of a declaration, or the specifiers of a clause. */
+    tinyparse_tree_cursor_storage item = part;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&item;
+    if (!tinyparse_tree_cursor_goto_first_child(cursor)) return true;
+    do {
+        ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
+        if (symbol != TA_GRAMMAR_variable_declarator && symbol != TA_GRAMMAR_export_specifier) continue;
+        tinyparse_tree_cursor_storage name = item, alias = item;
+        if (!ta_tree_child(lowering, TA_GRAMMAR_FIELD_name, &name)) return false;
+        ta_bytes text = ta_tree_text(lowering, &name);
+        if (symbol == TA_GRAMMAR_variable_declarator && (!text.length || text.data[0] == '{' || text.data[0] == '['))
+            return ta_tree_unsupported(lowering, &name, "a pattern exported by a module a ShadowRealm loads");
+        if (symbol == TA_GRAMMAR_variable_declarator || !ta_tree_child(lowering, TA_GRAMMAR_FIELD_alias, &alias)) alias = name;
+        if (!ta_instance_export(lowering, exports, (ta_instance_name){&name, &alias})) return false;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return true;
+}
+
+/* The module's exports, as a record of each exported name's value once its steps have run: what
+ * importValue reads its export from. */
+static uint32_t ta_instance_exports_of(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *program)
+{
+    ta_instance_exports exports = {0, ta_tree_site(lowering, program)};
+    exports.record = ta_ir_call_intrinsic(&lowering->ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_OBJECT_LITERAL,
+        .type = TA_RECORD, .site = exports.site});
+    tinyparse_tree_cursor_storage child = *program;
+    tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
+    if (exports.record == 0) return 0;
+    if (tinyparse_tree_cursor_goto_first_child(cursor)) do {
+        if (ta_symbol(lowering->syntax, cursor) == TA_GRAMMAR_export_statement &&
+            !ta_instance_statement(lowering, &exports, &child)) return 0;
+    } while (tinyparse_tree_cursor_goto_next_sibling(cursor));
+    return ta_ir_box(&lowering->ir, exports.record, exports.site);
 }
 
 /* The top level's IR: a script's declarations first, then each step in order; 0 refuses. */
@@ -612,8 +752,9 @@ static uint32_t ta_module_build(ta_tree_lowering *lowering, const tinyparse_tree
     ir->result = TA_VOID;
     /* ShadowRealm's evaluate: its let, const and class are the entry's block's (resolve.c), their
      * captured ones cells before its functions are made, which may capture them. */
-    if (script && lowering->compilation->wrapped.evaluation && !ta_tree_block_cells(lowering, program, walk.root)) return 0;
-    if (script && !ta_tree_script_declarations(&walk, program)) return 0;
+    bool instance = lowering->compilation->wrapped.module_instance;
+    if (script && (lowering->compilation->wrapped.evaluation || instance) && !ta_tree_block_cells(lowering, program, walk.root)) return 0;
+    if (instance ? !ta_instance_functions(&walk, program) : script && !ta_tree_script_declarations(&walk, program)) return 0;
     if (script && lowering->body->function->declarations_only) return walk.root;
     /* A module's using and await using declarations: the steps run in a scope that disposes of their
      * resources at the end, however the steps end (lower-tree-statement.c); a Script holds none. */
@@ -647,7 +788,10 @@ static uint32_t ta_module_build(ta_tree_lowering *lowering, const tinyparse_tree
     lowering->top_using = NULL;
     if (completes && steps != 0) {
         uint32_t undefined = ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC});
-        uint32_t value = ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->completion, .type = TA_DYNAMIC});
+        /* A module importValue loads gives its exports, not a completion value. */
+        uint32_t value = instance ? ta_instance_exports_of(lowering, program) :
+            ta_ir_local_get(ir, (ta_ir_local_get_fields){.local = lowering->completion, .type = TA_DYNAMIC});
+        if (value == 0) return 0;
         uint32_t root = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_IR_NEVER});
         ta_ir_attach(ir, root, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = lowering->completion, .variable = TA_DYNAMIC,
             .value = undefined}));
@@ -700,8 +844,14 @@ static uint32_t ta_module_walk_steps(ta_module_walk *walk_at, const tinyparse_tr
     do {
         ta_grammar_symbol symbol = ta_symbol(lowering->syntax, cursor);
         if (!script && ta_module_hoisted_default(lowering, &child)) continue;
-        /* A Script's StatementList holds no ImportDeclaration or ExportDeclaration (16.1). */
-        if (script && (symbol == TA_GRAMMAR_import_statement || symbol == TA_GRAMMAR_export_statement)) {
+        /* A Script's StatementList holds no ImportDeclaration or ExportDeclaration (16.1); a module
+         * importValue loads may export, but imports nothing yet. */
+        bool instance = lowering->compilation->wrapped.module_instance;
+        if (instance && symbol == TA_GRAMMAR_import_statement) {
+            ta_tree_unsupported(lowering, &child, "an import in a module a ShadowRealm loads");
+            return 0;
+        }
+        if (script && !instance && (symbol == TA_GRAMMAR_import_statement || symbol == TA_GRAMMAR_export_statement)) {
             ta_tree_early_error(lowering, &child, "import and export declarations belong to modules");
             return 0;
         }

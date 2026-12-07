@@ -226,6 +226,10 @@ typedef struct {
     /* ShadowRealm's evaluate: the Script's top-level let, const and class bind in an environment of
      * the evaluation's own, not the realm's (PerformShadowRealmEval, GetShadowRealmContext). */
     bool evaluation;
+    /* ShadowRealm's importValue: a module compiled as a Script entry of its own, its code module code,
+     * every top-level binding its entry's (resolve.c), and the entry's value a record of its exports'
+     * values when it ends. */
+    bool module_instance;
 } ta_wrapped_function;
 
 /* A source whose text the compiler wrapped (a CommonJS module's, d-commonjs-interop): its
@@ -422,6 +426,9 @@ typedef struct {
     ta_bytes data;
     const ta_tinyscript_source *sources;
     uint32_t source_count;
+    /* Per source, whether the program read it: a source it did not (an --import-candidates module)
+     * keeps its text in tinyscript.modules, for ShadowRealm's importValue to compile at run time. */
+    const bool *read;
     bool debug;
     bool input_memory;
     bool export_memory;

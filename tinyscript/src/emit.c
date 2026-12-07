@@ -703,6 +703,25 @@ static void ta_debug_sources(ta_writer *module, ta_writer *body, const ta_image 
     ta_section(module, 0, body);
 }
 
+/* tinyscript.modules: the name and the text of each source the program did not read, which a
+ * ShadowRealm's importValue compiles at run time; no section when every source was read. */
+static void ta_module_texts(ta_writer *module, ta_writer *body, const ta_image *image)
+{
+    uint32_t count = 0;
+    for (uint32_t source = 0; image->read && source < image->source_count; ++source)
+        count += !image->read[source] && ta_kept_source(image, source) && image->sources[source].text.length;
+    if (!count) return;
+    ta_name(body, ta_text("tinyscript.modules"));
+    ta_write_byte(body, 1);
+    ta_write_unsigned(body, count);
+    for (uint32_t source = 0; source < image->source_count; ++source) {
+        if (image->read[source] || !ta_kept_source(image, source) || !image->sources[source].text.length) continue;
+        ta_name(body, image->sources[source].name);
+        ta_name(body, image->sources[source].text);
+    }
+    ta_section(module, 0, body);
+}
+
 bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
 {
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
@@ -982,6 +1001,7 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_section(&module, 0, &body);
     }
     ta_debug_sources(&module, &body, image);
+    ta_module_texts(&module, &body, image);
     if (image->debug) {
         uint8_t *names = ta_allocate(arena, capacity, 1);
         if (names == NULL) return false;

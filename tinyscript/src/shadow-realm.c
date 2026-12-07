@@ -1,7 +1,9 @@
 /* ShadowRealm (the ShadowRealm proposal) and its WrappedFunctions. A ShadowRealm is a boxed record of
  * brand TA_BRAND_SHADOW_REALM whose primitive is the index of a guest realm of its own (realm.c).
  * evaluate compiles its source as eval code in that realm (ta_guest_realm_eval) and runs it on the
- * driver TA_DRIVER_SHADOW_REALM (docs/native-drivers.md); a WrappedFunction's call runs there too.
+ * driver TA_DRIVER_SHADOW_REALM (docs/native-drivers.md); a WrappedFunction's call runs there too,
+ * and so does importValue, which compiles a module text the image keeps as an instance of the
+ * realm's own and settles a promise with the export it names.
  * Whatever crosses the boundary is wrapped by GetWrappedValue: a primitive as it is, a callable as a
  * new WrappedFunction of the receiving realm (WrappedFunctionCreate, whose reads of its target's
  * length and name are requests), any other object a TypeError. A WrappedFunction is a built-in
@@ -20,6 +22,9 @@ enum { TA_SHADOW_TARGET = 1, TA_SHADOW_CALLER, TA_SHADOW_INNER, TA_SHADOW_ARGUME
 enum {
     TA_SHADOW_WRAP_ARGUMENTS = 1, TA_SHADOW_CALLED, TA_SHADOW_EVALUATED, TA_SHADOW_HAS_LENGTH, TA_SHADOW_GOT_LENGTH, TA_SHADOW_GOT_NAME,
     TA_SHADOW_IMPORT_SPECIFIER, /* importValue's ToString(specifier), a call of String; the export name in TA_SHADOW_TARGET. */
+    TA_SHADOW_IMPORT_NAMED, /* importValue with a string specifier, in TA_SHADOW_VALUE; the export name in TA_SHADOW_TARGET. */
+    TA_SHADOW_IMPORTED, /* The module's instance run: its exports record, or its abrupt completion. */
+    TA_SHADOW_GOT_EXPORT, /* The export read from the record. */
 };
 /* A WrappedFunction's state: its target and its realm. */
 enum { TA_WRAPPED_TARGET, TA_WRAPPED_REALM, TA_WRAPPED_WIDTH };
@@ -65,14 +70,6 @@ bool ta_shadow_realm_method(ta_tinyscript_executor *state, const ta_registry_cal
     return ta_unsupported(state, "a ShadowRealm method reached without its driver");
 }
 
-/* importValue after ToString(specifier): a TypeError for an export name that is no string, then the
- * import refused (a module instance of the realm's own is not built). */
-static bool ta_shadow_import_named(ta_tinyscript_executor *state, ta_binary64 export_name)
-{
-    if (ta_tag_kind(export_name.bits) != TA_STRING) return ta_language_error(state, TA_ERROR_TYPEERROR, "importValue: the export name is not a string");
-    return ta_unsupported(state, "ShadowRealm.prototype.importValue: importing a module into a realm");
-}
-
 bool ta_shadow_realm_prototype(ta_tinyscript_executor *state)
 {
     if (!ta_ensure_root(state) || !ta_new_record(state, ta_object_prototype(state), NULL)) return false;
@@ -90,7 +87,42 @@ bool ta_shadow_realm_prototype(ta_tinyscript_executor *state)
     return ta_push(state, handle);
 }
 
-/* A TypeError of the realm, made there, and thrown from the driver. */
+static uint32_t ta_shadow_realm_operand(const ta_frame *driver, unsigned operand)
+{
+    return (uint32_t)driver->locals[operand].number;
+}
+
+/* importValue keeps its export name, a string, where a call keeps its argument list: once it is
+ * there, the driver's outcome settles the import's promise instead of being returned or thrown. */
+static bool ta_shadow_importing(const ta_frame *driver)
+{
+    return ta_tag_kind(driver->locals[TA_SHADOW_ARGUMENTS].bits) == TA_STRING;
+}
+
+/* The import's outcome: a new %Promise% of the caller's realm, fulfilled or rejected with value
+ * (ShadowRealmImportValue's promise), the driver's result. */
+typedef struct { ta_binary64 value; bool rejected; } ta_shadow_outcome;
+
+static bool ta_shadow_settle(ta_tinyscript_executor *state, ta_frame *driver, ta_shadow_outcome outcome)
+{
+    uint32_t previous = ta_running_realm(state);
+    if (!ta_guest_realm_switch(state, ta_shadow_realm_operand(driver, TA_SHADOW_CALLER))) return false;
+    bool made = ta_promise_make(state);
+    ta_binary64 promise = made ? *ta_peek(state, 0) : ta_pack_value(TA_VOID, 0);
+    made = made && ta_promise_conclude(state, &(ta_promise_conclusion){promise, outcome.value, outcome.rejected});
+    if (!ta_guest_realm_switch(state, previous) || !made) return false;
+    return ta_driver_return(state, driver, promise);
+}
+
+/* The driver's value: returned, or for an import the value its promise fulfills with. */
+static bool ta_shadow_done(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value)
+{
+    if (ta_shadow_importing(driver)) return ta_shadow_settle(state, driver, (ta_shadow_outcome){value, false});
+    return ta_driver_return(state, driver, value);
+}
+
+/* A TypeError of the realm, made there, and thrown from the driver, or for an import the reason its
+ * promise rejects with. */
 typedef struct { uint32_t realm; const char *message; } ta_shadow_error;
 
 static bool ta_shadow_throw(ta_tinyscript_executor *state, ta_frame *driver, ta_shadow_error error)
@@ -100,12 +132,106 @@ static bool ta_shadow_throw(ta_tinyscript_executor *state, ta_frame *driver, ta_
     if (!ta_guest_realm_switch(state, error.realm)) return false;
     bool made = ta_iterate_error_value(state, &(ta_iterate_error){TA_ERROR_TYPEERROR, error.message}, &value);
     if (!ta_guest_realm_switch(state, previous) || !made) return false;
+    if (ta_shadow_importing(driver)) return ta_shadow_settle(state, driver, (ta_shadow_outcome){value, true});
     return ta_driver_throw(state, driver, value);
 }
 
-static uint32_t ta_shadow_realm_operand(const ta_frame *driver, unsigned operand)
+/* Whether the specifier's units name the module: a leading "./" ignored, then the same ASCII text
+ * as the name a module text of the image is kept under (tinyscript.modules). */
+static bool ta_shadow_names(ta_bytes units, ta_bytes name)
 {
-    return (uint32_t)driver->locals[operand].number;
+    size_t at = 0;
+    if (units.length >= 4 && units.data[0] == '.' && units.data[1] == 0 && units.data[2] == '/' && units.data[3] == 0) at = 4;
+    if (units.length - at != name.length * 2) return false;
+    for (size_t i = 0; i < name.length; ++i)
+        if (units.data[at + 2 * i] != name.data[i] || units.data[at + 2 * i + 1] != 0 || name.data[i] >= 128) return false;
+    return true;
+}
+
+/* The text of the module the specifier names, a string pushed; false with nothing pushed for none.
+ * The image keeps the text of each module it was given and did not read (--import-candidates). */
+static bool ta_shadow_module_text(ta_tinyscript_executor *state, ta_binary64 specifier, bool *found)
+{
+    *found = false;
+    ta_string_view view;
+    if (!ta_string_view_at(state, ta_unpack_scalar(specifier), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_input input = {ta_linked_program(state->module)->module_texts, 0, false};
+    uint32_t count = input.bytes.data ? ta_unsigned(&input) : 0;
+    ta_bytes text = {0};
+    for (uint32_t i = 0; i < count && !input.failed && !*found; ++i) {
+        ta_bytes name = ta_read_name(&input);
+        text = ta_read_name(&input);
+        *found = !input.failed && ta_shadow_names(view.units, name);
+    }
+    if (!*found) return true;
+    /* UTF-8 to UTF-16 units: the text was checked as UTF-8 when the image was read. */
+    size_t units = 0;
+    for (size_t i = 0; i < text.length; ++i)
+        units += (text.data[i] & 0xc0) != 0x80 ? (text.data[i] >= 0xf0 ? 2 : 1) : 0;
+    ta_buffer *storage = ta_new_units(state, units);
+    if (!storage) return false;
+    size_t out = 0;
+    for (size_t i = 0; i < text.length;) {
+        uint8_t lead = text.data[i];
+        unsigned width = lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
+        uint32_t point = width == 1 ? lead : lead & (0x7fu >> width);
+        for (unsigned k = 1; k < width; ++k) point = point << 6 | (text.data[i + k] & 0x3fu);
+        i += width;
+        uint16_t pair[2] = {(uint16_t)point, 0};
+        unsigned written = 1;
+        if (point >= 0x10000) {
+            pair[0] = (uint16_t)(0xd800 + ((point - 0x10000) >> 10));
+            pair[1] = (uint16_t)(0xdc00 + ((point - 0x10000) & 1023));
+            written = 2;
+        }
+        for (unsigned k = 0; k < written; ++k, out += 2) {
+            storage->data[out] = (uint8_t)pair[k];
+            storage->data[out + 1] = (uint8_t)(pair[k] >> 8);
+        }
+    }
+    return ta_finish_units(state, storage);
+}
+
+/* importValue once ToString(specifier) has given a string: a TypeError for an export name that is
+ * no string, thrown to the caller; then the import, whose outcome settles its promise
+ * (ShadowRealmImportValue). The module's text is compiled as an instance of the realm's own and run;
+ * a module that is not in the image, does not compile or throws rejects with a TypeError. */
+static bool ta_shadow_import_named(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 specifier)
+{
+    ta_binary64 export_name = driver->locals[TA_SHADOW_TARGET];
+    uint32_t caller = ta_shadow_realm_operand(driver, TA_SHADOW_CALLER);
+    if (ta_tag_kind(export_name.bits) != TA_STRING)
+        return ta_shadow_throw(state, driver, (ta_shadow_error){caller, "importValue: the export name is not a string"});
+    driver->locals[TA_SHADOW_ARGUMENTS] = export_name;
+    driver->locals[TA_SHADOW_TARGET] = ta_pack_value(TA_VOID, 0);
+    bool found;
+    if (!ta_shadow_module_text(state, specifier, &found)) return false;
+    if (!found) return ta_shadow_throw(state, driver, (ta_shadow_error){caller, "importValue: no module of the image has that specifier"});
+    ta_binary64 text = ta_pop_slot(state);
+    /* A source that does not compile throws with the request outstanding: the driver's handler takes
+     * it at TA_SHADOW_IMPORTED, as a throw of the instance's own. */
+    ta_driver_await(driver, TA_SHADOW_IMPORTED);
+    return ta_guest_realm_eval(state, &(ta_guest_eval){text, ta_shadow_realm_operand(driver, TA_SHADOW_INNER), true});
+}
+
+/* The instance's exports record: the export it names read (a TypeError when it has none), then
+ * wrapped into the caller's realm. */
+static bool ta_shadow_result(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value);
+
+static bool ta_shadow_imported(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 exports)
+{
+    ta_binary64 name = driver->locals[TA_SHADOW_ARGUMENTS];
+    const ta_record *record = ta_tag_kind(exports.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(exports)) : NULL;
+    ta_key key;
+    uint64_t word;
+    if (!record || !ta_property_key(state, name, &key)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_record_own(record, &key, &word))
+        return ta_shadow_throw(state, driver, (ta_shadow_error){ta_shadow_realm_operand(driver, TA_SHADOW_CALLER),
+            "importValue: the module has no export of that name"});
+    ta_binary64 value;
+    ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){exports, name, TA_SHADOW_GOT_EXPORT, &value});
+    if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+    return ta_shadow_result(state, driver, value);
 }
 
 /* Whether the arguments are still being wrapped (into the inner realm), or the result (into the
@@ -146,7 +272,7 @@ static bool ta_shadow_named(ta_tinyscript_executor *state, ta_frame *driver, ta_
     if (!ta_make_wrapped_function(state, &(ta_wrapped_creation){state_array,
             ta_realm_intrinsic(state, TA_NATIVE_PROTO_FUNCTION_PROTOTYPE, realm), driver->locals[TA_SHADOW_LENGTH], name})) return false;
     ta_binary64 wrapped = ta_pop_slot(state);
-    if (!argument) return ta_driver_return(state, driver, wrapped);
+    if (!argument) return ta_shadow_done(state, driver, wrapped);
     uint32_t index = ta_shadow_realm_operand(driver, TA_SHADOW_INDEX);
     double list = ta_unpack_scalar(driver->locals[TA_SHADOW_ARGUMENTS]);
     ta_array *array = ta_writable_array(state, ta_array_at(state, list), list);
@@ -214,7 +340,7 @@ static bool ta_shadow_length_owned(ta_tinyscript_executor *state, ta_frame *driv
 static bool ta_shadow_result(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 value)
 {
     driver->locals[TA_SHADOW_INDEX] = ta_pack_value(TA_NUMBER, UINT32_MAX); /* Past the arguments. */
-    if (!ta_shadow_wrap(driver, value)) return ta_driver_return(state, driver, value);
+    if (!ta_shadow_wrap(driver, value)) return ta_shadow_done(state, driver, value);
     return ta_shadow_wrap_callable(state, driver);
 }
 
@@ -238,8 +364,11 @@ bool ta_shadow_realm_steps(ta_tinyscript_executor *state, ta_frame *driver, cons
     uint32_t caller = ta_shadow_realm_operand(driver, TA_SHADOW_CALLER);
     if (input->step == TA_SHADOW_IMPORT_SPECIFIER) { /* ToString's abrupt completion is the caller's own. */
         if (input->how == TA_DRIVER_INPUT_THREW) return ta_driver_throw(state, driver, input->value);
-        return ta_shadow_import_named(state, driver->locals[TA_SHADOW_TARGET]);
+        return ta_shadow_import_named(state, driver, input->value);
     }
+    if (input->step == TA_SHADOW_IMPORT_NAMED) return ta_shadow_import_named(state, driver, driver->locals[TA_SHADOW_VALUE]);
+    if (input->step == TA_SHADOW_IMPORTED && input->how == TA_DRIVER_INPUT_THREW)
+        return ta_shadow_throw(state, driver, (ta_shadow_error){caller, "importValue: the module did not compile or its evaluation threw"});
     if (input->how == TA_DRIVER_INPUT_THREW) {
         if (input->step == TA_SHADOW_HAS_LENGTH || input->step == TA_SHADOW_GOT_LENGTH || input->step == TA_SHADOW_GOT_NAME)
             return ta_shadow_throw(state, driver, (ta_shadow_error){caller, "Wrapping a function across a ShadowRealm's boundary threw"});
@@ -251,6 +380,8 @@ bool ta_shadow_realm_steps(ta_tinyscript_executor *state, ta_frame *driver, cons
         case TA_SHADOW_HAS_LENGTH: return ta_shadow_length_owned(state, driver, ta_tag_kind(input->value.bits) != TA_VOID);
         case TA_SHADOW_GOT_LENGTH: return ta_shadow_measured(state, driver, input->value);
         case TA_SHADOW_GOT_NAME: return ta_shadow_named(state, driver, input->value);
+        case TA_SHADOW_IMPORTED: return ta_shadow_imported(state, driver, input->value);
+        case TA_SHADOW_GOT_EXPORT: return ta_shadow_result(state, driver, input->value);
         default: return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     }
 }
@@ -286,11 +417,16 @@ bool ta_shadow_realm_start(ta_tinyscript_executor *state, const ta_iterator_meth
         if (!ta_shadow_realm_of(state, call->frame[0], &realm))
             return ta_language_error(state, TA_ERROR_TYPEERROR, "ShadowRealm.prototype.importValue called on an incompatible receiver");
         if (ta_tag_kind(specifier.bits) == TA_SYMBOL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert a Symbol value to a string");
-        if (ta_tag_kind(specifier.bits) == TA_STRING) return ta_shadow_import_named(state, export_name);
         operands[TA_SHADOW_TARGET - 1] = export_name;
+        operands[TA_SHADOW_INNER - 1] = ta_pack_value(TA_NUMBER, realm);
+        operands[TA_SHADOW_VALUE - 1] = specifier;
         state->hot.value_count = call->base;
         if (!ta_driver_start(state, &(ta_driver_start_spec){.kind = TA_DRIVER_SHADOW_REALM, .operands = operands,
                 .count = TA_DRIVER_SLOTS - 1, .truth_result = call->truth_result})) return false;
+        if (ta_tag_kind(specifier.bits) == TA_STRING) {
+            ta_driver_continue(ta_frame_top(state), TA_SHADOW_IMPORT_NAMED);
+            return true;
+        }
         return ta_driver_call(state, ta_frame_top(state), &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_STRING),
             undefined, &specifier, 1, TA_SHADOW_IMPORT_SPECIFIER});
     }
@@ -317,7 +453,7 @@ bool ta_shadow_realm_start(ta_tinyscript_executor *state, const ta_iterator_meth
     ta_binary64 source = driver->locals[TA_SHADOW_TARGET];
     driver->locals[TA_SHADOW_TARGET] = undefined;
     ta_driver_await(driver, TA_SHADOW_EVALUATED);
-    if (ta_guest_realm_eval(state, source, ta_shadow_realm_operand(driver, TA_SHADOW_INNER))) return true;
+    if (ta_guest_realm_eval(state, &(ta_guest_eval){source, ta_shadow_realm_operand(driver, TA_SHADOW_INNER), false})) return true;
     if (state->hot.pending_error != TA_ERROR_PAUSED) ta_driver_continue(driver, TA_SHADOW_EVALUATED);
     return false;
 }
