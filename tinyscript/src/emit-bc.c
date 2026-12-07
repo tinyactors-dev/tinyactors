@@ -956,7 +956,9 @@ static uint16_t ta_bc_walk(ta_bc_emitter *emitter, uint32_t root)
                 } else {
                     if (emitter->eval_count >= emitter->limit) { emitter->declined = true; break; }
                     emitter->eval_registers[emitter->eval_count++] = last_result;
-                    emitter->temp_top = frame->saved_temp;
+                    /* A reinterpret answers its operand's register, so the temporary holding it stays taken. */
+                    if (node->opcode != TA_OP_F64_REINTERPRET_I64 && node->opcode != TA_OP_I64_REINTERPRET_F64)
+                        emitter->temp_top = frame->saved_temp;
                     last_result = ta_bc_emit_unary_node(emitter, node, frame->hint);
                     --depth;
                 }

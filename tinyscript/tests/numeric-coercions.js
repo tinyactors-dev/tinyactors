@@ -4,6 +4,9 @@ export function main() {
     if ("12" / true !== 12 || null - false !== 0 || 8 % "3" !== 2) return 1;
     if (1 / -id("0") !== -Infinity || -id(3n) !== -3n || -null !== 0) return 2;
     if (BigInt.asIntN(-0.5, 1n) !== 0n || BigInt.asUintN("3", "12") !== 4n) return 3;
+    // Two string products in one sum: each keeps its own register.
+    const thousands = "3", hundreds = "5";
+    if (thousands * 1000 + hundreds * 100 !== 3500 || thousands * 1000 - hundreds * 100 !== 2500) return 38;
 
     let calls = 0;
     function later(n) { ++calls; return n; }
