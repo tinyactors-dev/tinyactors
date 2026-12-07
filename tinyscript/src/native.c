@@ -119,6 +119,7 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
     if (ta_intl_native(id) || (ta_intl_routed(id) && !(ta_unbuilt_families(state) & TA_FAMILY_INTL))) return ta_intl_method(state, invocation);
     if (ta_temporal_native(id)) return ta_temporal_method(state, &(ta_temporal_call){id, receiver, args});
+    if (id >= TA_NATIVE_GLOBAL_REQUEST && id <= TA_NATIVE_PROTO_RESPONSE_TEXT) return ta_fetch_method(state, &(ta_web_call){id, receiver, args});
     unsigned error = ta_constructors[ta_constructor_slots[id]].error;
     if (error) return ta_invoke_error(state, &(ta_error_construction){error, args, ta_pack_value(TA_VOID, 0)});
     if (id == TA_NATIVE_STATIC_ERROR_ISERROR)

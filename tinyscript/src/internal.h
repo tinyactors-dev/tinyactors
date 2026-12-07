@@ -62,6 +62,8 @@ enum {
     TA_HEADERS = 270, /* Method owner of Headers.prototype's methods (builtin-fetch.c). */
     TA_ABORTCONTROLLER = 271, /* Method owners of AbortController.prototype's and */
     TA_ABORTSIGNAL = 272, /* AbortSignal.prototype's methods (builtin-abort.c). */
+    TA_REQUEST = 273, /* Method owners of Request.prototype's and */
+    TA_RESPONSE = 274, /* Response.prototype's methods (fetch.c). */
     TA_REGEXPSTRING = 21, /* Iterator source only: a RegExp String Iterator. */
     TA_NAMESPACE = 22, /* A module namespace object (d-namespace-object). */
     TA_PROXY = 23, /* A Proxy exotic object (d-proxy-slice): a handle naming its target and handler. */

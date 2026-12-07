@@ -35,6 +35,27 @@ x-order-id=ord-41</stdout>
       <contains stream="output">Headers.prototype.forEach</contains>
     </command>
   </case>
+  <case id="fetch">
+    <description>tests/fetch.js runs and prints what it should: Requests and Responses with their fields, Headers and string bodies, text and json as promises, bodies used once, clones, Response.error, redirect and json, and the TypeErrors and RangeErrors of their constructors.</description>
+    <command args="run tests/fetch.js">
+      <stdout>0</stdout>
+    </command>
+  </case>
+  <case id="fetch-binary-body">
+    <description>A Response body that is bytes is refused by name: BufferSource, Blob, FormData and ReadableStream bodies are not built.</description>
+    <file name="bytes.js">new Response(new Uint8Array([1, 2, 3]));</file>
+    <command args="run bytes.js">
+      <exit>failure</exit>
+      <contains stream="output">a body that is an object other than a URLSearchParams</contains>
+    </command>
+  </case>
+  <case id="fetch-request-only">
+    <description>A program that names only Request gets the URL parser it needs: the url family is built for it.</description>
+    <file name="order.js">const order = new Request("https://shop.example/orders/41", { method: "delete" }); console.log(order.method, order.url);</file>
+    <command args="run order.js">
+      <stdout>DELETE https://shop.example/orders/41</stdout>
+    </command>
+  </case>
   <case id="abort">
     <description>tests/abort.js runs and prints what it should: a controller's signal aborted once, with a reason or an AbortError DOMException, throwIfAborted, AbortSignal.abort, a subclass, and TypeErrors for new AbortSignal() and other receivers.</description>
     <command args="run tests/abort.js">

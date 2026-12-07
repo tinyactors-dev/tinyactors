@@ -221,12 +221,13 @@ enum { TA_GENERATOR_SUSPENDED_START, TA_GENERATOR_SUSPENDED_YIELD, TA_GENERATOR_
  * TA_BRAND_ABORTSIGNAL record (builtin-abort.c) is a boxed record whose primitive is its abort reason
  * (undefined until aborted), a TA_BRAND_ABORTCONTROLLER record one whose primitive is its signal. A
  * TA_BRAND_PAIRS_ITERATOR record (builtin-fetch.c) is a Headers or URLSearchParams iterator: a boxed
- * record whose primitive is the array of its target, kind and index. */
+ * record whose primitive is the array of its target, kind and index. A TA_BRAND_REQUEST or
+ * TA_BRAND_RESPONSE record (fetch.c) is a boxed record whose primitive is the array of its fields. */
 enum { TA_BRAND_NONE, TA_BRAND_ARGUMENTS, TA_BRAND_ITERATOR_HELPER, TA_BRAND_GENERATOR, TA_BRAND_REGEXP, TA_BRAND_PROMISE, TA_BRAND_DATE,
        TA_BRAND_COLLECTION, TA_BRAND_UINT8ARRAY, TA_BRAND_DOMEXCEPTION, TA_BRAND_TEXTENCODER, TA_BRAND_TEXTDECODER,
        TA_BRAND_ARRAYBUFFER, TA_BRAND_DATAVIEW, TA_BRAND_FINALIZATION, TA_BRAND_URL, TA_BRAND_URLSEARCHPARAMS,
        TA_BRAND_INTL, TA_BRAND_TEMPORAL, TA_BRAND_DISPOSABLE, TA_BRAND_ASYNC_DISPOSABLE, TA_BRAND_HEADERS,
-       TA_BRAND_ABORTCONTROLLER, TA_BRAND_ABORTSIGNAL, TA_BRAND_PAIRS_ITERATOR };
+       TA_BRAND_ABORTCONTROLLER, TA_BRAND_ABORTSIGNAL, TA_BRAND_PAIRS_ITERATOR, TA_BRAND_REQUEST, TA_BRAND_RESPONSE };
 
 /* A promise: an ordinary record and its internal slots (ECMA-262 27.2.6): its state (0 pending,
  * 1 fulfilled, 2 rejected), its result, whether a handler was ever attached, and the handle of a
@@ -1249,6 +1250,15 @@ bool ta_headers_method(ta_tinyscript_executor *state, const ta_web_call *call);
 typedef struct { ta_binary64 target; unsigned kind; } ta_pairs_iteration;
 bool ta_pairs_iterator(ta_tinyscript_executor *state, const ta_pairs_iteration *iteration);
 bool ta_pairs_next(ta_tinyscript_executor *state, const ta_web_call *call);
+
+/* fetch.c */
+/* Request.prototype or Response.prototype (native is the constructor), pushed. */
+bool ta_fetch_prototype(ta_tinyscript_executor *state, uint32_t native);
+/* new Request(input, init) and new Response(body, init); the call's receiver is the new target. */
+bool ta_fetch_construct(ta_tinyscript_executor *state, const ta_web_call *call);
+/* Request's and Response's members and statics, and a call of either without new: the natives from
+ * TA_NATIVE_GLOBAL_REQUEST to TA_NATIVE_PROTO_RESPONSE_TEXT. */
+bool ta_fetch_method(ta_tinyscript_executor *state, const ta_web_call *call);
 
 /* builtin-encoding.c */
 /* TextEncoder.prototype or TextDecoder.prototype (native is the constructor), pushed. */
