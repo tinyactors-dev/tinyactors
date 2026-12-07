@@ -1604,6 +1604,15 @@ console.log(r, 0 || // first
   0 || 5, n ?? /* @__PURE__ */ 3);</file>
     <command args="run --script chain.js"><stdout>true 5 3</stdout></command>
   </case>
+  <case id="comment-before-unary-operand">
+    <description>A comment between a prefix operator and its operand, as bundlers write /* @__PURE__ */ annotations (!/* @__PURE__ */ f(x)), is skipped: the operator applies to the operand after it.</description>
+    <file name="pure-annotation.js">const matches = (total) =&gt; total &gt; 40;
+const fee = (total) =&gt; total / 10;
+export function main() {
+  return [!/* @__PURE__ */ matches(42), -/* @__PURE__ */ fee(50), typeof /* c */ fee, void /* c */ 0, ~/* c */ 1];
+}</file>
+    <command args="run pure-annotation.js"><stdout>[false,-5,"function",null,-2]</stdout></command>
+  </case>
   <case id="super-call-spread">
     <description>A super method call takes spread arguments and more arguments than the frame holds, in order (the property, the arguments, each spread's iterator), with ?.(), from a static method and from an arrow, as super(...) does. Before, a spread in super.method(...) was refused. The expected text is Node 22's.</description>
     <file name="spread.js">

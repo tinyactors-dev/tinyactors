@@ -798,7 +798,7 @@ bool ta_tree_lower(ta_tree_lowering *lowering, const tinyparse_tree_cursor_stora
             tinyparse_tree_cursor_storage child = frame->node;
             tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)&child;
             bool found = frame->visit == TA_TREE_CHILDREN ? tinyparse_tree_cursor_goto_first_child(cursor) != 0 :
-                frame->visit == TA_TREE_FIELD ? ta_goto_field(lowering->syntax, cursor, (ta_grammar_field)frame->field) : false;
+                frame->visit == TA_TREE_FIELD ? ta_tree_child(lowering, (ta_grammar_field)frame->field, &child) : false;
             if (found) {
                 if (!ta_tree_open(lowering, &child)) return false;
                 continue;

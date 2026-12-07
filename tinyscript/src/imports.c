@@ -1962,16 +1962,23 @@ bool ta_exports(const ta_module_reader *reader, const ta_syntax_node *statement,
     if (!has_clause && !star) return true;
     *handled = true;
     if (!ta_plain_keywords(reader, statement)) return false;
-    ta_export_entry entries[TA_MAX_OPERANDS];
-    ta_syntax_node locals[TA_MAX_OPERANDS];
-    uint32_t count = 0;
+    /* The specifiers, as many as the clause has (a bundle's export lists name hundreds). */
+    uint32_t specifiers = 0, count = 0;
+    ta_syntax_node item = clause;
+    for (bool more = has_clause && ta_node_first(&item); more; more = ta_node_next(&item))
+        specifiers += ta_node_symbol(&item) == TA_GRAMMAR_export_specifier;
+    ta_export_entry *entries = ta_allocate(reader->program->scratch, (size_t)specifiers * sizeof *entries + 1, _Alignof(ta_export_entry));
+    ta_syntax_node *locals = ta_allocate(reader->program->scratch, (size_t)specifiers * sizeof *locals + 1, _Alignof(ta_syntax_node));
+    if (!entries || !locals) {
+        ta_place at = ta_reader_place(reader, ta_node_start(statement));
+        return ta_limit(&at, "modules exceed compilation workspace");
+    }
     if (has_clause) {
-        ta_syntax_node item = clause;
+        item = clause;
         for (bool more = ta_node_first(&item); more; more = ta_node_next(&item)) {
             if (ta_node_symbol(&item) != TA_GRAMMAR_export_specifier) continue;
             ta_place place = ta_reader_place(reader, ta_node_start(&item));
             if (!ta_plain_keywords(reader, &item)) return false;
-            if (count == TA_MAX_OPERANDS) return ta_error(&place, "too many names in one export");
             ta_syntax_node first = item, name = item, alias = item;
             bool type = ta_node_first(&first) && ta_node_symbol(&first) == TA_GRAMMAR_kw_type;
             ta_export_entry entry = {.target = UINT32_MAX, .offset = ta_node_start(&item), .type = type || type_only};
