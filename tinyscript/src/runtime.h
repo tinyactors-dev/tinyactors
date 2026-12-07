@@ -363,8 +363,13 @@ struct ta_tinyscript_executor {
     bool (*external_call)(ta_tinyscript_executor *state, uint32_t function);
     /* A host's drain takes no further promise job once the heap's used bytes reach this, and ends
      * with the jobs queued, so that the host collects before the next (0: no limit). Set after a
-     * realm opens; the wasm-host runtime's, whose collections run only between its calls. */
+     * realm opens; the wasm-host runtime's, which collects between its calls and at an intrinsic's
+     * entry, not inside a run of its own. */
     size_t drain_heap_limit;
+    /* Words a host's collection roots beside the executor's own (the wasm-host runtime's shadow stack
+     * of the module's frames, docs/wasm-host.md), set only while it collects. */
+    const uint64_t *host_roots;
+    size_t host_root_count;
     ta_heap_overflow overflow;
     /* Shape descriptors are immutable. Reuse an own slot across instances;
      * writes change its value and compaction invalidates recycled layout IDs. */

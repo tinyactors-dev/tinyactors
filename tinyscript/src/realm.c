@@ -2220,6 +2220,7 @@ bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tiny
         for (uint32_t j = 0; j < frame->function->root_count; ++j) ta_heap_root(&trace, frame->locals[j]);
     }
     for (uint32_t i = 0; i < state->hot.value_count; ++i) ta_heap_root(&trace, state->hot.values[i]);
+    for (size_t i = 0; i < state->host_root_count; ++i) ta_heap_root(&trace, (ta_binary64){.bits = state->host_roots[i]});
     if (ta_tagged_yield(state) || ((state->hot.status == TA_TINYSCRIPT_DONE || state->hot.status == TA_TINYSCRIPT_THROWN) && state->effect.has_result && state->result_type != TA_I64)) {
         ta_binary64 terminal = ta_terminal_value(state);
         if (ta_tag_kind(terminal.bits) != TA_NUMBER) ta_heap_root(&trace, terminal);

@@ -109,11 +109,15 @@ enum {
     TA_HOST_EXECUTOR_BYTES = 384 * 1024,
     TA_HOST_TRANSPORT_BYTES = 64 * 1024,
     /* The realm's heap, fixed: a heap from the allocator settles where an allocation overflowed, at
-     * the next safe point of a nested run, while the engine's locals hold handles no collection sees
-     * (docs/wasm-host.md, collection). Pages are touched only as the heap fills them. */
+     * the next safe point of a nested run, where the runtime cannot collect (only at an intrinsic's
+     * entry, ta_host_poll, docs/wasm-host.md, collection). Pages are touched only as the heap fills
+     * them. */
     TA_HOST_HEAP_BYTES = 256 * 1024 * 1024,
     TA_HOST_NO_SLOT = 0xffff,
     TA_HOST_COLLECT_BYTES = 8 * 1024 * 1024, /* The least growth of the heap that collects (ta_host_collect). */
+    /* The shadow stack's region: frames hold a function's live locals and the values below its
+     * calls, a fraction of what the engine's own stack (under 1 MiB in Node.js) holds for them. */
+    TA_HOST_SHADOW_BYTES = 16 * 1024 * 1024,
 };
 
 static struct {
@@ -143,6 +147,15 @@ static struct {
     uint32_t home, base;
     uint32_t stack; /* The C stack pointer where the engine called in, which a throw to it restores. */
     size_t collect_at; /* The heap's used bytes that make the next export's call collect first. */
+    /* The module's shadow stack of roots (docs/wasm-host.md, collection): its pointer's global plus
+     * one (0: the module has none), the region it moves in, how deep a native's calls of the
+     * module's functions are nested, and whether a drain runs them (then the outermost starts its
+     * frames at the region's base). stress: collect at every that-many-th intrinsic call. */
+    uint32_t shadow_global;
+    uint8_t *shadow_base;
+    uint32_t external_depth;
+    bool draining;
+    uint32_t stress, stress_count;
     /* The host frame (ta_host_frame): under an intrinsic's operands, where a guest frame it starts
      * returns or a value it throws is caught. */
     ta_prepared_function frame;
@@ -180,7 +193,8 @@ __attribute__((export_name("ta_wasm_host_reason_length"))) uint32_t ta_wasm_host
 }
 
 /* The executor's state while the engine runs the module's code: no frames, nothing on the stack,
- * and no collection, which could not see the handles the engine's locals and globals hold. */
+ * and no collection of the executor's own, which could not see the handles the engine holds: the
+ * runtime collects at an intrinsic's entry instead (ta_host_poll). */
 static ta_tinyscript_executor *ta_host_state(void)
 {
     ta_tinyscript_executor *state = ta_host.executor;
@@ -223,6 +237,28 @@ static ta_tinyscript_status ta_host_prepare(ta_bytes image, ta_tinyscript_prepar
 
 /* Prepares the module's bytes (a --target wasm-host module) and opens its realm, ready for the
  * engine to instantiate the module against this instance. */
+/* The shadow pointer's global plus one, from the module's custom section tinyscript.shadow (version
+ * 1, the global's index); 0 when it has none. */
+static uint32_t ta_host_shadow_global(ta_bytes module)
+{
+    ta_input input = {module, 8, false};
+    while (input.position < module.length && !input.failed) {
+        uint8_t id = ta_byte(&input);
+        uint32_t size = ta_unsigned(&input);
+        if (input.failed || size > module.length - input.position) return 0;
+        size_t end = input.position + size;
+        if (id == 0) {
+            ta_bytes name = ta_read_name(&input);
+            if (!input.failed && ta_equal(name, ta_text("tinyscript.shadow")) && ta_byte(&input) == 1) {
+                uint32_t global = ta_unsigned(&input);
+                return input.failed || input.position > end ? 0 : global + 1;
+            }
+        }
+        input.position = end;
+    }
+    return 0;
+}
+
 __attribute__((export_name("ta_wasm_host_open"))) uint32_t ta_wasm_host_open(const uint8_t *module, uint32_t length)
 {
     /* The runtime's form is about the module's size; a short buffer is retried twice as large. */
@@ -267,6 +303,11 @@ __attribute__((export_name("ta_wasm_host_open"))) uint32_t ta_wasm_host_open(con
         } else {
             ta_host.slots[intrinsic] = (uint16_t)slot;
         }
+    }
+    ta_host.shadow_global = ta_host_shadow_global((ta_bytes){module, length});
+    if (ta_host.shadow_global) {
+        ta_host.shadow_base = ta_host_allocate(NULL, TA_HOST_SHADOW_BYTES, 8);
+        if (!ta_host.shadow_base) return TA_TINYSCRIPT_LIMIT;
     }
     ta_host_frame_function();
     ta_host_enter(ta_host.executor);
@@ -405,11 +446,85 @@ static void ta_host_collect(ta_tinyscript_executor *state)
     state->hot.value_count = 0;
 }
 
+/* The shadow pointer's slot in the run loop's copy of the module's globals. */
+static ta_binary64 *ta_host_shadow_slot(ta_tinyscript_executor *state)
+{
+    return &state->globals[ta_host.module->globals[ta_host.shadow_global - 1].slot - 1];
+}
+
+/* The module's frames start at the region's base: before each call of an export, whose run has no
+ * frame of the module below it. */
+static void ta_host_shadow_reset(ta_tinyscript_executor *state)
+{
+    if (!ta_host.shadow_global || !ta_host.save_globals) return;
+    double base = (double)(int32_t)(uintptr_t)ta_host.shadow_base;
+    if (ta_host.inside) {
+        ta_host_shadow_slot(state)->number = base;
+        return;
+    }
+    ta_host.save_globals(ta_host.globals);
+    ta_copy(ta_host.globals + 8 * (ta_host.shadow_global - 1), &base, 8);
+    ta_host.load_globals(ta_host.globals);
+}
+
+/* Collects at an intrinsic's entry, its operands on the run loop's stack, once the heap has grown to
+ * the next collection's size: the module's frames below have written their references to the
+ * shadow stack up to its pointer, and the module's globals are roots too. */
+static __attribute__((noinline, cold)) void ta_host_poll_collect(ta_tinyscript_executor *state)
+{
+    if (!ta_host.shadow_global || !ta_host.save_globals) return;
+    bool stressed = ta_host.stress && ++ta_host.stress_count % ta_host.stress == 0;
+    if (state->hot.managed.used < ta_host.collect_at && !stressed) return;
+    uint32_t count = state->hot.value_count;
+    double pointer;
+    if (ta_host.inside) {
+        pointer = ta_host_shadow_slot(state)->number;
+    } else {
+        ta_host.save_globals(ta_host.globals);
+        ta_copy(&pointer, ta_host.globals + 8 * (ta_host.shadow_global - 1), 8);
+        const ta_tinyscript_module *module = ta_host.module;
+        for (uint32_t g = 0; g < module->global_count; ++g) {
+            if (module->globals[g].type != TA_I64 && module->globals[g].type != TA_BOOLEAN) continue;
+            ta_binary64 value;
+            ta_copy(&value, ta_host.globals + 8 * g, 8);
+            if (!ta_push_slot(state, value)) {
+                state->hot.value_count = count;
+                return;
+            }
+        }
+    }
+    uintptr_t base = (uintptr_t)ta_host.shadow_base, top = (uintptr_t)(uint32_t)(int32_t)pointer;
+    if (top >= base && top <= base + TA_HOST_SHADOW_BYTES) {
+        state->host_roots = (const uint64_t *)(const void *)ta_host.shadow_base;
+        state->host_root_count = (top - base) / 8;
+    }
+    ta_host_collect_paused(state);
+    state->host_roots = NULL;
+    state->host_root_count = 0;
+    state->hot.value_count = count;
+}
+
+/* The test of every intrinsic's entry, the collection itself out of line. */
+static inline void ta_host_poll(ta_tinyscript_executor *state)
+{
+    if (__builtin_expect(state->hot.managed.used >= ta_host.collect_at || ta_host.stress, 0)) ta_host_poll_collect(state);
+}
+
+/* Collect at every count-th intrinsic call (0: only as the heap grows), to test the shadow stack. */
+__attribute__((export_name("ta_wasm_host_stress"))) void ta_wasm_host_stress(uint32_t count)
+{
+    ta_host.stress = count;
+    ta_host.stress_count = 0;
+}
+
 /* Ready for the engine's call of an export: the run before it left nothing behind. */
 __attribute__((export_name("ta_wasm_host_enter"))) void ta_wasm_host_enter(void)
 {
     ta_tinyscript_executor *state = ta_host_state();
+    ta_host.draining = false; /* After a trap out of a drain or a callback, no run is left inside. */
+    ta_host.external_depth = 0;
     ta_host_collect(state);
+    ta_host_shadow_reset(state);
     ta_host_enter(state);
 }
 
@@ -547,6 +662,7 @@ static ta_binary64 ta_host_run(const ta_host_call *call)
     if (slot == TA_HOST_NO_SLOT) ta_host_trap(TA_TINYSCRIPT_INVALID);
     for (uint32_t i = 0; i < call->count; ++i)
         if (!ta_push_slot(state, call->operands[i])) ta_host_stopped(state);
+    ta_host_poll(state);
     /* A module namespace reads its bindings from the realm's globals, which the module holds while
      * the engine runs: a module with one copies them over first, as a run of the runtime's would. */
     if (ta_host.module->namespace_count && !ta_host.inside) {
@@ -571,6 +687,7 @@ static ta_binary64 ta_host_literal(const ta_host_call *call)
     state->collect_below = 0;
     for (uint32_t i = 0; i < call->count; ++i)
         if (!ta_push_slot(state, call->operands[i])) ta_host_stopped(state);
+    ta_host_poll(state);
     bool ok = ta_construct_literal(state, call->count - 1);
     if (__builtin_expect(ok && state->frame_count == ta_host.home + 1, 1)) {
         ta_binary64 result = state->hot.values[state->hot.value_count - 1];
@@ -643,10 +760,14 @@ static bool ta_host_external_call(ta_tinyscript_executor *state, uint32_t functi
                         .locals = frame->locals, .segment_end = frame->segment_end};
     ta_host.home = state->frame_count - 1;
     ta_host.base = state->hot.value_count;
+    /* A drain's job has no frame of the module below it. */
+    if (ta_host.draining && ta_host.external_depth == 0 && ta_host.inside) ta_host_shadow_reset(state);
     /* tinyscript.call loads and stores the globals itself, when a run of the runtime's held them. */
     uint8_t *globals = ta_host_globals_give(state);
     ta_host.stack = ta_wasm_stack_pointer();
+    ++ta_host.external_depth;
     uint32_t thrown = ta_host.call(slot, &state->hot.values[window].bits, globals);
+    --ta_host.external_depth;
     ta_cut_frames(state, ta_host.home);
     state->hot.value_count = ta_host.base;
     ta_host.home = home;
@@ -697,6 +818,8 @@ __attribute__((export_name("ta_wasm_host_keep"))) void ta_wasm_host_keep(int64_t
 __attribute__((export_name("ta_wasm_host_drain"))) void ta_wasm_host_drain(void)
 {
     ta_tinyscript_executor *state = ta_host_state();
+    ta_host.draining = true;
+    ta_host.external_depth = 0;
     while (state->promise_jobs) {
         ta_host_collect(state);
         /* A collection that could not run leaves the jobs to run on without one. */
@@ -720,6 +843,7 @@ __attribute__((export_name("ta_wasm_host_drain"))) void ta_wasm_host_drain(void)
         }
         ta_host_globals_out(state);
     }
+    ta_host.draining = false;
     ta_host_enter(state);
 }
 

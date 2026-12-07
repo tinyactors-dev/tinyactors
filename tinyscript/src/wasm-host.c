@@ -25,6 +25,10 @@ typedef struct {
      * runtime's run_interpreted/N: the runtime runs their register code, so their bodies trap here. */
     ta_bytes interpreted;
     uint32_t interpreted_count, import_functions;
+    /* The functions tinyscript.shadow lists, whose bodies keep a shadow stack frame for the host
+     * runtime's collector: their register code takes their place too. */
+    ta_bytes shadowed;
+    uint32_t shadowed_count;
 } ta_host_parts;
 
 static unsigned ta_section_order(uint8_t kind)
@@ -128,16 +132,23 @@ static bool ta_host_exports(ta_input *section, ta_writer *body, ta_host_parts *p
 }
 
 /* Whether tinyscript.interpreted lists the function. */
-static bool ta_host_interpreted(const ta_host_parts *parts, uint32_t function)
+static bool ta_host_listed(ta_bytes records, uint32_t count, uint32_t function)
 {
-    ta_input list = {parts->interpreted, 0, false};
-    for (uint32_t i = 0; i < parts->interpreted_count && !list.failed; ++i)
+    ta_input list = {records, 0, false};
+    for (uint32_t i = 0; i < count && !list.failed; ++i)
         if (ta_unsigned(&list) == function) return true;
     return false;
 }
 
+static bool ta_host_interpreted(const ta_host_parts *parts, uint32_t function)
+{
+    return ta_host_listed(parts->interpreted, parts->interpreted_count, function) ||
+        ta_host_listed(parts->shadowed, parts->shadowed_count, function);
+}
+
 /* The code section with each interpreted function's body an unreachable: nothing runs it, since
- * its register code takes its place, and its call of run_interpreted/N has no slot in the image. */
+ * its register code takes its place, and its call of run_interpreted/N has no slot in the image.
+ * So with a function that has a shadow stack frame, whose writes are the host runtime's. */
 static bool ta_host_code(ta_input *section, ta_writer *body, const ta_host_parts *parts)
 {
     static const uint8_t trap[] = {3, 0, TA_OP_UNREACHABLE, TA_OP_END};
@@ -223,6 +234,14 @@ static bool ta_host_find_data(ta_bytes module, ta_host_parts *parts)
             if (section.failed) return false;
             continue;
         }
+        if (ta_equal(name, ta_text("tinyscript.shadow"))) {
+            if (ta_byte(&section) != 1) return false;
+            (void)ta_unsigned(&section);
+            parts->shadowed_count = ta_unsigned(&section);
+            parts->shadowed = ta_slice(&section, section.bytes.length - section.position);
+            if (section.failed) return false;
+            continue;
+        }
         if (!ta_equal(name, ta_text("tinyscript.data"))) continue;
         if (ta_byte(&section) != 1) return false;
         parts->memory_exported = (ta_byte(&section) & 1u) != 0;
@@ -254,7 +273,10 @@ ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_ima
         if (kind == TA_SECTION_CUSTOM) {
             ta_input named = section;
             ta_bytes name = ta_read_name(&named);
-            if (ta_equal(name, ta_text("tinyscript.data")) || ta_equal(name, ta_text("tinyscript.interpreted"))) continue;
+            /* The data and the interpreted functions go into the image; the shadow pointer is the
+             * host runtime's to read (docs/wasm-host.md, collection). */
+            if (ta_equal(name, ta_text("tinyscript.data")) || ta_equal(name, ta_text("tinyscript.interpreted")) ||
+                ta_equal(name, ta_text("tinyscript.shadow"))) continue;
         } else if (ta_section_order(kind) > ta_section_order(TA_SECTION_MEMORY)) {
             ta_host_memory(&out, &body, &parts);
         }
@@ -270,7 +292,7 @@ ta_tinyscript_status ta_tinyscript_runtime_image(const ta_tinyscript_runtime_ima
                 ta_write_unsigned(&body, parts.start - 1);
                 ta_host_section(&out, TA_SECTION_START, &body);
             }
-        } else if (kind == TA_SECTION_CODE && parts.interpreted_count) {
+        } else if (kind == TA_SECTION_CODE && (parts.interpreted_count || parts.shadowed_count)) {
             if (!ta_host_code(&section, &body, &parts)) return TA_TINYSCRIPT_INVALID;
             ta_host_section(&out, kind, &body);
         } else {

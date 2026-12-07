@@ -21,18 +21,20 @@ parts:
 | variable-width imports | `tinyscript.<name>` | `tinyscript.<name>/<parameter count>` (frame calls, whose lanes follow the call arity, and shape literals, whose lanes follow the field count) |
 | `tinyscript.bc` | omitted | written: the runtime runs suspending functions from it |
 | suspending functions | their code | a body that calls the runtime's `run_interpreted/N` (below), a table slot per width, the table exported as `tinyscript.table`, and custom section `tinyscript.interpreted` |
+| shadow stack | none | a mutable `i32` global after the bindings' and flags', the shadow pointer; each function with a call that may collect keeps its frame of roots there (Collection, below); custom section `tinyscript.shadow`: version 1, the pointer's global index, the count and indices of the functions that do |
 
 Every function, type, table and global index is the same in both forms,
 so a function index names the same function to the engine and to the
-runtime. A program whose regular expression compiles to a load table
+runtime (the shadow pointer's global is only in the wasm-host form, after
+all the others). A program whose regular expression compiles to a load table
 (it reads fixed addresses of its own memory) is refused with
 `TA_TINYSCRIPT_UNSUPPORTED`.
 
 `ta_tinyscript_runtime_image` turns such a module back into the image
 the runtime prepares: its own memory, data segment and tag in place of
 the imports, plain import names, no `tinyscript.table` export, and an
-`unreachable` body for each suspending function, whose register code
-runs in its place. `tinyscript run` does this for any
+`unreachable` body for each suspending function and each function with
+a shadow frame, whose register code runs in its place. `tinyscript run` does this for any
 `--target wasm-host` module, so the native engine runs it as a check of
 the conversion.
 
@@ -284,11 +286,51 @@ module rather than three.
 ## Collection
 
 Values the engine holds in locals and on its operand stack are invisible
-to the collector, so nothing collects while an export runs: the realm's
-heap is a fixed 256 MiB workspace, and a program that outgrows it within
-one call ends with `LIMIT`. Collecting in the middle of a call would
-need the module to keep its handles where the collector sees them (a
-shadow stack of roots), which is not done.
+to the collector, so the module keeps the ones a collection can find
+live in a shadow stack of roots, in the runtime's memory, and the
+runtime collects in the middle of a call: at an intrinsic's entry (the
+general path, `ta_host_run`, and an object literal's, `ta_host_literal`),
+its operands on the run loop's stack, once the heap has grown to the
+next collection's size (twice what the last one kept, and at least
+8 MiB more). A program that allocates far more than the realm's fixed
+256 MiB heap within one call runs in a heap of the size its live values
+need.
+
+Backend B's pass (`src/shadow.c`) gives each function with a call that
+may collect a frame of eight-byte slots at the shadow pointer. A call
+may collect when it calls the runtime (an import or a table slot) or a
+module function that may. The frame holds:
+
+- each `i64` and `i32` local read after such a call, or in a loop with
+  one, written as it changes: a parameter on entry, another local after
+  each `local.set` and `local.tee`. A local that is only passed to a
+  call is on the run loop's stack during it;
+- each `i64` and `i32` value on the operand stack below such a call's
+  operands, written to its depth's slot after the instruction that
+  pushed it.
+
+The frame starts at the pointer the function finds on entry; the pointer
+moves to the frame's end, so a callee's frame starts past it, and back
+before the function returns. A throw out of the function skips that
+step: the function that catches it moves the pointer to its own frame's
+end after the catch's landing, and the runtime calls the module only
+through exports (which start the pointer at the region's base) and
+`tinyscript.call`, which catches every throw. A function with nothing
+to keep and no catch is left as it is, so code that stays in the module
+(numbers, calls of functions that never reach the runtime) pays nothing.
+The roots are conservative: the collector skips a slot that names no
+live handle, and a slot an earlier frame left keeps at most what that
+frame held.
+
+The runtime finds the module's shadow section when it opens the module,
+reserves a 16 MiB region for the frames, and roots the slots from its
+base to the pointer, which it reads from the run loop's copy of the
+module's globals or through `tinyscript.save_globals`. It collects at
+any depth, a callback's included: the run loop's frames and values
+beneath are roots too, and a native that called the module reads its
+array again after each call. `ta_wasm_host_stress(n)` collects at every
+`n`th intrinsic call instead, which `tests/wasm-host/test.mjs --stress N`
+uses to test the frames.
 
 Between two calls of exports the engine holds handles only in the
 module's globals. `ta_wasm_host_enter` collects there once the heap has
@@ -315,13 +357,15 @@ to `ta_wasm_host_keep`, whose slot roots one value until the next.
 ## What does not run yet
 
 `mise run wasm-host:test --all` runs every `tests/*.js` and `tests/*.ts`:
-317 of the 318 that `tinyscript run` runs give the same output on
-Node.js. The rest:
+325 of the 329 that `tinyscript run` runs give the same output on
+Node.js, and the same with `--stress 50`. The rest:
 
 - regular expressions matched by a load table are refused at compile
   time;
 - the call-depth limit (`call-depth.js`: the engine's stack runs out
-  first).
+  first);
+- timers (`abort.js`, `timers.js`, `order-catalog.ts`): the test's host
+  answers no timer request.
 
 ## test262
 
@@ -410,6 +454,14 @@ and 0.64 to 0.92, `callbacks` 0.21 to 0.26 and 0.22 to 0.24, `closures`
 0.29 to 0.39 and 0.27 to 0.35. Before the callback loops called the
 engine (the table of 4b7480ab), `callbacks` was 0.46 and `closures`
 0.82 ms.
+
+The table predates the shadow stack (Collection). Measured the same way
+as below (both builds in one Node.js process, 400 alternate calls, on
+2026-12-07 at 443da123), its frames cost nothing where the module never
+calls the runtime (`scalar`, `calls`, `reconnect`, `deadline`), 2 to 4%
+in most workloads, and 6 to 10% in `checksum`, `closures`, `dispatch`
+and `reduction`, whose loops call intrinsics with values held below the
+call; the modules grow by about 12%.
 
 Code that stays in the module (numbers, calls, shapes the compiler
 resolved) runs 10 to 100 times faster than quickjs-wasi and faster than

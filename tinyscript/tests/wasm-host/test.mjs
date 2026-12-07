@@ -8,6 +8,8 @@
 //
 // --wasmtime runs each program on Wasmtime instead (tests/wasm-host/wasmtime-run.py, through uv);
 // --merged compiles each program with --link into one module with the runtime and runs that.
+// --stress N collects at every Nth intrinsic call the runtime would collect at, to test the module's
+// shadow stack of roots (slow: each collection walks the whole heap).
 //
 // The default programs are tests/wasm-host/ladder/; --all adds every tests/*.js and tests/*.ts, whose
 // failures are reported but do not fail the run.
@@ -27,6 +29,7 @@ for (let i = 2; i < process.argv.length; i++) {
     else if (argument === '--all') options.all = true;
     else if (argument === '--wasmtime') options.wasmtime = true;
     else if (argument === '--merged') options.merged = true;
+    else if (argument === '--stress') options.stress = Number(process.argv[++i]);
     else options.files.push(argument);
 }
 if (!options.tinyscript || !options.runtime) {
@@ -65,6 +68,7 @@ async function hosted(file) {
     try {
         if (options.merged) await runtime.openMerged();
         else await runtime.open(readFileSync(image));
+        if (options.stress) runtime.runtime.ta_wasm_host_stress(options.stress);
         if (runtime.program.main) {
             const text = resultText(runtime.call('main'));
             if (text) output += `${text}\n`;

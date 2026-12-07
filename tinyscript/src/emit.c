@@ -1,5 +1,6 @@
 #include "internal.h"
 #include "instructions.inc"
+#include "shadow.h"
 
 static void ta_name(ta_writer *writer, ta_bytes name)
 {
@@ -138,6 +139,128 @@ typedef struct {
 static unsigned ta_import_signature(unsigned entry)
 {
     return entry < TA_ALL_INTRINSICS ? ta_intrinsics[entry].type : TA_ALL_SIGNATURES + entry - TA_ALL_INTRINSICS;
+}
+
+/* The shadow stack of roots of a wasm-host module (shadow.c): what its pass reads of the module,
+ * the lanes of the last callee type it asked for, and whether any function may collect, which gives
+ * the module its shadow pointer, the global past the bindings' and flags'. */
+typedef struct {
+    ta_shadow_module module;
+    const ta_import_types *types;
+    bool *may_collect, *rewritten;
+    bool used;
+    uint8_t lanes[TA_MAX_PARAMETERS + TA_LITERAL_FIELDS + 4];
+} ta_shadow_plan;
+
+/* A signature of the import table's (an intrinsic's, a frame call's or a shape literal's) as lanes. */
+static void ta_shadow_signature_lanes(ta_shadow_plan *plan, unsigned signature, ta_shadow_signature *lanes)
+{
+    const ta_image *image = plan->module.image;
+    uint8_t *out = plan->lanes;
+    if (signature >= TA_ALL_SIGNATURES) {
+        uint32_t count = 2 + signature - TA_ALL_SIGNATURES;
+        out[0] = TA_BOOLEAN;
+        for (uint32_t i = 1; i < count; ++i) out[i] = TA_I64;
+        *lanes = (ta_shadow_signature){out, count, TA_BOOLEAN};
+    } else if (ta_signatures[signature].frame) {
+        uint32_t count = image->call_arity + (ta_signatures[signature].count - 3u);
+        for (uint32_t i = 0; i < count; ++i) out[i] = TA_I64;
+        out[count - 1] = TA_BOOLEAN;
+        *lanes = (ta_shadow_signature){out, count, TA_I64};
+    } else {
+        uint32_t count = ta_signatures[signature].count;
+        for (uint32_t i = 0; i < count; ++i) out[i] = ta_wasm_type(ta_signatures[signature].arguments[i]);
+        uint8_t result = ta_signatures[signature].result;
+        *lanes = (ta_shadow_signature){out, count, result == TA_VOID ? TA_VOID : ta_wasm_type(result)};
+    }
+}
+
+static void ta_shadow_function_lanes(ta_shadow_plan *plan, const ta_function *function, ta_shadow_signature *lanes)
+{
+    for (uint32_t i = 0; i < function->parameter_count; ++i) plan->lanes[i] = ta_wasm_type(function->parameter_types[i]);
+    uint8_t result = function->result_type;
+    *lanes = (ta_shadow_signature){plan->lanes, function->parameter_count, result == TA_VOID ? TA_VOID : ta_wasm_type(result)};
+}
+
+static bool ta_shadow_call_type(const ta_shadow_module *module, uint32_t function, ta_shadow_signature *lanes)
+{
+    ta_shadow_plan *plan = module->context;
+    const ta_image *image = module->image;
+    if (function < image->import_count) {
+        ta_shadow_signature_lanes(plan, ta_import_signature(image->imports[function]), lanes);
+        return true;
+    }
+    if (function - image->import_count >= image->count) return false;
+    ta_shadow_function_lanes(plan, &image->functions[function - image->import_count], lanes);
+    return true;
+}
+
+/* A type of the module's type section (ta_types): the guest frame's, an import's, a function's. */
+static bool ta_shadow_indirect_type(const ta_shadow_module *module, uint32_t type, ta_shadow_signature *lanes)
+{
+    ta_shadow_plan *plan = module->context;
+    const ta_image *image = module->image;
+    if (image->table_count) {
+        if (type == 0) {
+            for (uint32_t i = 0; i < image->call_arity; ++i) plan->lanes[i] = TA_I64;
+            plan->lanes[image->call_arity] = TA_BOOLEAN;
+            *lanes = (ta_shadow_signature){plan->lanes, image->call_arity + 1, TA_I64};
+            return true;
+        }
+        --type;
+    }
+    if (type < plan->types->count) {
+        ta_shadow_signature_lanes(plan, plan->types->signatures[type], lanes);
+        return true;
+    }
+    type -= plan->types->count;
+    if (type >= image->count) return false;
+    ta_shadow_function_lanes(plan, &image->functions[type], lanes);
+    return true;
+}
+
+/* Which functions may reach a collection: an interpreted one, one that calls the runtime or a table
+ * slot, and one that calls a function that may, to a fixed point. */
+static bool ta_shadow_plan_open(ta_shadow_plan *plan, ta_arena *arena)
+{
+    const ta_image *image = plan->module.image;
+    uint32_t count = image->count;
+    size_t total = 0;
+    for (uint32_t i = 0; i < count; ++i) total += image->functions[i].code.length / 2 + 1;
+    plan->may_collect = ta_allocate(arena, count + 1, 1);
+    plan->rewritten = ta_allocate(arena, count + 1, 1);
+    uint32_t *starts = ta_allocate(arena, (count + 1) * sizeof *starts, _Alignof(uint32_t));
+    uint32_t *edges = total < UINT32_MAX ? ta_allocate(arena, total * sizeof *edges, _Alignof(uint32_t)) : NULL;
+    if (!plan->may_collect || !plan->rewritten || !starts || !edges) return false;
+    ta_zero(plan->rewritten, count + 1);
+    plan->module.may_collect = plan->may_collect;
+    uint32_t used = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const ta_function *function = &image->functions[i];
+        starts[i] = used;
+        plan->may_collect[i] = ta_interpreted(image, function);
+        if (plan->may_collect[i]) continue;
+        ta_shadow_calls calls = {.callees = edges + used, .callee_capacity = (uint32_t)(total - used)};
+        if (!ta_shadow_calls_of(&plan->module, function, &calls)) return false;
+        plan->may_collect[i] = calls.calls_runtime;
+        used += calls.callee_count;
+    }
+    starts[count] = used;
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (uint32_t i = 0; i < count; ++i) {
+            if (plan->may_collect[i]) continue;
+            for (uint32_t e = starts[i]; e < starts[i + 1]; ++e) {
+                if (edges[e] < count && plan->may_collect[edges[e]]) {
+                    plan->may_collect[i] = changed = true;
+                    break;
+                }
+            }
+        }
+    }
+    for (uint32_t i = 0; i < count; ++i)
+        if (plan->may_collect[i] && !ta_interpreted(image, &image->functions[i])) plan->used = true;
+    return true;
 }
 
 static void ta_types(ta_writer *writer, const ta_image *image, ta_import_types *types)
@@ -319,8 +442,8 @@ static void ta_locals(ta_writer *writer, const ta_function *function)
     }
 }
 
-/* The global's lane: a binding's, or a TDZ flag's i32. */
-static uint8_t ta_global_lane(const ta_image *image, uint32_t index, bool *writable)
+/* The global's lane: a binding's, or a TDZ flag's i32 (and the shadow pointer's, past them). */
+uint8_t ta_global_lane(const ta_image *image, uint32_t index, bool *writable)
 {
     uint32_t i = 0;
     for (const ta_module_binding *b = image->bindings; b; b = b->next, ++i)
@@ -339,9 +462,9 @@ static void ta_memory_operation(ta_writer *body, uint8_t opcode, uint32_t offset
     ta_write_unsigned(body, offset);
 }
 
-/* tinyscript.save_globals (store) and tinyscript.load_globals: each global's eight bytes at its index,
- * written in scratch, then as a body. */
-typedef struct { bool store; ta_buffer *scratch; } ta_globals_copy;
+/* tinyscript.save_globals (store) and tinyscript.load_globals: each global's eight bytes at its index
+ * (the shadow pointer's too, when the module has one), written in scratch, then as a body. */
+typedef struct { bool store, shadow; ta_buffer *scratch; } ta_globals_copy;
 
 static void ta_host_globals(ta_writer *writer, const ta_image *image, ta_globals_copy copy)
 {
@@ -350,7 +473,7 @@ static void ta_host_globals(ta_writer *writer, const ta_image *image, ta_globals
     ta_writer body = {scratch, false};
     scratch->length = 0;
     ta_write_unsigned(&body, 0);
-    for (uint32_t g = 0; g < image->binding_count + image->flag_count; ++g) {
+    for (uint32_t g = 0; g < image->binding_count + image->flag_count + (copy.shadow ? 1u : 0u); ++g) {
         bool writable;
         uint8_t lane = ta_global_lane(image, g, &writable);
         if (!store && !writable) continue;
@@ -444,7 +567,37 @@ static void ta_host_call_body(ta_writer *writer, const ta_image *image, ta_buffe
 
 /* The code section's room beside it (a wasm-host module's globals functions and interpreted bodies
  * are written there first), and the type of its first run_interpreted/N. */
-typedef struct { ta_buffer *scratch; uint32_t interpreted_types; } ta_body_parts;
+typedef struct { ta_buffer *scratch; uint32_t interpreted_types; ta_shadow_plan *shadow; ta_arena *arena; } ta_body_parts;
+
+/* A function's body with its shadow frame (shadow.c), when a call of it may collect: its locals and
+ * the frame's, then the code rewritten in scratch. False when it has none. */
+static bool ta_shadow_body(ta_writer *writer, const ta_function *function, ta_body_parts parts)
+{
+    ta_buffer *scratch = parts.scratch;
+    ta_writer code = {scratch, false};
+    scratch->length = 0;
+    ta_shadow_output rewritten = {&code, parts.arena, false};
+    if (!ta_shadow_rewrite(&parts.shadow->module, function, &rewritten) || code.failed) {
+        writer->failed = true;
+        return true;
+    }
+    if (!rewritten.rewritten) return false;
+    static const uint8_t frame[] = {1, TA_BOOLEAN, 1, TA_I64, 1, TA_BOOLEAN};
+    uint8_t local_bytes[TA_MAX_LOCALS * 2 + 5 + sizeof frame];
+    ta_buffer local_output = {local_bytes, sizeof local_bytes, 0};
+    ta_writer locals = {&local_output, false};
+    ta_write_unsigned(&locals, function->local_count + TA_SHADOW_EXTRA_LOCALS);
+    for (uint32_t index = 0; index < function->local_count; ++index) {
+        ta_write_byte(&locals, 1);
+        ta_write_byte(&locals, ta_wasm_type(ta_local_type(function, index)));
+    }
+    ta_write(&locals, (ta_bytes){frame, sizeof frame});
+    if (locals.failed) writer->failed = true;
+    ta_write_unsigned(writer, (uint32_t)(local_output.length + scratch->length));
+    ta_write(writer, (ta_bytes){local_bytes, local_output.length});
+    ta_write(writer, (ta_bytes){scratch->data, scratch->length});
+    return true;
+}
 
 static void ta_bodies(ta_writer *writer, const ta_image *image, ta_body_parts parts)
 {
@@ -467,6 +620,10 @@ static void ta_bodies(ta_writer *writer, const ta_image *image, ta_body_parts pa
             ta_write(writer, (ta_bytes){scratch->data, scratch->length});
             continue;
         }
+        if (parts.shadow && parts.shadow->used && parts.shadow->may_collect[index] && ta_shadow_body(writer, function, parts)) {
+            parts.shadow->rewritten[index] = true;
+            continue;
+        }
         ta_locals(&locals, function);
         ta_write_unsigned(writer, (uint32_t)(local_output.length + function->code.length));
         ta_write(writer, (ta_bytes){local_bytes, local_output.length});
@@ -474,8 +631,9 @@ static void ta_bodies(ta_writer *writer, const ta_image *image, ta_body_parts pa
         local_output.length = 0;
     }
     if (ta_host_abi(image)) {
-        ta_host_globals(writer, image, (ta_globals_copy){true, scratch});
-        ta_host_globals(writer, image, (ta_globals_copy){false, scratch});
+        bool shadow = parts.shadow && parts.shadow->used;
+        ta_host_globals(writer, image, (ta_globals_copy){true, shadow, scratch});
+        ta_host_globals(writer, image, (ta_globals_copy){false, shadow, scratch});
         if (ta_host_call(image)) ta_host_call_body(writer, image, scratch);
     }
 }
@@ -572,7 +730,8 @@ static void ta_debug_sources(ta_writer *module, ta_writer *body, const ta_image 
 bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
 {
     static const uint8_t header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
-    size_t available = (arena->capacity - arena->used) / (1u + (image->debug ? 1u : 0u) + (ta_host_abi(image) ? 1u : 0u));
+    /* A wasm-host module's shares: the globals' functions' scratch, and its shadow stack pass. */
+    size_t available = (arena->capacity - arena->used) / (1u + (image->debug ? 1u : 0u) + (ta_host_abi(image) ? 2u : 0u));
     size_t capacity = available < output->capacity ? available : output->capacity;
     uint8_t *storage = ta_allocate(arena, capacity, 1);
     if (storage == NULL) return false;
@@ -679,6 +838,11 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
     ta_import_types types = {0};
     ta_types(&body, image, &types);
     ta_section(&module, 1, &body);
+    ta_shadow_plan shadow = {.module = {.image = image, .pointer_global = image->binding_count + image->flag_count,
+                                        .call_type = ta_shadow_call_type, .indirect_type = ta_shadow_indirect_type},
+                             .types = &types};
+    shadow.module.context = &shadow;
+    if (ta_host_abi(image) && !ta_shadow_plan_open(&shadow, arena)) return false;
     if (image->import_count != 0 || ta_host_abi(image)) {
         ta_imports(&body, image, &types);
         ta_section(&module, 2, &body);
@@ -711,8 +875,8 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         ta_write_unsigned(&body, image->count + types.count + (image->table_count != 0));
         ta_section(&module, 13, &body);
     }
-    if (image->binding_count) {
-        ta_write_unsigned(&body, image->binding_count + image->flag_count);
+    if (image->binding_count || shadow.used) {
+        ta_write_unsigned(&body, image->binding_count + image->flag_count + (shadow.used ? 1u : 0u));
         for (const ta_module_binding *b = image->bindings; b; b = b->next) {
             uint8_t lane = ta_wasm_type(b->type);
             ta_write_byte(&body, lane);
@@ -733,6 +897,10 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         for (uint32_t i = 0; i < image->flag_count; ++i) {
             static const uint8_t unset[] = {TA_BOOLEAN, 1, TA_OP_I32_CONST, 0, TA_OP_END};
             ta_write(&body, (ta_bytes){unset, sizeof unset});
+        }
+        if (shadow.used) { /* The shadow pointer, which the runtime sets before each call of an export. */
+            static const uint8_t pointer[] = {TA_BOOLEAN, 1, TA_OP_I32_CONST, 0, TA_OP_END};
+            ta_write(&body, (ta_bytes){pointer, sizeof pointer});
         }
         ta_section(&module, 6, &body);
     }
@@ -763,11 +931,25 @@ bool ta_emit(const ta_image *image, ta_buffer *output, ta_arena *arena)
         uint8_t *globals = ta_allocate(arena, capacity, 1);
         if (globals == NULL) return false;
         ta_buffer scratch = {globals, capacity, 0};
-        ta_bodies(&body, image, (ta_body_parts){&scratch, ta_interpreted_types(image, &types)});
+        ta_bodies(&body, image, (ta_body_parts){&scratch, ta_interpreted_types(image, &types), &shadow, arena});
     } else {
-        ta_bodies(&body, image, (ta_body_parts){NULL, 0});
+        ta_bodies(&body, image, (ta_body_parts){NULL, 0, NULL, NULL});
     }
     ta_section(&module, 10, &body);
+    if (shadow.used) {
+        /* For the runtime: the shadow pointer's global (docs/wasm-host.md, collection). */
+        ta_name(&body, ta_text("tinyscript.shadow"));
+        ta_write_byte(&body, 1);
+        ta_write_unsigned(&body, shadow.module.pointer_global);
+        /* And the functions with a frame, whose register code the runtime image runs instead of them
+         * (ta_tinyscript_runtime_image). */
+        uint32_t framed = 0;
+        for (uint32_t i = 0; i < image->count; ++i) framed += shadow.rewritten[i];
+        ta_write_unsigned(&body, framed);
+        for (uint32_t i = 0; i < image->count; ++i)
+            if (shadow.rewritten[i]) ta_write_unsigned(&body, image->import_count + i);
+        ta_section(&module, 0, &body);
+    }
     if ((image->data.length != 0 || image->export_memory) && ta_host_abi(image)) {
         /* The literals stay with the image for the runtime, which reads them from its prepared copy;
          * the shared memory's addresses are the runtime's (ta_wasm_host_image). */
