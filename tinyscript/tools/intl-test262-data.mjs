@@ -17,11 +17,11 @@
 // found by logging the files the CLI opens; a locale a test only probes for (testIntl.js) is
 // left out, and the host answers null for it. An alias the tests name gets its own file.
 //
-// The zones listed below are the ones the tests compute with, and get their whole rules. Every
-// other zone a test under TEST262_DIR's test/intl402 and test/built-ins/Temporal quotes is named
-// only to be compared with itself or its Links (the case-insensitivity and Link tests), and gets
-// rules cut to the offset at 1970, so the pack stays small: a Link and its zone get the same rules,
-// whole when any zone of the group is listed. UTC's aliases and Etc/GMT zones are the engine's own.
+// The zones are those the tests under TEST262_DIR's test/intl402 and test/built-ins/Temporal name,
+// quoted or in an annotation. A zone a test computes with gets its whole rules; one named only to
+// be compared with itself or its Links (the tests that list every zone and Link) gets rules cut to
+// the offset at 1970, so the pack stays small: a Link and its zone get the same rules, whole when
+// any zone of the group is whole. UTC's aliases and the Etc/GMT zones are the engine's own.
 import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
@@ -44,16 +44,6 @@ const locales = [
   ['ko', 'ko', ['number.', 'plural.', 'unit.', ...hours]], ['pl', 'pl', ['number.', 'plural.', 'relative.']], ['sr', 'sr', []],
   ['zh', 'zh', hours], ['zh-TW', 'zh-Hant', ['number.', 'plural.', 'unit.']],
 ];
-const zones = ['Africa/Abidjan', 'Africa/Bissau', 'Africa/Cairo', 'Africa/Monrovia', 'Africa/Tunis', 'America/Adak', 'America/Anchorage',
-  'America/Argentina/Tucuman', 'America/Atka', 'America/Belem', 'America/Boa_Vista', 'America/Fortaleza', 'America/Indiana/Knox',
-  'America/Kentucky/Louisville', 'America/Knox_IN', 'America/Los_Angeles', 'America/Maceio', 'America/New_York', 'America/Noronha',
-  'America/Recife', 'America/Sao_Paulo', 'America/Toronto', 'America/Vancouver', 'Arctic/Longyearbyen', 'Asia/Ashgabat',
-  'Asia/Ashkhabad', 'Asia/Calcutta', 'Asia/Colombo', 'Asia/Dacca', 'Asia/Dhaka', 'Asia/Istanbul', 'Asia/Kolkata', 'Asia/Macao',
-  'Asia/Macau', 'Asia/Makassar', 'Asia/Thimbu', 'Asia/Thimphu', 'Asia/Tokyo', 'Asia/Ujung_Pandang', 'Asia/Ulaanbaatar',
-  'Asia/Ulan_Bator', 'Atlantic/Jan_Mayen', 'Australia/Canberra', 'Australia/Sydney', 'Europe/Amsterdam', 'Europe/Berlin',
-  'Europe/Bratislava', 'Europe/Istanbul', 'Europe/London', 'Europe/Madrid', 'Europe/Moscow', 'Europe/Paris', 'Europe/Prague',
-  'Europe/Riga', 'Europe/Rome', 'Europe/Simferopol', 'Europe/Tirane', 'Europe/Vienna', 'Pacific/Apia', 'Pacific/Chuuk', 'Pacific/Niue',
-  'Pacific/Port_Moresby', 'Pacific/Truk'];
 const currencies = new Set(['USD', 'EUR', 'CLF', 'KMF', 'IQD', 'CNY', 'JPY']);
 
 const node = (script, args) => JSON.parse(execFileSync(process.execPath, [path.join(tools, script), ...args], { encoding: 'utf8' }));
@@ -77,7 +67,7 @@ for (const [tag, source, prefixes] of locales) {
   }
   write(path.join(out, 'intl-data', `${tag}.json`), data);
 }
-// A quoted name Node's Temporal takes as a zone the engine asks the host for, as Temporal writes it.
+// A name Node's Temporal takes as a zone the engine asks the host for, as Temporal writes it.
 const named = (name) => {
   try {
     const id = new Temporal.ZonedDateTime(0n, name).timeZoneId;
@@ -86,17 +76,24 @@ const named = (name) => {
     return null;
   }
 };
-const quoted = new Set();
+// Each zone a test names, quoted or in an annotation: whole when the test computes with it, else
+// listed, in the tests that list every zone and Link.
+const whole = new Set(), listed = new Set();
 for (const dir of ['intl402', 'built-ins/Temporal'])
-  for (const file of fs.readdirSync(path.join(test262, 'test', dir), { recursive: true }))
-    if (file.endsWith('.js'))
-      for (const [, name] of fs.readFileSync(path.join(test262, 'test', dir, file), 'utf8').matchAll(/['"]([A-Za-z]+(?:\/[\w+-]+)+|[A-Z][A-Za-z0-9+-]+)['"]/g))
-        if (named(name)) quoted.add(named(name));
+  for (const file of fs.readdirSync(path.join(test262, 'test', dir), { recursive: true })) {
+    if (!file.endsWith('.js')) continue;
+    const text = fs.readFileSync(path.join(test262, 'test', dir, file), 'utf8');
+    const names = text.includes('timeZoneIdentifiers') || path.basename(file).startsWith('links') ? listed : whole;
+    for (const [, quoted, annotated] of text.matchAll(/['"]([A-Za-z]+(?:\/[\w+-]+)+|[A-Z][A-Za-z0-9+-]+)['"]|\[!?([A-Za-z]+(?:\/[\w+-]+)+)\]/g)) {
+      const zone = named(quoted ?? annotated);
+      if (zone) names.add(zone);
+    }
+  }
 const primary = (zone) => new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone;
-const whole = new Set(zones.map(primary));
-for (const zone of [...new Set([...zones, ...quoted])].sort()) {
+const primaries = new Set([...whole].map(primary));
+for (const zone of [...new Set([...whole, ...listed])].sort()) {
   const rules = node('intl-time-zone-data.mjs', [zone]);
-  if (!whole.has(rules.primary)) {
+  if (!primaries.has(rules.primary)) {
     const at1970 = rules.transitions.findLast(([instant]) => instant <= 0);
     rules.initialOffset = at1970 ? at1970[1] : rules.initialOffset;
     rules.transitions = [];

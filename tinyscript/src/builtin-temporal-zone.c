@@ -378,7 +378,7 @@ bool ta_zoned_difference_rounded(const ta_tinyscript_executor *state, const ta_z
     if (!ta_zoned_until(state, &until, out)) return false;
     ta_iso_date_time origin = ta_temporal_local(state, request->zone, request->one);
     if (!ta_iso_date_time_within_limits(&origin)) return false;
-    ta_relative_rounding relative = {origin, request->two, unit, request->rounding, true, state, request->zone};
+    ta_relative_rounding relative = {origin, request->two, unit, request->rounding, true, state, request->zone, request->one};
     if (request->total) return ta_total_relative(out, &relative, request->total);
     if (request->rounding.unit == TA_UNIT_NANOSECOND && request->rounding.increment == 1) return true;
     return ta_round_relative(out, &relative, NULL);

@@ -647,13 +647,15 @@ static bool ta_duration_relative_round(ta_tinyscript_executor *state, const ta_d
         ta_iso_date_time origin = ta_relative_origin(state, relative), target;
         if (!ta_relative_target(&origin, duration, &target)) return ta_temporal_range_error(state, "Date out of range");
         ta_relative_rounding settings = {origin, ta_wide_of(0), request->total ? request->rounding.unit : request->largest, request->rounding,
-                                         false, state, {TA_ZONE_UTC, 0}};
+                                         false, state, {TA_ZONE_UTC, 0}, {0}};
         if (request->total ? !ta_date_time_difference_total(&target, &settings, request->total) :
                              !ta_date_time_difference_rounded(&target, &settings, &internal))
             return ta_temporal_range_error(state, "Date out of range");
     }
     if (request->total) return true;
-    if (!ta_duration_from_internal(&internal, request->largest, out)) return ta_temporal_range_error(state, "Duration out of range");
+    /* Relative to a zoned origin, a day is not 24 hours: the time part stays in hours. */
+    ta_temporal_unit largest = relative->kind == TA_RELATIVE_ZONED && ta_unit_date(request->largest) ? TA_UNIT_HOUR : request->largest;
+    if (!ta_duration_from_internal(&internal, largest, out)) return ta_temporal_range_error(state, "Duration out of range");
     return true;
 }
 

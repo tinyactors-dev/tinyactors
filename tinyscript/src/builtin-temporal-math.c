@@ -678,6 +678,12 @@ static bool ta_relative_end(const ta_relative_rounding *relative, const ta_date_
         *out = ta_iso_epoch_nanoseconds(&end);
         return true;
     }
+    /* No offset from the origin is the origin itself, not the first instant of its wall-clock
+     * time, which a fall-back overlap makes two (NudgeToCalendarUnit). */
+    if (duration->years == 0 && duration->months == 0 && duration->weeks == 0 && duration->days == 0) {
+        *out = relative->origin_epoch;
+        return true;
+    }
     if (!ta_iso_date_time_within_limits(&end)) return false;
     return ta_zone_epoch_for(relative->state, &(ta_zone_query){relative->zone, end, TA_DISAMBIGUATE_COMPATIBLE}, out) && ta_epoch_valid(*out);
 }

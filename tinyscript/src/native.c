@@ -744,6 +744,12 @@ bool ta_replay_invoke(ta_tinyscript_executor *state, const ta_replay_invocation 
     return ta_unsupported(state, call->reason);
 }
 
+bool ta_replay_journaling(const ta_tinyscript_executor *state)
+{
+    const ta_replay *replay = state->replay;
+    return replay != NULL && (!replay->closed || replay->cursor < replay->logged);
+}
+
 bool ta_replay_trap_get(ta_tinyscript_executor *state, const ta_trap_read *read, ta_binary64 *value)
 {
     if (state->replay && state->replay->cursor >= state->replay->logged) state->replay->trap = true;

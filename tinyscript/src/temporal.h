@@ -147,6 +147,7 @@ typedef struct {
     bool zoned;
     const ta_tinyscript_executor *state;
     ta_time_zone zone;
+    ta_wide origin_epoch; /* zoned: the origin's instant, which a zero offset from it keeps */
 } ta_relative_rounding;
 /* DifferenceISODateTime. */
 ta_internal_duration ta_iso_date_time_difference(const ta_iso_date_time *one, const ta_iso_date_time *two, ta_temporal_unit largest);

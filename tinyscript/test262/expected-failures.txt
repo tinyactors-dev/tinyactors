@@ -1239,21 +1239,10 @@ intl402/PluralRules/prototype/select/notation.js
 # intl402/Segmenter: 1 failing (runtime-error 1); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 intl402/Segmenter/ctor-custom-get-prototype-poison-throws.js
 
-# intl402/Temporal: 301 failing (runtime-error 301); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
-intl402/Temporal/Duration/compare/relativeto-sub-minute-offset.js
-intl402/Temporal/Duration/prototype/round/adjust-rounded-duration-days.js
-intl402/Temporal/Duration/prototype/round/dst-balancing-result.js
-intl402/Temporal/Duration/prototype/round/relativeto-dst-back-transition.js
+# intl402/Temporal: 283 failing (runtime-error 283); most often uncaught exception: RangeError: Only the iso8601 calendar is supported
 intl402/Temporal/Duration/prototype/round/relativeto-infinity-throws-rangeerror.js
-intl402/Temporal/Duration/prototype/round/relativeto-string-datetime.js
-intl402/Temporal/Duration/prototype/round/relativeto-sub-minute-offset.js
-intl402/Temporal/Duration/prototype/total/relativeto-dst-back-transition.js
 intl402/Temporal/Duration/prototype/total/relativeto-infinity-throws-rangeerror.js
-intl402/Temporal/Duration/prototype/total/relativeto-sub-minute-offset.js
 intl402/Temporal/Instant/prototype/toLocaleString/dateStyle.js
-intl402/Temporal/Now/plainDateTimeISO/timezone-string-datetime.js
-intl402/Temporal/Now/zonedDateTimeISO/timezone-string-datetime.js
-intl402/Temporal/Now/zonedDateTimeISO/timezone-string.js
 intl402/Temporal/PlainDate/canonicalize-calendar.js
 intl402/Temporal/PlainDate/compare/exhaustive.js
 intl402/Temporal/PlainDate/compare/infinity-throws-rangeerror.js
@@ -1348,7 +1337,6 @@ intl402/Temporal/PlainDateTime/prototype/toString/calendarname-never.js
 intl402/Temporal/PlainDateTime/prototype/toString/calendarname-undefined.js
 intl402/Temporal/PlainDateTime/prototype/toString/calendarname-wrong-type.js
 intl402/Temporal/PlainDateTime/prototype/toString/options-undefined.js
-intl402/Temporal/PlainDateTime/prototype/toZonedDateTime/order-of-operations.js
 intl402/Temporal/PlainDateTime/prototype/until/adjusted-dates.js
 intl402/Temporal/PlainDateTime/prototype/until/canonicalize-calendar.js
 intl402/Temporal/PlainDateTime/prototype/until/chinese-calendar-dates.js
@@ -1489,23 +1477,18 @@ intl402/Temporal/ZonedDateTime/prototype/calendarId/basic.js
 intl402/Temporal/ZonedDateTime/prototype/equals/canonicalize-calendar.js
 intl402/Temporal/ZonedDateTime/prototype/equals/different-calendar-not-equal.js
 intl402/Temporal/ZonedDateTime/prototype/equals/infinity-throws-rangeerror.js
-intl402/Temporal/ZonedDateTime/prototype/hoursInDay/dst-less-than-hour.js
-intl402/Temporal/ZonedDateTime/prototype/hoursInDay/same-date-starts-twice.js
 intl402/Temporal/ZonedDateTime/prototype/inLeapYear/chinese-calendar-dates.js
 intl402/Temporal/ZonedDateTime/prototype/inLeapYear/dangi-calendar-dates.js
 intl402/Temporal/ZonedDateTime/prototype/monthCode/chinese-calendar-dates.js
 intl402/Temporal/ZonedDateTime/prototype/monthCode/dangi-calendar-dates.js
 intl402/Temporal/ZonedDateTime/prototype/monthsInYear/chinese-calendar-leap-days.js
 intl402/Temporal/ZonedDateTime/prototype/monthsInYear/dangi-calendar-leap-days.js
-intl402/Temporal/ZonedDateTime/prototype/round/same-date-starts-twice.js
 intl402/Temporal/ZonedDateTime/prototype/since/calendar-mismatch.js
 intl402/Temporal/ZonedDateTime/prototype/since/canonicalize-calendar.js
 intl402/Temporal/ZonedDateTime/prototype/since/chinese-calendar-dates.js
 intl402/Temporal/ZonedDateTime/prototype/since/dangi-calendar-dates.js
-intl402/Temporal/ZonedDateTime/prototype/since/dst-balancing-result.js
 intl402/Temporal/ZonedDateTime/prototype/since/infinity-throws-rangeerror.js
 intl402/Temporal/ZonedDateTime/prototype/since/leap-year-since.js
-intl402/Temporal/ZonedDateTime/prototype/startOfDay/same-date-starts-twice.js
 intl402/Temporal/ZonedDateTime/prototype/subtract/leap-month-chinese-numerical-months.js
 intl402/Temporal/ZonedDateTime/prototype/subtract/leap-month-dangi-numerical-months.js
 intl402/Temporal/ZonedDateTime/prototype/subtract/leap-month-hebrew-numerical-months.js
@@ -1526,7 +1509,6 @@ intl402/Temporal/ZonedDateTime/prototype/until/calendar-mismatch.js
 intl402/Temporal/ZonedDateTime/prototype/until/canonicalize-calendar.js
 intl402/Temporal/ZonedDateTime/prototype/until/chinese-calendar-dates.js
 intl402/Temporal/ZonedDateTime/prototype/until/dangi-calendar-dates.js
-intl402/Temporal/ZonedDateTime/prototype/until/dst-balancing-result.js
 intl402/Temporal/ZonedDateTime/prototype/until/infinity-throws-rangeerror.js
 intl402/Temporal/ZonedDateTime/prototype/until/leap-year-until.js
 intl402/Temporal/ZonedDateTime/prototype/with/chinese-calendar-dates.js

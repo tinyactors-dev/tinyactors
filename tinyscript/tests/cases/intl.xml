@@ -96,6 +96,8 @@ UTC
 2026-10-25T02:30:00+01:00[Europe/Berlin]
 P1DT1H
 2026-03-29T06:00:00+05:30[Asia/Kolkata] true
+0.08333333333333333 -0.08
+Europe/Berlin
 0</stdout></command>
     <command args="run tests/intl-zone.js"><stdout>America/New_York RangeError
 Asia/Kolkata RangeError

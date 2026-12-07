@@ -434,7 +434,10 @@ bool ta_intl_zone_rules(ta_tinyscript_executor *state, ta_bytes name, ta_binary6
     if (tag.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     double cache;
     if (!ta_intl_cache(state, &cache) || !ta_intl_field_get(state, &(ta_intl_field){cache, ta_intl_bytes(&tag)}, &rules->bits)) return false;
-    if (ta_tag_kind(rules->bits) != TA_VOID) return true;
+    /* Under the replay driver a lookup is journaled even when the rules are cached, as they are once
+     * the call is made again: it then reads its lookups, and what it journaled after them (Now's
+     * clock), in the order it first made them. */
+    if (ta_tag_kind(rules->bits) != TA_VOID && !ta_replay_journaling(state)) return true;
     /* Asked by calling the loader on the replay driver's frame, which parks for the host's answer. */
     if (!ta_ascii_value(state, ta_intl_bytes(&tag))) return false;
     ta_binary64 receiver = ta_pop_slot(state);

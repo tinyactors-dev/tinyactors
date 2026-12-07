@@ -24,6 +24,11 @@ export function main() {
       console.log(Temporal.PlainDateTime.from("2026-10-25T02:30").toZonedDateTime("europe/berlin", { disambiguation }).toString());
     console.log(zoned.until(zoned.add({ days: 1, hours: 1 }), { largestUnit: "days" }).toString());
     console.log(zoned.withTimeZone("Asia/Kolkata").toString(), zoned.equals(zoned.withTimeZone("EUROPE/BERLIN")));
+    // From the second 02:30 of the overlap, a day on is 24 hours and a day back 25.
+    const second = Temporal.ZonedDateTime.from("2026-10-25T02:30+01:00[Europe/Berlin]");
+    console.log(Temporal.Duration.from({ hours: 2 }).total({ unit: "days", relativeTo: second }),
+                Temporal.Duration.from({ hours: -2 }).total({ unit: "days", relativeTo: second }));
+    console.log(Temporal.Now.zonedDateTimeISO("Europe/Berlin").timeZoneId);
   } catch (error) {
     console.log("Temporal", error.name);
   }

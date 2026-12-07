@@ -763,7 +763,7 @@ bool ta_temporal_relative_to(ta_tinyscript_executor *state, ta_binary64 options,
         request.start_of_day = !parsed.has_time;
         request.behaviour = parsed.utc ? TA_BEHAVIOUR_EXACT : parsed.has_offset ? TA_BEHAVIOUR_OPTION : TA_BEHAVIOUR_WALL;
         request.offset = parsed.offset;
-        request.match_minutes = true;
+        request.match_minutes = !parsed.offset_sub_minute;
         request.local = (ta_iso_date_time){parsed.date, parsed.time};
     }
     if (!zoned) {
@@ -1161,6 +1161,7 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
                     return ta_temporal_range_error(state, "until and since in days or larger need the same time zone");
                 ta_zoned_difference difference = {slots->value.epoch, other.value.epoch, slots->zone, settings.largest, settings.rounding, NULL};
                 if (!ta_zoned_difference_rounded(state, &difference, &result)) return ta_temporal_range_error(state, "Date out of range");
+                settings.largest = TA_UNIT_HOUR; /* a day is not 24 hours here: the time part stays in hours */
                 break;
             }
             result.time = ta_wide_subtract(other.value.epoch, slots->value.epoch);
@@ -1183,7 +1184,7 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
             if (!ta_to_date_time(state, (ta_temporal_input){first, undefined}, &two) || !ta_temporal_options(state, options_value, &options)) return false;
             request.options = options;
             if (!ta_temporal_difference_settings(state, &request, &settings)) return false;
-            ta_relative_rounding relative = {one, ta_wide_of(0), settings.largest, settings.rounding, false, state, {TA_ZONE_UTC, 0}};
+            ta_relative_rounding relative = {one, ta_wide_of(0), settings.largest, settings.rounding, false, state, {TA_ZONE_UTC, 0}, {0}};
             if (!ta_date_time_difference_rounded(&two, &relative, &result)) return ta_temporal_range_error(state, "Date out of range");
             break;
         }
@@ -1205,7 +1206,7 @@ static bool ta_difference(ta_tinyscript_executor *state, const ta_temporal_opera
             if (year_month) result.date.weeks = result.date.days = 0;
             if (settings.rounding.unit != (year_month ? TA_UNIT_MONTH : TA_UNIT_DAY) || settings.rounding.increment != 1) {
                 ta_iso_date_time origin = {one, ta_midnight}, destination = {two, ta_midnight};
-                ta_relative_rounding relative = {origin, ta_iso_epoch_nanoseconds(&destination), settings.largest, settings.rounding, false, state, {TA_ZONE_UTC, 0}};
+                ta_relative_rounding relative = {origin, ta_iso_epoch_nanoseconds(&destination), settings.largest, settings.rounding, false, state, {TA_ZONE_UTC, 0}, {0}};
                 if (!ta_round_relative(&result, &relative, NULL)) return ta_temporal_range_error(state, "Date out of range");
             }
             if (since) ta_negate_internal(&result);
@@ -1250,8 +1251,11 @@ static bool ta_round(ta_tinyscript_executor *state, const ta_temporal_slots *slo
         /* Rounded within the day, between its start and the next day's, both valid instants. */
         ta_day_bounds bounds;
         if (!ta_day_bounds_of(state, slots, &bounds)) return false;
-        ta_wide progress = ta_wide_subtract(slots->value.epoch, bounds.start);
-        ta_wide rounded = ta_round_wide_positive(progress, ta_wide_subtract(bounds.end, bounds.start), rounding.mode);
+        ta_wide progress = ta_wide_subtract(slots->value.epoch, bounds.start), length = ta_wide_subtract(bounds.end, bounds.start);
+        /* A wall-clock time repeated after the next day has started (its midnight occurs twice)
+         * still rounds within its own day, to its start or its end. */
+        if (ta_wide_compare(progress, length) >= 0) progress = ta_wide_subtract(length, ta_wide_of(1));
+        ta_wide rounded = ta_round_wide_positive(progress, length, rounding.mode);
         return ta_make_zoned(state, ta_wide_add(bounds.start, rounded), slots->zone);
     }
     ta_iso_date_time rounded = ta_round_date_time(&local, &rounding);

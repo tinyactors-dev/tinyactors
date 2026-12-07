@@ -1171,6 +1171,9 @@ bool ta_replay_getter(ta_tinyscript_executor *state, const ta_getter_read *read,
  * cursor, or the request, which unwinds a restartable native; any other native refuses it. */
 typedef struct { ta_binary64 callee, receiver; const char *reason; } ta_replay_invocation;
 bool ta_replay_invoke(ta_tinyscript_executor *state, const ta_replay_invocation *call, ta_binary64 *value);
+/* Whether ta_replay_invoke would journal or read a call now: in a restartable native that has not
+ * closed its journal, or still has logged calls to read. native.c. */
+bool ta_replay_journaling(const ta_tinyscript_executor *state);
 /* Get(proxy, key) through the proxy's get trap, with the proxy as receiver, journaled as a getter
  * is; the key is a String or a Symbol, and the caller has checked that the trap's result needs no
  * invariant check. */
