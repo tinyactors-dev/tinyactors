@@ -577,7 +577,11 @@ static __attribute__((noinline)) bool ta_value_text(ta_tinyscript_executor *stat
     size_t room = arena->capacity - arena->used;
     *storage = (ta_buffer){arena->data + arena->used, room, 0};
     ta_binary64 original = value;
+    /* A restartable native's journal position: writing again converts the same objects again, so it
+     * reads the primitives the first writing logged rather than ask for each a second time. */
+    uint32_t cursor = state->replay ? state->replay->cursor : 0;
 again:;
+    if (state->replay) state->replay->cursor = cursor;
     ta_writer writer = {storage, false};
     ta_join_frame *frame = NULL;
     value = original;
