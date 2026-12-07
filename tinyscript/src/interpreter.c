@@ -2560,6 +2560,31 @@ static inline bool ta_bc_op_writes_dst(const ta_tinyscript_module *module, const
            module->functions[op->aux].type->result != TA_VOID;
 }
 
+/* A cell's or closure's handle and its payload of bytes, made as ta_store_object makes them, or
+ * NULL to leave the instruction to its intrinsic: while data is imported, or once the heap's gap
+ * falls below what the intrinsic's step would collect at. */
+typedef struct { uint8_t kind; size_t bytes; uint32_t id; } ta_bc_new_object;
+
+static inline void *ta_bc_new_object_at(ta_hot_state *hot, size_t collect_below, ta_bc_new_object *made)
+{
+    size_t gap = hot->managed.capacity - hot->managed.used;
+    if (__builtin_expect(hot->importing_data || gap < collect_below || gap < made->bytes + sizeof(ta_object) + 16u ||
+                         (hot->free_head == 0 && hot->object_count >= TA_IMAGE_BASE - 1u), 0)) return NULL;
+    void *payload = hot->managed.data + hot->managed.used;
+    if (made->bytes) {
+        size_t addr = (size_t)(uintptr_t)payload;
+        size_t pad = (_Alignof(ta_closure) - (addr & (_Alignof(ta_closure) - 1u))) & (_Alignof(ta_closure) - 1u);
+        payload = hot->managed.data + hot->managed.used + pad;
+        hot->managed.used += pad + made->bytes;
+    }
+    uint32_t id = hot->free_head;
+    if (id) hot->free_head = hot->objects[-(ptrdiff_t)id].value.next_free;
+    else { hot->managed.capacity -= sizeof(ta_object); id = ++hot->object_count; }
+    hot->objects[-(ptrdiff_t)id] = (ta_object){.kind = made->kind};
+    made->id = id;
+    return payload;
+}
+
 /* instanceof's @@hasInstance lookup (TA_INTRINSIC_INSTANCE_METHOD) on a callable that is neither a
  * Proxy nor bound: a walk of its chain that reads no accessor, VOID where the ordinary method
  * applies. False leaves the operand to the intrinsic. */
@@ -3485,6 +3510,58 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 unsigned name = ta_type_name(ta_tag_kind(locals[ip->a].bits));
                 if (__builtin_expect(name != TA_NAME_COUNT, 1)) {
                     locals[ip->dst].number = (double)(TA_NAME_REFERENCE + (int32_t)name);
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_CELL_NEW: {
+                ta_bc_new_object made = {.kind = TA_OBJECT_CELL};
+                if (__builtin_expect(ta_bc_new_object_at(&invocation->hot, invocation->collect_below, &made) != NULL, 1)) {
+                    invocation->hot.objects[-(ptrdiff_t)made.id].value.cell = locals[ip->a].bits;
+                    locals[ip->dst].number = (double)made.id;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_CELL_INIT: {
+                ta_object *cell = ta_session_object_at(invocation, (uint32_t)(int32_t)locals[ip->a].number, TA_OBJECT_CELL);
+                if (__builtin_expect(cell != NULL && cell->value.cell == ta_tag_prefix(0), 1)) {
+                    cell->value.cell = locals[ip->b].bits;
+                    remaining -= cost;
+                    ++ip;
+                    continue;
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_CLOSURE_NEW: { /* A linked image makes its closures with its bridge (ta_link_imports). */
+                double function = locals[ip->a].number;
+                uint32_t capacity = (uint32_t)(int32_t)locals[ip->b].number;
+                if (__builtin_expect(invocation->module->imports[ip->aux] == TA_INTRINSIC_CLOSURE_NEW &&
+                                     ta_guest_function_reference(invocation, function) && capacity <= TA_MAX_LOCALS, 1)) {
+                    ta_bc_new_object made = {.kind = TA_OBJECT_CLOSURE, .bytes = sizeof(ta_closure) + capacity * sizeof(uint32_t)};
+                    ta_closure *closure = ta_bc_new_object_at(&invocation->hot, invocation->collect_below, &made);
+                    if (__builtin_expect(closure != NULL, 1)) {
+                        *closure = (ta_closure){.function = (uint32_t)function, .capacity = capacity};
+                        invocation->hot.objects[-(ptrdiff_t)made.id].value.closure = closure;
+                        locals[ip->dst].number = -(double)made.id;
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                }
+                goto slow_intrinsic;
+            }
+            case TA_BC_CLOSURE_CAPTURE: {
+                ta_closure *closure = ta_closure_at(invocation, locals[ip->a].number);
+                uint32_t cell = (uint32_t)(int32_t)locals[ip->b].number;
+                if (__builtin_expect(closure != NULL && closure->count < closure->capacity &&
+                                     ta_session_object_at(invocation, cell, TA_OBJECT_CELL) != NULL, 1)) {
+                    closure->cells[closure->count++] = cell;
+                    locals[ip->dst] = locals[ip->a];
                     remaining -= cost;
                     ++ip;
                     continue;

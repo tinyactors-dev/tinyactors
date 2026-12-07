@@ -517,6 +517,10 @@ static uint8_t ta_bc_intrinsic_opcode(uint32_t intrinsic)
         case TA_INTRINSIC_VALUE_TYPEOF: return TA_BC_VALUE_TYPEOF;
         case TA_INTRINSIC_INSTANCE_METHOD: return TA_BC_INSTANCE_METHOD;
         case TA_INTRINSIC_ORDINARY_INSTANCE: return TA_BC_ORDINARY_INSTANCE;
+        case TA_INTRINSIC_CELL_NEW: return TA_BC_CELL_NEW;
+        case TA_INTRINSIC_CELL_INIT: return TA_BC_CELL_INIT;
+        case TA_INTRINSIC_CLOSURE_NEW: return TA_BC_CLOSURE_NEW;
+        case TA_INTRINSIC_CLOSURE_CAPTURE: return TA_BC_CLOSURE_CAPTURE;
         default: return 0;
     }
 }
