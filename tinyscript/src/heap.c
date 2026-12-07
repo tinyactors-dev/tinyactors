@@ -238,7 +238,7 @@ static void ta_trace_children(ta_heap_trace *trace, const ta_object *object)
                         ta_mark_literal(trace, shape->keys[i].value);
             break;
         }
-        case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: case TA_OBJECT_BIGINT: case TA_OBJECT_STRING: case TA_OBJECT_NAMESPACE: break;
+        case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE: case TA_OBJECT_BIGINT: case TA_OBJECT_STRING: case TA_OBJECT_NAMESPACE: case TA_OBJECT_SHARED: break;
     }
 }
 
@@ -342,7 +342,7 @@ static bool ta_object_spans(ta_move_plan *p, const ta_object *obj)
         }
         case TA_OBJECT_ITERATOR: return ta_span(p, (ta_heap_span){.data = obj->value.iterator, .bytes = sizeof(ta_iterator), .align = _Alignof(ta_iterator)});
         case TA_OBJECT_SYMBOL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_CELL: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE:
-        case TA_OBJECT_NAMESPACE: case TA_OBJECT_PROXY: return true;
+        case TA_OBJECT_NAMESPACE: case TA_OBJECT_PROXY: case TA_OBJECT_SHARED: return true;
     }
     return false;
 }
@@ -465,7 +465,7 @@ static void ta_fix_object(const ta_move_plan *p, ta_object *o)
             }
             break;
         case TA_OBJECT_SYMBOL: case TA_OBJECT_CELL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE:
-        case TA_OBJECT_NAMESPACE: case TA_OBJECT_PROXY: break;
+        case TA_OBJECT_NAMESPACE: case TA_OBJECT_PROXY: case TA_OBJECT_SHARED: break;
     }
 }
 
@@ -638,7 +638,7 @@ static size_t ta_object_bound(size_t used, const ta_object *obj)
         case TA_OBJECT_ITERATOR:
             return ta_align_size(used, (ta_copy_span){sizeof(ta_iterator), _Alignof(ta_iterator)});
         case TA_OBJECT_SYMBOL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_CELL: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE:
-        case TA_OBJECT_NAMESPACE: case TA_OBJECT_PROXY: return used;
+        case TA_OBJECT_NAMESPACE: case TA_OBJECT_PROXY: case TA_OBJECT_SHARED: return used;
     }
     return used;
 }
@@ -779,7 +779,7 @@ static void ta_copy_live_object(ta_copy_cursor *cursor, ta_object *o)
             break;
         }
         case TA_OBJECT_SYMBOL: case TA_OBJECT_ACCESSOR: case TA_OBJECT_CELL: case TA_OBJECT_WEAK_REF: case TA_OBJECT_FREE:
-        case TA_OBJECT_NAMESPACE: case TA_OBJECT_PROXY: break;
+        case TA_OBJECT_NAMESPACE: case TA_OBJECT_PROXY: case TA_OBJECT_SHARED: break;
     }
 }
 
@@ -865,6 +865,19 @@ static void ta_relocate_object(const ta_relocate_state *state, ta_object *o)
     }
 }
 
+/* Gives each dead TA_OBJECT_SHARED handle's block back to the host, over every handle the heap had
+ * (those above live_high too, which the sweep cuts off), before the sweep overwrites them. Reads
+ * only handle slots, which never move. A heap that never held shared memory pays one test. */
+static void ta_release_dead_shared(const ta_heap_trace *trace)
+{
+    const ta_tinyscript_shared_memory *shared = trace->heap.shared;
+    if (__builtin_expect(!shared, 1)) return;
+    for (uint32_t i = trace->heap.count; i > 0; --i) {
+        const ta_object *o = trace->heap.end - i;
+        if (o->kind == TA_OBJECT_SHARED && !trace->marked[i - 1]) shared->release(shared->context, o->value.shared);
+    }
+}
+
 static bool ta_heap_copy_out(ta_heap_trace *trace, uint8_t *write, uint8_t *target)
 {
     ta_heap *heap = &trace->heap;
@@ -896,6 +909,7 @@ static bool ta_heap_copy_out(ta_heap_trace *trace, uint8_t *write, uint8_t *targ
     ta_relocate_state relocate = {heap, write - target};
     if (heap->symbols) ta_relocate_table(&relocate, ta_staged_ptr(&relocate, heap->symbols));
     uint32_t high = trace->live_high;
+    ta_release_dead_shared(trace);
     heap->free_head = 0;
     for (uint32_t i = high; i > 0; --i) {
         ta_object *o = heap->end - i;
@@ -955,6 +969,7 @@ bool ta_heap_apply(ta_heap_trace *trace, uint8_t *destination)
     heap->symbols = ta_moved(p, heap->symbols);
     if (heap->symbols) ta_fix_table(p, heap->symbols);
     uint32_t high = trace->live_high;
+    ta_release_dead_shared(trace);
     heap->free_head = 0;
     for (uint32_t i = high; i > 0; --i) {
         ta_object *o = heap->end - i;

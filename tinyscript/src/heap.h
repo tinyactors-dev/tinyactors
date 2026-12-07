@@ -27,6 +27,9 @@ typedef struct {
     ta_heap_block pinned; /* Payloads a young collection leaves in place (ta_heap_keep_pinned). */
     ta_heap_literal_range *literals; /* The executor's code compiled at run time, if any. */
     uint32_t literal_count;
+    /* A session that has held shared memory: the sweep releases each dead TA_OBJECT_SHARED handle's
+     * block to it (d-shared-memory). NULL for every other heap. */
+    const ta_tinyscript_shared_memory *shared;
 } ta_heap;
 
 /* Each entry describes an actual allocation, never a borrowed slice. Shared

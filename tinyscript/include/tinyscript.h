@@ -141,9 +141,44 @@ typedef struct {
     void (*release)(void *context, void *pointer, size_t size);
 } ta_tinyscript_allocator;
 
+/* A block of memory SharedArrayBuffers in many realms, on many host threads, view at once: the
+ * host's. data holds max_length bytes, zero when the block is made, 8-aligned, at an address that
+ * stays until the host frees the block after its last reference is released. length is the current
+ * byte length: once the block is shared the engine reads it, and grow() raises it, only with
+ * sequentially consistent atomic operations, and so must the host. id is the host's name for the
+ * block in frames (host protocol v2's shared type). growable: made with maxByteLength. */
+typedef struct {
+    uint8_t *data;
+    size_t max_length;
+    size_t length;
+    uint64_t id;
+    uint32_t growable;
+} ta_tinyscript_shared_block;
+
+/* What new SharedArrayBuffer(length[, {maxByteLength}]) asks for; max_length is length when it is
+ * not growable. */
+typedef struct { size_t length, max_length; uint32_t growable; } ta_tinyscript_shared_request;
+
+/* The shared memory the host lends an executor. The callbacks run on the calling realm's thread,
+ * may run on several threads at once, and must not call the engine. */
+typedef struct {
+    void *context;
+    /* A new block holding one reference for the engine, or NULL: the guest gets a RangeError. */
+    ta_tinyscript_shared_block *(*create)(void *context, const ta_tinyscript_shared_request *request);
+    /* The block id names in a value the host gives a realm: one more reference, or NULL (the value
+     * is refused as INVALID). */
+    ta_tinyscript_shared_block *(*open)(void *context, uint64_t id);
+    /* One reference the engine took back: its SharedArrayBuffer was collected, or its realm closed,
+     * or the value that opened it was refused. Called from inside a collection. */
+    void (*release)(void *context, ta_tinyscript_shared_block *block);
+} ta_tinyscript_shared_memory;
+
 typedef struct {
     ta_tinyscript_buffer workspace;    /* The executor's own storage; retained. */
     ta_tinyscript_allocator allocator; /* Optional: the heaps of realms opened without a workspace. */
+    /* Optional: SharedArrayBuffer's memory. Without create, new SharedArrayBuffer is UNSUPPORTED,
+     * and a value naming a block is INVALID. */
+    ta_tinyscript_shared_memory shared;
     /* The most bytes of compiled code the executor keeps for the tinyscript:compiler import, from
      * its allocator: entries no session can reach are evicted, least recently used first. Zero, or
      * no allocator: compiling at run time is unsupported. */

@@ -483,7 +483,7 @@ typedef struct {
 
 typedef struct { ta_binary64 get, set; } ta_accessor_descriptor;
 
-typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_LAYOUT, TA_OBJECT_BOUND_FUNCTION, TA_OBJECT_ACCESSOR, TA_OBJECT_FREE, TA_OBJECT_NAMESPACE, TA_OBJECT_PROXY } ta_object_kind;
+typedef enum { TA_OBJECT_BIGINT, TA_OBJECT_STRING, TA_OBJECT_TABLE, TA_OBJECT_ARRAY, TA_OBJECT_ITERATOR, TA_OBJECT_SYMBOL, TA_OBJECT_RECORD, TA_OBJECT_CELL, TA_OBJECT_CLOSURE, TA_OBJECT_WEAK_REF, TA_OBJECT_LAYOUT, TA_OBJECT_BOUND_FUNCTION, TA_OBJECT_ACCESSOR, TA_OBJECT_FREE, TA_OBJECT_NAMESPACE, TA_OBJECT_PROXY, TA_OBJECT_SHARED } ta_object_kind;
 
 /* A handle's slot: its kind and its payload. */
 typedef struct {
@@ -510,6 +510,9 @@ typedef struct {
         uint32_t next_free;
         uint32_t namespace_index; /* The module's namespace descriptor (d-namespace-object). */
         struct { ta_binary64 target, handler; } proxy; /* A Proxy's [[ProxyTarget]] and [[ProxyHandler]] (null once revoked). */
+        /* A shared memory block the host lent (d-shared-memory): one reference, released when the
+         * handle dies or the realm closes. Its bytes lie outside the heap and never move. */
+        ta_tinyscript_shared_block *shared;
     } value;
 } ta_object;
 
@@ -580,6 +583,7 @@ typedef struct {
     ta_object *objects;
     uint32_t object_count, free_head;
     bool importing_data, has_read_only_fields, has_read_only_index, has_guest_accessors, builtins_patched, has_overrides, has_proxies;
+    bool has_shared; /* The session has held a TA_OBJECT_SHARED handle: collections and close release them. */
     uint32_t read_only_mask; /* 32-bit filter over session read-only keys (ta_key_hash & 31). */
     const ta_record *root; /* Object.prototype: changed only through ta_writable_record. */
     ta_arena managed;
@@ -1563,6 +1567,11 @@ ta_byte_box *ta_byte_array_at(const ta_tinyscript_executor *state, ta_binary64 v
  * writing its elements gives (IsTypedArrayOutOfBounds, IsDetachedBuffer). */
 bool ta_detached_view(const ta_tinyscript_executor *state, ta_binary64 value);
 bool ta_detached_error(ta_tinyscript_executor *state);
+/* A shared memory block as a new TA_OBJECT_SHARED handle holding the reference the caller took,
+ * pushed; the session is marked as holding shared memory (d-shared-memory). ta_release_shared gives
+ * a handle's block back when the handle is TA_OBJECT_SHARED, and does nothing otherwise. */
+bool ta_new_shared(ta_tinyscript_executor *state, ta_tinyscript_shared_block *block);
+void ta_release_shared(ta_tinyscript_executor *state, uint32_t id);
 bool ta_immutable_error(ta_tinyscript_executor *state);
 /* A new Uint8Array of length zero bytes with the prototype (Uint8Array.prototype when it is not an
  * object), pushed; its record, or NULL when it failed (a RangeError for a length out of range). */

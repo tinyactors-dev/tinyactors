@@ -215,6 +215,7 @@ static void ta_keep(const ta_tinyscript_executor *executor, ta_tinyscript_invoca
         .protocol_v2 = executor->protocol == 2,
         .builtins_patched = hot->builtins_patched,
         .has_proxies = hot->has_proxies,
+        .has_shared = hot->has_shared,
         .has_read_only_index = hot->has_read_only_index};
 }
 
@@ -241,6 +242,7 @@ static void ta_unkeep(ta_tinyscript_executor *executor, ta_tinyscript_invocation
     hot->has_guest_accessors = kept->flags & TA_KEPT_GUEST_ACCESSORS;
     hot->builtins_patched = kept->builtins_patched;
     hot->has_proxies = kept->has_proxies;
+    hot->has_shared = kept->has_shared;
     hot->has_overrides = kept->overrides != 0;
     hot->image_top = module->image.top;
     hot->image_count = module->image.count;
@@ -599,7 +601,9 @@ ta_tinyscript_status ta_tinyscript_open_executor(const ta_tinyscript_executor_re
 {
     if (!executor) return TA_TINYSCRIPT_INVALID;
     *executor = NULL;
-    if (!request || !request->workspace.data || !request->allocator.allocate != !request->allocator.release)
+    const ta_tinyscript_shared_memory *shared = request ? &request->shared : NULL;
+    if (!request || !request->workspace.data || !request->allocator.allocate != !request->allocator.release ||
+        !shared->create != !shared->open || !shared->create != !shared->release)
         return TA_TINYSCRIPT_INVALID;
     ta_arena arena = {request->workspace.data, request->workspace.capacity, 0, NULL};
     *executor = ta_executor_in(&arena);
@@ -607,6 +611,7 @@ ta_tinyscript_status ta_tinyscript_open_executor(const ta_tinyscript_executor_re
     (*executor)->rest_base = (*executor)->rest_top = arena.data + arena.used;
     (*executor)->rest_end = arena.data + arena.capacity;
     (*executor)->allocator = request->allocator;
+    (*executor)->shared = request->shared;
     (*executor)->compile_cache_bytes = request->allocator.allocate ? request->compile_cache_bytes : 0;
     /* Two frames per guest call (the callee's and the call's return). */
     uint32_t depth = request->max_call_depth;
@@ -794,9 +799,38 @@ ta_tinyscript_status ta_tinyscript_close_executor(ta_tinyscript_executor *execut
     return TA_TINYSCRIPT_OK;
 }
 
+void ta_release_shared(ta_tinyscript_executor *state, uint32_t id)
+{
+    const ta_object *object = state->hot.objects - id;
+    if (object->kind == TA_OBJECT_SHARED) state->shared.release(state->shared.context, object->value.shared);
+}
+
+bool ta_new_shared(ta_tinyscript_executor *state, ta_tinyscript_shared_block *block)
+{
+    state->hot.has_shared = true;
+    return ta_store_object(state, (ta_object){.kind = TA_OBJECT_SHARED, .value.shared = block});
+}
+
+/* Whether a session has held shared memory, read where its state lies: the executor while it is
+ * current, its parked copy, or what it keeps at rest. */
+static bool ta_session_has_shared(const ta_tinyscript_invocation *realm)
+{
+    if (realm->executor->current == realm) return realm->executor->hot.has_shared;
+    if (realm->parked) return ((const ta_hot_state *)(const void *)realm->parked_at)->has_shared;
+    return realm->kept.has_shared;
+}
+
 ta_tinyscript_status ta_tinyscript_close_realm(ta_tinyscript_invocation *realm)
 {
     if (!realm) return TA_TINYSCRIPT_INVALID;
+    /* Every shared block the session still holds goes back to the host first; a session that cannot
+     * be swapped in to read its handles stays open (LIMIT). */
+    if (ta_session_has_shared(realm)) {
+        ta_tinyscript_executor *state = ta_swap_in(realm);
+        if (!state) return TA_TINYSCRIPT_LIMIT;
+        for (uint32_t id = state->hot.object_count; id > 0; --id) ta_release_shared(state, id);
+        state->hot.has_shared = false;
+    }
     ta_tinyscript_executor *executor = realm->executor;
     if (executor->realms) --executor->realms;
     if (executor->linked) ta_linked_forget(executor, realm);
@@ -1369,11 +1403,18 @@ static ta_tinyscript_status ta_import_cbor(ta_tinyscript_executor *realm, ta_cbo
     ta_arena frames = {scratch.data ? scratch.data : &empty, scratch.capacity, 0, NULL};
     ta_tinyscript_status status = ta_cbor_tree(realm, (ta_cbor_parse){message, frames}, value);
     realm->hot.importing_data = false;
+    /* A refused import gives back the shared blocks it opened: in handles past the old count, or
+     * reused from the free list (d-shared-memory). */
+    if (status != TA_TINYSCRIPT_OK && realm->hot.has_shared)
+        for (uint32_t id = realm->hot.object_count; id > count; --id) ta_release_shared(realm, id);
     for (uint32_t id = free_head; id != realm->hot.free_head;) {
         ta_object *item = realm->hot.objects - id;
         uint32_t next = item->kept_next;
         item->kept_next = 0;
-        if (status != TA_TINYSCRIPT_OK) *item = (ta_object){.kind = TA_OBJECT_FREE, .value.next_free = next};
+        if (status != TA_TINYSCRIPT_OK) {
+            if (realm->hot.has_shared) ta_release_shared(realm, id);
+            *item = (ta_object){.kind = TA_OBJECT_FREE, .value.next_free = next};
+        }
         id = next;
     }
     if (status != TA_TINYSCRIPT_OK) {
@@ -1745,6 +1786,9 @@ static ta_tinyscript_status ta_executor_read_globals(ta_tinyscript_executor *rea
         (request->refused && request->refused->capacity && !request->refused->data)) return TA_TINYSCRIPT_INVALID;
     /* A promise an in-flight async request holds is no state a snapshot can carry. */
     if (realm->pending_requests) return TA_TINYSCRIPT_INVALID;
+    /* Nor a shared memory block, which other sessions write: a session that has held one stays
+     * resident (d-shared-memory). */
+    if (realm->hot.has_shared) return TA_TINYSCRIPT_INVALID;
     ta_globals_records records = ta_session_globals(realm);
     bool written[TA_GLOBALS_PARTS];
     unsigned parts = 0;
@@ -2301,7 +2345,8 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
 bool ta_collect_paused(ta_tinyscript_executor *state, ta_buffer scratch, ta_tinyscript_collection *result)
 {
     ta_heap heap = {.payload = state->hot.managed, .end = state->hot.objects, .count = state->hot.object_count,
-        .free_head = state->hot.free_head, .root = state->hot.root, .symbols = state->symbols};
+        .free_head = state->hot.free_head, .root = state->hot.root, .symbols = state->symbols,
+        .shared = state->hot.has_shared ? &state->shared : NULL};
     const ta_arena_spill *spill = state->hot.managed.spill;
     if (spill && state->overflow.blocks) {
         uint32_t blocks = 0;

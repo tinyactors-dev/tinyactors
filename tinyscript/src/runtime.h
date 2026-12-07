@@ -407,6 +407,7 @@ struct ta_tinyscript_executor {
         struct { const ta_prepared_function *function; uint32_t instruction; } below[TA_ERROR_SITE_FRAMES];
     } thrown;
     ta_tinyscript_allocator allocator; /* The heaps of realms opened without a workspace. */
+    ta_tinyscript_shared_memory shared; /* SharedArrayBuffer's blocks (d-shared-memory); create NULL: none. */
     /* Code compiled at run time: its cache, from the allocator at the first compile (NULL before),
      * and the executor request's compile_cache_bytes (zero without an allocator). */
     ta_linked_cache *linked;
@@ -562,6 +563,7 @@ typedef struct {
     bool protocol_v2 : 1; /* The session speaks host protocol version 2. */
     bool builtins_patched : 1; /* A global or built-in namespace record was written. */
     bool has_proxies : 1; /* At least one Proxy has been constructed in this session. */
+    bool has_shared : 1; /* The session has held a shared memory block (d-shared-memory). */
     bool has_read_only_index : 1; /* At least one numeric index (or boxed string) became read-only. */
 } ta_session_kept;
 
