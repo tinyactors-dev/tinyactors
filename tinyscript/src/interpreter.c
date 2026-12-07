@@ -5000,6 +5000,18 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 goto slow_intrinsic;
             }
             case TA_BC_CALL_INTRINSIC:
+                /* Two string registers joined (string += string): in place while the heap has room. */
+                if (invocation->module->imports[ip->aux] == TA_INTRINSIC_STRING_CONCAT) {
+                    ta_bc_binary_op op = {.left = ta_pack_value(TA_STRING, locals[ip->a].number),
+                                          .right = ta_pack_value(TA_STRING, locals[ip->b].number)};
+                    if (ta_bc_string_add(invocation, &op) > 0) {
+                        locals[ip->dst].number = ta_unpack_scalar(op.result);
+                        remaining -= cost;
+                        ++ip;
+                        continue;
+                    }
+                }
+                /* fall through */
             slow_intrinsic: {
                 ta_bc_step step = {.frame = frame, .ip = ip, .remaining = remaining, .fuel = fuel};
                 ta_bc_step_result res = ta_bc_intrinsic_slow(invocation, &step);
