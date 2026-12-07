@@ -411,6 +411,8 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
             return ta_box_object(state, receiver, TA_BOX_TO_OBJECT);
         }
         case TA_NATIVE_ERROR_TOSTRING:
+            if (!ta_object_type(ta_tag_kind(receiver.bits)))
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Error.prototype.toString requires an object receiver");
             if (!record) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
             if (!ta_value_string(state, ta_pack_value(TA_ERROR_TEXT, record->identity))) return false;
             return ta_push_slot(state, ta_pack_value(TA_STRING, ta_pop(state)));

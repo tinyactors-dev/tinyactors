@@ -806,12 +806,10 @@ built-ins/DisposableStack/prototype/use/throws-if-value-missing-Symbol.dispose.j
 built-ins/DisposableStack/prototype/use/throws-if-value-not-object.js
 built-ins/DisposableStack/undefined-newtarget-throws.js
 
-# built-ins/Error: 7 failing (runtime-error 7); most often execution trapped or output failed
+# built-ins/Error: 5 failing (runtime-error 5); most often execution trapped or output failed
 built-ins/Error/cause_abrupt.js
 built-ins/Error/constructor.js
 built-ins/Error/error-message-tostring-toprimitive.js
-built-ins/Error/prototype/toString/called-as-function.js
-built-ins/Error/prototype/toString/invalid-receiver.js
 built-ins/Error/prototype/toString/tostring-get-throws.js
 built-ins/Error/prototype/toString/tostring-message-throws-toprimitive.js
 
@@ -1155,7 +1153,7 @@ built-ins/NativeErrors/nativeerror-tostring-message-throws-toprimitive.js
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 138 failing (runtime-error 138); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Object: 139 failing (runtime-error 139); most often unsupported runtime operation: converting an object whose conversion method is guest code, where no guest frame runs it
 built-ins/Object/defineProperties/15.2.3.7-6-a-142.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-143.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-144.js
@@ -1176,6 +1174,7 @@ built-ins/Object/defineProperty/15.2.3.6-4-149.js
 built-ins/Object/defineProperty/15.2.3.6-4-150.js
 built-ins/Object/defineProperty/15.2.3.6-4-151.js
 built-ins/Object/defineProperty/coerced-P-grow.js
+built-ins/Object/defineProperty/coerced-P-shrink.js
 built-ins/Object/entries/observable-operations.js
 built-ins/Object/freeze/abrupt-completion.js
 built-ins/Object/freeze/proxy-no-ownkeys-returned-keys-order.js

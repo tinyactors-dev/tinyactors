@@ -9,8 +9,10 @@ bool ta_compute_property_key(ta_tinyscript_executor *state, ta_binary64 value, t
 {
     uint8_t kind = ta_tag_kind(value.bits);
     if (kind == TA_RECORD) {
+        /* A refused guest conversion method or a thrown error stays as it is. */
         if (!ta_record_primitive(state, &value, TA_HINT_STRING))
-            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert object to a property key");
+            return state->hot.status == TA_TINYSCRIPT_UNSUPPORTED || state->hot.pending_error ? false :
+                ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert object to a property key");
         kind = ta_tag_kind(value.bits);
     }
     if (kind == TA_NUMBER) { *key = ta_index_key(value.number); return true; }

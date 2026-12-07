@@ -170,6 +170,7 @@ bool ta_array_like_length(ta_tinyscript_executor *state, ta_binary64 receiver, u
         ta_key key = ta_fixed_key(TA_FIELD_LENGTH);
         ta_binary64 field = ta_pack_value(TA_VOID, 0);
         ta_record_lookup(state, (ta_record_key){record, &key}, &field.bits);
+        if (ta_tag_kind(field.bits) == TA_ACCESSOR) return ta_unsupported(state, "a built-in reading a length getter");
         double n;
         if (!ta_require_number(state, field, &n)) return false;
         *length = !(n > 0) ? 0 : n >= 9007199254740991.0 ? UINT64_C(9007199254740991) : (uint64_t)n;
