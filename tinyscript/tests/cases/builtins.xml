@@ -333,6 +333,10 @@ export function main() {
   <description>tests/array-species-copy.js runs and prints what it should: slice, splice and concat with a subclass's or another species, a Proxy receiver whose traps run, a length getter and converted positions, the TypeErrors of a bad constructor and a frozen result, and a long copy in bounded steps.</description>
   <command args="run tests/array-species-copy.js"><stdout>0</stdout></command>
   </case>
+  <case id="buffer-species">
+  <description>tests/buffer-species.js runs and prints what it should: subarray and ArrayBuffer slice with a subclass's or another species, the start converted before the constructor is read, the species' arguments, and the TypeErrors of a species answering the same, a short or no buffer, or another content type.</description>
+  <command args="run tests/buffer-species.js"><stdout>0</stdout></command>
+  </case>
   <case id="array-sort-guest">
   <description>tests/array-sort-guest.js runs and prints what it should: sort and toSorted without a comparator keying objects by their guest toString once each, an index's and a prototype's getter and setter, a comparator's object answer, a Symbol's TypeError, a hole made non-configurable, and a long list in bounded steps.</description>
   <command args="run tests/array-sort-guest.js"><stdout>0</stdout></command>

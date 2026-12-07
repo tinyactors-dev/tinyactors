@@ -1632,6 +1632,10 @@ ta_byte_box *ta_byte_array_at(const ta_tinyscript_executor *state, ta_binary64 v
 /* IsTypedArrayFixedLength: false for a length-tracking view, and for a view over a resizable
  * ArrayBuffer (a growable SharedArrayBuffer cannot shrink, so a fixed view over one is fixed). */
 bool ta_typed_fixed_length(const ta_tinyscript_executor *state, ta_binary64 value);
+/* The ArrayBuffer or SharedArrayBuffer a value is, or NULL. */
+ta_buffer_box *ta_buffer_at(const ta_tinyscript_executor *state, ta_binary64 value);
+/* Makes the ArrayBuffer of a typed array's store when the view has none yet; nothing is left pushed. */
+bool ta_view_buffer(ta_tinyscript_executor *state, ta_binary64 view);
 /* Whether a value is a typed array whose ArrayBuffer is detached, and the TypeError reading or
  * writing its elements gives (IsTypedArrayOutOfBounds, IsDetachedBuffer). */
 bool ta_detached_view(const ta_tinyscript_executor *state, ta_binary64 value);

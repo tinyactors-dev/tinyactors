@@ -248,7 +248,7 @@ bool ta_typed_fixed_length(const ta_tinyscript_executor *state, ta_binary64 valu
 
 /* The ArrayBuffer or SharedArrayBuffer a value is, or NULL. A SharedArrayBuffer's length is read
  * from its block again, which another session may have grown. */
-static ta_buffer_box *ta_buffer_at(const ta_tinyscript_executor *state, ta_binary64 value)
+ta_buffer_box *ta_buffer_at(const ta_tinyscript_executor *state, ta_binary64 value)
 {
     if (ta_tag_kind(value.bits) != TA_RECORD) return NULL;
     ta_object *object = ta_object_at(state, ta_unpack_scalar(value), TA_OBJECT_RECORD);
@@ -309,7 +309,7 @@ static uint32_t ta_new_buffer(ta_tinyscript_executor *state, ta_buffer_shape sha
 
 /* Makes the ArrayBuffer of a typed array's store when the view has none yet: it views the whole
  * store. Nothing is left pushed. */
-static bool ta_view_buffer(ta_tinyscript_executor *state, ta_binary64 view)
+bool ta_view_buffer(ta_tinyscript_executor *state, ta_binary64 view)
 {
     ta_byte_box *box = ta_byte_array_at(state, view);
     if (box->buffer) return true;
