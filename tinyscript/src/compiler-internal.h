@@ -146,8 +146,8 @@ typedef struct ta_dynamic_import {
      * lacks; TA_IMPORT_COMPUTED: a specifier that is not a string literal, resolved when it runs
      * among the program's modules (ta_computed_import_targets). */
     uint32_t namespace;
-    /* The type its options name (an object literal's): 0 none, 1 "json", 2 "text"; the namespace is
-     * then the JSON or text module's. */
+    /* The type its options name (an object literal's): 0 none, 1 "json", 2 "text", 3 "bytes"; the
+     * namespace is then the JSON, text or bytes module's. */
     uint8_t type;
 } ta_dynamic_import;
 

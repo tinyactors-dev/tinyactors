@@ -553,6 +553,20 @@ export async function main() {
 }</file>
     <command args="run receipts/main.js"><stdout>["Order \"{id}\" \\ paid\nTotal: 12 €\n",["default"],"MIT\n","import template from \"./template.txt\" with { type: \"text\" };",true]</stdout></command>
   </case>
+  <case id="import-bytes">
+    <description>An import with { type: "bytes" } of any file is a module whose default export is a Uint8Array of the file's bytes over an immutable ArrayBuffer, every byte kept (the case's files end in a line break). A static import and an import() of the same file share one module.</description>
+    <file name="receipts/logo.txt">€ 12</file>
+    <file name="receipts/line.bin"/>
+    <file name="receipts/main.js">import logo from "./logo.txt" with { type: "bytes" };
+import line from "./line.bin" with { type: "bytes" };
+export async function main() {
+  const again = await import("./logo.txt", { with: { type: "bytes" } });
+  let resized = false;
+  try { logo.buffer.resize(0); resized = true; } catch (error) { resized = error instanceof TypeError ? "TypeError" : error; }
+  return [Array.from(logo), logo.buffer.immutable, line.length, line.buffer.immutable, again.default === logo, resized];
+}</file>
+    <command args="run receipts/main.js"><stdout>[[226,130,172,32,49,50,10],true,1,true,true,"TypeError"]</stdout></command>
+  </case>
   <case id="import-source-call">
     <description>import.source() converts its specifier when it is called, then rejects: with a SyntaxError for a module of the program (a source text module has no source phase), with a TypeError for a specifier that names none, and with the conversion's own error when that throws.</description>
     <file name="phases/plugin.js">export const plugin = 1;</file>
