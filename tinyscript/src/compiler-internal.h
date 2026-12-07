@@ -158,6 +158,9 @@ typedef struct {
      * those awaiting ones being settled by then, and the function holding its steps, which both
      * evaluators call (ta_deferred_evaluators). 0 elsewhere. */
     uint32_t synchronous, steps;
+    /* A module in an import cycle of async evaluators: one-based, the member whose evaluator records
+     * the member the cycle was entered at (ta_async_cycles); 0 elsewhere. */
+    uint32_t async_cycle;
     bool eager; /* The start evaluates it: the entry's imports reach it (ta_plan_async_start). */
     /* An eager one's place in the start's order (one-based, post-order) and the module its import
      * cycle was entered at (one-based; itself outside a cycle), whose evaluation ends the cycle's. */

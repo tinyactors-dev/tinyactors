@@ -1417,11 +1417,18 @@ static bool ta_import_helper(const ta_module_reader *reader)
 
 /* The evaluate helper: asyncEvaluate starts an async evaluator (a module with a top-level await, or
  * one waiting for such a module, ta_async_evaluators) once and hands every caller the same promise,
- * as dynamicImport does for an import() of one. Added only to a program that has such an evaluator. */
+ * as dynamicImport does for an import() of one. Added only to a program that has such an evaluator.
+ * An importer outside an import cycle of async evaluators calls cycleEvaluate with the cycle's
+ * (ta_async_cycles): the first member started is the cycle's root, whose promise it gets. */
 static const char ta_evaluate_helper_text[] =
     "export function asyncEvaluate(evaluate: any): any {\n"
     "  if (evaluate.promise === undefined) evaluate.promise = evaluate();\n"
     "  return evaluate.promise;\n"
+    "}\n"
+    "export function cycleEvaluate(evaluate: any, cycle: any): any {\n"
+    "  if (cycle.root === undefined) cycle.root = evaluate;\n"
+    "  asyncEvaluate(evaluate);\n"
+    "  return cycle.root.promise;\n"
     "}\n";
 
 bool ta_evaluate_helper(ta_compilation *compilation, ta_program *program)

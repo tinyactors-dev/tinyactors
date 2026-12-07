@@ -127,7 +127,6 @@ language/comments/S7.4_A6.js
 language/expressions/dynamic-import/custom-primitive.js
 language/expressions/dynamic-import/import-attributes/2nd-param-await-ident.js
 language/expressions/dynamic-import/import-attributes/2nd-param-with-enumeration-enumerable.js
-language/expressions/dynamic-import/import-fulfilled-member-of-errored-cycle.js
 language/expressions/dynamic-import/usage-from-eval.js
 language/expressions/in/private-field-rhs-await-absent.js
 
@@ -138,7 +137,6 @@ language/identifiers/start-unicode-10.0.0-class.js
 # language/import: 19 failing (runtime-error 14, unsupported 5); most often unsupported runtime operation
 language/import/dup-bound-names.js
 language/import/import-defer/errors/module-throws/defer-import-after-evaluation.js
-language/import/import-defer/evaluation-top-level-await/async-cycle-dependency-of-deferred-module/main.js
 language/import/import-defer/evaluation-triggers/ignore-exported-then-super-property-define.js
 language/import/import-defer/evaluation-triggers/ignore-exported-then-super-property-set-exported.js
 language/import/import-defer/evaluation-triggers/ignore-not-exported-then-super-property-define.js

@@ -1204,16 +1204,22 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
                     awaited[1] = program->plans[dependency->cycle - 1].evaluator;
                 for (uint32_t which = 0; which < 2 && async && program->functions[evaluator - 1].async; ++which) {
                     if (awaited[which] == 0) continue;
-                    uint32_t helper = program->evaluate_helper ? ta_find_function(program, program->evaluate_helper - 1, ta_text("asyncEvaluate")) : UINT32_MAX;
+                    /* One in an import cycle of async evaluators this module is outside of: the
+                     * cycle's root's promise (ta_async_cycles). */
+                    uint32_t cycle = which == 0 && dependency->async_cycle && dependency->async_cycle != plan->async_cycle ?
+                        program->plans[dependency->async_cycle - 1].evaluator : 0;
+                    uint32_t helper = program->evaluate_helper ? ta_find_function(program, program->evaluate_helper - 1,
+                        cycle ? ta_text("cycleEvaluate") : ta_text("asyncEvaluate")) : UINT32_MAX;
                     uint32_t local = ta_frame_local(program->scratch, body->function, TA_DYNAMIC);
-                    uint32_t argument = ta_tree_evaluator_value(ir, program, awaited[which] - 1);
-                    if (helper == UINT32_MAX || local == UINT32_MAX || argument == 0 ||
+                    uint32_t arguments[2] = {ta_tree_evaluator_value(ir, program, awaited[which] - 1),
+                        cycle ? ta_tree_evaluator_value(ir, program, cycle - 1) : 1};
+                    if (helper == UINT32_MAX || local == UINT32_MAX || arguments[0] == 0 || arguments[1] == 0 ||
                         (first_started != UINT32_MAX && local != first_started + started_count)) return false;
                     if (first_started == UINT32_MAX) first_started = local;
                     ++started_count;
                     ta_ir_attach(ir, block, ta_ir_local_set(ir, (ta_ir_local_set_fields){.local = local, .variable = TA_DYNAMIC,
                         .value = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper, .type = TA_DYNAMIC,
-                            .arguments = {&argument, 1}})}));
+                            .arguments = {arguments, cycle ? 2u : 1u}})}));
                 }
                 if (async && program->functions[evaluator - 1].async) continue;
                 /* An eager one (ta_plan_async_start) the start has settled before this can run. */

@@ -1050,6 +1050,34 @@ globalThis.log.push("rates end");</file>
     <command args="run defer-tla/main.js"><stdout>["rates start","rates end","resolved","order",48]</stdout></command>
     <command args="run --target wasm-host defer-tla/main.js"><stdout>["rates start","rates end","resolved","order",48]</stdout></command>
   </case>
+  <case id="import-top-level-await-cycle">
+    <description>import() of modules in an import cycle whose members await at their top level: an edge back to a member still evaluating is not waited for, an importer outside the cycle waits for the member the cycle was entered at, and a later import() of another member settles with that member's error ([[CycleRoot]]). Bun agrees.</description>
+    <file name="tla-cycle/main.js">export async function main() {
+  globalThis.log = [];
+  let first, second;
+  try { await import("./checkout.js"); } catch (e) { first = e; }
+  try { await import("./invoice.js"); } catch (e) { second = e; }
+  return [...globalThis.log, first.message, first === second];
+}</file>
+    <file name="tla-cycle/checkout.js">import "./payment.js";
+import "./receipt.js";
+globalThis.log.push("checkout");</file>
+    <file name="tla-cycle/payment.js">import "./invoice.js";
+await 0;
+globalThis.log.push("payment");
+throw new Error("declined");</file>
+    <file name="tla-cycle/invoice.js">import "./order.js";
+await 0;
+globalThis.log.push("invoice");</file>
+    <file name="tla-cycle/order.js">import "./payment.js";
+await 0;
+globalThis.log.push("order");</file>
+    <file name="tla-cycle/receipt.js">import "./order.js";
+await 0;
+globalThis.log.push("receipt");</file>
+    <command args="run tla-cycle/main.js"><stdout>["order","invoice","payment","declined",true]</stdout></command>
+    <command args="run --target wasm-host tla-cycle/main.js"><stdout>["order","invoice","payment","declined",true]</stdout></command>
+  </case>
   <case id="script-imports-itself">
     <description>A Script whose import() names its own file gets a module of the same text, evaluated once as a module of its own: the text runs twice, as the Script and as the module, and the module's import() of itself gets its own namespace.</description>
     <file name="script-self/checkout.js">console.log("checkout ran");

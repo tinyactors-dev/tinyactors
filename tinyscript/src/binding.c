@@ -1705,11 +1705,71 @@ static bool ta_deferred_evaluators(ta_compilation *compilation, ta_program *prog
     return true;
 }
 
+/* A module an async evaluator evaluates, which the start does not. */
+static bool ta_async_node(const ta_program *program, uint32_t source)
+{
+    const ta_module_plan *plan = &program->plans[source];
+    return ta_evaluator_edge(program, source) && !plan->eager && program->functions[plan->evaluator - 1].async;
+}
+
+/* The import cycles among async evaluators (Tarjan's strongly connected components over their
+ * edges): each member's async_cycle names one member, whose evaluator's function object records the
+ * member the cycle is entered at, its [[CycleRoot]] (asyncEvaluate). An edge inside the cycle back
+ * to a module still evaluating finds it marked and is not waited for; an importer outside the cycle
+ * waits for its root, whose evaluation ends the cycle's (InnerModuleEvaluation). */
+static bool ta_async_cycles(ta_compilation *compilation, ta_program *program)
+{
+    uint32_t sources = compilation->source_count;
+    struct ta_visit { uint32_t source; const ta_dependency *next; } *stack =
+        ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *stack, _Alignof(struct ta_visit));
+    uint32_t *index = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *index, _Alignof(uint32_t));
+    uint32_t *low = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *low, _Alignof(uint32_t));
+    uint32_t *path = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *path, _Alignof(uint32_t));
+    uint8_t *state = ta_allocate(program->scratch, (size_t)sources + 1, 1); /* 1 on the path, 2 done. */
+    ta_place place = {compilation, program->sources[compilation->request->entry_source], compilation->request->entry_source, 0};
+    if (!stack || !index || !low || !path || !state) return ta_limit(&place, "imports exceed compilation workspace");
+    ta_zero(state, sources);
+    uint32_t counter = 0;
+    for (uint32_t s = 0; s < sources; ++s) {
+        if (state[s] || !ta_async_node(program, s)) continue;
+        uint32_t depth = 1, height = 0;
+        stack[0] = (struct ta_visit){s, program->plans[s].dependency};
+        state[s] = 1;
+        index[s] = low[s] = counter++;
+        path[height++] = s;
+        while (depth) {
+            struct ta_visit *top = &stack[depth - 1];
+            if (top->next) {
+                uint32_t target = top->next->source;
+                top->next = top->next->next;
+                if (!ta_async_node(program, target)) continue;
+                if (state[target] == 0) {
+                    state[target] = 1;
+                    index[target] = low[target] = counter++;
+                    path[height++] = target;
+                    stack[depth++] = (struct ta_visit){target, program->plans[target].dependency};
+                } else if (state[target] == 1 && index[target] < low[top->source]) low[top->source] = index[target];
+                continue;
+            }
+            uint32_t source = top->source;
+            if (low[source] == index[source]) {
+                bool cycle = path[height - 1] != source;
+                uint32_t member;
+                do {
+                    member = path[--height];
+                    state[member] = 2;
+                    if (cycle) program->plans[member].async_cycle = source + 1;
+                } while (member != source);
+            }
+            if (--depth && low[source] < low[stack[depth - 1].source]) low[stack[depth - 1].source] = low[source];
+        }
+    }
+    return true;
+}
+
 /* An evaluator whose graph reaches a module with a top-level await is an async function: its
  * module's steps await, and so does its call of each such dependency's evaluator, through the
- * import helper's asyncEvaluate, which evaluates once and hands every caller the same promise.
- * Inside an import cycle such a graph would wait on itself, and the start evaluates an import
- * defer's module synchronously: both are refused. */
+ * import helper's asyncEvaluate, which evaluates once and hands every caller the same promise. */
 static bool ta_async_evaluators(ta_compilation *compilation, ta_program *program)
 {
     uint32_t sources = compilation->source_count;
@@ -1728,33 +1788,8 @@ static bool ta_async_evaluators(ta_compilation *compilation, ta_program *program
             fn->async = fn->generator = changed = true;
         }
     }
-    /* A cycle: an edge back to a module still on the walk's path, whose evaluator awaits. */
-    uint8_t *color = ta_allocate(program->scratch, (size_t)sources + 1, 1);
-    struct ta_visit { uint32_t source; const ta_dependency *next; } *stack =
-        ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *stack, _Alignof(struct ta_visit));
-    ta_place place = {compilation, program->sources[compilation->request->entry_source], compilation->request->entry_source, 0};
-    if (!color || !stack) return ta_limit(&place, "imports exceed compilation workspace");
     if (!ta_deferred_evaluators(compilation, program)) return false;
-    ta_zero(color, sources);
-    for (uint32_t s = 0; s < sources; ++s) {
-        if (color[s] || !ta_evaluator_edge(program, s) || !program->functions[program->plans[s].evaluator - 1].async) continue;
-        uint32_t depth = 1;
-        stack[0] = (struct ta_visit){s, program->plans[s].dependency};
-        color[s] = 1;
-        while (depth) {
-            struct ta_visit *top = &stack[depth - 1];
-            if (!top->next) { color[top->source] = 2; --depth; continue; }
-            uint32_t target = top->next->source;
-            top->next = top->next->next;
-            if (!ta_evaluator_edge(program, target) || program->plans[target].eager) continue;
-            if (color[target] == 1 && program->functions[program->plans[target].evaluator - 1].async) {
-                ta_place at = {compilation, program->sources[target], target, 0};
-                return ta_error(&at, "import() of a module with top-level await in an import cycle is not supported");
-            }
-            if (color[target] == 0) { color[target] = 1; stack[depth++] = (struct ta_visit){target, program->plans[target].dependency}; }
-        }
-    }
-    return true;
+    return ta_async_cycles(compilation, program);
 }
 
 /* What import() needs once every module is read: the modules the start evaluates (those the entry
