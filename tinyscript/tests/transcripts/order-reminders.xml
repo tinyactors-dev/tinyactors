@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transcript xmlns="urn:tinyscript:transcript" name="order-reminders">
+  <description>tests/order-reminders.ts: timers on the transcript's clock, in the order of their
+    deadlines, with extra arguments, one cleared from another's handler and one set from a handler;
+    a promise job runs before them all.</description>
+  <program root=".." entry="order-reminders.ts" export="schedule"/>
+  <clock start="1000"/>
+  <stdout>+0 ms order 1042 placed
++100 ms remind payment 59 EUR
++150 ms customer confirmed
++200 ms survey sent
++300 ms ship order 1042
+</stdout>
+  <result><number>3</number></result>
+</transcript>

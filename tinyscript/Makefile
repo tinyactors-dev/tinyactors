@@ -280,7 +280,7 @@ $(BUILD)/benchmark/profiles: bench/profiles.c $(BUILD)/libtinyscript.a $(QUICKJS
 $(BUILD)/replay: tests/replay.c tests/transcripts/replay-data.c tests/transcripts/replay-data.h $(BUILD)/libtinyscript.a
 	$(CC) $(CPPFLAGS) -Itests $(CFLAGS) $(WARN) tests/replay.c tests/transcripts/replay-data.c $(BUILD)/libtinyscript.a -lm -o $@
 
-$(BUILD)/replay-quickjs: tests/replay-quickjs.c tests/transcripts/replay-data.c tests/transcripts/replay-data.h $(QUICKJS_OBJ)
+$(BUILD)/replay-quickjs: tests/replay-quickjs.c tests/transcripts/replay-data.c tests/transcripts/replay-data.h tests/transcripts/timers-quickjs.h tests/transcripts/encoding-quickjs.h $(QUICKJS_OBJ)
 	$(CC) $(CFLAGS) -std=c11 -Wall -Wextra -Werror -I$(QUICKJS) -Itests tests/replay-quickjs.c tests/transcripts/replay-data.c $(QUICKJS_OBJ) -lm -pthread -o $@
 
 transcripts: $(BUILD)/replay $(BUILD)/replay-quickjs

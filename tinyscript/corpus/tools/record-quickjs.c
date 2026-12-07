@@ -43,6 +43,9 @@ static driver *state_of(JSContext *context)
     return JS_GetContextOpaque(context);
 }
 
+#include "transcripts/timers-quickjs.h"
+#include "transcripts/encoding-quickjs.h"
+
 /* --- JavaScript values and the transcript's --- */
 
 typedef struct { JSContext *context; value *result; int depth; } conversion;
@@ -454,8 +457,7 @@ static char *exception_text(JSContext *context)
 
 static bool settle(JSContext *context, JSValue *completion)
 {
-    JSContext *job_context;
-    while (JS_ExecutePendingJob(JS_GetRuntime(context), &job_context) > 0) {}
+    timers_settle(context);
     if (JS_IsException(*completion)) return false;
     if (JS_PromiseState(context, *completion) == JS_PROMISE_REJECTED) {
         JS_Throw(context, JS_PromiseResult(context, *completion));
@@ -517,6 +519,7 @@ static int run(driver *state, JSContext *context)
         JSValue returned = JS_IsFunction(context, function) ?
             JS_Call(context, function, JS_UNDEFINED, 0, NULL) : JS_UNDEFINED;
         good = !JS_IsException(returned);
+        if (good) timers_settle(context);
         conversion converting = {context, &result, 0};
         has_result = good && !JS_IsUndefined(returned) && from_javascript(&converting, returned);
         JS_FreeValue(context, returned);
@@ -549,9 +552,12 @@ int main(int count, char **arguments)
     JS_SetModuleLoaderFunc(runtime, normalize, load, &data);
     JS_SetInterruptHandler(runtime, interrupt, &state);
     static const global_function globals[] = {
-        {"console", "log", console_log}, {"Date", "now", clock_now}, {"Math", "random", random_next},
+        {"console", "log", console_log}, {"console", "warn", console_log}, {"console", "error", console_log},
+        {"Date", "now", clock_now}, {"Math", "random", random_next},
     };
     for (size_t index = 0; index < sizeof globals / sizeof globals[0]; ++index) install(context, &globals[index]);
+    timers_install(context);
+    encoding_install(context);
     int code = run(&state, context);
     JS_FreeContext(context);
     JS_FreeRuntime(runtime);

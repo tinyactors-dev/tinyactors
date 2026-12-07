@@ -63,6 +63,9 @@ typedef struct {
     int exit;
 } replay;
 
+/* A pending timer: its engine's handle and its deadline on the transcript's clock. */
+typedef struct { uint64_t id; double deadline; } session_timer;
+
 typedef struct session {
     const replay *replay;
     size_t step;
@@ -71,6 +74,8 @@ typedef struct session {
     uint64_t random;
     text output;
     bool failed;
+    session_timer *timers; /* In the order they were set. */
+    size_t timer_count, timer_capacity;
 } session;
 
 typedef struct {
@@ -105,6 +110,13 @@ void session_start(session *session, const replay *replay);
 bool session_request(session *session, const request_call *call, const step **answer);
 double session_now(const session *session);
 double session_random(session *session);
+/* setTimeout and clearTimeout on the transcript's clock, the same on every engine: a timer's
+ * deadline is the clock when it is set plus its delay (0 when not positive). When the program has
+ * nothing else to run, the driver takes the next timer, the first set of the earliest deadline,
+ * which moves the clock to its deadline; false when none is pending. */
+void session_timer_set(session *session, uint64_t id, double delay);
+void session_timer_cancel(session *session, uint64_t id);
+bool session_timer_next(session *session, uint64_t *id);
 /* console.log: one value, printed as JavaScript prints a primitive. */
 void session_log(session *session, const value *value);
 /* Check the output, the result, the exit and that every request came. */

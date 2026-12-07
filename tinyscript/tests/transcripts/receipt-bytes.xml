@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<transcript xmlns="urn:tinyscript:transcript" name="receipt-bytes">
+  <description>tests/receipt-bytes.ts: TextEncoder and TextDecoder on both engines (the QuickJS-ng
+    drivers' own, which QuickJS-ng lacks): UTF-8 bytes, a round trip, replacement characters, the
+    BOM and the fatal decoder, as Node.js prints them.</description>
+  <program root=".." entry="receipt-bytes.ts" export="receipt"/>
+  <stdout>utf-8 20 bytes
+round trip ok
+"OK� �!"
+2 3
+fatal refused
+</stdout>
+  <result><number>20</number></result>
+</transcript>

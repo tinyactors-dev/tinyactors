@@ -539,6 +539,45 @@ double session_random(session *session)
     return (double)((state * UINT64_C(2685821657736338717)) >> 11) / 9007199254740992.0;
 }
 
+void session_timer_set(session *session, uint64_t id, double delay)
+{
+    if (session->timer_count == session->timer_capacity) {
+        session->timer_capacity = session->timer_capacity ? session->timer_capacity * 2 : 16;
+        session_timer *grown = replay_allocate(session->timer_capacity * sizeof *grown);
+        if (session->timer_count) memcpy(grown, session->timers, session->timer_count * sizeof *grown);
+        free(session->timers);
+        session->timers = grown;
+    }
+    session->timers[session->timer_count++] = (session_timer){id, session->now + (delay > 0 ? delay : 0)};
+}
+
+static void timer_remove(session *session, size_t index)
+{
+    memmove(&session->timers[index], &session->timers[index + 1], (session->timer_count - index - 1) * sizeof *session->timers);
+    --session->timer_count;
+}
+
+void session_timer_cancel(session *session, uint64_t id)
+{
+    for (size_t index = 0; index < session->timer_count; ++index)
+        if (session->timers[index].id == id) {
+            timer_remove(session, index);
+            return;
+        }
+}
+
+bool session_timer_next(session *session, uint64_t *id)
+{
+    if (!session->timer_count) return false;
+    size_t next = 0;
+    for (size_t index = 1; index < session->timer_count; ++index)
+        if (session->timers[index].deadline < session->timers[next].deadline) next = index;
+    if (session->timers[next].deadline > session->now) session->now = session->timers[next].deadline;
+    *id = session->timers[next].id;
+    timer_remove(session, next);
+    return true;
+}
+
 void session_log(session *session, const value *logged)
 {
     switch (logged->kind) {

@@ -189,6 +189,21 @@ static bool reply(driver *state, const reply_plan *plan)
     return status == TA_TINYSCRIPT_OK;
 }
 
+/* A timer's reply, [2, id, undefined]. */
+static bool timer_reply(driver *state, uint64_t id)
+{
+    text message = {0};
+    write_head(&message, 4, 3);
+    write_head(&message, 0, 2);
+    write_head(&message, 0, id);
+    text_append(&message, "\xf7", 1);
+    ta_tinyscript_status status = ta_tinyscript_reply(state->invocation,
+        (ta_tinyscript_bytes){(const uint8_t *)message.data, message.length});
+    free(message.data);
+    if (status != TA_TINYSCRIPT_OK) session_fail(&state->session, "Tinyscript refused a timer's reply");
+    return status == TA_TINYSCRIPT_OK;
+}
+
 /* A frame the run paused on (host protocol version 2): a notification, [4, method, arguments], is
  * taken (console.write logged) with no reply; a request, [0, id, method, arguments], is answered. */
 static bool effect(driver *state, ta_tinyscript_bytes message)
@@ -199,9 +214,13 @@ static bool effect(driver *state, ta_tinyscript_bytes message)
         packet.items[0].kind == VALUE_NUMBER && packet.items[0].number == 4;
     if (notification) {
         const value *arguments = &packet.items[2];
-        if (packet.items[1].kind != VALUE_STRING || arguments->kind != VALUE_ARRAY ||
-            !bytes_equal(packet.items[1].bytes, bytes_of("console.write")) || arguments->count != 1) {
-            session_fail(&state->session, "a notification that is not [4, \"console.write\", [value]]");
+        bool one = packet.items[1].kind == VALUE_STRING && arguments->kind == VALUE_ARRAY && arguments->count == 1;
+        if (one && bytes_equal(packet.items[1].bytes, bytes_of("timer.cancel")) && arguments->items[0].kind == VALUE_NUMBER) {
+            session_timer_cancel(&state->session, (uint64_t)arguments->items[0].number);
+            return true;
+        }
+        if (!one || !bytes_equal(packet.items[1].bytes, bytes_of("console.write"))) {
+            session_fail(&state->session, "a notification that is not [4, \"console.write\", [value]] or [4, \"timer.cancel\", [id]]");
             return false;
         }
         value logged = arguments->items[0];
@@ -209,10 +228,18 @@ static bool effect(driver *state, ta_tinyscript_bytes message)
         session_log(&state->session, &logged);
         return true;
     }
+    if (packet.kind == VALUE_ARRAY && packet.count == 4 && packet.items[0].kind == VALUE_NUMBER && packet.items[0].number == 1 &&
+        packet.items[1].kind == VALUE_NUMBER && packet.items[2].kind == VALUE_STRING &&
+        bytes_equal(packet.items[2].bytes, bytes_of("timer.set")) && packet.items[3].kind == VALUE_ARRAY &&
+        packet.items[3].count == 1 && packet.items[3].items[0].kind == VALUE_NUMBER) {
+        /* setTimeout's async request: answered when the run has nothing else to do (run). */
+        session_timer_set(&state->session, (uint64_t)packet.items[1].number, packet.items[3].items[0].number);
+        return true;
+    }
     if (packet.kind != VALUE_ARRAY || packet.count != 4 || packet.items[0].kind != VALUE_NUMBER ||
         packet.items[0].number != 0 || packet.items[1].kind != VALUE_NUMBER || packet.items[2].kind != VALUE_STRING ||
         packet.items[3].kind != VALUE_ARRAY) {
-        session_fail(&state->session, "a host request that is not [0, id, method, arguments]");
+        session_fail(&state->session, "a host request that is not [0, id, method, arguments] or [1, id, \"timer.set\", [delay]]");
         return false;
     }
     reply_plan plan = {.id = (uint64_t)packet.items[1].number};
@@ -321,6 +348,17 @@ static int run(driver *state, const ta_tinyscript_module *module)
         status = ta_tinyscript_run(state->invocation, SLICE, &outcome);
         if (status == TA_TINYSCRIPT_EFFECT || status == TA_TINYSCRIPT_NOTIFY) {
             if (!effect(state, outcome.message)) return 1;
+        } else if (status == TA_TINYSCRIPT_DONE) {
+            /* Pending timers fire on the transcript's clock, each answered [2, id, undefined] and
+             * followed by the jobs it queued; the result is read once none is left. */
+            ta_tinyscript_status jobs = TA_TINYSCRIPT_DONE;
+            uint64_t id;
+            while (jobs == TA_TINYSCRIPT_DONE && session_timer_next(&state->session, &id))
+                jobs = timer_reply(state, id) ? ta_tinyscript_run_jobs(state->invocation) : TA_TINYSCRIPT_TRAP;
+            if (jobs != TA_TINYSCRIPT_OK) {
+                if (jobs != TA_TINYSCRIPT_DONE) status = jobs;
+                break;
+            }
         } else if (status != TA_TINYSCRIPT_YIELD || ++slices == SLICES) break;
     }
     value result;
