@@ -149,6 +149,10 @@ typedef struct {
     /* A "<name>#deferred" module's (import defer): name's source, one-based, which the start loads
      * and links as it does an import's but leaves to the deferred namespace to evaluate; else 0. */
     uint32_t deferred;
+    /* A module in an import defer's graph: one-based globals marking its evaluation begun and done,
+     * which ReadyForSyncExecution reads; and for the deferred module itself, one-based, the function
+     * that answers it (TA_EVALUATOR_READY). 0 elsewhere. */
+    uint32_t entered, finished, ready;
     const char *link_error; /* A module only an import() reaches that does not link: why (ta_link_error). */
     ta_tinyscript_diagnostic early; /* An early error found reading the module, kept until its reach is known. */
     bool has_early;

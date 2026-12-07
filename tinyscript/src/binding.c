@@ -1656,6 +1656,43 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
                 if (started[dep->source] && !program->plans[dep->source].evaluated) work[pending++] = dep->source;
         }
     }
+    /* Each module an import defer's module reaches, itself included, gets two flags, its evaluation
+     * begun and done, and the deferred module a function that reads them: a read of its namespace
+     * while one of them is evaluating throws (EnsureDeferredNamespaceEvaluation, ReadyForSyncExecution). */
+    bool *seen = ta_allocate(program->scratch, (size_t)sources + 1, _Alignof(bool));
+    if (!seen) return ta_limit(&place, "imports exceed compilation workspace");
+    for (uint32_t d = 0; d < sources; ++d) {
+        uint32_t deferred = program->plans[d].deferred;
+        if (!deferred || program->plans[deferred - 1].ready) continue;
+        /* A CommonJS wrapper's defer closes a require cycle, whose module Node runs while the cycle
+         * is running (commonjs.c): only an import defer of the program's own text is checked. */
+        bool written = false;
+        for (uint32_t importer = 0; importer < sources && !written; ++importer) {
+            const ta_dependency *dep = program->plans[importer].dependency;
+            while (dep && dep->source != d) dep = dep->next;
+            const ta_source_shift *shift = compilation->shifts;
+            while (dep && shift && shift->source != importer) shift = shift->next;
+            written = dep && !shift;
+        }
+        if (!written) continue;
+        ta_zero(seen, sources);
+        pending = 0;
+        work[pending++] = deferred - 1;
+        seen[deferred - 1] = true;
+        while (pending) {
+            ta_module_plan *plan = &program->plans[work[--pending]];
+            if (!plan->entered) {
+                plan->entered = program->binding_count + ++program->flag_count;
+                plan->finished = program->binding_count + ++program->flag_count;
+            }
+            for (const ta_dependency *dep = plan->dependency; dep; dep = dep->next)
+                if (!seen[dep->source]) { seen[dep->source] = true; work[pending++] = dep->source; }
+        }
+        if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&place, "functions exceed compilation workspace");
+        program->functions[program->function_count++] = (ta_function){.source = deferred - 1, .name = ta_text("ready"),
+            .result_type = TA_DYNAMIC, .evaluator = TA_EVALUATOR_READY, .callable_kind = TA_JS_CALLABLE};
+        program->plans[deferred - 1].ready = program->function_count;
+    }
     /* What each import() reaches beyond it gets an evaluator, and a flag; a namespace module always
      * gets one, since it is what the import() calls. */
     /* A computed import() can name any module's namespace module (ta_computed_import_targets): those

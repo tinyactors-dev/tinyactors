@@ -134,7 +134,7 @@ enum { TA_ENV_READ, TA_ENV_OPTIONAL, TA_ENV_PRESENT, TA_ENV_CHECK_VAR, TA_ENV_CH
  * else handle 0, which a for-of hands to the iteration protocol; ITER_STEP on 0, -1 or -2 ends. */
 enum { TA_ITER_DEFAULT, TA_ITER_KEYS, TA_ITER_VALUES, TA_ITER_ENTRIES, TA_ITER_OPTIONAL, TA_ITER_PROTOCOL, TA_ITER_FOR_OF, TA_ITER_CLOSE_CHECK };
 /* What a generated import() body is (ta_function.evaluator): none, a module's evaluator, or the refusal that traps. */
-enum { TA_EVALUATOR_NONE, TA_EVALUATOR_MODULE, TA_EVALUATOR_REFUSAL, TA_EVALUATOR_MISSING };
+enum { TA_EVALUATOR_NONE, TA_EVALUATOR_MODULE, TA_EVALUATOR_REFUSAL, TA_EVALUATOR_MISSING, TA_EVALUATOR_READY };
 
 unsigned ta_type_name(uint8_t kind);
 ta_bytes ta_type_name_units(unsigned index);

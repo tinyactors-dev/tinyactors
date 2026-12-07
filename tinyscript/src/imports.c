@@ -1331,7 +1331,7 @@ static const char ta_import_helper_text[] =
 
 /* The rest of the import helper (one literal would exceed what C requires a compiler to accept). */
 static const char ta_import_helper_defer[] =
-    "export function deferredNamespace(evaluate: any, shape: any): any {\n"
+    "export function deferredNamespace(evaluate: any, shape: any, ready: any): any {\n"
     "  let state = 0, real: any;\n"
     "  const t = Object.create(null);\n"
     "  for (const k of Reflect.ownKeys(shape))\n"
@@ -1343,6 +1343,7 @@ static const char ta_import_helper_defer[] =
     "    if (state === 2) throw real;\n"
     "    if (state === 0) {\n"
     "      if (evaluate.failed) { state = 2; real = evaluate.error; throw real; }\n"
+    "      if (ready && !ready()) throw new TypeError(\"a deferred namespace is read while its module is evaluating\");\n"
     "      try { real = evaluate(); } catch (e) {\n"
     "        state = 2; real = e;\n"
     "        evaluate.failed = true; evaluate.error = e; dynamicImport.failed = true;\n"

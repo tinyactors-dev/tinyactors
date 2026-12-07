@@ -403,6 +403,16 @@ static uint32_t ta_start_run_jobs(ta_ir *ir)
     return ta_ir_drop(ir, (ta_ir_drop_fields){.value = ta_start_promise(ir, TA_PROMISE_RUN_JOBS, (uint32_t[]){ta_start_undefined(ir), ta_start_undefined(ir)})});
 }
 
+/* A module's flag set to true, when it has the flag (ta_module_plan's entered and finished). */
+static bool ta_start_flag(ta_body *body, uint32_t global)
+{
+    if (!global) return true;
+    ta_start_tree tree;
+    ta_ir *ir = ta_start_begin(&tree, body, TA_VOID);
+    return ta_start_write(&tree, ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = global - 1, .variable = TA_BOOLEAN,
+        .value = ta_start_word(ir, 1)}));
+}
+
 /* Evaluate dependencies in source import order. Visiting an active module
  * closes a cycle without executing its declarations twice. All expressions
  * share a single start frame, irrespective of how many modules are linked.
@@ -436,6 +446,8 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
     ta_zero(visited, sources);
     stack[0] = (struct ta_visit){root, p->plans[root].dependency};
     visited[root] = true;
+    /* A module in an import defer's graph is evaluating from here until its steps end. */
+    if (!ta_start_flag(&body, p->plans[root].entered)) return false;
     uint32_t depth = 1;
     while (depth) {
         struct ta_visit *top = &stack[depth - 1];
@@ -445,6 +457,7 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
             if (!visited[target]) {
                 visited[target] = true;
                 stack[depth++] = (struct ta_visit){target, p->plans[target].dependency};
+                if (!ta_start_flag(&body, p->plans[target].entered)) return false;
             }
             continue;
         }
@@ -457,7 +470,7 @@ static bool ta_compile_initializers(ta_compilation *compilation, ta_program *p, 
             ta_ir *ir = ta_start_begin(&tree, &body, TA_VOID);
             uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = plan->evaluator - 1, .type = TA_DYNAMIC});
             if (!ta_start_write(&tree, ta_ir_drop(ir, (ta_ir_drop_fields){.value = call}))) return false;
-        } else if (plan->first && !ta_tree_module(unit, &r, &body)) return false;
+        } else if ((plan->first && !ta_tree_module(unit, &r, &body)) || !ta_start_flag(&body, plan->finished)) return false;
         /* Its importers run from the reaction job its fulfilled evaluation queues
          * (AsyncModuleExecutionFulfilled, 16.2.1.5.3.4), after the jobs it queued: one await. */
         if (p->plans[top->source].awaits && depth > 1 && !ta_start_await(&body)) return false;

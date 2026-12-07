@@ -220,7 +220,9 @@ static bool ta_tree_namespace_addresses(ta_program *program, const ta_namespace_
 }
 
 /* __deferred__() of a "<name>#deferred" module (ta_deferred_module): deferredNamespace(the evaluator
- * of name's namespace module, a namespace object of name, whose keys it reads before evaluation). */
+ * of name's namespace module, a namespace object of name, whose keys it reads before evaluation,
+ * name's ready function, which says whether a read may evaluate it now, or undefined for a
+ * CommonJS require cycle's). */
 static uint32_t ta_tree_deferred_new(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
 {
     ta_program *program = lowering->program;
@@ -241,12 +243,15 @@ static uint32_t ta_tree_deferred_new(ta_tree_lowering *lowering, const tinyparse
     ta_ir *ir = &lowering->ir;
     uint32_t site = ta_tree_site(lowering, node);
     uint32_t index = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = (int32_t)plan->index, .type = TA_BOOLEAN});
-    uint32_t arguments[2] = {ta_tree_definition_value(lowering, program->plans[module].evaluator - 1, site),
+    uint32_t ready = program->plans[target].ready;
+    uint32_t arguments[3] = {ta_tree_definition_value(lowering, program->plans[module].evaluator - 1, site),
         ta_ir_call_intrinsic(ir, (ta_ir_call_intrinsic_fields){.intrinsic = TA_INTRINSIC_NAMESPACE_NEW, .type = TA_DYNAMIC,
-            .site = site, .arguments = {&index, 1}})};
-    if (!arguments[0]) return 0;
+            .site = site, .arguments = {&index, 1}}),
+        ready ? ta_tree_definition_value(lowering, ready - 1, site) :
+            ta_ir_i64_const(ir, (ta_ir_i64_const_fields){.i64 = ta_tag_prefix(TA_VOID), .type = TA_DYNAMIC})};
+    if (!arguments[0] || !arguments[2]) return 0;
     return ta_ir_call_definition(ir, (ta_ir_call_definition_fields){.definition = helper,
-        .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 2}});
+        .type = program->functions[helper].result_type, .site = site, .arguments = {arguments, 3}});
 }
 
 uint32_t ta_tree_namespace_new(ta_tree_lowering *lowering, const tinyparse_tree_cursor_storage *node)
@@ -1020,6 +1025,54 @@ static uint32_t ta_evaluator_throw(ta_emitter at, ta_ir *ir, ta_evaluator_error 
     return ta_ir_throw_error(ir, (ta_ir_throw_error_parameters){.kind = (int32_t)error.kind, .message = (int32_t)offset});
 }
 
+/* A flag global set to true. */
+static uint32_t ta_tree_flag_set(ta_ir *ir, uint32_t global)
+{
+    return ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = global - 1, .variable = TA_BOOLEAN,
+        .value = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN})});
+}
+
+static uint32_t ta_tree_flag_get(ta_ir *ir, uint32_t global)
+{
+    return ta_ir_global_get(ir, (ta_ir_global_get_fields){.global = global - 1, .type = TA_BOOLEAN});
+}
+
+/* A deferred module's ready function (TA_EVALUATOR_READY): whether a read of its deferred namespace
+ * may evaluate it now (EnsureDeferredNamespaceEvaluation): it is evaluated, or no module it reaches,
+ * itself included, is evaluating or has a top-level await and is not evaluated
+ * (ReadyForSyncExecution). Each module's two flags (ta_plan_dynamic_imports) tell its state. */
+static uint32_t ta_tree_ready(ta_ir *ir, const ta_program *program, ta_place module)
+{
+    uint32_t sources = module.compilation->source_count, target = module.source_index;
+    bool *seen = ta_allocate(program->scratch, (size_t)sources + 1, _Alignof(bool));
+    uint32_t *work = ta_allocate(program->scratch, ((size_t)sources + 1) * sizeof *work, _Alignof(uint32_t));
+    if (!seen || !work) return 0;
+    ta_zero(seen, sources);
+    uint32_t yes = ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN}), 0);
+    uint32_t done = ta_ir_return(ir, (ta_ir_return_fields){.value = yes});
+    uint32_t steps = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_DYNAMIC});
+    ta_ir_attach(ir, steps, ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = ta_tree_flag_get(ir, program->plans[target].finished),
+        .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&done, 1}})}));
+    uint32_t pending = 0;
+    work[pending++] = target;
+    seen[target] = true;
+    while (pending) {
+        const ta_module_plan *plan = &program->plans[work[--pending]];
+        uint32_t unfinished = ta_ir_unary(ir, (ta_ir_unary_fields){.opcode = TA_OP_I32_EQZ, .type = TA_BOOLEAN,
+            .operand = ta_tree_flag_get(ir, plan->finished)});
+        uint32_t busy = plan->awaits ? unfinished : ta_ir_binary(ir, (ta_ir_binary_fields){.opcode = TA_OP_I32_AND,
+            .type = TA_BOOLEAN, .left = ta_tree_flag_get(ir, plan->entered), .right = unfinished});
+        uint32_t no = ta_ir_return(ir, (ta_ir_return_fields){.value = ta_ir_box(ir,
+            ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 0, .type = TA_BOOLEAN}), 0)});
+        ta_ir_attach(ir, steps, ta_ir_if(ir, (ta_ir_if_fields){.type = TA_VOID, .condition = busy,
+            .consequent = ta_ir_then(ir, (ta_ir_then_fields){.body = {&no, 1}})}));
+        for (const ta_dependency *dep = plan->dependency; dep; dep = dep->next)
+            if (!seen[dep->source]) { seen[dep->source] = true; work[pending++] = dep->source; }
+    }
+    ta_ir_attach(ir, steps, ta_ir_box(ir, ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN}), 0));
+    return ir->failed ? 0 : steps;
+}
+
 /* An evaluator: unless its flag says the module is evaluated, it marks it so (before its
  * dependencies, which closes a cycle as InnerModuleEvaluation does), runs the evaluators of the
  * dependencies the start leaves, then the module's steps. Then it returns the namespace object when
@@ -1039,6 +1092,8 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
         root = ta_evaluator_throw(at, ir, (ta_evaluator_error){TA_ERROR_TYPEERROR, "import() names a module that does not exist"});
     } else if (source->evaluator == TA_EVALUATOR_REFUSAL) {
         root = ta_ir_unreachable(ir, (ta_ir_unreachable_fields){0});
+    } else if (source->evaluator == TA_EVALUATOR_READY) {
+        if ((root = ta_tree_ready(ir, program, (ta_place){reader->compilation, NULL, source->source, 0})) == 0) return false;
     } else if ((failure = ta_tree_graph_link_error(program, source->source)) != NULL) {
         /* Its graph does not link: the import() rejects before anything is evaluated. A namespace
          * module's descriptor still names its function exports' slots. */
@@ -1068,6 +1123,7 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
             steps[count++] = ta_ir_global_set(ir, (ta_ir_global_set_fields){.global = plan->evaluated - 1, .variable = TA_BOOLEAN,
                 .value = ta_ir_i32_const(ir, (ta_ir_i32_const_fields){.i32 = 1, .type = TA_BOOLEAN})});
             uint32_t block = ta_ir_sequence(ir, (ta_ir_sequence_fields){.type = TA_VOID, .body = {steps, count}});
+            if (plan->entered) ta_ir_attach(ir, block, ta_tree_flag_set(ir, plan->entered));
             for (const ta_dependency *d = plan->dependency; d; d = d->next) {
                 if (!program->plans[d->source].evaluated) continue;
                 uint32_t call = ta_ir_call_definition(ir, (ta_ir_call_definition_fields){
@@ -1077,6 +1133,10 @@ bool ta_tree_evaluator(const ta_tree_unit *unit, ta_place *reader, ta_body *body
             if (!ta_start_write(&tree, block)) return false;
             ta_place place = {reader->compilation, program->sources[module], module, 0};
             if (plan->first && !ta_module_lower(unit, &(ta_module_target){&place, body, false})) return false;
+            if (plan->finished) {
+                ir = ta_start_begin(&tree, body, TA_VOID);
+                if (!ta_start_write(&tree, ta_tree_flag_set(ir, plan->finished))) return false;
+            }
             ir = ta_start_begin(&tree, body, TA_DYNAMIC);
         }
         root = !namespace ?

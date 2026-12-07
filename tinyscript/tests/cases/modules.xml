@@ -914,6 +914,29 @@ export async function main() {
     <command args="run defer-throws/checkout.js"><stdout>["SyntaxError"]</stdout></command>
     <command args="run --target wasm-host defer-throws/checkout.js"><stdout>["SyntaxError"]</stdout></command>
   </case>
+  <case id="import-defer-while-evaluating">
+    <description>A deferred namespace read while its module, or a module it reaches, is evaluating throws a TypeError and evaluates nothing (ReadyForSyncExecution); once they are evaluated, a read evaluates it.</description>
+    <file name="defer-evaluating/main.js">import { report } from "./audit.js";
+export const currency = "EUR";
+export function main() { return [...globalThis.events, report()]; }</file>
+    <file name="defer-evaluating/audit.js">import defer * as ledger from "./ledger.js";
+globalThis.events = [];
+try { ledger.balance; } catch (e) { events.push(e.constructor.name); }
+events.push(globalThis.ledgerEvaluated === true);
+export function report() { return ledger.balance; }</file>
+    <file name="defer-evaluating/ledger.js">import { currency } from "./main.js";
+globalThis.ledgerEvaluated = true;
+export const balance = 10;</file>
+    <file name="defer-evaluating/self.js">import defer * as self from "./self.js";
+let caught;
+try { self.order; } catch (e) { caught = e.constructor.name; }
+export const order = 1;
+export function main() { return [caught, self.order]; }</file>
+    <command args="run defer-evaluating/main.js"><stdout>["TypeError",false,10]</stdout></command>
+    <command args="run --target wasm-host defer-evaluating/main.js"><stdout>["TypeError",false,10]</stdout></command>
+    <command args="run defer-evaluating/self.js"><stdout>["TypeError",1]</stdout></command>
+    <command args="run --target wasm-host defer-evaluating/self.js"><stdout>["TypeError",1]</stdout></command>
+  </case>
   <case id="import-defer-early-read">
     <description>A deferred namespace read before the start reaches its module, which another module imports eagerly, evaluates the module then, and the start does not evaluate it again.</description>
     <file name="defer-early/reader.js">import defer * as order from "./order.js";
