@@ -2487,6 +2487,14 @@ static bool ta_collect_place(ta_tinyscript_executor *state, ta_heap_trace *trace
      * (d-heap-sizing-small); after a run that grew it under pressure it shrinks at once (d-heap-gap). */
     bool was_pressed = spill->pressed;
     bool resize = state->overflow.blocks || total < live + least || (oversized && (spill->oversized || was_pressed));
+    if (state->pressure && !state->packing) {
+        /* A running heap keeps a gap between half its spare and four times it, so a live size that
+         * swings within a run neither shrinks the block back at its next collection nor collects
+         * again after half a spare (d-heap-gap). */
+        size_t gap = total > live ? total - live : 0;
+        oversized = !state->overflow.blocks && gap / 4 > spare + TA_HEAP_ROUND;
+        resize = state->overflow.blocks || total < live + least || gap < spare / 2 || oversized;
+    }
     spill->oversized = oversized && !resize;
     if (resize) {
         total = live > SIZE_MAX - spare ? SIZE_MAX : live + spare;
