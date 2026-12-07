@@ -19,7 +19,7 @@ import { cpus } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { decode } from './cbor.mjs';
-import { runInterpreted, runQuickJS, runWasmHost } from './engines.mjs';
+import { runInterpreted, runQuickJS, runWASMHost } from './engines.mjs';
 import { NodeHost } from './host.mjs';
 
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname), '../..');
@@ -58,8 +58,14 @@ export function cases(output) {
 
 const run = promisify(execFile);
 
-// The program's directory for the CLI: its own texts at their paths, the runner as index.js, and
-// the vendored packages and their node_modules links as the checkout has them.
+// The module a program's main is: the vitest runner, or the entry's export the transcript names.
+function entryText(data, specifier) {
+    return `import { ${data.export ?? 'main'} as entry } from "${specifier}";\nexport function main() { return entry(); }\n`;
+}
+
+// The program's directory for the CLI: its own texts at their paths, the runner (or a module
+// re-exporting the entry's export as main) as index.js, and the vendored packages and their
+// node_modules links as the checkout has them.
 function programDirectory(work, data) {
     const directory = join(work, data.name);
     rmSync(directory, { recursive: true, force: true });
@@ -69,6 +75,8 @@ function programDirectory(work, data) {
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, text);
     }
+    const entry = data.sources[0][1];
+    if (entry !== 'runner.js') writeFileSync(join(directory, 'index.js'), entryText(data, `./${entry}`));
     mkdirSync(join(directory, 'corpus'), { recursive: true });
     for (const linked of ['vendor', 'node_modules']) symlinkSync(join(ROOT, 'corpus', linked), join(directory, 'corpus', linked));
     return directory;
@@ -143,7 +151,9 @@ async function main() {
         };
         if (wants('quickjs')) {
             const modules = new Map(data.sources.map(([name, , , javascript]) => [name, javascript]));
-            await attempt('quickjs', (host) => runQuickJS(quickjs, modules, data.sources[0][0], host));
+            let entry = data.sources[0][0];
+            if (data.sources[0][1] !== 'runner.js') { modules.set('index.js', entryText(data, `./${entry}`)); entry = 'index.js'; }
+            await attempt('quickjs', (host) => runQuickJS(quickjs, modules, entry, host));
         }
         const { bytecode, wasmHost } = images[index];
         if (bytecode) {
@@ -155,7 +165,7 @@ async function main() {
             if (wasmHost.error) row.engines['wasm-host'] = { status: 'refused', error: wasmHost.error, cases: { passed: 0, total: 0 } };
             else {
                 const module = await WebAssembly.compile(wasmHost.bytes);
-                await attempt('wasm-host', (host) => (opts.split ? runWasmHost(runtime, wasmHost.bytes, host) : runWasmHost(module, null, host)));
+                await attempt('wasm-host', (host) => (opts.split ? runWASMHost(runtime, wasmHost.bytes, host) : runWASMHost(module, null, host)));
             }
             row.engines['wasm-host'].build = wasmHost.milliseconds;
         }

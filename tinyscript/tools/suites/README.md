@@ -21,6 +21,25 @@ Node.js:
   from the table in `host.mjs`, as a request or, for a promise, an async
   request.
 
+## The node:* shims
+
+`node/` holds `node:buffer`, `events`, `fs`, `fs/promises` (`fs-promises.js`),
+`os`, `path`, `crypto`, `url`, `util`, `process` and `timers` for programs
+the three engines run alike. A transcript maps each specifier it uses to
+its shim with `<import specifier="node:fs" to="…/tools/suites/node/fs.js"/>`.
+`buffer`, `events`, `timers`, `util` and `path` are pure; the others ask
+the host's `node` method. Transcript programs reach `tinyscript:host`
+through `tests/lib/host.js`, which offers `request` alone, so every call is
+a synchronous request: `fs/promises` awaits the `fs` call, and
+`process.stdout.write` writes whole lines with `console.write`. They cover
+what tests commonly call, not each module's whole API.
+
+`smoke/node-shims.xml` is their smoke test, run as the test
+`suites-node-shims`: one call or more of each module, whose output is what
+Node.js's own modules print.
+
+## Tests
+
 A test is a transcript (`corpus/transcripts/NAME.xml`) compiled to replay
 data by `tests/transcripts/compile.xq`: each module's Tinyscript text by
 path, its JavaScript by a flat name, and the output the transcript expects.

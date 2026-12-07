@@ -1,0 +1,18 @@
+<transcript xmlns="urn:tinyscript:transcript" name="suites-node-shims"><description>tools/suites/smoke/node-shims.js: the node:* shims' common calls, printing what Node.js's own modules print.</description><program root="." entry="node-shims.js" export="main"><import specifier="node:buffer" to="../node/buffer.js"/><import specifier="node:events" to="../node/events.js"/><import specifier="node:fs" to="../node/fs.js"/><import specifier="node:fs/promises" to="../node/fs-promises.js"/><import specifier="node:os" to="../node/os.js"/><import specifier="node:path" to="../node/path.js"/><import specifier="node:crypto" to="../node/crypto.js"/><import specifier="node:url" to="../node/url.js"/><import specifier="node:util" to="../node/util.js"/><import specifier="node:process" to="../node/process.js"/><import specifier="node:timers" to="../node/timers.js"/></program><stdout>buffer 14 68c3a96c6c6f2c2077c3b6726c64 aMOpbGxvLCB3w7ZybGQ=
+buffer hi abc true
+events on 1, once 1, on 2 paid=o-7 listeners=1
+fs true {"orders":[1,2,3]} 18
+fs true true orders.json
+fs/promises 19 orders.json:true
+fs error ENOENT
+fs removed false
+path /carts/c1.json b.test .json
+os string true string
+crypto 3bf8b157c4238eefe5ae4a66eca81c6b887d4dcedb58dd674271859f4dc2edfd
+crypto mmfdaxoLrKKaOxQ46mbFq3nRduI= 8 36
+url /srv/orders/o 1.json file:///srv/a%20b.json
+util cart has 3 items ({"total":9.5}) { id: 'o-1', lines: [ 1, 2 ] }
+util 42
+process string object true number
+timers 3 late
+</stdout><result><number>0</number></result></transcript>

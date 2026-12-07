@@ -128,7 +128,7 @@ class SuiteRuntime extends Runtime {
 
 // runtime: tinyscript-runtime.wasm and module the program's module, or runtime a linked module
 // (build --target wasm-host without --no-link) and module null.
-export async function runWasmHost(runtime, module, host) {
+export async function runWASMHost(runtime, module, host) {
     const rt = new SuiteRuntime(runtime, host);
     try {
         if (module) await rt.open(module);

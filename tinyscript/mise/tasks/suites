@@ -3,7 +3,8 @@
 #MISE depends=["tools"]
 #USAGE long_about """
 #USAGE Runs the selected tests of the real-code libraries (corpus/real-code.xml: zod, xstate,
-#USAGE @xstate/store and Pi's packages) in one Node.js process on three engines, each against the
+#USAGE @xstate/store and Pi's packages), and the node:* shims' smoke test (tools/suites/smoke), in
+#USAGE one Node.js process on three engines, each against the
 #USAGE same host (tools/suites/host.mjs) that answers host protocol version 2 from Node.js:
 #USAGE
 #USAGE   - quickjs-wasi (corpus/vendor/quickjs-wasi@3.6.2), on the program's JavaScript;
@@ -46,20 +47,23 @@ system('mise', 'run', 'wasm-host:build', '--build', build, chdir: root.to_s) || 
 plan, status = Open3.capture2e(sxml, 'xquery', '--method=text', '--context-item=corpus/real-code.xml', 'corpus/tools/real-code.xq',
                                chdir: root.to_s)
 abort "suites: corpus/tools/real-code.xq: #{plan}" unless status.success?
-tests = plan.each_line(chomp: true).map { |line| line.split("\t") }.select { |kind, *| kind == 'test' }.map { |_, _, name| name }
-tests.select! { |name| name.match?(Regexp.new(filter)) } if filter
+# [name, transcript]: the corpus's tests, then the harness's own (the node:* shims' smoke test).
+tests = plan.each_line(chomp: true).map { |line| line.split("\t") }.select { |kind, *| kind == 'test' }
+            .map { |_, _, name| [name, "corpus/transcripts/#{name}.xml"] }
+tests += Dir.glob('tools/suites/smoke/*.xml', base: root.to_s).sort.map { |path| ["suites-#{File.basename(path, '.xml')}", path] }
+tests.select! { |name, _| name.match?(Regexp.new(filter)) } if filter
 
 # Each transcript compiled to replay data, as the replay drivers read it.
 work = root.join(build, 'suites-data')
 FileUtils.mkdir_p(work)
 queue = Queue.new
-tests.each { |name| queue << name }
+tests.each { |test| queue << test }
 failures = Queue.new
 Array.new([Tinyscript.jobs, 1].max) do
   Thread.new do
     loop do
-      name = queue.pop(true)
-      output, compiled = Open3.capture2e(sxml, 'xquery', '--allow-file-access', "--param=transcript=corpus/transcripts/#{name}.xml",
+      name, transcript = queue.pop(true)
+      output, compiled = Open3.capture2e(sxml, 'xquery', '--allow-file-access', "--param=transcript=#{transcript}",
                                          "--param=output=#{work.join("#{name}.cbor")}", 'tests/transcripts/compile.xq', chdir: root.to_s)
       failures << "#{name}: #{output.lines.first}" unless compiled.success?
     rescue ThreadError
@@ -70,5 +74,5 @@ end.each(&:join)
 abort "suites: a transcript does not compile:\n#{Array.new(failures.size) { failures.pop }.join}" unless failures.empty?
 
 arguments = ['--build', build, *(json ? ['--json', json] : []), *(engines ? ['--engines', engines] : []), *(split ? ['--split'] : []),
-             *tests.map { |name| work.join("#{name}.cbor").to_s }]
+             *tests.map { |name, _| work.join("#{name}.cbor").to_s }]
 exec(*Toolchain::Tool[:node].command(root.join('tools/suites/run.mjs').to_s, *arguments), chdir: root.to_s)
