@@ -35,10 +35,12 @@ tinyscript check tinyscript/examples/cli/index.ts  # compile, report errors, wri
 tinyscript inspect /tmp/echo/cli.wasm              # disassemble an image, or a source
 tinyscript build --target wasm-host app.ts         # one standalone module for any WebAssembly host
 tinyscript --help                                  # tinyscript help COMMAND for a command's flags
+source <(tinyscript completions bash)              # tab completion; zsh and fish too
 ```
 
 Each intention is one step: flags only say what differs from the defaults
-(`spec/cli.xml` declares every command, flag and help text). `run`,
+(`spec/cli.xml` declares every command, flag and help text;
+[docs/cli.md](docs/cli.md) is the reference written from it). `run`,
 `compile` and `disassemble` still work as before for the callers that use
 them, hidden from the help.
 

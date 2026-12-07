@@ -166,28 +166,10 @@
   <caller file="../website/sites/tinyscript/content/news/aot-wasm-register-bytecode-temporal.xml">
     <use legacy="compile" modern="tinyscript build" count="2">shows the command</use>
   </caller>
-  <caller file="../website/sites/tinyscript/content/pages/docs-anatomy.xml">
-    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
-  </caller>
-  <caller file="../website/sites/tinyscript/content/pages/home.xml">
-    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
-  </caller>
-  <caller file="../website/sites/tinyscript/content/pages/why.xml">
-    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
-  </caller>
   <caller file="../website/sites/tinyscript/data/wasm-host.xml">
     <use legacy="run" modern="tinyscript FILE" count="1">shows the command</use>
   </caller>
   <caller file="../website/sites/tinyscript/data/wip.xml">
     <use legacy="run" modern="tinyscript FILE" count="1">shows the command</use>
-  </caller>
-  <caller file="../website/sites/tinyscript/examples/anatomy/page.mjs">
-    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
-  </caller>
-  <caller file="../website/sites/tinyscript/examples/playground/page.mjs">
-    <use legacy="compile" modern="tinyscript build" count="2">shows the command</use>
-  </caller>
-  <caller file="../website/sites/tinyscript/render/site.xsl">
-    <use legacy="compile" modern="tinyscript build" count="1">shows the command</use>
   </caller>
 </callers>

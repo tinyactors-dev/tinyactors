@@ -25,9 +25,9 @@ GENERATED := $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/unic
 GRAMMAR_FACTS := $(BUILD)/javascript-names.txt $(BUILD)/javascript-node-types.json \
 	$(BUILD)/typescript-names.txt $(BUILD)/typescript-node-types.json
 
-.PHONY: all clean test spec lint protocol-test protocol-generate test-gates count-w3c count-transcripts
+.PHONY: all clean test spec lint protocol-test protocol-generate cli-docs test-gates count-w3c count-transcripts
 all: $(BUILD)/tinyscript $(BUILD)/libtinyscript.a
-spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/ir.inc $(BUILD)/ir-rewrite.inc $(BUILD)/host-protocol.valid $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2.valid $(BUILD)/host-protocol-v2-vectors.json $(BUILD)/host-protocol-fresh $(BUILD)/cli.valid
+spec: $(BUILD)/reference.md $(BUILD)/instructions.inc $(BUILD)/array-visitors.inc $(BUILD)/ir.inc $(BUILD)/ir-rewrite.inc $(BUILD)/host-protocol.valid $(BUILD)/host-protocol-vectors.json $(BUILD)/host-protocol-v2.valid $(BUILD)/host-protocol-v2-vectors.json $(BUILD)/host-protocol-fresh $(BUILD)/cli.valid $(BUILD)/cli-docs-fresh
 
 $(BUILD)/host-protocol.valid: spec/host-protocol.xml spec/host-protocol.xsd | $(BUILD)
 	$(SXML) validate --schema=spec/host-protocol.xsd $<
@@ -154,6 +154,16 @@ $(BUILD)/tinyscript: tools/main.c $(BUILD)/libtinyscript.a $(BUILD)/cli.inc | $(
 # inventory of callers still using the commands and flags it hides (spec/cli-callers.xml).
 $(BUILD)/cli.valid: spec/cli.xml spec/cli-callers.xml spec/cli.xsd | $(BUILD)
 	$(SXML) validate --schema=spec/cli.xsd spec/cli.xml spec/cli-callers.xml
+	touch $@
+
+# The tool's reference, docs/cli.md, written from spec/cli.xml and checked in: cli-docs writes it,
+# cli-docs-fresh fails make spec when it is stale.
+cli-docs: | $(BUILD)/cli.valid
+	$(SXML) transform --force --output=docs/cli.md spec/cli-docs.xsl spec/cli.xml
+
+$(BUILD)/cli-docs-fresh: spec/cli.xml spec/cli-docs.xsl docs/cli.md | $(BUILD)/cli.valid
+	$(SXML) transform --force --output=$@.tmp spec/cli-docs.xsl spec/cli.xml
+	cmp -s $@.tmp docs/cli.md || { echo "docs/cli.md is stale: run mise run cli-docs"; exit 1; }
 	touch $@
 
 # --version prints TINYSCRIPT_VERSION when a release build sets it, else the specification's version with -dev.
