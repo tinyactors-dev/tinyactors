@@ -124,6 +124,12 @@ TypeError
 RangeError
 TypeError
 TypeError
+"12,345,678,901,234,567,890"
+"-1.234,00 €"
+TypeError
+"ị i i"
+"i̇̀ i̇̀ j̇́"
+"I J̣ 𝐢"
 0</stdout></command>
     <command args="run tests/intl-to-locale.js"><stdout>"1/4/2026, 4:05:06 AM"
 "1/4/2026"
@@ -150,6 +156,12 @@ TypeError
 RangeError
 TypeError
 TypeError
+"12,345,678,901,234,567,890"
+"-€1,234.00"
+TypeError
+"ị i i"
+"i̇̀ i̇̀ j̇́"
+"I J̣ 𝐢"
 0</stdout></command>
   </case>
   <case id="intl-list">

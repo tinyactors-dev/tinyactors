@@ -1207,7 +1207,12 @@ bool ta_encoding_method(ta_tinyscript_executor *state, const ta_web_call *call);
  * global holds when the image builds the family, and an Intl constructor's function record: its
  * prototype, made (VOID for a native that is no Intl constructor). */
 enum { TA_INTL_NATIVE_FIRST = 1633, TA_INTL_NATIVE_LAST = 1888 };
-static inline bool ta_intl_native(uint32_t id) { return id >= TA_INTL_NATIVE_FIRST && id <= TA_INTL_NATIVE_LAST; }
+/* The Intl objects' natives: the block's, but for BigInt.prototype.toLocaleString, a BigInt
+ * method routed as the other locale methods are (ta_intl_routed). */
+static inline bool ta_intl_native(uint32_t id)
+{
+    return id >= TA_INTL_NATIVE_FIRST && id <= TA_INTL_NATIVE_LAST && id != TA_NATIVE_PROTO_BIGINT_TOLOCALESTRING;
+}
 bool ta_intl_constructor(uint32_t native);
 bool ta_intl_namespace(ta_tinyscript_executor *state, ta_record *global);
 bool ta_intl_function_record(ta_tinyscript_executor *state, uint32_t native, ta_binary64 *prototype);
@@ -1219,14 +1224,17 @@ bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *i
  * builds Intl: localeCompare and Number's and Date's toLocaleString methods. */
 static inline bool ta_intl_routed(uint32_t id)
 {
-    return id == TA_NATIVE_PROTO_STRING_LOCALECOMPARE || id == TA_NATIVE_PROTO_NUMBER_TOLOCALESTRING ||
+    return id == TA_NATIVE_PROTO_STRING_LOCALECOMPARE || id == TA_NATIVE_PROTO_NUMBER_TOLOCALESTRING || id == TA_NATIVE_PROTO_BIGINT_TOLOCALESTRING ||
         id == TA_NATIVE_PROTO_DATE_TOLOCALESTRING || id == TA_NATIVE_PROTO_DATE_TOLOCALEDATESTRING ||
         id == TA_NATIVE_PROTO_DATE_TOLOCALETIMESTRING;
 }
 /* toLocaleLowerCase and toLocaleUpperCase's locale (ECMA-402 19.1.2, TransformCase): the text, made
- * a String, with Turkish and Azeri's dotted and dotless i mapped for the case conversion after. */
+ * a String, with the language-sensitive mappings of SpecialCasing.txt (Turkish and Azeri's dotted
+ * and dotless i, Lithuanian's dot above) applied for the case conversion after. */
 typedef struct { ta_binary64 text, locales; bool upper; } ta_intl_case;
 bool ta_intl_case_text(ta_tinyscript_executor *state, const ta_intl_case *request, ta_binary64 *text);
+/* A code point's canonical combining class (UCD), which TransformCase's conditions read. */
+uint32_t ta_unicode_combining_class(uint32_t point);
 /* A locale's data from the host (intl-host.c): asks with intl.localeData, parking the call (false,
  * EFFECT), or true at once when the session's protocol has no requests (version 1, or no host
  * packet). The reply comes back through ta_intl_reply, which hands it to ta_intl_resume: the data

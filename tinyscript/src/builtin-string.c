@@ -1060,7 +1060,7 @@ typedef enum {
 
 static const uint32_t ta_no_composite = UINT32_MAX;
 
-static uint32_t ta_combining_class(uint32_t point)
+uint32_t ta_unicode_combining_class(uint32_t point)
 {
     if (point < 0x300) return 0;
     size_t low = 0, high = sizeof ta_ucd_combining_classes / sizeof *ta_ucd_combining_classes;
@@ -1131,9 +1131,9 @@ static void ta_decompose_point(ta_point_list *list, uint32_t point)
 static void ta_order_marks(ta_point_list *list)
 {
     for (size_t index = 1; index < list->count; ++index) {
-        uint32_t point = list->points[index], class = ta_combining_class(point);
+        uint32_t point = list->points[index], class = ta_unicode_combining_class(point);
         size_t place = index;
-        for (; class && place > 0 && ta_combining_class(list->points[place - 1]) > class; --place)
+        for (; class && place > 0 && ta_unicode_combining_class(list->points[place - 1]) > class; --place)
             list->points[place] = list->points[place - 1];
         list->points[place] = point;
     }
@@ -1174,9 +1174,9 @@ static void ta_compose_points(ta_point_list *list)
 {
     if (list->count < 2) return;
     size_t starter = 0, written = 1;
-    uint32_t last = ta_combining_class(list->points[0]) ? 256 : 0;
+    uint32_t last = ta_unicode_combining_class(list->points[0]) ? 256 : 0;
     for (size_t index = 1; index < list->count; ++index) {
-        uint32_t point = list->points[index], class = ta_combining_class(point);
+        uint32_t point = list->points[index], class = ta_unicode_combining_class(point);
         uint32_t composite = last < class || last == 0 ? ta_composite(list->points[starter], point) : ta_no_composite;
         if (composite != ta_no_composite && (last < class || last == 0)) {
             list->points[starter] = composite;

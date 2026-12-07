@@ -73,6 +73,7 @@ bool ta_bigint_method(ta_tinyscript_executor *state, const ta_method_call *call)
     ta_binary64 receiver = call->receiver, arg = call->argument;
     if (!ta_primitive_receiver(state, &receiver, TA_BIGINT)) return false;
     if (id == TA_NATIVE_PROTO_BIGINT_VALUEOF) return ta_push_slot(state, receiver);
+    if (id == TA_NATIVE_PROTO_BIGINT_TOLOCALESTRING) arg = ta_pack_value(TA_VOID, 0); /* Without Intl: toString's digits. */
     unsigned radix;
     if (!ta_radix_argument(state, arg, &radix)) return false;
     size_t before = ta_heap_arena(state)->used;

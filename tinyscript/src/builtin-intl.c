@@ -65,11 +65,16 @@ bool ta_intl_get(ta_tinyscript_executor *state, const ta_intl_option *option, ta
     ta_binary64 object = option->options;
     const char *name = option->name;
     *value = ta_pack_value(TA_VOID, 0);
-    if (!ta_object_type(ta_tag_kind(object.bits))) return true;
+    uint8_t kind = ta_tag_kind(object.bits);
+    if (kind == TA_VOID || kind == TA_NULL) return true;
     ta_key key;
     if (!ta_ascii_value(state, ta_text(name)) || !ta_property_key(state, ta_pop_slot(state), &key)) return false;
     ta_binary64 holder = object;
-    if (!ta_function_properties(state, &holder)) return false;
+    /* A primitive made an object (CoerceOptionsToObject): its wrapper holds no option, its prototype may. */
+    if (!ta_object_type(kind)) {
+        if (!ta_get_primitive_prototype(state, kind)) return false;
+        holder = ta_pack_value(TA_RECORD, ta_pop(state));
+    } else if (!ta_function_properties(state, &holder)) return false;
     uint64_t raw = ta_tag_prefix(TA_VOID);
     if (ta_tag_kind(holder.bits) == TA_RECORD || ta_tag_kind(holder.bits) == TA_ARRAY) ta_chain_lookup(state, (ta_key_query){holder, &key}, &raw);
     if (ta_tag_kind(raw) == TA_ACCESSOR) return ta_unsupported(state, "an Intl option read through a getter (a native calls no guest code)");
@@ -133,7 +138,11 @@ bool ta_intl_locale_list(ta_tinyscript_executor *state, ta_binary64 locales, ta_
     if (kind == TA_VOID) return true;
     if (kind == TA_STRING || ta_intl_slots(state, locales, TA_INTL_KIND_LOCALE)) return ta_intl_list_element(state, locales, list);
     if (kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert null to an object");
-    if (!ta_object_type(kind)) return true; /* ToObject of a Number, Boolean, Symbol or BigInt: no length. */
+    /* ToObject of a Number, Boolean, Symbol or BigInt: its wrapper holds no element, its prototype may. */
+    if (!ta_object_type(kind)) {
+        if (!ta_get_primitive_prototype(state, kind)) return false;
+        locales = ta_pack_value(TA_RECORD, ta_pop(state));
+    }
     uint64_t length;
     if (!ta_array_like_length(state, locales, &length)) return false;
     for (uint64_t k = 0; k < length; ++k) {
@@ -999,6 +1008,57 @@ static bool ta_intl_supported_values(ta_tinyscript_executor *state, ta_binary64 
     return ta_language_error(state, TA_ERROR_RANGEERROR, "Invalid key for Intl.supportedValuesOf");
 }
 
+/* SpecialCasing.txt's conditions over a text's code points, at index at: whether a code point
+ * before it (After_I: an I; After_Soft_Dotted: a soft-dotted letter) or after it (Before_Dot: a
+ * combining dot above; More_Above: any mark above) is reached past marks of other classes. */
+typedef struct { const uint32_t *points; size_t count, at; } ta_intl_casing;
+
+/* Soft_Dotted (PropList.txt, Unicode 17), as ranges. */
+static bool ta_intl_soft_dotted(uint32_t point)
+{
+    static const uint32_t dotted[][2] = {
+        {0x69, 0x6a}, {0x12f, 0x12f}, {0x249, 0x249}, {0x268, 0x268}, {0x29d, 0x29d}, {0x2b2, 0x2b2}, {0x3f3, 0x3f3},
+        {0x456, 0x456}, {0x458, 0x458}, {0x1d62, 0x1d62}, {0x1d96, 0x1d96}, {0x1da4, 0x1da4}, {0x1da8, 0x1da8},
+        {0x1e2d, 0x1e2d}, {0x1ecb, 0x1ecb}, {0x2071, 0x2071}, {0x2148, 0x2149}, {0x2c7c, 0x2c7c}, {0x1d422, 0x1d423},
+        {0x1d456, 0x1d457}, {0x1d48a, 0x1d48b}, {0x1d4be, 0x1d4bf}, {0x1d4f2, 0x1d4f3}, {0x1d526, 0x1d527},
+        {0x1d55a, 0x1d55b}, {0x1d58e, 0x1d58f}, {0x1d5c2, 0x1d5c3}, {0x1d5f6, 0x1d5f7}, {0x1d62a, 0x1d62b},
+        {0x1d65e, 0x1d65f}, {0x1d692, 0x1d693}, {0x1df1a, 0x1df1a}, {0x1e04c, 0x1e04d}, {0x1e068, 0x1e068},
+    };
+    for (size_t i = 0; i < sizeof dotted / sizeof dotted[0]; ++i)
+        if (point >= dotted[i][0] && point <= dotted[i][1]) return true;
+    return false;
+}
+
+static bool ta_intl_after(const ta_intl_casing *casing, bool soft_dotted)
+{
+    for (size_t i = casing->at; i-- > 0;) {
+        uint32_t point = casing->points[i];
+        if (soft_dotted ? ta_intl_soft_dotted(point) : point == 'I') return true;
+        uint32_t class = ta_unicode_combining_class(point);
+        if (class == 0 || class == 230) return false;
+    }
+    return false;
+}
+
+static bool ta_intl_before(const ta_intl_casing *casing, bool dot)
+{
+    for (size_t i = casing->at + 1; i < casing->count; ++i) {
+        uint32_t point = casing->points[i], class = ta_unicode_combining_class(point);
+        if (dot ? point == 0x307 : class == 230) return true;
+        if (class == 0 || (dot && class == 230)) return false;
+    }
+    return false;
+}
+
+static void ta_intl_put_point(ta_intl_text *units, uint32_t point)
+{
+    if (point >= 0x10000) {
+        ta_intl_put_unit(units, 0xd800 + ((point - 0x10000) >> 10));
+        point = 0xdc00 + ((point - 0x10000) & 0x3ff);
+    }
+    ta_intl_put_unit(units, point);
+}
+
 bool ta_intl_case_text(ta_tinyscript_executor *state, const ta_intl_case *request, ta_binary64 *text)
 {
     ta_intl_list list;
@@ -1007,20 +1067,46 @@ bool ta_intl_case_text(ta_tinyscript_executor *state, const ta_intl_case *reques
     size_t language = 0;
     while (language < tag.length && tag.data[language] != '-') ++language;
     tag.length = language;
-    if (!ta_equal(tag, ta_text("tr")) && !ta_equal(tag, ta_text("az"))) return true;
+    bool turkic = ta_equal(tag, ta_text("tr")) || ta_equal(tag, ta_text("az")), lithuanian = ta_equal(tag, ta_text("lt"));
+    if (!turkic && !lithuanian) return true;
     ta_string_view view;
     if (!ta_string_view_at(state, ta_unpack_scalar(*text), &view)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
-    /* Lowercase: I is ı, İ (and I with a combining dot above) is i. Uppercase: i is İ. */
-    ta_intl_text units = ta_intl_new_text(state);
-    size_t count = view.units.length / 2;
-    for (size_t i = 0; i < count; ++i) {
+    size_t length = view.units.length / 2, count = 0;
+    uint32_t *points = ta_allocate(ta_heap_arena(state), (length + 1) * sizeof *points, _Alignof(uint32_t));
+    if (!points) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    for (size_t i = 0; i < length; ++i) {
         uint32_t unit = view.units.data[2 * i] | (uint32_t)view.units.data[2 * i + 1] << 8;
-        uint32_t next = i + 1 < count ? (view.units.data[2 * i + 2] | (uint32_t)view.units.data[2 * i + 3] << 8) : 0;
-        if (request->upper && unit == 'i') unit = 0x130;
-        else if (!request->upper && unit == 0x130) unit = 'i';
-        else if (!request->upper && unit == 'I' && next == 0x307) unit = 'i', ++i;
-        else if (!request->upper && unit == 'I') unit = 0x131;
-        ta_intl_put_unit(&units, unit);
+        uint32_t next = i + 1 < length ? (view.units.data[2 * i + 2] | (uint32_t)view.units.data[2 * i + 3] << 8) : 0;
+        if (unit >= 0xd800 && unit < 0xdc00 && next >= 0xdc00 && next < 0xe000) unit = 0x10000 + ((unit - 0xd800) << 10) + (next - 0xdc00), ++i;
+        points[count++] = unit;
+    }
+    ta_intl_text units = ta_intl_new_text(state);
+    for (size_t i = 0; i < count; ++i) {
+        ta_intl_casing casing = {points, count, i};
+        uint32_t point = points[i];
+        if (turkic && request->upper && point == 'i') point = 0x130;
+        else if (turkic && !request->upper && point == 0x130) point = 'i';
+        else if (turkic && !request->upper && point == 0x307 && ta_intl_after(&casing, false)) continue;
+        else if (turkic && !request->upper && point == 'I') point = ta_intl_before(&casing, true) ? 'i' : 0x131;
+        else if (lithuanian && request->upper && point == 0x307 && ta_intl_after(&casing, true)) continue;
+        else if (lithuanian && !request->upper) {
+            /* An i that keeps its dot under an accent: I, J and Į before a mark above, Ì, Í and Ĩ. */
+            static const uint32_t accented[][2] = {{0xcc, 0x300}, {0xcd, 0x301}, {0x128, 0x303}};
+            bool written = false;
+            for (size_t k = 0; k < 3 && !written; ++k)
+                if (point == accented[k][0]) {
+                    ta_intl_put_point(&units, 'i');
+                    ta_intl_put_point(&units, 0x307);
+                    ta_intl_put_point(&units, accented[k][1]);
+                    written = true;
+                }
+            if (written) continue;
+            if ((point == 'I' || point == 'J' || point == 0x12e) && ta_intl_before(&casing, false)) {
+                ta_intl_put_point(&units, point == 'I' ? 'i' : point == 'J' ? 'j' : 0x12f);
+                point = 0x307;
+            }
+        }
+        ta_intl_put_point(&units, point);
     }
     if (units.failed) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     if (!ta_intl_units_value(state, ta_intl_bytes(&units))) return false;
@@ -1046,9 +1132,9 @@ static bool ta_intl_locale_sensitive(ta_tinyscript_executor *state, const ta_nat
             !ta_intl_to_string(state, args.count ? args.values[0] : ta_pack_value(TA_VOID, 0), &subject[1])) return false;
         count = 2, constructor = TA_NATIVE_INTL_COLLATOR, method = TA_NATIVE_INTL_COLLATOR_BOUNDCOMPARE;
         args = args.count > 1 ? (ta_native_arguments){args.values + 1, args.count - 1} : (ta_native_arguments){0};
-    } else if (id == TA_NATIVE_PROTO_NUMBER_TOLOCALESTRING) {
+    } else if (id == TA_NATIVE_PROTO_NUMBER_TOLOCALESTRING || id == TA_NATIVE_PROTO_BIGINT_TOLOCALESTRING) {
         subject[0] = invocation->receiver;
-        if (!ta_primitive_receiver(state, &subject[0], TA_NUMBER)) return false;
+        if (!ta_primitive_receiver(state, &subject[0], id == TA_NATIVE_PROTO_BIGINT_TOLOCALESTRING ? TA_BIGINT : TA_NUMBER)) return false;
         constructor = TA_NATIVE_INTL_NUMBERFORMAT, method = TA_NATIVE_INTL_NUMBERFORMAT_BOUNDFORMAT;
     } else {
         /* thisTimeValue; NaN is "Invalid Date" before the locales are read. */
