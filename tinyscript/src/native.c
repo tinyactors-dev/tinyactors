@@ -270,6 +270,8 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
         case TA_NATIVE_GLOBAL_ARRAYBUFFER: case TA_NATIVE_STATIC_ARRAYBUFFER_ISVIEW: case TA_NATIVE_GET_ARRAYBUFFER_BYTELENGTH:
         case TA_NATIVE_GET_ARRAYBUFFER_MAXBYTELENGTH: case TA_NATIVE_GET_ARRAYBUFFER_RESIZABLE: case TA_NATIVE_GET_ARRAYBUFFER_DETACHED:
             return ta_arraybuffer_method(state, &(ta_typedarray_call){id, receiver, args});
+        case TA_NATIVE_GET_ITERATOR_TOSTRINGTAG: case TA_NATIVE_SET_ITERATOR_TOSTRINGTAG:
+            return ta_iterator_tag(state, &(ta_method_call){id, receiver, arg, ta_pack_value(TA_VOID, 0)});
         case TA_NATIVE_GLOBAL_PROXY: return ta_language_error(state, TA_ERROR_TYPEERROR, "Constructor Proxy requires 'new'");
         case TA_NATIVE_PROXY_SLOTS: return ta_proxy_slots(state, arg);
         case TA_NATIVE_STATIC_PROXY_REVOCABLE: return ta_proxy_revocable(state, args);

@@ -1074,6 +1074,8 @@ bool ta_iterator_call_getter(ta_tinyscript_executor *state, const ta_iterator *i
 bool ta_iter_instruction(ta_tinyscript_executor *state, uint32_t intrinsic);
 unsigned ta_iterator_family(const ta_iterator *it);
 bool ta_iterator_properties(ta_tinyscript_executor *state, ta_binary64 *receiver);
+/* Iterator.prototype's get and set [Symbol.toStringTag] (27.1.4.14), the value pushed. */
+bool ta_iterator_tag(ta_tinyscript_executor *state, const ta_method_call *call);
 bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family);
 bool ta_iteration_result(ta_tinyscript_executor *state, ta_binary64 value, bool done);
 

@@ -372,10 +372,12 @@ bool ta_write_object_tag(ta_tinyscript_executor *state, ta_binary64 receiver, ta
     }
     if (ta_tag_kind(custom) == TA_ACCESSOR) {
         /* %TypedArray%.prototype's getter answers a typed array's name, which name already is, and
-         * undefined for any other receiver, whose builtin tag name is: either way, name. */
+         * undefined for any other receiver, whose builtin tag name is: either way, name.
+         * Iterator.prototype's answers "Iterator" for every receiver. */
         ta_accessor_descriptor pair;
         if (!ta_accessor_pair(state, custom, &pair)) return false;
-        if (pair.get.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GET_TYPEDARRAY_TOSTRINGTAG).bits)
+        if (pair.get.bits == ta_pack_value(TA_NATIVE, TA_NATIVE_GET_ITERATOR_TOSTRINGTAG).bits) name = "Iterator";
+        else if (pair.get.bits != ta_pack_value(TA_NATIVE, TA_NATIVE_GET_TYPEDARRAY_TOSTRINGTAG).bits)
             return ta_unsupported(state, "an @@toStringTag accessor, whose getter is not run here");
         custom = ta_tag_prefix(TA_VOID);
     }

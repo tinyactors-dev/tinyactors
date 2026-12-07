@@ -793,7 +793,11 @@ static bool ta_property_access_raw(ta_tinyscript_executor *state, ta_property_ac
      * its chain: each is claimed once found, and a plain write reaches ta_put_data_field, which claims
      * it with the test it makes anyway. */
     if (write) {
-        if (state->hot.has_guest_accessors || ta_has_native_setters(state)) {
+        /* Iterator.prototype's @@toStringTag is an accessor with a native setter: a write of that key
+         * alone looks for it, once the prototype is made. */
+        bool iterator_tag = pair.key.type == TA_SYMBOL && pair.key.value == (double)TA_WELL_KNOWN_TOSTRINGTAG &&
+            ta_well_known_id(state, TA_WELL_KNOWN_ITERATOR_PROTOTYPE);
+        if (state->hot.has_guest_accessors || ta_has_native_setters(state) || iterator_tag) {
             uint64_t raw;
             if (ta_chain_lookup(state, (ta_key_query){receiver, &pair.key}, &raw) && ta_tag_kind(raw) == TA_ACCESSOR) {
                 if (record && ta_typed_indices(record) && ta_numeric_key(&pair.key)) return ta_typedarray_access(state, &(ta_typed_access){intrinsic, receiver, actual ? *actual : original, value, &pair.key});

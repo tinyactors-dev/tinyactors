@@ -439,7 +439,7 @@ built-ins/Function/prototype/toString/proxy-non-callable-throws.js
 built-ins/GeneratorFunction/has-instance.js
 built-ins/GeneratorFunction/is-a-constructor.js
 
-# built-ins/Iterator: 213 failing (runtime-error 213); most often uncaught exception: TypeError: Value is not callable
+# built-ins/Iterator: 211 failing (runtime-error 211); most often uncaught exception: TypeError: Value is not callable
 built-ins/Iterator/concat/arguments-checked-in-order.js
 built-ins/Iterator/concat/get-iterator-method-only-once.js
 built-ins/Iterator/concat/get-iterator-method-throws.js
@@ -450,8 +450,6 @@ built-ins/Iterator/prototype/Symbol.dispose/length.js
 built-ins/Iterator/prototype/Symbol.dispose/name.js
 built-ins/Iterator/prototype/Symbol.dispose/prop-desc.js
 built-ins/Iterator/prototype/Symbol.dispose/return-val.js
-built-ins/Iterator/prototype/Symbol.toStringTag/prop-desc.js
-built-ins/Iterator/prototype/Symbol.toStringTag/weird-setter.js
 built-ins/Iterator/prototype/chunks/argument-effect-order.js
 built-ins/Iterator/prototype/chunks/argument-validation-failure-close-throws.js
 built-ins/Iterator/prototype/chunks/argument-validation-failure-closes-underlying.js
@@ -686,7 +684,7 @@ built-ins/Map/get-set-method-failure.js
 built-ins/Number/prototype/toString/numeric-literal-tostring-radix-poisoned.js
 built-ins/Number/return-abrupt-tonumber-value.js
 
-# built-ins/Object: 64 failing (runtime-error 64); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
+# built-ins/Object: 63 failing (10 run now: runtime-error 10; 53 not run); most often unsupported runtime operation: a Proxy whose target is a Proxy (not built yet)
 built-ins/Object/defineProperties/15.2.3.7-6-a-142.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-143.js
 built-ins/Object/defineProperties/15.2.3.7-6-a-144.js
@@ -737,7 +735,6 @@ built-ins/Object/prototype/toString/proxy-array.js
 built-ins/Object/prototype/toString/proxy-function-async.js
 built-ins/Object/prototype/toString/proxy-function.js
 built-ins/Object/prototype/toString/proxy-revoked-during-get-call.js
-built-ins/Object/prototype/toString/symbol-tag-array-builtin.js
 built-ins/Object/prototype/toString/symbol-tag-generators-builtin.js
 built-ins/Object/prototype/toString/symbol-tag-map-builtin.js
 built-ins/Object/prototype/toString/symbol-tag-non-str-proxy-function.js
