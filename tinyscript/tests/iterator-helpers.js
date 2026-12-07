@@ -79,6 +79,12 @@ function main() {
   if (!throws(RangeError, () => priced.iterator.join()) || priced.log.returned !== 1) return 25;
   const unread = ledger([1]);
   if (!throws(TypeError, () => unread.iterator.join(Symbol())) || unread.log.next !== 0 || unread.log.returned !== 1) return 26;
+  // includes: SameValueZero after the skipped values, closing on a match; skippedElements is never converted.
+  const stock = ledger([NaN, -0, "a1", "c3"]);
+  if (!stock.iterator.includes(0) || stock.log.next !== 2 || stock.log.returned !== 1 || lines().map((line) => line.sku).includes("a1", 1)) return 27;
+  const unchecked = ledger([1]);
+  if (!throws(TypeError, () => unchecked.iterator.includes(1, "1")) || !throws(RangeError, () => unchecked.iterator.includes(1, -1)) ||
+      unchecked.log.next !== 0 || unchecked.log.returned !== 2 || ![NaN].values().includes(NaN, 0)) return 28;
   return 0;
 }
 

@@ -283,7 +283,7 @@ bool ta_ensure_iterator_species(ta_tinyscript_executor *state, unsigned family)
             TA_NATIVE_PROTO_ITERATOR_MAP, TA_NATIVE_PROTO_ITERATOR_FILTER, TA_NATIVE_PROTO_ITERATOR_TAKE, TA_NATIVE_PROTO_ITERATOR_DROP,
             TA_NATIVE_PROTO_ITERATOR_FLATMAP, TA_NATIVE_PROTO_ITERATOR_REDUCE, TA_NATIVE_PROTO_ITERATOR_TOARRAY,
             TA_NATIVE_PROTO_ITERATOR_FOREACH, TA_NATIVE_PROTO_ITERATOR_SOME, TA_NATIVE_PROTO_ITERATOR_EVERY, TA_NATIVE_PROTO_ITERATOR_FIND,
-            TA_NATIVE_PROTO_ITERATOR_JOIN,
+            TA_NATIVE_PROTO_ITERATOR_JOIN, TA_NATIVE_PROTO_ITERATOR_INCLUDES,
         };
         for (size_t i = 0; i < sizeof helpers / sizeof helpers[0]; ++i)
             if (!ta_hidden_field(state, base, (ta_property_entry){.key = ta_native_key(helpers[i]), .value = ta_pack_value(TA_NATIVE, helpers[i])}))

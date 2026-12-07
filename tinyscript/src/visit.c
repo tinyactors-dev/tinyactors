@@ -1691,6 +1691,22 @@ static bool ta_iterate_value(ta_tinyscript_executor *state, ta_frame *driver, ta
             }
             if (!ta_sum_add(state, driver, at->value.number)) return false;
             break;
+        case TA_ITERATE_INCLUDES: { /* The values left to skip in the counter (Infinity stays), then SameValueZero. */
+            if (locals[TA_ITERATE_COUNTER].number > 0) {
+                locals[TA_ITERATE_COUNTER].number -= 1;
+                break;
+            }
+            ta_binary64 search = locals[TA_ITERATE_CALLBACK];
+            bool equal = ta_tag_kind(search.bits) == TA_NUMBER && ta_tag_kind(at->value.bits) == TA_NUMBER && search.number == at->value.number;
+            if (!equal) {
+                if (!ta_same_value(state, search, at->value)) return false;
+                equal = ta_pop_slot(state).bits == ta_pack_value(TA_BOOLEAN, 1).bits;
+            }
+            if (!equal) break;
+            locals[TA_ITERATE_TARGET] = ta_pack_value(TA_BOOLEAN, 1);
+            at->phase = TA_ITERATE_RETURN; /* Closed, answering true. */
+            return true;
+        }
         case TA_ITERATE_JOIN: { /* Undefined and null join as "", an object's ToString is a request, a symbol's a TypeError. */
             uint8_t kind = ta_tag_kind(at->value.bits);
             if (ta_object_type(kind))
@@ -2544,6 +2560,25 @@ bool ta_iterator_method_start(ta_tinyscript_executor *state, const ta_iterator_m
             if (!ta_callable(first)) refusal.message = "The reducer is not a function";
             break;
         case TA_NATIVE_PROTO_ITERATOR_TOARRAY: request.mode = TA_ITERATE_COLLECT; break;
+        case TA_NATIVE_PROTO_ITERATOR_INCLUDES: {
+            /* skippedElements is not converted: undefined, +Infinity or an integral Number from 0 to
+             * 2^53 - 1; any other closes the iterator, with a RangeError when out of range. */
+            request.mode = TA_ITERATE_INCLUDES;
+            request.target = ta_pack_value(TA_BOOLEAN, 0);
+            ta_binary64 skipped = call->count > 1 ? call->frame[3] : undefined;
+            double count = 0;
+            if (ta_tag_kind(skipped.bits) != TA_VOID) {
+                bool number = ta_tag_kind(skipped.bits) == TA_NUMBER;
+                count = number ? skipped.number : 0;
+                bool finite = count - count == 0;
+                if (!number || count != count || (finite && ta_round_integral(TA_OP_F64_TRUNC, count) != count))
+                    refusal.message = "skippedElements must be an integral number";
+                else if (count < 0 || (finite && count > 9007199254740991.0))
+                    refusal = (ta_iterate_error){TA_ERROR_RANGEERROR, "skippedElements must be an integer from 0 to 2^53 - 1"};
+            }
+            request.prototype = ta_iterate_number(count + 0.0);
+            break;
+        }
         case TA_NATIVE_PROTO_ITERATOR_JOIN: {
             /* The separator: a comma for undefined, ToString of a primitive now; an object's is the
              * driver's first request, before next is read. A symbol's TypeError closes the iterator. */

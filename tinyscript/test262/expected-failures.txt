@@ -373,7 +373,7 @@ built-ins/Function/prototype/toString/proxy-non-callable-throws.js
 built-ins/GeneratorFunction/has-instance.js
 built-ins/GeneratorFunction/is-a-constructor.js
 
-# built-ins/Iterator: 211 failing (runtime-error 211); most often uncaught exception: TypeError: Value is not callable
+# built-ins/Iterator: 171 failing (runtime-error 171); most often uncaught exception: TypeError: Value is not callable
 built-ins/Iterator/concat/arguments-checked-in-order.js
 built-ins/Iterator/concat/get-iterator-method-only-once.js
 built-ins/Iterator/concat/get-iterator-method-throws.js
@@ -427,46 +427,6 @@ built-ins/Iterator/prototype/drop/argument-validation-failure-closes-underlying.
 built-ins/Iterator/prototype/drop/limit-tonumber-throws.js
 built-ins/Iterator/prototype/drop/limit-tonumber.js
 built-ins/Iterator/prototype/flatMap/iterable-primitives-are-not-flattened.js
-built-ins/Iterator/prototype/includes/argument-effect-order.js
-built-ins/Iterator/prototype/includes/argument-validation-failure-closes-underlying.js
-built-ins/Iterator/prototype/includes/basic-match-and-miss.js
-built-ins/Iterator/prototype/includes/callable.js
-built-ins/Iterator/prototype/includes/closes-on-match.js
-built-ins/Iterator/prototype/includes/exhaustion-does-not-call-return.js
-built-ins/Iterator/prototype/includes/get-next-method-only-once.js
-built-ins/Iterator/prototype/includes/get-next-method-throws.js
-built-ins/Iterator/prototype/includes/get-return-method-throws.js
-built-ins/Iterator/prototype/includes/infinite-iterator.js
-built-ins/Iterator/prototype/includes/is-function.js
-built-ins/Iterator/prototype/includes/iterator-already-exhausted.js
-built-ins/Iterator/prototype/includes/iterator-has-no-return.js
-built-ins/Iterator/prototype/includes/iterator-return-method-throws.js
-built-ins/Iterator/prototype/includes/length.js
-built-ins/Iterator/prototype/includes/name.js
-built-ins/Iterator/prototype/includes/next-method-returns-throwing-done.js
-built-ins/Iterator/prototype/includes/next-method-returns-throwing-value-done.js
-built-ins/Iterator/prototype/includes/next-method-returns-throwing-value.js
-built-ins/Iterator/prototype/includes/next-method-throws.js
-built-ins/Iterator/prototype/includes/object-identity.js
-built-ins/Iterator/prototype/includes/prop-desc.js
-built-ins/Iterator/prototype/includes/proto.js
-built-ins/Iterator/prototype/includes/result-is-boolean.js
-built-ins/Iterator/prototype/includes/samevaluezero-nan.js
-built-ins/Iterator/prototype/includes/samevaluezero-zeroes.js
-built-ins/Iterator/prototype/includes/skipped-elements-default.js
-built-ins/Iterator/prototype/includes/skipped-elements-max-safe-integer.js
-built-ins/Iterator/prototype/includes/skipped-elements-nan-typeerror.js
-built-ins/Iterator/prototype/includes/skipped-elements-negative-infinity-rangeerror.js
-built-ins/Iterator/prototype/includes/skipped-elements-negative-integral-rangeerror.js
-built-ins/Iterator/prototype/includes/skipped-elements-no-coercion.js
-built-ins/Iterator/prototype/includes/skipped-elements-non-integral-typeerror.js
-built-ins/Iterator/prototype/includes/skipped-elements-not-a-number.js
-built-ins/Iterator/prototype/includes/skipped-elements-positive-infinity.js
-built-ins/Iterator/prototype/includes/skipped-elements-positive-integral.js
-built-ins/Iterator/prototype/includes/skipped-elements-too-large-rangeerror.js
-built-ins/Iterator/prototype/includes/skipped-elements-zero-and-negative-zero.js
-built-ins/Iterator/prototype/includes/symbol-identity.js
-built-ins/Iterator/prototype/includes/this-plain-iterator.js
 built-ins/Iterator/prototype/take/argument-effect-order.js
 built-ins/Iterator/prototype/take/argument-validation-failure-closes-underlying.js
 built-ins/Iterator/prototype/take/limit-tonumber-throws.js
