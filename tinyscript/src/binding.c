@@ -1597,15 +1597,26 @@ static bool ta_plan_dynamic_imports(ta_compilation *compilation, ta_program *pro
             }
             entry = entry->next;
         }
+        bool computed = target == UINT32_MAX;
         while (target == UINT32_MAX && program->computed_imports && next_namespace < sources)
             if (program->namespace_target[next_namespace++]) target = next_namespace - 1;
         if (target == UINT32_MAX) break;
+        uint32_t planned = program->function_count, flags = program->flag_count;
         pending = 0;
         work[pending++] = target;
         while (pending) {
             uint32_t source = work[--pending];
             ta_module_plan *plan = &program->plans[source];
             if (plan->evaluator || (started[source] && source != target)) continue;
+            if (plan->awaits && computed) {
+                /* Only a computed import() could name it: what this walk planned is undone, and the
+                 * import() rejects as for a module the program lacks (ta_tree_computed_import). */
+                for (uint32_t s = 0; s < sources; ++s)
+                    if (program->plans[s].evaluator > planned) program->plans[s].evaluator = program->plans[s].evaluated = 0;
+                program->function_count = planned;
+                program->flag_count = flags;
+                break;
+            }
             if (plan->awaits) return ta_error(&at, "import() of a module with top-level await is not supported");
             if (!ta_reserve_functions(program, program->function_count + 1)) return ta_limit(&at, "functions exceed compilation workspace");
             uint32_t end = (uint32_t)compilation->sources[source].text.length;
@@ -1682,7 +1693,8 @@ bool ta_inventory(ta_compilation *compilation, ta_program *program, ta_tinyscrip
     }
     /* A top-level await makes the module steps an async body's, which the start calls (d-tla-settle). */
     bool awaits = false;
-    for (uint32_t i = 0; i < program->module_count; ++i) awaits = awaits || program->plans[program->modules[i]].awaits;
+    for (uint32_t i = 0; i < program->module_count; ++i)
+        awaits = awaits || (program->plans[program->modules[i]].awaits && ta_statically_reached(program, request, program->modules[i]));
     awaits = awaits && program->evaluate_modules;
     program->uses_promise = program->uses_promise || awaits;
     if (!ta_link_promise(compilation, program, scanner)) return false;

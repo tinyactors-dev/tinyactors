@@ -79,9 +79,11 @@ for test in "$@"; do
     : > "$program"
     : > "$work/segments"
     lines=0
-    # A module, or a script's import(), finds its fixtures beside it.
+    # A module, or a script's import(), finds its fixtures beside it; a computed import() names
+    # them as candidates (the compiler reads them only for one).
+    candidates=
     for fixture in "$(dirname "$source")"/*_FIXTURE.js "$(dirname "$source")"/*_FIXTURE.json; do
-        test -f "$fixture" && ln -s "$fixture" "$work/case/"
+        test -f "$fixture" && ln -s "$fixture" "$work/case/" && candidates=.
     done
     if test "$module" != yes; then
         # INTERPRETING.md: a strict run starts the test with the directive.
@@ -107,11 +109,11 @@ for test in "$@"; do
     # INTERPRETING.md: the host's $262, for a Script: host-262.js's host262 makes it before the
     # test runs (tinyscript run --global).
     if test "$module" = yes; then
-        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} "$name" \
+        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run ${candidates:+--import-candidates "$candidates"} ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} "$name" \
             > "$work/stdout" 2> "$work/stderr")
     else
         cp "$here/host-262.js" "$work/case/host-262.js"
-        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} \
+        (cd "$work/case" && timeout -k 2 "$timeout" "$TINYSCRIPT" run ${candidates:+--import-candidates "$candidates"} ${data:+--locale-data "$data/intl-data" --time-zone-data "$data/intl-zones"} \
             --script --global '$host262=host-262.js#host262' "$name" > "$work/stdout" 2> "$work/stderr")
     fi
     status=$?

@@ -1689,7 +1689,7 @@ language/eval-code/indirect/var-env-var-init-global-exstng.js
 language/eval-code/indirect/var-env-var-init-global-new.js
 language/eval-code/indirect/var-env-var-non-strict.js
 
-# language/expressions: 93 failing (47 run now: wrong-output 40, unsupported 3, runtime-error 4; 46 not run); most often Test262:AsyncTestFailure:TypeError: import() names a module that does not exist
+# language/expressions: 55 failing (9 run now: wrong-output 1, unsupported 3, runtime-error 5; 46 not run); most often unsupported runtime operation: converting an array or a function whose Symbol.toPrimitive, valueOf, toString or join is not the built-in one (a native calls no guest code)
 language/expressions/addition/S11.6.1_A2.2_T3.js
 language/expressions/async-arrow-function/prototype.js
 language/expressions/call/eval-spread-empty-leading.js
@@ -1719,53 +1719,15 @@ language/expressions/coalesce/tco-pos-undefined.js
 language/expressions/comma/tco-final.js
 language/expressions/conditional/tco-cond.js
 language/expressions/conditional/tco-pos.js
-language/expressions/dynamic-import/assignment-expression/additive-expr.js
 language/expressions/dynamic-import/assignment-expression/array-literal.js
 language/expressions/dynamic-import/assignment-expression/arrow-function.js
-language/expressions/dynamic-import/assignment-expression/await-expr.js
-language/expressions/dynamic-import/assignment-expression/await-identifier.js
-language/expressions/dynamic-import/assignment-expression/call-expr-arguments.js
-language/expressions/dynamic-import/assignment-expression/call-expr-expr.js
-language/expressions/dynamic-import/assignment-expression/call-expr-identifier.js
-language/expressions/dynamic-import/assignment-expression/cover-call-expr.js
-language/expressions/dynamic-import/assignment-expression/cover-parenthesized-expr.js
-language/expressions/dynamic-import/assignment-expression/identifier.js
-language/expressions/dynamic-import/assignment-expression/lhs-assign-operator-assign-expr.js
-language/expressions/dynamic-import/assignment-expression/lhs-eq-assign-expr.js
-language/expressions/dynamic-import/assignment-expression/logical-and-expr.js
-language/expressions/dynamic-import/assignment-expression/logical-or-expr.js
-language/expressions/dynamic-import/assignment-expression/member-expr.js
 language/expressions/dynamic-import/assignment-expression/new-target.js
-language/expressions/dynamic-import/assignment-expression/object-literal.js
-language/expressions/dynamic-import/assignment-expression/tagged-function-call.js
-language/expressions/dynamic-import/assignment-expression/ternary.js
-language/expressions/dynamic-import/assignment-expression/this.js
-language/expressions/dynamic-import/assignment-expression/yield-assign-expr.js
-language/expressions/dynamic-import/assignment-expression/yield-expr.js
 language/expressions/dynamic-import/custom-primitive.js
 language/expressions/dynamic-import/eval-self-once-script.js
 language/expressions/dynamic-import/import-attributes/2nd-param-await-ident.js
 language/expressions/dynamic-import/import-attributes/2nd-param-with-enumeration-enumerable.js
 language/expressions/dynamic-import/import-fulfilled-member-of-errored-cycle.js
 language/expressions/dynamic-import/usage-from-eval.js
-language/expressions/dynamic-import/usage/nested-arrow-assignment-expression-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-arrow-import-then-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-async-arrow-function-await-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-async-arrow-function-return-await-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-async-function-await-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-async-function-return-await-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-async-function-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-async-gen-await-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-async-gen-return-await-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-block-import-then-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-do-while-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-else-import-then-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-function-import-then-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-if-braceless-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-if-import-then-specifier-tostring.js
-language/expressions/dynamic-import/usage/nested-while-import-then-specifier-tostring.js
-language/expressions/dynamic-import/usage/syntax-nested-block-labeled-specifier-tostring.js
-language/expressions/dynamic-import/usage/top-level-import-then-specifier-tostring.js
 language/expressions/in/private-field-rhs-await-absent.js
 language/expressions/instanceof/prototype-getter-with-object-throws.js
 language/expressions/instanceof/prototype-getter-with-object.js
@@ -1816,7 +1778,7 @@ language/literals/regexp/S7.8.5_A2.1_T2.js
 language/literals/regexp/S7.8.5_A2.4_T2.js
 language/literals/regexp/mongolian-vowel-separator-eval.js
 
-# language/module-code: 21 failing (unreadable-import 2, runtime-error 3, unsupported 16); most often test: outside the supported profile: import() in a program with top-level await is not supported
+# language/module-code: 21 failing (unreadable-import 2, runtime-error 3, unsupported 16); most often test: outside the supported profile: import() of a module with top-level await is not supported
 language/module-code/early-dup-export-star-as-dflt.js
 language/module-code/early-export-ill-formed-string.js
 language/module-code/export-expname-from-as-unpaired-surrogate.js
