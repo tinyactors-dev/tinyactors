@@ -72,9 +72,20 @@ bool ta_intl_takes_proxy(const ta_tinyscript_executor *state, const ta_native_in
         TA_NATIVE_INTL_PLURALRULES_SUPPORTEDLOCALESOF, TA_NATIVE_INTL_RELATIVETIMEFORMAT_SUPPORTEDLOCALESOF,
         TA_NATIVE_INTL_SEGMENTER_SUPPORTEDLOCALESOF,
     };
+    /* The methods that unwrap a format read a Proxy receiver's [[FallbackSymbol]] through its get trap. */
+    static const uint32_t unwrappers[] = {
+        TA_NATIVE_INTL_NUMBERFORMAT_FORMAT, TA_NATIVE_INTL_NUMBERFORMAT_RESOLVEDOPTIONS, TA_NATIVE_INTL_DATETIMEFORMAT_FORMAT,
+        TA_NATIVE_INTL_DATETIMEFORMAT_RESOLVEDOPTIONS,
+    };
     uint32_t id = (uint32_t)invocation->method.bits;
-    bool taker = false;
+    bool taker = false, unwrapper = false;
     for (size_t i = 0; i < sizeof takers / sizeof takers[0]; ++i) taker = taker || takers[i] == id;
+    for (size_t i = 0; i < sizeof unwrappers / sizeof unwrappers[0]; ++i) unwrapper = unwrapper || unwrappers[i] == id;
+    if (unwrapper) {
+        for (uint32_t i = 0; i < invocation->args.count; ++i)
+            if (ta_proxy_object(state, invocation->args.values[i])) return false;
+        return true;
+    }
     if (!taker || ta_proxy_object(state, invocation->receiver)) return false;
     for (uint32_t i = 0; i < invocation->args.count; ++i)
         if (i != 1 && ta_proxy_object(state, invocation->args.values[i])) return false;
@@ -184,10 +195,13 @@ bool ta_intl_locale_list(ta_tinyscript_executor *state, ta_binary64 locales, ta_
     if (kind == TA_VOID) return true;
     if (kind == TA_STRING || ta_intl_slots(state, locales, TA_INTL_KIND_LOCALE)) return ta_intl_list_element(state, locales, list);
     if (kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert null to an object");
-    /* ToObject of a Number, Boolean, Symbol or BigInt: its wrapper holds no element, its prototype may. */
-    if (!ta_object_type(kind)) {
-        if (!ta_get_primitive_prototype(state, kind)) return false;
+    /* ToObject of a Number, Boolean, Symbol or BigInt: its wrapper, whose prototype's getters see it.
+     * It stays on the value stack while they run. */
+    bool wrapped = !ta_object_type(kind);
+    if (wrapped) {
+        if (!ta_get_primitive_prototype(state, kind) || !ta_new_boxed_record(state, ta_record_at(state, ta_pop(state)), locales)) return false;
         locales = ta_pack_value(TA_RECORD, ta_pop(state));
+        if (!ta_push_slot(state, locales)) return false;
     }
     uint64_t length;
     if (!ta_array_like_length(state, locales, &length)) return false;
@@ -196,6 +210,7 @@ bool ta_intl_locale_list(ta_tinyscript_executor *state, ta_binary64 locales, ta_
         if (!ta_list_read(state, &item)) return false;
         if (item.present && !ta_intl_list_element(state, item.value, list)) return false;
     }
+    if (wrapped) ta_pop_slot(state);
     return true;
 }
 
@@ -1431,13 +1446,21 @@ static bool ta_intl_unwrap(ta_tinyscript_executor *state, const ta_intl_call *ca
     if (!instance) return true;
     ta_binary64 symbol;
     if (!ta_intl_fallback_symbol(state, &symbol)) return false;
+    static const char reason[] = "an Intl format unwrapped through a Proxy trap or a getter";
     ta_key key;
     uint64_t raw = ta_tag_prefix(TA_VOID);
+    const ta_object *proxy = ta_proxy_object(state, *receiver);
+    if (proxy) {
+        bool untrapped;
+        if (!ta_proxy_untrapped_get(state, *receiver, &untrapped)) return false;
+        if (!untrapped) return ta_replay_trap_get(state, &(ta_trap_read){*receiver, symbol, reason}, receiver);
+        *receiver = proxy->value.proxy.target; /* its getter still sees the proxy */
+    }
     if (!ta_property_key(state, symbol, &key)) return false;
     ta_chain_lookup(state, (ta_key_query){*receiver, &key}, &raw);
     receiver->bits = raw;
     return ta_tag_kind(raw) != TA_ACCESSOR ||
-        ta_replay_getter(state, &(ta_getter_read){raw, call->invocation->receiver, "an Intl format unwrapped through a getter"}, receiver);
+        ta_replay_getter(state, &(ta_getter_read){raw, call->invocation->receiver, reason}, receiver);
 }
 
 bool ta_intl_method(ta_tinyscript_executor *state, const ta_native_invocation *invocation)

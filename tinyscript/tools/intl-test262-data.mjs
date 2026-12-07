@@ -101,7 +101,7 @@ for (const dir of ['intl402', 'built-ins/Temporal'])
       if (zone) names.add(zone);
     }
   }
-const primary = (zone) => new Intl.DateTimeFormat('en', { timeZone: zone }).resolvedOptions().timeZone;
+const primary = (zone) => node('intl-time-zone-data.mjs', [zone, '2099', '2100']).primary;
 const primaries = new Set([...whole].map(primary));
 for (const zone of [...new Set([...whole, ...listed])].sort()) {
   const rules = node('intl-time-zone-data.mjs', [zone]);

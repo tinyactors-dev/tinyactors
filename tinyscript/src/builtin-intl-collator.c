@@ -422,6 +422,13 @@ bool ta_intl_collator_method(ta_tinyscript_executor *state, const ta_native_invo
                 if (!ta_intl_ascii(state, (ta_binary64){.bits = slots[TA_COL_COLLATION]}, &name)) return false;
                 rules.phonebook = ta_equal(ta_intl_bytes(&name), ta_text("phonebk"));
             }
+            /* CLDR's German search collation tailors the umlauts as phonebook order does (&AE<<ä). */
+            if (ta_col_slot(slots, TA_COL_USAGE) == 1) {
+                ta_intl_text locale = ta_intl_new_text(state);
+                if (!ta_intl_ascii(state, (ta_binary64){.bits = slots[TA_INTL_SLOT_LOCALE]}, &locale)) return false;
+                ta_bytes tag = ta_intl_bytes(&locale);
+                rules.phonebook = rules.phonebook || (tag.length >= 2 && tag.data[0] == 'd' && tag.data[1] == 'e' && (tag.length == 2 || tag.data[2] == '-'));
+            }
             int result;
             return ta_col_compare(state, &(ta_col_job){&rules, left, right}, &result) && ta_push_slot(state, ta_pack_value(TA_NUMBER, result));
         }

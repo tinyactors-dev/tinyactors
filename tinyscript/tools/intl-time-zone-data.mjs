@@ -16,7 +16,10 @@ if (!name) {
   process.exit(2);
 }
 const id = new Temporal.ZonedDateTime(0n, name).timeZoneId;
-const primary = new Intl.DateTimeFormat('en', { timeZone: name }).resolvedOptions().timeZone;
+// tzdata 2024b made the POSIX-style zones Links, which ICU 78 still keeps as zones of their own.
+const links2024b = { EST5EDT: 'America/New_York', CST6CDT: 'America/Chicago', MST7MDT: 'America/Denver', PST8PDT: 'America/Los_Angeles' };
+const icuPrimary = new Intl.DateTimeFormat('en', { timeZone: name }).resolvedOptions().timeZone;
+const primary = links2024b[icuPrimary] ?? icuPrimary;
 const zoned = (epoch) => new Temporal.ZonedDateTime(epoch, id);
 const start = from ? BigInt(Date.UTC(Number(from), 0, 1)) * 1000000n : -8640000000000000000000n;
 const end = BigInt(Date.UTC(Number(to), 0, 1)) * 1000000n;
