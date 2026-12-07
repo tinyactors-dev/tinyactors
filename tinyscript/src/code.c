@@ -43,7 +43,7 @@ void ta_intrinsic_call(ta_body *body, uint32_t intrinsic)
         program->intrinsics[program->intrinsic_count++] = (uint16_t)intrinsic;
         program->intrinsic_slots[intrinsic] = (uint16_t)program->intrinsic_count;
     }
-    ta_index_instruction(&body->writer, TA_OP_CALL, program->intrinsic_slots[intrinsic] - 1u);
+    if (!body->calls_only) ta_index_instruction(&body->writer, TA_OP_CALL, program->intrinsic_slots[intrinsic] - 1u);
 }
 
 void ta_call_intrinsic(ta_body *body, uint32_t intrinsic)
@@ -60,6 +60,16 @@ void ta_definition_call(ta_body *body, uint32_t function)
     ta_call_site *call = ta_allocate(body->program->scratch, sizeof *call, _Alignof(ta_call_site));
     if (call == NULL) {
         body->writer.failed = true;
+        return;
+    }
+    if (body->calls_only) { /* The operand the linker patches, written nowhere. */
+        uint8_t *operand = ta_allocate(body->program->scratch, 2, 1);
+        if (operand == NULL) {
+            body->writer.failed = true;
+            return;
+        }
+        *call = (ta_call_site){body->program->calls, operand, function};
+        body->program->calls = call;
         return;
     }
     ta_write_byte(&body->writer, TA_OP_CALL);

@@ -211,7 +211,7 @@ console.log(rate(21, 2));
   </case>
   <case id="switch-br-table">
     <description>A dense switch compiles to a br_table with a default.</description>
-    <command args="compile --out build/ tests/switch.js"/>
+    <command args="compile --target wasm --out build/ tests/switch.js"/>
     <command args="disassemble build/switch.wasm"><matches pattern="br_table .*default->"/></command>
   </case>
   <case id="uncaught-source">

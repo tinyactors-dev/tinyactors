@@ -81,8 +81,11 @@ typedef struct {
 } ta_tinyscript_session_variable;
 
 typedef enum {
-    TA_TINYSCRIPT_TARGET_DEFAULT = 0,  /* Both backends: direct register bytecode (tinyscript.bc) + WebAssembly. */
-    TA_TINYSCRIPT_TARGET_BYTECODE = 1, /* Register bytecode primary for native VM. */
+    /* Register bytecode (tinyscript.bc) for the native VM. A function with register code has a stub
+     * WebAssembly body (unreachable), so only this runtime runs the image; the others' bodies are
+     * WebAssembly. */
+    TA_TINYSCRIPT_TARGET_DEFAULT = 0,
+    TA_TINYSCRIPT_TARGET_BYTECODE = 1, /* As TA_TINYSCRIPT_TARGET_DEFAULT. */
     TA_TINYSCRIPT_TARGET_WASM = 2,     /* Clean WebAssembly only (omits tinyscript.bc). */
     /* WebAssembly for an external engine linked with tinyscript-runtime.wasm (docs/wasm-host.md): the
      * module imports its memory, its exception tag and the intrinsics from the runtime's instance. */

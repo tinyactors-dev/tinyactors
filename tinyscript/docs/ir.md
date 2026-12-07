@@ -317,12 +317,17 @@ To keep the two backends cleanly separated without breaking existing callers:
 
 - `ta_tinyscript_compile_request` gains an explicit backend target field
   (defaulting to `0` so zero-initialized requests keep working):
-  - `TA_TINYSCRIPT_TARGET_DEFAULT` (`0`): emits Backend A (`tinyscript.bc`)
-    plus Backend B (`.wasm`) during transition so every existing tool
-    (`tinyscript disassemble`, WASM validators, fallback paths) works
-    unchanged while `prepare` takes the fast direct register-bytecode path.
-  - `TA_TINYSCRIPT_TARGET_BYTECODE`: prioritizes direct register bytecode for
-    native embedded hosts (smallest prepare time and zero WASM re-lifting).
+  - `TA_TINYSCRIPT_TARGET_DEFAULT` (`0`) and `TA_TINYSCRIPT_TARGET_BYTECODE`:
+    emit Backend A (`tinyscript.bc`) for the native VM. A function whose
+    register code is written gets a stub WebAssembly body (`unreachable`):
+    the compiler only records the calls its tree makes
+    (`ta_ir_record_calls`), so the program's call graph, imports and
+    visitors are what Backend B would give it. Every other function, and
+    the drivers prepare reads as patterns, keep a real WebAssembly body.
+    `prepare` never decodes a register-code function's body, and refuses
+    with `TA_TINYSCRIPT_LIMIT` when it cannot load the register code of a
+    function whose body is a stub. `tinyscript disassemble` of such an
+    image shows the stubs; compile with `--target wasm` to read Backend B.
   - `TA_TINYSCRIPT_TARGET_WASM`: emits clean Backend B `.wasm` only (no
     `tinyscript.bc` section) for external WASM hosts and size-sensitive WASM
     distribution.

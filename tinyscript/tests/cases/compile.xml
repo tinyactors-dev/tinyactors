@@ -5,7 +5,7 @@
   </case>
   <case id="example-cli-image">
     <description>The example CLI compiled with -g and an entry point runs the same, and its image names its functions and calls the first.</description>
-    <command args="compile -g --entrypoint index.ts --out build/ examples/cli"/>
+    <command args="compile --target wasm -g --entrypoint index.ts --out build/ examples/cli"/>
     <command args="run build/index.wasm -- hello world"><stdout>hello world</stdout></command>
     <command args="disassemble build/index.wasm">
       <contains>func 0 log_arguments</contains>
@@ -28,7 +28,7 @@ linked
   </case>
   <case id="pure-scalar">
     <description>A program of pure scalar code imports nothing: its image has main and no other function.</description>
-    <command args="compile --out build/ bench/scalar.js"/>
+    <command args="compile --target wasm --out build/ bench/scalar.js"/>
     <command args="disassemble build/scalar.wasm">
       <matches pattern="^func " count="1"/>
       <contains line="true">func 0 main</contains>
@@ -64,7 +64,7 @@ get size() { return 0; } function () { [native code] }
   </case>
   <case id="json-parse-intrinsic">
     <description>JSON.parse(text) lowers to its intrinsic; a patched member is called, and an argument that runs code keeps the generic call.</description>
-    <command args="compile --out build/ tests/patched-builtins.js"/>
+    <command args="compile --target wasm --out build/ tests/patched-builtins.js"/>
     <command args="disassemble build/patched-builtins.wasm"><contains>json_parse</contains></command>
   </case>
   <case id="json-values-image">
@@ -84,7 +84,7 @@ export function main() { const p = JSON.parse, s = JSON["stringify"];
   <case id="constant-number">
     <description>Number of a constant string folds to its value, beside the constructor's original.</description>
     <file name="constant-number.js">export function main() { return Number("1.25e2"); }</file>
-    <command args="compile --out build/ constant-number.js"/>
+    <command args="compile --target wasm --out build/ constant-number.js"/>
     <command args="disassemble build/constant-number.wasm">
       <contains>constructor_original</contains>
       <contains>i64.const bits=0x405f400000000000</contains>
@@ -108,7 +108,7 @@ export function main() { const p = JSON.parse, s = JSON["stringify"];
   </case>
   <case id="block-shadowing-cells">
     <description>Shadowing block bindings that no closure captures need no cells.</description>
-    <command args="compile --out build/ tests/block-shadowing.ts"/>
+    <command args="compile --target wasm --out build/ tests/block-shadowing.ts"/>
     <command args="disassemble build/block-shadowing.wasm"><contains absent="true">cell_new</contains></command>
   </case>
   <case id="function-source-image">

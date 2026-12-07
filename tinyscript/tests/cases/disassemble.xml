@@ -2,69 +2,69 @@
   <case id="fields-1">
     <description>Every import arity infers its own WASM signature; a literal of 1 fields is one shape_literal.</description>
     <file name="fields.js">export function main(){const row={f1:1};return Number(row.f1);}</file>
-    <command args="compile --out build/ fields.js"/>
+    <command args="compile --target wasm --out build/ fields.js"/>
     <command args="run build/fields.wasm"><stdout>1</stdout></command>
     <command args="disassemble build/fields.wasm"><matches pattern="^func [0-9]+ shape_literal$"/></command>
   </case>
   <case id="fields-2">
     <description>Every import arity infers its own WASM signature; a literal of 2 fields is one shape_literal.</description>
     <file name="fields.js">export function main(){const row={f1:1<repeat count="1" from="2">,f<i/>:<i/></repeat>};return Number(row.f2);}</file>
-    <command args="compile --out build/ fields.js"/>
+    <command args="compile --target wasm --out build/ fields.js"/>
     <command args="run build/fields.wasm"><stdout>2</stdout></command>
     <command args="disassemble build/fields.wasm"><matches pattern="^func [0-9]+ shape_literal$"/></command>
   </case>
   <case id="fields-6">
     <description>Every import arity infers its own WASM signature; a literal of 6 fields is one shape_literal.</description>
     <file name="fields.js">export function main(){const row={f1:1<repeat count="5" from="2">,f<i/>:<i/></repeat>};return Number(row.f6);}</file>
-    <command args="compile --out build/ fields.js"/>
+    <command args="compile --target wasm --out build/ fields.js"/>
     <command args="run build/fields.wasm"><stdout>6</stdout></command>
     <command args="disassemble build/fields.wasm"><matches pattern="^func [0-9]+ shape_literal$"/></command>
   </case>
   <case id="fields-7">
     <description>Every import arity infers its own WASM signature; a literal of 7 fields is one shape_literal.</description>
     <file name="fields.js">export function main(){const row={f1:1<repeat count="6" from="2">,f<i/>:<i/></repeat>};return Number(row.f7);}</file>
-    <command args="compile --out build/ fields.js"/>
+    <command args="compile --target wasm --out build/ fields.js"/>
     <command args="run build/fields.wasm"><stdout>7</stdout></command>
     <command args="disassemble build/fields.wasm"><matches pattern="^func [0-9]+ shape_literal$"/></command>
   </case>
   <case id="fields-19">
     <description>Every import arity infers its own WASM signature; a literal of 19 fields is one shape_literal.</description>
     <file name="fields.js">export function main(){const row={f1:1<repeat count="18" from="2">,f<i/>:<i/></repeat>};return Number(row.f19);}</file>
-    <command args="compile --out build/ fields.js"/>
+    <command args="compile --target wasm --out build/ fields.js"/>
     <command args="run build/fields.wasm"><stdout>19</stdout></command>
     <command args="disassemble build/fields.wasm"><matches pattern="^func [0-9]+ shape_literal$"/></command>
   </case>
   <case id="fields-20">
     <description>Every import arity infers its own WASM signature; a literal of 20 fields is one shape_literal.</description>
     <file name="fields.js">export function main(){const row={f1:1<repeat count="19" from="2">,f<i/>:<i/></repeat>};return Number(row.f20);}</file>
-    <command args="compile --out build/ fields.js"/>
+    <command args="compile --target wasm --out build/ fields.js"/>
     <command args="run build/fields.wasm"><stdout>20</stdout></command>
     <command args="disassemble build/fields.wasm"><matches pattern="^func [0-9]+ shape_literal$"/></command>
   </case>
   <case id="fields-31">
     <description>Every import arity infers its own WASM signature; a literal of 31 fields is one shape_literal.</description>
     <file name="fields.js">export function main(){const row={f1:1<repeat count="30" from="2">,f<i/>:<i/></repeat>};return Number(row.f31);}</file>
-    <command args="compile --out build/ fields.js"/>
+    <command args="compile --target wasm --out build/ fields.js"/>
     <command args="run build/fields.wasm"><stdout>31</stdout></command>
     <command args="disassemble build/fields.wasm"><matches pattern="^func [0-9]+ shape_literal$"/></command>
   </case>
   <case id="fields-32">
     <description>Every import arity infers its own WASM signature; a literal of 32 fields is one shape_literal.</description>
     <file name="fields.js">export function main(){const row={f1:1<repeat count="31" from="2">,f<i/>:<i/></repeat>};return Number(row.f32);}</file>
-    <command args="compile --out build/ fields.js"/>
+    <command args="compile --target wasm --out build/ fields.js"/>
     <command args="run build/fields.wasm"><stdout>32</stdout></command>
     <command args="disassemble build/fields.wasm"><matches pattern="^func [0-9]+ shape_literal$"/></command>
   </case>
   <case id="fields-33">
     <description>Every import arity infers its own WASM signature; a literal of 33 fields is built by incremental property definitions.</description>
     <file name="fields.js">export function main(){const row={f1:1<repeat count="32" from="2">,f<i/>:<i/></repeat>};return Number(row.f33);}</file>
-    <command args="compile --out build/ fields.js"/>
+    <command args="compile --target wasm --out build/ fields.js"/>
     <command args="run build/fields.wasm"><stdout>33</stdout></command>
     <command args="disassemble build/fields.wasm"><matches pattern="^func [0-9]+ shape_literal$" absent="true"/></command>
   </case>
   <case id="shape-hints">
     <description>The second declared field supplies slot 1 to shape_read, and a union parameter still performs ordinary lookup (value_read_field).</description>
-    <command args="compile --out build/ tests/shape-hints.ts"/>
+    <command args="compile --target wasm --out build/ tests/shape-hints.ts"/>
     <command args="run build/shape-hints.wasm"><stdout>0</stdout></command>
     <command args="disassemble build/shape-hints.wasm"><calls to="shape_read" after="1"/><matches pattern="^func [0-9]+ value_read_field$"/></command>
   </case>
@@ -72,7 +72,7 @@
     <description>The length of a value the compiler knows is an array is read from it (array_length), in a loop's test and after push and a length write; another receiver's length is read by name.</description>
     <file name="length.js">export function main() { const a = [1, 2, 3]; let s = 0; for (let i = 0; i &lt; a.length; i++) s += a[i]; a.push(4); const pushed = a.length; a.length = 2; return [s, pushed, a.length, [].length, "abcd".length]; }</file>
     <command args="run length.js"><stdout>[6,4,2,0,4]</stdout></command>
-    <command args="compile --out build/ length.js"/>
+    <command args="compile --target wasm --out build/ length.js"/>
     <command args="run build/length.wasm"><stdout>[6,4,2,0,4]</stdout></command>
     <command args="disassemble build/length.wasm"><calls in="main" to="array_length" min="3"/></command>
   </case>
@@ -108,40 +108,40 @@ export function main(): string {
 }
 </file>
     <command args="run narrow.ts"><stdout>"103,148,107,106,112,105"</stdout></command>
-    <command args="compile --out build/ narrow.ts"/>
+    <command args="compile --target wasm --out build/ narrow.ts"/>
     <command args="run build/narrow.wasm"><stdout>"103,148,107,106,112,105"</stdout></command>
     <command args="disassemble build/narrow.wasm"><calls in="apply" to="shape_read" slots="2,3,2,3,2"/><calls in="apply" to="value_read_field" min="3"/></command>
   </case>
   <case id="shape-literal">
     <description>A literal-only JavaScript function's write and following read use the suggested own slot.</description>
     <file name="shape-literal.js">export function main() { const row = {other: 8, score: 0}; row.score = 7; return row.score; }</file>
-    <command args="compile --out build/ shape-literal.js"/>
+    <command args="compile --target wasm --out build/ shape-literal.js"/>
     <command args="run build/shape-literal.wasm"><stdout>7</stdout></command>
     <command args="disassemble build/shape-literal.wasm"><matches pattern="^func [0-9]+ shape_write$"/><matches pattern="^func [0-9]+ shape_read$"/></command>
   </case>
   <case id="composed-shapes">
     <description>The ordinal and guard in each exported function: the diamond shares two base fields; the optional score is the fifth slot.</description>
-    <command args="compile --out build/ tests/composed-shapes.ts"/>
+    <command args="compile --target wasm --out build/ tests/composed-shapes.ts"/>
     <command args="run build/composed-shapes.wasm"><stdout>0</stdout></command>
     <command args="disassemble build/composed-shapes.wasm"><calls in="score" to="shape_read" slots="4"/><calls in="increment" to="shape_read" slots="5"/><calls in="increment" to="shape_write" min="1"/><calls in="update" to="shape_write" min="1"/><calls in="nested" to="shape_read" slots="0,1,0"/><calls in="route" to="shape_read" slots="1,1"/><calls in="optional" to="shape_read" slots="4"/><calls in="channel" to="shape_read" slots="1"/><calls in="cycle" to="value_read_field" min="1"/><calls in="cycle" to="shape_read" count="0"/></command>
   </case>
   <case id="nested-shapes">
     <description>A nested read chains two shape_reads in main.</description>
-    <command args="compile --out build/ tests/nested-shapes.ts"/>
+    <command args="compile --target wasm --out build/ tests/nested-shapes.ts"/>
     <command args="run build/nested-shapes.wasm"><stdout>0</stdout></command>
     <command args="disassemble build/nested-shapes.wasm"><calls in="main" to="shape_read" min="2"/></command>
   </case>
   <case id="constraint-id">
     <description>A type parameter constrained by Record&lt;"id" | "age", number&gt; selects a layout.</description>
     <file name="constraint.ts">function age&lt;T extends Record&lt;"id" | "age", number&gt;&gt;(p: T) { return p.age; } export function main() { return age({age: 7}); }</file>
-    <command args="compile --out build/ constraint.ts"/>
+    <command args="compile --target wasm --out build/ constraint.ts"/>
     <command args="run build/constraint.wasm"><stdout>7</stdout></command>
     <command args="disassemble build/constraint.wasm"><matches pattern="^func [0-9]+ shape_read$"/></command>
   </case>
   <case id="constraint-string">
     <description>A type parameter constrained by Record&lt;string, number&gt; selects none.</description>
     <file name="constraint.ts">function age&lt;T extends Record&lt;string, number&gt;&gt;(p: T) { return p.age; } export function main() { return age({age: 7}); }</file>
-    <command args="compile --out build/ constraint.ts"/>
+    <command args="compile --target wasm --out build/ constraint.ts"/>
     <command args="run build/constraint.wasm"><stdout>7</stdout></command>
     <command args="disassemble build/constraint.wasm"><matches pattern="^func [0-9]+ shape_read$" absent="true"/></command>
   </case>

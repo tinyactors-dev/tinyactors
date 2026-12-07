@@ -265,6 +265,29 @@ static void ta_ir_enter(ta_ir *ir, uint32_t node)
     ir->nodes[node].cursor = ir->nodes[node].first;
 }
 
+bool ta_ir_record_calls(ta_ir *ir, ta_body *body, uint32_t root)
+{
+    if (ir->failed || root == 0 || root >= ir->count) return false;
+    body->calls_only = true;
+    for (uint32_t at = root; at != 0 && !body->writer.failed;) {
+        const ta_ir_node *node = &ir->nodes[at];
+        const ta_ir_kind *kind = &ta_ir_kinds[node->kind];
+        for (uint32_t step = 0; step < kind->step_count; ++step) {
+            uint8_t action = ta_ir_steps[kind->first_step + step].action;
+            if (action == TA_IR_STEP_CALL_INTRINSIC) ta_intrinsic_call(body, node->index);
+            else if (action == TA_IR_STEP_CALL_DEFINITION) ta_definition_call(body, node->index);
+        }
+        if (node->first != 0) {
+            at = node->first;
+            continue;
+        }
+        while (at != root && ir->nodes[at].next == 0) at = ir->nodes[at].parent;
+        at = at == root ? 0 : ir->nodes[at].next;
+    }
+    body->calls_only = false;
+    return !body->writer.failed;
+}
+
 bool ta_ir_emit(ta_ir *ir, ta_body *body, uint32_t root)
 {
     if (ir->failed || root == 0 || root >= ir->count) return false;

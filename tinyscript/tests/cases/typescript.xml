@@ -91,7 +91,7 @@ console.log(Priority.High);
 const enum Priority { Low = 1, High = Low | 2 }
 export function high() { return Priority.High; }
     </file>
-    <command args="compile -g --out build/ const-enum.ts"/>
+    <command args="compile --target wasm -g --out build/ const-enum.ts"/>
     <command args="disassemble build/const-enum.wasm">
       <contains function="high">f64.const bits=0x4008000000000000</contains>
       <matches function="high" pattern="call|global.get" count="0"/>

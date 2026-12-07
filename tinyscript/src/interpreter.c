@@ -1889,7 +1889,7 @@ static bool ta_run_fast_bc(ta_tinyscript_executor *state, const ta_fast_bc_call 
             case TA_BC_PACK_WORD: locals[ip->dst].bits = ta_integer_bits(locals[ip->a].number) | locals[ip->b].bits; break;
             case TA_BC_GLOBAL_GET: locals[ip->dst] = state->globals[ip->aux - 1u]; break;
             case TA_BC_GLOBAL_INIT_GET:
-                if (state->globals[ip->a - 1u].number == 0) goto bail;
+                if (state->globals[(ip->b | (uint32_t)ip->c << 8) - 1u].number == 0) goto bail;
                 locals[ip->dst] = state->globals[ip->aux - 1u];
                 break;
             case TA_BC_MODULE_INITIALIZED:
@@ -3062,7 +3062,7 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                 ++ip;
                 continue;
             case TA_BC_GLOBAL_INIT_GET:
-                if (__builtin_expect(invocation->globals[ip->a - 1u].number != 0, 1)) {
+                if (__builtin_expect(invocation->globals[(ip->b | (uint32_t)ip->c << 8) - 1u].number != 0, 1)) {
                     locals[ip->dst] = invocation->globals[ip->aux - 1u];
                     remaining -= cost;
                     ++ip;

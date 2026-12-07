@@ -348,6 +348,7 @@ typedef struct {
     uint32_t text_start, text_end;
     ta_bytes code;
     ta_bytes bc_code; /* Backend A direct register bytecode payload (src/emit-bc.c), empty if declined/WASM-only. */
+    bool bc_only; /* Its WebAssembly body is a stub: only bc_code runs it. */
     /* A leaf's body kept for inlining (lower-tree-inline.c), in the compilation's arena; NULL: none. */
     const void *inline_nodes; /* ta_ir_node (ir.h), in preorder. */
     uint32_t inline_count;

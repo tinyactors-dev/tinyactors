@@ -68,7 +68,7 @@ index job
   </case>
   <case id="b-await-names">
     <description>await as a name compiles with no promise operation.</description>
-    <command args="compile --out build/ tests/await-names.js"/>
+    <command args="compile --target wasm --out build/ tests/await-names.js"/>
     <command args="disassemble build/await-names.wasm"><contains absent="true">promise_operation</contains></command>
   </case>
   <case id="module-bindings-compiled">

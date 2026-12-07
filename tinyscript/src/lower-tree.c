@@ -1233,10 +1233,22 @@ static bool ta_tree_attempt(ta_tree_lowering *lowering, const tinyparse_tree_cur
     bool written = root != 0 && ta_ir_optimize(&lowering->ir, &root) &&
         ta_ir_represent(&lowering->ir) && ta_ir_rewrite(&lowering->ir, &root);
     if (written) ta_ir_share_boxes(&lowering->ir, root);
-    written = written && ta_ir_emit(&lowering->ir, body, root);
-    if (written) ta_write_byte(&body->writer, TA_OP_END);
+    /* An image the register machine runs: the function's register code first, and where it has
+     * some, its WebAssembly body is a stub that only makes its calls known (ta_ir_record_calls). */
+    uint32_t target = body->program->target;
+    body->function->bc_only = written && body->bc_series == NULL &&
+        (target == TA_TINYSCRIPT_TARGET_DEFAULT || target == TA_TINYSCRIPT_TARGET_BYTECODE) &&
+        lowering->compilation->status == TA_TINYSCRIPT_OK && ta_ir_emit_bc(&lowering->ir, body, root);
+    if (body->function->bc_only) {
+        written = ta_ir_record_calls(&lowering->ir, body, root);
+        ta_write_byte(&body->writer, TA_OP_UNREACHABLE);
+        ta_write_byte(&body->writer, TA_OP_END);
+    } else {
+        written = written && ta_ir_emit(&lowering->ir, body, root);
+        if (written) ta_write_byte(&body->writer, TA_OP_END);
+    }
     written = written && !body->writer.failed && lowering->compilation->status == TA_TINYSCRIPT_OK;
-    if (written) (void)ta_ir_emit_bc(&lowering->ir, body, root);
+    if (written && !body->function->bc_only) (void)ta_ir_emit_bc(&lowering->ir, body, root);
     if (!written) body->function->inline_nodes = NULL;
     body->place = saved;
     lowering->image_full = body->writer.failed;

@@ -881,7 +881,11 @@ static ta_tinyscript_status ta_compile_parsed(const ta_compile_call *compile, ta
         call->operand[0] = (uint8_t)((target & 127) | 128);
         call->operand[1] = (uint8_t)(target >> 7);
     }
-    ta_bc_link(program);
+    if (!ta_bc_link(program)) {
+        ta_fail(&compilation, TA_TINYSCRIPT_UNSUPPORTED, (ta_tinyscript_diagnostic){
+            "a function's register code calls what the image does not define", request->entry_source, 0, {0}});
+        return TA_TINYSCRIPT_UNSUPPORTED;
+    }
     if (!ta_collect_positions(&compilation, program)) return TA_TINYSCRIPT_LIMIT;
     if (program->target != TA_TINYSCRIPT_TARGET_WASM && !ta_collect_bc_positions(&compilation, program))
         return TA_TINYSCRIPT_LIMIT;

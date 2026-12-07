@@ -724,12 +724,14 @@ could express those choices would be C written in XML.
 The compiler's job ends with the image. Two steps run it:
 
 1. **Preparation** (`ta_tinyscript_prepare`) runs once per image.
-   - It validates the WebAssembly module and decodes its stack
-     instructions into `fn->instructions`.
+   - It validates the WebAssembly module and decodes the stack
+     instructions of each function without register code into
+     `fn->instructions`.
    - When the image carries register bytecode from Backend A
      (`tinyscript.bc`, every default and `--target=bytecode` image), it
      loads and validates each function's register stream (`ta_bc_op`)
-     directly. A `--target=wasm` image has none: its functions run on the
+     directly; such a function's WebAssembly body is a stub, never
+     decoded. A `--target=wasm` image has none: its functions run on the
      stack machine.
    - It builds the shared heap of built-in objects.
    - A prepared image can be kept and shared by every session that runs

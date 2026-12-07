@@ -294,6 +294,9 @@ typedef struct {
     uint16_t module_spare[TA_TREE_SPARE];
     uint32_t module_spare_count;
     bool original_intrinsics, effectful;
+    /* Calls are recorded, their intrinsics imported and their sites listed, with nothing written:
+     * register code stands in for the body's WebAssembly (ta_ir_record_calls). */
+    bool calls_only;
     bool library;
     uint32_t reducer; /* A library visitor's numeric reducer, one-based (numericReducer). */
     uint32_t generator; /* One-based: the generator object's local, then a value's and a resume kind's. */

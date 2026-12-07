@@ -1997,6 +1997,7 @@ bool ta_bc_link(ta_program *program)
                 uint8_t *opcode = (uint8_t *)owner->bc_code.data + call->op_offset - 6u;
                 if (*opcode == TA_BC_CALL_GUEST) *opcode = TA_BC_CALL_INTRINSIC;
             } else if (!program->dispatch) {
+                if (owner->bc_only) return false; /* Nothing else runs it. */
                 owner->bc_code = (ta_bytes){0};
                 continue;
             } else {
@@ -2007,10 +2008,12 @@ bool ta_bc_link(ta_program *program)
         } else if (target < program->function_count) {
             target += program->intrinsic_count;
         } else {
+            if (owner->bc_only) return false; /* Nothing else runs it. */
             owner->bc_code = (ta_bytes){0};
             continue;
         }
         if (target > UINT16_MAX) {
+            if (owner->bc_only) return false; /* Nothing else runs it. */
             owner->bc_code = (ta_bytes){0};
             continue;
         }

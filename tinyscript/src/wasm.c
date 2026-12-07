@@ -1273,11 +1273,13 @@ static bool ta_bc_validate_op(const ta_tinyscript_module *module, ta_bc_load_sta
             if (op->dst >= width || op->a >= module->global_count || op->aux >= module->global_count) return false;
             uint32_t flag_slot = module->globals[op->a].slot;
             uint32_t value_slot = module->globals[op->aux].slot;
-            if (flag_slot == 0 || flag_slot > 255u || value_slot == 0 || value_slot > UINT16_MAX) {
+            if (flag_slot == 0 || flag_slot > UINT16_MAX || value_slot == 0 || value_slot > UINT16_MAX) {
                 state->usable = false;
                 return true;
             }
-            op->a = (uint8_t)flag_slot;
+            /* The flag's slot in b (low byte) and c (high byte): a realm has more than 255. */
+            op->b = (uint8_t)(flag_slot & 0xffu);
+            op->c = (uint8_t)(flag_slot >> 8);
             op->aux = (uint16_t)value_slot;
             return true;
         }
@@ -1430,9 +1432,12 @@ static bool ta_load_bc_section(ta_tinyscript_module *module, ta_arena *arena, ui
         if (root_count + constant_capacity > 255u) constant_capacity = 255u - root_count;
         size_t before = arena->used;
         double *constants = constant_capacity ? ta_allocate(arena, constant_capacity * sizeof *constants, _Alignof(double)) : NULL;
-        /* Room for the immutable globals' values its GLOBAL_GETs read, past the registers' room. */
-        uint32_t pool_capacity = pool_count == 0 && root_count + const_count + 16u <= 255u ? 0 :
-            pool_count + 16u < 0x10000u ? pool_count + 16u : 0x10000u;
+        /* Room for the value of each global its GLOBAL_GETs read, should the registers' room run out:
+         * a function with register code runs on nothing else. */
+        uint32_t global_reads = 0;
+        const uint8_t *op_bytes = input.bytes.data + input.position + ((size_t)const_count + pool_count) * 8u;
+        for (uint32_t k = 0; k < op_count; ++k) global_reads += op_bytes[(size_t)k * 8u] == TA_BC_GLOBAL_GET;
+        uint32_t pool_capacity = pool_count + global_reads < 0x10000u ? pool_count + global_reads : 0x10000u;
         double *pool = pool_capacity ? ta_allocate(arena, pool_capacity * sizeof *pool, _Alignof(double)) : NULL;
         ta_bc_op *ops = ta_allocate(arena, op_count * sizeof *ops, _Alignof(ta_bc_op));
         uint8_t *args = arg_count ? ta_allocate(arena, arg_count, 1) : NULL;
@@ -1558,10 +1563,14 @@ ta_tinyscript_status ta_prepare_module(ta_prepare_call *call)
         result->diagnostic = (ta_tinyscript_diagnostic){"invalid tinyscript.bc section", 0, 0, {0}};
         return TA_TINYSCRIPT_INVALID;
     }
-    /* The functions whose register code the loader declined run on the stack machine. */
+    /* The functions whose register code the loader declined run on the stack machine, unless their
+     * body is the stub of a function only register code runs (ta_tree_attempt): never run a stub. */
+    static const uint8_t stub[] = {TA_OP_UNREACHABLE, TA_OP_END};
     for (uint32_t i = module->import_count; i < module->function_count; ++i) {
-        if (module->functions[i].bc != NULL || ta_decode_pending(module, i, &arena)) continue;
-        if (arena.capacity - arena.used < (module->decoding_length + 1) * sizeof(ta_instruction)) {
+        ta_bytes pending = module->bodies ? module->bodies[i - module->import_count] : (ta_bytes){0};
+        bool stubbed = module->functions[i].bc == NULL && ta_equal(pending, (ta_bytes){stub, sizeof stub});
+        if (!stubbed && (module->functions[i].bc != NULL || ta_decode_pending(module, i, &arena))) continue;
+        if (stubbed || arena.capacity - arena.used < (module->decoding_length + 1) * sizeof(ta_instruction)) {
             result->diagnostic = (ta_tinyscript_diagnostic){"the prepare workspace is too small for this image", 0, 0, {0}};
             return TA_TINYSCRIPT_LIMIT;
         }
