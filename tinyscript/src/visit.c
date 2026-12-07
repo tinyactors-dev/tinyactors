@@ -22,16 +22,23 @@ enum {
     TA_VISIT_SLICE, /* %TypedArray%.prototype.slice with a species of its own: its result made, then copied into. */
     TA_VISIT_PARAMS, /* URLSearchParams.prototype.forEach: (value, name, params) per pair of its live list. */
     TA_VISIT_COLLECTION, /* Map's and Set's forEach: (value, key, receiver) per live entry, its cursor in len and k. */
+    TA_VISIT_FLATMAP, /* Array.prototype.flatMap: each mapped value appended to A, an array's elements one level deep. */
     TA_VISIT_MODES
 };
 /* A phase: the next index to visit, an index getter's result, a callback's result; a typed array's
  * TypedArraySpeciesCreate (from's TypedArrayCreateFromConstructor): its start, the constructor's
- * getter's result, the species getter's result, the constructor's result; and from's start, its
- * source's iterator method, and the list the iteration driver collected. */
+ * getter's result, the species getter's result, the constructor's result; from's start, its
+ * source's iterator method, and the list the iteration driver collected; and flatMap's flattening
+ * of a mapped value (FlattenIntoArray at depth 1): a proxy's IsArray, its length's Get and
+ * ToNumber, the next inner index, a proxy's has trap and its result, an inner element's Get. */
 enum {
     TA_VISIT_NEXT, TA_VISIT_GOT, TA_VISIT_CALLED, TA_VISIT_CREATE, TA_VISIT_CONSTRUCTOR, TA_VISIT_SPECIES, TA_VISIT_MADE,
-    TA_VISIT_FROM_START, TA_VISIT_FROM_METHOD, TA_VISIT_COLLECTED, TA_VISIT_PHASES = 16
+    TA_VISIT_FROM_START, TA_VISIT_FROM_METHOD, TA_VISIT_COLLECTED, TA_VISIT_FLAT_ISARRAY, TA_VISIT_FLAT_LENGTH,
+    TA_VISIT_FLAT_NUMBER, TA_VISIT_FLAT_NEXT, TA_VISIT_FLAT_TRAP, TA_VISIT_FLAT_HAS, TA_VISIT_FLAT_GOT, TA_VISIT_PHASES = 32
 };
+/* flatMap's mapped value being flattened, an internal array in the value operand: the value, the
+ * next index of it, and its length. */
+enum { TA_FLAT_SOURCE, TA_FLAT_INDEX, TA_FLAT_LENGTH, TA_FLAT_FIELDS };
 /* At most this many absent indices are skipped in one step: a sparse array's holes cost fuel too. */
 enum { TA_VISIT_SKIP = 256 };
 
@@ -217,7 +224,7 @@ static bool ta_visit_finish(ta_tinyscript_executor *state, ta_frame *driver, uns
             if (result->length < locals[TA_VISIT_LENGTH].number) result->length = (uint32_t)locals[TA_VISIT_LENGTH].number;
             return ta_driver_return(state, driver, locals[TA_VISIT_RESULT]);
         }
-        case TA_VISIT_FILTER: return ta_driver_return(state, driver, locals[TA_VISIT_RESULT]);
+        case TA_VISIT_FILTER: case TA_VISIT_FLATMAP: return ta_driver_return(state, driver, locals[TA_VISIT_RESULT]);
         case TA_VISIT_SOME: return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 0));
         case TA_VISIT_EVERY: return ta_driver_return(state, driver, ta_pack_value(TA_BOOLEAN, 1));
         case TA_VISIT_FINDINDEX: case TA_VISIT_FINDLASTINDEX: return ta_driver_return(state, driver, ta_pack_value(TA_NUMBER, -1));
@@ -327,7 +334,7 @@ static bool ta_visit_fast(ta_tinyscript_executor *state, ta_frame *driver, unsig
 {
     ta_binary64 *locals = driver->locals;
     ta_binary64 list = locals[TA_VISIT_LIST], callback = locals[TA_VISIT_CALLBACK];
-    if (mode == TA_VISIT_FROM) return false;
+    if (mode == TA_VISIT_FROM || mode == TA_VISIT_FLATMAP) return false;
     bool typed = ta_visit_typed(state, driver);
     if (!typed && ta_tag_kind(list.bits) != TA_ARRAY) return false;
     const ta_prepared_function *fn = ta_visit_fast_function(state, callback);
@@ -470,6 +477,198 @@ static bool ta_visit_next(ta_tinyscript_executor *state, ta_frame *driver, unsig
     }
 }
 
+/* CreateDataPropertyOrThrow(A, targetIndex, value) for flatMap's A, an array only the driver writes,
+ * so its length is targetIndex. */
+static bool ta_flat_append(ta_tinyscript_executor *state, const ta_frame *driver, ta_binary64 value)
+{
+    ta_binary64 result = driver->locals[TA_VISIT_RESULT];
+    const ta_array *list = ta_array_at(state, ta_unpack_scalar(result));
+    if (!list) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    if (!ta_push_slot(state, result) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, list->length)) ||
+        !ta_push_slot(state, value) || !ta_define_array_result(state)) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
+static ta_binary64 ta_flat_field(ta_tinyscript_executor *state, const ta_frame *driver, unsigned field)
+{
+    const ta_array *flat = ta_array_at(state, ta_unpack_scalar(driver->locals[TA_VISIT_VALUE]));
+    return (ta_binary64){.bits = flat ? ta_array_element(state, flat, field) : ta_tag_prefix(TA_VOID)};
+}
+
+static bool ta_flat_set_index(ta_tinyscript_executor *state, const ta_frame *driver, double index)
+{
+    if (!ta_push_slot(state, driver->locals[TA_VISIT_VALUE]) || !ta_push_slot(state, ta_pack_value(TA_NUMBER, TA_FLAT_INDEX)) ||
+        !ta_push_slot(state, ta_pack_value(TA_NUMBER, index)) || !ta_define_array_result(state)) return false;
+    ta_drop(state, 1);
+    return true;
+}
+
+/* The mapped value is flattened: on with the next element of A's source. */
+static bool ta_flat_done(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    driver->locals[TA_VISIT_VALUE] = ta_pack_value(TA_VOID, 0);
+    driver->locals[TA_VISIT_INDEX].number += 1;
+    return ta_visit_next(state, driver, TA_VISIT_FLATMAP);
+}
+
+static bool ta_flat_trap(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 trap);
+static bool ta_iterate_truth(ta_tinyscript_executor *state, ta_binary64 value, bool *truth);
+
+/* From the flattening's next index: an array's present elements appended (an index getter's Get a
+ * request), a proxy's after its has trap (ta_flat_trap) through Reflect.get; past its length, done. */
+static bool ta_flat_next(ta_tinyscript_executor *state, ta_frame *driver)
+{
+    ta_binary64 source = ta_flat_field(state, driver, TA_FLAT_SOURCE);
+    double length = ta_flat_field(state, driver, TA_FLAT_LENGTH).number;
+    bool proxy = ta_proxy_object(state, source) != NULL;
+    for (unsigned visited = 0;; ++visited) {
+        double index = ta_flat_field(state, driver, TA_FLAT_INDEX).number;
+        if (index >= length) return ta_flat_done(state, driver);
+        if (visited == TA_VISIT_SKIP) { /* This step's share: the run loop resumes the flattening. */
+            ta_driver_continue(driver, ta_visit_step(TA_VISIT_FLATMAP, TA_VISIT_FLAT_NEXT));
+            return true;
+        }
+        if (proxy) { /* HasProperty: the handler's has trap, read here. */
+            ta_binary64 handler = ta_proxy_object(state, source)->value.proxy.handler, trap;
+            if (ta_tag_kind(handler.bits) == TA_NULL)
+                return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot perform 'has' on a proxy that has been revoked");
+            ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){handler,
+                ta_pack_value(TA_STRING, TA_NATIVE_NAME_REFERENCE + TA_NATIVE_SET_HAS), ta_visit_step(TA_VISIT_FLATMAP, TA_VISIT_FLAT_TRAP), &trap});
+            if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+            return ta_flat_trap(state, driver, trap);
+        }
+        if (!ta_flat_set_index(state, driver, index + 1)) return false;
+        ta_visit_element element = ta_visit_read(state, source, index);
+        if (!element.present) continue;
+        ta_binary64 value = {.bits = element.raw};
+        if (ta_tag_kind(element.raw) == TA_ACCESSOR) {
+            ta_accessor_descriptor pair;
+            if (!ta_accessor_pair(state, element.raw, &pair)) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+            if (ta_callable(pair.get))
+                return ta_driver_call(state, driver, &(ta_driver_call_spec){pair.get, source, NULL, 0,
+                    ta_visit_step(TA_VISIT_FLATMAP, TA_VISIT_FLAT_GOT)});
+            value = ta_pack_value(TA_VOID, 0);
+        }
+        if (!ta_flat_append(state, driver, value)) return false;
+    }
+}
+
+/* A proxy's HasProperty answered: the element at the index is read (Reflect.get through its get
+ * trap, a request) when present; the index moves on either way. */
+static bool ta_flat_has(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 answer)
+{
+    double index = ta_flat_field(state, driver, TA_FLAT_INDEX).number;
+    bool present;
+    if (!ta_iterate_truth(state, answer, &present) || !ta_flat_set_index(state, driver, index + 1)) return false;
+    if (!present) return ta_flat_next(state, driver);
+    ta_binary64 value;
+    ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){ta_flat_field(state, driver, TA_FLAT_SOURCE),
+        ta_pack_value(TA_NUMBER, index), ta_visit_step(TA_VISIT_FLATMAP, TA_VISIT_FLAT_GOT), &value});
+    if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+    return ta_flat_append(state, driver, value) && ta_flat_next(state, driver);
+}
+
+/* The has trap read from a proxy's handler: called with the target and the index as a String, a
+ * request (its invariants against the target are not checked); with none, the target's
+ * HasProperty in C, which a target that is a proxy too does not answer. */
+static bool ta_flat_trap(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 trap)
+{
+    const ta_object *proxy = ta_proxy_object(state, ta_flat_field(state, driver, TA_FLAT_SOURCE));
+    if (!proxy) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    ta_binary64 target = proxy->value.proxy.target, handler = proxy->value.proxy.handler;
+    double index = ta_flat_field(state, driver, TA_FLAT_INDEX).number;
+    uint8_t kind = ta_tag_kind(trap.bits);
+    if (kind == TA_VOID || kind == TA_NULL) {
+        if (ta_proxy_object(state, target)) return ta_unsupported(state, "flatMap spreading a proxy whose target is a proxy");
+        return ta_flat_has(state, driver, ta_pack_value(TA_BOOLEAN, ta_visit_read(state, target, index).present));
+    }
+    if (!ta_callable(trap)) return ta_language_error(state, TA_ERROR_TYPEERROR, "The proxy's has trap is not a function");
+    if (!ta_value_string(state, ta_pack_value(TA_NUMBER, index))) return false;
+    const ta_binary64 arguments[2] = {target, ta_pack_value(TA_STRING, ta_pop(state))};
+    return ta_driver_call(state, driver, &(ta_driver_call_spec){trap, handler, arguments, 2,
+        ta_visit_step(TA_VISIT_FLATMAP, TA_VISIT_FLAT_HAS)});
+}
+
+/* The flattening of source, an array of length elements, starts at its index 0. */
+typedef struct { ta_binary64 source; double length; } ta_flat_source;
+
+static bool ta_flat_begin(ta_tinyscript_executor *state, ta_frame *driver, ta_flat_source flat)
+{
+    const ta_binary64 fields[TA_FLAT_FIELDS] = {flat.source, ta_pack_value(TA_NUMBER, 0), ta_pack_value(TA_NUMBER, flat.length)};
+    if (!ta_array_from_arguments(state, (ta_native_arguments){fields, TA_FLAT_FIELDS}, false)) return false;
+    driver->locals[TA_VISIT_VALUE] = ta_pop_slot(state);
+    return ta_flat_next(state, driver);
+}
+
+/* ToLength of a proxy's length, a primitive here (an object's ToNumber was a request). */
+static bool ta_flat_length(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 length)
+{
+    if (ta_object_type(ta_tag_kind(length.bits)))
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_GLOBAL_NUMBER),
+            ta_pack_value(TA_VOID, 0), &length, 1, ta_visit_step(TA_VISIT_FLATMAP, TA_VISIT_FLAT_NUMBER)});
+    if (!ta_push_slot(state, length) || !ta_value_convert(state, TA_INTRINSIC_VALUE_TO_NUMBER)) return false;
+    double number = ta_pop_slot(state).number;
+    number = number > 0 ? (number >= 9007199254740991.0 ? 9007199254740991.0 : (double)(uint64_t)number) : 0; /* NaN is 0. */
+    return ta_flat_begin(state, driver, (ta_flat_source){driver->locals[TA_VISIT_VALUE], number});
+}
+
+/* FlattenIntoArray(A, source, sourceLen, targetIndex, 1) of the mapped value: an array spread one
+ * level (a short dense one copied at once), anything else appended as it is. */
+static bool ta_flat_mapped(ta_tinyscript_executor *state, ta_frame *driver, ta_binary64 mapped)
+{
+    uint8_t kind = ta_tag_kind(mapped.bits);
+    if (ta_object_type(kind) && ta_proxy_object(state, mapped)) { /* IsArray of a proxy: its target's, or a revoked one's TypeError. */
+        driver->locals[TA_VISIT_VALUE] = mapped;
+        return ta_driver_call(state, driver, &(ta_driver_call_spec){ta_pack_value(TA_NATIVE, TA_NATIVE_STATIC_ARRAY_ISARRAY),
+            ta_pack_value(TA_VOID, 0), &mapped, 1, ta_visit_step(TA_VISIT_FLATMAP, TA_VISIT_FLAT_ISARRAY)});
+    }
+    if (kind != TA_ARRAY) {
+        if (!ta_flat_append(state, driver, mapped)) return false;
+        driver->locals[TA_VISIT_INDEX].number += 1;
+        return ta_visit_next(state, driver, TA_VISIT_FLATMAP);
+    }
+    const ta_array *inner = ta_array_at(state, ta_unpack_scalar(mapped));
+    if (!inner) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+    uint32_t length = inner->length;
+    if (inner->elements.dense && !inner->has_own_accessors && inner->elements.size >= length && length <= TA_VISIT_SKIP) {
+        for (uint32_t index = 0; index < length; ++index) {
+            inner = ta_array_at(state, ta_unpack_scalar(mapped));
+            if (!inner || !ta_flat_append(state, driver, (ta_binary64){.bits = inner->elements.values[index]})) return inner ? false :
+                ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        }
+        driver->locals[TA_VISIT_INDEX].number += 1;
+        return ta_visit_next(state, driver, TA_VISIT_FLATMAP);
+    }
+    return ta_flat_begin(state, driver, (ta_flat_source){mapped, length});
+}
+
+/* A step of the flattening: what its request returned. */
+static bool ta_flat_step(ta_tinyscript_executor *state, ta_frame *driver, const ta_visit_outcome *outcome)
+{
+    ta_binary64 value = outcome->value;
+    switch (outcome->phase) {
+        case TA_VISIT_FLAT_ISARRAY: {
+            ta_binary64 source = driver->locals[TA_VISIT_VALUE];
+            if (ta_tag_kind(value.bits) != TA_BOOLEAN || ta_unpack_scalar(value) == 0) {
+                if (!ta_flat_append(state, driver, source)) return false;
+                return ta_flat_done(state, driver);
+            }
+            ta_driver_got got = ta_driver_get(state, driver, &(ta_driver_read){source, ta_pack_value(TA_STRING, TA_FIELD_LENGTH),
+                ta_visit_step(TA_VISIT_FLATMAP, TA_VISIT_FLAT_LENGTH), &value});
+            if (got != TA_DRIVER_GET_VALUE) return got == TA_DRIVER_GET_REQUESTED;
+            return ta_flat_length(state, driver, value);
+        }
+        case TA_VISIT_FLAT_LENGTH: case TA_VISIT_FLAT_NUMBER: return ta_flat_length(state, driver, value);
+        case TA_VISIT_FLAT_TRAP: return ta_flat_trap(state, driver, value);
+        case TA_VISIT_FLAT_HAS: return ta_flat_has(state, driver, value);
+        case TA_VISIT_FLAT_GOT:
+            if (!ta_flat_append(state, driver, value)) return false;
+        /* fall through */
+        default: return ta_flat_next(state, driver); /* TA_VISIT_FLAT_NEXT */
+    }
+}
+
 /* The callback returned value for the element at k. */
 static bool ta_visit_called(ta_tinyscript_executor *state, const ta_visit *visit, ta_binary64 value)
 {
@@ -478,6 +677,7 @@ static bool ta_visit_called(ta_tinyscript_executor *state, const ta_visit *visit
     ta_binary64 *locals = driver->locals;
     bool truth = false;
     if (mode == TA_VISIT_COLLECTION) return ta_visit_entry(state, driver); /* Its cursor moved past the entry already. */
+    if (mode == TA_VISIT_FLATMAP) return ta_flat_mapped(state, driver, value);
     if (mode != TA_VISIT_FOREACH && mode != TA_VISIT_MAP && mode != TA_VISIT_FROM && mode != TA_VISIT_PARAMS && !ta_visit_reduces(mode)) {
         if (!ta_push_slot(state, value) || !ta_value_test(state, TA_INTRINSIC_VALUE_TRUTH)) return false;
         truth = ta_pop(state) != 0;
@@ -596,6 +796,8 @@ bool ta_visit_steps(ta_tinyscript_executor *state, ta_frame *driver, const ta_dr
     }
     if (input->how == TA_DRIVER_INPUT_RETURNED && phase == TA_VISIT_CALLED)
         return ta_visit_called(state, &(ta_visit){driver, mode}, input->value);
+    if (mode == TA_VISIT_FLATMAP && phase >= TA_VISIT_FLAT_ISARRAY)
+        return ta_flat_step(state, driver, &(ta_visit_outcome){phase, input->value});
     if (mode == TA_VISIT_FROM && phase >= TA_VISIT_FROM_START)
         return ta_visit_from(state, &(ta_visit){driver, mode}, &(ta_visit_outcome){phase, input->value});
     if (phase == TA_VISIT_CREATE) return ta_visit_create(state, &(ta_visit){driver, mode});
@@ -666,14 +868,15 @@ bool ta_visit_start(ta_tinyscript_executor *state, const ta_visit_request *reque
         /* A map's result past 2^32 - 1 elements is ArrayCreate's RangeError, which the guest body raises. */
         if (length < 0 || (mode == TA_VISIT_MAP && length > 4294967295.0)) return true;
         /* A species other than %Array% constructs the result through guest code: the guest body makes it. */
-        if ((mode == TA_VISIT_MAP || mode == TA_VISIT_FILTER) && !ta_default_array_species(state, list)) return true;
+        if ((mode == TA_VISIT_MAP || mode == TA_VISIT_FILTER || mode == TA_VISIT_FLATMAP) && !ta_default_array_species(state, list))
+            return true;
     }
     state->hot.value_count = request->base;
     if (!ta_callable(request->callback)) return ta_language_error(state, TA_ERROR_TYPEERROR, "Value is not callable");
     ta_binary64 result = ta_pack_value(TA_VOID, 0), accumulator = request->option, accumulated = {.number = request->provided};
     /* A typed array's map makes its result by TypedArraySpeciesCreate first; filter keeps its
      * elements in an array, for the one it makes at the end. */
-    if (mode == TA_VISIT_FILTER || (mode == TA_VISIT_MAP && !request->typed)) {
+    if (mode == TA_VISIT_FILTER || mode == TA_VISIT_FLATMAP || (mode == TA_VISIT_MAP && !request->typed)) {
         if (!ta_array_instruction(state, TA_INTRINSIC_ARRAY_NEW)) return false;
         result = ta_pack_value(TA_ARRAY, ta_pop(state));
     }
@@ -2024,6 +2227,13 @@ bool ta_visit_params_start(ta_tinyscript_executor *state, const ta_visit_request
             .count = TA_DRIVER_SLOTS - 1, .truth_result = request->truth_result})) return false;
     ta_driver_continue(ta_frame_top(state), ta_visit_step(TA_VISIT_PARAMS, TA_VISIT_NEXT));
     return true;
+}
+
+bool ta_visit_flatmap_start(ta_tinyscript_executor *state, const ta_visit_request *request, bool *started)
+{
+    ta_visit_request flat = *request;
+    flat.mode = TA_VISIT_FLATMAP;
+    return ta_visit_start(state, &flat, started);
 }
 
 bool ta_visit_collection_start(ta_tinyscript_executor *state, const ta_collection_visit *request)

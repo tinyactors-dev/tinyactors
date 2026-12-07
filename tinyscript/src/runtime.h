@@ -973,6 +973,10 @@ bool ta_visit_slice_start(ta_tinyscript_executor *state, const ta_typed_slice *s
 /* URLSearchParams.prototype.forEach(callback, thisArg) on the visit driver: the receiver's list is
  * read again at each index, so pairs the callback adds or removes are seen. */
 bool ta_visit_params_start(ta_tinyscript_executor *state, const ta_visit_request *request);
+/* Array.prototype.flatMap(mapper, thisArg) on the visit driver (request's mode ignored), on the
+ * terms of map's (an array or a plain array-like receiver, %Array% as its species); else *started is
+ * false and the wider visitor's body answers. Each mapped array is spread one level into the result. */
+bool ta_visit_flatmap_start(ta_tinyscript_executor *state, const ta_visit_request *request, bool *started);
 /* Map.prototype.forEach and Set.prototype.forEach (owner TA_MAP or TA_SET) on the visit driver: the
  * receiver, or the collection a subclass's instance boxes, is walked live, each entry's callback a
  * request unless it runs fast; the callback's third argument is the receiver. */

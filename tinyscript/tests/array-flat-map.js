@@ -14,5 +14,15 @@ export function main() {
     catch (e) { if (e.name !== "RangeError" || order.join() !== "1,2") return 8; }
     /* A borrowed member of the five-parameter set runs on the wide visitor too. */
     if (Array.prototype.every.call({length: 2, 0: 1, 1: 2}, v => v > 0) !== true) return 9;
+    /* A spread array with holes and a getter, a long one, and a proxy read through its has trap. */
+    const holey = [7, , 9];
+    Object.defineProperty(holey, 3, {get() { return 10; }});
+    if ([0].flatMap(() => holey).join() !== "7,9,10") return 10;
+    const long = []; for (let i = 0; i < 300; i++) long.push(i);
+    const spread = [1, 2].flatMap(() => long);
+    if (spread.length !== 600 || spread[599] !== 299) return 11;
+    const asked = [];
+    const proxy = new Proxy([5, 6, 7], {has(target, key) { asked.push(typeof key + key); return key !== "1" && "yes"; }});
+    if ([0].flatMap(() => proxy).join() !== "5,7" || asked.join() !== "string0,string1,string2") return 12;
     return 0;
 }

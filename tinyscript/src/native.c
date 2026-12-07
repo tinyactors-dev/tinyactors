@@ -809,6 +809,14 @@ bool ta_call_native(ta_tinyscript_executor *state, ta_native_frame shape)
         return ta_visit_collection_start(state, &(ta_collection_visit){frame[0], count ? frame[2] : undef, count > 1 ? frame[3] : undef,
             id == TA_NATIVE_PROTO_MAP_FOREACH ? TA_MAP : TA_SET, base, truth_result});
     }
+    if (!construct && id == TA_NATIVE_PROTO_ARRAY_FLATMAP && ta_tag_kind(frame[1].bits) == TA_NATIVE && ta_object_type(ta_tag_kind(frame[0].bits))) {
+        /* On the visit driver (visit.c) unless its species or receiver needs guest code: the wider visitor's body then. */
+        ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+        bool driven;
+        if (!ta_visit_flatmap_start(state, &(ta_visit_request){frame[0], count ? frame[2] : undef, count > 1 ? frame[3] : undef,
+                0, base, count > 1, truth_result, false}, &driven)) return false;
+        if (driven) return true;
+    }
     unsigned typed_mode = !construct && ta_tag_kind(frame[1].bits) == TA_NATIVE ? ta_visit_typed_mode(id) : 0;
     if (typed_mode) {
         /* %TypedArray%.prototype's callback methods run on the visit driver (visit.c). */

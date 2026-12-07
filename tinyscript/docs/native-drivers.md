@@ -194,6 +194,16 @@ The loop, the element reads and the result's writes are C. Each element is one s
 
 A callback that throws throws out of the method.
 
+`flatMap` is the mode `TA_VISIT_FLATMAP` of the same kind, for the same receivers, with the species
+check `map` makes. Each callback result that is an array (IsArray, so a proxy of one too) is spread
+into the result at depth one: a dense array without holes or accessors of at most 256 elements is
+copied in one step, any other is read an index per step, a hole's chain in C and a getter as a
+request. The value holds the spread array, its next index and its length, read once as a request when
+it is guest code. A proxy is read through its traps: the handler's `has` is read and called with the
+target and the index as a String (its invariants are not checked), and a present index is read with
+`Reflect.get`. A proxy without a `has` trap whose target is a proxy again is refused. Every other
+receiver still runs the guest visitor.
+
 ## Typed arrays' callback methods
 
 %TypedArray%.prototype's `every`, `filter`, `find`, `findIndex`, `findLast`, `findLastIndex`,
