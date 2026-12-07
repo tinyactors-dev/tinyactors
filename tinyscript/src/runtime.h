@@ -1101,7 +1101,7 @@ typedef enum {
     TA_LISTING_VALUES, TA_LISTING_ENTRIES, TA_LISTING_SEAL, TA_LISTING_FREEZE, TA_LISTING_ISSEALED, TA_LISTING_ISFROZEN,
     TA_LISTING_DEFINE_PROPS, TA_LISTING_COMMIT,
     TA_LISTING_SET_PROTO, TA_LISTING_DEFINE_GETTER, TA_LISTING_DEFINE_SETTER,
-    TA_LISTING_LOOKUP_GET, TA_LISTING_LOOKUP_SET, TA_LISTING_ISPROTOTYPEOF
+    TA_LISTING_LOOKUP_GET, TA_LISTING_LOOKUP_SET, TA_LISTING_ISPROTOTYPEOF, TA_LISTING_SET_IGNORING_PROTO
 } ta_listing_mode;
 typedef struct { ta_binary64 proxy, key, value; unsigned kind; uint32_t base; bool truth_result; } ta_listing_request;
 bool ta_listing_start(ta_tinyscript_executor *state, const ta_listing_request *request, bool *started);

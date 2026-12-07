@@ -1133,6 +1133,26 @@ static bool ta_proxy_proto_native(ta_tinyscript_executor *state, const ta_proxy_
     if (id == TA_NATIVE_SET_OBJECT_PROTO && ta_proxy_object(state, receiver))
         return ta_listing_start(state, &(ta_listing_request){.proxy = receiver, .key = a0, .kind = TA_LISTING_SET_PROTO,
             .base = req->base, .truth_result = req->truth_result}, handled);
+    if (id == TA_NATIVE_SET_ERROR_STACK) {
+        if (!ta_object_type(ta_tag_kind(receiver.bits)) || ta_tag_kind(a0.bits) != TA_STRING) return true;
+        bool own_accessor = false;
+        if (!ta_proxy_object(state, receiver) && ta_tag_kind(receiver.bits) == TA_RECORD) {
+            ta_key stack;
+            uint64_t raw;
+            if (!ta_ascii_value(state, ta_text("stack")) || !ta_property_key(state, ta_pop_slot(state), &stack)) return false;
+            const ta_record *rec = ta_record_at(state, ta_unpack_scalar(receiver));
+            own_accessor = rec && ta_record_own(rec, &stack, &raw) && ta_tag_kind(raw) == TA_ACCESSOR;
+        }
+        if (!ta_proxy_object(state, receiver) && !own_accessor) return true;
+        if (!ta_ensure_error_prototype(state, TA_ERROR_ERROR)) return false;
+        if (ta_tag_kind(receiver.bits) == TA_RECORD &&
+            ta_unpack_scalar(receiver) == (double)ta_well_known_id(state, TA_WELL_KNOWN_ERROR_PROTOTYPE + TA_ERROR_ERROR))
+            return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot set Error.prototype.stack on Error.prototype");
+        if (!ta_ascii_value(state, ta_text("stack"))) return false;
+        ta_binary64 key = ta_pop_slot(state);
+        return ta_listing_start(state, &(ta_listing_request){.proxy = receiver, .key = key, .value = a0,
+            .kind = TA_LISTING_SET_IGNORING_PROTO, .base = req->base, .truth_result = req->truth_result}, handled);
+    }
     return true;
 }
 
@@ -1698,9 +1718,10 @@ static bool ta_call_window(ta_tinyscript_executor *state, ta_native_frame shape)
     }
 invoke:;
     ta_native_arguments args = {frame + 2, count};
-    if (!construct && __builtin_expect(state->hot.has_proxies, 0) && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
-        (id == TA_NATIVE_ISPROTOTYPEOF || id == TA_NATIVE_OBJECT_LOOKUPGETTER || id == TA_NATIVE_OBJECT_LOOKUPSETTER ||
-            id == TA_NATIVE_OBJECT_DEFINEGETTER || id == TA_NATIVE_OBJECT_DEFINESETTER || id == TA_NATIVE_SET_OBJECT_PROTO)) {
+    if (!construct && ta_tag_kind(frame[1].bits) == TA_NATIVE &&
+        (id == TA_NATIVE_SET_ERROR_STACK || (__builtin_expect(state->hot.has_proxies, 0) &&
+            (id == TA_NATIVE_ISPROTOTYPEOF || id == TA_NATIVE_OBJECT_LOOKUPGETTER || id == TA_NATIVE_OBJECT_LOOKUPSETTER ||
+             id == TA_NATIVE_OBJECT_DEFINEGETTER || id == TA_NATIVE_OBJECT_DEFINESETTER || id == TA_NATIVE_SET_OBJECT_PROTO)))) {
         bool handled;
         if (!ta_proxy_proto_native(state, &(ta_proxy_proto_call){{frame[0], frame[1], args}, base, truth_result}, &handled)) return false;
         if (handled) return true;
@@ -1709,6 +1730,7 @@ invoke:;
     /* A constructor reads a new target that is a Proxy only through GetPrototypeFromConstructor
      * (ta_constructor_prototype), which runs its get trap as a restartable native's journaled read. */
     if (__builtin_expect(ta_native_meets_proxy(state, &(ta_native_invocation){frame[0], frame[1], args}), 0) &&
+        !(id == TA_NATIVE_GET_ERROR_STACK && !construct) &&
         !(construct && !ta_native_meets_proxy(state, &(ta_native_invocation){ta_pack_value(TA_VOID, 0), frame[1], args})) &&
         !(id == TA_NATIVE_STATIC_REFLECT_GET && count && !ta_proxy_object(state, args.values[0]) && !construct) &&
         !(id == TA_NATIVE_STATIC_OBJECT_CREATE && !construct && count && (count < 2 || !ta_proxy_object(state, args.values[1]))) &&

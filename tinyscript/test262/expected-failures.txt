@@ -74,12 +74,6 @@ built-ins/AsyncGeneratorFunction/proto-from-ctor-realm.js
 
 # built-ins/Error: 7 failing (runtime-error 7); most often unsupported runtime operation: a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)
 built-ins/Error/cause_abrupt.js
-built-ins/Error/prototype/stack/getter-receiver-is-proxy.js
-built-ins/Error/prototype/stack/setter-own-accessor.js
-built-ins/Error/prototype/stack/setter-proxy-trap-rejects.js
-built-ins/Error/prototype/stack/setter-proxy-trap-throws.js
-built-ins/Error/prototype/stack/setter-proxy-wrapping-prototype.js
-built-ins/Error/prototype/stack/setter-receiver-is-proxy.js
 
 # built-ins/Function: 14 failing (runtime-error 14); most often unsupported runtime operation: the source uses what compiling at run time does not support
 built-ins/Function/internals/Construct/base-ctor-revoked-proxy-realm.js
