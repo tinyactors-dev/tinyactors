@@ -1,0 +1,25 @@
+<cases xmlns="https://www.tinyactors.dev/ns/tinyscript/cases" area="legacy-accessors">
+  <case id="legacy-accessors">
+    <description>Annex B's __defineGetter__ and __defineSetter__ define an enumerable, configurable accessor on this (a primitive made an object, a key converted), and refuse a value that is not callable with a TypeError; __lookupGetter__ and __lookupSetter__ find the first own property of the key along the chain and give its getter or setter, undefined for a data property or none.</description>
+    <file name="legacy.js">export function main() {
+  const order = {};
+  let total = 0;
+  order.__defineGetter__('total', function () { return total; });
+  order.__defineSetter__(7, function (v) { total = v * 2; });
+  order[7] = 21;
+  const d = Object.getOwnPropertyDescriptor(order, 'total');
+  const child = Object.create(order);
+  child.total2 = 1;
+  let thrown = '';
+  try { order.__defineGetter__('x', 1); } catch (e) { thrown = e.constructor.name; }
+  let nullish = '';
+  try { Object.prototype.__lookupGetter__.call(null, 'x'); } catch (e) { nullish = e.constructor.name; }
+  return [order.total, d.enumerable, d.configurable, typeof d.set, typeof child.__lookupGetter__('total'),
+    child.__lookupSetter__('total'), typeof child.__lookupSetter__('7'), child.__lookupGetter__('total2'), ''.__lookupGetter__('length'),
+    thrown, nullish, Object.prototype.__defineGetter__.length, Object.prototype.__lookupSetter__.name].join(' ');
+}</file>
+    <command args="run --raw legacy.js">
+      <stdout>42 true true undefined function  function   TypeError TypeError 2 __lookupSetter__</stdout>
+    </command>
+  </case>
+</cases>

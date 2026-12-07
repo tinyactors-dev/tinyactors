@@ -411,6 +411,9 @@ static bool ta_invoke_native(ta_tinyscript_executor *state, const ta_native_invo
             if (kind == TA_NULL || kind == TA_VOID) return ta_language_error(state, TA_ERROR_TYPEERROR, "Invalid valueOf receiver");
             return ta_box_object(state, receiver, TA_BOX_TO_OBJECT);
         }
+        case TA_NATIVE_OBJECT_DEFINEGETTER: case TA_NATIVE_OBJECT_DEFINESETTER:
+        case TA_NATIVE_OBJECT_LOOKUPGETTER: case TA_NATIVE_OBJECT_LOOKUPSETTER:
+            return ta_legacy_accessor_method(state, &(ta_method_call){id, receiver, arg, second});
         case TA_NATIVE_ERROR_TOSTRING:
             if (!ta_object_type(ta_tag_kind(receiver.bits)))
                 return ta_language_error(state, TA_ERROR_TYPEERROR, "Error.prototype.toString requires an object receiver");

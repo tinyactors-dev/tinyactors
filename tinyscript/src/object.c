@@ -703,9 +703,13 @@ bool ta_ensure_root(ta_tinyscript_executor *state)
         method.key.hidden = true;
         if (!ta_record_put(root, &method, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
     }
-    ta_map_pair locale = {.key = ta_native_key(TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING), .value = ta_pack_value(TA_NATIVE, TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING).bits};
-    locale.key.hidden = true;
-    if (!ta_record_put(root, &locale, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    static const uint16_t later[] = {TA_NATIVE_PROTO_OBJECT_TOLOCALESTRING, TA_NATIVE_OBJECT_DEFINEGETTER,
+        TA_NATIVE_OBJECT_DEFINESETTER, TA_NATIVE_OBJECT_LOOKUPGETTER, TA_NATIVE_OBJECT_LOOKUPSETTER};
+    for (unsigned at = 0; at < sizeof later / sizeof later[0]; ++at) {
+        ta_map_pair method = {.key = ta_native_key(later[at]), .value = ta_pack_value(TA_NATIVE, later[at]).bits};
+        method.key.hidden = true;
+        if (!ta_record_put(root, &method, &state->hot.managed)) return ta_runtime_error(state, TA_TINYSCRIPT_LIMIT);
+    }
     root->is_prototype = true;
     state->hot.root = root;
     return true;

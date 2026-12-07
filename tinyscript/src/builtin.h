@@ -1117,6 +1117,8 @@ bool ta_define_array_result(ta_tinyscript_executor *state);
 /* CreateUnmappedArgumentsObject from the array of a call's supplied arguments (builtin-arguments.c). */
 bool ta_arguments_from_array(ta_tinyscript_executor *state);
 bool ta_define_property(ta_tinyscript_executor *state, unsigned method, ta_native_arguments args);
+/* Object.prototype's __defineGetter__, __defineSetter__, __lookupGetter__ and __lookupSetter__ (Annex B). */
+bool ta_legacy_accessor_method(ta_tinyscript_executor *state, const ta_method_call *call);
 bool ta_object_from_entries(ta_tinyscript_executor *state, ta_binary64 iterable);
 bool ta_apply_staged_properties(ta_tinyscript_executor *state);
 bool ta_finish_descriptor(ta_tinyscript_executor *state);

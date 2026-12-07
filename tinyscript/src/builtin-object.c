@@ -214,6 +214,8 @@ bool ta_legacy_set_parent(ta_tinyscript_executor *state, ta_binary64 receiver, t
     uint8_t kind = ta_tag_kind(receiver.bits), parent_kind = ta_tag_kind(parent.bits);
     if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Expected a receiver");
     if (!ta_object_type(kind) || (!ta_object_type(parent_kind) && parent_kind != TA_NULL)) return true;
+    if (ta_proxy_object(state, receiver))
+        return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
     if (!ta_function_properties(state, &receiver)) return false;
     kind = ta_tag_kind(receiver.bits);
     if ((kind != TA_ARRAY && kind != TA_RECORD) ||
@@ -754,6 +756,63 @@ bool ta_define_property(ta_tinyscript_executor *state, unsigned method, ta_nativ
     if (!ta_property_key(state, args.count > 1 ? args.values[1] : undef, &key) ||
         !ta_to_descriptor(state, args.count > 2 ? args.values[2] : undef, &input)) return false;
     return ta_apply_descriptor(state, (ta_descriptor_definition){method, target, key, input});
+}
+
+/* __lookupGetter__ and __lookupSetter__ (B.2.2.4, B.2.2.5): the first own property of the key along
+ * the chain; its getter or setter when it is an accessor, else undefined. */
+static bool ta_lookup_accessor(ta_tinyscript_executor *state, ta_key_query lookup, bool getter)
+{
+    ta_binary64 undef = ta_pack_value(TA_VOID, 0), object = lookup.receiver;
+    const ta_key *key = lookup.key;
+    for (;;) {
+        if (ta_proxy_object(state, object))
+            return ta_unsupported(state, "a built-in given a Proxy (a native calls no guest code, so it cannot run the traps)");
+        ta_binary64 own = object;
+        if (!ta_function_properties(state, &own)) return false;
+        ta_property_flags flags = {0};
+        ta_own_attributes attributes = ta_own_attributes_of(state, (ta_key_query){own, key}, &flags);
+        if (attributes == TA_PROPERTY_INVALID) return ta_runtime_error(state, TA_TINYSCRIPT_TRAP);
+        if (attributes != TA_PROPERTY_ABSENT) {
+            const ta_record *record = ta_tag_kind(own.bits) == TA_RECORD ? ta_record_at(state, ta_unpack_scalar(own)) : NULL;
+            uint64_t raw = undef.bits;
+            ta_accessor_descriptor pair;
+            if (record && !(ta_typed_indices(record) && ta_numeric_key(key)) && ta_record_own(record, key, &raw) &&
+                ta_accessor_pair(state, raw, &pair)) return ta_push_slot(state, getter ? pair.get : pair.set);
+            return ta_push_slot(state, undef);
+        }
+        ta_binary64 parent;
+        if (!ta_parent_of(state, object, &parent)) return false;
+        if (!ta_object_type(ta_tag_kind(parent.bits))) return ta_push_slot(state, undef);
+        object = parent;
+    }
+}
+
+bool ta_legacy_accessor_method(ta_tinyscript_executor *state, const ta_method_call *call)
+{
+    uint32_t id = call->id;
+    bool define = id == TA_NATIVE_OBJECT_DEFINEGETTER || id == TA_NATIVE_OBJECT_DEFINESETTER;
+    bool getter = id == TA_NATIVE_OBJECT_DEFINEGETTER || id == TA_NATIVE_OBJECT_LOOKUPGETTER;
+    ta_binary64 object = call->receiver;
+    uint8_t kind = ta_tag_kind(object.bits);
+    if (kind == TA_VOID || kind == TA_NULL) return ta_language_error(state, TA_ERROR_TYPEERROR, "Cannot convert undefined or null to object");
+    if (!ta_object_type(kind)) {
+        if (!ta_box_object(state, object, TA_BOX_TO_OBJECT)) return false;
+        object = ta_pop_slot(state);
+    }
+    if (define && !ta_callable(call->second))
+        return ta_language_error(state, TA_ERROR_TYPEERROR, getter ? "The getter must be a function" : "The setter must be a function");
+    ta_key key;
+    if (!ta_property_key(state, call->argument, &key)) return false;
+    if (!define) return ta_lookup_accessor(state, (ta_key_query){object, &key}, getter);
+    /* B.2.2.2, B.2.2.3: DefinePropertyOrThrow with an enumerable, configurable accessor. */
+    unsigned field = getter ? TA_DESC_GET : TA_DESC_SET;
+    const ta_binary64 yes = ta_pack_value(TA_BOOLEAN, 1);
+    ta_descriptor_input input = {.fields = (1u << field) | (1u << TA_DESC_ENUMERABLE) | (1u << TA_DESC_CONFIGURABLE),
+        .values = {[TA_DESC_ENUMERABLE] = yes, [TA_DESC_CONFIGURABLE] = yes}};
+    input.values[field] = call->second;
+    if (!ta_apply_descriptor(state, (ta_descriptor_definition){TA_NATIVE_STATIC_OBJECT_DEFINEPROPERTY, object, key, input})) return false;
+    ta_drop(state, 1);
+    return ta_push_slot(state, ta_pack_value(TA_VOID, 0));
 }
 
 static bool ta_valid_descriptor(ta_tinyscript_executor *state, const ta_descriptor_input *input)
