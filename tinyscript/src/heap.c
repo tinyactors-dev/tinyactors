@@ -848,6 +848,13 @@ static bool ta_heap_copy_out(ta_heap_trace *trace, uint8_t *write, uint8_t *targ
             if (id && id <= heap->count && !trace->marked[id - 1]) object->value.weak_target = ta_tag_prefix(TA_VOID);
         }
     }
+    /* The root's handle, found before its payload moves: its own, or, for the session's copy of
+     * the image's Object.prototype (whose identity stays the image's), the copy's handle. */
+    uint32_t root = heap->root && heap->root->identity && heap->root->identity <= heap->count ? heap->root->identity : 0;
+    for (uint32_t i = 0; heap->root && !root && i < trace->count; ++i) {
+        const ta_object *object = heap->end - trace->live[i];
+        if (object->kind == TA_OBJECT_RECORD && object->value.ordinary.record == heap->root) root = trace->live[i];
+    }
     ta_copy_cursor cursor = {write, target, 0};
     if (heap->symbols) {
         ta_copy_slot slot = ta_copy_bump(&cursor, heap->symbols, (ta_copy_span){sizeof *heap->symbols, _Alignof(ta_ordered_table)});
@@ -856,8 +863,7 @@ static bool ta_heap_copy_out(ta_heap_trace *trace, uint8_t *write, uint8_t *targ
     }
     for (uint32_t i = 0; i < trace->count; ++i)
         ta_copy_live_object(&cursor, heap->end - trace->live[i]);
-    if (heap->root && heap->root->identity && heap->root->identity <= heap->count)
-        heap->root = heap->end[-(ptrdiff_t)heap->root->identity].value.ordinary.record;
+    if (root) heap->root = heap->end[-(ptrdiff_t)root].value.ordinary.record;
     ta_relocate_state relocate = {heap, write - target};
     if (heap->symbols) ta_relocate_table(&relocate, ta_staged_ptr(&relocate, heap->symbols));
     uint32_t high = trace->live_high;
