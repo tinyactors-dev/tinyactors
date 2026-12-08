@@ -290,7 +290,8 @@ text. The design explanation gives the reasoning for having no edit API; see
 
 ## How the tree is stored
 
-A tree is one contiguous array of node records, 40 bytes each. A record holds
+A tree is an array of node records, 40 bytes each, kept in segments of 1,024
+records so that growing it never copies a record. A record holds
 ten 32-bit fields: the kind, the field, the start and end byte, the indices of
 the parent, the first child and the next sibling, the child count, the flags,
 and a language tag used by injected regions. Nodes are appended in the order the

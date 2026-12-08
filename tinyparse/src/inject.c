@@ -51,7 +51,7 @@ static uint32_t tp_inject_copy_node(tp_tree_builder *builder,
                                     uint32_t language_tag,
                                     uint32_t host_parent)
 {
-    const tp_node *src = &child->nodes[child_index];
+    const tp_node *src = tp_segment_node(child->segments, child_index);
     uint32_t       kind  = TP_NO_SYMBOL;
     uint32_t       field = TP_NO_SYMBOL;
     uint32_t       node;
@@ -74,8 +74,8 @@ static uint32_t tp_inject_copy_node(tp_tree_builder *builder,
                                 src->end_byte + span_start, host_parent);
     if (node == TP_NO_INDEX)
         return TP_NO_INDEX;
-    builder->nodes[node].flags        = src->flags;
-    builder->nodes[node].language_tag = language_tag;
+    tp_tree_builder_node(builder, node)->flags        = src->flags;
+    tp_tree_builder_node(builder, node)->language_tag = language_tag;
 
     /* Copy the children in source order, threading sibling links. The builder may
     ** grow (and move) during a child copy, so re-fetch the parent's record by
@@ -89,13 +89,13 @@ static uint32_t tp_inject_copy_node(tp_tree_builder *builder,
         if (first == TP_NO_INDEX)
             first = copied;
         if (previous != TP_NO_INDEX)
-            builder->nodes[previous].next_sibling = copied;
+            tp_tree_builder_node(builder, previous)->next_sibling = copied;
         previous = copied;
         child_count++;
-        walk = child->nodes[walk].next_sibling;
+        walk = tp_segment_node(child->segments, walk)->next_sibling;
     }
-    builder->nodes[node].first_child = first;
-    builder->nodes[node].child_count = child_count;
+    tp_tree_builder_node(builder, node)->first_child = first;
+    tp_tree_builder_node(builder, node)->child_count = child_count;
     return node;
 }
 
@@ -142,7 +142,7 @@ int tp_inject_run(tinyparse_parser *host, const tp_ir *inject,
                                           TP_NO_INDEX);
     if (injection_node == TP_NO_INDEX)
         return 0;
-    host->builder.nodes[injection_node].language_tag = language_tag;
+    tp_tree_builder_node(&host->builder, injection_node)->language_tag = language_tag;
 
     /* The language tag's printable name lives in the inject IR's own grammar (it
     ** was interned there at compile time); re-intern it into the host interner so
@@ -152,7 +152,7 @@ int tp_inject_run(tinyparse_parser *host, const tp_ir *inject,
     ** language_tag is already a host id. interned_lang keeps that explicit. */
     lang_name     = tp_intern_name(&host->grammar->interner, language_tag);
     interned_lang = tp_intern(&host->grammar->interner, lang_name);
-    host->builder.nodes[injection_node].language_tag = interned_lang;
+    tp_tree_builder_node(&host->builder, injection_node)->language_tag = interned_lang;
 
     /* Resolve the embedded language through the engine's registry by name (W17-3).
     ** A registration takes precedence over the compile-time embedded_grammar: it
@@ -189,7 +189,8 @@ int tp_inject_run(tinyparse_parser *host, const tp_ir *inject,
     sub.input_capacity = span_end - span_start;
     sub.state          = TP_PARSER_ACCEPTING;
     sub.builder.arena  = host->arena;
-    sub.builder.nodes  = 0;
+    sub.builder.segments = 0;
+    sub.builder.segment_capacity = 0;
     sub.builder.count  = 0;
     sub.builder.capacity = 0;
     sub.diagnostics.arena = host->arena;
@@ -249,9 +250,9 @@ int tp_inject_run(tinyparse_parser *host, const tp_ir *inject,
                                               injection_node);
         if (copied == TP_NO_INDEX)
             return 0;
-        host->builder.nodes[injection_node].first_child = copied;
-        host->builder.nodes[injection_node].child_count = 1;
-        host->builder.nodes[copied].next_sibling = TP_NO_INDEX;
+        tp_tree_builder_node(&host->builder, injection_node)->first_child = copied;
+        tp_tree_builder_node(&host->builder, injection_node)->child_count = 1;
+        tp_tree_builder_node(&host->builder, copied)->next_sibling = TP_NO_INDEX;
     }
 
     return append(sink_user, injection_node);

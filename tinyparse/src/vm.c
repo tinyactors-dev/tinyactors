@@ -295,7 +295,7 @@ tp_node *tp_vm_snapshot_subtree(tp_tree_builder *builder, uint32_t root,
     if (snap == 0)
         return 0;
     for (i = 0; i < size; i++) {
-        tp_node n = builder->nodes[root + i];
+        tp_node n = *tp_tree_builder_node(builder, root + i);
         if (n.parent != TP_NO_INDEX)
             n.parent -= root;
         if (n.first_child != TP_NO_INDEX)
@@ -327,7 +327,7 @@ int tp_vm_replay_success(tp_vm_state *state, tp_vm_sink *sink,
         tp_node *d;
         if (idx == TP_NO_INDEX)
             return 0;
-        d = &builder->nodes[idx];
+        d = tp_tree_builder_node(builder, idx);
         d->parent       = (s->parent == TP_NO_INDEX) ? TP_NO_INDEX
                                                      : s->parent + base;
         d->first_child  = (s->first_child == TP_NO_INDEX) ? TP_NO_INDEX
@@ -905,7 +905,7 @@ int tp_vm_recover_insert(tp_vm_state *state, tp_vm_sink *sink)
                                              TP_NO_SYMBOL, at, at, TP_NO_INDEX);
     if (node == TP_NO_INDEX)
         return 0;
-    state->parser->builder.nodes[node].flags |= TP_NODE_MISSING;
+    tp_tree_builder_node(&state->parser->builder, node)->flags |= TP_NODE_MISSING;
     if (sink != 0 && !tp_vm_sink_push(&state->parser->builder, state->parser->arena, sink, node))
         return 0;
     if (at > state->content_end) /* a recovery insert is materialized content */
@@ -923,12 +923,12 @@ int tp_vm_recover_insert(tp_vm_state *state, tp_vm_sink *sink)
 void tp_vm_link_children(tp_tree_builder *builder, uint32_t parent,
                          const tp_vm_sink *children)
 {
-    tp_node *p = &builder->nodes[parent];
+    tp_node *p = tp_tree_builder_node(builder, parent);
     uint32_t i;
     p->child_count = children->count;
     p->first_child = children->count > 0 ? children->items[0] : TP_NO_INDEX;
     for (i = 0; i < children->count; i++) {
-        tp_node *child = &builder->nodes[children->items[i]];
+        tp_node *child = tp_tree_builder_node(builder, children->items[i]);
         child->parent = parent;
         child->next_sibling = (i + 1 < children->count)
                                   ? children->items[i + 1] : TP_NO_INDEX;
@@ -936,8 +936,8 @@ void tp_vm_link_children(tp_tree_builder *builder, uint32_t parent,
     if (children->count > 0) {
         uint32_t first = children->items[0];
         uint32_t last  = children->items[children->count - 1];
-        uint32_t s = builder->nodes[first].start_byte;
-        uint32_t en = builder->nodes[last].end_byte;
+        uint32_t s = tp_tree_builder_node(builder, first)->start_byte;
+        uint32_t en = tp_tree_builder_node(builder, last)->end_byte;
         if (s < p->start_byte)
             p->start_byte = s;
         if (en > p->end_byte)
@@ -2109,17 +2109,17 @@ int tp_vm_wrap_lazy_hidden(tp_vm_state *state, const tp_lazy_wrap *wrap)
     tp_node         *parent;
     if (node == TP_NO_INDEX)
         return 0;
-    parent = &builder->nodes[node];
+    parent = tp_tree_builder_node(builder, node);
     parent->child_count = added;
     if (added > 0) {
         uint32_t first = sink->items[start];
         uint32_t last  = sink->items[sink->count - 1u];
-        uint32_t s     = builder->nodes[first].start_byte;
-        uint32_t en    = builder->nodes[last].end_byte;
+        uint32_t s     = tp_tree_builder_node(builder, first)->start_byte;
+        uint32_t en    = tp_tree_builder_node(builder, last)->end_byte;
         uint32_t k;
         for (k = start; k < sink->count; k++) {
-            builder->nodes[sink->items[k]].parent = node;
-            builder->nodes[sink->items[k]].next_sibling =
+            tp_tree_builder_node(builder, sink->items[k])->parent = node;
+            tp_tree_builder_node(builder, sink->items[k])->next_sibling =
                 (k + 1u < sink->count) ? sink->items[k + 1u] : TP_NO_INDEX;
         }
         parent->first_child = first;
@@ -2559,7 +2559,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                 tp_slot_scope_pop(state->parser);
             if ((cf->flags & TP_CALL_HIDDEN_LAZY) != 0) {
                 if (parent_sink->count - cf->node == 1u) {
-                    state->parser->builder.nodes[parent_sink->items[cf->node]].field = cf->field;
+                    tp_tree_builder_node(&state->parser->builder, parent_sink->items[cf->node])->field = cf->field;
                 } else {
                     tp_lazy_wrap wrap;
                     wrap.sink       = parent_sink;
@@ -2572,7 +2572,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                 }
             } else if ((cf->flags & TP_CALL_TRANSPARENT) != 0) {
                 if (parent_sink != 0 && parent_sink->count > cf->node)
-                    state->parser->builder.nodes[parent_sink->items[cf->node]].field = cf->field;
+                    tp_tree_builder_node(&state->parser->builder, parent_sink->items[cf->node])->field = cf->field;
                 if (plug_count != 0)
                     tp_vm_trace_symbol(state, "rule.exit", cf->kind);
             } else if ((cf->flags & TP_CALL_HIDDEN) != 0 && cf->children->count == 1u) {
@@ -2580,16 +2580,16 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                 uint32_t child = cf->children->items[0];
                 if (plug_count != 0)
                     tp_vm_trace_symbol(state, "rule.exit", cf->kind);
-                builder->nodes[child].field        = cf->field;
-                builder->nodes[child].parent       = TP_NO_INDEX;
-                builder->nodes[child].next_sibling = TP_NO_INDEX;
+                tp_tree_builder_node(builder, child)->field        = cf->field;
+                tp_tree_builder_node(builder, child)->parent       = TP_NO_INDEX;
+                tp_tree_builder_node(builder, child)->next_sibling = TP_NO_INDEX;
                 if (parent_sink != 0 &&
                     !tp_vm_sink_push(builder, arena, parent_sink, child))
                     return TP_VM_OOM;
             } else {
                 tp_vm_sink_close(&state->parser->builder, cf->node, cf->children);
-                if (state->content_end > state->parser->builder.nodes[cf->node].end_byte)
-                    state->parser->builder.nodes[cf->node].end_byte = state->content_end;
+                if (state->content_end > tp_tree_builder_node(&state->parser->builder, cf->node)->end_byte)
+                    tp_tree_builder_node(&state->parser->builder, cf->node)->end_byte = state->content_end;
                 if (plug_count != 0)
                     tp_vm_trace_symbol(state, "rule.exit", cf->kind);
                 if (parent_sink != 0 &&
@@ -2635,7 +2635,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                     if (lsink->count - lcf->node == 1u &&
                         tp_vm_mask_rejects(state, ld->steps[entry_step].union_bits,
                                            ld->steps[entry_step].union_peek_ok)) {
-                        state->parser->builder.nodes[lsink->items[lcf->node]].field = lcf->field;
+                        tp_tree_builder_node(&state->parser->builder, lsink->items[lcf->node])->field = lcf->field;
                         calls.depth--;
                         cur_sink = lsink;
                         pc       = lcf->return_pc;
@@ -2656,7 +2656,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                                ? ld->steps[cur_step - 1u].head_field
                                : TP_NO_SYMBOL);
                     if (lsink->count - lcf->node == 1u) {
-                        state->parser->builder.nodes[lsink->items[lcf->node]].field = ld_field;
+                        tp_tree_builder_node(&state->parser->builder, lsink->items[lcf->node])->field = ld_field;
                     } else {
                         tp_lazy_wrap wrap;
                         wrap.sink       = lsink;
@@ -2677,7 +2677,7 @@ int tp_vm_run(tp_vm_state *state, uint32_t start_pc, tp_vm_sink *root_sink,
                     }
                     if (tp_vm_mask_rejects(state, ld->steps[entry_step].union_bits,
                                            ld->steps[entry_step].union_peek_ok)) {
-                        state->parser->builder.nodes[lsink->items[lcf->node]].field = lcf->field;
+                        tp_tree_builder_node(&state->parser->builder, lsink->items[lcf->node])->field = lcf->field;
                         calls.depth--;
                         cur_sink = lsink;
                         pc       = lcf->return_pc;
@@ -3509,7 +3509,7 @@ tinyparse_result tp_vm_freeze_tree(tinyparse_parser *parser,
         return TINYPARSE_OUT_OF_MEMORY;
     tree->arena         = parser->arena;
     tree->interner      = &parser->grammar->interner;
-    tree->nodes         = parser->builder.nodes;
+    tree->segments      = parser->builder.segments;
     tree->node_count    = parser->builder.count;
     tree->node_capacity = parser->builder.capacity;
     tree->root          = root;
@@ -3568,26 +3568,6 @@ void tp_vm_state_init(tp_vm_state *state, tinyparse_parser *parser,
     state->memo.count    = 0;
     state->memo.arena    = parser->arena;
     tp_extras_memo_init(&state->extras_memo, parser->arena, parser->input_length);
-
-    /* W17-CST: pre-size the CST node array from the input length. The node array
-    ** grew by doubling from 32, and arenas never realloc in place, so each
-    ** doubling COPIED every node already built -- the copy loop in
-    ** tp_tree_builder_push and the memcpy it drives were a top profile slice. A real
-    ** parse settles near one node per few input bytes, so reserving input_length/4
-    ** up front (when the builder is still empty -- it is, this is the first push of
-    ** the parse) absorbs essentially all the growth into one allocation. It is a
-    ** pure capacity hint: the tree contents are byte-identical, only the realloc
-    ** schedule changes. The reserve is skipped for an empty input and never shrinks
-    ** an already-grown builder (the buffer-friendly resume path keeps its array). */
-    if (parser->builder.capacity == 0 && parser->input_length >= 256u) {
-        uint32_t want = parser->input_length / 2u;
-        tp_node *nodes = (tp_node *)tp_alloc_raw(parser->builder.arena,
-                                                 want * sizeof *nodes);
-        if (nodes != 0) {
-            parser->builder.nodes    = nodes;
-            parser->builder.capacity = want;
-        }
-    }
 
     /* A grammar with no arena is a generated parser's static tables
     ** (tp_grammar_freeze): every cache below was built when it was generated, and
@@ -3799,7 +3779,7 @@ tinyparse_result tp_execute_vm(tinyparse_parser *parser)
     tp_vm_flush_held(&state, &children);
 
     tp_vm_link_children(&parser->builder, root, &children);
-    parser->builder.nodes[root].end_byte = parser->input_length;
+    tp_tree_builder_node(&parser->builder, root)->end_byte = parser->input_length;
 
     if (state.position < parser->input_length) {
         tp_diag_error(&parser->diagnostics, "parse.trailing",
@@ -4025,7 +4005,7 @@ tinyparse_result tp_parser_chunk_loop(
     }
 
     tp_vm_link_children(&parser->builder, parser->bf_root, children);
-    parser->builder.nodes[parser->bf_root].end_byte = parser->input_length;
+    tp_tree_builder_node(&parser->builder, parser->bf_root)->end_byte = parser->input_length;
 
     if (state->position < parser->input_length) {
         tp_diag_error(&parser->diagnostics, "parse.trailing",

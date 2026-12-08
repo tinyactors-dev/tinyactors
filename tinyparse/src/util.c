@@ -126,25 +126,44 @@ tinyparse_string tp_intern_name(const tp_interner *interner, uint32_t id)
     return interner->names[id];
 }
 
-/* ** Append a node record to the builder, returning its index. The node begins
-** with no children and no sibling link; the parser wires those up as it builds
-** the tree in pre-order. Returns TP_NO_INDEX when the arena is exhausted. */
+/* ** Make room for one more node record (the cold path of tp_tree_builder_push).
+** The first segment doubles from 32 records up to TP_NODE_SEGMENT_NODES,
+** copying its few records; past it each growth adds a whole segment and
+** copies nothing, so no node array is left behind in the arena. Returns 0 when
+** the arena is exhausted or the count would reach TP_NO_INDEX. */
 int tp_tree_builder_grow(tp_tree_builder *builder)
 {
-    uint32_t new_capacity = builder->capacity == 0
-                                ? 32 : builder->capacity * 2;
-    /* RAW: the live prefix [0,count) is copied in below; every later node is
-    ** fully written by the tp_tree_builder_push that claims it before any read,
-    ** so zeroing the (geometrically large) tail block would be wasted (W16-1). */
-    tp_node *grown = (tp_node *)tp_alloc_raw(builder->arena,
-                                             new_capacity * sizeof *grown);
+    uint32_t segment = builder->capacity >> TP_NODE_SEGMENT_SHIFT;
+    uint32_t records = builder->capacity < TP_NODE_SEGMENT_NODES
+                           ? (builder->capacity == 0 ? 32 : builder->capacity * 2)
+                           : TP_NODE_SEGMENT_NODES;
+    tp_node *grown;
     uint32_t i;
+    if (builder->capacity > TP_NO_INDEX - TP_NODE_SEGMENT_NODES)
+        return 0;
+    if (builder->segment_capacity <= segment) {
+        uint32_t slots = builder->segment_capacity == 0
+                             ? 8 : builder->segment_capacity * 2;
+        tp_node **table = (tp_node **)tp_alloc_raw(builder->arena,
+                                                   slots * sizeof *table);
+        if (table == 0)
+            return 0;
+        for (i = 0; i < builder->segment_capacity; i++)
+            table[i] = builder->segments[i];
+        builder->segments         = table;
+        builder->segment_capacity = slots;
+    }
+    /* RAW: every record is fully written by the tp_tree_builder_push that
+    ** claims it before any read, so zeroing the block would be wasted (W16-1);
+    ** a growing first segment copies its live prefix [0,count) in below. */
+    grown = (tp_node *)tp_alloc_raw(builder->arena, records * sizeof *grown);
     if (grown == 0)
         return 0;
-    for (i = 0; i < builder->count; i++)
-        grown[i] = builder->nodes[i];
-    builder->nodes    = grown;
-    builder->capacity = new_capacity;
+    if (segment == 0)
+        for (i = 0; i < builder->count; i++)
+            grown[i] = builder->segments[0][i];
+    builder->segments[segment] = grown;
+    builder->capacity = segment == 0 ? records : builder->capacity + records;
     return 1;
 }
 

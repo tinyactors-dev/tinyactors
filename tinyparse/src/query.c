@@ -34,7 +34,7 @@ static int tp_lin_walk(tp_arena *arena, const tinyparse_tree *tree,
                        uint32_t index, tp_lin_token **tokens, uint32_t *count,
                        uint32_t *capacity)
 {
-    const tp_node *node = &tree->nodes[index];
+    const tp_node *node = tp_segment_node(tree->segments, index);
     tp_lin_token  *slot;
     uint32_t       child;
 
@@ -73,7 +73,7 @@ static int tp_lin_walk(tp_arena *arena, const tinyparse_tree *tree,
     slot->end_byte   = node->end_byte;
 
     for (child = node->first_child; child != TP_NO_INDEX;
-         child = tree->nodes[child].next_sibling) {
+         child = tp_segment_node(tree->segments, child)->next_sibling) {
         if (!tp_lin_walk(arena, tree, child, tokens, count, capacity))
             return 0;
     }

@@ -1271,24 +1271,50 @@ typedef struct tp_node {
 ** zero-width node synthesized by recovery for a terminal the input omitted. */
 #define TP_NODE_MISSING 0x1u
 
-/* ** The concrete syntax tree: a contiguous node array plus the interner that
+/* ** Nodes live in segments of TP_NODE_SEGMENT_NODES records: node i is record
+** i % TP_NODE_SEGMENT_NODES of segment i / TP_NODE_SEGMENT_NODES. A segment
+** never moves, so growing the tree copies no node; only the first segment
+** starts small and doubles up to its full size, so a short parse stays small. */
+enum {
+    TP_NODE_SEGMENT_SHIFT = 10,
+    TP_NODE_SEGMENT_NODES = 1 << TP_NODE_SEGMENT_SHIFT
+};
+
+/* ** The record of node index in a segment table. */
+static inline tp_node *tp_segment_node(tp_node *const *segments, uint32_t index)
+{
+    return &segments[index >> TP_NODE_SEGMENT_SHIFT]
+                    [index & (TP_NODE_SEGMENT_NODES - 1u)];
+}
+
+/* ** The concrete syntax tree: segmented node records plus the interner that
 ** names kinds and fields. root is the index of the Source node. */
 struct tinyparse_tree {
     tp_arena         *arena;
     const tp_interner *interner;
-    tp_node          *nodes;
+    tp_node         **segments;
     uint32_t          node_count;
     uint32_t          node_capacity;
     uint32_t          root;
 };
 
-/* ** A growable node builder used while parsing, then frozen into a tree. */
+/* ** A growable node builder used while parsing, then frozen into a tree.
+** capacity counts the records the segments hold; segment_capacity the slots
+** of the segment table. */
 typedef struct tp_tree_builder {
     tp_arena *arena;
-    tp_node  *nodes;
+    tp_node **segments;
     uint32_t  count;
     uint32_t  capacity;
+    uint32_t  segment_capacity;
 } tp_tree_builder;
+
+/* ** The record of a node the builder holds. */
+static inline tp_node *tp_tree_builder_node(const tp_tree_builder *builder,
+                                            uint32_t index)
+{
+    return tp_segment_node(builder->segments, index);
+}
 
 /* ** Grow the tree builder's node array (cold slow path of tp_tree_builder_push).
 ** Returns 1 on success, 0 on allocation failure. */
@@ -1308,7 +1334,7 @@ static inline uint32_t tp_tree_builder_push(tp_tree_builder *builder,
     if (builder->count == builder->capacity && !tp_tree_builder_grow(builder))
         return TP_NO_INDEX;
     index = builder->count++;
-    node  = &builder->nodes[index];
+    node  = tp_tree_builder_node(builder, index);
     node->kind         = kind;
     node->field        = field;
     node->start_byte   = start_byte;
@@ -2141,9 +2167,9 @@ static inline int tp_vm_sink_push(tp_tree_builder *builder, tp_arena *arena,
     if (sink->count == sink->capacity && !tp_vm_sink_grow(arena, sink))
         return 0;
     if (sink->parent != TP_NO_INDEX) {
-        builder->nodes[index].parent = sink->parent;
+        tp_tree_builder_node(builder, index)->parent = sink->parent;
         if (sink->count > 0)
-            builder->nodes[sink->items[sink->count - 1]].next_sibling = index;
+            tp_tree_builder_node(builder, sink->items[sink->count - 1])->next_sibling = index;
     }
     sink->items[sink->count++] = index;
     return 1;
@@ -2159,15 +2185,15 @@ static inline int tp_vm_sink_push(tp_tree_builder *builder, tp_arena *arena,
 static inline void tp_vm_sink_close(tp_tree_builder *builder, uint32_t parent,
                                     const tp_vm_sink *children)
 {
-    tp_node *p = &builder->nodes[parent];
+    tp_node *p = tp_tree_builder_node(builder, parent);
     p->child_count = children->count;
     if (children->count > 0) {
         uint32_t first = children->items[0];
         uint32_t last  = children->items[children->count - 1];
-        uint32_t s  = builder->nodes[first].start_byte;
-        uint32_t en = builder->nodes[last].end_byte;
+        uint32_t s  = tp_tree_builder_node(builder, first)->start_byte;
+        uint32_t en = tp_tree_builder_node(builder, last)->end_byte;
         p->first_child = first;
-        builder->nodes[last].next_sibling = TP_NO_INDEX;
+        tp_tree_builder_node(builder, last)->next_sibling = TP_NO_INDEX;
         if (s < p->start_byte)
             p->start_byte = s;
         if (en > p->end_byte)
@@ -2466,7 +2492,7 @@ static inline int tp_stackless_exit(tp_vm_state *state,
         if (state->has_plugs)
             tp_vm_trace_symbol(state, "rule.exit", frame->kind);
         if (sink->count - frame->node == 1u) {
-            state->parser->builder.nodes[sink->items[frame->node]].field = frame->field;
+            tp_tree_builder_node(&state->parser->builder, sink->items[frame->node])->field = frame->field;
             return TP_VM_MATCH_OK;
         }
         {
@@ -2481,7 +2507,7 @@ static inline int tp_stackless_exit(tp_vm_state *state,
     }
     if (frame->flags & TP_RULE_TRANSPARENT_ALWAYS) {
         if (sink && sink->count > frame->node)
-            state->parser->builder.nodes[sink->items[frame->node]].field = frame->field;
+            tp_tree_builder_node(&state->parser->builder, sink->items[frame->node])->field = frame->field;
         if (state->has_plugs)
             tp_vm_trace_symbol(state, "rule.exit", frame->kind);
         return TP_VM_MATCH_OK;
@@ -2491,16 +2517,16 @@ static inline int tp_stackless_exit(tp_vm_state *state,
         uint32_t         child   = frame->children->items[0];
         if (state->has_plugs)
             tp_vm_trace_symbol(state, "rule.exit", frame->kind);
-        builder->nodes[child].field        = frame->field;
-        builder->nodes[child].parent       = TP_NO_INDEX;
-        builder->nodes[child].next_sibling = TP_NO_INDEX;
+        tp_tree_builder_node(builder, child)->field        = frame->field;
+        tp_tree_builder_node(builder, child)->parent       = TP_NO_INDEX;
+        tp_tree_builder_node(builder, child)->next_sibling = TP_NO_INDEX;
         if (sink && !tp_vm_sink_push(builder, state->parser->arena, sink, child))
             return TP_VM_OOM;
         return TP_VM_MATCH_OK;
     }
     tp_vm_sink_close(&state->parser->builder, frame->node, frame->children);
-    if (state->content_end > state->parser->builder.nodes[frame->node].end_byte)
-        state->parser->builder.nodes[frame->node].end_byte = state->content_end;
+    if (state->content_end > tp_tree_builder_node(&state->parser->builder, frame->node)->end_byte)
+        tp_tree_builder_node(&state->parser->builder, frame->node)->end_byte = state->content_end;
     if (state->has_plugs)
         tp_vm_trace_symbol(state, "rule.exit", frame->kind);
     if (sink && !tp_vm_sink_push(&state->parser->builder, state->parser->arena,

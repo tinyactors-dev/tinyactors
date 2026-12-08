@@ -100,7 +100,8 @@ tinyparse_result tinyparse_parser_new(
     parser->bf_children.count    = 0;
     parser->bf_children.capacity = 0;
     parser->bf_children.parent   = TP_NO_INDEX;
-    parser->builder.nodes = 0;
+    parser->builder.segments = 0;
+    parser->builder.segment_capacity = 0;
     parser->builder.count = 0;
     parser->builder.capacity = 0;
     parser->diagnostics.items = 0;

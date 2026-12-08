@@ -1850,3 +1850,26 @@ ConciseBody is `[~Await]`.
 - **A plain arrow clears `await` in its body.** Its parameters still inherit
   it, so `(a = await/r/g) => {}` awaits inside async code, and its body is
   `(without await: arrow_body)`, so `() => await/r/g` divides there.
+
+## Node records in segments (2026-12)
+
+A tree's node records now live in segments of 1,024 records
+(`tp_segment_node`): the first segment doubles from 32 records up to its full
+size, and each later growth adds a segment and copies nothing. This replaces
+W17-CST's Decision 2, which reserved `input_length / 2` records (its comment
+said `/ 4`) and still doubled past that. An arena never frees, so each
+doubling left the previous array behind: a parse held about three times the
+records it built.
+
+- **Measured** (tinyscript's JavaScript parser, smallest workspace a syntax
+  check needs): a 246 KB file of 3,000 functions went from 143 to 47.5 bytes
+  per source byte; 200 KB of empty blocks went from 147 to 67.
+- **Cost:** a node access adds a shift and a mask and loads the segment's
+  address. Instructions for three parses of the 246 KB file rose 0.36%
+  (539.99 M to 541.91 M); wall time fell about 10%, as the parse touches less
+  memory. Trees and diagnostics are byte-identical (vm-diff, cc-diff,
+  go-diff).
+- **Kept:** the child sinks (`tp_vm_sink_grow`) still double. They hold four
+  bytes per child index, a tenth of a node record. In the empty-blocks parse,
+  where one sink collects 100,000 children, each block costs 132 bytes: its
+  three records 120, and everything else, that sink included, about 12.

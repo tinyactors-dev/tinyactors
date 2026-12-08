@@ -1,7 +1,7 @@
 /*
-** tree.c -- the contiguous concrete syntax tree and its cursor API.
+** tree.c -- the concrete syntax tree and its cursor API.
 **
-** Nodes live in one arena-backed array, appended in pre-order so a parent
+** Nodes live in arena-backed segments (tp_segment_node), appended in pre-order so a parent
 ** always precedes its children. Each record links to its parent, first child,
 ** and next sibling, which is all the cursor needs to walk the tree without any
 ** allocation per node. Both the heap cursor (an arena-carved storage struct)
@@ -14,7 +14,7 @@ static const tp_node *tp_tree_node(const tinyparse_tree *tree, uint32_t index)
 {
     if (tree == 0 || index >= tree->node_count)
         return 0;
-    return &tree->nodes[index];
+    return tp_segment_node(tree->segments, index);
 }
 
 /* ** The cursor is exactly the public storage struct; the opaque handle is a

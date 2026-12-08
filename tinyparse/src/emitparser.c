@@ -3553,7 +3553,7 @@ static void tp_parser_emit_ladder_bodies(tp_parser_emit *ctx)
         tp_parser_byte(c, '_');
         tp_parser_u32(c, u0_mask);
         tp_parser_text(c, ")) {\n"
-            "        state->parser->builder.nodes[fr->sink->items[fr->node]].field = fr->field;\n"
+            "        tp_tree_builder_node(&state->parser->builder, fr->sink->items[fr->node])->field = fr->field;\n"
             "        sig = TP_VM_MATCH_OK;\n"
             "        goto sl_return;\n"
             "    }\n");
@@ -3587,7 +3587,7 @@ static void tp_parser_emit_ladder_bodies(tp_parser_emit *ctx)
             if (step == 0u) {
                 tp_parser_text(c,
                     "    if (fr->sink->count - fr->node == 1u) {\n"
-                    "        state->parser->builder.nodes[fr->sink->items[fr->node]].field = fr->field;\n"
+                    "        tp_tree_builder_node(&state->parser->builder, fr->sink->items[fr->node])->field = fr->field;\n"
                     "    } else {\n"
                     "        tp_lazy_wrap ld_wrap;\n"
                     "        ld_wrap.sink = fr->sink;\n"
@@ -3612,7 +3612,7 @@ static void tp_parser_emit_ladder_bodies(tp_parser_emit *ctx)
                     tp_parser_text(c, "TP_NO_SYMBOL");
                 tp_parser_text(c, ";\n"
                     "        if (fr->sink->count - fr->node == 1u) {\n"
-                    "            state->parser->builder.nodes[fr->sink->items[fr->node]].field = ld_field;\n"
+                    "            tp_tree_builder_node(&state->parser->builder, fr->sink->items[fr->node])->field = ld_field;\n"
                     "        } else {\n"
                     "            tp_lazy_wrap ld_wrap;\n"
                     "            ld_wrap.sink = fr->sink;\n"
@@ -3638,7 +3638,7 @@ static void tp_parser_emit_ladder_bodies(tp_parser_emit *ctx)
                 tp_parser_byte(c, '_');
                 tp_parser_u32(c, u0_mask);
                 tp_parser_text(c, ")) {\n"
-                    "        state->parser->builder.nodes[fr->sink->items[fr->node]].field = fr->field;\n"
+                    "        tp_tree_builder_node(&state->parser->builder, fr->sink->items[fr->node])->field = fr->field;\n"
                     "        sig = TP_VM_MATCH_OK;\n"
                     "        goto sl_return;\n"
                     "    }\n");
@@ -4241,7 +4241,7 @@ static void tp_parser_emit_driver(tp_parser_emit *ctx, uint32_t start_symbol)
     tp_parser_text(c,
         "    tp_vm_flush_held(state, &children);\n"
         "    tp_vm_link_children(&parser->builder, root, &children);\n"
-        "    parser->builder.nodes[root].end_byte = parser->input_length;\n"
+        "    tp_tree_builder_node(&parser->builder, root)->end_byte = parser->input_length;\n"
         "    if (state->position < parser->input_length) {\n"
         "        tp_diag_error(&parser->diagnostics, \"parse.trailing\",\n"
         "                      \"error: unexpected trailing input\", state->position,\n"

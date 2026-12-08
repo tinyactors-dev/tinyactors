@@ -119,9 +119,10 @@ an input into a tree, in seven stages:
    backtracking. It stays off until a parse has made more than
    32 × input length + 65,536 rule calls, so a parse that does not backtrack
    heavily never pays for it.
-6. **Tree** ([`tree.c`](../../src/tree.c)) appends node records to one
-   contiguous array in pre-order, each linked to its parent, first child and
-   next sibling, so a cursor walks the tree without allocating.
+6. **Tree** ([`tree.c`](../../src/tree.c)) appends node records in pre-order
+   to segments of 1,024 records, each linked to its parent, first child and
+   next sibling, so a cursor walks the tree without allocating and a growing
+   tree copies no record.
 7. **Diagnostics** ([`diag.c`](../../src/diag.c) and the collector in
    [`util.c`](../../src/util.c)) record each problem as a structure: severity,
    code, message, labeled byte ranges, help and note. The library never
