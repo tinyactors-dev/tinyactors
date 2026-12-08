@@ -1608,12 +1608,20 @@ typedef struct {
     uint32_t locals;
     uint32_t constants;
     uint32_t registers; /* The locals in registers; a wide slot past them is at TA_BC_MAX_FRAME on. */
+    /* A generic entry's lanes past kept are dropped: its locals after them move down by dropped. */
+    uint32_t kept, dropped;
+    /* While a generic entry is scanned: the highest of lanes 1 to lanes it reads or writes. */
+    uint32_t lanes, *reach;
 } ta_bc_layout;
 
 static uint8_t ta_bc_remap_register(const ta_bc_layout *layout, uint16_t raw, bool *overflow)
 {
-    uint32_t resolved = (raw & TA_BC_CONST_TAG) ? layout->constants + (raw & ~TA_BC_CONST_TAG) :
-        raw >= TA_BC_TEMP_BASE ? layout->locals + (raw - TA_BC_TEMP_BASE) : raw;
+    uint32_t resolved = raw;
+    if (raw & TA_BC_CONST_TAG) resolved = layout->constants + (raw & ~TA_BC_CONST_TAG);
+    else if (raw >= TA_BC_TEMP_BASE) resolved = layout->locals + (raw - TA_BC_TEMP_BASE);
+    else if (layout->reach && raw <= layout->lanes && raw > *layout->reach) *layout->reach = raw;
+    else if (raw > layout->kept + layout->dropped) resolved = raw - layout->dropped;
+    else if (raw > layout->kept) *overflow = true; /* A dropped lane: the scan keeps every lane read. */
     if (resolved > TA_BC_MAX_FRAME) {
         *overflow = true;
         return 0;
@@ -1845,10 +1853,26 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
      * ends the window with its constants and has its wide slots after it, all of them roots (the
      * loader reads the shape from a root count past the window). */
     uint32_t registers = total_locals < TA_BC_WIDE_LOCALS ? total_locals : TA_BC_WIDE_LOCALS;
+    /* A generic entry's frame keeps the lanes up to the highest its code reads: a call fills no more
+     * than those (ta_prepared_function.dropped_lanes). Its type stays the program's width. */
+    uint32_t lanes = program->arity, reach = 0;
+    if (emitter.body->generic_source && function->parameter_count == lanes + 4u && total_locals == registers) {
+        ta_bc_layout scan = {.lanes = lanes, .reach = &reach};
+        bool ignored = false;
+        for (uint32_t index = 0; index < emitter.op_count; ++index) {
+            ta_bc_op unused;
+            ta_bc_remap_op(&emitter.ops[index], &scan, &unused);
+        }
+        for (uint32_t index = 0; index < emitter.arg_count; ++index) ta_bc_remap_register(&scan, emitter.args[index], &ignored);
+        for (uint32_t index = 0; index < emitter.handler_count; ++index)
+            ta_bc_remap_register(&scan, emitter.handlers[index].destination, &ignored);
+    } else reach = lanes;
+    uint32_t dropped = lanes > reach ? lanes - reach : 0;
+    registers -= dropped;
     uint32_t root_count = registers + (emitter.max_temp - TA_BC_TEMP_BASE);
     uint32_t frame_width = root_count + emitter.constant_count;
-    ta_bc_layout layout = {registers, root_count, registers};
-    if (total_locals > registers) {
+    ta_bc_layout layout = {registers, root_count, registers, .kept = reach, .dropped = dropped};
+    if (total_locals > registers + dropped) {
         layout.constants = TA_BC_MAX_FRAME - emitter.constant_count;
         root_count = TA_BC_MAX_FRAME + (total_locals - registers);
     }
@@ -1875,7 +1899,8 @@ static bool ta_bc_write_payload(const ta_bc_emitter *walked, ta_bc_result result
     ta_write_unsigned(&writer, emitter.handler_count);
     ta_write_unsigned(&writer, emitter.pool_count);
     /* The slots a suspended frame keeps; a function with wide slots keeps them all. */
-    ta_write_unsigned(&writer, total_locals > registers ? root_count : registers + emitter.suspended_temps);
+    ta_write_unsigned(&writer, total_locals > registers + dropped ? root_count : registers + emitter.suspended_temps);
+    ta_write_unsigned(&writer, dropped);
     for (uint32_t index = 0; index < emitter.constant_count; ++index)
         ta_bc_write_u64_le(&writer, emitter.constants[index]);
     for (uint32_t index = 0; index < emitter.pool_count; ++index)
@@ -2170,6 +2195,21 @@ bool ta_ir_emit_bc(ta_ir *ir, ta_body *body, uint32_t root)
     return emitted;
 }
 
+/* The lanes a payload's generic entry drops: the eighth number of its header (ta_bc_write_payload). */
+static uint32_t ta_bc_payload_dropped(ta_bytes payload)
+{
+    size_t at = 0;
+    for (uint32_t field = 0; field < 7u; ++field)
+        while (at < payload.length && (payload.data[at++] & 0x80u)) {}
+    uint32_t value = 0;
+    for (uint32_t shift = 0; at < payload.length && shift < 32u; shift += 7u) {
+        uint8_t byte = payload.data[at++];
+        value |= (uint32_t)(byte & 0x7fu) << shift;
+        if (!(byte & 0x80u)) break;
+    }
+    return value;
+}
+
 /* Patches Backend A call aux fields once program->intrinsic_count and program->dispatch settle. */
 bool ta_bc_link(ta_program *program)
 {
@@ -2194,7 +2234,8 @@ bool ta_bc_link(ta_program *program)
             }
         } else if (target == UINT32_MAX) {
             target = program->construct + program->intrinsic_count;
-        } else if (target < program->function_count) {
+        } else if (target < program->function_count && (program->functions[target].bc_code.length == 0 ||
+                                                         ta_bc_payload_dropped(program->functions[target].bc_code) == 0)) {
             target += program->intrinsic_count;
         } else {
             if (owner->bc_only) return false; /* Nothing else runs it. */

@@ -179,8 +179,15 @@ bool ta_start_frame(ta_tinyscript_executor *invocation, const ta_prepared_functi
     uint32_t base = invocation->hot.value_count -= function->type->count;
     frame->value_base = base;
     ta_binary64 *locals = frame->locals;
+    const ta_binary64 *from = invocation->hot.values + base;
     uint32_t param_count = function->type->count;
-    for (uint32_t i = 0; i < param_count; ++i) locals[i] = invocation->hot.values[base + i];
+    if (function->dropped_lanes) { /* The lanes it keeps, then the callee, new.target and the count. */
+        param_count -= function->dropped_lanes;
+        for (uint32_t i = 0; i + 3u < param_count; ++i) locals[i] = from[i];
+        from += function->dropped_lanes;
+        for (uint32_t i = param_count - 3u; i < param_count; ++i) locals[i] = from[i];
+    } else
+        for (uint32_t i = 0; i < param_count; ++i) locals[i] = from[i];
     for (uint32_t i = param_count; i < function->root_count; ++i) locals[i].bits = 0;
     if (function->constant_count != 0) {
         ta_binary64 *dst = locals + function->const_base;
@@ -2016,12 +2023,13 @@ static bool ta_run_fast_bc(ta_tinyscript_executor *state, const ta_fast_bc_call 
     }
     ta_binary64 locals[TA_FAST_REGISTERS];
     ta_binary64 undefined = ta_pack_value(TA_VOID, 0);
+    uint32_t lanes = fn->lanes;
     locals[0] = call->receiver;
-    for (uint32_t i = 0; i < wanted; ++i) locals[1 + i] = i < count ? call->arguments[i] : undefined;
-    locals[wanted + 1] = call->callee;
-    locals[wanted + 2] = undefined;
-    locals[wanted + 3] = (ta_binary64){.number = (double)count};
-    for (uint32_t i = total; i < fn->root_count; ++i) locals[i].bits = 0;
+    for (uint32_t i = 0; i < lanes; ++i) locals[1 + i] = i < count ? call->arguments[i] : undefined;
+    locals[lanes + 1] = call->callee;
+    locals[lanes + 2] = undefined;
+    locals[lanes + 3] = (ta_binary64){.number = (double)count};
+    for (uint32_t i = lanes + 4u; i < fn->root_count; ++i) locals[i].bits = 0;
     for (uint32_t i = 0; i < fn->constant_count; ++i) locals[fn->const_base + i].number = fn->constants[i];
     uint32_t saved_undo = call->undo ? call->undo->count : 0;
     uint32_t spent = 0;
@@ -2325,13 +2333,14 @@ static bool ta_start_frame_padded(ta_tinyscript_executor *invocation, const ta_p
     frame->value_base = base;
     ta_binary64 *locals = frame->locals;
     ta_binary64 undef = ta_pack_value(TA_VOID, 0);
+    uint32_t lanes = call.arity - function->dropped_lanes, copied = call.supplied < lanes ? call.supplied : lanes;
     locals[0] = call.window[0];
-    for (uint32_t i = 0; i < call.supplied; ++i) locals[1 + i] = call.window[2 + i];
-    for (uint32_t i = call.supplied; i < call.arity; ++i) locals[1 + i] = undef;
-    locals[call.arity + 1] = call.window[1];
-    locals[call.arity + 2] = undef;
-    locals[call.arity + 3].number = (double)call.supplied;
-    uint32_t param_count = call.arity + 4u;
+    for (uint32_t i = 0; i < copied; ++i) locals[1 + i] = call.window[2 + i];
+    for (uint32_t i = copied; i < lanes; ++i) locals[1 + i] = undef;
+    locals[lanes + 1] = call.window[1];
+    locals[lanes + 2] = undef;
+    locals[lanes + 3].number = (double)call.supplied;
+    uint32_t param_count = lanes + 4u;
     for (uint32_t i = param_count; i < function->root_count; ++i) locals[i].bits = 0;
     if (function->constant_count != 0) {
         ta_binary64 *dst = locals + function->const_base;
@@ -3006,7 +3015,7 @@ static __attribute__((noinline)) bool ta_bc_tail_frame(ta_tinyscript_executor *i
     const ta_prepared_function *target = &module->functions[table->slots[slot] - 1];
     if (!target->dispatch_match || target->bc == NULL) return false;
     /* The arguments leave the caller's locals before the callee's frame takes their place. */
-    uint32_t arity = module->functions[ip->aux].type->count - 3u, base = frame->value_base;
+    uint32_t base = frame->value_base;
     ta_binary64 moved[TA_BC_TAIL_ARGUMENTS + 1], undefined = ta_pack_value(TA_VOID, 0);
     moved[0] = locals[regs[0]];
     for (uint32_t k = 0; k < supplied; ++k) moved[1u + k] = locals[regs[2u + k]];
@@ -3021,12 +3030,13 @@ static __attribute__((noinline)) bool ta_bc_tail_frame(ta_tinyscript_executor *i
     next->return_mode = TA_RETURN_PLAIN;
     next->value_base = base;
     ta_binary64 *into = next->locals;
-    for (uint32_t k = 0; k <= supplied; ++k) into[k] = moved[k];
-    for (uint32_t k = supplied; k < arity; ++k) into[1u + k] = undefined;
-    into[arity + 1u] = callee;
-    into[arity + 2u] = undefined;
-    into[arity + 3u].number = (double)supplied;
-    for (uint32_t k = arity + 4u; k < target->root_count; ++k) into[k].bits = 0;
+    uint32_t lanes = target->lanes, copied = supplied < lanes ? supplied : lanes;
+    for (uint32_t k = 0; k <= copied; ++k) into[k] = moved[k];
+    for (uint32_t k = copied; k < lanes; ++k) into[1u + k] = undefined;
+    into[lanes + 1u] = callee;
+    into[lanes + 2u] = undefined;
+    into[lanes + 3u].number = (double)supplied;
+    for (uint32_t k = lanes + 4u; k < target->root_count; ++k) into[k].bits = 0;
     for (uint32_t k = 0; k < target->constant_count; ++k) into[target->const_base + k].number = target->constants[k];
     return true;
 }
@@ -3704,13 +3714,14 @@ static __attribute__((noinline)) bool ta_bc_linked_guest(ta_tinyscript_executor 
     next->truth_result = false;
     next->return_mode = TA_RETURN_PLAIN;
     next->value_base = base;
+    uint32_t lanes = target->lanes, copied = supplied < lanes ? supplied : lanes;
     next_locals[0] = locals[regs[0]];
-    for (uint32_t k = 0; k < supplied; ++k) next_locals[1u + k] = locals[regs[2u + k]];
-    for (uint32_t k = supplied; k < arity; ++k) next_locals[1u + k] = undef;
-    next_locals[arity + 1u] = callee;
-    next_locals[arity + 2u] = undef;
-    next_locals[arity + 3u].number = (double)supplied;
-    for (uint32_t k = arity + 4u; k < target->root_count; ++k) next_locals[k].bits = 0;
+    for (uint32_t k = 0; k < copied; ++k) next_locals[1u + k] = locals[regs[2u + k]];
+    for (uint32_t k = copied; k < lanes; ++k) next_locals[1u + k] = undef;
+    next_locals[lanes + 1u] = callee;
+    next_locals[lanes + 2u] = undef;
+    next_locals[lanes + 3u].number = (double)supplied;
+    for (uint32_t k = lanes + 4u; k < target->root_count; ++k) next_locals[k].bits = 0;
     for (uint32_t k = 0; k < target->constant_count; ++k) next_locals[target->const_base + k].number = target->constants[k];
     return true;
 }
@@ -5343,7 +5354,8 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                         if (next != NULL) {
                                             invocation->hot.value_count = base;
                                             frame->position = rpc + 1u;
-                                            uint32_t arity = module->functions[ip->aux].type->count - 3u;
+                                            uint32_t lanes = target_fn->lanes;
+                                            uint32_t copied = supplied < lanes ? supplied : lanes;
                                             next->function = target_fn;
                                             next->position = 0;
                                             next->generator = 0;
@@ -5353,12 +5365,12 @@ static __attribute__((noinline)) void ta_run_bc(ta_tinyscript_executor *invocati
                                             ta_binary64 *next_locals = next->locals;
                                             ta_binary64 undef = ta_pack_value(TA_VOID, 0);
                                             next_locals[0] = locals[regs[0]];
-                                            for (uint32_t k = 0; k < supplied; ++k) next_locals[1u + k] = locals[regs[2u + k]];
-                                            for (uint32_t k = supplied; k < arity; ++k) next_locals[1u + k] = undef;
-                                            next_locals[arity + 1u] = callee;
-                                            next_locals[arity + 2u] = undef;
-                                            next_locals[arity + 3u].number = (double)supplied;
-                                            for (uint32_t k = arity + 4u; k < target_fn->root_count; ++k) next_locals[k].bits = 0;
+                                            for (uint32_t k = 0; k < copied; ++k) next_locals[1u + k] = locals[regs[2u + k]];
+                                            for (uint32_t k = copied; k < lanes; ++k) next_locals[1u + k] = undef;
+                                            next_locals[lanes + 1u] = callee;
+                                            next_locals[lanes + 2u] = undef;
+                                            next_locals[lanes + 3u].number = (double)supplied;
+                                            for (uint32_t k = lanes + 4u; k < target_fn->root_count; ++k) next_locals[k].bits = 0;
                                             if (target_fn->constant_count != 0) {
                                                 ta_binary64 *cdst = next_locals + target_fn->const_base;
                                                 const double *csrc = target_fn->constants;

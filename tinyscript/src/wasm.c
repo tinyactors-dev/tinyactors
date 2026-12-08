@@ -772,8 +772,8 @@ static void ta_bc_listed(const ta_tinyscript_module *module, uint8_t *listed)
     uint32_t defined_count = module->function_count - module->import_count;
     uint32_t entry_count = ta_unsigned(&input);
     for (uint32_t entry = 0; entry < entry_count && !input.failed; ++entry) {
-        uint32_t fields[8]; /* The header ta_load_bc_section reads; the last, suspended_width, unused here. */
-        for (uint32_t k = 0; k < 8u; ++k) fields[k] = ta_unsigned(&input);
+        uint32_t fields[9]; /* The header ta_load_bc_section reads; the last two, suspended_width and dropped lanes, unused here. */
+        for (uint32_t k = 0; k < 9u; ++k) fields[k] = ta_unsigned(&input);
         uint32_t def_index = fields[0], const_count = fields[2], op_count = fields[3], arg_count = fields[4];
         uint32_t handler_count = fields[5], pool_count = fields[6];
         if (input.failed || def_index >= defined_count || handler_count > op_count) return;
@@ -1462,15 +1462,19 @@ static ta_tinyscript_status ta_load_bc_section(ta_tinyscript_module *module, ta_
         uint32_t handler_count = ta_unsigned(&input);
         uint32_t pool_count = ta_unsigned(&input);
         uint32_t suspended_width = ta_unsigned(&input);
+        uint32_t dropped = ta_unsigned(&input);
         if (input.failed || def_index >= defined_count || op_count == 0 || arg_count > 0xffffu ||
             handler_count > op_count || pool_count > op_count)
             return TA_TINYSCRIPT_INVALID;
         ta_prepared_function *fn = &ta_preparing_functions(module)[module->import_count + def_index];
         /* A root count past the register window: a function with wide slots, whose window ends with its
-         * constants and whose slots from 255 on are roots too (emit-bc.c). */
+         * constants and whose slots from 255 on are roots too (emit-bc.c). A generic entry's dropped
+         * lanes are lanes of its type before the callee, its last three parameters. */
         bool wide = root_count > 255u;
-        if (fn->bc != NULL || root_count < fn->local_count || const_count > 255u || root_count > 0xffffu ||
-            suspended_width < fn->local_count || suspended_width > root_count ||
+        uint32_t kept = fn->local_count - dropped;
+        if (fn->bc != NULL || (dropped && (wide || fn->type->count < dropped + 4u)) || dropped > fn->local_count || dropped > UINT8_MAX ||
+            root_count < kept || const_count > 255u || root_count > 0xffffu ||
+            suspended_width < kept || suspended_width > root_count ||
             (!wide && root_count + const_count > 255u))
             return TA_TINYSCRIPT_INVALID;
         size_t payload_bytes = ((size_t)const_count + pool_count) * 8u + (size_t)op_count * 8u + (size_t)arg_count;
@@ -1564,6 +1568,9 @@ static ta_tinyscript_status ta_load_bc_section(ta_tinyscript_module *module, ta_
         fn->pool = pool;
         fn->pool_count = state.pool_count;
         fn->root_count = root_count;
+        uint32_t lanes = fn->type->count >= dropped + 4u ? fn->type->count - 4u - dropped : 0;
+        fn->dropped_lanes = (uint8_t)dropped;
+        fn->lanes = (uint8_t)(lanes < UINT8_MAX ? lanes : UINT8_MAX);
         fn->suspended_width = suspended_width;
         fn->const_base = wide ? 255u - const_count : root_count;
         fn->frame_width = wide ? root_count : root_count + state.constant_count;

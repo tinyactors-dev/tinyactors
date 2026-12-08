@@ -102,6 +102,12 @@ typedef struct {
      * registers, at most cell writes (ta_bc_fast_shape). */
     bool fast_entry;
     bool dispatch_match; /* Signature matches module->plain_dispatch's expected call_indirect type. */
+    /* A generic entry's frame is its receiver, its parameter lanes, the callee, new.target and the
+     * argument count. Its register code keeps only the lanes it reads: the last dropped_lanes of its
+     * type's are not in its frame, which has the callee right after the lanes it keeps (emit-bc.c).
+     * With register code, lanes is the lanes it keeps: its type's count less four, less those. At
+     * most TA_SOURCE_PARAMETERS each, in the padding before local_types. */
+    uint8_t dropped_lanes, lanes;
     const uint8_t *local_types; /* local_count of them, in the module's memory. */
 } ta_prepared_function;
 

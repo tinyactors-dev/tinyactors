@@ -105,8 +105,8 @@ static int read_arg_counts(const ta_tinyscript_module *module)
     ta_input input = {module->bc_records, 0, false};
     uint32_t entries = ta_unsigned(&input);
     for (uint32_t entry = 0; entry < entries && !input.failed; ++entry) {
-        uint32_t fields[8];
-        for (int k = 0; k < 8; ++k) fields[k] = ta_unsigned(&input);
+        uint32_t fields[9]; /* The header ta_load_bc_section reads. */
+        for (int k = 0; k < 9; ++k) fields[k] = ta_unsigned(&input);
         uint32_t def_index = fields[0], const_count = fields[2], op_count = fields[3], arg_count = fields[4];
         uint32_t handler_count = fields[5], pool_count = fields[6];
         if (def_index >= sizeof bc_arg_counts / sizeof bc_arg_counts[0]) return 0;
@@ -193,10 +193,10 @@ static int emit_module(const ta_tinyscript_module *module)
         const ta_prepared_function *fn = &module->functions[i];
         fprintf(out, "    {.type = &ta_bb_types[%u], .coercion = %u, .name_offset = %u, .callable_kind = %u, .source_arity = %u, "
             ".argument_reach = %u, .coercion_depth = %u, .coercion_mask = %u, .local_count = %u, .root_count = %u, "
-            ".suspended_width = %u, .const_base = %u, .frame_width = %u, .fast_entry = %s, .dispatch_match = %s",
+            ".suspended_width = %u, .const_base = %u, .dropped_lanes = %u, .lanes = %u, .frame_width = %u, .fast_entry = %s, .dispatch_match = %s",
             type_index(module, fn->type), fn->coercion, fn->name_offset, fn->callable_kind, fn->source_arity, fn->argument_reach,
             fn->coercion_depth, fn->coercion_mask, fn->local_count, fn->root_count, fn->suspended_width, fn->const_base,
-            fn->frame_width, fn->fast_entry ? "true" : "false", fn->dispatch_match ? "true" : "false");
+            fn->dropped_lanes, fn->lanes, fn->frame_width, fn->fast_entry ? "true" : "false", fn->dispatch_match ? "true" : "false");
         if (fn->name.length) fprintf(out, ",\n        .name = {ta_bb_name%u, %zu}", i, fn->name.length);
         if (fn->source_signature) fprintf(out, ", .source_signature = ta_bb_signature%u", i);
         if (fn->local_types) fprintf(out, ", .local_types = ta_bb_locals%u", i);
