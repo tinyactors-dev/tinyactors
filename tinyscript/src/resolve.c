@@ -384,11 +384,14 @@ static bool ta_declare_element(ta_resolve_walk *walk, const ta_node_view *view)
  * stops (a node that is not a shape, a computed key, a spread) keep their ordinals. */
 enum { TA_SHAPE_STEPS = 1024 };
 
-/* The node a key names: from the root down through the child that holds its start. */
+/* The node a key names, found from the node storage holds on entry (a node near it, such as the
+ * walk's): up to an ancestor that starts before the key's start (or the root), whose subtree holds
+ * every node that starts there, then down through the child that holds its start. */
 static bool ta_node_at(const ta_syntax *syntax, ta_node_key key, tinyparse_tree_cursor_storage *storage)
 {
-    tinyparse_tree_cursor_init(storage, syntax->tree);
     tinyparse_tree_cursor *cursor = (tinyparse_tree_cursor *)storage;
+    while ((tinyparse_tree_cursor_start_byte(cursor) >= key.start || tinyparse_tree_cursor_end_byte(cursor) <= key.start) &&
+           tinyparse_tree_cursor_goto_parent(cursor)) {}
     for (;;) {
         if (tinyparse_tree_cursor_start_byte(cursor) == key.start && ta_symbol(syntax, cursor) == key.symbol) return true;
         if (!tinyparse_tree_cursor_goto_first_child(cursor)) return false;
@@ -656,7 +659,7 @@ static bool ta_union_member_narrowed(const ta_resolve_walk *walk, ta_node_key me
 {
     ta_field_search discriminant = {.wanted = search->narrowed.field, .ordinal = TA_RESOLVE_NONE, .depth = search->depth + 1};
     ta_shape_search(walk, member, &discriminant);
-    tinyparse_tree_cursor_storage value;
+    tinyparse_tree_cursor_storage value = walk->storage;
     return discriminant.ordinal != TA_RESOLVE_NONE && discriminant.value.symbol != TA_GRAMMAR_NO_SYMBOL &&
         ta_node_at(walk->request->syntax, discriminant.value, &value) &&
         ta_same_string(ta_cursor_text(walk, (tinyparse_tree_cursor *)&value), search->narrowed.literal);
@@ -752,7 +755,7 @@ static bool ta_shape_node(const ta_shape_listing *listing, tinyparse_tree_cursor
 /* Asks a shape's source node for a name. */
 static void ta_shape_search(const ta_resolve_walk *walk, ta_node_key node, ta_field_search *search)
 {
-    ta_shape_stack stack = {.depth = 1};
+    ta_shape_stack stack = {.nodes = {walk->storage}, .depth = 1};
     const ta_shape_listing listing = {walk, search, &stack};
     if (!ta_node_at(walk->request->syntax, node, &stack.nodes[0])) return;
     for (uint32_t budget = TA_SHAPE_STEPS; stack.depth != 0 && budget != 0; --budget) {
